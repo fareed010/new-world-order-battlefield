@@ -12,6 +12,7 @@ export interface SidebarProps {
   onBuildStructure: (structureTypeId: string) => void;
   onBuildUnit: (unitTypeId: string, producerId: EntityId | null) => void;
   onDeploy: () => void;
+  onUnload: () => void;
   onHome: () => void;
   onLeave: () => void;
   /** Toggle the repair / sell tool (clicking the active tool turns it off). */
@@ -26,6 +27,7 @@ export default function Sidebar({
   onBuildStructure,
   onBuildUnit,
   onDeploy,
+  onUnload,
   onHome,
   onLeave,
   onToolMode,
@@ -232,6 +234,16 @@ export default function Sidebar({
           )}
         </div>
         {hud.selection.hint && <p className="text-[11px] leading-snug text-sky-300/90">{hud.selection.hint}</p>}
+        {hud.selection.canUnload && (
+          <button
+            type="button"
+            onClick={onUnload}
+            className="w-full rounded border border-sky-400/60 bg-sky-500/15 py-1.5 font-mono text-xs uppercase tracking-widest text-sky-200 hover:bg-sky-500/25"
+            title="Unload passengers onto the shore within 2 tiles (U)"
+          >
+            Unload
+          </button>
+        )}
         {hud.selection.canDeploy && (
           <button
             type="button"

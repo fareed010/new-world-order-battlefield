@@ -44,6 +44,8 @@ export interface StructureDefinition {
   freeUnit: UnitTypeId | null;
   /** Powers the minimap/radar while complete and the base is not on low power. */
   providesRadar?: boolean;
+  /** 'water' = every footprint tile must be open water (Naval Yard). Default: buildable land. */
+  placement?: 'water';
   /** Neutral tech building (role 'tech'): pre-placed on maps, captured by engineers, cannot be destroyed. */
   tech?: TechEffect;
 }
@@ -170,6 +172,24 @@ export const BASE_STRUCTURES = {
     sightTiles: 5,
     productionQueue: 'airfield',
     freeUnit: null,
+  }),
+  naval_yard: def({
+    id: 'naval_yard',
+    name: 'Naval Yard',
+    description: 'Builds warships and transports. Must be placed on open water.',
+    role: 'production',
+    buildable: true,
+    prerequisites: ['power_plant'],
+    cost: 1200,
+    buildTimeTicks: 320,
+    hp: 1100,
+    armor: 20,
+    footprint: { w: 3, h: 3 },
+    power: -30,
+    sightTiles: 6,
+    productionQueue: 'naval_yard',
+    freeUnit: null,
+    placement: 'water',
   }),
   tech_center: def({
     id: 'tech_center',

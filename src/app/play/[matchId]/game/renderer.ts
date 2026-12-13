@@ -251,6 +251,7 @@ function entityVisible(inp: RenderInput, e: Entity): boolean {
 }
 
 export function isEntityVisibleTo(sim: Simulation, vis: Uint8Array, localPlayerId: PlayerId, e: Readonly<Entity>): boolean {
+  if (e.transportId !== null) return false; // riding inside a transport: not on the map
   if (e.ownerId === localPlayerId) return true;
   const st = sim.state;
   if (e.kind === 'unit') {
@@ -498,6 +499,42 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
       ctx.lineTo(Math.cos(ang) * 7 * z, -3 * z + Math.sin(ang) * 7 * z);
       ctx.strokeStyle = '#111';
       ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  } else if (e.category === 'naval') {
+    // Hull: pointed bow, flat stern, wake line; transports are wider and show a cargo deck.
+    const transport = !!def?.transportCapacity;
+    const len = (transport ? 20 : e.typeId === 'destroyer' ? 24 : 17) * z;
+    const wid = (transport ? 12 : e.typeId === 'destroyer' ? 9 : 7) * z;
+    ctx.rotate(ang);
+    ctx.scale(1, 0.7);
+    ctx.beginPath();
+    ctx.moveTo(-len / 2 - 6 * z, 0);
+    ctx.lineTo(-len / 2 - 1 * z, 0);
+    ctx.strokeStyle = 'rgba(224,242,254,0.55)';
+    ctx.lineWidth = 2 * z;
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+    ctx.beginPath();
+    ctx.moveTo(len / 2, 0);
+    ctx.lineTo(len / 4, -wid / 2);
+    ctx.lineTo(-len / 2, -wid / 2);
+    ctx.lineTo(-len / 2, wid / 2);
+    ctx.lineTo(len / 4, wid / 2);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(15,23,42,0.55)';
+    if (transport) ctx.fillRect(-len / 2 + 2 * z, -wid / 4, len * 0.55, wid / 2);
+    else ctx.fillRect(-3 * z, -wid / 4, 6 * z, wid / 2);
+    if (def?.weapon) {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2 * z;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(len / 2 - 2 * z, 0);
       ctx.stroke();
     }
   } else if (e.category === 'aircraft' || air) {
@@ -969,7 +1006,7 @@ export function renderMinimap(
   ctx.fill();
 
   for (const e of st.entities) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.transportId !== null) continue;
     const tx = Math.floor(e.x / SUBTILES_PER_TILE);
     const ty = Math.floor(e.y / SUBTILES_PER_TILE);
     if (e.kind === 'structure') {

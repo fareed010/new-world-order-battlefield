@@ -16,7 +16,7 @@
 - [x] Enhance `generateCountryMap.ts` to auto-generate natural border rivers, mountain choke points, and coastal beaches from GeoJSON data.
 - [x] Add 6 distinct real-world country maps (Australia, Japan, Germany, USA, UK, Brazil) selectable in `/lobby`.
 - [x] Add Neutral Tech Buildings on maps (Oil Derricks for passive cash drip, Hospital for infantry healing, Radar Tower for vision).
-- [ ] Implement naval units (Gunboat, Destroyer, Transport Hovercraft) restricted to `WATER` tiles on real-world coastlines.
+- [x] Implement naval units (Gunboat, Destroyer, Transport Hovercraft) restricted to `WATER` tiles on real-world coastlines.
 - [ ] Add border territory control: capturing border checkpoints expands a player's colored territorial border line on the map.
 
 ## Phase 3: Country Factions & Asymmetric Balance

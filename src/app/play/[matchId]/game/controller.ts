@@ -115,6 +115,8 @@ export interface HudSnapshot {
     /** Extra line for a single selected neutral tech building (what capturing it gives). */
     hint: string | null;
     canDeploy: boolean;
+    /** Selected own transports carry passengers (Unload button). */
+    canUnload: boolean;
     ownUnits: number;
   };
   stalled: boolean;
@@ -653,7 +655,27 @@ export class GameController {
       this.centerOnHome();
     } else if (k === 'f') {
       this.deploySelected();
+    } else if (k === 'u') {
+      this.unloadSelected();
     }
+  }
+
+  /** Selected own transports that carry passengers. */
+  private selectedLoadedTransports(): Entity[] {
+    const out: Entity[] = [];
+    for (const id of this.selection) {
+      const e = this.sim.getEntity(id);
+      if (!e || e.ownerId !== this.localPlayerId || e.kind !== 'unit' || !this.sim.getUnitDef(e)?.transportCapacity) continue;
+      if (this.sim.passengersOf(e.id).length) out.push(e);
+    }
+    return out;
+  }
+
+  /** Unload all selected transports (passengers step onto the shore within 2 tiles). */
+  unloadSelected(): void {
+    const trs = this.selectedLoadedTransports();
+    if (!trs.length) return;
+    this.issue({ type: 'UNLOAD', transportIds: trs.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id) });
   }
 
   // -------------------------------------------------------------------------
@@ -738,7 +760,7 @@ export class GameController {
     const maxY = Math.max(y0, y1);
     const picked: EntityId[] = [];
     for (const e of this.sim.state.entities) {
-      if (e.kind !== 'unit' || e.ownerId !== this.localPlayerId || e.hp <= 0) continue;
+      if (e.kind !== 'unit' || e.ownerId !== this.localPlayerId || e.hp <= 0 || e.transportId !== null) continue;
       const s = this.unitScreenPos(e);
       if (s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY) picked.push(e.id);
     }
@@ -801,6 +823,16 @@ export class GameController {
     const unitIds = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
     const vis = this.sim.getVisibility(this.localPlayerId);
     const targetVisible = !!target && isEntityVisibleTo(this.sim, vis, this.localPlayerId, target);
+    if (target && target.ownerId === this.localPlayerId && target.kind === 'unit' && this.sim.getUnitDef(target)?.transportCapacity) {
+      const boarders = units.filter((u) => u.id !== target.id && !u.naval && u.layer !== 'air' && u.cargoCapacity === 0);
+      if (boarders.length) {
+        this.issue({ type: 'LOAD', unitIds: boarders.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), transportId: target.id });
+        const tx = Math.floor(target.x / SUBTILES_PER_TILE);
+        const ty = Math.floor(target.y / SUBTILES_PER_TILE);
+        this.markers.push({ tx, ty, color: '#38bdf8', bornMs: performance.now() });
+        return;
+      }
+    }
     if (target && targetVisible && this.sim.isTechStructure(target) && target.ownerId !== this.localPlayerId) {
       // Tech building: engineers capture it, everyone else just escorts to it.
       const capturers = units.filter((u) => this.sim.getUnitDef(u)?.canCapture);
@@ -1059,6 +1091,8 @@ export class GameController {
       const e = sel[0];
       const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
       if (sim.isTechStructure(e)) hint = def?.description ?? null;
+      const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
+      if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · right-click it with land units to board, U to unload at the shore`;
       const owner = e.ownerId === this.localPlayerId ? '' : ` (${nameOf(e.ownerId)})`;
       label = `${def?.name ?? e.typeId}${owner}`;
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
@@ -1103,6 +1137,7 @@ export class GameController {
         label,
         condition,
         hint,
+        canUnload: this.selectedLoadedTransports().length > 0,
         canDeploy: own.some((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle'),
         ownUnits: own.length,
       },

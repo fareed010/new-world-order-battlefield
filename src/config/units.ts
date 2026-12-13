@@ -12,10 +12,10 @@ import type { UnitTypeId } from '@/shared/types';
 /** Fixed-point resolution: one tile = 256 subtiles. Engine positions use subtiles. */
 export const SUBTILES_PER_TILE = 256;
 
-export type UnitCategory = 'infantry' | 'vehicle' | 'aircraft';
+export type UnitCategory = 'infantry' | 'vehicle' | 'aircraft' | 'naval';
 
 /** Structures that produce units. Full structure blueprints will live in /src/config/structures.ts. */
-export type ProductionStructureId = 'barracks' | 'war_factory' | 'airfield';
+export type ProductionStructureId = 'barracks' | 'war_factory' | 'airfield' | 'naval_yard';
 
 export type ArmorClass = 'none' | 'light' | 'heavy' | 'air';
 
@@ -57,6 +57,10 @@ export interface UnitDefinition {
   weapon: WeaponDefinition | null;
   /** Can capture neutral tech buildings (consumed on capture). */
   canCapture?: boolean;
+  /** 'naval' = moves on open water and rivers only (default: ground or air by category). */
+  movement?: 'naval';
+  /** Transports: how many infantry/vehicles fit inside (each takes one slot). */
+  transportCapacity?: number;
 }
 
 /** Hard cap on armor after all modifiers so no unit becomes invulnerable. */
@@ -232,6 +236,61 @@ export const BASE_UNITS = {
     speed: 41,
     sightTiles: 7,
     weapon: { damage: 35, rangeTiles: 5, cooldownTicks: 16, targets: ['ground'], splashTiles: 0 },
+  }),
+  // -------------------------------------------------------------------------
+  // Naval: built at a Naval Yard, restricted to water tiles.
+  // -------------------------------------------------------------------------
+  gunboat: def({
+    id: 'gunboat',
+    name: 'Gunboat',
+    description: 'Fast patrol boat. Light guns hit ground and air near the coast.',
+    category: 'naval',
+    producedBy: 'naval_yard',
+    prerequisites: ['naval_yard'],
+    cost: 600,
+    buildTimeTicks: 240,
+    hp: 400,
+    armor: 20,
+    armorClass: 'light',
+    speed: 30,
+    sightTiles: 7,
+    weapon: { damage: 25, rangeTiles: 5, cooldownTicks: 20, targets: ['ground', 'air'], splashTiles: 0 },
+    movement: 'naval',
+  }),
+  destroyer: def({
+    id: 'destroyer',
+    name: 'Destroyer',
+    description: 'Heavy warship. Long-range deck guns shell coastal targets.',
+    category: 'naval',
+    producedBy: 'naval_yard',
+    prerequisites: ['naval_yard', 'radar'],
+    cost: 1600,
+    buildTimeTicks: 520,
+    hp: 1100,
+    armor: 45,
+    armorClass: 'heavy',
+    speed: 16,
+    sightTiles: 8,
+    weapon: { damage: 90, rangeTiles: 8, cooldownTicks: 55, targets: ['ground'], splashTiles: 1 },
+    movement: 'naval',
+  }),
+  hover_transport: def({
+    id: 'hover_transport',
+    name: 'Transport Hovercraft',
+    description: 'Unarmed. Carries 5 infantry or vehicles across water; load and unload at the shore.',
+    category: 'naval',
+    producedBy: 'naval_yard',
+    prerequisites: ['naval_yard'],
+    cost: 800,
+    buildTimeTicks: 300,
+    hp: 550,
+    armor: 25,
+    armorClass: 'light',
+    speed: 32,
+    sightTiles: 6,
+    weapon: null,
+    movement: 'naval',
+    transportCapacity: 5,
   }),
 } as const satisfies Record<string, UnitDefinition>;
 

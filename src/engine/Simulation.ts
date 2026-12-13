@@ -23,8 +23,10 @@
 
 import type {
   AttackCommand,
+  LoadCommand,
   RepairCommand,
   SellCommand,
+  UnloadCommand,
   SetRallyCommand,
   BuildStructureCommand,
   BuildUnitCommand,
@@ -70,6 +72,8 @@ import {
   MAX_WAYPOINTS,
   MCV_UNIT_ID,
   NEUTRAL_OWNER_ID,
+  TRANSPORT_PICKUP_SEARCH_TILES,
+  TRANSPORT_REACH_TILES,
   PATH_MAX_EXPANSIONS,
   UNLOAD_TICKS,
 } from './constants';
@@ -81,6 +85,7 @@ import { Mulberry32 } from './prng';
 import {
   Terrain,
   isTerrainBuildable,
+  isTerrainNavigable,
   isTerrainPassable,
   type Entity,
   type HarvestState,
@@ -93,7 +98,7 @@ import {
 const S = SUBTILES_PER_TILE;
 const HALF = Math.floor(S / 2);
 
-const ORDER_CODES: Record<UnitOrder, number> = { idle: 0, move: 1, attack: 2, harvest: 3, capture: 4 };
+const ORDER_CODES: Record<UnitOrder, number> = { idle: 0, move: 1, attack: 2, harvest: 3, capture: 4, board: 5 };
 const HARVEST_CODES: Record<HarvestState, number> = {
   none: 0,
   seek: 1,
@@ -338,6 +343,104 @@ export class Simulation {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Naval transports
+  // -------------------------------------------------------------------------
+
+  /** Units currently riding in this transport. */
+  passengersOf(transportId: EntityId): Entity[] {
+    return this.st.entities.filter((e) => e.transportId === transportId && e.hp > 0);
+  }
+
+  private canBoard(u: Entity, def: ResolvedUnit | undefined): boolean {
+    return (
+      !!def &&
+      !u.naval &&
+      u.layer !== 'air' &&
+      (def.category === 'infantry' || def.category === 'vehicle') &&
+      !this.harvesterTypes.has(u.typeId)
+    );
+  }
+
+  private cmdLoad(player: PlayerState, cmd: LoadCommand): void {
+    if (!isInt(cmd.transportId)) return;
+    const tr = this.byId.get(cmd.transportId);
+    if (!tr || tr.kind !== 'unit' || tr.ownerId !== player.id || tr.hp <= 0 || tr.transportId !== null) return;
+    if (!this.getUnitDef(tr)?.transportCapacity) return;
+    const boarders = this.ownUnits(player, cmd.unitIds).filter((u) => u.id !== tr.id && this.canBoard(u, this.getUnitDef(u)));
+    if (!boarders.length) return;
+    // An idle transport sails to the water tile closest to the first boarder (the pickup point).
+    if (tr.order === 'idle') {
+      const W = this.st.width;
+      const first = Math.floor(boarders[0].y / S) * W + Math.floor(boarders[0].x / S);
+      const pickup = this.pathfinder.nearestPassable(first, this.passableWater, TRANSPORT_PICKUP_SEARCH_TILES);
+      if (pickup >= 0) {
+        tr.order = 'move';
+        tr.waypoints = [];
+        this.setPath(tr, { x: pickup % W, y: Math.floor(pickup / W) });
+      }
+    }
+    for (const u of boarders) {
+      u.order = 'board';
+      u.targetId = tr.id;
+      u.autoTarget = false;
+      u.waypoints = [];
+      u.resumeHarvest = false;
+      this.clearPath(u);
+    }
+  }
+
+  /** Walk to the transport; step in once within 2 tiles of it if there is room. */
+  private tickBoard(e: Entity, def: ResolvedUnit): void {
+    const tr = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
+    const cap = tr ? (this.getUnitDef(tr)?.transportCapacity ?? 0) : 0;
+    const stop = () => {
+      e.order = 'idle';
+      e.targetId = null;
+      this.clearPath(e);
+    };
+    if (!tr || tr.hp <= 0 || tr.ownerId !== e.ownerId || cap <= 0 || !this.canBoard(e, def)) return stop();
+    const dx = tr.x - e.x;
+    const dy = tr.y - e.y;
+    const reach = TRANSPORT_REACH_TILES * S;
+    if (dx * dx + dy * dy <= reach * reach) {
+      if (this.passengersOf(tr.id).length >= cap) return stop();
+      e.transportId = tr.id;
+      e.x = e.prevX = tr.x;
+      e.y = e.prevY = tr.y;
+      return stop();
+    }
+    const W = this.st.width;
+    const tTile = Math.floor(tr.y / S) * W + Math.floor(tr.x / S);
+    // Head for the transport (findPath retargets its water tile to the closest reachable land) and
+    // wait at the shore, re-pathing on the chase interval while it is on its way.
+    const exhausted = e.pathIndex >= e.path.length;
+    if ((exhausted || tTile !== e.pathGoal) && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS) {
+      this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    }
+    this.moveAlongPath(e, def.speed);
+  }
+
+  /** Drop passengers onto free land tiles near the transport (within TRANSPORT_REACH_TILES). */
+  private cmdUnload(player: PlayerState, cmd: UnloadCommand): void {
+    for (const tr of this.ownUnits(player, cmd.transportIds)) {
+      const riders = this.passengersOf(tr.id);
+      if (!riders.length) continue;
+      const tx = Math.floor(tr.x / S);
+      const ty = Math.floor(tr.y / S);
+      for (const u of riders) {
+        const spot = this.findFreeTileAround(tx, ty, 1, 1, 'ground', TRANSPORT_REACH_TILES);
+        if (!spot) break; // not at the shore (or shore crowded): the rest stay aboard
+        u.transportId = null;
+        u.x = u.prevX = spot.x * S + HALF;
+        u.y = u.prevY = spot.y * S + HALF;
+        u.order = 'idle';
+        u.targetId = null;
+        this.clearPath(u);
+      }
+    }
+  }
+
   /** Engineer capture order: walk next to the tech building, then take it over (engineer is consumed). */
   private tickCapture(e: Entity, def: ResolvedUnit): void {
     const t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
@@ -442,6 +545,7 @@ export class Simulation {
       if (e.rallyPoint) h = hashInt(hashInt(hashInt(h, 1), e.rallyPoint.x), e.rallyPoint.y);
       else h = hashInt(h, -1);
       h = hashInt(h, e.repairing ? 1 : 0);
+      h = hashInt(hashInt(h, e.naval ? 1 : 0), e.transportId ?? -1);
       h = hashInt(h, ORDER_CODES[e.order]);
       h = hashInt(h, e.targetId ?? -1);
       h = hashInt(h, e.autoTarget ? 1 : 0);
@@ -586,7 +690,7 @@ export class Simulation {
     const tiles = new Uint8Array(w * h);
     const enemyOn = new Set<number>();
     for (const e of st.entities) {
-      if (e.kind !== 'unit' || e.hp <= 0 || e.layer === 'air' || e.ownerId === p.id) continue;
+      if (e.kind !== 'unit' || e.hp <= 0 || e.layer === 'air' || e.ownerId === p.id || e.transportId !== null) continue;
       if (unitBlocks && !unitBlocks(e)) continue;
       enemyOn.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
     }
@@ -596,7 +700,8 @@ export class Simulation {
         const y = pos.y + dy;
         if (x < 0 || y < 0 || x >= st.width || y >= st.height) continue;
         const i = y * st.width + x;
-        if (isTerrainBuildable(st.tiles[i]) && st.structureGrid[i] === 0 && !enemyOn.has(i)) tiles[dy * w + dx] = 1;
+        const terrainOk = def.placement === 'water' ? st.tiles[i] === Terrain.Water : isTerrainBuildable(st.tiles[i]);
+        if (terrainOk && st.structureGrid[i] === 0 && !enemyOn.has(i)) tiles[dy * w + dx] = 1;
       }
     }
     let reason: string | null;
@@ -701,6 +806,12 @@ export class Simulation {
       case 'SELL':
         this.cmdSell(player, cmd as SellCommand);
         return;
+      case 'LOAD':
+        this.cmdLoad(player, cmd as LoadCommand);
+        return;
+      case 'UNLOAD':
+        this.cmdUnload(player, cmd as UnloadCommand);
+        return;
       default:
         return;
     }
@@ -720,7 +831,7 @@ export class Simulation {
     const out: Entity[] = [];
     for (const id of uniq) {
       const e = this.byId.get(id);
-      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0) out.push(e);
+      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null) out.push(e);
     }
     return out;
   }
@@ -736,13 +847,16 @@ export class Simulation {
     const units = this.ownUnits(player, cmd.unitIds);
     if (!units.length) return;
     const target = { x: cmd.target.x, y: cmd.target.y };
-    const groundCount = units.filter((u) => u.layer !== 'air').length;
-    const groundSlots = this.formationTiles(target, groundCount, true);
-    const airSlots = this.formationTiles(target, units.length - groundCount, false);
+    const navalCount = units.filter((u) => u.naval).length;
+    const airCount = units.filter((u) => u.layer === 'air').length;
+    const groundSlots = this.formationTiles(target, units.length - navalCount - airCount, 'ground');
+    const navalSlots = this.formationTiles(target, navalCount, 'water');
+    const airSlots = this.formationTiles(target, airCount, 'any');
     let gi = 0;
+    let ni = 0;
     let ai = 0;
     for (const u of units) {
-      const dest = u.layer === 'air' ? airSlots[ai++] : groundSlots[gi++];
+      const dest = u.layer === 'air' ? airSlots[ai++] : u.naval ? navalSlots[ni++] : groundSlots[gi++];
       if (cmd.queue === true && u.order === 'move') {
         if (u.waypoints.length < MAX_WAYPOINTS) u.waypoints.push(dest);
         continue;
@@ -834,7 +948,7 @@ export class Simulation {
   private cmdAttack(player: PlayerState, cmd: AttackCommand): void {
     if (!isInt(cmd.targetId)) return;
     const target = this.byId.get(cmd.targetId);
-    if (!target || target.hp <= 0 || target.ownerId === player.id) return;
+    if (!target || target.hp <= 0 || target.ownerId === player.id || target.transportId !== null) return;
     if (this.isTechStructure(target)) {
       // Only capture-capable units (engineers) react; tech buildings cannot be attacked.
       for (const u of this.ownUnits(player, cmd.unitIds)) {
@@ -952,18 +1066,21 @@ export class Simulation {
     h: number,
     ignoreId: EntityId,
     unitBlocks?: (unit: Readonly<Entity>) => boolean,
+    onWater = false,
   ): string | null {
     const st = this.st;
     if (x < 0 || y < 0 || x + w > st.width || y + h > st.height) return 'Out of bounds';
     for (let ty = y; ty < y + h; ty++) {
       for (let tx = x; tx < x + w; tx++) {
         const i = ty * st.width + tx;
-        if (!isTerrainBuildable(st.tiles[i])) return 'Blocked terrain';
+        if (onWater ? st.tiles[i] !== Terrain.Water : !isTerrainBuildable(st.tiles[i])) {
+          return onWater ? 'Must be placed on open water' : 'Blocked terrain';
+        }
         if (st.structureGrid[i] !== 0) return 'Overlaps a structure';
       }
     }
     for (const e of st.entities) {
-      if (e.kind !== 'unit' || e.hp <= 0 || e.id === ignoreId || e.layer === 'air' || e.ownerId === p.id) continue;
+      if (e.kind !== 'unit' || e.hp <= 0 || e.id === ignoreId || e.layer === 'air' || e.ownerId === p.id || e.transportId !== null) continue;
       if (unitBlocks && !unitBlocks(e)) continue;
       const tx = Math.floor(e.x / S);
       const ty = Math.floor(e.y / S);
@@ -985,7 +1102,7 @@ export class Simulation {
     if (p.credits < def.cost) return 'Insufficient funds';
     const w = def.footprint.w;
     const h = def.footprint.h;
-    const fe = this.footprintError(p, x, y, w, h, -1, unitBlocks);
+    const fe = this.footprintError(p, x, y, w, h, -1, unitBlocks, def.placement === 'water');
     if (fe) return fe;
     // Proximity: gap between footprints within the anchor's radius for some own COMPLETED structure
     // (Construction Yards reach further; foundations under construction are not anchors, so a base
@@ -1053,6 +1170,8 @@ export class Simulation {
       productionActive: false,
       rallyPoint: null,
       repairing: false,
+      naval: false,
+      transportId: null,
       category: null,
       order: 'idle',
       targetId: null,
@@ -1102,7 +1221,7 @@ export class Simulation {
       const tx = Math.floor(u.x / S);
       const ty = Math.floor(u.y / S);
       if (tx < x || tx >= x + e.tileW || ty < y || ty >= y + e.tileH) continue;
-      const free = this.findFreeTileAround(x, y, e.tileW, e.tileH, true);
+      const free = this.findFreeTileAround(x, y, e.tileW, e.tileH, 'ground');
       if (!free) continue;
       if (u.order === 'harvest') {
         // keep automation; it will re-seek after this detour
@@ -1128,9 +1247,10 @@ export class Simulation {
 
   private spawnUnitNear(p: PlayerState, def: ResolvedUnit, near: Entity): Entity {
     const air = def.category === 'aircraft';
+    const naval = def.movement === 'naval';
     const ntx = Math.floor(near.x / S);
     const nty = Math.floor(near.y / S);
-    const tile = this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, !air) ?? {
+    const tile = this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, air ? 'any' : naval ? 'water' : 'ground') ?? {
       x: clampInt(ntx + near.tileW, 0, this.st.width - 1),
       y: clampInt(nty + near.tileH, 0, this.st.height - 1),
     };
@@ -1141,6 +1261,7 @@ export class Simulation {
     e.armor = def.armor;
     e.sightTiles = def.sightTiles;
     e.layer = def.armorClass === 'air' || air ? 'air' : 'ground';
+    e.naval = naval;
     e.category = def.category;
     if (this.harvesterTypes.has(def.id)) {
       e.order = 'harvest';
@@ -1155,14 +1276,21 @@ export class Simulation {
    * (ground: passable & no structure; air: in bounds & no structure) and preferably not
    * occupied by another unit.
    */
-  private findFreeTileAround(rx: number, ry: number, rw: number, rh: number, ground: boolean): TilePos | null {
+  private findFreeTileAround(
+    rx: number,
+    ry: number,
+    rw: number,
+    rh: number,
+    domain: 'ground' | 'water' | 'any',
+    maxRing = 12,
+  ): TilePos | null {
     const st = this.st;
     const occupied = new Set<number>();
     for (const e of st.entities) {
-      if (e.kind === 'unit' && e.hp > 0) occupied.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
+      if (e.kind === 'unit' && e.hp > 0 && e.transportId === null) occupied.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
     }
     let fallback: TilePos | null = null;
-    for (let d = 1; d <= 12; d++) {
+    for (let d = 1; d <= maxRing; d++) {
       for (let y = ry - d; y <= ry + rh - 1 + d; y++) {
         if (y < 0 || y >= st.height) continue;
         for (let x = rx - d; x <= rx + rw - 1 + d; x++) {
@@ -1171,7 +1299,8 @@ export class Simulation {
           if (!onRing) continue;
           const i = y * st.width + x;
           if (st.structureGrid[i] !== 0) continue;
-          if (ground && !isTerrainPassable(st.tiles[i])) continue;
+          if (domain === 'ground' && !isTerrainPassable(st.tiles[i])) continue;
+          if (domain === 'water' && !isTerrainNavigable(st.tiles[i])) continue;
           if (!occupied.has(i)) return { x, y };
           if (!fallback) fallback = { x, y };
         }
@@ -1183,6 +1312,12 @@ export class Simulation {
   private removeDead(): void {
     const st = this.st;
     const list = st.entities;
+    // Passengers go down with their transport.
+    for (const e of list) {
+      if (e.transportId === null || e.hp <= 0) continue;
+      const tr = this.byId.get(e.transportId);
+      if (!tr || tr.hp <= 0) e.hp = 0;
+    }
     let w = 0;
     for (let r = 0; r < list.length; r++) {
       const e = list[r];
@@ -1282,6 +1417,14 @@ export class Simulation {
   private readonly passable = (i: number): boolean =>
     isTerrainPassable(this.st.tiles[i]) && this.st.structureGrid[i] === 0;
 
+  private readonly passableWater = (i: number): boolean =>
+    isTerrainNavigable(this.st.tiles[i]) && this.st.structureGrid[i] === 0;
+
+  /** Passability for this unit's movement domain (air units don't path). */
+  private passFor(e: Entity): (i: number) => boolean {
+    return e.naval ? this.passableWater : this.passable;
+  }
+
   private clearPath(e: Entity): void {
     e.path = [];
     e.pathIndex = 0;
@@ -1303,7 +1446,7 @@ export class Simulation {
       if (start === goal && (e.x !== dest.x * S + HALF || e.y !== dest.y * S + HALF)) e.path = [goal];
       return;
     }
-    e.path = this.pathfinder.findPath(start, goal, this.passable, PATH_MAX_EXPANSIONS);
+    e.path = this.pathfinder.findPath(start, goal, this.passFor(e), PATH_MAX_EXPANSIONS);
     if (e.path.length === 0 && (e.x !== dest.x * S + HALF || e.y !== dest.y * S + HALF) && start === goal) e.path = [goal];
   }
 
@@ -1312,7 +1455,7 @@ export class Simulation {
     const W = this.st.width;
     if (e.pathIndex >= e.path.length) return true;
     let ti = e.path[e.pathIndex];
-    if (e.layer !== 'air' && !this.passable(ti) && ti !== Math.floor(e.y / S) * W + Math.floor(e.x / S)) {
+    if (e.layer !== 'air' && !this.passFor(e)(ti) && ti !== Math.floor(e.y / S) * W + Math.floor(e.x / S)) {
       // Path blocked by a new structure: repath to the destination.
       if (e.moveTarget) this.setPath(e, e.moveTarget);
       else this.clearPath(e);
@@ -1344,6 +1487,15 @@ export class Simulation {
       e.prevX = e.x;
       e.prevY = e.y;
       if (e.hp <= 0) continue;
+      if (e.transportId !== null) {
+        // Riding: inert, carried along with the transport.
+        const tr = this.byId.get(e.transportId);
+        if (tr) {
+          e.x = e.prevX = tr.x;
+          e.y = e.prevY = tr.y;
+        }
+        continue;
+      }
       const def = this.getUnitDef(e);
       if (!def) continue;
       if (e.cooldown > 0) e.cooldown--;
@@ -1359,6 +1511,9 @@ export class Simulation {
           break;
         case 'capture':
           this.tickCapture(e, def);
+          break;
+        case 'board':
+          this.tickBoard(e, def);
           break;
         default:
           this.tickIdle(e, def);
@@ -1389,7 +1544,7 @@ export class Simulation {
     let best: Entity | null = null;
     let bestD = 0;
     for (const t of this.st.entities) {
-      if (t.hp <= 0 || t.ownerId === e.ownerId || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t)) continue;
+      if (t.hp <= 0 || t.ownerId === e.ownerId || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
       const d = this.distSq(e, t);
       if (d > range * range) continue;
       if (!best || d < bestD) {
@@ -1414,7 +1569,7 @@ export class Simulation {
       e.autoTarget = false;
       this.clearPath(e);
     };
-    if (!w || !t || t.hp <= 0 || t.ownerId === e.ownerId || !w.targets.includes(t.layer) || this.isTechStructure(t)) {
+    if (!w || !t || t.hp <= 0 || t.ownerId === e.ownerId || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) {
       drop();
       return;
     }
@@ -1454,7 +1609,7 @@ export class Simulation {
       const c = this.centerOf(t);
       const rr = w.splashTiles * S;
       for (const o of this.st.entities) {
-        if (o === t || o.hp <= 0 || o.ownerId === e.ownerId || o.layer !== t.layer) continue;
+        if (o === t || o.hp <= 0 || o.ownerId === e.ownerId || o.layer !== t.layer || o.transportId !== null) continue;
         const oc = this.closestPoint(o, c.x, c.y);
         const dx = oc.x - c.x;
         const dy = oc.y - c.y;
@@ -1708,7 +1863,7 @@ export class Simulation {
   // --- formation -----------------------------------------------------------
 
   /** n distinct destination tiles spiralling out from target (deterministic order). */
-  private formationTiles(target: TilePos, n: number, ground: boolean): TilePos[] {
+  private formationTiles(target: TilePos, n: number, domain: 'ground' | 'water' | 'any'): TilePos[] {
     const st = this.st;
     const out: TilePos[] = [];
     if (n <= 0) return out;
@@ -1718,7 +1873,8 @@ export class Simulation {
         for (let x = target.x - d; x <= target.x + d && out.length < n; x++) {
           if (x < 0 || x >= st.width) continue;
           if (Math.max(Math.abs(x - target.x), Math.abs(y - target.y)) !== d) continue;
-          if (ground && !this.passable(y * st.width + x)) continue;
+          if (domain === 'ground' && !this.passable(y * st.width + x)) continue;
+          if (domain === 'water' && !this.passableWater(y * st.width + x)) continue;
           out.push({ x, y });
         }
       }
@@ -1803,7 +1959,7 @@ export class Simulation {
       for (let i = 0; i < vis.length; i++) if (vis[i] === 2) vis[i] = 1;
     }
     for (const e of st.entities) {
-      if (e.hp <= 0) continue;
+      if (e.hp <= 0 || e.transportId !== null) continue;
       const vis = this.visibility.get(e.ownerId);
       if (!vis) continue;
       const c = this.centerOf(e);

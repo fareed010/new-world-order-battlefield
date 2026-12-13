@@ -37,6 +37,11 @@ export function isTerrainPassable(t: number): boolean {
   return t === Terrain.Grass || t === Terrain.Ore || t === Terrain.Beach || t === Terrain.Ford;
 }
 
+/** Naval units sail on open water and rivers. */
+export function isTerrainNavigable(t: number): boolean {
+  return t === Terrain.Water || t === Terrain.River;
+}
+
 /** Structures may only be placed on grass. */
 export function isTerrainBuildable(t: number): boolean {
   return t === Terrain.Grass;
@@ -49,7 +54,7 @@ export function isTerrainBuildable(t: number): boolean {
 export type EntityKind = 'unit' | 'structure';
 
 /** idle: guarding (auto-acquires). move: explicit MOVE. attack: chasing/shooting targetId. harvest: harvester automation. */
-export type UnitOrder = 'idle' | 'move' | 'attack' | 'harvest' | 'capture';
+export type UnitOrder = 'idle' | 'move' | 'attack' | 'harvest' | 'capture' | 'board';
 
 export type HarvestState =
   | 'none'
@@ -101,6 +106,10 @@ export interface Entity {
   rallyPoint: TilePos | null;
   /** Structures: repair in progress (clears itself at full hp). */
   repairing: boolean;
+  /** Units: moves on water only (naval). */
+  naval: boolean;
+  /** Units: transport this unit is riding in (hidden, inert), or null. */
+  transportId: EntityId | null;
 
   // --- units ------------------------------------------------------------
   category: UnitCategory | null;

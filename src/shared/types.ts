@@ -18,7 +18,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -57,7 +57,7 @@ export interface TilePos {
 // Deterministic game commands
 // ---------------------------------------------------------------------------
 
-export const COMMAND_TYPES = ['MOVE', 'BUILD_UNIT', 'BUILD_STRUCTURE', 'ATTACK', 'SET_RALLY', 'REPAIR', 'SELL'] as const;
+export const COMMAND_TYPES = ['MOVE', 'BUILD_UNIT', 'BUILD_STRUCTURE', 'ATTACK', 'SET_RALLY', 'REPAIR', 'SELL', 'LOAD', 'UNLOAD'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
 interface CommandBase<T extends CommandType> {
@@ -116,6 +116,17 @@ export interface SellCommand extends CommandBase<'SELL'> {
   structureId: EntityId;
 }
 
+/** Ground units board an own transport (they walk to it; it should wait at the shore). */
+export interface LoadCommand extends CommandBase<'LOAD'> {
+  unitIds: EntityId[];
+  transportId: EntityId;
+}
+
+/** Transports drop all passengers onto land next to them (only when touching the shore). */
+export interface UnloadCommand extends CommandBase<'UNLOAD'> {
+  transportIds: EntityId[];
+}
+
 export type GameCommand =
   | MoveCommand
   | BuildUnitCommand
@@ -123,7 +134,9 @@ export type GameCommand =
   | AttackCommand
   | SetRallyCommand
   | RepairCommand
-  | SellCommand;
+  | SellCommand
+  | LoadCommand
+  | UnloadCommand;
 
 /** What a client submits: server fills in playerId and tick. */
 export type GameCommandInput = DistributiveOmit<GameCommand, 'playerId' | 'tick'>;

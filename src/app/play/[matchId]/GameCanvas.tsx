@@ -145,6 +145,7 @@ export default function GameCanvas({ config, playerId }: GameCanvasProps) {
         }
         onBuildUnit={(id, producerId) => ctrl.queueUnit(id, producerId)}
         onDeploy={() => ctrl.deploySelected()}
+        onUnload={() => ctrl.unloadSelected()}
         onHome={() => ctrl.centerOnHome()}
         onLeave={leave}
         onToolMode={(m) => ctrl.toggleCursorMode(m)}

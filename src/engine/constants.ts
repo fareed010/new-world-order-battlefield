@@ -49,3 +49,8 @@ export const MAX_WAYPOINTS = 16;
 
 /** ownerId of neutral (uncaptured) tech buildings. Never a valid player id. */
 export const NEUTRAL_OWNER_ID = '';
+
+/** Units board / leave a transport within this many tiles of it (so it only needs to touch the shore). */
+export const TRANSPORT_REACH_TILES = 2;
+/** LOAD: an idle transport searches this far from the first boarder for a water pickup tile. */
+export const TRANSPORT_PICKUP_SEARCH_TILES = 12;
