@@ -737,6 +737,31 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
     ctx.restore();
   }
   if (selected || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z);
+  if (e.rank > 0) drawChevrons(ctx, box.x + box.w + 1, box.y - 4 * z, e.rank, z);
+}
+
+/** Veterancy badge: one silver chevron for Veteran, two gold ones for Elite (stacked, pointing up). */
+function drawChevrons(ctx: CanvasRenderingContext2D, x: number, y: number, rank: number, z: number): void {
+  const s = Math.max(0.7, z);
+  const w = 6 * s;
+  const h = 3 * s;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (let i = 0; i < rank; i++) {
+    const cy = y + i * (h + 1.5 * s);
+    ctx.beginPath();
+    ctx.moveTo(x, cy + h);
+    ctx.lineTo(x + w / 2, cy);
+    ctx.lineTo(x + w, cy + h);
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.lineWidth = 3.2 * s;
+    ctx.stroke();
+    ctx.strokeStyle = rank >= 2 ? '#facc15' : '#e2e8f0';
+    ctx.lineWidth = 1.6 * s;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawShots(inp: RenderInput): void {

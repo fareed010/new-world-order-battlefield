@@ -115,6 +115,10 @@ export interface Entity {
   captureProgress: number;
 
   // --- units ------------------------------------------------------------
+  /** Enemy units/structures this unit destroyed. */
+  kills: number;
+  /** Veterancy rank index into VETERANCY_RANKS (0 = Rookie). */
+  rank: number;
   category: UnitCategory | null;
   order: UnitOrder;
   /** Attack target (order 'attack'), or refinery while returning (harvesters). */

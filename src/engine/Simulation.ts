@@ -50,6 +50,7 @@ import {
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
 import { placeTechSites } from './techSites';
+import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
@@ -518,6 +519,7 @@ export class Simulation {
     }
     this.updateStructures();
     this.updateRepairs();
+    this.updateVeterancyHeal();
     this.updateTechBuildings();
     this.updateUnits();
     this.updateZones();
@@ -701,6 +703,7 @@ export class Simulation {
       h = hashInt(h, e.repairing ? 1 : 0);
       h = hashInt(hashInt(h, e.naval ? 1 : 0), e.transportId ?? -1);
       h = hashInt(hashInt(h, e.captureBy === null ? -1 : this.strHash(e.captureBy)), e.captureProgress);
+      h = hashInt(hashInt(h, e.kills), e.rank);
       h = hashInt(h, ORDER_CODES[e.order]);
       h = hashInt(h, e.targetId ?? -1);
       h = hashInt(h, e.autoTarget ? 1 : 0);
@@ -1336,6 +1339,8 @@ export class Simulation {
       transportId: null,
       captureBy: null,
       captureProgress: 0,
+      kills: 0,
+      rank: 0,
       category: null,
       order: 'idle',
       targetId: null,
@@ -1765,10 +1770,12 @@ export class Simulation {
   }
 
   private fire(e: Entity, t: Entity, w: NonNullable<ResolvedUnit['weapon']>): void {
-    e.cooldown = w.cooldownTicks;
+    const rank = VETERANCY_RANKS[e.rank] ?? VETERANCY_RANKS[0];
+    const dmg = applyPct(w.damage, rank.damagePct);
+    e.cooldown = Math.max(1, applyPct(w.cooldownTicks, rank.cooldownPct));
     e.lastFireTick = this.st.tick;
     e.lastFireTargetId = t.id;
-    this.damage(t, w.damage);
+    this.damage(t, dmg, e);
     if (w.splashTiles > 0) {
       const c = this.centerOf(t);
       const rr = w.splashTiles * S;
@@ -1777,14 +1784,45 @@ export class Simulation {
         const oc = this.closestPoint(o, c.x, c.y);
         const dx = oc.x - c.x;
         const dy = oc.y - c.y;
-        if (dx * dx + dy * dy <= rr * rr) this.damage(o, w.damage);
+        if (dx * dx + dy * dy <= rr * rr) this.damage(o, dmg, e);
       }
     }
   }
 
-  private damage(t: Entity, dmg: number): void {
+  /** Apply armor-reduced damage; `source` (a firing unit) is credited with the kill if this one finishes t. */
+  private damage(t: Entity, dmg: number, source: Entity | null = null): void {
     if (dmg <= 0 || this.isTechStructure(t)) return; // tech buildings can only change hands, never fall
+    const wasAlive = t.hp > 0;
     t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
+    if (wasAlive && t.hp <= 0 && source && source.kind === 'unit' && source.hp > 0 && source.ownerId !== t.ownerId) {
+      this.creditKill(source);
+    }
+  }
+
+  /** Count a kill and promote: max hp (and current hp by the same amount) follow the new rank. */
+  private creditKill(u: Entity): void {
+    u.kills++;
+    const next = rankForKills(u.kills);
+    if (next <= u.rank) return;
+    u.rank = next;
+    const def = this.getUnitDef(u);
+    if (!def) return;
+    const newMax = applyPct(def.hp, VETERANCY_RANKS[next].hpPct);
+    if (newMax > u.maxHp) {
+      u.hp += newMax - u.maxHp;
+      u.maxHp = newMax;
+    }
+  }
+
+  /** Ranked units with self-repair heal once per second. */
+  private updateVeterancyHeal(): void {
+    const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    if (this.st.tick % hz !== 0) return;
+    for (const e of this.st.entities) {
+      if (e.kind !== 'unit' || e.rank === 0 || e.hp <= 0 || e.hp >= e.maxHp) continue;
+      const pm = VETERANCY_RANKS[e.rank]?.healPermillePerSecond ?? 0;
+      if (pm > 0) e.hp = Math.min(e.maxHp, e.hp + Math.max(1, Math.floor((e.maxHp * pm) / 1000)));
+    }
   }
 
   private centerOf(t: Entity): { x: number; y: number } {

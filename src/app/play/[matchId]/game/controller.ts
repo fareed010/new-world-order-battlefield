@@ -32,6 +32,7 @@ import { getRelay, type RelayStatus } from '@/lib/relayClient';
 import type { EntityId, MatchConfig, PlayerId, TilePos } from '@/shared/types';
 import { slotColor } from './colors';
 import { FogMemory } from './fogMemory';
+import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { clampCamera, gridToScreen, gridToWorld, screenToTile, type Camera } from './iso';
 import {
   MARKER_LIFETIME_MS,
@@ -120,6 +121,10 @@ export interface HudSnapshot {
     condition: 'healthy' | 'damaged' | 'critical' | null;
     /** Extra line for a single selected neutral tech building (what capturing it gives). */
     hint: string | null;
+    /** Single selected unit: veterancy rank (0 = Rookie), its name and kill count. */
+    rank: number;
+    rankName: string | null;
+    kills: number;
     canDeploy: boolean;
     /** Selected own transports carry passengers (Unload button). */
     canUnload: boolean;
@@ -1170,8 +1175,17 @@ export class GameController {
     let label = '';
     let condition: HudSnapshot['selection']['condition'] = null;
     let hint: string | null = null;
+    let rank = 0;
+    let rankName: string | null = null;
+    let kills = 0;
     if (sel.length === 1) {
       const e = sel[0];
+      if (e.kind === 'unit') {
+        rank = e.rank;
+        kills = e.kills;
+        rankName = VETERANCY_RANKS[e.rank]?.name ?? null;
+        if (e.rank > 0) hint = `${rankName}: ${describeRank(e.rank)}`;
+      }
       const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
       if (sim.isTechStructure(e)) hint = def?.description ?? null;
       const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
@@ -1258,6 +1272,9 @@ export class GameController {
         label,
         condition,
         hint,
+        rank,
+        rankName,
+        kills,
         canUnload: this.selectedLoadedTransports().length > 0,
         canDeploy: own.some((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle'),
         ownUnits: own.length,

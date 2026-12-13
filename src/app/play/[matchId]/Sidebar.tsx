@@ -219,6 +219,18 @@ export default function Sidebar({
       <div className="space-y-2 border-t border-slate-700/80 px-3 py-2">
         <div className="min-h-[1.25rem] truncate font-mono text-[11px] text-slate-300">
           {hud.selection.label || <span className="text-slate-600">No selection</span>}
+          {hud.selection.rankName && (
+            <span
+              title={`${hud.selection.kills} kill${hud.selection.kills === 1 ? '' : 's'}`}
+              className={`ml-2 uppercase tracking-widest ${
+                hud.selection.rank >= 2 ? 'text-yellow-300' : hud.selection.rank === 1 ? 'text-slate-100' : 'text-slate-500'
+              }`}
+            >
+              {'^'.repeat(hud.selection.rank)}
+              {hud.selection.rank > 0 ? ' ' : ''}
+              {hud.selection.rankName} · {hud.selection.kills}k
+            </span>
+          )}
           {hud.selection.condition && (
             <span
               className={`ml-2 uppercase tracking-widest ${
