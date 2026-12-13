@@ -1,0 +1,197 @@
+/**
+ * Base structure blueprints. Same determinism rules as units.ts: integers only,
+ * footprints in whole tiles, times in ticks at 20 Hz.
+ */
+
+import type { StructureTypeId, UnitTypeId } from '@/shared/types';
+import type { ProductionStructureId } from './units';
+
+export type StructureRole = 'construction' | 'power' | 'production' | 'refinery' | 'support' | 'superweapon';
+
+export interface StructureDefinition {
+  id: StructureTypeId;
+  name: string;
+  description: string;
+  role: StructureRole;
+  /** false = cannot be placed from the build menu (e.g. construction yard comes from an MCV). */
+  buildable: boolean;
+  prerequisites: readonly StructureTypeId[];
+  cost: number;
+  buildTimeTicks: number;
+  hp: number;
+  /** Percent damage reduction. */
+  armor: number;
+  /** Footprint in tiles; anchor is the top-left tile. */
+  footprint: { readonly w: number; readonly h: number };
+  /** Positive = produces power, negative = consumes. */
+  power: number;
+  sightTiles: number;
+  /** Which unit production queue this structure enables (barracks -> 'barracks'). */
+  productionQueue: ProductionStructureId | null;
+  /** Unit granted for free when the structure finishes (refinery -> harvester). */
+  freeUnit: UnitTypeId | null;
+}
+
+const def = (s: StructureDefinition): StructureDefinition => s;
+
+export const BASE_STRUCTURES = {
+  construction_yard: def({
+    id: 'construction_yard',
+    name: 'Construction Yard',
+    description: 'Builds all other structures. Deployed from an MCV.',
+    role: 'construction',
+    buildable: false,
+    prerequisites: [],
+    cost: 3000,
+    buildTimeTicks: 0,
+    hp: 2000,
+    armor: 30,
+    footprint: { w: 3, h: 3 },
+    power: 0,
+    sightTiles: 6,
+    productionQueue: null,
+    freeUnit: null,
+  }),
+  power_plant: def({
+    id: 'power_plant',
+    name: 'Power Plant',
+    description: 'Generates power for the base.',
+    role: 'power',
+    buildable: true,
+    prerequisites: ['construction_yard'],
+    cost: 800,
+    buildTimeTicks: 200,
+    hp: 750,
+    armor: 20,
+    footprint: { w: 2, h: 2 },
+    power: 100,
+    sightTiles: 4,
+    productionQueue: null,
+    freeUnit: null,
+  }),
+  barracks: def({
+    id: 'barracks',
+    name: 'Barracks',
+    description: 'Trains infantry.',
+    role: 'production',
+    buildable: true,
+    prerequisites: ['power_plant'],
+    cost: 500,
+    buildTimeTicks: 200,
+    hp: 800,
+    armor: 20,
+    footprint: { w: 2, h: 2 },
+    power: -20,
+    sightTiles: 4,
+    productionQueue: 'barracks',
+    freeUnit: null,
+  }),
+  refinery: def({
+    id: 'refinery',
+    name: 'Ore Refinery',
+    description: 'Processes ore into credits. Comes with a free harvester.',
+    role: 'refinery',
+    buildable: true,
+    prerequisites: ['power_plant'],
+    cost: 2000,
+    buildTimeTicks: 400,
+    hp: 1200,
+    armor: 25,
+    footprint: { w: 3, h: 2 },
+    power: -30,
+    sightTiles: 4,
+    productionQueue: null,
+    freeUnit: 'harvester',
+  }),
+  war_factory: def({
+    id: 'war_factory',
+    name: 'War Factory',
+    description: 'Builds vehicles.',
+    role: 'production',
+    buildable: true,
+    prerequisites: ['refinery', 'barracks'],
+    cost: 2000,
+    buildTimeTicks: 400,
+    hp: 1500,
+    armor: 25,
+    footprint: { w: 3, h: 3 },
+    power: -30,
+    sightTiles: 4,
+    productionQueue: 'war_factory',
+    freeUnit: null,
+  }),
+  radar: def({
+    id: 'radar',
+    name: 'Radar Dome',
+    description: 'Enables the minimap and advanced units.',
+    role: 'support',
+    buildable: true,
+    prerequisites: ['refinery'],
+    cost: 1000,
+    buildTimeTicks: 300,
+    hp: 1000,
+    armor: 20,
+    footprint: { w: 2, h: 2 },
+    power: -40,
+    sightTiles: 10,
+    productionQueue: null,
+    freeUnit: null,
+  }),
+  airfield: def({
+    id: 'airfield',
+    name: 'Airfield',
+    description: 'Builds and rearms aircraft.',
+    role: 'production',
+    buildable: true,
+    prerequisites: ['radar'],
+    cost: 1500,
+    buildTimeTicks: 360,
+    hp: 1000,
+    armor: 20,
+    footprint: { w: 3, h: 2 },
+    power: -30,
+    sightTiles: 5,
+    productionQueue: 'airfield',
+    freeUnit: null,
+  }),
+  tech_center: def({
+    id: 'tech_center',
+    name: 'Tech Center',
+    description: 'Unlocks top-tier units and the superweapon.',
+    role: 'support',
+    buildable: true,
+    prerequisites: ['war_factory', 'radar'],
+    cost: 2500,
+    buildTimeTicks: 500,
+    hp: 1200,
+    armor: 25,
+    footprint: { w: 2, h: 2 },
+    power: -100,
+    sightTiles: 4,
+    productionQueue: null,
+    freeUnit: null,
+  }),
+  superweapon_site: def({
+    id: 'superweapon_site',
+    name: 'Superweapon Site',
+    description: "Charges your country's superweapon.",
+    role: 'superweapon',
+    buildable: true,
+    prerequisites: ['tech_center'],
+    cost: 5000,
+    buildTimeTicks: 900,
+    hp: 2000,
+    armor: 30,
+    footprint: { w: 3, h: 3 },
+    power: -200,
+    sightTiles: 5,
+    productionQueue: null,
+    freeUnit: null,
+  }),
+} as const satisfies Record<string, StructureDefinition>;
+
+export type BaseStructureId = keyof typeof BASE_STRUCTURES;
+
+export function isBaseStructureId(id: string): id is BaseStructureId {
+  return Object.prototype.hasOwnProperty.call(BASE_STRUCTURES, id);
+}

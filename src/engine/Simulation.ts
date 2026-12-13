@@ -1,0 +1,1517 @@
+/**
+ * Deterministic lockstep RTS simulation. Pure TypeScript: no React, no DOM, no wall clock.
+ *
+ * Determinism rules (CLAUDE.md rule 3):
+ * - Randomness only from Mulberry32 seeded by config.matchSeed; its state is hashed.
+ * - All state is integers (subtile positions, tile coords, credits, ticks).
+ *   Division is always floored/truncated; sqrt only via isqrt().
+ * - Entities are processed in ascending id order. Maps are only iterated where
+ *   insertion order is deterministic.
+ * - Country behaviour is purely data driven (rule 4): the sim reads each player's
+ *   CountryTechTree and never branches on a country id.
+ *
+ * Tick order (step): apply commands -> structures (construction, production) ->
+ * units (orders, harvesting, combat, movement) -> remove dead -> power ->
+ * superweapon charge -> defeat/victory -> fog of war.
+ *
+ * MCV deploy: the protocol has no DEPLOY command. A BUILD_STRUCTURE whose
+ * structureTypeId resolves to the 'construction' role structure (construction_yard)
+ * is accepted ONLY as an MCV deploy: the player must own an idle MCV (order 'idle')
+ * standing on a tile inside the requested footprint, and the footprint must be valid.
+ * The MCV is removed and a completed construction yard is placed instantly, free of charge.
+ */
+
+import type {
+  AttackCommand,
+  BuildStructureCommand,
+  BuildUnitCommand,
+  EntityId,
+  GameCommand,
+  MatchConfig,
+  MoveCommand,
+  PlayerId,
+  TilePos,
+  UnitTypeId,
+} from '@/shared/types';
+import {
+  COUNTRY_IDS,
+  applyPct,
+  getCountryTechTree,
+  isCountryId,
+  type ResolvedStructure,
+  type ResolvedUnit,
+} from '@/config/countries';
+import { SUBTILES_PER_TILE } from '@/config/units';
+import {
+  AUTO_ACQUIRE_INTERVAL_TICKS,
+  BUILD_RADIUS_TILES,
+  CHASE_REPATH_TICKS,
+  CREDITS_PER_ORE,
+  FOG_UPDATE_INTERVAL_TICKS,
+  HARVESTER_CAPACITY,
+  HARVEST_AMOUNT,
+  HARVEST_INTERVAL_TICKS,
+  HARVEST_RETRY_TICKS,
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  MAX_BUILD_COUNT,
+  MAX_PRODUCTION_QUEUE,
+  MAX_UNITS_PER_COMMAND,
+  MAX_WAYPOINTS,
+  MCV_UNIT_ID,
+  PATH_MAX_EXPANSIONS,
+  UNLOAD_TICKS,
+} from './constants';
+import { generateMap } from './map';
+import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
+import { Pathfinder } from './pathfinding';
+import { Mulberry32 } from './prng';
+import {
+  Terrain,
+  isTerrainBuildable,
+  isTerrainPassable,
+  type Entity,
+  type HarvestState,
+  type MatchPhase,
+  type PlayerState,
+  type SimState,
+  type UnitOrder,
+} from './types';
+
+const S = SUBTILES_PER_TILE;
+const HALF = Math.floor(S / 2);
+
+const ORDER_CODES: Record<UnitOrder, number> = { idle: 0, move: 1, attack: 2, harvest: 3 };
+const HARVEST_CODES: Record<HarvestState, number> = {
+  none: 0,
+  seek: 1,
+  to_ore: 2,
+  harvesting: 3,
+  return: 4,
+  to_refinery: 5,
+  unloading: 6,
+  waiting: 7,
+};
+
+const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+
+interface MutableSimState {
+  width: number;
+  height: number;
+  tiles: Uint8Array;
+  ore: Uint16Array;
+  structureGrid: Int32Array;
+  entities: Entity[];
+  players: PlayerState[];
+  tick: number;
+  phase: MatchPhase;
+  winnerId: PlayerId | null;
+}
+
+export interface BuildableStructureInfo {
+  def: ResolvedStructure;
+  available: boolean;
+  reason?: string;
+}
+
+export interface BuildableUnitInfo {
+  def: ResolvedUnit;
+  available: boolean;
+  /** Suggested producer (own completed matching structure with the shortest queue), or null. */
+  producerId: EntityId | null;
+  reason?: string;
+}
+
+export interface ProductionQueueInfo {
+  producerId: EntityId;
+  producerTypeId: string;
+  /** Queued unit type ids; [0] is the current item. */
+  queue: readonly UnitTypeId[];
+  /** Ticks of progress on queue[0] (0 when not started). */
+  progress: number;
+  /** buildTimeTicks of queue[0] (0 when the queue is empty). */
+  total: number;
+  /** queue[0] is waiting for credits before it can start. */
+  waitingForFunds: boolean;
+}
+
+export interface ConstructionInfo {
+  structureId: EntityId;
+  typeId: string;
+  progress: number;
+  total: number;
+}
+
+export class Simulation {
+  readonly config: MatchConfig;
+  private readonly st: MutableSimState;
+  private readonly prng: Mulberry32;
+  private nextId = 1;
+  private readonly byId = new Map<EntityId, Entity>();
+  private readonly playersById = new Map<PlayerId, PlayerState>();
+  private readonly visibility = new Map<PlayerId, Uint8Array>();
+  private readonly pathfinder: Pathfinder;
+  /** Unit types delivered as freeUnit by 'refinery' role structures (data driven). */
+  private readonly harvesterTypes = new Set<string>();
+  private readonly strHashCache = new Map<string, number>();
+  // BFS scratch
+  private readonly bfsSeen: Uint32Array;
+  private bfsStamp = 0;
+  private readonly bfsQueue: Int32Array;
+
+  constructor(config: MatchConfig) {
+    this.config = config;
+    this.prng = new Mulberry32(config.matchSeed >>> 0);
+    const map = generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
+    const n = map.width * map.height;
+    this.pathfinder = new Pathfinder(map.width, map.height);
+    this.bfsSeen = new Uint32Array(n);
+    this.bfsQueue = new Int32Array(n);
+
+    this.st = {
+      width: map.width,
+      height: map.height,
+      tiles: map.tiles,
+      ore: map.ore,
+      structureGrid: new Int32Array(n),
+      entities: [],
+      players: [],
+      tick: -1,
+      phase: 'running',
+      winnerId: null,
+    };
+
+    const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const usedSpawns = new Set<number>();
+    sorted.forEach((p, index) => {
+      if (this.playersById.has(p.id)) return; // duplicate id: ignore
+      const countryId = isCountryId(p.countryId) ? p.countryId : COUNTRY_IDS[0];
+      const techTree = getCountryTechTree(countryId);
+      let spawnIdx = isInt(p.slot) && p.slot >= 0 ? p.slot % map.spawns.length : 0;
+      for (let k = 0; k < map.spawns.length && usedSpawns.has(spawnIdx); k++) spawnIdx = (spawnIdx + 1) % map.spawns.length;
+      usedSpawns.add(spawnIdx);
+      const player: PlayerState = {
+        id: p.id,
+        name: p.name,
+        slot: p.slot,
+        index,
+        countryId,
+        techTree,
+        spawn: { ...map.spawns[spawnIdx] },
+        credits: techTree.economy.startingCredits,
+        powerProduced: 0,
+        powerConsumed: 0,
+        lowPower: false,
+        defeated: false,
+        superweaponCharge: 0,
+        superweaponChargeTicks: techTree.superweapon.chargeTicks,
+        superweaponReady: false,
+        creditsHarvested: 0,
+        unitsProduced: 0,
+      };
+      this.st.players.push(player);
+      this.playersById.set(p.id, player);
+      this.visibility.set(p.id, new Uint8Array(n));
+      for (const sid of techTree.structureIds) {
+        const sd = techTree.structures[sid];
+        if (sd.role === 'refinery' && sd.freeUnit) this.harvesterTypes.add(sd.freeUnit);
+      }
+    });
+    this.st.players.forEach((pl, i) => (pl.index = i));
+
+    // Pre-placed construction yard + starting units.
+    for (const player of this.st.players) {
+      const yardDef = this.constructionDef(player);
+      if (!yardDef) continue;
+      const ax = clampInt(player.spawn.x - Math.floor(yardDef.footprint.w / 2), 0, this.st.width - yardDef.footprint.w);
+      const ay = clampInt(player.spawn.y - Math.floor(yardDef.footprint.h / 2), 0, this.st.height - yardDef.footprint.h);
+      const yard = this.placeStructure(player, yardDef, ax, ay, true);
+      for (const su of player.techTree.startingUnits) {
+        const ud = hasOwn(player.techTree.units, su.unitTypeId) ? player.techTree.units[su.unitTypeId] : null;
+        if (!ud) continue;
+        for (let k = 0; k < su.count; k++) this.spawnUnitNear(player, ud, yard);
+      }
+    }
+    this.updatePower();
+    this.updateFog();
+  }
+
+  // =========================================================================
+  // Public API
+  // =========================================================================
+
+  /** Last simulated tick, -1 before the first step. */
+  get tick(): number {
+    return this.st.tick;
+  }
+
+  /** Read-only view for rendering / HUD. Never mutate. */
+  get state(): SimState {
+    return this.st;
+  }
+
+  /** Simulate tick (this.tick + 1) with the given commands (already in canonical order). */
+  step(commands: readonly GameCommand[]): void {
+    const st = this.st;
+    st.tick++;
+    if (st.phase === 'running' && Array.isArray(commands)) {
+      for (const cmd of commands) {
+        try {
+          this.applyCommand(cmd);
+        } catch {
+          // Never throw on bad input. Validation happens before mutation, so this is a safety net.
+        }
+      }
+    }
+    this.updateStructures();
+    this.updateUnits();
+    this.removeDead();
+    this.updatePower();
+    this.updateSuperweapons();
+    this.updateVictory();
+    if (st.tick % FOG_UPDATE_INTERVAL_TICKS === 0) this.updateFog();
+  }
+
+  /** uint32 hash of the full simulation state. */
+  checksum(): number {
+    const st = this.st;
+    let h = HASH_SEED;
+    h = hashInt(h, st.tick);
+    h = hashInt(h, this.prng.state);
+    h = hashInt(h, this.nextId);
+    h = hashInt(h, st.phase === 'running' ? 0 : 1);
+    h = hashInt(h, st.winnerId === null ? -1 : (this.playersById.get(st.winnerId)?.index ?? -2));
+    for (const p of st.players) {
+      h = hashInt(h, p.credits);
+      h = hashInt(h, p.powerProduced);
+      h = hashInt(h, p.powerConsumed);
+      h = hashInt(h, p.defeated ? 1 : 0);
+      h = hashInt(h, p.superweaponCharge);
+      h = hashInt(h, p.creditsHarvested);
+      h = hashInt(h, p.unitsProduced);
+    }
+    h = hashInt(h, st.entities.length);
+    for (const e of st.entities) {
+      h = hashInt(h, e.id);
+      h = hashInt(h, e.kind === 'unit' ? 0 : 1);
+      h = hashInt(h, this.strHash(e.typeId));
+      h = hashInt(h, this.playersById.get(e.ownerId)?.index ?? -1);
+      h = hashInt(h, e.x);
+      h = hashInt(h, e.y);
+      h = hashInt(h, e.hp);
+      h = hashInt(h, e.complete ? 1 : 0);
+      h = hashInt(h, e.constructionProgress);
+      h = hashInt(h, e.productionQueue.length);
+      for (const q of e.productionQueue) h = hashInt(h, this.strHash(q));
+      h = hashInt(h, e.productionProgress);
+      h = hashInt(h, e.productionActive ? 1 : 0);
+      h = hashInt(h, ORDER_CODES[e.order]);
+      h = hashInt(h, e.targetId ?? -1);
+      h = hashInt(h, e.autoTarget ? 1 : 0);
+      h = hashInt(h, e.cooldown);
+      h = hashInt(h, e.cargo);
+      h = hashInt(h, HARVEST_CODES[e.harvestState]);
+      h = hashInt(h, e.harvestTimer);
+      h = hashInt(h, e.path.length);
+      for (const ti of e.path) h = hashInt(h, ti);
+      h = hashInt(h, e.pathIndex);
+      h = hashInt(h, e.pathGoal);
+      h = hashInt(h, e.waypoints.length);
+      for (const w of e.waypoints) h = hashInt(hashInt(h, w.x), w.y);
+      if (e.moveTarget) h = hashInt(hashInt(hashInt(h, 1), e.moveTarget.x), e.moveTarget.y);
+      else h = hashInt(h, -1);
+      h = hashInt(h, e.lastRepathTick);
+      h = hashInt(h, e.resumeHarvest ? 1 : 0);
+      h = hashInt(h, e.cargoCapacity);
+      h = hashInt(h, e.facing);
+    }
+    const ore = st.ore;
+    for (let i = 0; i < ore.length; i++) if (ore[i] !== 0) h = hashInt(hashInt(h, i), ore[i]);
+    return finalizeHash(h);
+  }
+
+  /** width*height: 0 = unexplored, 1 = explored (fogged), 2 = visible. Unknown player: all zeros. */
+  getVisibility(playerId: PlayerId): Uint8Array {
+    return this.visibility.get(playerId) ?? new Uint8Array(this.st.width * this.st.height);
+  }
+
+  /** Throws for an unknown player id; use findPlayer() when unsure (e.g. spectators). */
+  getPlayer(playerId: PlayerId): PlayerState {
+    const p = this.playersById.get(playerId);
+    if (!p) throw new Error(`Unknown player ${playerId}`);
+    return p;
+  }
+
+  findPlayer(playerId: PlayerId): PlayerState | undefined {
+    return this.playersById.get(playerId);
+  }
+
+  getEntity(id: EntityId): Entity | undefined {
+    return this.byId.get(id);
+  }
+
+  /** Resolved unit stats for a unit entity (owner's tech tree). */
+  getUnitDef(e: Entity): ResolvedUnit | undefined {
+    const p = this.playersById.get(e.ownerId);
+    if (!p || e.kind !== 'unit' || !hasOwn(p.techTree.units, e.typeId)) return undefined;
+    return p.techTree.units[e.typeId];
+  }
+
+  /** Resolved structure stats for a structure entity (owner's tech tree). */
+  getStructureDef(e: Entity): ResolvedStructure | undefined {
+    const p = this.playersById.get(e.ownerId);
+    if (!p || e.kind !== 'structure' || !hasOwn(p.techTree.structures, e.typeId)) return undefined;
+    return p.techTree.structures[e.typeId];
+  }
+
+  /** Buildable structures (structureIds order) with availability for the build menu. */
+  getBuildableStructures(playerId: PlayerId): BuildableStructureInfo[] {
+    const p = this.playersById.get(playerId);
+    if (!p) return [];
+    const out: BuildableStructureInfo[] = [];
+    const hasYard = this.hasCompletedRole(p, 'construction');
+    for (const sid of p.techTree.structureIds) {
+      const def = p.techTree.structures[sid];
+      if (!def.buildable) continue;
+      let reason: string | undefined;
+      if (p.defeated) reason = 'Defeated';
+      else if (!hasYard) reason = 'Requires Construction Yard';
+      else {
+        const missing = this.missingPrereqs(p, def.prerequisites);
+        if (missing.length) reason = `Requires ${missing.map((m) => this.structureName(p, m)).join(', ')}`;
+        else if (p.credits < def.cost) reason = 'Insufficient funds';
+      }
+      out.push(reason ? { def, available: false, reason } : { def, available: true });
+    }
+    return out;
+  }
+
+  /** Units in the player's tech tree (unitIds order) with availability and a suggested producer. */
+  getBuildableUnits(playerId: PlayerId): BuildableUnitInfo[] {
+    const p = this.playersById.get(playerId);
+    if (!p) return [];
+    const out: BuildableUnitInfo[] = [];
+    for (const uid of p.techTree.unitIds) {
+      const def = p.techTree.units[uid];
+      const producer = this.pickProducer(p, def.producedBy);
+      const producerId = producer ? producer.id : null;
+      let reason: string | undefined;
+      const missing = this.missingPrereqs(p, def.prerequisites);
+      if (p.defeated) reason = 'Defeated';
+      else if (missing.length) reason = `Requires ${missing.map((m) => this.structureName(p, m)).join(', ')}`;
+      else if (!producer) reason = `Requires ${this.structureName(p, def.producedBy)}`;
+      else if (producer.productionQueue.length >= MAX_PRODUCTION_QUEUE) reason = 'Queue full';
+      else if (p.credits < def.cost) reason = 'Insufficient funds';
+      out.push(reason ? { def, available: false, producerId, reason } : { def, available: true, producerId });
+    }
+    return out;
+  }
+
+  /**
+   * Full placement check (prereqs, credits, terrain, overlap, build radius / MCV deploy).
+   * `unitBlocks` (UI only, e.g. fog-aware ghosts) decides which non-own ground units count as
+   * blockers; omitted = all of them, exactly as the simulation checks BUILD_STRUCTURE.
+   */
+  canPlaceStructure(
+    playerId: PlayerId,
+    structureTypeId: string,
+    pos: TilePos,
+    unitBlocks?: (unit: Readonly<Entity>) => boolean,
+  ): boolean {
+    const p = this.playersById.get(playerId);
+    if (!p || p.defeated || this.st.phase !== 'running') return false;
+    if (typeof structureTypeId !== 'string' || !hasOwn(p.techTree.structures, structureTypeId)) return false;
+    if (!pos || !isInt(pos.x) || !isInt(pos.y)) return false;
+    const def = p.techTree.structures[structureTypeId];
+    if (def.role === 'construction') return this.findDeployableMcv(p, def, pos.x, pos.y, unitBlocks) !== null;
+    return this.placementError(p, def, pos.x, pos.y, unitBlocks) === null;
+  }
+
+  /** Per-producer unit queues for the HUD (producers in id order). */
+  getProductionQueues(playerId: PlayerId): ProductionQueueInfo[] {
+    const p = this.playersById.get(playerId);
+    if (!p) return [];
+    const out: ProductionQueueInfo[] = [];
+    for (const e of this.st.entities) {
+      if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0) continue;
+      const def = p.techTree.structures[e.typeId];
+      if (!def || !def.productionQueue) continue;
+      const head = e.productionQueue.length ? p.techTree.units[e.productionQueue[0]] : undefined;
+      out.push({
+        producerId: e.id,
+        producerTypeId: e.typeId,
+        queue: e.productionQueue,
+        progress: e.productionActive ? e.productionProgress : 0,
+        total: head ? head.buildTimeTicks : 0,
+        waitingForFunds: !!head && !e.productionActive && p.credits < head.cost,
+      });
+    }
+    return out;
+  }
+
+  /** Own structures still under construction (for HUD progress). */
+  getConstructionInfo(playerId: PlayerId): ConstructionInfo[] {
+    const out: ConstructionInfo[] = [];
+    for (const e of this.st.entities) {
+      if (e.kind === 'structure' && e.ownerId === playerId && !e.complete && e.hp > 0) {
+        out.push({ structureId: e.id, typeId: e.typeId, progress: e.constructionProgress, total: e.buildTimeTicks });
+      }
+    }
+    return out;
+  }
+
+  // =========================================================================
+  // Commands
+  // =========================================================================
+
+  private applyCommand(cmd: GameCommand): void {
+    if (!cmd || typeof cmd !== 'object') return;
+    const pid = (cmd as { playerId?: unknown }).playerId;
+    if (typeof pid !== 'string') return;
+    const player = this.playersById.get(pid);
+    if (!player || player.defeated) return;
+    switch ((cmd as { type?: unknown }).type) {
+      case 'MOVE':
+        this.cmdMove(player, cmd as MoveCommand);
+        return;
+      case 'ATTACK':
+        this.cmdAttack(player, cmd as AttackCommand);
+        return;
+      case 'BUILD_UNIT':
+        this.cmdBuildUnit(player, cmd as BuildUnitCommand);
+        return;
+      case 'BUILD_STRUCTURE':
+        this.cmdBuildStructure(player, cmd as BuildStructureCommand);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private ownUnits(player: PlayerState, ids: unknown): Entity[] {
+    if (!Array.isArray(ids)) return [];
+    const uniq: number[] = [];
+    const seen = new Set<number>();
+    for (const v of ids) {
+      if (!isInt(v) || seen.has(v)) continue;
+      seen.add(v);
+      uniq.push(v);
+      if (uniq.length >= MAX_UNITS_PER_COMMAND) break;
+    }
+    uniq.sort((a, b) => a - b);
+    const out: Entity[] = [];
+    for (const id of uniq) {
+      const e = this.byId.get(id);
+      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0) out.push(e);
+    }
+    return out;
+  }
+
+  private validTile(pos: unknown): pos is TilePos {
+    if (!pos || typeof pos !== 'object') return false;
+    const { x, y } = pos as { x?: unknown; y?: unknown };
+    return isInt(x) && isInt(y) && x >= 0 && y >= 0 && x < this.st.width && y < this.st.height;
+  }
+
+  private cmdMove(player: PlayerState, cmd: MoveCommand): void {
+    if (!this.validTile(cmd.target)) return;
+    const units = this.ownUnits(player, cmd.unitIds);
+    if (!units.length) return;
+    const target = { x: cmd.target.x, y: cmd.target.y };
+    const groundCount = units.filter((u) => u.layer !== 'air').length;
+    const groundSlots = this.formationTiles(target, groundCount, true);
+    const airSlots = this.formationTiles(target, units.length - groundCount, false);
+    let gi = 0;
+    let ai = 0;
+    for (const u of units) {
+      const dest = u.layer === 'air' ? airSlots[ai++] : groundSlots[gi++];
+      if (cmd.queue === true && u.order === 'move') {
+        if (u.waypoints.length < MAX_WAYPOINTS) u.waypoints.push(dest);
+        continue;
+      }
+      u.waypoints = [];
+      u.targetId = null;
+      u.autoTarget = false;
+      u.order = 'move';
+      u.resumeHarvest = this.harvesterTypes.has(u.typeId);
+      this.setPath(u, dest);
+    }
+  }
+
+  private cmdAttack(player: PlayerState, cmd: AttackCommand): void {
+    if (!isInt(cmd.targetId)) return;
+    const target = this.byId.get(cmd.targetId);
+    if (!target || target.hp <= 0 || target.ownerId === player.id) return;
+    for (const u of this.ownUnits(player, cmd.unitIds)) {
+      const def = this.getUnitDef(u);
+      if (!def || !def.weapon || !def.weapon.targets.includes(target.layer)) continue;
+      u.order = 'attack';
+      u.targetId = target.id;
+      u.autoTarget = false;
+      u.waypoints = [];
+      u.resumeHarvest = false;
+      this.clearPath(u);
+    }
+  }
+
+  private cmdBuildUnit(player: PlayerState, cmd: BuildUnitCommand): void {
+    if (!isInt(cmd.producerId) || typeof cmd.unitTypeId !== 'string') return;
+    const count = cmd.count === undefined ? 1 : cmd.count;
+    if (!isInt(count) || count < 1 || count > MAX_BUILD_COUNT) return;
+    const producer = this.byId.get(cmd.producerId);
+    if (!producer || producer.kind !== 'structure' || producer.ownerId !== player.id || producer.hp <= 0 || !producer.complete) return;
+    const sdef = player.techTree.structures[producer.typeId];
+    if (!hasOwn(player.techTree.units, cmd.unitTypeId)) return;
+    const udef = player.techTree.units[cmd.unitTypeId];
+    if (!sdef || !sdef.productionQueue || sdef.productionQueue !== udef.producedBy) return;
+    if (this.missingPrereqs(player, udef.prerequisites).length) return;
+    const room = MAX_PRODUCTION_QUEUE - producer.productionQueue.length;
+    for (let k = 0; k < count && k < room; k++) producer.productionQueue.push(udef.id);
+  }
+
+  private cmdBuildStructure(player: PlayerState, cmd: BuildStructureCommand): void {
+    if (typeof cmd.structureTypeId !== 'string' || !this.validTile(cmd.position)) return;
+    if (!hasOwn(player.techTree.structures, cmd.structureTypeId)) return;
+    const def = player.techTree.structures[cmd.structureTypeId];
+    const { x, y } = cmd.position;
+    if (def.role === 'construction') {
+      // MCV deploy (see file header).
+      const mcv = this.findDeployableMcv(player, def, x, y);
+      if (!mcv) return;
+      mcv.hp = 0; // removed at end of tick; ignored by every system meanwhile
+      this.placeStructure(player, def, x, y, true);
+      return;
+    }
+    if (this.placementError(player, def, x, y) !== null) return;
+    player.credits -= def.cost;
+    this.placeStructure(player, def, x, y, def.buildTimeTicks <= 0);
+  }
+
+  // =========================================================================
+  // Placement
+  // =========================================================================
+
+  private constructionDef(p: PlayerState): ResolvedStructure | undefined {
+    for (const sid of p.techTree.structureIds) {
+      if (p.techTree.structures[sid].role === 'construction') return p.techTree.structures[sid];
+    }
+    return undefined;
+  }
+
+  private hasCompletedRole(p: PlayerState, role: ResolvedStructure['role']): boolean {
+    for (const e of this.st.entities) {
+      if (e.kind === 'structure' && e.ownerId === p.id && e.complete && e.hp > 0 && p.techTree.structures[e.typeId]?.role === role) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private missingPrereqs(p: PlayerState, prereqs: readonly string[]): string[] {
+    const missing: string[] = [];
+    for (const req of prereqs) {
+      let ok = false;
+      for (const e of this.st.entities) {
+        if (e.kind === 'structure' && e.ownerId === p.id && e.complete && e.hp > 0 && e.typeId === req) {
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) missing.push(req);
+    }
+    return missing;
+  }
+
+  /** Own completed structure with the matching productionQueue and the shortest queue (ties: lowest id). */
+  private pickProducer(p: PlayerState, queue: string): Entity | null {
+    let best: Entity | null = null;
+    for (const e of this.st.entities) {
+      if (e.kind !== 'structure' || e.ownerId !== p.id || !e.complete || e.hp <= 0) continue;
+      if (p.techTree.structures[e.typeId]?.productionQueue !== queue) continue;
+      if (!best || e.productionQueue.length < best.productionQueue.length) best = e;
+    }
+    return best;
+  }
+
+  private structureName(p: PlayerState, id: string): string {
+    return hasOwn(p.techTree.structures, id) ? p.techTree.structures[id].name : id;
+  }
+
+  /** Terrain + overlap check. Own units on the footprint are allowed (they get pushed out). */
+  private footprintError(
+    p: PlayerState,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    ignoreId: EntityId,
+    unitBlocks?: (unit: Readonly<Entity>) => boolean,
+  ): string | null {
+    const st = this.st;
+    if (x < 0 || y < 0 || x + w > st.width || y + h > st.height) return 'Out of bounds';
+    for (let ty = y; ty < y + h; ty++) {
+      for (let tx = x; tx < x + w; tx++) {
+        const i = ty * st.width + tx;
+        if (!isTerrainBuildable(st.tiles[i])) return 'Blocked terrain';
+        if (st.structureGrid[i] !== 0) return 'Overlaps a structure';
+      }
+    }
+    for (const e of st.entities) {
+      if (e.kind !== 'unit' || e.hp <= 0 || e.id === ignoreId || e.layer === 'air' || e.ownerId === p.id) continue;
+      if (unitBlocks && !unitBlocks(e)) continue;
+      const tx = Math.floor(e.x / S);
+      const ty = Math.floor(e.y / S);
+      if (tx >= x && tx < x + w && ty >= y && ty < y + h) return 'Blocked by units';
+    }
+    return null;
+  }
+
+  private placementError(
+    p: PlayerState,
+    def: ResolvedStructure,
+    x: number,
+    y: number,
+    unitBlocks?: (unit: Readonly<Entity>) => boolean,
+  ): string | null {
+    if (!def.buildable) return 'Not buildable';
+    if (!this.hasCompletedRole(p, 'construction')) return 'Requires Construction Yard';
+    if (this.missingPrereqs(p, def.prerequisites).length) return 'Missing prerequisites';
+    if (p.credits < def.cost) return 'Insufficient funds';
+    const w = def.footprint.w;
+    const h = def.footprint.h;
+    const fe = this.footprintError(p, x, y, w, h, -1, unitBlocks);
+    if (fe) return fe;
+    // Build radius: gap between footprints <= BUILD_RADIUS_TILES for some own COMPLETED structure
+    // (foundations under construction are not anchors, so a base cannot creep tick by tick).
+    for (const e of this.st.entities) {
+      if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete) continue;
+      const ex = Math.floor(e.x / S);
+      const ey = Math.floor(e.y / S);
+      const gx = Math.max(0, ex - (x + w - 1), x - (ex + e.tileW - 1));
+      const gy = Math.max(0, ey - (y + h - 1), y - (ey + e.tileH - 1));
+      if (Math.max(gx, gy) <= BUILD_RADIUS_TILES) return null;
+    }
+    return 'Too far from base';
+  }
+
+  private findDeployableMcv(
+    p: PlayerState,
+    def: ResolvedStructure,
+    x: number,
+    y: number,
+    unitBlocks?: (unit: Readonly<Entity>) => boolean,
+  ): Entity | null {
+    const w = def.footprint.w;
+    const h = def.footprint.h;
+    let mcv: Entity | null = null;
+    for (const e of this.st.entities) {
+      if (e.kind !== 'unit' || e.ownerId !== p.id || e.hp <= 0 || e.typeId !== MCV_UNIT_ID || e.order !== 'idle') continue;
+      const tx = Math.floor(e.x / S);
+      const ty = Math.floor(e.y / S);
+      if (tx >= x && tx < x + w && ty >= y && ty < y + h) {
+        mcv = e;
+        break;
+      }
+    }
+    if (!mcv) return null;
+    return this.footprintError(p, x, y, w, h, mcv.id, unitBlocks) === null ? mcv : null;
+  }
+
+  // =========================================================================
+  // Entity creation / removal
+  // =========================================================================
+
+  private baseEntity(owner: PlayerState, kind: Entity['kind'], typeId: string): Entity {
+    return {
+      id: this.nextId++,
+      kind,
+      typeId,
+      ownerId: owner.id,
+      x: 0,
+      y: 0,
+      prevX: 0,
+      prevY: 0,
+      tileW: 1,
+      tileH: 1,
+      hp: 1,
+      maxHp: 1,
+      armor: 0,
+      sightTiles: 1,
+      layer: 'ground',
+      complete: true,
+      constructionProgress: 0,
+      buildTimeTicks: 0,
+      productionQueue: [],
+      productionProgress: 0,
+      productionActive: false,
+      category: null,
+      order: 'idle',
+      targetId: null,
+      autoTarget: false,
+      moveTarget: null,
+      waypoints: [],
+      path: [],
+      pathIndex: 0,
+      pathGoal: -1,
+      lastRepathTick: -1,
+      cooldown: 0,
+      lastFireTick: -1,
+      lastFireTargetId: null,
+      facing: 2,
+      cargo: 0,
+      cargoCapacity: 0,
+      harvestState: 'none',
+      harvestTimer: 0,
+      resumeHarvest: false,
+    };
+  }
+
+  private addEntity(e: Entity): Entity {
+    this.st.entities.push(e); // ids are monotonically increasing -> stays sorted
+    this.byId.set(e.id, e);
+    return e;
+  }
+
+  private placeStructure(p: PlayerState, def: ResolvedStructure, x: number, y: number, complete: boolean): Entity {
+    const e = this.baseEntity(p, 'structure', def.id);
+    e.x = e.prevX = x * S;
+    e.y = e.prevY = y * S;
+    e.tileW = def.footprint.w;
+    e.tileH = def.footprint.h;
+    e.hp = e.maxHp = def.hp;
+    e.armor = def.armor;
+    e.sightTiles = def.sightTiles;
+    e.buildTimeTicks = def.buildTimeTicks;
+    e.complete = complete;
+    e.constructionProgress = complete ? def.buildTimeTicks : 0;
+    this.addEntity(e);
+    const W = this.st.width;
+    for (let ty = y; ty < y + e.tileH; ty++) for (let tx = x; tx < x + e.tileW; tx++) this.st.structureGrid[ty * W + tx] = e.id;
+    // Push own ground units off the footprint.
+    for (const u of this.st.entities) {
+      if (u.kind !== 'unit' || u.hp <= 0 || u.layer === 'air' || u.ownerId !== p.id) continue;
+      const tx = Math.floor(u.x / S);
+      const ty = Math.floor(u.y / S);
+      if (tx < x || tx >= x + e.tileW || ty < y || ty >= y + e.tileH) continue;
+      const free = this.findFreeTileAround(x, y, e.tileW, e.tileH, true);
+      if (!free) continue;
+      if (u.order === 'harvest') {
+        // keep automation; it will re-seek after this detour
+        u.order = 'move';
+        u.resumeHarvest = true;
+      } else if (u.order !== 'move') {
+        u.order = 'move';
+        u.targetId = null;
+        u.autoTarget = false;
+      }
+      this.setPath(u, free);
+    }
+    if (complete) this.onStructureComplete(p, e);
+    return e;
+  }
+
+  private onStructureComplete(p: PlayerState, e: Entity): void {
+    const def = p.techTree.structures[e.typeId];
+    if (def && def.freeUnit && hasOwn(p.techTree.units, def.freeUnit)) {
+      this.spawnUnitNear(p, p.techTree.units[def.freeUnit], e);
+    }
+  }
+
+  private spawnUnitNear(p: PlayerState, def: ResolvedUnit, near: Entity): Entity {
+    const air = def.category === 'aircraft';
+    const ntx = Math.floor(near.x / S);
+    const nty = Math.floor(near.y / S);
+    const tile = this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, !air) ?? {
+      x: clampInt(ntx + near.tileW, 0, this.st.width - 1),
+      y: clampInt(nty + near.tileH, 0, this.st.height - 1),
+    };
+    const e = this.baseEntity(p, 'unit', def.id);
+    e.x = e.prevX = tile.x * S + HALF;
+    e.y = e.prevY = tile.y * S + HALF;
+    e.hp = e.maxHp = def.hp;
+    e.armor = def.armor;
+    e.sightTiles = def.sightTiles;
+    e.layer = def.armorClass === 'air' || air ? 'air' : 'ground';
+    e.category = def.category;
+    if (this.harvesterTypes.has(def.id)) {
+      e.order = 'harvest';
+      e.harvestState = 'seek';
+      e.cargoCapacity = HARVESTER_CAPACITY;
+    }
+    return this.addEntity(e);
+  }
+
+  /**
+   * Nearest tile around a rectangle (Chebyshev rings, scan order y then x) that is valid
+   * (ground: passable & no structure; air: in bounds & no structure) and preferably not
+   * occupied by another unit.
+   */
+  private findFreeTileAround(rx: number, ry: number, rw: number, rh: number, ground: boolean): TilePos | null {
+    const st = this.st;
+    const occupied = new Set<number>();
+    for (const e of st.entities) {
+      if (e.kind === 'unit' && e.hp > 0) occupied.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
+    }
+    let fallback: TilePos | null = null;
+    for (let d = 1; d <= 12; d++) {
+      for (let y = ry - d; y <= ry + rh - 1 + d; y++) {
+        if (y < 0 || y >= st.height) continue;
+        for (let x = rx - d; x <= rx + rw - 1 + d; x++) {
+          if (x < 0 || x >= st.width) continue;
+          const onRing = y === ry - d || y === ry + rh - 1 + d || x === rx - d || x === rx + rw - 1 + d;
+          if (!onRing) continue;
+          const i = y * st.width + x;
+          if (st.structureGrid[i] !== 0) continue;
+          if (ground && !isTerrainPassable(st.tiles[i])) continue;
+          if (!occupied.has(i)) return { x, y };
+          if (!fallback) fallback = { x, y };
+        }
+      }
+    }
+    return fallback;
+  }
+
+  private removeDead(): void {
+    const st = this.st;
+    const list = st.entities;
+    let w = 0;
+    for (let r = 0; r < list.length; r++) {
+      const e = list[r];
+      if (e.hp > 0) {
+        list[w++] = e;
+        continue;
+      }
+      this.byId.delete(e.id);
+      if (e.kind === 'structure') {
+        // Refund the already-paid head of a production queue; queued (unpaid) items are dropped.
+        if (e.productionActive && e.productionQueue.length) {
+          const owner = this.playersById.get(e.ownerId);
+          const paid = owner && hasOwn(owner.techTree.units, e.productionQueue[0]) ? owner.techTree.units[e.productionQueue[0]] : undefined;
+          if (owner && paid) owner.credits += paid.cost;
+        }
+        e.productionQueue = [];
+        e.productionActive = false;
+        const x0 = Math.floor(e.x / S);
+        const y0 = Math.floor(e.y / S);
+        for (let ty = y0; ty < y0 + e.tileH; ty++) {
+          for (let tx = x0; tx < x0 + e.tileW; tx++) {
+            const i = ty * st.width + tx;
+            if (st.structureGrid[i] === e.id) st.structureGrid[i] = 0;
+          }
+        }
+      }
+    }
+    list.length = w;
+  }
+
+  // =========================================================================
+  // Structures: construction + production
+  // =========================================================================
+
+  private canProgress(p: PlayerState): boolean {
+    // Low power: progress only on even ticks (half speed, deterministic).
+    return !p.lowPower || this.st.tick % 2 === 0;
+  }
+
+  private updateStructures(): void {
+    const list = this.st.entities;
+    const n = list.length; // units spawned this phase act from next tick... they are appended after n
+    for (let i = 0; i < n; i++) {
+      const e = list[i];
+      if (e.kind !== 'structure' || e.hp <= 0) continue;
+      const p = this.playersById.get(e.ownerId);
+      if (!p || p.defeated) continue;
+      if (!e.complete) {
+        if (this.canProgress(p)) e.constructionProgress++;
+        if (e.constructionProgress >= e.buildTimeTicks) {
+          e.constructionProgress = e.buildTimeTicks;
+          e.complete = true;
+          this.onStructureComplete(p, e);
+        }
+        continue;
+      }
+      if (e.productionQueue.length === 0) continue;
+      const udef = hasOwn(p.techTree.units, e.productionQueue[0]) ? p.techTree.units[e.productionQueue[0]] : undefined;
+      if (!udef) {
+        e.productionQueue.shift();
+        continue;
+      }
+      if (this.missingPrereqs(p, udef.prerequisites).length) {
+        // A prerequisite was lost after queueing: drop the item and refund it if already paid.
+        if (e.productionActive) p.credits += udef.cost;
+        e.productionQueue.shift();
+        e.productionActive = false;
+        e.productionProgress = 0;
+        continue;
+      }
+      if (!e.productionActive) {
+        if (p.credits < udef.cost) continue; // wait for funds
+        p.credits -= udef.cost;
+        e.productionActive = true;
+        e.productionProgress = 0;
+      }
+      if (this.canProgress(p)) e.productionProgress++;
+      if (e.productionProgress >= udef.buildTimeTicks) {
+        this.spawnUnitNear(p, udef, e);
+        p.unitsProduced++;
+        e.productionQueue.shift();
+        e.productionActive = false;
+        e.productionProgress = 0;
+      }
+    }
+  }
+
+  // =========================================================================
+  // Units
+  // =========================================================================
+
+  private readonly passable = (i: number): boolean =>
+    isTerrainPassable(this.st.tiles[i]) && this.st.structureGrid[i] === 0;
+
+  private clearPath(e: Entity): void {
+    e.path = [];
+    e.pathIndex = 0;
+    e.pathGoal = -1;
+    e.moveTarget = null;
+  }
+
+  private setPath(e: Entity, dest: TilePos): void {
+    const W = this.st.width;
+    const goal = dest.y * W + dest.x;
+    const start = Math.floor(e.y / S) * W + Math.floor(e.x / S);
+    e.moveTarget = { x: dest.x, y: dest.y };
+    e.pathGoal = goal;
+    e.pathIndex = 0;
+    e.lastRepathTick = this.st.tick;
+    if (e.layer === 'air') {
+      e.path = start === goal ? [] : [goal];
+      // still walk to the exact tile centre if we're already on it
+      if (start === goal && (e.x !== dest.x * S + HALF || e.y !== dest.y * S + HALF)) e.path = [goal];
+      return;
+    }
+    e.path = this.pathfinder.findPath(start, goal, this.passable, PATH_MAX_EXPANSIONS);
+    if (e.path.length === 0 && (e.x !== dest.x * S + HALF || e.y !== dest.y * S + HALF) && start === goal) e.path = [goal];
+  }
+
+  /** Advance along the path. Returns true when the path is exhausted. */
+  private moveAlongPath(e: Entity, speed: number): boolean {
+    const W = this.st.width;
+    if (e.pathIndex >= e.path.length) return true;
+    let ti = e.path[e.pathIndex];
+    if (e.layer !== 'air' && !this.passable(ti) && ti !== Math.floor(e.y / S) * W + Math.floor(e.x / S)) {
+      // Path blocked by a new structure: repath to the destination.
+      if (e.moveTarget) this.setPath(e, e.moveTarget);
+      else this.clearPath(e);
+      if (e.pathIndex >= e.path.length) return true;
+      ti = e.path[e.pathIndex];
+    }
+    const gx = (ti % W) * S + HALF;
+    const gy = Math.floor(ti / W) * S + HALF;
+    const dx = gx - e.x;
+    const dy = gy - e.y;
+    const dist = isqrt(dx * dx + dy * dy);
+    if (dist <= speed) {
+      e.x = gx;
+      e.y = gy;
+      e.pathIndex++;
+    } else {
+      e.x += Math.trunc((dx * speed) / dist);
+      e.y += Math.trunc((dy * speed) / dist);
+    }
+    if (dx !== 0 || dy !== 0) e.facing = facingOf(dx, dy);
+    return e.pathIndex >= e.path.length;
+  }
+
+  private updateUnits(): void {
+    const list = this.st.entities;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.kind !== 'unit') continue;
+      e.prevX = e.x;
+      e.prevY = e.y;
+      if (e.hp <= 0) continue;
+      const def = this.getUnitDef(e);
+      if (!def) continue;
+      if (e.cooldown > 0) e.cooldown--;
+      switch (e.order) {
+        case 'move':
+          this.tickMove(e, def);
+          break;
+        case 'attack':
+          this.tickAttack(e, def);
+          break;
+        case 'harvest':
+          this.tickHarvest(e, def);
+          break;
+        default:
+          this.tickIdle(e, def);
+      }
+    }
+  }
+
+  private tickMove(e: Entity, def: ResolvedUnit): void {
+    if (!this.moveAlongPath(e, def.speed)) return;
+    const next = e.waypoints.shift();
+    if (next) {
+      this.setPath(e, next);
+      return;
+    }
+    this.clearPath(e);
+    if (e.resumeHarvest) {
+      e.resumeHarvest = false;
+      e.order = 'harvest';
+      e.harvestState = e.cargo >= e.cargoCapacity ? 'return' : 'seek';
+    } else {
+      e.order = 'idle';
+    }
+  }
+
+  private tickIdle(e: Entity, def: ResolvedUnit): void {
+    if (!def.weapon || (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS !== 0) return;
+    const range = Math.max(def.sightTiles, def.weapon.rangeTiles) * S;
+    let best: Entity | null = null;
+    let bestD = 0;
+    for (const t of this.st.entities) {
+      if (t.hp <= 0 || t.ownerId === e.ownerId || !def.weapon.targets.includes(t.layer)) continue;
+      const d = this.distSq(e, t);
+      if (d > range * range) continue;
+      if (!best || d < bestD) {
+        best = t;
+        bestD = d;
+      }
+    }
+    if (best) {
+      e.order = 'attack';
+      e.targetId = best.id;
+      e.autoTarget = true;
+      this.tickAttack(e, def);
+    }
+  }
+
+  private tickAttack(e: Entity, def: ResolvedUnit): void {
+    const w = def.weapon;
+    const t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
+    const drop = () => {
+      e.order = 'idle';
+      e.targetId = null;
+      e.autoTarget = false;
+      this.clearPath(e);
+    };
+    if (!w || !t || t.hp <= 0 || t.ownerId === e.ownerId || !w.targets.includes(t.layer)) {
+      drop();
+      return;
+    }
+    const d = this.distSq(e, t);
+    if (e.autoTarget) {
+      const leash = (Math.max(def.sightTiles, w.rangeTiles) + 2) * S;
+      if (d > leash * leash) {
+        drop();
+        return;
+      }
+    }
+    const r = w.rangeTiles * S + HALF;
+    if (d <= r * r) {
+      if (e.path.length) this.clearPath(e);
+      const c = this.centerOf(t);
+      if (c.x !== e.x || c.y !== e.y) e.facing = facingOf(c.x - e.x, c.y - e.y);
+      if (e.cooldown === 0) this.fire(e, t, w);
+      return;
+    }
+    // Chase.
+    const W = this.st.width;
+    const c = this.centerOf(t);
+    const tTile = Math.floor(c.y / S) * W + Math.floor(c.x / S);
+    const exhausted = e.pathIndex >= e.path.length;
+    if (exhausted || (tTile !== e.pathGoal && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS)) {
+      this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    }
+    this.moveAlongPath(e, def.speed);
+  }
+
+  private fire(e: Entity, t: Entity, w: NonNullable<ResolvedUnit['weapon']>): void {
+    e.cooldown = w.cooldownTicks;
+    e.lastFireTick = this.st.tick;
+    e.lastFireTargetId = t.id;
+    this.damage(t, w.damage);
+    if (w.splashTiles > 0) {
+      const c = this.centerOf(t);
+      const rr = w.splashTiles * S;
+      for (const o of this.st.entities) {
+        if (o === t || o.hp <= 0 || o.ownerId === e.ownerId || o.layer !== t.layer) continue;
+        const oc = this.closestPoint(o, c.x, c.y);
+        const dx = oc.x - c.x;
+        const dy = oc.y - c.y;
+        if (dx * dx + dy * dy <= rr * rr) this.damage(o, w.damage);
+      }
+    }
+  }
+
+  private damage(t: Entity, dmg: number): void {
+    if (dmg <= 0) return;
+    t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
+  }
+
+  private centerOf(t: Entity): { x: number; y: number } {
+    if (t.kind === 'structure') return { x: t.x + Math.floor((t.tileW * S) / 2), y: t.y + Math.floor((t.tileH * S) / 2) };
+    return { x: t.x, y: t.y };
+  }
+
+  /** Closest point of t (structure footprint rect or unit centre) to (px, py). */
+  private closestPoint(t: Entity, px: number, py: number): { x: number; y: number } {
+    if (t.kind === 'structure') {
+      return { x: clampInt(px, t.x, t.x + t.tileW * S - 1), y: clampInt(py, t.y, t.y + t.tileH * S - 1) };
+    }
+    return { x: t.x, y: t.y };
+  }
+
+  private distSq(e: Entity, t: Entity): number {
+    const p = this.closestPoint(t, e.x, e.y);
+    const dx = p.x - e.x;
+    const dy = p.y - e.y;
+    return dx * dx + dy * dy;
+  }
+
+  // --- harvesting -----------------------------------------------------------
+
+  private tickHarvest(e: Entity, def: ResolvedUnit): void {
+    const st = this.st;
+    const W = st.width;
+    const here = Math.floor(e.y / S) * W + Math.floor(e.x / S);
+    switch (e.harvestState) {
+      case 'seek': {
+        const oreTile = this.findNearestOre(here);
+        if (oreTile === -1) {
+          if (e.cargo > 0) e.harvestState = 'return';
+          else {
+            e.harvestState = 'waiting';
+            e.harvestTimer = HARVEST_RETRY_TICKS;
+          }
+          return;
+        }
+        this.setPath(e, { x: oreTile % W, y: Math.floor(oreTile / W) });
+        e.harvestState = 'to_ore';
+        return;
+      }
+      case 'to_ore': {
+        if (!this.moveAlongPath(e, def.speed)) return;
+        this.clearPath(e);
+        const h2 = Math.floor(e.y / S) * W + Math.floor(e.x / S);
+        if (st.tiles[h2] === Terrain.Ore && st.ore[h2] > 0) {
+          e.harvestState = 'harvesting';
+          e.harvestTimer = HARVEST_INTERVAL_TICKS;
+        } else {
+          e.harvestState = 'seek';
+        }
+        return;
+      }
+      case 'harvesting': {
+        if (st.tiles[here] !== Terrain.Ore || st.ore[here] === 0) {
+          e.harvestState = e.cargo >= e.cargoCapacity ? 'return' : 'seek';
+          return;
+        }
+        if (--e.harvestTimer > 0) return;
+        e.harvestTimer = HARVEST_INTERVAL_TICKS;
+        const take = Math.min(HARVEST_AMOUNT, st.ore[here], e.cargoCapacity - e.cargo);
+        st.ore[here] -= take;
+        e.cargo += take;
+        if (st.ore[here] === 0) st.tiles[here] = Terrain.Grass;
+        if (e.cargo >= e.cargoCapacity) e.harvestState = 'return';
+        return;
+      }
+      case 'return': {
+        const ref = this.findNearestRefinery(e);
+        if (!ref) {
+          e.harvestState = 'waiting';
+          e.harvestTimer = HARVEST_RETRY_TICKS;
+          return;
+        }
+        e.targetId = ref.id;
+        this.setPathToRefinery(e, ref);
+        e.harvestState = 'to_refinery';
+        return;
+      }
+      case 'to_refinery': {
+        const ref = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
+        if (!ref || ref.hp <= 0 || !ref.complete) {
+          e.harvestState = 'return';
+          return;
+        }
+        if (!this.moveAlongPath(e, def.speed)) return;
+        this.clearPath(e);
+        if (this.adjacentToRect(here, ref) || this.adjacentToRect(Math.floor(e.y / S) * W + Math.floor(e.x / S), ref)) {
+          e.harvestState = 'unloading';
+          e.harvestTimer = UNLOAD_TICKS;
+        } else {
+          e.targetId = null;
+          e.harvestState = 'waiting';
+          e.harvestTimer = HARVEST_RETRY_TICKS;
+        }
+        return;
+      }
+      case 'unloading': {
+        const ref = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
+        if (!ref || ref.hp <= 0) {
+          e.harvestState = 'return';
+          return;
+        }
+        if (--e.harvestTimer > 0) return;
+        const p = this.playersById.get(e.ownerId);
+        if (p) {
+          const credits = applyPct(e.cargo * CREDITS_PER_ORE, p.techTree.economy.harvestYieldPct);
+          p.credits += credits;
+          p.creditsHarvested += credits;
+        }
+        e.cargo = 0;
+        e.targetId = null;
+        e.harvestState = 'seek';
+        return;
+      }
+      case 'waiting': {
+        if (--e.harvestTimer > 0) return;
+        e.harvestState = e.cargo >= e.cargoCapacity ? 'return' : 'seek';
+        return;
+      }
+      default:
+        e.harvestState = 'seek';
+    }
+  }
+
+  /**
+   * Path to a passable tile on the ring directly around the refinery footprint (so the
+   * harvester ends adjacent and can unload). Candidates are tried nearest-first (squared
+   * distance from the harvester, ties by ring scan order); the first one A* actually reaches
+   * wins. If none is reachable, the nearest candidate's partial path is used.
+   */
+  private setPathToRefinery(e: Entity, ref: Entity): void {
+    const st = this.st;
+    const W = st.width;
+    const rx = Math.floor(ref.x / S);
+    const ry = Math.floor(ref.y / S);
+    const ex = Math.floor(e.x / S);
+    const ey = Math.floor(e.y / S);
+    const here = ey * W + ex;
+    if (this.adjacentToRect(here, ref) && this.passable(here)) {
+      this.setPath(e, { x: ex, y: ey });
+      return;
+    }
+    const cands: { x: number; y: number; d: number; order: number }[] = [];
+    let order = 0;
+    for (let y = ry - 1; y <= ry + ref.tileH; y++) {
+      if (y < 0 || y >= st.height) continue;
+      for (let x = rx - 1; x <= rx + ref.tileW; x++) {
+        if (x < 0 || x >= W) continue;
+        if (y !== ry - 1 && y !== ry + ref.tileH && x !== rx - 1 && x !== rx + ref.tileW) continue;
+        if (!this.passable(y * W + x)) continue;
+        cands.push({ x, y, d: (x - ex) * (x - ex) + (y - ey) * (y - ey), order: order++ });
+      }
+    }
+    if (!cands.length) {
+      // Fully boxed in: head for the centre (findPath retargets to the nearest passable tile).
+      const c = this.centerOf(ref);
+      this.setPath(e, { x: Math.floor(c.x / S), y: Math.floor(c.y / S) });
+      return;
+    }
+    cands.sort((a, b) => a.d - b.d || a.order - b.order);
+    for (const c of cands) {
+      this.setPath(e, c);
+      const goal = c.y * W + c.x;
+      if (e.path.length ? e.path[e.path.length - 1] === goal : here === goal) return;
+    }
+    this.setPath(e, cands[0]);
+  }
+
+  private adjacentToRect(tile: number, r: Entity): boolean {
+    const W = this.st.width;
+    const x = tile % W;
+    const y = Math.floor(tile / W);
+    const rx = Math.floor(r.x / S);
+    const ry = Math.floor(r.y / S);
+    const gx = Math.max(0, rx - x, x - (rx + r.tileW - 1));
+    const gy = Math.max(0, ry - y, y - (ry + r.tileH - 1));
+    return Math.max(gx, gy) <= 1;
+  }
+
+  private findNearestRefinery(e: Entity): Entity | null {
+    const p = this.playersById.get(e.ownerId);
+    if (!p) return null;
+    let best: Entity | null = null;
+    let bestD = 0;
+    for (const s of this.st.entities) {
+      if (s.kind !== 'structure' || s.ownerId !== p.id || !s.complete || s.hp <= 0) continue;
+      if (p.techTree.structures[s.typeId]?.role !== 'refinery') continue;
+      const c = this.centerOf(s);
+      const d = (c.x - e.x) * (c.x - e.x) + (c.y - e.y) * (c.y - e.y);
+      if (!best || d < bestD) {
+        best = s;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /** BFS over passable tiles (8-dir, no corner cutting) for the nearest tile with ore. */
+  private findNearestOre(start: number): number {
+    const st = this.st;
+    const W = st.width;
+    const H = st.height;
+    const hasOre = (i: number) => st.tiles[i] === Terrain.Ore && st.ore[i] > 0;
+    if (hasOre(start)) return start;
+    this.bfsStamp = (this.bfsStamp + 1) >>> 0;
+    if (this.bfsStamp === 0) {
+      this.bfsSeen.fill(0);
+      this.bfsStamp = 1;
+    }
+    const stamp = this.bfsStamp;
+    const q = this.bfsQueue;
+    let head = 0;
+    let tail = 0;
+    q[tail++] = start;
+    this.bfsSeen[start] = stamp;
+    while (head < tail) {
+      const cur = q[head++];
+      const cx = cur % W;
+      const cy = Math.floor(cur / W);
+      for (let d = 0; d < 8; d++) {
+        const dx = BFS_DX[d];
+        const dy = BFS_DY[d];
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (this.bfsSeen[ni] === stamp || !this.passable(ni)) continue;
+        if (dx !== 0 && dy !== 0 && (!this.passable(cy * W + nx) || !this.passable(ny * W + cx))) continue;
+        this.bfsSeen[ni] = stamp;
+        if (hasOre(ni)) return ni;
+        q[tail++] = ni;
+      }
+    }
+    return -1;
+  }
+
+  // --- formation -----------------------------------------------------------
+
+  /** n distinct destination tiles spiralling out from target (deterministic order). */
+  private formationTiles(target: TilePos, n: number, ground: boolean): TilePos[] {
+    const st = this.st;
+    const out: TilePos[] = [];
+    if (n <= 0) return out;
+    for (let d = 0; d <= 8 && out.length < n; d++) {
+      for (let y = target.y - d; y <= target.y + d && out.length < n; y++) {
+        if (y < 0 || y >= st.height) continue;
+        for (let x = target.x - d; x <= target.x + d && out.length < n; x++) {
+          if (x < 0 || x >= st.width) continue;
+          if (Math.max(Math.abs(x - target.x), Math.abs(y - target.y)) !== d) continue;
+          if (ground && !this.passable(y * st.width + x)) continue;
+          out.push({ x, y });
+        }
+      }
+    }
+    while (out.length < n) out.push({ x: target.x, y: target.y });
+    return out;
+  }
+
+  // =========================================================================
+  // Power, superweapons, victory, fog
+  // =========================================================================
+
+  private updatePower(): void {
+    for (const p of this.st.players) {
+      p.powerProduced = 0;
+      p.powerConsumed = 0;
+    }
+    for (const e of this.st.entities) {
+      if (e.kind !== 'structure' || !e.complete || e.hp <= 0) continue;
+      const p = this.playersById.get(e.ownerId);
+      const def = p?.techTree.structures[e.typeId];
+      if (!p || !def) continue;
+      if (def.power > 0) p.powerProduced += def.power;
+      else p.powerConsumed -= def.power;
+    }
+    for (const p of this.st.players) p.lowPower = p.powerConsumed > p.powerProduced;
+  }
+
+  private updateSuperweapons(): void {
+    for (const p of this.st.players) {
+      const req = p.techTree.superweapon.requiresStructure;
+      let has = false;
+      for (const e of this.st.entities) {
+        if (e.kind === 'structure' && e.ownerId === p.id && e.complete && e.hp > 0 && e.typeId === req) {
+          has = true;
+          break;
+        }
+      }
+      // Low power slows charging like construction/production (canProgress: half speed).
+      p.superweaponCharge = has ? Math.min(p.superweaponCharge + (this.canProgress(p) ? 1 : 0), p.superweaponChargeTicks) : 0;
+      p.superweaponReady = has && p.superweaponCharge >= p.superweaponChargeTicks;
+    }
+  }
+
+  private updateVictory(): void {
+    const st = this.st;
+    const counts = new Map<PlayerId, number>();
+    for (const e of st.entities) counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
+    for (const p of st.players) {
+      if (!p.defeated && !counts.get(p.id)) p.defeated = true;
+    }
+    if (st.phase !== 'running' || st.players.length < 2) return;
+    const alive = st.players.filter((p) => !p.defeated);
+    if (alive.length <= 1) {
+      st.phase = 'finished';
+      st.winnerId = alive.length === 1 ? alive[0].id : null;
+    }
+  }
+
+  private updateFog(): void {
+    const st = this.st;
+    const W = st.width;
+    const H = st.height;
+    for (const p of st.players) {
+      const vis = this.visibility.get(p.id);
+      if (!vis) continue;
+      for (let i = 0; i < vis.length; i++) if (vis[i] === 2) vis[i] = 1;
+    }
+    for (const e of st.entities) {
+      if (e.hp <= 0) continue;
+      const vis = this.visibility.get(e.ownerId);
+      if (!vis) continue;
+      const c = this.centerOf(e);
+      const cx = Math.floor(c.x / S);
+      const cy = Math.floor(c.y / S);
+      const r = e.sightTiles + (e.kind === 'structure' ? Math.floor(Math.max(e.tileW, e.tileH) / 2) : 0);
+      const r2 = r * r + r;
+      for (let dy = -r; dy <= r; dy++) {
+        const y = cy + dy;
+        if (y < 0 || y >= H) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const x = cx + dx;
+          if (x < 0 || x >= W || dx * dx + dy * dy > r2) continue;
+          vis[y * W + x] = 2;
+        }
+      }
+    }
+  }
+
+  private strHash(s: string): number {
+    let v = this.strHashCache.get(s);
+    if (v === undefined) {
+      v = hashString(HASH_SEED, s);
+      this.strHashCache.set(s, v);
+    }
+    return v;
+  }
+}
+
+const BFS_DX = [1, 0, -1, 0, 1, -1, -1, 1];
+const BFS_DY = [0, 1, 0, -1, 1, 1, -1, -1];
+
+/** 8-way facing from an integer direction (0 = east, clockwise with y down). No trig. */
+function facingOf(dx: number, dy: number): number {
+  const ax = Math.abs(dx);
+  const ay = Math.abs(dy);
+  // tan(22.5deg) ~= 5/12 -> integer comparisons
+  if (ay * 12 <= ax * 5) return dx >= 0 ? 0 : 4;
+  if (ax * 12 <= ay * 5) return dy >= 0 ? 2 : 6;
+  if (dx >= 0) return dy >= 0 ? 1 : 7;
+  return dy >= 0 ? 3 : 5;
+}

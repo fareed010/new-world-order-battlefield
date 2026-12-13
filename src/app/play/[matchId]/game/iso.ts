@@ -1,0 +1,115 @@
+/**
+ * Isometric projection helpers for the renderer (NOT part of the deterministic engine;
+ * floating point is fine here because nothing flows back into the simulation except
+ * integer tile coordinates produced by screenToTile).
+ *
+ * Spaces:
+ * - Grid space: continuous tile coordinates (tx, ty). Tile (x, y) covers [x, x+1) x [y, y+1).
+ *   Subtile positions convert with tx = subtiles / SUBTILES_PER_TILE.
+ * - World space: isometric pixels at zoom 1. Grid corner (tx, ty) maps to
+ *   wx = (tx - ty) * TILE_W / 2,  wy = (tx + ty) * TILE_H / 2.
+ *   Tile (x, y) is the diamond with top vertex at corner (x, y).
+ * - Screen space: CSS pixels inside the canvas. sx = (wx - cam.x) * zoom + viewW / 2.
+ *   cam is the world point at the centre of the viewport.
+ *
+ * screenToGrid is the exact inverse of gridToScreen, so screenToTile(gridToScreen(x+.5, y+.5))
+ * is always (x, y), and any point inside tile (x, y)'s diamond floors back to (x, y).
+ */
+
+export const TILE_W = 64;
+export const TILE_H = 32;
+const HW = TILE_W / 2;
+const HH = TILE_H / 2;
+
+export interface Camera {
+  /** World-space point at the viewport centre. */
+  x: number;
+  y: number;
+  zoom: number;
+  /** Viewport size in CSS pixels. */
+  viewW: number;
+  viewH: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export function gridToWorld(tx: number, ty: number): Point {
+  return { x: (tx - ty) * HW, y: (tx + ty) * HH };
+}
+
+export function worldToGrid(wx: number, wy: number): Point {
+  const a = wx / HW;
+  const b = wy / HH;
+  return { x: (a + b) / 2, y: (b - a) / 2 };
+}
+
+export function worldToScreen(cam: Camera, wx: number, wy: number): Point {
+  return { x: (wx - cam.x) * cam.zoom + cam.viewW / 2, y: (wy - cam.y) * cam.zoom + cam.viewH / 2 };
+}
+
+export function screenToWorld(cam: Camera, sx: number, sy: number): Point {
+  return { x: (sx - cam.viewW / 2) / cam.zoom + cam.x, y: (sy - cam.viewH / 2) / cam.zoom + cam.y };
+}
+
+/** Grid (continuous tile) coordinates -> screen pixels. */
+export function gridToScreen(cam: Camera, tx: number, ty: number): Point {
+  const w = gridToWorld(tx, ty);
+  return worldToScreen(cam, w.x, w.y);
+}
+
+/** Screen pixels -> continuous grid coordinates (exact inverse of gridToScreen). */
+export function screenToGrid(cam: Camera, sx: number, sy: number): Point {
+  const w = screenToWorld(cam, sx, sy);
+  return worldToGrid(w.x, w.y);
+}
+
+/** Screen pixels -> integer tile (may be outside the map; callers bounds-check). */
+export function screenToTile(cam: Camera, sx: number, sy: number): Point {
+  const g = screenToGrid(cam, sx, sy);
+  return { x: Math.floor(g.x), y: Math.floor(g.y) };
+}
+
+/** World-space bounds of a width x height map diamond. */
+export function mapWorldBounds(width: number, height: number): { minX: number; maxX: number; minY: number; maxY: number } {
+  return { minX: -height * HW, maxX: width * HW, minY: 0, maxY: (width + height) * HH };
+}
+
+/** Keep the camera centre over the map diamond's bounding box. */
+export function clampCamera(cam: Camera, width: number, height: number): void {
+  const b = mapWorldBounds(width, height);
+  cam.x = Math.min(b.maxX, Math.max(b.minX, cam.x));
+  cam.y = Math.min(b.maxY, Math.max(b.minY, cam.y));
+}
+
+/**
+ * Canvas transform mapping grid space to device pixels, so ctx.fillRect(x, y, 1, 1)
+ * draws tile (x, y)'s diamond. dpr = devicePixelRatio.
+ */
+export function gridTransform(cam: Camera, dpr: number): [number, number, number, number, number, number] {
+  const s = cam.zoom * dpr;
+  const ox = (cam.viewW / 2 - cam.x * cam.zoom) * dpr;
+  const oy = (cam.viewH / 2 - cam.y * cam.zoom) * dpr;
+  // x' = (tx - ty) * HW * s + ox ; y' = (tx + ty) * HH * s + oy
+  return [HW * s, HH * s, -HW * s, HH * s, ox, oy];
+}
+
+/** Unit vector per engine facing (0 = east/+x, clockwise with y down) in grid space. */
+export const FACING_DIRS: readonly Point[] = [
+  { x: 1, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+  { x: -1, y: 1 },
+  { x: -1, y: 0 },
+  { x: -1, y: -1 },
+  { x: 0, y: -1 },
+  { x: 1, y: -1 },
+];
+
+/** Screen-space angle (radians) of an engine facing after isometric projection. */
+export function facingScreenAngle(facing: number): number {
+  const d = FACING_DIRS[((facing % 8) + 8) % 8];
+  return Math.atan2((d.x + d.y) * HH, (d.x - d.y) * HW);
+}

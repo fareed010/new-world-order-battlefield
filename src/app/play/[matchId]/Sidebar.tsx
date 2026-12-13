@@ -1,0 +1,309 @@
+'use client';
+
+import { useRef, type PointerEvent, type RefObject } from 'react';
+import type { EntityId } from '@/shared/types';
+import { initials } from './game/colors';
+import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
+
+export interface SidebarProps {
+  hud: HudSnapshot;
+  minimapRef: RefObject<HTMLCanvasElement | null>;
+  onMinimapPoint: (x: number, y: number, cssWidth: number) => void;
+  onBuildStructure: (structureTypeId: string) => void;
+  onBuildUnit: (unitTypeId: string, producerId: EntityId | null) => void;
+  onDeploy: () => void;
+  onHome: () => void;
+  onLeave: () => void;
+}
+
+/** Classic right-hand command sidebar. Pure presentation of the throttled HudSnapshot. */
+export default function Sidebar({
+  hud,
+  minimapRef,
+  onMinimapPoint,
+  onBuildStructure,
+  onBuildUnit,
+  onDeploy,
+  onHome,
+  onLeave,
+}: SidebarProps) {
+  const dragging = useRef(false);
+
+  const powerMax = Math.max(hud.powerProduced, hud.powerConsumed, 1);
+  const producedPct = (hud.powerProduced / powerMax) * 100;
+  const consumedPct = (hud.powerConsumed / powerMax) * 100;
+  const balance = hud.powerProduced - hud.powerConsumed;
+  const swPct = hud.superweapon.total > 0 ? Math.floor((hud.superweapon.charge / hud.superweapon.total) * 100) : 0;
+
+  const minimapPoint = (ev: PointerEvent<HTMLCanvasElement>) => {
+    const r = ev.currentTarget.getBoundingClientRect();
+    onMinimapPoint(ev.clientX - r.left, ev.clientY - r.top, r.width);
+  };
+
+  return (
+    <aside className="flex w-[300px] shrink-0 flex-col border-l-2 border-slate-700 bg-gradient-to-b from-slate-900 via-[#0d1218] to-slate-950 shadow-[inset_2px_0_0_rgba(255,255,255,0.04)]">
+      {/* Header: commander + country */}
+      <div className="flex items-center gap-2 border-b border-slate-700/80 px-3 py-2">
+        <span className="h-3 w-3 rounded-sm ring-1 ring-black" style={{ background: hud.playerColor }} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold text-slate-100">{hud.playerName}</div>
+          <div className="truncate font-mono text-[10px] uppercase tracking-widest" style={{ color: hud.countryColor }}>
+            {hud.countryName}
+            {hud.passiveName && <span className="text-slate-500"> · {hud.passiveName}</span>}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onHome}
+          title="Centre on base (H)"
+          className="rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800"
+        >
+          Base
+        </button>
+      </div>
+
+      {/* Funds + power */}
+      <div className="space-y-2 border-b border-slate-700/80 px-3 py-2">
+        <div className="flex items-baseline justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">Funds</span>
+          <span className="font-mono text-2xl font-bold tabular-nums text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.35)]">
+            ${hud.credits.toLocaleString('en-US')}
+          </span>
+        </div>
+        <div>
+          <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
+            <span className="text-slate-500">Power</span>
+            <span className={hud.lowPower ? 'animate-pulse text-rose-400' : 'text-emerald-300'}>
+              {hud.powerProduced} / {hud.powerConsumed} ({balance >= 0 ? '+' : ''}
+              {balance}){hud.lowPower ? ' LOW' : ''}
+            </span>
+          </div>
+          <div
+            className="relative mt-1 h-2.5 overflow-hidden rounded-sm bg-slate-800 ring-1 ring-black"
+            title={`Produced ${hud.powerProduced}, consumed ${hud.powerConsumed}${hud.lowPower ? ' — low power: production and construction at half speed' : ''}`}
+          >
+            <div
+              className={`absolute inset-y-0 left-0 ${hud.lowPower ? 'bg-rose-500' : 'bg-emerald-500'}`}
+              style={{ width: `${producedPct}%` }}
+            />
+            <div className="absolute inset-y-0 w-0.5 bg-white/90" style={{ left: `calc(${consumedPct}% - 1px)` }} />
+          </div>
+        </div>
+      </div>
+
+      {/* Minimap */}
+      <div className="border-b border-slate-700/80 p-2">
+        <div className="rounded-sm bg-black p-1 ring-1 ring-slate-700">
+          <canvas
+            ref={minimapRef}
+            className="block w-full cursor-pointer"
+            style={{ aspectRatio: '2 / 1' }}
+            aria-label="Minimap"
+            onPointerDown={(ev) => {
+              dragging.current = true;
+              ev.currentTarget.setPointerCapture(ev.pointerId);
+              minimapPoint(ev);
+            }}
+            onPointerMove={(ev) => {
+              if (dragging.current) minimapPoint(ev);
+            }}
+            onPointerUp={() => (dragging.current = false)}
+            onPointerCancel={() => (dragging.current = false)}
+          />
+        </div>
+      </div>
+
+      {/* Superweapon */}
+      {hud.superweapon.name && (
+        <div className="border-b border-slate-700/80 px-3 py-2">
+          <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
+            <span className="text-slate-400">{hud.superweapon.name}</span>
+            <span className={hud.superweapon.ready ? 'animate-pulse text-rose-300' : 'text-slate-400'}>
+              {hud.superweapon.ready ? 'READY' : hud.superweapon.built ? `${swPct}%` : 'Offline'}
+            </span>
+          </div>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-sm bg-slate-800 ring-1 ring-black">
+            <div
+              className={hud.superweapon.ready ? 'h-full bg-rose-500' : 'h-full bg-sky-500'}
+              style={{ width: `${hud.superweapon.built ? swPct : 0}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Build lists */}
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 py-2 [scrollbar-width:thin]">
+        <section>
+          <h3 className="mb-1 px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">Structures</h3>
+          <div className="grid grid-cols-2 gap-1.5">
+            {hud.structures.map((s) => (
+              <StructureButton
+                key={s.id}
+                s={s}
+                active={hud.placing === s.id}
+                onClick={() => onBuildStructure(s.id)}
+              />
+            ))}
+          </div>
+        </section>
+
+        {hud.unitGroups.map((g) => (
+          <section key={g.producerType}>
+            <h3 className="mb-1 flex justify-between px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">
+              <span>{g.producerName}</span>
+              <span className="tracking-normal">{g.producerCount > 0 ? `×${g.producerCount}` : 'none'}</span>
+            </h3>
+            <div className="grid grid-cols-2 gap-1.5">
+              {g.units.map((u) => (
+                <UnitButton key={u.id} u={u} onClick={() => onBuildUnit(u.id, u.producerId)} />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {/* Selection + footer */}
+      <div className="space-y-2 border-t border-slate-700/80 px-3 py-2">
+        <div className="min-h-[1.25rem] truncate font-mono text-[11px] text-slate-300">
+          {hud.selection.label || <span className="text-slate-600">No selection</span>}
+          {hud.selection.condition && (
+            <span
+              className={`ml-2 uppercase tracking-widest ${
+                hud.selection.condition === 'healthy'
+                  ? 'text-emerald-400'
+                  : hud.selection.condition === 'damaged'
+                    ? 'text-amber-300'
+                    : 'text-rose-400'
+              }`}
+            >
+              {hud.selection.condition}
+            </span>
+          )}
+        </div>
+        {hud.selection.canDeploy && (
+          <button
+            type="button"
+            onClick={onDeploy}
+            className="w-full rounded border border-amber-400/60 bg-amber-500/15 py-1.5 font-mono text-xs uppercase tracking-widest text-amber-200 hover:bg-amber-500/25"
+            title="Deploy the selected MCV into a Construction Yard (F)"
+          >
+            Deploy MCV
+          </button>
+        )}
+        <div className="flex items-center justify-between">
+          <ul className="flex flex-wrap gap-1.5">
+            {hud.players.map((p) => (
+              <li
+                key={p.id}
+                title={`${p.name} — ${p.countryName}${p.defeated ? ' (defeated)' : ''}`}
+                className={`flex items-center gap-1 font-mono text-[10px] ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-400'}`}
+              >
+                <span className="h-2 w-2 rounded-sm" style={{ background: p.color }} />
+                {p.name}
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={onLeave}
+            className="rounded border border-rose-500/40 px-2 py-0.5 font-mono text-[10px] uppercase text-rose-300 hover:bg-rose-500/15"
+          >
+            Leave
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function ProgressFill({ frac, tone }: { frac: number; tone: 'amber' | 'sky' }) {
+  return (
+    <div
+      className={`pointer-events-none absolute inset-x-0 bottom-0 ${tone === 'amber' ? 'bg-amber-400/25' : 'bg-sky-400/25'}`}
+      style={{ height: `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%` }}
+    />
+  );
+}
+
+function StructureButton({ s, active, onClick }: { s: HudStructureButton; active: boolean; onClick: () => void }) {
+  const title = [
+    `${s.name} — $${s.cost}`,
+    s.description,
+    `Footprint ${s.footprint}, power ${s.power > 0 ? '+' : ''}${s.power}`,
+    s.reason ? `Unavailable: ${s.reason}` : active ? 'Click again to cancel placement' : 'Click, then place on the map',
+  ].join('\n');
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!s.available && !active}
+      title={title}
+      className={`group relative flex h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
+        active
+          ? 'border-amber-300 bg-amber-500/20'
+          : s.available
+            ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
+            : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-50'
+      }`}
+    >
+      {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
+      <div className="flex items-start justify-between gap-1">
+        <span className="font-mono text-lg font-bold leading-none text-slate-300">{initials(s.name)}</span>
+        {s.constructingCount > 0 && (
+          <span className="rounded bg-amber-500/80 px-1 font-mono text-[9px] font-bold text-black">
+            {Math.floor((s.constructing ?? 0) * 100)}%
+          </span>
+        )}
+      </div>
+      <div className="relative">
+        <div className="truncate text-[11px] leading-tight text-slate-200">{s.name}</div>
+        <div className="font-mono text-[10px] text-amber-300/90">${s.cost}</div>
+      </div>
+    </button>
+  );
+}
+
+function UnitButton({ u, onClick }: { u: HudUnitButton; onClick: () => void }) {
+  const title = [
+    `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
+    u.description,
+    u.reason ? `Unavailable: ${u.reason}` : 'Click to queue',
+    u.waitingForFunds ? 'Waiting for funds' : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  // Allow queuing while short of funds (the item waits), but not without a producer / prerequisites.
+  const canQueue = u.available || (u.reason === 'Insufficient funds' && u.producerId !== null);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!canQueue}
+      title={title}
+      className={`relative flex h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
+        canQueue
+          ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
+          : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-50'
+      } ${u.exclusive ? 'ring-1 ring-inset ring-amber-400/40' : ''}`}
+    >
+      {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
+      <div className="flex items-start justify-between gap-1">
+        <span className="font-mono text-lg font-bold leading-none text-slate-300">{initials(u.name)}</span>
+        <span className="flex gap-1">
+          {u.exclusive && <span className="font-mono text-[9px] text-amber-300">★</span>}
+          {u.queued > 0 && (
+            <span
+              className={`rounded px-1 font-mono text-[9px] font-bold text-black ${u.waitingForFunds ? 'bg-rose-400' : 'bg-sky-400'}`}
+            >
+              {u.queued}
+            </span>
+          )}
+        </span>
+      </div>
+      <div className="relative">
+        <div className="truncate text-[11px] leading-tight text-slate-200">{u.name}</div>
+        <div className="font-mono text-[10px] text-amber-300/90">${u.cost}</div>
+      </div>
+    </button>
+  );
+}

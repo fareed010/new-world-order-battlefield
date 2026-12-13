@@ -1,0 +1,15 @@
+/** Public engine API. Pure TypeScript; safe to import from client components. */
+export {
+  Simulation,
+  type BuildableStructureInfo,
+  type BuildableUnitInfo,
+  type ConstructionInfo,
+  type ProductionQueueInfo,
+} from './Simulation';
+export { LockstepLoop, ACK_INTERVAL_TICKS, type LockstepTransport, type LocalCommand } from './LockstepLoop';
+export * from './types';
+export * from './constants';
+export { Mulberry32 } from './prng';
+export { isqrt } from './math';
+export { Pathfinder } from './pathfinding';
+export { generateMap, spawnPoints, type GeneratedMap } from './map';

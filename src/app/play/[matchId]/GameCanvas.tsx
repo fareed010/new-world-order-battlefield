@@ -1,0 +1,185 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import type { MatchConfig, PlayerId } from '@/shared/types';
+import { getGameController, type HudSnapshot } from './game/controller';
+import Sidebar from './Sidebar';
+
+/**
+ * HUD refresh period. The HUD snapshot is the only game data held in React state, and it
+ * carries only display values (elapsed seconds, a health band), never the raw tick or HP.
+ */
+const HUD_INTERVAL_MS = 250;
+
+export interface GameCanvasProps {
+  config: MatchConfig;
+  playerId: PlayerId;
+}
+
+/**
+ * Canvas + sidebar for a running match. Loaded with next/dynamic({ ssr: false }) from PlayClient.
+ * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
+ */
+export default function GameCanvas({ config, playerId }: GameCanvasProps) {
+  const router = useRouter();
+  // Same instance across Strict Mode double-invocation (module-level cache).
+  const [ctrl] = useState(() => getGameController(config, playerId));
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const minimapRef = useRef<HTMLCanvasElement>(null);
+  const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
+  const [dismissedDefeat, setDismissedDefeat] = useState(false);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    ctrl.retain();
+    const detach = ctrl.attach(canvas);
+    const refresh = () => {
+      setHud(ctrl.buildHudSnapshot());
+      if (minimapRef.current) ctrl.drawMinimap(minimapRef.current);
+    };
+    refresh();
+    const id = setInterval(refresh, HUD_INTERVAL_MS);
+    return () => {
+      clearInterval(id);
+      detach();
+      ctrl.release();
+    };
+  }, [ctrl]);
+
+  const leave = () => {
+    // Unmount releases the controller, which sends LEAVE_ROOM (socket stays open).
+    router.push('/lobby');
+  };
+
+  const finished = hud.phase === 'finished';
+  const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
+  const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
+  const waiting = !finished && (hud.waitingFor.length > 0 || hud.stalled);
+
+  return (
+    <div className="fixed inset-0 flex select-none overflow-hidden bg-black text-slate-200">
+      <div className="relative min-w-0 flex-1">
+        <canvas
+          ref={canvasRef}
+          tabIndex={0}
+          aria-label="Battlefield"
+          className={`absolute inset-0 block outline-none ${hud.placing ? 'cursor-crosshair' : 'cursor-default'}`}
+        />
+
+        {/* Top-left status strip */}
+        <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1 font-mono text-[11px] uppercase tracking-widest text-slate-400">
+          <span>
+            Match {config.matchId} · T+{hud.elapsedSeconds}s
+          </span>
+          {hud.placing && (
+            <span className="text-amber-300">Placing structure — left-click to build, right-click / Esc to cancel</span>
+          )}
+        </div>
+
+        {waiting && !connectionLost && (
+          <div className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg">
+            {hud.waitingFor.length > 0 ? `Waiting for ${hud.waitingFor.join(', ')}…` : 'Waiting for server…'}
+          </div>
+        )}
+
+        {hud.desyncTick !== null && (
+          <div className="absolute left-1/2 top-20 -translate-x-1/2 rounded border border-rose-500/60 bg-rose-950/90 px-4 py-2 text-center font-mono text-xs uppercase tracking-widest text-rose-200 shadow-lg">
+            Desync detected at tick {hud.desyncTick} — simulations have diverged
+          </div>
+        )}
+
+        {connectionLost && !finished && (
+          <Overlay
+            title="Connection lost"
+            tone="rose"
+            body="The link to the relay server dropped. Rejoining a running match is not supported."
+            action="Return to lobby"
+            onAction={leave}
+          />
+        )}
+
+        {finished && (
+          <Overlay
+            title={hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'}
+            tone={hud.isWinner ? 'emerald' : 'rose'}
+            body={
+              hud.isWinner
+                ? 'All enemy forces have been eliminated.'
+                : hud.winnerName
+                  ? `${hud.winnerName} controls the battlefield.`
+                  : 'No commander survived.'
+            }
+            action="Return to lobby"
+            onAction={leave}
+          />
+        )}
+
+        {showDefeat && (
+          <Overlay
+            title="Defeat"
+            tone="rose"
+            body="Your forces have been destroyed. You can keep watching or leave the match."
+            action="Return to lobby"
+            onAction={leave}
+            secondary="Keep watching"
+            onSecondary={() => setDismissedDefeat(true)}
+          />
+        )}
+      </div>
+
+      <Sidebar
+        hud={hud}
+        minimapRef={minimapRef}
+        onMinimapPoint={(x, y, w) => ctrl.minimapJump(x, y, w)}
+        onBuildStructure={(id) =>
+          // Live controller state, not the 250 ms-throttled hud.placing (which can be stale).
+          ctrl.placingType === id ? ctrl.cancelPlacement() : ctrl.startPlacement(id)
+        }
+        onBuildUnit={(id, producerId) => ctrl.queueUnit(id, producerId)}
+        onDeploy={() => ctrl.deploySelected()}
+        onHome={() => ctrl.centerOnHome()}
+        onLeave={leave}
+      />
+    </div>
+  );
+}
+
+function Overlay(props: {
+  title: string;
+  body: string;
+  tone: 'rose' | 'emerald';
+  action: string;
+  onAction: () => void;
+  secondary?: string;
+  onSecondary?: () => void;
+}) {
+  const accent = props.tone === 'emerald' ? 'text-emerald-300 border-emerald-400/50' : 'text-rose-300 border-rose-500/50';
+  return (
+    <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 backdrop-blur-[2px]">
+      <div className={`w-[min(28rem,90%)] rounded-md border bg-slate-950/95 p-8 text-center shadow-2xl ${accent}`}>
+        <h2 className="font-mono text-4xl font-bold uppercase tracking-[0.3em]">{props.title}</h2>
+        <p className="mt-4 text-sm text-slate-300">{props.body}</p>
+        <div className="mt-6 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={props.onAction}
+            className="rounded border border-slate-500 bg-slate-800 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-100 hover:bg-slate-700"
+          >
+            {props.action}
+          </button>
+          {props.secondary && (
+            <button
+              type="button"
+              onClick={props.onSecondary}
+              className="rounded border border-slate-700 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-800"
+            >
+              {props.secondary}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,40 @@
+{
+  "name": "multiplayer-rts",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "server": "tsx watch server/index.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json",
+    "map:generate": "tsx scripts/generateCountryMap.ts",
+    "test:determinism": "tsx src/engine/__checks__/determinism.ts"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/d3-geo": "^3.1.1",
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/topojson-client": "^3.1.5",
+    "@types/ws": "^8.18.2",
+    "d3-geo": "^3.1.2",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "i18n-iso-countries": "^7.14.0",
+    "tailwindcss": "4.3.3",
+    "topojson-client": "^3.1.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5",
+    "world-atlas": "^2.0.2"
+  }
+}

@@ -1,0 +1,584 @@
+/**
+ * Playable countries. All country-specific behaviour is data here; the simulation
+ * must only ever consume the output of getCountryTechTree() and never branch on
+ * a country id (CLAUDE.md rule 4).
+ *
+ * Modifier semantics (integer-only, deterministic):
+ * - `pct` multiplies the stat: 100 = unchanged, 115 = +15 %, 85 = -15 %.
+ *   e.g. { stat: 'buildTimeTicks', pct: 80 } makes units build 20 % faster.
+ * - `flat` is added after `pct`.
+ * - Results are rounded to the nearest integer and clamped (see clampStat).
+ */
+
+import type { CountryId, StructureTypeId, UnitTypeId } from '@/shared/types';
+import {
+  BASE_STRUCTURES,
+  type StructureDefinition,
+} from './structures';
+import {
+  BASE_UNITS,
+  MAX_ARMOR,
+  type ModifiableUnitStat,
+  type ModifiableWeaponStat,
+  type UnitCategory,
+  type UnitDefinition,
+  type WeaponDefinition,
+} from './units';
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+/** Which units a modifier applies to. Empty scope = every unit. Fields are OR'ed. */
+export interface UnitScope {
+  categories?: readonly UnitCategory[];
+  unitIds?: readonly UnitTypeId[];
+}
+
+export type UnitStatKey = ModifiableUnitStat | `weapon.${ModifiableWeaponStat}`;
+
+export interface UnitStatModifier {
+  /** Short player-facing text shown on the country card. */
+  label: string;
+  scope: UnitScope;
+  stat: UnitStatKey;
+  pct?: number;
+  flat?: number;
+}
+
+export interface EconomyModifiers {
+  startingCredits: number;
+  /** Credits per ore unit delivered, as a percent of the base rate. */
+  harvestYieldPct: number;
+  structureCostPct: number;
+  structureBuildTimePct: number;
+  /** Multiplies positive structure power output only. */
+  powerOutputPct: number;
+}
+
+/** Partial stat replacement for an existing base unit. Applied before passives. */
+export type UnitOverride = Partial<Omit<UnitDefinition, 'id' | 'weapon'>> & {
+  weapon?: Partial<WeaponDefinition> | null;
+};
+
+interface SuperweaponBase {
+  id: string;
+  name: string;
+  description: string;
+  /** Ticks to fully charge after the superweapon site is built. */
+  chargeTicks: number;
+  requiresStructure: StructureTypeId;
+}
+
+export type SuperweaponDefinition =
+  | (SuperweaponBase & { kind: 'strike'; radiusTiles: number; damage: number })
+  | (SuperweaponBase & { kind: 'damage_over_time'; radiusTiles: number; damagePerTick: number; durationTicks: number })
+  | (SuperweaponBase & { kind: 'spawn'; radiusTiles: number; units: readonly StartingUnit[] });
+
+export interface StartingUnit {
+  unitTypeId: UnitTypeId;
+  count: number;
+}
+
+export interface CountryDefinition {
+  id: CountryId;
+  name: string;
+  tagline: string;
+  /** Hex color used in lobby UI (team colors are separate). */
+  color: string;
+  passiveName: string;
+  economy: EconomyModifiers;
+  unitModifiers: readonly UnitStatModifier[];
+  unitOverrides: Readonly<Record<UnitTypeId, UnitOverride>>;
+  /**
+   * Country-only units. If `replaces` is set, the base unit is removed from
+   * this country's tech tree and the exclusive unit takes its slot.
+   */
+  exclusiveUnits: readonly (UnitDefinition & { replaces?: UnitTypeId })[];
+  superweapon: SuperweaponDefinition;
+  startingUnits: readonly StartingUnit[];
+}
+
+// ---------------------------------------------------------------------------
+// Data
+// ---------------------------------------------------------------------------
+
+const DEFAULT_ECONOMY: EconomyModifiers = {
+  startingCredits: 10000,
+  harvestYieldPct: 100,
+  structureCostPct: 100,
+  structureBuildTimePct: 100,
+  powerOutputPct: 100,
+};
+
+const SUPERWEAPON_CHARGE_TICKS = 20 * 60 * 6; // 6 minutes at 20 Hz
+
+const country = (c: CountryDefinition): CountryDefinition => c;
+
+export const COUNTRIES = {
+  usa: country({
+    id: 'usa',
+    name: 'United States',
+    tagline: 'Rule the skies, strike from orbit.',
+    color: '#3b82f6',
+    passiveName: 'Air Dominance',
+    economy: { ...DEFAULT_ECONOMY, structureBuildTimePct: 90 },
+    unitModifiers: [
+      { label: 'Aircraft cost -10%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 90 },
+      { label: 'Aircraft damage +15%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 115 },
+    ],
+    unitOverrides: {},
+    exclusiveUnits: [
+      {
+        id: 'talon_vtol',
+        name: 'Talon VTOL',
+        description: 'Multirole jet that engages both ground and air targets.',
+        category: 'aircraft',
+        producedBy: 'airfield',
+        prerequisites: ['airfield', 'tech_center'],
+        cost: 1600,
+        buildTimeTicks: 360,
+        hp: 300,
+        armor: 15,
+        armorClass: 'air',
+        speed: 60,
+        sightTiles: 8,
+        weapon: { damage: 50, rangeTiles: 6, cooldownTicks: 30, targets: ['ground', 'air'], splashTiles: 0 },
+      },
+    ],
+    superweapon: {
+      id: 'orbital_lance',
+      kind: 'strike',
+      name: 'Orbital Lance',
+      description: 'A focused beam from orbit that obliterates a small area.',
+      chargeTicks: SUPERWEAPON_CHARGE_TICKS,
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 2,
+      damage: 1500,
+    },
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 3 },
+      { unitTypeId: 'recon_buggy', count: 1 },
+    ],
+  }),
+
+  germany: country({
+    id: 'germany',
+    name: 'Germany',
+    tagline: 'Engineered armor that refuses to fall.',
+    color: '#a3a3a3',
+    passiveName: 'Precision Engineering',
+    economy: { ...DEFAULT_ECONOMY },
+    unitModifiers: [
+      { label: 'Vehicle HP +15%', scope: { categories: ['vehicle'] }, stat: 'hp', pct: 115 },
+      { label: 'Vehicle armor +10', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 10 },
+      { label: 'Vehicles build 10% slower', scope: { categories: ['vehicle'] }, stat: 'buildTimeTicks', pct: 110 },
+    ],
+    unitOverrides: {
+      artillery: { weapon: { rangeTiles: 12 } },
+    },
+    exclusiveUnits: [
+      {
+        id: 'bastion_tank',
+        name: 'Bastion Tank',
+        description: 'Replaces the Heavy Tank. Twin-barrel siege tank with extreme frontal armor.',
+        category: 'vehicle',
+        producedBy: 'war_factory',
+        prerequisites: ['war_factory', 'tech_center'],
+        cost: 1500,
+        buildTimeTicks: 420,
+        hp: 850,
+        armor: 40,
+        armorClass: 'heavy',
+        speed: 17,
+        sightTiles: 6,
+        weapon: { damage: 95, rangeTiles: 6, cooldownTicks: 47, targets: ['ground'], splashTiles: 0 },
+        replaces: 'heavy_tank',
+      },
+    ],
+    superweapon: {
+      id: 'hammerfall_barrage',
+      kind: 'damage_over_time',
+      name: 'Hammerfall Barrage',
+      description: 'A sustained artillery barrage that shreds everything in a wide area.',
+      chargeTicks: SUPERWEAPON_CHARGE_TICKS,
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 4,
+      damagePerTick: 6,
+      durationTicks: 160,
+    },
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 2 },
+      { unitTypeId: 'light_tank', count: 1 },
+    ],
+  }),
+
+  china: country({
+    id: 'china',
+    name: 'China',
+    tagline: 'Overwhelm the enemy with numbers.',
+    color: '#ef4444',
+    passiveName: 'Mass Mobilization',
+    economy: { ...DEFAULT_ECONOMY, structureCostPct: 95 },
+    unitModifiers: [
+      { label: 'Infantry cost -15%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 85 },
+      { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
+    ],
+    unitOverrides: {
+      rifleman: { hp: 140 },
+    },
+    exclusiveUnits: [
+      {
+        id: 'jade_guard',
+        name: 'Jade Guard',
+        description: 'Armored shock infantry with a heavy repeating cannon.',
+        category: 'infantry',
+        producedBy: 'barracks',
+        prerequisites: ['barracks', 'radar'],
+        cost: 600,
+        buildTimeTicks: 200,
+        hp: 220,
+        armor: 20,
+        armorClass: 'light',
+        speed: 13,
+        sightTiles: 6,
+        weapon: { damage: 30, rangeTiles: 5, cooldownTicks: 16, targets: ['ground'], splashTiles: 0 },
+      },
+    ],
+    superweapon: {
+      id: 'rally_call',
+      kind: 'spawn',
+      name: 'Rally Call',
+      description: 'Airdrops a full infantry company anywhere you can see.',
+      chargeTicks: SUPERWEAPON_CHARGE_TICKS,
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 2,
+      units: [
+        { unitTypeId: 'rifleman', count: 8 },
+        { unitTypeId: 'rocket_trooper', count: 4 },
+      ],
+    },
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 6 },
+    ],
+  }),
+
+  australia: country({
+    id: 'australia',
+    name: 'Australia',
+    tagline: 'Rich land, fast raiders.',
+    color: '#f59e0b',
+    passiveName: 'Resource Boom',
+    economy: { ...DEFAULT_ECONOMY, startingCredits: 12000, harvestYieldPct: 125 },
+    unitModifiers: [
+      { label: 'Harvester HP +25%', scope: { unitIds: ['harvester'] }, stat: 'hp', pct: 125 },
+      { label: 'Harvester speed +15%', scope: { unitIds: ['harvester'] }, stat: 'speed', pct: 115 },
+    ],
+    unitOverrides: {},
+    exclusiveUnits: [
+      {
+        id: 'dingo_raider',
+        name: 'Dingo Raider',
+        description: 'Replaces the Recon Buggy. Armed off-road raider with a rocket pod.',
+        category: 'vehicle',
+        producedBy: 'war_factory',
+        prerequisites: ['war_factory'],
+        cost: 500,
+        buildTimeTicks: 180,
+        hp: 260,
+        armor: 10,
+        armorClass: 'light',
+        speed: 50,
+        sightTiles: 9,
+        weapon: { damage: 25, rangeTiles: 5, cooldownTicks: 20, targets: ['ground', 'air'], splashTiles: 0 },
+        replaces: 'recon_buggy',
+      },
+    ],
+    superweapon: {
+      id: 'bushfire_front',
+      kind: 'damage_over_time',
+      name: 'Bushfire Front',
+      description: 'Ignites a wide area, burning anything that stays inside it.',
+      chargeTicks: SUPERWEAPON_CHARGE_TICKS,
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 3,
+      damagePerTick: 4,
+      durationTicks: 300,
+    },
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 2 },
+      { unitTypeId: 'dingo_raider', count: 1 },
+    ],
+  }),
+} as const satisfies Record<string, CountryDefinition>;
+
+export type PlayableCountryId = keyof typeof COUNTRIES;
+
+/** Stable, sorted list for UI and validation. */
+export const COUNTRY_IDS = (Object.keys(COUNTRIES) as PlayableCountryId[]).sort();
+
+export function isCountryId(id: unknown): id is PlayableCountryId {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(COUNTRIES, id);
+}
+
+export function getCountry(countryId: CountryId): CountryDefinition {
+  if (!isCountryId(countryId)) throw new Error(`Unknown country: ${countryId}`);
+  return COUNTRIES[countryId];
+}
+
+/** Player-facing list of every passive bonus (economy, unit modifiers, unit overrides), for lobby cards / tooltips. */
+export function describeCountryPassives(c: CountryDefinition): string[] {
+  const out: string[] = [];
+  const e = c.economy;
+  const pctText = (pct: number) => `${pct > 100 ? '+' : ''}${pct - 100}%`;
+  if (e.startingCredits !== DEFAULT_ECONOMY.startingCredits) out.push(`Starting credits ${e.startingCredits}`);
+  if (e.harvestYieldPct !== 100) out.push(`Ore yield ${pctText(e.harvestYieldPct)}`);
+  if (e.structureCostPct !== 100) out.push(`Structure cost ${pctText(e.structureCostPct)}`);
+  if (e.structureBuildTimePct !== 100) out.push(`Structure build time ${pctText(e.structureBuildTimePct)}`);
+  if (e.powerOutputPct !== 100) out.push(`Power output ${pctText(e.powerOutputPct)}`);
+  for (const m of c.unitModifiers) out.push(m.label);
+  out.push(...describeUnitOverrides(c));
+  return out;
+}
+
+const STAT_LABELS: Record<string, string> = {
+  hp: 'HP',
+  armor: 'armor',
+  speed: 'speed',
+  sightTiles: 'sight',
+  cost: 'cost',
+  buildTimeTicks: 'build time',
+  rangeTiles: 'range',
+  damage: 'damage',
+  cooldownTicks: 'reload',
+  splashTiles: 'splash',
+};
+
+/** Human-readable "Unit stat base -> new" lines for a country's unitOverrides (diffed against BASE_UNITS). */
+function describeUnitOverrides(c: CountryDefinition): string[] {
+  const out: string[] = [];
+  const fmt = (v: unknown) => (Array.isArray(v) ? v.join('/') : String(v));
+  for (const id of Object.keys(c.unitOverrides).sort()) {
+    const o = c.unitOverrides[id];
+    const base = Object.prototype.hasOwnProperty.call(BASE_UNITS, id)
+      ? (BASE_UNITS as Record<string, UnitDefinition>)[id]
+      : undefined;
+    const name = base?.name ?? id;
+    const { weapon, ...rest } = o;
+    for (const key of Object.keys(rest).sort()) {
+      const next = (rest as Record<string, unknown>)[key];
+      const prev = base ? (base as unknown as Record<string, unknown>)[key] : undefined;
+      if (prev === next) continue;
+      const label = STAT_LABELS[key] ?? key;
+      out.push(prev === undefined ? `${name} ${label} ${fmt(next)}` : `${name} ${label} ${fmt(prev)} → ${fmt(next)}`);
+    }
+    if (weapon === null) out.push(`${name} unarmed`);
+    else if (weapon) {
+      for (const key of Object.keys(weapon).sort()) {
+        const next = (weapon as Record<string, unknown>)[key];
+        const prev = base?.weapon ? (base.weapon as unknown as Record<string, unknown>)[key] : undefined;
+        if (prev === next) continue;
+        const label = STAT_LABELS[key] ?? key;
+        out.push(prev === undefined ? `${name} ${label} ${fmt(next)}` : `${name} ${label} ${fmt(prev)} → ${fmt(next)}`);
+      }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Tech tree resolution
+// ---------------------------------------------------------------------------
+
+export interface ResolvedUnit extends UnitDefinition {
+  /** Only this country can build it. */
+  exclusive: boolean;
+  /** Base unit this one replaced, if any. */
+  replaces: UnitTypeId | null;
+  /** Labels of passives that changed this unit (for tooltips). */
+  appliedModifiers: readonly string[];
+}
+
+export type ResolvedStructure = StructureDefinition;
+
+export interface CountryTechTree {
+  countryId: PlayableCountryId;
+  country: CountryDefinition;
+  economy: Readonly<EconomyModifiers>;
+  /** Final unit stats, keyed by id. */
+  units: Readonly<Record<UnitTypeId, Readonly<ResolvedUnit>>>;
+  /** Unit ids in deterministic (sorted) order. Iterate this, not Object.keys. */
+  unitIds: readonly UnitTypeId[];
+  structures: Readonly<Record<StructureTypeId, Readonly<ResolvedStructure>>>;
+  structureIds: readonly StructureTypeId[];
+  superweapon: Readonly<SuperweaponDefinition>;
+  startingUnits: readonly StartingUnit[];
+}
+
+/** Integer percent scaling with round-half-up. Exact for all realistic stat ranges. */
+export function applyPct(value: number, pct: number): number {
+  return Math.floor((value * pct + 50) / 100);
+}
+
+function clampStat(stat: UnitStatKey, value: number): number {
+  switch (stat) {
+    case 'armor':
+      return Math.min(MAX_ARMOR, Math.max(0, value));
+    case 'cost':
+    case 'weapon.splashTiles':
+    case 'weapon.damage':
+      return Math.max(0, value);
+    default:
+      // hp, speed, sight, build time, range, cooldown: must stay >= 1
+      return Math.max(1, value);
+  }
+}
+
+function inScope(unit: UnitDefinition, scope: UnitScope): boolean {
+  const hasCat = !!scope.categories?.length;
+  const hasIds = !!scope.unitIds?.length;
+  if (!hasCat && !hasIds) return true;
+  return (hasCat && scope.categories!.includes(unit.category)) || (hasIds && scope.unitIds!.includes(unit.id));
+}
+
+function applyModifier(unit: ResolvedUnit, mod: UnitStatModifier): ResolvedUnit {
+  const scale = (v: number) => clampStat(mod.stat, applyPct(v, mod.pct ?? 100) + (mod.flat ?? 0));
+  const labels = [...unit.appliedModifiers, mod.label];
+
+  if (mod.stat.startsWith('weapon.')) {
+    if (!unit.weapon) return unit; // unarmed units ignore weapon modifiers
+    const key = mod.stat.slice('weapon.'.length) as ModifiableWeaponStat;
+    return { ...unit, weapon: { ...unit.weapon, [key]: scale(unit.weapon[key]) }, appliedModifiers: labels };
+  }
+  const key = mod.stat as ModifiableUnitStat;
+  return { ...unit, [key]: scale(unit[key]), appliedModifiers: labels };
+}
+
+function applyOverride(unit: ResolvedUnit, o: UnitOverride): ResolvedUnit {
+  const { weapon, ...rest } = o;
+  let nextWeapon = unit.weapon;
+  if (weapon === null) nextWeapon = null;
+  else if (weapon) {
+    if (!unit.weapon) throw new Error(`Override sets weapon fields on unarmed unit ${unit.id}`);
+    nextWeapon = { ...unit.weapon, ...weapon };
+  }
+  return { ...unit, ...rest, weapon: nextWeapon };
+}
+
+function deepFreeze<T>(obj: T): T {
+  if (obj && typeof obj === 'object' && !Object.isFrozen(obj)) {
+    Object.freeze(obj);
+    for (const v of Object.values(obj)) deepFreeze(v);
+  }
+  return obj;
+}
+
+// Freeze the shared blueprints up front. Resolved tech trees share nested objects with them
+// (weapon, prerequisites, footprint, the country itself), so without this the first
+// getCountryTechTree() call would freeze global config as a hidden, call-order-dependent side effect.
+deepFreeze(BASE_UNITS);
+deepFreeze(BASE_STRUCTURES);
+deepFreeze(COUNTRIES);
+
+const techTreeCache = new Map<PlayableCountryId, CountryTechTree>();
+
+/**
+ * Merge base units/structures with a country's overrides, exclusive units and passives.
+ *
+ * Order (each step sees the previous step's output):
+ *   1. Copy every base unit.
+ *   2. Drop base units replaced by an exclusive unit.
+ *   3. Apply `unitOverrides` (stat replacement, weapon fields shallow-merged).
+ *   4. Add exclusive units.
+ *   5. Apply passive `unitModifiers` in declaration order to every in-scope unit
+ *      (exclusive units included).
+ *   6. Apply economy modifiers to structures (cost, build time, power output).
+ *
+ * Result is deep-frozen and cached; callers must not mutate it.
+ * Throws on unknown country, or on overrides/starting units that reference unknown units.
+ */
+export function getCountryTechTree(countryId: CountryId): CountryTechTree {
+  if (!isCountryId(countryId)) throw new Error(`Unknown country: ${countryId}`);
+  const cached = techTreeCache.get(countryId);
+  if (cached) return cached;
+
+  const c: CountryDefinition = COUNTRIES[countryId];
+  const units = new Map<UnitTypeId, ResolvedUnit>();
+
+  // 1. base units
+  for (const base of Object.values(BASE_UNITS) as UnitDefinition[]) {
+    units.set(base.id, { ...base, exclusive: false, replaces: null, appliedModifiers: [] });
+  }
+
+  // 2. replacements
+  for (const ex of c.exclusiveUnits) {
+    if (ex.replaces) {
+      if (!units.has(ex.replaces)) throw new Error(`${c.id}: ${ex.id} replaces unknown unit ${ex.replaces}`);
+      units.delete(ex.replaces);
+    }
+  }
+
+  // 3. overrides
+  for (const id of Object.keys(c.unitOverrides).sort()) {
+    const u = units.get(id);
+    if (!u) throw new Error(`${c.id}: override targets unknown or replaced unit ${id}`);
+    units.set(id, applyOverride(u, c.unitOverrides[id]));
+  }
+
+  // 4. exclusive units
+  for (const { replaces, ...ex } of c.exclusiveUnits) {
+    if (units.has(ex.id)) throw new Error(`${c.id}: exclusive unit id ${ex.id} collides with an existing unit`);
+    units.set(ex.id, { ...ex, exclusive: true, replaces: replaces ?? null, appliedModifiers: [] });
+  }
+
+  // 5. passives
+  for (const mod of c.unitModifiers) {
+    for (const [id, u] of units) {
+      if (inScope(u, mod.scope)) units.set(id, applyModifier(u, mod));
+    }
+  }
+
+  // 6. structures
+  const structures: Record<StructureTypeId, ResolvedStructure> = {};
+  for (const s of Object.values(BASE_STRUCTURES) as StructureDefinition[]) {
+    structures[s.id] = {
+      ...s,
+      cost: Math.max(0, applyPct(s.cost, c.economy.structureCostPct)),
+      buildTimeTicks: s.buildTimeTicks === 0 ? 0 : Math.max(1, applyPct(s.buildTimeTicks, c.economy.structureBuildTimePct)),
+      power: s.power > 0 ? applyPct(s.power, c.economy.powerOutputPct) : s.power,
+    };
+  }
+
+  for (const su of c.startingUnits) {
+    if (!units.has(su.unitTypeId)) throw new Error(`${c.id}: starting unit ${su.unitTypeId} not in tech tree`);
+  }
+  if (c.superweapon.kind === 'spawn') {
+    for (const su of c.superweapon.units) {
+      if (!units.has(su.unitTypeId)) throw new Error(`${c.id}: superweapon spawns unknown unit ${su.unitTypeId}`);
+    }
+  }
+  if (!structures[c.superweapon.requiresStructure]) {
+    throw new Error(`${c.id}: superweapon requires unknown structure ${c.superweapon.requiresStructure}`);
+  }
+
+  const unitIds = [...units.keys()].sort();
+  const tree: CountryTechTree = {
+    countryId,
+    country: c,
+    economy: { ...c.economy },
+    units: Object.fromEntries(unitIds.map((id) => [id, units.get(id)!])),
+    unitIds,
+    structures,
+    structureIds: Object.keys(structures).sort(),
+    superweapon: c.superweapon,
+    startingUnits: c.startingUnits,
+  };
+
+  deepFreeze(tree);
+  techTreeCache.set(countryId, tree);
+  return tree;
+}

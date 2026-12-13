@@ -1,0 +1,239 @@
+/**
+ * Base unit blueprints shared by every country.
+ *
+ * Determinism rules (see CLAUDE.md):
+ * - Every numeric stat is an integer. No fractional values anywhere.
+ * - Distances are in whole tiles; movement speed is in fixed-point subtiles per tick.
+ * - Times are in simulation ticks (MatchConfig.tickRateHz, currently 20 Hz).
+ */
+
+import type { UnitTypeId } from '@/shared/types';
+
+/** Fixed-point resolution: one tile = 256 subtiles. Engine positions use subtiles. */
+export const SUBTILES_PER_TILE = 256;
+
+export type UnitCategory = 'infantry' | 'vehicle' | 'aircraft';
+
+/** Structures that produce units. Full structure blueprints will live in /src/config/structures.ts. */
+export type ProductionStructureId = 'barracks' | 'war_factory' | 'airfield';
+
+export type ArmorClass = 'none' | 'light' | 'heavy' | 'air';
+
+/** What a weapon is allowed to shoot at. */
+export type TargetLayer = 'ground' | 'air';
+
+export interface WeaponDefinition {
+  /** Damage per shot (integer). */
+  damage: number;
+  /** Range in whole tiles. */
+  rangeTiles: number;
+  /** Ticks between shots. */
+  cooldownTicks: number;
+  targets: readonly TargetLayer[];
+  /** Splash radius in tiles; 0 = single target. */
+  splashTiles: number;
+}
+
+export interface UnitDefinition {
+  id: UnitTypeId;
+  name: string;
+  description: string;
+  category: UnitCategory;
+  producedBy: ProductionStructureId;
+  /** Structures (by id) that must exist before this unit can be queued. */
+  prerequisites: readonly string[];
+  /** Credits. */
+  cost: number;
+  buildTimeTicks: number;
+  hp: number;
+  /** Percent damage reduction, 0..MAX_ARMOR. */
+  armor: number;
+  armorClass: ArmorClass;
+  /** Subtiles moved per tick (see SUBTILES_PER_TILE). */
+  speed: number;
+  /** Vision radius in tiles. */
+  sightTiles: number;
+  /** null = unarmed (engineers, harvesters, MCV). */
+  weapon: WeaponDefinition | null;
+}
+
+/** Hard cap on armor after all modifiers so no unit becomes invulnerable. */
+export const MAX_ARMOR = 80;
+
+/** Numeric stats that country passives / overrides may modify. */
+export const MODIFIABLE_UNIT_STATS = ['cost', 'buildTimeTicks', 'hp', 'armor', 'speed', 'sightTiles'] as const;
+export type ModifiableUnitStat = (typeof MODIFIABLE_UNIT_STATS)[number];
+
+export const MODIFIABLE_WEAPON_STATS = ['damage', 'rangeTiles', 'cooldownTicks', 'splashTiles'] as const;
+export type ModifiableWeaponStat = (typeof MODIFIABLE_WEAPON_STATS)[number];
+
+const def = (u: UnitDefinition): UnitDefinition => u;
+
+export const BASE_UNITS = {
+  rifleman: def({
+    id: 'rifleman',
+    name: 'Rifleman',
+    description: 'Cheap general-purpose infantry.',
+    category: 'infantry',
+    producedBy: 'barracks',
+    prerequisites: ['barracks'],
+    cost: 100,
+    buildTimeTicks: 100,
+    hp: 125,
+    armor: 0,
+    armorClass: 'none',
+    speed: 15,
+    sightTiles: 5,
+    weapon: { damage: 15, rangeTiles: 4, cooldownTicks: 20, targets: ['ground'], splashTiles: 0 },
+  }),
+  rocket_trooper: def({
+    id: 'rocket_trooper',
+    name: 'Rocket Trooper',
+    description: 'Anti-armor and anti-air infantry.',
+    category: 'infantry',
+    producedBy: 'barracks',
+    prerequisites: ['barracks'],
+    cost: 300,
+    buildTimeTicks: 160,
+    hp: 100,
+    armor: 0,
+    armorClass: 'none',
+    speed: 14,
+    sightTiles: 6,
+    weapon: { damage: 45, rangeTiles: 6, cooldownTicks: 40, targets: ['ground', 'air'], splashTiles: 0 },
+  }),
+  engineer: def({
+    id: 'engineer',
+    name: 'Engineer',
+    description: 'Captures enemy structures and repairs bridges.',
+    category: 'infantry',
+    producedBy: 'barracks',
+    prerequisites: ['barracks'],
+    cost: 500,
+    buildTimeTicks: 200,
+    hp: 75,
+    armor: 0,
+    armorClass: 'none',
+    speed: 14,
+    sightTiles: 4,
+    weapon: null,
+  }),
+  recon_buggy: def({
+    id: 'recon_buggy',
+    name: 'Recon Buggy',
+    description: 'Fast, lightly armed scout.',
+    category: 'vehicle',
+    producedBy: 'war_factory',
+    prerequisites: ['war_factory'],
+    cost: 400,
+    buildTimeTicks: 160,
+    hp: 220,
+    armor: 10,
+    armorClass: 'light',
+    speed: 45,
+    sightTiles: 8,
+    weapon: { damage: 12, rangeTiles: 4, cooldownTicks: 11, targets: ['ground'], splashTiles: 0 },
+  }),
+  light_tank: def({
+    id: 'light_tank',
+    name: 'Light Tank',
+    description: 'Mobile main-line armor.',
+    category: 'vehicle',
+    producedBy: 'war_factory',
+    prerequisites: ['war_factory'],
+    cost: 700,
+    buildTimeTicks: 240,
+    hp: 400,
+    armor: 25,
+    armorClass: 'heavy',
+    speed: 29,
+    sightTiles: 6,
+    weapon: { damage: 40, rangeTiles: 5, cooldownTicks: 27, targets: ['ground'], splashTiles: 0 },
+  }),
+  heavy_tank: def({
+    id: 'heavy_tank',
+    name: 'Heavy Tank',
+    description: 'Slow, durable breakthrough tank.',
+    category: 'vehicle',
+    producedBy: 'war_factory',
+    prerequisites: ['war_factory', 'tech_center'],
+    cost: 1200,
+    buildTimeTicks: 360,
+    hp: 700,
+    armor: 35,
+    armorClass: 'heavy',
+    speed: 20,
+    sightTiles: 6,
+    weapon: { damage: 70, rangeTiles: 5, cooldownTicks: 40, targets: ['ground'], splashTiles: 0 },
+  }),
+  artillery: def({
+    id: 'artillery',
+    name: 'Artillery',
+    description: 'Long-range siege gun; weak up close.',
+    category: 'vehicle',
+    producedBy: 'war_factory',
+    prerequisites: ['war_factory', 'radar'],
+    cost: 900,
+    buildTimeTicks: 300,
+    hp: 250,
+    armor: 10,
+    armorClass: 'light',
+    speed: 18,
+    sightTiles: 5,
+    weapon: { damage: 90, rangeTiles: 11, cooldownTicks: 80, targets: ['ground'], splashTiles: 1 },
+  }),
+  harvester: def({
+    id: 'harvester',
+    name: 'Harvester',
+    description: 'Collects ore and returns it to a refinery.',
+    category: 'vehicle',
+    producedBy: 'war_factory',
+    prerequisites: ['war_factory', 'refinery'],
+    cost: 1400,
+    buildTimeTicks: 320,
+    hp: 900,
+    armor: 30,
+    armorClass: 'heavy',
+    speed: 18,
+    sightTiles: 4,
+    weapon: null,
+  }),
+  mcv: def({
+    id: 'mcv',
+    name: 'Mobile Construction Vehicle',
+    description: 'Deploys into a construction yard.',
+    category: 'vehicle',
+    producedBy: 'war_factory',
+    prerequisites: ['war_factory', 'tech_center'],
+    cost: 3000,
+    buildTimeTicks: 600,
+    hp: 1000,
+    armor: 30,
+    armorClass: 'heavy',
+    speed: 15,
+    sightTiles: 4,
+    weapon: null,
+  }),
+  attack_helicopter: def({
+    id: 'attack_helicopter',
+    name: 'Attack Helicopter',
+    description: 'Fast air support against ground targets.',
+    category: 'aircraft',
+    producedBy: 'airfield',
+    prerequisites: ['airfield', 'radar'],
+    cost: 1200,
+    buildTimeTicks: 320,
+    hp: 350,
+    armor: 15,
+    armorClass: 'air',
+    speed: 41,
+    sightTiles: 7,
+    weapon: { damage: 35, rangeTiles: 5, cooldownTicks: 16, targets: ['ground'], splashTiles: 0 },
+  }),
+} as const satisfies Record<string, UnitDefinition>;
+
+export type BaseUnitId = keyof typeof BASE_UNITS;
+
+export function isBaseUnitId(id: string): id is BaseUnitId {
+  return Object.prototype.hasOwnProperty.call(BASE_UNITS, id);
+}

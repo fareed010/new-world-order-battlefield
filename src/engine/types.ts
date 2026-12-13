@@ -1,0 +1,228 @@
+/**
+ * Engine state types and render-facing helpers. Pure TypeScript (no React / DOM).
+ *
+ * Coordinates:
+ * - Tiles are integer grid cells, index = y * width + x.
+ * - Positions are integer subtiles (SUBTILES_PER_TILE = 256 per tile).
+ *   Units: x/y is the unit's centre point.
+ *   Structures: x/y is the top-left corner of the footprint (tileX * 256, tileY * 256);
+ *   the footprint covers tiles [tileX, tileX + tileW) x [tileY, tileY + tileH).
+ */
+
+import type { CountryId, EntityId, PlayerId, TilePos, UnitTypeId } from '@/shared/types';
+import type { CountryTechTree } from '@/config/countries';
+import type { TargetLayer, UnitCategory } from '@/config/units';
+import { SUBTILES_PER_TILE } from '@/config/units';
+
+// ---------------------------------------------------------------------------
+// Terrain
+// ---------------------------------------------------------------------------
+
+export const Terrain = {
+  Grass: 0,
+  Rock: 1,
+  Water: 2,
+  Ore: 3,
+} as const;
+export type TerrainType = (typeof Terrain)[keyof typeof Terrain];
+
+/** Ground units may walk on grass and ore. */
+export function isTerrainPassable(t: number): boolean {
+  return t === Terrain.Grass || t === Terrain.Ore;
+}
+
+/** Structures may only be placed on grass. */
+export function isTerrainBuildable(t: number): boolean {
+  return t === Terrain.Grass;
+}
+
+// ---------------------------------------------------------------------------
+// Entities
+// ---------------------------------------------------------------------------
+
+export type EntityKind = 'unit' | 'structure';
+
+/** idle: guarding (auto-acquires). move: explicit MOVE. attack: chasing/shooting targetId. harvest: harvester automation. */
+export type UnitOrder = 'idle' | 'move' | 'attack' | 'harvest';
+
+export type HarvestState =
+  | 'none'
+  | 'seek' // look for the nearest ore tile
+  | 'to_ore' // travelling to ore
+  | 'harvesting'
+  | 'return' // look for the nearest refinery
+  | 'to_refinery'
+  | 'unloading'
+  | 'waiting'; // no ore / no refinery: retries after harvestTimer ticks
+
+export interface Entity {
+  readonly id: EntityId;
+  kind: EntityKind;
+  typeId: string;
+  ownerId: PlayerId;
+
+  /** Subtiles. Units: centre. Structures: footprint top-left corner. */
+  x: number;
+  y: number;
+  /** Position at the start of the current tick (render interpolation only). */
+  prevX: number;
+  prevY: number;
+  /** Footprint in tiles (structures). Units are 1x1. */
+  tileW: number;
+  tileH: number;
+
+  hp: number;
+  maxHp: number;
+  /** Damage reduction percent. */
+  armor: number;
+  sightTiles: number;
+  /** 'air' for aircraft, everything else (incl. structures) is 'ground'. */
+  layer: TargetLayer;
+
+  // --- structures -------------------------------------------------------
+  /** true once construction finished (always true for units). */
+  complete: boolean;
+  /** 0..buildTimeTicks while under construction. */
+  constructionProgress: number;
+  buildTimeTicks: number;
+  /** FIFO of queued unit type ids; [0] is the item in progress. */
+  productionQueue: UnitTypeId[];
+  /** Ticks of progress on productionQueue[0]. */
+  productionProgress: number;
+  /** Cost of productionQueue[0] has been paid and it is progressing. */
+  productionActive: boolean;
+
+  // --- units ------------------------------------------------------------
+  category: UnitCategory | null;
+  order: UnitOrder;
+  /** Attack target (order 'attack'), or refinery while returning (harvesters). */
+  targetId: EntityId | null;
+  /** true if targetId was auto-acquired (dropped when it leaves sight). */
+  autoTarget: boolean;
+  /** Final destination tile of the current move, if any. */
+  moveTarget: TilePos | null;
+  /** Queued (shift-click) move destinations. */
+  waypoints: TilePos[];
+  /** Current path as tile indices; path[pathIndex] is the next tile to walk to. */
+  path: number[];
+  pathIndex: number;
+  /** Tile index the current path was computed towards (-1 = none). */
+  pathGoal: number;
+  lastRepathTick: number;
+  /** Ticks until the weapon can fire again. */
+  cooldown: number;
+  /** Tick of the last shot (-1 = never) and its target, for muzzle flash / tracer rendering. */
+  lastFireTick: number;
+  lastFireTargetId: EntityId | null;
+  /** 0..7, 0 = east, increasing clockwise in screen space (y down): 2 = south, 4 = west, 6 = north. */
+  facing: number;
+
+  // --- harvesters -------------------------------------------------------
+  /** Ore units carried. */
+  cargo: number;
+  cargoCapacity: number;
+  harvestState: HarvestState;
+  harvestTimer: number;
+  /** MOVE order on a harvester: resume automation on arrival. */
+  resumeHarvest: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Players / state
+// ---------------------------------------------------------------------------
+
+export interface PlayerState {
+  id: PlayerId;
+  name: string;
+  slot: number;
+  /** Index into SimState.players (slot order). */
+  index: number;
+  countryId: CountryId;
+  techTree: CountryTechTree;
+  /** Spawn centre tile. */
+  spawn: TilePos;
+  credits: number;
+  powerProduced: number;
+  powerConsumed: number;
+  /** powerConsumed > powerProduced: construction/production run at half speed. */
+  lowPower: boolean;
+  defeated: boolean;
+  /** Ticks charged since a completed superweapon structure exists, capped at superweaponChargeTicks. */
+  superweaponCharge: number;
+  superweaponChargeTicks: number;
+  superweaponReady: boolean;
+  /** Total credits earned from ore deliveries (stat). */
+  creditsHarvested: number;
+  /** Total units produced (stat, excludes starting units). */
+  unitsProduced: number;
+}
+
+export type MatchPhase = 'running' | 'finished';
+
+export interface SimState {
+  readonly width: number;
+  readonly height: number;
+  /** Terrain per tile (Terrain enum), width*height. Ore tiles become Grass when depleted. */
+  readonly tiles: Uint8Array;
+  /** Ore amount per tile, width*height. */
+  readonly ore: Uint16Array;
+  /** Structure entity id occupying each tile (0 = none). Useful for click picking. */
+  readonly structureGrid: Int32Array;
+  /** Sorted by ascending id. Read-only for renderers; never mutate. */
+  readonly entities: readonly Entity[];
+  /** Slot order. */
+  readonly players: readonly PlayerState[];
+  /** Last simulated tick (-1 before the first step). */
+  readonly tick: number;
+  readonly phase: MatchPhase;
+  /** Set when phase === 'finished'; null on a draw. */
+  readonly winnerId: PlayerId | null;
+}
+
+// ---------------------------------------------------------------------------
+// Render helpers (isometric-independent)
+// ---------------------------------------------------------------------------
+
+export { SUBTILES_PER_TILE };
+
+export function tileIndex(width: number, x: number, y: number): number {
+  return y * width + x;
+}
+
+/** Tile under a unit's centre, or the top-left footprint tile of a structure. */
+export function entityTile(e: Entity): TilePos {
+  return { x: Math.floor(e.x / SUBTILES_PER_TILE), y: Math.floor(e.y / SUBTILES_PER_TILE) };
+}
+
+/** Footprint rectangle in tiles (units: 1x1 at their tile). */
+export function entityFootprint(e: Entity): { x: number; y: number; w: number; h: number } {
+  const t = entityTile(e);
+  return { x: t.x, y: t.y, w: e.tileW, h: e.tileH };
+}
+
+/** Centre point in subtiles (structures: centre of footprint). */
+export function entityCenter(e: Entity): { x: number; y: number } {
+  if (e.kind === 'structure') {
+    return { x: e.x + Math.floor((e.tileW * SUBTILES_PER_TILE) / 2), y: e.y + Math.floor((e.tileH * SUBTILES_PER_TILE) / 2) };
+  }
+  return { x: e.x, y: e.y };
+}
+
+/** Interpolated render position in subtiles (alpha = LockstepLoop.renderAlpha). Render only. */
+export function lerpPosition(e: Entity, alpha: number): { x: number; y: number } {
+  return { x: e.prevX + (e.x - e.prevX) * alpha, y: e.prevY + (e.y - e.prevY) * alpha };
+}
+
+/** Ground-passable for units: terrain passable and no structure. */
+export function isTilePassable(state: SimState, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x >= state.width || y >= state.height) return false;
+  const i = y * state.width + x;
+  return isTerrainPassable(state.tiles[i]) && state.structureGrid[i] === 0;
+}
+
+/** Fog values in getVisibility(). */
+export const Visibility = {
+  Unexplored: 0,
+  Explored: 1,
+  Visible: 2,
+} as const;

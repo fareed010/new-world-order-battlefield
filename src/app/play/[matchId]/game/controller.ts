@@ -1,0 +1,907 @@
+/**
+ * GameController: owns the Simulation + LockstepLoop for one match, the camera, input,
+ * selection and placement state, and drives rendering with requestAnimationFrame.
+ *
+ * None of this lives in React state (CLAUDE.md rule 2). React only receives the
+ * throttled HudSnapshot (buildHudSnapshot, polled every 250 ms by the HUD) and calls the
+ * small command API below (startPlacement, queueUnit, deploySelected, ...).
+ *
+ * Lifecycle: one controller per (matchId, playerId), cached at module level so React
+ * Strict Mode's mount/unmount/mount in development does not create a second Simulation
+ * (which would lose already-drained ticks). retain()/release() reference-count mounts;
+ * when the last mount is released and nothing re-mounts within a macrotask, the
+ * controller is disposed and the player leaves the match (LEAVE_ROOM) so other players
+ * are no longer held up waiting for this client's submissions.
+ */
+
+import {
+  LockstepLoop,
+  MAX_UNITS_PER_COMMAND,
+  MCV_UNIT_ID,
+  SUBTILES_PER_TILE,
+  Simulation,
+  lerpPosition,
+  type Entity,
+  type LocalCommand,
+  type LockstepTransport,
+} from '@/engine';
+import { getRelay, type RelayStatus } from '@/lib/relayClient';
+import type { EntityId, MatchConfig, PlayerId, TilePos } from '@/shared/types';
+import { slotColor } from './colors';
+import { FogMemory } from './fogMemory';
+import { clampCamera, gridToScreen, gridToWorld, screenToTile, type Camera } from './iso';
+import {
+  MARKER_LIFETIME_MS,
+  isEntityVisibleTo,
+  minimapLayout,
+  renderFrame,
+  renderMinimap,
+  type Marker,
+  type PlacementGhost,
+} from './renderer';
+
+// ---------------------------------------------------------------------------
+// HUD snapshot (the only game data that is copied into React state)
+// ---------------------------------------------------------------------------
+
+export interface HudStructureButton {
+  id: string;
+  name: string;
+  description: string;
+  cost: number;
+  available: boolean;
+  reason?: string;
+  footprint: string;
+  power: number;
+  /** 0..1 progress of the most advanced site of this type under construction, or null. */
+  constructing: number | null;
+  constructingCount: number;
+}
+
+export interface HudUnitButton {
+  id: string;
+  name: string;
+  description: string;
+  cost: number;
+  available: boolean;
+  reason?: string;
+  producerId: EntityId | null;
+  exclusive: boolean;
+  /** Queued across all own producers (including the one in progress). */
+  queued: number;
+  /** 0..1 progress of the most advanced in-progress item of this type, or null. */
+  progress: number | null;
+  waitingForFunds: boolean;
+}
+
+export interface HudUnitGroup {
+  producerType: string;
+  producerName: string;
+  producerCount: number;
+  units: HudUnitButton[];
+}
+
+export interface HudSnapshot {
+  /** Whole seconds of match time (display only; the raw tick counter stays out of React state). */
+  elapsedSeconds: number;
+  credits: number;
+  powerProduced: number;
+  powerConsumed: number;
+  lowPower: boolean;
+  playerName: string;
+  playerColor: string;
+  countryName: string;
+  countryColor: string;
+  passiveName: string;
+  superweapon: { name: string; charge: number; total: number; ready: boolean; built: boolean };
+  structures: HudStructureButton[];
+  unitGroups: HudUnitGroup[];
+  placing: string | null;
+  /**
+   * Selection summary. No raw HP (CLAUDE.md rule 2): the exact bar is drawn on the canvas;
+   * the HUD only gets a coarse condition band.
+   */
+  selection: {
+    count: number;
+    label: string;
+    condition: 'healthy' | 'damaged' | 'critical' | null;
+    canDeploy: boolean;
+    ownUnits: number;
+  };
+  stalled: boolean;
+  bufferedTicks: number;
+  waitingFor: string[];
+  desyncTick: number | null;
+  connection: RelayStatus;
+  phase: 'running' | 'finished';
+  winnerName: string | null;
+  isWinner: boolean;
+  localDefeated: boolean;
+  players: { id: PlayerId; name: string; color: string; defeated: boolean; countryName: string }[];
+}
+
+// ---------------------------------------------------------------------------
+
+const EDGE_SCROLL_PX = 14;
+const PAN_SPEED = 900; // world px / s at zoom 1
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2;
+const DRAG_THRESHOLD = 5;
+const STALL_SHOW_MS = 600;
+const PAN_KEYS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+  a: [-1, 0],
+  d: [1, 0],
+  w: [0, -1],
+  s: [0, 1],
+};
+
+interface Placement {
+  typeId: string;
+  w: number;
+  h: number;
+}
+
+export class GameController {
+  readonly sim: Simulation;
+  readonly loop: LockstepLoop;
+  readonly config: MatchConfig;
+  readonly localPlayerId: PlayerId;
+
+  readonly cam: Camera = { x: 0, y: 0, zoom: 1, viewW: 800, viewH: 600 };
+  private dpr = 1;
+
+  private canvas: HTMLCanvasElement | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private rafId: number | null = null;
+  private hiddenTimer: ReturnType<typeof setInterval> | null = null;
+  private resizeObs: ResizeObserver | null = null;
+  private detachFns: Array<() => void> = [];
+
+  readonly selection = new Set<EntityId>();
+  private placement: Placement | null = null;
+  private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
+  private markers: Marker[] = [];
+  /** Last-seen enemy structures (fog of war presentation). */
+  private readonly memory: FogMemory;
+
+  private mouse = { x: 0, y: 0, inside: false, shift: false };
+  private drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null = null;
+  private keys = new Set<string>();
+  private lastFrameMs: number | null = null;
+  private stalledSinceMs: number | null = null;
+  private stallVisible = false;
+
+  private refs = 0;
+  private disposeTimer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+  private readonly colorByOwner = new Map<PlayerId, string>();
+
+  constructor(config: MatchConfig, localPlayerId: PlayerId) {
+    this.config = config;
+    this.localPlayerId = localPlayerId;
+    this.sim = new Simulation(config);
+    const relay = getRelay();
+    const transport: LockstepTransport = {
+      drainTicks: () => relay.drainTicks(),
+      submit: (tick, commands) => relay.send({ type: 'SUBMIT_COMMANDS', tick, commands }),
+      ack: (tick, checksum) => relay.send({ type: 'TICK_ACK', tick, checksum }),
+    };
+    this.loop = new LockstepLoop(this.sim, transport, localPlayerId);
+    this.memory = new FogMemory(localPlayerId);
+    for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
+    this.centerOnHome();
+  }
+
+  colorOf = (ownerId: PlayerId): string => this.colorByOwner.get(ownerId) ?? '#9ca3af';
+
+  // -------------------------------------------------------------------------
+  // Lifecycle
+  // -------------------------------------------------------------------------
+
+  /** Attach to a canvas: input listeners, resize handling, rAF loop. Returns detach. */
+  attach(canvas: HTMLCanvasElement): () => void {
+    this.detach();
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    const on = <K extends keyof HTMLElementEventMap>(
+      target: HTMLElement,
+      type: K,
+      fn: (ev: HTMLElementEventMap[K]) => void,
+      opts?: AddEventListenerOptions,
+    ) => {
+      target.addEventListener(type, fn as EventListener, opts);
+      this.detachFns.push(() => target.removeEventListener(type, fn as EventListener, opts));
+    };
+    const onWin = <K extends keyof WindowEventMap>(type: K, fn: (ev: WindowEventMap[K]) => void) => {
+      window.addEventListener(type, fn as EventListener);
+      this.detachFns.push(() => window.removeEventListener(type, fn as EventListener));
+    };
+
+    on(canvas, 'mousedown', (ev) => this.onMouseDown(ev));
+    on(canvas, 'mouseenter', () => (this.mouse.inside = true));
+    on(canvas, 'mouseleave', () => (this.mouse.inside = false));
+    on(canvas, 'contextmenu', (ev) => ev.preventDefault());
+    on(canvas, 'wheel', (ev) => this.onWheel(ev), { passive: false });
+    onWin('mousemove', (ev) => this.onMouseMove(ev));
+    onWin('mouseup', (ev) => this.onMouseUp(ev));
+    onWin('keydown', (ev) => this.onKeyDown(ev));
+    onWin('keyup', (ev) => {
+      this.keys.delete(normKey(ev.key));
+      this.mouse.shift = ev.shiftKey;
+    });
+    onWin('blur', () => {
+      this.keys.clear();
+      this.drag = null;
+    });
+
+    const parent = canvas.parentElement ?? canvas;
+    this.resizeObs = new ResizeObserver(() => this.resize());
+    this.resizeObs.observe(parent);
+    this.resize();
+
+    const frame = (now: number) => {
+      this.rafId = requestAnimationFrame(frame);
+      this.frame(now);
+    };
+    this.rafId = requestAnimationFrame(frame);
+    // Background tabs stop rAF and throttle timers, and every peer waits on this client's
+    // submissions. While hidden, step on TICK arrival instead (stepAvailable simulates every
+    // contiguous received tick at once and submits immediately). The interval is only a backstop.
+    const unsubscribe = getRelay().onMessage((msg) => {
+      if (msg.type === 'TICK' && document.hidden && !this.disposed) this.loop.stepAvailable();
+    });
+    this.detachFns.push(unsubscribe);
+    this.hiddenTimer = setInterval(() => {
+      if (document.hidden) this.loop.stepAvailable();
+    }, 200);
+
+    return () => this.detach();
+  }
+
+  private detach(): void {
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+    if (this.hiddenTimer !== null) clearInterval(this.hiddenTimer);
+    this.hiddenTimer = null;
+    this.resizeObs?.disconnect();
+    this.resizeObs = null;
+    for (const fn of this.detachFns.splice(0)) fn();
+    this.canvas = null;
+    this.ctx = null;
+    this.keys.clear();
+    this.drag = null;
+  }
+
+  retain(): void {
+    this.refs++;
+    if (this.disposeTimer !== null) {
+      clearTimeout(this.disposeTimer);
+      this.disposeTimer = null;
+    }
+  }
+
+  release(): void {
+    this.refs = Math.max(0, this.refs - 1);
+    if (this.refs > 0 || this.disposed) return;
+    this.disposeTimer = setTimeout(() => {
+      this.disposeTimer = null;
+      if (this.refs === 0) this.dispose();
+    }, 0);
+  }
+
+  get isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  /** Stop everything and leave the match on the server (socket stays open). */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.detach();
+    const relay = getRelay();
+    if (relay.getSnapshot().match?.matchId === this.config.matchId) relay.leaveMatch();
+    if (current === this) current = null;
+  }
+
+  private resize(): void {
+    const canvas = this.canvas;
+    if (!canvas) return;
+    const parent = canvas.parentElement ?? canvas;
+    const w = Math.max(1, parent.clientWidth);
+    const h = Math.max(1, parent.clientHeight);
+    this.dpr = window.devicePixelRatio || 1;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    canvas.width = Math.round(w * this.dpr);
+    canvas.height = Math.round(h * this.dpr);
+    this.cam.viewW = w;
+    this.cam.viewH = h;
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  // -------------------------------------------------------------------------
+  // Frame
+  // -------------------------------------------------------------------------
+
+  private frame(now: number): void {
+    this.loop.update(now);
+    const dt = this.lastFrameMs === null ? 0 : Math.min(100, now - this.lastFrameMs);
+    this.lastFrameMs = now;
+
+    if (this.loop.stalled) {
+      this.stalledSinceMs ??= now;
+      this.stallVisible = now - this.stalledSinceMs > STALL_SHOW_MS;
+    } else {
+      this.stalledSinceMs = null;
+      this.stallVisible = false;
+    }
+
+    this.panCamera(dt);
+    const vis = this.sim.getVisibility(this.localPlayerId);
+    this.memory.update(this.sim, vis);
+    this.pruneSelection();
+    if (this.markers.length && now - this.markers[0].bornMs > MARKER_LIFETIME_MS) {
+      this.markers = this.markers.filter((m) => now - m.bornMs < MARKER_LIFETIME_MS);
+    }
+
+    const ctx = this.ctx;
+    if (!ctx) return;
+    renderFrame({
+      ctx,
+      dpr: this.dpr,
+      cam: this.cam,
+      sim: this.sim,
+      localPlayerId: this.localPlayerId,
+      vis,
+      memory: this.memory,
+      alpha: this.loop.renderAlpha,
+      selection: this.selection,
+      colorOf: this.colorOf,
+      placement: this.currentGhost(),
+      dragRect: this.drag?.active ? this.drag : null,
+      markers: this.markers,
+      nowMs: now,
+    });
+  }
+
+  private panCamera(dtMs: number): void {
+    if (dtMs <= 0) return;
+    let dx = 0;
+    let dy = 0;
+    for (const k of this.keys) {
+      const d = PAN_KEYS[k];
+      if (d) {
+        dx += d[0];
+        dy += d[1];
+      }
+    }
+    if (this.mouse.inside && !this.drag?.active && document.hasFocus()) {
+      if (this.mouse.x < EDGE_SCROLL_PX) dx -= 1;
+      else if (this.mouse.x > this.cam.viewW - EDGE_SCROLL_PX) dx += 1;
+      if (this.mouse.y < EDGE_SCROLL_PX) dy -= 1;
+      else if (this.mouse.y > this.cam.viewH - EDGE_SCROLL_PX) dy += 1;
+    }
+    if (!dx && !dy) return;
+    const len = Math.hypot(dx, dy);
+    const step = (PAN_SPEED * dtMs) / 1000 / this.cam.zoom;
+    this.cam.x += (dx / len) * step;
+    this.cam.y += (dy / len) * step;
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  /** Drop dead entities and enemy entities the local player can no longer see. */
+  private pruneSelection(): void {
+    const vis = this.sim.getVisibility(this.localPlayerId);
+    for (const id of this.selection) {
+      const e = this.sim.getEntity(id);
+      if (!e || e.hp <= 0 || !isEntityVisibleTo(this.sim, vis, this.localPlayerId, e)) this.selection.delete(id);
+    }
+  }
+
+  centerOnTile(tx: number, ty: number): void {
+    const w = gridToWorld(tx, ty);
+    this.cam.x = w.x;
+    this.cam.y = w.y;
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  /** Centre on the construction yard if any, else the spawn. */
+  centerOnHome(): void {
+    const me = this.sim.findPlayer(this.localPlayerId);
+    if (!me) return this.centerOnTile(this.sim.state.width / 2, this.sim.state.height / 2);
+    for (const e of this.sim.state.entities) {
+      if (e.ownerId === me.id && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction') {
+        return this.centerOnTile(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
+      }
+    }
+    this.centerOnTile(me.spawn.x + 0.5, me.spawn.y + 0.5);
+  }
+
+  // -------------------------------------------------------------------------
+  // Picking
+  // -------------------------------------------------------------------------
+
+  private canvasPoint(ev: MouseEvent): { x: number; y: number } {
+    const r = this.canvas?.getBoundingClientRect();
+    return r ? { x: ev.clientX - r.left, y: ev.clientY - r.top } : { x: ev.clientX, y: ev.clientY };
+  }
+
+  private unitScreenPos(e: Entity): { x: number; y: number } {
+    const p = lerpPosition(e, this.loop.renderAlpha);
+    const s = gridToScreen(this.cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
+    if (e.layer === 'air') s.y -= 22 * this.cam.zoom;
+    return s;
+  }
+
+  private inMap(t: TilePos): boolean {
+    return t.x >= 0 && t.y >= 0 && t.x < this.sim.state.width && t.y < this.sim.state.height;
+  }
+
+  /** Entity under the cursor that the local player can see (units first, then structures). */
+  private pick(sx: number, sy: number): Entity | null {
+    const vis = this.sim.getVisibility(this.localPlayerId);
+    const radius = 12 * this.cam.zoom;
+    let best: Entity | null = null;
+    let bestD = radius * radius;
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'unit' || e.hp <= 0) continue;
+      if (!isEntityVisibleTo(this.sim, vis, this.localPlayerId, e)) continue;
+      const s = this.unitScreenPos(e);
+      const d = (s.x - sx) ** 2 + (s.y - 4 * this.cam.zoom - sy) ** 2;
+      if (d <= bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    if (best) return best;
+    const t = screenToTile(this.cam, sx, sy);
+    if (!this.inMap(t)) return null;
+    const st = this.sim.state;
+    const i = t.y * st.width + t.x;
+    const sid = st.structureGrid[i];
+    if (!sid) return null;
+    const s = this.sim.getEntity(sid);
+    if (!s) return null;
+    // Fogged enemy structures are only remembered images: not selectable, no live state.
+    if (!isEntityVisibleTo(this.sim, vis, this.localPlayerId, s)) return null;
+    return s;
+  }
+
+  // -------------------------------------------------------------------------
+  // Input
+  // -------------------------------------------------------------------------
+
+  private onMouseDown(ev: MouseEvent): void {
+    const p = this.canvasPoint(ev);
+    this.mouse.x = p.x;
+    this.mouse.y = p.y;
+    this.mouse.shift = ev.shiftKey;
+    this.canvas?.focus();
+    if (ev.button === 0) {
+      if (this.placement) {
+        this.tryPlace(ev.shiftKey);
+        return;
+      }
+      this.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, active: false };
+    } else if (ev.button === 2) {
+      ev.preventDefault();
+      if (this.placement) {
+        this.cancelPlacement();
+        return;
+      }
+      this.commandAt(p.x, p.y, ev.shiftKey);
+    }
+  }
+
+  private onMouseMove(ev: MouseEvent): void {
+    const p = this.canvasPoint(ev);
+    this.mouse.x = p.x;
+    this.mouse.y = p.y;
+    this.mouse.shift = ev.shiftKey;
+    if (this.drag) {
+      this.drag.x1 = p.x;
+      this.drag.y1 = p.y;
+      if (!this.drag.active && Math.hypot(p.x - this.drag.x0, p.y - this.drag.y0) > DRAG_THRESHOLD) this.drag.active = true;
+    }
+  }
+
+  private onMouseUp(ev: MouseEvent): void {
+    if (ev.button !== 0 || !this.drag) return;
+    const d = this.drag;
+    this.drag = null;
+    if (d.active) this.boxSelect(d.x0, d.y0, d.x1, d.y1, ev.shiftKey);
+    else this.clickSelect(d.x0, d.y0, ev.shiftKey);
+  }
+
+  private onWheel(ev: WheelEvent): void {
+    ev.preventDefault();
+    const p = this.canvasPoint(ev);
+    const before = { x: (p.x - this.cam.viewW / 2) / this.cam.zoom + this.cam.x, y: (p.y - this.cam.viewH / 2) / this.cam.zoom + this.cam.y };
+    const factor = Math.exp(-ev.deltaY * 0.0015);
+    this.cam.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.cam.zoom * factor));
+    // Keep the world point under the cursor fixed.
+    this.cam.x = before.x - (p.x - this.cam.viewW / 2) / this.cam.zoom;
+    this.cam.y = before.y - (p.y - this.cam.viewH / 2) / this.cam.zoom;
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  private onKeyDown(ev: KeyboardEvent): void {
+    const t = ev.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const k = normKey(ev.key);
+    this.mouse.shift = ev.shiftKey;
+    if (PAN_KEYS[k]) {
+      this.keys.add(k);
+      ev.preventDefault();
+      return;
+    }
+    if (k === 'escape') {
+      if (this.placement) this.cancelPlacement();
+      else this.selection.clear();
+      ev.preventDefault();
+    } else if (k === 'h') {
+      this.centerOnHome();
+    } else if (k === 'f') {
+      this.deploySelected();
+    }
+  }
+
+  private clickSelect(sx: number, sy: number, additive: boolean): void {
+    const e = this.pick(sx, sy);
+    if (!additive) this.selection.clear();
+    if (!e) return;
+    if (additive && e.ownerId === this.localPlayerId && e.kind === 'unit') {
+      if (this.selection.has(e.id)) this.selection.delete(e.id);
+      else this.selection.add(e.id);
+      return;
+    }
+    this.selection.clear();
+    this.selection.add(e.id);
+  }
+
+  private boxSelect(x0: number, y0: number, x1: number, y1: number, additive: boolean): void {
+    const minX = Math.min(x0, x1);
+    const maxX = Math.max(x0, x1);
+    const minY = Math.min(y0, y1);
+    const maxY = Math.max(y0, y1);
+    const picked: EntityId[] = [];
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'unit' || e.ownerId !== this.localPlayerId || e.hp <= 0) continue;
+      const s = this.unitScreenPos(e);
+      if (s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY) picked.push(e.id);
+    }
+    if (!additive) this.selection.clear();
+    else {
+      // Additive box only mixes with own units.
+      for (const id of this.selection) {
+        const e = this.sim.getEntity(id);
+        if (!e || e.ownerId !== this.localPlayerId || e.kind !== 'unit') this.selection.delete(id);
+      }
+    }
+    for (const id of picked) this.selection.add(id);
+  }
+
+  private selectedOwnUnits(): Entity[] {
+    const out: Entity[] = [];
+    for (const id of this.selection) {
+      const e = this.sim.getEntity(id);
+      if (e && e.kind === 'unit' && e.ownerId === this.localPlayerId && e.hp > 0) out.push(e);
+    }
+    return out;
+  }
+
+  private issue(cmd: LocalCommand): void {
+    if (this.sim.state.phase !== 'running') return;
+    this.loop.issue(cmd);
+  }
+
+  private commandAt(sx: number, sy: number, queue: boolean): void {
+    const units = this.selectedOwnUnits();
+    if (!units.length) return;
+    const unitIds = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
+    const target = this.pick(sx, sy);
+    const vis = this.sim.getVisibility(this.localPlayerId);
+    if (target && target.ownerId !== this.localPlayerId && isEntityVisibleTo(this.sim, vis, this.localPlayerId, target)) {
+      this.issue({ type: 'ATTACK', unitIds, targetId: target.id });
+      const tx = Math.floor(target.x / SUBTILES_PER_TILE);
+      const ty = Math.floor(target.y / SUBTILES_PER_TILE);
+      this.markers.push({ tx, ty, color: '#f87171', bornMs: performance.now() });
+      return;
+    }
+    const tile = screenToTile(this.cam, sx, sy);
+    if (!this.inMap(tile)) return;
+    this.issue({ type: 'MOVE', unitIds, target: { x: tile.x, y: tile.y }, ...(queue ? { queue: true } : {}) });
+    this.markers.push({ tx: tile.x, ty: tile.y, color: '#86efac', bornMs: performance.now() });
+  }
+
+  // -------------------------------------------------------------------------
+  // Placement / production (called from the HUD)
+  // -------------------------------------------------------------------------
+
+  startPlacement(typeId: string): void {
+    const me = this.sim.findPlayer(this.localPlayerId);
+    const def = me?.techTree.structures[typeId];
+    if (!me || !def || !def.buildable) return;
+    this.placement = { typeId, w: def.footprint.w, h: def.footprint.h };
+    this.ghostCache = null;
+  }
+
+  cancelPlacement(): void {
+    this.placement = null;
+    this.ghostCache = null;
+  }
+
+  get placingType(): string | null {
+    return this.placement?.typeId ?? null;
+  }
+
+  private currentGhost(): PlacementGhost | null {
+    const pl = this.placement;
+    if (!pl || !this.mouse.inside) return null;
+    const t = screenToTile(this.cam, this.mouse.x, this.mouse.y);
+    const x = t.x - Math.floor((pl.w - 1) / 2);
+    const y = t.y - Math.floor((pl.h - 1) / 2);
+    const c = this.ghostCache;
+    const tick = this.sim.tick;
+    if (c && c.x === x && c.y === y && c.tick === tick && c.typeId === pl.typeId) return c;
+    // Only enemy units the player can see may mark the ghost as blocked (no fog leak). If a
+    // hidden unit is in the way, the simulation rejects the BUILD_STRUCTURE as usual.
+    const vis = this.sim.getVisibility(this.localPlayerId);
+    const ok = this.sim.canPlaceStructure(this.localPlayerId, pl.typeId, { x, y }, (u) =>
+      isEntityVisibleTo(this.sim, vis, this.localPlayerId, u),
+    );
+    this.ghostCache = { x, y, w: pl.w, h: pl.h, ok, tick, typeId: pl.typeId };
+    return this.ghostCache;
+  }
+
+  private tryPlace(keepPlacing: boolean): void {
+    const pl = this.placement;
+    const g = this.currentGhost();
+    if (!pl || !g || !g.ok) return;
+    this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: pl.typeId, position: { x: g.x, y: g.y } });
+    this.markers.push({ tx: g.x, ty: g.y, color: '#facc15', bornMs: performance.now() });
+    if (!keepPlacing) this.cancelPlacement();
+  }
+
+  /** Queue a unit. Prefers a selected own producer of the right type, else the HUD's suggestion. */
+  queueUnit(unitTypeId: string, suggestedProducer: EntityId | null): void {
+    const me = this.sim.findPlayer(this.localPlayerId);
+    const def = me?.techTree.units[unitTypeId];
+    if (!me || !def) return;
+    let producerId = suggestedProducer;
+    for (const id of this.selection) {
+      const e = this.sim.getEntity(id);
+      if (e && e.ownerId === me.id && e.kind === 'structure' && e.complete && me.techTree.structures[e.typeId]?.productionQueue === def.producedBy) {
+        producerId = e.id;
+        break;
+      }
+    }
+    if (producerId === null) return;
+    this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: 1 });
+  }
+
+  /** Deploy a selected idle MCV into the construction structure (3x3 around it). */
+  deploySelected(): void {
+    const me = this.sim.findPlayer(this.localPlayerId);
+    if (!me) return;
+    const yardId = me.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
+    if (!yardId) return;
+    const def = me.techTree.structures[yardId];
+    for (const u of this.selectedOwnUnits()) {
+      if (u.typeId !== MCV_UNIT_ID) continue;
+      const ux = Math.floor(u.x / SUBTILES_PER_TILE);
+      const uy = Math.floor(u.y / SUBTILES_PER_TILE);
+      // Try the centred footprint first, then every other footprint that still covers the MCV.
+      const cx = ux - Math.floor((def.footprint.w - 1) / 2);
+      const cy = uy - Math.floor((def.footprint.h - 1) / 2);
+      const candidates: TilePos[] = [{ x: cx, y: cy }];
+      for (let dy = 0; dy < def.footprint.h; dy++)
+        for (let dx = 0; dx < def.footprint.w; dx++) candidates.push({ x: ux - dx, y: uy - dy });
+      const pos = candidates.find((c) => this.sim.canPlaceStructure(me.id, yardId, c));
+      if (pos) {
+        this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: yardId, position: pos });
+        return;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Minimap
+  // -------------------------------------------------------------------------
+
+  drawMinimap(canvas: HTMLCanvasElement): void {
+    const vis = this.sim.getVisibility(this.localPlayerId);
+    this.memory.update(this.sim, vis);
+    renderMinimap(
+      canvas,
+      this.sim,
+      vis,
+      this.localPlayerId,
+      this.memory,
+      this.colorOf,
+      this.cam,
+      window.devicePixelRatio || 1,
+    );
+  }
+
+  /** Centre the camera on a minimap point (CSS px inside a minimap of the given CSS width). */
+  minimapJump(mx: number, my: number, cssW: number): void {
+    const L = minimapLayout(this.sim.state, cssW);
+    this.cam.x = mx / L.k + L.minX;
+    this.cam.y = my / L.k;
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  // -------------------------------------------------------------------------
+  // HUD snapshot (polled every 250 ms)
+  // -------------------------------------------------------------------------
+
+  buildHudSnapshot(): HudSnapshot {
+    const sim = this.sim;
+    const st = sim.state;
+    const relaySnap = getRelay().getSnapshot();
+    const me = sim.findPlayer(this.localPlayerId);
+    const nameOf = (id: PlayerId) => this.config.players.find((p) => p.id === id)?.name ?? id;
+
+    const construction = me ? sim.getConstructionInfo(me.id) : [];
+    const structures: HudStructureButton[] = me
+      ? sim.getBuildableStructures(me.id).map(({ def, available, reason }) => {
+          let best: number | null = null;
+          let count = 0;
+          for (const c of construction) {
+            if (c.typeId !== def.id) continue;
+            count++;
+            const f = c.total > 0 ? c.progress / c.total : 1;
+            best = best === null ? f : Math.max(best, f);
+          }
+          return {
+            id: def.id,
+            name: def.name,
+            description: def.description,
+            cost: def.cost,
+            available,
+            reason,
+            footprint: `${def.footprint.w}x${def.footprint.h}`,
+            power: def.power,
+            constructing: best,
+            constructingCount: count,
+          };
+        })
+      : [];
+
+    const queues = me ? sim.getProductionQueues(me.id) : [];
+    const groups = new Map<string, HudUnitGroup>();
+    if (me) {
+      for (const { def, available, reason, producerId } of sim.getBuildableUnits(me.id)) {
+        let queued = 0;
+        let progress: number | null = null;
+        let waitingForFunds = false;
+        for (const q of queues) {
+          for (const u of q.queue) if (u === def.id) queued++;
+          if (q.queue[0] === def.id) {
+            const f = q.total > 0 ? q.progress / q.total : 0;
+            progress = progress === null ? f : Math.max(progress, f);
+            if (q.waitingForFunds) waitingForFunds = true;
+          }
+        }
+        let g = groups.get(def.producedBy);
+        if (!g) {
+          g = {
+            producerType: def.producedBy,
+            producerName: me.techTree.structures[def.producedBy]?.name ?? def.producedBy,
+            producerCount: queues.filter((q) => q.producerTypeId === def.producedBy).length,
+            units: [],
+          };
+          groups.set(def.producedBy, g);
+        }
+        g.units.push({
+          id: def.id,
+          name: def.name,
+          description: def.description,
+          cost: def.cost,
+          available,
+          reason,
+          producerId,
+          exclusive: def.exclusive,
+          queued,
+          progress,
+          waitingForFunds,
+        });
+      }
+    }
+
+    const sel = [...this.selection].map((id) => sim.getEntity(id)).filter((e): e is Entity => !!e);
+    const own = sel.filter((e) => e.ownerId === this.localPlayerId && e.kind === 'unit');
+    let label = '';
+    let condition: HudSnapshot['selection']['condition'] = null;
+    if (sel.length === 1) {
+      const e = sel[0];
+      const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
+      const owner = e.ownerId === this.localPlayerId ? '' : ` (${nameOf(e.ownerId)})`;
+      label = `${def?.name ?? e.typeId}${owner}`;
+      const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
+      condition = frac > 0.6 ? 'healthy' : frac > 0.3 ? 'damaged' : 'critical';
+    } else if (sel.length > 1) {
+      label = `${sel.length} units selected`;
+    }
+
+    const country = me?.techTree.country;
+    const sw = me?.techTree.superweapon;
+    const swBuilt =
+      !!me &&
+      !!sw &&
+      st.entities.some((e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.typeId === sw.requiresStructure);
+
+    const winner = st.winnerId;
+    return {
+      elapsedSeconds: Math.max(0, Math.floor(st.tick / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
+      credits: me?.credits ?? 0,
+      powerProduced: me?.powerProduced ?? 0,
+      powerConsumed: me?.powerConsumed ?? 0,
+      lowPower: me?.lowPower ?? false,
+      playerName: me?.name ?? 'Spectator',
+      playerColor: me ? slotColor(me.slot) : '#9ca3af',
+      countryName: country?.name ?? '',
+      countryColor: country?.color ?? '#9ca3af',
+      passiveName: country?.passiveName ?? '',
+      superweapon: {
+        name: sw?.name ?? '',
+        charge: me?.superweaponCharge ?? 0,
+        total: me?.superweaponChargeTicks ?? 0,
+        ready: me?.superweaponReady ?? false,
+        built: swBuilt,
+      },
+      structures,
+      unitGroups: [...groups.values()],
+      placing: this.placement?.typeId ?? null,
+      selection: {
+        count: sel.length,
+        label,
+        condition,
+        canDeploy: own.some((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle'),
+        ownUnits: own.length,
+      },
+      stalled: this.stallVisible,
+      bufferedTicks: this.loop.bufferedTicks,
+      waitingFor: (relaySnap.waiting?.waitingFor ?? []).filter((id) => id !== this.localPlayerId).map(nameOf),
+      desyncTick: relaySnap.desyncTick,
+      connection: relaySnap.status,
+      phase: st.phase,
+      winnerName: winner ? nameOf(winner) : null,
+      isWinner: winner === this.localPlayerId,
+      localDefeated: me?.defeated ?? false,
+      players: st.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: slotColor(p.slot),
+        defeated: p.defeated,
+        countryName: p.techTree.country.name,
+      })),
+    };
+  }
+}
+
+function normKey(key: string): string {
+  return key.length === 1 ? key.toLowerCase() : key === 'Escape' ? 'escape' : key;
+}
+
+// ---------------------------------------------------------------------------
+// Module-level instance cache (survives Strict Mode remounts)
+// ---------------------------------------------------------------------------
+
+let current: GameController | null = null;
+
+/** Get or create the controller for this match + player. Disposes a controller for another match. */
+export function getGameController(config: MatchConfig, playerId: PlayerId): GameController {
+  if (current && !current.isDisposed && current.config.matchId === config.matchId && current.localPlayerId === playerId) {
+    return current;
+  }
+  current?.dispose();
+  current = new GameController(config, playerId);
+  return current;
+}

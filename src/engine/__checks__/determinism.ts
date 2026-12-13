@@ -1,0 +1,217 @@
+/**
+ * Headless determinism check: `npm run test:determinism`.
+ *
+ * Builds identical Simulations from the same MatchConfig, drives them with the same
+ * scripted command bundles (a simple build/attack bot whose decisions are taken from
+ * sim A and fed to every sim), and asserts:
+ * - checksums identical every tick (A vs B, B receives JSON round-tripped commands),
+ * - a sim with a different seed diverges,
+ * - harvesters delivered ore (credits increased), units were produced,
+ * - an MCV deploy (BUILD_STRUCTURE construction_yard) works,
+ * - malformed commands are ignored without throwing.
+ */
+
+import { compareCommands, type GameCommand, type MatchConfig, type PlayerId, type TilePos } from '@/shared/types';
+import { Simulation } from '../Simulation';
+import { MCV_UNIT_ID } from '../constants';
+import { SUBTILES_PER_TILE } from '@/config/units';
+
+const TICKS = 2000;
+
+const config: MatchConfig = {
+  matchId: 'TEST',
+  matchSeed: 123456789,
+  tickRateHz: 20,
+  inputDelayTicks: 3,
+  players: [
+    { id: 'p-alpha', name: 'Alpha', slot: 0, countryId: 'usa' },
+    { id: 'p-bravo', name: 'Bravo', slot: 1, countryId: 'germany' },
+    { id: 'p-charlie', name: 'Charlie', slot: 2, countryId: 'australia' },
+  ],
+};
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) {
+    console.error(`FAIL: ${msg}`);
+    process.exit(1);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bot
+// ---------------------------------------------------------------------------
+
+const seqs = new Map<PlayerId, number>();
+function mk<T extends Omit<GameCommand, 'seq' | 'tick'>>(tick: number, c: T): GameCommand {
+  const seq = seqs.get(c.playerId) ?? 0;
+  seqs.set(c.playerId, seq + 1);
+  return { ...c, tick, seq } as unknown as GameCommand;
+}
+
+function findSpot(sim: Simulation, pid: PlayerId, typeId: string, around: TilePos): TilePos | null {
+  for (let d = 2; d <= 9; d++) {
+    for (let y = around.y - d; y <= around.y + d; y++) {
+      for (let x = around.x - d; x <= around.x + d; x++) {
+        if (Math.max(Math.abs(x - around.x), Math.abs(y - around.y)) !== d) continue;
+        if (sim.canPlaceStructure(pid, typeId, { x, y })) return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+const STRUCTURE_ORDER = ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory'];
+const built = new Map<PlayerId, number>();
+let mcvMoved = false;
+let mcvDeployIssued = false;
+
+function botCommands(sim: Simulation, tick: number): GameCommand[] {
+  const out: GameCommand[] = [];
+  const st = sim.state;
+  for (const p of st.players) {
+    if (p.defeated) continue;
+    const pid = p.id;
+    // structures, one at a time
+    const k = built.get(pid) ?? 0;
+    const underConstruction = sim.getConstructionInfo(pid).length > 0;
+    if (k < STRUCTURE_ORDER.length && !underConstruction && tick % 10 === 1) {
+      const typeId = STRUCTURE_ORDER[k];
+      const spot = findSpot(sim, pid, typeId, p.spawn);
+      if (spot) {
+        out.push(mk(tick, { type: 'BUILD_STRUCTURE', playerId: pid, structureTypeId: typeId, position: spot }));
+        built.set(pid, k + 1);
+      }
+    }
+    // units
+    if (tick % 50 === 7) {
+      for (const info of sim.getBuildableUnits(pid)) {
+        if (!info.available || info.producerId === null) continue;
+        if (info.def.weapon === null) continue;
+        const q = sim.getProductionQueues(pid).find((x) => x.producerId === info.producerId);
+        if (q && q.queue.length >= 3) continue;
+        out.push(mk(tick, { type: 'BUILD_UNIT', playerId: pid, producerId: info.producerId, unitTypeId: info.def.id, count: 2 }));
+        break;
+      }
+    }
+    const combat = st.entities.filter(
+      (e) => e.kind === 'unit' && e.ownerId === pid && e.typeId !== 'harvester' && e.typeId !== MCV_UNIT_ID,
+    );
+    if (tick === 900 || tick === 1500) {
+      out.push(mk(tick, { type: 'MOVE', playerId: pid, unitIds: combat.map((e) => e.id), target: { x: 32, y: 32 } }));
+    }
+    if (tick === 1200 || tick === 1700) {
+      const enemyYard = st.entities.find((e) => e.kind === 'structure' && e.ownerId !== pid);
+      if (enemyYard) out.push(mk(tick, { type: 'ATTACK', playerId: pid, unitIds: combat.map((e) => e.id), targetId: enemyYard.id }));
+    }
+  }
+
+  // MCV deploy for player 0: move it a bit, then deploy where it stands.
+  const p0 = st.players[0];
+  const mcv = st.entities.find((e) => e.ownerId === p0.id && e.typeId === MCV_UNIT_ID);
+  if (!mcvMoved && tick === 20 && mcv) {
+    out.push(mk(tick, { type: 'MOVE', playerId: p0.id, unitIds: [mcv.id], target: { x: p0.spawn.x + 7, y: p0.spawn.y + 1 } }));
+    mcvMoved = true;
+  }
+  if (!mcvDeployIssued && tick > 300 && tick % 10 === 0 && mcv && mcv.order === 'idle') {
+    const tx = Math.floor(mcv.x / SUBTILES_PER_TILE);
+    const ty = Math.floor(mcv.y / SUBTILES_PER_TILE);
+    for (const [ox, oy] of [[1, 1], [0, 0], [2, 2], [0, 1], [1, 0], [2, 1], [1, 2], [0, 2], [2, 0]]) {
+      const pos = { x: tx - ox, y: ty - oy };
+      if (sim.canPlaceStructure(p0.id, 'construction_yard', pos)) {
+        out.push(mk(tick, { type: 'BUILD_STRUCTURE', playerId: p0.id, structureTypeId: 'construction_yard', position: pos }));
+        mcvDeployIssued = true;
+        break;
+      }
+    }
+  }
+
+  // Garbage every 97 ticks: must be ignored, never throw.
+  if (tick % 97 === 0) {
+    const p1 = st.players[1].id;
+    const foreign = st.entities.find((e) => e.ownerId !== p1);
+    const junk: unknown[] = [
+      { type: 'MOVE', playerId: 'nobody', tick, seq: 0, unitIds: [1], target: { x: 1, y: 1 } },
+      { type: 'NUKE', playerId: p1, tick, seq: 1 },
+      { type: 'MOVE', playerId: p1, tick, seq: 2, unitIds: foreign ? [foreign.id] : [1], target: { x: 3, y: 3 } },
+      { type: 'MOVE', playerId: p1, tick, seq: 3, unitIds: 'abc', target: { x: -5, y: 9999 } },
+      { type: 'MOVE', playerId: p1, tick, seq: 4, unitIds: [1.5, null, 'x'], target: null },
+      { type: 'BUILD_STRUCTURE', playerId: p1, tick, seq: 5, structureTypeId: 'death_star', position: { x: 1, y: 1 } },
+      { type: 'BUILD_STRUCTURE', playerId: p1, tick, seq: 6, structureTypeId: 'power_plant', position: { x: 0.5, y: 1 } },
+      { type: 'BUILD_STRUCTURE', playerId: p1, tick, seq: 7, structureTypeId: 'construction_yard', position: { x: 30, y: 30 } },
+      { type: 'BUILD_STRUCTURE', playerId: p1, tick, seq: 7, structureTypeId: 'toString', position: { x: 30, y: 30 } },
+      { type: 'BUILD_UNIT', playerId: p1, tick, seq: 8, producerId: 1, unitTypeId: 'rifleman', count: 99 },
+      { type: 'BUILD_UNIT', playerId: p1, tick, seq: 9, producerId: 'x', unitTypeId: 42 },
+      { type: 'ATTACK', playerId: p1, tick, seq: 10, unitIds: [], targetId: -1 },
+      null,
+      42,
+    ];
+    out.push(...(junk as GameCommand[]));
+  }
+
+  const valid = out.filter((c) => c && typeof c === 'object' && typeof c.playerId === 'string');
+  const invalid = out.filter((c) => !(c && typeof c === 'object' && typeof c.playerId === 'string'));
+  valid.sort(compareCommands);
+  return [...valid, ...invalid];
+}
+
+// ---------------------------------------------------------------------------
+// Run
+// ---------------------------------------------------------------------------
+
+const started = Date.now();
+const a = new Simulation(config);
+const b = new Simulation(config);
+const c = new Simulation({ ...config, matchSeed: config.matchSeed + 1 });
+
+assert(a.checksum() === b.checksum(), 'initial checksums differ');
+assert(a.tick === -1, 'tick should start at -1');
+
+let diverged = a.checksum() !== c.checksum();
+let creditIncreases = 0;
+const p0id = config.players[0].id;
+const unitsAtStart = a.state.entities.filter((e) => e.kind === 'unit').length;
+
+for (let t = 0; t < TICKS; t++) {
+  const cmds = botCommands(a, t);
+  const before = a.state.players.map((p) => p.credits);
+  a.step(cmds);
+  b.step(JSON.parse(JSON.stringify(cmds)) as GameCommand[]);
+  c.step(cmds);
+  assert(a.tick === t && b.tick === t, `tick mismatch at ${t}`);
+  const ca = a.checksum();
+  const cb = b.checksum();
+  assert(ca === cb, `desync at tick ${t}: ${ca} vs ${cb}`);
+  if (ca !== c.checksum()) diverged = true;
+  a.state.players.forEach((p, i) => {
+    if (p.credits > before[i]) creditIncreases++;
+  });
+}
+
+const elapsed = Date.now() - started;
+const st = a.state;
+console.log(`simulated ${TICKS} ticks x3 sims in ${elapsed} ms`);
+for (const p of st.players) {
+  const units = st.entities.filter((e) => e.ownerId === p.id && e.kind === 'unit');
+  const structs = st.entities.filter((e) => e.ownerId === p.id && e.kind === 'structure');
+  console.log(
+    `${p.name} (${p.countryId}): credits=${p.credits} harvested=${p.creditsHarvested} produced=${p.unitsProduced} ` +
+      `units=${units.length} structures=${structs.map((s) => s.typeId).join(',')} power=${p.powerProduced}/${p.powerConsumed} defeated=${p.defeated}`,
+  );
+}
+console.log(`phase=${st.phase} winner=${st.winnerId} entities=${st.entities.length} checksum=${a.checksum()}`);
+
+assert(diverged, 'different seed did not diverge');
+const harvested = st.players.reduce((s, p) => s + p.creditsHarvested, 0);
+assert(harvested > 0, 'harvesters never delivered ore');
+assert(creditIncreases > 0, 'credits never increased');
+const produced = st.players.reduce((s, p) => s + p.unitsProduced, 0);
+assert(produced > 0, 'no unit was produced');
+assert(st.entities.filter((e) => e.kind === 'unit').length > 0 || unitsAtStart === 0, 'no units left');
+const yards = st.entities.filter((e) => e.ownerId === p0id && e.typeId === 'construction_yard').length;
+const fired = st.entities.some((e) => e.lastFireTick >= 0) || st.players.some((p) => p.defeated);
+assert(mcvDeployIssued && yards >= 2, `MCV deploy failed (issued=${mcvDeployIssued}, yards=${yards})`);
+for (let i = 1; i < st.entities.length; i++) assert(st.entities[i - 1].id < st.entities[i].id, 'entities not sorted');
+const vis = a.getVisibility(p0id);
+assert(vis.some((v) => v === 2) && vis.some((v) => v === 0), 'fog of war looks wrong');
+console.log(`combat observed: ${fired}`);
+console.log('PASS: determinism check');
