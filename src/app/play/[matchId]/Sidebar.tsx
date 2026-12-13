@@ -4,6 +4,29 @@ import { useRef, type PointerEvent, type RefObject } from 'react';
 import type { EntityId } from '@/shared/types';
 import { initials } from './game/colors';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
+import { unitThumbKeys } from './game/sprites';
+import { useSpriteUrl } from './game/useSpriteUrl';
+
+/**
+ * Small sprite image (recoloured blob URL of a static SVG). Plain <img>: next/image cannot
+ * optimise blob URLs, and these are tiny vector sprites. Renders `fallback` until loaded / if missing.
+ */
+function SpriteImg({
+  keys,
+  color = null,
+  className,
+  fallback = null,
+}: {
+  keys: string | readonly string[];
+  color?: string | null;
+  className: string;
+  fallback?: React.ReactNode;
+}) {
+  const url = useSpriteUrl(keys, color);
+  if (!url) return <>{fallback}</>;
+  // eslint-disable-next-line @next/next/no-img-element -- static SVG sprite via blob URL (see above)
+  return <img src={url} alt="" aria-hidden draggable={false} className={className} />;
+}
 
 export interface SidebarProps {
   hud: HudSnapshot;
@@ -59,9 +82,15 @@ export default function Sidebar({
           title="Repair mode: click your damaged structures to start/stop repairs (costs credits). Right-click or Esc to exit."
           onClick={() => onToolMode('repair')}
           icon={
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
-            </svg>
+            <SpriteImg
+              keys="icons/repair"
+              className="h-5 w-7 object-contain"
+              fallback={
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
+                </svg>
+              }
+            />
           }
         />
         <ToolButton
@@ -70,7 +99,13 @@ export default function Sidebar({
           label="Sell"
           title="Sell mode: click your structures to sell them (50% refund scaled by health; cancels foundations for a full refund). Right-click or Esc to exit."
           onClick={() => onToolMode('sell')}
-          icon={<span className="font-mono text-base font-bold leading-none" aria-hidden="true">$</span>}
+          icon={
+            <SpriteImg
+              keys="icons/sell"
+              className="h-5 w-7 object-contain"
+              fallback={<span className="font-mono text-base font-bold leading-none" aria-hidden="true">$</span>}
+            />
+          }
         />
       </div>
 
@@ -97,14 +132,20 @@ export default function Sidebar({
       {/* Funds + power */}
       <div className="space-y-2 border-b border-slate-700/80 px-3 py-2">
         <div className="flex items-baseline justify-between">
-          <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">Funds</span>
+          <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">
+            <SpriteImg keys="icons/credits" className="h-5 w-6 object-contain" />
+            Funds
+          </span>
           <span className="font-mono text-2xl font-bold tabular-nums text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.35)]">
             ${hud.credits.toLocaleString('en-US')}
           </span>
         </div>
         <div>
           <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
-            <span className="text-slate-500">Power</span>
+            <span className="flex items-center gap-1.5 text-slate-500">
+              <SpriteImg keys="icons/power" className="h-4 w-5 object-contain" />
+              Power
+            </span>
             <span className={hud.lowPower ? 'animate-pulse text-rose-400' : 'text-emerald-300'}>
               {hud.powerProduced} / {hud.powerConsumed} ({balance >= 0 ? '+' : ''}
               {balance}){hud.lowPower ? ' LOW' : ''}
@@ -196,6 +237,7 @@ export default function Sidebar({
               <StructureButton
                 key={s.id}
                 s={s}
+                color={hud.playerColor}
                 active={hud.placing === s.id}
                 onClick={() => onBuildStructure(s.id)}
               />
@@ -211,7 +253,7 @@ export default function Sidebar({
             </h3>
             <div className="grid grid-cols-2 gap-1.5">
               {g.units.map((u) => (
-                <UnitButton key={u.id} u={u} onClick={() => onBuildUnit(u.id, u.producerId)} />
+                <UnitButton key={u.id} u={u} color={hud.playerColor} onClick={() => onBuildUnit(u.id, u.producerId)} />
               ))}
             </div>
           </section>
@@ -329,7 +371,20 @@ function ProgressFill({ frac, tone }: { frac: number; tone: 'amber' | 'sky' }) {
   );
 }
 
-function StructureButton({ s, active, onClick }: { s: HudStructureButton; active: boolean; onClick: () => void }) {
+/** Build-tile thumbnail behind the label text. */
+const THUMB_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-11 w-16 object-contain object-right-top drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]';
+
+function StructureButton({
+  s,
+  active,
+  color,
+  onClick,
+}: {
+  s: HudStructureButton;
+  active: boolean;
+  color: string;
+  onClick: () => void;
+}) {
   const title = [
     `${s.name} — $${s.cost}`,
     s.description,
@@ -351,8 +406,9 @@ function StructureButton({ s, active, onClick }: { s: HudStructureButton; active
       }`}
     >
       {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
-      <div className="flex items-start justify-between gap-1">
-        <span className="font-mono text-lg font-bold leading-none text-slate-300">{initials(s.name)}</span>
+      <SpriteImg keys={`structures/${s.id}`} color={color} className={THUMB_CLASS} />
+      <div className="relative flex items-start justify-between gap-1">
+        <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(s.name)}</span>
         {s.constructingCount > 0 && (
           <span className="rounded bg-amber-500/80 px-1 font-mono text-[9px] font-bold text-black">
             {Math.floor((s.constructing ?? 0) * 100)}%
@@ -367,7 +423,7 @@ function StructureButton({ s, active, onClick }: { s: HudStructureButton; active
   );
 }
 
-function UnitButton({ u, onClick }: { u: HudUnitButton; onClick: () => void }) {
+function UnitButton({ u, color, onClick }: { u: HudUnitButton; color: string; onClick: () => void }) {
   const title = [
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
@@ -391,8 +447,9 @@ function UnitButton({ u, onClick }: { u: HudUnitButton; onClick: () => void }) {
       } ${u.exclusive ? 'ring-1 ring-inset ring-amber-400/40' : ''}`}
     >
       {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
-      <div className="flex items-start justify-between gap-1">
-        <span className="font-mono text-lg font-bold leading-none text-slate-300">{initials(u.name)}</span>
+      <SpriteImg keys={unitThumbKeys(u.id)} color={color} className={THUMB_CLASS} />
+      <div className="relative flex items-start justify-between gap-1">
+        <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(u.name)}</span>
         <span className="flex gap-1">
           {u.exclusive && <span className="font-mono text-[9px] text-amber-300">★</span>}
           {u.queued > 0 && (

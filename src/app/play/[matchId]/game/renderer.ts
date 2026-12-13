@@ -18,6 +18,7 @@ import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
+import { firstSprite, getSprite, manifestReady, spriteMeta, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
 
 export interface PlacementGhost {
   x: number;
@@ -96,19 +97,24 @@ const ROLE_HEIGHT: Record<string, number> = {
 const AIR_OFFSET = 22;
 
 interface DrawItem {
-  e: Readonly<Entity>;
+  /** null = decor (tree / bush / boulder) at grid point (gx, gy). */
+  e: Readonly<Entity> | null;
   key: number;
-  /** Remembered (last-seen) enemy structure under fog: draw dimmed, no bars. */
+  /** Remembered (last-seen) enemy structure under fog: draw dimmed, no bars. Decor: explored, not visible. */
   dim: boolean;
+  decor: number;
+  gx: number;
+  gy: number;
 }
 
 const drawList: DrawItem[] = [];
 /** Culling area of the frame being drawn (set at the top of renderFrame). */
 let frameView: ViewArea | null = null;
 /** How far sprites may rise above their footprint (world px at zoom 1): roofs, aircraft, bars. */
-const STRUCTURE_UP_PX = 90;
-const UNIT_UP_PX = 40;
-const AIR_UP_PX = AIR_OFFSET + 40;
+const STRUCTURE_UP_PX = 160;
+const UNIT_UP_PX = 50;
+const AIR_UP_PX = AIR_OFFSET + 50;
+const DECOR_UP_PX = 90;
 const liveStructureIds = new Set<EntityId>();
 const airList: DrawItem[] = [];
 
@@ -139,6 +145,88 @@ function terrainBucket(st: SimState, i: number, x: number, y: number): number {
   }
 }
 
+/** terrain/<name>.svg per bucket (same order as BUCKET_COLORS); each texture spans 2x2 tiles. */
+const TERRAIN_TEXTURES: readonly string[] = [
+  'grass_a',
+  'grass_b',
+  'grass_c',
+  'rock',
+  'rock_dark',
+  'water',
+  'water_deep',
+  'ore_low',
+  'ore_mid',
+  'ore_high',
+  'beach',
+  'beach_light',
+  'river',
+  'river_dark',
+  'ford',
+];
+const ORE_BUCKETS = [7, 8, 9] as const;
+
+/**
+ * Terrain patterns per (context, bucket, mip level), each created once when its texture has loaded.
+ * Mip levels are pre-halved copies of the texture: a 128 px texture squeezed into a few dozen
+ * device px at low zoom would otherwise alias into high-frequency noise (canvas patterns have no
+ * mipmaps). Level L is 128 / 2^L px; the pattern transform always maps the texture to 2x2 tiles.
+ */
+const TERRAIN_MIP_LEVELS = 4;
+const terrainPatterns = new WeakMap<CanvasRenderingContext2D, (CanvasPattern | null)[]>();
+const terrainMips = new Map<number, HTMLCanvasElement[]>();
+/** Mip level used by the frame being drawn (set in drawTerrainAndFog). */
+let terrainMip = 0;
+
+function terrainMipCanvas(b: number, level: number, base: HTMLCanvasElement): HTMLCanvasElement {
+  let mips = terrainMips.get(b);
+  if (!mips) {
+    mips = [base];
+    terrainMips.set(b, mips);
+  }
+  while (mips.length <= level) {
+    const prev = mips[mips.length - 1];
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, prev.width >> 1);
+    c.height = Math.max(1, prev.height >> 1);
+    const g = c.getContext('2d');
+    if (!g) return prev;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(prev, 0, 0, c.width, c.height);
+    mips.push(c);
+  }
+  return mips[level];
+}
+
+/** Mip level for a zoom: keep roughly <= 1.5 texture px per device px. */
+function terrainMipFor(zoom: number, dpr: number): number {
+  // 2 tiles (one texture) span ~72 world px along a tile edge at zoom 1.
+  const texelsPerPx = 128 / (72 * zoom * dpr);
+  let level = 0;
+  while (level < TERRAIN_MIP_LEVELS - 1 && texelsPerPx / (1 << level) > 1.5) level++;
+  return level;
+}
+
+function terrainPattern(ctx: CanvasRenderingContext2D, b: number): CanvasPattern | null {
+  let arr = terrainPatterns.get(ctx);
+  if (!arr) {
+    arr = new Array<CanvasPattern | null>(TERRAIN_TEXTURES.length * TERRAIN_MIP_LEVELS).fill(null);
+    terrainPatterns.set(ctx, arr);
+  }
+  const slot = b * TERRAIN_MIP_LEVELS + terrainMip;
+  const hit = arr[slot];
+  if (hit) return hit;
+  const spr = getSprite(`terrain/${TERRAIN_TEXTURES[b]}`);
+  if (!spr) return null;
+  const src = terrainMipCanvas(b, terrainMip, spr.canvas);
+  const p = ctx.createPattern(src, 'repeat');
+  if (!p) return null;
+  // Grid space: 1 unit = 1 tile. The texture covers 2x2 tiles; the grid transform makes it isometric.
+  p.setTransform(new DOMMatrix().scale(2 / src.width, 2 / src.height));
+  arr[slot] = p;
+  return p;
+}
+
 const BUCKET_COLORS: readonly string[] = [
   TERRAIN_COLORS.grass[0],
   TERRAIN_COLORS.grass[1],
@@ -166,8 +254,9 @@ function drawTerrainAndFog(inp: RenderInput, r: ViewArea): void {
   const st = sim.state;
   ctx.save();
   ctx.setTransform(...gridTransform(inp.cam, inp.dpr));
+  terrainMip = terrainMipFor(inp.cam.zoom, inp.dpr);
   // Base fill under everything hides anti-aliasing seams between buckets.
-  ctx.fillStyle = TERRAIN_COLORS.grass[0];
+  ctx.fillStyle = terrainPattern(ctx, 0) ?? TERRAIN_COLORS.grass[0];
   if (r.x1 >= r.x0) ctx.fillRect(r.x0, r.y0, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1);
 
   for (let b = 0; b < BUCKET_COLORS.length; b++) {
@@ -184,12 +273,23 @@ function drawTerrainAndFog(inp: RenderInput, r: ViewArea): void {
       }
     }
     if (any) {
-      ctx.fillStyle = BUCKET_COLORS[b];
+      ctx.fillStyle = terrainPattern(ctx, b) ?? BUCKET_COLORS[b];
       ctx.fill();
     }
   }
 
-  // Ore glints (small inner diamonds) on visible ore.
+  // Ore glints (small inner diamonds) on visible ore: only for the flat-colour fallback.
+  if (!ORE_BUCKETS.every((b) => terrainPattern(ctx, b))) drawOreGlints(inp, r);
+
+  drawTerritory(inp, r);
+  drawFog(inp, r);
+  ctx.restore();
+}
+
+/** Grid space (inside drawTerrainAndFog's transform). */
+function drawOreGlints(inp: RenderInput, r: ViewArea): void {
+  const { ctx, sim, vis } = inp;
+  const st = sim.state;
   ctx.beginPath();
   for (let y = r.y0; y <= r.y1; y++) {
     for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
@@ -203,8 +303,11 @@ function drawTerrainAndFog(inp: RenderInput, r: ViewArea): void {
   }
   ctx.fillStyle = 'rgba(255,244,190,0.55)';
   ctx.fill();
+}
 
-  drawTerritory(inp, r);
+function drawFog(inp: RenderInput, r: ViewArea): void {
+  const { ctx, sim, vis } = inp;
+  const st = sim.state;
 
   // Fog of war (draw order matters: mist, soft edges, then the opaque shroud on top).
   const W = st.width;
@@ -235,7 +338,6 @@ function drawTerrainAndFog(inp: RenderInput, r: ViewArea): void {
   fillTiles((x, y, v) => v !== Visibility.Unexplored && touches(x, y, Visibility.Unexplored), FOG_COLORS.shroudEdge);
   // Black shroud. Slightly oversized so unexplored edges have no hairline gaps.
   fillTiles((_x, _y, v) => v === Visibility.Unexplored, FOG_COLORS.shroud, 0.02);
-  ctx.restore();
 }
 
 /**
@@ -351,7 +453,7 @@ function up(p: Point, h: number): Point {
 /** Selection highlight for own/inspected entities (classic RTS green). */
 const SELECT_COLOR = '#4ade80';
 
-interface ScreenBox {
+export interface ScreenBox {
   x: number;
   y: number;
   w: number;
@@ -382,8 +484,75 @@ function drawSelectionBox(ctx: CanvasRenderingContext2D, b: ScreenBox, z: number
   ctx.restore();
 }
 
-/** Screen-space box that tightly wraps a unit's drawn shape (see drawUnit). */
-function unitScreenBox(e: Entity, sx: number, sy: number, air: boolean, z: number): ScreenBox {
+// ---------------------------------------------------------------------------
+// Unit sprites: units/<typeId>_<view>.svg, view in s / se / e / ne / n (west-facing = mirrored).
+// ---------------------------------------------------------------------------
+
+/** Engine facing (grid direction, see FACING_DIRS) -> [screen view, mirror horizontally]. */
+const FACING_VIEW: readonly (readonly [string, boolean])[] = [
+  ['se', false], // 0 (1,0)   screen down-right
+  ['s', false], //  1 (1,1)   screen down
+  ['se', true], //  2 (0,1)   screen down-left
+  ['e', true], //   3 (-1,1)  screen left
+  ['ne', true], //  4 (-1,0)  screen up-left
+  ['n', false], //  5 (-1,-1) screen up
+  ['ne', false], // 6 (0,-1)  screen up-right
+  ['e', false], //  7 (1,-1)  screen right
+];
+
+interface UnitArt {
+  key: string;
+  mirror: boolean;
+  meta: SpriteMeta;
+}
+
+/** typeId|facing -> resolved art (null = no file at all: primitive drawing). Filled once the manifest is in. */
+const unitArtCache = new Map<string, UnitArt | null>();
+
+function unitArt(typeId: string, facing: number): UnitArt | null {
+  const f = ((facing % 8) + 8) % 8;
+  const id = `${typeId}|${f}`;
+  const hit = unitArtCache.get(id);
+  if (hit !== undefined) return hit;
+  if (!manifestReady()) return null;
+  const [view, mirror] = FACING_VIEW[f];
+  const fb = unitArtFallback(typeId);
+  const keys = [`units/${typeId}_${view}`];
+  if (fb) keys.push(`units/${fb}_${view}`);
+  keys.push(`units/${typeId}_se`);
+  if (fb) keys.push(`units/${fb}_se`);
+  const key = firstSprite(keys);
+  const meta = key ? spriteMeta(key) : null;
+  const art = key && meta ? { key, mirror, meta } : null;
+  unitArtCache.set(id, art);
+  return art;
+}
+
+/** Screen box of a unit's sprite (sprite px * zoom around the ground anchor), tightened to the body. */
+function spriteUnitBox(art: UnitArt, gx: number, gy: number, air: boolean, z: number): ScreenBox {
+  const m = art.meta;
+  const left = art.mirror ? gx - (m.w - m.ax) * z : gx - m.ax * z;
+  const w = m.w * z;
+  const insetX = w * 0.14;
+  const top = gy - m.ay * z + m.h * z * 0.06;
+  // Air: the sprite's lower part is the ground shadow; the box wraps only the aircraft above it.
+  const bottom = air ? gy - (AIR_OFFSET - 8) * z : Math.min(gy + (m.h - m.ay) * z, gy + 5 * z);
+  return { x: left + insetX, y: top, w: w - 2 * insetX, h: Math.max(6 * z, bottom - top) };
+}
+
+/**
+ * Screen-space hit/selection box of a unit whose ground position is (gx, gy) on screen.
+ * Matches the sprite when there is one, else the primitive shape drawn by drawUnit.
+ */
+export function unitScreenBox(e: Readonly<Entity>, gx: number, gy: number, z: number): ScreenBox {
+  const air = e.layer === 'air';
+  const art = unitArt(e.typeId, e.facing);
+  if (art) return spriteUnitBox(art, gx, gy, air, z);
+  return primitiveUnitBox(e, gx, air ? gy - AIR_OFFSET * z : gy, air, z);
+}
+
+/** Box that tightly wraps a primitive-drawn unit (fallback when there is no sprite). */
+function primitiveUnitBox(e: Readonly<Entity>, sx: number, sy: number, air: boolean, z: number): ScreenBox {
   if (e.category === 'infantry') return { x: sx - 7 * z, y: sy - 11 * z, w: 14 * z, h: 15 * z };
   if (e.category === 'aircraft' || air) return { x: sx - 13 * z, y: sy - 12 * z, w: 26 * z, h: 24 * z };
   const big = e.typeId === MCV_UNIT_ID ? 26 : e.cargoCapacity > 0 ? 23 : 20;
@@ -472,9 +641,131 @@ function drawHpBar(ctx: CanvasRenderingContext2D, cx: number, top: number, w: nu
   ctx.fillRect(cx - w / 2, top, w * Math.max(0, Math.min(1, frac)), h);
 }
 
+/** Structure art key; a structure whose file is missing (or still loading) uses the primitive box. */
+function structureKey(typeId: string): string {
+  return `structures/${typeId}`;
+}
+
 function drawStructure(inp: RenderInput, item: DrawItem): void {
+  const { cam } = inp;
+  const e = item.e!;
+  const z = cam.zoom;
+  const color = inp.colorOf(e.ownerId);
+  const fx = e.x / SUBTILES_PER_TILE;
+  const fy = e.y / SUBTILES_PER_TILE;
+  const pT = gridToScreen(cam, fx, fy);
+  const pR = gridToScreen(cam, fx + e.tileW, fy);
+  const pB = gridToScreen(cam, fx + e.tileW, fy + e.tileH);
+  const pL = gridToScreen(cam, fx, fy + e.tileH);
+  const progress = e.complete ? 1 : e.buildTimeTicks > 0 ? e.constructionProgress / e.buildTimeTicks : 1;
+
+  const key = structureKey(e.typeId);
+  const meta = spriteMeta(key);
+  const spr = meta ? getSprite(key, color, item.dim ? 'grey' : 'normal') : null;
+  let box: ScreenBox;
+  if (spr) {
+    drawStructureSprite(inp, item, spr, pT, pR, pB, pL, progress);
+  } else {
+    drawStructurePrimitive(inp, item, progress);
+  }
+  if (meta) {
+    // Selection box spans the footprint horizontally and the sprite's visual height (roof to bottom vertex).
+    const top = pB.y - meta.ay * z;
+    box = { x: pL.x - 2 * z, y: top - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - top + 4 * z };
+  } else {
+    const h = primitiveStructureHeight(inp, e, progress);
+    box = { x: pL.x - 2 * z, y: pT.y - h - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - pT.y + h + 4 * z };
+  }
+  drawStructureOverlay(inp, item, box, (pT.x + pB.x) / 2, (pR.x - pL.x) * 0.6, progress);
+}
+
+function drawStructureSprite(
+  inp: RenderInput,
+  item: DrawItem,
+  spr: Sprite,
+  pT: Point,
+  pR: Point,
+  pB: Point,
+  pL: Point,
+  progress: number,
+): void {
+  const { ctx, cam } = inp;
+  const e = item.e!;
+  const z = cam.zoom;
+  const m = spr.meta;
+  const x0 = pB.x - m.ax * z;
+  const y0 = pB.y - m.ay * z;
+  if (e.complete) {
+    ctx.drawImage(spr.canvas, x0, y0, m.w * z, m.h * z);
+  } else {
+    // Construction site: tinted footprint, then the sprite revealed bottom-up by progress.
+    poly(ctx, [pT, pR, pB, pL]);
+    ctx.fillStyle = 'rgba(120,100,40,0.35)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(250,204,21,0.55)';
+    ctx.lineWidth = Math.max(1, 1.5 * z);
+    ctx.stroke();
+    const frac = Math.max(0.06, Math.min(1, progress));
+    const shown = m.h * frac;
+    const cut = m.h - shown;
+    ctx.save();
+    ctx.globalAlpha = item.dim ? 0.8 : 0.88;
+    ctx.drawImage(spr.canvas, 0, cut * spr.scale, spr.canvas.width, shown * spr.scale, x0, y0 + cut * z, m.w * z, shown * z);
+    ctx.restore();
+    // Scaffold: a yellow rail at the build line with poles down to the footprint corners.
+    const railY = y0 + cut * z;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250,204,21,0.75)';
+    ctx.lineWidth = Math.max(1, 1.2 * z);
+    ctx.setLineDash([4 * z, 3 * z]);
+    ctx.beginPath();
+    ctx.moveTo(pL.x, Math.min(railY, pL.y));
+    ctx.lineTo(pR.x, Math.min(railY, pR.y));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(214,160,40,0.6)';
+    ctx.beginPath();
+    for (const p of [pL, pB, pR]) {
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x, Math.min(railY, p.y));
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Heavy damage: smoke drifting up from the roof.
+  if (e.complete && !item.dim && e.hp < e.maxHp * 0.5) {
+    const smoke = getSprite('fx/smoke');
+    if (smoke) {
+      const sm = smoke.meta;
+      const cx = (pL.x + pR.x) / 2;
+      // Roughly the main roof: halfway between the footprint centre and the sprite top (the very
+      // top of tall sprites is often a crane / chimney / mast with empty sky beside it).
+      const midY = (pT.y + pB.y) / 2;
+      const roofY = midY - (midY - y0) * 0.5;
+      for (let k = 0; k < 2; k++) {
+        const t = (inp.nowMs / 2200 + k * 0.5 + ((e.id * 0.37) % 1)) % 1;
+        const s = (0.35 + 0.45 * t) * z;
+        const px = cx + (k === 0 ? 0.12 : -0.1) * m.w * z + Math.sin(t * 5 + e.id) * 4 * z;
+        const py = roofY - t * 34 * z;
+        ctx.save();
+        ctx.globalAlpha = 0.85 * (1 - t);
+        ctx.drawImage(smoke.canvas, px - sm.ax * s, py - sm.ay * s, sm.w * s, sm.h * s);
+        ctx.restore();
+      }
+    }
+  }
+}
+
+function primitiveStructureHeight(inp: RenderInput, e: Readonly<Entity>, progress: number): number {
+  const def = inp.sim.getStructureDef(e);
+  const fullH = (ROLE_HEIGHT[def?.role ?? 'support'] ?? 24) * inp.cam.zoom;
+  return fullH * (e.complete ? 1 : Math.max(0.12, progress));
+}
+
+/** Flat-shaded box fallback (no sprite file, or still loading). */
+function drawStructurePrimitive(inp: RenderInput, item: DrawItem, progress: number): void {
   const { ctx, cam, sim } = inp;
-  const e = item.e;
+  const e = item.e!;
   const z = cam.zoom;
   const def = sim.getStructureDef(e);
   const color = inp.colorOf(e.ownerId);
@@ -485,9 +776,7 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   const R = gridToScreen(cam, fx + e.tileW - inset, fy + inset);
   const B = gridToScreen(cam, fx + e.tileW - inset, fy + e.tileH - inset);
   const L = gridToScreen(cam, fx + inset, fy + e.tileH - inset);
-  const progress = e.complete ? 1 : e.buildTimeTicks > 0 ? e.constructionProgress / e.buildTimeTicks : 1;
-  const fullH = (ROLE_HEIGHT[def?.role ?? 'support'] ?? 24) * z;
-  const h = fullH * (e.complete ? 1 : Math.max(0.12, progress));
+  const h = primitiveStructureHeight(inp, e, progress);
 
   ctx.save();
   if (item.dim) ctx.globalAlpha = 0.65;
@@ -548,12 +837,16 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
     ctx.fillText(initials(def.name), topCx, topCy);
   }
   ctx.restore();
+}
 
+/** Selection box, construction/HP bars, capture ring, repair badge and tool hover for a structure. */
+function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, topCx: number, footW: number, progress: number): void {
+  const { ctx } = inp;
+  const e = item.e!;
+  const z = inp.cam.zoom;
   const selected = inp.selection.has(e.id);
-  // Bounding box of the whole extruded structure: pad diamond plus roof height.
-  const box: ScreenBox = { x: pL.x - 2 * z, y: pT.y - h - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - pT.y + h + 4 * z };
   if (selected && !item.dim) drawSelectionBox(ctx, box, z);
-  const barW = Math.max(24 * z, (R.x - L.x) * 0.6);
+  const barW = Math.max(24 * z, footW);
   const barTop = box.y - 7 * z;
   if (!e.complete && !item.dim) {
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -585,18 +878,57 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
 }
 
 function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
-  const { ctx, cam, sim } = inp;
+  const { ctx, cam } = inp;
   const z = cam.zoom;
   const p = lerpPosition(e, inp.alpha);
   const g = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
   const color = inp.colorOf(e.ownerId);
   const selected = inp.selection.has(e.id);
-  const def = sim.getUnitDef(e);
   const lift = air ? AIR_OFFSET * z : 0;
   const sx = g.x;
   const sy = g.y - lift;
 
-  // Shadow / selection ring at ground level.
+  const art = unitArt(e.typeId, e.facing);
+  const spr = art ? getSprite(art.key, color) : null;
+  if (art && spr) {
+    // Sprite anchored at the ground point (air sprites already include the shadow + lifted aircraft).
+    drawUnitSprite(ctx, spr, art.mirror, g.x, g.y, z);
+    if (e.cargoCapacity > 0 && e.cargo > 0 && z >= 0.6) drawCargoPip(ctx, g.x, g.y, e.cargo / e.cargoCapacity, z);
+  } else {
+    drawUnitPrimitive(inp, e, air, g, sx, sy, color);
+  }
+  drawUnitOverlay(inp, e, art ? spriteUnitBox(art, g.x, g.y, air, z) : primitiveUnitBox(e, sx, sy, air, z), sx, selected);
+}
+
+function drawUnitSprite(ctx: CanvasRenderingContext2D, spr: Sprite, mirror: boolean, gx: number, gy: number, z: number): void {
+  const m = spr.meta;
+  if (mirror) {
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.scale(-1, 1);
+    ctx.drawImage(spr.canvas, -m.ax * z, -m.ay * z, m.w * z, m.h * z);
+    ctx.restore();
+  } else {
+    ctx.drawImage(spr.canvas, gx - m.ax * z, gy - m.ay * z, m.w * z, m.h * z);
+  }
+}
+
+/** Small ore load indicator under a harvester sprite. */
+function drawCargoPip(ctx: CanvasRenderingContext2D, gx: number, gy: number, frac: number, z: number): void {
+  const w = 14 * z;
+  const h = Math.max(2, 2.5 * z);
+  const y = gy + 7 * z;
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  ctx.fillRect(gx - w / 2 - 1, y - 1, w + 2, h + 2);
+  ctx.fillStyle = TERRAIN_COLORS.oreHigh;
+  ctx.fillRect(gx - w / 2, y, w * Math.min(1, frac), h);
+}
+
+function drawUnitPrimitive(inp: RenderInput, e: Entity, air: boolean, g: Point, sx: number, sy: number, color: string): void {
+  const { ctx, cam, sim } = inp;
+  const z = cam.zoom;
+  const def = sim.getUnitDef(e);
+  // Shadow at ground level.
   ctx.beginPath();
   ctx.ellipse(g.x, g.y, 9 * z, 4.5 * z, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
@@ -703,8 +1035,12 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
     }
   }
   ctx.restore();
+}
 
-  const box = unitScreenBox(e, sx, sy, air, z);
+/** Selection box, group badge, HP bar and veterancy chevrons around a unit's box. */
+function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number, selected: boolean): void {
+  const { ctx } = inp;
+  const z = inp.cam.zoom;
   if (selected) drawSelectionBox(ctx, box, z);
   const group = e.ownerId === inp.localPlayerId ? inp.groupOf?.(e.id) : undefined;
   if (group !== undefined && z >= 0.6) {
@@ -746,9 +1082,17 @@ function drawChevrons(ctx: CanvasRenderingContext2D, x: number, y: number, rank:
   ctx.restore();
 }
 
+/** Centre-anchored effect sprite at screen (x, y), scaled by s (sprite px -> CSS px). */
+function drawFx(ctx: CanvasRenderingContext2D, spr: Sprite, x: number, y: number, s: number): void {
+  const m = spr.meta;
+  ctx.drawImage(spr.canvas, x - m.ax * s, y - m.ay * s, m.w * s, m.h * s);
+}
+
 function drawShots(inp: RenderInput): void {
   const { ctx, cam, sim } = inp;
   const st = sim.state;
+  const muzzle = getSprite('fx/muzzle');
+  const blast = getSprite('fx/explosion');
   ctx.save();
   ctx.lineCap = 'round';
   for (const e of st.entities) {
@@ -782,16 +1126,22 @@ function drawShots(inp: RenderInput): void {
       ctx.moveTo(a.x, a.y - 4 * cam.zoom);
       ctx.lineTo(b.x, b.y - 2 * cam.zoom);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255,200,80,0.9)';
-      ctx.beginPath();
-      ctx.arc(a.x, a.y - 4 * cam.zoom, 3 * cam.zoom, 0, Math.PI * 2);
-      ctx.fill();
+      if (muzzle) drawFx(ctx, muzzle, a.x, a.y - 6 * cam.zoom, 0.42 * cam.zoom);
+      else {
+        ctx.fillStyle = 'rgba(255,200,80,0.9)';
+        ctx.beginPath();
+        ctx.arc(a.x, a.y - 4 * cam.zoom, 3 * cam.zoom, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     if (!vt) continue;
-    ctx.fillStyle = 'rgba(255,120,40,0.7)';
-    ctx.beginPath();
-    ctx.arc(b.x, b.y - 2 * cam.zoom, 4 * cam.zoom, 0, Math.PI * 2);
-    ctx.fill();
+    if (blast) drawFx(ctx, blast, b.x, b.y - 2 * cam.zoom, 0.5 * cam.zoom);
+    else {
+      ctx.fillStyle = 'rgba(255,120,40,0.7)';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y - 2 * cam.zoom, 4 * cam.zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -992,6 +1342,105 @@ function drawMarkers(inp: RenderInput): void {
   }
 }
 
+const byDepth = (a: DrawItem, b: DrawItem): number => a.key - b.key || (a.e?.id ?? -1) - (b.e?.id ?? -1) || a.gx - b.gx;
+
+// ---------------------------------------------------------------------------
+// Decor: render-only trees / bushes / boulders scattered by tileHash (stable, never Math.random).
+// ---------------------------------------------------------------------------
+
+const DECOR_SPRITES: readonly string[] = [
+  'decor/tree_conifer_1',
+  'decor/tree_conifer_2',
+  'decor/tree_broadleaf_1',
+  'decor/tree_broadleaf_2',
+  'decor/bush_1',
+  'decor/bush_2',
+  'decor/boulder_1',
+  'decor/boulder_2',
+];
+
+/** Per map (keyed by its tile array): decor sprite index per tile, -1 = none. Terrain never changes. */
+const decorMaps = new WeakMap<Uint8Array, Int8Array>();
+
+function decorMap(st: SimState): Int8Array {
+  const tiles = st.tiles;
+  const hit = decorMaps.get(tiles);
+  if (hit) return hit;
+  const W = st.width;
+  const H = st.height;
+  const out = new Int8Array(W * H).fill(-1);
+  const t = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : st.tiles[y * W + x]);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (t(x, y) !== Terrain.Grass) continue;
+      // Keep clear of anything that is not plain grass (ore fields, shores, rivers, fords).
+      let border = false;
+      let clear = true;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const n = t(x + dx, y + dy);
+        if (n === Terrain.Rock) border = true;
+        else if (n !== Terrain.Grass && n !== -1) clear = false;
+      }
+      const h = tileHash(x * 3 + 7919, y * 5 + 104729);
+      const r = h % 1000;
+      const pick = (h >>> 12) & 3;
+      let idx = -1;
+      if (border && r < 15) idx = 6 + (pick & 1); // boulders on rock/grass borders
+      else if (!clear) continue;
+      else if (r >= 15 && r < 40) idx = pick; // trees ~2.5%
+      else if (r >= 40 && r < 80) idx = 4 + (pick & 1); // bushes ~4%
+      out[y * W + x] = idx;
+    }
+  }
+  decorMaps.set(tiles, out);
+  return out;
+}
+
+function coveredByStructure(inp: RenderInput, x: number, y: number, visible: boolean): boolean {
+  const st = inp.sim.state;
+  if (visible) return st.structureGrid[y * st.width + x] !== 0;
+  // Under fog only what the player remembers counts (live state would leak enemy buildings).
+  for (const m of inp.memory.values()) {
+    const mx = Math.floor(m.x / SUBTILES_PER_TILE);
+    const my = Math.floor(m.y / SUBTILES_PER_TILE);
+    if (x >= mx && y >= my && x < mx + m.tileW && y < my + m.tileH) return true;
+  }
+  return false;
+}
+
+function collectDecor(inp: RenderInput, r: ViewArea): void {
+  if (!manifestReady()) return;
+  const st = inp.sim.state;
+  const map = decorMap(st);
+  const W = st.width;
+  for (let y = r.y0; y <= r.y1; y++) {
+    for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
+      const i = y * W + x;
+      const d = map[i];
+      if (d < 0) continue;
+      const v = inp.vis[i];
+      if (v === Visibility.Unexplored) continue;
+      if (!spriteMeta(DECOR_SPRITES[d])) continue;
+      if (!gridBoxInView(r, x, y, 1, 1, DECOR_UP_PX)) continue;
+      const visible = v === Visibility.Visible;
+      if (coveredByStructure(inp, x, y, visible)) continue;
+      const h = tileHash(x + 31, y + 977);
+      const gx = x + 0.3 + ((h >>> 3) & 15) / 37;
+      const gy = y + 0.3 + ((h >>> 9) & 15) / 37;
+      drawList.push({ e: null, key: gx + gy, dim: !visible, decor: d, gx, gy });
+    }
+  }
+}
+
+function drawDecor(inp: RenderInput, item: DrawItem): void {
+  const spr = getSprite(DECOR_SPRITES[item.decor], null, item.dim ? 'grey' : 'normal');
+  if (!spr) return;
+  const z = inp.cam.zoom;
+  const p = gridToScreen(inp.cam, item.gx, item.gy);
+  const m = spr.meta;
+  inp.ctx.drawImage(spr.canvas, p.x - m.ax * z, p.y - m.ay * z, m.w * z, m.h * z);
+}
+
 /** Draw one frame. The context must be in CSS-pixel space (setTransform(dpr,0,0,dpr,0,0)). */
 export function renderFrame(inp: RenderInput): void {
   const { ctx, cam, sim } = inp;
@@ -1023,28 +1472,31 @@ export function renderFrame(inp: RenderInput): void {
     const ty = e.y / SUBTILES_PER_TILE;
     if (e.kind === 'structure') {
       liveStructureIds.add(e.id);
-      drawList.push({ e, key: tx + e.tileW + ty + e.tileH - 1, dim: false });
+      drawList.push({ e, key: tx + e.tileW + ty + e.tileH - 1, dim: false, decor: -1, gx: 0, gy: 0 });
     } else if (e.layer === 'air') {
-      airList.push({ e, key: tx + ty, dim: false });
+      airList.push({ e, key: tx + ty, dim: false, decor: -1, gx: 0, gy: 0 });
     } else {
-      drawList.push({ e, key: tx + ty, dim: false });
+      drawList.push({ e, key: tx + ty, dim: false, decor: -1, gx: 0, gy: 0 });
     }
   }
   for (const m of inp.memory.values()) {
     if (liveStructureIds.has(m.id) || !inView(m)) continue;
     const tx = m.x / SUBTILES_PER_TILE;
     const ty = m.y / SUBTILES_PER_TILE;
-    drawList.push({ e: m, key: tx + m.tileW + ty + m.tileH - 1, dim: true });
+    drawList.push({ e: m, key: tx + m.tileW + ty + m.tileH - 1, dim: true, decor: -1, gx: 0, gy: 0 });
   }
-  drawList.sort((a, b) => a.key - b.key || a.e.id - b.e.id);
-  airList.sort((a, b) => a.key - b.key || a.e.id - b.e.id);
+  collectDecor(inp, range);
+  drawList.sort(byDepth);
+  airList.sort(byDepth);
 
   drawOrderLines(inp);
   for (const item of drawList) {
-    if (item.e.kind === 'structure') drawStructure(inp, item);
-    else drawUnit(inp, item.e, false);
+    const e = item.e;
+    if (!e) drawDecor(inp, item);
+    else if (e.kind === 'structure') drawStructure(inp, item);
+    else drawUnit(inp, e as Entity, false);
   }
-  for (const item of airList) drawUnit(inp, item.e, true);
+  for (const item of airList) drawUnit(inp, item.e as Entity, true);
   drawShots(inp);
 
   drawPowerZones(inp);

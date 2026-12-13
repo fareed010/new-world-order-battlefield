@@ -1,6 +1,7 @@
 'use client';
 
 import type { HudPower } from './game/controller';
+import { useSpriteUrl } from './game/useSpriteUrl';
 
 const KIND_GLYPH: Record<string, string> = {
   strike: '✸',
@@ -9,6 +10,36 @@ const KIND_GLYPH: Record<string, string> = {
   reveal: '◉',
   repair: '✚',
 };
+
+/** Support power id -> icons/<name>.svg (every country superweapon shares icons/superweapon). */
+const POWER_ICON: Record<string, string> = {
+  airstrike: 'airstrike',
+  recon_drone: 'recon_drone',
+  paratrooper_drop: 'paratrooper',
+  emergency_repair: 'emergency_repair',
+};
+
+function PowerIcon({ power, active }: { power: HudPower; active: boolean }) {
+  const name = power.superweapon ? 'superweapon' : POWER_ICON[power.id];
+  const url = useSpriteUrl(name ? `icons/${name}` : []);
+  if (!url) {
+    return (
+      <span className={`relative text-lg leading-none ${active ? 'text-white' : 'text-slate-400'}`}>
+        {KIND_GLYPH[power.kind] ?? '★'}
+      </span>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- static SVG sprite as a recoloured blob URL; next/image cannot optimise it
+    <img
+      src={url}
+      alt=""
+      aria-hidden
+      draggable={false}
+      className={`relative h-7 w-9 object-contain ${active ? '' : 'opacity-60 grayscale'}`}
+    />
+  );
+}
 
 interface SupportPowersProps {
   powers: HudPower[];
@@ -64,9 +95,7 @@ export default function SupportPowers({ powers, targeting, onSelect }: SupportPo
                 opacity: p.online ? 1 : 0.25,
               }}
             />
-            <span className={`relative text-lg leading-none ${p.ready || aiming ? 'text-white' : 'text-slate-400'}`}>
-              {KIND_GLYPH[p.kind] ?? '★'}
-            </span>
+            <PowerIcon power={p} active={p.ready || aiming} />
             <span
               className={`relative mt-1 text-[9px] uppercase tracking-wider ${
                 aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-500'

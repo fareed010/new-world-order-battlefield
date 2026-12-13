@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72" width="96" height="72">
+<defs>
+<clipPath id="emergency_repair-clip"><rect width="96" height="72" rx="7"/></clipPath>
+<linearGradient id="emergency_repair-plate" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#6b7176"/><stop offset="0.5" stop-color="#4d5358"/><stop offset="1" stop-color="#2e3236"/>
+</linearGradient>
+<pattern id="emergency_repair-tread" width="8" height="8" patternUnits="userSpaceOnUse">
+<g transform="rotate(45 2 2)"><rect x="0.3" y="1.9" width="3.8" height="1.2" rx="0.6" fill="#1d2124" opacity="0.7"/><rect x="0.2" y="1.4" width="3.6" height="1.2" rx="0.6" fill="#9aa0a4"/></g>
+<g transform="rotate(-45 6 6)"><rect x="4.3" y="5.9" width="3.8" height="1.2" rx="0.6" fill="#1d2124" opacity="0.7"/><rect x="4.2" y="5.4" width="3.6" height="1.2" rx="0.6" fill="#9aa0a4"/></g>
+</pattern>
+<filter id="emergency_repair-rust" x="0" y="0" width="1" height="1">
+<feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="4" seed="21"/>
+<feColorMatrix values="0.9 0 0 0 0.1  0.5 0 0 0 0.05  0.2 0 0 0 0  0 0 0 0 1"/>
+</filter>
+<filter id="emergency_repair-grain" x="0" y="0" width="1" height="1">
+<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3"/>
+<feColorMatrix values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1"/>
+</filter>
+<filter id="emergency_repair-sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4"/></filter>
+<filter id="emergency_repair-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.2"/></filter>
+<linearGradient id="emergency_repair-chrome" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#eef1f2"/><stop offset="0.25" stop-color="#b9c0c5"/><stop offset="0.55" stop-color="#6d767d"/><stop offset="0.8" stop-color="#9aa2a8"/><stop offset="1" stop-color="#3c4349"/>
+</linearGradient>
+<linearGradient id="emergency_repair-brass" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#f1d58a"/><stop offset="0.35" stop-color="#c39a3e"/><stop offset="0.75" stop-color="#7b5a1c"/><stop offset="1" stop-color="#4a3510"/>
+</linearGradient>
+<linearGradient id="emergency_repair-copper" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#f0b48a"/><stop offset="0.5" stop-color="#b0623a"/><stop offset="1" stop-color="#5a2a14"/>
+</linearGradient>
+<linearGradient id="emergency_repair-hose" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#55595c"/><stop offset="0.4" stop-color="#26292b"/><stop offset="1" stop-color="#0e0f10"/>
+</linearGradient>
+<radialGradient id="emergency_repair-flare" cx="0.5" cy="0.5" r="0.5">
+<stop offset="0" stop-color="#ffffff"/><stop offset="0.25" stop-color="#fff4c8"/><stop offset="0.55" stop-color="#ffb347" stop-opacity="0.7"/><stop offset="1" stop-color="#ff6a00" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="emergency_repair-vig" cx="0.5" cy="0.5" r="0.72">
+<stop offset="0.6" stop-color="#0D131A" stop-opacity="0"/><stop offset="1" stop-color="#0D131A" stop-opacity="0.75"/>
+</radialGradient>
+<path id="emergency_repair-wr" d="M-31,-2.6 C-33.5,-2.6 -34.5,-1 -34.5,0 C-34.5,1 -33.5,2.6 -31,2.6 L12,3.6 C14,3.6 15,4.4 16,5.6 L18,8.4 C19,9.8 21.5,10.4 24,10 L29,9 C31,8.6 32,7.6 31.5,6.6 L29.2,3.2 L24.6,3.8 L22.4,0.2 L24,-3 L32.6,-4 C33.6,-6 32,-9 29.6,-9.6 L24,-10.6 C20.5,-11 18,-9.6 16,-7 L14.6,-5 C13.6,-4 12.6,-3.6 11,-3.6Z"/>
+<path id="emergency_repair-tc" d="M-36,-0.8 L-30,-1.3 L-30,1.3 L-36,0.8Z M-30,-0.9 L-14,-1 L-14,1 L-30,0.9Z M-14,-2.6 L-6,-2.6 L-6,2.6 L-14,2.6Z M-6,-3.3 L24,-3.3 L24,3.3 L-6,3.3Z"/>
+</defs>
+<g clip-path="url(#emergency_repair-clip)">
+<rect width="96" height="72" fill="url(#emergency_repair-plate)"/>
+<rect width="96" height="72" fill="url(#emergency_repair-tread)" opacity="0.55"/>
+<rect width="96" height="72" filter="url(#emergency_repair-rust)" opacity="0.22"/>
+<path d="M60,-2 L98,-2 L98,10 L70,10 Z" fill="#3B82F6" opacity="0.85"/>
+<path d="M70,10 L98,10 L98,13 L72.5,13Z" fill="#1E4E9C" opacity="0.85"/>
+<path d="M66,3 L72,4 M80,1 L83,6 M88,8 L92,7" stroke="#4d5358" stroke-width="1.2" opacity="0.7"/>
+<g fill="#2a2e31"><circle cx="6" cy="6" r="1.8"/><circle cx="6" cy="66" r="1.8"/><circle cx="90" cy="66" r="1.8"/></g>
+<g fill="#a7adb1"><circle cx="5.6" cy="5.6" r="1.4"/><circle cx="5.6" cy="65.6" r="1.4"/><circle cx="89.6" cy="65.6" r="1.4"/></g>
+<!-- shadows -->
+<g fill="#000" opacity="0.55" filter="url(#emergency_repair-sh)">
+<use href="#emergency_repair-wr" transform="translate(51,42) rotate(-35) scale(1.15)"/>
+<use href="#emergency_repair-tc" transform="translate(51,42) rotate(35) scale(1.15)"/>
+</g>
+<!-- torch (under) -->
+<g transform="translate(48,38) rotate(35) scale(1.15)">
+<path d="M24,-1.6 C34,-1.6 40,4 52,4 L52,8 C38,8 34,2.4 24,2.4Z" fill="url(#emergency_repair-hose)"/>
+<path d="M24,0.2 C34,0.2 40,6.5 52,7" stroke="#8a2a20" stroke-width="0.6" fill="none" opacity="0.7"/>
+<path d="M-36,-0.8 L-30,-1.3 L-30,1.3 L-36,0.8Z" fill="url(#emergency_repair-copper)"/>
+<rect x="-30" y="-1.2" width="16" height="2.4" fill="url(#emergency_repair-chrome)"/>
+<rect x="-14" y="-2.6" width="8" height="5.2" rx="0.8" fill="url(#emergency_repair-brass)"/>
+<rect x="-12.6" y="-5.6" width="2.4" height="3" fill="#8b1f1a"/><rect x="-12.8" y="-6.4" width="2.8" height="1.2" rx="0.4" fill="#b8322a"/>
+<rect x="-9" y="2.6" width="2.4" height="2.6" fill="#24573a"/><rect x="-9.2" y="4.6" width="2.8" height="1.2" rx="0.4" fill="#2f7a4f"/>
+<rect x="-6" y="-3.3" width="30" height="6.6" rx="1.6" fill="url(#emergency_repair-brass)"/>
+<path d="M-3,-3.3 V3.3 M0,-3.3 V3.3 M3,-3.3 V3.3 M6,-3.3 V3.3 M9,-3.3 V3.3 M12,-3.3 V3.3 M15,-3.3 V3.3 M18,-3.3 V3.3" stroke="#4a3510" stroke-width="0.45" opacity="0.55"/>
+<rect x="-6" y="-2.6" width="30" height="0.9" fill="#fff3cf" opacity="0.5"/>
+</g>
+<!-- wrench (over) -->
+<g transform="translate(48,38) rotate(-35) scale(1.15)">
+<use href="#emergency_repair-wr" fill="url(#emergency_repair-chrome)" stroke="#2b3035" stroke-width="0.4"/>
+<path d="M-31,-1.4 L11,-2.3" stroke="#ffffff" stroke-width="0.7" opacity="0.7"/>
+<path d="M-26,-1.2 L6,-1.6 L6,1.8 L-26,1.6Z" fill="#5b646a" opacity="0.35"/>
+<ellipse cx="-30.2" cy="0" rx="1.6" ry="1.1" fill="#24292d"/>
+<rect x="15.5" y="-1.5" width="6.5" height="3" rx="1.2" fill="#7a8288" stroke="#2b3035" stroke-width="0.3"/>
+<path d="M16.5,-1.5 V1.5 M17.6,-1.5 V1.5 M18.7,-1.5 V1.5 M19.8,-1.5 V1.5 M20.9,-1.5 V1.5" stroke="#262b2f" stroke-width="0.35"/>
+<path d="M-10,0.5 L4,0.3 M-20,-0.8 L-14,-0.9" stroke="#3a4247" stroke-width="0.25" opacity="0.8"/>
+</g>
+<!-- welding flare at torch tip -->
+<circle cx="14.1" cy="14.3" r="11" fill="url(#emergency_repair-flare)" filter="url(#emergency_repair-glow)"/>
+<g stroke-linecap="round" stroke="#ffd27a">
+<path d="M14.1,14.3 L5,12 M14.1,14.3 L8,24 M14.1,14.3 L26,7 M14.1,14.3 L12,4.5 M14.1,14.3 L28,20" stroke-width="0.45"/>
+<path d="M14.1,14.3 L2,17 M14.1,14.3 L22,3 M14.1,14.3 L6,30" stroke="#ff9a3c" stroke-width="0.35"/>
+</g>
+<circle cx="14.1" cy="14.3" r="3.2" fill="url(#emergency_repair-flare)"/>
+<circle cx="14.1" cy="14.3" r="1.2" fill="#ffffff"/>
+<rect width="96" height="72" filter="url(#emergency_repair-grain)" opacity="0.08"/>
+<rect width="96" height="72" fill="url(#emergency_repair-vig)"/>
+</g>
+</svg>

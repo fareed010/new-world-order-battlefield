@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<defs><filter id="tracer-gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.3"/></filter>
+<filter id="tracer-b1" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="0.35"/></filter>
+<linearGradient id="tracer-tr" gradientUnits="userSpaceOnUse" x1="10" y1="21" x2="36" y2="34"><stop offset="0" stop-color="#ff7a1a" stop-opacity="0"/><stop offset=".6" stop-color="#ffb347" stop-opacity=".7"/><stop offset="1" stop-color="#fff6d6" stop-opacity="1"/></linearGradient>
+<radialGradient id="tracer-hit" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fffbe8" stop-opacity="1"/><stop offset=".35" stop-color="#ffd27a" stop-opacity=".8"/><stop offset="1" stop-color="#ff7a1a" stop-opacity="0"/></radialGradient></defs>
+<path d="M10 21L36 34" stroke="url(#tracer-tr)" stroke-width="3.2" stroke-linecap="round" filter="url(#tracer-gl)" opacity=".7"/>
+<path d="M10 21L36 34" stroke="url(#tracer-tr)" stroke-width="1.1" stroke-linecap="round"/>
+<circle cx="37" cy="34.5" r="5" fill="url(#tracer-hit)" filter="url(#tracer-b1)"/>
+<g stroke="#ffe8a8" stroke-width=".45" stroke-linecap="round"><path d="M38.8 31.9l0.9 -0.4" opacity="0.66"/><path d="M40.7 34.8l2.0 0.4" opacity="0.80"/><path d="M40.0 36.1l1.8 1.3" opacity="0.67"/><path d="M37.9 31.5l1.5 -1.5" opacity="0.87"/><path d="M39.0 32.8l2.0 -0.8" opacity="0.91"/><path d="M36.3 33.2l-1.0 -1.6" opacity="0.62"/><path d="M38.6 32.2l1.0 -0.3" opacity="0.90"/><path d="M39.0 33.9l2.6 -0.4" opacity="0.78"/><path d="M36.1 32.9l-0.5 -0.3" opacity="0.75"/><path d="M39.3 36.6l0.8 1.0" opacity="0.99"/><path d="M35.4 33.1l-1.4 -0.8" opacity="0.58"/><path d="M38.0 33.1l0.8 -1.6" opacity="0.85"/><path d="M38.9 37.0l0.9 1.2" opacity="0.63"/><path d="M33.7 33.1l-1.8 -0.3" opacity="0.61"/></g>
+<g fill="#7d776c" opacity=".45" filter="url(#tracer-gl)"><circle cx="38" cy="33" r="3"/><circle cx="41" cy="31.5" r="2.2"/></g>
+<circle cx="37" cy="34.5" r="1.1" fill="#fffef6"/>
+</svg>

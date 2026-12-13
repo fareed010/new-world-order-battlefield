@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72" width="96" height="72">
+<defs>
+<clipPath id="power-clip"><rect width="96" height="72" rx="7"/></clipPath>
+<linearGradient id="power-sky" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#1a2836"/><stop offset="0.55" stop-color="#3f5468"/><stop offset="0.85" stop-color="#b98a5c"/><stop offset="1" stop-color="#e0a866"/>
+</linearGradient>
+<linearGradient id="power-gnd" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#22261f"/><stop offset="1" stop-color="#0D131A"/>
+</linearGradient>
+<linearGradient id="power-steel" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#c9cfd2"/><stop offset="0.5" stop-color="#8d969b"/><stop offset="1" stop-color="#4d555a"/>
+</linearGradient>
+<filter id="power-cloud" x="0" y="0" width="1" height="1">
+<feTurbulence type="fractalNoise" baseFrequency="0.03 0.15" numOctaves="4" seed="12"/>
+<feColorMatrix values="0.6 0 0 0 0.1  0.55 0 0 0 0.1  0.5 0 0 0 0.12  0 0 0 0 1"/>
+</filter>
+<filter id="power-grain" x="0" y="0" width="1" height="1">
+<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="1"/>
+<feColorMatrix values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1"/>
+</filter>
+<filter id="power-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+<radialGradient id="power-vig" cx="0.5" cy="0.5" r="0.72">
+<stop offset="0.6" stop-color="#0D131A" stop-opacity="0"/><stop offset="1" stop-color="#0D131A" stop-opacity="0.7"/>
+</radialGradient>
+<linearGradient id="power-cmg" x1="0" y1="0" x2="0" y2="1"><stop offset="0.4" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+<mask id="power-cm"><rect width="96" height="56" fill="url(#power-cmg)"/></mask>
+<g id="power-ins">
+<rect x="-0.7" y="0" width="1.4" height="5" fill="#6d5f4a"/>
+<g fill="#a7988a"><ellipse cx="0" cy="0.8" rx="1.3" ry="0.45"/><ellipse cx="0" cy="1.8" rx="1.3" ry="0.45"/><ellipse cx="0" cy="2.8" rx="1.3" ry="0.45"/><ellipse cx="0" cy="3.8" rx="1.3" ry="0.45"/></g>
+</g>
+</defs>
+<g clip-path="url(#power-clip)">
+<rect width="96" height="72" fill="url(#power-sky)"/>
+<rect width="96" height="56" filter="url(#power-cloud)" opacity="0.4" mask="url(#power-cm)"/>
+<ellipse cx="74" cy="62" rx="30" ry="10" fill="#f2b36a" opacity="0.5" filter="url(#power-glow)"/>
+<!-- distant pylons + lines -->
+<g stroke="#1c2229" fill="none" opacity="0.7">
+<path d="M84,62 L86.5,48 L89,62 M84.5,51 L88.5,51 M85,56 L88,56" stroke-width="0.5"/>
+<path d="M10,62 L12,51 L14,62 M9.6,53 L14.4,53" stroke-width="0.45"/>
+</g>
+<path d="M0,64 C20,63 40,63.5 60,63 S86,63.4 96,63 L96,72 L0,72Z" fill="url(#power-gnd)"/>
+<!-- conductors -->
+<g fill="none" stroke="#151a20" stroke-width="0.45">
+<path d="M-2,27 C10,33 22,31 29,26.8 M67,26.8 C74,30 84,32 98,28"/>
+<path d="M-2,39 C10,45 22,43 31,38.8 M65,38.8 C74,42 86,45 98,40"/>
+<path d="M-2,8 C12,13 30,10 48,4.5 C62,10 80,12 98,8" stroke-width="0.35"/>
+<path d="M14,54 C30,53 60,52 86.5,49 M86.5,49 L98,49" stroke-width="0.3" opacity="0.6"/>
+</g>
+<!-- main pylon -->
+<g stroke-linecap="round" fill="none">
+<g stroke="#3d454b" stroke-width="0.75">
+<path d="M37,66 L43,26 M59,66 L53,26 M37,66 L56.4,46 M59,66 L39.6,46 M39.6,46 L55.1,37 M56.4,46 L40.9,37 M40.9,37 L54,29 M55.1,37 L42,29"/>
+<path d="M43,26 L53,18 M53,26 L43,18 M43,18 L51.6,11 M53,18 L44.4,11 M44.4,11 L48,4.5 M51.6,11 L48,4.5"/>
+<path d="M30,21.6 L43,26 M66,21.6 L53,26 M31.6,33.6 L41,37 M64.4,33.6 L55,37 M36,9 L44.6,12 M60,9 L51.4,12"/>
+</g>
+<g stroke="url(#power-steel)" stroke-width="2.1">
+<path d="M37,66 L43,26 L43,18 L44.4,11 L48,4.5"/>
+</g>
+<g stroke="#4a5258" stroke-width="2.1">
+<path d="M59,66 L53,26 L53,18 L51.6,11 L48,4.5"/>
+</g>
+<g stroke="#8a9398" stroke-width="0.9">
+<path d="M39.6,46 L56.4,46 M40.9,37 L55.1,37 M42,29 L54,29"/>
+</g>
+<!-- crossarms -->
+<g stroke-width="1.5">
+<path d="M28.6,21.6 L67.4,21.6" stroke="#9aa3a8"/>
+<path d="M30.6,33.6 L65.4,33.6" stroke="#9aa3a8"/>
+<path d="M36,9 L60,9" stroke="#9aa3a8" stroke-width="0.9"/>
+<path d="M29,23.2 L43,23.2 M53,23.2 L67,23.2 M31,35 L41,35 M55,35 L65,35" stroke="#4d555a" stroke-width="0.6"/>
+</g>
+<path d="M28.6,21.6 L43,23.2 M67.4,21.6 L53,23.2 M30.6,33.6 L41,35 M65.4,33.6 L55,35" stroke="#5f686d" stroke-width="0.4"/>
+</g>
+<use href="#power-ins" x="29" y="21.8"/><use href="#power-ins" x="67" y="21.8"/>
+<use href="#power-ins" x="31" y="33.8"/><use href="#power-ins" x="65" y="33.8"/>
+<!-- danger plate + footings -->
+<rect x="46" y="49" width="4" height="3" fill="#e8c23a" stroke="#1a1a1a" stroke-width="0.3"/>
+<path d="M48,49.6 L47.2,51 L48.4,50.8 L47.8,52" stroke="#1a1a1a" stroke-width="0.35" fill="none"/>
+<rect x="35.4" y="65" width="3.6" height="1.6" fill="#7a7468"/><rect x="57" y="65" width="3.6" height="1.6" fill="#5a554c"/>
+<rect width="96" height="72" filter="url(#power-grain)" opacity="0.06"/>
+<rect width="96" height="72" fill="url(#power-vig)"/>
+</g>
+</svg>

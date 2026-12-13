@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72" width="96" height="72">
+<defs>
+<clipPath id="sell-clip"><rect width="96" height="72" rx="7"/></clipPath>
+<radialGradient id="sell-bg" cx="0.45" cy="0.4" r="0.75">
+<stop offset="0" stop-color="#2b3642"/><stop offset="0.6" stop-color="#18212a"/><stop offset="1" stop-color="#0D131A"/>
+</radialGradient>
+<linearGradient id="sell-note" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#c9d1bb"/><stop offset="0.5" stop-color="#a7b597"/><stop offset="1" stop-color="#8a9b7c"/>
+</linearGradient>
+<pattern id="sell-edgeL" width="4" height="0.8" patternUnits="userSpaceOnUse" patternTransform="skewY(26.6)">
+<rect width="4" height="0.8" fill="#bdbca8"/><rect y="0.5" width="4" height="0.3" fill="#7d7c68"/>
+</pattern>
+<pattern id="sell-edgeR" width="4" height="0.8" patternUnits="userSpaceOnUse" patternTransform="skewY(-21.25)">
+<rect width="4" height="0.8" fill="#8f8e79"/><rect y="0.5" width="4" height="0.3" fill="#55543f"/>
+</pattern>
+<linearGradient id="sell-gold" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#5a3c0e"/><stop offset="0.25" stop-color="#c9952f"/><stop offset="0.42" stop-color="#f8e09a"/><stop offset="0.6" stop-color="#c08a28"/><stop offset="1" stop-color="#4a300a"/>
+</linearGradient>
+<radialGradient id="sell-goldtop" cx="0.4" cy="0.35" r="0.7">
+<stop offset="0" stop-color="#fbe8ad"/><stop offset="0.5" stop-color="#d7a540"/><stop offset="1" stop-color="#8a5f16"/>
+</radialGradient>
+<filter id="sell-sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.8"/></filter>
+<filter id="sell-paper" x="0" y="0" width="1" height="1">
+<feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="3" seed="8" result="n"/>
+<feColorMatrix in="n" values="0 0 0 0 0.1  0 0 0 0 0.15  0 0 0 0 0.08  0 0 0 0.8 -0.3" result="s"/>
+<feComposite in="s" in2="SourceAlpha" operator="in" result="sc"/>
+<feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="sc"/></feMerge>
+</filter>
+<g id="sell-bundle">
+<path d="M0,0 L14,7 L14,15 L0,8Z" fill="url(#sell-edgeL)"/>
+<path d="M14,7 L50,-7 L50,1 L14,15Z" fill="url(#sell-edgeR)"/>
+<g transform="matrix(0.36 -0.14 0.35 0.175 0 0)" filter="url(#sell-paper)">
+<rect width="100" height="40" fill="url(#sell-note)"/>
+<rect x="3" y="3" width="94" height="34" fill="none" stroke="#4f6049" stroke-width="1"/>
+<rect x="5" y="5" width="90" height="30" fill="none" stroke="#6d7d63" stroke-width="0.5"/>
+<ellipse cx="74" cy="20" rx="11" ry="13" fill="#d7dccb" stroke="#56684f" stroke-width="0.8"/>
+<ellipse cx="74" cy="21" rx="6" ry="8" fill="#9aa88c" opacity="0.6"/>
+<circle cx="24" cy="20" r="8" fill="none" stroke="#4f6049" stroke-width="1.2"/>
+<circle cx="24" cy="20" r="5" fill="none" stroke="#6d7d63" stroke-width="0.6" stroke-dasharray="1 1"/>
+<path d="M36,12 C42,8 50,16 56,12 M36,20 C42,16 50,24 56,20 M36,28 C42,24 50,32 56,28" stroke="#5e6f55" stroke-width="0.6" fill="none"/>
+<rect x="8" y="7" width="8" height="5" fill="#4f6049"/><rect x="84" y="28" width="8" height="5" fill="#4f6049"/>
+<rect x="40" y="0" width="12" height="40" fill="#3B82F6"/>
+<rect x="40" y="0" width="12" height="40" fill="#fff" opacity="0.12"/>
+<path d="M40,0 V40 M52,0 V40" stroke="#1E4E9C" stroke-width="0.8"/>
+</g>
+<path d="M28.4,1.4 L32.7,-0.28 L32.7,7.72 L28.4,9.4Z" fill="#1E4E9C"/>
+<path d="M14,15 L50,1" stroke="#000" stroke-width="0.6" opacity="0.4"/>
+<path d="M0,0 L14,7 L50,-7" fill="none" stroke="#e9ecdf" stroke-width="0.4" opacity="0.7"/>
+</g>
+</defs>
+<g clip-path="url(#sell-clip)">
+<rect width="96" height="72" fill="url(#sell-bg)"/>
+<!-- shadow -->
+<path d="M10,50 L28,62 L74,46 L92,54 L86,64 L30,70 L8,58Z" fill="#000" opacity="0.6" filter="url(#sell-sh)"/>
+<use href="#sell-bundle" transform="translate(10,44)"/>
+<use href="#sell-bundle" transform="translate(12,36) rotate(-3)"/>
+<use href="#sell-bundle" transform="translate(9,28) rotate(2)"/>
+<!-- coin stack -->
+<g transform="translate(76,0)">
+<path d="M-9,40 L-9,58 A9,3.8 0 0 0 9,58 L9,40Z" fill="url(#sell-gold)"/>
+<g fill="none" stroke="#5a3c0e" stroke-width="0.35" opacity="0.8">
+<path d="M-9,43 A9,3.8 0 0 0 9,43 M-9,46 A9,3.8 0 0 0 9,46 M-9,49 A9,3.8 0 0 0 9,49 M-9,52 A9,3.8 0 0 0 9,52 M-9,55 A9,3.8 0 0 0 9,55"/>
+</g>
+<path d="M-6,42 V59 M-4,42.5 V60 M-2,43 V60.5 M3,43 V60.5 M5,42.5 V60 M7,42 V59.4" stroke="#6b4a12" stroke-width="0.25" opacity="0.5"/>
+<ellipse cx="0" cy="40" rx="9" ry="3.8" fill="url(#sell-goldtop)"/>
+<ellipse cx="0" cy="40" rx="7.2" ry="2.9" fill="none" stroke="#8a5f16" stroke-width="0.5"/>
+<ellipse cx="0" cy="40" rx="3.4" ry="1.4" fill="none" stroke="#a87a22" stroke-width="0.6"/>
+<path d="M-6,38.8 A7.2,2.9 0 0 1 2,37.2" stroke="#fff6d8" stroke-width="0.5" fill="none"/>
+</g>
+<!-- loose coin -->
+<g transform="translate(62,62)">
+<path d="M-7,0 L-7,1.6 A7,2.8 0 0 0 7,1.6 L7,0Z" fill="url(#sell-gold)"/>
+<ellipse cx="0" cy="0" rx="7" ry="2.8" fill="url(#sell-goldtop)"/>
+<ellipse cx="0" cy="0" rx="5.4" ry="2.1" fill="none" stroke="#8a5f16" stroke-width="0.45"/>
+</g>
+</g>
+</svg>

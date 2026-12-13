@@ -10,7 +10,9 @@
     "server": "tsx watch server/index.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json",
     "map:generate": "tsx scripts/generateCountryMap.ts",
-    "test:determinism": "tsx src/engine/__checks__/determinism.ts"
+    "test:determinism": "tsx src/engine/__checks__/determinism.ts",
+    "sprites:manifest": "node scripts/build-sprite-manifest.mjs",
+    "prebuild": "npm run sprites:manifest"
   },
   "dependencies": {
     "next": "16.5.1",

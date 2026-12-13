@@ -49,6 +49,7 @@ import {
   type PlacementGhost,
   type PowerGhost,
   type ToolHover,
+  unitScreenBox,
 } from './renderer';
 
 // ---------------------------------------------------------------------------
@@ -667,8 +668,14 @@ export class GameController {
     for (const e of this.sim.state.entities) {
       if (e.kind !== 'unit' || e.hp <= 0) continue;
       if (!isEntityVisibleTo(this.sim, vis, this.localPlayerId, e)) continue;
-      const s = this.unitScreenPos(e);
-      const d = (s.x - sx) ** 2 + (s.y - 4 * this.cam.zoom - sy) ** 2;
+      // Hit = inside the drawn sprite's box (or near the old centre point); nearest box centre wins.
+      const p = lerpPosition(e, this.loop.renderAlpha);
+      const g = gridToScreen(this.cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
+      const b = unitScreenBox(e, g.x, g.y, this.cam.zoom);
+      const inBox = sx >= b.x && sx <= b.x + b.w && sy >= b.y && sy <= b.y + b.h;
+      const cx = inBox ? b.x + b.w / 2 : this.unitScreenPos(e).x;
+      const cy = inBox ? b.y + b.h / 2 : this.unitScreenPos(e).y - 4 * this.cam.zoom;
+      const d = inBox ? Math.min(radius * radius - 1, (cx - sx) ** 2 + (cy - sy) ** 2) : (cx - sx) ** 2 + (cy - sy) ** 2;
       if (d <= bestD) {
         bestD = d;
         best = e;
