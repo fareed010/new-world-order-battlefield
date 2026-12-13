@@ -15,7 +15,16 @@
  *   6. Pick spawns in the largest landmass (so every base is reachable by ground), spread out by
  *      farthest-point sampling and kept away from the coast.
  *   7. Place one ore field near each spawn and a few contested neutral fields.
- *   8. Validate and write src/config/maps/<iso3>.json.
+ *   8. Terrain features derived from the projected borders:
+ *      - Beaches: land tiles touching the real coastline (sea derived from the GeoJSON outline).
+ *      - Natural border rivers: rivers along the boundaries between player territories, where
+ *        a territory is the land closest (by walking distance over the country's real shape)
+ *        to a spawn. Shallow fords are cut at intervals so rivers become choke points.
+ *      - Mountain choke points: ridges grown through the interior (far from the coast, bases,
+ *        ore and rivers), each with a pass in the middle.
+ *      - Connectivity repair: if a river or ridge cuts any base or ore field off by ground, the
+ *        blocking tile is opened (river -> ford, mountain -> pass) until everything connects.
+ *   9. Validate (format + ground connectivity) and write src/config/maps/<iso3>.json.
  *
  * Output is fully deterministic for the same arguments (seeded PRNG, index tie-breaks).
  */
@@ -44,6 +53,9 @@ interface Options {
   neutralOre: number;
   resolution: '10m' | '50m' | '110m';
   mainland: boolean;
+  rivers: boolean;
+  mountains: boolean;
+  beaches: boolean;
   /** Which shape the projection is fitted to. 'auto' = whole country, falling back to the largest island. */
   fit: 'auto' | 'all' | 'largest';
   out: string | null;
@@ -54,7 +66,7 @@ function usage(msg?: string): never {
   console.error(
     'usage: tsx scripts/generateCountryMap.ts <ISO3> [--players 4] [--size 128] [--neutral-ore N]\n' +
       '                                       [--resolution 10m|50m|110m] [--mainland] [--fit auto|all|largest]\n' +
-      '                                       [--out file.json]\n\n' +
+      '                                       [--no-rivers] [--no-mountains] [--no-beaches] [--out file.json]\n\n' +
       '  --mainland  keep only the largest landmass (drop all other islands)\n' +
       '  --fit       zoom the projection to the whole country (all) or its largest landmass (largest);\n' +
       '              auto tries all, then largest if the bases do not fit',
@@ -70,6 +82,9 @@ function parseArgs(argv: string[]): Options {
     neutralOre: -1,
     resolution: '50m',
     mainland: false,
+    rivers: true,
+    mountains: true,
+    beaches: true,
     fit: 'auto',
     out: null,
   };
@@ -88,6 +103,9 @@ function parseArgs(argv: string[]): Options {
         break;
       }
       case '--mainland': opts.mainland = true; break;
+      case '--no-rivers': opts.rivers = false; break;
+      case '--no-mountains': opts.mountains = false; break;
+      case '--no-beaches': opts.beaches = false; break;
       case '--fit': {
         const f = next();
         if (f !== 'auto' && f !== 'all' && f !== 'largest') usage('--fit must be auto, all or largest');
@@ -169,7 +187,13 @@ const enum T {
   Water = 0,
   Land = 1,
   Ore = 2,
+  Beach = 3,
+  River = 4,
+  Ford = 5,
+  Mountain = 6,
 }
+
+const isPassable = (v: number) => v === T.Land || v === T.Ore || v === T.Beach || v === T.Ford;
 
 class Grid {
   readonly cells: Uint8Array;
@@ -295,6 +319,318 @@ const PLAYER_ORE_AMOUNT = 500;
 const NEUTRAL_ORE_AMOUNT = 1000;
 
 class LandTooSmallError extends Error {}
+
+// ---------------------------------------------------------------------------
+// Terrain features
+// ---------------------------------------------------------------------------
+
+const FORD_SPACING = 12; // river tiles per ford (at least one ford per river)
+const RIDGE_MIN_LEN = 16;
+const RIDGE_MAX_LEN = 28;
+const D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]] as const;
+
+/** 4-connected ground reachability from tile index `start`. */
+function reachable(g: Grid, start: number): Uint8Array {
+  const seen = new Uint8Array(g.w * g.h);
+  if (!isPassable(g.cells[start])) return seen;
+  const queue = new Int32Array(g.w * g.h);
+  let head = 0;
+  let tail = 0;
+  queue[tail++] = start;
+  seen[start] = 1;
+  while (head < tail) {
+    const i = queue[head++];
+    const x = i % g.w;
+    const y = (i - x) / g.w;
+    for (const [dx, dy] of N4) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!g.inBounds(nx, ny)) continue;
+      const j = g.idx(nx, ny);
+      if (!seen[j] && isPassable(g.cells[j])) {
+        seen[j] = 1;
+        queue[tail++] = j;
+      }
+    }
+  }
+  return seen;
+}
+
+function addTerrainFeatures(
+  g: Grid,
+  spawns: MapSpawn[],
+  oreFields: MapOreField[],
+  rand: () => number,
+  opts: Options,
+): MapDefinition['features'] {
+  const size = g.w;
+  const N = g.w * g.h;
+  const nearSpawn = (x: number, y: number, r: number) => spawns.some((s) => sq(x, y, s.x, s.y) <= r * r);
+  const nearKind = (x: number, y: number, kind: T, r: number) => {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (g.get(x + dx, y + dy) === kind) return true;
+    return false;
+  };
+
+  // Beaches: land touching the sea (8-neighbourhood), straight from the projected coastline.
+  if (opts.beaches) {
+    const coast: number[] = [];
+    for (let y = 0; y < g.h; y++) {
+      for (let x = 0; x < g.w; x++) {
+        if (g.get(x, y) !== T.Land || nearSpawn(x, y, BASE_RADIUS)) continue;
+        if (N8.some(([dx, dy]) => g.inBounds(x + dx, y + dy) && g.get(x + dx, y + dy) === T.Water)) coast.push(g.idx(x, y));
+      }
+    }
+    for (const i of coast) g.cells[i] = T.Beach;
+  }
+
+  // Natural border rivers between territories (multi-source BFS over passable land from the spawns).
+  let fords = 0;
+  if (opts.rivers && spawns.length > 1) {
+    const owner = new Int16Array(N).fill(-1);
+    const queue = new Int32Array(N);
+    let head = 0;
+    let tail = 0;
+    for (const s of spawns) {
+      const i = g.idx(s.x, s.y);
+      owner[i] = s.slot;
+      queue[tail++] = i;
+    }
+    while (head < tail) {
+      const i = queue[head++];
+      const x = i % size;
+      const y = (i - x) / size;
+      for (const [dx, dy] of N4) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!g.inBounds(nx, ny)) continue;
+        const j = g.idx(nx, ny);
+        if (owner[j] === -1 && isPassable(g.cells[j])) {
+          owner[j] = owner[i];
+          queue[tail++] = j;
+        }
+      }
+    }
+    // One-tile-wide river: mark the tile on the higher-slot side of each territory boundary.
+    const river: number[] = [];
+    for (let y = 0; y < g.h; y++) {
+      for (let x = 0; x < g.w; x++) {
+        const i = g.idx(x, y);
+        const v = g.cells[i];
+        if (owner[i] < 0 || (v !== T.Land && v !== T.Beach)) continue;
+        if (nearSpawn(x, y, BASE_RADIUS + 3) || nearKind(x, y, T.Ore, 1)) continue;
+        const border = N4.some(([dx, dy]) => {
+          if (!g.inBounds(x + dx, y + dy)) return false;
+          const o = owner[g.idx(x + dx, y + dy)];
+          return o >= 0 && o < owner[i];
+        });
+        if (border) river.push(i);
+      }
+    }
+    for (const i of river) g.cells[i] = T.River;
+
+    // Fords: per 8-connected river segment, farthest-point sampled crossings, ~1 per FORD_SPACING tiles.
+    const seg = new Int32Array(N).fill(-1);
+    const segments: number[][] = [];
+    for (const start of river) {
+      if (seg[start] !== -1) continue;
+      const tiles: number[] = [];
+      const stack = [start];
+      seg[start] = segments.length;
+      while (stack.length) {
+        const i = stack.pop()!;
+        tiles.push(i);
+        const x = i % size;
+        const y = (i - x) / size;
+        for (const [dx, dy] of N8) {
+          if (!g.inBounds(x + dx, y + dy)) continue;
+          const j = g.idx(x + dx, y + dy);
+          if (seg[j] === -1 && g.cells[j] === T.River) {
+            seg[j] = segments.length;
+            stack.push(j);
+          }
+        }
+      }
+      tiles.sort((a, b) => a - b);
+      segments.push(tiles);
+    }
+    for (const tiles of segments) {
+      const want = Math.max(1, Math.floor(tiles.length / FORD_SPACING));
+      let cx = 0;
+      let cy = 0;
+      for (const i of tiles) {
+        cx += i % size;
+        cy += Math.floor(i / size);
+      }
+      cx /= tiles.length;
+      cy /= tiles.length;
+      const picked: number[] = [];
+      for (let k = 0; k < want; k++) {
+        let best = -1;
+        let bestScore = -1;
+        for (const i of tiles) {
+          const x = i % size;
+          const y = Math.floor(i / size);
+          // First ford near the segment's middle; later ones as far as possible from earlier fords.
+          const score = picked.length
+            ? Math.min(...picked.map((p) => sq(x, y, p % size, Math.floor(p / size))))
+            : 1e9 - sq(x, y, cx, cy);
+          if (score > bestScore) [best, bestScore] = [i, score];
+        }
+        if (best === -1) break;
+        picked.push(best);
+      }
+      for (const p of picked) {
+        // Ford = picked tile + its river neighbours (a crossing ~3 tiles wide).
+        const x = p % size;
+        const y = Math.floor(p / size);
+        g.cells[p] = T.Ford;
+        for (const [dx, dy] of N8) if (g.get(x + dx, y + dy) === T.River) g.set(x + dx, y + dy, T.Ford);
+        fords++;
+      }
+    }
+  }
+
+  // Mountain ridges with a pass in the middle of each.
+  let passes = 0;
+  if (opts.mountains) {
+    const coastDist = distanceToWater(g);
+    const eligible = (x: number, y: number) =>
+      g.inBounds(x, y) &&
+      g.get(x, y) === T.Land &&
+      coastDist[g.idx(x, y)] >= 3 &&
+      !nearSpawn(x, y, BASE_RADIUS + 4) &&
+      !nearKind(x, y, T.Ore, 2) &&
+      !nearKind(x, y, T.River, 1) &&
+      !nearKind(x, y, T.Ford, 2);
+    const ridgeCount = Math.max(2, spawns.length + 1);
+    const ridgeCentres: Array<{ x: number; y: number }> = [];
+    for (let r = 0; r < ridgeCount; r++) {
+      // Seed: eligible interior tile farthest from bases and earlier ridges.
+      let best = -1;
+      let bestScore = -1;
+      for (let i = 0; i < N; i++) {
+        const x = i % size;
+        const y = Math.floor(i / size);
+        if (!eligible(x, y) || coastDist[i] < 4) continue;
+        let m = Infinity;
+        for (const s of spawns) m = Math.min(m, sq(x, y, s.x, s.y));
+        for (const c of ridgeCentres) m = Math.min(m, sq(x, y, c.x, c.y));
+        if (m > bestScore) [best, bestScore] = [i, m];
+      }
+      if (best === -1 || bestScore < 10 * 10) break;
+      const sx = best % size;
+      const sy = Math.floor(best / size);
+      ridgeCentres.push({ x: sx, y: sy });
+
+      // Grow both ways from the seed with a meandering heading.
+      const path: Array<{ x: number; y: number }> = [{ x: sx, y: sy }];
+      const len = RIDGE_MIN_LEN + Math.floor(rand() * (RIDGE_MAX_LEN - RIDGE_MIN_LEN + 1));
+      const heading = Math.floor(rand() * 8);
+      for (const dir0 of [heading, (heading + 4) % 8]) {
+        let dir = dir0;
+        let x = sx;
+        let y = sy;
+        for (let k = 0; k < Math.floor(len / 2); k++) {
+          const turn = rand();
+          if (turn < 0.2) dir = (dir + 7) % 8;
+          else if (turn < 0.4) dir = (dir + 1) % 8;
+          // Steer around obstacles (rivers, ore, bases): try straight, then gentle, then sharper turns,
+          // never doubling back towards the seed.
+          let moved = false;
+          for (const t of [0, 1, 7, 2, 6]) {
+            const d = (dir + t) % 8;
+            const nx = x + D8[d][0];
+            const ny = y + D8[d][1];
+            if (!eligible(nx, ny) || path.some((p) => p.x === nx && p.y === ny)) continue;
+            if (sq(nx, ny, sx, sy) <= sq(x, y, sx, sy)) continue;
+            dir = d;
+            x = nx;
+            y = ny;
+            moved = true;
+            break;
+          }
+          if (!moved) break;
+          if (dir0 === heading) path.push({ x, y });
+          else path.unshift({ x, y });
+        }
+      }
+      if (path.length < 5) continue;
+      // Pass: keep a 3-tile gap around the middle of the ridge open (the choke point).
+      const mid = Math.floor(path.length / 2);
+      path.forEach((p, k) => {
+        if (Math.abs(k - mid) <= 1) return;
+        g.set(p.x, p.y, T.Mountain);
+        // Thicken to 2 tiles in places so ridges read as ranges, not walls of single rocks.
+        if (rand() < 0.5) {
+          const [dx, dy] = D8[(Math.floor(rand() * 4) * 2) % 8];
+          if (eligible(p.x + dx, p.y + dy)) {
+            g.set(p.x + dx, p.y + dy, T.Mountain);
+          }
+        }
+      });
+      passes++;
+    }
+  }
+
+  // Connectivity repair: open river/mountain tiles until every base and ore field is reachable from base 0.
+  const targets = [...spawns.map((s) => g.idx(s.x, s.y)), ...oreFields.map((o) => g.idx(o.x, o.y))];
+  for (let guard = 0; guard < 500; guard++) {
+    const reach = reachable(g, targets[0]);
+    const missing = targets.find((t) => !reach[t]);
+    if (missing === undefined) break;
+    const other = reachable(g, missing);
+    // Lowest-index blocking tile that touches both the reached region and the cut-off one.
+    let opened = -1;
+    for (let i = 0; i < N && opened === -1; i++) {
+      const v = g.cells[i];
+      if (v !== T.River && v !== T.Mountain) continue;
+      const x = i % size;
+      const y = (i - x) / size;
+      let a = false;
+      let b = false;
+      for (const [dx, dy] of N4) {
+        if (!g.inBounds(x + dx, y + dy)) continue;
+        const j = g.idx(x + dx, y + dy);
+        if (reach[j]) a = true;
+        if (other[j]) b = true;
+      }
+      if (a && b) opened = i;
+    }
+    if (opened === -1) {
+      // Barrier thicker than one tile: open the blocking tile next to the reached region that is
+      // closest to the cut-off target, and try again.
+      const tx = missing % size;
+      const ty = Math.floor(missing / size);
+      let bestD = Infinity;
+      for (let i = 0; i < N; i++) {
+        const v = g.cells[i];
+        if (v !== T.River && v !== T.Mountain) continue;
+        const x = i % size;
+        const y = (i - x) / size;
+        if (!N4.some(([dx, dy]) => g.inBounds(x + dx, y + dy) && reach[g.idx(x + dx, y + dy)])) continue;
+        const d = sq(x, y, tx, ty);
+        if (d < bestD) [bestD, opened] = [d, i];
+      }
+    }
+    if (opened === -1) break; // nothing left to open; validation will report it
+    if (g.cells[opened] === T.River) {
+      g.cells[opened] = T.Ford;
+      fords++;
+    } else {
+      g.cells[opened] = T.Land;
+      passes++;
+    }
+  }
+
+  const count = (v: T) => g.cells.reduce((n, c) => n + (c === v ? 1 : 0), 0);
+  return {
+    beachTiles: count(T.Beach),
+    riverTiles: count(T.River),
+    fords,
+    mountainTiles: count(T.Mountain),
+    passes,
+  };
+}
 
 function generate(opts: Options, fit: 'all' | 'largest'): MapDefinition {
   const isoNumeric = countries.alpha3ToNumeric(opts.iso3);
@@ -464,8 +800,19 @@ function generate(opts: Options, fit: 'all' | 'largest'): MapDefinition {
     paintField(best % size, Math.floor(best / size), 4, NEUTRAL_ORE_AMOUNT, null);
   }
 
-  // 8. serialize
-  const ch = [MAP_TILE_CHARS.WATER, MAP_TILE_CHARS.LAND, MAP_TILE_CHARS.ORE];
+  // 8. terrain features
+  const features = addTerrainFeatures(g, spawns, oreFields, rand, opts);
+
+  // 9. serialize
+  const ch = [
+    MAP_TILE_CHARS.WATER,
+    MAP_TILE_CHARS.LAND,
+    MAP_TILE_CHARS.ORE,
+    MAP_TILE_CHARS.BEACH,
+    MAP_TILE_CHARS.RIVER,
+    MAP_TILE_CHARS.FORD,
+    MAP_TILE_CHARS.MOUNTAIN,
+  ];
   const rows: string[] = [];
   for (let y = 0; y < size; y++) {
     let row = '';
@@ -474,7 +821,7 @@ function generate(opts: Options, fit: 'all' | 'largest'): MapDefinition {
   }
 
   return {
-    formatVersion: 1,
+    formatVersion: 2,
     id: opts.iso3.toLowerCase(),
     name,
     width: size,
@@ -482,6 +829,7 @@ function generate(opts: Options, fit: 'all' | 'largest'): MapDefinition {
     rows,
     spawns,
     oreFields,
+    features,
     source: {
       iso3: opts.iso3,
       isoNumeric,
@@ -493,7 +841,7 @@ function generate(opts: Options, fit: 'all' | 'largest'): MapDefinition {
 }
 
 function preview(map: MapDefinition): string {
-  const glyph: Record<string, string> = { W: '·', L: '█', O: '▒' };
+  const glyph: Record<string, string> = { W: '·', L: '█', O: '▒', B: '░', R: '~', F: '=', M: '▲' };
   const lines = map.rows.map((r) => [...r].map((c) => glyph[c]));
   // Spawns are drawn on the even row the halved preview actually shows.
   for (const s of map.spawns) lines[s.y - (s.y % 2)][s.x] = String(s.slot);
@@ -524,7 +872,9 @@ function main() {
     `\n${map.name} (${map.source.iso3}/${map.source.isoNumeric}) -> ${path.relative(process.cwd(), out)}\n` +
       `  ${map.width}x${map.height}: land ${count('L')}, ore ${count('O')}, water ${count('W')}\n` +
       `  spawns: ${map.spawns.map((s) => `#${s.slot}(${s.x},${s.y})`).join(' ')}\n` +
-      `  ore fields: ${map.oreFields.length} (${map.oreFields.filter((o) => o.nearSlot === null).length} neutral)`,
+      `  ore fields: ${map.oreFields.length} (${map.oreFields.filter((o) => o.nearSlot === null).length} neutral)\n` +
+      `  features: beach ${map.features.beachTiles}, river ${map.features.riverTiles} (${map.features.fords} fords), ` +
+      `mountain ${map.features.mountainTiles} (${map.features.passes} passes)`,
   );
 }
 

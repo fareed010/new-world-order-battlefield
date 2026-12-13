@@ -8,3 +8,4 @@
 - Placement ghost: per-tile green/red footprint, valid/invalid outline with reason text, dashed build-zone overlay; proximity rule is now 8 tiles from a Construction Yard or 3 tiles from other completed structures.
 - Power grid: radar is data-driven (providesRadar) and goes offline on low power; minimap requires an online Radar Dome (offline panel + reason in HUD, clicks disabled); low power keeps construction/production/superweapon charge at 50%.
 - Repair/sell: new REPAIR and SELL commands (protocol v4); wrench and $ tool buttons at the top of the sidebar, hover highlight with action/refund label; repair costs 25% of cost for a full heal, sell refunds 50% scaled by health (foundations cancel for 100%).
+- Map generator v2: coastal beaches from the projected coastline, territory-border rivers with fords, mountain ridges with passes, and a connectivity repair pass; validator now checks every base and ore field is reachable by ground; AUS/DEU/JPN regenerated.
