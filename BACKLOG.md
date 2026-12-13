@@ -24,7 +24,7 @@
 - [x] Expand `/src/config/countries.ts` to 8 playable countries, each with 2 unique passive bonuses, 1 unique unit, and 1 superweapon/support power.
 - [x] Add Country Support Powers with cooldown timers on the left HUD (e.g., Recon Drone, Airstrike, Paratrooper Drop, Emergency Repair).
 - [x] Add unit veterancy ranks (Rookie -> Veteran -> Elite) with chevron icons and stat boosts after getting kills.
-- [ ] Add unit voice lines / Web Audio API synthesized sound effects (unit acknowledged, construction complete, low power, unit under attack).
+- [x] Add unit voice lines / Web Audio API synthesized sound effects (unit acknowledged, construction complete, low power, unit under attack).
 
 ## Phase 4: Multiplayer Stability & Polish
 

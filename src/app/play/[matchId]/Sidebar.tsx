@@ -15,6 +15,8 @@ export interface SidebarProps {
   onUnload: () => void;
   onHome: () => void;
   onLeave: () => void;
+  /** Toggle sound effects (M). */
+  onToggleSound: () => void;
   /** Toggle the repair / sell tool (clicking the active tool turns it off). */
   onToolMode: (mode: 'repair' | 'sell') => void;
 }
@@ -30,6 +32,7 @@ export default function Sidebar({
   onUnload,
   onHome,
   onLeave,
+  onToggleSound,
   onToolMode,
 }: SidebarProps) {
   const dragging = useRef(false);
@@ -266,7 +269,16 @@ export default function Sidebar({
             Deploy MCV
           </button>
         )}
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onToggleSound}
+            aria-pressed={!hud.sfxMuted}
+            title="Toggle sound effects (M)"
+            className="rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800"
+          >
+            Sound {hud.sfxMuted ? 'off' : 'on'}
+          </button>
           <button
             type="button"
             onClick={onLeave}

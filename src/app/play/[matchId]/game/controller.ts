@@ -33,6 +33,7 @@ import type { EntityId, MatchConfig, PlayerId, TilePos } from '@/shared/types';
 import { slotColor } from './colors';
 import { FogMemory } from './fogMemory';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
+import { SfxPlayer } from './audio';
 import { clampCamera, gridToScreen, gridToWorld, screenToTile, type Camera } from './iso';
 import {
   MARKER_LIFETIME_MS,
@@ -111,6 +112,8 @@ export interface HudSnapshot {
   unitGroups: HudUnitGroup[];
   placing: string | null;
   cursorMode: CursorMode;
+  /** Sound effects muted (M). */
+  sfxMuted: boolean;
   /**
    * Selection summary. No raw HP (CLAUDE.md rule 2): the exact bar is drawn on the canvas;
    * the HUD only gets a coarse condition band.
@@ -143,6 +146,9 @@ export interface HudSnapshot {
 }
 
 // ---------------------------------------------------------------------------
+
+/** Commands that order units around (answered with an acknowledgement blip). */
+const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD']);
 
 const EDGE_SCROLL_PX = 14;
 const PAN_SPEED = 900; // world px / s at zoom 1
@@ -222,6 +228,12 @@ export class GameController {
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
   private markers: Marker[] = [];
+  private sfx = new SfxPlayer();
+  /** Last tick audio events were derived for, plus the state they are diffed against. */
+  private audioTick = -1;
+  private audioHp = new Map<number, number>();
+  private audioIncomplete = new Set<number>();
+  private audioLowPower = false;
   /** Last-seen enemy structures (fog of war presentation). */
   private readonly memory: FogMemory;
 
@@ -279,6 +291,8 @@ export class GameController {
     };
 
     on(canvas, 'mousedown', (ev) => this.onMouseDown(ev));
+    // Browsers only allow audio after a gesture; any click/key in the match unlocks it.
+    onWin('pointerdown', () => this.sfx.unlock());
     on(canvas, 'mouseenter', () => (this.mouse.inside = true));
     on(canvas, 'mouseleave', () => (this.mouse.inside = false));
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
@@ -359,6 +373,7 @@ export class GameController {
     if (this.disposed) return;
     this.disposed = true;
     this.detach();
+    this.sfx.dispose();
     const relay = getRelay();
     if (relay.getSnapshot().match?.matchId === this.config.matchId) relay.leaveMatch();
     if (current === this) current = null;
@@ -397,6 +412,7 @@ export class GameController {
       this.stallVisible = false;
     }
 
+    this.updateAudio();
     this.panCamera(dt);
     const vis = this.sim.getVisibility(this.localPlayerId);
     this.memory.update(this.sim, vis);
@@ -739,6 +755,8 @@ export class GameController {
       else if (this.mode !== 'normal') this.exitCursorMode();
       else this.selection.clear();
       ev.preventDefault();
+    } else if (k === 'm') {
+      this.toggleSound();
     } else if (k === 'h') {
       this.centerOnHome();
     } else if (k === 'f') {
@@ -886,6 +904,53 @@ export class GameController {
   private issue(cmd: LocalCommand): void {
     if (this.sim.state.phase !== 'running') return;
     this.loop.issue(cmd);
+    if (UNIT_ORDER_COMMANDS.has(cmd.type)) this.sfx.play('ack');
+  }
+
+  get soundMuted(): boolean {
+    return this.sfx.muted;
+  }
+
+  toggleSound(): void {
+    this.sfx.unlock();
+    this.sfx.toggleMuted();
+  }
+
+  /**
+   * Derive sound cues from simulation state once per new tick (client-only, read-only):
+   * own structure finished, own power going low, own entity losing hp.
+   */
+  private updateAudio(): void {
+    const st = this.sim.state;
+    if (st.tick === this.audioTick) return;
+    const first = this.audioTick < 0;
+    this.audioTick = st.tick;
+    const me = this.sim.findPlayer(this.localPlayerId);
+    if (!me || me.defeated) return;
+
+    let completed = false;
+    let attacked = false;
+    const hp = new Map<number, number>();
+    const incomplete = new Set<number>();
+    for (const e of st.entities) {
+      if (e.ownerId !== me.id || e.hp <= 0) continue;
+      const prev = this.audioHp.get(e.id);
+      if (prev !== undefined && e.hp < prev) attacked = true;
+      hp.set(e.id, e.hp);
+      if (e.kind === 'structure') {
+        if (!e.complete) incomplete.add(e.id);
+        else if (this.audioIncomplete.has(e.id)) completed = true;
+      }
+    }
+    this.audioHp = hp;
+    this.audioIncomplete = incomplete;
+    const lowNow = me.lowPower;
+    const wentLow = lowNow && !this.audioLowPower;
+    this.audioLowPower = lowNow;
+    if (first) return;
+    if (completed) this.sfx.play('construction_complete');
+    if (wentLow) this.sfx.play('low_power');
+    if (attacked) this.sfx.play('under_attack');
   }
 
   private commandAt(sx: number, sy: number, queue: boolean): void {
@@ -1267,6 +1332,7 @@ export class GameController {
       unitGroups: [...groups.values()],
       placing: this.placement?.typeId ?? null,
       cursorMode: this.mode,
+      sfxMuted: this.sfx.muted,
       selection: {
         count: sel.length,
         label,

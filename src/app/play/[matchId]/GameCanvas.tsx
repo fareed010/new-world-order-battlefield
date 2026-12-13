@@ -156,6 +156,10 @@ export default function GameCanvas({ config, playerId }: GameCanvasProps) {
         onUnload={() => ctrl.unloadSelected()}
         onHome={() => ctrl.centerOnHome()}
         onLeave={leave}
+        onToggleSound={() => {
+          ctrl.toggleSound();
+          setHud(ctrl.buildHudSnapshot());
+        }}
         onToolMode={(m) => ctrl.toggleCursorMode(m)}
       />
     </div>
