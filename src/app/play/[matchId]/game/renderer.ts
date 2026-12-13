@@ -46,6 +46,8 @@ export interface RenderInput {
   memory: FogMemory;
   alpha: number;
   selection: ReadonlySet<EntityId>;
+  /** Control-group number of an entity (own entities only), for the badge. */
+  groupOf?: (id: EntityId) => number | undefined;
   colorOf: (ownerId: PlayerId) => string;
   placement: PlacementGhost | null;
   dragRect: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -478,6 +480,18 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
 
   const box = unitScreenBox(e, sx, sy, air, z);
   if (selected) drawSelectionBox(ctx, box, z);
+  const group = e.ownerId === inp.localPlayerId ? inp.groupOf?.(e.id) : undefined;
+  if (group !== undefined && z >= 0.6) {
+    ctx.save();
+    ctx.font = `bold ${Math.max(9, Math.round(9 * z))}px ui-monospace, monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillText(String(group), box.x + box.w + 2, box.y + box.h - 7 * z + 1);
+    ctx.fillStyle = selected ? SELECT_COLOR : '#e5e7eb';
+    ctx.fillText(String(group), box.x + box.w + 1, box.y + box.h - 7 * z);
+    ctx.restore();
+  }
   if (selected || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z);
 }
 

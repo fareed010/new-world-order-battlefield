@@ -3,7 +3,7 @@
 ## Phase 1: Core RTS Mechanics & Feel
 
 - [x] Add drag-box multi-unit selection with green bounding boxes and health bars on the HTML5 Canvas.
-- [ ] Add control groups (Ctrl+1 to Ctrl+9 to assign, 1-9 to select, double-tap to center camera).
+- [x] Add control groups (Ctrl+1 to Ctrl+9 to assign, 1-9 to select, double-tap to center camera).
 - [ ] Implement Fog of War (unexplored black shroud + explored gray mist) based on unit sight radius.
 - [ ] Add minimap click-to-pan and unit dots colored by player faction on the right-hand sidebar.
 - [ ] Implement rally points for Barracks and War Factories when right-clicking the ground while selected.

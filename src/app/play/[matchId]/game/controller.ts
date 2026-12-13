@@ -20,6 +20,7 @@ import {
   MCV_UNIT_ID,
   SUBTILES_PER_TILE,
   Simulation,
+  entityCenter,
   lerpPosition,
   type Entity,
   type LocalCommand,
@@ -128,6 +129,9 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
 const STALL_SHOW_MS = 600;
+/** Max gap between two presses of the same group key to count as a double-tap. */
+const GROUP_DOUBLE_TAP_MS = 350;
+
 const PAN_KEYS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -162,6 +166,11 @@ export class GameController {
   private detachFns: Array<() => void> = [];
 
   readonly selection = new Set<EntityId>();
+  /** Control groups 1-9 (client-side only; never sent to the sim). */
+  private readonly groups = new Map<number, EntityId[]>();
+  /** Group number per entity, for the on-canvas badge. */
+  private readonly groupOfEntity = new Map<EntityId, number>();
+  private lastGroupRecall: { group: number; atMs: number } | null = null;
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
   private markers: Marker[] = [];
@@ -360,6 +369,7 @@ export class GameController {
       memory: this.memory,
       alpha: this.loop.renderAlpha,
       selection: this.selection,
+      groupOf: this.groupOf,
       colorOf: this.colorOf,
       placement: this.currentGhost(),
       dragRect: this.drag?.active ? this.drag : null,
@@ -532,6 +542,16 @@ export class GameController {
   private onKeyDown(ev: KeyboardEvent): void {
     const t = ev.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    // Control groups. Use ev.code so Shift / keyboard layout don't change the digit.
+    // Ctrl+N assigns; Alt+N is an alias because some browsers reserve Ctrl+1..9 for tab switching.
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(ev.code)?.[1];
+    if (digit && !ev.metaKey) {
+      const n = Number(digit);
+      if (ev.ctrlKey || ev.altKey) this.assignGroup(n);
+      else this.recallGroup(n, ev.timeStamp);
+      ev.preventDefault();
+      return;
+    }
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const k = normKey(ev.key);
     this.mouse.shift = ev.shiftKey;
@@ -550,6 +570,68 @@ export class GameController {
       this.deploySelected();
     }
   }
+
+  // -------------------------------------------------------------------------
+  // Control groups
+  // -------------------------------------------------------------------------
+
+  /** Living entities of a group the local player still owns; also prunes the stored group. */
+  private liveGroup(n: number): Entity[] {
+    const ids = this.groups.get(n) ?? [];
+    const live: Entity[] = [];
+    for (const id of ids) {
+      const e = this.sim.getEntity(id);
+      if (e && e.hp > 0 && e.ownerId === this.localPlayerId) live.push(e);
+      else if (this.groupOfEntity.get(id) === n) this.groupOfEntity.delete(id);
+    }
+    if (live.length !== ids.length) this.groups.set(n, live.map((e) => e.id));
+    return live;
+  }
+
+  /** Ctrl+N: group N becomes the current selection's own entities. An entity belongs to one group at a time. */
+  private assignGroup(n: number): void {
+    for (const id of this.groups.get(n) ?? []) if (this.groupOfEntity.get(id) === n) this.groupOfEntity.delete(id);
+    const ids: EntityId[] = [];
+    for (const id of this.selection) {
+      const e = this.sim.getEntity(id);
+      if (!e || e.hp <= 0 || e.ownerId !== this.localPlayerId) continue;
+      const prev = this.groupOfEntity.get(id);
+      if (prev !== undefined && prev !== n) {
+        this.groups.set(prev, (this.groups.get(prev) ?? []).filter((x) => x !== id));
+      }
+      this.groupOfEntity.set(id, n);
+      ids.push(id);
+    }
+    if (ids.length) this.groups.set(n, ids);
+    else this.groups.delete(n);
+    this.lastGroupRecall = null;
+  }
+
+  /** N: select group N. Pressing N again quickly (double-tap) centres the camera on it. */
+  private recallGroup(n: number, nowMs: number): void {
+    const live = this.liveGroup(n);
+    if (!live.length) return;
+    const doubleTap =
+      this.lastGroupRecall?.group === n && nowMs - this.lastGroupRecall.atMs <= GROUP_DOUBLE_TAP_MS;
+    this.selection.clear();
+    for (const e of live) this.selection.add(e.id);
+    if (doubleTap) {
+      let sx = 0;
+      let sy = 0;
+      for (const e of live) {
+        const c = entityCenter(e);
+        sx += c.x;
+        sy += c.y;
+      }
+      this.centerOnTile(sx / live.length / SUBTILES_PER_TILE, sy / live.length / SUBTILES_PER_TILE);
+      this.lastGroupRecall = null;
+    } else {
+      this.lastGroupRecall = { group: n, atMs: nowMs };
+    }
+  }
+
+  /** For the renderer's group badge. */
+  groupOf = (id: EntityId): number | undefined => this.groupOfEntity.get(id);
 
   private clickSelect(sx: number, sy: number, additive: boolean): void {
     const e = this.pick(sx, sy);
