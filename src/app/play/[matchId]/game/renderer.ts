@@ -594,6 +594,50 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost): void {
   ctx.restore();
 }
 
+/** Rally line + flag for each selected own production structure that has a rally point. */
+function drawRallyPoints(inp: RenderInput): void {
+  const { ctx, cam, sim } = inp;
+  const z = cam.zoom;
+  for (const id of inp.selection) {
+    const e = sim.getEntity(id);
+    if (!e || e.kind !== 'structure' || e.ownerId !== inp.localPlayerId || !e.rallyPoint) continue;
+    const from = gridToScreen(cam, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
+    const to = gridToScreen(cam, e.rallyPoint.x + 0.5, e.rallyPoint.y + 0.5);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250,204,21,0.75)';
+    ctx.lineWidth = Math.max(1, 1.5 * z);
+    ctx.setLineDash([6 * z, 4 * z]);
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Flag: pole + pennant in the owner's color, yellow outline.
+    const poleTop = to.y - 16 * z;
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = Math.max(1, 2 * z);
+    ctx.beginPath();
+    ctx.moveTo(to.x, to.y);
+    ctx.lineTo(to.x, poleTop);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(to.x, poleTop);
+    ctx.lineTo(to.x + 10 * z, poleTop + 3.5 * z);
+    ctx.lineTo(to.x, poleTop + 7 * z);
+    ctx.closePath();
+    ctx.fillStyle = inp.colorOf(e.ownerId);
+    ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(to.x, to.y, 5 * z, 2.5 * z, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(250,204,21,0.9)';
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function drawMarkers(inp: RenderInput): void {
   const { ctx, cam } = inp;
   for (const m of inp.markers) {
@@ -671,6 +715,7 @@ export function renderFrame(inp: RenderInput): void {
   drawShots(inp);
 
   if (inp.placement) drawPlacement(inp, inp.placement);
+  drawRallyPoints(inp);
   drawMarkers(inp);
 
   if (inp.dragRect) {

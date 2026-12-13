@@ -91,6 +91,8 @@ export interface Entity {
   productionProgress: number;
   /** Cost of productionQueue[0] has been paid and it is progressing. */
   productionActive: boolean;
+  /** Production structures: tile newly produced units move to (null = stay at the exit). */
+  rallyPoint: TilePos | null;
 
   // --- units ------------------------------------------------------------
   category: UnitCategory | null;

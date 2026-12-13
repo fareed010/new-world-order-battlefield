@@ -129,6 +129,9 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
 const STALL_SHOW_MS = 600;
+/** Rally flag / marker color (matches the renderer's rally line). */
+const RALLY_COLOR = '#facc15';
+
 /** Max gap between two presses of the same group key to count as a double-tap. */
 const GROUP_DOUBLE_TAP_MS = 350;
 
@@ -678,6 +681,17 @@ export class GameController {
     return out;
   }
 
+  /** Selected own production structures (barracks, war factory, airfield) for rally points. */
+  private selectedOwnProducers(): Entity[] {
+    const out: Entity[] = [];
+    for (const id of this.selection) {
+      const e = this.sim.getEntity(id);
+      if (!e || e.kind !== 'structure' || e.ownerId !== this.localPlayerId || e.hp <= 0) continue;
+      if (this.sim.getStructureDef(e)?.productionQueue) out.push(e);
+    }
+    return out;
+  }
+
   private issue(cmd: LocalCommand): void {
     if (this.sim.state.phase !== 'running') return;
     this.loop.issue(cmd);
@@ -685,9 +699,25 @@ export class GameController {
 
   private commandAt(sx: number, sy: number, queue: boolean): void {
     const units = this.selectedOwnUnits();
-    if (!units.length) return;
-    const unitIds = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
+    const producers = this.selectedOwnProducers();
+    if (!units.length && !producers.length) return;
     const target = this.pick(sx, sy);
+
+    // Rally point: right-click sets it for selected production structures; right-clicking one of
+    // those structures itself clears it.
+    if (producers.length) {
+      const structureIds = producers.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id);
+      const tile = screenToTile(this.cam, sx, sy);
+      if (target && producers.some((p) => p.id === target.id)) {
+        this.issue({ type: 'SET_RALLY', structureIds, target: null });
+      } else if (this.inMap(tile)) {
+        this.issue({ type: 'SET_RALLY', structureIds, target: { x: tile.x, y: tile.y } });
+        this.markers.push({ tx: tile.x, ty: tile.y, color: RALLY_COLOR, bornMs: performance.now() });
+      }
+    }
+    if (!units.length) return;
+
+    const unitIds = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
     const vis = this.sim.getVisibility(this.localPlayerId);
     if (target && target.ownerId !== this.localPlayerId && isEntityVisibleTo(this.sim, vis, this.localPlayerId, target)) {
       this.issue({ type: 'ATTACK', unitIds, targetId: target.id });

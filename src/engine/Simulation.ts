@@ -23,6 +23,7 @@
 
 import type {
   AttackCommand,
+  SetRallyCommand,
   BuildStructureCommand,
   BuildUnitCommand,
   EntityId,
@@ -306,6 +307,8 @@ export class Simulation {
       for (const q of e.productionQueue) h = hashInt(h, this.strHash(q));
       h = hashInt(h, e.productionProgress);
       h = hashInt(h, e.productionActive ? 1 : 0);
+      if (e.rallyPoint) h = hashInt(hashInt(hashInt(h, 1), e.rallyPoint.x), e.rallyPoint.y);
+      else h = hashInt(h, -1);
       h = hashInt(h, ORDER_CODES[e.order]);
       h = hashInt(h, e.targetId ?? -1);
       h = hashInt(h, e.autoTarget ? 1 : 0);
@@ -484,6 +487,9 @@ export class Simulation {
       case 'BUILD_STRUCTURE':
         this.cmdBuildStructure(player, cmd as BuildStructureCommand);
         return;
+      case 'SET_RALLY':
+        this.cmdSetRally(player, cmd as SetRallyCommand);
+        return;
       default:
         return;
     }
@@ -536,6 +542,22 @@ export class Simulation {
       u.order = 'move';
       u.resumeHarvest = this.harvesterTypes.has(u.typeId);
       this.setPath(u, dest);
+    }
+  }
+
+  /** Rally point for own production structures (under construction too). null target clears it. */
+  private cmdSetRally(player: PlayerState, cmd: SetRallyCommand): void {
+    const target = cmd.target === null ? null : this.validTile(cmd.target) ? { x: cmd.target.x, y: cmd.target.y } : undefined;
+    if (target === undefined || !Array.isArray(cmd.structureIds)) return;
+    const seen = new Set<number>();
+    for (const id of cmd.structureIds) {
+      if (!isInt(id) || seen.has(id)) continue;
+      seen.add(id);
+      if (seen.size > MAX_UNITS_PER_COMMAND) break;
+      const e = this.byId.get(id);
+      if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0) continue;
+      if (!player.techTree.structures[e.typeId]?.productionQueue) continue;
+      e.rallyPoint = target ? { x: target.x, y: target.y } : null;
     }
   }
 
@@ -745,6 +767,7 @@ export class Simulation {
       productionQueue: [],
       productionProgress: 0,
       productionActive: false,
+      rallyPoint: null,
       category: null,
       order: 'idle',
       targetId: null,
@@ -953,7 +976,12 @@ export class Simulation {
       }
       if (this.canProgress(p)) e.productionProgress++;
       if (e.productionProgress >= udef.buildTimeTicks) {
-        this.spawnUnitNear(p, udef, e);
+        const unit = this.spawnUnitNear(p, udef, e);
+        // Harvesters keep their automation; everything else heads for the rally point.
+        if (e.rallyPoint && unit.order !== 'harvest') {
+          unit.order = 'move';
+          this.setPath(unit, { x: e.rallyPoint.x, y: e.rallyPoint.y });
+        }
         p.unitsProduced++;
         e.productionQueue.shift();
         e.productionActive = false;

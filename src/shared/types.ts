@@ -18,7 +18,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -57,7 +57,7 @@ export interface TilePos {
 // Deterministic game commands
 // ---------------------------------------------------------------------------
 
-export const COMMAND_TYPES = ['MOVE', 'BUILD_UNIT', 'BUILD_STRUCTURE', 'ATTACK'] as const;
+export const COMMAND_TYPES = ['MOVE', 'BUILD_UNIT', 'BUILD_STRUCTURE', 'ATTACK', 'SET_RALLY'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
 interface CommandBase<T extends CommandType> {
@@ -96,7 +96,16 @@ export interface AttackCommand extends CommandBase<'ATTACK'> {
   targetId: EntityId;
 }
 
-export type GameCommand = MoveCommand | BuildUnitCommand | BuildStructureCommand | AttackCommand;
+/**
+ * Set (or clear with target: null) the rally point of the player's own production
+ * structures (barracks, war factory, airfield). Newly produced units move there.
+ */
+export interface SetRallyCommand extends CommandBase<'SET_RALLY'> {
+  structureIds: EntityId[];
+  target: TilePos | null;
+}
+
+export type GameCommand = MoveCommand | BuildUnitCommand | BuildStructureCommand | AttackCommand | SetRallyCommand;
 
 /** What a client submits: server fills in playerId and tick. */
 export type GameCommandInput = DistributiveOmit<GameCommand, 'playerId' | 'tick'>;

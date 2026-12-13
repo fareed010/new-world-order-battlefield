@@ -4,3 +4,4 @@
 - Control groups: Ctrl+1-9 (Alt+1-9 alias) assigns, 1-9 selects, double-tap centers the camera; group number badges drawn next to units.
 - Fog of war: black shroud over unexplored tiles, gray mist over explored-but-unseen tiles with soft shroud/vision edges (canvas + minimap), driven by per-entity sight radius in the engine.
 - Minimap: click/drag pans with instant viewport redraw, units drawn as outlined round dots in their player's faction color, faction legend (color, player, country) under the minimap.
+- Rally points: new deterministic SET_RALLY command (protocol v3); right-click ground with a selected Barracks/War Factory/Airfield sets it (right-click the building clears it), new units move there, flag + line drawn when selected.
