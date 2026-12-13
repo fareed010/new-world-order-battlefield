@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -109,6 +110,12 @@ export default function LobbyClient() {
           <p className="font-mono text-[10px] uppercase tracking-[0.4em] text-teal-400/70">Command Network</p>
           <h1 className="text-3xl font-black uppercase tracking-tight text-slate-100">Staging Area</h1>
         </div>
+        <Link
+          href="/skirmish"
+          className="rounded-sm border border-amber-400/60 bg-amber-500/10 px-3 py-1 font-mono text-xs uppercase tracking-widest text-amber-200 hover:bg-amber-500/20"
+        >
+          Skirmish vs AI →
+        </Link>
         <div className="flex items-center gap-3 font-mono text-xs">
           <span className={`flex items-center gap-2 uppercase tracking-widest ${status.text}`}>
             <span className={`h-2 w-2 rounded-full ${status.dot}`} />

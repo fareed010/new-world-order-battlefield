@@ -1,0 +1,519 @@
+/**
+ * Skirmish AI. Pure TypeScript, deterministic (own Mulberry32 seeded from the match seed and the
+ * bot's slot; never Math.random), and strictly read-only toward the Simulation: it only *returns*
+ * ordinary commands (BUILD_STRUCTURE, BUILD_UNIT, MOVE, ATTACK, SET_RALLY, REPAIR, USE_POWER), which
+ * the host submits through the same lockstep queue as a human player's. It never mutates state.
+ *
+ * Behaviour, re-evaluated every `thinkIntervalTicks`:
+ *  - deploy the MCV, then follow a build order (with extra power plants on demand);
+ *  - keep production structures busy (harvesters first, then weighted-random combat units);
+ *  - repair damaged structures; rally new units to a staging point;
+ *  - defend when enemies enter the base, otherwise attack in growing waves;
+ *  - fire support powers / the superweapon when ready.
+ * Country-agnostic: everything comes from the player's resolved tech tree and structure roles.
+ */
+
+import type { TilePos } from '@/shared/types';
+import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND } from '../constants';
+import type { LocalCommand } from '../LockstepLoop';
+import { Mulberry32 } from '../prng';
+import type { Simulation } from '../Simulation';
+import { SUBTILES_PER_TILE as S, type Entity, type PlayerState } from '../types';
+
+export type AIDifficulty = 'easy' | 'normal' | 'hard';
+
+interface DifficultyProfile {
+  thinkIntervalTicks: number;
+  /** Combat units gathered before the first attack wave; each wave adds waveGrowth. */
+  firstWave: number;
+  waveGrowth: number;
+  maxWave: number;
+  /** Extra harvesters per refinery beyond the free one. */
+  extraHarvestersPerRefinery: number;
+  usePowers: boolean;
+  /** Build order (structure ids by role-independent id; skipped if not in the tech tree). */
+  buildOrder: readonly string[];
+}
+
+export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
+  easy: {
+    thinkIntervalTicks: 40,
+    firstWave: 10,
+    waveGrowth: 2,
+    maxWave: 18,
+    extraHarvestersPerRefinery: 0,
+    usePowers: false,
+    buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'radar'],
+  },
+  normal: {
+    thinkIntervalTicks: 20,
+    firstWave: 7,
+    waveGrowth: 2,
+    maxWave: 24,
+    extraHarvestersPerRefinery: 1,
+    usePowers: true,
+    buildOrder: [
+      'power_plant',
+      'refinery',
+      'barracks',
+      'power_plant',
+      'war_factory',
+      'refinery',
+      'radar',
+      'power_plant',
+      'tech_center',
+      'power_plant',
+      'superweapon_site',
+    ],
+  },
+  hard: {
+    thinkIntervalTicks: 10,
+    firstWave: 6,
+    waveGrowth: 3,
+    maxWave: 32,
+    extraHarvestersPerRefinery: 1,
+    usePowers: true,
+    buildOrder: [
+      'power_plant',
+      'refinery',
+      'barracks',
+      'power_plant',
+      'war_factory',
+      'refinery',
+      'radar',
+      'power_plant',
+      'war_factory',
+      'airfield',
+      'tech_center',
+      'power_plant',
+      'power_plant',
+      'superweapon_site',
+    ],
+  },
+};
+
+/** Tiles around the yard that count as "the base" for defence. */
+const BASE_RADIUS_TILES = 16;
+/** Search radius (tiles from the yard) for structure placement. */
+const PLACEMENT_RADIUS_TILES = 18;
+/** Units already this close to their wave target re-acquire the nearest enemy instead. */
+const RETARGET_INTERVAL_THINKS = 3;
+
+export class AIController {
+  readonly playerId: string;
+  private readonly sim: Simulation;
+  private readonly rng: Mulberry32;
+  private readonly profile: DifficultyProfile;
+  private readonly offset: number;
+  private waveSize: number;
+  /** Units committed to the current attack wave. */
+  private readonly attackers = new Set<number>();
+  private thinks = 0;
+  private ralliedIds = new Set<number>();
+
+  constructor(sim: Simulation, playerId: string, seed: number, difficulty: AIDifficulty = 'normal') {
+    this.sim = sim;
+    this.playerId = playerId;
+    this.profile = AI_DIFFICULTIES[difficulty] ?? AI_DIFFICULTIES.normal;
+    const slot = sim.findPlayer(playerId)?.slot ?? 0;
+    this.rng = new Mulberry32((seed ^ Math.imul(slot + 1, 0x9e3779b1)) >>> 0);
+    this.offset = (slot * 7) % this.profile.thinkIntervalTicks;
+    this.waveSize = this.profile.firstWave;
+  }
+
+  /** Call once after every simulated tick; returns the commands to submit for this player. */
+  update(): LocalCommand[] {
+    const sim = this.sim;
+    const me = sim.findPlayer(this.playerId);
+    if (!me || me.defeated || sim.state.phase !== 'running') return [];
+    if ((sim.tick + this.offset) % this.profile.thinkIntervalTicks !== 0) return [];
+    this.thinks++;
+    const out: LocalCommand[] = [];
+    const own = sim.state.entities.filter((e) => e.ownerId === me.id && e.hp > 0 && e.transportId === null);
+    const yard = own.find((e) => e.kind === 'structure' && me.techTree.structures[e.typeId]?.role === 'construction');
+    if (!yard) {
+      this.deployMcv(me, own, out);
+      this.manageArmy(me, own, null, out);
+      return out;
+    }
+    this.buildStructures(me, own, yard, out);
+    this.repair(me, own, out);
+    this.produce(me, own, yard, out);
+    this.manageArmy(me, own, yard, out);
+    if (this.profile.usePowers) this.usePowers(me, own, yard, out);
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // Base building
+  // -------------------------------------------------------------------------
+
+  private deployMcv(me: PlayerState, own: Entity[], out: LocalCommand[]): void {
+    const yardId = me.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
+    if (!yardId) return;
+    const def = me.techTree.structures[yardId];
+    for (const u of own) {
+      if (u.kind !== 'unit' || u.typeId !== MCV_UNIT_ID || u.order !== 'idle') continue;
+      const ux = Math.floor(u.x / S);
+      const uy = Math.floor(u.y / S);
+      for (let dy = 0; dy < def.footprint.h; dy++) {
+        for (let dx = 0; dx < def.footprint.w; dx++) {
+          const pos = { x: ux - dx, y: uy - dy };
+          if (this.sim.canPlaceStructure(me.id, yardId, pos)) {
+            out.push({ type: 'BUILD_STRUCTURE', structureTypeId: yardId, position: pos });
+            return;
+          }
+        }
+      }
+      // Blocked where it stands: drive a few tiles toward open ground and retry next think.
+      if (u.path.length === 0) {
+        out.push({ type: 'MOVE', unitIds: [u.id], target: { x: ux + this.rng.range(-3, 3), y: uy + this.rng.range(-3, 3) } });
+      }
+      return;
+    }
+  }
+
+  private nextStructure(me: PlayerState, own: Entity[]): string | null {
+    const tree = me.techTree;
+    const count = (id: string) => own.filter((e) => e.kind === 'structure' && e.typeId === id).length;
+    // Power first if the next consumer would push the base into low power.
+    const margin = me.powerProduced - me.powerConsumed;
+    const powerId = tree.structureIds.find((id) => tree.structures[id].role === 'power');
+    const need = new Map<string, number>();
+    for (const id of this.profile.buildOrder) {
+      if (!tree.structures[id]) continue;
+      need.set(id, (need.get(id) ?? 0) + 1);
+      if (count(id) < need.get(id)!) {
+        const def = tree.structures[id];
+        if (powerId && def.power < 0 && margin + def.power < 0) return powerId;
+        return id;
+      }
+    }
+    if (powerId && margin < 0) return powerId;
+    return null;
+  }
+
+  private buildStructures(me: PlayerState, own: Entity[], yard: Entity, out: LocalCommand[]): void {
+    // One construction at a time keeps money flowing into units too.
+    if (own.some((e) => e.kind === 'structure' && !e.complete)) return;
+    const id = this.nextStructure(me, own);
+    if (!id) return;
+    const info = this.sim.getBuildableStructures(me.id).find((b) => b.def.id === id);
+    if (!info?.available) return;
+    const pos = this.findSpot(me, id, yard);
+    if (pos) out.push({ type: 'BUILD_STRUCTURE', structureTypeId: id, position: pos });
+  }
+
+  /** Nearest valid spot around the yard, keeping a 1-tile lane around footprints when possible. */
+  private findSpot(me: PlayerState, structureId: string, yard: Entity): TilePos | null {
+    const sim = this.sim;
+    const st = sim.state;
+    const def = me.techTree.structures[structureId];
+    const { w, h } = def.footprint;
+    const yx = Math.floor(yard.x / S) + Math.floor(yard.tileW / 2);
+    const yy = Math.floor(yard.y / S) + Math.floor(yard.tileH / 2);
+    // Refineries go toward the nearest ore; everything else hugs the yard.
+    let ax = yx;
+    let ay = yy;
+    if (def.role === 'refinery') {
+      const ore = this.nearestOre(yx, yy, PLACEMENT_RADIUS_TILES + 6);
+      if (ore) {
+        ax = Math.floor((yx + ore.x) / 2);
+        ay = Math.floor((yy + ore.y) / 2);
+      }
+    }
+    const candidates: { x: number; y: number; d: number }[] = [];
+    for (let dy = -PLACEMENT_RADIUS_TILES; dy <= PLACEMENT_RADIUS_TILES; dy++) {
+      for (let dx = -PLACEMENT_RADIUS_TILES; dx <= PLACEMENT_RADIUS_TILES; dx++) {
+        const x = yx + dx;
+        const y = yy + dy;
+        if (x < 1 || y < 1 || x + w >= st.width || y + h >= st.height) continue;
+        const cx = x + (w >> 1) - ax;
+        const cy = y + (h >> 1) - ay;
+        candidates.push({ x, y, d: cx * cx + cy * cy });
+      }
+    }
+    candidates.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+    let fallback: TilePos | null = null;
+    for (const c of candidates) {
+      if (!sim.canPlaceStructure(me.id, structureId, c)) continue;
+      if (this.laneClear(c.x, c.y, w, h)) return { x: c.x, y: c.y };
+      fallback ??= { x: c.x, y: c.y };
+    }
+    return fallback;
+  }
+
+  private laneClear(x: number, y: number, w: number, h: number): boolean {
+    const st = this.sim.state;
+    for (let ty = y - 1; ty <= y + h; ty++) {
+      for (let tx = x - 1; tx <= x + w; tx++) {
+        if (tx < 0 || ty < 0 || tx >= st.width || ty >= st.height) return false;
+        if (st.structureGrid[ty * st.width + tx] !== 0) return false;
+      }
+    }
+    return true;
+  }
+
+  private nearestOre(x: number, y: number, radius: number): TilePos | null {
+    const st = this.sim.state;
+    let best: TilePos | null = null;
+    let bestD = Infinity;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const tx = x + dx;
+        const ty = y + dy;
+        if (tx < 0 || ty < 0 || tx >= st.width || ty >= st.height) continue;
+        if (st.ore[ty * st.width + tx] === 0) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bestD) {
+          bestD = d;
+          best = { x: tx, y: ty };
+        }
+      }
+    }
+    return best;
+  }
+
+  private repair(me: PlayerState, own: Entity[], out: LocalCommand[]): void {
+    if (me.credits < 300) return;
+    const ids = own
+      .filter((e) => e.kind === 'structure' && e.complete && !e.repairing && e.hp * 10 < e.maxHp * 7)
+      .map((e) => e.id);
+    if (ids.length) out.push({ type: 'REPAIR', structureIds: ids, enabled: true });
+  }
+
+  // -------------------------------------------------------------------------
+  // Production
+  // -------------------------------------------------------------------------
+
+  private produce(me: PlayerState, own: Entity[], yard: Entity, out: LocalCommand[]): void {
+    const tree = me.techTree;
+    const harvesterId = tree.structureIds.map((id) => tree.structures[id]).find((d) => d.role === 'refinery')?.freeUnit ?? null;
+    const refineries = own.filter((e) => e.kind === 'structure' && tree.structures[e.typeId]?.role === 'refinery' && e.complete).length;
+    const harvesters = own.filter((e) => e.kind === 'unit' && e.typeId === harvesterId).length;
+    const wantHarvesters = refineries * (1 + this.profile.extraHarvestersPerRefinery);
+    // Keep some money for the next structure while the build order is unfinished.
+    const nextId = this.nextStructure(me, own);
+    const reserve = nextId ? Math.min(tree.structures[nextId]?.cost ?? 0, 1500) : 0;
+    const buildable = this.sim.getBuildableUnits(me.id);
+    const staging = this.stagingPoint(me, yard);
+
+    for (const prod of own) {
+      if (prod.kind !== 'structure' || !prod.complete) continue;
+      const sdef = tree.structures[prod.typeId];
+      if (!sdef?.productionQueue || sdef.placement === 'water') continue;
+      if (!this.ralliedIds.has(prod.id)) {
+        this.ralliedIds.add(prod.id);
+        out.push({ type: 'SET_RALLY', structureIds: [prod.id], target: staging });
+      }
+      if (prod.productionQueue.length > 0) continue;
+      const options = buildable.filter(
+        (b) => b.available && b.def.producedBy === sdef.productionQueue && b.def.id !== MCV_UNIT_ID && !b.def.transportCapacity,
+      );
+      if (harvesterId && harvesters < wantHarvesters) {
+        const h = options.find((b) => b.def.id === harvesterId);
+        if (h && me.credits >= h.def.cost) {
+          out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: harvesterId });
+          continue;
+        }
+      }
+      const combat = options.filter((b) => b.def.weapon && me.credits - reserve >= b.def.cost);
+      if (!combat.length) continue;
+      // Weighted toward pricier (stronger) units, deterministic via the AI's own PRNG.
+      let total = 0;
+      for (const c of combat) total += Math.max(1, Math.floor(c.def.cost / 100));
+      let roll = this.rng.nextInt(total);
+      let pick = combat[0];
+      for (const c of combat) {
+        roll -= Math.max(1, Math.floor(c.def.cost / 100));
+        if (roll < 0) {
+          pick = c;
+          break;
+        }
+      }
+      out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: pick.def.id });
+    }
+  }
+
+  /** A gathering point a few tiles from the yard toward the nearest enemy. */
+  private stagingPoint(me: PlayerState, yard: Entity): TilePos {
+    const st = this.sim.state;
+    const yx = Math.floor(yard.x / S) + Math.floor(yard.tileW / 2);
+    const yy = Math.floor(yard.y / S) + Math.floor(yard.tileH / 2);
+    const enemy = this.enemySpawn(me);
+    if (!enemy) return { x: yx, y: yy + 4 };
+    const dx = enemy.x - yx;
+    const dy = enemy.y - yy;
+    const len = Math.max(1, Math.abs(dx) + Math.abs(dy));
+    return {
+      x: Math.min(st.width - 1, Math.max(0, yx + Math.trunc((dx * 7) / len))),
+      y: Math.min(st.height - 1, Math.max(0, yy + Math.trunc((dy * 7) / len))),
+    };
+  }
+
+  private enemySpawn(me: PlayerState): TilePos | null {
+    let best: TilePos | null = null;
+    let bestD = Infinity;
+    for (const p of this.sim.state.players) {
+      if (p.id === me.id || p.defeated) continue;
+      const d = (p.spawn.x - me.spawn.x) ** 2 + (p.spawn.y - me.spawn.y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = p.spawn;
+      }
+    }
+    return best;
+  }
+
+  // -------------------------------------------------------------------------
+  // Army
+  // -------------------------------------------------------------------------
+
+  private isEnemy(me: PlayerState, e: Entity): boolean {
+    return e.ownerId !== me.id && e.ownerId !== '' && e.hp > 0 && e.transportId === null && !this.sim.isTechStructure(e);
+  }
+
+  private manageArmy(me: PlayerState, own: Entity[], yard: Entity | null, out: LocalCommand[]): void {
+    const sim = this.sim;
+    const army = own.filter((e) => {
+      if (e.kind !== 'unit' || e.typeId === MCV_UNIT_ID || e.naval) return false;
+      const d = sim.getUnitDef(e);
+      return !!d?.weapon && !d.transportCapacity;
+    });
+    const alive = new Set(army.map((e) => e.id));
+    for (const id of [...this.attackers]) if (!alive.has(id)) this.attackers.delete(id);
+    const enemies = sim.state.entities.filter((e) => this.isEnemy(me, e));
+    if (!enemies.length || !army.length) return;
+
+    // Defence: enemy units inside the base pull every non-attacking unit.
+    if (yard) {
+      const bx = yard.x + ((yard.tileW * S) >> 1);
+      const by = yard.y + ((yard.tileH * S) >> 1);
+      const r = BASE_RADIUS_TILES * S;
+      const intruders = enemies.filter((e) => e.kind === 'unit' && (e.x - bx) ** 2 + (e.y - by) ** 2 <= r * r);
+      if (intruders.length) {
+        const defenders = army.filter((u) => !this.attackers.has(u.id) && (u.order === 'idle' || u.order === 'move'));
+        this.attackNearestEach(defenders, intruders, out);
+        return;
+      }
+    }
+
+    // Attack waves.
+    const home = army.filter((u) => !this.attackers.has(u.id));
+    if (home.length >= this.waveSize) {
+      const target = this.waveTarget(me, enemies);
+      if (target) {
+        const ids = home.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
+        for (const id of ids) this.attackers.add(id);
+        out.push({ type: 'ATTACK', unitIds: ids, targetId: target.id });
+        this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
+      }
+    }
+    // Attackers that finished their target pick the nearest enemy.
+    if (this.thinks % RETARGET_INTERVAL_THINKS === 0) {
+      const idle = army.filter((u) => this.attackers.has(u.id) && u.order === 'idle');
+      this.attackNearestEach(idle, enemies, out);
+    }
+  }
+
+  /** Enemy production / construction first, then anything: nearest to our spawn. */
+  private waveTarget(me: PlayerState, enemies: Entity[]): Entity | null {
+    const sx = me.spawn.x * S;
+    const sy = me.spawn.y * S;
+    const score = (e: Entity) => {
+      const d = (e.x - sx) ** 2 + (e.y - sy) ** 2;
+      return e.kind === 'structure' ? d : d * 4; // prefer buildings
+    };
+    let best: Entity | null = null;
+    let bestScore = Infinity;
+    for (const e of enemies) {
+      const s = score(e);
+      if (s < bestScore || (s === bestScore && best && e.id < best.id)) {
+        bestScore = s;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  /** Group units by their nearest target and issue one ATTACK per target. */
+  private attackNearestEach(units: Entity[], targets: Entity[], out: LocalCommand[]): void {
+    if (!units.length || !targets.length) return;
+    const groups = new Map<number, number[]>();
+    for (const u of units) {
+      const ud = this.sim.getUnitDef(u);
+      let best: Entity | null = null;
+      let bestD = Infinity;
+      for (const t of targets) {
+        if (ud?.weapon && !ud.weapon.targets.includes(t.layer)) continue;
+        const d = (t.x - u.x) ** 2 + (t.y - u.y) ** 2;
+        if (d < bestD || (d === bestD && best && t.id < best.id)) {
+          bestD = d;
+          best = t;
+        }
+      }
+      if (!best) continue;
+      const list = groups.get(best.id) ?? [];
+      list.push(u.id);
+      groups.set(best.id, list);
+    }
+    for (const [targetId, ids] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
+      out.push({ type: 'ATTACK', unitIds: ids.slice(0, MAX_UNITS_PER_COMMAND), targetId });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Support powers / superweapon
+  // -------------------------------------------------------------------------
+
+  private usePowers(me: PlayerState, own: Entity[], yard: Entity, out: LocalCommand[]): void {
+    const sim = this.sim;
+    const tree = me.techTree;
+    const powers: { id: string; kind: string }[] = [
+      ...tree.supportPowers.map((p) => ({ id: p.id, kind: p.kind })),
+      { id: tree.superweapon.id, kind: tree.superweapon.kind },
+    ];
+    const enemyStructures = sim.state.entities.filter((e) => e.kind === 'structure' && this.isEnemy(me, e));
+    const tileOf = (e: Entity): TilePos => ({
+      x: Math.floor(e.x / S) + (e.kind === 'structure' ? e.tileW >> 1 : 0),
+      y: Math.floor(e.y / S) + (e.kind === 'structure' ? e.tileH >> 1 : 0),
+    });
+    // Densest enemy structure: the one with most other enemy structures within 6 tiles.
+    let hot: Entity | null = null;
+    let hotN = -1;
+    for (const a of enemyStructures) {
+      let n = 0;
+      for (const b of enemyStructures) if ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= (6 * S) ** 2) n++;
+      if (n > hotN || (n === hotN && hot && a.id < hot.id)) {
+        hotN = n;
+        hot = a;
+      }
+    }
+    const vis = sim.getVisibility(me.id);
+    const W = sim.state.width;
+    for (const p of powers) {
+      if (!sim.isPowerReady(me.id, p.id)) continue;
+      let target: TilePos | null = null;
+      switch (p.kind) {
+        case 'strike':
+        case 'damage_over_time':
+        case 'reveal':
+          target = hot ? tileOf(hot) : null;
+          break;
+        case 'repair': {
+          const hurt = own.filter((e) => e.hp * 10 < e.maxHp * 6);
+          if (hurt.length >= 2) target = tileOf(hurt[0]);
+          break;
+        }
+        case 'spawn': {
+          // Reinforce the attack front if it is visible open ground, else the staging point.
+          const lead = own.find((e) => this.attackers.has(e.id));
+          const t = lead ? tileOf(lead) : this.stagingPoint(me, yard);
+          if (vis[t.y * W + t.x] === 2) target = t;
+          break;
+        }
+      }
+      if (target) out.push({ type: 'USE_POWER', powerId: p.id, target });
+    }
+  }
+}

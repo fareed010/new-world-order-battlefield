@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MatchConfig, PlayerId } from '@/shared/types';
+import type { SkirmishBot } from '@/engine';
 import { getGameController, type HudSnapshot } from './game/controller';
 import Sidebar from './Sidebar';
 import SupportPowers from './SupportPowers';
@@ -16,16 +17,18 @@ const HUD_INTERVAL_MS = 250;
 export interface GameCanvasProps {
   config: MatchConfig;
   playerId: PlayerId;
+  /** Single-player skirmish: AI seats run locally and no relay is used. */
+  bots?: SkirmishBot[];
 }
 
 /**
  * Canvas + sidebar for a running match. Loaded with next/dynamic({ ssr: false }) from PlayClient.
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
-export default function GameCanvas({ config, playerId }: GameCanvasProps) {
+export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) {
   const router = useRouter();
   // Same instance across Strict Mode double-invocation (module-level cache).
-  const [ctrl] = useState(() => getGameController(config, playerId));
+  const [ctrl] = useState(() => getGameController(config, playerId, bots));
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());

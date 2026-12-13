@@ -15,6 +15,8 @@
  */
 
 import {
+  SkirmishHost,
+  type SkirmishBot,
   LockstepLoop,
   MAX_UNITS_PER_COMMAND,
   MCV_UNIT_ID,
@@ -229,6 +231,8 @@ export class GameController {
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
   private markers: Marker[] = [];
   private sfx = new SfxPlayer();
+  /** Single-player skirmish (local host, no relay). */
+  private readonly offline: boolean;
   /** Last tick audio events were derived for, plus the state they are diffed against. */
   private audioTick = -1;
   private audioHp = new Map<number, number>();
@@ -249,16 +253,20 @@ export class GameController {
   private disposed = false;
   private readonly colorByOwner = new Map<PlayerId, string>();
 
-  constructor(config: MatchConfig, localPlayerId: PlayerId) {
+  constructor(config: MatchConfig, localPlayerId: PlayerId, bots?: readonly SkirmishBot[]) {
     this.config = config;
     this.localPlayerId = localPlayerId;
     this.sim = new Simulation(config);
+    this.offline = !!bots;
     const relay = getRelay();
-    const transport: LockstepTransport = {
-      drainTicks: () => relay.drainTicks(),
-      submit: (tick, commands) => relay.send({ type: 'SUBMIT_COMMANDS', tick, commands }),
-      ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
-    };
+    // Skirmish: an in-process host plays the relay's role and runs the AI seats.
+    const transport: LockstepTransport = bots
+      ? new SkirmishHost(this.sim, localPlayerId, bots)
+      : {
+          drainTicks: () => relay.drainTicks(),
+          submit: (tick, commands) => relay.send({ type: 'SUBMIT_COMMANDS', tick, commands }),
+          ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
+        };
     this.loop = new LockstepLoop(this.sim, transport, localPlayerId);
     this.memory = new FogMemory(localPlayerId);
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
@@ -323,6 +331,7 @@ export class GameController {
     // submissions. While hidden, step on TICK arrival instead (stepAvailable simulates every
     // contiguous received tick at once and submits immediately). The interval is only a backstop.
     const unsubscribe = getRelay().onMessage((msg) => {
+      if (this.offline) return;
       if (msg.type === 'TICK' && document.hidden && !this.disposed) this.loop.stepAvailable();
       if (msg.type === 'DESYNC') this.logDesync(msg);
     });
@@ -376,7 +385,7 @@ export class GameController {
     this.detach();
     this.sfx.dispose();
     const relay = getRelay();
-    if (relay.getSnapshot().match?.matchId === this.config.matchId) relay.leaveMatch();
+    if (!this.offline && relay.getSnapshot().match?.matchId === this.config.matchId) relay.leaveMatch();
     if (current === this) current = null;
   }
 
@@ -1180,7 +1189,9 @@ export class GameController {
   buildHudSnapshot(): HudSnapshot {
     const sim = this.sim;
     const st = sim.state;
-    const relaySnap = getRelay().getSnapshot();
+    const relaySnap = this.offline
+      ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus }
+      : getRelay().getSnapshot();
     const me = sim.findPlayer(this.localPlayerId);
     const nameOf = (id: PlayerId) =>
       id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
@@ -1393,11 +1404,11 @@ function normKey(key: string): string {
 let current: GameController | null = null;
 
 /** Get or create the controller for this match + player. Disposes a controller for another match. */
-export function getGameController(config: MatchConfig, playerId: PlayerId): GameController {
+export function getGameController(config: MatchConfig, playerId: PlayerId, bots?: readonly SkirmishBot[]): GameController {
   if (current && !current.isDisposed && current.config.matchId === config.matchId && current.localPlayerId === playerId) {
     return current;
   }
   current?.dispose();
-  current = new GameController(config, playerId);
+  current = new GameController(config, playerId, bots);
   return current;
 }

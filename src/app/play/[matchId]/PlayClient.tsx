@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { loadMatchSession, relayStore } from '@/lib/relayClient';
+import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
 import { getCountry, isCountryId } from '@/config/countries';
 
 function LoadingBattlefield() {
@@ -38,6 +39,22 @@ export default function PlayClient() {
 
   const matchId = safeDecode(params.matchId ?? '');
   const seedHint = search.get('seed');
+
+  // Single-player skirmish: config + AI seats come from sessionStorage; no relay involved.
+  if (isSkirmishMatchId(matchId)) {
+    const s = loadSkirmish(matchId);
+    if (!s) {
+      return (
+        <Screen title="Skirmish ended" tone="amber">
+          <p>This skirmish is no longer available in this tab. Start a new one from the skirmish setup.</p>
+          <Link href="/skirmish" className="mt-3 inline-block font-mono text-xs uppercase tracking-widest text-teal-300 hover:text-teal-200">
+            New skirmish →
+          </Link>
+        </Screen>
+      );
+    }
+    return <GameCanvas key={s.config.matchId} config={s.config} playerId={s.playerId} bots={s.bots} />;
+  }
   const live = snap.match;
   const playerId = snap.playerId;
 
