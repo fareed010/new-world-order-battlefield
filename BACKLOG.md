@@ -9,7 +9,7 @@
 - [x] Implement rally points for Barracks and War Factories when right-clicking the ground while selected.
 - [x] Add building placement preview ghost (green = valid tile, red = blocked/occupied) with proximity rules near Construction Yard.
 - [x] Add power grid mechanics: low power slows building/unit production speed by 50% and disables radar/minimap.
-- [ ] Add repair wrench mode and sell building mode ($) to the top of the C&C sidebar HUD.
+- [x] Add repair wrench mode and sell building mode ($) to the top of the C&C sidebar HUD.
 
 ## Phase 2: Real-World Borders & Map Depth
 

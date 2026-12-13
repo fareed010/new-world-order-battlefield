@@ -23,6 +23,8 @@
 
 import type {
   AttackCommand,
+  RepairCommand,
+  SellCommand,
   SetRallyCommand,
   BuildStructureCommand,
   BuildUnitCommand,
@@ -47,6 +49,10 @@ import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
   BUILD_RADIUS_TILES,
   CONSTRUCTION_YARD_BUILD_RADIUS_TILES,
+  REPAIR_COST_PCT,
+  REPAIR_HP_PERMILLE,
+  REPAIR_INTERVAL_TICKS,
+  SELL_REFUND_PCT,
   CHASE_REPATH_TICKS,
   CREDITS_PER_ORE,
   FOG_UPDATE_INTERVAL_TICKS,
@@ -280,6 +286,7 @@ export class Simulation {
       }
     }
     this.updateStructures();
+    this.updateRepairs();
     this.updateUnits();
     this.removeDead();
     this.updatePower();
@@ -324,6 +331,7 @@ export class Simulation {
       h = hashInt(h, e.productionActive ? 1 : 0);
       if (e.rallyPoint) h = hashInt(hashInt(hashInt(h, 1), e.rallyPoint.x), e.rallyPoint.y);
       else h = hashInt(h, -1);
+      h = hashInt(h, e.repairing ? 1 : 0);
       h = hashInt(h, ORDER_CODES[e.order]);
       h = hashInt(h, e.targetId ?? -1);
       h = hashInt(h, e.autoTarget ? 1 : 0);
@@ -575,6 +583,12 @@ export class Simulation {
       case 'SET_RALLY':
         this.cmdSetRally(player, cmd as SetRallyCommand);
         return;
+      case 'REPAIR':
+        this.cmdRepair(player, cmd as RepairCommand);
+        return;
+      case 'SELL':
+        this.cmdSell(player, cmd as SellCommand);
+        return;
       default:
         return;
     }
@@ -643,6 +657,65 @@ export class Simulation {
       if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0) continue;
       if (!player.techTree.structures[e.typeId]?.productionQueue) continue;
       e.rallyPoint = target ? { x: target.x, y: target.y } : null;
+    }
+  }
+
+  private cmdRepair(player: PlayerState, cmd: RepairCommand): void {
+    if (!Array.isArray(cmd.structureIds) || typeof cmd.enabled !== 'boolean') return;
+    const seen = new Set<number>();
+    for (const id of cmd.structureIds) {
+      if (!isInt(id) || seen.has(id)) continue;
+      seen.add(id);
+      if (seen.size > MAX_UNITS_PER_COMMAND) break;
+      const e = this.byId.get(id);
+      if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0 || !e.complete) continue;
+      e.repairing = cmd.enabled && e.hp < e.maxHp;
+    }
+  }
+
+  /** What selling this own structure would refund right now (0 if not sellable). Pure query. */
+  sellValue(e: Readonly<Entity>): number {
+    if (e.kind !== 'structure' || e.hp <= 0) return 0;
+    const p = this.playersById.get(e.ownerId);
+    const def = p?.techTree.structures[e.typeId];
+    if (!def) return 0;
+    if (!e.complete) return def.cost; // cancel a foundation: full refund
+    return Math.floor((applyPct(def.cost, SELL_REFUND_PCT) * e.hp) / Math.max(1, e.maxHp));
+  }
+
+  private cmdSell(player: PlayerState, cmd: SellCommand): void {
+    if (!isInt(cmd.structureId)) return;
+    const e = this.byId.get(cmd.structureId);
+    if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0) return;
+    player.credits += this.sellValue(e);
+    e.repairing = false;
+    e.hp = 0; // removed (footprint freed, paid production refunded) in removeDead at the end of this tick
+  }
+
+  /** Repairing structures: heal a step every REPAIR_INTERVAL_TICKS if the owner can pay for it. */
+  private updateRepairs(): void {
+    if (this.st.tick % REPAIR_INTERVAL_TICKS !== 0) return;
+    for (const e of this.st.entities) {
+      if (!e.repairing || e.kind !== 'structure' || e.hp <= 0) continue;
+      const p = this.playersById.get(e.ownerId);
+      const def = p?.techTree.structures[e.typeId];
+      if (!p || !def || p.defeated || !e.complete || e.hp >= e.maxHp) {
+        e.repairing = false;
+        continue;
+      }
+      if (!this.canProgress(p)) continue; // low power: half speed
+      const heal = Math.min(e.maxHp - e.hp, Math.max(1, Math.floor((e.maxHp * REPAIR_HP_PERMILLE) / 1000)));
+      // Cost proportional to hp restored. Telescoping integer form: summed over a full repair it equals
+      // exactly REPAIR_COST_PCT% of the structure cost, with no per-step rounding loss.
+      const total = applyPct(def.cost, REPAIR_COST_PCT);
+      const cost = Math.floor((total * (e.hp + heal)) / e.maxHp) - Math.floor((total * e.hp) / e.maxHp);
+      if (p.credits < cost) continue; // wait for funds, keep the order
+      p.credits -= cost;
+      e.hp += heal;
+      if (e.hp >= e.maxHp) {
+        e.hp = e.maxHp;
+        e.repairing = false;
+      }
     }
   }
 
@@ -854,6 +927,7 @@ export class Simulation {
       productionProgress: 0,
       productionActive: false,
       rallyPoint: null,
+      repairing: false,
       category: null,
       order: 'idle',
       targetId: null,

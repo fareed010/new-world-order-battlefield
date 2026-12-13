@@ -76,6 +76,12 @@ export default function GameCanvas({ config, playerId }: GameCanvasProps) {
           {hud.placing && (
             <span className="text-amber-300">Placing structure — left-click to build, right-click / Esc to cancel</span>
           )}
+          {hud.cursorMode === 'repair' && (
+            <span className="text-emerald-300">Repair mode — click a damaged structure to start/stop repairs, right-click / Esc to exit</span>
+          )}
+          {hud.cursorMode === 'sell' && (
+            <span className="text-amber-300">Sell mode — click a structure to sell it, right-click / Esc to exit</span>
+          )}
         </div>
 
         {waiting && !connectionLost && (
@@ -141,6 +147,7 @@ export default function GameCanvas({ config, playerId }: GameCanvasProps) {
         onDeploy={() => ctrl.deploySelected()}
         onHome={() => ctrl.centerOnHome()}
         onLeave={leave}
+        onToolMode={(m) => ctrl.toggleCursorMode(m)}
       />
     </div>
   );

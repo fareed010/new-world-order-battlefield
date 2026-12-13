@@ -93,6 +93,8 @@ export interface Entity {
   productionActive: boolean;
   /** Production structures: tile newly produced units move to (null = stay at the exit). */
   rallyPoint: TilePos | null;
+  /** Structures: repair in progress (clears itself at full hp). */
+  repairing: boolean;
 
   // --- units ------------------------------------------------------------
   category: UnitCategory | null;

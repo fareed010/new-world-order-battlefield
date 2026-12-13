@@ -33,6 +33,14 @@ export interface PlacementGhost {
   zone: Uint8Array;
 }
 
+/** Repair/sell tool hover: which own structure a click would affect. */
+export interface ToolHover {
+  id: EntityId;
+  kind: 'repair' | 'sell';
+  valid: boolean;
+  label: string;
+}
+
 export interface Marker {
   tx: number;
   ty: number;
@@ -57,6 +65,7 @@ export interface RenderInput {
   groupOf?: (id: EntityId) => number | undefined;
   colorOf: (ownerId: PlayerId) => string;
   placement: PlacementGhost | null;
+  toolHover?: ToolHover | null;
   dragRect: { x0: number; y0: number; x1: number; y1: number } | null;
   markers: readonly Marker[];
   nowMs: number;
@@ -300,6 +309,29 @@ function unitScreenBox(e: Entity, sx: number, sy: number, air: boolean, z: numbe
   return { x: sx - (big / 2) * z, y: sy - (big * 0.4) * z, w: big * z, h: big * 0.8 * z };
 }
 
+/** Pulsing green "+" badge on structures being repaired. */
+function drawRepairIcon(ctx: CanvasRenderingContext2D, x: number, y: number, z: number, nowMs: number): void {
+  const r = Math.max(5, 6 * z);
+  ctx.save();
+  ctx.globalAlpha = 0.65 + 0.35 * Math.sin(nowMs / 180);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#166534';
+  ctx.fill();
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.strokeStyle = '#f0fdf4';
+  ctx.lineWidth = Math.max(1.5, 2 * z);
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.5, y);
+  ctx.lineTo(x + r * 0.5, y);
+  ctx.moveTo(x, y - r * 0.5);
+  ctx.lineTo(x, y + r * 0.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawHpBar(ctx: CanvasRenderingContext2D, cx: number, top: number, w: number, frac: number, z: number): void {
   const h = Math.max(3, 4 * z);
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -397,7 +429,26 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
     ctx.fillStyle = '#facc15';
     ctx.fillRect(topCx - barW / 2, barTop - 7 * z, barW * progress, 4 * z);
   }
-  if (!item.dim && (selected || e.hp < e.maxHp)) drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z);
+  const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
+  if (!item.dim && (selected || hover || e.hp < e.maxHp || e.repairing)) drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z);
+  if (e.repairing && !item.dim) drawRepairIcon(ctx, box.x + box.w - 6 * z, box.y + 6 * z, z, inp.nowMs);
+  if (hover) {
+    const color = !hover.valid ? '#f87171' : hover.kind === 'repair' ? '#4ade80' : '#fbbf24';
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.5, 2 * z);
+    ctx.setLineDash([5 * z, 3 * z]);
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.setLineDash([]);
+    ctx.font = `bold ${Math.max(10, Math.round(11 * z))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillText(hover.label, topCx + 1, barTop - 9 * z + 1);
+    ctx.fillStyle = color;
+    ctx.fillText(hover.label, topCx, barTop - 9 * z);
+    ctx.restore();
+  }
 }
 
 function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {

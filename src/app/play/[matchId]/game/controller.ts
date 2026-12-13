@@ -40,6 +40,7 @@ import {
   renderMinimapOffline,
   type Marker,
   type PlacementGhost,
+  type ToolHover,
 } from './renderer';
 
 // ---------------------------------------------------------------------------
@@ -101,6 +102,7 @@ export interface HudSnapshot {
   structures: HudStructureButton[];
   unitGroups: HudUnitGroup[];
   placing: string | null;
+  cursorMode: CursorMode;
   /**
    * Selection summary. No raw HP (CLAUDE.md rule 2): the exact bar is drawn on the canvas;
    * the HUD only gets a coarse condition band.
@@ -133,6 +135,9 @@ const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
 const STALL_SHOW_MS = 600;
 export type RadarStatus = 'online' | 'no_radar' | 'low_power';
+
+/** Sidebar tool modes: left-click own structures to repair / sell them. */
+export type CursorMode = 'normal' | 'repair' | 'sell';
 
 /** Rally flag / marker color (matches the renderer's rally line). */
 const RALLY_COLOR = '#facc15';
@@ -179,6 +184,7 @@ export class GameController {
   /** Group number per entity, for the on-canvas badge. */
   private readonly groupOfEntity = new Map<EntityId, number>();
   private minimapCanvas: HTMLCanvasElement | null = null;
+  private mode: CursorMode = 'normal';
   private lastGroupRecall: { group: number; atMs: number } | null = null;
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
@@ -368,6 +374,7 @@ export class GameController {
 
     const ctx = this.ctx;
     if (!ctx) return;
+    if (this.mode !== 'normal') this.updateCursor();
     renderFrame({
       ctx,
       dpr: this.dpr,
@@ -381,10 +388,67 @@ export class GameController {
       groupOf: this.groupOf,
       colorOf: this.colorOf,
       placement: this.currentGhost(),
+      toolHover: this.toolHover(),
       dragRect: this.drag?.active ? this.drag : null,
       markers: this.markers,
       nowMs: now,
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Repair / sell tool modes
+  // -------------------------------------------------------------------------
+
+  get cursorMode(): CursorMode {
+    return this.mode;
+  }
+
+  /** Toggle a tool mode from the sidebar (clicking the active tool turns it off). */
+  toggleCursorMode(m: Exclude<CursorMode, 'normal'>): void {
+    this.mode = this.mode === m ? 'normal' : m;
+    if (this.mode !== 'normal') this.cancelPlacement();
+    this.updateCursor();
+  }
+
+  private exitCursorMode(): void {
+    this.mode = 'normal';
+    this.updateCursor();
+  }
+
+  /** What a left-click under the cursor would do in the current tool mode (for highlight + cursor). */
+  private toolHover(): ToolHover | null {
+    if (this.mode === 'normal' || !this.mouse.inside) return null;
+    const e = this.pick(this.mouse.x, this.mouse.y);
+    if (!e || e.kind !== 'structure' || e.ownerId !== this.localPlayerId) return null;
+    if (this.mode === 'repair') {
+      const valid = e.complete && (e.repairing || e.hp < e.maxHp);
+      const label = !e.complete ? 'Under construction' : e.repairing ? 'Stop repair' : valid ? 'Repair' : 'Full health';
+      return { id: e.id, kind: 'repair', valid, label };
+    }
+    const value = this.sim.sellValue(e);
+    return { id: e.id, kind: 'sell', valid: true, label: (e.complete ? 'Sell +$' : 'Cancel +$') + String(value) };
+  }
+
+  private updateCursor(): void {
+    if (!this.canvas) return;
+    const h = this.toolHover();
+    this.canvas.style.cursor = this.mode === 'normal' ? '' : h?.valid ? 'pointer' : 'not-allowed';
+  }
+
+  private applyTool(sx: number, sy: number): void {
+    const e = this.pick(sx, sy);
+    if (!e || e.kind !== 'structure' || e.ownerId !== this.localPlayerId) return;
+    const tx = Math.floor(e.x / SUBTILES_PER_TILE) + Math.floor(e.tileW / 2);
+    const ty = Math.floor(e.y / SUBTILES_PER_TILE) + Math.floor(e.tileH / 2);
+    if (this.mode === 'repair') {
+      if (!e.complete || (!e.repairing && e.hp >= e.maxHp)) return;
+      this.issue({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing });
+      this.markers.push({ tx, ty, color: '#4ade80', bornMs: performance.now() });
+    } else if (this.mode === 'sell') {
+      this.issue({ type: 'SELL', structureId: e.id });
+      this.selection.delete(e.id);
+      this.markers.push({ tx, ty, color: '#fbbf24', bornMs: performance.now() });
+    }
   }
 
   private panCamera(dtMs: number): void {
@@ -505,11 +569,19 @@ export class GameController {
         this.tryPlace(ev.shiftKey);
         return;
       }
+      if (this.mode !== 'normal') {
+        this.applyTool(p.x, p.y); // tool stays active until right-click / Esc / sidebar toggle
+        return;
+      }
       this.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, active: false };
     } else if (ev.button === 2) {
       ev.preventDefault();
       if (this.placement) {
         this.cancelPlacement();
+        return;
+      }
+      if (this.mode !== 'normal') {
+        this.exitCursorMode();
         return;
       }
       this.commandAt(p.x, p.y, ev.shiftKey);
@@ -571,6 +643,7 @@ export class GameController {
     }
     if (k === 'escape') {
       if (this.placement) this.cancelPlacement();
+      else if (this.mode !== 'normal') this.exitCursorMode();
       else this.selection.clear();
       ev.preventDefault();
     } else if (k === 'h') {
@@ -745,6 +818,7 @@ export class GameController {
     const me = this.sim.findPlayer(this.localPlayerId);
     const def = me?.techTree.structures[typeId];
     if (!me || !def || !def.buildable) return;
+    if (this.mode !== 'normal') this.exitCursorMode();
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h };
     this.ghostCache = null;
   }
@@ -1000,6 +1074,7 @@ export class GameController {
       structures,
       unitGroups: [...groups.values()],
       placing: this.placement?.typeId ?? null,
+      cursorMode: this.mode,
       selection: {
         count: sel.length,
         label,

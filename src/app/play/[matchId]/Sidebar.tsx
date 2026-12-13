@@ -14,6 +14,8 @@ export interface SidebarProps {
   onDeploy: () => void;
   onHome: () => void;
   onLeave: () => void;
+  /** Toggle the repair / sell tool (clicking the active tool turns it off). */
+  onToolMode: (mode: 'repair' | 'sell') => void;
 }
 
 /** Classic right-hand command sidebar. Pure presentation of the throttled HudSnapshot. */
@@ -26,6 +28,7 @@ export default function Sidebar({
   onDeploy,
   onHome,
   onLeave,
+  onToolMode,
 }: SidebarProps) {
   const dragging = useRef(false);
 
@@ -42,6 +45,30 @@ export default function Sidebar({
 
   return (
     <aside className="flex w-[300px] shrink-0 flex-col border-l-2 border-slate-700 bg-gradient-to-b from-slate-900 via-[#0d1218] to-slate-950 shadow-[inset_2px_0_0_rgba(255,255,255,0.04)]">
+      {/* Tool strip: repair wrench + sell */}
+      <div className="grid grid-cols-2 gap-1 border-b border-slate-700/80 bg-black/30 p-1.5" role="toolbar" aria-label="Structure tools">
+        <ToolButton
+          active={hud.cursorMode === 'repair'}
+          tone="emerald"
+          label="Repair"
+          title="Repair mode: click your damaged structures to start/stop repairs (costs credits). Right-click or Esc to exit."
+          onClick={() => onToolMode('repair')}
+          icon={
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
+            </svg>
+          }
+        />
+        <ToolButton
+          active={hud.cursorMode === 'sell'}
+          tone="amber"
+          label="Sell"
+          title="Sell mode: click your structures to sell them (50% refund scaled by health; cancels foundations for a full refund). Right-click or Esc to exit."
+          onClick={() => onToolMode('sell')}
+          icon={<span className="font-mono text-base font-bold leading-none" aria-hidden="true">$</span>}
+        />
+      </div>
+
       {/* Header: commander + country */}
       <div className="flex items-center gap-2 border-b border-slate-700/80 px-3 py-2">
         <span className="h-3 w-3 rounded-sm ring-1 ring-black" style={{ background: hud.playerColor }} />
@@ -225,6 +252,34 @@ export default function Sidebar({
         </div>
       </div>
     </aside>
+  );
+}
+
+function ToolButton(props: {
+  active: boolean;
+  tone: 'emerald' | 'amber';
+  label: string;
+  title: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+}) {
+  const on =
+    props.tone === 'emerald'
+      ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 shadow-[0_0_8px_rgba(52,211,153,0.35)]'
+      : 'border-amber-400 bg-amber-500/25 text-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.35)]';
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      title={props.title}
+      aria-pressed={props.active}
+      className={`flex items-center justify-center gap-1.5 rounded border py-1 font-mono text-[11px] uppercase tracking-widest transition-colors ${
+        props.active ? on : 'border-slate-600 bg-slate-800/60 text-slate-300 hover:bg-slate-700/70'
+      }`}
+    >
+      {props.icon}
+      {props.label}
+    </button>
   );
 }
 

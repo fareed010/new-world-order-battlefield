@@ -14,6 +14,14 @@ export const BASE_CLEAR_RADIUS = 6;
  * (so a base grows outward from its yard by adjacency).
  */
 export const CONSTRUCTION_YARD_BUILD_RADIUS_TILES = 8;
+
+/** Repair: every REPAIR_INTERVAL_TICKS restore REPAIR_HP_PERMILLE/1000 of maxHp (min 1). */
+export const REPAIR_INTERVAL_TICKS = 5;
+export const REPAIR_HP_PERMILLE = 10;
+/** A full 0 -> maxHp repair costs this percent of the structure's cost. */
+export const REPAIR_COST_PCT = 25;
+/** Selling a completed structure refunds this percent of its cost, scaled by remaining hp. */
+export const SELL_REFUND_PCT = 50;
 export const BUILD_RADIUS_TILES = 3;
 
 /** Base credits per ore unit before economy.harvestYieldPct. */
