@@ -250,6 +250,48 @@ function up(p: Point, h: number): Point {
   return { x: p.x, y: p.y - h };
 }
 
+/** Selection highlight for own/inspected entities (classic RTS green). */
+const SELECT_COLOR = '#4ade80';
+
+interface ScreenBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Green corner-bracket bounding box around a selected entity. */
+function drawSelectionBox(ctx: CanvasRenderingContext2D, b: ScreenBox, z: number): void {
+  const cx = Math.max(3, Math.min(b.w, b.h) * 0.3);
+  const x0 = Math.round(b.x) + 0.5;
+  const y0 = Math.round(b.y) + 0.5;
+  const x1 = Math.round(b.x + b.w) - 0.5;
+  const y1 = Math.round(b.y + b.h) - 0.5;
+  ctx.save();
+  ctx.lineWidth = Math.max(1, 1.5 * z);
+  ctx.lineCap = 'square';
+  // Dark under-stroke keeps the brackets readable on grass and ore.
+  for (const [style, extra] of [['rgba(0,0,0,0.55)', 1.5], [SELECT_COLOR, 0]] as const) {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = Math.max(1, 1.5 * z) + extra;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + cx); ctx.lineTo(x0, y0); ctx.lineTo(x0 + cx, y0);
+    ctx.moveTo(x1 - cx, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + cx);
+    ctx.moveTo(x1, y1 - cx); ctx.lineTo(x1, y1); ctx.lineTo(x1 - cx, y1);
+    ctx.moveTo(x0 + cx, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - cx);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Screen-space box that tightly wraps a unit's drawn shape (see drawUnit). */
+function unitScreenBox(e: Entity, sx: number, sy: number, air: boolean, z: number): ScreenBox {
+  if (e.category === 'infantry') return { x: sx - 7 * z, y: sy - 11 * z, w: 14 * z, h: 15 * z };
+  if (e.category === 'aircraft' || air) return { x: sx - 13 * z, y: sy - 12 * z, w: 26 * z, h: 24 * z };
+  const big = e.typeId === MCV_UNIT_ID ? 26 : e.cargoCapacity > 0 ? 23 : 20;
+  return { x: sx - (big / 2) * z, y: sy - (big * 0.4) * z, w: big * z, h: big * 0.8 * z };
+}
+
 function drawHpBar(ctx: CanvasRenderingContext2D, cx: number, top: number, w: number, frac: number, z: number): void {
   const h = Math.max(3, 4 * z);
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -336,16 +378,11 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   ctx.restore();
 
   const selected = inp.selection.has(e.id);
-  if (selected) {
-    poly(ctx, [pT, pR, pB, pL]);
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([6, 4]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
+  // Bounding box of the whole extruded structure: pad diamond plus roof height.
+  const box: ScreenBox = { x: pL.x - 2 * z, y: pT.y - h - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - pT.y + h + 4 * z };
+  if (selected && !item.dim) drawSelectionBox(ctx, box, z);
   const barW = Math.max(24 * z, (R.x - L.x) * 0.6);
-  const barTop = T.y - h - 10 * z;
+  const barTop = box.y - 7 * z;
   if (!e.complete && !item.dim) {
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
     ctx.fillRect(topCx - barW / 2 - 1, barTop - 7 * z - 1, barW + 2, 4 * z + 2);
@@ -372,11 +409,6 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   ctx.ellipse(g.x, g.y, 9 * z, 4.5 * z, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
   ctx.fill();
-  if (selected) {
-    ctx.strokeStyle = '#86efac';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
 
   const ang = facingScreenAngle(e.facing);
   ctx.save();
@@ -444,7 +476,9 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   }
   ctx.restore();
 
-  if (selected || e.hp < e.maxHp) drawHpBar(ctx, sx, sy - 16 * z, 20 * z, e.hp / e.maxHp, z);
+  const box = unitScreenBox(e, sx, sy, air, z);
+  if (selected) drawSelectionBox(ctx, box, z);
+  if (selected || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z);
 }
 
 function drawShots(inp: RenderInput): void {
