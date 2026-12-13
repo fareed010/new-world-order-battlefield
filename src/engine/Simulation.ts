@@ -45,6 +45,8 @@ import {
   type ResolvedUnit,
 } from '@/config/countries';
 import { SUBTILES_PER_TILE } from '@/config/units';
+import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
+import { placeTechSites } from './techSites';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
   BUILD_RADIUS_TILES,
@@ -67,6 +69,7 @@ import {
   MAX_UNITS_PER_COMMAND,
   MAX_WAYPOINTS,
   MCV_UNIT_ID,
+  NEUTRAL_OWNER_ID,
   PATH_MAX_EXPANSIONS,
   UNLOAD_TICKS,
 } from './constants';
@@ -90,7 +93,7 @@ import {
 const S = SUBTILES_PER_TILE;
 const HALF = Math.floor(S / 2);
 
-const ORDER_CODES: Record<UnitOrder, number> = { idle: 0, move: 1, attack: 2, harvest: 3 };
+const ORDER_CODES: Record<UnitOrder, number> = { idle: 0, move: 1, attack: 2, harvest: 3, capture: 4 };
 const HARVEST_CODES: Record<HarvestState, number> = {
   none: 0,
   seek: 1,
@@ -210,7 +213,7 @@ export class Simulation {
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const usedSpawns = new Set<number>();
     sorted.forEach((p, index) => {
-      if (this.playersById.has(p.id)) return; // duplicate id: ignore
+      if (this.playersById.has(p.id) || p.id === NEUTRAL_OWNER_ID) return; // duplicate / reserved id: ignore
       const countryId = isCountryId(p.countryId) ? p.countryId : COUNTRY_IDS[0];
       const techTree = getCountryTechTree(countryId);
       let spawnIdx = isInt(p.slot) && p.slot >= 0 ? p.slot % map.spawns.length : 0;
@@ -259,8 +262,109 @@ export class Simulation {
         for (let k = 0; k < su.count; k++) this.spawnUnitNear(player, ud, yard);
       }
     }
+    this.placeNeutralTechBuildings();
     this.updatePower();
     this.updateFog();
+  }
+
+  // -------------------------------------------------------------------------
+  // Neutral tech buildings
+  // -------------------------------------------------------------------------
+
+  /** Tech building blueprint by type id (global data: tech buildings are not country specific). */
+  private techDef(typeId: string): StructureDefinition | undefined {
+    const d = hasOwn(BASE_STRUCTURES, typeId) ? (BASE_STRUCTURES as Record<string, StructureDefinition>)[typeId] : undefined;
+    return d && d.role === 'tech' ? d : undefined;
+  }
+
+  /** True for neutral tech buildings (whoever owns them now). */
+  isTechStructure(e: Readonly<Entity>): boolean {
+    return e.kind === 'structure' && this.techDef(e.typeId) !== undefined;
+  }
+
+  private placeNeutralTechBuildings(): void {
+    const req = (id: string) => {
+      const d = this.techDef(id);
+      return d ? { typeId: d.id, w: d.footprint.w, h: d.footprint.h } : null;
+    };
+    const central = MAP_TECH_BUILDINGS.central.map(req).filter((r): r is NonNullable<typeof r> => r !== null);
+    const sites = placeTechSites(
+      this.st.width,
+      this.st.height,
+      this.st.tiles,
+      this.st.players.map((p) => p.spawn),
+      req(MAP_TECH_BUILDINGS.derrickId),
+      central,
+    );
+    const W = this.st.width;
+    for (const site of sites) {
+      const d = this.techDef(site.typeId)!;
+      const e = this.baseEntity({ id: NEUTRAL_OWNER_ID }, 'structure', d.id);
+      e.x = e.prevX = site.x * S;
+      e.y = e.prevY = site.y * S;
+      e.tileW = d.footprint.w;
+      e.tileH = d.footprint.h;
+      e.hp = e.maxHp = d.hp;
+      e.armor = d.armor;
+      e.sightTiles = d.sightTiles;
+      e.complete = true;
+      this.addEntity(e);
+      for (let ty = site.y; ty < site.y + e.tileH; ty++) for (let tx = site.x; tx < site.x + e.tileW; tx++) this.st.structureGrid[ty * W + tx] = e.id;
+    }
+  }
+
+  /** Owned tech buildings: cash drip and infantry healing. */
+  private updateTechBuildings(): void {
+    const tick = this.st.tick;
+    for (const b of this.st.entities) {
+      if (b.kind !== 'structure' || b.hp <= 0 || b.ownerId === NEUTRAL_OWNER_ID) continue;
+      const fx = this.techDef(b.typeId)?.tech;
+      if (!fx || fx.kind === 'vision') continue;
+      const p = this.playersById.get(b.ownerId);
+      if (!p || p.defeated || tick % fx.intervalTicks !== 0) continue;
+      if (fx.kind === 'income') {
+        p.credits += fx.credits;
+        continue;
+      }
+      const c = this.centerOf(b);
+      const r = fx.radiusTiles * S;
+      for (const u of this.st.entities) {
+        if (u.kind !== 'unit' || u.ownerId !== p.id || u.hp <= 0 || u.hp >= u.maxHp || u.category !== fx.category) continue;
+        const dx = u.x - c.x;
+        const dy = u.y - c.y;
+        if (dx * dx + dy * dy > r * r) continue;
+        u.hp = Math.min(u.maxHp, u.hp + Math.max(1, Math.floor((u.maxHp * fx.permille) / 1000)));
+      }
+    }
+  }
+
+  /** Engineer capture order: walk next to the tech building, then take it over (engineer is consumed). */
+  private tickCapture(e: Entity, def: ResolvedUnit): void {
+    const t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
+    if (!def.canCapture || !t || t.hp <= 0 || !this.isTechStructure(t) || t.ownerId === e.ownerId) {
+      e.order = 'idle';
+      e.targetId = null;
+      this.clearPath(e);
+      return;
+    }
+    const cp = this.closestPoint(t, e.x, e.y);
+    const dx = cp.x - e.x;
+    const dy = cp.y - e.y;
+    const reach = S + HALF;
+    if (dx * dx + dy * dy <= reach * reach) {
+      t.ownerId = e.ownerId;
+      t.repairing = false;
+      e.hp = 0; // the engineer goes inside; removed in removeDead
+      e.order = 'idle';
+      e.targetId = null;
+      this.clearPath(e);
+      return;
+    }
+    const W = this.st.width;
+    const c = this.centerOf(t);
+    const tTile = Math.floor(c.y / S) * W + Math.floor(c.x / S);
+    if (e.pathIndex >= e.path.length || tTile !== e.pathGoal) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    this.moveAlongPath(e, def.speed);
   }
 
   // =========================================================================
@@ -292,6 +396,7 @@ export class Simulation {
     }
     this.updateStructures();
     this.updateRepairs();
+    this.updateTechBuildings();
     this.updateUnits();
     this.removeDead();
     this.updatePower();
@@ -391,8 +496,10 @@ export class Simulation {
 
   /** Resolved structure stats for a structure entity (owner's tech tree). */
   getStructureDef(e: Entity): ResolvedStructure | undefined {
+    if (e.kind !== 'structure') return undefined;
     const p = this.playersById.get(e.ownerId);
-    if (!p || e.kind !== 'structure' || !hasOwn(p.techTree.structures, e.typeId)) return undefined;
+    if (!p) return this.techDef(e.typeId); // neutral tech building
+    if (!hasOwn(p.techTree.structures, e.typeId)) return undefined;
     return p.techTree.structures[e.typeId];
   }
 
@@ -728,6 +835,19 @@ export class Simulation {
     if (!isInt(cmd.targetId)) return;
     const target = this.byId.get(cmd.targetId);
     if (!target || target.hp <= 0 || target.ownerId === player.id) return;
+    if (this.isTechStructure(target)) {
+      // Only capture-capable units (engineers) react; tech buildings cannot be attacked.
+      for (const u of this.ownUnits(player, cmd.unitIds)) {
+        if (!this.getUnitDef(u)?.canCapture) continue;
+        u.order = 'capture';
+        u.targetId = target.id;
+        u.autoTarget = false;
+        u.waypoints = [];
+        u.resumeHarvest = false;
+        this.clearPath(u);
+      }
+      return;
+    }
     for (const u of this.ownUnits(player, cmd.unitIds)) {
       const def = this.getUnitDef(u);
       if (!def || !def.weapon || !def.weapon.targets.includes(target.layer)) continue;
@@ -908,7 +1028,7 @@ export class Simulation {
   // Entity creation / removal
   // =========================================================================
 
-  private baseEntity(owner: PlayerState, kind: Entity['kind'], typeId: string): Entity {
+  private baseEntity(owner: Pick<PlayerState, 'id'>, kind: Entity['kind'], typeId: string): Entity {
     return {
       id: this.nextId++,
       kind,
@@ -1237,6 +1357,9 @@ export class Simulation {
         case 'harvest':
           this.tickHarvest(e, def);
           break;
+        case 'capture':
+          this.tickCapture(e, def);
+          break;
         default:
           this.tickIdle(e, def);
       }
@@ -1266,7 +1389,7 @@ export class Simulation {
     let best: Entity | null = null;
     let bestD = 0;
     for (const t of this.st.entities) {
-      if (t.hp <= 0 || t.ownerId === e.ownerId || !def.weapon.targets.includes(t.layer)) continue;
+      if (t.hp <= 0 || t.ownerId === e.ownerId || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t)) continue;
       const d = this.distSq(e, t);
       if (d > range * range) continue;
       if (!best || d < bestD) {
@@ -1291,7 +1414,7 @@ export class Simulation {
       e.autoTarget = false;
       this.clearPath(e);
     };
-    if (!w || !t || t.hp <= 0 || t.ownerId === e.ownerId || !w.targets.includes(t.layer)) {
+    if (!w || !t || t.hp <= 0 || t.ownerId === e.ownerId || !w.targets.includes(t.layer) || this.isTechStructure(t)) {
       drop();
       return;
     }
@@ -1341,7 +1464,7 @@ export class Simulation {
   }
 
   private damage(t: Entity, dmg: number): void {
-    if (dmg <= 0) return;
+    if (dmg <= 0 || this.isTechStructure(t)) return; // tech buildings can only change hands, never fall
     t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
   }
 
@@ -1648,9 +1771,19 @@ export class Simulation {
   private updateVictory(): void {
     const st = this.st;
     const counts = new Map<PlayerId, number>();
-    for (const e of st.entities) counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
+    for (const e of st.entities) {
+      if (e.hp > 0 && !this.isTechStructure(e)) counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
+    }
     for (const p of st.players) {
       if (!p.defeated && !counts.get(p.id)) p.defeated = true;
+    }
+    // Tech buildings of defeated players return to neutral, ready to be captured again.
+    for (const e of st.entities) {
+      if (e.ownerId === NEUTRAL_OWNER_ID || !this.isTechStructure(e)) continue;
+      if (this.playersById.get(e.ownerId)?.defeated) {
+        e.ownerId = NEUTRAL_OWNER_ID;
+        e.repairing = false;
+      }
     }
     if (st.phase !== 'running' || st.players.length < 2) return;
     const alive = st.players.filter((p) => !p.defeated);

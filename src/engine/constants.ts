@@ -46,3 +46,6 @@ export const MAX_UNITS_PER_COMMAND = 256;
 export const MAX_BUILD_COUNT = 5;
 export const MAX_PRODUCTION_QUEUE = 20;
 export const MAX_WAYPOINTS = 16;
+
+/** ownerId of neutral (uncaptured) tech buildings. Never a valid player id. */
+export const NEUTRAL_OWNER_ID = '';

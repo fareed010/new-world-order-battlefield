@@ -18,6 +18,7 @@ import {
   LockstepLoop,
   MAX_UNITS_PER_COMMAND,
   MCV_UNIT_ID,
+  NEUTRAL_OWNER_ID,
   SUBTILES_PER_TILE,
   Simulation,
   entityCenter,
@@ -111,6 +112,8 @@ export interface HudSnapshot {
     count: number;
     label: string;
     condition: 'healthy' | 'damaged' | 'critical' | null;
+    /** Extra line for a single selected neutral tech building (what capturing it gives). */
+    hint: string | null;
     canDeploy: boolean;
     ownUnits: number;
   };
@@ -797,7 +800,24 @@ export class GameController {
 
     const unitIds = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
     const vis = this.sim.getVisibility(this.localPlayerId);
-    if (target && target.ownerId !== this.localPlayerId && isEntityVisibleTo(this.sim, vis, this.localPlayerId, target)) {
+    const targetVisible = !!target && isEntityVisibleTo(this.sim, vis, this.localPlayerId, target);
+    if (target && targetVisible && this.sim.isTechStructure(target) && target.ownerId !== this.localPlayerId) {
+      // Tech building: engineers capture it, everyone else just escorts to it.
+      const capturers = units.filter((u) => this.sim.getUnitDef(u)?.canCapture);
+      const others = units.filter((u) => !this.sim.getUnitDef(u)?.canCapture);
+      const tx = Math.floor(target.x / SUBTILES_PER_TILE);
+      const ty = Math.floor(target.y / SUBTILES_PER_TILE);
+      if (capturers.length) {
+        this.issue({ type: 'ATTACK', unitIds: capturers.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), targetId: target.id });
+      }
+      if (others.length) {
+        const near = { x: Math.max(0, tx - 1), y: Math.max(0, ty - 1) };
+        this.issue({ type: 'MOVE', unitIds: others.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), target: near });
+      }
+      this.markers.push({ tx, ty, color: capturers.length ? '#38bdf8' : '#86efac', bornMs: performance.now() });
+      return;
+    }
+    if (target && targetVisible && target.ownerId !== this.localPlayerId) {
       this.issue({ type: 'ATTACK', unitIds, targetId: target.id });
       const tx = Math.floor(target.x / SUBTILES_PER_TILE);
       const ty = Math.floor(target.y / SUBTILES_PER_TILE);
@@ -960,7 +980,8 @@ export class GameController {
     const st = sim.state;
     const relaySnap = getRelay().getSnapshot();
     const me = sim.findPlayer(this.localPlayerId);
-    const nameOf = (id: PlayerId) => this.config.players.find((p) => p.id === id)?.name ?? id;
+    const nameOf = (id: PlayerId) =>
+      id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
 
     const construction = me ? sim.getConstructionInfo(me.id) : [];
     const structures: HudStructureButton[] = me
@@ -1033,9 +1054,11 @@ export class GameController {
     const own = sel.filter((e) => e.ownerId === this.localPlayerId && e.kind === 'unit');
     let label = '';
     let condition: HudSnapshot['selection']['condition'] = null;
+    let hint: string | null = null;
     if (sel.length === 1) {
       const e = sel[0];
       const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
+      if (sim.isTechStructure(e)) hint = def?.description ?? null;
       const owner = e.ownerId === this.localPlayerId ? '' : ` (${nameOf(e.ownerId)})`;
       label = `${def?.name ?? e.typeId}${owner}`;
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
@@ -1079,6 +1102,7 @@ export class GameController {
         count: sel.length,
         label,
         condition,
+        hint,
         canDeploy: own.some((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle'),
         ownUnits: own.length,
       },

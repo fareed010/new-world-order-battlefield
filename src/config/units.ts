@@ -55,6 +55,8 @@ export interface UnitDefinition {
   sightTiles: number;
   /** null = unarmed (engineers, harvesters, MCV). */
   weapon: WeaponDefinition | null;
+  /** Can capture neutral tech buildings (consumed on capture). */
+  canCapture?: boolean;
 }
 
 /** Hard cap on armor after all modifiers so no unit becomes invulnerable. */
@@ -105,7 +107,7 @@ export const BASE_UNITS = {
   engineer: def({
     id: 'engineer',
     name: 'Engineer',
-    description: 'Captures enemy structures and repairs bridges.',
+    description: 'Captures neutral tech buildings (Oil Derricks, Hospitals, Radar Towers). Consumed on capture.',
     category: 'infantry',
     producedBy: 'barracks',
     prerequisites: ['barracks'],
@@ -117,6 +119,7 @@ export const BASE_UNITS = {
     speed: 14,
     sightTiles: 4,
     weapon: null,
+    canCapture: true,
   }),
   recon_buggy: def({
     id: 'recon_buggy',

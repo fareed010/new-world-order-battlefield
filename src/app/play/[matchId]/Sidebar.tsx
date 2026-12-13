@@ -231,6 +231,7 @@ export default function Sidebar({
             </span>
           )}
         </div>
+        {hud.selection.hint && <p className="text-[11px] leading-snug text-sky-300/90">{hud.selection.hint}</p>}
         {hud.selection.canDeploy && (
           <button
             type="button"

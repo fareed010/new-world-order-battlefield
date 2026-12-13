@@ -49,7 +49,7 @@ export function isTerrainBuildable(t: number): boolean {
 export type EntityKind = 'unit' | 'structure';
 
 /** idle: guarding (auto-acquires). move: explicit MOVE. attack: chasing/shooting targetId. harvest: harvester automation. */
-export type UnitOrder = 'idle' | 'move' | 'attack' | 'harvest';
+export type UnitOrder = 'idle' | 'move' | 'attack' | 'harvest' | 'capture';
 
 export type HarvestState =
   | 'none'

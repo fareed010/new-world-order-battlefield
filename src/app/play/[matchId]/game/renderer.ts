@@ -79,6 +79,7 @@ const ROLE_HEIGHT: Record<string, number> = {
   refinery: 20,
   support: 34,
   superweapon: 40,
+  tech: 28,
 };
 
 const AIR_OFFSET = 22;

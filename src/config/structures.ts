@@ -6,7 +6,19 @@
 import type { StructureTypeId, UnitTypeId } from '@/shared/types';
 import type { ProductionStructureId } from './units';
 
-export type StructureRole = 'construction' | 'power' | 'production' | 'refinery' | 'support' | 'superweapon';
+export type StructureRole = 'construction' | 'power' | 'production' | 'refinery' | 'support' | 'superweapon' | 'tech';
+
+/**
+ * Neutral tech building effects, applied while a player owns the building (captured by an engineer).
+ * Integers only; intervals in ticks at 20 Hz.
+ */
+export type TechEffect =
+  /** Passive cash drip to the owner. */
+  | { kind: 'income'; credits: number; intervalTicks: number }
+  /** Heals the owner's units of `category` within radius by permille of max hp (min 1). */
+  | { kind: 'heal'; category: 'infantry'; radiusTiles: number; permille: number; intervalTicks: number }
+  /** Vision only: the building's sightTiles (and providesRadar) do the work. */
+  | { kind: 'vision' };
 
 export interface StructureDefinition {
   id: StructureTypeId;
@@ -32,6 +44,8 @@ export interface StructureDefinition {
   freeUnit: UnitTypeId | null;
   /** Powers the minimap/radar while complete and the base is not on low power. */
   providesRadar?: boolean;
+  /** Neutral tech building (role 'tech'): pre-placed on maps, captured by engineers, cannot be destroyed. */
+  tech?: TechEffect;
 }
 
 const def = (s: StructureDefinition): StructureDefinition => s;
@@ -191,7 +205,73 @@ export const BASE_STRUCTURES = {
     productionQueue: null,
     freeUnit: null,
   }),
+  // -------------------------------------------------------------------------
+  // Neutral tech buildings: placed by the map, never built. Captured by engineers.
+  // -------------------------------------------------------------------------
+  oil_derrick: def({
+    id: 'oil_derrick',
+    name: 'Oil Derrick',
+    description: 'Neutral. Capture with an Engineer for a steady cash drip ($15 every 2 s).',
+    role: 'tech',
+    buildable: false,
+    prerequisites: [],
+    cost: 1000,
+    buildTimeTicks: 0,
+    hp: 1000,
+    armor: 40,
+    footprint: { w: 2, h: 2 },
+    power: 0,
+    sightTiles: 3,
+    productionQueue: null,
+    freeUnit: null,
+    tech: { kind: 'income', credits: 15, intervalTicks: 40 },
+  }),
+  hospital: def({
+    id: 'hospital',
+    name: 'Field Hospital',
+    description: 'Neutral. Capture with an Engineer to heal your infantry within 7 tiles.',
+    role: 'tech',
+    buildable: false,
+    prerequisites: [],
+    cost: 1500,
+    buildTimeTicks: 0,
+    hp: 1200,
+    armor: 40,
+    footprint: { w: 3, h: 2 },
+    power: 0,
+    sightTiles: 4,
+    productionQueue: null,
+    freeUnit: null,
+    tech: { kind: 'heal', category: 'infantry', radiusTiles: 7, permille: 40, intervalTicks: 20 },
+  }),
+  radar_tower: def({
+    id: 'radar_tower',
+    name: 'Radar Tower',
+    description: 'Neutral. Capture with an Engineer for wide vision (14 tiles) and a radar minimap.',
+    role: 'tech',
+    buildable: false,
+    prerequisites: [],
+    cost: 1500,
+    buildTimeTicks: 0,
+    hp: 1200,
+    armor: 40,
+    footprint: { w: 2, h: 2 },
+    power: 0,
+    sightTiles: 14,
+    productionQueue: null,
+    freeUnit: null,
+    providesRadar: true,
+    tech: { kind: 'vision' },
+  }),
 } as const satisfies Record<string, StructureDefinition>;
+
+/** Neutral tech buildings every map gets, by structure id (data, not engine logic). */
+export const MAP_TECH_BUILDINGS = Object.freeze({
+  /** One per spawn on the map, on contested ground between bases. */
+  derrickId: 'oil_derrick',
+  /** Single central sites, in placement order. */
+  central: ['hospital', 'radar_tower'] as const,
+});
 
 export type BaseStructureId = keyof typeof BASE_STRUCTURES;
 
