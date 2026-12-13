@@ -31,5 +31,5 @@
 - [x] Add a deterministic state hash check every 100 ticks in `Simulation.ts` and `server/index.ts` to detect and log desyncs immediately.
 - [x] Add a single-player Skirmish AI bot (`AIController.ts`) that issues standard `MOVE`/`BUILD` commands through the exact same command queue.
 - [x] Add lobby chat, ping latency indicator (ms), and map preview thumbnail in `/lobby`.
-- [ ] Add post-match victory/defeat stats screen (units built, units lost, resources harvested, territory controlled).
+- [x] Add post-match victory/defeat stats screen (units built, units lost, resources harvested, territory controlled).
 - [ ] Optimize Canvas rendering using viewport culling (only draw tiles, units, and projectiles visible inside the camera bounds).

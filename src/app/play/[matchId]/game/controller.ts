@@ -15,6 +15,7 @@
  */
 
 import {
+  Terrain,
   SkirmishHost,
   type SkirmishBot,
   LockstepLoop,
@@ -145,6 +146,8 @@ export interface HudSnapshot {
   isWinner: boolean;
   localDefeated: boolean;
   players: { id: PlayerId; name: string; color: string; defeated: boolean; countryName: string }[];
+  /** Scoreboard once the match is over or the local player is defeated; null while playing. */
+  matchStats: MatchStatsRow[] | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -159,6 +162,27 @@ const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
 const STALL_SHOW_MS = 600;
 export type RadarStatus = 'online' | 'no_radar' | 'low_power';
+
+/** One post-match scoreboard row (see MatchStats). */
+export interface MatchStatsRow {
+  id: PlayerId;
+  name: string;
+  color: string;
+  countryName: string;
+  isLocal: boolean;
+  isWinner: boolean;
+  defeated: boolean;
+  unitsBuilt: number;
+  unitsLost: number;
+  unitsKilled: number;
+  structuresBuilt: number;
+  structuresLost: number;
+  structuresKilled: number;
+  harvested: number;
+  /** Percent of the land (non-water tiles), integers. */
+  territoryPct: number;
+  peakTerritoryPct: number;
+}
 
 /** One left-HUD support power / superweapon button. */
 export interface HudPower {
@@ -1389,7 +1413,34 @@ export class GameController {
         defeated: p.defeated,
         countryName: p.techTree.country.name,
       })),
+      matchStats: st.phase === 'finished' || me?.defeated ? this.matchStats() : null,
     };
+  }
+
+  private landTiles = -1;
+
+  private matchStats(): MatchStatsRow[] {
+    const st = this.sim.state;
+    if (this.landTiles < 0) this.landTiles = Math.max(1, st.tiles.filter((t) => t !== Terrain.Water).length);
+    const pct = (n: number) => Math.round((n * 100) / this.landTiles);
+    return st.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      color: slotColor(p.slot),
+      countryName: p.techTree.country.name,
+      isLocal: p.id === this.localPlayerId,
+      isWinner: st.winnerId === p.id,
+      defeated: p.defeated,
+      unitsBuilt: p.unitsProduced,
+      unitsLost: p.unitsLost,
+      unitsKilled: p.unitsKilled,
+      structuresBuilt: p.structuresBuilt,
+      structuresLost: p.structuresLost,
+      structuresKilled: p.structuresKilled,
+      harvested: p.creditsHarvested,
+      territoryPct: pct(p.territoryTiles),
+      peakTerritoryPct: pct(p.peakTerritoryTiles),
+    }));
   }
 }
 

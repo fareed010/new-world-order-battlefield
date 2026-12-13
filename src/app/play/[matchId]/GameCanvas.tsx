@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MatchConfig, PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
 import { getGameController, type HudSnapshot } from './game/controller';
+import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import SupportPowers from './SupportPowers';
 
@@ -33,6 +34,7 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
   const [dismissedDefeat, setDismissedDefeat] = useState(false);
+  const [dismissedResults, setDismissedResults] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -117,7 +119,17 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
           />
         )}
 
-        {finished && (
+        {finished && dismissedResults && (
+          <button
+            type="button"
+            onClick={() => setDismissedResults(false)}
+            className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 rounded border border-amber-400/60 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 hover:bg-amber-500/15"
+          >
+            Show results
+          </button>
+        )}
+
+        {finished && !dismissedResults && (
           <Overlay
             title={hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'}
             tone={hud.isWinner ? 'emerald' : 'rose'}
@@ -130,7 +142,11 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
             }
             action="Return to lobby"
             onAction={leave}
-          />
+            secondary="View battlefield"
+            onSecondary={() => setDismissedResults(true)}
+          >
+            {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} />}
+          </Overlay>
         )}
 
         {showDefeat && (
@@ -142,7 +158,9 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
             onAction={leave}
             secondary="Keep watching"
             onSecondary={() => setDismissedDefeat(true)}
-          />
+          >
+            {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} />}
+          </Overlay>
         )}
       </div>
 
@@ -177,13 +195,20 @@ function Overlay(props: {
   onAction: () => void;
   secondary?: string;
   onSecondary?: () => void;
+  /** Extra content (e.g. the post-match scoreboard); widens the card. */
+  children?: ReactNode;
 }) {
   const accent = props.tone === 'emerald' ? 'text-emerald-300 border-emerald-400/50' : 'text-rose-300 border-rose-500/50';
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 backdrop-blur-[2px]">
-      <div className={`w-[min(28rem,90%)] rounded-md border bg-slate-950/95 p-8 text-center shadow-2xl ${accent}`}>
+      <div
+        className={`max-h-[90%] overflow-y-auto rounded-md border bg-slate-950/95 p-8 text-center shadow-2xl ${accent} ${
+          props.children ? 'w-[min(60rem,94%)]' : 'w-[min(28rem,90%)]'
+        }`}
+      >
         <h2 className="font-mono text-4xl font-bold uppercase tracking-[0.3em]">{props.title}</h2>
         <p className="mt-4 text-sm text-slate-300">{props.body}</p>
+        {props.children}
         <div className="mt-6 flex justify-center gap-3">
           <button
             type="button"

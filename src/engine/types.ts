@@ -210,6 +210,18 @@ export interface PlayerState {
   creditsHarvested: number;
   /** Total units produced (stat, excludes starting units). */
   unitsProduced: number;
+  // --- post-match stats (all integer counters) ---
+  /** Own units / structures destroyed (selling, MCV deploy and engineers entering do not count). */
+  unitsLost: number;
+  structuresLost: number;
+  /** Enemy units / structures this player's weapons or powers destroyed. */
+  unitsKilled: number;
+  structuresKilled: number;
+  /** Structures placed (incl. MCV deploys). */
+  structuresBuilt: number;
+  /** Territory tiles currently owned, and the most ever owned at once. */
+  territoryTiles: number;
+  peakTerritoryTiles: number;
 }
 
 export type MatchPhase = 'running' | 'finished';

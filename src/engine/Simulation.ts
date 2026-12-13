@@ -271,6 +271,13 @@ export class Simulation {
         superweaponReady: false,
         powerCooldowns: techTree.supportPowers.map((sp) => sp.cooldownTicks),
         creditsHarvested: 0,
+        unitsLost: 0,
+        structuresLost: 0,
+        unitsKilled: 0,
+        structuresKilled: 0,
+        structuresBuilt: 0,
+        territoryTiles: 0,
+        peakTerritoryTiles: 0,
         unitsProduced: 0,
       };
       this.st.players.push(player);
@@ -654,6 +661,12 @@ export class Simulation {
     if (changed) {
       this.territory = next;
       this.territoryVersion++;
+      const counts = new Array<number>(st.players.length).fill(0);
+      for (let i = 0; i < next.length; i++) if (next[i] > 0) counts[next[i] - 1]++;
+      st.players.forEach((p, k) => {
+        p.territoryTiles = counts[k];
+        if (counts[k] > p.peakTerritoryTiles) p.peakTerritoryTiles = counts[k];
+      });
     }
   }
 
@@ -704,6 +717,9 @@ export class Simulation {
       for (const c of p.powerCooldowns) h = hashInt(h, c);
       h = hashInt(h, p.creditsHarvested);
       h = hashInt(h, p.unitsProduced);
+      h = hashInt(hashInt(hashInt(h, p.unitsLost), p.structuresLost), p.unitsKilled);
+      h = hashInt(hashInt(hashInt(h, p.structuresKilled), p.structuresBuilt), p.territoryTiles);
+      h = hashInt(h, p.peakTerritoryTiles);
     }
     const players = finalizeHash(h);
     h = HASH_SEED;
@@ -1212,11 +1228,13 @@ export class Simulation {
       if (!mcv) return;
       mcv.hp = 0; // removed at end of tick; ignored by every system meanwhile
       this.placeStructure(player, def, x, y, true);
+      player.structuresBuilt++;
       return;
     }
     if (this.placementError(player, def, x, y) !== null) return;
     player.credits -= def.cost;
     this.placeStructure(player, def, x, y, def.buildTimeTicks <= 0);
+    player.structuresBuilt++;
   }
 
   // =========================================================================
@@ -1534,7 +1552,11 @@ export class Simulation {
     for (const e of list) {
       if (e.transportId === null || e.hp <= 0) continue;
       const tr = this.byId.get(e.transportId);
-      if (!tr || tr.hp <= 0) e.hp = 0;
+      if (!tr || tr.hp <= 0) {
+        e.hp = 0;
+        const owner = this.playersById.get(e.ownerId);
+        if (owner) owner.unitsLost++;
+      }
     }
     let w = 0;
     for (let r = 0; r < list.length; r++) {
@@ -1839,13 +1861,23 @@ export class Simulation {
   }
 
   /** Apply armor-reduced damage; `source` (a firing unit) is credited with the kill if this one finishes t. */
-  private damage(t: Entity, dmg: number, source: Entity | null = null): void {
+  private damage(t: Entity, dmg: number, source: Entity | null = null, byPlayer: PlayerId | null = source?.ownerId ?? null): void {
     if (dmg <= 0 || this.isTechStructure(t)) return; // tech buildings can only change hands, never fall
     const wasAlive = t.hp > 0;
     t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
-    if (wasAlive && t.hp <= 0 && source && source.kind === 'unit' && source.hp > 0 && source.ownerId !== t.ownerId) {
-      this.creditKill(source);
+    if (!wasAlive || t.hp > 0) return;
+    // Destroyed this hit: match stats for both sides, veterancy for the firing unit.
+    const owner = this.playersById.get(t.ownerId);
+    if (owner) {
+      if (t.kind === 'unit') owner.unitsLost++;
+      else owner.structuresLost++;
     }
+    const killer = byPlayer !== null && byPlayer !== t.ownerId ? this.playersById.get(byPlayer) : undefined;
+    if (killer) {
+      if (t.kind === 'unit') killer.unitsKilled++;
+      else killer.structuresKilled++;
+    }
+    if (source && source.kind === 'unit' && source.hp > 0 && source.ownerId !== t.ownerId) this.creditKill(source);
   }
 
   /** Count a kill and promote: max hp (and current hp by the same amount) follow the new rank. */
@@ -2224,7 +2256,7 @@ export class Simulation {
       case 'strike':
         for (const e of st.entities) {
           if (e.hp <= 0 || e.transportId !== null || !inRadius(e, fx.radiusTiles)) continue;
-          this.damage(e, fx.damage);
+          this.damage(e, fx.damage, null, p.id);
         }
         break;
       case 'damage_over_time':
@@ -2282,7 +2314,7 @@ export class Simulation {
         const cp = this.closestPoint(e, cx, cy);
         const dx = cp.x - cx;
         const dy = cp.y - cy;
-        if (dx * dx + dy * dy <= rr * rr) this.damage(e, z.damagePerTick);
+        if (dx * dx + dy * dy <= rr * rr) this.damage(e, z.damagePerTick, null, z.ownerId);
       }
     }
     this.zones = this.zones.filter((z) => z.untilTick > st.tick);
