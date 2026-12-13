@@ -49,6 +49,7 @@ import {
 } from '@/config/countries';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
+import { STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import type { PowerEffect } from '@/config/supportPowers';
@@ -179,6 +180,16 @@ export interface ConstructionInfo {
   total: number;
 }
 
+/** Periodic state hashes kept for late desync reports. */
+const STATE_HASH_HISTORY = 16;
+
+export interface StateHashRecord {
+  tick: number;
+  hash: number;
+  /** Section hashes in STATE_HASH_PARTS order. */
+  parts: number[];
+}
+
 export class Simulation {
   readonly config: MatchConfig;
   private readonly st: MutableSimState;
@@ -191,6 +202,8 @@ export class Simulation {
   private territory: Uint8Array = new Uint8Array(0);
   private territoryScratch: Int32Array = new Int32Array(0);
   private territoryVersion = 0;
+  /** Recent periodic state hashes (newest last); not part of the hashed state itself. */
+  private stateHashes: StateHashRecord[] = [];
   /** Timed power zones (in checksum). */
   private zones: PowerZone[] = [];
   /** Recent power firings for rendering only (not part of the simulation state). */
@@ -531,6 +544,8 @@ export class Simulation {
     if (st.tick % CHECKPOINT_INTERVAL_TICKS === 0) this.updateCheckpoints();
     if (st.tick % TERRITORY_INTERVAL_TICKS === 0) this.updateTerritory();
     if (st.tick % FOG_UPDATE_INTERVAL_TICKS === 0) this.updateFog();
+    // Periodic state hash for desync detection (read-only: never changes state).
+    if (st.tick % STATE_HASH_INTERVAL_TICKS === 0) this.recordStateHash();
   }
 
   // -------------------------------------------------------------------------
@@ -658,8 +673,18 @@ export class Simulation {
     return true;
   }
 
-  /** uint32 hash of the full simulation state. */
+  /** uint32 hash of the full simulation state (combines stateHashParts()). */
   checksum(): number {
+    let h = HASH_SEED;
+    for (const p of this.stateHashParts()) h = hashInt(h, p);
+    return finalizeHash(h);
+  }
+
+  /**
+   * Per-section uint32 hashes in STATE_HASH_PARTS order (core, players, zones, entities, ore),
+   * so a desync report can say which part of the state diverged.
+   */
+  stateHashParts(): number[] {
     const st = this.st;
     let h = HASH_SEED;
     h = hashInt(h, st.tick);
@@ -667,6 +692,8 @@ export class Simulation {
     h = hashInt(h, this.nextId);
     h = hashInt(h, st.phase === 'running' ? 0 : 1);
     h = hashInt(h, st.winnerId === null ? -1 : (this.playersById.get(st.winnerId)?.index ?? -2));
+    const core = finalizeHash(h);
+    h = HASH_SEED;
     for (const p of st.players) {
       h = hashInt(h, p.credits);
       h = hashInt(h, p.powerProduced);
@@ -678,11 +705,15 @@ export class Simulation {
       h = hashInt(h, p.creditsHarvested);
       h = hashInt(h, p.unitsProduced);
     }
+    const players = finalizeHash(h);
+    h = HASH_SEED;
     h = hashInt(h, this.zones.length);
     for (const z of this.zones) {
       h = hashInt(hashInt(hashInt(h, z.kind === 'reveal' ? 1 : 2), this.strHash(z.ownerId)), z.x);
       h = hashInt(hashInt(hashInt(hashInt(h, z.y), z.radiusTiles), z.damagePerTick), z.untilTick);
     }
+    const zones = finalizeHash(h);
+    h = HASH_SEED;
     h = hashInt(h, st.entities.length);
     for (const e of st.entities) {
       h = hashInt(h, e.id);
@@ -724,9 +755,27 @@ export class Simulation {
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
     }
+    const entities = finalizeHash(h);
+    h = HASH_SEED;
     const ore = st.ore;
     for (let i = 0; i < ore.length; i++) if (ore[i] !== 0) h = hashInt(hashInt(h, i), ore[i]);
-    return finalizeHash(h);
+    return [core, players, zones, entities, finalizeHash(h)];
+  }
+
+  /**
+   * State hash recorded at the end of `tick` if it was a STATE_HASH_INTERVAL_TICKS boundary
+   * (kept for the last STATE_HASH_HISTORY boundaries), else undefined.
+   */
+  getStateHash(tick: number): StateHashRecord | undefined {
+    return this.stateHashes.find((r) => r.tick === tick);
+  }
+
+  private recordStateHash(): void {
+    const parts = this.stateHashParts();
+    let h = HASH_SEED;
+    for (const p of parts) h = hashInt(h, p);
+    this.stateHashes.push({ tick: this.st.tick, hash: finalizeHash(h), parts });
+    if (this.stateHashes.length > STATE_HASH_HISTORY) this.stateHashes.shift();
   }
 
   /** width*height: 0 = unexplored, 1 = explored (fogged), 2 = visible. Unknown player: all zeros. */

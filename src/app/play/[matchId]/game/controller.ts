@@ -29,7 +29,7 @@ import {
   type LockstepTransport,
 } from '@/engine';
 import { getRelay, type RelayStatus } from '@/lib/relayClient';
-import type { EntityId, MatchConfig, PlayerId, TilePos } from '@/shared/types';
+import { STATE_HASH_PARTS, type DesyncMsg, type EntityId, type MatchConfig, type PlayerId, type TilePos } from '@/shared/types';
 import { slotColor } from './colors';
 import { FogMemory } from './fogMemory';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
@@ -257,7 +257,7 @@ export class GameController {
     const transport: LockstepTransport = {
       drainTicks: () => relay.drainTicks(),
       submit: (tick, commands) => relay.send({ type: 'SUBMIT_COMMANDS', tick, commands }),
-      ack: (tick, checksum) => relay.send({ type: 'TICK_ACK', tick, checksum }),
+      ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
     };
     this.loop = new LockstepLoop(this.sim, transport, localPlayerId);
     this.memory = new FogMemory(localPlayerId);
@@ -324,6 +324,7 @@ export class GameController {
     // contiguous received tick at once and submits immediately). The interval is only a backstop.
     const unsubscribe = getRelay().onMessage((msg) => {
       if (msg.type === 'TICK' && document.hidden && !this.disposed) this.loop.stepAvailable();
+      if (msg.type === 'DESYNC') this.logDesync(msg);
     });
     this.detachFns.push(unsubscribe);
     this.hiddenTimer = setInterval(() => {
@@ -905,6 +906,22 @@ export class GameController {
     if (this.sim.state.phase !== 'running') return;
     this.loop.issue(cmd);
     if (UNIT_ORDER_COMMANDS.has(cmd.type)) this.sfx.play('ack');
+  }
+
+  /** Console report for a server-detected desync: every player's hash plus this client's section hashes. */
+  private logDesync(msg: DesyncMsg): void {
+    const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0');
+    const players = this.sim.state.players;
+    const name = (id: PlayerId) => players.find((p) => p.id === id)?.name ?? id;
+    const local = this.sim.getStateHash(msg.tick);
+    const parts = local ? STATE_HASH_PARTS.map((n, i) => `${n}=${hex(local.parts[i])}`).join(' ') : 'not recorded';
+    console.error(
+      `[desync] tick ${msg.tick}: diverged=[${msg.divergedParts.join(',') || 'unknown'}] ` +
+        Object.entries(msg.checksums)
+          .map(([id, h]) => `${name(id)}${id === this.localPlayerId ? ' (you)' : ''}=${hex(h)}`)
+          .join(' ') +
+        ` | local sections: ${parts}`,
+    );
   }
 
   get soundMuted(): boolean {

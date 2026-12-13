@@ -203,7 +203,8 @@ class RelayClient {
         this.update({ waiting: msg });
         break;
       case 'DESYNC':
-        this.update({ desyncTick: msg.tick });
+        // Keep the first divergence: later ones are consequences of it.
+        if (this.snapshot.desyncTick === null) this.update({ desyncTick: msg.tick });
         break;
       case 'ERROR':
         this.update({ lastError: msg });

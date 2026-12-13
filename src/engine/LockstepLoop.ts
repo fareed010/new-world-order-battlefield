@@ -10,27 +10,31 @@
  *   (empty allowed). Local commands issued since the previous submission go into it.
  * - At most MAX_COMMANDS_PER_TICK commands go into one submission; the rest stay pending
  *   for the following ticks (the server rejects larger submissions).
- * - A TICK_ACK {tick, checksum} is sent every ACK_INTERVAL_TICKS ticks.
+ * - A TICK_ACK {tick, checksum, parts} is sent every STATE_HASH_INTERVAL_TICKS ticks (hash recorded by the sim).
  *
  * Pacing: update(nowMs) steps on a fixed timestep (rAF). While the page is hidden, the
  * caller should instead call stepAvailable() whenever TICKs arrive, so this client's
  * submissions are never held back by throttled timers (every peer waits on them).
  */
 
-import { MAX_COMMANDS_PER_TICK, type DistributiveOmit, type GameCommandInput, type PlayerId, type TickMsg } from '@/shared/types';
+import {
+  MAX_COMMANDS_PER_TICK,
+  STATE_HASH_INTERVAL_TICKS,
+  type DistributiveOmit, type GameCommandInput, type PlayerId, type TickMsg } from '@/shared/types';
 import type { Simulation } from './Simulation';
 
 export interface LockstepTransport {
   /** Remove and return all TICK messages received since the last call. */
   drainTicks(): TickMsg[];
   submit(tick: number, commands: GameCommandInput[]): void;
-  ack(tick: number, checksum: number): void;
+  ack(tick: number, checksum: number, parts: number[]): void;
 }
 
 /** Command intent without seq; the loop assigns seq. */
 export type LocalCommand = DistributiveOmit<GameCommandInput, 'seq'>;
 
-export const ACK_INTERVAL_TICKS = 20;
+/** Ticks between TICK_ACK state hashes (the simulation records one on each boundary). */
+export const ACK_INTERVAL_TICKS = STATE_HASH_INTERVAL_TICKS;
 /** Buffered ticks above which the loop catches up regardless of the accumulator. */
 const CATCH_UP_THRESHOLD = 3;
 const MAX_STEPS_PER_UPDATE = 10;
@@ -80,7 +84,8 @@ export class LockstepLoop {
     sim.step(Array.isArray(next.commands) ? next.commands : []);
     const commands = this.pending.splice(0, MAX_COMMANDS_PER_TICK);
     this.transport.submit(next.tick + sim.config.inputDelayTicks, commands);
-    if (next.tick % ACK_INTERVAL_TICKS === 0) this.transport.ack(next.tick, sim.checksum());
+    const rec = sim.getStateHash(next.tick);
+    if (rec) this.transport.ack(rec.tick, rec.hash, rec.parts);
   }
 
   /**

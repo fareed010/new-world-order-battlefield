@@ -18,10 +18,15 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
+/** Every client hashes its simulation state on ticks that are multiples of this and acks it. */
+export const STATE_HASH_INTERVAL_TICKS = 100;
+/** Order of the per-section hashes in TickAckMsg.parts (lets a desync name what diverged). */
+export const STATE_HASH_PARTS = ['core', 'players', 'zones', 'entities', 'ore'] as const;
+export type StateHashPart = (typeof STATE_HASH_PARTS)[number];
 export const DEFAULT_INPUT_DELAY_TICKS = 3;
 /**
  * Max commands in one SUBMIT_COMMANDS. The server rejects larger submissions (it then records
@@ -250,6 +255,8 @@ export interface TickAckMsg {
   tick: Tick;
   /** Hash of simulation state after `tick` (uint32). */
   checksum: number;
+  /** Per-section uint32 hashes in STATE_HASH_PARTS order. */
+  parts?: number[];
 }
 
 export interface PingMsg {
@@ -308,6 +315,8 @@ export interface DesyncMsg {
   type: 'DESYNC';
   tick: Tick;
   checksums: Record<PlayerId, number>;
+  /** Sections whose hashes differ between players (empty if a client sent no parts). */
+  divergedParts: StateHashPart[];
 }
 
 export type ErrorCode =

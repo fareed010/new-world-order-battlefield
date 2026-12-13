@@ -16,6 +16,9 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { isCountryId } from '../src/config/countries';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
+  STATE_HASH_INTERVAL_TICKS,
+  STATE_HASH_PARTS,
+  type StateHashPart,
   COMMAND_TYPES,
   DEFAULT_INPUT_DELAY_TICKS,
   MAX_COMMANDS_PER_TICK,
@@ -78,7 +81,10 @@ interface Room {
   nextTick: Tick;
   /** tick -> (player -> commands). A player key being present means "submitted". */
   submissions: Map<Tick, Map<PlayerId, GameCommand[]>>;
-  acks: Map<Tick, Map<PlayerId, number>>;
+  acks: Map<Tick, Map<PlayerId, AckRecord>>;
+  /** First tick a desync was detected at (null = in sync so far). */
+  firstDesyncTick: Tick | null;
+  desyncCount: number;
   waitingTimer: NodeJS.Timeout | null;
 }
 
@@ -262,15 +268,45 @@ function armWaitingNotice(room: Room) {
  * Compare checksums for `tick` once every currently connected player has acked it.
  * Acks from players who have since disconnected are ignored.
  */
+interface AckRecord {
+  checksum: number;
+  parts: number[] | null;
+}
+
+function hex32(n: number): string {
+  return (n >>> 0).toString(16).padStart(8, '0');
+}
+
 function evaluateAcks(room: Room, tick: Tick) {
   const acks = room.acks.get(tick);
   if (!acks) return;
   const live = connectedIds(room);
   if (live.length === 0 || !live.every((id) => acks.has(id))) return;
   const checksums: Record<PlayerId, number> = {};
-  for (const id of live) checksums[id] = acks.get(id)!;
-  if (new Set(Object.values(checksums)).size > 1) broadcast(room, { type: 'DESYNC', tick, checksums });
+  for (const id of live) checksums[id] = acks.get(id)!.checksum;
   room.acks.delete(tick);
+  if (new Set(Object.values(checksums)).size <= 1) return;
+
+  // Which sections differ (only comparable when every client sent a full parts list).
+  const divergedParts: StateHashPart[] = [];
+  const partLists = live.map((id) => acks.get(id)!.parts);
+  if (partLists.every((p) => p && p.length === STATE_HASH_PARTS.length)) {
+    STATE_HASH_PARTS.forEach((name, i) => {
+      if (new Set(partLists.map((p) => p![i])).size > 1) divergedParts.push(name);
+    });
+  }
+  room.desyncCount++;
+  const first = room.firstDesyncTick === null;
+  if (first) room.firstDesyncTick = tick;
+  const nameOf = (id: PlayerId) => room.lobby.players.find((p) => p.id === id)?.name ?? id;
+  const detail = live.map((id) => `${nameOf(id)}=${hex32(checksums[id])}`).join(' ');
+  if (first || room.desyncCount % 10 === 0) {
+    console.error(
+      `[relay] DESYNC room=${room.lobby.matchId} tick=${tick}${first ? ' (first)' : ` (#${room.desyncCount}, first at ${room.firstDesyncTick})`}` +
+        ` diverged=[${divergedParts.join(',') || 'unknown'}] ${detail}`,
+    );
+  }
+  broadcast(room, { type: 'DESYNC', tick, checksums, divergedParts });
 }
 
 function isCommandShape(c: unknown): boolean {
@@ -308,6 +344,8 @@ function handle(client: Client, msg: ClientMessage) {
         nextTick: 0,
         submissions: new Map(),
         acks: new Map(),
+        firstDesyncTick: null,
+        desyncCount: 0,
         waitingTimer: null,
       };
       rooms.set(matchId, room);
@@ -423,8 +461,14 @@ function handle(client: Client, msg: ClientMessage) {
       // Only ticks that were actually broadcast and are recent: bounds room.acks to
       // ACK_WINDOW_TICKS entries no matter what clients send.
       if (msg.tick >= room.nextTick || msg.tick < room.nextTick - ACK_WINDOW_TICKS) return;
-      const acks = room.acks.get(msg.tick) ?? new Map<PlayerId, number>();
-      acks.set(client.id, Number(msg.checksum) >>> 0);
+      // Only state-hash boundaries are compared; anything else is ignored.
+      if (msg.tick % STATE_HASH_INTERVAL_TICKS !== 0) return;
+      const acks = room.acks.get(msg.tick) ?? new Map<PlayerId, AckRecord>();
+      const parts =
+        Array.isArray(msg.parts) && msg.parts.length === STATE_HASH_PARTS.length && msg.parts.every((n) => Number.isFinite(n))
+          ? msg.parts.map((n) => Number(n) >>> 0)
+          : null;
+      acks.set(client.id, { checksum: Number(msg.checksum) >>> 0, parts });
       room.acks.set(msg.tick, acks);
       evaluateAcks(room, msg.tick);
       // Bound memory if a client never acks (keys are < nextTick, so this is <= window size).
