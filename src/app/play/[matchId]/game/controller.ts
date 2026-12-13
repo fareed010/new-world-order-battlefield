@@ -32,8 +32,9 @@ import {
   type LockstepTransport,
 } from '@/engine';
 import { getRelay, type RelayStatus } from '@/lib/relayClient';
-import { STATE_HASH_PARTS, type DesyncMsg, type EntityId, type MatchConfig, type PlayerId, type TilePos } from '@/shared/types';
+import { MAX_REPORTED_EVENTS, STATE_HASH_PARTS, type DesyncMsg, type EntityId, type MatchConfig, type PlayerId, type TilePos } from '@/shared/types';
 import { slotColor } from './colors';
+import { FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { SfxPlayer } from './audio';
@@ -265,6 +266,8 @@ export class GameController {
   private audioLowPower = false;
   /** Last-seen enemy structures (fog of war presentation). */
   private readonly memory: FogMemory;
+  /** Notable moments for the homepage live feed (online matches only). */
+  private readonly feedReporter = new FeedReporter();
 
   private mouse = { x: 0, y: 0, inside: false, shift: false };
   private drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null = null;
@@ -448,6 +451,7 @@ export class GameController {
     }
 
     this.updateAudio();
+    this.reportFeedEvents();
     this.panCamera(dt);
     const vis = this.sim.getVisibility(this.localPlayerId);
     this.memory.update(this.sim, vis);
@@ -1008,6 +1012,16 @@ export class GameController {
     if (completed) this.sfx.play('construction_complete');
     if (wentLow) this.sfx.play('low_power');
     if (attacked) this.sfx.play('under_attack');
+  }
+
+  /** Send newly seen notable moments to the relay's public feed (skirmish vs AI stays private). */
+  private reportFeedEvents(): void {
+    if (this.offline) return;
+    const events = this.feedReporter.observe(this.sim.state);
+    const relay = getRelay();
+    for (let i = 0; i < events.length; i += MAX_REPORTED_EVENTS) {
+      relay.send({ type: 'REPORT_EVENT', events: events.slice(i, i + MAX_REPORTED_EVENTS) });
+    }
   }
 
   private commandAt(sx: number, sy: number, queue: boolean): void {

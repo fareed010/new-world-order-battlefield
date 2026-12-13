@@ -1,0 +1,278 @@
+/**
+ * Public live feed for the homepage: which battles are running and what is happening in them.
+ *
+ * The relay never simulates, so in-match moments (a structure destroyed, a superweapon fired,
+ * the winner) come from the players' clients via REPORT_EVENT. Every client simulates the same
+ * deterministic match, so an honest client reports exactly what the others report; the relay
+ * publishes a moment only once a strict majority of the connected players reported it
+ * identically. One player alone cannot put a made-up event on the homepage (except in a solo
+ * room, where they are the whole match).
+ */
+import { WebSocket } from 'ws';
+import { isBaseStructureId } from '../src/config/structures';
+import {
+  MAX_REPORTED_EVENTS,
+  feedEventKey,
+  type FeedBattle,
+  type FeedEvent,
+  type FeedPlayer,
+  type FeedStats,
+  type PlayerId,
+  type ReportedEvent,
+  type ServerMessage,
+} from '../src/shared/types';
+
+/** Events kept for new subscribers. */
+const RECENT_EVENTS = 40;
+/** Coalesce battle-list updates (joins, ready flags...) into one push per window. */
+const BATTLES_DEBOUNCE_MS = 500;
+/** Finished matches stay listed this long after their room closes. */
+const FINISHED_VISIBLE_MS = 10 * 60_000;
+/** Bound on distinct pending report keys per room (a match produces a few hundred at most). */
+const MAX_PENDING_KEYS = 4000;
+/** Ignore entity ids / counters outside this range. */
+const MAX_ID = 2 ** 31 - 1;
+
+/** Per-room feed bookkeeping, owned by the relay's Room. */
+export interface RoomFeed {
+  /** Opaque public id (the room code stays private: lobbies can be joined with it). */
+  readonly id: string;
+  startedAt: number | null;
+  finishedAt: number | null;
+  winner: FeedPlayer | null;
+  /** key -> reporter -> canonical JSON of what they reported. */
+  readonly reports: Map<string, Map<PlayerId, string>>;
+  readonly published: Set<string>;
+}
+
+export function newRoomFeed(id: string): RoomFeed {
+  return { id, startedAt: null, finishedAt: null, winner: null, reports: new Map(), published: new Set() };
+}
+
+/** What the feed needs to know about a room (kept separate from the relay's Room type). */
+export interface FeedRoomView {
+  feed: RoomFeed;
+  /** Lobby phase; anything but 'waiting' counts as a match (started or over). */
+  phase: 'waiting' | 'in_game' | 'finished';
+  mapId: string;
+  maxPlayers: number;
+  players: Array<{ id: PlayerId; name: string; countryId: string | null; connected: boolean }>;
+}
+
+const isPlayerId = (v: unknown): v is PlayerId => typeof v === 'string' && v.length > 0 && v.length <= 64;
+const isEntityId = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) <= MAX_ID;
+
+/** Validate one untrusted report; returns a normalised copy (fixed key order) or null. */
+export function sanitizeReport(raw: unknown, rosterIds: ReadonlySet<PlayerId>): ReportedEvent | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const o = raw as Record<string, unknown>;
+  const inRoster = (v: unknown): v is PlayerId => isPlayerId(v) && rosterIds.has(v);
+  switch (o.kind) {
+    case 'structure_destroyed': {
+      if (!isEntityId(o.entityId) || !inRoster(o.ownerId)) return null;
+      if (typeof o.structureType !== 'string' || !isBaseStructureId(o.structureType)) return null;
+      const byId = o.byId === null || o.byId === undefined ? null : inRoster(o.byId) && o.byId !== o.ownerId ? o.byId : undefined;
+      if (byId === undefined) return null;
+      return { kind: 'structure_destroyed', entityId: o.entityId, ownerId: o.ownerId, structureType: o.structureType, byId };
+    }
+    case 'structure_captured':
+      if (!isEntityId(o.entityId) || !inRoster(o.byId)) return null;
+      if (typeof o.structureType !== 'string' || !isBaseStructureId(o.structureType)) return null;
+      if (!Number.isInteger(o.count) || (o.count as number) < 1 || (o.count as number) > 10_000) return null;
+      return { kind: 'structure_captured', entityId: o.entityId, byId: o.byId, structureType: o.structureType, count: o.count as number };
+    case 'superweapon_fired':
+      if (!inRoster(o.playerId) || !Number.isInteger(o.count) || (o.count as number) < 1 || (o.count as number) > 10_000) return null;
+      return { kind: 'superweapon_fired', playerId: o.playerId, count: o.count as number };
+    case 'player_defeated':
+      if (!inRoster(o.playerId)) return null;
+      return { kind: 'player_defeated', playerId: o.playerId };
+    case 'match_over': {
+      const winnerId = o.winnerId === null ? null : inRoster(o.winnerId) ? o.winnerId : undefined;
+      if (winnerId === undefined) return null;
+      return { kind: 'match_over', winnerId };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Count one player's report. Returns the event to publish once a strict majority of the
+ * connected players agree, else null. structure_destroyed may disagree only on `byId`
+ * (clients attribute a kill only when it is unambiguous in the frame they saw it): once every
+ * connected player has reported and no full payload has a majority, it is published with
+ * byId null.
+ */
+export function tallyReport(
+  feed: RoomFeed,
+  reporter: PlayerId,
+  event: ReportedEvent,
+  connected: readonly PlayerId[],
+): ReportedEvent | null {
+  const key = feedEventKey(event);
+  if (feed.published.has(key)) return null;
+  let votes = feed.reports.get(key);
+  if (!votes) {
+    if (feed.reports.size >= MAX_PENDING_KEYS) return null;
+    votes = new Map();
+    feed.reports.set(key, votes);
+  }
+  if (votes.has(reporter)) return null;
+  votes.set(reporter, JSON.stringify(event));
+
+  const live = new Set(connected);
+  const liveVotes = [...votes].filter(([id]) => live.has(id)).map(([, json]) => json);
+  const need = Math.floor(live.size / 2) + 1;
+  const count = new Map<string, number>();
+  for (const json of liveVotes) count.set(json, (count.get(json) ?? 0) + 1);
+  let winner: string | null = null;
+  for (const [json, n] of count) if (n >= need) winner = json;
+
+  if (!winner && event.kind === 'structure_destroyed' && liveVotes.length >= live.size && live.size > 0) {
+    const cores = liveVotes.map((json) => JSON.stringify({ ...(JSON.parse(json) as ReportedEvent), byId: null }));
+    const coreCount = new Map<string, number>();
+    for (const c of cores) coreCount.set(c, (coreCount.get(c) ?? 0) + 1);
+    for (const [c, n] of coreCount) if (n >= need) winner = c;
+  }
+  if (!winner) return null;
+  feed.reports.delete(key);
+  feed.published.add(key);
+  return JSON.parse(winner) as ReportedEvent;
+}
+
+export { MAX_REPORTED_EVENTS };
+
+interface FinishedBattle {
+  battle: FeedBattle;
+  expiresAt: number;
+}
+
+/** Subscribers, recent events and stats. One per relay process. */
+export class LiveFeed {
+  private readonly subscribers = new Set<WebSocket>();
+  private readonly recent: FeedEvent[] = [];
+  private readonly finished: FinishedBattle[] = [];
+  private nextId = 1;
+  private razedDay = '';
+  private razed = 0;
+  private battlesTimer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly rooms: () => Iterable<FeedRoomView>,
+    private readonly onlineCount: () => number,
+  ) {}
+
+  get viewerCount(): number {
+    return this.subscribers.size;
+  }
+
+  subscribe(ws: WebSocket): void {
+    this.subscribers.add(ws);
+    this.send(ws, { type: 'FEED_SNAPSHOT', serverTime: Date.now(), stats: this.stats(), battles: this.battles(), events: this.recent });
+  }
+
+  unsubscribe(ws: WebSocket): void {
+    this.subscribers.delete(ws);
+  }
+
+  isSubscriber(ws: WebSocket): boolean {
+    return this.subscribers.has(ws);
+  }
+
+  /** Publish a moment. `room` supplies battle id and map. */
+  publish(room: FeedRoomView, e: Omit<FeedEvent, 'id' | 'at' | 'battleId' | 'mapId'>): void {
+    if (e.kind === 'structure_destroyed') {
+      this.rollDay();
+      this.razed++;
+    }
+    const event: FeedEvent = { id: this.nextId++, at: Date.now(), battleId: room.feed.id, mapId: room.mapId, ...e };
+    this.recent.push(event);
+    if (this.recent.length > RECENT_EVENTS) this.recent.splice(0, this.recent.length - RECENT_EVENTS);
+    this.broadcast({ type: 'FEED_EVENT', event, stats: this.stats() });
+  }
+
+  /** A room was created / changed / started / finished: push the battle list soon. */
+  battlesChanged(): void {
+    if (this.battlesTimer || this.subscribers.size === 0) return;
+    this.battlesTimer = setTimeout(() => {
+      this.battlesTimer = null;
+      this.broadcast({ type: 'FEED_BATTLES', serverTime: Date.now(), stats: this.stats(), battles: this.battles() });
+    }, BATTLES_DEBOUNCE_MS);
+  }
+
+  /** A room is closing: keep a finished match visible for a while. */
+  roomClosed(room: FeedRoomView): void {
+    if (room.feed.finishedAt !== null) {
+      this.finished.push({ battle: toBattle(room), expiresAt: Date.now() + FINISHED_VISIBLE_MS });
+      if (this.finished.length > 10) this.finished.shift();
+    }
+    this.battlesChanged();
+  }
+
+  stats(): FeedStats {
+    this.rollDay();
+    let battlesInProgress = 0;
+    let openLobbies = 0;
+    let commandersInBattle = 0;
+    for (const r of this.rooms()) {
+      if (r.phase === 'waiting') openLobbies++;
+      else if (r.feed.finishedAt === null) {
+        battlesInProgress++;
+        commandersInBattle += r.players.filter((p) => p.connected).length;
+      }
+    }
+    return {
+      battlesInProgress,
+      openLobbies,
+      commandersInBattle,
+      commandersOnline: Math.max(0, this.onlineCount() - this.subscribers.size),
+      structuresRazedToday: this.razed,
+    };
+  }
+
+  battles(): FeedBattle[] {
+    const now = Date.now();
+    for (let i = this.finished.length - 1; i >= 0; i--) if (this.finished[i].expiresAt <= now) this.finished.splice(i, 1);
+    const order = { in_game: 0, lobby: 1, finished: 2 } as const;
+    const live = [...this.rooms()].map(toBattle);
+    return [...live, ...this.finished.map((f) => f.battle)].sort(
+      (a, b) => order[a.phase] - order[b.phase] || (a.startedAt ?? 0) - (b.startedAt ?? 0),
+    );
+  }
+
+  private rollDay(): void {
+    const day = new Date().toISOString().slice(0, 10);
+    if (day !== this.razedDay) {
+      this.razedDay = day;
+      this.razed = 0;
+    }
+  }
+
+  private send(ws: WebSocket, msg: ServerMessage): void {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  }
+
+  private broadcast(msg: ServerMessage): void {
+    if (this.subscribers.size === 0) return;
+    const data = JSON.stringify(msg);
+    for (const ws of this.subscribers) if (ws.readyState === WebSocket.OPEN) ws.send(data);
+  }
+}
+
+export function feedPlayer(p: { name: string; countryId: string | null }): FeedPlayer {
+  return { name: p.name, countryId: p.countryId };
+}
+
+function toBattle(r: FeedRoomView): FeedBattle {
+  const phase = r.phase === 'waiting' ? 'lobby' : r.feed.finishedAt !== null ? 'finished' : 'in_game';
+  return {
+    id: r.feed.id,
+    mapId: r.mapId,
+    phase,
+    players: r.players.map(feedPlayer),
+    maxPlayers: r.maxPlayers,
+    startedAt: r.feed.startedAt,
+    finishedAt: r.feed.finishedAt,
+    winner: r.feed.winner,
+  };
+}

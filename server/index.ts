@@ -11,10 +11,20 @@
  *
  * The server never simulates the game; it only orders and relays player intent.
  */
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { isCountryId } from '../src/config/countries';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
+import {
+  LiveFeed,
+  MAX_REPORTED_EVENTS,
+  feedPlayer,
+  newRoomFeed,
+  sanitizeReport,
+  tallyReport,
+  type FeedRoomView,
+  type RoomFeed,
+} from './feed';
 import {
   CHAT_MAX_LENGTH,
   type ChatMessage,
@@ -30,9 +40,11 @@ import {
   type ClientMessage,
   type ErrorCode,
   type GameCommand,
+  type LobbyPlayer,
   type LobbyState,
   type MatchConfig,
   type PlayerId,
+  type ReportedEvent,
   type RoomSettings,
   type ServerMessage,
   type Tick,
@@ -101,9 +113,26 @@ interface Room {
   /** Recent chat (sent to players who join later). */
   chat: ChatMessage[];
   nextChatId: number;
+  /** Public live-feed state (opaque id, timings, pending event reports). */
+  feed: RoomFeed;
 }
 
 const rooms = new Map<string, Room>();
+
+function feedView(room: Room): FeedRoomView {
+  return {
+    feed: room.feed,
+    phase: room.lobby.phase,
+    mapId: room.config?.mapId ?? room.lobby.settings.mapId,
+    maxPlayers: room.lobby.settings.maxPlayers,
+    players: [...room.lobby.players].sort((a, b) => a.slot - b.slot),
+  };
+}
+
+const liveFeed = new LiveFeed(
+  () => [...rooms.values()].map(feedView),
+  () => clients.size,
+);
 
 // ---------------------------------------------------------------------------
 // I/O helpers
@@ -124,6 +153,7 @@ function fail(ws: WebSocket, code: ErrorCode, message: string) {
 
 function broadcastLobby(room: Room) {
   broadcast(room, { type: 'LOBBY_STATE', lobby: room.lobby });
+  liveFeed.battlesChanged();
 }
 
 // ---------------------------------------------------------------------------
@@ -194,6 +224,7 @@ function postChat(room: Room, fromId: PlayerId | null, text: string, name = '') 
 function destroyRoom(room: Room) {
   if (room.waitingTimer) clearTimeout(room.waitingTimer);
   rooms.delete(room.lobby.matchId);
+  liveFeed.roomClosed(feedView(room));
 }
 
 function leaveRoom(client: Client) {
@@ -219,6 +250,10 @@ function leaveRoom(client: Client) {
     }
   }
 
+  if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null) {
+    const p = room.lobby.players.find((pl) => pl.id === client.id);
+    if (p) liveFeed.publish(feedView(room), { kind: 'player_left', actor: feedPlayer(p), target: null });
+  }
   if (room.sockets.size === 0) return destroyRoom(room);
   broadcastLobby(room);
   const leaver = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? leaverName;
@@ -252,8 +287,15 @@ function maybeStartMatch(room: Room) {
       .sort((a, b) => a.slot - b.slot)
       .map((p) => ({ id: p.id, name: p.name, slot: p.slot, countryId: p.countryId! })),
   };
+  room.feed.startedAt = Date.now();
   broadcastLobby(room);
   broadcast(room, { type: 'START_MATCH', config: room.config });
+  liveFeed.publish(feedView(room), {
+    kind: 'match_started',
+    actor: null,
+    target: null,
+    players: room.config.players.map(feedPlayer),
+  });
 
   // Pre-fill the input-delay window with empty ticks so the clients can start simulating.
   for (let t = 0; t < room.config.inputDelayTicks; t++) {
@@ -346,6 +388,33 @@ function evaluateAcks(room: Room, tick: Tick) {
   broadcast(room, { type: 'DESYNC', tick, checksums, divergedParts });
 }
 
+/** Turn an agreed client report into a public feed event (names come from the roster, not the report). */
+function publishAgreed(room: Room, e: ReportedEvent, roster: Map<PlayerId, LobbyPlayer>) {
+  const who = (id: PlayerId | null) => {
+    const p = id === null ? undefined : roster.get(id);
+    return p ? feedPlayer(p) : null;
+  };
+  const view = feedView(room);
+  switch (e.kind) {
+    case 'structure_destroyed':
+      return liveFeed.publish(view, { kind: e.kind, actor: who(e.byId), target: who(e.ownerId), structureType: e.structureType });
+    case 'structure_captured':
+      return liveFeed.publish(view, { kind: e.kind, actor: who(e.byId), target: null, structureType: e.structureType });
+    case 'superweapon_fired':
+      return liveFeed.publish(view, { kind: e.kind, actor: who(e.playerId), target: null });
+    case 'player_defeated':
+      return liveFeed.publish(view, { kind: e.kind, actor: null, target: who(e.playerId) });
+    case 'match_over': {
+      if (room.feed.finishedAt !== null) return;
+      room.feed.finishedAt = Date.now();
+      room.feed.winner = who(e.winnerId);
+      const finished = feedView(room);
+      liveFeed.publish(finished, { kind: e.winnerId ? 'match_won' : 'match_drawn', actor: room.feed.winner, target: null });
+      return liveFeed.battlesChanged();
+    }
+  }
+}
+
 function isCommandShape(c: unknown): boolean {
   if (typeof c !== 'object' || c === null) return false;
   const o = c as Record<string, unknown>;
@@ -396,6 +465,7 @@ function handle(client: Client, msg: ClientMessage) {
         waitingTimer: null,
         chat: [],
         nextChatId: 1,
+        feed: newRoomFeed(randomBytes(4).toString('hex')),
       };
       rooms.set(matchId, room);
       addPlayer(room, client, sanitizeName(msg.name));
@@ -421,6 +491,9 @@ function handle(client: Client, msg: ClientMessage) {
 
     case 'LEAVE_ROOM':
       return leaveRoom(client);
+
+    case 'SUBSCRIBE_FEED':
+      return liveFeed.subscribe(ws);
   }
 
   const room = client.room;
@@ -518,6 +591,20 @@ function handle(client: Client, msg: ClientMessage) {
       return flushTicks(room);
     }
 
+    case 'REPORT_EVENT': {
+      if (room.lobby.phase !== 'in_game' || !Array.isArray(msg.events)) return;
+      const roster = new Map(room.lobby.players.map((p) => [p.id, p]));
+      const rosterIds = new Set(roster.keys());
+      const connected = connectedIds(room);
+      for (const raw of msg.events.slice(0, MAX_REPORTED_EVENTS)) {
+        const report = sanitizeReport(raw, rosterIds);
+        if (!report) continue;
+        const agreed = tallyReport(room.feed, client.id, report, connected);
+        if (agreed) publishAgreed(room, agreed, roster);
+      }
+      return;
+    }
+
     case 'TICK_ACK': {
       if (room.lobby.phase !== 'in_game' || !Number.isInteger(msg.tick)) return;
       // Only ticks that were actually broadcast and are recent: bounds room.acks to
@@ -555,6 +642,7 @@ wss.on('connection', (ws) => {
   const client: Client = { id: randomUUID(), ws, room: null, alive: true, chatTimes: [] };
   clients.add(client);
   send(ws, { type: 'WELCOME', playerId: client.id });
+  liveFeed.battlesChanged();
 
   // Malformed frames (bad RSV bits, invalid UTF-8, oversized payload, ...) emit 'error' on the
   // socket; without a listener Node would crash the whole relay. ws closes the socket
@@ -585,6 +673,7 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     clients.delete(client);
+    liveFeed.unsubscribe(ws);
     leaveRoom(client);
   });
 });

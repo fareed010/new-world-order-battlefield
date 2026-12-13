@@ -276,6 +276,54 @@ export interface ChatSendMsg {
   text: string;
 }
 
+// ---------------------------------------------------------------------------
+// Public live feed (homepage)
+// ---------------------------------------------------------------------------
+
+/** Most events one REPORT_EVENT may carry. */
+export const MAX_REPORTED_EVENTS = 32;
+
+/**
+ * A notable moment a client observed in its own simulation. Every client simulates the same
+ * match, so the relay publishes an event only once more than half of the connected players
+ * reported it identically (keyed by `feedEventKey`). Ids are entity / player ids, never names.
+ */
+export type ReportedEvent =
+  | { kind: 'structure_destroyed'; entityId: number; ownerId: PlayerId; structureType: StructureTypeId; byId: PlayerId | null }
+  /** `count` = how many times this structure has changed hands this match (1, 2, ...). */
+  | { kind: 'structure_captured'; entityId: number; byId: PlayerId; structureType: StructureTypeId; count: number }
+  /** `count` = how many times this player has fired it this match (1, 2, ...). */
+  | { kind: 'superweapon_fired'; playerId: PlayerId; count: number }
+  | { kind: 'player_defeated'; playerId: PlayerId }
+  | { kind: 'match_over'; winnerId: PlayerId | null };
+
+/** Identity of a reported event: reports with the same key describe the same moment. */
+export function feedEventKey(e: ReportedEvent): string {
+  switch (e.kind) {
+    case 'structure_destroyed':
+      return `destroyed:${e.entityId}`;
+    case 'structure_captured':
+      return `captured:${e.entityId}:${e.count}`;
+    case 'superweapon_fired':
+      return `superweapon:${e.playerId}:${e.count}`;
+    case 'player_defeated':
+      return `defeated:${e.playerId}`;
+    case 'match_over':
+      return 'match_over';
+  }
+}
+
+/** In-game client -> relay: events seen since the last report. */
+export interface ReportEventMsg {
+  type: 'REPORT_EVENT';
+  events: ReportedEvent[];
+}
+
+/** Any socket (no room needed) -> relay: start receiving the public live feed. */
+export interface SubscribeFeedMsg {
+  type: 'SUBSCRIBE_FEED';
+}
+
 export type ClientMessage =
   | CreateRoomMsg
   | JoinRoomMsg
@@ -286,7 +334,9 @@ export type ClientMessage =
   | SubmitCommandsMsg
   | TickAckMsg
   | PingMsg
-  | ChatSendMsg;
+  | ChatSendMsg
+  | ReportEventMsg
+  | SubscribeFeedMsg;
 
 // ---------------------------------------------------------------------------
 // Server -> Client messages
@@ -369,6 +419,85 @@ export interface ChatMessage {
   serverTime: number;
 }
 
+export interface FeedPlayer {
+  name: string;
+  countryId: CountryId | null;
+}
+
+/** A room as the public feed shows it. `id` is an opaque feed id, never the room code. */
+export interface FeedBattle {
+  id: string;
+  mapId: string;
+  phase: 'lobby' | 'in_game' | 'finished';
+  players: FeedPlayer[];
+  maxPlayers: number;
+  /** Server ms; null while in the lobby. */
+  startedAt: number | null;
+  finishedAt: number | null;
+  /** Set when finished; null on a draw or while running. */
+  winner: FeedPlayer | null;
+}
+
+export type FeedEventKind =
+  | 'match_started'
+  | 'structure_destroyed'
+  | 'structure_captured'
+  | 'superweapon_fired'
+  | 'player_defeated'
+  | 'player_left'
+  | 'match_won'
+  | 'match_drawn';
+
+export interface FeedEvent {
+  /** Increasing per relay process. */
+  id: number;
+  /** Server ms. */
+  at: number;
+  battleId: string;
+  mapId: string;
+  kind: FeedEventKind;
+  /** Who did it (attacker, capturer, firer, winner, leaver); null if unknown. */
+  actor: FeedPlayer | null;
+  /** Who it happened to (owner of a destroyed structure, defeated player). */
+  target: FeedPlayer | null;
+  structureType?: StructureTypeId;
+  /** match_started: everyone in the match. */
+  players?: FeedPlayer[];
+}
+
+export interface FeedStats {
+  battlesInProgress: number;
+  openLobbies: number;
+  /** Players in an in-progress match (connected). */
+  commandersInBattle: number;
+  /** Sockets connected to the relay, not counting feed-only viewers. */
+  commandersOnline: number;
+  /** Structures destroyed since 00:00 UTC (since relay start, if later). */
+  structuresRazedToday: number;
+}
+
+export interface FeedSnapshotMsg {
+  type: 'FEED_SNAPSHOT';
+  serverTime: number;
+  stats: FeedStats;
+  battles: FeedBattle[];
+  /** Newest last. */
+  events: FeedEvent[];
+}
+
+export interface FeedEventMsg {
+  type: 'FEED_EVENT';
+  event: FeedEvent;
+  stats: FeedStats;
+}
+
+export interface FeedBattlesMsg {
+  type: 'FEED_BATTLES';
+  serverTime: number;
+  stats: FeedStats;
+  battles: FeedBattle[];
+}
+
 export type ServerMessage =
   | WelcomeMsg
   | LobbyStateMsg
@@ -378,7 +507,10 @@ export type ServerMessage =
   | DesyncMsg
   | ErrorMsg
   | PongMsg
-  | ChatMessage;
+  | ChatMessage
+  | FeedSnapshotMsg
+  | FeedEventMsg
+  | FeedBattlesMsg;
 
 // ---------------------------------------------------------------------------
 // Helpers

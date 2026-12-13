@@ -1,0 +1,302 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+import { COUNTRY_IDS, getCountry } from '@/config/countries';
+import { COUNTRY_FACTS, MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
+import { getMapCatalogEntry } from '@/config/maps/catalog';
+import type { FeedBattle } from '@/shared/types';
+
+type Ring = Array<[number, number]>;
+interface GlobeData {
+  land: Ring[];
+  lakes?: Ring[];
+  borders: Ring[];
+  countries: Record<string, Ring[]>;
+}
+
+const D = Math.PI / 180;
+const SPIN_DEG_PER_S = 6;
+
+const NATIONS = COUNTRY_IDS.map((id) => ({
+  iso3: COUNTRY_FACTS[id].iso3,
+  color: getCountry(id).color,
+  capital: COUNTRY_FACTS[id].capitalLonLat,
+}));
+
+/** Spinning orthographic globe: the eight nations, live battles and arcs from each side's home. */
+export function Globe({ battles }: { battles: readonly FeedBattle[] }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const battlesRef = useRef(battles);
+  useEffect(() => {
+    battlesRef.current = battles;
+  }, [battles]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let geo: GlobeData | null = null;
+    let cancelled = false;
+    fetch('/geo/globe.json')
+      .then((r) => r.json() as Promise<GlobeData>)
+      .then((g) => {
+        if (!cancelled) geo = g;
+      })
+      .catch(() => {});
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const rot = [-20, -22];
+    let drag: [number, number, number, number] | null = null;
+    let last = performance.now();
+    let raf = 0;
+
+    const onDown = (e: PointerEvent) => {
+      drag = [e.clientX, e.clientY, rot[0], rot[1]];
+      canvas.setPointerCapture(e.pointerId);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!drag) return;
+      rot[0] = drag[2] + (e.clientX - drag[0]) * 0.35;
+      rot[1] = Math.max(-60, Math.min(60, drag[3] - (e.clientY - drag[1]) * 0.35));
+    };
+    const onUp = () => {
+      drag = null;
+    };
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onUp);
+
+    const frame = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (!drag && !reduceMotion) rot[0] += SPIN_DEG_PER_S * dt;
+      draw(canvas, geo, rot, battlesRef.current, reduceMotion ? 0 : now / 1000);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+    };
+  }, []);
+
+  const live = battles.filter((b) => b.phase === 'in_game');
+  const label =
+    live.length === 0
+      ? 'Globe of the eight nations. No battles in progress.'
+      : `Globe of the eight nations. Battles in progress on: ${live.map((b) => getMapCatalogEntry(b.mapId).name).join(', ')}.`;
+
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label={label}
+      className="aspect-square w-full max-w-[620px] cursor-grab touch-none active:cursor-grabbing"
+    />
+  );
+}
+
+function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles: readonly FeedBattle[], t: number) {
+  const dpr = window.devicePixelRatio || 1;
+  const size = c.clientWidth || 620;
+  const px = Math.round(size * dpr);
+  if (c.width !== px) {
+    c.width = px;
+    c.height = px;
+  }
+  const ctx = c.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  const R = size * 0.42;
+  const cx = size / 2;
+  const cy = size / 2;
+  const l0 = -rot[0] * D;
+  const p0 = -rot[1] * D;
+  const sp0 = Math.sin(p0);
+  const cp0 = Math.cos(p0);
+
+  /** Orthographic projection; back-side points are pushed to the horizon so fills stay closed. */
+  const proj = (lon: number, lat: number, lift = 0): [number, number, number] => {
+    const l = lon * D - l0;
+    const p = lat * D;
+    const k = R * (1 + lift);
+    const cosc = sp0 * Math.sin(p) + cp0 * Math.cos(p) * Math.cos(l);
+    let x = Math.cos(p) * Math.sin(l);
+    let y = cp0 * Math.sin(p) - sp0 * Math.cos(p) * Math.cos(l);
+    if (cosc < 0 && !lift) {
+      const m = Math.hypot(x, y) || 1;
+      x /= m;
+      y /= m;
+    }
+    return [cx + x * k, cy - y * k, cosc];
+  };
+  const ring = (pts: Ring) => {
+    ctx.beginPath();
+    pts.forEach((pt, i) => {
+      const q = proj(pt[0], pt[1]);
+      if (i) ctx.lineTo(q[0], q[1]);
+      else ctx.moveTo(q[0], q[1]);
+    });
+    ctx.closePath();
+  };
+  const visible = (pts: Ring) => pts.some((pt) => proj(pt[0], pt[1])[2] > 0);
+  const polyline = (pts: Iterable<[number, number, number]>) => {
+    ctx.beginPath();
+    let on = false;
+    for (const q of pts) {
+      if (q[2] > 0) {
+        if (on) ctx.lineTo(q[0], q[1]);
+        else ctx.moveTo(q[0], q[1]);
+        on = true;
+      } else on = false;
+    }
+    ctx.stroke();
+  };
+
+  // Atmosphere and ocean.
+  const glow = ctx.createRadialGradient(cx, cy, R * 0.95, cx, cy, R * 1.18);
+  glow.addColorStop(0, 'rgba(110,170,230,0.45)');
+  glow.addColorStop(1, 'rgba(110,170,230,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2);
+  ctx.fill();
+  const sea = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
+  sea.addColorStop(0, '#2D6A86');
+  sea.addColorStop(0.6, '#123A55');
+  sea.addColorStop(1, '#06182A');
+  ctx.fillStyle = sea;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+
+  ctx.strokeStyle = 'rgba(180,210,235,0.07)';
+  ctx.lineWidth = 1;
+  for (let lon = -180; lon < 180; lon += 30) {
+    const pts: Array<[number, number, number]> = [];
+    for (let lat = -80; lat <= 80; lat += 5) pts.push(proj(lon, lat));
+    polyline(pts);
+  }
+  for (let lat = -60; lat <= 60; lat += 30) {
+    const pts: Array<[number, number, number]> = [];
+    for (let lon = -180; lon <= 180; lon += 5) pts.push(proj(lon, lat));
+    polyline(pts);
+  }
+
+  if (g) {
+    for (const r of g.land) {
+      if (!visible(r)) continue;
+      let lat = 0;
+      for (const pt of r) lat += pt[1];
+      lat /= r.length;
+      // Ice sheets (Antarctica, Greenland, Arctic islands) pale; every other landmass vegetated olive.
+      ctx.fillStyle = lat < -58 ? '#DCE3E6' : lat > 66 ? '#B9C3C0' : '#55683F';
+      ring(r);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#123A55';
+    for (const r of g.lakes ?? []) {
+      if (!visible(r)) continue;
+      ring(r);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(20,30,24,0.45)';
+    ctx.lineWidth = 0.6;
+    for (const line of g.borders) polyline(line.map((pt) => proj(pt[0], pt[1])));
+    for (const n of NATIONS) {
+      for (const r of g.countries[n.iso3] ?? []) {
+        if (!visible(r)) continue;
+        ring(r);
+        ctx.globalAlpha = 0.38;
+        ctx.fillStyle = n.color;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = n.color;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Sunlit shading for a sphere look.
+  const shade = ctx.createRadialGradient(cx - R * 0.4, cy - R * 0.45, R * 0.15, cx, cy, R * 1.05);
+  shade.addColorStop(0, 'rgba(255,255,255,0.10)');
+  shade.addColorStop(0.55, 'rgba(0,0,0,0)');
+  shade.addColorStop(1, 'rgba(0,6,14,0.72)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+  // Live battles: arcs from each commander's home capital, then a pulse on the battlefield.
+  const located = battles.filter((b) => b.phase === 'in_game' && MAP_GLOBE_LOCATIONS[b.mapId]);
+  const unit = (p: readonly [number, number]) => [Math.cos(p[1] * D) * Math.cos(p[0] * D), Math.cos(p[1] * D) * Math.sin(p[0] * D), Math.sin(p[1] * D)];
+  ctx.strokeStyle = 'rgba(242,181,68,0.85)';
+  ctx.lineWidth = 1.6;
+  for (const b of located) {
+    const to = MAP_GLOBE_LOCATIONS[b.mapId];
+    const vb = unit(to);
+    const homes = new Set<string>();
+    for (const p of b.players) {
+      const facts = p.countryId ? (COUNTRY_FACTS as Record<string, { capitalLonLat: readonly [number, number] }>)[p.countryId] : undefined;
+      if (!facts || homes.has(p.countryId!)) continue;
+      homes.add(p.countryId!);
+      const va = unit(facts.capitalLonLat);
+      const om = Math.acos(Math.max(-1, Math.min(1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2])));
+      if (om < 0.05) continue;
+      const pts: Array<[number, number, number]> = [];
+      for (let i = 0; i <= 48; i++) {
+        const f = i / 48;
+        const s1 = Math.sin((1 - f) * om) / Math.sin(om);
+        const s2 = Math.sin(f * om) / Math.sin(om);
+        const x = s1 * va[0] + s2 * vb[0];
+        const y = s1 * va[1] + s2 * vb[1];
+        const z = s1 * va[2] + s2 * vb[2];
+        const q = proj(Math.atan2(y, x) / D, Math.asin(z) / D, 0.12 * Math.sin(f * Math.PI));
+        pts.push([q[0], q[1], q[2] - 0.02]);
+      }
+      polyline(pts);
+    }
+  }
+  located.forEach((b, i) => {
+    const [lon, lat] = MAP_GLOBE_LOCATIONS[b.mapId];
+    const q = proj(lon, lat);
+    if (q[2] <= 0.05) return;
+    const pulse = (t * 0.8 + i * 0.29) % 1;
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 5 + pulse * 18, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(240,82,90,${(1 - pulse).toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#F0525A';
+    ctx.fill();
+    const name = getMapCatalogEntry(b.mapId).name;
+    ctx.font = '600 12px system-ui, sans-serif';
+    // Near the right rim the label would be clipped by the sphere: put it on the left instead.
+    const left = q[0] + 10 + ctx.measureText(name).width > cx + Math.sqrt(Math.max(0, R * R - (q[1] - cy) ** 2)) - 4;
+    ctx.textAlign = left ? 'right' : 'left';
+    const lx = left ? q[0] - 10 : q[0] + 10;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillText(name, lx + 1, q[1] + 5);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(name, lx, q[1] + 4);
+    ctx.textAlign = 'left';
+  });
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(150,200,240,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.stroke();
+}

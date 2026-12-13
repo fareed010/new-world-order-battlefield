@@ -1,0 +1,122 @@
+/**
+ * Real-world facts behind each playable nation, for display only (homepage, country cards).
+ * Nothing here affects the simulation: gameplay traits live in countries.ts and are grounded in
+ * geography, economy and industry, never in religion, ethnicity or stereotypes.
+ *
+ * Sources (see docs/country-facts.md): World Bank WDI population 2024, IMF World Economic
+ * Outlook Oct 2024 (nominal GDP 2024), CIA World Factbook land area.
+ */
+import type { PlayableCountryId } from './countries';
+
+export interface CountryFacts {
+  /** ISO 3166-1 alpha-3, matches public/geo/globe.json. */
+  iso3: string;
+  capital: string;
+  /** [longitude, latitude] of the capital. */
+  capitalLonLat: readonly [number, number];
+  population: string;
+  gdp: string;
+  landArea: string;
+  terrain: string;
+  /** Why the in-game traits fit, in one line. */
+  groundedIn: string;
+}
+
+export const FACTS_SOURCES = 'World Bank population (2024) · IMF GDP (Oct 2024 WEO) · CIA World Factbook land area';
+
+export const COUNTRY_FACTS = {
+  usa: {
+    iso3: 'USA',
+    capital: 'Washington, D.C.',
+    capitalLonLat: [-77.04, 38.9],
+    population: '340.1 M',
+    gdp: '$29.2 T',
+    landArea: '9.15 M km²',
+    terrain: 'Central plains, the Rockies and Appalachians, south-western deserts, Arctic Alaska. Two-ocean reach.',
+    groundedIn: 'The largest aerospace industry; a major aircraft and engine exporter.',
+  },
+  germany: {
+    iso3: 'DEU',
+    capital: 'Berlin',
+    capitalLonLat: [13.4, 52.52],
+    population: '83.5 M',
+    gdp: '$4.7 T',
+    landArea: '349 K km²',
+    terrain: 'North German Plain, central uplands, the Bavarian Alps. Hub of the European transport network.',
+    groundedIn: 'Motor vehicles, heavy machinery and precision optics are its top exports.',
+  },
+  china: {
+    iso3: 'CHN',
+    capital: 'Beijing',
+    capitalLonLat: [116.4, 39.9],
+    population: '1,409 M',
+    gdp: '$18.3 T',
+    landArea: '9.33 M km²',
+    terrain: 'Tibetan Plateau and Himalaya, Gobi and Taklamakan deserts, fertile eastern plains.',
+    groundedIn: 'The world’s largest manufacturing and shipbuilding base and a large state-led construction industry.',
+  },
+  australia: {
+    iso3: 'AUS',
+    capital: 'Canberra',
+    capitalLonLat: [149.13, -35.28],
+    population: '27.2 M',
+    gdp: '$1.8 T',
+    landArea: '7.68 M km²',
+    terrain: 'Arid Outback interior, tropical north, temperate south-east. About 25,760 km of coastline.',
+    groundedIn: 'A major exporter of iron ore, coal, LNG and lithium, hauled by road trains and heavy rail.',
+  },
+  united_kingdom: {
+    iso3: 'GBR',
+    capital: 'London',
+    capitalLonLat: [-0.13, 51.51],
+    population: '69.2 M',
+    gdp: '$3.6 T',
+    landArea: '242 K km²',
+    terrain: 'Southern and eastern lowlands, the uplands of Scotland and Wales. Temperate maritime.',
+    groundedIn: 'Island geography, a long naval history and the uplands of Scotland and Wales.',
+  },
+  japan: {
+    iso3: 'JPN',
+    capital: 'Tokyo',
+    capitalLonLat: [139.69, 35.69],
+    population: '124 M',
+    gdp: '$4.1 T',
+    landArea: '365 K km²',
+    terrain: 'About 70% mountainous and forested, narrow coastal plains, volcanic and seismically active.',
+    groundedIn: 'A leading industrial-robot maker and vehicle exporter, with earthquake-resilient construction.',
+  },
+  brazil: {
+    iso3: 'BRA',
+    capital: 'Brasília',
+    capitalLonLat: [-47.88, -15.79],
+    population: '212.0 M',
+    gdp: '$2.2 T',
+    landArea: '8.36 M km²',
+    terrain: 'Amazon rainforest, the Brazilian Highlands, Pantanal wetlands, temperate south.',
+    groundedIn: 'The Amazon river system and large exports of iron ore and farm commodities.',
+  },
+  russia: {
+    iso3: 'RUS',
+    capital: 'Moscow',
+    capitalLonLat: [37.62, 55.75],
+    population: '143.5 M',
+    gdp: '$2.2 T',
+    landArea: '16.38 M km²',
+    terrain: 'Broad western plains, the Urals, Siberian taiga and Arctic tundra. Eleven time zones.',
+    groundedIn: 'A harsh continental climate and an energy, metals and heavy-industry base.',
+  },
+} as const satisfies Record<PlayableCountryId, CountryFacts>;
+
+export function getCountryFacts(id: string): CountryFacts | null {
+  return Object.prototype.hasOwnProperty.call(COUNTRY_FACTS, id) ? COUNTRY_FACTS[id as PlayableCountryId] : null;
+}
+
+/** Where each country map sits on the globe ([longitude, latitude], roughly its centre). */
+export const MAP_GLOBE_LOCATIONS: Readonly<Record<string, readonly [number, number]>> = {
+  aus: [134, -25],
+  jpn: [138.5, 36.5],
+  deu: [10.4, 51.2],
+  usa: [-98.5, 39.5],
+  gbr: [-2, 53.5],
+  bra: [-51.9, -10.5],
+};
