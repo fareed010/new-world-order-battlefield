@@ -732,6 +732,7 @@ export function renderMinimap(
   // grid -> minimap device px: mx = ((tx - ty) * 32 - minX) * k * dpr ; my = (tx + ty) * 16 * k * dpr
   const s = L.k * dpr;
   ctx.setTransform(32 * s, 16 * s, -32 * s, 16 * s, -L.minX * s, 0);
+  const unitDots: { gx: number; gy: number; color: string }[] = [];
 
   const buckets: string[] = [TERRAIN_COLORS.grass[1], TERRAIN_COLORS.rock, TERRAIN_COLORS.water, TERRAIN_COLORS.oreMid];
   const terrIdx = (t: number) => (t === Terrain.Rock ? 1 : t === Terrain.Water ? 2 : t === Terrain.Ore ? 3 : 0);
@@ -765,8 +766,8 @@ export function renderMinimap(
       ctx.fillRect(tx, ty, e.tileW, e.tileH);
     } else {
       if (!isEntityVisibleTo(sim, vis, localPlayerId, e)) continue;
-      ctx.fillStyle = colorOf(e.ownerId);
-      ctx.fillRect(tx - 0.3, ty - 0.3, 1.6, 1.6);
+      // Collected and drawn as round screen-space dots on top of structures (below).
+      unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId) });
     }
   }
 
@@ -776,8 +777,22 @@ export function renderMinimap(
     ctx.fillRect(Math.floor(m.x / SUBTILES_PER_TILE), Math.floor(m.y / SUBTILES_PER_TILE), m.tileW, m.tileH);
   }
 
-  // Camera viewport rectangle (screen-aligned in both views).
+  // Unit dots in the owning player's faction color, outlined so they stand out over same-colored bases.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const dotR = Math.max(1.6, Math.min(3, L.k * 40));
+  for (const d of unitDots) {
+    const mx = ((d.gx - d.gy) * 32 - L.minX) * L.k;
+    const my = (d.gx + d.gy) * 16 * L.k;
+    ctx.beginPath();
+    ctx.arc(mx, my, dotR, 0, Math.PI * 2);
+    ctx.fillStyle = d.color;
+    ctx.fill();
+    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.stroke();
+  }
+
+  // Camera viewport rectangle (screen-aligned in both views).
   const halfW = cam.viewW / 2 / cam.zoom;
   const halfH = cam.viewH / 2 / cam.zoom;
   ctx.strokeStyle = 'rgba(255,255,255,0.9)';

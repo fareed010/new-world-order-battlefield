@@ -111,6 +111,20 @@ export default function Sidebar({
             onPointerCancel={() => (dragging.current = false)}
           />
         </div>
+        {/* Faction legend: the minimap dot color of each player. */}
+        <ul className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5" aria-label="Players">
+          {hud.players.map((p) => (
+            <li
+              key={p.id}
+              title={`${p.name} — ${p.countryName}${p.defeated ? ' (defeated)' : ''}`}
+              className={`flex min-w-0 items-center gap-1 font-mono text-[10px] ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-300'}`}
+            >
+              <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black" style={{ background: p.color }} />
+              <span className="truncate">{p.name}</span>
+              <span className="truncate text-slate-500">{p.countryName}</span>
+            </li>
+          ))}
+        </ul>
       </div>
 
       {/* Superweapon */}
@@ -190,19 +204,7 @@ export default function Sidebar({
             Deploy MCV
           </button>
         )}
-        <div className="flex items-center justify-between">
-          <ul className="flex flex-wrap gap-1.5">
-            {hud.players.map((p) => (
-              <li
-                key={p.id}
-                title={`${p.name} — ${p.countryName}${p.defeated ? ' (defeated)' : ''}`}
-                className={`flex items-center gap-1 font-mono text-[10px] ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-400'}`}
-              >
-                <span className="h-2 w-2 rounded-sm" style={{ background: p.color }} />
-                {p.name}
-              </li>
-            ))}
-          </ul>
+        <div className="flex items-center justify-end">
           <button
             type="button"
             onClick={onLeave}

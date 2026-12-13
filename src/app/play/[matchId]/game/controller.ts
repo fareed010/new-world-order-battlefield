@@ -170,6 +170,7 @@ export class GameController {
   private readonly groups = new Map<number, EntityId[]>();
   /** Group number per entity, for the on-canvas badge. */
   private readonly groupOfEntity = new Map<EntityId, number>();
+  private minimapCanvas: HTMLCanvasElement | null = null;
   private lastGroupRecall: { group: number; atMs: number } | null = null;
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
@@ -797,6 +798,7 @@ export class GameController {
   // -------------------------------------------------------------------------
 
   drawMinimap(canvas: HTMLCanvasElement): void {
+    this.minimapCanvas = canvas;
     const vis = this.sim.getVisibility(this.localPlayerId);
     this.memory.update(this.sim, vis);
     renderMinimap(
@@ -817,6 +819,8 @@ export class GameController {
     this.cam.x = mx / L.k + L.minX;
     this.cam.y = my / L.k;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    // Redraw now so the viewport box tracks the pointer instead of waiting for the 250 ms HUD tick.
+    if (this.minimapCanvas?.isConnected) this.drawMinimap(this.minimapCanvas);
   }
 
   // -------------------------------------------------------------------------
