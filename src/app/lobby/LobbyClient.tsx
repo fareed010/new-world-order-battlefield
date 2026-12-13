@@ -9,6 +9,8 @@ import { getCountry, isCountryId } from '@/config/countries';
 import { getMapCatalogEntry, MAP_CATALOG } from '@/config/maps/catalog';
 import type { CountryId, LobbyPlayer } from '@/shared/types';
 import CountryBrowser from './CountryBrowser';
+import LobbyChat from './LobbyChat';
+import MapPreview from './MapPreview';
 
 const NAME_KEY = 'rts.commanderName';
 const ROOM_CODE_RE = /^[A-Z0-9]{5}$/;
@@ -121,6 +123,7 @@ export default function LobbyClient() {
             <span className={`h-2 w-2 rounded-full ${status.dot}`} />
             {status.label}
           </span>
+          {snap.status === 'open' && <PingBadge ms={snap.pingMs} />}
           <span className="hidden text-slate-600 sm:inline">{RELAY_URL}</span>
           {(snap.status === 'closed' || snap.status === 'idle') && (
             <button
@@ -265,6 +268,7 @@ export default function LobbyClient() {
               <Panel title="Battlefield">
                 <MapPicker
                   selected={lobby.settings.mapId}
+                  occupiedSlots={lobby.players.map((p) => p.slot)}
                   players={lobby.players.length}
                   editable={isHost && lobby.phase === 'waiting'}
                   onSelect={(mapId) => relay.send({ type: 'UPDATE_SETTINGS', settings: { mapId } })}
@@ -287,6 +291,16 @@ export default function LobbyClient() {
                     </li>
                   ))}
                 </ul>
+              </Panel>
+
+              <Panel title="Room chat">
+                <LobbyChat
+                  messages={snap.chat}
+                  players={lobby.players}
+                  myId={snap.playerId}
+                  disabled={!connected}
+                  onSend={(text) => relay.sendChat(text)}
+                />
               </Panel>
 
               <div className="flex flex-col gap-2">
@@ -350,11 +364,13 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 
 function MapPicker({
   selected,
+  occupiedSlots,
   players,
   editable,
   onSelect,
 }: {
   selected: string;
+  occupiedSlots: readonly number[];
   players: number;
   editable: boolean;
   onSelect: (mapId: string) => void;
@@ -389,6 +405,7 @@ function MapPicker({
           );
         })}
       </div>
+      <MapPreview mapId={current.id} occupiedSlots={occupiedSlots} />
       <p className="text-xs text-slate-400">
         {current.blurb}
         {!editable && <span className="ml-2 font-mono text-[10px] uppercase text-slate-500">(host picks)</span>}
@@ -447,11 +464,24 @@ function PlayerRow({ player: p, isMe }: { player: LobbyPlayer; isMe: boolean }) 
           {p.countryId && isCountryId(p.countryId) ? getCountry(p.countryId).name : 'No country'}
         </span>
       </div>
-      <span
-        className={`font-mono text-[10px] uppercase tracking-widest ${p.ready ? 'text-emerald-300' : 'text-slate-500'}`}
-      >
-        {p.ready ? 'Ready' : 'Standby'}
-      </span>
+      <div className="flex flex-col items-end gap-0.5">
+        <span
+          className={`font-mono text-[10px] uppercase tracking-widest ${p.ready ? 'text-emerald-300' : 'text-slate-500'}`}
+        >
+          {p.ready ? 'Ready' : 'Standby'}
+        </span>
+        {p.connected && <PingBadge ms={p.pingMs} />}
+      </div>
     </li>
+  );
+}
+
+/** Latency readout: green < 80 ms, amber < 160 ms, red above. */
+function PingBadge({ ms }: { ms: number | null }) {
+  const tone = ms === null ? 'text-slate-500' : ms < 80 ? 'text-emerald-300' : ms < 160 ? 'text-amber-300' : 'text-rose-300';
+  return (
+    <span title="Round trip to the relay" className={`font-mono text-[10px] tabular-nums ${tone}`}>
+      {ms === null ? '— ms' : `${ms} ms`}
+    </span>
   );
 }

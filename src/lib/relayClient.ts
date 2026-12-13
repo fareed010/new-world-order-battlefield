@@ -10,6 +10,7 @@
  */
 import {
   PROTOCOL_VERSION,
+  type ChatMessage,
   type ClientMessage,
   type ErrorMsg,
   type LobbyState,
@@ -30,6 +31,10 @@ export interface RelaySnapshot {
   lastError: ErrorMsg | null;
   waiting: WaitingMsg | null;
   desyncTick: number | null;
+  /** Smoothed round trip to the relay (ms); null until measured. */
+  pingMs: number | null;
+  /** Chat lines of the current room (oldest first, capped). */
+  chat: ChatMessage[];
 }
 
 export const RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL ?? 'ws://localhost:8080';
@@ -52,7 +57,13 @@ const EMPTY: RelaySnapshot = {
   lastError: null,
   waiting: null,
   desyncTick: null,
+  pingMs: null,
+  chat: [],
 };
+
+/** How often the client measures its round trip to the relay. */
+const PING_INTERVAL_MS = 2000;
+const MAX_CHAT_LINES = 100;
 
 class RelayClient {
   private ws: WebSocket | null = null;
@@ -61,6 +72,7 @@ class RelayClient {
   private messageHandlers = new Set<(msg: ServerMessage) => void>();
   private tickBuffer: TickMsg[] = [];
   private openWaiters: Array<() => void> = [];
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   // --- store API (arrow fns so they can be passed unbound to useSyncExternalStore) ---
 
@@ -91,11 +103,15 @@ class RelayClient {
     const ws = new WebSocket(url);
     this.ws = ws;
 
-    ws.onopen = () => this.update({ status: 'open' });
+    ws.onopen = () => {
+      this.update({ status: 'open' });
+      this.startPing();
+    };
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      this.update({ status: 'closed' });
+      this.stopPing();
+      this.update({ status: 'closed', pingMs: null });
     };
     ws.onerror = () => {
       /* onclose follows */
@@ -115,6 +131,7 @@ class RelayClient {
   disconnect() {
     const ws = this.ws;
     this.ws = null;
+    this.stopPing();
     ws?.close();
     this.tickBuffer = [];
     this.update({ ...EMPTY, status: 'closed' });
@@ -146,7 +163,24 @@ class RelayClient {
    */
   leaveRoom() {
     this.send({ type: 'LEAVE_ROOM' });
-    this.update({ lobby: null });
+    this.update({ lobby: null, chat: [] });
+  }
+
+  sendChat(text: string) {
+    const t = text.trim();
+    if (t) this.send({ type: 'CHAT', text: t });
+  }
+
+  private startPing() {
+    this.stopPing();
+    const ping = () => this.send({ type: 'PING', clientTime: performance.now(), rttMs: this.snapshot.pingMs ?? undefined });
+    ping();
+    this.pingTimer = setInterval(ping, PING_INTERVAL_MS);
+  }
+
+  private stopPing() {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
   }
 
   /**
@@ -157,7 +191,7 @@ class RelayClient {
   leaveMatch() {
     this.send({ type: 'LEAVE_ROOM' });
     this.tickBuffer = [];
-    this.update({ lobby: null, match: null, waiting: null, desyncTick: null });
+    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [] });
   }
 
   clearError() {
@@ -182,7 +216,15 @@ class RelayClient {
         for (const w of this.openWaiters.splice(0)) w();
         break;
       case 'LOBBY_STATE':
-        this.update({ lobby: msg.lobby });
+        // A different room: its chat starts fresh (the server replays recent history after this).
+        this.update(
+          this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby } : { lobby: msg.lobby, chat: [] },
+        );
+        break;
+      case 'CHAT_MESSAGE':
+        if (this.snapshot.lobby?.matchId) {
+          this.update({ chat: [...this.snapshot.chat, msg].slice(-MAX_CHAT_LINES) });
+        }
         break;
       case 'START_MATCH': {
         this.tickBuffer = [];
@@ -209,8 +251,15 @@ class RelayClient {
       case 'ERROR':
         this.update({ lastError: msg });
         break;
-      case 'PONG':
+      case 'PONG': {
+        const rtt = performance.now() - Number(msg.clientTime);
+        if (Number.isFinite(rtt) && rtt >= 0) {
+          const prev = this.snapshot.pingMs;
+          // Light smoothing so the indicator does not flicker.
+          this.update({ pingMs: Math.round(prev === null ? rtt : prev * 0.6 + rtt * 0.4) });
+        }
         break;
+      }
     }
     for (const h of this.messageHandlers) h(msg);
   }

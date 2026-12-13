@@ -18,10 +18,12 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
+/** Longest chat line the relay accepts. */
+export const CHAT_MAX_LENGTH = 200;
 /** Every client hashes its simulation state on ticks that are multiples of this and acks it. */
 export const STATE_HASH_INTERVAL_TICKS = 100;
 /** Order of the per-section hashes in TickAckMsg.parts (lets a desync name what diverged). */
@@ -177,6 +179,8 @@ export interface LobbyPlayer {
   ready: boolean;
   isHost: boolean;
   connected: boolean;
+  /** Round-trip time to the relay in ms as last reported by the client (null = unknown). */
+  pingMs: number | null;
 }
 
 export interface LobbyState {
@@ -262,6 +266,14 @@ export interface TickAckMsg {
 export interface PingMsg {
   type: 'PING';
   clientTime: number;
+  /** The client's latest measured round trip (ms), shown to the room. */
+  rttMs?: number;
+}
+
+/** Room chat line (trimmed to CHAT_MAX_LENGTH, rate limited by the server). */
+export interface ChatSendMsg {
+  type: 'CHAT';
+  text: string;
 }
 
 export type ClientMessage =
@@ -273,7 +285,8 @@ export type ClientMessage =
   | SetReadyMsg
   | SubmitCommandsMsg
   | TickAckMsg
-  | PingMsg;
+  | PingMsg
+  | ChatSendMsg;
 
 // ---------------------------------------------------------------------------
 // Server -> Client messages
@@ -330,7 +343,8 @@ export type ErrorCode =
   | 'NOT_IN_ROOM'
   | 'UNKNOWN_COUNTRY'
   | 'COUNTRY_TAKEN'
-  | 'MAP_TOO_SMALL';
+  | 'MAP_TOO_SMALL'
+  | 'RATE_LIMITED';
 
 export interface ErrorMsg {
   type: 'ERROR';
@@ -344,6 +358,17 @@ export interface PongMsg {
   serverTime: number;
 }
 
+/** A chat line in the current room; fromId null = system notice (joins / leaves). */
+export interface ChatMessage {
+  type: 'CHAT_MESSAGE';
+  /** Per-room increasing id. */
+  id: number;
+  fromId: PlayerId | null;
+  name: string;
+  text: string;
+  serverTime: number;
+}
+
 export type ServerMessage =
   | WelcomeMsg
   | LobbyStateMsg
@@ -352,7 +377,8 @@ export type ServerMessage =
   | WaitingMsg
   | DesyncMsg
   | ErrorMsg
-  | PongMsg;
+  | PongMsg
+  | ChatMessage;
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -16,6 +16,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { isCountryId } from '../src/config/countries';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
+  CHAT_MAX_LENGTH,
+  type ChatMessage,
   STATE_HASH_INTERVAL_TICKS,
   STATE_HASH_PARTS,
   type StateHashPart,
@@ -63,6 +65,14 @@ const HEARTBEAT_MS = 5000;
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+/** Chat: lines kept per room for late joiners, and the per-client rate limit. */
+const CHAT_HISTORY = 50;
+const CHAT_WINDOW_MS = 5000;
+const CHAT_MAX_PER_WINDOW = 5;
+/** Ping reports: ignore absurd values; rebroadcast the lobby only on a noticeable change. */
+const MAX_REPORTED_PING_MS = 10_000;
+const PING_REBROADCAST_DELTA_MS = 5;
+
 const DEFAULT_SETTINGS: RoomSettings = { uniqueCountries: true, maxPlayers: 4, mapId: DEFAULT_MAP_ID };
 
 interface Client {
@@ -71,6 +81,8 @@ interface Client {
   room: Room | null;
   /** Pong received since the last heartbeat ping. */
   alive: boolean;
+  /** Times (ms) of recent chat lines, for rate limiting. */
+  chatTimes: number[];
 }
 
 interface Room {
@@ -86,6 +98,9 @@ interface Room {
   firstDesyncTick: Tick | null;
   desyncCount: number;
   waitingTimer: NodeJS.Timeout | null;
+  /** Recent chat (sent to players who join later). */
+  chat: ChatMessage[];
+  nextChatId: number;
 }
 
 const rooms = new Map<string, Room>();
@@ -152,9 +167,28 @@ function addPlayer(room: Room, client: Client, name: string) {
     ready: false,
     isHost: room.lobby.hostId === client.id,
     connected: true,
+    pingMs: null,
   });
   room.sockets.set(client.id, client.ws);
   client.room = room;
+}
+
+function sanitizeChat(text: unknown): string {
+  if (typeof text !== 'string') return '';
+  // Drop control characters (incl. newlines); collapse whitespace.
+  return text
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, CHAT_MAX_LENGTH);
+}
+
+/** Append to the room's chat history and broadcast. fromId null = system notice. */
+function postChat(room: Room, fromId: PlayerId | null, text: string, name = '') {
+  const msg: ChatMessage = { type: 'CHAT_MESSAGE', id: room.nextChatId++, fromId, name, text, serverTime: Date.now() };
+  room.chat.push(msg);
+  if (room.chat.length > CHAT_HISTORY) room.chat.splice(0, room.chat.length - CHAT_HISTORY);
+  broadcast(room, msg);
 }
 
 function destroyRoom(room: Room) {
@@ -165,6 +199,7 @@ function destroyRoom(room: Room) {
 function leaveRoom(client: Client) {
   const room = client.room;
   if (!room) return;
+  const leaverName = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
   client.room = null;
   room.sockets.delete(client.id);
 
@@ -186,6 +221,8 @@ function leaveRoom(client: Client) {
 
   if (room.sockets.size === 0) return destroyRoom(room);
   broadcastLobby(room);
+  const leaver = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? leaverName;
+  postChat(room, null, `${leaver} left`);
 
   if (room.lobby.phase === 'waiting') maybeStartMatch(room);
   else if (room.lobby.phase === 'in_game') {
@@ -323,8 +360,18 @@ function handle(client: Client, msg: ClientMessage) {
   const { ws } = client;
 
   switch (msg.type) {
-    case 'PING':
-      return send(ws, { type: 'PONG', clientTime: msg.clientTime, serverTime: Date.now() });
+    case 'PING': {
+      send(ws, { type: 'PONG', clientTime: msg.clientTime, serverTime: Date.now() });
+      const rtt = Number(msg.rttMs);
+      const me = client.room?.lobby.players.find((p) => p.id === client.id);
+      if (!me || !Number.isFinite(rtt) || rtt < 0 || rtt > MAX_REPORTED_PING_MS) return;
+      const ms = Math.round(rtt);
+      const changed = me.pingMs === null || Math.abs(me.pingMs - ms) >= PING_REBROADCAST_DELTA_MS;
+      me.pingMs = ms;
+      // Pings only matter in the lobby; avoid LOBBY_STATE traffic during a match.
+      if (changed && client.room!.lobby.phase === 'waiting') broadcastLobby(client.room!);
+      return;
+    }
 
     case 'CREATE_ROOM': {
       if (msg.protocolVersion !== PROTOCOL_VERSION)
@@ -347,6 +394,8 @@ function handle(client: Client, msg: ClientMessage) {
         firstDesyncTick: null,
         desyncCount: 0,
         waitingTimer: null,
+        chat: [],
+        nextChatId: 1,
       };
       rooms.set(matchId, room);
       addPlayer(room, client, sanitizeName(msg.name));
@@ -364,7 +413,10 @@ function handle(client: Client, msg: ClientMessage) {
       if (room.lobby.players.length >= room.lobby.settings.maxPlayers) return fail(ws, 'ROOM_FULL', 'Room is full');
       if (client.room) leaveRoom(client);
       addPlayer(room, client, sanitizeName(msg.name));
-      return broadcastLobby(room);
+      broadcastLobby(room);
+      // History first (to the joiner only), then announce them to everyone.
+      for (const c of room.chat) send(ws, c);
+      return postChat(room, null, `${sanitizeName(msg.name)} joined`);
     }
 
     case 'LEAVE_ROOM':
@@ -376,6 +428,16 @@ function handle(client: Client, msg: ClientMessage) {
   const me = room.lobby.players.find((p) => p.id === client.id)!;
 
   switch (msg.type) {
+    case 'CHAT': {
+      const text = sanitizeChat(msg.text);
+      if (!text) return;
+      const now = Date.now();
+      client.chatTimes = client.chatTimes.filter((t) => now - t < CHAT_WINDOW_MS);
+      if (client.chatTimes.length >= CHAT_MAX_PER_WINDOW) return fail(ws, 'RATE_LIMITED', 'Slow down: too many chat messages');
+      client.chatTimes.push(now);
+      return postChat(room, me.id, text, me.name);
+    }
+
     case 'UPDATE_SETTINGS': {
       if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can change settings');
       if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
@@ -490,7 +552,7 @@ wss.on('error', (err) => {
 });
 
 wss.on('connection', (ws) => {
-  const client: Client = { id: randomUUID(), ws, room: null, alive: true };
+  const client: Client = { id: randomUUID(), ws, room: null, alive: true, chatTimes: [] };
   clients.add(client);
   send(ws, { type: 'WELCOME', playerId: client.id });
 
