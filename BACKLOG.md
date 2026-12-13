@@ -4,7 +4,7 @@
 
 - [x] Add drag-box multi-unit selection with green bounding boxes and health bars on the HTML5 Canvas.
 - [x] Add control groups (Ctrl+1 to Ctrl+9 to assign, 1-9 to select, double-tap to center camera).
-- [ ] Implement Fog of War (unexplored black shroud + explored gray mist) based on unit sight radius.
+- [x] Implement Fog of War (unexplored black shroud + explored gray mist) based on unit sight radius.
 - [ ] Add minimap click-to-pan and unit dots colored by player faction on the right-hand sidebar.
 - [ ] Implement rally points for Barracks and War Factories when right-clicking the ground while selected.
 - [ ] Add building placement preview ghost (green = valid tile, red = blocked/occupied) with proximity rules near Construction Yard.

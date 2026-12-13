@@ -14,7 +14,7 @@ import {
   type SimState,
 } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import { TERRAIN_COLORS, hpColor, initials, shade } from './colors';
+import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { facingScreenAngle, gridToScreen, gridTransform, screenToGrid, type Camera, type Point } from './iso';
 
@@ -185,36 +185,35 @@ function drawTerrainAndFog(inp: RenderInput, r: { x0: number; y0: number; x1: nu
   ctx.fillStyle = 'rgba(255,244,190,0.55)';
   ctx.fill();
 
-  // Fog: explored-but-not-visible dimmed, unexplored black.
-  ctx.beginPath();
-  let anyDim = false;
-  for (let y = r.y0; y <= r.y1; y++) {
-    for (let x = r.x0; x <= r.x1; x++) {
-      if (vis[y * st.width + x] === Visibility.Explored) {
-        ctx.rect(x, y, 1, 1);
-        anyDim = true;
+  // Fog of war (draw order matters: mist, soft edges, then the opaque shroud on top).
+  const W = st.width;
+  const H = st.height;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : vis[y * W + x]);
+  const touches = (x: number, y: number, v: number) =>
+    at(x + 1, y) === v || at(x - 1, y) === v || at(x, y + 1) === v || at(x, y - 1) === v;
+  const fillTiles = (pred: (x: number, y: number, v: number) => boolean, style: string, pad = 0) => {
+    ctx.beginPath();
+    let any = false;
+    for (let y = r.y0; y <= r.y1; y++) {
+      for (let x = r.x0; x <= r.x1; x++) {
+        if (!pred(x, y, vis[y * W + x])) continue;
+        ctx.rect(x - pad, y - pad, 1 + 2 * pad, 1 + 2 * pad);
+        any = true;
       }
     }
-  }
-  if (anyDim) {
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fill();
-  }
-  ctx.beginPath();
-  let anyBlack = false;
-  for (let y = r.y0; y <= r.y1; y++) {
-    for (let x = r.x0; x <= r.x1; x++) {
-      if (vis[y * st.width + x] === Visibility.Unexplored) {
-        // Slightly oversized so unexplored edges have no hairline gaps.
-        ctx.rect(x - 0.02, y - 0.02, 1.04, 1.04);
-        anyBlack = true;
-      }
+    if (any) {
+      ctx.fillStyle = style;
+      ctx.fill();
     }
-  }
-  if (anyBlack) {
-    ctx.fillStyle = '#000';
-    ctx.fill();
-  }
+  };
+  // Gray mist: explored but not currently in any own unit's/structure's sight radius.
+  fillTiles((_x, _y, v) => v === Visibility.Explored, FOG_COLORS.mist);
+  // Soft vision edge: visible tiles next to mist get a light wash.
+  fillTiles((x, y, v) => v === Visibility.Visible && touches(x, y, Visibility.Explored), FOG_COLORS.mistEdge);
+  // Soft shroud edge: anything seen that borders never-seen ground is darkened.
+  fillTiles((x, y, v) => v !== Visibility.Unexplored && touches(x, y, Visibility.Unexplored), FOG_COLORS.shroudEdge);
+  // Black shroud. Slightly oversized so unexplored edges have no hairline gaps.
+  fillTiles((_x, _y, v) => v === Visibility.Unexplored, FOG_COLORS.shroud, 0.02);
   ctx.restore();
 }
 
@@ -753,7 +752,7 @@ export function renderMinimap(
       if (vis[y * st.width + x] === Visibility.Explored) ctx.rect(x, y, 1, 1);
     }
   }
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillStyle = FOG_COLORS.mist;
   ctx.fill();
 
   for (const e of st.entities) {
