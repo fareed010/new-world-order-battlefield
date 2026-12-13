@@ -16,7 +16,8 @@ import {
 import type { EntityId, PlayerId } from '@/shared/types';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
-import { facingScreenAngle, gridToScreen, gridTransform, screenToGrid, type Camera, type Point } from './iso';
+import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
+import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 
 export interface PlacementGhost {
   x: number;
@@ -102,6 +103,12 @@ interface DrawItem {
 }
 
 const drawList: DrawItem[] = [];
+/** Culling area of the frame being drawn (set at the top of renderFrame). */
+let frameView: ViewArea | null = null;
+/** How far sprites may rise above their footprint (world px at zoom 1): roofs, aircraft, bars. */
+const STRUCTURE_UP_PX = 90;
+const UNIT_UP_PX = 40;
+const AIR_UP_PX = AIR_OFFSET + 40;
 const liveStructureIds = new Set<EntityId>();
 const airList: DrawItem[] = [];
 
@@ -109,32 +116,6 @@ function tileHash(x: number, y: number): number {
   let h = (x * 374761393 + y * 668265263) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return (h ^ (h >>> 16)) >>> 0;
-}
-
-/** Visible tile range (grid bounding box of the viewport), clamped to the map. */
-function visibleRange(cam: Camera, st: SimState): { x0: number; y0: number; x1: number; y1: number } {
-  const corners = [
-    screenToGrid(cam, 0, 0),
-    screenToGrid(cam, cam.viewW, 0),
-    screenToGrid(cam, 0, cam.viewH),
-    screenToGrid(cam, cam.viewW, cam.viewH),
-  ];
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const c of corners) {
-    minX = Math.min(minX, c.x);
-    minY = Math.min(minY, c.y);
-    maxX = Math.max(maxX, c.x);
-    maxY = Math.max(maxY, c.y);
-  }
-  return {
-    x0: Math.max(0, Math.floor(minX) - 1),
-    y0: Math.max(0, Math.floor(minY) - 1),
-    x1: Math.min(st.width - 1, Math.ceil(maxX) + 1),
-    y1: Math.min(st.height - 1, Math.ceil(maxY) + 2),
-  };
 }
 
 function terrainBucket(st: SimState, i: number, x: number, y: number): number {
@@ -180,21 +161,21 @@ const BUCKET_COLORS: readonly string[] = [
  * Terrain + fog in grid space: with gridTransform, fillRect(x, y, 1, 1) is tile (x, y)'s diamond.
  * Tiles of one color share one path so there are no seams inside a region.
  */
-function drawTerrainAndFog(inp: RenderInput, r: { x0: number; y0: number; x1: number; y1: number }): void {
+function drawTerrainAndFog(inp: RenderInput, r: ViewArea): void {
   const { ctx, sim, vis } = inp;
   const st = sim.state;
   ctx.save();
   ctx.setTransform(...gridTransform(inp.cam, inp.dpr));
   // Base fill under everything hides anti-aliasing seams between buckets.
   ctx.fillStyle = TERRAIN_COLORS.grass[0];
-  ctx.fillRect(0, 0, st.width, st.height);
+  if (r.x1 >= r.x0) ctx.fillRect(r.x0, r.y0, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1);
 
   for (let b = 0; b < BUCKET_COLORS.length; b++) {
     if (b === 0) continue; // base already grass[0]
     ctx.beginPath();
     let any = false;
     for (let y = r.y0; y <= r.y1; y++) {
-      for (let x = r.x0; x <= r.x1; x++) {
+      for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
         const i = y * st.width + x;
         if (vis[i] === Visibility.Unexplored) continue;
         if (terrainBucket(st, i, x, y) !== b) continue;
@@ -211,7 +192,7 @@ function drawTerrainAndFog(inp: RenderInput, r: { x0: number; y0: number; x1: nu
   // Ore glints (small inner diamonds) on visible ore.
   ctx.beginPath();
   for (let y = r.y0; y <= r.y1; y++) {
-    for (let x = r.x0; x <= r.x1; x++) {
+    for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
       const i = y * st.width + x;
       if (st.tiles[i] !== Terrain.Ore || vis[i] === Visibility.Unexplored) continue;
       const h = tileHash(x, y);
@@ -235,7 +216,7 @@ function drawTerrainAndFog(inp: RenderInput, r: { x0: number; y0: number; x1: nu
     ctx.beginPath();
     let any = false;
     for (let y = r.y0; y <= r.y1; y++) {
-      for (let x = r.x0; x <= r.x1; x++) {
+      for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
         if (!pred(x, y, vis[y * W + x])) continue;
         ctx.rect(x - pad, y - pad, 1 + 2 * pad, 1 + 2 * pad);
         any = true;
@@ -262,7 +243,7 @@ function drawTerrainAndFog(inp: RenderInput, r: { x0: number; y0: number; x1: nu
  * player's tiles and a solid border line on every edge where ownership changes. Fog drawn later
  * hides what the local player has not explored.
  */
-function drawTerritory(inp: RenderInput, r: { x0: number; y0: number; x1: number; y1: number }): void {
+function drawTerritory(inp: RenderInput, r: ViewArea): void {
   const { ctx, sim, vis } = inp;
   const st = sim.state;
   const W = st.width;
@@ -275,7 +256,7 @@ function drawTerritory(inp: RenderInput, r: { x0: number; y0: number; x1: number
     const edges = new Path2D();
     let any = false;
     for (let y = r.y0; y <= r.y1; y++) {
-      for (let x = r.x0; x <= r.x1; x++) {
+      for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
         if (owners[y * W + x] !== k || vis[y * W + x] === Visibility.Unexplored) continue;
         any = true;
         fill.rect(x, y, 1, 1);
@@ -427,6 +408,7 @@ function drawPowerCircle(inp: RenderInput, x: number, y: number, radiusTiles: nu
   const c = gridToScreen(cam, x + 0.5, y + 0.5);
   const rx = radiusTiles * 32 * Math.SQRT2 * cam.zoom;
   const ry = radiusTiles * 16 * Math.SQRT2 * cam.zoom;
+  if (frameView && !screenBoxInView(frameView, c.x - rx, c.y - ry, c.x + rx, c.y + ry, 2)) return;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.beginPath();
@@ -786,10 +768,14 @@ function drawShots(inp: RenderInput): void {
       b = gridToScreen(cam, tp.x / SUBTILES_PER_TILE, tp.y / SUBTILES_PER_TILE);
       if (t.layer === 'air') b.y -= AIR_OFFSET * cam.zoom;
     }
+    let a: Point | null = null;
     if (vs) {
       const p = lerpPosition(e, inp.alpha);
-      const a = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
+      a = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
       if (e.layer === 'air') a.y -= AIR_OFFSET * cam.zoom;
+    }
+    if (frameView && !screenBoxInView(frameView, a?.x ?? b.x, a?.y ?? b.y, b.x, b.y, 12 * cam.zoom)) continue;
+    if (a) {
       ctx.strokeStyle = 'rgba(255,226,138,0.85)';
       ctx.lineWidth = 1.5 * cam.zoom;
       ctx.beginPath();
@@ -827,23 +813,35 @@ function drawOrderLines(inp: RenderInput): void {
           t.kind === 'structure'
             ? gridToScreen(cam, t.x / SUBTILES_PER_TILE + t.tileW / 2, t.y / SUBTILES_PER_TILE + t.tileH / 2)
             : gridToScreen(cam, t.x / SUBTILES_PER_TILE, t.y / SUBTILES_PER_TILE);
-        ctx.strokeStyle = 'rgba(248,113,113,0.7)';
-        ctx.beginPath();
-        ctx.moveTo(prev.x, prev.y);
-        ctx.lineTo(tc.x, tc.y);
-        ctx.stroke();
+        if (!frameView || screenBoxInView(frameView, prev.x, prev.y, tc.x, tc.y, 4)) {
+          ctx.strokeStyle = 'rgba(248,113,113,0.7)';
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(tc.x, tc.y);
+          ctx.stroke();
+        }
       }
       continue;
     }
     if (e.order !== 'move' || !e.moveTarget) continue;
+    const pts = [e.moveTarget, ...e.waypoints].map((w) => gridToScreen(cam, w.x + 0.5, w.y + 0.5));
+    let minX = prev.x;
+    let maxX = prev.x;
+    let minY = prev.y;
+    let maxY = prev.y;
+    for (const q of pts) {
+      minX = Math.min(minX, q.x);
+      maxX = Math.max(maxX, q.x);
+      minY = Math.min(minY, q.y);
+      maxY = Math.max(maxY, q.y);
+    }
+    if (frameView && !screenBoxInView(frameView, minX, minY, maxX, maxY, 4)) continue;
     ctx.strokeStyle = 'rgba(134,239,172,0.55)';
     ctx.beginPath();
     ctx.moveTo(prev.x, prev.y);
-    const pts = [e.moveTarget, ...e.waypoints];
-    for (const w of pts) {
-      const s = gridToScreen(cam, w.x + 0.5, w.y + 0.5);
-      ctx.lineTo(s.x, s.y);
-      prev = s;
+    for (const q of pts) {
+      ctx.lineTo(q.x, q.y);
+      prev = q;
     }
     ctx.stroke();
   }
@@ -856,7 +854,7 @@ const GHOST_OK_STROKE = 'rgba(74,222,128,0.95)';
 const GHOST_BAD_STROKE = 'rgba(248,113,113,0.95)';
 
 /** Placement ghost: build-zone overlay, per-tile green/red footprint, outline and reason. */
-function drawPlacement(inp: RenderInput, g: PlacementGhost, r: { x0: number; y0: number; x1: number; y1: number }): void {
+function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   const { ctx, cam, sim, vis } = inp;
   const W = sim.state.width;
   const H = sim.state.height;
@@ -867,7 +865,7 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: { x0: number; y0:
   const inZone = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && g.zone[y * W + x] === 1;
   ctx.beginPath();
   for (let y = r.y0; y <= r.y1; y++) {
-    for (let x = r.x0; x <= r.x1; x++) {
+    for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
       if (inZone(x, y) && vis[y * W + x] !== Visibility.Unexplored) ctx.rect(x, y, 1, 1);
     }
   }
@@ -875,7 +873,7 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: { x0: number; y0:
   ctx.fill();
   ctx.beginPath();
   for (let y = r.y0; y <= r.y1; y++) {
-    for (let x = r.x0; x <= r.x1; x++) {
+    for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
       if (!inZone(x, y)) continue;
       if (!inZone(x, y - 1)) { ctx.moveTo(x, y); ctx.lineTo(x + 1, y); }
       if (!inZone(x, y + 1)) { ctx.moveTo(x, y + 1); ctx.lineTo(x + 1, y + 1); }
@@ -935,6 +933,7 @@ function drawRallyPoints(inp: RenderInput): void {
     if (!e || e.kind !== 'structure' || e.ownerId !== inp.localPlayerId || !e.rallyPoint) continue;
     const from = gridToScreen(cam, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
     const to = gridToScreen(cam, e.rallyPoint.x + 0.5, e.rallyPoint.y + 0.5);
+    if (frameView && !screenBoxInView(frameView, from.x, from.y, to.x, to.y, 20 * z)) continue;
     ctx.save();
     ctx.strokeStyle = 'rgba(250,204,21,0.75)';
     ctx.lineWidth = Math.max(1, 1.5 * z);
@@ -977,6 +976,7 @@ function drawMarkers(inp: RenderInput): void {
     if (age >= 1) continue;
     const c = gridToScreen(cam, m.tx + 0.5, m.ty + 0.5);
     const s = (1 - age) * cam.zoom;
+    if (frameView && !screenBoxInView(frameView, c.x, c.y, c.x, c.y, 30 * s)) continue;
     ctx.save();
     ctx.globalAlpha = 1 - age;
     ctx.strokeStyle = m.color;
@@ -1000,18 +1000,19 @@ export function renderFrame(inp: RenderInput): void {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, cam.viewW, cam.viewH);
 
-  const range = visibleRange(cam, st);
+  const range = computeViewArea(cam, st.width, st.height, 1);
+  frameView = range;
   drawTerrainAndFog(inp, range);
 
   // Collect visible entities in depth order (painter's algorithm on x + y).
   drawList.length = 0;
   airList.length = 0;
-  const margin = 2;
   const inView = (e: Readonly<Entity>) => {
     const tx = e.x / SUBTILES_PER_TILE;
     const ty = e.y / SUBTILES_PER_TILE;
-    if (tx + e.tileW < range.x0 - margin || ty + e.tileH < range.y0 - margin) return false;
-    return !(tx > range.x1 + margin || ty > range.y1 + margin);
+    // Structures are anchored at their top-left corner, units at their centre.
+    if (e.kind === 'structure') return gridBoxInView(range, tx, ty, e.tileW, e.tileH, STRUCTURE_UP_PX);
+    return gridBoxInView(range, tx - 0.5, ty - 0.5, 1, 1, e.layer === 'air' ? AIR_UP_PX : UNIT_UP_PX);
   };
   liveStructureIds.clear();
   for (const e of st.entities) {

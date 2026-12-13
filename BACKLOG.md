@@ -32,4 +32,4 @@
 - [x] Add a single-player Skirmish AI bot (`AIController.ts`) that issues standard `MOVE`/`BUILD` commands through the exact same command queue.
 - [x] Add lobby chat, ping latency indicator (ms), and map preview thumbnail in `/lobby`.
 - [x] Add post-match victory/defeat stats screen (units built, units lost, resources harvested, territory controlled).
-- [ ] Optimize Canvas rendering using viewport culling (only draw tiles, units, and projectiles visible inside the camera bounds).
+- [x] Optimize Canvas rendering using viewport culling (only draw tiles, units, and projectiles visible inside the camera bounds).
