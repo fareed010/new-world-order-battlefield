@@ -80,16 +80,28 @@ export interface StartingUnit {
   count: number;
 }
 
-export interface CountryDefinition {
+/**
+ * One named passive bonus. Its effect is pure data: economy changes, unit stat modifiers and
+ * base-unit stat overrides. A country has exactly two (see CountryDefinition.passives).
+ */
+export interface CountryPassive {
+  name: string;
+  /** One-line flavour text for the lobby card. */
+  description: string;
+  /** startingCredits replaces the default; *Pct fields multiply (100 = unchanged). */
+  economy?: Partial<EconomyModifiers>;
+  unitModifiers?: readonly UnitStatModifier[];
+  unitOverrides?: Readonly<Record<UnitTypeId, UnitOverride>>;
+}
+
+/** Authoring shape: two passives, one exclusive unit, one superweapon / support power. */
+export interface CountrySpec {
   id: CountryId;
   name: string;
   tagline: string;
   /** Hex color used in lobby UI (team colors are separate). */
   color: string;
-  passiveName: string;
-  economy: EconomyModifiers;
-  unitModifiers: readonly UnitStatModifier[];
-  unitOverrides: Readonly<Record<UnitTypeId, UnitOverride>>;
+  passives: readonly [CountryPassive, CountryPassive];
   /**
    * Country-only units. If `replaces` is set, the base unit is removed from
    * this country's tech tree and the exclusive unit takes its slot.
@@ -97,6 +109,15 @@ export interface CountryDefinition {
   exclusiveUnits: readonly (UnitDefinition & { replaces?: UnitTypeId })[];
   superweapon: SuperweaponDefinition;
   startingUnits: readonly StartingUnit[];
+}
+
+/** CountrySpec plus the merged effect of both passives (what getCountryTechTree consumes). */
+export interface CountryDefinition extends CountrySpec {
+  /** Both passive names, e.g. "Air Dominance · Rapid Construction". */
+  passiveName: string;
+  economy: EconomyModifiers;
+  unitModifiers: readonly UnitStatModifier[];
+  unitOverrides: Readonly<Record<UnitTypeId, UnitOverride>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,7 +134,39 @@ const DEFAULT_ECONOMY: EconomyModifiers = {
 
 const SUPERWEAPON_CHARGE_TICKS = 20 * 60 * 6; // 6 minutes at 20 Hz
 
-const country = (c: CountryDefinition): CountryDefinition => c;
+const PCT_KEYS = ['harvestYieldPct', 'structureCostPct', 'structureBuildTimePct', 'powerOutputPct'] as const;
+
+/** Merge both passives into the flat modifier fields (integer math only). */
+function country(spec: CountrySpec): CountryDefinition {
+  const economy: EconomyModifiers = { ...DEFAULT_ECONOMY };
+  const unitModifiers: UnitStatModifier[] = [];
+  const unitOverrides: Record<UnitTypeId, UnitOverride> = {};
+  for (const p of spec.passives) {
+    if (p.economy?.startingCredits !== undefined) economy.startingCredits = p.economy.startingCredits;
+    for (const k of PCT_KEYS) {
+      const v = p.economy?.[k];
+      if (v !== undefined) economy[k] = applyPct(economy[k], v);
+    }
+    if (p.unitModifiers) unitModifiers.push(...p.unitModifiers);
+    for (const [id, o] of Object.entries(p.unitOverrides ?? {})) {
+      const prev = unitOverrides[id];
+      unitOverrides[id] = prev
+        ? {
+            ...prev,
+            ...o,
+            weapon: o.weapon === null || prev.weapon === null ? (o.weapon ?? prev.weapon) : { ...prev.weapon, ...o.weapon },
+          }
+        : o;
+    }
+  }
+  return {
+    ...spec,
+    passiveName: spec.passives.map((p) => p.name).join(' · '),
+    economy,
+    unitModifiers,
+    unitOverrides,
+  };
+}
 
 export const COUNTRIES = {
   usa: country({
@@ -121,13 +174,21 @@ export const COUNTRIES = {
     name: 'United States',
     tagline: 'Rule the skies, strike from orbit.',
     color: '#3b82f6',
-    passiveName: 'Air Dominance',
-    economy: { ...DEFAULT_ECONOMY, structureBuildTimePct: 90 },
-    unitModifiers: [
-      { label: 'Aircraft cost -10%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 90 },
-      { label: 'Aircraft damage +15%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 115 },
+    passives: [
+      {
+        name: 'Air Dominance',
+        description: 'Cheaper, deadlier aircraft.',
+        unitModifiers: [
+          { label: 'Aircraft cost -10%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 90 },
+          { label: 'Aircraft damage +15%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 115 },
+        ],
+      },
+      {
+        name: 'Rapid Construction',
+        description: 'Prefab bases go up fast.',
+        economy: { structureBuildTimePct: 90 },
+      },
     ],
-    unitOverrides: {},
     exclusiveUnits: [
       {
         id: 'talon_vtol',
@@ -168,16 +229,24 @@ export const COUNTRIES = {
     name: 'Germany',
     tagline: 'Engineered armor that refuses to fall.',
     color: '#a3a3a3',
-    passiveName: 'Precision Engineering',
-    economy: { ...DEFAULT_ECONOMY },
-    unitModifiers: [
-      { label: 'Vehicle HP +15%', scope: { categories: ['vehicle'] }, stat: 'hp', pct: 115 },
-      { label: 'Vehicle armor +10', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 10 },
-      { label: 'Vehicles build 10% slower', scope: { categories: ['vehicle'] }, stat: 'buildTimeTicks', pct: 110 },
+    passives: [
+      {
+        name: 'Precision Engineering',
+        description: 'Tougher, better-armored vehicles that take longer to build.',
+        unitModifiers: [
+          { label: 'Vehicle HP +15%', scope: { categories: ['vehicle'] }, stat: 'hp', pct: 115 },
+          { label: 'Vehicle armor +10', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 10 },
+          { label: 'Vehicles build 10% slower', scope: { categories: ['vehicle'] }, stat: 'buildTimeTicks', pct: 110 },
+        ],
+      },
+      {
+        name: 'Long Guns',
+        description: 'Artillery out-ranges everything on the field.',
+        unitOverrides: {
+          artillery: { weapon: { rangeTiles: 12 } },
+        },
+      },
     ],
-    unitOverrides: {
-      artillery: { weapon: { rangeTiles: 12 } },
-    },
     exclusiveUnits: [
       {
         id: 'bastion_tank',
@@ -220,15 +289,24 @@ export const COUNTRIES = {
     name: 'China',
     tagline: 'Overwhelm the enemy with numbers.',
     color: '#ef4444',
-    passiveName: 'Mass Mobilization',
-    economy: { ...DEFAULT_ECONOMY, structureCostPct: 95 },
-    unitModifiers: [
-      { label: 'Infantry cost -15%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 85 },
-      { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
+    passives: [
+      {
+        name: 'Mass Mobilization',
+        description: 'Infantry is cheap and trains fast.',
+        unitModifiers: [
+          { label: 'Infantry cost -15%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 85 },
+          { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
+        ],
+      },
+      {
+        name: 'Hardened Conscripts',
+        description: 'Riflemen shrug off more fire; state industry trims building costs.',
+        economy: { structureCostPct: 95 },
+        unitOverrides: {
+          rifleman: { hp: 140 },
+        },
+      },
     ],
-    unitOverrides: {
-      rifleman: { hp: 140 },
-    },
     exclusiveUnits: [
       {
         id: 'jade_guard',
@@ -271,13 +349,21 @@ export const COUNTRIES = {
     name: 'Australia',
     tagline: 'Rich land, fast raiders.',
     color: '#f59e0b',
-    passiveName: 'Resource Boom',
-    economy: { ...DEFAULT_ECONOMY, startingCredits: 12000, harvestYieldPct: 125 },
-    unitModifiers: [
-      { label: 'Harvester HP +25%', scope: { unitIds: ['harvester'] }, stat: 'hp', pct: 125 },
-      { label: 'Harvester speed +15%', scope: { unitIds: ['harvester'] }, stat: 'speed', pct: 115 },
+    passives: [
+      {
+        name: 'Resource Boom',
+        description: 'More money up front and from every load of ore.',
+        economy: { startingCredits: 12000, harvestYieldPct: 125 },
+      },
+      {
+        name: 'Outback Haulers',
+        description: 'Harvesters are sturdier and quicker.',
+        unitModifiers: [
+          { label: 'Harvester HP +25%', scope: { unitIds: ['harvester'] }, stat: 'hp', pct: 125 },
+          { label: 'Harvester speed +15%', scope: { unitIds: ['harvester'] }, stat: 'speed', pct: 115 },
+        ],
+      },
     ],
-    unitOverrides: {},
     exclusiveUnits: [
       {
         id: 'dingo_raider',
@@ -314,6 +400,234 @@ export const COUNTRIES = {
       { unitTypeId: 'dingo_raider', count: 1 },
     ],
   }),
+
+  united_kingdom: country({
+    id: 'united_kingdom',
+    name: 'United Kingdom',
+    tagline: 'Rule the waves, see everything first.',
+    color: '#6366f1',
+    passives: [
+      {
+        name: 'Naval Tradition',
+        description: 'Stronger warships out of the yard sooner.',
+        unitModifiers: [
+          { label: 'Naval HP +20%', scope: { categories: ['naval'] }, stat: 'hp', pct: 120 },
+          { label: 'Naval units build 15% faster', scope: { categories: ['naval'] }, stat: 'buildTimeTicks', pct: 85 },
+        ],
+      },
+      {
+        name: 'Intelligence Network',
+        description: 'Every unit spots a little further.',
+        unitModifiers: [{ label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 }],
+      },
+    ],
+    exclusiveUnits: [
+      {
+        id: 'highland_ranger',
+        name: 'Highland Ranger',
+        description: 'Long-range marksman infantry. Picks off targets from beyond their sight.',
+        category: 'infantry',
+        producedBy: 'barracks',
+        prerequisites: ['barracks', 'radar'],
+        cost: 800,
+        buildTimeTicks: 240,
+        hp: 150,
+        armor: 5,
+        armorClass: 'none',
+        speed: 14,
+        sightTiles: 9,
+        weapon: { damage: 70, rangeTiles: 8, cooldownTicks: 45, targets: ['ground'], splashTiles: 0 },
+      },
+    ],
+    superweapon: {
+      id: 'tempest_salvo',
+      kind: 'strike',
+      name: 'Tempest Salvo',
+      description: 'A ripple of cruise missiles levels a wide target zone.',
+      chargeTicks: SUPERWEAPON_CHARGE_TICKS,
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 3,
+      damage: 900,
+    },
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 3 },
+      { unitTypeId: 'engineer', count: 1 },
+    ],
+  }),
+
+  japan: country({
+    id: 'japan',
+    name: 'Japan',
+    tagline: 'Advanced robotics, disciplined defence.',
+    color: '#ec4899',
+    passives: [
+      {
+        name: 'Precision Robotics',
+        description: 'Faster vehicles at a small premium.',
+        unitModifiers: [
+          { label: 'Vehicle speed +15%', scope: { categories: ['vehicle'] }, stat: 'speed', pct: 115 },
+          { label: 'Vehicle cost +5%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 105 },
+        ],
+      },
+      {
+        name: 'Disciplined Defence',
+        description: 'Infantry hold the line; structures rise quickly.',
+        economy: { structureBuildTimePct: 95 },
+        unitModifiers: [{ label: 'Infantry armor +10', scope: { categories: ['infantry'] }, stat: 'armor', flat: 10 }],
+      },
+    ],
+    exclusiveUnits: [
+      {
+        id: 'raijin_walker',
+        name: 'Raijin Walker',
+        description: 'Agile bipedal mech with twin arc cannons that hit ground and air.',
+        category: 'vehicle',
+        producedBy: 'war_factory',
+        prerequisites: ['war_factory', 'radar'],
+        cost: 1200,
+        buildTimeTicks: 320,
+        hp: 520,
+        armor: 25,
+        armorClass: 'heavy',
+        speed: 30,
+        sightTiles: 7,
+        weapon: { damage: 45, rangeTiles: 6, cooldownTicks: 24, targets: ['ground', 'air'], splashTiles: 0 },
+      },
+    ],
+    superweapon: {
+      id: 'raijin_storm',
+      kind: 'damage_over_time',
+      name: 'Raijin Storm',
+      description: 'An induced lightning storm that arcs through everything below it.',
+      chargeTicks: SUPERWEAPON_CHARGE_TICKS,
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 3,
+      damagePerTick: 8,
+      durationTicks: 120,
+    },
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 2 },
+      { unitTypeId: 'light_tank', count: 1 },
+    ],
+  }),
+
+  brazil: country({
+    id: 'brazil',
+    name: 'Brazil',
+    tagline: 'Rivers, jungle and an economy that never sleeps.',
+    color: '#22c55e',
+    passives: [
+      {
+        name: 'Amazon Harvest',
+        description: 'A richer start and better ore returns.',
+        economy: { startingCredits: 11000, harvestYieldPct: 115 },
+      },
+      {
+        name: 'Riverine Forces',
+        description: 'Cheap, fast boats for river and coast.',
+        unitModifiers: [
+          { label: 'Naval cost -15%', scope: { categories: ['naval'] }, stat: 'cost', pct: 85 },
+          { label: 'Naval speed +20%', scope: { categories: ['naval'] }, stat: 'speed', pct: 120 },
+        ],
+      },
+    ],
+    exclusiveUnits: [
+      {
+        id: 'river_monitor',
+        name: 'River Monitor',
+        description: 'Replaces the Gunboat. Armored river gunship with a heavy turret.',
+        category: 'naval',
+        producedBy: 'naval_yard',
+        prerequisites: ['naval_yard'],
+        cost: 800,
+        buildTimeTicks: 280,
+        hp: 650,
+        armor: 30,
+        armorClass: 'heavy',
+        speed: 24,
+        sightTiles: 7,
+        weapon: { damage: 45, rangeTiles: 6, cooldownTicks: 26, targets: ['ground', 'air'], splashTiles: 0 },
+        movement: 'naval',
+        replaces: 'gunboat',
+      },
+    ],
+    superweapon: {
+      id: 'jungle_ambush',
+      kind: 'spawn',
+      name: 'Jungle Ambush',
+      description: 'Guerrilla fighters emerge from cover anywhere you can see.',
+      chargeTicks: SUPERWEAPON_CHARGE_TICKS,
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 2,
+      units: [
+        { unitTypeId: 'rifleman', count: 6 },
+        { unitTypeId: 'rocket_trooper', count: 3 },
+        { unitTypeId: 'engineer', count: 1 },
+      ],
+    },
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 3 },
+      { unitTypeId: 'recon_buggy', count: 1 },
+    ],
+  }),
+
+  russia: country({
+    id: 'russia',
+    name: 'Russia',
+    tagline: 'Heavy industry and endless winters.',
+    color: '#0ea5e9',
+    passives: [
+      {
+        name: 'Winter Hardened',
+        description: 'Everything on the ground takes more punishment.',
+        unitModifiers: [
+          { label: 'Infantry HP +10%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 110 },
+          { label: 'Vehicle armor +5', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 5 },
+        ],
+      },
+      {
+        name: 'Heavy Industry',
+        description: 'Cheap, power-rich bases that take longer to build.',
+        economy: { powerOutputPct: 125, structureCostPct: 90, structureBuildTimePct: 110 },
+      },
+    ],
+    exclusiveUnits: [
+      {
+        id: 'volna_battery',
+        name: 'Volna Rocket Battery',
+        description: 'Replaces Artillery. Saturation rocket launcher with wide splash.',
+        category: 'vehicle',
+        producedBy: 'war_factory',
+        prerequisites: ['war_factory', 'radar'],
+        cost: 1100,
+        buildTimeTicks: 340,
+        hp: 300,
+        armor: 10,
+        armorClass: 'light',
+        speed: 18,
+        sightTiles: 6,
+        weapon: { damage: 70, rangeTiles: 10, cooldownTicks: 90, targets: ['ground'], splashTiles: 2 },
+        replaces: 'artillery',
+      },
+    ],
+    superweapon: {
+      id: 'tsar_bombardment',
+      kind: 'strike',
+      name: 'Tsar Bombardment',
+      description: 'The heaviest strike on the field, at the cost of a long charge.',
+      chargeTicks: Math.floor((SUPERWEAPON_CHARGE_TICKS * 5) / 4),
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 4,
+      damage: 1300,
+    },
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 4 },
+    ],
+  }),
 } as const satisfies Record<string, CountryDefinition>;
 
 export type PlayableCountryId = keyof typeof COUNTRIES;
@@ -330,19 +644,24 @@ export function getCountry(countryId: CountryId): CountryDefinition {
   return COUNTRIES[countryId];
 }
 
-/** Player-facing list of every passive bonus (economy, unit modifiers, unit overrides), for lobby cards / tooltips. */
-export function describeCountryPassives(c: CountryDefinition): string[] {
+/** Effect lines for one passive (economy, unit modifiers, base-unit overrides), for lobby cards / tooltips. */
+export function describePassive(p: CountryPassive): string[] {
   const out: string[] = [];
-  const e = c.economy;
+  const e = p.economy ?? {};
   const pctText = (pct: number) => `${pct > 100 ? '+' : ''}${pct - 100}%`;
-  if (e.startingCredits !== DEFAULT_ECONOMY.startingCredits) out.push(`Starting credits ${e.startingCredits}`);
-  if (e.harvestYieldPct !== 100) out.push(`Ore yield ${pctText(e.harvestYieldPct)}`);
-  if (e.structureCostPct !== 100) out.push(`Structure cost ${pctText(e.structureCostPct)}`);
-  if (e.structureBuildTimePct !== 100) out.push(`Structure build time ${pctText(e.structureBuildTimePct)}`);
-  if (e.powerOutputPct !== 100) out.push(`Power output ${pctText(e.powerOutputPct)}`);
-  for (const m of c.unitModifiers) out.push(m.label);
-  out.push(...describeUnitOverrides(c));
+  if (e.startingCredits !== undefined) out.push(`Starting credits ${e.startingCredits}`);
+  if (e.harvestYieldPct !== undefined) out.push(`Ore yield ${pctText(e.harvestYieldPct)}`);
+  if (e.structureCostPct !== undefined) out.push(`Structure cost ${pctText(e.structureCostPct)}`);
+  if (e.structureBuildTimePct !== undefined) out.push(`Structure build time ${pctText(e.structureBuildTimePct)}`);
+  if (e.powerOutputPct !== undefined) out.push(`Power output ${pctText(e.powerOutputPct)}`);
+  for (const m of p.unitModifiers ?? []) out.push(m.label);
+  out.push(...describeUnitOverrides(p.unitOverrides ?? {}));
   return out;
+}
+
+/** Player-facing list of every passive bonus line across both passives. */
+export function describeCountryPassives(c: CountryDefinition): string[] {
+  return c.passives.flatMap(describePassive);
 }
 
 const STAT_LABELS: Record<string, string> = {
@@ -358,12 +677,12 @@ const STAT_LABELS: Record<string, string> = {
   splashTiles: 'splash',
 };
 
-/** Human-readable "Unit stat base -> new" lines for a country's unitOverrides (diffed against BASE_UNITS). */
-function describeUnitOverrides(c: CountryDefinition): string[] {
+/** Human-readable "Unit stat base -> new" lines for unit overrides (diffed against BASE_UNITS). */
+function describeUnitOverrides(overrides: Readonly<Record<UnitTypeId, UnitOverride>>): string[] {
   const out: string[] = [];
   const fmt = (v: unknown) => (Array.isArray(v) ? v.join('/') : String(v));
-  for (const id of Object.keys(c.unitOverrides).sort()) {
-    const o = c.unitOverrides[id];
+  for (const id of Object.keys(overrides).sort()) {
+    const o = overrides[id];
     const base = Object.prototype.hasOwnProperty.call(BASE_UNITS, id)
       ? (BASE_UNITS as Record<string, UnitDefinition>)[id]
       : undefined;

@@ -3,7 +3,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import {
   COUNTRY_IDS,
-  describeCountryPassives,
+  describePassive,
   getCountry,
   getCountryTechTree,
   type SuperweaponDefinition,
@@ -64,7 +64,6 @@ export default function CountryBrowser({
   const id = COUNTRY_IDS[index];
   const country = getCountry(id);
   const tree = getCountryTechTree(id);
-  const passives = describeCountryPassives(country);
   const exclusives = tree.unitIds.map((u) => tree.units[u]).filter((u) => u.exclusive);
   const takenByOthers = uniqueCountries && (pickedBy[id]?.length ?? 0) > 0;
   const isMine = lockedCountryId === id;
@@ -174,18 +173,21 @@ export default function CountryBrowser({
             </button>
           </div>
 
-          <div>
-            <h4 className="font-mono text-[10px] uppercase tracking-[0.25em] text-amber-300/80">
-              Passive · {country.passiveName}
-            </h4>
-            <ul className="mt-1 space-y-0.5 text-sm text-slate-300">
-              {passives.map((p) => (
-                <li key={p} className="before:mr-2 before:text-teal-400 before:content-['▸']">
-                  {p}
-                </li>
-              ))}
-            </ul>
-          </div>
+          {country.passives.map((passive, i) => (
+            <div key={passive.name}>
+              <h4 className="font-mono text-[10px] uppercase tracking-[0.25em] text-amber-300/80">
+                Passive {i + 1} · {passive.name}
+              </h4>
+              <p className="mt-0.5 text-xs italic text-slate-400">{passive.description}</p>
+              <ul className="mt-1 space-y-0.5 text-sm text-slate-300">
+                {describePassive(passive).map((line) => (
+                  <li key={line} className="before:mr-2 before:text-teal-400 before:content-['▸']">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
 
           <div>
             <h4 className="font-mono text-[10px] uppercase tracking-[0.25em] text-amber-300/80">

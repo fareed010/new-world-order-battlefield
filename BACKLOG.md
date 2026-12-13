@@ -21,7 +21,7 @@
 
 ## Phase 3: Country Factions & Asymmetric Balance
 
-- [ ] Expand `/src/config/countries.ts` to 8 playable countries, each with 2 unique passive bonuses, 1 unique unit, and 1 superweapon/support power.
+- [x] Expand `/src/config/countries.ts` to 8 playable countries, each with 2 unique passive bonuses, 1 unique unit, and 1 superweapon/support power.
 - [ ] Add Country Support Powers with cooldown timers on the left HUD (e.g., Recon Drone, Airstrike, Paratrooper Drop, Emergency Repair).
 - [ ] Add unit veterancy ranks (Rookie -> Veteran -> Elite) with chevron icons and stat boosts after getting kills.
 - [ ] Add unit voice lines / Web Audio API synthesized sound effects (unit acknowledged, construction complete, low power, unit under attack).
