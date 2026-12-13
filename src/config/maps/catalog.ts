@@ -1,0 +1,43 @@
+/**
+ * Selectable maps: lightweight metadata only (no tile data), safe to import from the lobby UI
+ * and the relay server. Full tile data lives in ./index.ts (loaded by the engine).
+ */
+
+/** Procedurally generated skirmish map (from the match seed). */
+export const RANDOM_MAP_ID = 'random';
+
+export const COUNTRY_MAP_IDS = ['aus', 'jpn', 'deu', 'usa', 'gbr', 'bra'] as const;
+export type CountryMapId = (typeof COUNTRY_MAP_IDS)[number];
+export type MapId = typeof RANDOM_MAP_ID | CountryMapId;
+
+export interface MapCatalogEntry {
+  id: MapId;
+  name: string;
+  /** Number of spawn points = maximum players. */
+  maxPlayers: number;
+  /** Grid size in tiles. */
+  size: number;
+  /** One-line flavour shown in the lobby. */
+  blurb: string;
+}
+
+export const MAP_CATALOG: readonly MapCatalogEntry[] = Object.freeze([
+  { id: RANDOM_MAP_ID, name: 'Random Skirmish', maxPlayers: 8, size: 64, blurb: 'Procedural 64×64 field, rocks and ponds, central ore.' },
+  { id: 'aus', name: 'Australia', maxPlayers: 4, size: 128, blurb: 'Vast outback, long coastlines, ore far apart.' },
+  { id: 'jpn', name: 'Japan', maxPlayers: 4, size: 128, blurb: 'Narrow island chain, tight fronts and beaches.' },
+  { id: 'deu', name: 'Germany', maxPlayers: 4, size: 128, blurb: 'Compact heartland split by river fords.' },
+  { id: 'usa', name: 'United States', maxPlayers: 4, size: 128, blurb: 'Contiguous states, wide east–west front.' },
+  { id: 'gbr', name: 'United Kingdom', maxPlayers: 4, size: 128, blurb: 'Great Britain north to south, coastal fights.' },
+  { id: 'bra', name: 'Brazil', maxPlayers: 4, size: 128, blurb: 'Huge interior, rivers and highland passes.' },
+]);
+
+export const DEFAULT_MAP_ID: MapId = RANDOM_MAP_ID;
+
+export function isMapId(v: unknown): v is MapId {
+  return typeof v === 'string' && MAP_CATALOG.some((m) => m.id === v);
+}
+
+/** Catalog entry for an id; unknown ids resolve to the random map. */
+export function getMapCatalogEntry(id: string): MapCatalogEntry {
+  return MAP_CATALOG.find((m) => m.id === id) ?? MAP_CATALOG[0];
+}

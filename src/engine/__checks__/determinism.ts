@@ -15,6 +15,8 @@ import { compareCommands, type GameCommand, type MatchConfig, type PlayerId, typ
 import { Simulation } from '../Simulation';
 import { MCV_UNIT_ID } from '../constants';
 import { SUBTILES_PER_TILE } from '@/config/units';
+import { COUNTRY_MAP_IDS } from '@/config/maps';
+import { Terrain } from '../types';
 
 const TICKS = 2000;
 
@@ -23,6 +25,7 @@ const config: MatchConfig = {
   matchSeed: 123456789,
   tickRateHz: 20,
   inputDelayTicks: 3,
+  mapId: 'random',
   players: [
     { id: 'p-alpha', name: 'Alpha', slot: 0, countryId: 'usa' },
     { id: 'p-bravo', name: 'Bravo', slot: 1, countryId: 'germany' },
@@ -214,4 +217,39 @@ for (let i = 1; i < st.entities.length; i++) assert(st.entities[i - 1].id < st.e
 const vis = a.getVisibility(p0id);
 assert(vis.some((v) => v === 2) && vis.some((v) => v === 0), 'fog of war looks wrong');
 console.log(`combat observed: ${fired}`);
+
+// Country maps: static terrain loads, spawns are on open ground, harvesters work, lockstep stays in sync.
+for (const mapId of COUNTRY_MAP_IDS) {
+  const cfg: MatchConfig = { ...config, mapId };
+  const m1 = new Simulation(cfg);
+  const m2 = new Simulation(JSON.parse(JSON.stringify(cfg)) as MatchConfig);
+  const ms = m1.state;
+  assert(ms.width === 128 && ms.height === 128, `${mapId}: expected 128x128, got ${ms.width}x${ms.height}`);
+  const spawns = new Set<string>();
+  for (const p of ms.players) {
+    spawns.add(`${p.spawn.x},${p.spawn.y}`);
+    assert(ms.tiles[p.spawn.y * ms.width + p.spawn.x] === Terrain.Grass, `${mapId}: ${p.name} spawn not on grass`);
+  }
+  assert(spawns.size === ms.players.length, `${mapId}: players share a spawn`);
+  assert(ms.tiles.some((t) => t === Terrain.Ore), `${mapId}: no ore`);
+  for (let t = 0; t < 1800; t++) {
+    // Each player builds a power plant, then a refinery once it stands (its free harvester mines local ore).
+    const cmds: GameCommand[] = [];
+    for (const p of ms.players) {
+      const mine = ms.entities.filter((e) => e.ownerId === p.id);
+      const plant = mine.find((e) => e.typeId === 'power_plant');
+      const want = !plant ? 'power_plant' : plant.complete && !mine.some((e) => e.typeId === 'refinery') ? 'refinery' : null;
+      if (!want || (want === 'power_plant' && t > 0)) continue;
+      const at = findSpot(m1, p.id, want, p.spawn);
+      assert(at, `${mapId}: no room for a ${want} near ${p.name}'s spawn`);
+      cmds.push(mk(t, { type: 'BUILD_STRUCTURE', playerId: p.id, structureTypeId: want, position: at }));
+    }
+    m1.step(cmds);
+    m2.step(JSON.parse(JSON.stringify(cmds)) as GameCommand[]);
+    assert(m1.checksum() === m2.checksum(), `${mapId}: desync at tick ${t}`);
+  }
+  const got = ms.players.reduce((n, p) => n + p.creditsHarvested, 0);
+  assert(got > 0, `${mapId}: harvesters never delivered ore`);
+  console.log(`map ${mapId}: 1800 ticks in sync, harvested ${got}`);
+}
 console.log('PASS: determinism check');

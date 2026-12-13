@@ -70,7 +70,8 @@ import {
   PATH_MAX_EXPANSIONS,
   UNLOAD_TICKS,
 } from './constants';
-import { generateMap } from './map';
+import { generateMap, loadMapDefinition } from './map';
+import { getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder } from './pathfinding';
 import { Mulberry32 } from './prng';
@@ -183,7 +184,11 @@ export class Simulation {
   constructor(config: MatchConfig) {
     this.config = config;
     this.prng = new Mulberry32(config.matchSeed >>> 0);
-    const map = generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
+    // Country maps are static data; anything else (incl. unknown ids) falls back to the seeded procedural map.
+    const map =
+      isMapId(config.mapId) && config.mapId !== RANDOM_MAP_ID
+        ? loadMapDefinition(getMapDefinition(config.mapId))
+        : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);
     this.bfsSeen = new Uint32Array(n);

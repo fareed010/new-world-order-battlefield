@@ -23,12 +23,18 @@ export const Terrain = {
   Rock: 1,
   Water: 2,
   Ore: 3,
+  /** Coastal sand: passable, not buildable. */
+  Beach: 4,
+  /** River: impassable for ground units (like water). */
+  River: 5,
+  /** Shallow river crossing: passable, not buildable. */
+  Ford: 6,
 } as const;
 export type TerrainType = (typeof Terrain)[keyof typeof Terrain];
 
-/** Ground units may walk on grass and ore. */
+/** Ground units may walk on grass, ore, beaches and fords. */
 export function isTerrainPassable(t: number): boolean {
-  return t === Terrain.Grass || t === Terrain.Ore;
+  return t === Terrain.Grass || t === Terrain.Ore || t === Terrain.Beach || t === Terrain.Ford;
 }
 
 /** Structures may only be placed on grass. */

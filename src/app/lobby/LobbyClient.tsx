@@ -5,6 +5,7 @@ import { browser } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { getRelay, relayStore, RELAY_URL, type RelayStatus } from '@/lib/relayClient';
 import { getCountry, isCountryId } from '@/config/countries';
+import { getMapCatalogEntry, MAP_CATALOG } from '@/config/maps/catalog';
 import type { CountryId, LobbyPlayer } from '@/shared/types';
 import CountryBrowser from './CountryBrowser';
 
@@ -254,6 +255,15 @@ export default function LobbyClient() {
                 </label>
               </Panel>
 
+              <Panel title="Battlefield">
+                <MapPicker
+                  selected={lobby.settings.mapId}
+                  players={lobby.players.length}
+                  editable={isHost && lobby.phase === 'waiting'}
+                  onSelect={(mapId) => relay.send({ type: 'UPDATE_SETTINGS', settings: { mapId } })}
+                />
+              </Panel>
+
               <Panel title={`Commanders ${lobby.players.length}/${lobby.settings.maxPlayers}`}>
                 <ul className="flex flex-col gap-1.5">
                   {[...lobby.players]
@@ -328,6 +338,55 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
       <h2 className="font-mono text-xs uppercase tracking-[0.3em] text-teal-300/80">{title}</h2>
       {children}
     </section>
+  );
+}
+
+function MapPicker({
+  selected,
+  players,
+  editable,
+  onSelect,
+}: {
+  selected: string;
+  players: number;
+  editable: boolean;
+  onSelect: (mapId: string) => void;
+}) {
+  const current = getMapCatalogEntry(selected);
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Map">
+        {MAP_CATALOG.map((m) => {
+          const active = m.id === current.id;
+          const tooSmall = m.maxPlayers < players;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              disabled={!editable || tooSmall}
+              onClick={() => onSelect(m.id)}
+              title={tooSmall ? `Seats only ${m.maxPlayers} players` : m.blurb}
+              className={`flex flex-col items-start rounded-sm border px-2 py-1.5 text-left transition disabled:cursor-not-allowed ${
+                active
+                  ? 'border-teal-400 bg-teal-500/20 text-teal-100'
+                  : 'border-slate-700 bg-slate-900/60 text-slate-300 enabled:hover:border-teal-500/60 disabled:opacity-50'
+              }`}
+            >
+              <span className="text-sm font-semibold">{m.name}</span>
+              <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">
+                {m.size}×{m.size} · {m.maxPlayers}p
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-slate-400">
+        {current.blurb}
+        {!editable && <span className="ml-2 font-mono text-[10px] uppercase text-slate-500">(host picks)</span>}
+      </p>
+    </div>
   );
 }
 

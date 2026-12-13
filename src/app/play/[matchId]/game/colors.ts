@@ -44,6 +44,11 @@ export const TERRAIN_COLORS = {
   oreLow: '#9c8530',
   oreMid: '#c09f37',
   oreHigh: '#e0bd4a',
+  beach: '#c9b27c',
+  beachLight: '#d4bf8a',
+  river: '#2a6390',
+  riverDark: '#245a84',
+  ford: '#5f8ea6',
 } as const;
 
 export function hpColor(frac: number): string {

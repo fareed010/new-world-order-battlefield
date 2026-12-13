@@ -136,6 +136,12 @@ function terrainBucket(st: SimState, i: number, x: number, y: number): number {
       const amt = st.ore[i];
       return amt < 35 ? 7 : amt < 60 ? 8 : 9;
     }
+    case Terrain.Beach:
+      return (tileHash(x, y) & 3) === 0 ? 11 : 10;
+    case Terrain.River:
+      return (tileHash(x, y) & 3) === 0 ? 13 : 12;
+    case Terrain.Ford:
+      return 14;
     default:
       return tileHash(x, y) % 3;
   }
@@ -152,6 +158,11 @@ const BUCKET_COLORS: readonly string[] = [
   TERRAIN_COLORS.oreLow,
   TERRAIN_COLORS.oreMid,
   TERRAIN_COLORS.oreHigh,
+  TERRAIN_COLORS.beach,
+  TERRAIN_COLORS.beachLight,
+  TERRAIN_COLORS.river,
+  TERRAIN_COLORS.riverDark,
+  TERRAIN_COLORS.ford,
 ];
 
 /**
@@ -918,8 +929,24 @@ export function renderMinimap(
   ctx.setTransform(32 * s, 16 * s, -32 * s, 16 * s, -L.minX * s, 0);
   const unitDots: { gx: number; gy: number; color: string }[] = [];
 
-  const buckets: string[] = [TERRAIN_COLORS.grass[1], TERRAIN_COLORS.rock, TERRAIN_COLORS.water, TERRAIN_COLORS.oreMid];
-  const terrIdx = (t: number) => (t === Terrain.Rock ? 1 : t === Terrain.Water ? 2 : t === Terrain.Ore ? 3 : 0);
+  const buckets: string[] = [
+    TERRAIN_COLORS.grass[1],
+    TERRAIN_COLORS.rock,
+    TERRAIN_COLORS.water,
+    TERRAIN_COLORS.oreMid,
+    TERRAIN_COLORS.beach,
+    TERRAIN_COLORS.river,
+    TERRAIN_COLORS.ford,
+  ];
+  const MINIMAP_BUCKET: Readonly<Record<number, number>> = {
+    [Terrain.Rock]: 1,
+    [Terrain.Water]: 2,
+    [Terrain.Ore]: 3,
+    [Terrain.Beach]: 4,
+    [Terrain.River]: 5,
+    [Terrain.Ford]: 6,
+  };
+  const terrIdx = (t: number) => MINIMAP_BUCKET[t] ?? 0;
   for (let b = 0; b < buckets.length; b++) {
     ctx.beginPath();
     for (let y = 0; y < st.height; y++) {

@@ -2,6 +2,7 @@
  * Deterministic procedural map generation from the match seed (Mulberry32 only).
  */
 
+import { MAP_TILE_CHARS, type MapDefinition } from '@/config/maps/types';
 import type { TilePos } from '@/shared/types';
 import { BASE_CLEAR_RADIUS, MAX_SPAWNS } from './constants';
 import type { Mulberry32 } from './prng';
@@ -14,6 +15,51 @@ export interface GeneratedMap {
   ore: Uint16Array;
   /** Spawn centre tiles, index = spawn slot. Corners first, then edge midpoints. */
   spawns: TilePos[];
+}
+
+/** Map JSON ore amounts (per tile) are divided by this to get engine ore units per tile. */
+export const MAP_ORE_DIVISOR = 10;
+
+const CHAR_TO_TERRAIN: Readonly<Record<string, number>> = {
+  [MAP_TILE_CHARS.WATER]: Terrain.Water,
+  [MAP_TILE_CHARS.LAND]: Terrain.Grass,
+  [MAP_TILE_CHARS.ORE]: Terrain.Ore,
+  [MAP_TILE_CHARS.BEACH]: Terrain.Beach,
+  [MAP_TILE_CHARS.RIVER]: Terrain.River,
+  [MAP_TILE_CHARS.FORD]: Terrain.Ford,
+  [MAP_TILE_CHARS.MOUNTAIN]: Terrain.Rock,
+};
+
+/**
+ * Build the engine grid from a static map definition (scripts/generateCountryMap.ts output).
+ * Pure integer data; consumes no randomness. Ore tiles get their field's amountPerTile, scaled.
+ */
+export function loadMapDefinition(def: MapDefinition): GeneratedMap {
+  const { width, height } = def;
+  const tiles = new Uint8Array(width * height);
+  const ore = new Uint16Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const row = def.rows[y] ?? '';
+    for (let x = 0; x < width; x++) tiles[y * width + x] = CHAR_TO_TERRAIN[row[x]] ?? Terrain.Water;
+  }
+  // Each ore tile takes the amount of the nearest field centre (integer squared distance, ties -> first field).
+  const fields = def.oreFields;
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] !== Terrain.Ore) continue;
+    const x = i % width;
+    const y = (i - x) / width;
+    let best = 0;
+    let bestD = Infinity;
+    for (const f of fields) {
+      const d = (f.x - x) * (f.x - x) + (f.y - y) * (f.y - y);
+      if (d < bestD) [bestD, best] = [d, f.amountPerTile];
+    }
+    const amt = Math.floor(best / MAP_ORE_DIVISOR);
+    if (amt > 0) ore[i] = Math.min(65535, amt);
+    else tiles[i] = Terrain.Grass;
+  }
+  const spawns = [...def.spawns].sort((a, b) => a.slot - b.slot).map((s) => ({ x: s.x, y: s.y }));
+  return { width, height, tiles, ore, spawns };
 }
 
 export function spawnPoints(width: number, height: number): TilePos[] {

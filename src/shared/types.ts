@@ -18,7 +18,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -138,6 +138,8 @@ export interface RoomSettings {
   /** When true, no two players may lock the same country. */
   uniqueCountries: boolean;
   maxPlayers: number;
+  /** Map id from src/config/maps/catalog.ts ('random' = procedural skirmish map). */
+  mapId: string;
 }
 
 export interface LobbyPlayer {
@@ -169,6 +171,8 @@ export interface MatchConfig {
   tickRateHz: number;
   /** Commands are scheduled this many ticks in the future to hide latency. */
   inputDelayTicks: number;
+  /** Map id from src/config/maps/catalog.ts ('random' = procedural from matchSeed). */
+  mapId: string;
   /** Sorted by slot. */
   players: Array<Pick<LobbyPlayer, 'id' | 'name' | 'slot'> & { countryId: CountryId }>;
 }
@@ -296,7 +300,8 @@ export type ErrorCode =
   | 'WRONG_PHASE'
   | 'NOT_IN_ROOM'
   | 'UNKNOWN_COUNTRY'
-  | 'COUNTRY_TAKEN';
+  | 'COUNTRY_TAKEN'
+  | 'MAP_TOO_SMALL';
 
 export interface ErrorMsg {
   type: 'ERROR';

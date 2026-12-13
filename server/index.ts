@@ -14,6 +14,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { isCountryId } from '../src/config/countries';
+import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
   COMMAND_TYPES,
   DEFAULT_INPUT_DELAY_TICKS,
@@ -59,7 +60,7 @@ const HEARTBEAT_MS = 5000;
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-const DEFAULT_SETTINGS: RoomSettings = { uniqueCountries: true, maxPlayers: 4 };
+const DEFAULT_SETTINGS: RoomSettings = { uniqueCountries: true, maxPlayers: 4, mapId: DEFAULT_MAP_ID };
 
 interface Client {
   id: PlayerId;
@@ -122,6 +123,10 @@ function sanitizeSettings(base: RoomSettings, patch: Partial<RoomSettings> | und
   if (patch && Number.isInteger(patch.maxPlayers)) {
     next.maxPlayers = Math.min(MAX_PLAYERS_CAP, Math.max(1, patch.maxPlayers!));
   }
+  if (patch && isMapId(patch.mapId)) next.mapId = patch.mapId;
+  if (!isMapId(next.mapId)) next.mapId = DEFAULT_MAP_ID;
+  // A map has a fixed number of spawns: never allow more players than it can seat.
+  next.maxPlayers = Math.min(next.maxPlayers, getMapCatalogEntry(next.mapId).maxPlayers);
   return next;
 }
 
@@ -199,6 +204,7 @@ function maybeStartMatch(room: Room) {
     matchSeed: randomInt(0, 2 ** 32 - 1) >>> 0,
     tickRateHz: TICK_RATE_HZ,
     inputDelayTicks: DEFAULT_INPUT_DELAY_TICKS,
+    mapId: room.lobby.settings.mapId,
     players: [...players]
       .sort((a, b) => a.slot - b.slot)
       .map((p) => ({ id: p.id, name: p.name, slot: p.slot, countryId: p.countryId! })),
@@ -336,6 +342,9 @@ function handle(client: Client, msg: ClientMessage) {
       if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can change settings');
       if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
       const next = sanitizeSettings(room.lobby.settings, msg.settings);
+      if (getMapCatalogEntry(next.mapId).maxPlayers < room.lobby.players.length) {
+        return fail(ws, 'MAP_TOO_SMALL', 'Too many players in the room for that map');
+      }
       if (next.maxPlayers < room.lobby.players.length) next.maxPlayers = room.lobby.players.length;
       // Turning unique countries on clears duplicate picks (everyone but the earliest slot) and un-readies them.
       if (next.uniqueCountries && !room.lobby.settings.uniqueCountries) {
