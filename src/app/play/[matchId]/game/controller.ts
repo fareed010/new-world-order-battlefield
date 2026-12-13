@@ -37,6 +37,7 @@ import {
   minimapLayout,
   renderFrame,
   renderMinimap,
+  renderMinimapOffline,
   type Marker,
   type PlacementGhost,
 } from './renderer';
@@ -89,6 +90,8 @@ export interface HudSnapshot {
   powerProduced: number;
   powerConsumed: number;
   lowPower: boolean;
+  /** Minimap state: needs a completed radar structure and enough power. */
+  radar: RadarStatus;
   playerName: string;
   playerColor: string;
   countryName: string;
@@ -129,6 +132,8 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
 const STALL_SHOW_MS = 600;
+export type RadarStatus = 'online' | 'no_radar' | 'low_power';
+
 /** Rally flag / marker color (matches the renderer's rally line). */
 const RALLY_COLOR = '#facc15';
 
@@ -830,8 +835,23 @@ export class GameController {
   // Minimap
   // -------------------------------------------------------------------------
 
+  /** 'online' when the sim says so; otherwise why not (for the HUD message). */
+  radarStatus(): RadarStatus {
+    const me = this.sim.findPlayer(this.localPlayerId);
+    if (!me) return 'no_radar';
+    if (me.radarOnline) return 'online';
+    const hasRadar = this.sim.state.entities.some(
+      (e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0 && !!this.sim.getStructureDef(e)?.providesRadar,
+    );
+    return hasRadar ? 'low_power' : 'no_radar';
+  }
+
   drawMinimap(canvas: HTMLCanvasElement): void {
     this.minimapCanvas = canvas;
+    if (!this.sim.findPlayer(this.localPlayerId)?.radarOnline) {
+      renderMinimapOffline(canvas, this.sim.state, window.devicePixelRatio || 1);
+      return;
+    }
     const vis = this.sim.getVisibility(this.localPlayerId);
     this.memory.update(this.sim, vis);
     renderMinimap(
@@ -848,6 +868,7 @@ export class GameController {
 
   /** Centre the camera on a minimap point (CSS px inside a minimap of the given CSS width). */
   minimapJump(mx: number, my: number, cssW: number): void {
+    if (!this.sim.findPlayer(this.localPlayerId)?.radarOnline) return; // radar offline: no minimap navigation
     const L = minimapLayout(this.sim.state, cssW);
     this.cam.x = mx / L.k + L.minX;
     this.cam.y = my / L.k;
@@ -963,6 +984,7 @@ export class GameController {
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
       lowPower: me?.lowPower ?? false,
+      radar: this.radarStatus(),
       playerName: me?.name ?? 'Spectator',
       playerColor: me ? slotColor(me.slot) : '#9ca3af',
       countryName: country?.name ?? '',

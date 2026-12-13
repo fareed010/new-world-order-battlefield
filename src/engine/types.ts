@@ -146,8 +146,10 @@ export interface PlayerState {
   credits: number;
   powerProduced: number;
   powerConsumed: number;
-  /** powerConsumed > powerProduced: construction/production run at half speed. */
+  /** powerConsumed > powerProduced: construction/production run at half speed, radar goes offline. */
   lowPower: boolean;
+  /** Owns a completed radar structure (structure def providesRadar) and is not on low power. */
+  radarOnline: boolean;
   defeated: boolean;
   /** Ticks charged since a completed superweapon structure exists, capped at superweaponChargeTicks. */
   superweaponCharge: number;

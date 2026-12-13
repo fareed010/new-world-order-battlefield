@@ -30,6 +30,8 @@ export interface StructureDefinition {
   productionQueue: ProductionStructureId | null;
   /** Unit granted for free when the structure finishes (refinery -> harvester). */
   freeUnit: UnitTypeId | null;
+  /** Powers the minimap/radar while complete and the base is not on low power. */
+  providesRadar?: boolean;
 }
 
 const def = (s: StructureDefinition): StructureDefinition => s;
@@ -136,6 +138,7 @@ export const BASE_STRUCTURES = {
     sightTiles: 10,
     productionQueue: null,
     freeUnit: null,
+    providesRadar: true,
   }),
   airfield: def({
     id: 'airfield',

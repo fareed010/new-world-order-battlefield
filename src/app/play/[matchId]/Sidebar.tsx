@@ -80,7 +80,7 @@ export default function Sidebar({
           </div>
           <div
             className="relative mt-1 h-2.5 overflow-hidden rounded-sm bg-slate-800 ring-1 ring-black"
-            title={`Produced ${hud.powerProduced}, consumed ${hud.powerConsumed}${hud.lowPower ? ' — low power: production and construction at half speed' : ''}`}
+            title={`Produced ${hud.powerProduced}, consumed ${hud.powerConsumed}${hud.lowPower ? ' — low power: production and construction at half speed, radar offline' : ''}`}
           >
             <div
               className={`absolute inset-y-0 left-0 ${hud.lowPower ? 'bg-rose-500' : 'bg-emerald-500'}`}
@@ -93,10 +93,20 @@ export default function Sidebar({
 
       {/* Minimap */}
       <div className="border-b border-slate-700/80 p-2">
-        <div className="rounded-sm bg-black p-1 ring-1 ring-slate-700">
+        <div className="relative rounded-sm bg-black p-1 ring-1 ring-slate-700">
+          {hud.radar !== 'online' && (
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center font-mono uppercase">
+              <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'animate-pulse text-rose-400' : 'text-slate-500'}`}>
+                Radar offline
+              </span>
+              <span className="text-[10px] text-slate-500">
+                {hud.radar === 'low_power' ? 'Low power — build Power Plants' : 'Build a Radar Dome'}
+              </span>
+            </div>
+          )}
           <canvas
             ref={minimapRef}
-            className="block w-full cursor-pointer"
+            className={`block w-full ${hud.radar === 'online' ? 'cursor-pointer' : 'cursor-not-allowed'}`}
             style={{ aspectRatio: '2 / 1' }}
             aria-label="Minimap"
             onPointerDown={(ev) => {

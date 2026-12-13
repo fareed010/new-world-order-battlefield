@@ -820,6 +820,25 @@ export function minimapLayout(st: SimState, cssW: number): MinimapLayout {
   return { width: cssW, height: Math.round((st.width + st.height) * 16 * k), k, minX: -st.height * 32 };
 }
 
+/** Minimap with radar offline: blank scanline panel (no terrain, units or camera box). */
+export function renderMinimapOffline(canvas: HTMLCanvasElement, st: SimState, dpr: number): void {
+  const L = minimapLayout(st, canvas.clientWidth || 256);
+  const pw = Math.round(L.width * dpr);
+  const ph = Math.round(L.height * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#05070a';
+  ctx.fillRect(0, 0, pw, ph);
+  ctx.fillStyle = 'rgba(148,163,184,0.07)';
+  const step = Math.max(2, Math.round(3 * dpr));
+  for (let y = 0; y < ph; y += step) ctx.fillRect(0, y, pw, Math.max(1, Math.round(dpr)));
+}
+
 export function renderMinimap(
   canvas: HTMLCanvasElement,
   sim: Simulation,

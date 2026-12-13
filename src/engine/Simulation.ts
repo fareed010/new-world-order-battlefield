@@ -217,6 +217,7 @@ export class Simulation {
         powerProduced: 0,
         powerConsumed: 0,
         lowPower: false,
+        radarOnline: false,
         defeated: false,
         superweaponCharge: 0,
         superweaponChargeTicks: techTree.superweapon.chargeTicks,
@@ -300,6 +301,7 @@ export class Simulation {
       h = hashInt(h, p.credits);
       h = hashInt(h, p.powerProduced);
       h = hashInt(h, p.powerConsumed);
+      h = hashInt(h, p.radarOnline ? 1 : 0);
       h = hashInt(h, p.defeated ? 1 : 0);
       h = hashInt(h, p.superweaponCharge);
       h = hashInt(h, p.creditsHarvested);
@@ -1531,6 +1533,7 @@ export class Simulation {
     for (const p of this.st.players) {
       p.powerProduced = 0;
       p.powerConsumed = 0;
+      p.radarOnline = false; // set to "has radar" below, then cleared by low power
     }
     for (const e of this.st.entities) {
       if (e.kind !== 'structure' || !e.complete || e.hp <= 0) continue;
@@ -1539,8 +1542,12 @@ export class Simulation {
       if (!p || !def) continue;
       if (def.power > 0) p.powerProduced += def.power;
       else p.powerConsumed -= def.power;
+      if (def.providesRadar) p.radarOnline = true;
     }
-    for (const p of this.st.players) p.lowPower = p.powerConsumed > p.powerProduced;
+    for (const p of this.st.players) {
+      p.lowPower = p.powerConsumed > p.powerProduced;
+      if (p.lowPower) p.radarOnline = false;
+    }
   }
 
   private updateSuperweapons(): void {
