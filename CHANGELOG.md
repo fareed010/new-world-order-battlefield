@@ -5,3 +5,4 @@
 - Fog of war: black shroud over unexplored tiles, gray mist over explored-but-unseen tiles with soft shroud/vision edges (canvas + minimap), driven by per-entity sight radius in the engine.
 - Minimap: click/drag pans with instant viewport redraw, units drawn as outlined round dots in their player's faction color, faction legend (color, player, country) under the minimap.
 - Rally points: new deterministic SET_RALLY command (protocol v3); right-click ground with a selected Barracks/War Factory/Airfield sets it (right-click the building clears it), new units move there, flag + line drawn when selected.
+- Placement ghost: per-tile green/red footprint, valid/invalid outline with reason text, dashed build-zone overlay; proximity rule is now 8 tiles from a Construction Yard or 3 tiles from other completed structures.

@@ -7,8 +7,14 @@ export const MAX_SPAWNS = 8;
 /** Clear radius (tiles) kept free of rock/water/ore around each spawn. */
 export const BASE_CLEAR_RADIUS = 6;
 
-/** New structures must be within this many tiles (gap between footprints) of an own structure. */
-export const BUILD_RADIUS_TILES = 5;
+/**
+ * Placement proximity (gap in tiles between footprints, Chebyshev):
+ * new structures must be within CONSTRUCTION_YARD_BUILD_RADIUS_TILES of an own completed
+ * Construction Yard, or within BUILD_RADIUS_TILES of any other own completed structure
+ * (so a base grows outward from its yard by adjacency).
+ */
+export const CONSTRUCTION_YARD_BUILD_RADIUS_TILES = 8;
+export const BUILD_RADIUS_TILES = 3;
 
 /** Base credits per ore unit before economy.harvestYieldPct. */
 export const CREDITS_PER_ORE = 25;

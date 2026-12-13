@@ -4,6 +4,7 @@ export {
   type BuildableStructureInfo,
   type BuildableUnitInfo,
   type ConstructionInfo,
+  type PlacementPreview,
   type ProductionQueueInfo,
 } from './Simulation';
 export { LockstepLoop, ACK_INTERVAL_TICKS, type LockstepTransport, type LocalCommand } from './LockstepLoop';

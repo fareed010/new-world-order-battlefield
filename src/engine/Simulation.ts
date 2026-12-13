@@ -46,6 +46,7 @@ import { SUBTILES_PER_TILE } from '@/config/units';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
   BUILD_RADIUS_TILES,
+  CONSTRUCTION_YARD_BUILD_RADIUS_TILES,
   CHASE_REPATH_TICKS,
   CREDITS_PER_ORE,
   FOG_UPDATE_INTERVAL_TICKS,
@@ -135,6 +136,18 @@ export interface ProductionQueueInfo {
   total: number;
   /** queue[0] is waiting for credits before it can start. */
   waitingForFunds: boolean;
+}
+
+/** Per-tile placement preview for the build ghost (render-side; never affects the sim). */
+export interface PlacementPreview {
+  /** Whole placement would be accepted by BUILD_STRUCTURE right now. */
+  ok: boolean;
+  /** Why not, when !ok (e.g. 'Too far from base', 'Insufficient funds'). */
+  reason: string | null;
+  w: number;
+  h: number;
+  /** Row-major w*h: 1 = tile free (buildable terrain, in bounds, unoccupied), 0 = blocked/occupied. */
+  tiles: Uint8Array;
 }
 
 export interface ConstructionInfo {
@@ -431,6 +444,76 @@ export class Simulation {
     return this.placementError(p, def, pos.x, pos.y, unitBlocks) === null;
   }
 
+  /**
+   * Placement preview for the build ghost: overall validity plus which footprint tiles are
+   * blocked. `unitBlocks` filters which enemy units count (e.g. only visible ones). null when the
+   * player or structure type is unknown.
+   */
+  getPlacementPreview(
+    playerId: PlayerId,
+    structureTypeId: string,
+    pos: TilePos,
+    unitBlocks?: (unit: Readonly<Entity>) => boolean,
+  ): PlacementPreview | null {
+    const p = this.playersById.get(playerId);
+    if (!p || typeof structureTypeId !== 'string' || !hasOwn(p.techTree.structures, structureTypeId)) return null;
+    if (!pos || !isInt(pos.x) || !isInt(pos.y)) return null;
+    const def = p.techTree.structures[structureTypeId];
+    const { w, h } = def.footprint;
+    const st = this.st;
+    const tiles = new Uint8Array(w * h);
+    const enemyOn = new Set<number>();
+    for (const e of st.entities) {
+      if (e.kind !== 'unit' || e.hp <= 0 || e.layer === 'air' || e.ownerId === p.id) continue;
+      if (unitBlocks && !unitBlocks(e)) continue;
+      enemyOn.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
+    }
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const x = pos.x + dx;
+        const y = pos.y + dy;
+        if (x < 0 || y < 0 || x >= st.width || y >= st.height) continue;
+        const i = y * st.width + x;
+        if (isTerrainBuildable(st.tiles[i]) && st.structureGrid[i] === 0 && !enemyOn.has(i)) tiles[dy * w + dx] = 1;
+      }
+    }
+    let reason: string | null;
+    if (p.defeated || st.phase !== 'running') reason = 'Match is over';
+    else if (def.role === 'construction') {
+      reason = this.findDeployableMcv(p, def, pos.x, pos.y, unitBlocks) ? null : 'Needs an idle MCV inside the footprint';
+    } else reason = this.placementError(p, def, pos.x, pos.y, unitBlocks);
+    return { ok: reason === null, reason, w, h, tiles };
+  }
+
+  /**
+   * width*height grid, 1 where a 1x1 footprint would satisfy the proximity rule (near an own
+   * completed Construction Yard or adjacent to another own completed structure). For the
+   * placement overlay; terrain/occupancy are not considered here.
+   */
+  getBuildZone(playerId: PlayerId): Uint8Array {
+    const st = this.st;
+    const zone = new Uint8Array(st.width * st.height);
+    const p = this.playersById.get(playerId);
+    if (!p) return zone;
+    for (const e of st.entities) {
+      if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete) continue;
+      const r = this.buildRadiusOf(p, e);
+      const ex = Math.floor(e.x / S);
+      const ey = Math.floor(e.y / S);
+      const x0 = Math.max(0, ex - r);
+      const y0 = Math.max(0, ey - r);
+      const x1 = Math.min(st.width - 1, ex + e.tileW - 1 + r);
+      const y1 = Math.min(st.height - 1, ey + e.tileH - 1 + r);
+      for (let y = y0; y <= y1; y++) zone.fill(1, y * st.width + x0, y * st.width + x1 + 1);
+    }
+    return zone;
+  }
+
+  /** Proximity radius a completed structure grants for new placements. */
+  private buildRadiusOf(p: PlayerState, e: Entity): number {
+    return p.techTree.structures[e.typeId]?.role === 'construction' ? CONSTRUCTION_YARD_BUILD_RADIUS_TILES : BUILD_RADIUS_TILES;
+  }
+
   /** Per-producer unit queues for the HUD (producers in id order). */
   getProductionQueues(playerId: PlayerId): ProductionQueueInfo[] {
     const p = this.playersById.get(playerId);
@@ -704,15 +787,16 @@ export class Simulation {
     const h = def.footprint.h;
     const fe = this.footprintError(p, x, y, w, h, -1, unitBlocks);
     if (fe) return fe;
-    // Build radius: gap between footprints <= BUILD_RADIUS_TILES for some own COMPLETED structure
-    // (foundations under construction are not anchors, so a base cannot creep tick by tick).
+    // Proximity: gap between footprints within the anchor's radius for some own COMPLETED structure
+    // (Construction Yards reach further; foundations under construction are not anchors, so a base
+    // cannot creep tick by tick).
     for (const e of this.st.entities) {
       if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete) continue;
       const ex = Math.floor(e.x / S);
       const ey = Math.floor(e.y / S);
       const gx = Math.max(0, ex - (x + w - 1), x - (ex + e.tileW - 1));
       const gy = Math.max(0, ey - (y + h - 1), y - (ey + e.tileH - 1));
-      if (Math.max(gx, gy) <= BUILD_RADIUS_TILES) return null;
+      if (Math.max(gx, gy) <= this.buildRadiusOf(p, e)) return null;
     }
     return 'Too far from base';
   }

@@ -23,7 +23,14 @@ export interface PlacementGhost {
   y: number;
   w: number;
   h: number;
+  /** Whole placement is valid. */
   ok: boolean;
+  /** Why not, when !ok. */
+  reason: string | null;
+  /** Row-major w*h: 1 = tile free, 0 = blocked/occupied. */
+  tiles: Uint8Array;
+  /** width*height proximity zone (1 = inside the build area), for the overlay. */
+  zone: Uint8Array;
 }
 
 export interface Marker {
@@ -580,18 +587,80 @@ function drawOrderLines(inp: RenderInput): void {
   ctx.restore();
 }
 
-function drawPlacement(inp: RenderInput, g: PlacementGhost): void {
-  const { ctx, cam } = inp;
+const GHOST_OK_FILL = 'rgba(74,222,128,0.38)';
+const GHOST_BAD_FILL = 'rgba(248,113,113,0.5)';
+const GHOST_OK_STROKE = 'rgba(74,222,128,0.95)';
+const GHOST_BAD_STROKE = 'rgba(248,113,113,0.95)';
+
+/** Placement ghost: build-zone overlay, per-tile green/red footprint, outline and reason. */
+function drawPlacement(inp: RenderInput, g: PlacementGhost, r: { x0: number; y0: number; x1: number; y1: number }): void {
+  const { ctx, cam, sim, vis } = inp;
+  const W = sim.state.width;
+  const H = sim.state.height;
   ctx.save();
   ctx.setTransform(...gridTransform(cam, inp.dpr));
-  ctx.fillStyle = g.ok ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.4)';
-  ctx.strokeStyle = g.ok ? 'rgba(74,222,128,0.95)' : 'rgba(248,113,113,0.95)';
-  ctx.lineWidth = 0.05;
+
+  // Build zone (proximity to the Construction Yard / own structures) on explored ground.
+  const inZone = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && g.zone[y * W + x] === 1;
   ctx.beginPath();
-  for (let y = g.y; y < g.y + g.h; y++) for (let x = g.x; x < g.x + g.w; x++) ctx.rect(x, y, 1, 1);
+  for (let y = r.y0; y <= r.y1; y++) {
+    for (let x = r.x0; x <= r.x1; x++) {
+      if (inZone(x, y) && vis[y * W + x] !== Visibility.Unexplored) ctx.rect(x, y, 1, 1);
+    }
+  }
+  ctx.fillStyle = 'rgba(74,222,128,0.07)';
   ctx.fill();
+  ctx.beginPath();
+  for (let y = r.y0; y <= r.y1; y++) {
+    for (let x = r.x0; x <= r.x1; x++) {
+      if (!inZone(x, y)) continue;
+      if (!inZone(x, y - 1)) { ctx.moveTo(x, y); ctx.lineTo(x + 1, y); }
+      if (!inZone(x, y + 1)) { ctx.moveTo(x, y + 1); ctx.lineTo(x + 1, y + 1); }
+      if (!inZone(x - 1, y)) { ctx.moveTo(x, y); ctx.lineTo(x, y + 1); }
+      if (!inZone(x + 1, y)) { ctx.moveTo(x + 1, y); ctx.lineTo(x + 1, y + 1); }
+    }
+  }
+  ctx.strokeStyle = 'rgba(74,222,128,0.45)';
+  ctx.lineWidth = 0.04;
+  ctx.setLineDash([0.18, 0.12]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Footprint: each tile green (free) or red (blocked terrain / structure / visible enemy unit).
+  for (const [want, fill] of [[1, GHOST_OK_FILL], [0, GHOST_BAD_FILL]] as const) {
+    ctx.beginPath();
+    let any = false;
+    for (let dy = 0; dy < g.h; dy++) {
+      for (let dx = 0; dx < g.w; dx++) {
+        if (g.tiles[dy * g.w + dx] !== want) continue;
+        ctx.rect(g.x + dx, g.y + dy, 1, 1);
+        any = true;
+      }
+    }
+    if (any) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+  }
+  ctx.beginPath();
+  ctx.rect(g.x, g.y, g.w, g.h);
+  ctx.strokeStyle = g.ok ? GHOST_OK_STROKE : GHOST_BAD_STROKE;
+  ctx.lineWidth = 0.07;
   ctx.stroke();
   ctx.restore();
+
+  if (!g.ok && g.reason) {
+    const p = gridToScreen(cam, g.x + g.w, g.y + g.h);
+    ctx.save();
+    ctx.font = `bold ${Math.max(10, Math.round(11 * cam.zoom))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillText(g.reason, p.x + 1, p.y + 7);
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText(g.reason, p.x, p.y + 6);
+    ctx.restore();
+  }
 }
 
 /** Rally line + flag for each selected own production structure that has a rally point. */
@@ -714,7 +783,7 @@ export function renderFrame(inp: RenderInput): void {
   for (const item of airList) drawUnit(inp, item.e, true);
   drawShots(inp);
 
-  if (inp.placement) drawPlacement(inp, inp.placement);
+  if (inp.placement) drawPlacement(inp, inp.placement, range);
   drawRallyPoints(inp);
   drawMarkers(inp);
 

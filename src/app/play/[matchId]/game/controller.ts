@@ -765,10 +765,13 @@ export class GameController {
     // Only enemy units the player can see may mark the ghost as blocked (no fog leak). If a
     // hidden unit is in the way, the simulation rejects the BUILD_STRUCTURE as usual.
     const vis = this.sim.getVisibility(this.localPlayerId);
-    const ok = this.sim.canPlaceStructure(this.localPlayerId, pl.typeId, { x, y }, (u) =>
+    const preview = this.sim.getPlacementPreview(this.localPlayerId, pl.typeId, { x, y }, (u) =>
       isEntityVisibleTo(this.sim, vis, this.localPlayerId, u),
     );
-    this.ghostCache = { x, y, w: pl.w, h: pl.h, ok, tick, typeId: pl.typeId };
+    if (!preview) return null;
+    // The build zone only changes when structures complete or die: reuse it within a tick.
+    const zone = c && c.tick === tick ? c.zone : this.sim.getBuildZone(this.localPlayerId);
+    this.ghostCache = { x, y, w: pl.w, h: pl.h, ok: preview.ok, reason: preview.reason, tiles: preview.tiles, zone, tick, typeId: pl.typeId };
     return this.ghostCache;
   }
 
