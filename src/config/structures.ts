@@ -18,7 +18,12 @@ export type TechEffect =
   /** Heals the owner's units of `category` within radius by permille of max hp (min 1). */
   | { kind: 'heal'; category: 'infantry'; radiusTiles: number; permille: number; intervalTicks: number }
   /** Vision only: the building's sightTiles (and providesRadar) do the work. */
-  | { kind: 'vision' };
+  | { kind: 'vision' }
+  /**
+   * Border checkpoint: held by standing ground units within captureRadiusTiles (uncontested) for
+   * captureTicks; the holder's territory then extends radiusTiles around it.
+   */
+  | { kind: 'territory'; radiusTiles: number; captureRadiusTiles: number; captureTicks: number };
 
 export interface StructureDefinition {
   id: StructureTypeId;
@@ -283,12 +288,33 @@ export const BASE_STRUCTURES = {
     providesRadar: true,
     tech: { kind: 'vision' },
   }),
+  border_checkpoint: def({
+    id: 'border_checkpoint',
+    name: 'Border Checkpoint',
+    description:
+      'Neutral. Hold it with ground units (within 3 tiles, uncontested, 5 s) to push your territory 10 tiles around it. You can build anywhere inside your territory.',
+    role: 'tech',
+    buildable: false,
+    prerequisites: [],
+    cost: 500,
+    buildTimeTicks: 0,
+    hp: 800,
+    armor: 40,
+    footprint: { w: 2, h: 2 },
+    power: 0,
+    sightTiles: 5,
+    productionQueue: null,
+    freeUnit: null,
+    tech: { kind: 'territory', radiusTiles: 10, captureRadiusTiles: 3, captureTicks: 100 },
+  }),
 } as const satisfies Record<string, StructureDefinition>;
 
 /** Neutral tech buildings every map gets, by structure id (data, not engine logic). */
 export const MAP_TECH_BUILDINGS = Object.freeze({
   /** One per spawn on the map, on contested ground between bases. */
   derrickId: 'oil_derrick',
+  /** Border checkpoints on the frontier between bases: one per player plus one. */
+  checkpointId: 'border_checkpoint',
   /** Single central sites, in placement order. */
   central: ['hospital', 'radar_tower'] as const,
 });

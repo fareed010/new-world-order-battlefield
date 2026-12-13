@@ -47,6 +47,11 @@ export const MAX_BUILD_COUNT = 5;
 export const MAX_PRODUCTION_QUEUE = 20;
 export const MAX_WAYPOINTS = 16;
 
+/** Border checkpoints are evaluated (presence capture) every this many ticks. */
+export const CHECKPOINT_INTERVAL_TICKS = 10;
+/** The territory map is recomputed every this many ticks (and at match start). */
+export const TERRITORY_INTERVAL_TICKS = 10;
+
 /** ownerId of neutral (uncaptured) tech buildings. Never a valid player id. */
 export const NEUTRAL_OWNER_ID = '';
 

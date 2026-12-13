@@ -72,6 +72,8 @@ import {
   MAX_WAYPOINTS,
   MCV_UNIT_ID,
   NEUTRAL_OWNER_ID,
+  CHECKPOINT_INTERVAL_TICKS,
+  TERRITORY_INTERVAL_TICKS,
   TRANSPORT_PICKUP_SEARCH_TILES,
   TRANSPORT_REACH_TILES,
   PATH_MAX_EXPANSIONS,
@@ -180,6 +182,10 @@ export class Simulation {
   private readonly byId = new Map<EntityId, Entity>();
   private readonly playersById = new Map<PlayerId, PlayerState>();
   private readonly visibility = new Map<PlayerId, Uint8Array>();
+  /** Territory owner per tile: 0 = nobody / contested, else player index + 1. */
+  private territory: Uint8Array = new Uint8Array(0);
+  private territoryScratch: Int32Array = new Int32Array(0);
+  private territoryVersion = 0;
   private readonly pathfinder: Pathfinder;
   /** Unit types delivered as freeUnit by 'refinery' role structures (data driven). */
   private readonly harvesterTypes = new Set<string>();
@@ -268,6 +274,9 @@ export class Simulation {
       }
     }
     this.placeNeutralTechBuildings();
+    this.territory = new Uint8Array(this.st.width * this.st.height);
+    this.territoryScratch = new Int32Array(this.st.width * this.st.height);
+    this.updateTerritory();
     this.updatePower();
     this.updateFog();
   }
@@ -300,6 +309,7 @@ export class Simulation {
       this.st.players.map((p) => p.spawn),
       req(MAP_TECH_BUILDINGS.derrickId),
       central,
+      req(MAP_TECH_BUILDINGS.checkpointId),
     );
     const W = this.st.width;
     for (const site of sites) {
@@ -324,7 +334,7 @@ export class Simulation {
     for (const b of this.st.entities) {
       if (b.kind !== 'structure' || b.hp <= 0 || b.ownerId === NEUTRAL_OWNER_ID) continue;
       const fx = this.techDef(b.typeId)?.tech;
-      if (!fx || fx.kind === 'vision') continue;
+      if (!fx || fx.kind === 'vision' || fx.kind === 'territory') continue;
       const p = this.playersById.get(b.ownerId);
       if (!p || p.defeated || tick % fx.intervalTicks !== 0) continue;
       if (fx.kind === 'income') {
@@ -505,7 +515,134 @@ export class Simulation {
     this.updatePower();
     this.updateSuperweapons();
     this.updateVictory();
+    if (st.tick % CHECKPOINT_INTERVAL_TICKS === 0) this.updateCheckpoints();
+    if (st.tick % TERRITORY_INTERVAL_TICKS === 0) this.updateTerritory();
     if (st.tick % FOG_UPDATE_INTERVAL_TICKS === 0) this.updateFog();
+  }
+
+  // -------------------------------------------------------------------------
+  // Border checkpoints and territory
+  // -------------------------------------------------------------------------
+
+  /**
+   * Presence capture: if exactly one player's ground units stand within captureRadiusTiles of a
+   * checkpoint (and it is not theirs) their progress grows; with nobody around it decays; while
+   * contested it freezes. Full progress transfers ownership.
+   */
+  private updateCheckpoints(): void {
+    const st = this.st;
+    for (const b of st.entities) {
+      if (b.kind !== 'structure' || b.hp <= 0) continue;
+      const fx = this.techDef(b.typeId)?.tech;
+      if (!fx || fx.kind !== 'territory') continue;
+      const bx = Math.floor(b.x / S);
+      const by = Math.floor(b.y / S);
+      const r = fx.captureRadiusTiles;
+      const present: PlayerId[] = [];
+      for (const u of st.entities) {
+        if (u.kind !== 'unit' || u.hp <= 0 || u.layer === 'air' || u.naval || u.transportId !== null) continue;
+        if (present.includes(u.ownerId)) continue;
+        const owner = this.playersById.get(u.ownerId);
+        if (!owner || owner.defeated) continue;
+        const ux = Math.floor(u.x / S);
+        const uy = Math.floor(u.y / S);
+        const gx = Math.max(0, bx - ux, ux - (bx + b.tileW - 1));
+        const gy = Math.max(0, by - uy, uy - (by + b.tileH - 1));
+        if (Math.max(gx, gy) <= r) present.push(u.ownerId);
+      }
+      if (present.length > 1) continue; // contested: freeze
+      if (present.length === 0 || present[0] === b.ownerId) {
+        b.captureProgress = Math.max(0, b.captureProgress - CHECKPOINT_INTERVAL_TICKS);
+        if (b.captureProgress === 0) b.captureBy = null;
+        continue;
+      }
+      const who = present[0];
+      if (b.captureBy !== who) {
+        b.captureBy = who;
+        b.captureProgress = 0;
+      }
+      b.captureProgress += CHECKPOINT_INTERVAL_TICKS;
+      if (b.captureProgress >= fx.captureTicks) {
+        b.ownerId = who;
+        b.captureBy = null;
+        b.captureProgress = 0;
+      }
+    }
+  }
+
+  /**
+   * Territory: every completed own structure claims tiles within its build radius and every held
+   * checkpoint within its territory radius (Chebyshev gap to the footprint). Each tile goes to the
+   * closest claim; equally close claims of different players leave it unowned (the border).
+   */
+  private updateTerritory(): void {
+    const st = this.st;
+    const W = st.width;
+    const H = st.height;
+    const best = this.territoryScratch;
+    const next = new Uint8Array(W * H);
+    best.fill(0x7fffffff);
+    for (const e of st.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0 || !e.complete) continue;
+      const p = this.playersById.get(e.ownerId);
+      if (!p || p.defeated) continue;
+      const fx = this.techDef(e.typeId)?.tech;
+      let r: number;
+      if (fx) {
+        if (fx.kind !== 'territory') continue; // other tech buildings claim nothing
+        r = fx.radiusTiles;
+      } else r = this.buildRadiusOf(p, e);
+      const owner = p.index + 1;
+      const ex = Math.floor(e.x / S);
+      const ey = Math.floor(e.y / S);
+      const x0 = Math.max(0, ex - r);
+      const y0 = Math.max(0, ey - r);
+      const x1 = Math.min(W - 1, ex + e.tileW - 1 + r);
+      const y1 = Math.min(H - 1, ey + e.tileH - 1 + r);
+      for (let y = y0; y <= y1; y++) {
+        const gy = Math.max(0, ey - y, y - (ey + e.tileH - 1));
+        for (let x = x0; x <= x1; x++) {
+          const gx = Math.max(0, ex - x, x - (ex + e.tileW - 1));
+          const d = Math.max(gx, gy);
+          const i = y * W + x;
+          if (d < best[i]) {
+            best[i] = d;
+            next[i] = owner;
+          } else if (d === best[i] && next[i] !== owner) {
+            next[i] = 0; // tie between players: border / no man's land
+          }
+        }
+      }
+    }
+    // Water is never territory (keeps the border lines on the coastline readable).
+    for (let i = 0; i < next.length; i++) if (st.tiles[i] === Terrain.Water) next[i] = 0;
+    let changed = false;
+    for (let i = 0; i < next.length; i++) {
+      if (next[i] !== this.territory[i]) {
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      this.territory = next;
+      this.territoryVersion++;
+    }
+  }
+
+  /**
+   * Territory owner per tile (0 = nobody / contested, else st.players index + 1) and a version that
+   * changes whenever the map changes (for render caches). Do not mutate.
+   */
+  getTerritory(): { owners: Uint8Array; version: number } {
+    return { owners: this.territory, version: this.territoryVersion };
+  }
+
+  /** Whole footprint inside the player's own territory. */
+  private inOwnTerritory(p: PlayerState, x: number, y: number, w: number, h: number): boolean {
+    const W = this.st.width;
+    const me = p.index + 1;
+    for (let ty = y; ty < y + h; ty++) for (let tx = x; tx < x + w; tx++) if (this.territory[ty * W + tx] !== me) return false;
+    return true;
   }
 
   /** uint32 hash of the full simulation state. */
@@ -546,6 +683,7 @@ export class Simulation {
       else h = hashInt(h, -1);
       h = hashInt(h, e.repairing ? 1 : 0);
       h = hashInt(hashInt(h, e.naval ? 1 : 0), e.transportId ?? -1);
+      h = hashInt(hashInt(h, e.captureBy === null ? -1 : this.strHash(e.captureBy)), e.captureProgress);
       h = hashInt(h, ORDER_CODES[e.order]);
       h = hashInt(h, e.targetId ?? -1);
       h = hashInt(h, e.autoTarget ? 1 : 0);
@@ -733,6 +871,8 @@ export class Simulation {
       const y1 = Math.min(st.height - 1, ey + e.tileH - 1 + r);
       for (let y = y0; y <= y1; y++) zone.fill(1, y * st.width + x0, y * st.width + x1 + 1);
     }
+    const me = p.index + 1;
+    for (let i = 0; i < zone.length; i++) if (this.territory[i] === me) zone[i] = 1;
     return zone;
   }
 
@@ -1115,6 +1255,8 @@ export class Simulation {
       const gy = Math.max(0, ey - (y + h - 1), y - (ey + e.tileH - 1));
       if (Math.max(gx, gy) <= this.buildRadiusOf(p, e)) return null;
     }
+    // Captured border checkpoints extend where you may build: anywhere fully inside own territory.
+    if (this.inOwnTerritory(p, x, y, w, h)) return null;
     return 'Too far from base';
   }
 
@@ -1172,6 +1314,8 @@ export class Simulation {
       repairing: false,
       naval: false,
       transportId: null,
+      captureBy: null,
+      captureProgress: 0,
       category: null,
       order: 'idle',
       targetId: null,

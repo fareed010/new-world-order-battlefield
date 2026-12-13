@@ -74,6 +74,7 @@ export function placeTechSites(
   spawns: readonly TilePos[],
   derrick: TechSiteRequest | null,
   central: readonly TechSiteRequest[],
+  checkpoint: TechSiteRequest | null = null,
 ): TechSite[] {
   if (spawns.length === 0) return [];
   const dists = spawns.map((s) => bfs(width, height, tiles, s));
@@ -154,6 +155,33 @@ export function placeTechSites(
       }
       if (!best) break;
       claim(derrick, best.x, best.y);
+    }
+  }
+  // Border checkpoints: on the frontier (two nearest spawns as equally far as possible), spread out.
+  if (checkpoint) {
+    const want = spawns.length + 1;
+    for (let k = 0; k < want; k++) {
+      let best: { x: number; y: number; score: number } | null = null;
+      for (let y = 1; y < height - checkpoint.h; y++) {
+        for (let x = 1; x < width - checkpoint.w; x++) {
+          if (!spacedOut(x, y) || !fits(x, y, checkpoint.w, checkpoint.h)) continue;
+          const ds = spawnDists(x, y);
+          if (!ds) continue;
+          const sorted = [...ds].sort((a, b) => a - b);
+          if (sorted[0] < DERRICK_MIN_DIST) continue;
+          const gap = sorted.length > 1 ? sorted[1] - sorted[0] : 0;
+          let near = 0;
+          if (sites.length) {
+            near = Infinity;
+            for (const s of sites) near = Math.min(near, (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y));
+          }
+          // Frontier first (gap weighs most), then spread from everything already placed.
+          const score = Math.min(near, 30 * 30) - gap * 80 - sorted[0];
+          if (!best || score > best.score) best = { x, y, score };
+        }
+      }
+      if (!best) break;
+      claim(checkpoint, best.x, best.y);
     }
   }
   return sites;

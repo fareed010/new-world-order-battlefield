@@ -213,6 +213,8 @@ function drawTerrainAndFog(inp: RenderInput, r: { x0: number; y0: number; x1: nu
   ctx.fillStyle = 'rgba(255,244,190,0.55)';
   ctx.fill();
 
+  drawTerritory(inp, r);
+
   // Fog of war (draw order matters: mist, soft edges, then the opaque shroud on top).
   const W = st.width;
   const H = st.height;
@@ -242,6 +244,81 @@ function drawTerrainAndFog(inp: RenderInput, r: { x0: number; y0: number; x1: nu
   fillTiles((x, y, v) => v !== Visibility.Unexplored && touches(x, y, Visibility.Unexplored), FOG_COLORS.shroudEdge);
   // Black shroud. Slightly oversized so unexplored edges have no hairline gaps.
   fillTiles((_x, _y, v) => v === Visibility.Unexplored, FOG_COLORS.shroud, 0.02);
+  ctx.restore();
+}
+
+/**
+ * Territory (grid space, called inside drawTerrainAndFog's grid transform): a faint tint over each
+ * player's tiles and a solid border line on every edge where ownership changes. Fog drawn later
+ * hides what the local player has not explored.
+ */
+function drawTerritory(inp: RenderInput, r: { x0: number; y0: number; x1: number; y1: number }): void {
+  const { ctx, sim, vis } = inp;
+  const st = sim.state;
+  const W = st.width;
+  const owners = sim.getTerritory().owners;
+  if (!owners.length) return;
+  const own = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= st.height ? 0 : owners[y * W + x]);
+  for (let k = 1; k <= st.players.length; k++) {
+    const color = inp.colorOf(st.players[k - 1].id);
+    const fill = new Path2D();
+    const edges = new Path2D();
+    let any = false;
+    for (let y = r.y0; y <= r.y1; y++) {
+      for (let x = r.x0; x <= r.x1; x++) {
+        if (owners[y * W + x] !== k || vis[y * W + x] === Visibility.Unexplored) continue;
+        any = true;
+        fill.rect(x, y, 1, 1);
+        if (own(x + 1, y) !== k) {
+          edges.moveTo(x + 1, y);
+          edges.lineTo(x + 1, y + 1);
+        }
+        if (own(x - 1, y) !== k) {
+          edges.moveTo(x, y);
+          edges.lineTo(x, y + 1);
+        }
+        if (own(x, y + 1) !== k) {
+          edges.moveTo(x, y + 1);
+          edges.lineTo(x + 1, y + 1);
+        }
+        if (own(x, y - 1) !== k) {
+          edges.moveTo(x, y);
+          edges.lineTo(x + 1, y);
+        }
+      }
+    }
+    if (!any) continue;
+    ctx.save();
+    ctx.globalAlpha = 0.1;
+    ctx.fillStyle = color;
+    ctx.fill(fill);
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.09;
+    ctx.lineCap = 'round';
+    ctx.stroke(edges);
+    ctx.restore();
+  }
+}
+
+/** Ring above a border checkpoint showing who is taking it and how far along they are. */
+function drawCaptureRing(inp: RenderInput, e: Entity, cx: number, cy: number): void {
+  if (e.captureBy === null || e.captureProgress <= 0) return;
+  const fx = inp.sim.getStructureDef(e)?.tech;
+  if (!fx || fx.kind !== 'territory') return;
+  const z = inp.cam.zoom;
+  const frac = Math.min(1, e.captureProgress / fx.captureTicks);
+  const { ctx } = inp;
+  ctx.save();
+  ctx.lineWidth = Math.max(2, 3 * z);
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 9 * z, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = inp.colorOf(e.captureBy);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 9 * z, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -442,6 +519,7 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
     ctx.fillStyle = '#facc15';
     ctx.fillRect(topCx - barW / 2, barTop - 7 * z, barW * progress, 4 * z);
   }
+  if (!item.dim) drawCaptureRing(inp, e, topCx, barTop - 16 * z);
   const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
   if (!item.dim && (selected || hover || e.hp < e.maxHp || e.repairing)) drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z);
   if (e.repairing && !item.dim) drawRepairIcon(ctx, box.x + box.w - 6 * z, box.y + 6 * z, z, inp.nowMs);
@@ -995,6 +1073,28 @@ export function renderMinimap(
     }
     ctx.fillStyle = buckets[b];
     ctx.fill();
+  }
+  // Territory borders (explored tiles only): tiles on the edge of a player's territory.
+  const owners = sim.getTerritory().owners;
+  if (owners.length) {
+    const W = st.width;
+    const own = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= st.height ? 0 : owners[y * W + x]);
+    for (let k = 1; k <= st.players.length; k++) {
+      ctx.beginPath();
+      let any = false;
+      for (let y = 0; y < st.height; y++) {
+        for (let x = 0; x < W; x++) {
+          if (owners[y * W + x] !== k || vis[y * W + x] === Visibility.Unexplored) continue;
+          if (own(x + 1, y) === k && own(x - 1, y) === k && own(x, y + 1) === k && own(x, y - 1) === k) continue;
+          ctx.rect(x, y, 1, 1);
+          any = true;
+        }
+      }
+      if (any) {
+        ctx.fillStyle = colorOf(st.players[k - 1].id);
+        ctx.fill();
+      }
+    }
   }
   ctx.beginPath();
   for (let y = 0; y < st.height; y++) {

@@ -110,6 +110,9 @@ export interface Entity {
   naval: boolean;
   /** Units: transport this unit is riding in (hidden, inert), or null. */
   transportId: EntityId | null;
+  /** Border checkpoints: player currently taking it over (null = nobody) and their progress in ticks. */
+  captureBy: PlayerId | null;
+  captureProgress: number;
 
   // --- units ------------------------------------------------------------
   category: UnitCategory | null;
