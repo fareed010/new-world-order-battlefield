@@ -149,6 +149,31 @@ export interface Entity {
   resumeHarvest: boolean;
 }
 
+/** A timed area effect left by a power (damage zone or temporary vision). */
+export interface PowerZone {
+  kind: 'damage_over_time' | 'reveal';
+  ownerId: PlayerId;
+  /** Centre tile. */
+  x: number;
+  y: number;
+  radiusTiles: number;
+  /** damage_over_time only. */
+  damagePerTick: number;
+  /** Last tick the zone is active. */
+  untilTick: number;
+}
+
+/** Render-only record of a power that just fired (flash / marker). */
+export interface PowerEvent {
+  kind: string;
+  powerId: string;
+  ownerId: PlayerId;
+  x: number;
+  y: number;
+  radiusTiles: number;
+  tick: number;
+}
+
 // ---------------------------------------------------------------------------
 // Players / state
 // ---------------------------------------------------------------------------
@@ -175,6 +200,8 @@ export interface PlayerState {
   superweaponCharge: number;
   superweaponChargeTicks: number;
   superweaponReady: boolean;
+  /** Ticks until each support power (techTree.supportPowers order) is ready; 0 = ready. */
+  powerCooldowns: number[];
   /** Total credits earned from ore deliveries (stat). */
   creditsHarvested: number;
   /** Total units produced (stat, excludes starting units). */

@@ -22,6 +22,7 @@ import {
   SUBTILES_PER_TILE,
   Simulation,
   entityCenter,
+  isTerrainPassable,
   lerpPosition,
   type Entity,
   type LocalCommand,
@@ -41,6 +42,7 @@ import {
   renderMinimapOffline,
   type Marker,
   type PlacementGhost,
+  type PowerGhost,
   type ToolHover,
 } from './renderer';
 
@@ -100,6 +102,10 @@ export interface HudSnapshot {
   countryColor: string;
   passiveName: string;
   superweapon: { name: string; charge: number; total: number; ready: boolean; built: boolean };
+  /** Left HUD: support powers then the superweapon. */
+  powers: HudPower[];
+  /** Power currently being aimed (left-click fires), or null. */
+  powerTargeting: string | null;
   structures: HudStructureButton[];
   unitGroups: HudUnitGroup[];
   placing: string | null;
@@ -140,6 +146,22 @@ const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
 const STALL_SHOW_MS = 600;
 export type RadarStatus = 'online' | 'no_radar' | 'low_power';
+
+/** One left-HUD support power / superweapon button. */
+export interface HudPower {
+  id: string;
+  name: string;
+  description: string;
+  kind: string;
+  superweapon: boolean;
+  ready: boolean;
+  /** Required structure is built (cooldown is running or done). */
+  online: boolean;
+  requires: string;
+  /** 0..1 charge. */
+  progress: number;
+  secondsLeft: number;
+}
 
 /** Sidebar tool modes: left-click own structures to repair / sell them. */
 export type CursorMode = 'normal' | 'repair' | 'sell';
@@ -190,6 +212,7 @@ export class GameController {
   private readonly groupOfEntity = new Map<EntityId, number>();
   private minimapCanvas: HTMLCanvasElement | null = null;
   private mode: CursorMode = 'normal';
+  private powerTarget: string | null = null;
   private lastGroupRecall: { group: number; atMs: number } | null = null;
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
@@ -394,6 +417,7 @@ export class GameController {
       colorOf: this.colorOf,
       placement: this.currentGhost(),
       toolHover: this.toolHover(),
+      powerGhost: this.powerGhost(),
       dragRect: this.drag?.active ? this.drag : null,
       markers: this.markers,
       nowMs: now,
@@ -403,6 +427,56 @@ export class GameController {
   // -------------------------------------------------------------------------
   // Repair / sell tool modes
   // -------------------------------------------------------------------------
+
+  // -------------------------------------------------------------------------
+  // Support powers / superweapon targeting
+  // -------------------------------------------------------------------------
+
+  /** Click a ready power in the left HUD: aim it (click again to cancel). */
+  togglePowerTargeting(powerId: string): void {
+    if (this.powerTarget === powerId) {
+      this.powerTarget = null;
+      return;
+    }
+    if (!this.sim.isPowerReady(this.localPlayerId, powerId)) return;
+    this.cancelPlacement();
+    if (this.mode !== 'normal') this.exitCursorMode();
+    this.powerTarget = powerId;
+  }
+
+  private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
+    const me = this.sim.findPlayer(this.localPlayerId);
+    if (!me) return null;
+    if (me.techTree.superweapon.id === powerId) return me.techTree.superweapon;
+    return me.techTree.supportPowers.find((sp) => sp.id === powerId) ?? null;
+  }
+
+  private powerGhost(): PowerGhost | null {
+    if (!this.powerTarget || !this.mouse.inside) return null;
+    const def = this.powerDef(this.powerTarget);
+    if (!def) return null;
+    const t = screenToTile(this.cam, this.mouse.x, this.mouse.y);
+    if (!this.inMap(t)) return null;
+    let valid = true;
+    if (def.kind === 'spawn') {
+      const st = this.sim.state;
+      const i = t.y * st.width + t.x;
+      valid = this.sim.getVisibility(this.localPlayerId)[i] === 2 && isTerrainPassable(st.tiles[i]) && st.structureGrid[i] === 0;
+    }
+    return { x: t.x, y: t.y, radiusTiles: def.radiusTiles, kind: def.kind, valid };
+  }
+
+  private firePowerAt(sx: number, sy: number): void {
+    const id = this.powerTarget;
+    if (!id) return;
+    const g = this.powerGhost();
+    if (!g || !g.valid) return; // keep aiming
+    const t = screenToTile(this.cam, sx, sy);
+    if (!this.inMap(t)) return;
+    this.issue({ type: 'USE_POWER', powerId: id, target: { x: t.x, y: t.y } });
+    this.markers.push({ tx: t.x, ty: t.y, color: '#f472b6', bornMs: performance.now() });
+    this.powerTarget = null;
+  }
 
   get cursorMode(): CursorMode {
     return this.mode;
@@ -570,6 +644,10 @@ export class GameController {
     this.mouse.shift = ev.shiftKey;
     this.canvas?.focus();
     if (ev.button === 0) {
+      if (this.powerTarget) {
+        this.firePowerAt(p.x, p.y);
+        return;
+      }
       if (this.placement) {
         this.tryPlace(ev.shiftKey);
         return;
@@ -581,6 +659,10 @@ export class GameController {
       this.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, active: false };
     } else if (ev.button === 2) {
       ev.preventDefault();
+      if (this.powerTarget) {
+        this.powerTarget = null;
+        return;
+      }
       if (this.placement) {
         this.cancelPlacement();
         return;
@@ -647,7 +729,8 @@ export class GameController {
       return;
     }
     if (k === 'escape') {
-      if (this.placement) this.cancelPlacement();
+      if (this.powerTarget) this.powerTarget = null;
+      else if (this.placement) this.cancelPlacement();
       else if (this.mode !== 'normal') this.exitCursorMode();
       else this.selection.clear();
       ev.preventDefault();
@@ -1108,6 +1191,42 @@ export class GameController {
       !!sw &&
       st.entities.some((e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.typeId === sw.requiresStructure);
 
+    const tickHz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    const powers: HudPower[] = [];
+    if (me) {
+      const structName = (id: string) => me.techTree.structures[id]?.name ?? id;
+      me.techTree.supportPowers.forEach((sp, i) => {
+        const left = me.powerCooldowns[i] ?? 0;
+        powers.push({
+          id: sp.id,
+          name: sp.name,
+          description: sp.description,
+          kind: sp.kind,
+          superweapon: false,
+          ready: this.sim.isPowerReady(me.id, sp.id),
+          online: st.entities.some((e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.typeId === sp.requiresStructure),
+          requires: structName(sp.requiresStructure),
+          progress: sp.cooldownTicks > 0 ? 1 - left / sp.cooldownTicks : 1,
+          secondsLeft: Math.ceil(left / tickHz),
+        });
+      });
+      if (sw) {
+        powers.push({
+          id: sw.id,
+          name: sw.name,
+          description: sw.description,
+          kind: sw.kind,
+          superweapon: true,
+          ready: me.superweaponReady,
+          online: swBuilt,
+          requires: structName(sw.requiresStructure),
+          progress: me.superweaponChargeTicks > 0 ? me.superweaponCharge / me.superweaponChargeTicks : 0,
+          secondsLeft: Math.ceil(Math.max(0, me.superweaponChargeTicks - me.superweaponCharge) / tickHz),
+        });
+      }
+    }
+    if (this.powerTarget && !this.sim.isPowerReady(this.localPlayerId, this.powerTarget)) this.powerTarget = null;
+
     const winner = st.winnerId;
     return {
       elapsedSeconds: Math.max(0, Math.floor(st.tick / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
@@ -1128,6 +1247,8 @@ export class GameController {
         ready: me?.superweaponReady ?? false,
         built: swBuilt,
       },
+      powers,
+      powerTargeting: this.powerTarget,
       structures,
       unitGroups: [...groups.values()],
       placing: this.placement?.typeId ?? null,

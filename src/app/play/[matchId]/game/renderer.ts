@@ -33,6 +33,15 @@ export interface PlacementGhost {
   zone: Uint8Array;
 }
 
+/** Support power / superweapon aiming circle under the cursor. */
+export interface PowerGhost {
+  x: number;
+  y: number;
+  radiusTiles: number;
+  kind: string;
+  valid: boolean;
+}
+
 /** Repair/sell tool hover: which own structure a click would affect. */
 export interface ToolHover {
   id: EntityId;
@@ -66,6 +75,7 @@ export interface RenderInput {
   colorOf: (ownerId: PlayerId) => string;
   placement: PlacementGhost | null;
   toolHover?: ToolHover | null;
+  powerGhost?: PowerGhost | null;
   dragRect: { x0: number; y0: number; x1: number; y1: number } | null;
   markers: readonly Marker[];
   nowMs: number;
@@ -397,6 +407,56 @@ function unitScreenBox(e: Entity, sx: number, sy: number, air: boolean, z: numbe
   if (e.category === 'aircraft' || air) return { x: sx - 13 * z, y: sy - 12 * z, w: 26 * z, h: 24 * z };
   const big = e.typeId === MCV_UNIT_ID ? 26 : e.cargoCapacity > 0 ? 23 : 20;
   return { x: sx - (big / 2) * z, y: sy - (big * 0.4) * z, w: big * z, h: big * 0.8 * z };
+}
+
+const POWER_COLORS: Record<string, string> = {
+  strike: '#f97316',
+  damage_over_time: '#ef4444',
+  spawn: '#a3e635',
+  reveal: '#38bdf8',
+  repair: '#4ade80',
+};
+
+function powerColor(kind: string): string {
+  return POWER_COLORS[kind] ?? '#f472b6';
+}
+
+/** Isometric circle (a grid-space circle is an ellipse on screen) around tile (x, y). */
+function drawPowerCircle(inp: RenderInput, x: number, y: number, radiusTiles: number, color: string, dashed: boolean, alpha = 1): void {
+  const { ctx, cam } = inp;
+  const c = gridToScreen(cam, x + 0.5, y + 0.5);
+  const rx = radiusTiles * 32 * Math.SQRT2 * cam.zoom;
+  const ry = radiusTiles * 16 * Math.SQRT2 * cam.zoom;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = color + '22';
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  if (dashed) ctx.setLineDash([8, 6]);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Active damage / recon zones and short flashes for powers that just fired. */
+function drawPowerZones(inp: RenderInput): void {
+  const { sim } = inp;
+  const tick = sim.state.tick;
+  for (const z of sim.getPowerZones()) {
+    // Recon circles are only shown to their owner; damage zones to anyone who sees the spot.
+    if (z.kind === 'reveal' && z.ownerId !== inp.localPlayerId) continue;
+    if (z.kind === 'damage_over_time' && inp.vis[z.y * sim.state.width + z.x] !== Visibility.Visible) continue;
+    const pulse = z.kind === 'damage_over_time' ? 0.55 + 0.35 * Math.sin(inp.nowMs / 120) : 0.8;
+    drawPowerCircle(inp, z.x, z.y, z.radiusTiles, powerColor(z.kind), z.kind === 'reveal', pulse);
+  }
+  for (const ev of sim.getPowerEvents(tick - 20)) {
+    if (ev.kind === 'reveal' && ev.ownerId !== inp.localPlayerId) continue;
+    if (ev.ownerId !== inp.localPlayerId && inp.vis[ev.y * sim.state.width + ev.x] !== Visibility.Visible) continue;
+    const age = (tick - ev.tick + inp.alpha) / 20;
+    drawPowerCircle(inp, ev.x, ev.y, ev.radiusTiles * (0.6 + 0.6 * age), powerColor(ev.kind), false, Math.max(0, 1 - age));
+  }
 }
 
 /** Pulsing green "+" badge on structures being repaired. */
@@ -961,7 +1021,9 @@ export function renderFrame(inp: RenderInput): void {
   for (const item of airList) drawUnit(inp, item.e, true);
   drawShots(inp);
 
+  drawPowerZones(inp);
   if (inp.placement) drawPlacement(inp, inp.placement, range);
+  if (inp.powerGhost) drawPowerCircle(inp, inp.powerGhost.x, inp.powerGhost.y, inp.powerGhost.radiusTiles, inp.powerGhost.valid ? powerColor(inp.powerGhost.kind) : '#f87171', true);
   drawRallyPoints(inp);
   drawMarkers(inp);
 

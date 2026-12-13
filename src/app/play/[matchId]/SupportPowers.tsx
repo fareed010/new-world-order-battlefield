@@ -1,0 +1,86 @@
+'use client';
+
+import type { HudPower } from './game/controller';
+
+const KIND_GLYPH: Record<string, string> = {
+  strike: '✸',
+  damage_over_time: '☄',
+  spawn: '⇊',
+  reveal: '◉',
+  repair: '✚',
+};
+
+interface SupportPowersProps {
+  powers: HudPower[];
+  targeting: string | null;
+  onSelect: (powerId: string) => void;
+}
+
+/**
+ * Left-edge HUD column: country support powers plus the superweapon, each with a cooldown ring.
+ * Purely presentational; data comes from the throttled HudSnapshot.
+ */
+export default function SupportPowers({ powers, targeting, onSelect }: SupportPowersProps) {
+  if (powers.length === 0) return null;
+  return (
+    <div className="absolute left-3 top-1/2 flex -translate-y-1/2 flex-col gap-2">
+      {powers.map((p) => {
+        const pct = Math.max(0, Math.min(100, Math.round(p.progress * 100)));
+        const aiming = targeting === p.id;
+        const accent = p.superweapon ? '#f43f5e' : '#2dd4bf';
+        const status = aiming
+          ? 'Aim'
+          : p.ready
+            ? 'Ready'
+            : !p.online
+              ? 'Offline'
+              : p.secondsLeft >= 60
+                ? `${Math.floor(p.secondsLeft / 60)}:${String(p.secondsLeft % 60).padStart(2, '0')}`
+                : `${p.secondsLeft}s`;
+        const title = `${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}${
+          p.online ? '' : `\nRequires: ${p.requires}`
+        }${p.ready ? '\nClick, then left-click a target. Right-click / Esc cancels.' : ''}`;
+        return (
+          <button
+            key={p.id}
+            type="button"
+            title={title}
+            aria-label={`${p.name}: ${status}`}
+            disabled={!p.ready && !aiming}
+            onClick={() => onSelect(p.id)}
+            className={`group relative flex h-14 w-14 flex-col items-center justify-center rounded-lg border bg-slate-950/85 font-mono shadow-lg transition ${
+              aiming
+                ? 'border-pink-400 ring-2 ring-pink-400/60'
+                : p.ready
+                  ? 'animate-pulse border-teal-300/80 hover:bg-slate-800'
+                  : 'border-slate-700 opacity-80'
+            } disabled:cursor-not-allowed`}
+          >
+            <span
+              aria-hidden
+              className="absolute inset-0 rounded-lg"
+              style={{
+                background: `conic-gradient(${accent}55 ${pct}%, transparent ${pct}%)`,
+                opacity: p.online ? 1 : 0.25,
+              }}
+            />
+            <span className={`relative text-lg leading-none ${p.ready || aiming ? 'text-white' : 'text-slate-400'}`}>
+              {KIND_GLYPH[p.kind] ?? '★'}
+            </span>
+            <span
+              className={`relative mt-1 text-[9px] uppercase tracking-wider ${
+                aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-500'
+              }`}
+            >
+              {status}
+            </span>
+            <span className="pointer-events-none absolute left-full top-1/2 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded border border-slate-700 bg-slate-950/95 px-2 py-1 text-left text-[10px] normal-case text-slate-300 group-hover:block">
+              <span className={p.superweapon ? 'text-rose-300' : 'text-teal-300'}>{p.name}</span>
+              {p.online ? '' : ` · needs ${p.requires}`}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

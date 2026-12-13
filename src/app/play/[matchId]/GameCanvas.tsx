@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { MatchConfig, PlayerId } from '@/shared/types';
 import { getGameController, type HudSnapshot } from './game/controller';
 import Sidebar from './Sidebar';
+import SupportPowers from './SupportPowers';
 
 /**
  * HUD refresh period. The HUD snapshot is the only game data held in React state, and it
@@ -65,7 +66,7 @@ export default function GameCanvas({ config, playerId }: GameCanvasProps) {
           ref={canvasRef}
           tabIndex={0}
           aria-label="Battlefield"
-          className={`absolute inset-0 block outline-none ${hud.placing ? 'cursor-crosshair' : 'cursor-default'}`}
+          className={`absolute inset-0 block outline-none ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
         {/* Top-left status strip */}
@@ -83,6 +84,13 @@ export default function GameCanvas({ config, playerId }: GameCanvasProps) {
             <span className="text-amber-300">Sell mode — click a structure to sell it, right-click / Esc to exit</span>
           )}
         </div>
+
+        <SupportPowers powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} />
+        {hud.powerTargeting && (
+          <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded border border-pink-400/50 bg-black/80 px-3 py-1.5 font-mono text-[11px] uppercase tracking-widest text-pink-200">
+            {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} — left-click a target, right-click / Esc to cancel
+          </div>
+        )}
 
         {waiting && !connectionLost && (
           <div className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg">

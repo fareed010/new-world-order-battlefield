@@ -27,6 +27,7 @@ import type {
   RepairCommand,
   SellCommand,
   UnloadCommand,
+  UsePowerCommand,
   SetRallyCommand,
   BuildStructureCommand,
   BuildUnitCommand,
@@ -49,6 +50,7 @@ import {
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
 import { placeTechSites } from './techSites';
+import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
   BUILD_RADIUS_TILES,
@@ -93,6 +95,8 @@ import {
   type HarvestState,
   type MatchPhase,
   type PlayerState,
+  type PowerEvent,
+  type PowerZone,
   type SimState,
   type UnitOrder,
 } from './types';
@@ -186,6 +190,10 @@ export class Simulation {
   private territory: Uint8Array = new Uint8Array(0);
   private territoryScratch: Int32Array = new Int32Array(0);
   private territoryVersion = 0;
+  /** Timed power zones (in checksum). */
+  private zones: PowerZone[] = [];
+  /** Recent power firings for rendering only (not part of the simulation state). */
+  private powerEvents: PowerEvent[] = [];
   private readonly pathfinder: Pathfinder;
   /** Unit types delivered as freeUnit by 'refinery' role structures (data driven). */
   private readonly harvesterTypes = new Set<string>();
@@ -247,6 +255,7 @@ export class Simulation {
         superweaponCharge: 0,
         superweaponChargeTicks: techTree.superweapon.chargeTicks,
         superweaponReady: false,
+        powerCooldowns: techTree.supportPowers.map((sp) => sp.cooldownTicks),
         creditsHarvested: 0,
         unitsProduced: 0,
       };
@@ -511,9 +520,11 @@ export class Simulation {
     this.updateRepairs();
     this.updateTechBuildings();
     this.updateUnits();
+    this.updateZones();
     this.removeDead();
     this.updatePower();
     this.updateSuperweapons();
+    this.updateSupportPowers();
     this.updateVictory();
     if (st.tick % CHECKPOINT_INTERVAL_TICKS === 0) this.updateCheckpoints();
     if (st.tick % TERRITORY_INTERVAL_TICKS === 0) this.updateTerritory();
@@ -661,8 +672,14 @@ export class Simulation {
       h = hashInt(h, p.radarOnline ? 1 : 0);
       h = hashInt(h, p.defeated ? 1 : 0);
       h = hashInt(h, p.superweaponCharge);
+      for (const c of p.powerCooldowns) h = hashInt(h, c);
       h = hashInt(h, p.creditsHarvested);
       h = hashInt(h, p.unitsProduced);
+    }
+    h = hashInt(h, this.zones.length);
+    for (const z of this.zones) {
+      h = hashInt(hashInt(hashInt(h, z.kind === 'reveal' ? 1 : 2), this.strHash(z.ownerId)), z.x);
+      h = hashInt(hashInt(hashInt(hashInt(h, z.y), z.radiusTiles), z.damagePerTick), z.untilTick);
     }
     h = hashInt(h, st.entities.length);
     for (const e of st.entities) {
@@ -951,6 +968,9 @@ export class Simulation {
         return;
       case 'UNLOAD':
         this.cmdUnload(player, cmd as UnloadCommand);
+        return;
+      case 'USE_POWER':
+        this.cmdUsePower(player, cmd as UsePowerCommand);
         return;
       default:
         return;
@@ -2052,6 +2072,145 @@ export class Simulation {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Support powers and superweapon firing
+  // -------------------------------------------------------------------------
+
+  private hasCompletedStructure(p: PlayerState, typeId: string): boolean {
+    for (const e of this.st.entities) {
+      if (e.kind === 'structure' && e.ownerId === p.id && e.complete && e.hp > 0 && e.typeId === typeId) return true;
+    }
+    return false;
+  }
+
+  /** Cooldowns run while the required structure stands (half speed on low power), then hold at 0. */
+  private updateSupportPowers(): void {
+    for (const p of this.st.players) {
+      if (p.defeated) continue;
+      p.techTree.supportPowers.forEach((sp, i) => {
+        if (p.powerCooldowns[i] > 0 && this.canProgress(p) && this.hasCompletedStructure(p, sp.requiresStructure)) {
+          p.powerCooldowns[i]--;
+        }
+      });
+    }
+  }
+
+  /** A power is usable when charged and its structure still stands. */
+  isPowerReady(playerId: PlayerId, powerId: string): boolean {
+    const p = this.playersById.get(playerId);
+    if (!p || p.defeated) return false;
+    if (powerId === p.techTree.superweapon.id) return p.superweaponReady;
+    const i = p.techTree.supportPowers.findIndex((sp) => sp.id === powerId);
+    if (i < 0) return false;
+    return p.powerCooldowns[i] === 0 && this.hasCompletedStructure(p, p.techTree.supportPowers[i].requiresStructure);
+  }
+
+  private cmdUsePower(player: PlayerState, cmd: UsePowerCommand): void {
+    if (typeof cmd.powerId !== 'string' || !this.validTile(cmd.target)) return;
+    if (!this.isPowerReady(player.id, cmd.powerId)) return;
+    const tree = player.techTree;
+    const isSuper = cmd.powerId === tree.superweapon.id;
+    const def: PowerEffect & { id: string } = isSuper ? tree.superweapon : tree.supportPowers.find((sp) => sp.id === cmd.powerId)!;
+    if (!this.applyPowerEffect(player, def, cmd.target)) return; // invalid target: nothing spent
+    if (isSuper) {
+      player.superweaponCharge = 0;
+      player.superweaponReady = false;
+    } else {
+      const i = tree.supportPowers.findIndex((sp) => sp.id === cmd.powerId);
+      player.powerCooldowns[i] = tree.supportPowers[i].cooldownTicks;
+    }
+  }
+
+  /** Resolve a power effect at a tile. Returns false (nothing happens) for an invalid target. */
+  private applyPowerEffect(p: PlayerState, fx: PowerEffect & { id: string }, t: TilePos): boolean {
+    const st = this.st;
+    const W = st.width;
+    const cx = t.x * S + HALF;
+    const cy = t.y * S + HALF;
+    const inRadius = (e: Entity, r: number) => {
+      const cp = this.closestPoint(e, cx, cy);
+      const dx = cp.x - cx;
+      const dy = cp.y - cy;
+      return dx * dx + dy * dy <= r * S * (r * S);
+    };
+    switch (fx.kind) {
+      case 'strike':
+        for (const e of st.entities) {
+          if (e.hp <= 0 || e.transportId !== null || !inRadius(e, fx.radiusTiles)) continue;
+          this.damage(e, fx.damage);
+        }
+        break;
+      case 'damage_over_time':
+      case 'reveal':
+        this.zones.push({
+          kind: fx.kind,
+          ownerId: p.id,
+          x: t.x,
+          y: t.y,
+          radiusTiles: fx.radiusTiles,
+          damagePerTick: fx.kind === 'damage_over_time' ? fx.damagePerTick : 0,
+          untilTick: st.tick + fx.durationTicks,
+        });
+        break;
+      case 'spawn': {
+        // Only onto open ground the player can currently see.
+        const vis = this.visibility.get(p.id);
+        const i = t.y * W + t.x;
+        if (!vis || vis[i] !== 2 || !this.passable(i)) return false;
+        for (const su of fx.units) {
+          const ud = hasOwn(p.techTree.units, su.unitTypeId) ? p.techTree.units[su.unitTypeId] : undefined;
+          if (!ud) continue;
+          for (let k = 0; k < su.count; k++) {
+            const spot = this.findFreeTileAround(t.x, t.y, 1, 1, 'ground', Math.max(1, fx.radiusTiles + 2)) ?? t;
+            const u = this.spawnUnitNear(p, ud, { x: spot.x * S, y: spot.y * S, tileW: 1, tileH: 1 } as Entity);
+            u.x = u.prevX = spot.x * S + HALF;
+            u.y = u.prevY = spot.y * S + HALF;
+          }
+        }
+        break;
+      }
+      case 'repair':
+        for (const e of st.entities) {
+          if (e.ownerId !== p.id || e.hp <= 0 || e.hp >= e.maxHp || e.transportId !== null || !inRadius(e, fx.radiusTiles)) continue;
+          e.hp = Math.min(e.maxHp, e.hp + Math.max(1, Math.floor((e.maxHp * fx.permille) / 1000)));
+        }
+        break;
+    }
+    this.powerEvents.push({ kind: fx.kind, powerId: fx.id, ownerId: p.id, x: t.x, y: t.y, radiusTiles: fx.radiusTiles, tick: st.tick });
+    if (this.powerEvents.length > 32) this.powerEvents.splice(0, this.powerEvents.length - 32);
+    return true;
+  }
+
+  /** Damage zones tick; expired zones are dropped. Runs before removeDead. */
+  private updateZones(): void {
+    const st = this.st;
+    if (!this.zones.length) return;
+    for (const z of this.zones) {
+      if (z.kind !== 'damage_over_time') continue;
+      const cx = z.x * S + HALF;
+      const cy = z.y * S + HALF;
+      const rr = z.radiusTiles * S;
+      for (const e of st.entities) {
+        if (e.hp <= 0 || e.transportId !== null) continue;
+        const cp = this.closestPoint(e, cx, cy);
+        const dx = cp.x - cx;
+        const dy = cp.y - cy;
+        if (dx * dx + dy * dy <= rr * rr) this.damage(e, z.damagePerTick);
+      }
+    }
+    this.zones = this.zones.filter((z) => z.untilTick > st.tick);
+  }
+
+  /** Active power zones (render: damage fields, recon circles). Do not mutate. */
+  getPowerZones(): readonly PowerZone[] {
+    return this.zones;
+  }
+
+  /** Powers fired at or after `sinceTick` (render-only flashes). */
+  getPowerEvents(sinceTick: number): readonly PowerEvent[] {
+    return this.powerEvents.filter((e) => e.tick >= sinceTick);
+  }
+
   private updateSuperweapons(): void {
     for (const p of this.st.players) {
       const req = p.techTree.superweapon.requiresStructure;
@@ -2101,6 +2260,21 @@ export class Simulation {
       const vis = this.visibility.get(p.id);
       if (!vis) continue;
       for (let i = 0; i < vis.length; i++) if (vis[i] === 2) vis[i] = 1;
+    }
+    for (const z of this.zones) {
+      if (z.kind !== 'reveal') continue;
+      const vis = this.visibility.get(z.ownerId);
+      if (!vis) continue;
+      const r = z.radiusTiles;
+      for (let dy = -r; dy <= r; dy++) {
+        const y = z.y + dy;
+        if (y < 0 || y >= H) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const x = z.x + dx;
+          if (x < 0 || x >= W || dx * dx + dy * dy > r * r + r) continue;
+          vis[y * W + x] = 2;
+        }
+      }
     }
     for (const e of st.entities) {
       if (e.hp <= 0 || e.transportId !== null) continue;

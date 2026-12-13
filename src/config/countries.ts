@@ -15,6 +15,7 @@ import {
   BASE_STRUCTURES,
   type StructureDefinition,
 } from './structures';
+import { SUPPORT_POWERS, type SupportPowerDefinition, type SupportPowerId } from './supportPowers';
 import {
   BASE_UNITS,
   MAX_ARMOR,
@@ -108,6 +109,8 @@ export interface CountrySpec {
    */
   exclusiveUnits: readonly (UnitDefinition & { replaces?: UnitTypeId })[];
   superweapon: SuperweaponDefinition;
+  /** Exactly two support powers from SUPPORT_POWERS (left HUD, cooldown based). */
+  supportPowers: readonly [SupportPowerId, SupportPowerId];
   startingUnits: readonly StartingUnit[];
 }
 
@@ -217,6 +220,7 @@ export const COUNTRIES = {
       radiusTiles: 2,
       damage: 1500,
     },
+    supportPowers: ['airstrike', 'recon_drone'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 3 },
@@ -277,6 +281,7 @@ export const COUNTRIES = {
       damagePerTick: 6,
       durationTicks: 160,
     },
+    supportPowers: ['emergency_repair', 'airstrike'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 2 },
@@ -338,6 +343,7 @@ export const COUNTRIES = {
         { unitTypeId: 'rocket_trooper', count: 4 },
       ],
     },
+    supportPowers: ['paratrooper_drop', 'recon_drone'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 6 },
@@ -394,6 +400,7 @@ export const COUNTRIES = {
       damagePerTick: 4,
       durationTicks: 300,
     },
+    supportPowers: ['recon_drone', 'emergency_repair'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 2 },
@@ -449,6 +456,7 @@ export const COUNTRIES = {
       radiusTiles: 3,
       damage: 900,
     },
+    supportPowers: ['recon_drone', 'paratrooper_drop'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 3 },
@@ -506,6 +514,7 @@ export const COUNTRIES = {
       damagePerTick: 8,
       durationTicks: 120,
     },
+    supportPowers: ['emergency_repair', 'recon_drone'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 2 },
@@ -567,6 +576,7 @@ export const COUNTRIES = {
         { unitTypeId: 'engineer', count: 1 },
       ],
     },
+    supportPowers: ['paratrooper_drop', 'emergency_repair'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 3 },
@@ -623,6 +633,7 @@ export const COUNTRIES = {
       radiusTiles: 4,
       damage: 1300,
     },
+    supportPowers: ['airstrike', 'paratrooper_drop'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 4 },
@@ -735,6 +746,8 @@ export interface CountryTechTree {
   structures: Readonly<Record<StructureTypeId, Readonly<ResolvedStructure>>>;
   structureIds: readonly StructureTypeId[];
   superweapon: Readonly<SuperweaponDefinition>;
+  /** Resolved support powers in the country's order (index = PlayerState.powerCooldowns index). */
+  supportPowers: readonly Readonly<SupportPowerDefinition>[];
   startingUnits: readonly StartingUnit[];
 }
 
@@ -894,6 +907,7 @@ export function getCountryTechTree(countryId: CountryId): CountryTechTree {
     structures,
     structureIds: Object.keys(structures).sort(),
     superweapon: c.superweapon,
+    supportPowers: c.supportPowers.map((id) => SUPPORT_POWERS[id]),
     startingUnits: c.startingUnits,
   };
 

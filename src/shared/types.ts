@@ -18,7 +18,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -57,7 +57,7 @@ export interface TilePos {
 // Deterministic game commands
 // ---------------------------------------------------------------------------
 
-export const COMMAND_TYPES = ['MOVE', 'BUILD_UNIT', 'BUILD_STRUCTURE', 'ATTACK', 'SET_RALLY', 'REPAIR', 'SELL', 'LOAD', 'UNLOAD'] as const;
+export const COMMAND_TYPES = ['MOVE', 'BUILD_UNIT', 'BUILD_STRUCTURE', 'ATTACK', 'SET_RALLY', 'REPAIR', 'SELL', 'LOAD', 'UNLOAD', 'USE_POWER'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
 interface CommandBase<T extends CommandType> {
@@ -127,6 +127,12 @@ export interface UnloadCommand extends CommandBase<'UNLOAD'> {
   transportIds: EntityId[];
 }
 
+/** Fire a ready support power or the country superweapon (by its id) at a tile. */
+export interface UsePowerCommand extends CommandBase<'USE_POWER'> {
+  powerId: string;
+  target: TilePos;
+}
+
 export type GameCommand =
   | MoveCommand
   | BuildUnitCommand
@@ -136,7 +142,8 @@ export type GameCommand =
   | RepairCommand
   | SellCommand
   | LoadCommand
-  | UnloadCommand;
+  | UnloadCommand
+  | UsePowerCommand;
 
 /** What a client submits: server fills in playerId and tick. */
 export type GameCommandInput = DistributiveOmit<GameCommand, 'playerId' | 'tick'>;
