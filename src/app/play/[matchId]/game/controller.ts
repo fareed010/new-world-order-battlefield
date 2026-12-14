@@ -69,7 +69,7 @@ import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, type 
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
 import { getAudio } from '@/app/audio/engine';
-import { getAudioSettings, updateBus } from '@/app/audio/settings';
+import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { clampCamera, gridToScreen, gridToWorld, screenToTile, type Camera } from './iso';
 import {
   POWER_DUTY,
@@ -1830,8 +1830,7 @@ export class GameController {
 
   toggleSound(): void {
     getAudio().unlock();
-    const muted = !getAudioSettings().master.muted;
-    updateBus('master', { muted });
+    const muted = toggleMasterMute();
     this.notice(muted ? 'Sound off (M)' : 'Sound on (M)');
   }
 

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { getAudio } from './engine';
+import { toggleMasterMute } from './settings';
 
 /** Elements that make a UI sound when hovered / pressed. */
 const INTERACTIVE =
@@ -19,6 +20,7 @@ function sfxOverride(el: Element): string | null {
 /**
  * App-wide audio glue, mounted once in the root layout. Renders nothing.
  * - Unlocks the AudioContext on the first pointer / key gesture (browsers block audio before one).
+ * - M toggles the master mute outside a match (sound starts muted).
  * - Delegated UI sounds: hover on enabled controls, click on press, error on unavailable controls.
  *   Elements opt out or change the sound with data-sfx="none|confirm|error|notify".
  */
@@ -57,15 +59,27 @@ export default function AudioBinder() {
       audio.playUi('ui_hover');
     };
 
+    // M toggles sound on every screen. The match handles its own M (with a HUD notice), and typing
+    // in a field never toggles.
+    const onKey = (e: KeyboardEvent) => {
+      audio.unlock();
+      if (e.key !== 'm' && e.key !== 'M') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
+      if (window.location.pathname.startsWith('/play/')) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      toggleMasterMute();
+    };
+
     window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', unlock, true);
+    window.addEventListener('keydown', onKey, true);
     // iOS Safari only counts touchend / click as an audio-unlocking gesture.
     window.addEventListener('touchend', unlock, true);
     window.addEventListener('click', onClick, true);
     window.addEventListener('pointerover', onOver, true);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', unlock, true);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('touchend', unlock, true);
       window.removeEventListener('click', onClick, true);
       window.removeEventListener('pointerover', onOver, true);

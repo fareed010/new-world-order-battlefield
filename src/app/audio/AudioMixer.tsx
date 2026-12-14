@@ -1,8 +1,8 @@
 'use client';
 
 import { useId } from 'react';
-import { BUS_IDS, resetAudioSettings, updateBus, type BusId } from './settings';
-import { useAudioSettings } from './useAudioSettings';
+import { BUS_IDS, resetAudioSettings, setPlayInBackground, updateBus, type BusId } from './settings';
+import { useAudioSettings, usePlayInBackground } from './useAudioSettings';
 
 const LABELS: Record<BusId, { name: string; hint: string }> = {
   master: { name: 'Master', hint: 'Everything' },
@@ -39,6 +39,7 @@ export function SpeakerIcon({ muted, className }: { muted: boolean; className?: 
  */
 export default function AudioMixer({ idPrefix, header = true, label = 'Audio · Comms mix' }: { idPrefix?: string; header?: boolean; label?: string }) {
   const s = useAudioSettings();
+  const background = usePlayInBackground();
   const autoId = useId();
   const pid = idPrefix ?? autoId;
   return (
@@ -106,6 +107,18 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
           );
         })}
       </ul>
+      <label className="flex cursor-pointer items-start gap-2.5 border-t border-[#1f2a36] px-3 py-2.5">
+        <input
+          type="checkbox"
+          checked={background}
+          onChange={(e) => setPlayInBackground(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[#2dd4bf]"
+        />
+        <span className="min-w-0">
+          <span className="block font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#f8fafc]">Play in background</span>
+          <span className="block text-[11px] leading-snug text-[#94a3b8]">Keep sound on while you use another window. Off: the game goes quiet until you return.</span>
+        </span>
+      </label>
     </div>
   );
 }

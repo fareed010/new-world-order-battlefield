@@ -18,8 +18,9 @@ const KEY = 'fc:audio:v1';
 /** Pre-existing in-match mute toggle (game/audio.ts); honoured once as the initial master mute. */
 const LEGACY_MUTE_KEY = 'rts:sfx-muted';
 
+/** Sound starts muted (master): a player turns it on from the speaker button or with M. */
 export const DEFAULT_SETTINGS: AudioSettings = {
-  master: { volume: 0.8, muted: false },
+  master: { volume: 0.8, muted: true },
   music: { volume: 0.5, muted: false },
   sfx: { volume: 0.8, muted: false },
   voice: { volume: 0.9, muted: false },
@@ -27,6 +28,9 @@ export const DEFAULT_SETTINGS: AudioSettings = {
 };
 
 let settings: AudioSettings = DEFAULT_SETTINGS;
+/** Keep playing while the game window is not the focused window (default: pause). */
+let background = false;
+const BG_KEY = 'fc:audio:background';
 let loaded = false;
 const listeners = new Set<() => void>();
 
@@ -39,7 +43,7 @@ function load(): void {
   loaded = true;
   // Another tab changed the settings: follow it.
   window.addEventListener('storage', (e) => {
-    if (e.key !== KEY) return;
+    if (e.key !== KEY && e.key !== BG_KEY) return;
     read();
     for (const l of listeners) l();
   });
@@ -54,12 +58,16 @@ function read(): void {
       const next = { ...DEFAULT_SETTINGS } as Record<BusId, BusSetting>;
       for (const id of BUS_IDS) {
         const p = parsed?.[id];
-        next[id] = { volume: clamp01(p?.volume, DEFAULT_SETTINGS[id].volume), muted: p?.muted === true };
+        next[id] = {
+          volume: clamp01(p?.volume, DEFAULT_SETTINGS[id].volume),
+          muted: typeof p?.muted === 'boolean' ? p.muted : DEFAULT_SETTINGS[id].muted,
+        };
       }
       settings = next;
-    } else if (localStorage.getItem(LEGACY_MUTE_KEY) === '1') {
-      settings = { ...DEFAULT_SETTINGS, master: { ...DEFAULT_SETTINGS.master, muted: true } };
+    } else if (localStorage.getItem(LEGACY_MUTE_KEY) === '0') {
+      settings = { ...DEFAULT_SETTINGS, master: { ...DEFAULT_SETTINGS.master, muted: false } };
     }
+    background = localStorage.getItem(BG_KEY) === '1';
   } catch {
     // storage blocked or corrupt: defaults
   }
@@ -101,9 +109,39 @@ export function updateBus(id: BusId, patch: Partial<BusSetting>): void {
   for (const l of listeners) l();
 }
 
+/** Flip the master mute (M key, speaker shortcut). Returns the new muted state. */
+export function toggleMasterMute(): boolean {
+  const muted = !getAudioSettings().master.muted;
+  updateBus('master', { muted });
+  return muted;
+}
+
+export function getPlayInBackground(): boolean {
+  load();
+  return background;
+}
+
+export function setPlayInBackground(on: boolean): void {
+  load();
+  if (background === on) return;
+  background = on;
+  try {
+    localStorage.setItem(BG_KEY, on ? '1' : '0');
+  } catch {
+    // ignore
+  }
+  for (const l of listeners) l();
+}
+
 export function resetAudioSettings(): void {
   settings = DEFAULT_SETTINGS;
+  background = false;
   save();
+  try {
+    localStorage.removeItem(BG_KEY);
+  } catch {
+    // ignore
+  }
   for (const l of listeners) l();
 }
 

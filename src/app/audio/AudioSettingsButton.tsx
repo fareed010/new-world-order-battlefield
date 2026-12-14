@@ -87,7 +87,7 @@ export default function AudioSettingsButton({
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={`Audio settings${allMuted ? ' (muted)' : ''}`}
-        title="Audio settings (M mutes in a match)"
+        title={allMuted ? 'Sound is off: open to turn it on (M toggles)' : 'Audio settings (M toggles sound)'}
         onClick={() => {
           getAudio().unlock();
           setOpen((o) => !o);
@@ -95,7 +95,11 @@ export default function AudioSettingsButton({
         className={`inline-flex items-center justify-center transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger}`}
       >
         <SpeakerIcon muted={allMuted} className={variant === 'hud' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
-        {variant === 'hud' ? <span>{allMuted ? 'Sound off' : 'Sound'}</span> : <span className="hidden md:inline">Audio</span>}
+        {variant === 'hud' ? (
+          <span>{allMuted ? 'Sound off' : 'Sound'}</span>
+        ) : (
+          <span className={allMuted ? 'hidden sm:inline' : 'hidden md:inline'}>{allMuted ? 'Sound off' : 'Sound'}</span>
+        )}
       </button>
       {open && (
         <div
@@ -106,7 +110,7 @@ export default function AudioSettingsButton({
           className={`bf-ticks absolute z-50 w-72 rounded-sm border border-[#1f2a36] bg-[#0d131a] shadow-md shadow-black/40 ${pos}`}
         >
           <AudioMixer idPrefix={panelId} />
-          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#64748b]">Music starts after your first click. Saved on this device.</p>
+          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#64748b]">Sound starts off. Unmute Master or press M. Saved on this device.</p>
         </div>
       )}
     </div>

@@ -106,3 +106,8 @@ SFX 28 x 8.33 = ~233; voice 20 lines = 258.5; music 675 + 562.5 + 562.5 + 90 + 9
    Voice: same trim + `loudnorm=I=-16:TP=-1.0:LRA=7`, mono 96k. Music: `loudnorm=I=-18:TP=-1.5:LRA=11`, stereo 128k.
 5. Update `durationMs` in `public/audio/manifest.json` (ffprobe the new file). Keep the whole `public/audio` folder under ~12 MB (currently ~6 MB).
 6. Never generate the same asset twice to retry a running job: each call is charged. Retry only after a reported failure, with an adjusted prompt.
+
+## Defaults and background play
+
+- Sound starts **muted** (master bus). A saved choice in `fc:audio:v1` wins; M toggles master on every screen (the match handles its own M with a HUD notice), and the speaker button reads "Sound off" while muted.
+- The engine suspends the AudioContext when the tab is hidden **or** the window loses focus (another app or window in front). "Play in background" in the mixer (`fc:audio:background`, default off) keeps a visible but unfocused window audible; a hidden tab is always suspended.

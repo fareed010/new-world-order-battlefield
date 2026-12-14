@@ -1,0 +1,79 @@
+/**
+ * Audio settings defaults: sound starts muted, a saved choice wins, M-toggle flips master, and the
+ * "play in background" flag persists. Runs under tsx with a fake window/localStorage.
+ */
+import assert from "node:assert/strict";
+
+const store = new Map<string, string>();
+const g = globalThis as unknown as Record<string, unknown>;
+g.window = { addEventListener: () => undefined };
+g.localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+};
+
+type SettingsModule = typeof import("../settings");
+const SETTINGS_PATH = require.resolve("../settings");
+/** A new module instance per scenario (the store caches its first read), like a page reload. */
+async function fresh(): Promise<SettingsModule> {
+  delete require.cache[SETTINGS_PATH];
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require("../settings") as SettingsModule;
+}
+
+let passed = 0;
+async function check(name: string, fn: () => Promise<void>) {
+  await fn();
+  passed++;
+  console.log(`ok - ${name}`);
+}
+
+async function main() {
+  await check("first visit: master muted, other buses audible", async () => {
+    store.clear();
+    const s = await fresh();
+    assert.equal(s.DEFAULT_SETTINGS.master.muted, true);
+    const cur = s.getAudioSettings();
+    assert.equal(cur.master.muted, true);
+    assert.equal(cur.music.muted, false);
+    assert.equal(s.getPlayInBackground(), false);
+  });
+
+  await check("a saved unmute survives a reload", async () => {
+    store.clear();
+    const a = await fresh();
+    assert.equal(a.toggleMasterMute(), false);
+    const b = await fresh();
+    assert.equal(b.getAudioSettings().master.muted, false);
+  });
+
+  await check(
+    "a saved entry without a muted flag falls back to the default",
+    async () => {
+      store.clear();
+      store.set("fc:audio:v1", JSON.stringify({ master: { volume: 0.5 } }));
+      const s = await fresh();
+      assert.equal(s.getAudioSettings().master.muted, true);
+      assert.equal(s.getAudioSettings().master.volume, 0.5);
+    },
+  );
+
+  await check("play in background persists and reset clears it", async () => {
+    store.clear();
+    const a = await fresh();
+    a.setPlayInBackground(true);
+    const b = await fresh();
+    assert.equal(b.getPlayInBackground(), true);
+    b.resetAudioSettings();
+    assert.equal(b.getPlayInBackground(), false);
+    assert.equal(b.getAudioSettings().master.muted, true);
+  });
+
+  console.log(`audio settings: ${passed} passed`);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

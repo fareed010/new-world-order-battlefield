@@ -14,7 +14,7 @@
  */
 
 import { AUDIO_ASSETS, type AudioId, type MusicId, type SfxId, type VoiceId } from './catalog';
-import { getAudioSettings, subscribeAudioSettings, busGain, type BusId } from './settings';
+import { getAudioSettings, getPlayInBackground, subscribeAudioSettings, busGain, type BusId } from './settings';
 import { playSynth, type SynthKind } from './synth';
 
 // ---------------------------------------------------------------------------
@@ -236,7 +236,7 @@ export class AudioEngine {
   private duck: GainNode | null = null;
   private sfxDuck: GainNode | null = null;
   private activeTotal = 0;
-  /** True while the engine suspended the context because the tab is hidden. */
+  /** True while the engine suspended the context because the page is in the background. */
   private hiddenSuspend = false;
 
   private bytes = new Map<AudioId, Promise<ArrayBuffer | null>>();
@@ -304,10 +304,15 @@ export class AudioEngine {
       ctx.addEventListener('statechange', () => {
         if (ctx.state === 'running') this.onRunning();
       });
-      // Hidden tab: suspend (timers are throttled there, so loops would gap; it also saves CPU).
+      // Hidden tab or another window in front: suspend (timers are throttled in a hidden tab, so loops
+      // would gap; and a player who switched apps should not keep hearing the game). The "Play audio in
+      // background" setting keeps a visible but unfocused window audible.
       document.addEventListener('visibilitychange', () => this.onVisibility());
+      window.addEventListener('blur', () => this.onVisibility());
+      window.addEventListener('focus', () => this.onVisibility());
+      subscribeAudioSettings(() => this.onVisibility());
     }
-    if (document.visibilityState === 'hidden') return;
+    if (this.inBackground()) return;
     // 'suspended' (autoplay policy) or Safari's 'interrupted' (calls, other audio): resume in the gesture.
     if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
       void this.ctx.resume().then(() => this.onRunning(), () => undefined);
@@ -317,7 +322,7 @@ export class AudioEngine {
   private onVisibility(): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state === 'closed') return;
-    if (document.visibilityState === 'hidden') {
+    if (this.inBackground()) {
       if (ctx.state === 'running') {
         this.hiddenSuspend = true;
         void ctx.suspend().catch(() => undefined);
@@ -328,6 +333,12 @@ export class AudioEngine {
       // next click / key unlocks it again.
       void ctx.resume().then(() => this.onRunning(), () => undefined);
     }
+  }
+
+  /** The page should be silent: tab hidden, or window unfocused unless background play is on. */
+  private inBackground(): boolean {
+    if (document.visibilityState === 'hidden') return true;
+    return !getPlayInBackground() && !document.hasFocus();
   }
 
   private onRunning(): void {
