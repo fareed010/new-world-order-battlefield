@@ -1720,7 +1720,7 @@ test('M2.7: a client-sent SEAT_LEFT is rejected; nobody speaks as #relay; payloa
   submitAll([a, b, c, d], tick, [[], [], [], good]);
   eq(d.errors(), [], 'well-formed payloads accepted');
   eq(lastTickCmds(a).length, good.length, 'and forwarded');
-}, quiet);
+}, { ...quiet, ...NO_PACING });
 
 test('M2.7: a leaver gets a #relay SEAT_LEFT at the next tick; the heir\'s commands pass from then on', 2, (relay) => {
   const { a, b, c, d, config, t } = rolesMatch(relay);
@@ -1769,7 +1769,7 @@ test('M2.7: a leaver gets a #relay SEAT_LEFT at the next tick; the heir\'s comma
   eq(mirrorView(relay, config.matchId).find((r) => r[0] === d.id), [d.id, ALL_ROLES, false], 'no heir: roles stay, seat inactive');
   // WAITING never names #relay; a lobby-phase leave sends nothing.
   for (const w of [...a.ofType('WAITING'), ...b.ofType('WAITING')]) assert(!w.waitingFor.includes(RELAY_SEAT_ID), 'not waited on');
-}, quiet);
+}, { ...quiet, ...NO_PACING });
 
 test('LEAVE_ROOM mid-match is a surrender: its #relay SEAT_LEFT carries surrender: true', 2, (relay) => {
   const { a, b, c, d, t } = rolesMatch(relay);
@@ -1900,6 +1900,34 @@ test('M2.7: the mirror equals the sim\'s seats (sim run on the forwarded stream)
 // ---------------------------------------------------------------------------
 // M2.8 abuse controls
 // ---------------------------------------------------------------------------
+
+/**
+ * Manually run timers for the relay's pace timer (polish 17): cases on the fake clock fire them with
+ * run() after moving clock.t. Shared by every case; each case's relay is disposed (clearing its own).
+ */
+const paceTimers = (() => {
+  const queue = new Map<number, () => void>();
+  let next = 0;
+  return {
+    opts: {
+      set: (fn: () => void) => {
+        queue.set(++next, fn);
+        return next;
+      },
+      clear: (h: unknown) => void queue.delete(h as number),
+    },
+    run(): void {
+      for (const [k, fn] of [...queue]) {
+        queue.delete(k);
+        fn();
+      }
+    },
+    reset(): void {
+      queue.clear();
+    },
+  };
+})();
+const FAKE_TIMERS: Partial<RelayOptions> = { timers: paceTimers.opts };
 
 /** A settable clock for the M2.8 cases (rate limits and the disconnect grace). */
 const clock = { t: 1_000_000 };
@@ -3369,6 +3397,7 @@ test('polish 8: changing the map unreadies everyone (no START_MATCH on a map the
 
 test('polish 12: SUBMIT_COMMANDS is paced by the wall clock; the tick log is bounded by bytes', 2, (relay) => {
   clock.t = 1_000_000;
+  paceTimers.reset();
   const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
   const [a, b] = cs;
   const d = config.inputDelayTicks;
@@ -3382,14 +3411,17 @@ test('polish 12: SUBMIT_COMMANDS is paced by the wall clock; the tick log is bou
   };
   flood(d);
   let stats = relay.tickLogStats(config.matchId)!;
-  eq(stats.nextTick, d + 61, 'no wall time passed: the match stops at input delay + MAX_LEAD_TICKS');
-  assert(a.errors().length > 0 && a.errors().every((c) => c === 'BAD_MESSAGE'), 'the rest are refused');
+  // Polish 17: early submissions are held (up to MAX_LEAD_TICKS ahead), not refused; the broadcast
+  // stops at the match clock plus PACE_SLACK_TICKS (2).
+  eq(stats.nextTick, d + 3, 'no wall time passed: the match stops at the clock (input delay + 2 slack ticks)');
+  assert(a.errors().length > 0 && a.errors().every((c) => c === 'BAD_MESSAGE'), 'submissions past the lead window are refused');
   assert(a.ticks().at(-1)!.commands.length === MAX_COMMANDS_PER_TICK, 'the paced ticks carried their commands');
   clock.t += 10_000; // 10 s = 200 ticks at 20 Hz
   a.drain();
-  flood(stats.nextTick);
+  paceTimers.run(); // the held ticks are now due
+  flood(relay.tickLogStats(config.matchId)!.nextTick);
   stats = relay.tickLogStats(config.matchId)!;
-  eq(stats.nextTick, d + 200 + 61, '10 s later, 200 more ticks may flow');
+  eq(stats.nextTick, d + 200 + 3, '10 s later, 200 more ticks flow (the held ones included)');
   assert(stats.bytes <= 200_000, `the tick log stays under its byte cap (${stats.bytes})`);
   assert(stats.ticks < stats.nextTick, 'the oldest ticks were trimmed');
   // A full REJOIN past the trimmed history is refused cleanly.
@@ -3397,7 +3429,7 @@ test('polish 12: SUBMIT_COMMANDS is paced by the wall clock; the tick log is bou
   const back = new TestClient(relay);
   back.send(rejoinMsg(config, b.id, tokens[1], -1, -1));
   eq([back.errors(), back.ofType('REJOINED').length], [['REJOIN_FAILED'], 0], 'no REJOINED for a trimmed history');
-}, { ...PROD_ABUSE, tickHistoryByteCap: 200_000 });
+}, { ...PROD_ABUSE, ...FAKE_TIMERS, tickHistoryByteCap: 200_000 });
 
 test('polish 12: a REJOIN against a seat whose socket is alive is refused (SEAT_IN_USE); the seat keeps its socket', 2, (relay) => {
   clock.t = 1_000_000;
@@ -3551,6 +3583,80 @@ test('polish 15: KICK does not ban an address the host (or another seat) shares'
   join(loneAgain, code, 'Lone again');
   eq(loneAgain.errors(), ['KICKED'], 'an unshared address is banned');
 });
+
+// --- Polish loop 17 ---
+
+test('polish 17: one human plus AI submitting on every TICK (hidden tab) runs at about 20 Hz with no ERROR', 1, (relay) => {
+  clock.t = 1_000_000;
+  paceTimers.reset();
+  const host = new TestClient(relay);
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  host.send({ type: 'SET_READY', ready: true });
+  const config = host.ofType('START_MATCH')[0].config;
+  const d = config.inputDelayTicks;
+  let seen = 0;
+  let lastSubmit = d - 1;
+  const samples: number[] = [];
+  // Each round: 15 ms of wall clock (the RTT), due pace timers fire, and the client answers every
+  // TICK it got with a submission for tick + inputDelay at once (a hidden tab's stepAvailable).
+  for (let round = 1; round <= 400; round++) {
+    clock.t += 15;
+    paceTimers.run();
+    const ticks = host.ticks();
+    for (; seen < ticks.length; seen++) {
+      const next = ticks[seen].tick + d;
+      if (next > lastSubmit) {
+        host.send({ type: 'SUBMIT_COMMANDS', tick: next, commands: [] });
+        lastSubmit = next;
+      }
+    }
+    if (round % 100 === 0) samples.push(relay.tickLogStats(config.matchId)!.nextTick);
+  }
+  eq(host.errors(), [], 'no submission is refused');
+  // 400 rounds x 15 ms = 6 s = 120 ticks at 20 Hz (plus the input delay and 2 slack ticks).
+  for (let i = 0; i < samples.length; i++) {
+    const want = d + Math.floor(((i + 1) * 100 * 15 * 20) / 1000) + 2;
+    assert(Math.abs(samples[i] - want) <= 2, `nextTick ${samples[i]} after ${(i + 1) * 1.5} s, expected about ${want} (samples ${samples.join(',')})`);
+  }
+}, { ...PROD_ABUSE, ...FAKE_TIMERS });
+
+test('polish 17: a seat that REJOINs after every stall drop but never submits leaves within 2 stall periods', 2, (relay) => {
+  clock.t = 1_000_000;
+  paceTimers.reset();
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, griefer] = cs;
+  const seat = griefer.id;
+  const d = config.inputDelayTicks;
+  advance([host], d, d + 2); // the honest seat plays; the griefer never submits
+  let token = tokens[1];
+  let current = griefer;
+  let rejoins = 0;
+  const start = clock.t;
+  let leftAt = -1;
+  while (clock.t - start < 4 * STALL_MS && leftAt < 0) {
+    clock.t += 1000;
+    relay.heartbeat();
+    host.conn.pong();
+    if (current.ws.readyState === SOCKET_OPEN) current.conn.pong();
+    else {
+      // Dropped: REJOIN at once with the latest token, claiming to be fully caught up.
+      const back = new TestClient(relay);
+      const nextTick = relay.tickLogStats(config.matchId)!.nextTick;
+      back.send(rejoinMsg(config, seat, token, nextTick - 1, d - 1));
+      const ok = back.ofType('REJOINED')[0];
+      if (ok) {
+        token = ok.reconnectToken;
+        current = back;
+        rejoins++;
+      }
+    }
+    if (host.ticks().some((m) => m.commands.some((c) => c.type === 'SEAT_LEFT' && (c as { seat?: string }).seat === seat))) leftAt = clock.t - start;
+  }
+  assert(leftAt >= 0, `the REJOIN-looping seat never left (rejoins ${rejoins}, nextTick ${relay.tickLogStats(config.matchId)!.nextTick})`);
+  assert(leftAt <= 2 * STALL_MS + 5000, `the seat left only after ${leftAt} ms`);
+  assert(rejoins >= 1, 'setup: the griefer did REJOIN');
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

@@ -13,9 +13,9 @@
  * the HUD only receives display strings and booleans.
  */
 
-import type { DiplomacyBlock, LeaveBlock, Simulation } from '@/engine';
+import { aiDiplomacyStance, type AIDiplomacyStance, type DiplomacyBlock, type LeaveBlock, type Simulation } from '@/engine';
 import { BLOCS } from '@/config/blocs';
-import { ROLE_ORDER, ROLE_TITLES, type RoleMask } from '@/shared/roles';
+import { ROLE_ORDER, ROLE_PRESIDENT, ROLE_TITLES, type RoleMask } from '@/shared/roles';
 import { TICK_RATE_HZ, type GameCommand, type PlayerId } from '@/shared/types';
 import { leavingSecondsLeft, relationOf, type Relation } from './relations';
 
@@ -121,10 +121,33 @@ export interface DiplomacyNationRow {
   canPropose: boolean;
   /** Why not (shown on the disabled Propose button), or null. */
   reason: string | null;
+  /** An AI President answers for it: how it treats an offer from the local nation (backlog M4.4), else null. */
+  aiStance: string | null;
 }
 
-/** DiplomacyPanel rows: every nation other than the local one, in nation (slot) order. */
-export function nationRows(sim: Simulation, localNationId: PlayerId): DiplomacyNationRow[] {
+/** Row hint for an AI nation's fixed proposal policy, seen from the local nation. */
+export function aiStanceText(stance: AIDiplomacyStance, blocLabel: string | null): string {
+  switch (stance) {
+    case 'accepts_bloc':
+      return blocLabel ? `AI · welcomes ${blocLabel} members` : 'AI · welcomes its bloc mates';
+    case 'declines_outsiders':
+      return blocLabel ? `AI · declines nations outside the ${blocLabel}` : 'AI · declines nations outside its bloc';
+    case 'accepts_strongest':
+      return 'AI · non-aligned: accepts the strongest offer';
+  }
+}
+
+/** True when an AI seat holds President for the nation (it answers proposals), or the caller says so. */
+function isAINation(sim: Simulation, p: { id: PlayerId; index: number }, aiNationIds?: ReadonlySet<PlayerId>): boolean {
+  if (aiNationIds?.has(p.id)) return true;
+  return sim.state.seats.some((s) => s.nationIndex === p.index && s.active && s.kind === 'ai' && (s.roles & ROLE_PRESIDENT) !== 0);
+}
+
+/**
+ * DiplomacyPanel rows: every nation other than the local one, in nation (slot) order. `aiNationIds`
+ * names AI nations that have no declared AI seat (skirmish bots play through implicit seats).
+ */
+export function nationRows(sim: Simulation, localNationId: PlayerId, aiNationIds?: ReadonlySet<PlayerId>): DiplomacyNationRow[] {
   const vetoable = new Set(sim.vetoableWith(localNationId));
   const myLead = sim.allianceLeadId(localNationId);
   const rows: DiplomacyNationRow[] = [];
@@ -137,6 +160,7 @@ export function nationRows(sim: Simulation, localNationId: PlayerId): DiplomacyN
     const veto = vetoable.has(p.id);
     const negTicks = veto && myLead ? Math.max(sim.proposalTicksLeft(myLead, p.id), sim.proposalTicksLeft(p.id, myLead)) : 0;
     const block = sim.proposalBlock(localNationId, p.id);
+    const stance = isAINation(sim, p, aiNationIds) ? aiDiplomacyStance(sim, p.id, localNationId) : null;
     rows.push({
       id: p.id,
       name: p.name,
@@ -154,6 +178,7 @@ export function nationRows(sim: Simulation, localNationId: PlayerId): DiplomacyN
       negotiationS: negTicks > 0 ? secondsOf(negTicks) : null,
       canPropose: block === null,
       reason: block === null ? null : proposeReason(sim, localNationId, p.id, block),
+      aiStance: stance ? aiStanceText(stance, blocName(p.blocId)) : null,
     });
   }
   return rows;

@@ -211,6 +211,39 @@ async function main() {
   key('q');
   check(/^No combat units yet: build some at your \S/.test(hintText()), `Q with no army names the producers (hint: ${hintText()})`);
 
+  // --- Polish 17: key auto-repeat is ignored outside panning ---
+  const relationBefore = (p as unknown as { relationColors: boolean }).relationColors;
+  p.onKeyDown({ key: 'c', code: 'KeyC', repeat: true, target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+  check((p as unknown as { relationColors: boolean }).relationColors === relationBefore, 'a held C (key repeat) does not flip relation colours');
+  key('c');
+  check((p as unknown as { relationColors: boolean }).relationColors !== relationBefore, 'a fresh C press still flips them');
+  key('c');
+  p.hint = null;
+  p.onKeyDown({ key: '7', code: 'Digit7', repeat: true, target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+  check(p.hint === null, 'a held group digit (key repeat) does nothing');
+
+  // --- Polish 17: the Ping button (touch has no Alt+click) ---
+  const pp = p as unknown as { pingArmed: boolean; offline: boolean };
+  c.armPing(true);
+  check(!pp.pingArmed, 'a skirmish has no ping');
+  pp.offline = false; // pretend online for the pointer-mode rules (the relay socket is not connected)
+  c.startPlacement('power_plant');
+  c.armPing(true);
+  check(pp.pingArmed && c.placingType === null, 'arming a ping cancels the placement');
+  c.cancelArmedAction();
+  check(!pp.pingArmed, 'Cancel disarms the ping');
+  c.armPing(true);
+  c.startPlacement('power_plant');
+  check(!pp.pingArmed && c.placingType === 'power_plant', 'a placement disarms the ping');
+  c.cancelPlacement();
+  c.armPing(true);
+  c.selection.clear();
+  c.selection.add(barracks.id);
+  const markersBefore = p.markers.length;
+  p.tap(ground.x, ground.y, false);
+  check(!pp.pingArmed && c.selection.has(barracks.id) && p.markers.length === markersBefore, 'a tap with the ping armed pings once (no order) and disarms');
+  pp.offline = true;
+
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
 }

@@ -161,8 +161,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed when the outcome changes
   }, [finished, outcome, hud.elapsedSeconds]);
   // Online and still in the fight: reload / tab close / typed URL ask first (native "Leave site?"),
-  // since leaving forfeits the seat. Finished or defeated matches stay unguarded.
-  const guardUnload = !isSkirmish && !finished && !hud.localDefeated;
+  // since leaving forfeits the seat. Finished or defeated matches stay unguarded, and so does a lost
+  // connection (the seat is already gone; the card's Reload must not pop "Leave site?").
+  const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
+  const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
   // A skirmish cannot resume after a reload (it restarts from 0:00), so a running one asks first too.
   const guardReload = !finished && !hud.localDefeated && (guardUnload || isSkirmish);
   useEffect(() => {
@@ -233,7 +235,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     return () => window.removeEventListener('keydown', onKey, true);
   }, [diplomacyOpen, backConfirm]);
   const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
-  const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
   // Enter on the battlefield opens the in-match chat (online only). Not under the Defeat /
   // Connection-lost overlays or the Leave dialog: the input would sit hidden beneath them.
   const commsOn = !isSkirmish && !finished && !showDefeat && !connectionLost && !backConfirm;
@@ -506,6 +507,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {touch ? 'Attack-move — tap a destination' : 'Attack-move — left-click a destination, right-click / Esc to cancel'}
               </span>
             )}
+            {hud.pingArmed && (
+              <span className={`${HUD_CHIP} text-sky-200`}>
+                {touch ? 'Ping — tap a spot' : 'Ping — click a spot, right-click / Esc to cancel'}
+              </span>
+            )}
             {hud.powerTargeting && (
               <span className={`${HUD_CHIP} text-pink-200`}>
                 {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} —{' '}
@@ -513,7 +519,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               </span>
             )}
             {/* Touch has no right-click or Esc: a real button cancels placement, attack-move, power aim and tool modes. */}
-            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
+            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.pingArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
               <button
                 type="button"
                 onClick={() => ctrl.cancelArmedAction()}
@@ -586,7 +592,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
             {/* Desktop twin of the touch hint: how to give the first order (hidden once one was given). */}
             {!touch && newcomer && !finished && !hud.localDefeated && hud.selection.ownUnits > 0 && !hud.orderGiven &&
-              !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && !hud.attackMoveArmed && (
+              !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && !hud.attackMoveArmed && !hud.pingArmed && (
                 <span role="status" className={`${HUD_CHIP} max-w-[22rem] normal-case tracking-normal text-emerald-200`}>
                   {hud.simpleControls
                     ? 'Click the ground to move · click an enemy to attack · right-click empty ground to deselect'
@@ -596,7 +602,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
 
           {newcomer && !finished && !hud.localDefeated && (
-            <FieldOrders structures={hud.structures} armyCount={hud.armyCount} radar={hud.radar} enemyDirection={hud.enemyDirection} touch={touch} simple={simple} />
+            <FieldOrders structures={hud.structures} armyCount={hud.armyCount} radar={hud.radar} enemyDirection={hud.enemyDirection} touch={touch} simple={simple} lowPower={hud.lowPower} />
           )}
 
           <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
@@ -633,6 +639,32 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 >
                   Base
                 </button>
+                {/* Online: chat and map pings without a keyboard (no Enter, no Alt+click on touch). */}
+                {commsOn && (
+                  <button
+                    type="button"
+                    onClick={() => setChatOpen(true)}
+                    aria-label="Open chat"
+                    className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                  >
+                    Chat
+                  </button>
+                )}
+                {commsOn && (
+                  <button
+                    type="button"
+                    onClick={() => ctrl.armPing()}
+                    aria-pressed={hud.pingArmed}
+                    aria-label={hud.pingArmed ? 'Cancel the map ping' : 'Ping a spot on the map'}
+                    className={`pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
+                      hud.pingArmed
+                        ? 'border-sky-400 bg-sky-950/85 text-sky-200 active:bg-sky-900'
+                        : 'border-slate-700 bg-slate-950/85 text-slate-200 active:bg-slate-800'
+                    }`}
+                  >
+                    Ping
+                  </button>
+                )}
                 {/* Skirmish: pause without opening the drawer. */}
                 {isSkirmish && hud.canPause && (
                   <button
@@ -960,6 +992,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           setDrawerOpen(false);
         }}
         onRelationColors={() => ctrl.toggleRelationColors()}
+        onChat={
+          commsOn
+            ? () => {
+                setChatOpen(true);
+                setDrawerOpen(false);
+              }
+            : undefined
+        }
         onAssignRole={(id, role) => ctrl.assignRole(id, role)}
         onClaimRole={(role) => ctrl.claimVacantRole(role)}
         onCancelQueueItem={(id, index) => ctrl.cancelQueueItem(id, index)}

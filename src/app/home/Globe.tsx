@@ -16,6 +16,8 @@ interface GlobeData {
 
 const D = Math.PI / 180;
 const SPIN_DEG_PER_S = 6;
+/** Redraw cap (~30 fps): a 6 deg/s spin gains nothing from 60-120 fps redraws. */
+const MIN_FRAME_MS = 33;
 
 const NATIONS = COUNTRY_IDS.map((id) => ({
   iso3: COUNTRY_FACTS[id].iso3,
@@ -51,7 +53,9 @@ export function Globe({ battles, reduceMotion = false }: { battles: readonly Fee
     const rot = [-20, -22];
     let drag: [number, number, number, number] | null = null;
     let last = performance.now();
+    let lastDraw = -Infinity;
     let raf = 0;
+    let onScreen = true;
 
     const onDown = (e: PointerEvent) => {
       drag = [e.clientX, e.clientY, rot[0], rot[1]];
@@ -72,16 +76,38 @@ export function Globe({ battles, reduceMotion = false }: { battles: readonly Fee
     canvas.addEventListener('pointercancel', onUp);
 
     const frame = (now: number) => {
+      raf = 0;
+      if (!onScreen) return;
+      raf = requestAnimationFrame(frame);
+      if (now - lastDraw < MIN_FRAME_MS) return;
+      lastDraw = now;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const still = reduceMotionRef.current;
       if (!drag && !still) rot[0] += SPIN_DEG_PER_S * dt;
       draw(canvas, geo, rot, battlesRef.current, still ? 0 : now / 1000);
-      raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
+    // Scrolled out of view (the nation cards below the hero): no frames at all until it is back.
+    const io =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver((entries) => {
+            const visible = entries.some((e) => e.isIntersecting);
+            if (visible === onScreen) return;
+            onScreen = visible;
+            if (visible && !raf) {
+              last = performance.now(); // no spin jump for the time off screen
+              raf = requestAnimationFrame(frame);
+            } else if (!visible && raf) {
+              cancelAnimationFrame(raf);
+              raf = 0;
+            }
+          });
+    io?.observe(canvas);
     return () => {
       cancelled = true;
+      io?.disconnect();
       cancelAnimationFrame(raf);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
@@ -104,6 +130,22 @@ export function Globe({ battles, reduceMotion = false }: { battles: readonly Fee
       className="aspect-square w-full max-w-[620px] cursor-grab touch-pan-y active:cursor-grabbing"
     />
   );
+}
+
+/** Projected ring scratch (x, y pairs), reused across rings and frames. */
+let scratch = new Float64Array(0);
+let scratchLen = 0;
+/** Mean latitude per land ring (fixed data: computed once). */
+const latCache = new WeakMap<Ring, number>();
+function meanLat(r: Ring): number {
+  let lat = latCache.get(r);
+  if (lat === undefined) {
+    lat = 0;
+    for (const pt of r) lat += pt[1];
+    lat /= r.length || 1;
+    latCache.set(r, lat);
+  }
+  return lat;
 }
 
 function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles: readonly FeedBattle[], t: number) {
@@ -141,16 +183,28 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     }
     return [cx + x * k, cy - y * k, cosc];
   };
-  const ring = (pts: Ring) => {
+  /** Projects a ring once into the scratch buffer; true when any point faces the viewer. */
+  const projectRing = (pts: Ring): boolean => {
+    if (scratch.length < pts.length * 2) scratch = new Float64Array(pts.length * 2);
+    let any = false;
+    for (let i = 0; i < pts.length; i++) {
+      const q = proj(pts[i][0], pts[i][1]);
+      scratch[i * 2] = q[0];
+      scratch[i * 2 + 1] = q[1];
+      if (q[2] > 0) any = true;
+    }
+    scratchLen = pts.length;
+    return any;
+  };
+  /** Path of the ring last projected by projectRing. */
+  const ringPath = () => {
     ctx.beginPath();
-    pts.forEach((pt, i) => {
-      const q = proj(pt[0], pt[1]);
-      if (i) ctx.lineTo(q[0], q[1]);
-      else ctx.moveTo(q[0], q[1]);
-    });
+    for (let i = 0; i < scratchLen; i++) {
+      if (i) ctx.lineTo(scratch[i * 2], scratch[i * 2 + 1]);
+      else ctx.moveTo(scratch[i * 2], scratch[i * 2 + 1]);
+    }
     ctx.closePath();
   };
-  const visible = (pts: Ring) => pts.some((pt) => proj(pt[0], pt[1])[2] > 0);
   const polyline = (pts: Iterable<[number, number, number]>) => {
     ctx.beginPath();
     let on = false;
@@ -201,19 +255,17 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
 
   if (g) {
     for (const r of g.land) {
-      if (!visible(r)) continue;
-      let lat = 0;
-      for (const pt of r) lat += pt[1];
-      lat /= r.length;
+      if (!projectRing(r)) continue;
+      const lat = meanLat(r);
       // Ice sheets (Antarctica, Greenland, Arctic islands) pale; every other landmass vegetated olive.
       ctx.fillStyle = lat < -58 ? '#DCE3E6' : lat > 66 ? '#B9C3C0' : '#55683F';
-      ring(r);
+      ringPath();
       ctx.fill();
     }
     ctx.fillStyle = '#123A55';
     for (const r of g.lakes ?? []) {
-      if (!visible(r)) continue;
-      ring(r);
+      if (!projectRing(r)) continue;
+      ringPath();
       ctx.fill();
     }
     ctx.strokeStyle = 'rgba(20,30,24,0.45)';
@@ -221,8 +273,8 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     for (const line of g.borders) polyline(line.map((pt) => proj(pt[0], pt[1])));
     for (const n of NATIONS) {
       for (const r of g.countries[n.iso3] ?? []) {
-        if (!visible(r)) continue;
-        ring(r);
+        if (!projectRing(r)) continue;
+        ringPath();
         ctx.globalAlpha = 0.38;
         ctx.fillStyle = n.color;
         ctx.fill();

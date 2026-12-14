@@ -250,7 +250,8 @@ See design.md in this folder for the semantics behind each step.
 - **Goal:** rename "Mass Mobilization", "Hardened Conscripts" and "Disciplined Defence" (same numbers).
 - **Accept:** stat diffs are zero; grep shows the old names are gone.
 
-### M4.4 AI alliance awareness
+### M4.4 AI alliance awareness (done, SIM_VERSION 22)
+- **Files:** src/engine/ai/AIController.ts (role-masked subsystems, `diplomacy()`, `alliedYardsNear`, allied-cluster power skip, `aiDiplomacyStance`, `nationStrength`), src/config/ai.ts (AI_ALLY_ASSIST_RADIUS_TILES, AI_PROPOSE_FROM_THINK, in the content hash), Simulation.proposalTicksLeft (no phantom proposal before tick 0), DiplomacyPanel AI policy hint (game/diplomacy.ts `aiStance`), checks: src/engine/__checks__/aiAlliance.ts, diplomacyPanel.ts section 6. Golden unchanged.
 - **Goal:**
   - isEnemy uses isHostile; enemySpawn skips non-hostile nations
   - power targeting excludes allies

@@ -57,8 +57,16 @@ export const PROTOCOL_VERSION = 25;
  *     structure's armorClass scales incoming warheads (absent = 'structure'); idle units retaliate
  *     against a defence that shoots them; the AI builds a Gun Turret (all difficulties) and a
  *     Missile Emplacement (Normal / Hard) toward the nearest hostile spawn.
+ * 21: a defence measures range from its footprint point nearest the target (like a unit's range to
+ *     a structure), so an equal-range unit no longer outranges it; idle / attack-move auto-acquire
+ *     skips a defeated nation's inert husks; an unarmed unit that is hit still alerts idle own units
+ *     within RETALIATE_GROUP_TILES; an AI wave sends at most waveSize units unless the difficulty's
+ *     waveTakesAll is set (Hard), the rest stay home.
+ * 22: AI alliance awareness (backlog M4.4): AI seats run their subsystems by their current role mask,
+ *     answer and (in 'open' play) make alliance proposals without RNG, keep damaging support powers
+ *     off clusters with allied entities, and defend allied construction yards near their own.
  */
-export const SIM_VERSION = 20;
+export const SIM_VERSION = 22;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

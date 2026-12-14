@@ -23,6 +23,11 @@ export interface DifficultyProfile {
   waveIntervalTicks: number;
   /** Stop queueing combat units while the army at home already fills the next wave. */
   capArmyAtWave: boolean;
+  /**
+   * A wave sends the whole army at home (all-in) instead of only waveSize units; the rest stay home
+   * as defence (polish loop 17: Normal's "first wave of 7" was really the whole 35-unit army).
+   */
+  waveTakesAll: boolean;
   /** Extra harvesters per refinery beyond the free one. */
   extraHarvestersPerRefinery: number;
   usePowers: boolean;
@@ -42,6 +47,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     firstAttackTick: MINUTE * 6,
     waveIntervalTicks: MINUTE * 2,
     capArmyAtWave: true,
+    waveTakesAll: false,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
     // One Gun Turret, last (backlog F1: fewer defences on Easy, so a newcomer's raids still land).
@@ -55,6 +61,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     firstAttackTick: MINUTE * 4,
     waveIntervalTicks: MINUTE,
     capArmyAtWave: false,
+    waveTakesAll: false,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
     buildOrder: [
@@ -81,6 +88,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     firstAttackTick: (MINUTE * 5) / 2,
     waveIntervalTicks: MINUTE / 2,
     capArmyAtWave: false,
+    waveTakesAll: true,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
     buildOrder: [
@@ -115,3 +123,13 @@ export const AI_PLACEMENT_RADIUS_TILES = 18;
 export const AI_DEFENCE_OFFSET_TILES = 5;
 /** Wave attackers left idle re-acquire the nearest enemy every this many thinks. */
 export const AI_RETARGET_INTERVAL_THINKS = 3;
+/**
+ * Alliance awareness (backlog M4.4, design (g)). An AI's own army also defends allied construction
+ * yards whose centre lies within this many tiles of its own yard's centre (ally assist).
+ */
+export const AI_ALLY_ASSIST_RADIUS_TILES = 24;
+/**
+ * In 'open' diplomacy an AI President proposes to its lowest-index hostile solo bloc mate from this
+ * think on (no RNG: the policy is a pure function of the hashed sim state and the think count).
+ */
+export const AI_PROPOSE_FROM_THINK = 3;

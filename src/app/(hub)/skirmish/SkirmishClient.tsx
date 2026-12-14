@@ -14,7 +14,7 @@ import MenuMusic from '@/app/audio/MenuMusic';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
   { id: 'easy', label: 'Easy', hint: 'Slow decisions, first attack after about 6 minutes, small waves, no support powers.' },
-  { id: 'normal', label: 'Normal', hint: 'Full build order, steady waves, uses powers and superweapon.' },
+  { id: 'normal', label: 'Normal', hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
   { id: 'hard', label: 'Hard', hint: 'Fast decisions, early growing waves, double factories.' },
 ];
 

@@ -107,7 +107,7 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   enemy_sighted: { text: 'Enemy forces approaching', tone: 'danger' },
   units_attack: { text: 'Units under attack', tone: 'warn' },
   harvester_attack: { text: 'Harvester under attack', tone: 'danger' },
-  low_power: { text: 'Low power', tone: 'warn' },
+  low_power: { text: 'Low power: build a Power Plant', tone: 'warn' },
   enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger' },
   superweapon_ready: { text: 'Superweapon ready', tone: 'info' },
   alliance_proposal: { text: 'Alliance proposal received', tone: 'info' },

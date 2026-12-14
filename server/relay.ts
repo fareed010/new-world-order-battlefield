@@ -166,10 +166,15 @@ export interface RelayOptions {
    */
   tickHistoryByteCap?: number;
   /**
-   * Refuse submissions past the wall-clock pace (see pacedTickBound). Default true; only offline
+   * Hold fully submitted ticks until the wall-clock pace reaches them (see PACE_SLACK_TICKS). Default true; only offline
    * harnesses that drive whole matches synchronously turn it off.
    */
   tickPacing?: boolean;
+  /**
+   * Timer used to resume a paced-out flush (the next tick's due time). Defaults to setTimeout /
+   * clearTimeout; tests that drive a fake clock pass their own.
+   */
+  timers?: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
 }
 
 /** Lobby mutations a client may send per LOBBY_BUCKET_WINDOW_MS (design (h): 10 per 5 s). */
@@ -223,6 +228,8 @@ export const TICK_HISTORY_BYTE_CAP = 16 * 1024 * 1024;
  * REPLAY_COOLDOWN_MS (RATE_LIMITED otherwise), so a tiny REJOIN cannot loop megabytes of egress.
  */
 export const REPLAY_FREE_TICKS = 400;
+/** A REJOIN with a small gap must submit within this long (plus its per-tick replay allowance). */
+export const REJOIN_SUBMIT_MS = 5000;
 export const REPLAY_COOLDOWN_MS = 10_000;
 /**
  * Stall allowance per replayed tick for a seat that just REJOINed: the client rebuilds its sim by
@@ -276,10 +283,12 @@ const WAITING_NOTICE_MS = 1000;
 /** Max ticks a client may submit ahead of the last broadcast tick (anti-flood). */
 const MAX_LEAD_TICKS = 60;
 /**
- * Wall-clock pacing: a submission may not run more than MAX_LEAD_TICKS ahead of the tick the match
- * clock (TICK_RATE_HZ since start, plus the input delay) has reached, so seats that all submit at
- * network speed cannot advance the match faster than real time.
+ * Wall-clock pacing: a tick is not broadcast before the match clock (TICK_RATE_HZ since start, plus
+ * the input delay, plus PACE_SLACK_TICKS) reaches it, so seats that all submit at network speed (a
+ * hidden tab steps on every TICK) cannot advance the match faster than real time. Early submissions
+ * are held (up to MAX_LEAD_TICKS ahead of nextTick) and flushed when their tick is due.
  */
+const PACE_SLACK_TICKS = 2;
 /** Acks older than this many ticks behind the broadcast frontier are discarded. */
 const ACK_WINDOW_TICKS = 600;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -450,6 +459,13 @@ interface Room {
   firstDesyncTick: Tick | null;
   desyncCount: number;
   waitingTimer: NodeJS.Timeout | null;
+  /** Pending flush of a submitted tick held back by the wall-clock pace (see PACE_SLACK_TICKS). */
+  paceTimer: unknown;
+  /**
+   * Seat id -> stall drops since its last accepted submission. A seat stall-dropped again before it
+   * submitted anything leaves at once (SEAT_LEFT) instead of being held for another REJOIN.
+   */
+  stallDrops: Map<PlayerId, number>;
   /** Recent chat (sent to players who join later). */
   chat: ChatMessage[];
   nextChatId: number;
@@ -533,6 +549,10 @@ export function createRelay(options: RelayOptions): Relay {
   const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
   const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
   const tickPacing = options.tickPacing ?? true;
+  const timers = options.timers ?? {
+    set: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clear: (h: unknown) => clearTimeout(h as NodeJS.Timeout),
+  };
   const tickHistoryByteCap = Math.max(1, Math.floor(options.tickHistoryByteCap ?? TICK_HISTORY_BYTE_CAP));
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
@@ -907,6 +927,7 @@ export function createRelay(options: RelayOptions): Relay {
 
   function destroyRoom(room: Room) {
     if (room.waitingTimer) clearTimeout(room.waitingTimer);
+    clearPaceTimer(room);
     unlist(room);
     rooms.delete(room.lobby.matchId);
     liveFeed.roomClosed(feedView(room));
@@ -1119,13 +1140,42 @@ export function createRelay(options: RelayOptions): Relay {
     return room.lobby.players.filter((p) => p.connected).map((p) => p.id);
   }
 
-  /** Broadcast every consecutive tick that all connected players have submitted. */
+  function clearPaceTimer(room: Room) {
+    if (room.paceTimer !== null) timers.clear(room.paceTimer);
+    room.paceTimer = null;
+  }
+
+  /** The newest tick that may be broadcast now: the wall-clock pace plus PACE_SLACK_TICKS. */
+  function pacedBroadcastBound(room: Room): number {
+    const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
+    const elapsed = Math.max(0, now() - room.startedAtClock);
+    return delay + Math.floor((elapsed * TICK_RATE_HZ) / 1000) + PACE_SLACK_TICKS;
+  }
+
+  /** nextTick is fully submitted but not yet due: flush again when it is. */
+  function armPaceTimer(room: Room) {
+    if (room.paceTimer !== null) return;
+    const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
+    const dueAt = room.startedAtClock + Math.ceil(((room.nextTick - delay - PACE_SLACK_TICKS) * 1000) / TICK_RATE_HZ);
+    room.paceTimer = timers.set(() => {
+      room.paceTimer = null;
+      if (rooms.get(room.lobby.matchId) !== room || room.lobby.phase !== 'in_game') return;
+      flushTicks(room);
+    }, Math.max(1, dueAt - now()));
+  }
+
+  /** Broadcast every consecutive tick that all connected players have submitted and that is due. */
   function flushTicks(room: Room) {
     let advanced = false;
     for (;;) {
       const subs = room.submissions.get(room.nextTick);
       const waiting = connectedIds(room).filter((id) => !subs?.has(id));
       if (waiting.length > 0) break;
+      // Submitted but ahead of the wall clock: held, and flushed by a timer when it is due.
+      if (tickPacing && room.config && room.nextTick > pacedBroadcastBound(room)) {
+        armPaceTimer(room);
+        break;
+      }
 
       const sorted = subs ? [...subs.values()].flat().sort(compareCommands) : [];
       const commands = filterTick(room, room.nextTick, sorted);
@@ -1162,9 +1212,18 @@ export function createRelay(options: RelayOptions): Relay {
     for (const id of stalled) {
       const client = clientsById.get(id);
       if (!client || client.room !== room) continue;
+      const drops = room.stallDrops.get(id) ?? 0;
+      room.stallDrops.set(id, drops + 1);
       log(`[relay] STALL room=${room.lobby.matchId} seat=${id} tick=${room.nextTick}: no submission for ${stallMs} ms, dropping the socket`);
       closeClient(client);
       client.ws.terminate();
+      // Stall-dropped before and has not submitted since (a REJOIN loop that never plays): it is
+      // not held for another REJOIN, it leaves now.
+      if (drops >= 1 && room.away.has(id) && rooms.get(room.lobby.matchId) === room) {
+        log(`[relay] STALL room=${room.lobby.matchId} seat=${id}: stalled again without submitting, seat left`);
+        room.away.delete(id);
+        seatGone(room, id);
+      }
     }
   }
 
@@ -1244,13 +1303,6 @@ export function createRelay(options: RelayOptions): Relay {
     }
     if (i >= log.length) return done();
     r.timer = setTimeout(() => pumpReplay(room, seat), REPLAY_POLL_MS);
-  }
-
-  /** The newest tick a submission may name now: wall-clock pace plus MAX_LEAD_TICKS. */
-  function pacedTickBound(room: Room): number {
-    const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
-    const elapsed = Math.max(0, now() - room.startedAtClock);
-    return delay + Math.floor((elapsed * TICK_RATE_HZ) / 1000) + MAX_LEAD_TICKS;
   }
 
   /**
@@ -1551,6 +1603,8 @@ export function createRelay(options: RelayOptions): Relay {
       firstDesyncTick: null,
       desyncCount: 0,
       waitingTimer: null,
+      paceTimer: null,
+      stallDrops: new Map(),
       chat: [],
       nextChatId: 1,
       feed: newRoomFeed(randomBytes(4).toString('hex')),
@@ -2050,10 +2104,9 @@ export function createRelay(options: RelayOptions): Relay {
         const subs = room.submissions.get(tick) ?? new Map<PlayerId, GameCommand[]>();
         if (subs.has(client.id)) return fail(ws, 'BAD_MESSAGE', `Already submitted tick ${tick}`);
 
-        // Ahead of the wall-clock pace: refused and NOT recorded (recording it empty would let the
-        // tick flush, so seats submitting at network speed would still race the match ahead). A real
-        // client cannot get here: its sim only runs on broadcast TICKs, which run at wall-clock pace.
-        if (tickPacing && tick > pacedTickBound(room)) return fail(ws, 'BAD_MESSAGE', `Tick ${tick} is ahead of the match clock`);
+        // Ahead of the wall clock is fine (a hidden tab steps on every TICK): flushTicks holds the
+        // tick until it is due, so the match never runs faster than real time.
+        room.stallDrops.delete(client.id);
 
         const problem =
           msg.commands.length > MAX_COMMANDS_PER_TICK
@@ -2208,10 +2261,16 @@ export function createRelay(options: RelayOptions): Relay {
     const prev = room.replays.get(seat);
     if (prev?.timer) clearTimeout(prev.timer);
     room.replays.set(seat, { ws, sentThrough: lastTick, timer: null });
-    // The stall clock ran on while the seat was away: restart it, and give the client time to
-    // replay its gap (a reload rebuilds the whole match) before it must submit again.
-    room.blockedSince = now();
-    room.catchUpUntil.set(seat, now() + stallMs + (room.nextTick - (lastTick + 1)) * REPLAY_STALL_MS_PER_TICK);
+    // A real replay (a reload rebuilds the whole match) restarts the stall clock and gives the client
+    // time to replay its gap before it must submit again. A small gap gets only a short allowance and
+    // leaves the room's stall clock alone, so a REJOIN never restarts it for every frozen seat.
+    const gap = room.nextTick - (lastTick + 1);
+    if (gap > REPLAY_FREE_TICKS) {
+      room.blockedSince = now();
+      room.catchUpUntil.set(seat, now() + stallMs + gap * REPLAY_STALL_MS_PER_TICK);
+    } else {
+      room.catchUpUntil.set(seat, now() + REJOIN_SUBMIT_MS + gap * REPLAY_STALL_MS_PER_TICK);
+    }
     pumpReplay(room, seat);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
     postChat(room, null, `${name} reconnected`);
@@ -2317,6 +2376,7 @@ export function createRelay(options: RelayOptions): Relay {
   function dispose() {
     for (const room of rooms.values()) {
       if (room.waitingTimer) clearTimeout(room.waitingTimer);
+      clearPaceTimer(room);
       for (const r of room.replays.values()) if (r.timer) clearTimeout(r.timer);
     }
     liveFeed.dispose();

@@ -391,5 +391,43 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(!r.canPropose && r.reason === 'Alliances need 3+ nations', `2 nations: propose reason ${r.reason}`);
 }
 
+// 6. AI policy hint (backlog M4.4): rows of AI nations show their fixed proposal policy.
+{
+  const config: MatchConfig = {
+    matchId: 'DIPLOAI',
+    matchSeed: 9,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    diplomacy: 'open',
+    players: [
+      { id: 'n-us', name: 'Host', slot: 0, countryId: 'usa', blocId: 'atlantic_pacific' },
+      { id: 'n-ru', name: 'AI 1', slot: 1, countryId: 'russia', blocId: 'eurasian', control: 'ai' },
+      { id: 'n-uk', name: 'AI 2', slot: 2, countryId: 'united_kingdom', blocId: 'atlantic_pacific', control: 'ai' },
+      { id: 'n-br', name: 'Guest', slot: 3, countryId: 'brazil' },
+    ],
+    seats: [
+      { id: 'seat-h', name: 'Host', nationId: 'n-us', roles: 15, order: 0, kind: 'human' },
+      { id: 'ai-ru', name: 'AI 1', nationId: 'n-ru', roles: 15, order: 0, kind: 'ai' },
+      { id: 'ai-uk', name: 'AI 2', nationId: 'n-uk', roles: 15, order: 0, kind: 'ai' },
+      { id: 'seat-g', name: 'Guest', nationId: 'n-br', roles: 15, order: 0, kind: 'human' },
+    ],
+  };
+  const { sim, idle } = harness(config, [['n-us', 'seat-h']]);
+  idle(2);
+  const rows = nationRows(sim, 'n-us');
+  const hint = (id: string) => rows.find((x) => x.id === id)?.aiStance ?? null;
+  check(hint('n-ru') === 'AI · declines nations outside the Eurasian Partnership', `AI hint (other bloc): ${hint('n-ru')}`);
+  check(hint('n-uk') === 'AI · welcomes Atlantic–Pacific Partnership members', `AI hint (same bloc): ${hint('n-uk')}`);
+  check(hint('n-br') === null, `no AI hint for a human nation: ${hint('n-br')}`);
+  const fromBr = nationRows(sim, 'n-br').find((x) => x.id === 'n-ru')?.aiStance;
+  check(fromBr === 'AI · declines nations outside the Eurasian Partnership', `AI hint seen by a non-aligned nation: ${fromBr}`);
+  // Skirmish bots (implicit seats) are named by the controller.
+  const skirmish = new Simulation({ ...config, diplomacy: 'open', seats: undefined, players: config.players.map((p) => ({ ...p, blocId: null, control: undefined })) });
+  const sk = nationRows(skirmish, 'n-us', new Set(['n-ru'])).find((x) => x.id === 'n-ru')?.aiStance;
+  check(sk === 'AI · non-aligned: accepts the strongest offer', `skirmish bot hint: ${sk}`);
+  check(nationRows(skirmish, 'n-us').every((x) => x.aiStance === null), 'no hint without AI nations');
+}
+
 console.log(`diplomacyPanel: ${passed} passed, ${failures} failed`);
 if (failures) process.exit(1);

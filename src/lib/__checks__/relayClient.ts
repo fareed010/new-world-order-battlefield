@@ -486,6 +486,17 @@ async function main() {
     assert(snap.status === 'open' && snap.playerId === seat && snap.match, `seat and match kept (status ${snap.status}, error ${snap.lastError?.code})`);
   });
 
+  await test('a silently dead link in the lobby is dropped: status becomes closed (polish 17)', async () => {
+    const a = client({ pingIntervalMs: 15, deadLinkMs: 60 });
+    await a.connect();
+    a.createRoom('A');
+    await settle();
+    assert(a.getSnapshot().lobby && !a.getSnapshot().match, 'in a waiting lobby');
+    socketOf(a).blackhole = true; // half-open: no PONGs, no onclose
+    await settle(250);
+    assert(a.getSnapshot().status === 'closed', `the lobby client reports the dead link (status ${a.getSnapshot().status})`);
+  });
+
   await test('SEAT_IN_USE is not fatal: the REJOIN is retried until the old socket fails the heartbeat', async (relay) => {
     const { a, seen } = await startMatch({ pingIntervalMs: 15, deadLinkMs: 60 });
     const old = socketOf(a);

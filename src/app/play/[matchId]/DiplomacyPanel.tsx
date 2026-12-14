@@ -129,6 +129,11 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
                 </p>
               )}
 
+              {n.aiStance && !locked && !n.defeated && n.relation === 'enemy' && d.alliancesPossible && (
+                <p className="mt-0.5 font-mono text-[10px] text-slate-400" title="AI Presidents follow a fixed policy; the alliance rules still apply">
+                  {n.aiStance}
+                </p>
+              )}
               {!locked && !n.defeated && n.relation !== 'self' && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {n.proposalInS !== null && n.respondTo !== null ? (

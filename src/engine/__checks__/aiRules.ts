@@ -12,6 +12,10 @@
  * Polish loop 16 (SIM_VERSION 19):
  * - the AI does not send its waves at a surrendered nation's inert structures while a live enemy
  *   remains (random map, 3 nations, seed 11: the first hard wave went to the empty yard).
+ * Polish loop 17 (SIM_VERSION 21):
+ * - a Normal AI's first wave is firstWave units, not its whole home army (it sent 34-38);
+ * - idle units do not auto-acquire a surrendered nation's inert husks;
+ * - an unarmed unit under fire (an MCV shelled by artillery) alerts its idle own neighbours.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -205,6 +209,94 @@ function checkIgnoresDefeatedHusks(): void {
   if (!waves) fail('the AI sent no wave by tick 3200');
 }
 
+function checkNormalWaveSize(): string {
+  const sizes: number[] = [];
+  for (const seed of [3, 9]) {
+    const cfg: MatchConfig = {
+      matchId: 'AIWAVE',
+      matchSeed: seed,
+      tickRateHz: 20,
+      inputDelayTicks: 3,
+      mapId: 'random',
+      players: [
+        { id: 'a', name: 'A', slot: 0, countryId: 'usa' },
+        { id: 'b', name: 'B', slot: 1, countryId: 'russia' },
+      ],
+    };
+    const sim = new Simulation(cfg);
+    const ai = new AIController(sim, 'b', 'normal');
+    let first: number | null = null;
+    for (let t = 0; t < 6000 && first === null; t++) {
+      const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+      for (const c of cmds) if (c.type === 'ATTACK' && first === null) first = c.unitIds.length;
+      sim.step(cmds.sort(compareCommands));
+    }
+    if (first === null) fail(`seed ${seed}: the Normal AI sent no wave by tick 6000`);
+    if (first > AI_DIFFICULTIES.normal.firstWave) fail(`seed ${seed}: the Normal AI's first wave had ${first} units (firstWave ${AI_DIFFICULTIES.normal.firstWave})`);
+    sizes.push(first);
+  }
+  return sizes.join('/');
+}
+
+function checkHuskNotAutoTargeted(): void {
+  const cfg: MatchConfig = {
+    matchId: 'HUSK',
+    matchSeed: 4242,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    players: ['usa', 'china', 'russia'].map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
+  };
+  const sim = new Simulation(cfg);
+  const priv = sim as unknown as SimPrivate;
+  let seq = 0;
+  const step = (cmds: Record<string, unknown>[] = []) => sim.step(cmds.map((c) => ({ ...c, tick: sim.tick + 1, seq: seq++ }) as unknown as GameCommand));
+  step();
+  step([{ type: 'SEAT_LEFT', playerId: '#relay', seat: 'n-2', surrender: true }]);
+  if (!sim.getPlayer('n-2').defeated) fail('setup: n-2 did not surrender');
+  const husk = sim.state.entities.find((e) => e.ownerId === 'n-2' && e.kind === 'structure') ?? fail('setup: no husk');
+  const usa = sim.getPlayer('n-0');
+  const tank = priv.spawnUnitNear(usa, usa.techTree.units.heavy_tank, yardOf(sim, 'n-0'));
+  tank.x = tank.prevX = (Math.floor(husk.x / S) - 4) * S + (S >> 1);
+  tank.y = tank.prevY = husk.y + (S >> 1);
+  tank.order = 'idle';
+  const hp0 = husk.hp;
+  for (let i = 0; i < 200; i++) step();
+  if (tank.targetId === husk.id || husk.hp !== hp0) fail(`an idle tank auto-attacked a surrendered nation's ${husk.typeId} (hp ${hp0} -> ${husk.hp})`);
+}
+
+function checkUnarmedAlertsGuards(): void {
+  const { sim, priv } = make('china');
+  let seq = 0;
+  const step = (cmds: Record<string, unknown>[] = []) => sim.step(cmds.map((c) => ({ ...c, tick: sim.tick + 1, seq: seq++ }) as unknown as GameCommand));
+  step();
+  for (const e of sim.state.entities) if (e.kind === 'unit') e.hp = 0;
+  step();
+  const a = sim.getPlayer('a');
+  const b = sim.getPlayer('b');
+  const yardA = yardOf(sim, 'a');
+  const put = (p: PlayerState, type: string, x: number, y: number): Entity => {
+    const u = priv.spawnUnitNear(p, p.techTree.units[type] ?? fail(`no ${type} for ${p.id}`), yardOf(sim, p.id));
+    u.x = u.prevX = x * S + (S >> 1);
+    u.y = u.prevY = y * S + (S >> 1);
+    u.order = 'idle';
+    return u;
+  };
+  const bx = Math.floor(yardA.x / S) + 8;
+  const by = Math.floor(yardA.y / S) + 1;
+  const mcv = put(a, 'mcv', bx, by);
+  if (a.techTree.units.mcv.weapon) fail('setup: the MCV is armed');
+  const guards = [put(a, 'heavy_tank', bx - 2, by), put(a, 'heavy_tank', bx, by + 2)];
+  const art = put(b, 'artillery', bx + 10, by);
+  step([{ type: 'ATTACK', playerId: 'b', unitIds: [art.id], targetId: mcv.id }]);
+  let answered = false;
+  for (let i = 0; i < 600 && mcv.hp > 0 && art.hp > 0; i++) {
+    step();
+    if (guards.some((g) => g.targetId === art.id)) answered = true;
+  }
+  if (!answered) fail(`idle tanks 2 tiles from a shelled MCV never answered the artillery (mcv hp ${mcv.hp}, artillery hp ${art.hp})`);
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -213,5 +305,8 @@ export function checkAIRules(): void {
   checkSpawnPowerOffRock();
   checkSavesForSuperweapon();
   checkIgnoresDefeatedHusks();
-  console.log(`aiRules: unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  const waves = checkNormalWaveSize();
+  checkHuskNotAutoTargeted();
+  checkUnarmedAlertsGuards();
+  console.log(`aiRules: Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

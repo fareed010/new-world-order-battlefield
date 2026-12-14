@@ -293,6 +293,8 @@ export interface HudSnapshot {
   alerts: { id: number; text: string; tone: AlertTone; placed: boolean }[];
   /** Attack-move armed (G): the next left-click orders an attack-move. */
   attackMoveArmed: boolean;
+  /** Ping armed (the Ping button, online): the next tap / left-click pings that spot. */
+  pingArmed: boolean;
   /** Skirmish paused (P / Pause, or the sidebar button): the simulation does not step. */
   paused: boolean;
   /** Simple controls: a left-click on the ground or an enemy orders the selected units. */
@@ -494,6 +496,8 @@ export class GameController {
   private powerTarget: string | null = null;
   /** G armed attack-move: the next left-click on the ground issues MOVE with attackMove. */
   private attackMoveArmed = false;
+  /** One-shot map ping armed by the Ping button (touch has no Alt+click). */
+  private pingArmed = false;
   private lastGroupRecall: { group: number; atMs: number } | null = null;
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
@@ -556,6 +560,8 @@ export class GameController {
   /** A unit order (MOVE / ATTACK / LOAD / UNLOAD) went out this match. */
   private orderGiven = false;
   private readonly colorByOwner = new Map<PlayerId, string>();
+  /** Nations played by skirmish bots (no declared AI seat), for the DiplomacyPanel's AI policy hint. */
+  private readonly skirmishAiNations: ReadonlySet<PlayerId>;
   /** Replaying the relay's tick history after a page-reload rejoin (presentation hooks muted). */
   private catchingUp = false;
 
@@ -565,6 +571,8 @@ export class GameController {
     this.localNationId = nationOfSeat(config, localSeatId);
     this.sim = new Simulation(config);
     this.offline = !!bots;
+    // Skirmish bots play through implicit seats; their nations' AI policy is shown in the DiplomacyPanel.
+    this.skirmishAiNations = new Set((bots ?? []).map((b) => this.sim.nationOfSeat(b.playerId)?.id ?? b.playerId));
     const relay = getRelay();
     // Skirmish: an in-process host plays the relay's role and runs the AI seats.
     const transport: LockstepTransport = bots
@@ -668,8 +676,9 @@ export class GameController {
       this.finishTick = this.sim.state.tick;
       this.finalStats = this.matchStats();
       this.finalCredits = this.sim.findPlayer(this.localNationId)?.credits ?? null;
-      // Nothing left to aim: drop stale attack-move / placement / power / tool modes.
+      // Nothing left to aim: drop stale attack-move / placement / power / tool / ping modes.
       this.attackMoveArmed = false;
+      this.pingArmed = false;
       this.powerTarget = null;
       this.cancelPlacement();
       if (this.mode !== 'normal') this.exitCursorMode();
@@ -873,11 +882,12 @@ export class GameController {
     };
     this.rafId = requestAnimationFrame(frame);
     // Background tabs stop rAF and throttle timers, and every peer waits on this client's
-    // submissions. While hidden, step on TICK arrival instead (stepAvailable simulates every
-    // contiguous received tick at once and submits immediately). The interval is only a backstop.
+    // submissions. While hidden, advance the loop on TICK arrival instead, still paced by the wall
+    // clock (update catches up on a backlog, but never runs the match at network speed; the relay
+    // holds early ticks too). The interval is only a backstop.
     const unsubscribe = getRelay().onMessage((msg) => {
       if (this.offline) return;
-      if (msg.type === 'TICK' && document.hidden && !this.disposed) this.loop.stepAvailable();
+      if (msg.type === 'TICK' && document.hidden && !this.disposed) this.loop.update(performance.now());
       if (msg.type === 'DESYNC') this.logDesync(msg);
     });
     this.detachFns.push(unsubscribe);
@@ -885,7 +895,7 @@ export class GameController {
     // LockstepLoop clamps the frame delta on resume), so the bots cannot play on unopposed.
     if (!this.offline) {
       this.hiddenTimer = setInterval(() => {
-        if (document.hidden) this.loop.stepAvailable();
+        if (document.hidden) this.loop.update(performance.now());
       }, 200);
     }
 
@@ -1166,7 +1176,8 @@ export class GameController {
    * Only one pointer action is ever armed: arming `keep` (placement, a tool mode, a power aim or
    * attack-move) disarms the others, so the next click does what the HUD says it will.
    */
-  private disarmPointer(keep: 'placement' | 'mode' | 'power' | 'attackMove'): void {
+  private disarmPointer(keep: 'placement' | 'mode' | 'power' | 'attackMove' | 'ping'): void {
+    if (keep !== 'ping') this.pingArmed = false;
     if (keep !== 'power') this.powerTarget = null;
     if (keep !== 'attackMove') this.attackMoveArmed = false;
     if (keep !== 'placement') this.cancelPlacement();
@@ -1199,6 +1210,22 @@ export class GameController {
    * Map ping for this nation's seats and, when allied, every ally's seats: the relay has no alliance
    * channel, so each ally gets a direct ping (own seats are in every copy; the client drops repeats).
    */
+  /** Arm (or disarm) a one-shot map ping: the next tap / left-click on the battlefield pings that spot. */
+  armPing(on = !this.pingArmed): void {
+    if (this.offline || this.finishTick !== null) return;
+    if (on) this.disarmPointer('ping');
+    this.pingArmed = on;
+    this.uiListener?.();
+  }
+
+  /** Fire the armed ping at screen point (sx, sy) and disarm it. */
+  private firePingAt(sx: number, sy: number): void {
+    this.pingArmed = false;
+    const t = screenToTile(this.cam, sx, sy);
+    if (this.inMap(t)) this.sendPing(t.x, t.y);
+    this.uiListener?.();
+  }
+
   private sendPing(x: number, y: number): void {
     const relay = getRelay();
     const allies = this.sim.state.players.filter((p) => p.id !== this.localNationId && !p.defeated && this.sim.isAllied(this.localNationId, p.id));
@@ -1376,6 +1403,10 @@ export class GameController {
         ev.preventDefault();
         return;
       }
+      if (this.pingArmed) {
+        this.firePingAt(p.x, p.y);
+        return;
+      }
       if (this.powerTarget) {
         this.firePowerAt(p.x, p.y);
         return;
@@ -1396,6 +1427,11 @@ export class GameController {
       this.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, active: false };
     } else if (ev.button === 2) {
       ev.preventDefault();
+      if (this.pingArmed) {
+        this.pingArmed = false;
+        this.uiListener?.();
+        return;
+      }
       if (this.powerTarget) {
         this.powerTarget = null;
         return;
@@ -1587,6 +1623,10 @@ export class GameController {
    * enemy to order them (move / attack); tap elsewhere to clear; press and hold to clear.
    */
   private tap(sx: number, sy: number, long: boolean): void {
+    if (this.pingArmed) {
+      this.firePingAt(sx, sy);
+      return;
+    }
     if (this.powerTarget) {
       // The aim circle follows the finger (shown at the tap while aiming continues after a refusal).
       this.mouse.x = sx;
@@ -1632,6 +1672,14 @@ export class GameController {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     // Space / Enter on a focused HUD control activate that control (keyboard users); never also a hotkey.
     if (t && (t.tagName === 'BUTTON' || t.tagName === 'SELECT') && (ev.key === ' ' || ev.key === 'Enter')) return;
+    // Key auto-repeat: only the held pan keys act on it. A held M / P / C / ? would flip its toggle
+    // on and off, and a held group digit would alternate select and centre (a repeat reads as a
+    // double-tap). The keys this handler owns still swallow their repeats (no page scroll / F1 help).
+    if (ev.repeat && !PAN_KEYS[normKey(ev.key)]) {
+      const owned = /^(?:Digit|Numpad)[1-9]$/.test(ev.code) || [' ', '?', 'F1', 'Pause'].includes(ev.key);
+      if (owned && !ev.metaKey) ev.preventDefault();
+      return;
+    }
     // Control groups. Use ev.code so Shift / keyboard layout don't change the digit.
     // Ctrl+N assigns; Alt+N is an alias because some browsers reserve Ctrl+1..9 for tab switching.
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(ev.code)?.[1];
@@ -1657,6 +1705,7 @@ export class GameController {
     }
     if (k === 'escape') {
       if (this.controlsOpen) this.toggleControls(false);
+      else if (this.pingArmed) this.armPing(false);
       else if (this.attackMoveArmed) this.attackMoveArmed = false;
       else if (this.powerTarget) this.powerTarget = null;
       else if (this.placement) this.cancelPlacement();
@@ -2167,7 +2216,8 @@ export class GameController {
    * the on-screen Cancel button for touch players, who have no right-click or Esc.
    */
   cancelArmedAction(): void {
-    if (this.attackMoveArmed) this.attackMoveArmed = false;
+    if (this.pingArmed) this.pingArmed = false;
+    else if (this.attackMoveArmed) this.attackMoveArmed = false;
     else if (this.powerTarget) this.powerTarget = null;
     else if (this.placement) this.cancelPlacement();
     else if (this.mode !== 'normal') this.exitCursorMode();
@@ -2834,7 +2884,7 @@ export class GameController {
     // Diplomacy panel (only in matches with a diplomacy mode).
     const dipOn = this.diplomacyEnabled && !!me;
     const canAct = (roles & ROLE_PRESIDENT) !== 0;
-    const nations = dipOn ? nationRows(sim, this.localNationId).map((r) => ({ ...r, color: this.colorOf(r.id) })) : [];
+    const nations = dipOn ? nationRows(sim, this.localNationId, this.skirmishAiNations).map((r) => ({ ...r, color: this.colorOf(r.id) })) : [];
     const leaveBlock = dipOn ? sim.leaveBlock(this.localNationId) : null;
     const leadId = me ? sim.allianceLeadId(me.id) : null;
     const diplomacy: HudSnapshot['diplomacy'] =
@@ -2921,6 +2971,7 @@ export class GameController {
       sfxMuted: this.soundMuted,
       alerts: this.hudAlerts(),
       attackMoveArmed: this.attackMoveArmed,
+      pingArmed: this.pingArmed,
       paused: this.paused && this.canPause,
       simpleControls: this.simpleControls,
       remnants: this.remnants(performance.now()).nations,

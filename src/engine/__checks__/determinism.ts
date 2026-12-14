@@ -24,6 +24,7 @@
  * - client identity: localSeatId/localNationId split, seat-stamped skirmish commands (identity.ts, backlog M3.1),
  * - movement: footprint push-out, attack-move, Easy AI first-attack timing (movement.ts, polish loop 5),
  * - base defences: no friendly fire, a turret kills an approaching squad, no tower creep, AI builds 1-2 (defences.ts, backlog F1),
+ * - AI alliance awareness: AI-vs-AI blocs never damage allies, 'open' bloc mates ally by think 3, proposal answers, ally assist, power targeting, role mask (aiAlliance.ts, backlog M4.4),
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
  * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16 and backlog F1) is reproduced exactly.
  *
@@ -55,6 +56,7 @@ import { checkTechRules } from './techRules';
 import { checkIdentity } from './identity';
 import { checkMovement } from './movement';
 import { checkAIRules } from './aiRules';
+import { checkAIAlliance } from './aiAlliance';
 import { checkTone } from './tone';
 import { checkDefences } from './defences';
 
@@ -315,6 +317,7 @@ checkTechRules();
 checkIdentity();
 checkMovement();
 checkAIRules();
+checkAIAlliance();
 checkTone();
 checkDefences();
 checkGolden();

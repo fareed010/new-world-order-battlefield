@@ -70,6 +70,12 @@ export function Column({ title, rows }: { title: string; rows: ReadonlyArray<rea
  * Controls reference card ('?' / F1, or the sidebar '?' button). Squared hairline panel; touch devices
  * get their own gestures. Any click on it, or Esc, closes it.
  */
+/** Online-only touch rows (in-match comms): touch has no Enter or Alt+click. */
+const COMMS_TOUCH: ReadonlyArray<readonly [string, string]> = [
+  ['CHAT button', 'Open the chat'],
+  ['PING button, tap a spot', 'Ping the map for your side'],
+];
+
 /** Online-only keys (in-match comms). */
 const COMMS_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Enter', 'Chat (co-op: Enter your nation, Shift+Enter all)'],
@@ -135,7 +141,10 @@ export default function ControlsCard({
         {docked && !touch ? (
           <Column title="Essentials" rows={essentials} />
         ) : touch ? (
-          <Column title="Touch" rows={pause ? [...TOUCH, ['PAUSE button', 'Pause / resume (skirmish)']] : TOUCH} />
+          <Column
+            title="Touch"
+            rows={[...TOUCH, ...(pause ? ([['PAUSE button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]}
+          />
         ) : (
           <>
             <Column title="Mouse" rows={mouse} />

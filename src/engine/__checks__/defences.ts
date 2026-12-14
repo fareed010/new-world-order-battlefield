@@ -8,6 +8,7 @@
  * - a defence is not a build-zone anchor (no tower creep);
  * - the AI builds 1-2 defences (Hard) and at most one (Easy) within the golden horizon, on the side
  *   of its yard that faces the enemy;
+ * - an equal-range unit attacking a defence takes fire (range from the footprint edge, SIM_VERSION 21);
  * - two identical runs with a defence fight hash identically.
  */
 
@@ -166,8 +167,9 @@ function checkTurretFight(): string {
       shots++;
       lastShot = sim.tick;
       if (firstShotDist < 0) {
-        const cx = turret.x + HALF;
-        const cy = turret.y + HALF;
+        // Range is measured from the footprint point nearest the target (SIM_VERSION 21).
+        const cx = Math.min(Math.max(t.x, turret.x), turret.x + turret.tileW * S - 1);
+        const cy = Math.min(Math.max(t.y, turret.y), turret.y + turret.tileH * S - 1);
         firstShotDist = Math.max(Math.abs(t.x - cx), Math.abs(t.y - cy));
       }
     }
@@ -195,6 +197,34 @@ function checkTurretFight(): string {
   if (sim.getBuildZone('n-0')[at] !== 0) fail('a lone turret extended the build zone (tower creep)');
   if (sim.canPlaceStructure('n-0', 'power_plant', next)) fail('a power plant was placeable next to a lone turret');
   return `squad of 5 down in ${lastShot} ticks with ${shots} shots, turret hp ${turret.hp}/${turret.maxHp}`;
+}
+
+/**
+ * Polish loop 17 (SIM_VERSION 21): a unit with the same range as a defence cannot outrange it. A
+ * lone Rocket Trooper (range 6) ordered to ATTACK a Gun Turret (range 6) takes fire before the
+ * turret falls; before, it stopped just outside the turret's centre-measured reach and won for free.
+ */
+function checkEqualRange(): string {
+  const { sim, step } = make();
+  clearUnits(sim, step);
+  const east = sim.getPlayer('n-0');
+  east.credits = 0; // no repairs or rebuilds
+  const spot = openSquare(sim, east.spawn.x, east.spawn.y, 9);
+  const tx = spot.x + 4;
+  const ty = spot.y + 4;
+  const turret = internals(sim).placeStructure(east, east.techTree.structures['gun_turret'], tx, ty, true);
+  const trooperDef = sim.getPlayer('n-1').techTree.units['rocket_trooper'] ?? fail('no rocket_trooper for n-1');
+  if (trooperDef.weapon!.rangeTiles !== east.techTree.structures['gun_turret'].weapon!.rangeTiles) fail('setup: rocket_trooper and gun_turret ranges differ');
+  const trooper = spawn(sim, 'n-1', 'rocket_trooper', tx + 4, ty);
+  step([{ type: 'ATTACK', playerId: 'n-1', unitIds: [trooper.id], targetId: turret.id }]);
+  let shots = 0;
+  for (let i = 0; i < 4000 && turret.hp > 0 && trooper.hp > 0; i++) {
+    step();
+    if (turret.lastFireTick === sim.tick && turret.lastFireTargetId === trooper.id) shots++;
+  }
+  if (shots === 0) fail(`an equal-range rocket_trooper outranged the gun_turret (turret hp ${turret.hp}, trooper hp ${trooper.hp})`);
+  if (trooper.hp >= trooper.maxHp) fail('the equal-range rocket_trooper took no damage from the gun_turret');
+  return `equal-range trooper took ${shots} turret shots`;
 }
 
 /** Two identical runs with defences fighting agree on every hash part. */
@@ -261,7 +291,8 @@ export function checkDefences(): void {
   const started = Date.now();
   checkBlueprints();
   const fight = checkTurretFight();
+  const equal = checkEqualRange();
   checkDeterministic();
   const ai = checkAI();
-  console.log(`defences: blueprints, no friendly fire, ${fight}, no tower creep, deterministic, AI ${ai} (${Date.now() - started} ms)`);
+  console.log(`defences: blueprints, no friendly fire, ${fight}, ${equal}, no tower creep, deterministic, AI ${ai} (${Date.now() - started} ms)`);
 }

@@ -64,6 +64,14 @@
  * change alone (defences, armour class, retaliation against defences, no tower creep) left every
  * golden run byte-identical (checked before the AI build orders changed): no structure had a weapon.
  *
+ * Polish loop 17 (SIM_VERSION 21) re-recorded every part on purpose, for real bug fixes: a defence
+ * now measures range from its footprint point nearest the target (an equal-range Rocket Trooper or
+ * Destroyer outranged Gun Turrets / Missile Emplacements and won for free); idle / attack-move
+ * auto-acquire skips a defeated nation's husks; an unarmed unit under fire alerts idle neighbours;
+ * and an AI wave sends at most waveSize units (Normal's "first wave of 7" sent the whole 34-38
+ * unit home army; Hard keeps waveTakesAll). Every run first diverges at tick 3200 (random-3p) or
+ * 3700-4500 (deu-4p), from the sim fixes alone (checked with the old wave rule too).
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -81,12 +89,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16 and backlog F1. */
-const GOLDEN_V1_FINGERPRINT = '142e1663';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1 and polish loop 17. */
+const GOLDEN_V1_FINGERPRINT = '09e5cee9';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16 and backlog F1. */
-const GOLDEN_V2_FINGERPRINT = '371787b2';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1 and polish loop 17. */
+const GOLDEN_V2_FINGERPRINT = '9cb78e8c';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

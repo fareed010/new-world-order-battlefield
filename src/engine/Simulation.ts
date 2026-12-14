@@ -816,7 +816,8 @@ export class Simulation {
     const to = this.nationById(toId);
     if (!from || !to || from === to) return 0;
     const exp = this.st.proposalExpiry[from.index * this.st.players.length + to.index];
-    return exp > this.st.tick ? exp - this.st.tick : 0;
+    // 0 = no proposal (a live expiry is always >= PROPOSAL_TTL); before the first step tick is -1.
+    return exp > 0 && exp > this.st.tick ? exp - this.st.tick : 0;
   }
 
   /** Ticks until the pair cooldown between two nations ends (in the a -> b direction); 0 = none. */
@@ -2983,6 +2984,8 @@ export class Simulation {
     let bestD = 0;
     for (const t of this.st.entities) {
       if (t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
+      // A defeated nation's inert husks are not worth an auto-target (an explicit ATTACK still works).
+      if (this.playersById.get(t.ownerId)?.defeated) continue;
       const d = this.distSq(e, t);
       if (d > range * range) continue;
       // Out of weapon reach and not walkable to (a ship, a unit across water): chasing it would only
@@ -3076,7 +3079,8 @@ export class Simulation {
    * match keeps a target and fires on it: the current target while it stays hostile, hittable and in
    * range, else (on its AUTO_ACQUIRE slot) the nearest hostile unit in range, ties to the lowest id
    * (entities are in id order). Only units are targeted, never structures. Range is measured from
-   * the footprint centre to the target's centre, in integer subtiles. Low power: the cooldown runs
+   * the footprint point nearest the target to the target's centre (as units measure range to a
+   * structure), in integer subtiles. Low power: the cooldown runs
    * at half speed (canProgress), like construction and production. Before F1 no structure had a
    * weapon, so this changes nothing in a match without defences.
    */
@@ -3094,11 +3098,15 @@ export class Simulation {
       const c = this.centerOf(e);
       const r = w.rangeTiles * S + HALF;
       const rr = r * r;
-      const inRange = (t: Entity): boolean => {
-        const dx = t.x - c.x;
-        const dy = t.y - c.y;
-        return dx * dx + dy * dy <= rr;
+      // Measured from the defence's footprint point nearest the target, exactly like a unit's range
+      // to a structure (distSq), so an equal-range unit can never outrange a defence.
+      const reachSq = (t: Entity): number => {
+        const p = this.closestPoint(e, t.x, t.y);
+        const dx = t.x - p.x;
+        const dy = t.y - p.y;
+        return dx * dx + dy * dy;
       };
+      const inRange = (t: Entity): boolean => reachSq(t) <= rr;
       const valid = (t: Entity | undefined): t is Entity =>
         !!t && t.kind === 'unit' && t.hp > 0 && t.transportId === null && this.isHostile(e.ownerId, t.ownerId) && w.targets.includes(t.layer) && inRange(t);
       let t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
@@ -3113,9 +3121,7 @@ export class Simulation {
           for (let k = 0; k < list.length; k++) {
             const o = list[k];
             if (!valid(o)) continue;
-            const dx = o.x - c.x;
-            const dy = o.y - c.y;
-            const d = dx * dx + dy * dy;
+            const d = reachSq(o);
             if (!t || d < bestD) {
               t = o;
               bestD = d;
@@ -3169,7 +3175,9 @@ export class Simulation {
     t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
     if (wasAlive && t.hp > 0) {
       // Still standing: an idle unit (and its idle neighbours) answers a hostile unit's fire.
-      if (source && t.kind === 'unit' && this.retaliate(t, source)) {
+      // Neighbours also answer when t cannot shoot back itself (a shelled harvester, MCV, engineer).
+      const answered = !!source && t.kind === 'unit' && this.retaliate(t, source);
+      if (source && t.kind === 'unit' && (answered || !this.getUnitDef(t)?.weapon)) {
         const rr = RETALIATE_GROUP_TILES * S;
         for (const o of this.st.entities) {
           if (o === t || o.kind !== 'unit' || o.ownerId !== t.ownerId || o.hp <= 0) continue;

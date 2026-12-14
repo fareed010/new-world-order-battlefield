@@ -73,6 +73,8 @@ export interface SidebarProps {
   onHome: () => void;
   /** Open the Controls reference card. */
   onControls?: () => void;
+  /** Online: open the in-match chat (the only way in without a keyboard's Enter). */
+  onChat?: () => void;
   /** Flip faction / relation (own, ally, enemy) colours on the map, minimap and legend (C). */
   onRelationColors?: () => void;
   onLeave: () => void;
@@ -113,6 +115,7 @@ export default function Sidebar({
   onUnload,
   onHome,
   onControls,
+  onChat,
   onRelationColors,
   onLeave,
   leaveLabel = 'Leave match',
@@ -522,6 +525,16 @@ export default function Sidebar({
         )}
         <div className="flex items-center justify-between">
           <AudioSettingsButton variant="hud" placement="above-start" />
+          {onChat && (
+            <button
+              type="button"
+              onClick={onChat}
+              title="Chat (Enter)"
+              className="ml-2 min-h-[32px] rounded border border-slate-600 px-2.5 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-700/60 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+            >
+              Chat
+            </button>
+          )}
           {onTogglePause && hud.canPause && (
             <button
               type="button"

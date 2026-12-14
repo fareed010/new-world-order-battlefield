@@ -737,9 +737,10 @@ export class RelayClient {
   private startPing(ws: WebSocket) {
     this.stopPing();
     const ping = () => {
-      // In a match, silence past deadLinkMs with 3 PINGs unanswered is a dead link (the relay PONGs
-      // every PING): resume now instead of waiting for a late onclose.
-      if (this.ws === ws && this.snapshot.match && this.pingsUnanswered >= 3 && performance.now() - this.lastInboundAt > this.deadLinkMs) {
+      // In a match or a lobby, silence past deadLinkMs with 3 PINGs unanswered is a dead link (the
+      // relay PONGs every PING): resume (match) or report 'closed' (lobby: its auto-rejoin takes
+      // over) now instead of waiting for a late onclose while the relay already dropped the seat.
+      if (this.ws === ws && (this.snapshot.match || this.snapshot.lobby) && this.pingsUnanswered >= 3 && performance.now() - this.lastInboundAt > this.deadLinkMs) {
         this.dropDeadSocket(ws);
         return;
       }

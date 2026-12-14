@@ -14,6 +14,6 @@ export { Mulberry32 } from './prng';
 export { isqrt } from './math';
 export { Pathfinder } from './pathfinding';
 export { generateMap, spawnPoints, type GeneratedMap } from './map';
-export { AIController, AI_DIFFICULTIES, type AIDifficulty } from './ai/AIController';
+export { AIController, AI_DIFFICULTIES, aiDiplomacyStance, type AIDifficulty, type AIDiplomacyStance } from './ai/AIController';
 export { SkirmishHost, type SkirmishBot } from './SkirmishHost';
 export { LocalAIDriver, type LocalAISeat } from './ai/LocalAIDriver';

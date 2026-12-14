@@ -4,6 +4,9 @@ import { useState } from 'react';
 import type { HudStructureButton, RadarStatus } from './game/controller';
 import { attackOrderText } from './game/hudText';
 
+/** Shown ahead of every step while the base is on low power. */
+const POWER_LOW = 'Power low: build a Power Plant';
+
 /** Units to train before the attack step. */
 const ARMY_GOAL = 5;
 
@@ -33,10 +36,18 @@ const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: O
     done: (s) => s.armyCount >= ARMY_GOAL,
   },
   {
+    key: 'power2',
+    structure: 'power_plant',
+    text: 'Build a second Power Plant',
+    why: 'Radar and factories need more power than one plant gives.',
+    done: (s) => s.owned('power_plant') >= 2,
+  },
+  {
     key: 'radar',
     text: 'Build a Radar to switch on the minimap',
     why: 'Without it the minimap stays dark.',
-    done: (s) => s.radar !== 'no_radar',
+    // Built but unpowered does not count: the minimap is still dark.
+    done: (s) => s.radar === 'online',
   },
 ];
 
@@ -52,10 +63,13 @@ export default function FieldOrders({
   enemyDirection,
   touch,
   simple = false,
+  lowPower = false,
 }: {
   structures: readonly HudStructureButton[];
   armyCount: number;
   radar: RadarStatus;
+  /** Power use above output: production runs at half speed and the radar is off. */
+  lowPower?: boolean;
   enemyDirection: string | null;
   touch: boolean;
   /** Simple controls (desktop): a left-click on the ground already sends the selected units. */
@@ -90,6 +104,7 @@ export default function FieldOrders({
     if (s.structure === 'gun_turret') return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} on the side facing the enemy.`;
     if (s.structure) return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} near your base.`;
     if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
+    if (s.key === 'radar' && radar === 'low_power') return 'Radar is built but unpowered: build a Power Plant.';
     return s.why;
   };
   const hideButton = (
@@ -116,7 +131,7 @@ export default function FieldOrders({
           onClick={() => setExpanded(!expanded)}
           className={`min-w-0 flex-1 text-left pointer-coarse:min-h-10 ${expanded ? 'whitespace-normal' : 'truncate'}`}
         >
-          {noYard ? 'Deploy your MCV to build again' : next === -1 ? attack : STEPS[next].text}
+          {noYard ? 'Deploy your MCV to build again' : lowPower ? POWER_LOW : next === -1 ? attack : STEPS[next].text}
         </button>
         {hideButton}
       </section>
@@ -130,6 +145,12 @@ export default function FieldOrders({
           </h2>
           {hideButton}
         </div>
+        {lowPower && !noYard && (
+          <p role="status" className="mt-1.5 border-l-2 border-[#f2b544] pl-2 text-[12px] font-semibold leading-snug text-[#f2b544]">
+            {POWER_LOW}
+            <span className="block text-[11px] font-normal text-[#7b8a99]">Production and repairs run at half speed and the radar is off until power is back.</span>
+          </p>
+        )}
         <ol className="mt-1.5 flex flex-col gap-1">
           {STEPS.map((s, i) => {
             const ok = done[i];

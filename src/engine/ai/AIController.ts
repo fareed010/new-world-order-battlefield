@@ -9,21 +9,31 @@
  *  - keep production structures busy (harvesters first, then weighted-random combat units);
  *  - repair damaged structures; rally new units to a staging point;
  *  - defend when enemies enter the base, otherwise attack in growing waves;
- *  - fire support powers / the superweapon when ready.
+ *  - fire support powers / the superweapon when ready (never onto a cluster with allied entities);
+ *  - alliance awareness (backlog M4.4): only hostile nations are enemies, the army also defends
+ *    allied construction yards near its own, and the President answers / makes alliance proposals
+ *    with a fixed, RNG-free policy (aiDiplomacyStance);
+ *  - subsystems run by the seat's current role mask, re-read every think: PREM builds / deploys /
+ *    repairs, MINING keeps harvesters coming, MIL produces and commands the army, PRES fires powers
+ *    and conducts diplomacy (an implicit or single AI seat holds every role, as before).
  * Country-agnostic: everything comes from the player's resolved tech tree and structure roles.
  */
 
-import type { TilePos } from '@/shared/types';
+import type { PlayerId, TilePos } from '@/shared/types';
+import { ALL_ROLES, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
+import { isMiningStructure, unitDuty } from '@/config/roles';
 import {
+  AI_ALLY_ASSIST_RADIUS_TILES,
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
   AI_DIFFICULTIES,
   AI_PLACEMENT_RADIUS_TILES,
+  AI_PROPOSE_FROM_THINK,
   AI_RETARGET_INTERVAL_THINKS,
   type AIDifficulty,
   type DifficultyProfile,
 } from '@/config/ai';
-import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND } from '../constants';
+import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
 import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
@@ -109,19 +119,75 @@ export class AIController {
     if (!me || me.defeated || sim.state.phase !== 'running') return [];
     if ((sim.tick + this.offset) % this.profile.thinkIntervalTicks !== 0) return [];
     this.thinks++;
+    // Subsystems by the seat's current roles (re-read every think: ASSIGN_ROLE, CLAIM_VACANT_ROLE
+    // and SEAT_LEFT move roles between seats). An unknown seat plays the whole nation, as before.
+    const seat = sim.findSeat(this.playerId);
+    if (seat && !seat.active) return [];
+    const roles: RoleMask = seat ? seat.roles : ALL_ROLES;
     const out: LocalCommand[] = [];
+    if (roles === 0) return out;
+    if (roles & ROLE_PRESIDENT) this.diplomacy(me, out);
     const own = sim.state.entities.filter((e) => e.ownerId === me.id && e.hp > 0 && e.transportId === null);
     const yard = own.find((e) => e.kind === 'structure' && me.techTree.structures[e.typeId]?.role === 'construction');
-    if (yard) this.buildStructures(me, own, yard, out);
-    else this.deployMcv(me, own, out);
+    if (roles & ROLE_PREMIER) {
+      if (yard) this.buildStructures(me, own, yard, out);
+      else this.deployMcv(me, own, out);
+    }
     // Without a yard the base still has an anchor (its first live completed structure, else the
     // spawn tile), so factories keep producing (an MCV first, to rebuild the yard) and powers fire.
     const anchor = yard ? this.centerOf(yard) : this.baseAnchor(me, own);
-    this.repair(me, own, out);
-    this.produce(me, own, anchor, !yard, out);
-    this.manageArmy(me, own, yard ?? null, out);
-    if (this.profile.usePowers) this.usePowers(me, own, anchor, out);
+    if (roles & (ROLE_PREMIER | ROLE_MINING)) this.repair(me, own, roles, out);
+    if (roles & (ROLE_PREMIER | ROLE_MINING | ROLE_MILITARY)) this.produce(me, own, anchor, !yard, roles, out);
+    if (roles & ROLE_MILITARY) this.manageArmy(me, own, yard ?? null, out);
+    if (this.profile.usePowers && roles & ROLE_PRESIDENT) this.usePowers(me, own, anchor, out);
     return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // Diplomacy (design (g), backlog M4.4). No RNG: a pure function of hashed sim state and `thinks`.
+  // Only the nation that speaks for its alliance (itself when solo) answers or proposes; the AI
+  // never leaves, vetoes or reassigns roles.
+  // -------------------------------------------------------------------------
+
+  private diplomacy(me: PlayerState, out: LocalCommand[]): void {
+    const sim = this.sim;
+    if (sim.state.diplomacy === 'locked' || sim.allianceLeadId(me.id) !== me.id) return;
+    // Incoming proposals, in nation index order.
+    const live: PlayerState[] = [];
+    for (const q of sim.state.players) if (q !== me && sim.proposalTicksLeft(q.id, me.id) > 0) live.push(q);
+    let accepted: PlayerState | null = null;
+    if (live.length) {
+      const allowed = (q: PlayerState) => sim.proposalBlock(me.id, q.id) === null;
+      if (me.blocId !== null) {
+        // Bloc-aligned: the first bloc mate whose offer the rules allow; outsiders are declined.
+        accepted = live.find((q) => q.blocId === me.blocId && allowed(q)) ?? null;
+      } else {
+        // Non-aligned: the strongest proposer the rules allow (ties: lowest index).
+        let bestS = -1;
+        for (const q of live) {
+          if (!allowed(q)) continue;
+          const s = nationStrength(sim, q.id);
+          if (s > bestS) {
+            bestS = s;
+            accepted = q;
+          }
+        }
+      }
+      for (const q of live) {
+        if (q === accepted) out.push({ type: 'RESPOND_ALLIANCE', from: q.id, accept: true });
+        // Bloc mates the rules allow wait for the next think (one acceptance per think).
+        else if (!(me.blocId !== null && q.blocId === me.blocId && allowed(q))) out.push({ type: 'RESPOND_ALLIANCE', from: q.id, accept: false });
+      }
+    }
+    if (accepted || sim.state.diplomacy !== 'open' || me.blocId === null || this.thinks < AI_PROPOSE_FROM_THINK) return;
+    // 'open' play: propose to the lowest-index hostile, solo bloc mate the rules allow.
+    for (const q of sim.state.players) {
+      if (q === me || q.defeated || q.blocId !== me.blocId || !sim.isHostile(me.id, q.id)) continue;
+      if (sim.allianceMembers(q.id).length !== 1) continue;
+      if (sim.proposalBlock(me.id, q.id) !== null) continue;
+      out.push({ type: 'PROPOSE_ALLIANCE', to: q.id });
+      return;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -302,10 +368,12 @@ export class AIController {
     return best;
   }
 
-  private repair(me: PlayerState, own: Entity[], out: LocalCommand[]): void {
+  /** PREM repairs any structure; a MINING-only seat its mining-duty structures (design (b) REPAIR). */
+  private repair(me: PlayerState, own: Entity[], roles: RoleMask, out: LocalCommand[]): void {
     if (me.credits < 300) return;
     const ids = own
       .filter((e) => e.kind === 'structure' && e.complete && !e.repairing && e.hp * 10 < e.maxHp * 7)
+      .filter((e) => (roles & ROLE_PREMIER) !== 0 || (!!me.techTree.structures[e.typeId] && isMiningStructure(me.techTree.structures[e.typeId])))
       .map((e) => e.id);
     if (ids.length) out.push({ type: 'REPAIR', structureIds: ids, enabled: true });
   }
@@ -318,7 +386,7 @@ export class AIController {
    * `rebuildYard`: the nation has no construction yard. Unless an MCV already exists (on the field
    * or queued), one producer that can build it queues one first so deployMcv can rebuild the base.
    */
-  private produce(me: PlayerState, own: Entity[], anchor: TilePos, rebuildYard: boolean, out: LocalCommand[]): void {
+  private produce(me: PlayerState, own: Entity[], anchor: TilePos, rebuildYard: boolean, roles: RoleMask, out: LocalCommand[]): void {
     const tree = me.techTree;
     const harvesterId = tree.structureIds.map((id) => tree.structures[id]).find((d) => d.role === 'refinery')?.freeUnit ?? null;
     const refineries = own.filter((e) => e.kind === 'structure' && tree.structures[e.typeId]?.role === 'refinery' && e.complete).length;
@@ -329,7 +397,8 @@ export class AIController {
     // cap (the 5000-credit superweapon site) was never affordable for a hard AI's many producers.
     const nextId = this.nextStructure(me, own);
     const reserve = nextId ? (tree.structures[nextId]?.cost ?? 0) : 0;
-    const buildable = this.sim.getBuildableUnits(me.id);
+    // Only units this seat's roles may queue (unit duty); every unit with all roles, as before.
+    const buildable = this.sim.getBuildableUnits(me.id).filter((b) => (unitDuty(b.def) & roles) !== 0);
     const staging = this.stagingPoint(me, anchor);
     let wantMcv =
       rebuildYard &&
@@ -339,7 +408,7 @@ export class AIController {
       if (prod.kind !== 'structure' || !prod.complete) continue;
       const sdef = tree.structures[prod.typeId];
       if (!sdef?.productionQueue || sdef.placement === 'water') continue;
-      if (!this.ralliedIds.has(prod.id)) {
+      if ((roles & ROLE_MILITARY) !== 0 && !this.ralliedIds.has(prod.id)) {
         this.ralliedIds.add(prod.id);
         out.push({ type: 'SET_RALLY', structureIds: [prod.id], target: staging });
       }
@@ -457,11 +526,17 @@ export class AIController {
     // freeze the AI's waves for good.
     let defending = false;
     if (yard) {
-      const bx = yard.x + ((yard.tileW * S) >> 1);
-      const by = yard.y + ((yard.tileH * S) >> 1);
+      // Ally assist (design (g)): the scan also covers allied construction yards near our own.
       const r = BASE_RADIUS_TILES * S;
+      const centres = [yard, ...this.alliedYardsNear(me, yard)].map((y) => ({
+        x: y.x + ((y.tileW * S) >> 1),
+        y: y.y + ((y.tileH * S) >> 1),
+      }));
       const intruders = enemies.filter(
-        (e) => e.kind === 'unit' && (e.x - bx) ** 2 + (e.y - by) ** 2 <= r * r && army.some((u) => sim.canEngage(u, e)),
+        (e) =>
+          e.kind === 'unit' &&
+          centres.some((c) => (e.x - c.x) ** 2 + (e.y - c.y) ** 2 <= r * r) &&
+          army.some((u) => sim.canEngage(u, e)),
       );
       if (intruders.length) {
         const defenders = army.filter((u) => !this.attackers.has(u.id) && (u.order === 'idle' || u.order === 'move'));
@@ -476,7 +551,7 @@ export class AIController {
       !defending &&
       sim.tick >= this.profile.firstAttackTick && (this.lastWaveTick < 0 || sim.tick - this.lastWaveTick >= this.profile.waveIntervalTicks);
     if (waveReady && home.length >= this.waveSize) {
-      const wave = home.slice(0, MAX_UNITS_PER_COMMAND);
+      const wave = home.slice(0, this.profile.waveTakesAll ? MAX_UNITS_PER_COMMAND : Math.min(this.waveSize, MAX_UNITS_PER_COMMAND));
       const target = this.waveTarget(me, enemies, wave);
       if (target) {
         const ids = wave.map((u) => u.id);
@@ -492,6 +567,26 @@ export class AIController {
       const idle = army.filter((u) => this.attackers.has(u.id) && (u.order === 'idle' || this.isStuckAttacking(u)));
       this.attackNearestEach(idle, enemies, out, true);
     }
+  }
+
+  /**
+   * Live construction yards of allied (non-hostile) other nations whose centre is within
+   * AI_ALLY_ASSIST_RADIUS_TILES of our yard's centre, in entity id order. None without alliances.
+   */
+  private alliedYardsNear(me: PlayerState, yard: Entity): Entity[] {
+    const sim = this.sim;
+    const r = AI_ALLY_ASSIST_RADIUS_TILES * S;
+    const yx = yard.x + ((yard.tileW * S) >> 1);
+    const yy = yard.y + ((yard.tileH * S) >> 1);
+    const out: Entity[] = [];
+    for (const e of sim.state.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0 || !isFriendlyOther(sim, me.id, e.ownerId)) continue;
+      if (sim.findPlayer(e.ownerId)?.techTree.structures[e.typeId]?.role !== 'construction') continue;
+      const cx = e.x + ((e.tileW * S) >> 1);
+      const cy = e.y + ((e.tileH * S) >> 1);
+      if ((cx - yx) ** 2 + (cy - yy) ** 2 <= r * r) out.push(e);
+    }
+    return out;
   }
 
   /** On an 'attack' order with nothing to do: the target is unengageable, or the path is used up and it has not fired for a while. */
@@ -573,6 +668,8 @@ export class AIController {
       y: Math.floor(e.y / S) + (e.kind === 'structure' ? e.tileH >> 1 : 0),
     });
     const ownUnits = own.filter((e) => e.kind === 'unit');
+    // Allied nations' live entities: a damaging power never lands on a cluster next to them.
+    const alliedNear = sim.state.entities.filter((e) => e.hp > 0 && e.transportId === null && isFriendlyOther(sim, me.id, e.ownerId));
     /**
      * Densest enemy structure (the one with most other enemy structures within 6 tiles) with no own
      * unit within `radiusTiles + 1` of its centre: damage powers also hit the firer's own units, so
@@ -590,6 +687,7 @@ export class AIController {
           const cx = t.x * S + (S >> 1);
           const cy = t.y * S + (S >> 1);
           if (radiusTiles >= 0 && ownUnits.some((u) => (u.x - cx) ** 2 + (u.y - cy) ** 2 <= keep * keep)) continue;
+          if (radiusTiles >= 0 && alliedNear.some((u) => (u.x - cx) ** 2 + (u.y - cy) ** 2 <= keep * keep)) continue;
           hotN = n;
           hot = a;
         }
@@ -647,4 +745,38 @@ export class AIController {
     }
     return null;
   }
+}
+
+/** Another nation allied with `me` and not hostile to it (a leaver serving its notice is not). */
+function isFriendlyOther(sim: Simulation, me: PlayerId, owner: PlayerId): boolean {
+  return owner !== me && owner !== NEUTRAL_OWNER_ID && sim.isAllied(me, owner) && !sim.isHostile(me, owner);
+}
+
+/**
+ * A nation's strength for the AI's diplomacy (design (g) "the strongest live proposer"): the summed
+ * max hp of its live entities, an integer read from hashed state. Unknown or defeated nations: 0.
+ */
+export function nationStrength(sim: Simulation, nationId: PlayerId): number {
+  const p = sim.findPlayer(nationId);
+  if (!p || p.defeated) return 0;
+  let s = 0;
+  for (const e of sim.state.entities) if (e.ownerId === nationId && e.hp > 0) s += e.maxHp;
+  return s;
+}
+
+/** How an AI nation's President answers an alliance proposal (DiplomacyPanel hint and the policy). */
+export type AIDiplomacyStance = 'accepts_bloc' | 'declines_outsiders' | 'accepts_strongest';
+
+/**
+ * The AI's fixed proposal policy toward `proposerId` (design (g)), as a stance the HUD can show:
+ * a bloc-aligned AI accepts its bloc mates and declines everyone else; a non-aligned AI accepts the
+ * strongest live proposer (so an offer may still lose to a stronger one). The sim's rules (cap,
+ * cooldowns, no collusion) apply on top. Null for unknown nations.
+ */
+export function aiDiplomacyStance(sim: Simulation, aiNationId: PlayerId, proposerId: PlayerId): AIDiplomacyStance | null {
+  const ai = sim.findPlayer(aiNationId);
+  const from = sim.findPlayer(proposerId);
+  if (!ai || !from) return null;
+  if (ai.blocId === null) return 'accepts_strongest';
+  return from.blocId === ai.blocId ? 'accepts_bloc' : 'declines_outsiders';
 }
