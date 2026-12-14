@@ -7,6 +7,7 @@
 import { ALL_ROLES, ROLE_PREMIER, ROLE_PRESIDENT, effectiveRoles, maxClaimable } from '@/shared/roles';
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
 import { BLOCS } from '@/config/blocs';
+import { joinCodeErrorCopy } from '@/lib/quickPlay';
 import { PLAYABLE_COUNTRY_IDS, isCountryId } from '@/config/countries';
 import {
   chatChannels,
@@ -283,6 +284,13 @@ for (let seats = 1; seats <= 4; seats++) {
   check(rl.anchor === 'composer', 'chat rate limit at the composer');
   check(placeError({ type: 'ERROR', code: 'KICKED', message: 'x' }, null).copy.placement === 'screen', 'KICKED is a screen');
   check(placeError({ type: 'ERROR', code: 'NOT_HOST', message: 'x' }, null).anchor === null, 'NOT_HOST is a toast');
+}
+
+// --- join by code: refusals about the code show inline under the box, the rest stay toasts (playtest 3) ---
+{
+  check(joinCodeErrorCopy('ROOM_NOT_FOUND', 'ZZZZZ')?.includes('ZZZZZ') === true, 'ROOM_NOT_FOUND is inline and names the code');
+  check(['ROOM_FULL', 'LISTING_GONE', 'WRONG_PHASE', 'KICKED'].every((c) => joinCodeErrorCopy(c as 'ROOM_FULL', 'AB12C') !== null), 'code refusals are inline');
+  check(['RATE_LIMITED', 'TIMEOUT', 'OFFLINE', 'VERSION_MISMATCH'].every((c) => joinCodeErrorCopy(c as 'TIMEOUT', 'AB12C') === null), 'other join failures stay toasts');
 }
 
 if (failures) {

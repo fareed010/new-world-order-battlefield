@@ -368,6 +368,18 @@ function checkPlacement(): void {
   ally.x = ally.prevX = (pos.x + 5) * S + HALF;
   const foe = unitAt(sim, 1, pos.x, pos.y);
   if (sim.canPlaceStructure(p0.id, 'power_plant', pos)) fail('a hostile unit on the footprint does not block placement');
+  // The ghost names the blocker: a unit is not "terrain", and a non-grass tile says what it is.
+  const unitReason = sim.getPlacementPreview(p0.id, 'power_plant', pos)?.reason;
+  if (unitReason !== 'Unit in the way') fail(`a hostile unit on the footprint reads "${unitReason}"`);
+  {
+    const i = pos.y * sim.state.width + pos.x;
+    const tiles = sim.state.tiles as Uint8Array;
+    const was = tiles[i];
+    tiles[i] = Terrain.Rock;
+    const rockReason = sim.getPlacementPreview(p0.id, 'power_plant', pos)?.reason;
+    tiles[i] = was;
+    if (rockReason !== 'Rocky ground: cannot build') fail(`a rock tile in the footprint reads "${rockReason}"`);
+  }
   foe.hp = 0;
   ally.x = ally.prevX = pos.x * S + HALF;
   ally.order = 'idle';

@@ -25,11 +25,17 @@ function presetSettings(p: Preset): Partial<RoomSettings> {
  */
 export default function CreateRoomCard({
   disabled,
+  unavailableReason,
+  onUnavailable,
   busy,
   onCreate,
   primary = true,
 }: {
   disabled: boolean;
+  /** Why opening is unavailable while `disabled` (e.g. the uplink is offline): shown under the button. */
+  unavailableReason?: string;
+  /** Open briefing was clicked while `disabled`: e.g. toast the reason. */
+  onUnavailable?: () => void;
   busy: boolean;
   onCreate: (settings: Partial<RoomSettings>) => void;
   primary?: boolean;
@@ -63,13 +69,21 @@ export default function CreateRoomCard({
         variant={primary ? 'primary' : 'outline'}
         size="lg"
         unavailable={disabled}
+        onUnavailable={onUnavailable}
+        aria-describedby={disabled && unavailableReason ? 'create-unavailable' : undefined}
         busy={busy}
         busyText="Opening…"
         onClick={() => onCreate({ ...presetSettings(preset), listed })}
       >
         Open briefing
       </Button>
-      <p className="text-xs text-[var(--text-muted)]">The host can change every setting in the room.</p>
+      {disabled && unavailableReason ? (
+        <p id="create-unavailable" className="text-xs text-[var(--warn)]">
+          {unavailableReason}
+        </p>
+      ) : (
+        <p className="text-xs text-[var(--text-muted)]">The host can change every setting in the room.</p>
+      )}
       <AnchoredError anchor="entry-create" />
     </div>
   );

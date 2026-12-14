@@ -128,7 +128,8 @@ export default function SettingsClient() {
 
       <Panel title="Controls" id="controls">
         <p className="text-[13px] text-[var(--text-muted)]">In battle, press ? or F1 (or the ? button in the sidebar) to see this card.</p>
-        <div className="flex flex-col gap-4 sm:flex-row">
+        {/* Two columns at most: three squeezed every description onto one word per line (playtest 3). */}
+        <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
           <Column title="Mouse" rows={MOUSE} />
           <Column title="Keys" rows={KEYS} />
           <Column title="Touch" rows={TOUCH} />

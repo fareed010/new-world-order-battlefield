@@ -133,6 +133,8 @@ export default function Sidebar({
   const consumedPct = (hud.powerConsumed / powerMax) * 100;
   const balance = hud.powerProduced - hud.powerConsumed;
   const swPct = hud.superweapon.total > 0 ? Math.floor((hud.superweapon.charge / hud.superweapon.total) * 100) : 0;
+  /** Up to four nations: one full-width row each (wrapping rather than cutting names off). */
+  const oneCol = hud.players.length <= 4;
 
   const minimapPoint = (ev: PointerEvent<HTMLCanvasElement>) => {
     const r = ev.currentTarget.getBoundingClientRect();
@@ -315,7 +317,12 @@ export default function Sidebar({
             onPointerMove={(ev) => {
               if (dragging.current) minimapPoint(ev);
             }}
-            onPointerUp={() => (dragging.current = false)}
+            onPointerUp={() => {
+              const jumped = dragging.current;
+              dragging.current = false;
+              // Phone drawer: the camera just moved behind it, so get out of the way to show where.
+              if (jumped && drawer?.open && hud.radar === 'online') drawer.onClose();
+            }}
             onPointerCancel={() => (dragging.current = false)}
           />
         </div>
@@ -328,7 +335,7 @@ export default function Sidebar({
               onClick={onDiplomacy}
               aria-pressed={diplomacyOpen}
               title="Diplomacy: alliances, proposals, leave"
-              className={`relative ml-auto mr-1 rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:px-2.5 pointer-coarse:py-2 ${
+              className={`relative ml-auto mr-1 rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:min-h-10 pointer-coarse:px-2.5 pointer-coarse:py-2 ${
                 diplomacyOpen ? 'bg-sky-500/15 text-sky-200 ring-sky-400/60' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
               }`}
             >
@@ -346,7 +353,7 @@ export default function Sidebar({
               onClick={onRelationColors}
               aria-pressed={hud.relationColors}
               title="Colour units by relation: own, ally, enemy (C)"
-              className={`rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:px-2.5 pointer-coarse:py-2 ${
+              className={`rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:min-h-10 pointer-coarse:px-2.5 pointer-coarse:py-2 ${
                 hud.relationColors ? 'bg-sky-500/15 text-sky-200 ring-sky-400/60' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
               }`}
             >
@@ -354,7 +361,8 @@ export default function Sidebar({
             </button>
           )}
         </div>
-        <ul className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5" aria-label="Players">
+        {/* Up to four nations get a full-width row each, so name, difficulty and nation stay readable. */}
+        <ul className={`mt-1 grid gap-x-2 gap-y-0.5 ${oneCol ? 'grid-cols-1' : 'grid-cols-2'}`} aria-label="Players">
           {hud.players.map((p) => {
             const tag =
               p.relation === 'self' ? 'you' : p.relation === 'ally' ? 'ally' : p.relation === 'leaving' ? 'leaving alliance' : null;
@@ -362,7 +370,7 @@ export default function Sidebar({
               <li
                 key={p.id}
                 title={`${p.name} — ${p.countryName}${tag ? ` (${tag})` : ''}${p.defeated ? ' (defeated)' : ''}`}
-                className={`flex min-w-0 items-center gap-1 font-mono text-[10px] ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-300'}`}
+                className={`flex min-w-0 items-center gap-1 font-mono text-[10px] ${oneCol ? 'flex-wrap' : ''} ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-300'}`}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black" style={{ background: p.color }} />
                 {p.relation === 'ally' && (
@@ -375,7 +383,7 @@ export default function Sidebar({
                     role="img"
                   />
                 )}
-                <span className="truncate">{p.name}</span>
+                <span className={oneCol ? 'min-w-0 break-words' : 'truncate'}>{p.name}</span>
                 {p.abandonedInS !== null ? (
                   <span className="shrink-0 tabular-nums text-amber-300" title={`Every commander of ${p.countryName} left: it forfeits in ${p.abandonedInS}s`}>
                     left · {p.abandonedInS}s
@@ -383,7 +391,7 @@ export default function Sidebar({
                 ) : p.leavingInS !== null ? (
                   <span className="shrink-0 tabular-nums text-rose-400">{p.leavingInS}s</span>
                 ) : (
-                  <span className="truncate text-slate-500">{p.countryName}</span>
+                  <span className={`${oneCol ? 'min-w-0 break-words' : 'truncate'} text-slate-500`}>{p.countryName}</span>
                 )}
               </li>
             );
@@ -421,6 +429,7 @@ export default function Sidebar({
                 s={s}
                 color={hud.playerColor}
                 active={hud.placing === s.id}
+                powerBalance={balance}
                 onClick={() => onBuildStructure(s.id)}
                 onUnavailable={(why) => onUnavailable?.(why)}
               />
@@ -646,19 +655,25 @@ function StructureButton({
   s,
   active,
   color,
+  powerBalance,
   onClick,
   onUnavailable,
 }: {
   s: HudStructureButton;
   active: boolean;
   color: string;
+  /** Current power produced minus consumed (to warn before a build tips the base into low power). */
+  powerBalance: number;
   onClick: () => void;
   onUnavailable: (reason: string) => void;
 }) {
+  // A consumer that would push the balance below zero: radar offline, production and charge at half speed.
+  const tipsLow = s.power < 0 && powerBalance + s.power < 0;
   const title = [
     `${s.name} — $${s.cost}`,
     s.description,
     `Footprint ${s.footprint}, power ${s.power > 0 ? '+' : ''}${s.power}`,
+    ...(tipsLow ? ['Warning: building this causes LOW POWER (radar offline, everything at half speed). Build a Power Plant first.'] : []),
     s.heldBy ?? (s.reason ? `Unavailable: ${s.reason}` : active ? 'Click again to cancel placement' : 'Click, then place on the map'),
   ].join('\n');
   const usable = s.available && s.permitted;
@@ -696,7 +711,16 @@ function StructureButton({
         ) : locked && s.reason && s.reason !== 'Insufficient funds' ? (
           <div className="truncate font-mono text-[10px] text-rose-300/90">{s.reason}</div>
         ) : (
-          <div className={`font-mono text-[10px] ${locked ? 'text-rose-300/90' : 'text-amber-300/90'}`}>${s.cost}</div>
+          <div className="flex items-baseline gap-1 font-mono text-[10px]">
+            <span className={locked ? 'text-rose-300/90' : 'text-amber-300/90'}>${s.cost}</span>
+            {s.power !== 0 && (
+              // Power figure on the card: green for producers, bold red when it would tip the base into low power.
+              <span className={s.power > 0 ? 'text-emerald-300/90' : tipsLow ? 'font-bold text-rose-300' : 'text-slate-400'}>
+                {s.power > 0 ? '+' : '−'}
+                {Math.abs(s.power)} pwr
+              </span>
+            )}
+          </div>
         )}
       </div>
     </button>
@@ -762,7 +786,7 @@ function UnitButton({
             )}
           </span>
         </div>
-        <div className="relative">
+        <div className={`relative ${u.cancellable > 0 ? 'pr-6 pointer-coarse:pr-9' : ''}`}>
           <div className="truncate text-[11px] leading-tight text-slate-200">{u.name}</div>
           {u.heldBy ? (
             <HeldBy text={u.heldBy} />

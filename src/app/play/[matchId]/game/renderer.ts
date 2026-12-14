@@ -643,9 +643,10 @@ function drawPowerZones(inp: RenderInput): void {
   const { sim } = inp;
   const tick = sim.state.tick;
   for (const z of sim.getPowerZones()) {
-    // Recon circles are only shown to their owner; damage zones to anyone who sees the spot.
+    // Recon circles are only shown to their owner; damage zones to their owner (and vision-sharing
+    // allies: a superweapon fired into fog must still show its payoff) and to anyone who sees the spot.
     if (z.kind === 'reveal' && z.ownerId !== inp.localNationId) continue;
-    if (z.kind === 'damage_over_time' && inp.vis[z.y * sim.state.width + z.x] !== Visibility.Visible) continue;
+    if (z.kind === 'damage_over_time' && !seesAsOwn(sim, inp.localNationId, z.ownerId) && inp.vis[z.y * sim.state.width + z.x] !== Visibility.Visible) continue;
     const pulse = z.kind === 'damage_over_time' ? 0.55 + 0.35 * Math.sin(inp.nowMs / 120) : 0.8;
     drawPowerCircle(inp, z.x, z.y, z.radiusTiles, powerColor(z.kind), z.kind === 'reveal', pulse);
   }
@@ -1559,10 +1560,14 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
     ctx.font = `bold ${Math.max(10, Math.round(11 * cam.zoom))}px ui-monospace, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
+    // Keep the whole reason on screen (a ghost near the edge of a phone screen would cut it off).
+    const half = ctx.measureText(g.reason).width / 2 + 4;
+    const x = half * 2 >= cam.viewW ? cam.viewW / 2 : Math.min(cam.viewW - half, Math.max(half, p.x));
+    const y = Math.min(cam.viewH - 24, Math.max(4, p.y + 6));
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillText(g.reason, p.x + 1, p.y + 7);
+    ctx.fillText(g.reason, x + 1, y + 1);
     ctx.fillStyle = '#fca5a5';
-    ctx.fillText(g.reason, p.x, p.y + 6);
+    ctx.fillText(g.reason, x, y);
     ctx.restore();
   }
 }

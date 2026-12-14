@@ -4,9 +4,11 @@
  * - deriveStats: an abandoned skirmish never counts as a match, a loss or a streak break; an abandoned
  *   online match still does.
  */
-import { clampCamera, worldToGrid, gridToWorld, type Camera } from '../iso';
+import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from '../iso';
 import { deriveStats, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
+import { waitingNotice } from '../waitingNotice';
+import { attackOrderText, byBuildOrder, hasSquadmates, connectionLostCopy, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -72,6 +74,71 @@ function check(cond: unknown, msg: string) {
   const plain = restrictCallSign('warden-72');
   check(!plain.removed && plain.value === 'WARDEN-72', `call sign: a plain one is only upper-cased (${plain.value})`);
 }
+
+// --- Lockstep stall banner (playtest 3): elapsed time, stall drop countdown, then grace countdown -------
+{
+  const silent = waitingNotice({ names: ['JAVELIN-09'], elapsedS: 12, stallS: 18, graceS: null });
+  check(silent.title === 'Waiting for JAVELIN-09… · 12s', `stall: title shows how long (${silent.title})`);
+  check(silent.detail === "Not responding · dropped in 18s if they don't respond", `stall: says when they are dropped (${silent.detail})`);
+  const grace = waitingNotice({ names: ['JAVELIN-09'], elapsedS: 33, stallS: null, graceS: 12 });
+  check(grace.detail === "Connection lost · the battle goes on in 12s if they don't return", `stall: grace countdown after the drop (${grace.detail})`);
+  check(waitingNotice({ names: ['A'], elapsedS: 0, stallS: 0, graceS: null }).detail === 'Dropping them…', 'stall: at 0 s');
+  check(waitingNotice({ names: [], elapsedS: 2, stallS: null, graceS: null }).title === 'Waiting for server… · 2s', 'stall: server wait');
+  check(waitingNotice({ names: ['A'], elapsedS: 0.5, stallS: null, graceS: null }).title === 'Waiting for A…', 'stall: no 0s counter');
+}
+
+// --- HUD wording (playtest 3, batch 3) ------------------------------------------------------------
+{
+  check(withArticle('Airfield') === 'an Airfield', 'article: an Airfield');
+  check(withArticle('Radar Dome') === 'a Radar Dome', 'article: a Radar Dome');
+  check(withArticle('Ore Refinery') === 'an Ore Refinery', 'article: an Ore Refinery');
+  const simple = attackOrderText('south', false, true);
+  check(simple.startsWith('Enemy HQ is to the south: select your army (Q), then click there.'), `field orders: Simple controls just click (${simple})`);
+  check(!simple.includes('press G'), 'field orders: no G with Simple controls');
+  check(attackOrderText('south', false, false).includes('press G, then click there'), 'field orders: classic controls keep G');
+  const ids = [
+    { id: 'airfield', cost: 1500, name: 'Airfield' },
+    { id: 'barracks', cost: 500, name: 'Barracks' },
+    { id: 'naval_yard', cost: 1200, name: 'Naval Yard' },
+    { id: 'power_plant', cost: 800, name: 'Power Plant' },
+    { id: 'refinery', cost: 2000, name: 'Ore Refinery' },
+  ]
+    .sort(byBuildOrder)
+    .map((x) => x.id);
+  check(ids.join() === 'power_plant,refinery,barracks,naval_yard,airfield', `build list: opening order first (${ids.join()})`);
+  check(attackOrderText(null, true, false).startsWith('Find the enemy: tap ARMY to select your army, then tap there.'), 'field orders: touch');
+}
+
+// --- Home camera (playtest 3, batch 3): a base in the north corner does not show half a screen of void
+{
+  const phone: Camera = { x: 0, y: 0, zoom: 1, viewW: 390, viewH: 844 };
+  const base = gridToWorld(7, 7).y; // base near the map's north tip
+  const y = homeCameraY(base, phone, 64, 64);
+  const voidFrac = Math.max(0, phone.viewH / 2 - y) / phone.viewH;
+  check(voidFrac <= 0.21, `home camera: at most ~20% void above a north-corner base (${voidFrac.toFixed(2)})`);
+  check(Math.abs(y - base) <= phone.viewH / 2 - 120 + 1e-6, 'home camera: the base stays well inside the view');
+  const mid = gridToWorld(32, 32).y;
+  check(homeCameraY(mid, phone, 64, 64) === mid, 'home camera: a base mid-map stays centred');
+}
+
+// --- Chat channel (playtest 3, batch 4): alone in a nation, plain Enter must reach the opponent -------
+{
+  const seat = (id: string, nationId: string, kind: 'human' | 'ai' = 'human') => ({ id, name: id, nationId, roles: 0, order: 0, kind });
+  const duel = { seats: [seat('p1', 'n-usa'), seat('p2', 'n-russia')] };
+  check(!hasSquadmates(duel, 'p1'), 'chat: 1v1 has no squadmates (Enter goes to all)');
+  const coop = { seats: [seat('p1', 'n-usa'), seat('p3', 'n-usa'), seat('p2', 'n-russia')] };
+  check(hasSquadmates(coop, 'p1'), 'chat: a co-op seat has a squadmate (Enter goes to nation)');
+  const vsAi = { seats: [seat('p1', 'n-usa'), seat('ai-usa', 'n-usa', 'ai')] };
+  check(!hasSquadmates(vsAi, 'p1'), 'chat: an AI seat is not a squadmate');
+  check(!hasSquadmates(null, 'p1'), 'chat: no match, no squadmates');
+}
+
+// --- Connection-lost card (playtest 3, batch 4): plain words, no relay jargon --------------------------
+for (const code of [null, 'REJOIN_FAILED', 'SEAT_IN_USE', 'VERSION_MISMATCH', 'SOMETHING_ELSE']) {
+  const c = connectionLostCopy(code);
+  check(!/relay|grace|roles|seat/i.test(`${c.title} ${c.body}`), `connection lost (${code}): no jargon in "${c.body}"`);
+}
+check(connectionLostCopy('REJOIN_FAILED').body.includes('away too long'), 'connection lost: REJOIN_FAILED says you were away too long');
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

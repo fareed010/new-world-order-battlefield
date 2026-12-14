@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { HudStructureButton, RadarStatus } from './game/controller';
+import { attackOrderText } from './game/hudText';
 
 /** Units to train before the attack step. */
 const ARMY_GOAL = 5;
@@ -43,14 +44,19 @@ export default function FieldOrders({
   radar,
   enemyDirection,
   touch,
+  simple = false,
 }: {
   structures: readonly HudStructureButton[];
   armyCount: number;
   radar: RadarStatus;
   enemyDirection: string | null;
   touch: boolean;
+  /** Simple controls (desktop): a left-click on the ground already sends the selected units. */
+  simple?: boolean;
 }) {
   const [hidden, setHidden] = useState(false);
+  /** Phones: tap the order line to show it whole / collapse it (null = default: whole for the final order). */
+  const [expandedPref, setExpanded] = useState<boolean | null>(null);
   // A finished step stays finished (losing the Power Plant later must not un-tick the opening).
   const [ticked] = useState(() => new Set<string>());
   const owned = (id: string) => structures.find((s) => s.id === id)?.owned ?? 0;
@@ -61,12 +67,9 @@ export default function FieldOrders({
     return ticked.has(s.key);
   });
   const next = done.indexOf(false);
+  const expanded = expandedPref ?? next === -1;
   if (hidden || structures.length === 0) return null;
-  const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
-  const send = touch ? 'then tap there' : 'press G, then click there';
-  const attack = `${
-    enemyDirection ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.` : `Find the enemy: ${select}, ${send}.`
-  } Destroy every enemy building and unit to win.`;
+  const attack = attackOrderText(enemyDirection, touch, simple);
   // No Construction Yard (sold or lost): nothing can be built until the MCV deploys.
   const noYard = structures.every((s) => s.reason === 'Requires Construction Yard');
   const deploy = touch ? 'No Construction Yard: tap your MCV, then DEPLOY in Build & Command.' : 'No Construction Yard: select your MCV and press F to deploy it.';
@@ -98,7 +101,15 @@ export default function FieldOrders({
         className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden"
       >
         <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
-        <span className="min-w-0 flex-1 truncate">{noYard ? 'Deploy your MCV to build again' : next === -1 ? attack : STEPS[next].text}</span>
+        {/* Tap the line to read it whole (the final attack order does not fit one phone line). */}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className={`min-w-0 flex-1 text-left pointer-coarse:min-h-10 ${expanded ? 'whitespace-normal' : 'truncate'}`}
+        >
+          {noYard ? 'Deploy your MCV to build again' : next === -1 ? attack : STEPS[next].text}
+        </button>
         {hideButton}
       </section>
       <section

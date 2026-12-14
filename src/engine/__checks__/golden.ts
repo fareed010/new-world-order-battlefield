@@ -32,6 +32,17 @@
  * intruder filter alone). The other loop-13 AI fixes (no-yard production, powers off own units)
  * and the active-seat guardrail leave every golden run unchanged on their own.
  *
+ * Playtest 3 (SIM_VERSION 16) did NOT re-record: damage-over-time (superweapon) zones now reveal
+ * their area to the firer, the superweapon charge is 5 minutes instead of 6, and Easy AI waves cap at
+ * 8. No golden run fires a superweapon or reaches an Easy wave within GOLDEN_LAST_TICK, so every part
+ * stays byte-identical (checked, not re-recorded).
+ *
+ * Playtest 3 fix batch 2 (SIM_VERSION 17) did NOT re-record: a relay SEAT_LEFT with surrender: true
+ * (deliberate LEAVE_ROOM) by a nation's last active seat defeats it that tick instead of after
+ * ABANDON_GRACE; and defeat counts only key entities (own structures, armed units, MCVs), so a lone
+ * harvester or engineer no longer keeps a nation alive. Golden runs have no SEAT_LEFT and nobody is
+ * defeated within GOLDEN_LAST_TICK, so every part stays byte-identical (checked, not re-recorded).
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */

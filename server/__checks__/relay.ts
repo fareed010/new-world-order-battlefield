@@ -1766,6 +1766,18 @@ test('M2.7: a leaver gets a #relay SEAT_LEFT at the next tick; the heir\'s comma
   for (const w of [...a.ofType('WAITING'), ...b.ofType('WAITING')]) assert(!w.waitingFor.includes(RELAY_SEAT_ID), 'not waited on');
 }, quiet);
 
+test('LEAVE_ROOM mid-match is a surrender: its #relay SEAT_LEFT carries surrender: true', 2, (relay) => {
+  const { a, b, c, d, t } = rolesMatch(relay);
+  for (const x of [a, b, d]) x.drain();
+  c.send({ type: 'LEAVE_ROOM' });
+  submitAll([a, b, d], t, [[], [], []]);
+  eq(a.ticks().at(-1)!.commands[0], { type: 'SEAT_LEFT', playerId: RELAY_SEAT_ID, tick: t, seq: 0, seat: c.id, surrender: true }, 'deliberate leave');
+  // A dropped socket is not a surrender (it may be a crash or a network blip).
+  d.close();
+  submitAll([a, b], t + 1, [[], []]);
+  eq(a.ticks().at(-1)!.commands[0], { type: 'SEAT_LEFT', playerId: RELAY_SEAT_ID, tick: t + 1, seq: 1, seat: d.id }, 'socket drop');
+}, quiet);
+
 test('M2.7: the defeated flag comes from agreed player_defeated reports', 2, (relay) => {
   const { a, b, c, d, config, t } = rolesMatch(relay);
   submitAll([a, b, c, d], t, [[], [], [], []]);
@@ -3055,6 +3067,16 @@ test('L11: QUICK_PLAY creates a listed quick room; later quick players fill it, 
   quickPlay(qs[4], 'Q4');
   assert(qs[4].lastLobby().matchId !== first.matchId, 'a full room makes QUICK_PLAY open a new one');
   eq(relay.roomCount, 2, 'two rooms');
+});
+
+test('playtest 3: a lone quick player readying up waits silently (no NOT_ENOUGH_NATIONS)', 2, (relay) => {
+  const q = new TestClient(relay);
+  quickPlay(q, 'Lone');
+  q.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  q.send({ type: 'SET_READY', ready: true });
+  eq(q.errors(), [], 'no error traffic');
+  eq(q.lastLobby().players[0].ready, true, 'the ready flag is kept for when someone joins');
+  eq(q.ofType('START_MATCH').length, 0, 'no start alone');
 });
 
 test('L12: QUICK_PLAY ignores private rooms, prefers quick rooms, falls back to custom listed rooms whose host picked a nation; a kicked client is placed elsewhere', 2, (relay) => {

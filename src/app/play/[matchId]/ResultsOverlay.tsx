@@ -91,10 +91,10 @@ export default function ResultsOverlay({
           <div className="mt-4">
             <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#7b8a99]">Commanders in this battle</p>
             <ul className="mt-1.5 grid grid-cols-1 gap-px border border-[#1f2a36] bg-[#1f2a36] sm:grid-cols-2">
-              {roster.map((r) => {
+              {roster.map((r, i) => {
                 const pinned = isPinned(r.name);
                 return (
-                  <li key={r.name} className="flex items-center gap-2.5 bg-[#0d131a] px-3 py-1.5 sm:odd:last:col-span-2">
+                  <li key={`${i}:${r.name}`} className="flex items-center gap-2.5 bg-[#0d131a] px-3 py-1.5 sm:odd:last:col-span-2">
                     <Insignia callSign={r.name} size={24} />
                     <span className="min-w-0 flex-1 truncate font-mono text-[12px] uppercase tracking-[0.08em] text-[#e6edf3]">{r.name}</span>
                     <span className="hidden text-xs text-[#7b8a99] sm:inline">{r.country}</span>

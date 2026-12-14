@@ -107,18 +107,40 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
           );
         })}
       </ul>
-      <label className="flex cursor-pointer items-start gap-2.5 border-t border-[#1f2a36] px-3 py-2.5">
-        <input
-          type="checkbox"
-          checked={background}
-          onChange={(e) => setPlayInBackground(e.target.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0 accent-[#2dd4bf]"
-        />
-        <span className="min-w-0">
-          <span className="block font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#f8fafc]">Play in background</span>
-          <span className="block text-[11px] leading-snug text-[#94a3b8]">Keep sound on while you use another window. Off: the game goes quiet until you return.</span>
+      {/* A styled switch like every other toggle on /settings (playtest 3: this was a plain native checkbox). */}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={background}
+        aria-labelledby={`${pid}-bg-label`}
+        aria-describedby={`${pid}-bg-hint`}
+        onClick={() => setPlayInBackground(!background)}
+        className="flex w-full cursor-pointer items-start gap-2.5 border-t border-[#1f2a36] px-3 py-2.5 text-left"
+      >
+        <span
+          aria-hidden
+          className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors ${
+            background ? 'border-[#2dd4bf] bg-[#2dd4bf]' : 'border-[#2a3846] bg-[#0d131a]'
+          }`}
+        >
+          <span
+            className={`absolute h-3 w-3 rounded-[1px] transition-transform duration-[120ms] ${
+              background ? 'translate-x-[1.125rem] bg-[#04131a]' : 'translate-x-1 bg-[#94a3b8]'
+            }`}
+          />
         </span>
-      </label>
+        <span className="min-w-0">
+          <span id={`${pid}-bg-label`} className="block font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#f8fafc]">
+            Play in background
+            <span className="ml-2 font-normal text-[#94a3b8]" aria-hidden>
+              {background ? 'On' : 'Off'}
+            </span>
+          </span>
+          <span id={`${pid}-bg-hint`} className="block text-[11px] leading-snug text-[#94a3b8]">
+            Keep sound on while you use another window. Off: the game goes quiet until you return.
+          </span>
+        </span>
+      </button>
     </div>
   );
 }

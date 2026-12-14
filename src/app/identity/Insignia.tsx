@@ -6,6 +6,13 @@ import UnitSprite from '@/app/lobby/ui/UnitSprite';
 
 const STROKE = '#cbd5e1';
 
+/**
+ * Baseline of the 2-letter mark per frame: below the device (which ends at y 41) and clear of the
+ * frame's bottom edge and, for the diamond and roundel, inside their narrowing sides (playtest 3:
+ * at 53 the plate's border cut through the letters).
+ */
+const MARK_BASELINE: Record<EmblemParts['frame'], number> = { plate: 50, shield: 50, diamond: 49, roundel: 49 };
+
 function Frame({ frame, tone }: { frame: EmblemParts['frame']; tone: string }) {
   const common = { fill: tone, fillOpacity: 0.25, stroke: STROKE, strokeWidth: 1.5, strokeLinejoin: 'miter' as const };
   switch (frame) {
@@ -79,7 +86,7 @@ export default function Insignia({
         <Frame frame={p.frame} tone={p.toneColor} />
         <Device device={p.device} />
         {detail && (
-          <text x="32" y={p.frame === 'shield' ? 52 : 53} textAnchor="middle" fontFamily="var(--font-geist-mono), monospace" fontSize="9" fontWeight="700" letterSpacing="1.5" fill={STROKE}>
+          <text x="32" y={MARK_BASELINE[p.frame]} textAnchor="middle" fontFamily="var(--font-geist-mono), monospace" fontSize="9" fontWeight="700" letterSpacing="1.5" fill={STROKE}>
             {p.mark}
           </text>
         )}

@@ -22,6 +22,7 @@ import { BASE_UNITS } from '@/config/units';
 import { compareCommands, DOMESTIC_PARTNER, type GameCommand, type MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
+import { FOG_UPDATE_INTERVAL_TICKS } from '../constants';
 
 const DOT_BUDGET = 960;
 
@@ -176,10 +177,38 @@ function checkDeterminism(): void {
   );
 }
 
+/**
+ * Playtest 3 (SIM_VERSION 16): Plateau Dust Front fired into fog reveals its zone to the firer for
+ * its duration (like a recon zone), so the owner sees what it hits.
+ */
+function checkDustFrontVision(): void {
+  const sim = new Simulation(irConfig(777));
+  const ir = sim.getPlayer('n-iran');
+  const enemy = sim.state.players.find((p) => p.id !== ir.id)!;
+  sim.step([]);
+  // Stand-in superweapon site: turn Iran's first completed structure into one, fully charged.
+  const site = sim.state.entities.find((e) => e.ownerId === ir.id && e.kind === 'structure' && e.complete);
+  if (!site) fail('iran has no completed structure');
+  site.typeId = ir.techTree.superweapon.requiresStructure;
+  ir.superweaponCharge = ir.superweaponChargeTicks;
+  sim.step([]);
+  if (!ir.superweaponReady) fail('stand-in superweapon not ready');
+  const target = { x: enemy.spawn.x, y: enemy.spawn.y };
+  const W = sim.state.width;
+  const i = target.y * W + target.x;
+  if (sim.getVisibility(ir.id)[i] === 2) fail('enemy spawn already visible to iran before the strike');
+  const cmd = { type: 'USE_POWER', powerId: ir.techTree.superweapon.id, target, playerId: ir.id, seq: 0, tick: sim.tick + 1 } as GameCommand;
+  sim.step([cmd]);
+  for (let k = 0; k < FOG_UPDATE_INTERVAL_TICKS; k++) sim.step([]); // fog refreshes every few ticks
+  if (!sim.getPowerZones().some((z) => z.kind === 'damage_over_time' && z.ownerId === ir.id)) fail('no dust zone after firing');
+  if (sim.getVisibility(ir.id)[i] !== 2) fail('the dust zone does not reveal its target to the firer');
+}
+
 export function checkIran(): void {
   checkSpec();
   checkTrees();
   checkDotBudget();
+  checkDustFrontVision();
   checkDeterminism();
-  console.log('iran: PASS (spec, facts pending GDP, no replaces collisions, DoT budget 960, 5-nation determinism)');
+  console.log('iran: PASS (spec, facts pending GDP, no replaces collisions, DoT budget 960, dust front vision, 5-nation determinism)');
 }

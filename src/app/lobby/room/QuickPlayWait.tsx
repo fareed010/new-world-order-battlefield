@@ -5,6 +5,7 @@ import type { LobbyPlayer, LobbyState } from '@/shared/types';
 import { useProfile } from '@/app/identity/useProfile';
 import { lobbyActions } from '../useLobbyActions';
 import { openInviteSheet } from './InviteSheet';
+import { getRelay } from '@/lib/relayClient';
 
 const AUTO_AFTER_S = 45;
 const COUNTDOWN_S = 10;
@@ -20,7 +21,8 @@ function clock(s: number) {
  * Alone in a quick-play briefing (docs/player-flows.md 7.2, D7): a searching banner with "Deploy vs AI
  * now" from second 0, "Invite a friend" and "Keep waiting". After 45 s (Settings: auto-deploy on) a
  * 10 s countdown adds one AI opponent and readies up, so nobody waits forever. Rendered only while the
- * local seat is alone; a human joining unmounts it, which cancels the countdown.
+ * local seat is alone; a human joining unmounts it, which cancels the countdown. A briefing this
+ * client opened with Regroup waits for the squad instead (no countdown).
  */
 export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbyState; self: LobbyPlayer; frozen: boolean }) {
   const profile = useProfile();
@@ -44,7 +46,9 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
     return () => clearInterval(id);
   }, [lobby.matchId]);
   const canDeploy = isHost && !!self.countryId && !frozen;
-  const auto = profile.prefs.autoDeployAlone && !keepWaiting && canDeploy;
+  // A briefing opened with Regroup waits for the squad: no auto-deploy countdown there.
+  const squad = getRelay().isSquadBriefing(lobby.matchId);
+  const auto = profile.prefs.autoDeployAlone && !keepWaiting && canDeploy && !squad;
   const left = AUTO_AFTER_S + COUNTDOWN_S - elapsed;
   const counting = auto && elapsed >= AUTO_AFTER_S;
   const deploy = () => {
@@ -67,14 +71,16 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
       <div className="flex items-center gap-3">
         <span aria-hidden className="bf-pulse h-2 w-2 bg-[var(--accent)]" />
         <h2 id="qp-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
-          Searching for commanders
+          {squad ? 'Waiting for your squad' : 'Searching for commanders'}
         </h2>
         <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]" aria-hidden>
           {clock(elapsed)}
         </span>
       </div>
       <p className="text-sm text-[var(--text-muted)]">
-        This briefing is listed in Matches. Others pressing PLAY land here. You can also start now against the AI.
+        {squad
+          ? 'Your squad from the last battle can join this briefing. Others pressing PLAY can land here too. Start against the AI whenever you like.'
+          : 'This briefing is listed in Matches. Others pressing PLAY land here. You can also start now against the AI.'}
       </p>
       {counting && left > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-3 border border-[var(--cta)] px-3 py-2 text-sm text-[var(--text-strong)]">

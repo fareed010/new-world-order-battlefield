@@ -5,13 +5,17 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RoomSettings } from '@/shared/types';
 import { relayStore } from '@/lib/relayClient';
-import { createPrivateBriefing, joinAndSeat, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { createPrivateBriefing, joinAndSeat, joinCodeErrorCopy, joinErrorToast, offlineSkirmishUrl } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
 import PlayButton from '@/app/components/PlayButton';
 import CreateRoomCard from '@/app/lobby/screens/CreateRoomCard';
 import JoinByCodeForm from '@/app/lobby/screens/JoinByCodeForm';
 import NationPrimer from '@/app/lobby/screens/NationPrimer';
 import MenuMusic from '@/app/audio/MenuMusic';
+import { showToast } from '@/app/toasts/toastStore';
+
+/** Shown on Join / Open briefing while the relay is unreachable (they need it; a skirmish does not). */
+const OFFLINE_REASON = "Uplink offline: can't reach HQ right now. Play vs AI instead.";
 
 function Tile({ id, title, copy, wide = false, children }: { id: string; title: string; copy: string; wide?: boolean; children: React.ReactNode }) {
   return (
@@ -37,8 +41,18 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
+  // A refusal about the typed code, shown inline under the code box (until the code is edited).
+  const [joinError, setJoinError] = useState<{ code: string; message: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const connected = relay.status !== 'closed';
+  const offlineToast = () =>
+    showToast({
+      key: 'playhub-offline',
+      title: 'Uplink offline',
+      body: "Can't reach HQ right now. Play a skirmish vs AI, or try again in a moment.",
+      tone: 'warning',
+      actions: [{ label: 'Play vs AI', onClick: () => router.push(offlineSkirmishUrl()) }],
+    });
   // Home's CODE card links to /play#join: put the cursor in the code box.
   useEffect(() => {
     if (window.location.hash !== '#join') return;
@@ -95,17 +109,33 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             labelledBy="join-title"
             initialCode={initialCode}
             disabled={!connected}
+            unavailableReason={OFFLINE_REASON}
+            onUnavailable={offlineToast}
             busy={joining}
+            error={joinError}
             onJoin={async (code) => {
               setJoining(true);
-              await joinAndSeat({ code }, (url) => router.push(url));
+              setJoinError(null);
+              const err = await joinAndSeat({ code }, (url) => router.push(url), { toastErrors: false });
               setJoining(false);
+              if (!err) return;
+              const inline = joinCodeErrorCopy(err, code);
+              if (inline) setJoinError({ code, message: inline });
+              else if (err === 'OFFLINE') offlineToast();
+              else joinErrorToast(err);
             }}
           />
         </Tile>
         <Tile id="create" wide={createOpen} title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
           {createOpen ? (
-            <CreateRoomCard disabled={!connected} busy={creating} onCreate={(s) => void create(s)} primary={false} />
+            <CreateRoomCard
+              disabled={!connected}
+              unavailableReason={OFFLINE_REASON}
+              onUnavailable={offlineToast}
+              busy={creating}
+              onCreate={(s) => void create(s)}
+              primary={false}
+            />
           ) : (
             <button
               type="button"

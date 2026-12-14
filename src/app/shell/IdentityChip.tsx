@@ -36,10 +36,12 @@ export default function IdentityChip() {
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((o) => !o)}
-        className="flex h-9 items-center gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel)] pl-1 pr-2.5 hover:border-[var(--accent)]"
+        title={profile.callSign}
+        className="flex h-9 shrink-0 items-center gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-1 hover:border-[var(--accent)] 2xl:pr-2.5"
       >
         <Insignia callSign={profile.callSign} emblem={profile.emblem} size={24} />
-        <span className="max-w-[12ch] truncate font-mono text-[12px] font-semibold uppercase tracking-[0.1em] text-[var(--text-strong)]" suppressHydrationWarning>
+        {/* The call sign shows on the widest bars only; the insignia (and the tooltip) stand in below. */}
+        <span className="hidden max-w-[10ch] truncate font-mono 2xl:inline text-[12px] font-semibold uppercase tracking-[0.1em] text-[var(--text-strong)]" suppressHydrationWarning>
           {profile.callSign}
         </span>
         <span className="sr-only">Your call sign: change it</span>

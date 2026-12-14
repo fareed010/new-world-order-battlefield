@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useEffect, useRef, useSyncExternalStore } from 'react';
+import { use, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getRelay, relayStore, RELAY_URL } from '@/lib/relayClient';
@@ -20,6 +20,10 @@ import MenuMusic from '@/app/audio/MenuMusic';
 import { useLobbyAudio } from './useLobbyAudio';
 import InviteLanding from '@/app/join/InviteLanding';
 import { offlineSkirmishUrl } from '@/lib/quickPlay';
+
+/** Background reconnect while the relay is down: first try after this, doubling up to the max. */
+const BACKGROUND_RETRY_MIN_MS = 2000;
+const BACKGROUND_RETRY_MAX_MS = 10_000;
 
 function relayHost(): string {
   try {
@@ -52,6 +56,28 @@ export default function LobbyClient() {
   useEffect(() => {
     void getRelay().connect();
   }, []);
+
+  // Relay down (no room on screen): keep calling HQ in the background, like the hub's uplink, so the
+  // page recovers by itself once the relay is back (playtest 3). Background attempts keep the
+  // relay-down screen up (no flicker to "Connecting"); Retry still tries at once.
+  const [relayDown, setRelayDown] = useState(false);
+  const noRoom = !(snap.lobby && snap.lobby.phase === 'waiting') && session.relink === 'none';
+  if (!relayDown && snap.status === 'closed' && noRoom && !snap.match) setRelayDown(true);
+  if (relayDown && (snap.status === 'open' || !noRoom)) setRelayDown(false);
+  const relayDownClosed = relayDown && snap.status === 'closed';
+  useEffect(() => {
+    if (!relayDown) return;
+    let delay = BACKGROUND_RETRY_MIN_MS;
+    let timer: ReturnType<typeof setTimeout>;
+    const attempt = () => {
+      const r = getRelay();
+      if (r.getSnapshot().status === 'closed') void r.connect();
+      delay = Math.min(BACKGROUND_RETRY_MAX_MS, delay * 2);
+      timer = setTimeout(attempt, delay);
+    };
+    timer = setTimeout(attempt, delay);
+    return () => clearTimeout(timer);
+  }, [relayDown]);
 
   // START_MATCH -> client-side navigation to /play (keeps the socket and buffered TICKs). A match that
   // was already running when this page opened (the user came back) is not redirected again.
@@ -181,6 +207,20 @@ export default function LobbyClient() {
         }
       >
         <RoomScreen lobby={held} playerId={session.heldPlayerId ?? snap.playerId} chat={snap.chat} connected={false} frozen />
+      </LobbyShell>
+    );
+  }
+
+  // 6a. Relay down, calling HQ in the background (kept on screen while an attempt is in flight).
+  if (relayDown && !lobby && (snap.status === 'connecting' || relayDownClosed)) {
+    return (
+      <LobbyShell topBar={topBar(null)}>
+        <RelayDownScreen
+          context={inviteCode ? `Can't reach HQ to join ${inviteCode.toUpperCase()}` : undefined}
+          onRetry={() => void relay.connect()}
+          retrying={snap.status === 'connecting'}
+          onOffline={() => router.push(offlineSkirmishUrl())}
+        />
       </LobbyShell>
     );
   }

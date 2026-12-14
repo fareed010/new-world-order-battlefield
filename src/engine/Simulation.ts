@@ -1863,14 +1863,22 @@ export class Simulation {
 
   /**
    * Relay-only: the seat becomes inactive and its roles pass to the active seat of its nation with
-   * the lowest order; with none left they stay and abandonment starts (updateDiplomacy).
+   * the lowest order; with none left they stay and abandonment starts (updateDiplomacy), or, for a
+   * surrender (deliberate leave), the nation is abandoned at once.
    */
   private cmdSeatLeft(cmd: SeatLeftCommand): void {
     const id = (cmd as { seat?: unknown }).seat;
     if (typeof id !== 'string') return;
     const seat = this.seatsById.get(id);
     if (!seat) return;
-    this.applyRoleCommand(cmd, this.st.players[seat.nationIndex].defeated);
+    const nation = this.st.players[seat.nationIndex];
+    this.applyRoleCommand(cmd, nation.defeated);
+    // A deliberate leave (SIM_VERSION 17) by the nation's last active seat is a surrender: defeat now
+    // rather than after ABANDON_GRACE, so the remaining players are not left waiting on an empty base.
+    if (cmd.surrender !== true || nation.defeated) return;
+    if (this.st.seats.some((s) => s.active && s.nationIndex === nation.index)) return;
+    if (nation.abandonedAtTick < 0) nation.abandonedAtTick = this.st.tick;
+    this.abandonNation(nation);
   }
 
   /**
@@ -2304,7 +2312,7 @@ export class Simulation {
       for (let tx = x; tx < x + w; tx++) {
         const i = ty * st.width + tx;
         if (onWater ? st.tiles[i] !== Terrain.Water : !isTerrainBuildable(st.tiles[i])) {
-          return onWater ? 'Must be placed on open water' : 'Blocked terrain';
+          return onWater ? 'Must be placed on open water' : terrainBlockReason(st.tiles[i]);
         }
         if (st.structureGrid[i] !== 0) return 'Overlaps a structure';
       }
@@ -2314,7 +2322,7 @@ export class Simulation {
       if (unitBlocks && !unitBlocks(e)) continue;
       const tx = Math.floor(e.x / S);
       const ty = Math.floor(e.y / S);
-      if (tx >= x && tx < x + w && ty >= y && ty < y + h) return 'Blocked by units';
+      if (tx >= x && tx < x + w && ty >= y && ty < y + h) return 'Unit in the way';
     }
     return null;
   }
@@ -3598,13 +3606,18 @@ export class Simulation {
 
   private updateVictory(): void {
     const st = this.st;
+    // Key entities keep a nation alive (SIM_VERSION 17): its own structures (not captured tech
+    // buildings), armed units and MCVs. A lone harvester, engineer or unarmed transport does not, so
+    // the winner never has to hunt a straggler across the map; it is removed with the defeat.
     const counts = new Map<PlayerId, number>();
     for (const e of st.entities) {
-      if (e.hp > 0 && !this.isTechStructure(e)) counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
+      if (e.hp > 0 && this.isKeyEntity(e)) counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
     }
     for (const p of st.players) {
       // A nation defeated during its leave notice stays in the alliance: membership freezes.
-      if (!p.defeated && !counts.get(p.id)) this.defeatNation(p);
+      if (p.defeated || counts.get(p.id)) continue;
+      this.defeatNation(p);
+      for (const e of st.entities) if (e.ownerId === p.id && e.kind === 'unit' && e.hp > 0) e.hp = 0;
     }
     // Tech buildings of defeated players return to neutral, ready to be captured again.
     for (const e of st.entities) {
@@ -3630,6 +3643,13 @@ export class Simulation {
     }
   }
 
+  /** True for an entity that keeps its nation in the match (updateVictory): see the rule there. */
+  isKeyEntity(e: Readonly<Entity>): boolean {
+    if (e.kind === 'structure') return !this.isTechStructure(e);
+    if (e.typeId === MCV_UNIT_ID) return true;
+    return !!this.getUnitDef(e as Entity)?.weapon;
+  }
+
   /** The lowest-index nation in `mask`, or null for an empty mask (a draw). */
   private winnerFromMask(mask: number): PlayerId | null {
     for (const p of this.st.players) if (mask & (1 << p.index)) return p.id;
@@ -3646,7 +3666,8 @@ export class Simulation {
       for (let i = 0; i < vis.length; i++) if (vis[i] === 2) vis[i] = 1;
     }
     for (const z of this.zones) {
-      if (z.kind !== 'reveal') continue;
+      // Recon zones, and damage zones (a superweapon's owner watches what it hits, SIM_VERSION 16).
+      if (z.kind !== 'reveal' && z.kind !== 'damage_over_time') continue;
       const zoneTargets: Uint8Array[] = [];
       for (const p of st.players) {
         const v = this.visibility.get(p.id);
@@ -3718,4 +3739,22 @@ function facingOf(dx: number, dy: number): number {
   if (ax * 12 <= ay * 5) return dy >= 0 ? 2 : 6;
   if (dx >= 0) return dy >= 0 ? 1 : 7;
   return dy >= 0 ? 3 : 5;
+}
+
+/** Placement reason for a footprint tile that is not plain grass (named, so the ghost explains itself). */
+function terrainBlockReason(t: number): string {
+  switch (t) {
+    case Terrain.Rock:
+      return 'Rocky ground: cannot build';
+    case Terrain.Ore:
+      return 'Ore field: cannot build';
+    case Terrain.Beach:
+      return 'Sand: cannot build';
+    case Terrain.Water:
+    case Terrain.River:
+    case Terrain.Ford:
+      return 'Water: cannot build';
+    default:
+      return 'Blocked terrain';
+  }
 }

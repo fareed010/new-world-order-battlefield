@@ -6,7 +6,7 @@ import HomeBackdrop from '../home/HomeBackdrop';
 import Launcher from '../home/Launcher';
 import MenuMusic from '../audio/MenuMusic';
 
-// Homepage order: biggest economies first (Iran, GDP pending, sits by its land-area peers).
+// Homepage order: biggest economies first (Iran, GDP not yet sourced, sits by its land-area peers).
 const ORDER = ['usa', 'china', 'germany', 'japan', 'united_kingdom', 'brazil', 'russia', 'iran', 'australia'] as const;
 
 export default function Home() {
@@ -21,7 +21,36 @@ export default function Home() {
       <section className="relative overflow-hidden">
         <HomeBackdrop />
         <div className="relative mx-auto flex w-full max-w-[1360px] flex-col gap-8 px-4 pb-10 pt-4 md:min-h-[calc(100dvh-56px)] md:flex-row md:items-start md:justify-between md:px-8 md:pt-10">
-          <Launcher />
+          <div className="flex w-full max-w-[520px] flex-col gap-6">
+            <Launcher />
+            {/* Pick a nation first: the playable nations, above the fold, each straight into a skirmish. */}
+            <nav aria-labelledby="pick-nation-title" className="flex flex-col gap-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 id="pick-nation-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                  Or pick your nation
+                </h2>
+                <a href="#nations" className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
+                  Compare nations ↓
+                </a>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {nations.filter(isPlayableCountryId).map((id) => {
+                  const c = getCountry(id);
+                  return (
+                    <Link
+                      key={id}
+                      href={`/skirmish?country=${id}`}
+                      aria-label={`Play ${c.name} in a skirmish`}
+                      className="flex min-h-[44px] items-center gap-2 rounded-sm border border-[#1F2A36] bg-[#0D131A]/85 px-3 text-[13px] font-semibold text-slate-100 transition-colors hover:border-[var(--accent)] focus-visible:border-[var(--accent)]"
+                    >
+                      <span aria-hidden className="h-2.5 w-2.5 shrink-0 rotate-45" style={{ background: c.color }} />
+                      {c.name}
+                    </Link>
+                  );
+                })}
+              </div>
+            </nav>
+          </div>
           <div className="flex w-full max-w-[460px] flex-col gap-4 md:mt-24">
             <FrontStats />
             <HomeLive />
@@ -60,7 +89,8 @@ export default function Home() {
                 <dl className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-xs">
                   <Fact label="Capital" value={f.capital} />
                   <Fact label="Population" value={f.population} mono />
-                  <Fact label="GDP" value={formatGdp(f.gdp)} mono />
+                  {/* Not yet sourced (Iran): leave the row out rather than show "pending" (playtest 3). */}
+                  {f.gdp !== null && <Fact label="GDP" value={formatGdp(f.gdp)} mono />}
                   <Fact label="Land" value={f.landArea} mono />
                 </dl>
                 <p className="text-xs leading-relaxed text-slate-300">{f.terrain}</p>
@@ -85,7 +115,8 @@ export default function Home() {
                 {body}
               </Link>
             ) : (
-              <article key={id} className={`${card} opacity-70`}>
+              // Dashed frame, not opacity: dimming the whole card took its small text below 4.5:1 (playtest 3).
+              <article key={id} className={`${card} border-dashed`}>
                 {body}
               </article>
             );

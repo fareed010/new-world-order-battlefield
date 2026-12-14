@@ -885,12 +885,13 @@ export function createRelay(options: RelayOptions): Relay {
     liveFeed.roomClosed(feedView(room));
   }
 
-  function leaveRoom(client: Client) {
+  /** `surrender`: the player chose to leave (LEAVE_ROOM), not a dropped or timed-out socket. */
+  function leaveRoom(client: Client, surrender = false) {
     const room = client.room;
     if (!room) return;
     client.room = null;
     room.sockets.delete(client.id);
-    seatGone(room, client.id);
+    seatGone(room, client.id, surrender);
   }
 
   /**
@@ -940,8 +941,12 @@ export function createRelay(options: RelayOptions): Relay {
     }
   }
 
-  /** A seat left its room (its socket is already removed from room.sockets). */
-  function seatGone(room: Room, seatId: PlayerId) {
+  /**
+   * A seat left its room (its socket is already removed from room.sockets). `surrender` marks a
+   * deliberate leave: its SEAT_LEFT carries surrender: true, so a nation left with no active seat is
+   * defeated at once instead of after the sim's ABANDON_GRACE.
+   */
+  function seatGone(room: Room, seatId: PlayerId, surrender = false) {
     room.away.delete(seatId);
     const leaverName = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? 'A player';
 
@@ -975,7 +980,7 @@ export function createRelay(options: RelayOptions): Relay {
 
     if (room.lobby.phase === 'waiting') maybeStartMatch(room);
     else if (room.lobby.phase === 'in_game') {
-      injectSeatLeft(room, seatId);
+      injectSeatLeft(room, seatId, surrender);
       // Pending ack comparisons (and feed reports) may now be complete (or only waiting on the leaver).
       for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
       reevaluateFeed(room);
@@ -989,14 +994,17 @@ export function createRelay(options: RelayOptions): Relay {
 
   /**
    * Start once every seat is ready and in a nation and at least MIN_NATIONS nations were joined.
-   * `readier` (the seat whose SET_READY completed the room) hears NOT_ENOUGH_NATIONS otherwise.
+   * `readier` (the seat whose SET_READY completed the room) hears NOT_ENOUGH_NATIONS otherwise (not in
+   * a quick-play room, where readying up alone is the normal flow).
    */
   function maybeStartMatch(room: Room, readier?: Client) {
     const players = room.lobby.players;
     if (players.length === 0 || !players.every((p) => p.ready && p.countryId)) return;
     const nations = matchNations(room); // AI nations count toward MIN_NATIONS
     if (nations.length < MIN_NATIONS) {
-      if (readier) {
+      // Quick play: a lone commander readies up on arrival and waits for company; that is expected,
+      // so no error (the client would only discard it).
+      if (readier && !room.lobby.settings.quickPlay) {
         const n = MIN_NATIONS;
         fail(readier.ws, 'NOT_ENOUGH_NATIONS', `At least ${n} nation${n === 1 ? '' : 's'} must be joined to start`);
       }
@@ -1205,7 +1213,7 @@ export function createRelay(options: RelayOptions): Relay {
    * submissions of the next tick to broadcast (creating that tick's map if missing). `#relay` is a
    * submissions key only: never a seat, a connected id, a roster id or a feed voter.
    */
-  function injectSeatLeft(room: Room, seatId: PlayerId) {
+  function injectSeatLeft(room: Room, seatId: PlayerId, surrender = false) {
     const seat = room.seatRoles?.find((s) => s.id === seatId);
     if (!seat || seat.kind !== 'human' || room.seatLeft.has(seatId)) return;
     room.seatLeft.add(seatId);
@@ -1214,7 +1222,14 @@ export function createRelay(options: RelayOptions): Relay {
     room.submissions.set(tick, subs);
     const relayCmds = subs.get(RELAY_SEAT_ID) ?? [];
     subs.set(RELAY_SEAT_ID, relayCmds);
-    relayCmds.push({ type: 'SEAT_LEFT', playerId: RELAY_SEAT_ID, tick, seq: room.relaySeq++, seat: seatId });
+    relayCmds.push({
+      type: 'SEAT_LEFT',
+      playerId: RELAY_SEAT_ID,
+      tick,
+      seq: room.relaySeq++,
+      seat: seatId,
+      ...(surrender ? { surrender: true } : {}),
+    });
   }
 
   function armWaitingNotice(room: Room) {
@@ -1229,7 +1244,9 @@ export function createRelay(options: RelayOptions): Relay {
       const away = waitingFor
         .filter((id) => room.away.has(id))
         .map((id) => ({ id, graceMsLeft: Math.max(0, room.away.get(id)!.since + graceMs - now()) }));
-      if (waitingFor.length) broadcast(room, { type: 'WAITING', tick, waitingFor, away });
+      const blockedMs = Math.max(0, now() - room.blockedSince);
+      const stall = stallMs > 0 && room.feed.finishedAt === null ? { stallMsLeft: Math.max(0, stallMs - blockedMs) } : {};
+      if (waitingFor.length) broadcast(room, { type: 'WAITING', tick, waitingFor, away, blockedMs, ...stall });
       armWaitingNotice(room);
     }, WAITING_NOTICE_MS);
   }
@@ -1688,7 +1705,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
 
       case 'LEAVE_ROOM':
-        return leaveRoom(client);
+        return leaveRoom(client, true);
 
       case 'REJOIN':
         return rejoin(client, msg);
@@ -2010,7 +2027,7 @@ export function createRelay(options: RelayOptions): Relay {
     const { ws } = client;
     if (msg.protocolVersion !== PROTOCOL_VERSION) return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
     if (!matchesContentHash(msg.contentHash)) return failContent(ws);
-    const refuse = () => fail(ws, 'REJOIN_FAILED', 'Your seat is no longer held; leaving forfeits your roles');
+    const refuse = () => fail(ws, 'REJOIN_FAILED', 'You were away too long, so the battle went on without you');
     const room = rooms.get(String(msg.matchId ?? '').trim().toUpperCase());
     if (!room || room.lobby.phase !== 'in_game' || !room.config) return refuse();
     expireAway(room);

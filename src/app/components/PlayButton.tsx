@@ -79,7 +79,7 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
         type="button"
         onClick={act}
         aria-busy={busy || undefined}
-        className={`relative flex h-9 items-center gap-2 rounded-sm bg-[var(--cta)] px-4 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] ${className}`}
+        className={`relative flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-sm bg-[var(--cta)] px-4 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] ${className}`}
       >
         {busy ? (qp.state === 'connecting' ? 'Linking…' : 'Searching…') : offline ? 'Play offline' : 'Play'}
         {busy && <span aria-hidden className="bf-pulse absolute inset-x-0 bottom-0 h-px bg-[var(--on-cta)]" />}

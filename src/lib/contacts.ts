@@ -87,7 +87,8 @@ export function remove(name: string) {
 export function touchRecent(people: ReadonlyArray<{ name: string; countryId: CountryId | null }>, at = Date.now()) {
   const fresh = people
     .map((p) => ({ name: sanitizeCallSign(p.name), lastSeen: at, lastNation: p.countryId && isPlayableCountryId(p.countryId) ? p.countryId : null }))
-    .filter((p) => p.name);
+    // Two seats may share a call sign: keep one entry per name (lists key their rows by name).
+    .filter((p, i, all) => p.name && all.findIndex((x) => same(x.name, p.name)) === i);
   if (!fresh.length) return;
   store.update((c) => ({
     ...c,

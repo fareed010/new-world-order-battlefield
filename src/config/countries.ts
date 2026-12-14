@@ -158,7 +158,7 @@ const DEFAULT_ECONOMY: EconomyModifiers = {
   powerOutputPct: 100,
 };
 
-const SUPERWEAPON_CHARGE_TICKS = 20 * 60 * 6; // 6 minutes at 20 Hz
+const SUPERWEAPON_CHARGE_TICKS = 20 * 60 * 5; // 5 minutes at 20 Hz (6 left a long idle mid-game)
 
 const PCT_KEYS = ['harvestYieldPct', 'structureCostPct', 'structureBuildTimePct', 'powerOutputPct'] as const;
 

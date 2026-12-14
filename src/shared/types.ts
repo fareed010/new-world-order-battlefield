@@ -37,8 +37,14 @@ export const PROTOCOL_VERSION = 25;
  * 15: seat guardrails count only active seats (a nation whose partners left is unguarded again);
  *     AI: base defence only counts intruders it can engage and still retargets stuck attackers,
  *     keeps producing (an MCV first) without a yard, and keeps damage powers off its own units.
+ * 16: damage-over-time zones (superweapons) reveal their area to the owner's vision group like a
+ *     recon zone; superweapon charge 6 -> 5 minutes; Easy AI waves capped at 8 units.
+ * 17: a relay SEAT_LEFT with surrender: true (a deliberate LEAVE_ROOM) that empties its nation's
+ *     active seats defeats the nation that tick (abandonment without ABANDON_GRACE); defeat counts
+ *     only key entities (own structures, armed units, MCVs), and a defeated nation's leftover units
+ *     are removed.
  */
-export const SIM_VERSION = 15;
+export const SIM_VERSION = 17;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -316,6 +322,12 @@ export interface ClaimVacantRoleCommand extends CommandBase<'CLAIM_VACANT_ROLE'>
  */
 export interface SeatLeftCommand extends CommandBase<'SEAT_LEFT'> {
   seat: PlayerId;
+  /**
+   * True when the seat left on purpose (LEAVE_ROOM), not by a disconnect timeout (SIM_VERSION 17).
+   * If it was its nation's last active seat, the nation surrenders at once (defeated this tick)
+   * instead of waiting out ABANDON_GRACE.
+   */
+  surrender?: boolean;
 }
 
 export type GameCommand =
@@ -896,6 +908,13 @@ export interface WaitingMsg {
    * clock skew does not matter): only these are released on a timer. Absent from older relays.
    */
   away?: { id: PlayerId; graceMsLeft: number }[];
+  /** How long (ms) the room has been blocked on `tick`. Absent from older relays. */
+  blockedMs?: number;
+  /**
+   * Ms until the relay's stall timeout drops the waited-on seats that are connected but silent (a
+   * frozen tab): they then enter their disconnect grace (`away`). Absent when the timeout is off.
+   */
+  stallMsLeft?: number;
 }
 
 /**

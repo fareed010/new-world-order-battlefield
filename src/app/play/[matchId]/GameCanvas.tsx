@@ -20,6 +20,8 @@ import ControlsCard from './ControlsCard';
 import { controlsSeen } from '@/lib/controlsSeen';
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { getGameController, type HudSnapshot } from './game/controller';
+import { waitingNotice } from './game/waitingNotice';
+import { connectionLostCopy } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import SupportPowers from './SupportPowers';
@@ -159,17 +161,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed when the outcome changes
   }, [finished, outcome, hud.elapsedSeconds]);
   // Online and still in the fight: reload / tab close / typed URL ask first (native "Leave site?"),
-  // since leaving forfeits the seat. Skirmish and finished or defeated matches stay unguarded.
+  // since leaving forfeits the seat. Finished or defeated matches stay unguarded.
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated;
+  // A skirmish cannot resume after a reload (it restarts from 0:00), so a running one asks first too.
+  const guardReload = !finished && !hud.localDefeated && (guardUnload || isSkirmish);
   useEffect(() => {
-    if (!guardUnload) return;
+    if (!guardReload) return;
     const onBeforeUnload = (ev: BeforeUnloadEvent) => {
       ev.preventDefault();
       ev.returnValue = '';
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [guardUnload]);
+  }, [guardReload]);
   // In-app history Back (browser button, mouse back button, Alt+Left / Cmd+[) fires no beforeunload,
   // and the unmount would LEAVE_ROOM at once. Push a sentinel entry for the same URL (Next keeps its
   // router state on native pushState); a Back pops it, which we catch, re-push and confirm.
@@ -398,15 +402,28 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       document.title = original;
     };
   }, []);
+  // A danger alert seen while the tab is hidden (or on screen when it was hidden) stays in the title
+  // until the player comes back, though the on-screen alert fades after a few seconds.
+  const stickyAlert = useRef<string | null>(null);
+  const titleAlertable = !finished && !hud.localDefeated;
   useEffect(() => {
-    if (document.title !== tabTitle) document.title = tabTitle;
-  }, [tabTitle]);
+    const apply = () => {
+      if (!document.hidden || !titleAlertable) stickyAlert.current = null;
+      else if (dangerAlert) stickyAlert.current = dangerAlert;
+      const title = !dangerAlert && stickyAlert.current ? `(!) ${stickyAlert.current} · Battle` : tabTitle;
+      if (document.title !== title) document.title = title;
+    };
+    apply();
+    document.addEventListener('visibilitychange', apply);
+    return () => document.removeEventListener('visibilitychange', apply);
+  }, [tabTitle, dangerAlert, titleAlertable]);
   // Newcomers get the Controls card once per device, a few seconds in. Not on touch screens: there it
   // covers the base while the player is already tapping, and the touch hint chip plus Field orders
   // already teach the gestures (the '?' button still opens it).
   const autoControls = newcomer && !touch && !finished && !hud.localDefeated && !hud.catchUp && hud.elapsedSeconds >= CONTROLS_AUTO_OPEN_S;
-  // The auto-opened card docks in the top-right corner of the battlefield, clear of the base at the
-  // centre, so the newcomer can keep building while reading it; '?' / F1 opens it centred as before.
+  // The auto-opened card is a small essentials card docked in the bottom-right corner of the
+  // battlefield, clear of the base and the build ground around it, so the newcomer can keep building
+  // while reading it; '?' / F1 opens the full card centred as before.
   useEffect(() => {
     if (!autoControls || controlsSeen.get()) return;
     controlsSeen.set(true);
@@ -415,7 +432,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
-  const waiting = !finished && (hud.waitingFor.length > 0 || hud.stalled);
+  // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
+  const waiting = !finished && !isSkirmish && (hud.waitingFor.length > 0 || hud.stalled);
+  const waitingText = waiting
+    ? waitingNotice({ names: hud.waitingFor, elapsedS: hud.waitingElapsedS, stallS: hud.waitingStallS, graceS: hud.waitingGraceS })
+    : null;
+  // Placing a power consumer the grid cannot carry: say so before the money is spent.
+  const placingDef = hud.placing ? hud.structures.find((s) => s.id === hud.placing) : undefined;
+  const placingPowerWarning =
+    placingDef && placingDef.power < 0 && hud.powerProduced - hud.powerConsumed + placingDef.power < 0
+      ? `Uses ${-placingDef.power} power: this causes LOW POWER (radar offline, half speed). Build a Power Plant first.`
+      : null;
 
   if (skirmishEnded) {
     return (
@@ -455,6 +482,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {hud.placing && (
               <span className={`${HUD_CHIP} normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest`}>
                 {touch ? 'Placing — tap to preview, tap the same spot again to build' : 'Placing structure — left-click to build, right-click / Esc to cancel'}
+              </span>
+            )}
+            {placingPowerWarning && (
+              <span role="status" className={`${HUD_CHIP} border-rose-400/60 normal-case tracking-normal text-rose-200`}>
+                {placingPowerWarning}
               </span>
             )}
             {hud.cursorMode === 'repair' && (
@@ -515,21 +547,35 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
             {/* Visual twin of the voice alerts (works with sound off). Space jumps to the latest attacked spot. */}
             <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
-              {hud.alerts.map((a) => (
-                <span
-                  key={a.id}
-                  className={`rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
-                    a.tone === 'danger'
-                      ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
-                      : a.tone === 'warn'
-                        ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
-                        : 'border-sky-400/50 bg-slate-950/70 text-sky-200'
-                  }`}
-                >
-                  {a.text}
-                  {!touch && a.tone === 'danger' ? <span className="ml-2 text-slate-400">Space: go there</span> : null}
-                </span>
-              ))}
+              {hud.alerts.map((a) => {
+                const cls = `rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
+                  a.tone === 'danger'
+                    ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
+                    : a.tone === 'warn'
+                      ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
+                      : 'border-sky-400/50 bg-slate-950/70 text-sky-200'
+                }`;
+                // Touch has no Space key: an alert with a place is a button that jumps the camera there.
+                if (touch && a.placed && a.tone !== 'info') {
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => ctrl.jumpToAlert(a.id)}
+                      className={`${cls} pointer-events-auto min-h-8 text-left active:brightness-125`}
+                    >
+                      {a.text}
+                      <span className="ml-2 text-slate-400">Tap: go there</span>
+                    </button>
+                  );
+                }
+                return (
+                  <span key={a.id} className={cls}>
+                    {a.text}
+                    {!touch && a.tone === 'danger' ? <span className="ml-2 text-slate-400">Space: go there</span> : null}
+                  </span>
+                );
+              })}
             </div>
             {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
               <span className={`${HUD_CHIP} max-w-[16rem] normal-case tracking-normal text-slate-300`}>
@@ -548,7 +594,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
 
           {newcomer && !finished && !hud.localDefeated && (
-            <FieldOrders structures={hud.structures} armyCount={hud.armyCount} radar={hud.radar} enemyDirection={hud.enemyDirection} touch={touch} />
+            <FieldOrders structures={hud.structures} armyCount={hud.armyCount} radar={hud.radar} enemyDirection={hud.enemyDirection} touch={touch} simple={simple} />
           )}
 
           <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
@@ -585,6 +631,22 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 >
                   Base
                 </button>
+                {/* Skirmish: pause without opening the drawer. */}
+                {isSkirmish && hud.canPause && (
+                  <button
+                    type="button"
+                    onClick={() => ctrl.togglePause()}
+                    aria-pressed={hud.paused}
+                    aria-label={hud.paused ? 'Resume the skirmish' : 'Pause the skirmish'}
+                    className={`pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
+                      hud.paused
+                        ? 'border-amber-400 bg-amber-950/85 text-amber-200 active:bg-amber-900'
+                        : 'border-slate-700 bg-slate-950/85 text-slate-200 active:bg-slate-800'
+                    }`}
+                  >
+                    {hud.paused ? 'Play' : 'Pause'}
+                  </button>
+                )}
               </div>
             )}
             {/* The world keeps running behind the results: no power timers once the match is decided. */}
@@ -598,15 +660,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
           </div>
         </div>
-        {hud.paused && !finished && (
-          <button
-            type="button"
-            onClick={() => ctrl.togglePause(false)}
-            className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-amber-400/70 bg-black/85 px-6 py-3 font-mono text-sm font-semibold uppercase tracking-[0.25em] text-amber-200 shadow-2xl hover:bg-black/95"
-          >
-            Paused<span className="ml-3 text-xs tracking-widest text-slate-400">{touch ? 'Tap to resume' : 'P to resume'}</span>
-          </button>
-        )}
         {hud.controlsOpen && !finished && (
           <ControlsCard
             touch={touch}
@@ -704,37 +757,54 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
 
-        {reconnecting && (
-          <div
-            role="status"
-            className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg"
-          >
-            Connection dropped — reconnecting…
-          </div>
-        )}
-
-        {waiting && !connectionLost && !reconnecting && (
-          <div className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg">
-            {hud.waitingFor.length > 0 ? `Waiting for ${hud.waitingFor.join(', ')}…` : 'Waiting for server…'}
-            {hud.waitingFor.length > 0 && hud.waitingGraceS !== null && (
-              <span className="ml-2 text-amber-200/70">
-                {hud.waitingGraceS > 0 ? `the battle goes on in ${hud.waitingGraceS}s if they don't return` : 'releasing their seat…'}
+        {/* Top banners stack in one column, right of the left HUD column on wide screens, so the
+            newcomer hints, Field orders and the base in the middle of the view are never covered. */}
+        <div className="pointer-events-none absolute inset-x-3 top-6 z-10 flex flex-col items-center gap-2 md:left-[23.5rem]">
+          {hud.paused && !finished && (
+            <button
+              type="button"
+              onClick={() => ctrl.togglePause(false)}
+              className="pointer-events-auto whitespace-nowrap rounded-sm border border-amber-400/70 bg-black/85 px-4 py-3 font-mono text-sm font-semibold uppercase tracking-[0.2em] text-amber-200 shadow-2xl hover:bg-black/95 sm:px-6 sm:tracking-[0.25em]"
+            >
+              Paused
+              <span className="ml-2 text-xs tracking-wider text-slate-400 sm:ml-3 sm:tracking-widest">
+                <span aria-hidden>· </span>
+                {touch ? 'Tap to resume' : 'P to resume'}
               </span>
-            )}
-          </div>
-        )}
+            </button>
+          )}
 
-        {hud.desyncTick !== null && (
-          <div className="absolute left-1/2 top-20 -translate-x-1/2 rounded border border-rose-500/60 bg-rose-950/90 px-4 py-2 text-center font-mono text-xs uppercase tracking-widest text-rose-200 shadow-lg">
-            Desync detected at tick {hud.desyncTick} — simulations have diverged
-          </div>
-        )}
+          {reconnecting && (
+            <div
+              role="status"
+              className="rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg"
+            >
+              Connection dropped — reconnecting…
+            </div>
+          )}
+
+          {waiting && !connectionLost && !reconnecting && waitingText && (
+            <div
+              role="status"
+              className="max-w-full rounded border border-amber-400/40 bg-black/80 px-4 py-2 text-center font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg"
+            >
+              <div>{waitingText.title}</div>
+              {waitingText.detail && <div className="mt-1 normal-case tracking-normal text-amber-200/75">{waitingText.detail}</div>}
+            </div>
+          )}
+
+          {hud.desyncTick !== null && (
+            <div className="rounded border border-rose-500/60 bg-rose-950/90 px-4 py-2 text-center font-mono text-xs uppercase tracking-widest text-rose-200 shadow-lg">
+              Desync detected at tick {hud.desyncTick} — simulations have diverged
+            </div>
+          )}
+        </div>
 
         {connectionLost && !finished && (
           <ResultsOverlay
-            title="Connection lost"
+            title={connectionLostCopy(hud.connectionErrorCode).title}
             tone="loss"
-            body={`The relay could not restore your seat before the grace period ended.${hud.connectionError ? ` (${hud.connectionError})` : ''}`}
+            body={connectionLostCopy(hud.connectionErrorCode).body}
             actions={[
               { label: 'Play again', onClick: playAgain, primary: true, busy: isBusy(qp.state) },
               { label: 'Back to HQ', onClick: leave },
@@ -802,10 +872,39 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               className="fixed inset-0 z-20 bg-black/40"
             />
           )}
+          {/* The drawer covers the battlefield's left HUD column: repeat the latest refusal hint and the
+              newest alert above it, so tapping a locked tile (or a finished build) visibly answers. */}
+          {drawerOpen && (hud.roleHint || hud.alerts.length > 0) && (
+            <div
+              role="status"
+              className="pointer-events-none fixed inset-x-3 bottom-20 z-40 flex flex-col items-center gap-1 font-mono text-[11px] normal-case tracking-normal"
+            >
+              {hud.roleHint && (
+                <span className="max-w-full rounded-sm border border-amber-400/60 bg-black/90 px-3 py-1 text-center text-amber-200 shadow-lg">
+                  {hud.roleHint}
+                </span>
+              )}
+              {hud.alerts.slice(0, 1).map((a) => (
+                <span
+                  key={a.id}
+                  className={`max-w-full rounded-sm border bg-black/90 px-3 py-1 text-center uppercase tracking-widest shadow-lg ${
+                    a.tone === 'danger' ? 'border-rose-400/60 text-rose-200' : a.tone === 'warn' ? 'border-amber-400/60 text-amber-200' : 'border-sky-400/50 text-sky-200'
+                  }`}
+                >
+                  {a.text}
+                </span>
+              ))}
+            </div>
+          )}
         </>
       )}
 
-      <div className="contents" onPointerUp={refocusBattlefield}>
+      {/* Seat lost: the battle goes on without this player, so the build panel is greyed out and inert. */}
+      <div
+        className={connectionLost && !finished ? 'contents [&>*]:opacity-40 [&>*]:grayscale' : 'contents'}
+        inert={connectionLost && !finished}
+        onPointerUp={refocusBattlefield}
+      >
       <Sidebar
         drawer={narrow ? { open: drawerOpen, onClose: () => setDrawerOpen(false) } : null}
         hud={hud}

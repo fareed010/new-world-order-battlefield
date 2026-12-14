@@ -123,6 +123,19 @@ export class LockstepLoop {
     return this.buffer[this.head];
   }
 
+  /**
+   * peek(), and after a step this call (`stepped`) drain the transport again when the next tick is not
+   * buffered yet: a local host (SkirmishHost, input delay 1) answers each submission synchronously, so
+   * the tick a step just produced is pulled in at once. Without this a slow frame took one tick only
+   * (an 8 fps skirmish ran at 8 ticks/s instead of 20 and showed "Waiting for server").
+   */
+  private nextTick(stepped: boolean): TickMsg | undefined {
+    const next = this.peek();
+    if (!stepped || (next && next.tick === this.sim.tick + 1)) return next;
+    this.drain();
+    return this.peek();
+  }
+
   /** Drop the tick peek() returned (compacting the array now and then). */
   private take(): void {
     this.head++;
@@ -157,6 +170,7 @@ export class LockstepLoop {
     this.drain();
     let steps = 0;
     while (steps < maxSteps) {
+      // No re-drain here: with a synchronous local host that would never run out of ticks.
       const next = this.peek();
       if (!next || next.tick !== sim.tick + 1) break;
       this.take();
@@ -192,7 +206,7 @@ export class LockstepLoop {
 
     let steps = 0;
     while (steps < MAX_STEPS_PER_UPDATE) {
-      const next = this.peek();
+      const next = this.nextTick(steps > 0);
       if (!next || next.tick !== sim.tick + 1) {
         // Waiting on the server. Don't bank more than one step of time while stalled.
         this._stalled = this.accumulator >= this.stepMs;

@@ -273,6 +273,22 @@ function checkAbandonment(): void {
   stepAt(ffa, 5 + ABANDON_GRACE, [], s2);
   eq('ffa: finished at the exact tick', [ffa.state.phase, ffa.state.winnerMask, ffa.state.winnerId], ['finished', 1 << 1, nid(1)]);
 
+  // Surrender (SIM_VERSION 17): a deliberate leave by the last active seat defeats the nation on
+  // that tick; while another seat of the nation is active it is an ordinary leave.
+  const surrender = (s: string): [string, Body] => [RELAY_SEAT_ID, { type: 'SEAT_LEFT', seat: s, surrender: true }];
+  const sur = new Simulation(makeConfig(2, seats));
+  const s3 = new Map<string, number>();
+  stepAt(sur, 5, [surrender('s0a')], s3);
+  eq('surrender with a seat left: not defeated', [sur.state.players[0].defeated, sur.state.players[0].abandonedAtTick], [false, -1]);
+  stepAt(sur, 9, [surrender('s0b')], s3);
+  eq('surrender by the last seat: defeated that tick', [sur.state.players[0].defeated, sur.state.players[0].abandonedAtTick], [true, 9]);
+  eq('surrender: units removed', sur.state.entities.filter((e) => e.ownerId === nid(0) && e.kind === 'unit' && e.hp > 0).length, 0);
+  eq('surrender: opponent wins at once', [sur.state.phase, sur.state.winnerId], ['finished', nid(1)]);
+  // Forged (non-relay) surrender is still dropped.
+  const forged = new Simulation(makeConfig(2));
+  stepAt(forged, 5, [[nid(0), { type: 'SEAT_LEFT', seat: nid(0), surrender: true }]], new Map());
+  eq('forged surrender dropped', [forged.state.players[0].defeated, forged.state.phase], [false, 'running']);
+
   // Determinism: two identical runs agree (abandonment uses no Map/Set order).
   const run = () => {
     const s = new Simulation(makeConfig(3, seats, ['x', null, 'x'], 'blocs'));

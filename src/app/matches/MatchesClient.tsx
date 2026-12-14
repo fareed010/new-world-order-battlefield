@@ -37,14 +37,15 @@ export default function MatchesClient() {
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Open briefings</p>
           <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Matches</h1>
         </div>
-        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-dim)]" aria-live="polite">
+        {/* Fixed width, right-aligned on wide screens: "Scanning…" -> "N shown · …" must not move it (layout shift). */}
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-dim)] sm:w-[24em] sm:text-right" aria-live="polite">
           {list.status === 'ready' ? `${shown.length} shown · refreshes every 5 s` : list.status === 'offline' ? 'Uplink offline' : 'Scanning…'}
         </p>
       </div>
       <MatchFilters value={filters} onChange={setFilters} />
 
       {list.status === 'offline' ? (
-        <div className="flex flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">
+        <div className="flex min-h-[148px] flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">
           <p className="text-[15px] font-semibold text-[var(--text-strong)]">Uplink offline.</p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -68,7 +69,8 @@ export default function MatchesClient() {
           ))}
         </ul>
       ) : shown.length === 0 ? (
-        <div className="flex flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">
+        // min-h matches the loading placeholders (148px), so Live battles below does not jump up when the list lands.
+        <div className="flex min-h-[148px] flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">
           <p className="text-[15px] font-semibold text-[var(--text-strong)]">No open briefings{list.matches.length ? ' match these filters' : ''}.</p>
           <div className="flex w-full max-w-[520px] flex-col gap-2 sm:flex-row">
             <div className="flex-1">

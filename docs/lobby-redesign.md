@@ -263,7 +263,7 @@ Tokens are in section 9. The max content width is 1360 px, centred, matching the
 
 ```
 ┌ TopBar (sticky, 52px) ───────────────────────────────┐
-│ ◆ FRONTLINE COMMAND        ● LINKED 42ms   [K7Q2M ⧉] │
+│ ◆ FRONTLINE COMMAND        ● UPLINK 42 ms  [K7Q2M ⧉] │
 ├ Tabs (sticky, 44px, role=tablist) ───────────────────┤
 │  NATIONS   BRIEFING •   COMMS ③                       │
 ├──────────────────────────────────────────────────────┤
@@ -333,7 +333,7 @@ Props are listed as TypeScript. Every send goes through `useLobbyActions` (secti
 
   | Status | Glyph | Word | Ping |
   |---|---|---|---|
-  | open | ● green | "LINKED" | `{ms}ms` mono |
+  | open | ● green | "UPLINK" | `{ms} ms` mono |
   | connecting | ◌ pulsing amber (static under reduced motion) | "LINKING…" | none |
   | closed | ⊘ red | "OFFLINE" | none |
 

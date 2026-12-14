@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { showToast, type ToastAction } from '@/app/toasts/toastStore';
+import { dismissToastKey, showToast, type ToastAction } from '@/app/toasts/toastStore';
 import type { GameController } from './game/controller';
 
 /**
@@ -28,7 +28,22 @@ export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => voi
         }
         if (onOpenPanel) actions.push({ label: 'Diplomacy', onClick: onOpenPanel });
       }
-      showToast({ key: ev.key, title: ev.title, body: ev.body, tone: ev.tone, ...(actions.length ? { actions } : {}) });
+      for (const key of ev.clears ?? []) dismissToastKey(key);
+      showToast({
+        key: ev.key,
+        title: ev.title,
+        body: ev.body,
+        tone: ev.tone,
+        ...(actions.length ? { actions } : {}),
+        // An offer to answer stays up as long as it lasts (a newer toast with its key, e.g.
+        // "declined" or "expired", replaces it; "Alliance formed" clears it).
+        ...(actions.length && ev.expiresInS ? { durationMs: diplomacyToastMs(ev.expiresInS) } : {}),
+      });
     });
   }, [ctrl, onOpenPanel]);
+}
+
+/** How long an answerable proposal toast stays up: the offer's remaining time (at least 8 s). */
+export function diplomacyToastMs(expiresInS: number): number {
+  return Math.max(8000, Math.round(expiresInS * 1000));
 }

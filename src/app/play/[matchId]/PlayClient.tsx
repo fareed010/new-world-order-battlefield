@@ -1,11 +1,11 @@
 'use client';
 
-import { use, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore } from '@/lib/relayClient';
+import { askSeatLiveElsewhere, getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore } from '@/lib/relayClient';
 import { joinAndSeat } from '@/lib/quickPlay';
 import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
@@ -99,6 +99,26 @@ export default function PlayClient() {
       ids.clear();
     };
   }, [matchId]);
+  // A duplicated tab (its sessionStorage holds the seat, but it did not reload): ask this browser's
+  // other tabs whether one is playing this match, so it says so instead of "Connection lost".
+  // 'asking' until answered (at most ~0.4 s); a tab that runs the match itself never asks.
+  const notLiveHere = !isSkirmishMatchId(matchId) && !(snap.match?.matchId === matchId) && !snap.restoring;
+  const [otherTab, setOtherTab] = useState<{ matchId: string; live: boolean } | null>(null);
+  // A reload goes through RestoreSeat instead (its SEAT_IN_USE answer asks the same question).
+  // A copy that already gave up its seat copy (no stored seat left) still knows the match: ask too.
+  const mayAsk =
+    notLiveHere && (loadRejoin(matchId) !== null ? !navigationAllowsRestore() : loadMatchSession(matchId) !== null);
+  useEffect(() => {
+    if (!mayAsk) return;
+    let cancelled = false;
+    void askSeatLiveElsewhere(matchId).then((live) => {
+      if (!cancelled) setOtherTab({ matchId, live });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mayAsk, matchId]);
+  const otherTabLive = otherTab?.matchId === matchId ? otherTab.live : mayAsk ? 'asking' : null;
   if (movedTo) return <LoadingBriefing />;
 
   // Single-player skirmish: config + AI seats come from sessionStorage; no relay involved.
@@ -117,6 +137,17 @@ export default function PlayClient() {
   const playerId = snap.playerId;
 
   if (!live || live.matchId !== matchId || !playerId) {
+    if (otherTabLive === 'asking' && !snap.lastError) return <LoadingBattlefield />;
+    if (otherTabLive === true && !snap.restoring) {
+      return (
+        <Screen title="Playing in another tab" tone="amber" backHref="/" backLabel="Back to HQ">
+          <p>
+            Match <b className="font-mono text-slate-100">{matchId || '—'}</b> is live in another tab or window of this browser.
+            Carry on there; this tab leaves your seat alone.
+          </p>
+        </Screen>
+      );
+    }
     // A page reload (or Back) mid-match: this tab stored the seat; reclaim it inside the relay's grace.
     // A duplicated tab copies sessionStorage too, but it must not take the seat from the original.
     if (snap.restoring === matchId || (!snap.lastError && !live && loadRejoin(matchId) && navigationAllowsRestore())) {
@@ -146,7 +177,8 @@ export default function PlayClient() {
           ) : refused ? (
             <>
               You were away from match <b className="font-mono text-slate-100">{matchId || '—'}</b> longer than the 15-second
-              reconnect window, so your seat was released and the battle went on without you.
+              reconnect window, so your seat was released and the battle went on without you. (A &ldquo;Leave site?&rdquo;
+              prompt left open counts as away, and holds up the battle for everyone meanwhile.)
             </>
           ) : (
             <>

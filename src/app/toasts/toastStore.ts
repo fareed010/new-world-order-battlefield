@@ -63,6 +63,11 @@ export function dismissToast(id?: number) {
   emit();
 }
 
+/** Dismiss the toast(s) shown with `key` (e.g. an offer that was answered elsewhere). */
+export function dismissToastKey(key: string) {
+  for (const t of toasts) if (t.key === key) dismissToast(t.id);
+}
+
 export function dismissAllToasts() {
   for (const t of toasts) clearTimer(t.id);
   if (!toasts.length) return;

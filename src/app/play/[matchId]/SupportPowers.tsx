@@ -2,6 +2,7 @@
 
 import type { HudPower } from './game/controller';
 import { useSpriteUrl } from './game/useSpriteUrl';
+import { withArticle } from './game/hudText';
 
 const KIND_GLYPH: Record<string, string> = {
   strike: '✸',
@@ -85,7 +86,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain }
             aria-label={`${p.name}: ${held ? (p.heldBy ?? 'Locked') : !p.online ? `needs ${p.requires}` : status}`}
             disabled={held || (!p.ready && !aiming && (p.online || !onExplain))}
             data-sfx="none"
-            onClick={() => (!p.online && !held && !p.ready ? onExplain?.(`${p.name}: build a ${p.requires} first`) : onSelect(p.id))}
+            onClick={() => (!p.online && !held && !p.ready ? onExplain?.(`${p.name}: build ${withArticle(p.requires)} first`) : onSelect(p.id))}
             className={`group relative flex h-14 w-14 flex-col items-center justify-center rounded-lg border bg-slate-950/85 font-mono shadow-lg transition ${
               held
                 ? 'border-slate-800 opacity-50 grayscale'

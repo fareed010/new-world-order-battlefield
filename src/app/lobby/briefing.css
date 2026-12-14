@@ -13,7 +13,8 @@
   --text: #e2e8f0;
   --text-strong: #f8fafc;
   --text-muted: #94a3b8;
-  --text-dim: #64748b;
+  /* #7d8ba0, not slate-500: small dim text must clear WCAG AA 4.5:1 on --panel-raised (playtest 3). */
+  --text-dim: #7d8ba0;
   --cta: #f2b544;
   --cta-hover: #ffd27a;
   --on-cta: #1a1204;

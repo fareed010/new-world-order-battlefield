@@ -100,7 +100,7 @@ export default function SkirmishClient() {
                   <span className="h-2.5 w-2.5 rotate-45" style={{ background: c.color }} />
                   {c.name}
                 </span>
-                <span className="mt-0.5 block truncate text-[11px] text-slate-400">{c.passiveName}</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-slate-400 sm:truncate">{c.passiveName}</span>
               </button>
             );
           })}
@@ -209,15 +209,20 @@ export default function SkirmishClient() {
 
       {/* Sticky so the start button is always one tap away (above the phone tab bar, 4rem). */}
       <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex items-center justify-between gap-3 border-t border-slate-700/80 bg-[#070b10]/95 px-4 py-3 backdrop-blur md:bottom-0">
-        <p className="min-w-0 truncate text-sm text-slate-300">
-          <span className="font-semibold text-slate-100">{isCountryId(countryId) ? getCountry(countryId).name : 'Random'}</span> · {map.name} · {shown.length} AI
+        {/* Phones: nation over battlefield + AI count (two short lines), so the AI count is never cut off. */}
+        <p className="flex min-w-0 flex-col text-sm leading-tight text-slate-300 sm:block sm:truncate">
+          <span className="truncate font-semibold text-slate-100">{isCountryId(countryId) ? getCountry(countryId).name : 'Random'}</span>
+          <span className="truncate text-xs sm:text-sm">
+            <span className="hidden sm:inline"> · </span>
+            {shown.length} AI · {map.name}
+          </span>
         </p>
         <button
           type="button"
           onClick={start}
           data-sfx="confirm"
           disabled={starting}
-          className="min-h-[52px] shrink-0 rounded-sm bg-[var(--cta)] px-6 font-mono text-sm font-bold uppercase tracking-[0.24em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-50"
+          className="min-h-[52px] shrink-0 rounded-sm bg-[var(--cta)] px-4 font-mono text-sm font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] sm:px-6 sm:tracking-[0.24em] hover:bg-[var(--cta-hover)] disabled:opacity-50"
         >
           {starting ? 'Deploying…' : 'Start skirmish'}
         </button>

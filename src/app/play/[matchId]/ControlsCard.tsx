@@ -69,7 +69,7 @@ export function Column({ title, rows }: { title: string; rows: ReadonlyArray<rea
  */
 /** Online-only keys (in-match comms). */
 const COMMS_KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['Enter', 'Chat (Shift+Enter: all)'],
+  ['Enter', 'Chat (co-op: Enter your nation, Shift+Enter all)'],
   ['Alt + click', 'Ping the map'],
 ];
 
@@ -86,7 +86,7 @@ export default function ControlsCard({
   comms?: boolean;
   /** Auto-opened for a newcomer: sit in the top-right corner, clear of the base at the centre. */
   docked?: boolean;
-  /** The match can be paused (skirmish): list the P key. */
+  /** The match can be paused (skirmish): list the P key (touch: the PAUSE button). */
   pause?: boolean;
   /** Simple controls are on (desktop): left-click gives orders. */
   simple?: boolean;
@@ -96,9 +96,19 @@ export default function ControlsCard({
 }) {
   const keys = pause ? KEYS : KEYS.filter(([k]) => k !== 'P');
   const mouse = simple ? [...SIMPLE_MOUSE, ...MOUSE] : MOUSE;
+  // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
+  // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.
   const place = docked
-    ? 'right-3 top-3 max-h-[calc(100%-1.5rem)] w-[min(30rem,calc(100%-1.5rem))] overflow-y-auto'
+    ? 'bottom-20 right-3 max-h-[calc(100%-6rem)] w-[min(17rem,calc(100%-1.5rem))] overflow-y-auto sm:bottom-3 sm:max-h-[calc(100%-1.5rem)]'
     : 'left-1/2 top-1/2 w-[min(34rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2';
+  const essentials: ReadonlyArray<readonly [string, string]> = [
+    ['Click', 'Select'],
+    ['Drag', 'Box-select'],
+    simple ? ['Click ground', 'Move or attack'] : ['Right-click', 'Move or attack'],
+    ['Q', 'Select all combat units'],
+    ['H', 'Centre on base'],
+    ['? / F1', 'All controls'],
+  ];
   return (
     <section
       role="dialog"
@@ -119,8 +129,10 @@ export default function ControlsCard({
         </button>
       </div>
       <div className="mt-2 flex flex-col gap-4 sm:flex-row">
-        {touch ? (
-          <Column title="Touch" rows={TOUCH} />
+        {docked && !touch ? (
+          <Column title="Essentials" rows={essentials} />
+        ) : touch ? (
+          <Column title="Touch" rows={pause ? [...TOUCH, ['PAUSE button', 'Pause / resume (skirmish)']] : TOUCH} />
         ) : (
           <>
             <Column title="Mouse" rows={mouse} />
@@ -128,7 +140,7 @@ export default function ControlsCard({
           </>
         )}
       </div>
-      {!touch && onSimpleChange && (
+      {!touch && !docked && onSimpleChange && (
         <button
           type="button"
           role="switch"

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getRelay, relayStore, type ChatLine } from '@/lib/relayClient';
 import { CHAT_MAX_LENGTH, type ChatChannel } from '@/shared/types';
+import { hasSquadmates } from './game/hudText';
 
 /** Lines shown at once, and how long a new line stays before it fades (while the input is closed). */
 const VISIBLE_LINES = 5;
@@ -16,8 +17,8 @@ function channelLabel(c: ChatChannel | undefined): string {
 
 /**
  * In-match comms (online only): the last few chat lines and map pings, fading out, and a one-line
- * input. Enter (on the battlefield) opens it; Enter sends to this nation's seats, Shift+Enter to
- * everyone, Esc closes. Reads the relay snapshot only (never sim state).
+ * input. Enter (on the battlefield) opens it; with squadmates Enter sends to this nation's seats and
+ * Shift+Enter to everyone; alone in a nation Enter (either way) sends to everyone. Esc closes. Reads the relay snapshot only (never sim state).
  */
 export default function CommsStrip({ open, onClose }: { open: boolean; onClose: () => void }) {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
@@ -27,6 +28,7 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
   // corrected by the measured offset), so a skewed local clock neither hides nor pins them.
   const [now, setNow] = useState(() => Date.now());
 
+  const squad = hasSquadmates(snap.match, snap.playerId);
   const lines = snap.chat.slice(-VISIBLE_LINES);
   const fresh = (l: ChatLine) => now - l.receivedAt < LINE_VISIBLE_MS;
   const shown = open ? lines : lines.filter(fresh);
@@ -72,8 +74,12 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
           type="text"
           value={text}
           maxLength={CHAT_MAX_LENGTH}
-          aria-label="Chat message. Enter sends to your nation, Shift+Enter to everyone, Esc closes"
-          placeholder="Enter: nation · Shift+Enter: all · Esc: close"
+          aria-label={
+            squad
+              ? 'Chat message. Enter sends to your nation, Shift+Enter to everyone, Esc closes'
+              : 'Chat message. Enter sends to everyone, Esc closes'
+          }
+          placeholder={squad ? 'Enter: nation · Shift+Enter: all · Esc: close' : 'Enter: all · Esc: close'}
           onChange={(e) => setText(e.target.value)}
           onBlur={close}
           onKeyDown={(e) => {
@@ -82,7 +88,7 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
               close();
             } else if (e.key === 'Enter') {
               e.preventDefault();
-              if (text.trim()) getRelay().sendChat(text, e.shiftKey ? 'all' : 'nation');
+              if (text.trim()) getRelay().sendChat(text, squad && !e.shiftKey ? 'nation' : 'all');
               close();
             }
           }}

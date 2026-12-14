@@ -223,6 +223,10 @@ export interface DiplomacyEvent {
   tone: 'ok' | 'info' | 'warning' | 'error';
   /** The other nation concerned (proposer for proposal_in, target for proposal_group, ...). */
   nationId?: PlayerId;
+  /** Proposals: seconds until the offer lapses (its toast stays up that long, or until answered). */
+  expiresInS?: number;
+  /** Toast keys this event settles (a proposal answered by forming the alliance). */
+  clears?: string[];
 }
 
 function titlesOf(mask: RoleMask): string {
@@ -266,6 +270,8 @@ export function diplomacyEvents(
   // --- Alliances formed (one toast for every nation that joined us, or that we joined) ---
   const joined: number[] = [];
   for (let x = 0; x < n; x++) if (x !== L && !allied(prev, x, L) && allied(next, x, L)) joined.push(x);
+  /** Proposal toasts settled by an alliance forming this tick (their Accept / Decline is stale). */
+  const settled: string[] = [];
   if (joined.length) {
     out.push({
       kind: 'formed',
@@ -295,8 +301,8 @@ export function diplomacyEvents(
       const otherId = next.nations[other].id;
       const secs = secondsOf(next.expiry[k] - next.tick);
       if (is) {
-        if (i === L) out.push({ kind: 'proposal_out', key: `dip-p-${otherId}`, title: `Proposal sent to ${name(j)}`, body: `It lapses in ${secs}s unless answered.`, tone: 'info', nationId: otherId });
-        else if (j === L) out.push({ kind: 'proposal_in', key: `dip-p-${otherId}`, title: `${name(i)} proposes an alliance`, body: `Answer within ${secs}s.`, tone: 'info', nationId: otherId });
+        if (i === L) out.push({ kind: 'proposal_out', key: `dip-p-${otherId}`, title: `Proposal sent to ${name(j)}`, body: `It lapses in ${secs}s unless answered.`, tone: 'info', nationId: otherId, expiresInS: secs });
+        else if (j === L) out.push({ kind: 'proposal_in', key: `dip-p-${otherId}`, title: `${name(i)} proposes an alliance`, body: `Answer within ${secs}s.`, tone: 'info', nationId: otherId, expiresInS: secs });
         else
           out.push({
             kind: 'proposal_group',
@@ -305,11 +311,16 @@ export function diplomacyEvents(
             body: 'Any member may veto: nobody is pulled into an alliance against its will.',
             tone: 'info',
             nationId: otherId,
+            expiresInS: secs,
           });
         continue;
       }
+      // Gone by forming the alliance: the "Alliance formed" toast settles the proposal's toast.
+      if (allied(next, i, j)) {
+        settled.push(`dip-p-${otherId}`);
+        continue;
+      }
       // Gone without forming an alliance: find the cause in this tick's commands.
-      if (allied(next, i, j)) continue;
       let ev: DiplomacyEvent | null = null;
       for (const c of commands) {
         const by = nationOfSeat(c.playerId);
@@ -354,6 +365,11 @@ export function diplomacyEvents(
       }
       out.push(ev);
     }
+  }
+
+  if (settled.length) {
+    const formed = out.find((e) => e.kind === 'formed');
+    if (formed) formed.clears = settled;
   }
 
   // --- Leave notices and departures ---

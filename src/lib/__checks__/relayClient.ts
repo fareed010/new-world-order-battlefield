@@ -297,6 +297,37 @@ async function main() {
     assert(b.getSnapshot().regroupOffer === null, 'own regroup answer is not shown as an offer toast');
   });
 
+  await test('lockstep traffic sent while a regroup is in flight earns no WRONG_PHASE toast (playtest 3)', async () => {
+    const { a, b } = await startMatch();
+    const winnerId = a.getSnapshot().match!.players[0].id;
+    const finish = (c: RelayClient) => c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId }] } as unknown as ClientMessage);
+    finish(a);
+    finish(b);
+    await settle();
+    const moved = a.regroup(500).catch((f: RegroupFailure) => f);
+    // regroup() sends REGROUP after its connection check (a microtask later): wait until it is out.
+    for (let i = 0; i < 10 && !socketOf(a).sent.some((m) => m.type === 'REGROUP'); i++) await Promise.resolve();
+    assert(socketOf(a).sent.some((m) => m.type === 'REGROUP'), 'REGROUP sent');
+    // The old play page still steps a frame before LOBBY_STATE arrives: these must not reach the new room.
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 50, commands: [] });
+    a.send({ type: 'TICK_ACK', tick: 50, checksum: 0, parts: [] } as unknown as ClientMessage);
+    const result = await moved;
+    assert(!('code' in result) && result.kind === 'moved', `regroup moves the sender (got ${JSON.stringify(result)})`);
+    await settle();
+    const snap = a.getSnapshot();
+    assert(snap.lobby?.phase === 'waiting' && !snap.match, 'a is in the new briefing');
+    assert(snap.lastError === null, `no error in the new briefing (got ${snap.lastError?.code} ${snap.lastError?.message})`);
+  });
+
+  await test('a refused regroup keeps lockstep traffic flowing', async () => {
+    const { a } = await startMatch();
+    await a.regroup(500).catch(() => {});
+    const sock = socketOf(a);
+    const before = sock.sent.length;
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 3, commands: [] });
+    assert(sock.sent.length === before + 1 && sock.sent.at(-1)?.type === 'SUBMIT_COMMANDS', 'submission sent after the refusal');
+  });
+
   await test('in-game map pings reach the snapshot (pings + a system chat line), capped and fading', async () => {
     const { a, b } = await startMatch();
     a.sendMapPing(5, 6, 'all');

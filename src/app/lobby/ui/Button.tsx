@@ -23,6 +23,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   disabled?: boolean;
   /** Unavailable but still focusable (reason via aria-describedby). */
   unavailable?: boolean;
+  /** Called instead of onClick when an unavailable button is clicked (to say why). */
+  onUnavailable?: () => void;
 }
 
 /**
@@ -30,7 +32,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
  * read; clicks are swallowed. Native `disabled` is used only while pending (`busy`).
  */
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', size = 'md', busy, busyText, disabled, unavailable, className = '', children, onClick, type = 'button', ...rest },
+  { variant = 'secondary', size = 'md', busy, busyText, disabled, unavailable, onUnavailable, className = '', children, onClick, type = 'button', ...rest },
   ref,
 ) {
   const sizing =
@@ -46,6 +48,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
       onClick={(e) => {
         if (unavailable) {
           e.preventDefault();
+          onUnavailable?.();
           return;
         }
         onClick?.(e);

@@ -22,6 +22,7 @@ import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, VACANT_ROLE_I
 import { diplomacyEvents, nationRows, takeDiplomacySnapshot, type DiplomacyEvent, type DiplomacySnapshot } from '../diplomacy';
 import { claimableRoles, spendEntries, teammateRows, type SpendEntry } from '../staff';
 import { gateCommand } from '../roleGate';
+import { diplomacyToastMs } from '../../useDiplomacyToasts';
 import { SUBTILES_PER_TILE } from '@/config/units';
 
 let failures = 0;
@@ -121,6 +122,10 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   let eb = drain(vb);
   check(has(eh, 'proposal_out', 'Proposal sent to Bravo AI'), `H sees proposal sent: ${show(eh)}`);
   check(has(eb, 'proposal_in', 'Commander proposes an alliance'), `B sees incoming proposal: ${show(eb)}`);
+  // The answerable toast lasts as long as the offer, not the 8 s default (playtest 3).
+  const inc = eb.find((e) => e.kind === 'proposal_in');
+  check(inc?.expiresInS === PROPOSAL_TTL / 20, `incoming proposal carries its lifetime: ${inc?.expiresInS}`);
+  check(diplomacyToastMs(inc?.expiresInS ?? 0) === (PROPOSAL_TTL / 20) * 1000, 'proposal toast stays up for the whole offer');
   check(row(H, B).proposalOutS === PROPOSAL_TTL / 20, `H row: pending ${row(H, B).proposalOutS}s`);
   check(row(B, H).proposalInS === PROPOSAL_TTL / 20 && row(B, H).respondTo === H, 'B row: incoming from H');
   check(row(H, B).reason === 'Proposal pending', `H row reason pending: ${row(H, B).reason}`);
@@ -147,6 +152,7 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   eh = drain(vh);
   const ec = drain(vc);
   check(has(eh, 'formed', 'Alliance formed with Charlie AI'), `H sees alliance formed: ${show(eh)}`);
+  check(ec.find((e) => e.kind === 'formed')?.clears?.includes(`dip-p-${H}`) === true, `C's "formed" clears the proposal toast: ${show(ec)}`);
   check(has(ec, 'formed', 'Alliance formed with Commander'), `C sees alliance formed: ${show(ec)}`);
   check(row(H, C).relation === 'ally', 'C is an ally');
   check(row(H, B).reason === `Alliance cap: ${sim.state.maxAllianceSize} nations`, `cap reason: ${row(H, B).reason}`);

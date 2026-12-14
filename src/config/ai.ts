@@ -37,7 +37,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     thinkIntervalTicks: 40,
     firstWave: 4,
     waveGrowth: 2,
-    maxWave: 12,
+    // A newcomer's first match: waves stay small enough to hold with a starter army.
+    maxWave: 8,
     firstAttackTick: MINUTE * 6,
     waveIntervalTicks: MINUTE * 2,
     capArmyAtWave: true,

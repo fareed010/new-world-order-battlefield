@@ -11,7 +11,7 @@ import { getRelay, relayStore } from '@/lib/relayClient';
  * number changes every couple of seconds, so it is visible text only (aria-hidden), with a non-live
  * sr-only copy and a tooltip ("Relay latency 42 ms") to read it on demand.
  */
-export default function UplinkPill({ dotOnly = false }: { dotOnly?: boolean }) {
+export default function UplinkPill({ dotOnly = false, labelFrom }: { dotOnly?: boolean; labelFrom?: 'xl' }) {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   useEffect(() => {
     const r = getRelay();
@@ -24,15 +24,15 @@ export default function UplinkPill({ dotOnly = false }: { dotOnly?: boolean }) {
       : snap.status === 'closed'
         ? { dot: 'bg-[var(--err)]', word: 'Offline', state: 'Offline', tone: 'text-[var(--err)]' }
         : { dot: 'bg-[var(--warn)] bf-pulse', word: 'Linking', state: 'Linking', tone: 'text-[var(--warn)]' };
-  const latency = ping !== null ? `Relay latency ${ping} ms` : undefined;
+  const latency = ping !== null ? `Relay latency ${ping} ms` : snap.status === 'closed' ? 'Relay offline' : undefined;
   return (
     <span
       title={latency}
-      className={`relative flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] ${s.tone}`}
+      className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] ${s.tone}`}
     >
-      <span aria-hidden className={`h-2 w-2 ${s.dot}`} />
+      <span aria-hidden className={`h-2 w-2 shrink-0 ${s.dot}`} />
       {!dotOnly && (
-        <span aria-hidden className="tabular-nums">
+        <span aria-hidden className={`tabular-nums ${labelFrom === 'xl' ? 'hidden xl:inline' : ''}`}>
           {s.word}
           {ping !== null ? ` ${ping} ms` : ''}
         </span>

@@ -16,10 +16,16 @@ export default function AudioSettingsButton({
   placement = 'below-end',
   variant = 'default',
   className = '',
+  labelClassName,
+  mutedLabelClassName,
 }: {
   placement?: 'below-end' | 'above-start' | 'above-end';
   variant?: 'default' | 'hud';
   className?: string;
+  /** Overrides when the default variant's text label shows (e.g. the crowded desktop nav). */
+  labelClassName?: string;
+  /** Overrides when "Sound off" shows while muted (e.g. always on the phone hub header). */
+  mutedLabelClassName?: string;
 }) {
   const s = useAudioSettings();
   const [open, setOpen] = useState(false);
@@ -92,13 +98,13 @@ export default function AudioSettingsButton({
           getAudio().unlock();
           setOpen((o) => !o);
         }}
-        className={`inline-flex items-center justify-center transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger}`}
+        className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger}`}
       >
         <SpeakerIcon muted={allMuted} className={variant === 'hud' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
         {variant === 'hud' ? (
           <span>{allMuted ? 'Sound off' : 'Sound'}</span>
         ) : (
-          <span className={allMuted ? 'hidden sm:inline' : 'hidden md:inline'}>{allMuted ? 'Sound off' : 'Sound'}</span>
+          <span className={(allMuted ? mutedLabelClassName : undefined) ?? labelClassName ?? (allMuted ? 'hidden sm:inline' : 'hidden md:inline')}>{allMuted ? 'Sound off' : 'Sound'}</span>
         )}
       </button>
       {open && (
@@ -110,7 +116,7 @@ export default function AudioSettingsButton({
           className={`bf-ticks absolute z-50 w-72 rounded-sm border border-[#1f2a36] bg-[#0d131a] shadow-md shadow-black/40 ${pos}`}
         >
           <AudioMixer idPrefix={panelId} />
-          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#64748b]">Sound starts off. Unmute Master or press M. Saved on this device.</p>
+          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">Sound starts off. Unmute Master or press M. Saved on this device.</p>
         </div>
       )}
     </div>

@@ -122,7 +122,20 @@ async function seat(lobby: LobbyState, autoReady: boolean): Promise<boolean> {
   return false;
 }
 
-function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
+/**
+ * Join-by-code refusals that are about the code itself: the form shows these inline under the code box
+ * (playtest 3: a toast said "No briefing with that code" while the hint still said "Ready: Join briefing").
+ * Anything else (rate limit, update, timeout) stays a toast.
+ */
+export function joinCodeErrorCopy(code: ErrorCode | 'TIMEOUT' | 'OFFLINE', roomCode: string): string | null {
+  if (code === 'ROOM_NOT_FOUND') return `No briefing with code ${roomCode}. Check the code: the briefing may also have closed.`;
+  if (code === 'ROOM_FULL' || code === 'LISTING_GONE') return `Briefing ${roomCode} is full or just closed.`;
+  if (code === 'WRONG_PHASE') return `Briefing ${roomCode} already deployed: its match has started.`;
+  if (code === 'KICKED') return `The host removed you from briefing ${roomCode}. You cannot rejoin it.`;
+  return null;
+}
+
+export function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
   const relay = getRelay();
   if (code === 'RATE_LIMITED') {
     set({ coolUntil: Date.now() + 2000 });

@@ -92,6 +92,23 @@ export function clampCamera(cam: Camera, width: number, height: number): void {
 }
 
 /**
+ * Camera y for looking at a base at world y `baseY`: centred on it, but a base in the map's north or
+ * south corner is moved off-centre (staying at least `keepPx` screen px inside the view) so the view
+ * shows at most ~20% empty void beyond the map's tip instead of nearly half the screen.
+ */
+export function homeCameraY(baseY: number, cam: Camera, width: number, height: number, keepPx = 120): number {
+  const half = cam.viewH / 2 / cam.zoom;
+  const reach = Math.max(0, half - keepPx / cam.zoom);
+  const slack = 0.4 * half;
+  const top = 0;
+  const bottom = (width + height) * HH;
+  let y = baseY;
+  if (y - half < top - slack) y = Math.min(top - slack + half, baseY + reach);
+  else if (y + half > bottom + slack) y = Math.max(bottom + slack - half, baseY - reach);
+  return y;
+}
+
+/**
  * Canvas transform mapping grid space to device pixels, so ctx.fillRect(x, y, 1, 1)
  * draws tile (x, y)'s diamond. dpr = devicePixelRatio.
  */

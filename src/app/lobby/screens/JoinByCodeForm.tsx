@@ -15,11 +15,20 @@ const fromPaste = (v: string) => {
 export default function JoinByCodeForm({
   initialCode,
   disabled,
+  unavailableReason,
   busy,
   autoFocus,
   labelledBy,
   onJoin,
+  onUnavailable,
+  error,
 }: {
+  /** The relay refused this code (e.g. no such briefing): shown inline while the box still holds that code. */
+  error?: { code: string; message: string } | null;
+  /** Why joining is unavailable while `disabled` (e.g. the uplink is offline): shown in the hint. */
+  unavailableReason?: string;
+  /** A join was tried while `disabled` (click or Enter): e.g. toast the reason. */
+  onUnavailable?: () => void;
   /** Id of an outer heading; when given, the form's own "Join with code" heading is omitted. */
   labelledBy?: string;
   initialCode: string;
@@ -33,6 +42,7 @@ export default function JoinByCodeForm({
   const [tried, setTried] = useState(false);
   const valid = /^[A-Z0-9]{5}$/.test(code);
   const showError = tried && !valid;
+  const refused = !showError && error && error.code === code ? error.message : null;
   return (
     <form
       // The browser's own pattern check would block the submit silently: our inline hint explains it.
@@ -42,7 +52,8 @@ export default function JoinByCodeForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (!valid) return setTried(true);
-        if (!disabled && !busy) onJoin(code);
+        if (disabled) return onUnavailable?.();
+        if (!busy) onJoin(code);
       }}
     >
       {!labelledBy && (
@@ -66,7 +77,7 @@ export default function JoinByCodeForm({
             setCode(fromPaste(e.clipboardData.getData('text')));
             setTried(false);
           }}
-          aria-invalid={showError || undefined}
+          aria-invalid={showError || !!refused || undefined}
           aria-describedby="join-hint"
           inputMode="text"
           autoCapitalize="characters"
@@ -85,6 +96,7 @@ export default function JoinByCodeForm({
           className="flex-1"
           // A short code still submits (Enter or click) so the inline error below can explain it.
           unavailable={disabled}
+          onUnavailable={() => (valid ? onUnavailable?.() : setTried(true))}
           busy={busy}
           busyText={`Joining ${code}…`}
           autoFocus={autoFocus}
@@ -94,12 +106,20 @@ export default function JoinByCodeForm({
         </Button>
       </div>
       {/* Always one line tall, so the panel never jumps when the code completes. */}
-      <p id="join-hint" role={showError ? 'alert' : undefined} className={`min-h-4 text-xs ${showError ? 'text-[#f87171]' : 'text-[var(--text-muted)]'}`}>
+      <p
+        id="join-hint"
+        role={showError || refused ? 'alert' : undefined}
+        className={`min-h-4 text-xs ${showError || refused ? 'text-[#f87171]' : disabled && unavailableReason ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}
+      >
         {showError
           ? `Codes are 5 characters: ${5 - code.length} more to go.`
-          : valid
-            ? `Ready: Join briefing ${code}.`
-            : 'Enter the 5-character room code.'}
+          : refused
+            ? refused
+            : disabled && unavailableReason
+            ? unavailableReason
+            : valid
+              ? `Ready: Join briefing ${code}.`
+              : 'Enter the 5-character room code.'}
       </p>
       <AnchoredError anchor="entry-join" />
     </form>

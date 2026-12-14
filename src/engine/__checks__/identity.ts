@@ -104,9 +104,45 @@ function checkSkirmishStamping(): void {
   if (!after || (after.x === x0 && after.y === y0)) fail('identity: the seat-stamped MOVE did not move the nation unit');
 }
 
+/**
+ * Playtest 3: a skirmish (SkirmishHost, input delay 1) keeps 20 ticks/s on a slow frame rate. The
+ * host answers each submission synchronously, so one update() over 4 frames' worth of time must take
+ * several steps, not one (an 8 fps skirmish used to run at 8 ticks/s and show "Waiting for server").
+ */
+function checkSkirmishSlowFrames(): void {
+  const config: MatchConfig = {
+    matchId: 'PACING',
+    matchSeed: 99,
+    tickRateHz: 20,
+    inputDelayTicks: 1,
+    mapId: 'random',
+    players: [
+      { id: 'human', name: 'Human', slot: 0, countryId: 'usa' },
+      { id: 'cpu', name: 'CPU', slot: 1, countryId: 'germany' },
+    ],
+  };
+  const sim = new Simulation(config);
+  const host = new SkirmishHost(sim, 'human', [{ playerId: 'cpu', difficulty: 'easy' }]);
+  const loop = new LockstepLoop(sim, host, 'human');
+  let now = 1000;
+  loop.update(now);
+  // 8 fps for 2 simulated seconds: 125 ms frames should give 2.5 steps each, 40 in total.
+  for (let f = 0; f < 16; f++) {
+    now += 125;
+    loop.update(now);
+    if (loop.stalled) fail(`pacing: skirmish loop stalled at frame ${f} (tick ${sim.tick})`);
+  }
+  if (sim.tick < 38) fail(`pacing: 2 s at 8 fps reached tick ${sim.tick}, expected about 40`);
+  // A burst of frame time never steps more than MAX_STEPS_PER_UPDATE (10) at once.
+  const ticks = sim.tick;
+  loop.update(now + 250);
+  if (sim.tick - ticks > 10) fail(`pacing: one update stepped ${sim.tick - ticks} ticks (cap 10)`);
+}
+
 export function checkIdentity(): void {
   checkNoLegacyIdentity();
   checkNationOfSeat();
   checkSkirmishStamping();
+  checkSkirmishSlowFrames();
   console.log('identity: localSeatId/localNationId split, seat stamping in skirmish');
 }

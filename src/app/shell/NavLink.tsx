@@ -9,12 +9,12 @@ export default function NavLink({ item, active }: { item: NavItem; active: boole
     <Link
       href={item.href}
       aria-current={active ? 'page' : undefined}
-      className={`relative flex h-14 items-center px-3 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] transition-colors duration-150 ${
+      className={`relative flex h-14 items-center whitespace-nowrap px-2 font-mono lg:px-3 text-[12px] font-semibold uppercase tracking-[0.14em] transition-colors duration-150 ${
         active ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)] hover:text-[var(--text-strong)]'
       }`}
     >
       {item.label}
-      {active && <span aria-hidden className="absolute inset-x-3 bottom-0 h-0.5 bg-[var(--accent)]" />}
+      {active && <span aria-hidden className="absolute inset-x-2 bottom-0 h-0.5 bg-[var(--accent)] lg:inset-x-3" />}
     </Link>
   );
 }

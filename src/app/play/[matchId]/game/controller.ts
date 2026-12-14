@@ -70,7 +70,7 @@ import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
-import { clampCamera, gridToScreen, gridToWorld, screenToTile, type Camera } from './iso';
+import { clampCamera, gridToScreen, gridToWorld, homeCameraY, screenToTile, type Camera } from './iso';
 import {
   POWER_DUTY,
   RALLY_DUTY,
@@ -90,6 +90,7 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
+import { byBuildOrder } from './hudText';
 import {
   COMPLETE_FX_MS,
   HIT_FLASH_MS,
@@ -226,10 +227,19 @@ export interface HudSnapshot {
    * waiting on any seat in its grace.
    */
   waitingGraceS: number | null;
+  /**
+   * Seconds until the relay's stall timeout drops a waited-on seat that is connected but silent (a
+   * frozen tab; WAITING.stallMsLeft), or null when no such seat is waited on.
+   */
+  waitingStallS: number | null;
+  /** Seconds this client has been held on the current tick (shown with the waiting banner), or null. */
+  waitingElapsedS: number | null;
   desyncTick: number | null;
   connection: RelayStatus;
   /** Last relay error message (e.g. a failed REJOIN), for the connection-lost overlay. */
   connectionError: string | null;
+  /** Its code (e.g. REJOIN_FAILED), so the overlay can say it in plain words (connectionLostCopy). */
+  connectionErrorCode: string | null;
   /**
    * After a page reload the sim is rebuilt from tick 0 and fast-forwards through the relay's history:
    * progress (0..100) and how much match time is still to replay; null when playing live.
@@ -265,7 +275,8 @@ export interface HudSnapshot {
   /** Mid-match defeat card copy ("Your alliance fights on" when allies remain); null unless defeated and running. */
   defeatCopy: ResultsCopy | null;
   /** Visual alerts (newest first, at most HUD_ALERTS, each shown ALERT_VISIBLE_MS): the on-screen twin of the voice cues. */
-  alerts: { id: number; text: string; tone: AlertTone }[];
+  /** `placed`: the alert has a spot on the map (jumpToAlert centres on it). */
+  alerts: { id: number; text: string; tone: AlertTone; placed: boolean }[];
   /** Attack-move armed (G): the next left-click orders an attack-move. */
   attackMoveArmed: boolean;
   /** Skirmish paused (P / Pause, or the sidebar button): the simulation does not step. */
@@ -373,6 +384,8 @@ const DRAG_THRESHOLD = 5;
 const TOUCH_TAP_SLOP = 10;
 const TOUCH_LONG_PRESS_MS = 450;
 const STALL_SHOW_MS = 600;
+/** Hint shown when an order or a placement is tried while the skirmish is paused. */
+const PAUSED_REFUSAL = 'Paused: press P to resume, then give orders';
 /** Per animation frame, at most this long replaying history after a page-reload rejoin. */
 const CATCH_UP_BUDGET_MS = 28;
 /** Ticks per stepAvailable() slice while replaying (the budget is checked between slices). */
@@ -836,6 +849,8 @@ export class GameController {
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(parent);
     this.resize();
+    // The constructor framed the base for a default 800x600 view: reframe it for the real screen.
+    if (this.sim.tick <= 0) this.centerOnHome();
 
     const frame = (now: number) => {
       this.rafId = requestAnimationFrame(frame);
@@ -1056,6 +1071,14 @@ export class GameController {
     return me.techTree.supportPowers.find((sp) => sp.id === powerId) ?? null;
   }
 
+  /** Display name of one of the local nation's powers (support power or superweapon). */
+  private powerName(powerId: string): string | null {
+    const tree = this.sim.findPlayer(this.localNationId)?.techTree;
+    if (!tree) return null;
+    if (tree.superweapon.id === powerId) return tree.superweapon.name;
+    return tree.supportPowers.find((sp) => sp.id === powerId)?.name ?? null;
+  }
+
   private powerGhost(): PowerGhost | null {
     if (!this.mouse.inside) return null;
     return this.powerGhostAt(this.mouse.x, this.mouse.y);
@@ -1068,13 +1091,17 @@ export class GameController {
     if (!def) return null;
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return null;
-    let valid = true;
-    if (def.kind === 'spawn') {
-      const st = this.sim.state;
-      const i = t.y * st.width + t.x;
-      valid = this.sim.getVisibility(this.localNationId)[i] === 2 && isTerrainPassable(st.tiles[i]) && st.structureGrid[i] === 0;
-    }
-    return { x: t.x, y: t.y, radiusTiles: def.radiusTiles, kind: def.kind, valid };
+    return { x: t.x, y: t.y, radiusTiles: def.radiusTiles, kind: def.kind, valid: this.powerRefusal(def.kind, t.x, t.y) === null };
+  }
+
+  /** Why a power of `kind` cannot land on tile (x, y), or null when it can (drops need visible open ground). */
+  private powerRefusal(kind: string, x: number, y: number): string | null {
+    if (kind !== 'spawn') return null;
+    const st = this.sim.state;
+    const i = y * st.width + x;
+    if (this.sim.getVisibility(this.localNationId)[i] !== 2) return 'Drop zone must be in view: pick a spot you can see';
+    if (!isTerrainPassable(st.tiles[i]) || st.structureGrid[i] !== 0) return 'Drop zone must be open ground';
+    return null;
   }
 
   private firePowerAt(sx: number, sy: number): void {
@@ -1083,7 +1110,9 @@ export class GameController {
     // Validate the point actually clicked / tapped (on touch the mouse position is not the tap).
     const g = this.powerGhostAt(sx, sy);
     if (!g || !g.valid) {
-      this.audio.invalidAction(); // keep aiming
+      // Keep aiming, and say why on screen (the refusal blip alone is silent while sound is muted).
+      this.refuse(g ? (this.powerRefusal(g.kind, g.x, g.y) ?? 'Cannot target there') : 'Pick a spot on the map');
+      this.uiListener?.();
       return;
     }
     const t = screenToTile(this.cam, sx, sy);
@@ -1091,6 +1120,8 @@ export class GameController {
     this.powerTarget = null;
     if (!this.issue({ type: 'USE_POWER', powerId: id, target: { x: t.x, y: t.y } })) return;
     this.audio.powerFired();
+    const name = this.powerName(id);
+    if (name) this.notice(`${name} launched`);
     this.markers.push({ tx: t.x, ty: t.y, color: '#f472b6', bornMs: performance.now() });
   }
 
@@ -1222,16 +1253,24 @@ export class GameController {
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
   }
 
-  /** Centre on the construction yard if any, else the spawn. */
+  /** Centre on the construction yard if any, else the spawn (off-centre in a map corner, see homeCameraY). */
   centerOnHome(): void {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return this.centerOnTile(this.sim.state.width / 2, this.sim.state.height / 2);
     for (const e of this.sim.state.entities) {
       if (e.ownerId === me.id && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction') {
-        return this.centerOnTile(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
+        return this.centerOnBase(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
       }
     }
-    this.centerOnTile(me.spawn.x + 0.5, me.spawn.y + 0.5);
+    this.centerOnBase(me.spawn.x + 0.5, me.spawn.y + 0.5);
+  }
+
+  private centerOnBase(tx: number, ty: number): void {
+    const { width, height } = this.sim.state;
+    const w = gridToWorld(tx, ty);
+    this.cam.x = w.x;
+    this.cam.y = homeCameraY(w.y, this.cam, width, height);
+    clampCamera(this.cam, width, height);
   }
 
   // -------------------------------------------------------------------------
@@ -1541,8 +1580,16 @@ export class GameController {
     const target = this.pick(sx, sy);
     if (target && target.ownerId === this.localNationId && this.doubleClickSelect(sx, sy)) return;
     if (target && target.ownerId === this.localNationId) this.clickSelect(sx, sy, false);
-    else if (this.selectedOwnUnits().length > 0) this.commandAt(sx, sy, false);
+    else if (this.selectedOwnUnits().length > 0) this.commandAt(sx, sy, false, this.touchAttackMove());
     else this.clickSelect(sx, sy, false);
+  }
+
+  /**
+   * Touch has no G key: a ground tap sends an armed selection as an attack-move (units fight what they
+   * meet on the way). A plain move into an enemy base let an army be shot apart without firing back.
+   */
+  private touchAttackMove(): boolean {
+    return this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
   }
 
   private onKeyDown(ev: KeyboardEvent): void {
@@ -1610,6 +1657,11 @@ export class GameController {
     }
   }
 
+  /** True while a skirmish is paused (orders are refused until it resumes). */
+  private get pausedNow(): boolean {
+    return this.paused && this.canPause;
+  }
+
   /** Whether this match can be paused: a single-player skirmish that is still running. */
   get canPause(): boolean {
     return this.offline && this.finishTick === null && !this.disposed;
@@ -1642,6 +1694,13 @@ export class GameController {
 
   /** Most recent alert with a location, or null. */
   /** Latest danger alert with a place (Space jumps there); `kinds` narrows it further. */
+  /** Centre the camera on an alert's spot (touch: tapping an alert, the twin of Space). */
+  jumpToAlert(id: number): void {
+    const a = this.audio.alerts.find((x) => x.id === id);
+    if (!a || a.tileX === null || a.tileY === null) return;
+    this.centerOnTile(a.tileX + 0.5, a.tileY + 0.5);
+  }
+
   private latestPlacedAlert(kinds?: ReadonlySet<string>): MatchAlert | null {
     let best: MatchAlert | null = null;
     for (const a of this.audio.alerts) {
@@ -1877,6 +1936,11 @@ export class GameController {
     if (this.sim.state.phase !== 'running') return false;
     // Replaying history: the submissions it would ride on are not sent (the relay already has them).
     if (this.catchingUp) return false;
+    // Paused skirmish: refuse with a reason instead of silently queueing an order that fires on resume.
+    if (this.pausedNow) {
+      this.refuse(PAUSED_REFUSAL);
+      return false;
+    }
     const refusal = gateCommand(this.sim, this.localSeatId, this.localNationId, cmd);
     if (refusal) {
       this.refuse(refusal);
@@ -2023,6 +2087,7 @@ export class GameController {
     const def = me?.techTree.structures[typeId];
     if (!me || !def || !def.buildable) return;
     if (!mayPlaceStructure(this.roles, def)) return this.refuse(this.heldByText(structureDuty(def)));
+    if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
     if (this.mode !== 'normal') this.exitCursorMode();
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h };
     this.ghostCache = null;
@@ -2331,7 +2396,8 @@ export class GameController {
     }
     if (!hunted.size) return out;
     for (const e of st.entities) {
-      if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null) continue;
+      // Only the units that keep the nation alive (armed units, MCVs: Simulation.isKeyEntity).
+      if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null || !this.sim.isKeyEntity(e)) continue;
       const n = hunted.get(e.ownerId);
       if (n === undefined) continue;
       hunted.set(e.ownerId, n + 1);
@@ -2473,7 +2539,7 @@ export class GameController {
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
       .sort((a, b) => b.atMs - a.atMs)
-      .map((a) => ({ id: a.id, text: a.text, tone: a.tone }));
+      .map((a) => ({ id: a.id, text: a.text, tone: a.tone, placed: a.tileX !== null && a.tileY !== null }));
   }
 
   buildHudSnapshot(): HudSnapshot {
@@ -2510,6 +2576,14 @@ export class GameController {
       waitingFor.length > 0 && awayLeftMs.length > 0 && this.waitingSeen
         ? Math.max(0, Math.ceil((Math.min(...awayLeftMs) - (performance.now() - this.waitingSeen.atMs)) / 1000))
         : null;
+    // The stall timer applies to waited-on seats that are connected (not in their grace) but silent.
+    const awayIds = new Set((waitingMsg?.away ?? []).map((a) => a.id));
+    const silentWaited = (waitingMsg?.waitingFor ?? []).some((id) => id !== this.localSeatId && !awayIds.has(id));
+    const waitingStallS =
+      waitingFor.length > 0 && silentWaited && typeof waitingMsg?.stallMsLeft === 'number' && this.waitingSeen
+        ? Math.max(0, Math.ceil((waitingMsg.stallMsLeft - (performance.now() - this.waitingSeen.atMs)) / 1000))
+        : null;
+    const waitingElapsedS = this.stallVisible && this.stalledSinceMs !== null ? Math.floor((performance.now() - this.stalledSinceMs) / 1000) : null;
     // Role gating: read live from sim.state.seats on this pass; only derived booleans/strings leave.
     const roles = this.roles;
     const gate = (permitted: boolean, mask: RoleMask) => ({ permitted, heldBy: permitted ? null : this.heldByText(mask) });
@@ -2545,7 +2619,7 @@ export class GameController {
             owned: ownedByType.get(def.id) ?? 0,
             ...gate(mayPlaceStructure(roles, def), structureDuty(def)),
           };
-        })
+        }).sort(byBuildOrder)
       : [];
 
     const queues = me ? sim.getProductionQueues(me.id) : [];
@@ -2822,9 +2896,12 @@ export class GameController {
       // their nation (each name once).
       waitingFor,
       waitingGraceS,
+      waitingStallS,
+      waitingElapsedS,
       desyncTick: relaySnap.desyncTick,
       connection: relaySnap.status,
       connectionError: relaySnap.lastError?.message ?? null,
+      connectionErrorCode: relaySnap.lastError?.code ?? null,
       catchUp: this.catchUpProgress(),
       phase: st.phase,
       winnerName,

@@ -44,7 +44,8 @@ function eq(label: string, got: unknown, want: unknown): void {
  * intentional change to the country or unit data (a new country, a stat change).
  */
 // Re-recorded in polish loop 7: weapons gained a warhead (armour-class damage table).
-const PRE_PARTNER_TREES_FINGERPRINT = '9f7591a5';
+// Re-recorded in playtest 3 (SIM_VERSION 16): superweapon chargeTicks 7200 -> 6000 (6 -> 5 minutes).
+const PRE_PARTNER_TREES_FINGERPRINT = 'c1a739e5';
 /** Countries defined after the fingerprint was recorded (their trees are checked in their own step). */
 const ADDED_AFTER_RECORDING: ReadonlySet<string> = new Set(['iran']);
 

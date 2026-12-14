@@ -171,5 +171,33 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(a.title === 'Victory' && a.body === 'Your opponents abandoned the battle.', 'abandon: victory copy says the opponent left');
 }
 
+// --- Surrender (playtest 3): a deliberate leave ends a 1v1 at once, not after ABANDON_GRACE -------------
+{
+  const sim = new Simulation({ ...config(false), matchId: 'RESULTS-SURRENDER', players: config(false).players.slice(0, 2) });
+  sim.step([]);
+  sim.step([{ type: 'SEAT_LEFT', playerId: RELAY_SEAT_ID, seat: B, surrender: true } as GameCommand]);
+  check(sim.state.phase === 'finished' && sim.state.winnerMask === 0b01, 'surrender: A wins on the same tick');
+  const a = finishedCopy(sim, A, 'Alpha');
+  check(a.title === 'Victory' && a.body === 'Your opponents abandoned the battle.', `surrender: victory copy says the opponent left (${a.body})`);
+}
+
+// --- Key entities (playtest 3): a lone unarmed unit does not keep a nation alive --------------------------
+{
+  const { sim, step } = makeSim(false);
+  const own = sim.state.entities.filter((e) => e.ownerId === B);
+  const straggler = own.find((e) => e.kind === 'unit' && e.typeId !== 'mcv')!;
+  straggler.typeId = 'harvester';
+  check(!sim.isKeyEntity(straggler), 'key entities: a harvester is not key');
+  for (const e of own) if (e !== straggler) e.hp = 0;
+  step(2);
+  check(sim.state.players[1].defeated, 'key entities: B with only a harvester is defeated');
+  check(!sim.state.entities.some((e) => e.ownerId === B && e.kind === 'unit' && e.hp > 0), 'key entities: the straggler is removed');
+  // An MCV alone still keeps a nation alive (it can rebuild).
+  const { sim: sim2, step: step2 } = makeSim(false);
+  for (const e of sim2.state.entities) if (e.ownerId === C && e.typeId !== 'mcv') e.hp = 0;
+  step2(2);
+  check(!sim2.state.players[2].defeated, 'key entities: an MCV alone keeps the nation alive');
+}
+
 console.log(`results: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

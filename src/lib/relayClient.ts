@@ -161,6 +161,8 @@ export function navigationAllowsRestore(): boolean {
 
 /** Messages that only mean something inside a running match. */
 const IN_MATCH_ONLY: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type']>(['SUBMIT_COMMANDS', 'TICK_ACK', 'MAP_PING']);
+/** Requests that move this socket into another room (see RelayClient.leavingMatch). */
+const ROOM_MOVES: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type']>(['REGROUP', 'JOIN_ROOM', 'CREATE_ROOM', 'JOIN_LISTED', 'QUICK_PLAY']);
 
 /** How the relay answered REGROUP: this socket moved to a new briefing, or a squadmate's briefing is offered. */
 export type RegroupResult = { kind: 'moved' } | { kind: 'offer'; code: string; name: string };
@@ -198,6 +200,8 @@ export class RelayClient {
   private resumeSeat: { matchId: string; seat: PlayerId } | null = null;
   /** REJOIN sent on the current socket, answer (REJOINED / ERROR) not yet received. */
   private rejoinPending = false;
+  /** This resume already asked the other tabs whether one of them plays the seat (SEAT_IN_USE). */
+  private askedOtherTabs = false;
   /** leaveMatch() during a resume: finish the REJOIN, then LEAVE_ROOM so the relay frees the seat now. */
   private leaveAfterRejoin = false;
   /** The local simulation reported the end of the match (markFinished). */
@@ -206,6 +210,14 @@ export class RelayClient {
   private freshPlayerId: PlayerId | null = null;
   /** A regroup() is waiting for its answer (its REGROUP_OFFER is not shown as a squadmate's offer). */
   private regroupPending = false;
+  /** Rooms this client opened with Regroup (see isSquadBriefing). */
+  private readonly squadBriefings = new Set<string>();
+  /**
+   * A room-moving request (Regroup / join / create / quick play) went out while a match was still set:
+   * the relay moves the socket at once, before its LOBBY_STATE clears `match` here, so lockstep traffic
+   * the old play page still sends in between would land in the new briefing (WRONG_PHASE toast).
+   */
+  private leavingMatch = false;
   /**
    * The finished match's seat and its last REJOIN token, kept when the socket dropped after the end
    * (the plain reconnect's WELCOME token replaces reconnectToken): REGROUP sends it so the relay can
@@ -253,6 +265,7 @@ export class RelayClient {
   getServerSnapshot = (): RelaySnapshot => EMPTY;
 
   private update(patch: Partial<RelaySnapshot>) {
+    if ('match' in patch) this.leavingMatch = false;
     this.snapshot = { ...this.snapshot, ...patch };
     for (const l of this.listeners) l();
   }
@@ -365,7 +378,31 @@ export class RelayClient {
     }
   }
 
+  /**
+   * SEAT_IN_USE for good: the seat is in use elsewhere. This tab stops trying (its copy of the seat is
+   * forgotten); the other connection keeps playing. Mid-match this is a lost link (as REJOIN_FAILED);
+   * after a reload the idle socket stays open for the lobby.
+   */
+  private giveUpSeatInUse(msg: ErrorMsg) {
+    this.stopResume();
+    this.pendingReports = [];
+    clearRejoin();
+    if (this.snapshot.match) {
+      this.reconnectToken = null;
+      this.update({ status: 'closed', lastError: msg, restoring: null });
+      this.ws?.close();
+    } else {
+      this.update({ status: this.ws ? 'open' : 'closed', lastError: msg, restoring: null });
+    }
+  }
+
+  /** This tab is playing `matchId` right now (answers another tab's askSeatLiveElsewhere). */
+  holdsLiveSeat(matchId: string): boolean {
+    return this.snapshot.match?.matchId === matchId && !this.matchFinished && this.resumeLeft === 0 && this.snapshot.status === 'open';
+  }
+
   private stopResume() {
+    this.askedOtherTabs = false;
     this.resumeLeft = 0;
     if (this.resumeTimer) clearTimeout(this.resumeTimer);
     this.resumeTimer = null;
@@ -502,7 +539,8 @@ export class RelayClient {
     // Lockstep traffic of a match this socket already left (Regroup / Play again moved it to a waiting
     // briefing while the old play page still steps a few frames): the relay would answer WRONG_PHASE
     // in the new room ("Briefing closed" toast).
-    if (!this.snapshot.match && IN_MATCH_ONLY.has(msg.type)) return;
+    if ((!this.snapshot.match || this.leavingMatch) && IN_MATCH_ONLY.has(msg.type)) return;
+    if (this.snapshot.match && ROOM_MOVES.has(msg.type)) this.leavingMatch = true;
     if (open) this.ws!.send(JSON.stringify(msg));
   }
 
@@ -591,6 +629,7 @@ export class RelayClient {
       const off = this.onMessage((m) => {
         if (m.type === 'LOBBY_STATE' && m.lobby.phase === 'waiting') {
           done();
+          this.squadBriefings.add(m.lobby.matchId);
           resolve({ kind: 'moved' });
         } else if (m.type === 'REGROUP_OFFER') {
           done();
@@ -608,6 +647,14 @@ export class RelayClient {
       const fs = this.freshPlayerId !== null && this.snapshot.match?.matchId === this.finishedSeat?.matchId ? this.finishedSeat : null;
       this.send(fs ? { type: 'REGROUP', matchId: fs.matchId, seat: fs.seat, token: fs.token } : { type: 'REGROUP' });
     });
+  }
+
+  /**
+   * Briefings this client opened with Regroup: the squad is expected to follow, so quick play's
+   * "alone for 45 s, deploy vs AI" countdown does not run there (playtest 3).
+   */
+  isSquadBriefing(matchId: string): boolean {
+    return this.squadBriefings.has(matchId);
   }
 
   clearRegroupOffer() {
@@ -860,6 +907,8 @@ export class RelayClient {
         if (this.snapshot.desyncTick === null) this.update({ desyncTick: msg.tick });
         break;
       case 'ERROR':
+        // A refused room move (e.g. REGROUP before the result is confirmed) leaves the socket in the match.
+        this.leavingMatch = false;
         // The seat's old connection still answers the relay (a duplicated tab, or a half-open socket
         // the relay has not caught yet): not fatal. Retry on this socket; a real half-open one fails
         // the relay's heartbeat within seconds.
@@ -872,21 +921,18 @@ export class RelayClient {
               this.resumeTimer = null;
               if (this.ws === ws && this.resumeLeft > 0) this.sendRejoin();
             }, this.resumeDelayMs);
+            // A duplicated tab: ask this browser's other tabs once. If one is playing the seat right
+            // now, stop retrying at once instead of after every attempt (playtest 3).
+            const seat = this.resumeSeat;
+            if (seat && !this.askedOtherTabs) {
+              this.askedOtherTabs = true;
+              void askSeatLiveElsewhere(seat.matchId).then((elsewhere) => {
+                if (elsewhere && this.resumeSeat === seat && this.resumeLeft > 0) this.giveUpSeatInUse(msg);
+              });
+            }
             break;
           }
-          // Out of attempts: the seat is in use elsewhere. This tab stops trying (its copy of the
-          // seat is forgotten); the other connection keeps playing. Mid-match this is a lost link
-          // (as REJOIN_FAILED); after a reload the idle socket stays open for the lobby.
-          this.stopResume();
-          this.pendingReports = [];
-          clearRejoin();
-          if (this.snapshot.match) {
-            this.reconnectToken = null;
-            this.update({ status: 'closed', lastError: msg, restoring: null });
-            this.ws?.close();
-          } else {
-            this.update({ status: this.ws ? 'open' : 'closed', lastError: msg, restoring: null });
-          }
+          this.giveUpSeatInUse(msg);
           break;
         }
         // The seat is no longer held (grace over), or the REJOIN was refused for another reason
@@ -1013,8 +1059,57 @@ let instance: RelayClient | null = null;
 /** Browser-only singleton. */
 export function getRelay(): RelayClient {
   if (typeof window === 'undefined') throw new Error('getRelay() is browser-only');
-  instance ??= new RelayClient();
+  if (!instance) {
+    instance = new RelayClient();
+    answerSeatQueries(instance);
+  }
   return instance;
+}
+
+/**
+ * Duplicated tabs (playtest 3): a copied tab carries this tab's sessionStorage, seat secret included.
+ * Tabs of this browser ask each other on a BroadcastChannel whether one of them is playing a match,
+ * so the copy can say "playing in another tab" at once instead of "connection lost" or retrying.
+ */
+const SEAT_CHANNEL = 'rts.liveSeat';
+/** This page load's id: a tab never answers its own question. */
+const TAB_ID = `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
+
+function openSeatChannel(): BroadcastChannel | null {
+  try {
+    return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(SEAT_CHANNEL);
+  } catch {
+    return null;
+  }
+}
+
+function answerSeatQueries(client: RelayClient) {
+  const ch = openSeatChannel();
+  if (!ch) return;
+  ch.onmessage = (e: MessageEvent) => {
+    const d = e.data as { type?: unknown; matchId?: unknown; tab?: unknown } | null;
+    if (d?.type !== 'who' || typeof d.matchId !== 'string' || d.tab === TAB_ID) return;
+    if (client.holdsLiveSeat(d.matchId)) ch.postMessage({ type: 'here', matchId: d.matchId, to: d.tab });
+  };
+}
+
+/** Whether another tab of this browser is playing `matchId` right now (answers within timeoutMs). */
+export function askSeatLiveElsewhere(matchId: string, timeoutMs = 400): Promise<boolean> {
+  const ch = openSeatChannel();
+  if (!ch) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = (v: boolean) => {
+      clearTimeout(timer);
+      ch.close();
+      resolve(v);
+    };
+    const timer = setTimeout(() => done(false), timeoutMs);
+    ch.onmessage = (e: MessageEvent) => {
+      const d = e.data as { type?: unknown; matchId?: unknown; to?: unknown } | null;
+      if (d?.type === 'here' && d.matchId === matchId && d.to === TAB_ID) done(true);
+    };
+    ch.postMessage({ type: 'who', matchId, tab: TAB_ID });
+  });
 }
 
 
