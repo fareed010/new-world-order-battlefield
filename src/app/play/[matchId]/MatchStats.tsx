@@ -10,7 +10,7 @@ const COLUMNS: { key: keyof MatchStatsRow; label: string; title: string }[] = [
   { key: 'structuresLost', label: 'Bldgs lost', title: 'Own structures destroyed (selling does not count)' },
   { key: 'structuresKilled', label: 'Bldgs razed', title: 'Enemy structures destroyed' },
   { key: 'harvested', label: 'Harvested', title: 'Credits earned from ore' },
-  { key: 'peakTerritoryPct', label: 'Territory', title: 'Peak share of the land controlled (now in brackets)' },
+  { key: 'peakTerritoryPct', label: 'Territory peak (now)', title: 'Peak share of the land controlled (now in brackets)' },
 ];
 
 function formatCell(row: MatchStatsRow, key: keyof MatchStatsRow): string {
@@ -79,11 +79,12 @@ export default function MatchStats({
                 const commanders = shownCommanders(r);
                 return (
                   <tr key={r.id} className={`border-b border-slate-800/80 ${r.isLocal ? 'bg-teal-500/5' : ''}`}>
-                    <td className="sticky left-0 z-[1] max-w-[9.5rem] bg-[#0d131a] py-1.5 pr-3 sm:max-w-none">
+                    <td className="sticky left-0 z-[1] min-w-[8.5rem] max-w-[9.5rem] bg-[#0d131a] py-1.5 pr-3 sm:max-w-none">
                       {/* Wraps the tags under the name on phones instead of cutting the name off. */}
                       <span className="flex flex-wrap items-center gap-x-2 text-slate-100">
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
-                        <span className={`max-w-[calc(100%-1rem)] truncate ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{r.name}</span>
+                        {/* Whole names on phones: wrap instead of "FALCON-…" (playtest 4 batch 2). */}
+                        <span className={`min-w-0 max-w-[calc(100%-1rem)] break-words ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{r.name}</span>
                         {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
                         {r.isWinner && <span className="text-[9px] uppercase text-amber-300">winner</span>}
                         {r.eliminated && <span className="text-[9px] uppercase text-rose-400">eliminated</span>}

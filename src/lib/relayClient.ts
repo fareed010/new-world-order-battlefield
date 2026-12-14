@@ -882,7 +882,19 @@ export class RelayClient {
         break;
       case 'CHAT_MESSAGE':
         if (this.snapshot.lobby?.matchId) {
-          this.update({ chat: [...this.snapshot.chat, { ...msg, receivedAt: this.localTimeOf(msg.serverTime) }].slice(-MAX_CHAT_LINES) });
+          const receivedAt = this.localTimeOf(msg.serverTime);
+          // An alliance line goes out once per ally channel, so the sender's own seats get a copy per
+          // ally: keep the first.
+          if (
+            this.snapshot.match &&
+            typeof msg.channel === 'object' &&
+            msg.fromId !== null &&
+            this.snapshot.chat.some(
+              (l) => typeof l.channel === 'object' && l.fromId === msg.fromId && l.text === msg.text && Math.abs(receivedAt - l.receivedAt) < PING_DEDUPE_MS,
+            )
+          )
+            break;
+          this.update({ chat: [...this.snapshot.chat, { ...msg, receivedAt }].slice(-MAX_CHAT_LINES) });
         }
         break;
       case 'MAP_PING': {

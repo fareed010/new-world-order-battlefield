@@ -25,6 +25,8 @@ const MIN_PLAYERS = (() => {
 })();
 /** Heartbeat: ping every interval; a socket that has not ponged since the last ping is terminated. */
 const HEARTBEAT_MS = 5000;
+/** Disconnect-grace and stall deadlines: checked this often. */
+const SEAT_SWEEP_MS = 1000;
 /** Max inbound frame size (SUBMIT_COMMANDS with 64 commands is a few KiB). */
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 
@@ -66,8 +68,12 @@ const heartbeat = setInterval(() => {
   relay.heartbeat();
   limiter.sweep();
 }, HEARTBEAT_MS);
+// Grace and stall deadlines are checked every second (the heartbeat alone let them run up to 5 s late:
+// "dropped in 0s" then several seconds of "Dropping them…").
+const seatSweep = setInterval(() => relay.sweep(), SEAT_SWEEP_MS);
 wss.on('close', () => {
   clearInterval(heartbeat);
+  clearInterval(seatSweep);
   relay.dispose();
 });
 

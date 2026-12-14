@@ -74,7 +74,14 @@ interface SuperweaponBase {
 
 export type SuperweaponDefinition =
   | (SuperweaponBase & { kind: 'strike'; radiusTiles: number; damage: number })
-  | (SuperweaponBase & { kind: 'damage_over_time'; radiusTiles: number; damagePerTick: number; durationTicks: number })
+  | (SuperweaponBase & {
+      kind: 'damage_over_time';
+      radiusTiles: number;
+      damagePerTick: number;
+      durationTicks: number;
+      /** Look of the damage field (render only): wind-driven dust, fire, a lightning storm or a shell barrage. */
+      fieldStyle?: 'dust' | 'fire' | 'storm' | 'barrage';
+    })
   | (SuperweaponBase & { kind: 'spawn'; radiusTiles: number; units: readonly StartingUnit[] });
 
 export interface StartingUnit {
@@ -303,8 +310,9 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 4,
-      damagePerTick: 6,
+      damagePerTick: 12,
       durationTicks: 160,
+      fieldStyle: 'barrage',
     },
     supportPowers: ['emergency_repair', 'airstrike'],
     startingUnits: [
@@ -424,8 +432,9 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 3,
-      damagePerTick: 4,
+      damagePerTick: 7,
       durationTicks: 300,
+      fieldStyle: 'fire',
     },
     supportPowers: ['recon_drone', 'emergency_repair'],
     startingUnits: [
@@ -540,8 +549,9 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 3,
-      damagePerTick: 8,
+      damagePerTick: 15,
       durationTicks: 120,
+      fieldStyle: 'storm',
     },
     supportPowers: ['emergency_repair', 'recon_drone'],
     startingUnits: [
@@ -719,8 +729,9 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 4,
-      damagePerTick: 4,
+      damagePerTick: 8,
       durationTicks: 240,
+      fieldStyle: 'dust',
     },
     supportPowers: ['recon_drone', 'emergency_repair'],
     startingUnits: [

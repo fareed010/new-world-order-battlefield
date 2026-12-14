@@ -19,7 +19,7 @@ export default function OpenMatchesStrip() {
         <h2 id="open-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
           Open briefings
         </h2>
-        <Link href="/matches" className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
+        <Link href="/matches" className="inline-flex items-center pointer-coarse:min-h-10 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
           All matches →
         </Link>
       </div>

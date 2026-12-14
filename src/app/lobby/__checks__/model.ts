@@ -27,6 +27,9 @@ import {
   startBlockers,
 } from '../model';
 import { ERROR_COPY, placeError } from '../errors';
+import { DIPLOMACY_LABELS } from '../model';
+import { aiDisplayName } from '@/shared/aiNames';
+import { SKIRMISH_MODES } from '@/lib/skirmish';
 
 let failures = 0;
 let passed = 0;
@@ -296,6 +299,15 @@ for (let seats = 1; seats <= 4; seats++) {
   check(joinCodeErrorCopy('ROOM_NOT_FOUND', 'ZZZZZ')?.includes('ZZZZZ') === true, 'ROOM_NOT_FOUND is inline and names the code');
   check(['ROOM_FULL', 'LISTING_GONE', 'WRONG_PHASE', 'KICKED'].every((c) => joinCodeErrorCopy(c as 'ROOM_FULL', 'AB12C') !== null), 'code refusals are inline');
   check(['RATE_LIMITED', 'TIMEOUT', 'OFFLINE', 'VERSION_MISMATCH'].every((c) => joinCodeErrorCopy(c as 'TIMEOUT', 'AB12C') === null), 'other join failures stay toasts');
+}
+
+// --- playtest 4 batch 3: one alliance-mode vocabulary; AI call signs, not "AI 1 (easy)" ---
+{
+  check(DIPLOMACY_LABELS.off === 'Free-for-all' && DIPLOMACY_LABELS.blocs === 'Starting blocs' && DIPLOMACY_LABELS.locked === 'Locked blocs', 'room labels match Create briefing');
+  const sk = (id: string) => SKIRMISH_MODES.find((m) => m.id === id)?.label;
+  check(sk('ffa') === DIPLOMACY_LABELS.off && sk('open') === DIPLOMACY_LABELS.open && sk('blocs') === DIPLOMACY_LABELS.blocs && sk('locked') === DIPLOMACY_LABELS.locked, 'Skirmish uses the same mode names');
+  check(aiDisplayName(1, 'easy') === 'Bastion · Easy AI' && aiDisplayName(2, 'hard', true) === 'Ironside · Hard partner AI', `AI call signs (${aiDisplayName(1, 'easy')})`);
+  check(aiDisplayName(9, 'normal') === 'Bastion 2 · Normal AI' && !/\(/.test(aiDisplayName(3, 'easy')), 'AI call signs stay unique and bracket-free');
 }
 
 if (failures) {

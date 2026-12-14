@@ -80,6 +80,26 @@
  * tick 5000 on its own). An armed unit that cannot hit its attacker now alerts idle neighbours too;
  * the new STOP command is never issued by a golden run.
  *
+ * Playtest 4 fix batch 1 (SIM_VERSION 24) re-recorded every part on purpose, for real playtest bugs:
+ * a unit hit from beyond its target's sight (artillery shelling a base out of the fog) is revealed
+ * to the target's side for MUZZLE_REVEAL_TICKS (random-3p/123456789 first diverges at tick 3200, in
+ * the zones part, from this alone); AI waves take turns between hostile nations (an AI's waves all
+ * went to the nearest nation, so a player whose ally sat closer never saw one); Easy probes at 4:30
+ * with 3 units, then +1 per wave up to 6 every 2.5 minutes; no repairs inside a hostile damage field
+ * and every DoT superweapon deals about twice the damage; STOP holds position until the next order
+ * (no golden run issues STOP or fires a superweapon).
+ *
+ * Playtest 4 fix batch 2 (SIM_VERSION 25) did NOT re-record: Easy keeps at most 8 combat units in all
+ * (DifficultyProfile.maxArmy), and an AI allied with a human-led nation spends its surplus credits
+ * despite the Easy caps. The only golden Easy AI (deu-4p p-foxtrot) never reaches 8 units within
+ * GOLDEN_LAST_TICK, and golden runs pass no human nations to AIController, so every part stays
+ * byte-identical (checked, not re-recorded).
+ *
+ * Playtest 4 fix batch 3 (SIM_VERSION 26) did NOT re-record: abandoned nations are defeated at once
+ * when every nation still manned is in one alliance (a 1v1 no longer waits out ABANDON_GRACE), and
+ * the MCV is light-armoured (armour 15, was heavy 30). Golden runs have no SEAT_LEFT and no MCV is
+ * shot within GOLDEN_LAST_TICK, so every part stays byte-identical (checked, not re-recorded).
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -97,12 +117,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1 and polish loops 17 and 18. */
-const GOLDEN_V1_FINGERPRINT = 'f39aef18';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18 and playtest 4. */
+const GOLDEN_V1_FINGERPRINT = '26e3390c';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1 and polish loops 17 and 18. */
-const GOLDEN_V2_FINGERPRINT = 'e3fbeba8';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18 and playtest 4. */
+const GOLDEN_V2_FINGERPRINT = '2a50580d';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

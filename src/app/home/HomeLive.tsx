@@ -150,7 +150,7 @@ export function HomeLive() {
           })}
         </ol>
       )}
-      <Link href="/matches" className="self-start font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
+      <Link href="/matches" className="inline-flex items-center self-start pointer-coarse:min-h-10 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
         {/* openLobbies counts private rooms too, so it is worded as activity, not as joinable briefings. */}
         {open > 0 ? `${open} lobb${open === 1 ? 'y' : 'ies'} forming worldwide · Browse matches →` : 'Browse matches →'}
       </Link>

@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { PLAYABLE_COUNTRY_IDS, getCountry } from '@/config/countries';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { saveProfile } from '@/lib/profile';
-import { deriveStats, type HistoryEntry } from '@/lib/history';
+import { countsForStats, deriveStats, type HistoryEntry } from '@/lib/history';
 import { isPinned, pin, remove, unpin } from '@/lib/contacts';
 import { relayStore } from '@/lib/relayClient';
 import { createPrivateBriefing } from '@/lib/quickPlay';
@@ -65,6 +65,8 @@ export default function ProfileClient() {
   const contacts = useContacts();
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const stats = deriveStats(history);
+  /** Abandoned skirmishes stay in Recent operations but are not counted as matches (countsForStats). */
+  const uncounted = history.filter((e) => !countsForStats(e)).length;
   const fav = profile.favouriteNation ?? stats.favouriteNation;
   const [editor, setEditor] = useState(false);
   const [tab, setTab] = useState<'recent' | 'pinned'>(contacts.pinned.length ? 'pinned' : 'recent');
@@ -122,6 +124,11 @@ export default function ProfileClient() {
               <Stat label="Best" value={String(stats.bestStreak)} />
             </dl>
           )}
+          {stats.matches > 0 && uncounted > 0 && (
+            <p className="text-xs text-[var(--text-muted)]">
+              {uncounted} abandoned skirmish{uncounted === 1 ? '' : 'es'} not counted as {uncounted === 1 ? 'a match' : 'matches'}.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-3">
             <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Favourite nation</span>
             {fav ? (
@@ -170,7 +177,9 @@ export default function ProfileClient() {
             <tbody className="divide-y divide-[var(--line)]">
               {history.slice(0, 20).map((e) => (
                 <tr key={e.id} className="max-md:grid max-md:grid-cols-[auto_1fr_auto] max-md:gap-x-3 max-md:py-2">
-                  <td className={`py-2 font-mono text-[11px] font-semibold tracking-[0.14em] ${RESULT[e.result].cls}`}>{RESULT[e.result].label}</td>
+                  <td className={`py-2 font-mono text-[11px] font-semibold tracking-[0.14em] ${RESULT[e.result].cls}`}>
+                    {e.result === 'win' && e.allies?.length ? 'ALLIED WIN' : RESULT[e.result].label}
+                  </td>
                   <td className="py-2 text-[var(--text-strong)]">
                     <span className="flex items-center gap-1.5">
                       <NationEmblem color={getCountry(e.countryId).color} size={16} />
@@ -182,6 +191,12 @@ export default function ProfileClient() {
                   <td className="py-2 font-mono tabular-nums text-[var(--text-muted)]">{duration(e.durationS)}</td>
                   <td className="truncate py-2 text-[var(--text-muted)] max-md:col-span-3">
                     {e.opponents.map((o) => (o.ai ? `AI (${getCountry(o.countryId).name})` : o.name)).join(', ') || '–'}
+                    {e.allies?.length ? (
+                      <span className="text-[var(--text-dim)]">
+                        {' · with '}
+                        {e.allies.map((o) => (o.ai ? `AI (${getCountry(o.countryId).name})` : o.name)).join(', ')}
+                      </span>
+                    ) : null}
                   </td>
                 </tr>
               ))}
@@ -256,7 +271,7 @@ export default function ProfileClient() {
         onConfirm={async () => {
           const name = confirmInvite!;
           setConfirmInvite(null);
-          const code = await createPrivateBriefing();
+          const code = await createPrivateBriefing(undefined, (url) => router.push(url));
           if (!code) return;
           await copyInvite(code, name);
           router.push('/lobby');

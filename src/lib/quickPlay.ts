@@ -287,12 +287,23 @@ export async function joinAndSeat(
 
 /**
  * Create a briefing (default: private, for Play with friends / Copy invite) and take a seat. Returns its
- * code, or null (a toast explains).
+ * code, or null (a toast explains). When HQ is unreachable the toast offers Play vs AI right there
+ * (`navigate` is the router push; without one it falls back to a page load).
  */
-export async function createPrivateBriefing(settings: Partial<RoomSettings> = { listed: false }): Promise<string | null> {
+export async function createPrivateBriefing(
+  settings: Partial<RoomSettings> = { listed: false },
+  navigate?: (url: string) => void,
+): Promise<string | null> {
   const relay = getRelay();
   if (!(await relay.ensureConnected(4000))) {
-    showToast({ title: 'Uplink offline', body: 'Could not reach HQ. Try again, or play a skirmish.', tone: 'warning' });
+    const go = navigate ?? ((url: string) => window.location.assign(url));
+    showToast({
+      key: 'offline-play',
+      title: 'Uplink offline',
+      body: 'Could not reach HQ. Try again, or PLAY vs AI.',
+      tone: 'warning',
+      actions: [{ label: 'Play vs AI', onClick: () => go(offlineSkirmishUrl(loadProfile())) }],
+    });
     return null;
   }
   const outcome = awaitJoin();

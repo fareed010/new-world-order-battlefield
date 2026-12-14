@@ -24,6 +24,7 @@ import { ALL_ROLES, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, ty
 import { isMiningStructure, unitDuty } from '@/config/roles';
 import {
   AI_ALLY_ASSIST_RADIUS_TILES,
+  AI_ALLY_SURPLUS_CREDITS,
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
   AI_DIFFICULTIES,
@@ -78,15 +79,24 @@ export class AIController {
   private thinks = 0;
   /** Sim tick the last attack wave was launched (-1 = none yet). */
   private lastWaveTick = -1;
+  /** Attack waves launched so far (SIM_VERSION 24): waves take turns between the hostile nations. */
+  private wavesSent = 0;
   private ralliedIds = new Set<number>();
+  /**
+   * Nations led by a human (skirmish: every nation no AIController drives; online: nations with a
+   * human seat). Unknown (undefined, as in the golden runs and checks) = none: the ally surplus rule
+   * never applies.
+   */
+  private readonly humanNations: ReadonlySet<PlayerId> | undefined;
 
   /**
    * `seatId` is resolved to its nation through the sim's seats (an implicit seat's id is the nation
    * id, as in skirmish). Seed: the match seed mixed with the nation's slot (today's per-nation seed),
    * XOR imul(seat order, K2), so co-nation AI seats differ while a single seat keeps today's seed.
    */
-  constructor(sim: Simulation, seatId: string, difficulty: AIDifficulty = 'normal') {
+  constructor(sim: Simulation, seatId: string, difficulty: AIDifficulty = 'normal', humanNations?: ReadonlySet<PlayerId>) {
     this.sim = sim;
+    this.humanNations = humanNations;
     this.playerId = seatId;
     const nation = sim.nationOfSeat(seatId) ?? sim.findPlayer(seatId);
     this.nationId = nation?.id ?? seatId;
@@ -108,6 +118,7 @@ export class AIController {
     let h = HASH_SEED;
     h = hashInt(hashInt(hashInt(h, this.rng.state), this.waveSize), this.thinks);
     h = hashInt(h, this.lastWaveTick);
+    h = hashInt(h, this.wavesSent);
     const attackers = [...this.attackers].sort((a, b) => a - b);
     h = hashInt(h, attackers.length);
     for (const id of attackers) h = hashInt(h, id);
@@ -486,6 +497,9 @@ export class AIController {
     // Only units this seat's roles may queue (unit duty); every unit with all roles, as before.
     const buildable = this.sim.getBuildableUnits(me.id).filter((b) => (unitDuty(b.def) & roles) !== 0);
     const staging = this.stagingPoint(me, anchor);
+    // A human's ally with its build order done and money piling up spends it on an army (playtest 4
+    // batch 2: an Easy partner hoarded $23,475 behind the Easy army caps).
+    const surplus = !nextId && me.credits >= AI_ALLY_SURPLUS_CREDITS && this.alliedWithHuman(me);
     let wantMcv =
       rebuildYard &&
       !own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)));
@@ -517,7 +531,8 @@ export class AIController {
           continue;
         }
       }
-      if (this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
+      if (!surplus && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
+      if (!surplus && this.profile.maxArmy > 0 && this.armyOf(own).length >= this.profile.maxArmy) continue;
       const combat = options.filter((b) => b.def.weapon && me.credits - reserve >= b.def.cost);
       if (!combat.length) continue;
       // Weighted toward pricier (stronger) units, deterministic via the AI's own PRNG.
@@ -534,6 +549,13 @@ export class AIController {
       }
       out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: pick.def.id });
     }
+  }
+
+  /** True when a live human-led nation (see humanNations) is allied with and not hostile to `me`. */
+  private alliedWithHuman(me: PlayerState): boolean {
+    const humans = this.humanNations;
+    if (!humans?.size) return false;
+    return this.sim.state.players.some((p) => !p.defeated && humans.has(p.id) && isFriendlyOther(this.sim, me.id, p.id));
   }
 
   /** A gathering point a few tiles from the base anchor (the yard's centre) toward the nearest enemy. */
@@ -644,6 +666,7 @@ export class AIController {
         for (const id of ids) this.attackers.add(id);
         out.push({ type: 'ATTACK', unitIds: ids, targetId: target.id });
         this.lastWaveTick = sim.tick;
+        this.wavesSent++;
         this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
       }
     }
@@ -686,6 +709,9 @@ export class AIController {
   /**
    * Enemy production / construction first, then anything: nearest to our spawn. Targets no unit of
    * the wave can engage (a ship or a parked transport for a ground army) are skipped.
+   * With several hostile nations, waves take turns between them (SIM_VERSION 24), nearest nation
+   * first: before, every wave went to the nearest one, so a player whose ally sat closer to the AI
+   * never saw an attack (playtest 4).
    */
   private waveTarget(me: PlayerState, enemies: Entity[], wave: Entity[]): Entity | null {
     const sx = me.spawn.x * S;
@@ -694,17 +720,19 @@ export class AIController {
       const d = (e.x - sx) ** 2 + (e.y - sy) ** 2;
       return e.kind === 'structure' ? d : d * 4; // prefer buildings
     };
-    let best: Entity | null = null;
-    let bestScore = Infinity;
+    // Best target of each hostile nation.
+    const byNation = new Map<string, { e: Entity; s: number }>();
     for (const e of enemies) {
       const s = score(e);
-      if (s < bestScore || (s === bestScore && best && e.id < best.id)) {
+      const cur = byNation.get(e.ownerId);
+      if (!cur || s < cur.s || (s === cur.s && e.id < cur.e.id)) {
         if (!wave.some((u) => this.sim.canEngage(u, e))) continue;
-        bestScore = s;
-        best = e;
+        byNation.set(e.ownerId, { e, s });
       }
     }
-    return best;
+    if (!byNation.size) return null;
+    const ranked = [...byNation.values()].sort((a, b) => a.s - b.s || a.e.id - b.e.id);
+    return ranked[this.wavesSent % ranked.length].e;
   }
 
   /**

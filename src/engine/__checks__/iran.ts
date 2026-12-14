@@ -5,8 +5,8 @@
  *   support powers and starting units; COUNTRY_FACTS.iran with `gdp: null` shown as "pending".
  * - Tree validation for every country: no `replaces` collisions (one replacement per base unit per
  *   country, exclusive ids unique across countries and never a base id, the replaced unit exists).
- * - The DoT budget: Plateau Dust Front deals exactly 960 per target (4/tick for 240 ticks), within
- *   the existing DoT superweapon budgets.
+ * - The DoT budget: Plateau Dust Front deals exactly 1920 per target (8/tick for 240 ticks; doubled with
+ *   every DoT superweapon in playtest 4, SIM_VERSION 24), within the existing DoT superweapon budgets.
  * - The determinism config with iran: the five playable nations (all AI) on the random map spawn on
  *   distinct spawns and two simulations agree on every tick's checksum; a seed change diverges and
  *   Iran's economy and production run.
@@ -24,7 +24,7 @@ import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { FOG_UPDATE_INTERVAL_TICKS } from '../constants';
 
-const DOT_BUDGET = 960;
+const DOT_BUDGET = 1920;
 
 function fail(msg: string): never {
   console.error(`FAIL: iran: ${msg}`);
@@ -118,7 +118,7 @@ function checkDotBudget(): void {
     if (id !== 'iran' && o.kind === 'damage_over_time') others.push(o.damagePerTick * o.durationTicks);
   }
   if (others.length === 0) fail('no other DoT superweapon to compare against');
-  if (DOT_BUDGET < Math.min(...others) || DOT_BUDGET > Math.max(...others)) fail(`960 outside the existing DoT budgets ${others.join(',')}`);
+  if (DOT_BUDGET < Math.min(...others) || DOT_BUDGET > Math.max(...others)) fail(`${DOT_BUDGET} outside the existing DoT budgets ${others.join(',')}`);
 }
 
 function irConfig(seed: number): MatchConfig {
@@ -197,11 +197,31 @@ function checkDustFrontVision(): void {
   const W = sim.state.width;
   const i = target.y * W + target.x;
   if (sim.getVisibility(ir.id)[i] === 2) fail('enemy spawn already visible to iran before the strike');
+  // The enemy yard under the strike, damaged a little and repairing (an AI repairs at once).
+  const yard = sim.state.entities.find(
+    (e) => e.ownerId === enemy.id && e.kind === 'structure' && enemy.techTree.structures[e.typeId]?.role === 'construction',
+  );
+  if (!yard) fail('enemy has no construction yard');
+  yard.hp = yard.maxHp - 1;
+  yard.repairing = true;
   const cmd = { type: 'USE_POWER', powerId: ir.techTree.superweapon.id, target, playerId: ir.id, seq: 0, tick: sim.tick + 1 } as GameCommand;
   sim.step([cmd]);
   for (let k = 0; k < FOG_UPDATE_INTERVAL_TICKS; k++) sim.step([]); // fog refreshes every few ticks
   if (!sim.getPowerZones().some((z) => z.kind === 'damage_over_time' && z.ownerId === ir.id)) fail('no dust zone after firing');
   if (sim.getVisibility(ir.id)[i] !== 2) fail('the dust zone does not reveal its target to the firer');
+  // Playtest 4 (SIM_VERSION 24): the field is a real payoff. Repairs stop under it (before, a repairing
+  // 2000 hp yard out-healed 4/tick and took no damage at all), and 8/tick for 240 ticks takes most of it.
+  const sw = ir.techTree.superweapon;
+  if (sw.kind !== 'damage_over_time') fail('Plateau Dust Front must be damage_over_time');
+  const hp0 = yard.hp;
+  const field = () => sim.getPowerZones().some((z) => z.kind === 'damage_over_time' && z.ownerId === ir.id && z.untilTick > sim.tick);
+  for (let k = 0; k < sw.durationTicks && field(); k++) {
+    const before = yard.hp;
+    sim.step([]);
+    if (yard.hp > before) fail(`the yard was repaired under the dust field (tick ${sim.tick}: ${before} -> ${yard.hp})`);
+  }
+  if (hp0 - yard.hp < 1000) fail(`the dust field barely hurt the yard (${hp0} -> ${yard.hp})`);
+  if (!yard.repairing) fail('the repair order was dropped instead of paused');
 }
 
 export function checkIran(): void {
@@ -210,5 +230,5 @@ export function checkIran(): void {
   checkDotBudget();
   checkDustFrontVision();
   checkDeterminism();
-  console.log('iran: PASS (spec, facts pending GDP, no replaces collisions, DoT budget 960, dust front vision, 5-nation determinism)');
+  console.log('iran: PASS (spec, facts pending GDP, no replaces collisions, DoT budget 1920, dust front vision + damage (no repairs under it), 5-nation determinism)');
 }

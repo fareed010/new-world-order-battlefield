@@ -253,8 +253,10 @@ export const BASE_UNITS = {
     cost: 3000,
     buildTimeTicks: 600,
     hp: 1000,
-    armor: 30,
-    armorClass: 'heavy',
+    // A soft-skinned truck (playtest 4): with heavy armour a lone MCV soaked a Gun Turret plus the
+    // starting squad for over a minute and kept a beaten nation alive.
+    armor: 15,
+    armorClass: 'light',
     speed: 15,
     sightTiles: 4,
     weapon: null,

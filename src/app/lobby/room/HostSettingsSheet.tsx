@@ -78,7 +78,7 @@ export default function HostSettingsSheet({ open, onClose, lobby }: { open: bool
           />
         </Row>
 
-        <Row field="diplomacy" title="Diplomacy" applied={applied('diplomacy')}>
+        <Row field="diplomacy" title="Alliances" applied={applied('diplomacy')}>
           <Segmented<RoomDiplomacy>
             id="host-diplomacy"
             labelledBy="row-diplomacy"
@@ -86,8 +86,8 @@ export default function HostSettingsSheet({ open, onClose, lobby }: { open: bool
             value={s.diplomacy}
             onChange={(v) => send({ diplomacy: v })}
             options={[
-              { value: 'off', label: 'Off', description: 'Free-for-all. No alliances.' },
-              { value: 'open', label: 'Open', description: 'Everyone starts solo; alliances can form.' },
+              { value: 'off', label: 'Free-for-all', description: 'Every nation for itself. No alliances.' },
+              { value: 'open', label: 'Open diplomacy', description: 'Everyone starts alone; alliances can form.' },
               { value: 'blocs', label: 'Starting blocs', description: 'Nations start with their bloc; alliances can change.' },
               { value: 'locked', label: 'Locked blocs', description: 'Nations start with their bloc; alliances never change.' },
             ]}

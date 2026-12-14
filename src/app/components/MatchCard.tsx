@@ -3,6 +3,7 @@
 import { getCountry, isCountryId } from '@/config/countries';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import type { OpenMatch } from '@/shared/types';
+import { DIPLOMACY_LABELS } from '@/app/lobby/model';
 import NationEmblem from './NationEmblem';
 import MapThumb from './MapThumb';
 
@@ -30,7 +31,7 @@ export default function MatchCard({ match, myPing, busy, onJoin }: { match: Open
   const humanNations = Math.max(0, match.nations.length - match.aiNations);
   const unshown = Math.max(0, match.humans - humanNations);
   const link = uplink(myPing, match.pingMs);
-  const mode = match.diplomacy === 'off' ? 'Free-for-all' : 'Blocs';
+  const mode = DIPLOMACY_LABELS[match.diplomacy];
   const titleId = `match-${match.listingId}`;
   return (
     <article aria-labelledby={titleId} className="group bf-ticks flex flex-col overflow-hidden rounded-sm border border-[var(--line)] bg-[var(--panel)] focus-within:border-[var(--accent)] hover:border-[var(--line-strong)]">

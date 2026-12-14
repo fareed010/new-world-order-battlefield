@@ -68,8 +68,21 @@ export const PROTOCOL_VERSION = 26;
  * 23: STOP command; idle auto-acquire beyond a unit's own sight needs the tile visible to its owner;
  *     an armed unit that cannot hit its attacker (a tank shot by a helicopter) alerts idle neighbours;
  *     an AI with no harvesters and no money sells a spare structure and reserves harvester money.
+ * 24: (playtest 4) STOP holds position until the unit's next order (Entity.holdPosition, hashed when
+ *     set): a holding unit only fires at what is in weapon range, never chases; a unit hit from beyond
+ *     its target's sight (artillery in the fog) is revealed to the target's side for
+ *     MUZZLE_REVEAL_TICKS (a 3x3 reveal zone); no repairs on structures inside a hostile
+ *     damage-over-time field, and every DoT superweapon deals about twice the damage; AI waves take
+ *     turns between hostile nations; Easy: a 3-unit probe at 4:30, then +1 per wave up to 6, every
+ *     2.5 minutes.
+ * 25: (playtest 4 batch 2) AI: Easy keeps at most 8 combat units in all (DifficultyProfile.maxArmy);
+ *     an AI allied with a human-led nation whose build order is done spends credits above
+ *     AI_ALLY_SURPLUS_CREDITS on units despite the Easy caps (a partner AI no longer hoards).
+ * 26: (playtest 4 batch 3) abandonment: when every nation still manned is in one alliance (a 1v1's
+ *     survivor), abandoned nations are defeated at once instead of after ABANDON_GRACE; the MCV is
+ *     a light-armoured truck (armour 15, was heavy 30), so a lone MCV no longer outlasts a turret.
  */
-export const SIM_VERSION = 23;
+export const SIM_VERSION = 26;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

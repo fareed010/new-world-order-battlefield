@@ -48,6 +48,8 @@ interface SupportPowersProps {
   onSelect: (powerId: string) => void;
   /** A power whose building is missing was pressed: say which building it needs (touch has no hover). */
   onExplain?: (text: string) => void;
+  /** Touch: a row of 48 px buttons instead of a column of 56 px ones, so less of the battlefield is covered. */
+  compact?: boolean;
 }
 
 /**
@@ -55,10 +57,10 @@ interface SupportPowersProps {
  * Purely presentational; data comes from the throttled HudSnapshot. Only the President fires powers
  * (role gating): for other seats every button stays visible, dimmed and locked, with "Held by ...".
  */
-export default function SupportPowers({ powers, targeting, onSelect, onExplain }: SupportPowersProps) {
+export default function SupportPowers({ powers, targeting, onSelect, onExplain, compact = false }: SupportPowersProps) {
   if (powers.length === 0) return null;
   return (
-    <div className="pointer-events-auto flex flex-col gap-2">
+    <div className={`pointer-events-auto flex gap-2 ${compact ? 'flex-row flex-wrap' : 'flex-col'}`}>
       {powers.map((p) => {
         const pct = Math.max(0, Math.min(100, Math.round(p.progress * 100)));
         const aiming = targeting === p.id;
@@ -87,7 +89,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain }
             disabled={held || (!p.ready && !aiming && (p.online || !onExplain))}
             data-sfx="none"
             onClick={() => (!p.online && !held && !p.ready ? onExplain?.(`${p.name}: build ${withArticle(p.requires)} first`) : onSelect(p.id))}
-            className={`group relative flex h-14 w-14 flex-col items-center justify-center rounded-lg border bg-slate-950/85 font-mono shadow-lg transition ${
+            className={`group relative flex ${compact ? 'h-12 w-12 bg-slate-950/70' : 'h-14 w-14 bg-slate-950/85'} flex-col items-center justify-center rounded-lg border font-mono shadow-lg transition ${
               held
                 ? 'border-slate-800 opacity-50 grayscale'
                 : aiming

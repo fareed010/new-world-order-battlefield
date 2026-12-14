@@ -21,6 +21,8 @@ export interface ToastMsg {
   silent?: boolean;
   /** A toast with the same key replaces the older one (e.g. repeated "Hold on a second"). */
   key?: string;
+  /** Wall-clock deadline (Date.now ms): the toast shows a live "Ns left" after its body. */
+  endsAt?: number;
 }
 
 export const MAX_TOASTS = 3;

@@ -9,13 +9,21 @@ import type { HistoryEntry, MatchResult } from '@/lib/history';
 export function buildHistoryEntry(
   config: MatchConfig,
   seatId: PlayerId,
-  opts: { skirmish: boolean; result: MatchResult; durationS: number },
+  /** allyIds: nations allied with mine at the end (recorded as allies, not opponents). */
+  opts: { skirmish: boolean; result: MatchResult; durationS: number; allyIds?: readonly PlayerId[] },
 ): HistoryEntry | null {
   const nationId = nationOfSeat(config, seatId);
   const mine = config.players.find((p) => p.id === nationId);
   if (!mine) return null;
   const isAi = (id: PlayerId, control?: 'human' | 'ai') => (opts.skirmish ? id !== nationId : control === 'ai');
   const seatNames = (nation: PlayerId) => (config.seats ?? []).filter((s) => s.nationId === nation && s.kind === 'human').map((s) => s.name);
+  const allyIds = new Set(opts.allyIds ?? []);
+  const nation = (p: MatchConfig['players'][number]) => {
+    const ai = isAi(p.id, p.control);
+    const names = ai ? [] : seatNames(p.id);
+    return { name: ai ? 'AI' : names[0] ?? p.name, countryId: p.countryId, ai };
+  };
+  const allies = config.players.filter((p) => p.id !== nationId && allyIds.has(p.id)).map(nation);
   return {
     id: config.matchId,
     at: Date.now(),
@@ -24,13 +32,8 @@ export function buildHistoryEntry(
     countryId: mine.countryId,
     result: opts.result,
     durationS: opts.durationS,
-    opponents: config.players
-      .filter((p) => p.id !== nationId)
-      .map((p) => {
-        const ai = isAi(p.id, p.control);
-        const names = ai ? [] : seatNames(p.id);
-        return { name: ai ? 'AI' : names[0] ?? p.name, countryId: p.countryId, ai };
-      }),
+    opponents: config.players.filter((p) => p.id !== nationId && !allyIds.has(p.id)).map(nation),
+    ...(allies.length ? { allies } : {}),
     squad: opts.skirmish ? [] : seatNames(nationId).filter((n) => n !== config.seats?.find((s) => s.id === seatId)?.name),
   };
 }

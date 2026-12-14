@@ -20,7 +20,7 @@ export interface DiplomacyPanelProps {
 const MODE_LABEL: Record<NonNullable<HudSnapshot['diplomacy']>['mode'], string> = {
   open: 'Open diplomacy',
   blocs: 'Starting blocs · alignment may change',
-  locked: 'Locked · alliances are fixed',
+  locked: 'Locked blocs · alliances are fixed',
 };
 
 const btn =
@@ -178,7 +178,8 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
                           className={actClass(primary)}
                           disabled={d.canAct && !n.canPropose}
                           onClick={act(() => onPropose(n.id), 'propose', n.id)}
-                          title={n.viaLead ? `Goes to ${n.viaLead}, who speaks for its alliance` : undefined}
+                          // A disabled button says why on hover too (playtest 4 batch 2: no tooltip).
+                          title={d.canAct && n.reason ? n.reason : n.viaLead ? `Goes to ${n.viaLead}, who speaks for its alliance` : undefined}
                         >
                           {d.canAct ? 'Propose alliance' : 'Suggest proposing'}
                         </button>

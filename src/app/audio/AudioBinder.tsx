@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { getAudio } from './engine';
 import { toggleMasterMute } from './settings';
+import { isTextEntry } from './textEntry';
 
 /** Elements that make a UI sound when hovered / pressed. */
 const INTERACTIVE =
@@ -67,7 +68,7 @@ export default function AudioBinder() {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
       if (window.location.pathname.startsWith('/play/')) return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (t && isTextEntry(t)) return;
       toggleMasterMute();
     };
 

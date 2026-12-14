@@ -32,7 +32,7 @@ export default function Launcher() {
           disabled={friends}
           onClick={async () => {
             setFriends(true);
-            const code = await createPrivateBriefing();
+            const code = await createPrivateBriefing(undefined, (url) => router.push(url));
             setFriends(false);
             if (!code) return;
             requestInviteSheet(code);

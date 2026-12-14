@@ -26,7 +26,7 @@ export default function SquadStrip() {
     const lobby = snap.lobby?.phase === 'waiting' ? snap.lobby : null;
     if (lobby) return void copyInvite(lobby.matchId, name);
     setBusy(true);
-    const code = await createPrivateBriefing();
+    const code = await createPrivateBriefing(undefined, (url) => router.push(url));
     setBusy(false);
     if (!code) return;
     await copyInvite(code, name);

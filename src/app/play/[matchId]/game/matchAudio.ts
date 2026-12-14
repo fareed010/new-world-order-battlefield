@@ -357,6 +357,7 @@ export class MatchAudio {
     /** Visible hostile combat units (weapon; not harvesters / MCVs) and own structure centres. */
     const hostiles: { x: number; y: number }[] = [];
     const ownStructures: { x: number; y: number }[] = [];
+    let defenceFiredAt: { x: number; y: number } | null = null;
     let repairing = false;
     const fx: Array<() => void> = [];
 
@@ -398,6 +399,11 @@ export class MatchAudio {
         if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.defenceWeapon(e, c));
         if (mine) {
           ownStructures.push({ x: c.x, y: c.y });
+          // An own defence opened fire: the threat is real now, even if it came into view one unit at a time.
+          if (!first && e.lastFireTick > prevTick && e.lastFireTargetId !== null && !defenceFiredAt) {
+            const t = sim.getEntity(e.lastFireTargetId);
+            defenceFiredAt = t ? { x: t.x, y: t.y } : { x: c.x, y: c.y };
+          }
           if (e.repairing) repairing = true;
           const before = this.hp.get(e.id);
           if (before !== undefined && e.hp < before) {
@@ -631,9 +637,13 @@ export class MatchAudio {
       threat++;
       threatAt ??= h;
     }
-    if (!first && this.threatCount < THREAT_MIN_UNITS && threat >= THREAT_MIN_UNITS && nowMs - this.sightedAtMs >= SIGHTED_THROTTLE_MS) {
+    // Raised when a force closes in, or (playtest 4) as soon as an own defence opens fire: the alert
+    // came seconds after the turrets were already shooting when the attackers arrived one at a time.
+    const closing = this.threatCount < THREAT_MIN_UNITS && threat >= THREAT_MIN_UNITS;
+    if (!first && (closing || defenceFiredAt) && nowMs - this.sightedAtMs >= SIGHTED_THROTTLE_MS) {
       this.sightedAtMs = nowMs;
-      this.alert('enemy_sighted', threatAt?.x ?? null, threatAt?.y ?? null, nowMs);
+      const at = closing ? threatAt : (defenceFiredAt ?? threatAt);
+      this.alert('enemy_sighted', at?.x ?? null, at?.y ?? null, nowMs);
       fx.push(() => audio.playSfx('alarm'));
     }
     this.threatCount = threat;

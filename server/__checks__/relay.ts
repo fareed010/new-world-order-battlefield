@@ -1151,8 +1151,8 @@ test('M2.5: one human plus AI nations starts an online match; AI nations fill fr
     config.players,
     [
       { id: 'n-usa', name: 'Host', slot: 0, countryId: 'usa' },
-      { id: 'n-russia', name: 'AI 1 (hard)', slot: 1, countryId: 'russia', control: 'ai', aiDifficulty: 'hard' },
-      { id: 'n-china', name: 'AI 2 (easy)', slot: 2, countryId: 'china', control: 'ai', aiDifficulty: 'easy' },
+      { id: 'n-russia', name: 'Bastion · Hard AI', slot: 1, countryId: 'russia', control: 'ai', aiDifficulty: 'hard' },
+      { id: 'n-china', name: 'Ironside · Easy AI', slot: 2, countryId: 'china', control: 'ai', aiDifficulty: 'easy' },
     ],
     'nations by slot',
   );
@@ -1160,8 +1160,8 @@ test('M2.5: one human plus AI nations starts an online match; AI nations fill fr
     config.seats,
     [
       { id: host.id, name: 'Host', nationId: 'n-usa', roles: ALL_ROLES, order: 0, kind: 'human' },
-      { id: 'ai-russia', name: 'AI 1 (hard)', nationId: 'n-russia', roles: ALL_ROLES, order: 0, kind: 'ai' },
-      { id: 'ai-china', name: 'AI 2 (easy)', nationId: 'n-china', roles: ALL_ROLES, order: 0, kind: 'ai' },
+      { id: 'ai-russia', name: 'Bastion · Hard AI', nationId: 'n-russia', roles: ALL_ROLES, order: 0, kind: 'ai' },
+      { id: 'ai-china', name: 'Ironside · Easy AI', nationId: 'n-china', roles: ALL_ROLES, order: 0, kind: 'ai' },
     ],
     'AI seats in the config',
   );
@@ -2202,6 +2202,25 @@ test('polish 13: a seat that keeps answering pings but stops submitting is dropp
   eq(ticks[0].commands.map((c) => [c.type, (c as { seat?: string }).seat]), [['SEAT_LEFT', guest.id]], 'with a SEAT_LEFT for the stalled seat');
   host.send({ type: 'SUBMIT_COMMANDS', tick: d + 1, commands: [] });
   eq(host.ticks().map((m) => m.tick), [d, d + 1], 'the match goes on');
+}, { ...PROD_ABUSE, tickPacing: false });
+
+test('playtest 4: sweep() alone drops a stalled seat at STALL_MS and releases it at the grace (no heartbeat needed)', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const d = config.inputDelayTicks;
+  host.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [] }); // the guest never submits
+  clock.t += STALL_MS - 1;
+  relay.sweep();
+  eq(guest.ws.readyState, SOCKET_OPEN, 'still connected just inside STALL_MS');
+  clock.t += 1;
+  relay.sweep();
+  assert(guest.ws.readyState !== SOCKET_OPEN, 'sweep drops the stalled seat right at STALL_MS');
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep();
+  const ticks = host.ticks();
+  eq(ticks.map((m) => m.tick), [d], 'sweep releases the seat right at the grace');
+  eq(ticks[0].commands.map((c) => [c.type, (c as { seat?: string }).seat]), [['SEAT_LEFT', guest.id]], 'with a SEAT_LEFT');
 }, { ...PROD_ABUSE, tickPacing: false });
 
 test('M2.8: a reconnect inside the grace keeps the seat id; missed ticks are resent; lockstep resumes', 2, (relay) => {

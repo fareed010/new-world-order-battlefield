@@ -20,6 +20,7 @@ import type { AIDifficulty, SkirmishBot } from '@/engine';
 import { PLAYABLE_COUNTRY_IDS, isCountryId, isPlayableCountryId } from '@/config/countries';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
 
 export const SKIRMISH_PREFIX = 'skirmish-';
@@ -45,7 +46,7 @@ export const SKIRMISH_MODES: ReadonlyArray<{ id: SkirmishMode; label: string; hi
   { id: 'ffa', label: 'Free-for-all', hint: 'Every nation for itself. No alliances. The classic skirmish.', diplomacy: null },
   { id: 'open', label: 'Open diplomacy', hint: 'Everyone starts alone. Propose alliances in the match; AIs court their bloc mates.', diplomacy: 'open' },
   { id: 'balanced', label: 'Balanced blocs', hint: 'Start in your bloc with even sides; extra bloc members start alone.', diplomacy: 'blocs' },
-  { id: 'blocs', label: 'Blocs', hint: 'Start in your bloc as it is (alliance cap applies). Alliances may change.', diplomacy: 'blocs' },
+  { id: 'blocs', label: 'Starting blocs', hint: 'Start allied with your real-world bloc, even if the sides are uneven. Alliances can change.', diplomacy: 'blocs' },
   { id: 'locked', label: 'Locked blocs', hint: 'Start in your bloc; alliances can never change.', diplomacy: 'locked' },
 ];
 
@@ -250,7 +251,7 @@ export function skirmishPlayers(setup: SkirmishSetup, plan: SkirmishPlan): { pla
   for (const n of plan.nations) {
     if (n.countryId === 'random') throw new Error('skirmishPlayers: the plan has undrawn countries');
     const name =
-      n.kind === 'human' ? setup.playerName.trim() || 'Commander' : n.kind === 'ai' ? `AI ${n.slot} (${n.difficulty})` : `Partner AI ${n.slot} (${n.difficulty})`;
+      n.kind === 'human' ? setup.playerName.trim() || 'Commander' : aiDisplayName(n.slot, n.difficulty ?? '', n.kind !== 'ai');
     // 'ffa' keeps the legacy config byte for byte: no blocId key at all.
     players.push(plan.diplomacy ? { id: n.id, name, slot: n.slot, countryId: n.countryId, blocId: n.blocId } : { id: n.id, name, slot: n.slot, countryId: n.countryId });
     if (n.kind !== 'human') bots.push({ playerId: n.id, difficulty: n.difficulty! });

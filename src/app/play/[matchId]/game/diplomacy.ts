@@ -58,7 +58,7 @@ export function proposeReason(sim: Simulation, fromId: PlayerId, toId: PlayerId,
       return 'Only an alliance lead can be approached';
     }
     case 'cap':
-      return sim.state.maxAllianceSize < 2 ? 'Alliances need 3+ nations' : `Alliance cap: ${sim.state.maxAllianceSize} nations`;
+      return sim.state.maxAllianceSize < 2 ? 'Alliances need 3+ nations' : `Alliance full: at most ${sim.state.maxAllianceSize} nations per alliance`;
     case 'collusion':
       return 'At least one rival nation must remain';
     case 'pending':
@@ -326,8 +326,8 @@ export function diplomacyEvents(
       const otherId = next.nations[other].id;
       const secs = secondsOf(next.expiry[k] - next.tick);
       if (is) {
-        if (i === L) out.push({ kind: 'proposal_out', key: `dip-p-${otherId}`, title: `Proposal sent to ${name(j)}`, body: `It lapses in ${secs}s unless answered.`, tone: 'info', nationId: otherId, expiresInS: secs });
-        else if (j === L) out.push({ kind: 'proposal_in', key: `dip-p-${otherId}`, title: `${name(i)} proposes an alliance`, body: `Answer within ${secs}s.`, tone: 'info', nationId: otherId, expiresInS: secs });
+        if (i === L) out.push({ kind: 'proposal_out', key: `dip-p-${otherId}`, title: `Proposal sent to ${name(j)}`, body: 'It lapses unless answered.', tone: 'info', nationId: otherId, expiresInS: secs });
+        else if (j === L) out.push({ kind: 'proposal_in', key: `dip-p-${otherId}`, title: `${name(i)} proposes an alliance`, body: 'Answer before it lapses.', tone: 'info', nationId: otherId, expiresInS: secs });
         else
           out.push({
             kind: 'proposal_group',

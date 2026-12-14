@@ -287,12 +287,35 @@ function checkAI(): string {
   return `hard ${hard.map((e) => e.typeId).join('+')}, easy ${easy.length}`;
 }
 
+/**
+ * Playtest 4 batch 3 (SIM_VERSION 26): a lone hostile MCV parked beside a Gun Turret plus a starting
+ * squad (3 riflemen, 1 recon buggy) falls in well under 40 s. With the old heavy armour it soaked
+ * them for over a minute and kept a beaten nation alive.
+ */
+function checkLoneMcv(): string {
+  const { sim, step } = make();
+  clearUnits(sim, step);
+  const east = sim.getPlayer('n-0');
+  const spot = openSquare(sim, east.spawn.x, east.spawn.y, 9);
+  const tx = spot.x + 4;
+  const ty = spot.y + 4;
+  internals(sim).placeStructure(east, east.techTree.structures['gun_turret'], tx, ty, true);
+  const mcv = spawn(sim, 'n-1', 'mcv', tx + 3, ty);
+  for (const [k, typeId] of (['rifleman', 'rifleman', 'rifleman', 'recon_buggy'] as const).entries()) spawn(sim, 'n-0', typeId, tx - 1, ty - 1 + k);
+  let ticks = 0;
+  const limit = 40 * 20;
+  for (; ticks < limit && mcv.hp > 0; ticks++) step();
+  if (mcv.hp > 0) fail(`a lone MCV survived a Gun Turret and a starting squad for ${limit / 20} s (hp ${mcv.hp}/${mcv.maxHp})`);
+  return `lone MCV down in ${ticks} ticks`;
+}
+
 export function checkDefences(): void {
   const started = Date.now();
   checkBlueprints();
   const fight = checkTurretFight();
   const equal = checkEqualRange();
+  const mcv = checkLoneMcv();
   checkDeterministic();
   const ai = checkAI();
-  console.log(`defences: blueprints, no friendly fire, ${fight}, ${equal}, no tower creep, deterministic, AI ${ai} (${Date.now() - started} ms)`);
+  console.log(`defences: blueprints, no friendly fire, ${fight}, ${equal}, ${mcv}, no tower creep, deterministic, AI ${ai} (${Date.now() - started} ms)`);
 }

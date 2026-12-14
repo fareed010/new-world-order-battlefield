@@ -34,7 +34,7 @@ export default function BlocFolder({
             <span
               className={`font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]`}
             >
-              {used ? 'Starting alignment' : diplomacy === 'open' ? 'Bloc (not used: everyone starts solo)' : 'Bloc (not used: diplomacy off)'}
+              {used ? 'Starting alignment' : diplomacy === 'open' ? 'Bloc (not used: everyone starts solo)' : 'Bloc (not used: free-for-all)'}
             </span>
           )}
         </div>

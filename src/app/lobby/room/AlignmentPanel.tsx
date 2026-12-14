@@ -36,7 +36,7 @@ export default function AlignmentPanel({
   if (!preview || (diplomacy !== 'blocs' && diplomacy !== 'locked'))
     return (
       <p className="text-xs text-[var(--text-muted)]">
-        Starting alignment is off (diplomacy: {DIPLOMACY_LABELS[diplomacy]}).
+        Starting alignment is off ({DIPLOMACY_LABELS[diplomacy]}).
       </p>
     );
   const empty = !preview.groups.length && !preview.solo.length && !preview.unaligned.length;

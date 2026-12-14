@@ -22,9 +22,11 @@ import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
 /**
  * Fingerprint of the numeric/structural country content, recorded before M4.3. Re-recorded in
  * backlog F1 (SIM_VERSION 20): every tree gained the two base defences; no existing stat moved
- * (partners.ts pins the trees the same way).
+ * (partners.ts pins the trees the same way). Re-recorded in playtest 4 (SIM_VERSION 24): every
+ * damage-over-time superweapon's damagePerTick about doubled, plus a render-only fieldStyle.
+ * Re-recorded in playtest 4 batch 3 (SIM_VERSION 26): the MCV is light-armoured (armour 15).
  */
-const STATS_FINGERPRINT = '5af0a803';
+const STATS_FINGERPRINT = '34f70fad';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 

@@ -14,6 +14,11 @@
  * - hovering a hostile unit with armed units selected shows an Attack order hover; Simple controls
  *   show a Move tile over empty ground (plain controls: nothing, a click there selects);
  * - a hidden tab replaying a reload's history runs the fast catch-up, not the paced update.
+ * Playtest 4 batch 2:
+ * - G then a left-click on the minimap gives the attack-move there (it only moved the camera);
+ * - classic controls: a left-click on empty ground that drops a unit selection says how to move.
+ * Playtest 4 batch 3:
+ * - a minimap click (left or right) with the radar offline explains instead of doing nothing.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -312,6 +317,53 @@ async function main() {
   hp.advanceHidden(0);
   check(calls.join() === 'update', `hidden + live: the paced update runs (${calls.join()})`);
   hp.loop.update = realUpdate;
+
+  // --- Playtest 4 batch 2: G + minimap left-click is an attack-move ---
+  const { DESELECT_NUDGE } = await import('../controller');
+  me.radarOnline = true;
+  c.selection.clear();
+  c.selection.add(mine.id);
+  p.attackMoveArmed = true;
+  const mmSent: { type: string; attackMove?: boolean }[] = [];
+  queued.issue = (cmd) => {
+    mmSent.push(cmd as { type: string; attackMove?: boolean });
+    return realIssue(cmd);
+  };
+  const camBefore = { x: c.cam.x, y: c.cam.y };
+  const gave = c.minimapJump(100, 50, 200);
+  queued.issue = realIssue;
+  check(
+    gave && !p.attackMoveArmed && mmSent.some((m) => m.type === 'MOVE' && m.attackMove === true) && c.cam.x === camBefore.x && c.cam.y === camBefore.y,
+    `G + minimap click attack-moves without panning (gave ${gave}, sent ${JSON.stringify(mmSent)})`,
+  );
+  check(c.minimapJump(100, 50, 200) === false, 'a plain minimap click still just moves the camera');
+
+  // --- Playtest 4 batch 3: a minimap click with the radar offline says why ---
+  me.radarOnline = false;
+  p.hint = null;
+  const camOff = { x: c.cam.x, y: c.cam.y };
+  check(c.minimapJump(10, 10, 200) === true && c.cam.x === camOff.x && c.cam.y === camOff.y, 'radar offline: a minimap click does not pan (and starts no drag)');
+  check(/Radar Dome|Radar offline/.test(hintText()), `radar offline: a minimap left-click explains (hint: ${hintText()})`);
+  p.hint = null;
+  const offSent: unknown[] = [];
+  queued.issue = (cmd) => {
+    offSent.push(cmd);
+    return realIssue(cmd);
+  };
+  c.minimapCommand(100, 50, 200, false);
+  queued.issue = realIssue;
+  check(offSent.length === 0 && /Radar Dome|Radar offline/.test(hintText()), `radar offline: a minimap right-click explains, no order (hint: ${hintText()})`);
+  me.radarOnline = true;
+
+  // --- Playtest 4 batch 2: classic left-click on empty ground explains the deselect ---
+  c.setSimpleControls(false);
+  c.selection.clear();
+  c.selection.add(mine.id);
+  p.hint = null;
+  const empty = groundNear(Math.floor(mine.x / S) - 3, Math.floor(mine.y / S) - 3);
+  check(p.pick(empty.x, empty.y) === null, 'setup: empty ground to click');
+  (p as unknown as { clickSelect(sx: number, sy: number, additive: boolean): void }).clickSelect(empty.x, empty.y, false);
+  check(c.selection.size === 0 && hintText() === DESELECT_NUDGE, `classic deselect on the ground says how to move (hint: ${hintText()})`);
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);

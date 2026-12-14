@@ -143,7 +143,7 @@ export default function PlayClient() {
         <Screen title="Playing in another tab" tone="amber" backHref="/" backLabel="Back to HQ">
           <p>
             Match <b className="font-mono text-slate-100">{matchId || '—'}</b> is live in another tab or window of this browser.
-            Carry on there; this tab leaves your seat alone.
+            Switch to that tab to keep playing; you can close this one (it leaves your seat alone).
           </p>
         </Screen>
       );
@@ -288,7 +288,7 @@ function Screen({
         }`}
       >
         <h1
-          className={`font-mono text-2xl font-bold uppercase tracking-[0.3em] ${tone === 'rose' ? 'text-rose-300' : 'text-amber-300'}`}
+          className={`text-balance font-mono text-2xl font-bold uppercase tracking-[0.3em] ${tone === 'rose' ? 'text-rose-300' : 'text-amber-300'}`}
         >
           {title}
         </h1>

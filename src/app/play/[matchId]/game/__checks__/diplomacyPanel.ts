@@ -126,6 +126,8 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   const inc = eb.find((e) => e.kind === 'proposal_in');
   check(inc?.expiresInS === PROPOSAL_TTL / 20, `incoming proposal carries its lifetime: ${inc?.expiresInS}`);
   check(diplomacyToastMs(inc?.expiresInS ?? 0) === (PROPOSAL_TTL / 20) * 1000, 'proposal toast stays up for the whole offer');
+  // Playtest 4 batch 3: the toast counts down live (endsAt), so its body names no frozen number.
+  check(!/\d/.test(inc?.body ?? '') && !/\d/.test(eh.find((e) => e.kind === 'proposal_out')?.body ?? ''), `proposal bodies carry no frozen seconds: ${show(eb)}`);
   check(row(H, B).proposalOutS === PROPOSAL_TTL / 20, `H row: pending ${row(H, B).proposalOutS}s`);
   check(row(B, H).proposalInS === PROPOSAL_TTL / 20 && row(B, H).respondTo === H, 'B row: incoming from H');
   check(row(H, B).reason === 'Proposal pending', `H row reason pending: ${row(H, B).reason}`);
@@ -155,7 +157,7 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(ec.find((e) => e.kind === 'formed')?.clears?.includes(`dip-p-${H}`) === true, `C's "formed" clears the proposal toast: ${show(ec)}`);
   check(has(ec, 'formed', 'Alliance formed with Commander'), `C sees alliance formed: ${show(ec)}`);
   check(row(H, C).relation === 'ally', 'C is an ally');
-  check(row(H, B).reason === `Alliance cap: ${sim.state.maxAllianceSize} nations`, `cap reason: ${row(H, B).reason}`);
+  check(row(H, B).reason === `Alliance full: at most ${sim.state.maxAllianceSize} nations per alliance`, `cap reason: ${row(H, B).reason}`);
 
   // Too early to leave.
   check(sim.leaveBlock(C) === 'min_membership', 'C may not leave yet');

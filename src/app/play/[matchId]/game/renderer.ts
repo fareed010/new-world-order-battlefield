@@ -5,11 +5,13 @@
 
 import {
   MCV_UNIT_ID,
+  MUZZLE_REVEAL_ID,
   SUBTILES_PER_TILE,
   Terrain,
   Visibility,
   lerpPosition,
   type Entity,
+  type PowerZone,
   type Simulation,
   type SimState,
 } from '@/engine';
@@ -678,6 +680,160 @@ function drawPowerCircle(inp: RenderInput, x: number, y: number, radiusTiles: nu
   ctx.restore();
 }
 
+type FieldStyle = 'dust' | 'fire' | 'storm' | 'barrage' | 'generic';
+
+/** Haze, cloud and accent colours of each damage-field look (render only). */
+const FIELD_LOOK: Record<FieldStyle, { haze: string; cloud: [number, number, number]; accent: string }> = {
+  dust: { haze: '168,128,72', cloud: [196, 158, 104], accent: '#f5deb3' },
+  fire: { haze: '190,70,20', cloud: [70, 50, 40], accent: '#fb923c' },
+  storm: { haze: '40,52,90', cloud: [70, 80, 110], accent: '#dbeafe' },
+  barrage: { haze: '90,70,50', cloud: [110, 104, 96], accent: '#fdba74' },
+  generic: { haze: '150,40,40', cloud: [120, 80, 70], accent: '#fca5a5' },
+};
+
+/** Stable pseudo-random in [0, 1) for render detail (never the simulation's PRNG). */
+function fxRand(a: number, b: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return (h >>> 0) / 4294967296;
+}
+
+function fieldStyleOf(inp: RenderInput, z: Readonly<PowerZone>): FieldStyle {
+  const sw = inp.sim.findPlayer(z.ownerId)?.techTree.superweapon;
+  if (sw && sw.kind === 'damage_over_time' && sw.id === z.powerId) return sw.fieldStyle ?? 'generic';
+  return 'generic';
+}
+
+/**
+ * A damage-over-time field as weather over its area: a thick haze, billowing clouds drifting with the
+ * wind and a style accent (grit streaks, embers, lightning, shell bursts). Clipped to the zone's
+ * ellipse and faded out over its last second, so the payoff of a superweapon is unmistakable.
+ */
+function drawDamageField(inp: RenderInput, z: Readonly<PowerZone>): void {
+  const { ctx, cam, nowMs } = inp;
+  const c = gridToScreen(cam, z.x + 0.5, z.y + 0.5);
+  const rx = z.radiusTiles * 32 * Math.SQRT2 * cam.zoom;
+  const ry = z.radiusTiles * 16 * Math.SQRT2 * cam.zoom;
+  if (frameView && !screenBoxInView(frameView, c.x - rx, c.y - ry * 2.2, c.x + rx, c.y + ry, 2)) return;
+  const style = fieldStyleOf(inp, z);
+  const look = FIELD_LOOK[style];
+  const left = z.untilTick - inp.sim.state.tick;
+  const fade = Math.max(0, Math.min(1, left / 20));
+  const t = nowMs / 1000;
+  const seed = z.x * 131 + z.y * 7919;
+  ctx.save();
+  ctx.globalAlpha = fade;
+  // Haze: dense in the middle, thinning to the rim.
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.scale(1, ry / rx);
+  const g = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+  g.addColorStop(0, `rgba(${look.haze},0.62)`);
+  g.addColorStop(0.7, `rgba(${look.haze},0.42)`);
+  g.addColorStop(1, `rgba(${look.haze},0.08)`);
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
+  // Clouds: billowing puffs drifting with the wind (screen right / down), wrapping inside the field,
+  // rising a little above the ground so they swallow the buildings caught in it.
+  const puffs = 18 + z.radiusTiles * 10;
+  const [cr, cg, cb] = look.cloud;
+  for (let i = 0; i < puffs; i++) {
+    const a = fxRand(seed, i * 3);
+    const b = fxRand(seed, i * 3 + 1);
+    const sp = 0.06 + 0.08 * fxRand(seed, i * 3 + 2);
+    const u = (((a + t * sp) % 1) + 1) % 1; // along the wind, -1..1 after mapping
+    const v = b * 2 - 1;
+    const px = (u * 2 - 1) * rx;
+    const py = v * ry * Math.sqrt(Math.max(0, 1 - (u * 2 - 1) ** 2));
+    const edge = 1 - (u * 2 - 1) ** 2; // fade in / out at the upwind / downwind rim
+    const r = (1 + 1.2 * fxRand(seed + 17, i)) * 32 * cam.zoom;
+    const lift = (8 + 30 * fxRand(seed + 29, i)) * cam.zoom;
+    const x = c.x + px;
+    const y = c.y + py - lift - r * 0.2 * Math.sin(t * 1.3 + i);
+    const pg = ctx.createRadialGradient(x, y, r * 0.15, x, y, r);
+    const alpha = 0.55 * edge;
+    pg.addColorStop(0, `rgba(${cr},${cg},${cb},${alpha.toFixed(3)})`);
+    pg.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * 0.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Accent.
+  ctx.strokeStyle = look.accent;
+  ctx.fillStyle = look.accent;
+  if (style === 'dust' || style === 'generic') {
+    // Wind-blown grit streaks.
+    ctx.lineWidth = Math.max(1, 1.2 * cam.zoom);
+    for (let i = 0; i < 26 + z.radiusTiles * 6; i++) {
+      const u = (((fxRand(seed + 3, i) + t * (0.35 + 0.3 * fxRand(seed + 5, i))) % 1) + 1) % 1;
+      const v = fxRand(seed + 7, i) * 2 - 1;
+      const px = (u * 2 - 1) * rx;
+      const py = v * ry * Math.sqrt(Math.max(0, 1 - (u * 2 - 1) ** 2)) - 10 * cam.zoom * fxRand(seed + 11, i);
+      ctx.globalAlpha = fade * 0.55 * (1 - (u * 2 - 1) ** 2);
+      ctx.beginPath();
+      ctx.moveTo(c.x + px, c.y + py);
+      ctx.lineTo(c.x + px + 14 * cam.zoom, c.y + py + 3 * cam.zoom);
+      ctx.stroke();
+    }
+  } else if (style === 'fire') {
+    // Rising embers.
+    for (let i = 0; i < 40 + z.radiusTiles * 8; i++) {
+      const life = (((fxRand(seed + 3, i) + t * (0.4 + 0.4 * fxRand(seed + 5, i))) % 1) + 1) % 1;
+      const ang = fxRand(seed + 7, i) * Math.PI * 2;
+      const rr = Math.sqrt(fxRand(seed + 9, i));
+      const x = c.x + Math.cos(ang) * rx * rr;
+      const y = c.y + Math.sin(ang) * ry * rr - life * 40 * cam.zoom;
+      ctx.globalAlpha = fade * (1 - life);
+      ctx.fillRect(x, y, Math.max(1.5, 2 * cam.zoom), Math.max(1.5, 2 * cam.zoom));
+    }
+  } else if (style === 'storm') {
+    // A lightning strike every ~0.3 s somewhere in the field.
+    const k = Math.floor(t / 0.3);
+    const flash = 1 - (t / 0.3 - k);
+    const ang = fxRand(seed, k) * Math.PI * 2;
+    const rr = Math.sqrt(fxRand(seed + 1, k)) * 0.9;
+    const gx = c.x + Math.cos(ang) * rx * rr;
+    const gy = c.y + Math.sin(ang) * ry * rr;
+    ctx.globalAlpha = fade * flash;
+    ctx.lineWidth = Math.max(1.5, 2.5 * cam.zoom);
+    ctx.beginPath();
+    let x = gx + (fxRand(seed + 2, k) - 0.5) * 30 * cam.zoom;
+    let y = gy - 120 * cam.zoom;
+    ctx.moveTo(x, y);
+    for (let s2 = 1; s2 <= 6; s2++) {
+      x = gx + (fxRand(seed + 3 + s2, k) - 0.5) * 24 * cam.zoom * (1 - s2 / 6);
+      y = gy - 120 * cam.zoom * (1 - s2 / 6);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = fade * flash * 0.35;
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, 26 * cam.zoom, 13 * cam.zoom, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Barrage: shell bursts popping across the field.
+    for (let j = 0; j < 4; j++) {
+      const k = Math.floor(t / 0.45 + j * 0.25);
+      const p = t / 0.45 + j * 0.25 - k;
+      const ang = fxRand(seed + j, k) * Math.PI * 2;
+      const rr = Math.sqrt(fxRand(seed + 10 + j, k)) * 0.9;
+      const x = c.x + Math.cos(ang) * rx * rr;
+      const y = c.y + Math.sin(ang) * ry * rr;
+      ctx.globalAlpha = fade * (1 - p);
+      ctx.beginPath();
+      ctx.ellipse(x, y - 6 * cam.zoom, (8 + 26 * p) * cam.zoom, (5 + 14 * p) * cam.zoom, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 /** Active damage / recon zones and short flashes for powers that just fired. */
 function drawPowerZones(inp: RenderInput): void {
   const { sim } = inp;
@@ -686,7 +842,13 @@ function drawPowerZones(inp: RenderInput): void {
     // Recon circles are only shown to their owner; damage zones to their owner (and vision-sharing
     // allies: a superweapon fired into fog must still show its payoff) and to anyone who sees the spot.
     if (z.kind === 'reveal' && z.ownerId !== inp.localNationId) continue;
+    if (z.powerId === MUZZLE_REVEAL_ID) {
+      // A shooter revealed by its muzzle flash (artillery out of the fog): a small red pulse marks it.
+      drawPowerCircle(inp, z.x, z.y, 1, '#ef4444', false, 0.45 + 0.35 * Math.sin(inp.nowMs / 90));
+      continue;
+    }
     if (z.kind === 'damage_over_time' && !seesAsOwn(sim, inp.localNationId, z.ownerId) && inp.vis[z.y * sim.state.width + z.x] !== Visibility.Visible) continue;
+    if (z.kind === 'damage_over_time') drawDamageField(inp, z);
     const pulse = z.kind === 'damage_over_time' ? 0.55 + 0.35 * Math.sin(inp.nowMs / 120) : 0.8;
     drawPowerCircle(inp, z.x, z.y, z.radiusTiles, powerColor(z.kind), z.kind === 'reveal', pulse);
   }
@@ -737,7 +899,6 @@ function structureKey(typeId: string): string {
 function drawStructure(inp: RenderInput, item: DrawItem): void {
   const { cam } = inp;
   const e = item.e!;
-  const z = cam.zoom;
   const color = inp.colorOf(e.ownerId);
   const fx = e.x / SUBTILES_PER_TILE;
   const fy = e.y / SUBTILES_PER_TILE;
@@ -750,7 +911,6 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   const key = structureKey(e.typeId);
   const meta = spriteMeta(key);
   const spr = meta ? getSprite(key, color, item.dim ? 'grey' : 'normal') : null;
-  let box: ScreenBox;
   const defence = !spr && inp.sim.getStructureDef(e)?.role === 'defense';
   if (spr) {
     drawStructureSprite(inp, item, spr, pT, pR, pB, pL, progress);
@@ -759,19 +919,53 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   } else {
     drawStructurePrimitive(inp, item, progress);
   }
+  const box = structureBox(inp, e, pT, pR, pB, pL, progress, meta, !!spr);
+  drawStructureOverlay(inp, item, box, (pT.x + pB.x) / 2, (pR.x - pL.x) * 0.6, progress);
+}
+
+/** Selection / overlay box of a structure: the footprint's width, from the drawn roof to the bottom vertex. */
+function structureBox(
+  inp: Pick<RenderInput, 'cam' | 'sim'>,
+  e: Readonly<Entity>,
+  pT: Point,
+  pR: Point,
+  pB: Point,
+  pL: Point,
+  progress: number,
+  meta: SpriteMeta | null | undefined,
+  hasSprite: boolean,
+): ScreenBox {
+  const z = inp.cam.zoom;
   if (meta) {
     // Selection box spans the footprint horizontally and the sprite's visual height (roof to bottom vertex).
     let top = pB.y - meta.ay * z;
     // Under construction: anchor the box (and so the progress bar) at the footprint's top corner at every
     // progress, so each bar sits right on its own foundation instead of rising with the build line (tall
     // sprites with cranes put it 100-170 px above the site, over neighbours or under HUD chrome).
-    if (!e.complete && spr) top = pT.y;
-    box = { x: pL.x - 2 * z, y: top - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - top + 4 * z };
-  } else {
-    const h = primitiveStructureHeight(inp, e, progress);
-    box = { x: pL.x - 2 * z, y: pT.y - h - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - pT.y + h + 4 * z };
+    if (!e.complete && hasSprite) top = pT.y;
+    return { x: pL.x - 2 * z, y: top - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - top + 4 * z };
   }
-  drawStructureOverlay(inp, item, box, (pT.x + pB.x) / 2, (pR.x - pL.x) * 0.6, progress);
+  const h = primitiveStructureHeight(inp, e, progress);
+  return { x: pL.x - 2 * z, y: pT.y - h - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - pT.y + h + 4 * z };
+}
+
+/**
+ * Screen box of a structure as drawn (roof to bottom vertex, footprint wide), for hit-testing taps and
+ * clicks on its body: the same box the selection bracket uses. `depth` is the bottom vertex's screen y
+ * (larger = drawn later, in front).
+ */
+export function structureScreenBox(inp: Pick<RenderInput, 'cam' | 'sim'>, e: Readonly<Entity>): ScreenBox & { depth: number } {
+  const { cam } = inp;
+  const fx = e.x / SUBTILES_PER_TILE;
+  const fy = e.y / SUBTILES_PER_TILE;
+  const pT = gridToScreen(cam, fx, fy);
+  const pR = gridToScreen(cam, fx + e.tileW, fy);
+  const pB = gridToScreen(cam, fx + e.tileW, fy + e.tileH);
+  const pL = gridToScreen(cam, fx, fy + e.tileH);
+  const progress = e.complete ? 1 : e.buildTimeTicks > 0 ? e.constructionProgress / e.buildTimeTicks : 1;
+  const key = structureKey(e.typeId);
+  const meta = spriteMeta(key);
+  return { ...structureBox(inp, e, pT, pR, pB, pL, progress, meta, !!meta), depth: pB.y };
 }
 
 function drawStructureSprite(
@@ -851,7 +1045,7 @@ function drawStructureSprite(
   }
 }
 
-function primitiveStructureHeight(inp: RenderInput, e: Readonly<Entity>, progress: number): number {
+function primitiveStructureHeight(inp: Pick<RenderInput, 'cam' | 'sim'>, e: Readonly<Entity>, progress: number): number {
   const def = inp.sim.getStructureDef(e);
   const fullH = (ROLE_HEIGHT[def?.role ?? 'support'] ?? 24) * inp.cam.zoom;
   return fullH * (e.complete ? 1 : Math.max(0.12, progress));

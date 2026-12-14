@@ -62,7 +62,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
 
   const create = async (settings: Partial<RoomSettings>) => {
     setCreating(true);
-    const code = await createPrivateBriefing(settings);
+    const code = await createPrivateBriefing(settings, (url) => router.push(url));
     setCreating(false);
     if (!code) return;
     requestInviteSheet(code);

@@ -30,7 +30,10 @@ export class SkirmishHost implements LockstepTransport {
     private readonly humanSeatId: PlayerId,
     bots: readonly SkirmishBot[],
   ) {
-    this.bots = bots.map((b) => new AIController(sim, b.playerId, b.difficulty));
+    // Every nation no bot drives is the human's (partner AIs allied with it spend their surplus).
+    const botIds = new Set(bots.map((b) => b.playerId));
+    const humans = new Set(sim.state.players.map((p) => p.id).filter((id) => !botIds.has(id)));
+    this.bots = bots.map((b) => new AIController(sim, b.playerId, b.difficulty, humans));
     for (let t = 0; t < sim.config.inputDelayTicks; t++) this.ready.push({ type: 'TICK', tick: t, commands: [] });
   }
 

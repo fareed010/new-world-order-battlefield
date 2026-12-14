@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { dismissToast, type ToastMsg } from '@/app/toasts/toastStore';
 
 const TONE: Record<ToastMsg['tone'], { line: string; text: string; tag: string }> = {
@@ -20,7 +21,12 @@ export default function Toast({ toast }: { toast: ToastMsg }) {
       <div className="min-w-0 flex-1 text-sm">
         <p className={`font-mono text-[10px] font-semibold uppercase tracking-[0.18em] ${tone.text}`}>{tone.tag}</p>
         <p className="font-semibold text-[#f8fafc]">{toast.title}</p>
-        {toast.body && <p className="text-[13px] text-[#cbd5e1]">{toast.body}</p>}
+        {(toast.body || toast.endsAt) && (
+          <p className="text-[13px] text-[#cbd5e1]">
+            {toast.body}
+            {toast.endsAt !== undefined && <Countdown endsAt={toast.endsAt} />}
+          </p>
+        )}
         {toast.actions && toast.actions.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
             {toast.actions.map((a, i) => (
@@ -53,4 +59,15 @@ export default function Toast({ toast }: { toast: ToastMsg }) {
       </button>
     </div>
   );
+}
+
+/** Live seconds left until `endsAt` (an offer's deadline), ticking once a second. */
+function Countdown({ endsAt }: { endsAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const s = Math.max(0, Math.ceil((endsAt - now) / 1000));
+  return <span className="ml-1 font-mono text-[12px] text-[#7dd3fc]">{s}s left</span>;
 }

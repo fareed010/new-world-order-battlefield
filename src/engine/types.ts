@@ -177,6 +177,11 @@ export interface Entity {
    * (artillery). -1 = never retaliated.
    */
   retaliateUntil: number;
+  /**
+   * Hold position (SIM_VERSION 24): set by STOP, cleared by the next order for the unit. A holding
+   * unit fires only at what is in weapon range: no auto-acquire chase, no retaliation chase.
+   */
+  holdPosition: boolean;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */
@@ -191,6 +196,8 @@ export interface PowerZone {
   damagePerTick: number;
   /** Last tick the zone is active. */
   untilTick: number;
+  /** Power that made it (render only: picks the field's look; not in the checksum, derived from the command). */
+  powerId?: string;
 }
 
 /** Render-only record of a power that just fired (flash / marker). */

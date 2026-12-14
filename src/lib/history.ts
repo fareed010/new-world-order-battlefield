@@ -2,7 +2,7 @@
  * Local match history (docs/player-flows.md section 5, D14): a 100-entry ring buffer in
  * `rts.history.v1`, written once per matchId by the play page. Never sent anywhere.
  */
-import { isPlayableCountryId } from '@/config/countries';
+import { isCountryId, isPlayableCountryId } from '@/config/countries';
 import type { CountryId } from '@/shared/types';
 import { isObject, localStore } from './localStore';
 
@@ -29,6 +29,8 @@ export interface HistoryEntry {
   result: MatchResult;
   durationS: number;
   opponents: Array<{ name: string; countryId: CountryId; ai: boolean }>;
+  /** Allied nations at the end (other nations on my side; partner AIs included). Absent in older records. */
+  allies?: Array<{ name: string; countryId: CountryId; ai: boolean }>;
   /** Other humans on my side / in my match (online). */
   squad: string[];
 }
@@ -42,13 +44,17 @@ function validEntry(raw: unknown): HistoryEntry | null {
   const mapId = str(raw.mapId);
   if (!id || mapId === null || typeof raw.countryId !== 'string' || !isPlayableCountryId(raw.countryId)) return null;
   if (!RESULTS.includes(raw.result as MatchResult) || (raw.mode !== 'skirmish' && raw.mode !== 'online')) return null;
-  const opponents = Array.isArray(raw.opponents)
-    ? raw.opponents
-        .filter(isObject)
-        .filter((o) => typeof o.countryId === 'string' && isPlayableCountryId(o.countryId))
-        .map((o) => ({ name: str(o.name, 24) ?? '', countryId: o.countryId as CountryId, ai: o.ai === true }))
-        .slice(0, 8)
-    : [];
+  // Any defined country: partner AI nations (Australia, ...) are not playable but do take part.
+  const nations = (list: unknown) =>
+    Array.isArray(list)
+      ? list
+          .filter(isObject)
+          .filter((o) => typeof o.countryId === 'string' && isCountryId(o.countryId))
+          .map((o) => ({ name: str(o.name, 24) ?? '', countryId: o.countryId as CountryId, ai: o.ai === true }))
+          .slice(0, 8)
+      : [];
+  const opponents = nations(raw.opponents);
+  const allies = nations(raw.allies);
   return {
     id,
     at: Number.isFinite(raw.at) ? (raw.at as number) : 0,
@@ -58,6 +64,7 @@ function validEntry(raw: unknown): HistoryEntry | null {
     result: raw.result as MatchResult,
     durationS: Number.isFinite(raw.durationS) ? Math.max(0, Math.round(raw.durationS as number)) : 0,
     opponents,
+    ...(allies.length ? { allies } : {}),
     squad: Array.isArray(raw.squad) ? raw.squad.map((s) => str(s, 24)).filter((s): s is string => !!s).slice(0, 8) : [],
   };
 }

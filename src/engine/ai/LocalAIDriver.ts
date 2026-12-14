@@ -57,7 +57,9 @@ export class LocalAIDriver {
     seats: readonly LocalAISeat[],
   ) {
     const sorted = [...seats].sort((a, b) => (a.seatId < b.seatId ? -1 : a.seatId > b.seatId ? 1 : 0));
-    this.bots = sorted.map((s) => new AIController(sim, s.seatId, s.difficulty));
+    // Nations with a human seat (an AI allied with one spends its surplus credits, see AIController).
+    const humans = new Set(sim.state.seats.filter((s) => s.kind === 'human').map((s) => sim.state.players[s.nationIndex].id));
+    this.bots = sorted.map((s) => new AIController(sim, s.seatId, s.difficulty, humans));
     this.seqs = this.bots.map(() => 0);
     sim.setAiHashSource(() => this.hashPart());
   }

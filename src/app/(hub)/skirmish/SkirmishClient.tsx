@@ -23,7 +23,7 @@ import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
-  { id: 'easy', label: 'Easy', hint: 'Slow decisions, first attack after about 6 minutes, small waves, no support powers.' },
+  { id: 'easy', label: 'Easy', hint: 'Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers.' },
   { id: 'normal', label: 'Normal', hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
   { id: 'hard', label: 'Hard', hint: 'Fast decisions, early growing waves, double factories.' },
 ];

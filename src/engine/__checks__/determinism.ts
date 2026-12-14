@@ -19,7 +19,7 @@
  * - production and economy guardrails: queue cancel/cap/priority, miningRally, SELL limits (guardrails.ts, backlog M1.10),
  * - the 'derived' hash part: one-tile vis/territory flips, shuffled-run determinism (derived.ts, backlog M1.5),
  * - partners: grant value class, null-partner tree byte-identical, merge per partner, eligibility (partners.ts, backlog M2.9),
- * - Iran: spec, pending GDP, no replaces collisions, DoT budget 960, 5-nation determinism (iran.ts, backlog M4.2),
+ * - Iran: spec, pending GDP, no replaces collisions, DoT budget 1920, dust field damage with no repairs under it, 5-nation determinism (iran.ts, backlog M4.2),
  * - tech rules: checkpoints not engineer-capturable, tech buildings not anchors, unreachable chase throttled (techRules.ts),
  * - client identity: localSeatId/localNationId split, seat-stamped skirmish commands (identity.ts, backlog M3.1),
  * - movement: footprint push-out, attack-move, Easy AI first-attack timing (movement.ts, polish loop 5),

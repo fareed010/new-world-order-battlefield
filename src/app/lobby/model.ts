@@ -616,9 +616,10 @@ export function lineChannelLabel(msg: ChatMessage, lobby: LobbyState, self: Lobb
 // Settings
 // ---------------------------------------------------------------------------------------------
 
+/** One vocabulary for alliance modes everywhere (Create briefing, room, Skirmish, Matches, in match). */
 export const DIPLOMACY_LABELS: Record<RoomDiplomacy, string> = {
-  off: 'Off',
-  open: 'Open',
+  off: 'Free-for-all',
+  open: 'Open diplomacy',
   blocs: 'Starting blocs',
   locked: 'Locked blocs',
 };
@@ -626,7 +627,7 @@ export const DIPLOMACY_LABELS: Record<RoomDiplomacy, string> = {
 export function settingsSummary(settings: RoomSettings): string[] {
   return [
     getMapCatalogEntry(settings.mapId).name,
-    `Diplomacy: ${DIPLOMACY_LABELS[settings.diplomacy]}`,
+    `Alliances: ${DIPLOMACY_LABELS[settings.diplomacy]}`,
     `${settings.maxSeatsPerNation} ${plural(settings.maxSeatsPerNation, 'seat', 'seats')} / nation`,
     `${settings.maxPlayers} commanders max`,
     `Partners: ${settings.partnerMode === 'bonus' ? 'On' : 'Off'}`,

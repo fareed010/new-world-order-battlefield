@@ -7,8 +7,9 @@
 import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from '../iso';
 import { deriveStats, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
+import { buildHistoryEntry } from '../matchRecord';
 import { waitingNotice } from '../waitingNotice';
-import { attackOrderText, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, withArticle } from '../hudText';
+import { attackOrderText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -64,6 +65,26 @@ function check(cond: unknown, msg: string) {
   check(s.winRate === 1 && s.currentStreak === 1 && s.bestStreak === 1, 'stats: an abandoned skirmish does not break the streak');
   const o = deriveStats([entry('d', 'online', 'abandoned'), entry('e', 'online', 'win')]);
   check(o.matches === 2 && o.losses === 1 && o.currentStreak === 0, 'stats: an abandoned online match is still a forfeit');
+  // Playtest 4 batch 2: a partner AI ally is recorded as an ally, not an opponent.
+  const rec = buildHistoryEntry(
+    {
+      matchId: 'skirmish-x',
+      matchSeed: 1,
+      tickRateHz: 20,
+      inputDelayTicks: 1,
+      mapId: 'random',
+      diplomacy: 'blocs',
+      players: [
+        { id: 'human', name: 'Me', slot: 0, countryId: 'iran' },
+        { id: 'ai-1', name: 'AI 1 (easy)', slot: 1, countryId: 'united_kingdom' },
+        { id: 'ai-2', name: 'Partner AI 2 (easy)', slot: 2, countryId: 'australia' },
+      ],
+    },
+    'human',
+    { skirmish: true, result: 'win', durationS: 600, allyIds: ['ai-2'] },
+  );
+  check(rec?.opponents.map((x) => x.countryId).join() === 'united_kingdom', `record: opponents exclude the ally (${rec?.opponents.map((x) => x.countryId).join()})`);
+  check(rec?.allies?.map((x) => x.countryId).join() === 'australia', 'record: the partner ally is recorded');
 }
 
 // --- Call signs: markup and look-alike Unicode are dropped (polish loop 10) -------------------------
@@ -107,6 +128,12 @@ function check(cond: unknown, msg: string) {
     .map((x) => x.id);
   check(ids.join() === 'power_plant,refinery,barracks,naval_yard,airfield', `build list: opening order first (${ids.join()})`);
   check(attackOrderText(null, true, false).startsWith('Find the enemy: tap ARMY to select your army, then tap there.'), 'field orders: touch');
+  // Playtest 4 batch 2: tell the newcomer to group up; no-yard advice matches whether an MCV exists.
+  check(attackOrderText('south', false, false).includes('Gather first'), 'field orders: group up before the push');
+  check(noYardOrder('field', false, false).short === 'Deploy your MCV to build again', 'no yard: MCV on the field');
+  check(!noYardOrder('none', false, true).long.includes('Deploy your MCV') && !noYardOrder('none', false, true).short.includes('Deploy'), 'no yard, no MCV: no deploy advice');
+  check(noYardOrder('none', true, false).long.includes('build an MCV at your War Factory'), 'no yard, no MCV, factory + tech: build one');
+  check(noYardOrder('queued', true, false).short.startsWith('MCV in production'), 'no yard: MCV queued');
 }
 
 // --- Home camera (playtest 3, batch 3): a base in the north corner does not show half a screen of void

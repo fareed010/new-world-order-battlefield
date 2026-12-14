@@ -55,7 +55,8 @@ function SpriteImg({
 export interface SidebarProps {
   hud: HudSnapshot;
   minimapRef: RefObject<HTMLCanvasElement | null>;
-  onMinimapPoint: (x: number, y: number, cssWidth: number) => void;
+  /** Left-click / drag on the minimap; returns true when the click gave an armed order (no drag). */
+  onMinimapPoint: (x: number, y: number, cssWidth: number, shift: boolean) => boolean | void;
   /** Alt+click on the minimap: a map ping there (online only). */
   onMinimapPing?: (x: number, y: number, cssWidth: number) => void;
   /** Right-click on the minimap: order the selected units there (Shift queues). */
@@ -144,7 +145,7 @@ export default function Sidebar({
 
   const minimapPoint = (ev: PointerEvent<HTMLCanvasElement>) => {
     const r = ev.currentTarget.getBoundingClientRect();
-    onMinimapPoint(ev.clientX - r.left, ev.clientY - r.top, r.width);
+    return onMinimapPoint(ev.clientX - r.left, ev.clientY - r.top, r.width, ev.shiftKey) === true;
   };
 
   const compactRadar = drawer !== null && hud.radar !== 'online';
@@ -266,7 +267,7 @@ export default function Sidebar({
           </div>
           <div
             className="relative mt-1 h-2.5 overflow-hidden rounded-sm bg-slate-800 ring-1 ring-black"
-            title={`Produced ${hud.powerProduced}, consumed ${hud.powerConsumed}${hud.lowPower ? ' — low power: production and construction at half speed, radar offline' : ''}`}
+            title={`Produced ${hud.powerProduced}, consumed ${hud.powerConsumed}${hud.lowPower ? ' — low power: production and construction at half speed, defences fire at half rate, radar offline' : ''}`}
           >
             <div
               className={`absolute inset-y-0 left-0 ${hud.lowPower ? 'bg-rose-500' : 'bg-emerald-500'}`}
@@ -316,9 +317,10 @@ export default function Sidebar({
                 onMinimapPing(ev.clientX - r.left, ev.clientY - r.top, r.width);
                 return;
               }
+              // An armed attack-move (G) takes the click as its destination: no camera drag then.
+              if (minimapPoint(ev)) return;
               dragging.current = true;
               ev.currentTarget.setPointerCapture(ev.pointerId);
-              minimapPoint(ev);
             }}
             onPointerMove={(ev) => {
               if (dragging.current) minimapPoint(ev);
@@ -700,7 +702,7 @@ function StructureButton({
     s.description,
     ...(s.defence ? [s.defence] : []),
     `Footprint ${s.footprint}, power ${s.power > 0 ? '+' : ''}${s.power}`,
-    ...(tipsLow ? ['Warning: building this causes LOW POWER (radar offline, everything at half speed). Build a Power Plant first.'] : []),
+    ...(tipsLow ? ['Warning: building this causes LOW POWER (radar offline, production and defences at half speed). Build a Power Plant first.'] : []),
     s.heldBy ?? (s.reason ? `Unavailable: ${s.reason}` : active ? 'Click again to cancel placement' : 'Click, then place on the map'),
   ].join('\n');
   const usable = s.available && s.permitted;

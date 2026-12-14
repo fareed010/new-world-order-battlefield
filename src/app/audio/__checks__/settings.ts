@@ -70,6 +70,20 @@ async function main() {
     assert.equal(b.getAudioSettings().master.muted, true);
   });
 
+  await check("M still toggles on sliders / switches but never in a text field", async () => {
+    const { isTextEntry } = await import("../textEntry");
+    for (const type of ["range", "checkbox", "radio", "button", "submit", "color", "file"]) {
+      assert.equal(isTextEntry({ tagName: "INPUT", type }), false, type);
+    }
+    for (const type of ["text", "search", "email", "number", "password", "url"]) {
+      assert.equal(isTextEntry({ tagName: "INPUT", type }), true, type);
+    }
+    assert.equal(isTextEntry({ tagName: "TEXTAREA" }), true);
+    assert.equal(isTextEntry({ tagName: "SELECT" }), true);
+    assert.equal(isTextEntry({ tagName: "DIV", isContentEditable: true }), true);
+    assert.equal(isTextEntry({ tagName: "BUTTON" }), false);
+  });
+
   console.log(`audio settings: ${passed} passed`);
 }
 

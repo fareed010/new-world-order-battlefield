@@ -45,6 +45,8 @@ export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => voi
         // An offer to answer stays up as long as it lasts (a newer toast with its key, e.g.
         // "declined" or "expired", replaces it; "Alliance formed" clears it).
         ...(actions.length && ev.expiresInS ? { durationMs: diplomacyToastMs(ev.expiresInS) } : {}),
+        // Offers count down live (the Diplomacy panel shows the same seconds).
+        ...(ev.expiresInS && (ev.kind === 'proposal_in' || ev.kind === 'proposal_out') ? { endsAt: Date.now() + ev.expiresInS * 1000 } : {}),
       });
       if (actions.length) shown.add(toastId);
     });

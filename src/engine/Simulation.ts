@@ -86,6 +86,8 @@ import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
   RETALIATE_GROUP_TILES,
   RETALIATE_TICKS,
+  MUZZLE_REVEAL_ID,
+  MUZZLE_REVEAL_TICKS,
   CANCEL_COOLDOWN,
   DECLINE_COOLDOWN,
   LEAVE_NOTICE,
@@ -879,7 +881,7 @@ export class Simulation {
    *    re-canonicalised and its proposals are cleared;
    * 3. abandonment (index order): a non-defeated nation with no active seat gets
    *    abandonedAtTick = tick (once); at tick >= abandonedAtTick + ABANDON_GRACE it is defeated
-   *    (see abandonNation).
+   *    (see abandonNation), or at once when every nation still manned is in one alliance.
    * Defeat (updateVictory) resets leaveAtTick to -1, so a defeated leaver's membership is frozen.
    */
   private updateDiplomacy(): void {
@@ -908,7 +910,15 @@ export class Simulation {
         if (activeSeats[p.index] > 0) continue;
         p.abandonedAtTick = st.tick;
       }
-      if (st.tick >= p.abandonedAtTick + ABANDON_GRACE) {
+    }
+    // Waiting out the grace only matters while the others still fight each other. When every nation
+    // still manned is in one alliance (a 1v1's survivor), the abandoned ones go now (SIM_VERSION 26).
+    const manned = st.players.filter((p) => !p.defeated && p.abandonedAtTick < 0);
+    const decided =
+      manned.length > 0 && manned.every((p) => p.allianceId === manned[0].allianceId && (manned.length < 2 || p.leaveAtTick < 0));
+    for (const p of st.players) {
+      if (p.defeated || p.abandonedAtTick < 0) continue;
+      if (decided || st.tick >= p.abandonedAtTick + ABANDON_GRACE) {
         this.abandonNation(p);
         changed = true;
       }
@@ -1463,6 +1473,8 @@ export class Simulation {
       }
       // Retaliation window (SIM_VERSION 19), mixed in only when ever set.
       if (e.retaliateUntil !== -1) h = hashInt(hashInt(h, 0x5254), e.retaliateUntil);
+      // Hold position (SIM_VERSION 24), mixed in only when set.
+      if (e.holdPosition) h = hashInt(h, 0x484c);
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
     }
@@ -1945,7 +1957,11 @@ export class Simulation {
     const out: Entity[] = [];
     for (const id of uniq) {
       const e = this.byId.get(id);
-      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles)) out.push(e);
+      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles)) {
+        // Any new order ends a STOP hold (cmdStop sets it again).
+        e.holdPosition = false;
+        out.push(e);
+      }
     }
     return out;
   }
@@ -1996,6 +2012,8 @@ export class Simulation {
   /**
    * STOP (SIM_VERSION 23): the units drop every order (move, attack, chase, attack-move, waypoints)
    * and hold where they stand; harvesters keep resumeHarvest. Same unit and role checks as MOVE.
+   * SIM_VERSION 24: they keep holding (holdPosition) until their next order: they fire at what is in
+   * weapon range but neither auto-acquire nor retaliate against anything they would have to walk to.
    */
   private cmdStop(player: PlayerState, cmd: StopCommand, roles: RoleMask): void {
     const units = this.ownUnits(player, cmd.unitIds, roles);
@@ -2008,6 +2026,7 @@ export class Simulation {
       u.order = 'idle';
       // Called off: no leash-free chase of the last attacker either.
       u.retaliateUntil = -1;
+      u.holdPosition = true;
       this.clearPath(u);
     }
   }
@@ -2107,6 +2126,19 @@ export class Simulation {
     e.hp = 0; // removed (footprint freed, paid production refunded) in removeDead at the end of this tick
   }
 
+  /** True when `e` stands in an active damage-over-time zone of a nation hostile to its owner. */
+  private inHostileDamageZone(e: Entity): boolean {
+    for (const z of this.zones) {
+      if (z.kind !== 'damage_over_time' || z.untilTick <= this.st.tick || !this.isHostile(z.ownerId, e.ownerId)) continue;
+      const cx = z.x * S + HALF;
+      const cy = z.y * S + HALF;
+      const cp = this.closestPoint(e, cx, cy);
+      const rr = z.radiusTiles * S;
+      if ((cp.x - cx) ** 2 + (cp.y - cy) ** 2 <= rr * rr) return true;
+    }
+    return false;
+  }
+
   /** Repairing structures: heal a step every REPAIR_INTERVAL_TICKS if the owner can pay for it. */
   private updateRepairs(): void {
     if (this.st.tick % REPAIR_INTERVAL_TICKS !== 0) return;
@@ -2119,6 +2151,9 @@ export class Simulation {
         continue;
       }
       if (!this.canProgress(p)) continue; // low power: half speed
+      // Under a hostile damage field (a damage-over-time superweapon or power): no repair crews out in
+      // it (SIM_VERSION 24), so the field is not simply healed away. The order resumes when it ends.
+      if (this.zones.length && this.inHostileDamageZone(e)) continue;
       const heal = Math.min(e.maxHp - e.hp, Math.max(1, Math.floor((e.maxHp * REPAIR_HP_PERMILLE) / 1000)));
       // Cost proportional to hp restored. Telescoping integer form: summed over a full repair it equals
       // exactly REPAIR_COST_PCT% of the structure cost, with no per-step rounding loss.
@@ -2478,6 +2513,7 @@ export class Simulation {
       attackMove: false,
       attackMoveGoal: null,
       retaliateUntil: -1,
+      holdPosition: false,
     };
   }
 
@@ -3003,10 +3039,11 @@ export class Simulation {
    * A target beyond the unit's own sight is taken only on a tile its owner sees right now (an ally or
    * a recon unit spotting it; SIM_VERSION 23), so long-range units never fire into fog.
    */
-  private acquireTarget(e: Entity, def: ResolvedUnit): Entity | null {
+  private acquireTarget(e: Entity, def: ResolvedUnit, inReachOnly = false): Entity | null {
     if (!def.weapon) return null;
-    const range = Math.max(def.sightTiles, def.weapon.rangeTiles) * S;
     const reach = def.weapon.rangeTiles * S + HALF;
+    // Holding position: only what it can shoot from where it stands.
+    const range = inReachOnly ? reach : Math.max(def.sightTiles, def.weapon.rangeTiles) * S;
     const sight = def.sightTiles * S + HALF;
     const vis = this.visibility.get(e.ownerId);
     const W = this.st.width;
@@ -3035,7 +3072,7 @@ export class Simulation {
 
   private tickIdle(e: Entity, def: ResolvedUnit): void {
     if (!def.weapon || (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS !== 0) return;
-    const best = this.acquireTarget(e, def);
+    const best = this.acquireTarget(e, def, e.holdPosition);
     if (best) {
       e.order = 'attack';
       e.targetId = best.id;
@@ -3067,6 +3104,14 @@ export class Simulation {
       return;
     }
     const d = this.distSq(e, t);
+    // Holding position (STOP): an auto target that moved out of weapon range is let go, never chased.
+    if (e.holdPosition && e.autoTarget) {
+      const reach = w.rangeTiles * S + HALF;
+      if (d > reach * reach) {
+        drop();
+        return;
+      }
+    }
     // The leash is lifted while answering an attacker (retaliate): it may be shooting from beyond sight.
     if (e.autoTarget && this.st.tick >= e.retaliateUntil) {
       const leash = (Math.max(def.sightTiles, w.rangeTiles) + 2) * S;
@@ -3179,6 +3224,7 @@ export class Simulation {
     e.cooldown = Math.max(1, applyPct(w.cooldownTicks, rank.cooldownPct));
     e.lastFireTick = this.st.tick;
     e.lastFireTargetId = t.id;
+    this.revealShooter(e, t);
     this.damage(t, this.warheadDamage(dmg, w, t), e);
     if (w.splashTiles > 0) {
       const c = this.centerOf(t);
@@ -3191,6 +3237,27 @@ export class Simulation {
         if (dx * dx + dy * dy <= rr * rr) this.damage(o, this.warheadDamage(dmg, w, o), e);
       }
     }
+  }
+
+  /**
+   * Muzzle flash (SIM_VERSION 24): a shot from beyond the target's own sight briefly reveals the shooter
+   * to the target's side (a 3x3 reveal zone for MUZZLE_REVEAL_TICKS, refreshed while it keeps firing from
+   * the same tile), so a base shelled out of the fog can see, and answer, what is hitting it.
+   */
+  private revealShooter(e: Entity, t: Entity): void {
+    if (t.ownerId === e.ownerId || !this.playersById.has(t.ownerId)) return;
+    const sight = t.sightTiles * S + (t.kind === 'structure' ? (Math.max(t.tileW, t.tileH) * S) >> 1 : 0) + HALF;
+    if (this.distSq(e, t) <= sight * sight) return;
+    const x = Math.floor(e.x / S);
+    const y = Math.floor(e.y / S);
+    const until = this.st.tick + MUZZLE_REVEAL_TICKS;
+    for (const z of this.zones) {
+      if (z.kind === 'reveal' && z.powerId === MUZZLE_REVEAL_ID && z.ownerId === t.ownerId && z.x === x && z.y === y) {
+        z.untilTick = until;
+        return;
+      }
+    }
+    this.zones.push({ kind: 'reveal', ownerId: t.ownerId, x, y, radiusTiles: 1, damagePerTick: 0, untilTick: until, powerId: MUZZLE_REVEAL_ID });
   }
 
   /** A shot's damage against t scaled by the weapon's warhead for t's class (config WARHEAD_VS; integer percent). */
@@ -3262,6 +3329,11 @@ export class Simulation {
       return false;
     }
     if (!this.canEngage(u, src)) return false;
+    // Holding position (STOP): answer fire only from where it stands.
+    if (u.holdPosition) {
+      const r = w.rangeTiles * S + HALF;
+      if (this.distSq(u, src) > r * r) return false;
+    }
     u.order = 'attack';
     u.targetId = src.id;
     u.autoTarget = true;
@@ -3693,6 +3765,7 @@ export class Simulation {
           radiusTiles: fx.radiusTiles,
           damagePerTick: fx.kind === 'damage_over_time' ? fx.damagePerTick : 0,
           untilTick: st.tick + fx.durationTicks,
+          powerId: fx.id,
         });
         break;
       case 'spawn': {

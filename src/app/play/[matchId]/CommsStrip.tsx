@@ -9,18 +9,45 @@ import { hasSquadmates } from './game/hudText';
 const VISIBLE_LINES = 5;
 const LINE_VISIBLE_MS = 10_000;
 
-function channelLabel(c: ChatChannel | undefined): string {
+/** In a match, a `{to}` line is always alliance traffic (allied chat and pings fan out per ally; START_MATCH clears lobby lines). */
+export function channelLabel(c: ChatChannel | undefined): string {
   if (c === undefined || c === 'all') return 'All';
   if (c === 'nation') return 'Nation';
-  return 'Direct';
+  return 'Allies';
 }
+
+export type CommsTarget = 'nation' | 'allies' | 'all';
+
+/** The channels the input can send on, default (Enter) first: own nation's seats, then allies, then everyone. */
+export function commsTargets(squad: boolean, allies: boolean): CommsTarget[] {
+  return [...(squad ? (['nation'] as const) : []), ...(allies ? (['allies'] as const) : []), 'all'];
+}
+
+const TARGET_LABEL: Record<CommsTarget, string> = { nation: 'Nation', allies: 'Allies', all: 'All' };
 
 /**
  * In-match comms (online only): the last few chat lines and map pings, fading out, and a one-line
- * input. Enter (on the battlefield) opens it; with squadmates Enter sends to this nation's seats and
- * Shift+Enter to everyone; alone in a nation Enter (either way) sends to everyone. Esc closes. Reads the relay snapshot only (never sim state).
+ * input. Enter (on the battlefield) opens it. Enter sends on the picked channel: by default this
+ * nation's seats (with squadmates), else the alliance (with allies), else everyone; Tab or the channel
+ * chip cycles the channel, Shift+Enter always sends to everyone. Esc closes. Reads the relay snapshot (never sim state), and asks the controller only whether
+ * allies exist.
  */
-export default function CommsStrip({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function CommsStrip({
+  open,
+  onClose,
+  touch = false,
+  hasAllies = () => false,
+  onAllyChat,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** Coarse pointer: no keyboard hints (the channel chip switches the channel). */
+  touch?: boolean;
+  /** Read when the input opens / re-renders: does the local nation have live allies now? */
+  hasAllies?: () => boolean;
+  /** Send a line to the alliance (fanned out per ally by the controller). */
+  onAllyChat?: (text: string) => void;
+}) {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [text, setText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -29,6 +56,16 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
   const [now, setNow] = useState(() => Date.now());
 
   const squad = hasSquadmates(snap.match, snap.playerId);
+  const targets = commsTargets(squad, !!onAllyChat && hasAllies());
+  // Picked channel (Tab or the channel chip cycles it); falls back to the default when it goes away.
+  const [picked, setPicked] = useState<CommsTarget | null>(null);
+  const target: CommsTarget = picked && targets.includes(picked) ? picked : targets[0];
+  const cycle = () => setPicked(targets[(targets.indexOf(target) + 1) % targets.length]);
+  const send = (to: CommsTarget) => {
+    if (!text.trim()) return;
+    if (to === 'allies' && onAllyChat) onAllyChat(text);
+    else getRelay().sendChat(text, to === 'nation' ? 'nation' : 'all');
+  };
   const lines = snap.chat.slice(-VISIBLE_LINES);
   const fresh = (l: ChatLine) => now - l.receivedAt < LINE_VISIBLE_MS;
   const shown = open ? lines : lines.filter(fresh);
@@ -48,12 +85,15 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
   /** Sent or dismissed (Enter / Esc): the draft is done with. */
   const close = () => {
     setText('');
+    setPicked(null);
     onClose();
   };
 
   if (!open && shown.length === 0) return null;
   return (
-    <div className="pointer-events-none absolute bottom-16 left-1/2 z-10 flex w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 flex-col gap-1">
+    // Desktop: bottom-left, clear of the support powers (left) and of the notice toasts, which stack
+    // 380 px wide at the battlefield's bottom-right; phones keep it centred (toasts sit at the top there).
+    <div className="pointer-events-none absolute bottom-16 left-1/2 z-10 flex w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 flex-col gap-1 md:left-24 md:w-[clamp(12rem,calc(100%-396px-7rem),28rem)] md:translate-x-0">
       <ol role="log" aria-live="polite" aria-label="Match chat" className="flex flex-col gap-0.5">
         {shown.map((l) => (
           <li
@@ -70,32 +110,52 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
         ))}
       </ol>
       {open && (
-        <input
-          ref={inputRef}
-          type="text"
-          value={text}
-          maxLength={CHAT_MAX_LENGTH}
-          aria-label={
-            squad
-              ? 'Chat message. Enter sends to your nation, Shift+Enter to everyone, Esc closes'
-              : 'Chat message. Enter sends to everyone, Esc closes'
-          }
-          placeholder={squad ? 'Enter: nation · Shift+Enter: all · Esc: close' : 'Enter: all · Esc: close'}
-          onChange={(e) => setText(e.target.value)}
-          // Focus moved away (a click on the minimap or sidebar): close, but keep the draft for next time.
-          onBlur={onClose}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              close();
-            } else if (e.key === 'Enter') {
-              e.preventDefault();
-              if (text.trim()) getRelay().sendChat(text, squad && !e.shiftKey ? 'nation' : 'all');
-              close();
+        <div className="pointer-events-auto flex w-full items-stretch">
+          {targets.length > 1 && (
+            <button
+              type="button"
+              // Keep focus in the input (a blur closes the strip).
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={cycle}
+              aria-label={`Channel: ${TARGET_LABEL[target]}. Change channel`}
+              className="shrink-0 border border-r-0 border-[#f2b544]/60 bg-black/85 px-2 font-mono text-[11px] uppercase tracking-wider text-[#f2b544] pointer-coarse:min-h-10"
+            >
+              {TARGET_LABEL[target]}
+            </button>
+          )}
+          <input
+            ref={inputRef}
+            type="text"
+            value={text}
+            maxLength={CHAT_MAX_LENGTH}
+            aria-label={`Chat message to ${TARGET_LABEL[target].toLowerCase()}. Enter sends${targets.length > 1 ? ', Tab changes channel' : ''}${target !== 'all' ? ', Shift+Enter sends to everyone' : ''}, Esc closes`}
+            placeholder={
+              touch
+                ? `Message to ${TARGET_LABEL[target].toLowerCase()}${targets.length > 1 ? ' · tap the channel to switch' : ''}`
+                : targets.length > 1
+                  ? `Enter: ${TARGET_LABEL[target].toLowerCase()} · Tab: channel · Shift+Enter: all · Esc: close`
+                  : 'Enter: all · Esc: close'
             }
-          }}
-          className="pointer-events-auto w-full rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 font-mono text-[12px] text-slate-100 outline-none placeholder:text-slate-500"
-        />
+            onChange={(e) => setText(e.target.value)}
+            // Focus moved away (a click on the minimap or sidebar): close, but keep the draft for next time.
+            onBlur={onClose}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                close();
+              } else if (e.key === 'Tab' && targets.length > 1) {
+                e.preventDefault();
+                cycle();
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                send(e.shiftKey ? 'all' : target);
+                close();
+              }
+            }}
+            className="min-w-0 flex-1 rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 font-mono text-[12px] text-slate-100 outline-none placeholder:text-slate-500"
+          />
+        </div>
       )}
     </div>
   );

@@ -116,7 +116,7 @@ export default function AudioSettingsButton({
           className={`bf-ticks absolute z-50 w-72 rounded-sm border border-[#1f2a36] bg-[#0d131a] shadow-md shadow-black/40 ${pos}`}
         >
           <AudioMixer idPrefix={panelId} />
-          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">Sound starts off. Unmute Master or press M. Saved on this device.</p>
+          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">Sound starts off. Unmute Master to hear it<span className="pointer-coarse:hidden"> (or press M)</span>. Saved on this device.</p>
         </div>
       )}
     </div>

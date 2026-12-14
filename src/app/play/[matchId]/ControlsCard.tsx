@@ -9,7 +9,7 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click ally', 'Move alongside it'],
   ['Shift + right-click', 'Queue waypoints'],
   ['Right-click (factory selected)', 'Set its rally point'],
-  ['Right-click minimap', 'Send selected units there'],
+  ['Right-click minimap', 'Send selected units there (needs radar)'],
   ['Shift + click', 'Keep placing structures'],
   ['Wheel', 'Zoom'],
 ];
@@ -36,6 +36,13 @@ const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Click ground (factory selected)', 'Set its rally point'],
   ['Right-click ground', 'Deselect'],
 ];
+/**
+ * The mouse column for the Simple controls setting: with it on, the Simple rows replace the classic
+ * "Right-click: Move or attack" (a right-click on the ground deselects then).
+ */
+export function mouseRows(simple: boolean): ReadonlyArray<readonly [string, string]> {
+  return simple ? [...SIMPLE_MOUSE, ...MOUSE.filter(([k]) => k !== 'Right-click')] : MOUSE;
+}
 /** Touch reference (phones / tablets). */
 export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Drag', 'Move the map'],
@@ -56,11 +63,11 @@ export function Column({ title, rows }: { title: string; rows: ReadonlyArray<rea
   return (
     <div className="min-w-0 flex-1">
       <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#7b8a99]">{title}</h3>
-      <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px] leading-snug">
+      <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px] leading-snug">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
-            <dt className="whitespace-nowrap font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">{k}</dt>
-            <dd className="text-[#e6edf3]">{v}</dd>
+            <dt className="max-w-[10.5rem] font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">{k}</dt>
+            <dd className="min-w-0 break-words text-[#e6edf3]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -74,13 +81,13 @@ export function Column({ title, rows }: { title: string; rows: ReadonlyArray<rea
  */
 /** Online-only touch rows (in-match comms): touch has no Enter or Alt+click. */
 const COMMS_TOUCH: ReadonlyArray<readonly [string, string]> = [
-  ['CHAT button', 'Open the chat'],
+  ['CHAT button', 'Open the chat (tap the channel to switch)'],
   ['PING button, tap a spot', 'Ping the map for your side'],
 ];
 
 /** Online-only keys (in-match comms). */
 const COMMS_KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['Enter', 'Chat (co-op: Enter your nation, Shift+Enter all)'],
+  ['Enter', 'Chat (Tab: nation / allies / all)'],
   ['Alt + click', 'Ping the map'],
 ];
 
@@ -106,12 +113,12 @@ export default function ControlsCard({
   onClose: () => void;
 }) {
   const keys = pause ? KEYS : KEYS.filter(([k]) => k !== 'P');
-  const mouse = simple ? [...SIMPLE_MOUSE, ...MOUSE] : MOUSE;
+  const mouse = mouseRows(simple);
   // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
   // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.
   const place = docked
     ? 'bottom-20 right-3 max-h-[calc(100%-6rem)] w-[min(17rem,calc(100%-1.5rem))] overflow-y-auto sm:bottom-3 sm:max-h-[calc(100%-1.5rem)]'
-    : 'left-1/2 top-1/2 w-[min(34rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2';
+    : 'left-1/2 top-1/2 max-h-[calc(100%-1.5rem)] w-[min(46rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto';
   const essentials: ReadonlyArray<readonly [string, string]> = [
     ['Click', 'Select'],
     ['Drag', 'Box-select'],
@@ -119,6 +126,15 @@ export default function ControlsCard({
     ['Q', 'Select all combat units'],
     ['H', 'Centre on base'],
     ['? / F1', 'All controls'],
+  ];
+  // The docked card is narrow (17rem): touch gets short essentials too, not the full touch column.
+  const touchEssentials: ReadonlyArray<readonly [string, string]> = [
+    ['Drag', 'Move the map'],
+    ['Pinch', 'Zoom'],
+    ['Tap unit', 'Select it'],
+    ['Tap ground', 'Move or attack'],
+    ['ARMY button', 'Select all combat units'],
+    ['? button', 'All controls'],
   ];
   return (
     <section
@@ -140,8 +156,8 @@ export default function ControlsCard({
         </button>
       </div>
       <div className="mt-2 flex flex-col gap-4 sm:flex-row">
-        {docked && !touch ? (
-          <Column title="Essentials" rows={essentials} />
+        {docked ? (
+          <Column title="Essentials" rows={touch ? touchEssentials : essentials} />
         ) : touch ? (
           <Column
             title="Touch"

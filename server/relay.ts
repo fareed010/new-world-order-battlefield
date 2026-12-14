@@ -67,6 +67,7 @@ import {
   type RoleSeat,
 } from '../src/shared/roles';
 import { SIM_CONTENT_HASH, matchesContentHash } from '../src/shared/contentHash';
+import { aiDisplayName } from '../src/shared/aiNames';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
   LiveFeed,
@@ -140,14 +141,14 @@ export interface RelayOptions {
   now?: () => number;
   /**
    * How long a seat whose socket dropped mid-match is held for REJOIN (M2.8). 0 = no grace (the seat
-   * leaves at once). Defaults to DISCONNECT_GRACE_MS. Expiry is checked on every heartbeat().
+   * leaves at once). Defaults to DISCONNECT_GRACE_MS. Expiry is checked on every sweep() (heartbeat() runs one too).
    */
   disconnectGraceMs?: number;
   /**
    * How long a running match may stay blocked on one tick before the seats it waits on (connected,
    * not in their grace, not submitted) are treated like dropped sockets: they enter the disconnect
    * grace (REJOIN still works) and then leave. Catches tabs whose JS is frozen while the browser still
-   * answers pings. 0 = off. Defaults to STALL_MS. Checked on every heartbeat().
+   * answers pings. 0 = off. Defaults to STALL_MS. Checked on every sweep().
    */
   stallMs?: number;
   /** Lobby mutation token bucket (M2.8). Defaults to LOBBY_BUCKET_CAPACITY per LOBBY_BUCKET_WINDOW_MS. */
@@ -282,6 +283,11 @@ export interface Relay {
   connect(ws: RelaySocket, address?: string): RelayConnection;
   /** One heartbeat round: terminate sockets that have not ponged since the last round, ping the rest. */
   heartbeat(): void;
+  /**
+   * Only the timed seat checks (disconnect-grace expiry, stalls). The process runs it every second so
+   * a dropped or frozen seat is released on time, not up to one heartbeat late.
+   */
+  sweep(): void;
   /** Number of open rooms (for tests). */
   readonly roomCount: number;
   /** Clear every timer the relay owns (tests; the process relay lives forever). */
@@ -1111,7 +1117,7 @@ export function createRelay(options: RelayOptions): Relay {
       const id = nationIdOf(countryId);
       let name: string;
       if (ai) {
-        name = `AI ${++aiCount} (${ai.difficulty})`;
+        name = aiDisplayName(++aiCount, ai.difficulty);
         seats.push({ id: aiSeatIdOf(countryId), name, nationId: id, roles: ALL_ROLES, order: 0, kind: 'ai' });
       } else {
         const members = nationSeats(room, countryId);
@@ -2455,8 +2461,7 @@ export function createRelay(options: RelayOptions): Relay {
   // the disconnect grace (then leaves), otherwise it leaves at once.
   function heartbeat() {
     liveFeed.onlineTick();
-    for (const room of [...rooms.values()]) expireAway(room);
-    for (const room of [...rooms.values()]) checkStall(room);
+    sweep();
     for (const c of clients) {
       // A peer that does not read (its send buffer only grows) is dropped like a silent one.
       if (!c.alive || unsent(c.ws) > SEND_BUFFER_CAP) {
@@ -2470,6 +2475,12 @@ export function createRelay(options: RelayOptions): Relay {
         c.ws.terminate();
       }
     }
+  }
+
+  /** Disconnect-grace expiry and stall checks (also run by heartbeat()). */
+  function sweep() {
+    for (const room of [...rooms.values()]) expireAway(room);
+    for (const room of [...rooms.values()]) checkStall(room);
   }
 
   function dispose() {
@@ -2494,6 +2505,7 @@ export function createRelay(options: RelayOptions): Relay {
   return {
     connect,
     heartbeat,
+    sweep,
     tickLogStats,
     get roomCount() {
       return rooms.size;

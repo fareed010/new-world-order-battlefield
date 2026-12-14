@@ -15,7 +15,10 @@ export default function UplinkPill({ dotOnly = false, labelFrom }: { dotOnly?: b
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   useEffect(() => {
     const r = getRelay();
-    if (r.getSnapshot().status === 'idle') void r.connect();
+    // A hub screen always wants a live uplink: also redial a link that closed earlier (e.g. 'Connection
+    // lost' in a match, then Back to HQ), or PLAY would read offline and start a skirmish meanwhile.
+    const st = r.getSnapshot().status;
+    if (st === 'idle' || st === 'closed') void r.connect();
   }, []);
   const ping = snap.status === 'open' && snap.pingMs !== null ? snap.pingMs : null;
   const s =

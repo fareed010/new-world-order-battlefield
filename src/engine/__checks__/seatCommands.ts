@@ -6,7 +6,8 @@
  *   mirror that runs the shared `reduceRoles` with the coarse gate, after every tick.
  * - Abandonment: a nation whose last seat left is defeated exactly ABANDON_GRACE ticks later (not
  *   one tick earlier), its units go, its structures stay as inert husks, and it drops out of its
- *   alliance, so it is never in winnerMask; one remaining seat keeps the nation alive.
+ *   alliance, so it is never in winnerMask; one remaining seat keeps the nation alive. When every
+ *   nation still manned is in one alliance (a 1v1's survivor) the abandoned go at once.
  * - CLAIM_VACANT_ROLE fails before VACANT_ROLE_IDLE idle ticks and succeeds at exactly that many;
  *   a role-less seat may claim; ASSIGN_ROLE moves a bit (PRES too) and is refused to AI seats;
  *   SEAT_LEFT passes the leaver's roles to the lowest-order active seat.
@@ -236,15 +237,12 @@ function checkAbandonment(): void {
   const b = twin.stateHashParts();
   const DIP = STATE_HASH_PARTS.indexOf('diplomacy');
   if (a[DIP] === b[DIP]) fail('abandonedAtTick is not reflected in the diplomacy part');
-  // n-1's implicit seat leaves a little later.
-  const T1 = T + 30;
-  stepAt(sim, T1, [leave(nid(1))], seqs);
-  eq('implicit seat abandonment starts', p1.abandonedAtTick, T1);
   const units0 = () => sim.state.entities.filter((e) => e.ownerId === p0.id && e.kind === 'unit').length;
   const structs0 = () => sim.state.entities.filter((e) => e.ownerId === p0.id && e.kind === 'structure' && e.hp > 0).length;
   if (units0() === 0 || structs0() === 0) fail('scenario needs units and structures for n-0');
   const structsBefore = structs0();
 
+  // n-1 and n-2 (hostile to each other) are still manned: the grace runs in full.
   stepAt(sim, T + ABANDON_GRACE - 1, [], seqs);
   eq('not defeated one tick early', [p0.defeated, sim.state.phase], [false, 'running']);
   if (units0() === 0) fail('units removed early');
@@ -255,23 +253,32 @@ function checkAbandonment(): void {
   eq('structures stay as husks', structs0(), structsBefore);
   if (sim.state.entities.some((e) => e.ownerId === p0.id && (e.productionQueue.length > 0 || e.repairing))) fail('a husk still produces or repairs');
   eq('match continues (n-1 and n-2 are hostile)', [sim.state.phase, p1.defeated, p2.defeated], ['running', false, false]);
-  stepAt(sim, T1 + ABANDON_GRACE - 1, [], seqs);
-  eq('n-1 not defeated one tick early', [p1.defeated, sim.state.phase], [false, 'running']);
-  stepAt(sim, T1 + ABANDON_GRACE, [], seqs);
-  eq('n-1 defeated at the exact tick', p1.defeated, true);
+  // n-1's implicit seat leaves later: n-2 is then the only nation manned, so the result is decided
+  // and n-1 goes at once instead of after the grace (SIM_VERSION 26).
+  const T1 = T + ABANDON_GRACE + 30;
+  stepAt(sim, T1, [leave(nid(1))], seqs);
+  eq('last opponent abandons: defeated that tick', [p1.abandonedAtTick, p1.defeated], [T1, true]);
   // n-2 is the only nation alive; n-0 was its ally but abandoned, so it is not a winner.
   eq('finished', sim.state.phase, 'finished');
   eq('winnerMask excludes the abandoned ally', sim.state.winnerMask, 1 << 2);
   eq('winnerId', sim.state.winnerId, nid(2));
 
-  // FFA with implicit seats: the abandoned nation's opponent wins at the exact tick.
+  // 1v1 with implicit seats: once the opponent's seat is released the survivor wins that tick.
   const ffa = new Simulation(makeConfig(2));
   const s2 = new Map<string, number>();
+  stepAt(ffa, 4, [], s2);
+  eq('1v1: running before the leave', ffa.state.phase, 'running');
   stepAt(ffa, 5, [leave(nid(0))], s2);
-  stepAt(ffa, 5 + ABANDON_GRACE - 1, [], s2);
-  eq('ffa: running one tick early', [ffa.state.phase, ffa.state.winnerMask], ['running', 0]);
-  stepAt(ffa, 5 + ABANDON_GRACE, [], s2);
-  eq('ffa: finished at the exact tick', [ffa.state.phase, ffa.state.winnerMask, ffa.state.winnerId], ['finished', 1 << 1, nid(1)]);
+  eq('1v1: finished at once', [ffa.state.phase, ffa.state.winnerMask, ffa.state.winnerId], ['finished', 1 << 1, nid(1)]);
+
+  // Three-way FFA: one nation abandons while two still fight, so its grace runs in full.
+  const ffa3 = new Simulation(makeConfig(3));
+  const s4 = new Map<string, number>();
+  stepAt(ffa3, 5, [leave(nid(0))], s4);
+  stepAt(ffa3, 5 + ABANDON_GRACE - 1, [], s4);
+  eq('ffa3: running one tick early', [ffa3.state.phase, ffa3.state.players[0].defeated], ['running', false]);
+  stepAt(ffa3, 5 + ABANDON_GRACE, [], s4);
+  eq('ffa3: defeated at the exact tick, match goes on', [ffa3.state.players[0].defeated, ffa3.state.phase], [true, 'running']);
 
   // Surrender (SIM_VERSION 17): a deliberate leave by the last active seat defeats the nation on
   // that tick; while another seat of the nation is active it is an ordinary leave.

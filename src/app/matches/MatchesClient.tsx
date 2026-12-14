@@ -81,7 +81,7 @@ export default function MatchesClient() {
               disabled={creating}
               onClick={async () => {
                 setCreating(true);
-                const code = await createPrivateBriefing({ listed: true });
+                const code = await createPrivateBriefing({ listed: true }, (url) => router.push(url));
                 setCreating(false);
                 if (!code) return;
                 requestInviteSheet(code);

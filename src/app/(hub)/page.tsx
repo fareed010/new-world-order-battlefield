@@ -29,7 +29,7 @@ export default function Home() {
                 <h2 id="pick-nation-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.2em] text-slate-300">
                   Or pick your nation
                 </h2>
-                <a href="#nations" className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
+                <a href="#nations" className="inline-flex items-center pointer-coarse:min-h-10 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
                   Compare nations ↓
                 </a>
               </div>

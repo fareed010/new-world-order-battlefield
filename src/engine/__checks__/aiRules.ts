@@ -23,10 +23,15 @@
  * - an armed victim that cannot hit its attacker (a light tank under a helicopter) alerts idle
  *   neighbours that can (a rocket trooper);
  * - an AI with refineries but no harvester and no money sells a spare structure and buys one.
+ * Playtest 4 batch 2 (SIM_VERSION 25):
+ * - Easy stops producing at maxArmy combat units in all (home plus wave attackers);
+ * - an AI allied with a human-led nation, build order done and credits to spare, spends them on
+ *   units despite the Easy caps; the same AI next to a hostile human (or none) does not.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
+import { FOG_UPDATE_INTERVAL_TICKS } from '../constants';
 import { Simulation } from '../Simulation';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { AIController } from '../ai/AIController';
@@ -374,6 +379,33 @@ function checkStop(): void {
   const at = tanks.map((t) => [t.x, t.y]);
   for (let i = 0; i < 40; i++) step();
   if (tanks.some((t, i) => Math.abs(t.x - at[i][0]) > S || Math.abs(t.y - at[i][1]) > S)) fail('stopped tanks kept walking');
+
+  // Hold position (SIM_VERSION 24): an enemy inside sight but out of weapon range is not chased.
+  if (!tanks.every((t) => t.holdPosition)) fail('STOP did not set holdPosition');
+  const def = sim.getPlayer('a').techTree.units.light_tank;
+  const gap = def.sightTiles; // in sight, beyond weapon range
+  if (!def.weapon || def.weapon.rangeTiles >= gap) fail('setup: light tank range does not fall short of its sight');
+  // In sight (acquire range = sight), beyond weapon reach (range + half a tile), on the tank's row.
+  const bx = tanks[1].x + gap * S - (S >> 2);
+  const tx = Math.floor(tanks[1].x / S);
+  const ty = Math.floor(tanks[1].y / S);
+  if (!open(Math.floor(bx / S), ty)) fail('setup: no open tile for the bait');
+  const bait = put('b', 'rifleman', Math.floor(bx / S), ty);
+  bait.x = bait.prevX = bx;
+  bait.y = bait.prevY = tanks[1].y;
+  const held = tanks.map((t) => [t.x, t.y]);
+  for (let i = 0; i < 80; i++) step();
+  if (tanks.some((t, i) => t.x !== held[i][0] || t.y !== held[i][1])) fail('a holding tank chased an enemy out of its weapon range');
+  if (bait.hp <= 0) fail('setup: the bait died');
+  // Control: the next order ends the hold, and the idle tank then closes on the enemy.
+  step([{ type: 'MOVE', playerId: 'a', unitIds: [tanks[1].id], target: { x: tx, y: ty } }]);
+  if (tanks[1].holdPosition) fail('a new order did not end the hold');
+  let engaged = false;
+  for (let i = 0; i < 120 && !engaged; i++) {
+    step();
+    engaged = tanks[1].targetId === bait.id;
+  }
+  if (!engaged) fail('control: a free tank ignored the enemy in its sight');
 }
 
 function checkNoFogFire(): void {
@@ -405,8 +437,16 @@ function checkNoFogFire(): void {
   if (tank.hp !== hp0 || art.targetId === tank.id) fail(`idle artillery fired into fog at a tank it cannot see (hp ${hp0} -> ${tank.hp})`);
   // A spotter next to the tank: now B sees it, and the artillery may fire.
   put('b', 'rifleman', ax - 7, ay);
+  if (sim.getVisibility('a')[ay * W + ax] === 2) fail('setup: A sees the artillery before it fires');
   for (let i = 0; i < 200 && tank.hp === hp0; i++) step();
   if (tank.hp === hp0) fail('idle artillery ignored a tank its spotter sees');
+  // Muzzle flash (SIM_VERSION 24): the shot from beyond the tank's sight reveals the artillery to A.
+  for (let i = 0; i < 400 && art.lastFireTick < 0 && tank.hp > 0; i++) step();
+  if (art.lastFireTick < 0) fail('setup: the artillery never fired at the spotted tank');
+  const shotTick = art.lastFireTick;
+  for (let i = 0; i < FOG_UPDATE_INTERVAL_TICKS + 1; i++) step();
+  const tankTiles = Math.abs(Math.floor(tank.x / S) - ax);
+  if (sim.getVisibility('a')[ay * W + ax] !== 2) fail(`the shelled side cannot see the artillery that hit it (tick ${shotTick}, tank ${tankTiles} tiles away)`);
 }
 
 function checkArmedVictimAlerts(): void {
@@ -460,6 +500,49 @@ function checkCollapseSells(): void {
   if (!rebuilt) fail('the collapsed AI sold but never rebuilt a harvester');
 }
 
+/** Easy army cap and the human ally's surplus spending (playtest 4 batch 2). */
+function checkEasyCapsAndAllySurplus(): string {
+  const run = (humans: ReadonlySet<string> | undefined): number => {
+    const cfg: MatchConfig = {
+      matchId: 'AIEASY',
+      matchSeed: 5,
+      tickRateHz: 20,
+      inputDelayTicks: 3,
+      mapId: 'random',
+      diplomacy: 'locked',
+      players: [
+        { id: 'a', name: 'A', slot: 0, countryId: 'usa', blocId: 'atlantic_pacific' },
+        { id: 'b', name: 'B', slot: 1, countryId: 'united_kingdom', blocId: 'atlantic_pacific' },
+        { id: 'c', name: 'C', slot: 2, countryId: 'russia', blocId: 'eurasian' },
+      ],
+    };
+    const sim = new Simulation(cfg);
+    const priv = sim as unknown as SimPrivate;
+    if (!sim.isAllied('a', 'b') || !sim.isHostile('b', 'c')) fail('easy caps: setup alliances');
+    const b = sim.getPlayer('b');
+    const yard = yardOf(sim, 'b');
+    for (const id of AI_DIFFICULTIES.easy.buildOrder) placeNear(sim, priv, b, id, yard);
+    const ai = new AIController(sim, 'b', 'easy', humans);
+    const attackers = (ai as unknown as { attackers: Set<number> }).attackers;
+    const cap = AI_DIFFICULTIES.easy.maxArmy;
+    for (let k = 0; k < cap; k++) {
+      const u = priv.spawnUnitNear(b, b.techTree.units.light_tank, yard);
+      if (k < cap - 2) attackers.add(u.id); // the rest stay home, below Easy's first wave of 3
+    }
+    b.credits = 20000;
+    const cmds = drive(sim, ai, 200);
+    return cmds.filter((c) => c.type === 'BUILD_UNIT' && b.techTree.units[c.unitTypeId]?.weapon).length;
+  };
+  if (!(AI_DIFFICULTIES.easy.maxArmy > 0)) fail('Easy has no maxArmy');
+  const capped = run(undefined);
+  if (capped) fail(`an Easy AI with ${AI_DIFFICULTIES.easy.maxArmy} combat units still queued ${capped} more`);
+  const hostileHuman = run(new Set(['c']));
+  if (hostileHuman) fail(`an Easy AI next to a hostile human spent its surplus on ${hostileHuman} units`);
+  const ally = run(new Set(['a']));
+  if (!ally) fail("a human's Easy ally with 20000 credits and its build order done bought no units");
+  return `Easy capped at ${AI_DIFFICULTIES.easy.maxArmy}, human's ally spent surplus on ${ally} units`;
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -475,5 +558,6 @@ export function checkAIRules(): void {
   checkNoFogFire();
   checkArmedVictimAlerts();
   checkCollapseSells();
-  console.log(`aiRules: Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds, no fire into fog, armed victim alerts AA, collapsed AI sells for a harvester, unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  const easy = checkEasyCapsAndAllySurplus();
+  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester, unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

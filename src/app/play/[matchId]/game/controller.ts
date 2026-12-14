@@ -36,6 +36,7 @@ import {
   isTerrainPassable,
   lerpPosition,
   type Entity,
+  type PlayerState,
   type LocalCommand,
   type LockstepTransport,
 } from '@/engine';
@@ -109,6 +110,7 @@ import {
   type PlacementGhost,
   type PowerGhost,
   type ToolHover,
+  structureScreenBox,
   unitScreenBox,
 } from './renderer';
 
@@ -186,6 +188,8 @@ export interface HudSnapshot {
   credits: number;
   powerProduced: number;
   powerConsumed: number;
+  /** Net power of own structures still under construction (+ producers, - consumers): not in the grid yet. */
+  powerPending: number;
   lowPower: boolean;
   /** Minimap state: needs a completed radar structure and enough power. */
   radar: RadarStatus;
@@ -368,6 +372,8 @@ export interface HudSnapshot {
    * excluded and losses not subtracted: Field orders' "train units" step (never un-ticks).
    */
   armyCount: number;
+  /** The local nation's MCV: on the field (or aboard), queued in a factory, or none (Field orders' no-yard advice). */
+  mcv: 'field' | 'queued' | 'none';
   /**
    * Screen compass direction (e.g. 'north-east') from the local start to the nearest enemy start
    * still in the match, or null. Start locations are in every client's config (display only).
@@ -391,6 +397,9 @@ const ALERT_VISIBLE_MS = 6_000;
 const ALERT_RING_MS = 3_000;
 /** Attack-move marker (red) vs a plain move (green). */
 const ATTACK_MOVE_COLOR = '#f87171';
+/** Classic controls: shown when a left-click on empty ground drops a unit selection. */
+export const DESELECT_NUDGE = 'Selection cleared · right-click the ground to move (or turn on Simple controls in ?)';
+const DESELECT_NUDGE_LIMIT = 3;
 
 const EDGE_SCROLL_PX = 14;
 const PAN_SPEED = 900; // world px / s at zoom 1
@@ -403,6 +412,8 @@ const TOUCH_LONG_PRESS_MS = 450;
 const STALL_SHOW_MS = 600;
 /** Hint shown when an order or a placement is tried while the skirmish is paused. */
 const PAUSED_REFUSAL = 'Paused: press P to resume, then give orders';
+/** Touch twin: a phone has no P key (the PAUSE chip reads PLAY while paused, the drawer button RESUME). */
+export const PAUSED_REFUSAL_TOUCH = 'Paused: tap PLAY or RESUME, then give orders';
 /** Per animation frame, at most this long replaying history after a page-reload rejoin. */
 const CATCH_UP_BUDGET_MS = 28;
 /** Ticks per stepAvailable() slice while replaying (the budget is checked between slices). */
@@ -503,6 +514,8 @@ export class GameController {
   private powerTarget: string | null = null;
   /** G armed attack-move: the next left-click on the ground issues MOVE with attackMove. */
   private attackMoveArmed = false;
+  /** Times the classic-controls "right-click to move" nudge was shown (DESELECT_NUDGE_LIMIT). */
+  private deselectNudges = 0;
   /** One-shot map ping armed by the Ping button (touch has no Alt+click). */
   private pingArmed = false;
   private lastGroupRecall: { group: number; atMs: number } | null = null;
@@ -642,6 +655,22 @@ export class GameController {
     if (this.sim.state.phase !== 'running') return 'Match over';
     if (this.sim.findPlayer(this.localNationId)?.defeated) return 'Defeated';
     return heldBy(this.sim, this.localSeatId, mask) ?? 'Not permitted';
+  }
+
+  /** Net power of `me`'s structures still being built (they join the grid when complete). */
+  private pendingPower(me: PlayerState): number {
+    let net = 0;
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'structure' || e.ownerId !== me.id || e.complete || e.hp <= 0) continue;
+      net += me.techTree.structures[e.typeId]?.power ?? 0;
+    }
+    return net;
+  }
+
+  /** Why an order is refused while paused, worded for the input in use (touch has no P key). */
+  private pausedRefusal(): string {
+    const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    return this.touchInput || coarse ? PAUSED_REFUSAL_TOUCH : PAUSED_REFUSAL;
   }
 
   /** Refuse an action on role grounds: a short HUD hint plus the invalid-action blip. */
@@ -1124,7 +1153,7 @@ export class GameController {
     }
     if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
     if (!this.sim.isPowerReady(this.localNationId, powerId)) return;
-    if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
+    if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     this.disarmPointer('power');
     this.powerTarget = powerId;
     // Touch: no aim circle until the first tap (never validate against a stale tap position).
@@ -1145,6 +1174,17 @@ export class GameController {
     if (!tree) return null;
     if (tree.superweapon.id === powerId) return tree.superweapon.name;
     return tree.supportPowers.find((sp) => sp.id === powerId)?.name ?? null;
+  }
+
+  /** Launch toast: what the power now does (a damage field says how long it lasts and that repairs stop). */
+  private launchNotice(powerId: string, name: string): string {
+    const sw = this.sim.findPlayer(this.localNationId)?.techTree.superweapon;
+    if (sw && sw.id === powerId && sw.kind === 'damage_over_time') {
+      const s = Math.round(sw.durationTicks / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20));
+      return `${name} launched: ${s} s of damage to everything inside, no repairs under it`;
+    }
+    if (sw && sw.id === powerId && sw.kind === 'strike') return `${name} launched: heavy damage in the target area`;
+    return `${name} launched`;
   }
 
   private powerGhost(): PowerGhost | null {
@@ -1186,12 +1226,12 @@ export class GameController {
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return;
     // Paused (aimed before the pause): keep the aim, so the click after P fires it.
-    if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
+    if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     this.powerTarget = null;
     if (!this.issue({ type: 'USE_POWER', powerId: id, target: { x: t.x, y: t.y } })) return;
     this.audio.powerFired();
     const name = this.powerName(id);
-    if (name) this.notice(`${name} launched`);
+    if (name) this.notice(this.launchNotice(id, name));
     this.markers.push({ tx: t.x, ty: t.y, color: '#f472b6', bornMs: performance.now() });
   }
 
@@ -1300,9 +1340,24 @@ export class GameController {
 
   private sendPing(x: number, y: number): void {
     const relay = getRelay();
-    const allies = this.sim.state.players.filter((p) => p.id !== this.localNationId && !p.defeated && this.sim.isAllied(this.localNationId, p.id));
+    const allies = this.allyCountryIds();
     if (allies.length === 0) return relay.sendMapPing(x, y);
-    for (const a of allies) relay.sendMapPing(x, y, { to: a.techTree.country.id });
+    for (const to of allies) relay.sendMapPing(x, y, { to });
+  }
+
+  /** Country ids of the local nation's live allies (the relay has no alliances: allied comms fan out per ally). */
+  allyCountryIds(): string[] {
+    return this.sim.state.players
+      .filter((p) => p.id !== this.localNationId && !p.defeated && this.sim.isAllied(this.localNationId, p.id))
+      .map((p) => p.techTree.country.id);
+  }
+
+  /** Chat to the alliance: one direct line per ally (each reaches that ally's seats and our own). False without allies. */
+  sendAllyChat(text: string): boolean {
+    const allies = this.allyCountryIds();
+    if (allies.length === 0 || !text.trim()) return false;
+    for (const to of allies) getRelay().sendChat(text, { to });
+    return true;
   }
 
   private sellYardArm: { id: EntityId; atMs: number } | null = null;
@@ -1443,16 +1498,26 @@ export class GameController {
       }
     }
     if (best) return best;
+    // Structures: anywhere on the drawn building (roof and walls too, not just the ground footprint); where
+    // sprites overlap, the one drawn in front wins. Fogged enemy structures are only remembered images:
+    // not selectable, no live state.
+    let front: Entity | null = null;
+    let frontDepth = -Infinity;
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0) continue;
+      const b = structureScreenBox({ cam: this.cam, sim: this.sim }, e);
+      if (sx < b.x || sx > b.x + b.w || sy < b.y || sy > b.y + b.h || b.depth <= frontDepth) continue;
+      if (!isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
+      front = e;
+      frontDepth = b.depth;
+    }
+    if (front) return front;
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return null;
     const st = this.sim.state;
-    const i = t.y * st.width + t.x;
-    const sid = st.structureGrid[i];
-    if (!sid) return null;
-    const s = this.sim.getEntity(sid);
-    if (!s) return null;
-    // Fogged enemy structures are only remembered images: not selectable, no live state.
-    if (!isEntityVisibleTo(this.sim, vis, this.localNationId, s)) return null;
+    const sid = st.structureGrid[t.y * st.width + t.x];
+    const s = sid ? this.sim.getEntity(sid) : undefined;
+    if (!s || !isEntityVisibleTo(this.sim, vis, this.localNationId, s)) return null;
     return s;
   }
 
@@ -1975,7 +2040,14 @@ export class GameController {
 
   private clickSelect(sx: number, sy: number, additive: boolean): void {
     const e = this.pick(sx, sy);
+    // Classic controls: a left-click on empty ground drops the selection. A newcomer who meant to
+    // move gets told how (the first few times only, playtest 4 batch 2).
+    const hadUnits = !e && !additive && this.selectedOwnUnits().length > 0;
     if (!additive) this.selection.clear();
+    if (hadUnits && this.deselectNudges < DESELECT_NUDGE_LIMIT) {
+      this.deselectNudges++;
+      this.notice(DESELECT_NUDGE);
+    }
     if (!e) return;
     if (additive && e.kind === 'unit' && this.canCommand(e)) {
       if (this.selection.has(e.id)) this.selection.delete(e.id);
@@ -2011,6 +2083,17 @@ export class GameController {
       }
     }
     for (const e of kept) this.selection.add(e.id);
+  }
+
+  /** The local nation's MCV: on the field, queued in one of its factories, or none. */
+  private mcvStatus(): 'field' | 'queued' | 'none' {
+    let queued = false;
+    for (const e of this.sim.state.entities) {
+      if (e.ownerId !== this.localNationId || e.hp <= 0) continue;
+      if (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) return 'field';
+      if (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)) queued = true;
+    }
+    return queued ? 'queued' : 'none';
   }
 
   /** Armed, and not a harvester or the MCV (presentation filter only; no sim change). */
@@ -2136,7 +2219,7 @@ export class GameController {
     if (this.catchingUp) return false;
     // Paused skirmish: refuse with a reason instead of silently queueing an order that fires on resume.
     if (this.pausedNow) {
-      this.refuse(PAUSED_REFUSAL);
+      this.refuse(this.pausedRefusal());
       return false;
     }
     const refusal = gateCommand(this.sim, this.localSeatId, this.localNationId, cmd);
@@ -2285,7 +2368,7 @@ export class GameController {
     const def = me?.techTree.structures[typeId];
     if (!me || !def || !def.buildable) return;
     if (!mayPlaceStructure(this.roles, def)) return this.refuse(this.heldByText(structureDuty(def)));
-    if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
+    if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     this.disarmPointer('placement');
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h };
     this.ghostCache = null;
@@ -2346,7 +2429,7 @@ export class GameController {
       return;
     }
     // Paused: say so and keep the placement armed (the refusal only asks to resume).
-    if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
+    if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     if (!this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: pl.typeId, position: { x: g.x, y: g.y } })) {
       this.cancelPlacement(); // the seat lost the role while placing
       return;
@@ -2685,10 +2768,10 @@ export class GameController {
 
   /**
    * Right-click on the minimap: order the selected units to that spot (Shift queues; an armed
-   * attack-move is used). Radar offline: nothing (as for minimap navigation).
+   * attack-move is used). Radar offline: no order, but a hint says why (as for minimap navigation).
    */
   minimapCommand(mx: number, my: number, cssW: number, shift: boolean): void {
-    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) return;
+    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) return this.radarOfflineRefusal();
     const units = this.selectedOwnUnits();
     if (!units.length) {
       const locked = this.selectedLockedUnits();
@@ -2712,20 +2795,41 @@ export class GameController {
     if (sent) this.markers.push({ tx: t.x, ty: t.y, color: attackMove ? ATTACK_MOVE_COLOR : '#86efac', bornMs: performance.now() });
   }
 
+  /** A minimap click with the radar offline: the HUD says why instead of nothing happening. */
+  private radarOfflineRefusal(): void {
+    this.refuse(this.radarStatus() === 'low_power' ? 'Radar offline: low power. Build Power Plants to use the minimap' : 'The minimap needs a Radar Dome: build one to use it');
+    this.uiListener?.();
+  }
+
   /** In-game comms (chat strip) are available: online matches only. */
   get commsAvailable(): boolean {
     return !this.offline;
   }
 
-  /** Centre the camera on a minimap point (CSS px inside a minimap of the given CSS width). */
-  minimapJump(mx: number, my: number, cssW: number): void {
-    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) return; // radar offline: no minimap navigation
+  /**
+   * Centre the camera on a minimap point (CSS px inside a minimap of the given CSS width). With
+   * attack-move armed (G) and own units selected, the click is the attack-move destination instead
+   * (playtest 4 batch 2: it only moved the camera and left G armed). Returns true when it gave the
+   * order, so the minimap does not start a camera drag.
+   */
+  minimapJump(mx: number, my: number, cssW: number, shift = false): boolean {
+    // Radar offline: no minimap navigation. Say why, and return true so no camera drag starts.
+    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) {
+      this.radarOfflineRefusal();
+      return true;
+    }
+    if (this.attackMoveArmed && this.selectedOwnUnits().length > 0) {
+      this.minimapCommand(mx, my, cssW, shift);
+      this.uiListener?.();
+      return true;
+    }
     const L = minimapLayout(this.sim.state, cssW);
     this.cam.x = mx / L.k + L.minX;
     this.cam.y = my / L.k;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
     // Redraw now so the viewport box tracks the pointer instead of waiting for the 250 ms HUD tick.
     if (this.minimapCanvas?.isConnected) this.drawMinimap(this.minimapCanvas);
+    return false;
   }
 
   // -------------------------------------------------------------------------
@@ -3034,6 +3138,7 @@ export class GameController {
       credits: this.finalCredits ?? me?.credits ?? 0,
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
+      powerPending: me ? this.pendingPower(me) : 0,
       lowPower: me?.lowPower ?? false,
       radar: this.radarStatus(),
       // A shared nation's name lists its commanders ("Ana & Ben"); drop the ones who left.
@@ -3086,6 +3191,7 @@ export class GameController {
       controlsOpen: this.controlsOpen,
       controlsDocked: this.controlsDocked,
       armyCount: this.trainedArmyCount(),
+      mcv: this.mcvStatus(),
       enemyDirection: this.enemyDirection(),
       selection: {
         count: sel.length,

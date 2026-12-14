@@ -14,6 +14,7 @@
  */
 
 import type { GameCommand, MatchConfig, PlayerId } from '@/shared/types';
+import { aiDisplayName } from '@/shared/aiNames';
 import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { blocOf } from '@/config/blocs';
 import {
@@ -80,7 +81,8 @@ function checkFfaLegacy(): void {
       const free = PLAYABLE_COUNTRY_IDS.filter((c) => !taken.has(c));
       const pool = free.length ? free : PLAYABLE_COUNTRY_IDS;
       const countryId = o.countryId === 'random' ? pool[rand() % pool.length] : o.countryId;
-      legacy.push({ id: `ai-${i + 1}`, name: `AI ${i + 1} (${o.difficulty})`, slot: i + 1, countryId });
+      // Names are display only (never hashed): playtest 4 batch 3 gave AIs call signs.
+      legacy.push({ id: `ai-${i + 1}`, name: aiDisplayName(i + 1, o.difficulty), slot: i + 1, countryId });
     });
     const plan = planSkirmish(s, lcg(42));
     if (plan.mode !== 'ffa' || plan.diplomacy !== null) fail(`ffa (${mode}): mode ${plan.mode}, diplomacy ${plan.diplomacy}`);

@@ -23,7 +23,7 @@ export default function MatchFilters({ value, onChange }: { value: Filters; onCh
         options={[
           { value: 'all', label: 'All' },
           { value: 'ffa', label: 'Free-for-all' },
-          { value: 'blocs', label: 'Blocs' },
+          { value: 'blocs', label: 'Alliances' },
         ]}
       />
       <label className="flex flex-col gap-1.5">

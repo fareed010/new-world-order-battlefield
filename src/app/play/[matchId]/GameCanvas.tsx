@@ -135,7 +135,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     // A skirmish closed within its first seconds was never really played: keep it out of Recent
     // operations (stats already skip abandoned skirmishes).
     if (result === 'abandoned' && isSkirmish && durationS < SKIRMISH_RECORD_MIN_S) return;
-    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS });
+    const allyIds = hud.players.filter((p) => p.relation === 'ally').map((p) => p.id);
+    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS, allyIds });
     if (!e) return;
     if (result === 'abandoned') record(e);
     else upgradeAbandoned(e);
@@ -445,11 +446,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const waitingText = waiting
     ? waitingNotice({ names: hud.waitingFor, elapsedS: hud.waitingElapsedS, stallS: hud.waitingStallS, graceS: hud.waitingGraceS })
     : null;
-  // Placing a power consumer the grid cannot carry: say so before the money is spent.
+  // Placing a power consumer the grid cannot carry: say so before the money is spent. Structures still
+  // under construction count too (they join the grid when they finish).
   const placingDef = hud.placing ? hud.structures.find((s) => s.id === hud.placing) : undefined;
   const placingPowerWarning =
-    placingDef && placingDef.power < 0 && hud.powerProduced - hud.powerConsumed + placingDef.power < 0
-      ? `Uses ${-placingDef.power} power: this causes LOW POWER (radar offline, half speed). Build a Power Plant first.`
+    placingDef && placingDef.power < 0 && hud.powerProduced - hud.powerConsumed + hud.powerPending + placingDef.power < 0
+      ? `Uses ${-placingDef.power} power: this causes LOW POWER (radar offline, production and defences at half speed). Build a Power Plant first.`
       : null;
 
   if (skirmishEnded) {
@@ -553,7 +555,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 );
               })}
             {/* Role gating: why the last action was refused (another seat of this nation holds the role). */}
-            {hud.roleHint && (
+            {hud.roleHint && !(hud.paused && !finished) && (
               <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
                 {hud.roleHint}
               </span>
@@ -575,17 +577,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                       key={a.id}
                       type="button"
                       onClick={() => ctrl.jumpToAlert(a.id)}
-                      className={`${cls} pointer-events-auto min-h-8 text-left active:brightness-125`}
+                      className={`${cls} pointer-events-auto min-h-10 text-left active:brightness-125`}
                     >
                       {a.text}
-                      <span className="ml-2 text-slate-400">Tap: go there</span>
+                      <span className="text-slate-400"> · Tap: go there</span>
                     </button>
                   );
                 }
                 return (
                   <span key={a.id} className={cls}>
                     {a.text}
-                    {!touch && a.tone === 'danger' ? <span className="ml-2 text-slate-400">Space: go there</span> : null}
+                    {!touch && a.tone === 'danger' ? <span className="text-slate-400"> · Space: go there</span> : null}
                   </span>
                 );
               })}
@@ -607,7 +609,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
 
           {newcomer && !finished && !hud.localDefeated && (
-            <FieldOrders structures={hud.structures} armyCount={hud.armyCount} radar={hud.radar} enemyDirection={hud.enemyDirection} touch={touch} simple={simple} lowPower={hud.lowPower} />
+            <FieldOrders structures={hud.structures} armyCount={hud.armyCount} radar={hud.radar} enemyDirection={hud.enemyDirection} touch={touch} simple={simple} lowPower={hud.lowPower} mcv={hud.mcv} />
           )}
 
           <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
@@ -623,7 +625,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 <span aria-hidden className="text-slate-400">✕</span>
               </button>
             )}
-            {/* Touch: ARMY, and BASE as a way home from the black, unexplored shroud without the drawer. */}
+            {/* Touch: ARMY, and BASE as a way home from the black, unexplored shroud without the drawer. 48 px
+                see-through buttons, with the support powers in one row below, so the cluster covers as
+                little of the battlefield (new infantry, attackers at the base edge) as it can. */}
             {touch && !finished && !hud.seat.spectator && (
               <div className="flex gap-2">
                 {!hud.localDefeated && (
@@ -631,7 +635,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     type="button"
                     onClick={() => ctrl.selectArmy()}
                     aria-label="Select all combat units"
-                    className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                    className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
                   >
                     Army
                   </button>
@@ -641,7 +645,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     type="button"
                     onClick={() => ctrl.stopSelected()}
                     aria-label="Selected units stop and hold position"
-                    className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                    className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
                   >
                     Stop
                   </button>
@@ -650,7 +654,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   type="button"
                   onClick={() => ctrl.centerOnHome()}
                   aria-label="Centre on your base"
-                  className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                  className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
                 >
                   Base
                 </button>
@@ -660,7 +664,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     type="button"
                     onClick={() => setChatOpen(true)}
                     aria-label="Open chat"
-                    className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                    className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
                   >
                     Chat
                   </button>
@@ -671,10 +675,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     onClick={() => ctrl.armPing()}
                     aria-pressed={hud.pingArmed}
                     aria-label={hud.pingArmed ? 'Cancel the map ping' : 'Ping a spot on the map'}
-                    className={`pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
+                    className={`pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
                       hud.pingArmed
                         ? 'border-sky-400 bg-sky-950/85 text-sky-200 active:bg-sky-900'
-                        : 'border-slate-700 bg-slate-950/85 text-slate-200 active:bg-slate-800'
+                        : 'border-slate-700 bg-slate-950/70 text-slate-200 active:bg-slate-800'
                     }`}
                   >
                     Ping
@@ -687,10 +691,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     onClick={() => ctrl.togglePause()}
                     aria-pressed={hud.paused}
                     aria-label={hud.paused ? 'Resume the skirmish' : 'Pause the skirmish'}
-                    className={`pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
+                    className={`pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
                       hud.paused
                         ? 'border-amber-400 bg-amber-950/85 text-amber-200 active:bg-amber-900'
-                        : 'border-slate-700 bg-slate-950/85 text-slate-200 active:bg-slate-800'
+                        : 'border-slate-700 bg-slate-950/70 text-slate-200 active:bg-slate-800'
                     }`}
                   >
                     {hud.paused ? 'Play' : 'Pause'}
@@ -705,6 +709,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 targeting={hud.powerTargeting}
                 onSelect={(id) => ctrl.togglePowerTargeting(id)}
                 onExplain={(text) => ctrl.explainUnavailable(text)}
+                compact={touch}
               />
             )}
           </div>
@@ -723,6 +728,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {commsOn && (
           <CommsStrip
             open={chatOpen}
+            touch={touch}
+            hasAllies={() => ctrl.allyCountryIds().length > 0}
+            onAllyChat={(text) => ctrl.sendAllyChat(text)}
             onClose={() => {
               setChatOpen(false);
               canvasRef.current?.focus({ preventScroll: true });
@@ -807,8 +815,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         {/* Top banners stack in one column, right of the left HUD column on wide screens, so the
-            newcomer hints, Field orders and the base in the middle of the view are never covered. */}
-        <div className="pointer-events-none absolute inset-x-3 top-6 z-10 flex flex-col items-center gap-2 md:left-[23.5rem]">
+            newcomer hints, Field orders and the base in the middle of the view are never covered.
+            Narrow screens have no room beside that column: the banners sit below its timer, orders
+            and alerts instead of on top of them (playtest 4 batch 2: PAUSED hid the match clock). */}
+        <div className="pointer-events-none absolute inset-x-3 top-[38%] z-10 flex flex-col items-center gap-2 md:left-[23.5rem] md:top-6">
           {hud.paused && !finished && (
             <button
               type="button"
@@ -821,6 +831,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {touch ? 'Tap to resume' : 'P to resume'}
               </span>
             </button>
+          )}
+          {/* Paused: the refusal hint sits right under the banner (the left HUD column is behind it on phones). */}
+          {hud.paused && !finished && hud.roleHint && (
+            <span
+              role="status"
+              className="max-w-full rounded-sm border border-amber-400/60 bg-black/85 px-3 py-1 text-center font-mono text-[11px] text-amber-200 shadow-lg"
+            >
+              {hud.roleHint}
+            </span>
           )}
 
           {reconnecting && (
@@ -945,11 +964,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             />
           )}
           {/* The drawer covers the battlefield's left HUD column: repeat the latest refusal hint and the
-              newest alert above it, so tapping a locked tile (or a finished build) visibly answers. */}
+              newest alert near its top (below 'Back to battlefield', clear of the STOP / selection footer),
+              so tapping a locked tile (or a finished build) visibly answers. */}
           {drawerOpen && (hud.roleHint || hud.alerts.length > 0) && (
             <div
               role="status"
-              className="pointer-events-none fixed inset-x-3 bottom-20 z-40 flex flex-col items-center gap-1 font-mono text-[11px] normal-case tracking-normal"
+              className="pointer-events-none fixed inset-x-3 top-14 z-40 flex flex-col items-center gap-1 font-mono text-[11px] normal-case tracking-normal"
             >
               {hud.roleHint && (
                 <span className="max-w-full rounded-sm border border-amber-400/60 bg-black/90 px-3 py-1 text-center text-amber-200 shadow-lg">
@@ -981,7 +1001,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         drawer={narrow ? { open: drawerOpen, onClose: () => setDrawerOpen(false) } : null}
         hud={hud}
         minimapRef={minimapRef}
-        onMinimapPoint={(x, y, w) => ctrl.minimapJump(x, y, w)}
+        onMinimapPoint={(x, y, w, shift) => ctrl.minimapJump(x, y, w, shift)}
         onMinimapCommand={(x, y, w, shift) => ctrl.minimapCommand(x, y, w, shift)}
         onTogglePause={isSkirmish ? () => ctrl.togglePause() : undefined}
         onBuildStructure={(id) => {

@@ -41,6 +41,13 @@ export const FOG_UPDATE_INTERVAL_TICKS = 4;
 export const AUTO_ACQUIRE_INTERVAL_TICKS = 4;
 /** Retaliation (SIM_VERSION 19): leash-free window after being hit, and the radius of the idle group that answers. */
 export const RETALIATE_TICKS = 100;
+/**
+ * Muzzle flash (SIM_VERSION 24): a unit that hits a target from beyond the target's own sight (artillery
+ * shelling out of the fog) is revealed to the target's side, a 3x3 tile patch around it, for this long.
+ */
+export const MUZZLE_REVEAL_TICKS = 60;
+/** PowerZone.powerId of a muzzle-flash reveal (render: not a recon circle). */
+export const MUZZLE_REVEAL_ID = 'muzzle_flash';
 export const RETALIATE_GROUP_TILES = 3;
 export const CHASE_REPATH_TICKS = 10;
 

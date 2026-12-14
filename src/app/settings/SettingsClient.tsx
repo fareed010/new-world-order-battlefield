@@ -15,19 +15,35 @@ import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import Segmented from '@/app/lobby/ui/Segmented';
 import Switch from '@/app/lobby/ui/Switch';
 import { showToast } from '@/app/toasts/toastStore';
-import { Column, KEYS, MOUSE, TOUCH } from '@/app/play/[matchId]/ControlsCard';
+import { Column, KEYS, TOUCH, mouseRows } from '@/app/play/[matchId]/ControlsCard';
 
 /** Desktop "Simple controls" (left-click the ground or an enemy to give orders); newcomers start with it on. */
-function SimpleControlsSwitch() {
+function useSimpleControlsOn(): boolean {
   const choice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
   const newcomer = useHistory().length < NEWCOMER_MATCHES;
+  return simpleControlsOn(choice, newcomer);
+}
+
+/**
+ * A mouse-only setting: shown only where a mouse or trackpad exists (CSS any-pointer, so no hydration
+ * flip). Touch-only devices get a one-line note instead, since a tap already gives orders there.
+ */
+function SimpleControlsSwitch() {
+  const on = useSimpleControlsOn();
   return (
-    <Switch
-      id="pref-simple-controls"
-      checked={simpleControlsOn(choice, newcomer)}
-      onChange={(v) => simpleControls.set(v)}
-      label="Simple controls: left-click the ground or an enemy to give orders"
-    />
+    <>
+      <div className="hidden any-pointer-fine:block">
+        <Switch
+          id="pref-simple-controls"
+          checked={on}
+          onChange={(v) => simpleControls.set(v)}
+          label="Simple controls: left-click the ground or an enemy to give orders"
+        />
+      </div>
+      <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">
+        On touch, tap the ground or an enemy to give orders.
+      </p>
+    </>
   );
 }
 
@@ -71,6 +87,8 @@ function exportLocalData() {
 export default function SettingsClient() {
   use(browser('Settings are stored on this device.'));
   const profile = useProfile();
+  // The Controls reference follows the Simple controls switch (playtest 4: it always showed classic rows).
+  const simpleOn = useSimpleControlsOn();
   const [danger, setDanger] = useState<Danger>(null);
   const dangerBtn =
     'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]';
@@ -128,9 +146,12 @@ export default function SettingsClient() {
 
       <Panel title="Controls" id="controls">
         <p className="text-[13px] text-[var(--text-muted)]">In battle, press ? or F1 (or the ? button in the sidebar) to see this card.</p>
-        {/* Two columns at most: three squeezed every description onto one word per line (playtest 3). */}
+        {/* Two columns at most: three squeezed every description onto one word per line (playtest 3). The
+            mouse column spans the full width: its long key labels left its descriptions 2-3 lines each. */}
         <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
-          <Column title="Mouse" rows={MOUSE} />
+          <div className="md:col-span-2">
+            <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn)} />
+          </div>
           <Column title="Keys" rows={KEYS} />
           <Column title="Touch" rows={TOUCH} />
         </div>

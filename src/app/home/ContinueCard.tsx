@@ -6,6 +6,7 @@ import { getCountry } from '@/config/countries';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { relayStore } from '@/lib/relayClient';
 import { offlineSkirmishUrl } from '@/lib/quickPlay';
+import { SKIRMISH_MODES } from '@/lib/skirmish';
 import { useProfile } from '@/app/identity/useProfile';
 
 /**
@@ -31,9 +32,18 @@ export default function ContinueCard() {
     line = { kicker: 'Briefing waiting', title: `Room ${code} · ${snap.lobby.players.length} commander${snap.lobby.players.length === 1 ? '' : 's'}`, action: `Back to briefing`, go: () => router.push('/lobby') };
   } else if (profile.lastSkirmish) {
     const s = profile.lastSkirmish;
+    // Partner AIs and the alliance mode too (playtest 4: "Iran vs 1 AI" hid a partner and the mode).
+    const partners = s.mode && s.mode !== 'ffa' ? (s.partners?.length ?? 0) : 0;
+    const mode = s.mode && s.mode !== 'ffa' ? SKIRMISH_MODES.find((m) => m.id === s.mode)?.label : null;
     line = {
       kicker: 'Last skirmish',
-      title: `${getCountry(s.countryId).name} vs ${s.ai.length} AI · ${getMapCatalogEntry(s.mapId).name}`,
+      title: [
+        `${getCountry(s.countryId).name} vs ${s.ai.length} AI${partners ? ` + ${partners} partner AI` : ''}`,
+        mode,
+        getMapCatalogEntry(s.mapId).name,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       action: 'Rematch',
       go: () => router.push(offlineSkirmishUrl()),
     };

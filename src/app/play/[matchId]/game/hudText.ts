@@ -12,10 +12,31 @@ export function withArticle(name: string): string {
  */
 export function attackOrderText(enemyDirection: string | null, touch: boolean, simple: boolean): string {
   const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
-  const send = touch ? 'then tap there' : simple ? 'then click there' : 'press G, then click there';
+  const send = touch ? 'then tap there' : simple ? 'then click there' : 'press G, then click there (attack-move: they fight on the way)';
+  // Playtest 4 batch 2: a 14-unit push sent across the map arrived tanks-first and was beaten piecemeal.
   return `${
     enemyDirection ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.` : `Find the enemy: ${select}, ${send}.`
-  } Destroy every enemy building and armed unit to win.`;
+  } Gather first and go in together. Destroy every enemy building and armed unit to win.`;
+}
+
+/**
+ * Field orders without a Construction Yard: the next real step (playtest 4 batch 2: "Deploy your MCV"
+ * was shown with no MCV anywhere). `mcv`: an own MCV on the field, one in a production queue, or
+ * none; `canBuildMcv`: a War Factory and a Tech Center stand. Returns the long and the short line.
+ */
+export function noYardOrder(mcv: 'field' | 'queued' | 'none', canBuildMcv: boolean, touch: boolean): { long: string; short: string } {
+  if (mcv === 'field')
+    return {
+      long: touch ? 'No Construction Yard: tap your MCV, then DEPLOY in Build & Command.' : 'No Construction Yard: select your MCV and press F to deploy it.',
+      short: 'Deploy your MCV to build again',
+    };
+  if (mcv === 'queued') return { long: 'No Construction Yard: your MCV is in production. Deploy it when it rolls out.', short: 'MCV in production: deploy it to build again' };
+  if (canBuildMcv)
+    return { long: 'No Construction Yard: build an MCV at your War Factory, then deploy it.', short: 'Build an MCV at your War Factory' };
+  return {
+    long: 'No Construction Yard and no MCV: nothing new can be built. Fight on with the units you have.',
+    short: 'No yard or MCV: fight on with your units',
+  };
 }
 
 /**

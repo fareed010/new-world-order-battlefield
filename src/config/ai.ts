@@ -24,6 +24,11 @@ export interface DifficultyProfile {
   /** Stop queueing combat units while the army at home already fills the next wave. */
   capArmyAtWave: boolean;
   /**
+   * Most combat units the AI keeps in all (home army plus wave attackers); 0 = no limit. Playtest 4
+   * batch 2: Easy's home army plus returning waves wiped a newcomer's whole 14-unit push in 40 s.
+   */
+  maxArmy: number;
+  /**
    * A wave sends the whole army at home (all-in) instead of only waveSize units; the rest stay home
    * as defence (polish loop 17: Normal's "first wave of 7" was really the whole 35-unit army).
    */
@@ -40,13 +45,16 @@ const MINUTE = TICK_RATE_HZ * 60;
 export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   easy: {
     thinkIntervalTicks: 40,
-    firstWave: 4,
-    waveGrowth: 2,
-    // A newcomer's first match: waves stay small enough to hold with a starter army.
-    maxWave: 8,
-    firstAttackTick: MINUTE * 6,
-    waveIntervalTicks: MINUTE * 2,
+    // Playtest 4: an earlier, tiny first probe (the opening was 6 empty minutes, and the defences the
+    // Field Orders ask for had nothing to shoot), then slower, smaller waves that a newcomer's turret
+    // and starter army can hold (Easy waves of 8 every 2 min razed a phone player's base by 13:00).
+    firstWave: 3,
+    waveGrowth: 1,
+    maxWave: 6,
+    firstAttackTick: (MINUTE * 9) / 2,
+    waveIntervalTicks: (MINUTE * 5) / 2,
     capArmyAtWave: true,
+    maxArmy: 8,
     waveTakesAll: false,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
@@ -61,6 +69,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     firstAttackTick: MINUTE * 4,
     waveIntervalTicks: MINUTE,
     capArmyAtWave: false,
+    maxArmy: 0,
     waveTakesAll: false,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
@@ -88,6 +97,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     firstAttackTick: (MINUTE * 5) / 2,
     waveIntervalTicks: MINUTE / 2,
     capArmyAtWave: false,
+    maxArmy: 0,
     waveTakesAll: true,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
@@ -111,6 +121,13 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     ],
   },
 };
+
+/**
+ * An AI allied with a human-led nation (a skirmish partner AI) that has finished its build order and
+ * banks at least this many credits ignores capArmyAtWave and maxArmy, so it spends on an army that
+ * defends the shared front instead of hoarding (playtest 4 batch 2: an Easy partner sat on $23,475).
+ */
+export const AI_ALLY_SURPLUS_CREDITS = 3000;
 
 /** Tiles around the yard that count as "the base" for defence. */
 export const AI_BASE_RADIUS_TILES = 16;

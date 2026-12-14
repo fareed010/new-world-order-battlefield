@@ -3,6 +3,7 @@ import Link from 'next/link';
 import './lobby/briefing.css';
 import AppNav from './shell/AppNav';
 import TabBar from './shell/TabBar';
+import SkipLink from './shell/SkipLink';
 import { ErrorCard, HqLink, errorBtn } from './shell/ErrorCard';
 
 export const metadata: Metadata = { title: 'Not found' };
@@ -11,6 +12,7 @@ export const metadata: Metadata = { title: 'Not found' };
 export default function NotFound() {
   return (
     <div className="briefing hub flex min-h-dvh flex-1 flex-col">
+      <SkipLink />
       <AppNav />
       <main id="content" tabIndex={-1} className="flex flex-1 flex-col pb-[calc(64px+env(safe-area-inset-bottom))] focus:outline-none md:pb-0">
         <ErrorCard
