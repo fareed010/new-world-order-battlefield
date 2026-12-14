@@ -6,20 +6,20 @@
  * Pure TS, no Node/DOM APIs. The JSON is canonical (object keys sorted), so the hash only
  * depends on the data, never on property insertion order.
  *
- * Tables still to be added by later backlog steps when they exist: the partner grants.
+ * The partner grants (M2.9: PARTNER_GRANTS, DOMESTIC_GRANT and the value class) are hashed as their own table.
  * BLOCS (M2.4) is hashed because the relay derives starting groups (MatchConfig blocIds) from it.
  * The per-blueprint duties (M1.8) are hashed with BASE_UNITS / BASE_STRUCTURES.
  */
 
 import { SIM_VERSION } from './types';
-import { COUNTRIES } from '@/config/countries';
+import { COUNTRIES, PARTNER_GRANTS, PARTNER_GRANT_VALUE_CLASS } from '@/config/countries';
 import { BASE_UNITS, MAX_ARMOR, SUBTILES_PER_TILE } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS } from '@/config/structures';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { ALL_ROLES, COMMAND_ROLE_MASK, DEFAULT_ROLE_SPLITS, MAX_SEATS_PER_NATION, ROLE_ORDER, VACANT_ROLE_IDLE } from './roles';
 import { DUTY_TABLES } from '@/config/roles';
-import { BLOCS, NONALIGNED_PARTNERS } from '@/config/blocs';
+import { BLOCS, DOMESTIC_GRANT, NONALIGNED_PARTNERS } from '@/config/blocs';
 
 /** Inputs of the content hash, by name (the names are part of the hashed text). */
 export interface ContentTables {
@@ -36,6 +36,8 @@ export interface ContentTables {
   roleTables: unknown;
   /** Starting blocs (src/config/blocs.ts): which nations start grouped in 'blocs' / 'locked' play. */
   blocs: unknown;
+  /** Partner grants (M2.9): what each partner value merges into a nation's tech tree. */
+  partnerGrants: unknown;
 }
 
 /** The live tables the current build simulates with. */
@@ -59,6 +61,7 @@ export function currentContentTables(): ContentTables {
       duties: DUTY_TABLES,
     },
     blocs: { blocs: BLOCS, nonalignedPartners: NONALIGNED_PARTNERS },
+    partnerGrants: { grants: PARTNER_GRANTS, domestic: DOMESTIC_GRANT, valueClass: PARTNER_GRANT_VALUE_CLASS },
   };
 }
 

@@ -10,7 +10,8 @@
  * - Results are rounded to the nearest integer and clamped (see clampStat).
  */
 
-import type { CountryId, StructureTypeId, UnitTypeId } from '@/shared/types';
+import { DOMESTIC_PARTNER, type CountryId, type PartnerId, type StructureTypeId, type UnitTypeId } from '@/shared/types';
+import { DOMESTIC_GRANT } from './blocs';
 import {
   BASE_STRUCTURES,
   type StructureDefinition,
@@ -94,6 +95,22 @@ export interface CountryPassive {
   unitModifiers?: readonly UnitStatModifier[];
   unitOverrides?: Readonly<Record<UnitTypeId, UnitOverride>>;
 }
+
+/**
+ * A partner grant (design (e) "Role 1", backlog M2.9): a passive merged into a nation's tech tree as a
+ * third passive. Every grant is in one value class (PARTNER_GRANT_VALUE_CLASS): percentage changes
+ * only, so no starting credits, flat bonuses or stat overrides.
+ */
+export type PartnerGrant = Omit<CountryPassive, 'economy' | 'unitOverrides'> & {
+  economy?: Partial<Omit<EconomyModifiers, 'startingCredits'>>;
+};
+
+/**
+ * The value class every grant (PARTNER_GRANTS and DOMESTIC_GRANT) must be in, asserted by
+ * src/engine/__checks__/partners.ts: 1..maxEffects effects, each a percentage (no flat part) within
+ * maxPctDelta of 100, summing to totalPctDelta (min..max) of absolute change.
+ */
+export const PARTNER_GRANT_VALUE_CLASS = { maxEffects: 2, maxPctDelta: 10, totalPctDelta: { min: 5, max: 20 } } as const;
 
 /** Authoring shape: two passives, one exclusive unit, one superweapon / support power. */
 export interface CountrySpec {
@@ -648,6 +665,37 @@ export const COUNTRIES = {
 
 export type PlayableCountryId = keyof typeof COUNTRIES;
 
+/**
+ * Partner grants by partner country (design (e) table). Kept beside COUNTRIES rather than in the
+ * country specs so a country's own definition (and its partner-less tech tree) is unchanged; hashed
+ * into SIM_CONTENT_HASH as its own table. Eligibility is in src/config/blocs.ts (eligiblePartners).
+ */
+export const PARTNER_GRANTS: Readonly<Partial<Record<PlayableCountryId, PartnerGrant>>> = {
+  germany: {
+    name: 'Engineering Partnership',
+    description: 'German engineering toughens every vehicle.',
+    unitModifiers: [{ label: 'Vehicle HP +8% (Engineering Partnership)', scope: { categories: ['vehicle'] }, stat: 'hp', pct: 108 }],
+  },
+  japan: {
+    name: 'Robotics Partnership',
+    description: 'Japanese drive systems speed up every vehicle.',
+    unitModifiers: [{ label: 'Vehicle speed +8% (Robotics Partnership)', scope: { categories: ['vehicle'] }, stat: 'speed', pct: 108 }],
+  },
+  australia: {
+    name: 'Resource Partnership',
+    description: 'Australian mining know-how raises ore yield.',
+    economy: { harvestYieldPct: 108 },
+  },
+  brazil: {
+    name: 'Riverine Logistics',
+    description: 'Brazilian river fleets make naval units cheaper and faster.',
+    unitModifiers: [
+      { label: 'Naval cost -10% (Riverine Logistics)', scope: { categories: ['naval'] }, stat: 'cost', pct: 90 },
+      { label: 'Naval speed +10% (Riverine Logistics)', scope: { categories: ['naval'] }, stat: 'speed', pct: 110 },
+    ],
+  },
+};
+
 /** Stable, sorted list for UI and validation. */
 export const COUNTRY_IDS = (Object.keys(COUNTRIES) as PlayableCountryId[]).sort();
 
@@ -658,6 +706,19 @@ export function isCountryId(id: unknown): id is PlayableCountryId {
 /** A defined country whose nation players may join (see CountrySpec.playable). */
 export function isPlayableCountryId(id: unknown): id is PlayableCountryId {
   return isCountryId(id) && (COUNTRIES[id] as CountryDefinition).playable !== false;
+}
+
+/** A partner value the tech tree can merge: a country with a grant, or DOMESTIC_PARTNER. */
+export function isPartnerId(id: unknown): id is PartnerId {
+  return id === DOMESTIC_PARTNER || (isCountryId(id) && PARTNER_GRANTS[id] !== undefined);
+}
+
+/** The grant of a partner value (see isPartnerId). */
+export function getPartnerGrant(partnerId: PartnerId): PartnerGrant {
+  if (partnerId === DOMESTIC_PARTNER) return DOMESTIC_GRANT;
+  const grant = isCountryId(partnerId) ? PARTNER_GRANTS[partnerId] : undefined;
+  if (!grant) throw new Error(`Unknown partner: ${partnerId}`);
+  return grant;
 }
 
 export function getCountry(countryId: CountryId): CountryDefinition {
@@ -748,6 +809,12 @@ export type ResolvedStructure = StructureDefinition;
 export interface CountryTechTree {
   countryId: PlayableCountryId;
   country: CountryDefinition;
+  /**
+   * The partner whose grant was merged (backlog M2.9) and that grant. Both absent without a partner,
+   * so a partner-less tree is byte-identical to the trees before partners existed.
+   */
+  partnerId?: PartnerId;
+  partnerGrant?: PartnerGrant;
   economy: Readonly<EconomyModifiers>;
   /** Final unit stats, keyed by id. */
   units: Readonly<Record<UnitTypeId, Readonly<ResolvedUnit>>>;
@@ -825,8 +892,11 @@ function deepFreeze<T>(obj: T): T {
 deepFreeze(BASE_UNITS);
 deepFreeze(BASE_STRUCTURES);
 deepFreeze(COUNTRIES);
+deepFreeze(PARTNER_GRANTS);
+deepFreeze(DOMESTIC_GRANT);
 
-const techTreeCache = new Map<PlayableCountryId, CountryTechTree>();
+/** Keyed `${countryId}|${partnerId ?? ''}` (design (e)). */
+const techTreeCache = new Map<string, CountryTechTree>();
 
 /**
  * Merge base units/structures with a country's overrides, exclusive units and passives.
@@ -840,15 +910,30 @@ const techTreeCache = new Map<PlayableCountryId, CountryTechTree>();
  *      (exclusive units included).
  *   6. Apply economy modifiers to structures (cost, build time, power output).
  *
+ * A partner grant (backlog M2.9) acts as a third passive: its unit modifiers run after the country's
+ * in step 5 and its economy percentages multiply the country's (integer applyPct). With partnerId
+ * null / undefined the result is byte-identical to the tree before partners existed.
+ *
  * Result is deep-frozen and cached; callers must not mutate it.
- * Throws on unknown country, or on overrides/starting units that reference unknown units.
+ * Throws on unknown country or partner, or on overrides/starting units that reference unknown units.
  */
-export function getCountryTechTree(countryId: CountryId): CountryTechTree {
+export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null): CountryTechTree {
   if (!isCountryId(countryId)) throw new Error(`Unknown country: ${countryId}`);
-  const cached = techTreeCache.get(countryId);
+  if (partnerId !== null && !isPartnerId(partnerId)) throw new Error(`Unknown partner: ${partnerId}`);
+  const key = `${countryId}|${partnerId ?? ''}`;
+  const cached = techTreeCache.get(key);
   if (cached) return cached;
 
   const c: CountryDefinition = COUNTRIES[countryId];
+  const grant = partnerId === null ? null : getPartnerGrant(partnerId);
+  const economy: EconomyModifiers = { ...c.economy };
+  if (grant) {
+    for (const k of PCT_KEYS) {
+      const v = grant.economy?.[k];
+      if (v !== undefined) economy[k] = applyPct(economy[k], v);
+    }
+  }
+  const unitModifiers = grant?.unitModifiers ? [...c.unitModifiers, ...grant.unitModifiers] : c.unitModifiers;
   const units = new Map<UnitTypeId, ResolvedUnit>();
 
   // 1. base units
@@ -878,7 +963,7 @@ export function getCountryTechTree(countryId: CountryId): CountryTechTree {
   }
 
   // 5. passives
-  for (const mod of c.unitModifiers) {
+  for (const mod of unitModifiers) {
     for (const [id, u] of units) {
       if (inScope(u, mod.scope)) units.set(id, applyModifier(u, mod));
     }
@@ -889,9 +974,9 @@ export function getCountryTechTree(countryId: CountryId): CountryTechTree {
   for (const s of Object.values(BASE_STRUCTURES) as StructureDefinition[]) {
     structures[s.id] = {
       ...s,
-      cost: Math.max(0, applyPct(s.cost, c.economy.structureCostPct)),
-      buildTimeTicks: s.buildTimeTicks === 0 ? 0 : Math.max(1, applyPct(s.buildTimeTicks, c.economy.structureBuildTimePct)),
-      power: s.power > 0 ? applyPct(s.power, c.economy.powerOutputPct) : s.power,
+      cost: Math.max(0, applyPct(s.cost, economy.structureCostPct)),
+      buildTimeTicks: s.buildTimeTicks === 0 ? 0 : Math.max(1, applyPct(s.buildTimeTicks, economy.structureBuildTimePct)),
+      power: s.power > 0 ? applyPct(s.power, economy.powerOutputPct) : s.power,
     };
   }
 
@@ -911,7 +996,8 @@ export function getCountryTechTree(countryId: CountryId): CountryTechTree {
   const tree: CountryTechTree = {
     countryId,
     country: c,
-    economy: { ...c.economy },
+    ...(grant ? { partnerId: partnerId!, partnerGrant: grant } : {}),
+    economy,
     units: Object.fromEntries(unitIds.map((id) => [id, units.get(id)!])),
     unitIds,
     structures,
@@ -922,6 +1008,6 @@ export function getCountryTechTree(countryId: CountryId): CountryTechTree {
   };
 
   deepFreeze(tree);
-  techTreeCache.set(countryId, tree);
+  techTreeCache.set(key, tree);
   return tree;
 }

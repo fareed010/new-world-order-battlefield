@@ -54,6 +54,7 @@ import {
   applyPct,
   getCountryTechTree,
   isCountryId,
+  isPartnerId,
   type ResolvedStructure,
   type ResolvedUnit,
 } from '@/config/countries';
@@ -320,7 +321,9 @@ export class Simulation {
     sorted.forEach((p, index) => {
       if (this.playersById.has(p.id) || p.id === NEUTRAL_OWNER_ID) return; // duplicate / reserved id: ignore
       const countryId = isCountryId(p.countryId) ? p.countryId : COUNTRY_IDS[0];
-      const techTree = getCountryTechTree(countryId);
+      // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
+      const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
+      const techTree = getCountryTechTree(countryId, partnerId);
       let spawnIdx = isInt(p.slot) && p.slot >= 0 ? p.slot % map.spawns.length : 0;
       for (let k = 0; k < map.spawns.length && usedSpawns.has(spawnIdx); k++) spawnIdx = (spawnIdx + 1) % map.spawns.length;
       usedSpawns.add(spawnIdx);
@@ -352,6 +355,7 @@ export class Simulation {
         peakTerritoryTiles: 0,
         unitsProduced: 0,
         blocId: typeof p.blocId === 'string' && p.blocId.length > 0 ? p.blocId : null,
+        partnerId,
         allianceId: index,
         leaveAtTick: -1,
         joinedTick: 0,

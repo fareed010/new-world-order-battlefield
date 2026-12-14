@@ -7,9 +7,16 @@
  * partners, or any country not named here) have no starting bloc and start solo.
  *
  * Hashed into SIM_CONTENT_HASH (src/shared/contentHash.ts): peers must agree on starting groups.
+ *
+ * Partners (design (e) "Role 1", backlog M2.9): a nation in partnerMode 'bonus' gets one partner grant,
+ * picked by its President in the lobby (eligiblePartners) or DOMESTIC_GRANT by default. The grants
+ * themselves live in PARTNER_GRANTS (src/config/countries.ts); eligibility is data here: a bloc's own
+ * partners, plus the non-aligned partners and the domestic grant for everyone. Partners are
+ * non-exclusive. The relay checks eligibility; the sim only merges the grant it is given.
  */
 
-import type { BlocId, CountryId } from '@/shared/types';
+import { DOMESTIC_PARTNER, type BlocId, type CountryId, type PartnerId } from '@/shared/types';
+import type { PartnerGrant } from './countries';
 
 export interface BlocSpec {
   id: BlocId;
@@ -54,4 +61,34 @@ export function blocOf(countryId: CountryId): BlocId | null {
     if (bloc.superpowers.includes(countryId) || bloc.partners.includes(countryId)) return bloc.id;
   }
   return null;
+}
+
+/**
+ * The default grant (design (e)): "Domestic Supply Chains", for any nation that picks no partner. In
+ * the same value class as every partner grant (asserted by src/engine/__checks__/partners.ts).
+ */
+export const DOMESTIC_GRANT: PartnerGrant = {
+  name: 'Domestic Supply Chains',
+  description: 'Home industry trims the cost of every structure.',
+  economy: { structureCostPct: 95 },
+};
+
+/**
+ * Partners a country's nation may pick, in a stable order: its bloc's partners, then the non-aligned
+ * partners, then DOMESTIC_PARTNER. A nation never partners with its own country. Partners must also
+ * have a grant (isPartnerId in src/config/countries.ts) to be accepted.
+ */
+export function eligiblePartners(countryId: CountryId): PartnerId[] {
+  const out: PartnerId[] = [];
+  const bloc = BLOCS.find((b) => b.id === blocOf(countryId));
+  for (const p of [...(bloc?.partners ?? []), ...NONALIGNED_PARTNERS]) {
+    if (p !== countryId && !out.includes(p)) out.push(p);
+  }
+  out.push(DOMESTIC_PARTNER);
+  return out;
+}
+
+/** Whether `partnerId` is in eligiblePartners(countryId). */
+export function isPartnerEligible(countryId: CountryId, partnerId: PartnerId): boolean {
+  return eligiblePartners(countryId).includes(partnerId);
 }

@@ -23,12 +23,14 @@
  * SEAT_LEFT injected for a leaver and its heir's commands passing, the defeated flag from agreed
  * reports, and the mirror equal to the seats of a sim run on the forwarded stream); plus abuse controls
  * (M2.8: the lobby token bucket, nation / direct-message chat routing, map pings, DESYNC sent only to
- * the outlier, and a reconnect inside the disconnect grace keeping the seat id).
+ * the outlier, and a reconnect inside the disconnect grace keeping the seat id); plus partners (M2.9:
+ * the partnerMode setting, SELECT_PARTNER errors incl. PARTNER_INELIGIBLE, President only,
+ * non-exclusive picks, and the start config's partnerIds merged by the sim).
  */
 import { Simulation } from '../../src/engine/Simulation';
 import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
 import { LocalAIDriver } from '../../src/engine/ai/LocalAIDriver';
-import { COUNTRY_IDS, isPlayableCountryId } from '../../src/config/countries';
+import { COUNTRY_IDS, getCountryTechTree, isPlayableCountryId } from '../../src/config/countries';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '../../src/config/blocs';
 import {
   ALL_ROLES,
@@ -2281,6 +2283,136 @@ test('M2.8: a lone human against AI nations: the room survives a drop and the se
   clock.t += DISCONNECT_GRACE_MS;
   relay.heartbeat();
   eq(relay.roomCount, 0, 'nobody came back: the room is gone after the grace');
+}, PROD_ABUSE);
+
+// ---------------------------------------------------------------------------
+// M2.9 partners (bonus mode)
+// ---------------------------------------------------------------------------
+
+const partner = (c: TestClient, partnerId: unknown) => c.send({ type: 'SELECT_PARTNER', partnerId });
+
+test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's shape); toggling unreadies", 2, (relay) => {
+  const [a, b] = room(relay, 2, { mapId: 'random' });
+  eq([a.lastLobby().settings.partnerMode, a.lastLobby().partners], ['off', {}], "default 'off', no picks");
+  a.send({ type: 'UPDATE_SETTINGS', settings: { partnerMode: 'nope' } });
+  eq(a.lastLobby().settings.partnerMode, 'off', 'junk ignored');
+  pick(a, 'usa');
+  pick(b, 'russia');
+  b.send({ type: 'SET_READY', ready: true });
+  a.send({ type: 'UPDATE_SETTINGS', settings: { partnerMode: 'bonus' } });
+  eq(a.lastLobby().settings.partnerMode, 'bonus', "'bonus' applied");
+  eq(a.lastLobby().players.map((p) => p.ready), [false, false], 'a partner mode change unreadies everyone');
+  a.send({ type: 'UPDATE_SETTINGS', settings: { partnerMode: 'off' } });
+  const config = readyAll([a, b]);
+  assert(config.players.every((p) => !('partnerId' in p)), "'off': the start config carries no partnerId");
+  const sim = new Simulation(config);
+  assert(sim.state.players.every((p) => p.partnerId === null && p.techTree === getCountryTechTree(p.countryId)), "'off': partner-less trees");
+});
+
+test('M2.9: SELECT_PARTNER: PARTNER_INELIGIBLE (off, other bloc, no grant, unknown), President only, bad input', 3, (relay) => {
+  const [a, b, c] = room(relay, 3, { mapId: 'random', maxPlayers: 3 });
+  partner(a, 'brazil');
+  eq(a.errors(), ['NOT_READY'], 'no nation yet');
+  a.drain();
+  pick(a, 'usa');
+  pick(b, 'usa');
+  pick(c, 'russia');
+  partner(a, 'germany');
+  eq(a.errors(), ['PARTNER_INELIGIBLE'], "partners 'off': ineligible");
+  a.drain();
+  a.send({ type: 'UPDATE_SETTINGS', settings: { partnerMode: 'bonus' } });
+
+  // Only the effective President (2 seats: a holds PRES|MIL, b PREM|MINING).
+  eq(rolesOf(a).slice(0, 2), [PRES | MIL, PREM | MINE], 'default split');
+  partner(b, 'germany');
+  eq(b.errors(), ['FORBIDDEN_ROLE'], 'the Premier may not pick');
+  b.drain();
+  // Eligibility: the Eurasian bloc gets no Atlantic-Pacific partner; countries without a grant and
+  // unknown values are no partners.
+  partner(c, 'germany');
+  partner(c, 'usa');
+  partner(c, 'nope');
+  partner(c, 'russia');
+  eq(c.errors(), ['PARTNER_INELIGIBLE', 'PARTNER_INELIGIBLE', 'PARTNER_INELIGIBLE', 'PARTNER_INELIGIBLE'], 'ineligible picks refused');
+  c.drain();
+  partner(c, 42);
+  eq(c.errors(), ['BAD_MESSAGE'], 'a non-string partner');
+  c.drain();
+  eq(a.lastLobby().partners, {}, 'nothing picked yet');
+
+  // Non-exclusive: both nations pick Brazil (eligible for everyone).
+  partner(a, 'brazil');
+  partner(c, 'brazil');
+  eq([a.errors(), c.errors()], [[], []], 'both accepted');
+  eq(a.lastLobby().partners, { usa: 'brazil', russia: 'brazil' }, 'non-exclusive picks');
+  partner(a, 'germany');
+  partner(c, 'domestic');
+  eq(a.lastLobby().partners, { usa: 'germany', russia: 'domestic' }, 'bloc partner and domestic');
+
+  // A claim moves the presidency: the new President may pick, the old one may not.
+  claim(b, PRES);
+  eq(rolesOf(a).slice(0, 2), [PREM | MINE, PRES | MIL], 'b is President now');
+  partner(a, 'japan');
+  eq(a.errors(), ['FORBIDDEN_ROLE'], 'the old President may not pick');
+  a.drain();
+  partner(b, 'japan');
+  eq(b.errors(), [], 'the new President picks');
+
+  // A changed pick unreadies the nation's seats; a ready President must un-ready first.
+  a.send({ type: 'SET_READY', ready: true });
+  b.send({ type: 'SET_READY', ready: true });
+  eq(a.errors(), [], 'a readied');
+  b.send({ type: 'SET_READY', ready: false });
+  partner(b, null);
+  eq(a.lastLobby().partners, { russia: 'domestic' }, 'null drops the pick');
+  eq(a.lastLobby().players.map((p) => p.ready), [false, false, false], "the nation's seats are unreadied");
+  b.send({ type: 'SET_READY', ready: true });
+  partner(b, 'japan');
+  eq(b.errors(), ['WRONG_PHASE'], 'un-ready before picking');
+});
+
+test('M2.9: start: picks and the domestic default become partnerIds; the sim merges them; picks end with the nation', 2, (relay) => {
+  const [a, b] = room(relay, 2, { mapId: 'random', partnerMode: 'bonus', aiNations: [{ countryId: 'china', difficulty: 'easy' }] });
+  pick(a, 'germany');
+  partner(a, 'japan');
+  eq(a.lastLobby().partners, { germany: 'japan' }, 'picked');
+  pick(a, 'usa');
+  eq(a.lastLobby().partners, {}, 'the pick ended with the nation (its last seat left)');
+  partner(a, 'australia');
+  pick(b, 'russia');
+  partner(b, 'brazil');
+  partner(b, null);
+  eq(a.errors().concat(b.errors()), [], 'no errors');
+  const config = readyAll([a, b]);
+  eq(
+    config.players.map((p) => [p.countryId, p.partnerId]),
+    [
+      ['usa', 'australia'],
+      ['russia', 'domestic'],
+      ['china', 'domestic'],
+    ],
+    'pick, default for an unpicked nation and for the AI nation',
+  );
+  const sim = new Simulation(config);
+  eq(
+    sim.state.players.map((p) => [p.countryId, p.partnerId, p.techTree === getCountryTechTree(p.countryId, p.partnerId)]),
+    [
+      ['usa', 'australia', true],
+      ['russia', 'domestic', true],
+      ['china', 'domestic', true],
+    ],
+    "the sim merges each nation's grant",
+  );
+  partner(a, 'germany');
+  eq(a.errors(), ['WRONG_PHASE'], 'fixed once the match starts');
+});
+
+test('M2.9: SELECT_PARTNER spends a lobby token', 2, (relay) => {
+  clock.t = 5_000_000;
+  const [a] = room(relay, 1, { mapId: 'random', partnerMode: 'bonus' });
+  pick(a, 'usa');
+  for (let i = 0; i < LOBBY_BUCKET_CAPACITY - 1; i++) partner(a, i % 2 === 0 ? 'brazil' : 'germany');
+  eq(a.errors(), ['RATE_LIMITED'], 'the bucket runs dry (CREATE_ROOM and SELECT_COUNTRY spent two)');
 }, PROD_ABUSE);
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);

@@ -16,6 +16,9 @@
  *     A nation seats up to `maxSeatsPerNation` humans (M2.6). They split its roles: CLAIM_ROLES claims
  *     (disjoint, anti-hoarding limits), effectiveRoles fills the rest, and the start config's seats
  *     carry the resulting partition. The first seat may LOCK_NATION; the host may KICK a seat.
+ *     With partnerMode 'bonus' (M2.9) a nation's President may SELECT_PARTNER from the nation's
+ *     eligible partners (src/config/blocs.ts, non-exclusive); START_MATCH gives every nation its pick
+ *     or DOMESTIC_PARTNER as `partnerId`. With 'off' (the default) the config carries no partnerIds.
  *  3. Generate a shared uint32 matchSeed once everyone is ready and send START_MATCH.
  *  4. Lockstep relay: collect each connected client's SUBMIT_COMMANDS for tick N,
  *     then broadcast one TICK N bundle (canonically ordered) to everyone.
@@ -36,11 +39,12 @@
  */
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { SOCKET_OPEN, type RelaySocket } from './socket';
-import { isCountryId, isPlayableCountryId } from '../src/config/countries';
-import { blocOf } from '../src/config/blocs';
+import { isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
+import { blocOf, isPartnerEligible } from '../src/config/blocs';
 import {
   ALL_ROLES,
   MAX_SEATS_PER_NATION,
+  ROLE_PRESIDENT,
   commandAllowed,
   effectiveRoles,
   isRoleMask,
@@ -72,6 +76,8 @@ import {
   DIPLOMACY_COMMAND_TYPES,
   RELAY_COMMAND_TYPES,
   ROOM_DIPLOMACY_SETTINGS,
+  PARTNER_MODES,
+  DOMESTIC_PARTNER,
   DEFAULT_INPUT_DELAY_TICKS,
   SIM_HASH_PART_COUNT,
   aiSeatIdOf,
@@ -97,6 +103,7 @@ import {
   type PlayerId,
   type ReportedEvent,
   type RoomDiplomacy,
+  type PartnerMode,
   type RoomSettings,
   type ServerMessage,
   type Tick,
@@ -140,6 +147,7 @@ const LOBBY_MUTATIONS: ReadonlySet<string> = new Set([
   'SELECT_COUNTRY',
   'CLAIM_ROLES',
   'LOCK_NATION',
+  'SELECT_PARTNER',
   'KICK',
   'REORDER_SLOTS',
   'SET_READY',
@@ -213,6 +221,7 @@ const DEFAULT_SETTINGS: RoomSettings = {
   diplomacy: 'off',
   aiNations: [],
   maxSeatsPerNation: MAX_SEATS_PER_NATION,
+  partnerMode: 'off',
 };
 
 /** Set bits of a role mask (0..4). */
@@ -363,6 +372,7 @@ export function createRelay(options: RelayOptions): Relay {
       diplomacy: base.diplomacy,
       aiNations: base.aiNations,
       maxSeatsPerNation: base.maxSeatsPerNation,
+      partnerMode: base.partnerMode,
     };
     if (patch && Number.isInteger(patch.maxPlayers)) {
       next.maxPlayers = Math.min(MAX_PLAYERS_CAP, Math.max(1, patch.maxPlayers!));
@@ -374,6 +384,9 @@ export function createRelay(options: RelayOptions): Relay {
     if (patch && Array.isArray(patch.aiNations)) next.aiNations = sanitizeAINations(patch.aiNations);
     if (patch && Number.isInteger(patch.maxSeatsPerNation)) {
       next.maxSeatsPerNation = Math.min(MAX_SEATS_PER_NATION, Math.max(1, patch.maxSeatsPerNation!));
+    }
+    if (patch && (PARTNER_MODES as readonly unknown[]).includes(patch.partnerMode)) {
+      next.partnerMode = patch.partnerMode as PartnerMode;
     }
     if (!isMapId(next.mapId)) next.mapId = DEFAULT_MAP_ID;
     // A map has a fixed number of spawns, each seating one nation of up to maxSeatsPerNation humans.
@@ -524,6 +537,10 @@ export function createRelay(options: RelayOptions): Relay {
     const nations = nationSlots(room);
     for (const countryId of Object.keys(room.lobby.nationLocked) as CountryId[]) {
       if (!nations.has(countryId)) delete room.lobby.nationLocked[countryId];
+    }
+    // Partner picks (M2.9) end with the nation, and while partners are off.
+    for (const countryId of Object.keys(room.lobby.partners) as CountryId[]) {
+      if (!nations.has(countryId) || room.lobby.settings.partnerMode === 'off') delete room.lobby.partners[countryId];
     }
     for (const countryId of nations.keys()) {
       const seats = nationSeats(room, countryId).slice(0, MAX_SEATS_PER_NATION);
@@ -749,6 +766,7 @@ export function createRelay(options: RelayOptions): Relay {
     // partition of ALL_ROLES per nation, M2.6). An AI nation has one all-roles seat of kind 'ai'
     // (static: the relay never sees its commands).
     const diplomacy = room.lobby.settings.diplomacy;
+    const partnerMode = room.lobby.settings.partnerMode;
     const seats: MatchSeat[] = [];
     let aiCount = 0;
     const nationList: MatchConfig['players'] = nations.map(({ countryId, slot, ai }) => {
@@ -766,10 +784,12 @@ export function createRelay(options: RelayOptions): Relay {
         name = members.map((p) => p.name).join(' & ');
       }
       // Starting blocs only when the room plays with diplomacy; 'off' keeps today's config shape.
+      // Partners (M2.9) likewise only in 'bonus' rooms: the President's pick, else the domestic grant.
       const control = ai ? { control: 'ai' as const, aiDifficulty: ai.difficulty } : {};
+      const partner = partnerMode === 'bonus' ? { partnerId: room.lobby.partners[countryId] ?? DOMESTIC_PARTNER } : {};
       return diplomacy === 'off'
-        ? { id, name, slot, countryId, ...control }
-        : { id, name, slot, countryId, blocId: blocOf(countryId), ...control };
+        ? { id, name, slot, countryId, ...partner, ...control }
+        : { id, name, slot, countryId, blocId: blocOf(countryId), ...partner, ...control };
     });
 
     room.lobby.phase = 'in_game';
@@ -1084,6 +1104,7 @@ export function createRelay(options: RelayOptions): Relay {
             players: [],
             blocPreview: null,
             nationLocked: {},
+            partners: {},
           },
           sockets: new Map(),
           config: null,
@@ -1197,7 +1218,9 @@ export function createRelay(options: RelayOptions): Relay {
         // Seats readied under another diplomacy mode never agreed to this one (starting blocs, or
         // alliances at all): a mode change unreadies everyone, so it cannot slip in at the last moment.
         // The same holds for the AI opponents: a changed AI line-up unreadies everyone.
-        if (next.diplomacy !== room.lobby.settings.diplomacy || aiChanged) for (const p of room.lobby.players) p.ready = false;
+        // Partner grants on or off change every nation's tech tree: unready everyone as well.
+        if (next.diplomacy !== room.lobby.settings.diplomacy || next.partnerMode !== room.lobby.settings.partnerMode || aiChanged)
+          for (const p of room.lobby.players) p.ready = false;
         room.lobby.settings = next;
         return broadcastLobby(room);
       }
@@ -1271,6 +1294,24 @@ export function createRelay(options: RelayOptions): Relay {
         if (typeof msg.locked !== 'boolean') return fail(ws, 'BAD_MESSAGE', 'LOCK_NATION needs locked: boolean');
         if (msg.locked) room.lobby.nationLocked[me.countryId] = true;
         else delete room.lobby.nationLocked[me.countryId];
+        return broadcastLobby(room);
+      }
+
+      case 'SELECT_PARTNER': {
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Partners are fixed once the match starts');
+        if (me.ready) return fail(ws, 'WRONG_PHASE', 'Un-ready before picking a partner');
+        if (me.countryId === null) return fail(ws, 'NOT_READY', 'Join a nation first');
+        if ((me.roles & ROLE_PRESIDENT) === 0) return fail(ws, 'FORBIDDEN_ROLE', "Only the nation's President picks its partner");
+        if (room.lobby.settings.partnerMode !== 'bonus') return fail(ws, 'PARTNER_INELIGIBLE', 'Partners are off in this room');
+        const partnerId: unknown = msg.partnerId;
+        if (partnerId !== null && typeof partnerId !== 'string') return fail(ws, 'BAD_MESSAGE', 'SELECT_PARTNER needs a partnerId or null');
+        if (partnerId !== null && (!isPartnerId(partnerId) || !isPartnerEligible(me.countryId, partnerId)))
+          return fail(ws, 'PARTNER_INELIGIBLE', `${partnerId} is not an eligible partner for ${me.countryId}`);
+        if ((room.lobby.partners[me.countryId] ?? null) === partnerId) return;
+        if (partnerId === null) delete room.lobby.partners[me.countryId];
+        else room.lobby.partners[me.countryId] = partnerId;
+        // The nation's other seats agreed to another grant.
+        for (const p of nationSeats(room, me.countryId)) p.ready = false;
         return broadcastLobby(room);
       }
 

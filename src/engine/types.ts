@@ -9,7 +9,7 @@
  *   the footprint covers tiles [tileX, tileX + tileW) x [tileY, tileY + tileH).
  */
 
-import type { BlocId, CountryId, DiplomacyMode, EntityId, PlayerId, SeatKind, TilePos, UnitTypeId } from '@/shared/types';
+import type { BlocId, CountryId, DiplomacyMode, EntityId, PartnerId, PlayerId, SeatKind, TilePos, UnitTypeId } from '@/shared/types';
 import type { CountryTechTree } from '@/config/countries';
 import type { TargetLayer, UnitCategory } from '@/config/units';
 import { SUBTILES_PER_TILE } from '@/config/units';
@@ -236,6 +236,8 @@ export interface PlayerState {
   // --- alliances (design (a)/(d); hashed in the 'diplomacy' part unless noted) ---
   /** Starting bloc from MatchConfig (null = none). From config, covered by the content hash: not hashed. */
   blocId: BlocId | null;
+  /** Partner whose grant is merged into techTree (backlog M2.9; null = none). From config, covered by the content hash: not hashed. */
+  partnerId: PartnerId | null;
   /** Canonical alliance group id = the minimum nation index in the group (a solo nation: its own index). */
   allianceId: number;
   /** Tick the leave notice ends, or -1 when not leaving. */

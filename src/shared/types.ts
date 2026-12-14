@@ -20,7 +20,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -87,6 +87,21 @@ export type DiplomacyMode = (typeof DIPLOMACY_MODES)[number];
  */
 export const ROOM_DIPLOMACY_SETTINGS = ['off', ...DIPLOMACY_MODES] as const;
 export type RoomDiplomacy = (typeof ROOM_DIPLOMACY_SETTINGS)[number];
+/** The partner value meaning DOMESTIC_GRANT ("Domestic Supply Chains", src/config/blocs.ts). */
+export const DOMESTIC_PARTNER = 'domestic';
+/**
+ * A nation's partner (design (e), backlog M2.9): a country with a partner grant (PARTNER_GRANTS in
+ * src/config/countries.ts) or DOMESTIC_PARTNER. Its grant is merged into the nation's tech tree as a
+ * third passive (getCountryTechTree(countryId, partnerId)).
+ */
+export type PartnerId = CountryId | typeof DOMESTIC_PARTNER;
+/**
+ * Room partner setting (backlog M2.9): 'off' (the default, today's play: the start config carries no
+ * partnerIds) or 'bonus' (each nation's President may SELECT_PARTNER; unpicked nations, AI nations
+ * included, get DOMESTIC_PARTNER).
+ */
+export const PARTNER_MODES = ['off', 'bonus'] as const;
+export type PartnerMode = (typeof PARTNER_MODES)[number];
 /** Deterministic entity id allocated by the simulation (integer). */
 export type EntityId = number;
 /** Simulation tick (integer, starts at 0). */
@@ -333,6 +348,8 @@ export interface RoomSettings {
    * nations never exceed the map's spawns. Every client runs these seats locally (LocalAIDriver).
    */
   aiNations: AINationSetting[];
+  /** Partner grants (backlog M2.9; default 'off' = today's play; see PartnerMode). */
+  partnerMode: PartnerMode;
 }
 
 export interface AINationSetting {
@@ -387,6 +404,12 @@ export interface LobbyState {
    * are listed; the lock ends when the nation's last seat leaves.
    */
   nationLocked: Partial<Record<CountryId, boolean>>;
+  /**
+   * Partner picks (SELECT_PARTNER, backlog M2.9) by nation. Only nations whose President picked are
+   * listed; any other nation gets DOMESTIC_PARTNER at start when partnerMode is 'bonus'. A pick ends
+   * when the nation's last seat leaves. Ignored (and cleared) while partnerMode is 'off'.
+   */
+  partners: Partial<Record<CountryId, PartnerId>>;
 }
 
 export interface BlocPreview {
@@ -417,6 +440,12 @@ export interface MatchConfig {
     Pick<LobbyPlayer, 'id' | 'name' | 'slot'> & {
       countryId: CountryId;
       blocId?: BlocId | null;
+      /**
+       * Partner grant merged into the nation's tech tree (backlog M2.9): a country with a grant or
+       * DOMESTIC_PARTNER. Absent, null or unknown = no grant (today's tree, byte-identical). The sim
+       * never checks eligibility (the relay does; it never reads partnerMode or BLOCS).
+       */
+      partnerId?: PartnerId | null;
       /** 'ai' = an AI nation (online: its seat in `seats` has kind 'ai'); absent = 'human'. */
       control?: 'human' | 'ai';
       /** Difficulty of an AI nation's controller (default 'normal'). */
@@ -546,6 +575,20 @@ export interface ReorderSlotsMsg {
 export interface ClaimRolesMsg {
   type: 'CLAIM_ROLES';
   roles: number;
+}
+
+/**
+ * Pick the seat's nation's partner (backlog M2.9): a country with a partner grant eligible for the
+ * nation (eligiblePartners in src/config/blocs.ts), DOMESTIC_PARTNER, or null to drop the pick (the
+ * default, DOMESTIC_PARTNER, then applies). Lobby only, only while partnerMode is 'bonus', and only
+ * the nation's effective President (LobbyPlayer.roles) may send it, while not ready. Partners are
+ * non-exclusive: several nations may pick the same one. A changed pick unreadies the nation's seats.
+ * Errors: WRONG_PHASE, NOT_READY (no nation), FORBIDDEN_ROLE (not the President), BAD_MESSAGE,
+ * PARTNER_INELIGIBLE (partners off, not a partner, or not eligible for this nation).
+ */
+export interface SelectPartnerMsg {
+  type: 'SELECT_PARTNER';
+  partnerId: PartnerId | null;
 }
 
 /**
@@ -702,6 +745,7 @@ export type ClientMessage =
   | ReorderSlotsMsg
   | ClaimRolesMsg
   | LockNationMsg
+  | SelectPartnerMsg
   | KickMsg
   | SetReadyMsg
   | SubmitCommandsMsg
@@ -812,9 +856,12 @@ export type ErrorCode =
   | 'MAP_TOO_SMALL'
   /**
    * In game (M2.7): the relay dropped a command because none of the seat's current roles may issue
-   * it (COMMAND_ROLE_MASK). Rate-limited per seat; the sim would have dropped it too.
+   * it (COMMAND_ROLE_MASK). Rate-limited per seat; the sim would have dropped it too. In the lobby
+   * (M2.9): SELECT_PARTNER from a seat that is not its nation's President.
    */
   | 'FORBIDDEN_ROLE'
+  /** SELECT_PARTNER: partners are off, the value is no partner, or it is not eligible for the nation. */
+  | 'PARTNER_INELIGIBLE'
   /** Too many chat lines, map pings or lobby mutations (10 per 5 s per client, M2.8). */
   | 'RATE_LIMITED'
   /** REJOIN refused: the seat is no longer held (grace over / SEAT_LEFT injected) or the token is wrong. */

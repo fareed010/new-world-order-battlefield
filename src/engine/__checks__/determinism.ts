@@ -18,6 +18,7 @@
  * - seat commands: sim == reduceRoles on random sequences, vacant-claim threshold, abandonment (seatCommands.ts, backlog M1.9),
  * - production and economy guardrails: queue cancel/cap/priority, miningRally, SELL limits (guardrails.ts, backlog M1.10),
  * - the 'derived' hash part: one-tile vis/territory flips, shuffled-run determinism (derived.ts, backlog M1.5),
+ * - partners: grant value class, null-partner tree byte-identical, merge per partner, eligibility (partners.ts, backlog M2.9),
  * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
@@ -41,6 +42,7 @@ import { checkRoles } from './roles';
 import { checkSeatCommands } from './seatCommands';
 import { checkGuardrails } from './guardrails';
 import { checkLocalAI } from './localAI';
+import { checkPartners } from './partners';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -292,5 +294,6 @@ checkRoles();
 checkSeatCommands();
 checkGuardrails();
 checkLocalAI();
+checkPartners();
 checkGolden();
 console.log('PASS: determinism check');
