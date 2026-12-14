@@ -43,6 +43,13 @@
  * harvester or engineer no longer keeps a nation alive. Golden runs have no SEAT_LEFT and nobody is
  * defeated within GOLDEN_LAST_TICK, so every part stays byte-identical (checked, not re-recorded).
  *
+ * Polish loop 15 (SIM_VERSION 18) re-recorded every part on purpose, for two AI bug fixes: "AI saves
+ * for expensive structures" (the reserve for the next build-order structure is its full price, no
+ * longer capped at 1500, so a hard AI can afford its 5000-credit superweapon site; this alone moves
+ * random-3p/123456789 from tick 2100, as the AI now waits for dearer structures before buying units)
+ * and "AI spawn-power targeting" (a spawn power aims at the nearest visible open tile, not rock /
+ * water / its own buildings where the sim refused it).
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -60,12 +67,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10 and 13. */
-const GOLDEN_V1_FINGERPRINT = 'd366cede';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13 and 15. */
+const GOLDEN_V1_FINGERPRINT = '3b761a73';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10 and 13. */
-const GOLDEN_V2_FINGERPRINT = 'de580c5d';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13 and 15. */
+const GOLDEN_V2_FINGERPRINT = '253de8ae';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

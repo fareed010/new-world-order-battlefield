@@ -217,6 +217,18 @@ const TICK_HISTORY_TRIM = 1024;
  * MAX_COMMANDS_PER_TICK commands per seat), so the count cap alone does not bound memory.
  */
 export const TICK_HISTORY_BYTE_CAP = 16 * 1024 * 1024;
+/**
+ * A REJOIN whose gap is longer than this many ticks (a page reload replaying from tick 0, not a
+ * socket blip inside the grace) is a "full replay": each seat gets at most one per
+ * REPLAY_COOLDOWN_MS (RATE_LIMITED otherwise), so a tiny REJOIN cannot loop megabytes of egress.
+ */
+export const REPLAY_FREE_TICKS = 400;
+export const REPLAY_COOLDOWN_MS = 10_000;
+/** A replay is written while the socket's send buffer is under this; above it, it resumes later. */
+export const REPLAY_LOW_WATER_BYTES = 1024 * 1024;
+const REPLAY_POLL_MS = 25;
+/** A socket whose unsent bytes exceed this is not reading: it is terminated (heartbeat, broadcast). */
+export const SEND_BUFFER_CAP = 4 * 1024 * 1024;
 
 /** One accepted connection; the transport forwards its socket events here. */
 export interface RelayConnection {
@@ -473,6 +485,13 @@ interface Room {
   tickLog: { tick: Tick; data: string }[];
   /** Sum of the tickLog frames' lengths. */
   tickLogBytes: number;
+  /**
+   * REJOIN replays still being written (seat id -> its socket and the last tick sent), paced by the
+   * socket's bufferedAmount; live TICKs for that seat go through the replay so they stay in order.
+   */
+  replays: Map<PlayerId, { ws: RelaySocket; sentThrough: Tick; timer: NodeJS.Timeout | null }>;
+  /** Seat id -> relay clock of its last full replay (REPLAY_COOLDOWN_MS). */
+  replayAt: Map<PlayerId, number>;
   /** Relay clock (now()) when the match started: the wall-clock pace bound counts from it. */
   startedAtClock: number;
   /** Relay clock (now()) of the last tick broadcast (or the match start): blocked on nextTick since. */
@@ -1133,8 +1152,12 @@ export function createRelay(options: RelayOptions): Relay {
   /** Broadcast a TICK and keep it in the room's recent history (resent to a rejoining seat). */
   function broadcastTick(room: Room, msg: TickMsg) {
     const data = JSON.stringify(msg);
-    room.tickLog.push({ tick: msg.tick, data });
-    room.tickLogBytes += data.length;
+    // After the agreed match_over nobody can REJOIN (no seat is held), so the log is dead weight;
+    // it is kept only while a replay still reads from it.
+    if (room.feed.finishedAt === null || room.replays.size > 0) {
+      room.tickLog.push({ tick: msg.tick, data });
+      room.tickLogBytes += data.length;
+    }
     // Trim in batches (an O(n) splice per tick would be quadratic over a long match).
     if (room.tickLog.length >= tickHistoryCap + tickHistoryTrim || room.tickLogBytes > tickHistoryByteCap) {
       let drop = Math.max(0, room.tickLog.length - tickHistoryCap);
@@ -1148,7 +1171,60 @@ export function createRelay(options: RelayOptions): Relay {
       room.tickLog.splice(0, drop);
       room.tickLogBytes = bytes;
     }
-    for (const ws of room.sockets.values()) if (ws.readyState === SOCKET_OPEN) ws.send(data);
+    const stuck: RelaySocket[] = [];
+    for (const [seat, ws] of [...room.sockets]) {
+      if (room.replays.get(seat)?.ws === ws) {
+        pumpReplay(room, seat);
+        continue;
+      }
+      if (ws.readyState !== SOCKET_OPEN) continue;
+      if (unsent(ws) > SEND_BUFFER_CAP) stuck.push(ws);
+      else ws.send(data);
+    }
+    // After the loop: terminate() closes the seat (dropRoom), which may flush and broadcast again.
+    for (const ws of stuck) ws.terminate();
+  }
+
+  function unsent(ws: RelaySocket): number {
+    return ws.bufferedAmount ?? 0;
+  }
+
+  function clearTickLog(room: Room) {
+    room.tickLog = [];
+    room.tickLogBytes = 0;
+  }
+
+  /**
+   * Write the seat's REJOIN replay (every logged tick after `sentThrough`) while its socket's send
+   * buffer is under REPLAY_LOW_WATER_BYTES, then poll until it drains. Ends once the replay has
+   * caught up with the log (live TICKs then go out directly), or when the socket is gone.
+   */
+  function pumpReplay(room: Room, seat: PlayerId) {
+    const r = room.replays.get(seat);
+    if (!r) return;
+    if (r.timer) clearTimeout(r.timer);
+    r.timer = null;
+    const { ws } = r;
+    const done = () => {
+      room.replays.delete(seat);
+      if (room.feed.finishedAt !== null && room.replays.size === 0) clearTickLog(room);
+    };
+    if (rooms.get(room.lobby.matchId) !== room || room.sockets.get(seat) !== ws || ws.readyState !== SOCKET_OPEN) return done();
+    const log = room.tickLog;
+    const first = log.length > 0 ? log[0].tick : room.nextTick;
+    if (r.sentThrough + 1 < first) {
+      // The history it still needed was trimmed under the replay: the seat cannot catch up.
+      done();
+      return ws.terminate();
+    }
+    let i = r.sentThrough + 1 - first;
+    while (i < log.length && unsent(ws) < REPLAY_LOW_WATER_BYTES) {
+      ws.send(log[i].data);
+      r.sentThrough = log[i].tick;
+      i++;
+    }
+    if (i >= log.length) return done();
+    r.timer = setTimeout(() => pumpReplay(room, seat), REPLAY_POLL_MS);
   }
 
   /** The newest tick a submission may name now: wall-clock pace plus MAX_LEAD_TICKS. */
@@ -1382,6 +1458,8 @@ export function createRelay(options: RelayOptions): Relay {
       case 'match_over': {
         if (room.feed.finishedAt !== null) return;
         room.feed.finishedAt = Date.now();
+        // No seat can REJOIN a finished match: drop its tick history (a replay in flight keeps it).
+        if (room.replays.size === 0) clearTickLog(room);
         room.feed.winner = who(e.winnerId);
         const finished = feedView(room);
         liveFeed.publish(finished, { kind: e.winnerId ? 'match_won' : 'match_drawn', actor: room.feed.winner, target: null });
@@ -1469,6 +1547,8 @@ export function createRelay(options: RelayOptions): Relay {
       finishedSeats: new Map(),
       tickLog: [],
       tickLogBytes: 0,
+      replays: new Map(),
+      replayAt: new Map(),
       startedAtClock: 0,
       blockedSince: 0,
       createdAt: now(),
@@ -1895,7 +1975,12 @@ export function createRelay(options: RelayOptions): Relay {
         const target = typeof msg.seat === 'string' && msg.seat !== client.id ? clientById(msg.seat) : undefined;
         if (!target || target.room !== room) return fail(ws, 'BAD_MESSAGE', 'KICK needs another seat of this room');
         room.kicked.add(target.id);
-        if (target.address !== undefined) room.kickedAddresses.add(target.address);
+        // The address ban keeps a reloaded tab out, but never when the host or another seat of the
+        // room shares the address (a household NAT, a LAN party): it would lock them out too.
+        const sharedAddress =
+          target.address !== undefined &&
+          [...room.sockets.keys()].some((id) => id !== target.id && clientById(id)?.address === target.address);
+        if (target.address !== undefined && !sharedAddress) room.kickedAddresses.add(target.address);
         fail(target.ws, 'KICKED', 'The host removed you from this room');
         return leaveRoom(target);
       }
@@ -2056,6 +2141,10 @@ export function createRelay(options: RelayOptions): Relay {
     if (!Number.isInteger(lastTick) || lastTick < -1 || lastTick >= room.nextTick) return fail(ws, 'BAD_MESSAGE', 'REJOIN needs lastTick in -1..nextTick-1');
     if (!Number.isInteger(submitted) || submitted < -1) return fail(ws, 'BAD_MESSAGE', 'REJOIN needs an integer submittedThrough');
     if (!gapHeld()) return refuse(); // the gap is older than the tick history
+    const fullReplay = room.nextTick - (lastTick + 1) > REPLAY_FREE_TICKS;
+    const lastReplay = room.replayAt.get(seat);
+    if (fullReplay && lastReplay !== undefined && now() - lastReplay < REPLAY_COOLDOWN_MS)
+      return fail(ws, 'RATE_LIMITED', 'Slow down: reconnecting again too soon');
     if (live) {
       // A half-open old socket: the token proves the seat, so close it now (its seat enters the
       // grace) and take the seat over.
@@ -2064,7 +2153,7 @@ export function createRelay(options: RelayOptions): Relay {
       const away = room.away.get(seat);
       if (!rooms.has(room.lobby.matchId) || !away || away.token !== token || !gapHeld()) return refuse();
     }
-    const missed = room.tickLog.filter((m) => m.tick > lastTick);
+    if (fullReplay) room.replayAt.set(seat, now());
 
     if (client.room) leaveRoom(client);
     room.away.delete(seat);
@@ -2092,9 +2181,13 @@ export function createRelay(options: RelayOptions): Relay {
       nextTick: room.nextTick,
       heldThrough,
     });
-    if (ws.readyState === SOCKET_OPEN) for (const m of missed) ws.send(m.data);
     room.sockets.set(seat, ws);
     client.room = room;
+    // Every logged tick after lastTick, written as the socket drains (not 16 MB in one go).
+    const prev = room.replays.get(seat);
+    if (prev?.timer) clearTimeout(prev.timer);
+    room.replays.set(seat, { ws, sentThrough: lastTick, timer: null });
+    pumpReplay(room, seat);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
     postChat(room, null, `${name} reconnected`);
     flushTicks(room);
@@ -2182,7 +2275,8 @@ export function createRelay(options: RelayOptions): Relay {
     for (const room of [...rooms.values()]) expireAway(room);
     for (const room of [...rooms.values()]) checkStall(room);
     for (const c of clients) {
-      if (!c.alive) {
+      // A peer that does not read (its send buffer only grows) is dropped like a silent one.
+      if (!c.alive || unsent(c.ws) > SEND_BUFFER_CAP) {
         c.ws.terminate();
         continue;
       }
@@ -2196,7 +2290,10 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function dispose() {
-    for (const room of rooms.values()) if (room.waitingTimer) clearTimeout(room.waitingTimer);
+    for (const room of rooms.values()) {
+      if (room.waitingTimer) clearTimeout(room.waitingTimer);
+      for (const r of room.replays.values()) if (r.timer) clearTimeout(r.timer);
+    }
     liveFeed.dispose();
   }
 

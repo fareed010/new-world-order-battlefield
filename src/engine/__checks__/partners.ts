@@ -45,7 +45,9 @@ function eq(label: string, got: unknown, want: unknown): void {
  */
 // Re-recorded in polish loop 7: weapons gained a warhead (armour-class damage table).
 // Re-recorded in playtest 3 (SIM_VERSION 16): superweapon chargeTicks 7200 -> 6000 (6 -> 5 minutes).
-const PRE_PARTNER_TREES_FINGERPRINT = 'c1a739e5';
+// Re-recorded in M4.3 (tone rewording): passive/superweapon/tagline text only; tone.ts proves the
+// text-stripped trees are unchanged, so no stat moved.
+const PRE_PARTNER_TREES_FINGERPRINT = 'a53c379b';
 /** Countries defined after the fingerprint was recorded (their trees are checked in their own step). */
 const ADDED_AFTER_RECORDING: ReadonlySet<string> = new Set(['iran']);
 

@@ -174,9 +174,9 @@ ELEMENTS (real content)
 - Nation showcase of the 8 nations in id order. Fix: today the chips look like buttons but do nothing. Make them either clearly informational, or preview cards that expand on hover/focus. Each card has an original emblem, the nation colour, the name and the tagline:
   Australia #f59e0b "Rich land, fast raiders."
   Brazil #22c55e "Rivers, jungle and an economy that never sleeps." (longest)
-  China #ef4444 "Overwhelm the enemy with numbers."
+  China #ef4444 "Manufacturing scale and standard-issue gear."
   Germany #a3a3a3 "Engineered armor that refuses to fall."
-  Japan #ec4899 "Advanced robotics, disciplined defence."
+  Japan #ec4899 "Advanced robotics and earthquake-ready engineering."
   Russia #0ea5e9 "Heavy industry and endless winters."
   United Kingdom #6366f1 "Rule the waves, see everything first." (longest name)
   United States #3b82f6 "Rule the skies, strike from orbit."
@@ -379,7 +379,7 @@ ELEMENTS
   - Fix: the arrow keys work only after the section itself is focused, and wrap around. Make the focus target obvious and document it.
 - Strip of 8 cards (today 2 columns, 4 at sm and up). Each card has:
   - emblem and name
-  - passive names in full, allowing 2 lines (longest "Mass Mobilization · Hardened Conscripts")
+  - passive names in full, allowing 2 lines (longest "Manufacturing Scale · Standardised Kit")
   - badges: "You" (locked by me), "Taken" (unique mode, locked by another player; card dimmed), or "Also: Alice, Bob" (non-unique mode, up to 7 names)
   Make VIEWING (clicking a card) clearly different from LOCKING. Fix: users think clicking a card locks it.
 - Detail of the viewed nation:
@@ -417,9 +417,9 @@ REAL DATA (use exactly; default starting credits are 10,000)
   - Superweapon: Jungle Ambush (spawn: 6 Riflemen, 3 Rocket Troopers, 1 Engineer anywhere visible).
   - Powers: Paratrooper Drop, Emergency Repair.
   - Start: MCV, 3 Riflemen, 1 Recon Buggy.
-- China "Overwhelm the enemy with numbers."
-  - Mass Mobilization "Infantry is cheap and trains fast." (Infantry cost -15%, trains 20% faster)
-  - Hardened Conscripts "Riflemen shrug off more fire; state industry trims building costs." (Rifleman HP 140, structures -5% cost)
+- China "Manufacturing scale and standard-issue gear."
+  - Manufacturing Scale "High-volume production makes infantry cheap and quick to field." (Infantry cost -15%, trains 20% faster)
+  - Standardised Kit "Standard-issue protective gear toughens riflemen; standard parts trim building costs." (Rifleman HP 140, structures -5% cost)
   - Exclusive: Jade Guard, infantry, $600, 220 HP, heavy repeating cannon, needs Barracks and Radar.
   - Superweapon: Rally Call (spawn: airdrops 8 Riflemen and 4 Rocket Troopers).
   - Powers: Paratrooper Drop, Recon Drone.
@@ -431,9 +431,9 @@ REAL DATA (use exactly; default starting credits are 10,000)
   - Superweapon: Hammerfall Barrage (damage over time, radius 4).
   - Powers: Emergency Repair, Airstrike.
   - Start: MCV, 2 Riflemen, 1 Light Tank.
-- Japan "Advanced robotics, disciplined defence."
+- Japan "Advanced robotics and earthquake-ready engineering."
   - Precision Robotics "Faster vehicles at a small premium." (Vehicle speed +15%, cost +5%)
-  - Disciplined Defence "Infantry hold the line; structures rise quickly." (Infantry armor +10, structures build 5% faster)
+  - Seismic Engineering "Quake-resistant building methods speed construction; protective gear shields infantry." (Infantry armor +10, structures build 5% faster)
   - Exclusive: Raijin Walker, vehicle (mech), $1,200, 520 HP, needs War Factory and Radar, hits ground and air.
   - Superweapon: Raijin Storm (damage over time, lightning).
   - Powers: Emergency Repair, Recon Drone.
@@ -442,7 +442,7 @@ REAL DATA (use exactly; default starting credits are 10,000)
   - Winter Hardened "Everything on the ground takes more punishment." (Infantry HP +10%, vehicle armor +5)
   - Heavy Industry "Cheap, power-rich bases that take longer to build." (Power +25%, structures -10% cost, +10% build time)
   - Exclusive: Volna Rocket Battery, vehicle, $1,100, 300 HP, range 10, wide splash, replaces Artillery.
-  - Superweapon: Tsar Bombardment (strike, 1300 damage, radius 4, 7.5 min charge) "The heaviest strike on the field, at the cost of a long charge."
+  - Superweapon: Northern Bombardment (strike, 1300 damage, radius 4, 7.5 min charge) "The heaviest strike on the field, at the cost of a long charge."
   - Powers: Airstrike, Paratrooper Drop.
   - Start: MCV, 4 Riflemen.
 - United Kingdom "Rule the waves, see everything first."
@@ -683,8 +683,8 @@ ELEMENTS
   - Paratrooper Drop (spawn): 4 Riflemen and 1 Rocket Trooper, 180 s, needs Radar Dome. "Drops a rifle squad onto ground you can see."
   - Emergency Repair (repair): radius 4, 150 s, needs Construction Yard. "Field crews restore 40% health to your units and buildings in the area."
   - Cooldowns run only while the required building stands.
-- Superweapons (need a Superweapon Site; 6:00 charge, Tsar Bombardment 7:30):
-  - strike: Orbital Lance, Tempest Salvo, Tsar Bombardment
+- Superweapons (need a Superweapon Site; 6:00 charge, Northern Bombardment 7:30):
+  - strike: Orbital Lance, Tempest Salvo, Northern Bombardment
   - damage over time: Bushfire Front, Hammerfall Barrage, Raijin Storm
   - spawn: Rally Call, Jungle Ambush
 - Button content:

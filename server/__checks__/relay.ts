@@ -69,6 +69,10 @@ import {
   LOBBY_BUCKET_WINDOW_MS,
   MAX_LISTED_MATCHES,
   QUICK_PLAY_MAX_PLAYERS,
+  REPLAY_COOLDOWN_MS,
+  REPLAY_FREE_TICKS,
+  REPLAY_LOW_WATER_BYTES,
+  SEND_BUFFER_CAP,
   createRelay,
   type Relay,
   type RelayConnection,
@@ -3356,6 +3360,127 @@ test('polish 12: a REJOIN against a seat whose socket is alive is refused (SEAT_
   const last = host.ticks().at(-1)!;
   eq([last.tick, last.commands.map((c) => c.playerId)], [d, [seat]], 'lockstep goes on with the original socket');
 }, PROD_ABUSE);
+
+
+// --- Polish loop 15 ---
+
+test('polish 15: full-history REJOINs are rate limited per seat; a recent-gap REJOIN is not', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const seat = cs[1].id;
+  advance(cs, config.inputDelayTicks, REPLAY_FREE_TICKS + 200);
+  const nextTick = relay.tickLogStats(config.matchId)!.nextTick;
+  cs[1].close();
+  const r1 = new TestClient(relay);
+  r1.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq([r1.errors(), r1.ticks().length], [[], nextTick], 'the first full replay is served');
+  const token = r1.ofType('REJOINED')[0].reconnectToken;
+  r1.close();
+  const r2 = new TestClient(relay);
+  r2.send(rejoinMsg(config, seat, token, -1, -1));
+  eq([r2.errors(), r2.ticks().length, r2.ofType('REJOINED').length], [['RATE_LIMITED'], 0, 0], '2nd full replay refused, nothing sent');
+  const r3 = new TestClient(relay);
+  r3.send(rejoinMsg(config, seat, token, -1, -1));
+  eq([r3.errors(), r3.ticks().length], [['RATE_LIMITED'], 0], '3rd full replay refused');
+  const recent = new TestClient(relay);
+  recent.send(rejoinMsg(config, seat, token, nextTick - 5, nextTick - 1));
+  eq([recent.errors(), recent.ticks().length], [[], 4], 'a short gap still rejoins at once');
+  const t2 = recent.ofType('REJOINED')[0].reconnectToken;
+  recent.close();
+  clock.t += REPLAY_COOLDOWN_MS + 1;
+  const r4 = new TestClient(relay);
+  r4.send(rejoinMsg(config, seat, t2, -1, -1));
+  eq([r4.errors(), r4.ticks().length], [[], nextTick], 'after the cooldown a full replay works again');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 15: a REJOIN replay is paced by bufferedAmount and stays in order; a peer that never reads is dropped', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  const seat = b.id;
+  const d = config.inputDelayTicks;
+  const ids = Array.from({ length: 200 }, (_, k) => k + 1);
+  const big = Array.from({ length: MAX_COMMANDS_PER_TICK }, (_, i) => ({ type: 'MOVE', seq: i, unitIds: ids, target: { x: 4, y: 5 } }));
+  for (let tick = d; tick < d + 200; tick++) {
+    a.send({ type: 'SUBMIT_COMMANDS', tick, commands: big });
+    b.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+  }
+  const stats = relay.tickLogStats(config.matchId)!;
+  assert(stats.bytes > 2 * REPLAY_LOW_WATER_BYTES, `the log holds more than two buffers (${stats.bytes})`);
+  b.close();
+  /** Counts what it was sent as unsent bytes until drained by hand. */
+  class SlowSocket extends FakeSocket {
+    bufferedAmount = 0;
+    override send(data: string): void {
+      this.bufferedAmount += data.length;
+      super.send(data);
+    }
+  }
+  const ws = new SlowSocket();
+  const conn = relay.connect(ws);
+  ws.conn = conn;
+  conn.message(JSON.stringify(rejoinMsg(config, seat, tokens[1], -1, -1)));
+  const ticksOf = () => ws.inbox.filter((m): m is TickMsg => m.type === 'TICK').map((m) => m.tick);
+  const first = ticksOf();
+  assert(first.length > 0 && first.length < stats.nextTick, `only part of the replay was written at once (${first.length}/${stats.nextTick})`);
+  // The socket drains; the next live tick resumes the replay ahead of itself.
+  ws.bufferedAmount = 0;
+  a.send({ type: 'SUBMIT_COMMANDS', tick: stats.nextTick, commands: [] });
+  conn.message(JSON.stringify({ type: 'SUBMIT_COMMANDS', tick: stats.nextTick, commands: [] }));
+  ws.bufferedAmount = 0;
+  a.send({ type: 'SUBMIT_COMMANDS', tick: stats.nextTick + 1, commands: [] });
+  conn.message(JSON.stringify({ type: 'SUBMIT_COMMANDS', tick: stats.nextTick + 1, commands: [] }));
+  for (let k = 0; k < 20 && ticksOf().at(-1) !== stats.nextTick + 1; k++) {
+    ws.bufferedAmount = 0;
+    a.send({ type: 'SUBMIT_COMMANDS', tick: stats.nextTick + 2 + k, commands: [] });
+    conn.message(JSON.stringify({ type: 'SUBMIT_COMMANDS', tick: stats.nextTick + 2 + k, commands: [] }));
+  }
+  const all = ticksOf();
+  eq(all, Array.from({ length: all.length }, (_, i) => i), 'every tick exactly once, in order');
+  assert(all.length > stats.nextTick + 1, 'the replay caught up with the live ticks');
+  // A peer whose send buffer only grows is terminated on the next heartbeat.
+  ws.bufferedAmount = SEND_BUFFER_CAP + 1;
+  relay.heartbeat();
+  eq(ws.readyState, SOCKET_CLOSED, 'terminated');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 15: after the agreed match_over the tick log is dropped and stays empty', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay);
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  host.send({ type: 'SET_READY', ready: true });
+  const config = host.ofType('START_MATCH')[0].config;
+  const d = config.inputDelayTicks;
+  for (let tick = d; tick < d + 50; tick++) host.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+  assert(relay.tickLogStats(config.matchId)!.bytes > 0, 'ticks were logged');
+  host.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  eq(relay.tickLogStats(config.matchId)!.bytes, 0, 'dropped at match_over');
+  for (let tick = d + 50; tick < d + 150; tick++) host.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+  const stats = relay.tickLogStats(config.matchId)!;
+  eq([stats.bytes, stats.ticks], [0, 0], 'nothing logged while the results screen keeps stepping');
+  assert(stats.nextTick >= d + 150, 'ticks still flow');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 15: KICK does not ban an address the host (or another seat) shares', 2, (relay) => {
+  const host = new TestClient(relay, '203.0.113.7');
+  const sibling = new TestClient(relay, '203.0.113.7');
+  create(host);
+  const code = host.lastLobby().matchId;
+  join(sibling, code, 'Sibling');
+  host.send({ type: 'KICK', seat: sibling.id });
+  eq(sibling.errors(), ['KICKED'], 'kicked');
+  const again = new TestClient(relay, '203.0.113.7');
+  join(again, code, 'Housemate');
+  eq(again.errors(), [], 'another tab behind the same NAT can still join');
+  // The kicked seat id stays banned, and a lone address is still banned as before.
+  const lone = new TestClient(relay, '198.51.100.9');
+  join(lone, code, 'Lone');
+  host.send({ type: 'KICK', seat: lone.id });
+  const loneAgain = new TestClient(relay, '198.51.100.9');
+  join(loneAgain, code, 'Lone again');
+  eq(loneAgain.errors(), ['KICKED'], 'an unshared address is banned');
+});
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

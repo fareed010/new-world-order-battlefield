@@ -20,9 +20,10 @@ import { RelayClient, loadRejoin, type RegroupFailure } from '../relayClient';
 const CLOSED = 3;
 
 /** The network the fake sockets use: the relay under test, and whether it is reachable. */
-const net: { relay: Relay | null; up: boolean; afterOpen: ((ws: FakeBrowserSocket) => void) | null } = {
+const net: { relay: Relay | null; up: boolean; hang: boolean; afterOpen: ((ws: FakeBrowserSocket) => void) | null } = {
   relay: null,
   up: true,
+  hang: false,
   afterOpen: null,
 };
 
@@ -63,6 +64,8 @@ class FakeBrowserSocket {
   constructor(readonly url: string) {
     sockets.push(this);
     queueMicrotask(() => {
+      // An unanswered SYN: the socket stays CONNECTING and no event ever fires.
+      if (net.hang) return;
       if (!net.up || !net.relay) {
         this.readyState = CLOSED;
         this.onclose?.();
@@ -120,6 +123,7 @@ async function test(name: string, body: (relay: Relay) => Promise<void>, opts: P
   const relay = createRelay({ minPlayers: 2, log: () => {}, ...opts });
   net.relay = relay;
   net.up = true;
+  net.hang = false;
   net.afterOpen = null;
   try {
     await body(relay);
@@ -135,7 +139,7 @@ async function test(name: string, body: (relay: Relay) => Promise<void>, opts: P
 }
 
 const live: RelayClient[] = [];
-function client(opts: { pingIntervalMs?: number; deadLinkMs?: number } = {}): RelayClient {
+function client(opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number } = {}): RelayClient {
   const c = new RelayClient({ resumeDelayMs: 5, ...opts });
   live.push(c);
   return c;
@@ -143,7 +147,7 @@ function client(opts: { pingIntervalMs?: number; deadLinkMs?: number } = {}): Re
 
 /** Two clients in one room, both ready: returns them after START_MATCH. */
 async function startMatch(
-  opts: { pingIntervalMs?: number; deadLinkMs?: number } = {},
+  opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number } = {},
 ): Promise<{ a: RelayClient; b: RelayClient; seen: { a: ServerMessage[]; b: ServerMessage[] } }> {
   const a = client(opts);
   const b = client(opts);
@@ -476,6 +480,54 @@ async function main() {
     assert(refusedWhileResuming, 'the first REJOIN was refused with SEAT_IN_USE, the match kept');
     assert(seen.a.some((m) => m.type === 'REJOINED'), 'the retry took the seat over');
     assert(a.getSnapshot().status === 'open' && a.getSnapshot().lastError === null, `open, no error (got ${a.getSnapshot().lastError?.code})`);
+  });
+
+  await test('a reconnect socket that never opens is given up after the connect timeout (polish 15)', async () => {
+    const { a, seen } = await startMatch({ connectTimeoutMs: 40 });
+    const seat = a.getSnapshot().playerId;
+    net.hang = true;
+    socketOf(a).server!.terminate();
+    await settle(20);
+    const hung = socketOf(a);
+    assert(hung.readyState === FakeBrowserSocket.CONNECTING, 'the first attempt hangs in CONNECTING');
+    net.hang = false;
+    await settle(150);
+    const now = socketOf(a);
+    assert(now !== hung, 'the next attempt started without waiting for onclose');
+    assert(seen.a.some((m) => m.type === 'REJOINED'), 'REJOINED received');
+    const snap = a.getSnapshot();
+    assert(snap.status === 'open' && snap.playerId === seat && snap.match, `seat kept (status ${snap.status}, error ${snap.lastError?.code})`);
+  });
+
+  await test('RATE_LIMITED on a REJOIN is retried, not fatal (polish 15)', async () => {
+    const { a, seen } = await startMatch();
+    let refused = 0;
+    net.afterOpen = (ws) => {
+      net.afterOpen = null;
+      // The relay answers the first REJOIN with RATE_LIMITED.
+      const real = ws.server!.conn;
+      let first = true;
+      ws.server!.conn = {
+        ...real,
+        get playerId() {
+          return real.playerId;
+        },
+        message(data: string) {
+          if (first && (JSON.parse(data) as ClientMessage).type === 'REJOIN') {
+            first = false;
+            refused++;
+            ws.server!.send(JSON.stringify({ type: 'ERROR', code: 'RATE_LIMITED', message: 'slow down' }));
+            return;
+          }
+          real.message(data);
+        },
+      };
+    };
+    socketOf(a).server!.terminate();
+    await settle(120);
+    assert(refused === 1, 'the first REJOIN was refused');
+    assert(seen.a.some((m) => m.type === 'REJOINED'), 'the retry rejoined');
+    assert(a.getSnapshot().status === 'open' && a.getSnapshot().match, `still in the match (status ${a.getSnapshot().status})`);
   });
 
   for (const skew of [-60_000, 60_000]) {

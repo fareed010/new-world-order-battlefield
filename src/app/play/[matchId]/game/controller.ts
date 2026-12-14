@@ -832,6 +832,7 @@ export class GameController {
     on(canvas, 'touchcancel', () => {
       this.touch = null;
       this.pinch = null;
+      this.drag = null;
     });
     onWin('mousemove', (ev) => this.onMouseMove(ev));
     onWin('mouseup', (ev) => this.onMouseUp(ev));
@@ -1056,8 +1057,7 @@ export class GameController {
     }
     if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
     if (!this.sim.isPowerReady(this.localNationId, powerId)) return;
-    this.cancelPlacement();
-    if (this.mode !== 'normal') this.exitCursorMode();
+    this.disarmPointer('power');
     this.powerTarget = powerId;
     // Touch: no aim circle until the first tap (never validate against a stale tap position).
     if (this.touchInput) this.mouse.inside = false;
@@ -1136,13 +1136,24 @@ export class GameController {
       if ((this.roles & need) === 0) return this.refuse(this.heldByText(need));
     }
     this.mode = this.mode === m ? 'normal' : m;
-    if (this.mode !== 'normal') this.cancelPlacement();
+    if (this.mode !== 'normal') this.disarmPointer('mode');
     this.updateCursor();
   }
 
   private exitCursorMode(): void {
     this.mode = 'normal';
     this.updateCursor();
+  }
+
+  /**
+   * Only one pointer action is ever armed: arming `keep` (placement, a tool mode, a power aim or
+   * attack-move) disarms the others, so the next click does what the HUD says it will.
+   */
+  private disarmPointer(keep: 'placement' | 'mode' | 'power' | 'attackMove'): void {
+    if (keep !== 'power') this.powerTarget = null;
+    if (keep !== 'attackMove') this.attackMoveArmed = false;
+    if (keep !== 'placement') this.cancelPlacement();
+    if (keep !== 'mode' && this.mode !== 'normal') this.exitCursorMode();
   }
 
   /** What a left-click under the cursor would do in the current tool mode (for highlight + cursor). */
@@ -1384,8 +1395,9 @@ export class GameController {
         this.attackMoveArmed = false;
         return;
       }
-      // Simple controls: left-click gives orders, so a right-click on empty ground deselects.
-      if (this.simpleControls && !this.pick(p.x, p.y)) {
+      // Simple controls: left-click gives orders, so a right-click on empty ground deselects (with a
+      // factory selected it sets the rally point, as everywhere else).
+      if (this.simpleControls && !this.pick(p.x, p.y) && this.selectedOwnProducers().length === 0) {
         this.selection.clear();
         return;
       }
@@ -1417,10 +1429,13 @@ export class GameController {
 
   /**
    * Simple controls: a plain left-click on the ground or on something hostile, with own commandable
-   * units selected, is an order (as a tap is on touch). A click on anything else still selects.
+   * units selected, is an order (as a tap is on touch); with an own factory selected (and the rally
+   * duty) it sets the rally point. A click on anything else still selects.
    */
   private simpleClickOrders(sx: number, sy: number): boolean {
-    if (!this.simpleControls || this.selectedOwnUnits().length === 0) return false;
+    if (!this.simpleControls) return false;
+    const rally = (this.roles & RALLY_DUTY) !== 0 && this.selectedOwnProducers().length > 0;
+    if (this.selectedOwnUnits().length === 0 && !rally) return false;
     const e = this.pick(sx, sy);
     if (!e) return true;
     if (e.ownerId === this.localNationId) return false;
@@ -1483,6 +1498,8 @@ export class GameController {
       const b = this.touchPoint(ev.touches[1]);
       this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.cam.zoom };
       this.touch = null;
+      // A second finger cancels a box-select in progress (it would stay drawn: no touchend ends it).
+      this.drag = null;
       return;
     }
     const p = this.touchPoint(ev.touches[0]);
@@ -1532,6 +1549,7 @@ export class GameController {
       // A pinch never ends in a tap, even when one finger lifts first.
       if (ev.touches.length === 0) this.pinch = null;
       this.touch = null;
+      this.drag = null;
       return;
     }
     const t = this.touch;
@@ -1580,7 +1598,7 @@ export class GameController {
     const target = this.pick(sx, sy);
     if (target && target.ownerId === this.localNationId && this.doubleClickSelect(sx, sy)) return;
     if (target && target.ownerId === this.localNationId) this.clickSelect(sx, sy, false);
-    else if (this.selectedOwnUnits().length > 0) this.commandAt(sx, sy, false, this.touchAttackMove());
+    else if (this.selectedOwnUnits().length > 0 || this.selectedOwnProducers().length > 0) this.commandAt(sx, sy, false, this.touchAttackMove());
     else this.clickSelect(sx, sy, false);
   }
 
@@ -1647,7 +1665,9 @@ export class GameController {
       ev.preventDefault();
     } else if (k === 'g') {
       // Attack-move: armed units engage what they meet on the way to the clicked spot.
-      this.attackMoveArmed = this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
+      const armed = this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
+      if (armed) this.disarmPointer('attackMove');
+      this.attackMoveArmed = armed;
     } else if (k === ' ') {
       // Jump to the latest alert that has a place (base / harvester under attack, enemy superweapon).
       const a = this.latestPlacedAlert();
@@ -2088,7 +2108,7 @@ export class GameController {
     if (!me || !def || !def.buildable) return;
     if (!mayPlaceStructure(this.roles, def)) return this.refuse(this.heldByText(structureDuty(def)));
     if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
-    if (this.mode !== 'normal') this.exitCursorMode();
+    this.disarmPointer('placement');
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h };
     this.ghostCache = null;
     // Touch: no ghost until the first tap, so a stale tap position never builds on the next tap.
@@ -2239,6 +2259,7 @@ export class GameController {
         return;
       }
     }
+    this.refuse('No room to deploy here: move the MCV to open ground');
   }
 
   // -------------------------------------------------------------------------
@@ -2690,6 +2711,10 @@ export class GameController {
       }
       const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
       if (sim.isTechStructure(e)) hint = def?.description ?? null;
+      if (e.kind === 'structure' && e.ownerId === this.localNationId && e.complete && sim.getStructureDef(e)?.productionQueue && (roles & RALLY_DUTY) !== 0)
+        hint = this.touchInput || this.simpleControls
+          ? 'Click/tap the ground to set a rally point · queue units in the sidebar'
+          : 'Right-click the ground to set a rally point · queue units in the sidebar';
       const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
       if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · right-click it with land units to board, U to unload at the shore`;
       const owner = e.ownerId === this.localNationId ? '' : ` (${nameOf(e.ownerId)})`;

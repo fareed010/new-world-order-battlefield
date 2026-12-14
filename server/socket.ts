@@ -4,6 +4,11 @@
  */
 export interface RelaySocket {
   readonly readyState: number;
+  /**
+   * Bytes queued by send() but not yet written to the network (ws has it). Optional: fakes without
+   * it count as always drained. The relay paces REJOIN replays by it and drops peers that never read.
+   */
+  readonly bufferedAmount?: number;
   send(data: string): void;
   ping(): void;
   terminate(): void;

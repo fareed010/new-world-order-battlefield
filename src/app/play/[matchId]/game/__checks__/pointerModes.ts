@@ -1,0 +1,164 @@
+/**
+ * GameController pointer regressions (polish loop 15), run by `npm run test:relay`. Headless: a
+ * skirmish controller with no canvas attached; private state is read through a cast.
+ * - arming a build placement, a repair / sell tool, a support power or attack-move disarms the others;
+ * - Simple controls and touch can set a factory's rally point (a ground click / tap with only a
+ *   factory selected is an order, not a deselect);
+ * - a second finger or a touchcancel clears a touch box-select rectangle;
+ * - F on an MCV with no room to deploy says so.
+ */
+import type { MatchConfig } from '@/shared/types';
+import { SUBTILES_PER_TILE as S } from '@/config/units';
+import type { Entity, PlayerState } from '@/engine/types';
+import { gridToScreen } from '../iso';
+
+const g = globalThis as unknown as Record<string, unknown>;
+g.window ??= globalThis;
+
+let failures = 0;
+let passed = 0;
+function check(cond: unknown, msg: string) {
+  if (cond) passed++;
+  else {
+    failures++;
+    console.error(`  FAIL ${msg}`);
+  }
+}
+
+type Priv = {
+  powerTarget: string | null;
+  attackMoveArmed: boolean;
+  placement: unknown;
+  mode: string;
+  drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null;
+  touch: unknown;
+  pinch: unknown;
+  markers: unknown[];
+  hint: { text: string } | null;
+  simpleClickOrders(sx: number, sy: number): boolean;
+  onMouseDown(ev: unknown): void;
+  onKeyDown(ev: unknown): void;
+  onTouchStart(ev: unknown): void;
+  onTouchEnd(ev: unknown): void;
+  tap(sx: number, sy: number, long: boolean): void;
+  pick(sx: number, sy: number): Entity | null;
+};
+type SimPriv = {
+  footprintError: (p: PlayerState, x: number, y: number, w: number, h: number, ignoreId: number) => string | null;
+  placeStructure: (p: PlayerState, def: unknown, x: number, y: number, complete: boolean) => Entity;
+  spawnUnitNear: (p: PlayerState, def: unknown, near: Entity) => Entity;
+};
+
+async function main() {
+  const { GameController } = await import('../controller');
+  const cfg: MatchConfig = {
+    matchId: 'SKIRMISH-POINTER',
+    matchSeed: 7,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    players: [
+      { id: 'me', name: 'Me', slot: 0, countryId: 'china' },
+      { id: 'ai', name: 'AI', slot: 1, countryId: 'russia' },
+    ],
+  };
+  const c = new GameController(cfg, 'me', [{ playerId: 'ai', difficulty: 'easy' }]);
+  const p = c as unknown as Priv;
+  const sim = c.sim;
+  const sp = sim as unknown as SimPriv;
+  const me = sim.getPlayer('me');
+  const yard = sim.state.entities.find((e) => e.ownerId === 'me' && e.typeId === 'construction_yard')!;
+  const place = (id: string): Entity => {
+    const def = me.techTree.structures[id];
+    const x0 = Math.floor(yard.x / S);
+    const y0 = Math.floor(yard.y / S);
+    for (let r = 4; r <= 12; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++)
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && sp.footprintError(me, x0 + dx, y0 + dy, def.footprint.w, def.footprint.h, -1) === null)
+            return sp.placeStructure(me, def, x0 + dx, y0 + dy, true);
+    throw new Error(`no room for ${id}`);
+  };
+  /** Screen point of the nearest empty, visible ground tile to (tx, ty). */
+  const groundNear = (tx: number, ty: number): { x: number; y: number } => {
+    for (let r = 0; r < 10; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          const s = gridToScreen(c.cam, tx + dx + 0.5, ty + dy + 0.5);
+          if (!p.pick(s.x, s.y)) return s;
+        }
+    throw new Error('no empty ground');
+  };
+
+  // --- One armed pointer action at a time ---
+  p.powerTarget = 'paratrooper_drop';
+  p.attackMoveArmed = true;
+  c.startPlacement('power_plant');
+  check(c.placingType === 'power_plant', 'placement started');
+  check(p.powerTarget === null && !p.attackMoveArmed, 'starting a placement disarms an aimed power and attack-move');
+  c.toggleCursorMode('sell');
+  check(c.cursorMode === 'sell' && c.placingType === null, 'a tool mode cancels the placement');
+  p.powerTarget = 'paratrooper_drop';
+  p.attackMoveArmed = true;
+  c.toggleCursorMode('repair');
+  check(c.cursorMode === 'repair' && p.powerTarget === null && !p.attackMoveArmed, 'switching tools disarms the power and attack-move');
+  c.toggleCursorMode('repair');
+  const tank = sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'unit' && sim.getUnitDef(e)?.weapon);
+  if (tank) {
+    c.selection.clear();
+    c.selection.add(tank.id);
+    p.powerTarget = 'paratrooper_drop';
+    c.startPlacement('power_plant');
+    p.onKeyDown({ key: 'g', code: 'KeyG', target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+    check(p.attackMoveArmed && c.placingType === null && p.powerTarget === null, 'G arms attack-move alone');
+  } else check(false, 'setup: no armed starting unit');
+
+  // --- Rally points in Simple controls and on touch ---
+  const barracks = place('barracks');
+  const bx = Math.floor(barracks.x / S);
+  const by = Math.floor(barracks.y / S);
+  p.attackMoveArmed = false;
+  c.selection.clear();
+  c.selection.add(barracks.id);
+  c.setSimpleControls(true);
+  const ground = groundNear(bx + 6, by + 6);
+  check(p.simpleClickOrders(ground.x, ground.y), 'Simple controls: a ground click with a factory selected is an order');
+  const before = p.markers.length;
+  p.onMouseDown({ button: 2, clientX: ground.x, clientY: ground.y, shiftKey: false, altKey: false, preventDefault() {} });
+  check(c.selection.has(barracks.id), 'Simple controls: a right-click on the ground keeps the factory selected');
+  check(p.markers.length > before, 'Simple controls: the right-click set the rally point');
+  c.setSimpleControls(false);
+  const beforeTap = p.markers.length;
+  p.tap(ground.x, ground.y, false);
+  check(c.selection.has(barracks.id) && p.markers.length > beforeTap, 'touch: a ground tap with a factory selected sets the rally point');
+
+  // --- Touch box-select cleared by a second finger / touchcancel ---
+  const finger = (x: number, y: number) => ({ clientX: x, clientY: y });
+  p.drag = { x0: 1, y0: 1, x1: 50, y1: 50, active: true };
+  p.touch = { x0: 1, y0: 1, x: 50, y: 50, t0: 0, moved: true, box: true };
+  p.onTouchStart({ preventDefault() {}, touches: [finger(50, 50), finger(90, 90)] });
+  check(p.drag === null, 'a second finger cancels the box-select rectangle');
+  p.drag = { x0: 1, y0: 1, x1: 50, y1: 50, active: true };
+  p.onTouchEnd({ preventDefault() {}, touches: [] });
+  check(p.drag === null, 'the end of a pinch clears a box-select rectangle');
+
+  // --- F with no room to deploy ---
+  const mcv = sp.spawnUnitNear(me, me.techTree.units.mcv, yard);
+  c.selection.clear();
+  c.selection.add(mcv.id);
+  p.hint = null;
+  const realCanPlace = sim.canPlaceStructure.bind(sim);
+  (sim as unknown as { canPlaceStructure: () => boolean }).canPlaceStructure = () => false;
+  c.deploySelected();
+  (sim as unknown as { canPlaceStructure: typeof realCanPlace }).canPlaceStructure = realCanPlace;
+  const hintText = (): string => p.hint?.text ?? 'none';
+  check(hintText().startsWith('No room to deploy here'), `F with no room says so (hint: ${hintText()})`);
+
+  console.log(`pointerModes: ${passed} passed, ${failures} failed`);
+  process.exit(failures ? 1 : 0);
+}
+
+void main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

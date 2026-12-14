@@ -27,12 +27,14 @@ import type { LocalCommand } from '../LockstepLoop';
 import { HASH_SEED, finalizeHash, hashInt } from '../math';
 import { Mulberry32 } from '../prng';
 import type { Simulation } from '../Simulation';
-import { SUBTILES_PER_TILE as S, type Entity, type PlayerState } from '../types';
+import { SUBTILES_PER_TILE as S, isTerrainPassable, type Entity, type PlayerState } from '../types';
 
 export { AI_DIFFICULTIES, type AIDifficulty } from '@/config/ai';
 
 const BASE_RADIUS_TILES = AI_BASE_RADIUS_TILES;
 const PLACEMENT_RADIUS_TILES = AI_PLACEMENT_RADIUS_TILES;
+/** How far a spawn power's target may move off rock, water or a structure to open ground. */
+const SPAWN_SEARCH_RADIUS_TILES = 6;
 const RETARGET_INTERVAL_THINKS = AI_RETARGET_INTERVAL_THINKS;
 /**
  * Seed mixer for a seat's join order within its nation (design (g)). Order 0 mixes in 0, so a
@@ -294,9 +296,11 @@ export class AIController {
     const refineries = own.filter((e) => e.kind === 'structure' && tree.structures[e.typeId]?.role === 'refinery' && e.complete).length;
     const harvesters = own.filter((e) => e.kind === 'unit' && e.typeId === harvesterId).length;
     const wantHarvesters = refineries * (1 + this.profile.extraHarvestersPerRefinery);
-    // Keep some money for the next structure while the build order is unfinished.
+    // Keep the next structure's full price while the build order is unfinished (SIM_VERSION 18):
+    // a capped reserve let combat units eat every credit above it, so a structure dearer than the
+    // cap (the 5000-credit superweapon site) was never affordable for a hard AI's many producers.
     const nextId = this.nextStructure(me, own);
-    const reserve = nextId ? Math.min(tree.structures[nextId]?.cost ?? 0, 1500) : 0;
+    const reserve = nextId ? (tree.structures[nextId]?.cost ?? 0) : 0;
     const buildable = this.sim.getBuildableUnits(me.id);
     const staging = this.stagingPoint(me, anchor);
     let wantMcv =
@@ -554,7 +558,6 @@ export class AIController {
       return hot;
     };
     const vis = sim.getVisibility(me.id);
-    const W = sim.state.width;
     for (const p of powers) {
       if (!sim.isPowerReady(me.id, p.id)) continue;
       let target: TilePos | null = null;
@@ -576,14 +579,33 @@ export class AIController {
           break;
         }
         case 'spawn': {
-          // Reinforce the attack front if it is visible open ground, else the staging point.
+          // Reinforce the attack front, else the staging point: the nearest visible open tile to it
+          // (the sim refuses rock, water and structures; SIM_VERSION 18), or skip this think.
           const lead = own.find((e) => this.attackers.has(e.id));
-          const t = lead ? tileOf(lead) : this.stagingPoint(me, anchor);
-          if (vis[t.y * W + t.x] === 2) target = t;
+          target = this.nearestOpenVisible(lead ? tileOf(lead) : this.stagingPoint(me, anchor), vis);
           break;
         }
       }
       if (target) out.push({ type: 'USE_POWER', powerId: p.id, target });
     }
+  }
+
+  /** Nearest tile to `t` (ring by ring, scan order) that is visible now, passable terrain and free of structures. */
+  private nearestOpenVisible(t: TilePos, vis: Uint8Array): TilePos | null {
+    const st = this.sim.state;
+    const W = st.width;
+    for (let r = 0; r <= SPAWN_SEARCH_RADIUS_TILES; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = t.x + dx;
+          const y = t.y + dy;
+          if (x < 0 || y < 0 || x >= W || y >= st.height) continue;
+          const i = y * W + x;
+          if (vis[i] === 2 && isTerrainPassable(st.tiles[i]) && st.structureGrid[i] === 0) return { x, y };
+        }
+      }
+    }
+    return null;
   }
 }

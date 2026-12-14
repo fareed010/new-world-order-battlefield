@@ -143,6 +143,12 @@ const MAX_CHAT_LINES = 100;
 /** REJOIN attempts after a mid-match drop, this far apart (the relay holds the seat ~15 s). */
 const RESUME_ATTEMPTS = 6;
 const RESUME_DELAY_MS = 2000;
+/**
+ * A reconnect socket still CONNECTING after this long (an unanswered SYN after a network switch;
+ * the browser's own connect timeout is tens of seconds) is dropped and the next attempt starts, so
+ * one hung attempt cannot outlive the relay's ~15 s grace.
+ */
+const CONNECT_TIMEOUT_MS = 4000;
 /** REPORT_EVENT messages kept while the link is down (oldest dropped beyond this). */
 const MAX_PENDING_REPORTS = 4 * MAX_REPORTED_EVENTS;
 /** Regroup gives up waiting for the relay's answer after this long. */
@@ -230,6 +236,8 @@ export class RelayClient {
    */
   private pendingReports: Array<Extract<ClientMessage, { type: 'REPORT_EVENT' }>> = [];
   private readonly resumeDelayMs: number;
+  private readonly connectTimeoutMs: number;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pingIntervalMs: number;
   private readonly deadLinkMs: number;
   /** performance.now() of the last message (or open) on the current socket. */
@@ -247,8 +255,9 @@ export class RelayClient {
   private skipSubmitThrough = -1;
   private skipAckBefore = 0;
 
-  constructor(opts: { resumeDelayMs?: number; pingIntervalMs?: number; deadLinkMs?: number } = {}) {
+  constructor(opts: { resumeDelayMs?: number; pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number } = {}) {
     this.resumeDelayMs = opts.resumeDelayMs ?? RESUME_DELAY_MS;
+    this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
     this.pingIntervalMs = opts.pingIntervalMs ?? PING_INTERVAL_MS;
     this.deadLinkMs = opts.deadLinkMs ?? DEAD_LINK_MS;
   }
@@ -296,8 +305,16 @@ export class RelayClient {
   private openSocket() {
     const ws = new WebSocket(this.url);
     this.ws = ws;
+    this.clearConnectTimer();
+    if (this.resumeLeft > 0) {
+      this.connectTimer = setTimeout(() => {
+        this.connectTimer = null;
+        if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) this.dropDeadSocket(ws);
+      }, this.connectTimeoutMs);
+    }
 
     ws.onopen = () => {
+      this.clearConnectTimer();
       if (this.resumeLeft === 0) this.update({ status: 'open' });
       this.lastInboundAt = performance.now();
       this.pingsUnanswered = 0;
@@ -322,10 +339,16 @@ export class RelayClient {
     };
   }
 
+  private clearConnectTimer() {
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
+  }
+
   /** The socket `ws` is gone (onclose, or found dead by the ping check): resume or report closed. */
   private handleDrop(ws: WebSocket) {
     if (this.ws !== ws) return;
     this.ws = null;
+    this.clearConnectTimer();
     this.stopPing();
     this.rejoinPending = false;
     // A SEAT_IN_USE retry pending on the old socket is replaced by the reconnect below.
@@ -409,6 +432,7 @@ export class RelayClient {
     this.resumeSeat = null;
     this.rejoinPending = false;
     this.leaveAfterRejoin = false;
+    this.clearConnectTimer();
   }
 
   /** The game reports that its local simulation reached the end of match `matchId`. */
@@ -933,6 +957,20 @@ export class RelayClient {
             break;
           }
           this.giveUpSeatInUse(msg);
+          break;
+        }
+        // The relay spaces full-history replays (a reload REJOINed moments ago): not fatal, retry on
+        // this socket a little later; the grace expiring answers REJOIN_FAILED, which ends it.
+        if (msg.code === 'RATE_LIMITED' && this.rejoinPending) {
+          this.rejoinPending = false;
+          const ws = this.ws;
+          if (ws) {
+            if (this.resumeTimer) clearTimeout(this.resumeTimer);
+            this.resumeTimer = setTimeout(() => {
+              this.resumeTimer = null;
+              if (this.ws === ws && this.resumeLeft > 0) this.sendRejoin();
+            }, this.resumeDelayMs * 2);
+          }
           break;
         }
         // The seat is no longer held (grace over), or the REJOIN was refused for another reason

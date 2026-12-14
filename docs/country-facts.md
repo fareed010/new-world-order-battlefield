@@ -77,15 +77,15 @@ Sources: World Bank WDI; IMF WEO Oct 2024; CIA World Factbook. Secondary confirm
 **Current traits and how they map to reality**
 | Trait | Real-world basis |
 |---|---|
-| Mass Mobilization (infantry -15% cost, train 20% faster) | Loose fit: loosely tied to large population size. Cheap, fast, expendable infantry echoes the "human wave" trope, so reframe it (see tweaks). |
-| Hardened Conscripts (rifleman HP 140, structures -5%) | Large state-led construction and materials industry (structure-cost half). |
+| Manufacturing Scale (infantry -15% cost, train 20% faster) | High-volume manufacturing base. Framed as production capacity, not troop numbers (reworded in M4.3). |
+| Standardised Kit (rifleman HP 140, structures -5%) | Large construction and materials industry; standard-issue protective equipment (reworded in M4.3). |
 | Jade Guard (unique infantry) | Fictional. |
 | Rally Call (superweapon) | Fictional. |
 | Paratrooper Drop, Recon Drone (support) | Recon Drone fits China's large UAV manufacturing sector. |
 
 **Suggested tweaks**
 1. Shift one passive from infantry to **industrial output**: structure cost -10% and naval build time -10%. This reflects China's position as the largest shipbuilder by tonnage and as a global steel producer. It is a more factual anchor than troop volume alone.
-2. Rename "Hardened Conscripts" to something industry-themed, such as "State Industry", and drop the "conscripts" wording. This avoids a human-wave trope.
+2. Done in M4.3: both China passives now carry industry-themed names ("Manufacturing Scale", "Standardised Kit") with the same numbers.
 
 ## Australia (`australia`)
 - **Climate / terrain:** Mostly arid and semi-arid in the interior (the Outback), tropical in the north and temperate in the south-east and south-west. It is largely flat, with the Great Dividing Range along the east.
@@ -138,13 +138,13 @@ Sources: World Bank WDI; IMF WEO Oct 2024; CIA World Factbook. Secondary confirm
 | Trait | Real-world basis |
 |---|---|
 | Precision Robotics (vehicle speed +15%, cost +5%) | Leading industrial-robot maker and major vehicle exporter. |
-| Disciplined Defence (infantry armor +10, structures 5% faster) | Earthquake-resilient construction expertise (structures half). |
+| Seismic Engineering (infantry armor +10, structures 5% faster) | Earthquake-resilient construction expertise (reworded in M4.3). |
 | Raijin Walker (mech) | Robotics industry. |
 | Raijin Storm (superweapon) | Fictional. |
 | Emergency Repair, Recon Drone (support) | Disaster-response and repair capability. |
 
 **Suggested tweaks**
-1. Replace the infantry-armor half of Disciplined Defence with **structure HP +10%**. This anchors it to seismic engineering, which is factual, rather than a cultural "discipline" framing.
+1. The passive is now named Seismic Engineering (M4.3, same numbers). A later balance pass could replace its infantry-armor half with **structure HP +10%** to anchor it fully to seismic engineering.
 2. Add a small **naval** bonus (naval build -10%) to reflect a top-tier shipbuilding industry and archipelago geography. Offset it with power output -5% for import dependence on energy.
 
 ## Brazil (`brazil`)
@@ -180,7 +180,7 @@ Sources: World Bank WDI; IMF WEO Oct 2024; CIA World Factbook. Secondary confirm
 | Winter Hardened (infantry HP +10%, vehicle armor +5) | Harsh continental and subarctic climate. |
 | Heavy Industry (power +25%, structures -10% cost, +10% build time) | Energy exporter with a metals and heavy-industry base. |
 | Volna Rocket Battery (replaces Artillery) | Fictional. |
-| Tsar Bombardment (superweapon) | Fictional. |
+| Northern Bombardment (superweapon) | Fictional. |
 | Airstrike, Paratrooper Drop (support) | — |
 
 **Suggested tweaks**
@@ -190,5 +190,5 @@ Sources: World Bank WDI; IMF WEO Oct 2024; CIA World Factbook. Secondary confirm
 ---
 
 ### Cross-cutting design notes
-- Every current passive already maps to geography, economy or industry. The only framing that needs care is "Mass Mobilization" and "Hardened Conscripts" (China) and "Disciplined Defence" (Japan): reword these toward industry and engineering.
+- Every current passive already maps to geography, economy or industry. The China and Japan passives that needed care were reworded toward industry and engineering in M4.3 (Manufacturing Scale, Standardised Kit, Seismic Engineering).
 - A good data source for a homepage globe is short, sourced facts per country (capital, population, GDP, terrain). Keep these in `/src/config/countries.ts` as a `realWorld` block, or in a separate `/src/config/countryFacts.ts`, so they stay data-driven and out of the simulation loop.

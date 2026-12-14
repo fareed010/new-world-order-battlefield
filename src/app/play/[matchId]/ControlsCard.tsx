@@ -8,6 +8,7 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click', 'Move or attack'],
   ['Right-click ally', 'Move alongside it'],
   ['Shift + right-click', 'Queue waypoints'],
+  ['Right-click (factory selected)', 'Set its rally point'],
   ['Right-click minimap', 'Send selected units there'],
   ['Shift + click', 'Keep placing structures'],
   ['Wheel', 'Zoom'],
@@ -31,6 +32,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
 /** Simple controls (setting): what changes in the mouse column. */
 const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Click ground / enemy', 'Move or attack (units selected)'],
+  ['Click ground (factory selected)', 'Set its rally point'],
   ['Right-click ground', 'Deselect'],
 ];
 /** Touch reference (phones / tablets). */
@@ -42,6 +44,7 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Hold, then drag', 'Box-select units'],
   ['ARMY button', 'Select all combat units'],
   ['Tap ground / enemy', 'Move or attack'],
+  ['Tap ground (factory selected)', 'Set its rally point'],
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],
   ['Tap power, tap target', 'Fire a support power'],

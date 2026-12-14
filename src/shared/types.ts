@@ -43,8 +43,12 @@ export const PROTOCOL_VERSION = 25;
  *     active seats defeats the nation that tick (abandonment without ABANDON_GRACE); defeat counts
  *     only key entities (own structures, armed units, MCVs), and a defeated nation's leftover units
  *     are removed.
+ * 18: AI: a spawn power (support or superweapon) aims at the nearest visible open tile to its
+ *     front / staging point (it was refused on rock, water or own structures and never fired); the
+ *     AI reserves the next structure's full price (no 1500 cap), so a hard AI can save for its
+ *     superweapon site.
  */
-export const SIM_VERSION = 17;
+export const SIM_VERSION = 18;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

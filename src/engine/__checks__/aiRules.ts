@@ -5,13 +5,18 @@
  * - an AI that lost its construction yard and MCV keeps producing from its factories and queues an
  *   MCV at its war factory to rebuild;
  * - the AI never fires a damaging superweapon onto its own siege army.
+ * Polish loop 15 (SIM_VERSION 18):
+ * - a spawn power aimed at a staging point on rock moves to the nearest open visible tile and fires;
+ * - a hard AI saves the full price of its next structure (the 5000-credit superweapon site)
+ *   instead of spending everything above a 1500 reserve on combat units.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
-import type { Entity, PlayerState } from '../types';
+import { Terrain, type Entity, type PlayerState } from '../types';
+import type { TilePos } from '@/shared/types';
 
 function fail(msg: string): never {
   console.error(`FAIL: aiRules: ${msg}`);
@@ -122,10 +127,52 @@ function checkNoSelfStrike(): void {
   if (tanks.some((u) => u.hp * 2 < u.maxHp)) fail('the AI fired a damaging power onto its own siege army');
 }
 
+function checkSpawnPowerOffRock(): void {
+  const { sim, priv } = make('china');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  placeNear(sim, priv, b, 'power_plant', yard);
+  placeNear(sim, priv, b, 'radar', yard);
+  const i = b.techTree.supportPowers.findIndex((sp) => sp.id === 'paratrooper_drop');
+  if (i < 0) fail('setup: china has no paratrooper_drop');
+  b.powerCooldowns[i] = 0;
+  b.credits = 0; // nothing else to do
+  const ai = new AIController(sim, 'b', 'hard');
+  const anchor = { x: Math.floor(yard.x / S) + (yard.tileW >> 1), y: Math.floor(yard.y / S) + (yard.tileH >> 1) };
+  const staging = (ai as unknown as { stagingPoint: (me: PlayerState, a: TilePos) => TilePos }).stagingPoint(b, anchor);
+  const st = sim.state;
+  // The staging point and its ring sit on rock.
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = staging.x + dx;
+      const y = staging.y + dy;
+      if (x >= 0 && y >= 0 && x < st.width && y < st.height && st.structureGrid[y * st.width + x] === 0) st.tiles[y * st.width + x] = Terrain.Rock;
+    }
+  const cmds = drive(sim, ai, 120);
+  if (!cmds.some((c) => c.type === 'USE_POWER' && c.powerId === 'paratrooper_drop')) fail('the AI never aimed its spawn power');
+  if (b.powerCooldowns[i] === 0) fail('the AI aimed its spawn power at rock and it never fired');
+}
+
+function checkSavesForSuperweapon(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const order = ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'refinery', 'radar', 'power_plant', 'war_factory', 'airfield', 'tech_center', 'power_plant', 'power_plant'];
+  for (const id of order) placeNear(sim, priv, b, id, yard);
+  const site = b.techTree.structures.superweapon_site ?? fail('setup: no superweapon_site');
+  if (site.cost <= 1500) fail('setup: the site is no dearer than the old reserve cap');
+  b.credits = site.cost - 1;
+  const cmds = drive(sim, new AIController(sim, 'b', 'hard'), 100);
+  const combat = cmds.filter((c) => c.type === 'BUILD_UNIT' && b.techTree.units[c.unitTypeId]?.weapon);
+  if (combat.length) fail(`with ${site.cost - 1} credits the hard AI spent its superweapon savings on ${combat.length} combat units`);
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
   checkNoYard();
   checkNoSelfStrike();
-  console.log(`aiRules: unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike (${Date.now() - t} ms)`);
+  checkSpawnPowerOffRock();
+  checkSavesForSuperweapon();
+  console.log(`aiRules: unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (${Date.now() - t} ms)`);
 }
