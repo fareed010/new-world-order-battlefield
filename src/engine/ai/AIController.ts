@@ -153,7 +153,8 @@ export class AIController {
     // Without a yard the base still has an anchor (its first live completed structure, else the
     // spawn tile), so factories keep producing (an MCV first, to rebuild the yard) and powers fire.
     const anchor = yard ? this.centerOf(yard) : this.baseAnchor(me, own);
-    if (roles & (ROLE_PREMIER | ROLE_MINING)) this.repair(me, own, roles, out);
+    // A collapsed economy keeps its money for a harvester (SIM_VERSION 27): no REPAIR drain.
+    if (roles & (ROLE_PREMIER | ROLE_MINING) && !this.collapsed(me, own)) this.repair(me, own, roles, out);
     if (roles & (ROLE_PREMIER | ROLE_MINING | ROLE_MILITARY)) this.produce(me, own, anchor, !yard, roles, out);
     if (roles & ROLE_MILITARY) this.manageArmy(me, own, yard ?? null, out);
     if (this.profile.usePowers && roles & ROLE_PRESIDENT) this.usePowers(me, own, anchor, out);
@@ -276,7 +277,7 @@ export class AIController {
 
   /**
    * True when the economy has collapsed: a refinery and the harvester's producer stand, but no
-   * harvester lives or is queued, and the credits cannot buy one.
+   * harvester lives or is paid for in a queue, and the credits cannot buy one.
    */
   private collapsed(me: PlayerState, own: Entity[]): boolean {
     const h = this.harvesterOf(me);
@@ -284,7 +285,11 @@ export class AIController {
     const tree = me.techTree;
     if (!own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.role === 'refinery')) return false;
     if (!own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.productionQueue === h.producedBy)) return false;
-    return !own.some((e) => (e.kind === 'unit' && e.typeId === h.id) || (e.kind === 'structure' && e.productionQueue.includes(h.id)));
+    // Only a live or paid-for harvester counts (SIM_VERSION 27): an unpaid queued one can never be
+    // paid without income, so it must not keep the AI from selling.
+    return !own.some(
+      (e) => (e.kind === 'unit' && e.typeId === h.id) || (e.kind === 'structure' && e.productionActive && e.productionQueue[0] === h.id),
+    );
   }
 
   /**
@@ -484,7 +489,15 @@ export class AIController {
     const tree = me.techTree;
     const harvesterId = tree.structureIds.map((id) => tree.structures[id]).find((d) => d.role === 'refinery')?.freeUnit ?? null;
     const refineries = own.filter((e) => e.kind === 'structure' && tree.structures[e.typeId]?.role === 'refinery' && e.complete).length;
-    const harvesters = own.filter((e) => e.kind === 'unit' && e.typeId === harvesterId).length;
+    // Queued harvesters count too (SIM_VERSION 27), so idle factories do not each queue one.
+    let harvesters = 0;
+    for (const e of own) {
+      if (!harvesterId) break;
+      if (e.kind === 'unit' && e.typeId === harvesterId) harvesters++;
+      else if (e.kind === 'structure') for (const q of e.productionQueue) if (q === harvesterId) harvesters++;
+    }
+    // Credits not yet committed to a harvester queued in this think (two factories never share them).
+    let budget = me.credits;
     const wantHarvesters = refineries * (1 + this.profile.extraHarvestersPerRefinery);
     // Keep the next structure's full price while the build order is unfinished (SIM_VERSION 18):
     // a capped reserve let combat units eat every credit above it, so a structure dearer than the
@@ -526,8 +539,10 @@ export class AIController {
       );
       if (harvesterId && harvesters < wantHarvesters) {
         const h = options.find((b) => b.def.id === harvesterId);
-        if (h && me.credits >= h.def.cost) {
+        if (h && budget >= h.def.cost) {
           out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: harvesterId });
+          budget -= h.def.cost;
+          harvesters++;
           continue;
         }
       }

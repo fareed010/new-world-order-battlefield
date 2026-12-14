@@ -11,6 +11,7 @@ import {
   SKIRMISH_MODES,
   SKIRMISH_PARTNER_IDS,
   effectiveSkirmishMode,
+  fitSkirmishRoster,
   planSkirmish,
   skirmishModeBlockedReason,
   type SkirmishMode,
@@ -21,11 +22,12 @@ import { loadProfile } from '@/lib/profile';
 import { loadHistory } from '@/lib/history';
 import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
+import MapThumb from '@/app/components/MapThumb';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
   { id: 'easy', label: 'Easy', hint: 'Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers.' },
   { id: 'normal', label: 'Normal', hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
-  { id: 'hard', label: 'Hard', hint: 'Fast decisions, early growing waves, double factories.' },
+  { id: 'hard', label: 'Hard', hint: 'First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon.' },
 ];
 
 /** Profile defaults (docs/player-flows.md 7.5): the last skirmish, else the favourite / last-played nation. */
@@ -132,6 +134,8 @@ function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, 
           ✕
         </button>
       )}
+      {/* The selected level's help, inline (a title tooltip never shows on touch). */}
+      <span className="w-full pl-[4.5rem] text-[11px] text-slate-500">{DIFFICULTIES.find((d) => d.id === value.difficulty)?.hint}</span>
       {note && <span className="w-full pl-[4.5rem] text-[11px] text-slate-500">{note}</span>}
     </li>
   );
@@ -166,12 +170,12 @@ export default function SkirmishClient() {
 
   const map = getMapCatalogEntry(mapId);
   const maxOpponents = Math.max(1, map.maxPlayers - 1);
-  const shown = opponents.slice(0, maxOpponents);
   // Partner nations play only in the alliance modes and share the AI spawns (opponents first).
-  const shownPartners = mode === 'ffa' ? [] : partners.slice(0, Math.max(0, maxOpponents - shown.length));
+  const { opponents: shown, partners: shownPartners } = fitSkirmishRoster(mapId, opponents, partners, mode === 'ffa');
   const aiCount = shown.length + shownPartners.length;
-  // Blocs / Locked need a spawn for every listed nation (the full roster, before clamping).
-  const roster = { mapId, opponents, partners: mode === 'ffa' ? [] : partners };
+  // Blocs / Locked and the preview judge the rows on screen (what will actually be played): rows a
+  // smaller map hides must not grey a mode out (the lists are trimmed on a map change too).
+  const roster = { mapId, opponents: shown, partners: shownPartners };
   const playedMode = effectiveSkirmishMode({ ...roster, mode });
   const plan = planSkirmish({ playerName: '', countryId, ...roster, mode });
   const mySide = plan.nations[0].side;
@@ -291,7 +295,13 @@ export default function SkirmishClient() {
                 type="button"
                 role="radio"
                 aria-checked={m.id === mapId}
-                onClick={() => setMapId(m.id)}
+                onClick={() => {
+                  setMapId(m.id);
+                  // Drop the rows the new map has no spawn for, so none stay hidden behind it.
+                  const fit = fitSkirmishRoster(m.id, opponents, partners);
+                  setOpponents(fit.opponents);
+                  setPartners(fit.partners);
+                }}
                 title={m.blurb}
                 className={`flex flex-col items-start rounded-sm border px-2 py-1.5 text-left transition ${
                   m.id === mapId
@@ -306,6 +316,7 @@ export default function SkirmishClient() {
               </button>
             ))}
           </div>
+          <MapThumb mapId={mapId} className="mt-2 h-36 rounded-sm border border-slate-800" />
           <p className="mt-2 text-xs text-slate-400">{map.blurb}</p>
         </section>
 

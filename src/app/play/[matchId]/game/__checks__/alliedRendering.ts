@@ -16,7 +16,7 @@ import { LEAVE_NOTICE, MIN_MEMBERSHIP, NEUTRAL_OWNER_ID, Simulation, Visibility,
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { FogMemory } from '../fogMemory';
-import { isEntityVisibleTo } from '../renderer';
+import { isEntityVisibleTo, shotParts } from '../renderer';
 import {
   RELATION_COLORS,
   drawsBorder,
@@ -177,6 +177,18 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
   check(relationOf(sim, A, B) === 'enemy' && leavingTicksLeft(sim, A, B) === null, 'after the notice the leaver is a plain enemy');
   const f = territoryFriendship(sim);
   check(drawsBorder(f, code(sim, A), code(sim, B)), 'and a border line appears between them');
+}
+
+// --- Shot tracers respect fog at both ends (polish loop 20) ------------------------------------------
+{
+  const both = shotParts(true, true);
+  check(both.tracer && both.muzzle && both.impact, 'both ends visible: tracer, flash and impact');
+  const fogTarget = shotParts(true, false);
+  check(!fogTarget.tracer && fogTarget.muzzle && !fogTarget.impact, 'a visible shooter at a fogged target draws only its flash (no line to the target)');
+  const fogShooter = shotParts(false, true);
+  check(!fogShooter.tracer && !fogShooter.muzzle && fogShooter.impact, 'a fogged shooter shows only the impact');
+  const none = shotParts(false, false);
+  check(!none.tracer && !none.muzzle && !none.impact, 'nothing when both ends are fogged');
 }
 
 console.log(`alliedRendering: ${passed} passed, ${failures} failed`);

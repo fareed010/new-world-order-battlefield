@@ -81,8 +81,11 @@ export const PROTOCOL_VERSION = 26;
  * 26: (playtest 4 batch 3) abandonment: when every nation still manned is in one alliance (a 1v1's
  *     survivor), abandoned nations are defeated at once instead of after ABANDON_GRACE; the MCV is
  *     a light-armoured truck (armour 15, was heavy 30), so a lone MCV no longer outlasts a turret.
+ * 27: AI economy collapse: only a live or paid-for harvester blocks selling (an unpaid queued one
+ *     no longer deadlocks the AI); queued harvesters count toward the harvester target and two
+ *     factories never commit the same credits in one think; no REPAIR while collapsed.
  */
-export const SIM_VERSION = 26;
+export const SIM_VERSION = 27;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -797,7 +800,12 @@ export type ReportedEvent =
   /** `count` = how many times this player has fired it this match (1, 2, ...). */
   | { kind: 'superweapon_fired'; playerId: PlayerId; count: number }
   | { kind: 'player_defeated'; playerId: PlayerId }
-  | { kind: 'match_over'; winnerId: PlayerId | null };
+  /**
+   * `winnerIds`: every winning nation (an alliance victory names each member), sorted, unique;
+   * `winnerId` is the sim's lowest-index winner. The relay normalises a report without winnerIds
+   * to `[winnerId]` (or `[]` on a draw).
+   */
+  | { kind: 'match_over'; winnerId: PlayerId | null; winnerIds?: PlayerId[] };
 
 /** Identity of a reported event: reports with the same key describe the same moment. */
 export function feedEventKey(e: ReportedEvent): string {
@@ -1120,6 +1128,22 @@ export interface FeedStats {
   commandersOnline: number;
   /** Structures destroyed since 00:00 UTC (since relay start, if later). */
   structuresRazedToday: number;
+  /**
+   * Per playable nation (src/config PLAYABLE_COUNTRY_IDS order): aggregate counts only, never names
+   * or ids. Optional so an older relay's stats still parse.
+   */
+  nations?: FeedNationTally[];
+}
+
+/** One playable nation on the public feed (backlog M5.1). Counts only: nothing identifies a player. */
+export interface FeedNationTally {
+  countryId: CountryId;
+  /** Matches this nation started in since 00:00 UTC (AI-held nations included). */
+  battlesToday: number;
+  /** Agreed wins since 00:00 UTC (alliance victories credit every member; solo-voter rooms excluded). */
+  winsToday: number;
+  /** Connected human seats of this nation in in-progress matches right now. */
+  activeCommanders: number;
 }
 
 export interface FeedSnapshotMsg {

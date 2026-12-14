@@ -244,6 +244,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Enter on the battlefield opens the in-match chat (online only). Not under the Defeat /
   // Connection-lost overlays or the Leave dialog: the input would sit hidden beneath them.
   const commsOn = !isSkirmish && !finished && !showDefeat && !connectionLost && !backConfirmShown;
+  // The chat strip unmounts under those overlays without an onBlur (a detached node's focusout never
+  // reaches React), so drop the stale flag during render: it must not reopen and grab every hotkey.
+  if (chatOpen && !commsOn) setChatOpen(false);
+  // The phone drawer is fixed above the Results / Defeat / Connection-lost cards: close it when one
+  // appears (adjusted during render, like backConfirm), so it never covers their actions.
+  const drawerAllowed = narrow && !finished && !showDefeat && !connectionLost;
+  if (drawerOpen && !drawerAllowed) setDrawerOpen(false);
   useEffect(() => {
     if (!commsOn) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -318,6 +325,30 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           opponents: skirmishSetup.opponents.map((o) => ({ ...o, difficulty: o.difficulty === 'hard' ? ('normal' as const) : ('easy' as const) })),
         }
       : null;
+  // After a skirmish win against Easy / Normal AI: the next challenge, one difficulty step higher.
+  const harderSetup =
+    skirmishSetup && finished && hud.isWinner && skirmishSetup.opponents.some((o) => o.difficulty !== 'hard')
+      ? {
+          ...skirmishSetup,
+          opponents: skirmishSetup.opponents.map((o) => ({ ...o, difficulty: o.difficulty === 'easy' ? ('normal' as const) : ('hard' as const) })),
+        }
+      : null;
+  const DIFF_LABEL = { easy: 'Easy', normal: 'Normal', hard: 'Hard' } as const;
+  const uniformDifficulty = (opps: ReadonlyArray<{ difficulty: keyof typeof DIFF_LABEL }>) =>
+    opps.length > 0 && opps.every((o) => o.difficulty === opps[0].difficulty) ? DIFF_LABEL[opps[0].difficulty] : null;
+  const beatLabel = harderSetup && skirmishSetup ? uniformDifficulty(skirmishSetup.opponents) : null;
+  const nextLabel = harderSetup ? uniformDifficulty(harderSetup.opponents) : null;
+  const nextChallengeLine = harderSetup
+    ? beatLabel && nextLabel
+      ? `You beat ${beatLabel}. Ready for ${nextLabel}?`
+      : 'You won. Ready for a harder AI?'
+    : null;
+  const rematchHarder = harderSetup
+    ? () => {
+        endSkirmish();
+        router.replace(startSkirmish(harderSetup));
+      }
+    : undefined;
   const rematchEasier = easierSetup
     ? () => {
         if (!finished) writeRecord(outcome);
@@ -371,7 +402,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
     isSkirmish
       ? [
-          ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true }] : []),
+          ...(rematchHarder
+            ? [{ label: nextLabel ? `Next challenge: ${nextLabel} AI` : 'Next challenge: harder AI', onClick: rematchHarder, primary: true }]
+            : []),
+          ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder }] : []),
           ...(rematchEasier && easierSetup
             ? [{ label: easierSetup.opponents.every((o) => o.difficulty === 'easy') ? 'Rematch on Easy' : 'Rematch, easier AI', onClick: rematchEasier }]
             : []),
@@ -923,8 +957,21 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             roster={roster}
             actions={endActions('View battlefield', () => setDismissedResults(true))}
           >
+            {nextChallengeLine && <p className="mt-2 text-sm font-semibold text-[#2dd4bf]">{nextChallengeLine}</p>}
             {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
           </ResultsOverlay>
+        )}
+
+        {!finished && hud.localDefeated && dismissedDefeat && (
+          <button
+            type="button"
+            onClick={() => setDismissedDefeat(false)}
+            className={`absolute left-1/2 z-10 -translate-x-1/2 rounded-sm border border-[#f87171]/60 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-[#f87171] hover:bg-[#f87171]/15 ${
+              narrow ? 'bottom-20' : 'bottom-6'
+            }`}
+          >
+            After-action report
+          </button>
         )}
 
         {showDefeat && (
@@ -940,7 +987,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
       </div>
 
-      {narrow && !finished && !showDefeat && !(connectionLost && !finished) && (
+      {drawerAllowed && (
         <>
           <button
             type="button"
@@ -998,7 +1045,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         onPointerUp={refocusBattlefield}
       >
       <Sidebar
-        drawer={narrow ? { open: drawerOpen, onClose: () => setDrawerOpen(false) } : null}
+        drawer={narrow ? { open: drawerOpen && drawerAllowed, onClose: () => setDrawerOpen(false) } : null}
         hud={hud}
         minimapRef={minimapRef}
         onMinimapPoint={(x, y, w, shift) => ctrl.minimapJump(x, y, w, shift)}

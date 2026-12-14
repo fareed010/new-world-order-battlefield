@@ -13,6 +13,7 @@
  */
 import { ABANDON_GRACE, Simulation } from '@/engine';
 import { RELAY_SEAT_ID, type GameCommand, type MatchConfig } from '@/shared/types';
+import { FeedReporter } from '../feedReporter';
 import { allianceFightsOn, defeatCopy, finishedCopy, groupMatchStats, matchStatsRows, shownCommanders, winnerNames } from '../results';
 
 let failures = 0;
@@ -110,6 +111,25 @@ const country = (sim: Simulation, id: string) => sim.state.players.find((p) => p
   check(groups[0].isWinner && groups[0].rows.map((r) => r.id).join() === `${A},${B}`, 'blocs: the winning alliance comes first');
   check(!groups[1].isWinner && groups[1].rows.map((r) => r.id).join() === `${C},${D}`, 'blocs: the losing alliance second');
   check(groups[0].label === `Alliance: ${nameA}, ${nameB}`, `blocs: alliance header (${groups[0].label})`);
+}
+
+// --- Feed report: an alliance victory names every winning nation (backlog M5.1) ----------------------
+{
+  const { sim, destroy } = makeSim(true);
+  const reporter = new FeedReporter();
+  reporter.observe(sim.state);
+  for (const n of [D, B, C]) destroy(n);
+  const over = reporter.observe(sim.state).find((e) => e.kind === 'match_over');
+  check(
+    over?.kind === 'match_over' && over.winnerId === A && JSON.stringify(over.winnerIds) === JSON.stringify([A, B].sort()),
+    `feed: match_over names both allies, sorted (${JSON.stringify(over)})`,
+  );
+  const ffa = makeSim(false);
+  const r2 = new FeedReporter();
+  r2.observe(ffa.sim.state);
+  for (const n of [B, C, D]) ffa.destroy(n);
+  const over2 = r2.observe(ffa.sim.state).find((e) => e.kind === 'match_over');
+  check(over2?.kind === 'match_over' && JSON.stringify(over2.winnerIds) === JSON.stringify([A]), 'feed: a free-for-all win names one nation');
 }
 
 // --- Blocs: a solo winner among alliances is labelled unaligned --------------------------------------

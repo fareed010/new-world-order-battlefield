@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { getCountry, isCountryId } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId } from '@/config/countries';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { BASE_STRUCTURES, isBaseStructureId } from '@/config/structures';
 import { getFeed, type FeedSnapshot } from '@/lib/feedClient';
-import type { FeedBattle, FeedEvent, FeedPlayer } from '@/shared/types';
+import type { FeedBattle, FeedEvent, FeedNationTally, FeedPlayer } from '@/shared/types';
 
 const NEUTRAL = '#9AA7B6';
 
@@ -167,6 +167,61 @@ export function FrontStats() {
       <Stat value={stats?.commandersOnline} label="Online" />
       <Stat value={stats?.structuresRazedToday} label="Razed today" />
     </dl>
+  );
+}
+
+/**
+ * Per-nation tally (backlog M5.1): for each playable nation, commanders fighting for it right now
+ * and today's battles and wins. The relay sends counts only, so nothing here names a player.
+ */
+export function NationTally() {
+  const stats = useFeed().stats;
+  const rows = new Map<string, FeedNationTally>((stats?.nations ?? []).map((n) => [n.countryId, n]));
+  const known = stats?.nations !== undefined;
+  return (
+    <section aria-labelledby="nation-tally-title" className="flex flex-col border border-[var(--line)] bg-[var(--panel-solid)]">
+      <div className="flex items-baseline justify-between gap-2 border-b border-[var(--line)] px-3 py-2">
+        <h2 id="nation-tally-title" className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+          Nations at war
+        </h2>
+        <span aria-hidden="true" className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)]">
+          Now · Battles · Wins today
+        </span>
+      </div>
+      <table className="w-full text-[13px]">
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">Nation</th>
+            <th scope="col">Commanders in battle now</th>
+            <th scope="col">Battles today</th>
+            <th scope="col">Wins today</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[var(--line)]">
+          {PLAYABLE_COUNTRY_IDS.map((id) => {
+            const c = getCountry(id);
+            const n = rows.get(id);
+            const cell = (v: number | undefined) => (known && v !== undefined ? v.toLocaleString('en-US') : '–');
+            const active = (n?.activeCommanders ?? 0) > 0;
+            return (
+              <tr key={id}>
+                <th scope="row" className="px-3 py-1.5 text-left font-semibold text-[var(--text-strong)]">
+                  <span className="flex items-center gap-2">
+                    <span aria-hidden className="h-2 w-2 shrink-0 rotate-45" style={{ background: c.color }} />
+                    {c.name}
+                  </span>
+                </th>
+                <td className={`w-14 px-2 py-1.5 text-right font-mono tabular-nums ${active ? 'text-[#F7A6AC]' : 'text-[var(--text-muted)]'}`}>
+                  {cell(n?.activeCommanders)}
+                </td>
+                <td className="w-14 px-2 py-1.5 text-right font-mono tabular-nums text-[var(--text)]">{cell(n?.battlesToday)}</td>
+                <td className="w-14 px-3 py-1.5 text-right font-mono tabular-nums text-[var(--accent)]">{cell(n?.winsToday)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

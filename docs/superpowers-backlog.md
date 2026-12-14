@@ -271,10 +271,11 @@ See design.md in this folder for the semantics behind each step.
 
 ## M5: Homepage, feed, stats, docs
 
-### M5.1 Per-nation feed tally
+### M5.1 Per-nation feed tally (done)
 - **Goal:** count each nation's vote once only if all its connected seats agree; strict majority of nations; sanitizeReport (winnerIds sorted, unique, nation ids only).
 - **Files:** server/feed.ts, feedReporter.ts
 - **Accept:** test:relay shows 4 sybil seats on one nation cannot forge match_over, and a legitimate 2-nation result publishes.
+- **Done:** `match_over.winnerIds?` (feedReporter sends every winner from winnerMask; sanitizeReport refuses duplicates, non-nation ids, more ids than nations, or a winnerId outside winnerIds, and normalises a legacy report to `[winnerId]`). `FeedStats.nations?` gives each playable nation (config order, Iran included) `battlesToday`, `winsToday` and `activeCommanders`: counts only, no names or ids; wins only from rooms with at least two voting nations. Home shows them in a "Nations at war" table (NationTally in HomeLive.tsx). Checks: four M5.1 cases in server/__checks__/relay.ts and the feed-report case in results.ts.
 
 ### M5.2 Feed schema
 - **Goal:** `winnerIds`/`winners` (winner = winners[0]), commanders per FeedPlayer, match_started listing nations, commandersInBattle counting seats.

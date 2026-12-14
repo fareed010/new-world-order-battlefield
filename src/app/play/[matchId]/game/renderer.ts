@@ -1646,6 +1646,15 @@ function drawFx(ctx: CanvasRenderingContext2D, spr: Sprite, x: number, y: number
   ctx.drawImage(spr.canvas, x - m.ax * s, y - m.ay * s, m.w * s, m.h * s);
 }
 
+/**
+ * Which parts of a shot are drawn, from whether the shooter (`vs`) and target (`vt`) are visible:
+ * the tracer only when both are (a hidden end must not be pointed at), the muzzle flash with a
+ * visible shooter, the impact with a visible target.
+ */
+export function shotParts(vs: boolean, vt: boolean): { tracer: boolean; muzzle: boolean; impact: boolean } {
+  return { tracer: vs && vt, muzzle: vs, impact: vt };
+}
+
 function drawShots(inp: RenderInput): void {
   const { ctx, cam, sim } = inp;
   const st = sim.state;
@@ -1657,10 +1666,12 @@ function drawShots(inp: RenderInput): void {
     if (e.lastFireTargetId === null || st.tick - e.lastFireTick > 1) continue;
     const t = sim.getEntity(e.lastFireTargetId);
     if (!t) continue;
-    // A hidden shooter must not reveal its position: without it, only the impact is drawn.
+    // A hidden shooter must not reveal its position: without it, only the impact is drawn. A hidden
+    // target must not either: without it, only the shooter's muzzle flash is drawn.
     const vs = entityVisible(inp, e);
     const vt = entityVisible(inp, t);
-    if (!vs && !vt) continue;
+    const parts = shotParts(vs, vt);
+    if (!parts.muzzle && !parts.impact) continue;
     let b: Point;
     if (t.kind === 'structure') {
       b = gridToScreen(cam, t.x / SUBTILES_PER_TILE + t.tileW / 2, t.y / SUBTILES_PER_TILE + t.tileH / 2);
@@ -1680,14 +1691,19 @@ function drawShots(inp: RenderInput): void {
       a = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
       if (e.layer === 'air') a.y -= AIR_OFFSET * cam.zoom;
     }
-    if (frameView && !screenBoxInView(frameView, a?.x ?? b.x, a?.y ?? b.y, b.x, b.y, 12 * cam.zoom)) continue;
+    // A hidden target must not be revealed either: its end of the tracer is never drawn or culled on.
+    const end = vt ? b : (a ?? b);
+    if (frameView && !screenBoxInView(frameView, a?.x ?? end.x, a?.y ?? end.y, end.x, end.y, 12 * cam.zoom)) continue;
     if (a) {
-      ctx.strokeStyle = 'rgba(255,226,138,0.85)';
-      ctx.lineWidth = 1.5 * cam.zoom;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y - 4 * cam.zoom);
-      ctx.lineTo(b.x, b.y - 2 * cam.zoom);
-      ctx.stroke();
+      // The tracer needs both ends visible; a visible shooter at a fogged target shows only its flash.
+      if (parts.tracer) {
+        ctx.strokeStyle = 'rgba(255,226,138,0.85)';
+        ctx.lineWidth = 1.5 * cam.zoom;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y - 4 * cam.zoom);
+        ctx.lineTo(b.x, b.y - 2 * cam.zoom);
+        ctx.stroke();
+      }
       if (muzzle) drawFx(ctx, muzzle, a.x, a.y - 6 * cam.zoom, 0.42 * cam.zoom);
       else {
         ctx.fillStyle = 'rgba(255,200,80,0.9)';
@@ -1696,7 +1712,7 @@ function drawShots(inp: RenderInput): void {
         ctx.fill();
       }
     }
-    if (!vt) continue;
+    if (!parts.impact) continue;
     if (blast) drawFx(ctx, blast, b.x, b.y - 2 * cam.zoom, 0.5 * cam.zoom);
     else {
       ctx.fillStyle = 'rgba(255,120,40,0.7)';

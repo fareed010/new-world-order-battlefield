@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
 import { COUNTRY_FACTS, FACTS_SOURCES, formatGdp } from '@/config/countryFacts';
-import { FrontStats, HomeLive } from '../home/HomeLive';
+import { FrontStats, HomeLive, NationTally } from '../home/HomeLive';
 import HomeBackdrop from '../home/HomeBackdrop';
 import Launcher from '../home/Launcher';
 import MenuMusic from '../audio/MenuMusic';
@@ -53,6 +53,7 @@ export default function Home() {
           </div>
           <div className="flex w-full max-w-[460px] flex-col gap-4 md:mt-24">
             <FrontStats />
+            <NationTally />
             <HomeLive />
           </div>
         </div>

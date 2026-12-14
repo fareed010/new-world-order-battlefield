@@ -120,6 +120,17 @@ export function skirmishAiSeats(mapId: string): number {
 }
 
 /**
+ * The AI rows the setup screen shows on `mapId`: opponents first, then partners in the spawns left
+ * (none in 'ffa'). The screen trims its lists to this when the map changes and judges Blocs / Locked
+ * and the plan preview on it, so rows hidden by a smaller map never grey out a mode.
+ */
+export function fitSkirmishRoster<T>(mapId: string, opponents: readonly T[], partners: readonly T[], ffa = false): { opponents: T[]; partners: T[] } {
+  const seats = skirmishAiSeats(mapId);
+  const opp = opponents.slice(0, seats);
+  return { opponents: opp, partners: ffa ? [] : partners.slice(0, Math.max(0, seats - opp.length)) };
+}
+
+/**
  * Why `mode` cannot be picked for this setup, or null. 'blocs' and 'locked' keep the roster's blocs
  * exactly, so they need a spawn for every listed nation (design (g): blocs with 5 nations is greyed
  * out on 4-spawn maps).

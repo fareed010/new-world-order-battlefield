@@ -27,7 +27,9 @@
  * the partnerMode setting, SELECT_PARTNER errors incl. PARTNER_INELIGIBLE, President only,
  * non-exclusive picks, and the start config's partnerIds merged by the sim); plus the M2 review fixes
  * (per-nation feed tally, per-reporter pending-key quota, KICK by address, PING throttle, command field
- * whitelist, name cleaning, desync checks not blocked by a seat in its grace).
+ * whitelist, name cleaning, desync checks not blocked by a seat in its grace); plus the M5.1
+ * per-nation feed tally (match_over winnerIds sanitised, sybil seats on one nation cannot forge a
+ * result, per-playable-nation battles / wins / active commanders in the public stats).
  */
 import { Simulation } from '../../src/engine/Simulation';
 import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
@@ -55,6 +57,7 @@ import {
   compareCommands,
   hashPartCount,
   type ErrorCode,
+  type FeedStats,
   type GameCommand,
   type LobbyState,
   type MatchConfig,
@@ -83,7 +86,7 @@ import {
 } from '../relay';
 import { SOCKET_OPEN, type RelaySocket } from '../socket';
 import { clientAddress } from '../address';
-import { FEED_EVENT_BURST, FEED_EVENTS_PER_S, MAX_PUBLISHED_KEYS, newRoomFeed, tallyReport } from '../feed';
+import { FEED_EVENT_BURST, FEED_EVENTS_PER_S, MAX_PUBLISHED_KEYS, newRoomFeed, sanitizeReport, tallyReport } from '../feed';
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -3246,6 +3249,72 @@ test('L13: quick play alone plus one AI nation, all ready, starts the match (D7)
   eq(start[0].config.players.map((p) => [p.countryId, p.control ?? 'human']), [['usa', 'human'], ['germany', 'ai']], 'one human, one AI nation');
 });
 
+test('polish 20: a listed room with no nation a joiner could take is skipped by MATCH_LIST, JOIN_LISTED and QUICK_PLAY; JOIN_ROOM is ROOM_FULL', 2, (relay) => {
+  const host = new TestClient(relay, '10.20.0.1');
+  create(host, 'Host', { listed: true, mapId: 'aus', maxSeatsPerNation: 1 });
+  pick(host, 'china');
+  const viewer = new TestClient(relay, '10.20.0.2');
+  listReq(viewer);
+  eq(lastList(viewer).length, 1, 'listed while spawns are free');
+  const listingId = lastList(viewer)[0].listingId;
+  setAI(host, [
+    { countryId: 'usa', difficulty: 'normal' },
+    { countryId: 'germany', difficulty: 'normal' },
+    { countryId: 'russia', difficulty: 'normal' },
+  ]);
+  eq(host.errors(), [], 'setup');
+  const code = host.lastLobby().matchId;
+  eq(host.lastLobby().settings.maxPlayers, 4, 'maxPlayers alone still says 4 (spawns x seats)');
+  listReq(viewer);
+  eq(lastList(viewer).length, 0, 'every spawn is taken and china has its one seat: not listed');
+  joinListed(viewer, listingId);
+  eq(viewer.errors(), ['LISTING_GONE'], 'JOIN_LISTED refuses it');
+  const stranger = new TestClient(relay, '10.20.0.3');
+  quickPlay(stranger, 'Stranger');
+  assert(stranger.lastLobby().matchId !== code, 'QUICK_PLAY does not park a stranger in a room with no joinable nation');
+  const byCode = new TestClient(relay, '10.20.0.4');
+  join(byCode, code, 'ByCode');
+  eq(byCode.errors(), ['ROOM_FULL'], 'JOIN_ROOM is ROOM_FULL');
+  eq(host.lastLobby().players.length, 1, 'nobody was admitted');
+  // One AI nation fewer frees a spawn: the room is joinable again.
+  setAI(host, [
+    { countryId: 'usa', difficulty: 'normal' },
+    { countryId: 'germany', difficulty: 'normal' },
+  ]);
+  join(byCode, code, 'ByCode');
+  eq(host.lastLobby().players.length, 2, 'a freed spawn admits a joiner');
+  pick(byCode, 'iran');
+  eq(byCode.errors(), ['ROOM_FULL'], 'and that joiner can take a nation');
+});
+
+test('polish 20: a locked nation holding the last spawn, or 4 AI + 1 human using every playable country, is not joinable', 2, (relay) => {
+  const host = new TestClient(relay, '10.21.0.1');
+  create(host, 'Host', { listed: true, mapId: 'random' });
+  pick(host, 'usa');
+  setAI(host, [
+    { countryId: 'china', difficulty: 'normal' },
+    { countryId: 'iran', difficulty: 'normal' },
+    { countryId: 'russia', difficulty: 'normal' },
+    { countryId: 'united_kingdom', difficulty: 'normal' },
+  ]);
+  eq(host.errors(), [], 'setup');
+  const code = host.lastLobby().matchId;
+  host.send({ type: 'LOCK_NATION', locked: true });
+  const q = new TestClient(relay, '10.21.0.2');
+  quickPlay(q, 'Q');
+  assert(q.lastLobby().matchId !== code, 'no playable country left and usa locked: QUICK_PLAY goes elsewhere');
+  const q2 = new TestClient(relay, '10.21.0.3');
+  listReq(q2);
+  eq(lastList(q2).length, 1, 'only the stranger\'s new quick room is listed');
+  host.send({ type: 'LOCK_NATION', locked: false });
+  listReq(q2);
+  eq(lastList(q2).length, 2, 'unlocked, usa has a free seat: listed again');
+  join(q2, code, 'Q2');
+  eq(host.lastLobby().players.length, 2, 'JOIN_ROOM admits');
+  pick(q2, 'usa');
+  eq(q2.errors(), [], 'and the joiner can take a seat in usa');
+}, REAL_PLAYABLE);
+
 test('L14: no FEED_* message or MATCH_LIST in a create/list/join/start/finish run contains the room code', 2, (relay) => {
   const watcher = new TestClient(relay);
   watcher.send({ type: 'SUBSCRIBE_FEED' });
@@ -3307,6 +3376,30 @@ test('R1: REGROUP after the finish opens a waiting room hosted by the sender, of
   join(b, fresh.matchId, 'S1');
   eq(a.lastLobby().players.length, 2, 'accepting is a JOIN_ROOM');
 }, { disconnectGraceMs: 0 });
+
+test('polish 20: REGROUP after a quick-play match opens a private room; a stranger QUICK_PLAY does not land in it', 2, (relay) => {
+  const [a, b] = [new TestClient(relay, '10.22.0.1'), new TestClient(relay, '10.22.0.2')];
+  quickPlay(a, 'A');
+  quickPlay(b, 'B');
+  eq(b.lastLobby().matchId, a.lastLobby().matchId, 'one quick room');
+  pick(a, 'usa');
+  pick(b, 'germany');
+  a.send({ type: 'SET_READY', ready: true });
+  b.send({ type: 'SET_READY', ready: true });
+  const start = a.ofType('START_MATCH');
+  eq(start.length, 1, 'started');
+  for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: start[0].config.players[0].id }] });
+  a.send({ type: 'REGROUP' });
+  eq(a.errors(), [], 'no error');
+  const fresh = a.lastLobby();
+  eq([fresh.phase, fresh.settings.listed, fresh.settings.quickPlay], ['waiting', false, false], 'a private squad briefing');
+  const stranger = new TestClient(relay, '10.22.0.3');
+  quickPlay(stranger, 'Stranger');
+  assert(stranger.lastLobby().matchId !== fresh.matchId, 'QUICK_PLAY does not take a squad seat');
+  eq(a.lastLobby().players.length, 1, 'the squad room still holds only its host');
+  join(b, fresh.matchId, 'B');
+  eq(a.lastLobby().players.length, 2, 'the squadmate joins by its offer');
+});
 
 test('R2: a second REGROUP reuses the regrouped room', 3, (relay) => {
   const [a, b] = regroupRun(relay);
@@ -3831,6 +3924,107 @@ test('polish 18: a solo-vs-AI room keeps a much smaller tick log than a multi-hu
   assert(stats.bytes <= SOLO_TICK_HISTORY_BYTE_CAP, `solo log ${stats.bytes} <= ${SOLO_TICK_HISTORY_BYTE_CAP}`);
   assert(stats.ticks < stats.nextTick, 'the oldest ticks were trimmed');
 }, { ...PROD_ABUSE, ...NO_PACING });
+
+
+// --- M5.1: per-nation feed tally ---
+
+test('M5.1: sanitizeReport match_over: winnerIds unique, sorted, nation ids only, at most the nation count', 1, () => {
+  const roster = new Set(['n-usa', 'n-russia', 'n-iran']);
+  const s = (raw: object) => sanitizeReport(raw, roster);
+  eq(s({ kind: 'match_over', winnerId: 'n-usa' }), { kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] }, 'legacy report: [winnerId]');
+  eq(s({ kind: 'match_over', winnerId: null }), { kind: 'match_over', winnerId: null, winnerIds: [] }, 'legacy draw: []');
+  eq(
+    s({ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa', 'n-iran'] }),
+    { kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-iran', 'n-usa'] },
+    'alliance victory: sorted',
+  );
+  eq(s({ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa', 'n-usa'] }), null, 'duplicates refused');
+  eq(s({ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa', 'seat-7'] }), null, 'non-nation id refused');
+  eq(s({ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa', 'n-iran', 'n-russia', 'n-usa'] }), null, 'more than the nation count');
+  eq(s({ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-iran'] }), null, 'winnerId must be among the winners');
+  eq(s({ kind: 'match_over', winnerId: null, winnerIds: ['n-iran'] }), null, 'a draw names no winner');
+  eq(s({ kind: 'match_over', winnerId: 'n-usa', winnerIds: 'n-usa' }), null, 'not an array');
+  eq(s({ kind: 'player_defeated', playerId: 'p-1' }), null, 'sim-event ids are nation ids only');
+});
+
+test('M5.1: four sybil seats on one nation cannot forge match_over; a legitimate 2-nation result publishes and is tallied', 2, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const cs = room(relay, 5, { mapId: 'random', maxPlayers: 5 });
+  const [a, b, c, d, e] = cs;
+  for (const x of [a, b, c, d]) pick(x, 'usa');
+  pick(e, 'iran');
+  const config = readyAll(cs);
+  eq(config.players.map((p) => p.countryId), ['usa', 'iran'], 'two nations, four seats on usa');
+  const started = watcher.ofType('FEED_EVENT').find((m) => m.event.kind === 'match_started');
+  assert(started, 'match_started on the feed');
+  const tally = (stats: FeedStats) => Object.fromEntries((stats.nations ?? []).map((n) => [n.countryId, [n.battlesToday, n.winsToday, n.activeCommanders]]));
+  eq(
+    started.stats.nations?.map((n) => n.countryId),
+    [...PLAYABLE_COUNTRY_IDS],
+    'one row per playable nation (Iran included), in config order',
+  );
+  eq(Object.keys(started.stats.nations![0]).sort(), ['activeCommanders', 'battlesToday', 'countryId', 'winsToday'], 'counts only: no names or ids');
+  eq(tally(started.stats).usa, [1, 0, 4], 'usa: one battle, four commanders in it');
+  eq(tally(started.stats).iran, [1, 0, 1], 'iran: one battle, one commander');
+  eq(tally(started.stats).china, [0, 0, 0], 'china: idle');
+  for (const x of [...cs, watcher]) x.drain();
+
+  const forged = { kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] };
+  for (const x of [a, b, c, d]) x.send({ type: 'REPORT_EVENT', events: [forged] });
+  eq(watcher.ofType('FEED_EVENT').length, 0, 'four usa seats are one nation of two: no forged win');
+  watcher.send({ type: 'SUBSCRIBE_FEED' }); // already subscribed: no second snapshot
+  eq(watcher.ofType('FEED_SNAPSHOT').length, 0, 'no resubscribe snapshot');
+
+  const late = new TestClient(relay);
+  late.send({ type: 'SUBSCRIBE_FEED' });
+  const snap = late.ofType('FEED_SNAPSHOT')[0];
+  eq([tally(snap.stats).usa, tally(snap.stats).iran], [[1, 0, 4], [1, 0, 1]], 'no win tallied; the match still runs');
+
+  // The legitimate result: iran's seat agrees, so both nations vote for it.
+  e.send({ type: 'REPORT_EVENT', events: [forged] });
+  const won = watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'match_won');
+  eq(won.length, 1, 'agreed by both nations: published');
+  eq(won[0].event.actor?.countryId, 'usa', 'usa won');
+  eq([tally(won[0].stats).usa, tally(won[0].stats).iran], [[1, 1, 0], [1, 0, 0]], 'usa credited once (not per seat)');
+});
+
+test('M5.1: a split nation casts no vote; once every seat agrees the result publishes', 2, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const cs = room(relay, 3, { mapId: 'random', maxPlayers: 3 });
+  const [a, b, c] = cs;
+  pick(a, 'usa');
+  pick(b, 'usa');
+  pick(c, 'iran');
+  readyAll(cs);
+  for (const x of [...cs, watcher]) x.drain();
+  const result = { kind: 'match_over', winnerId: 'n-iran', winnerIds: ['n-iran'] };
+  // usa split (one seat claims a usa win): usa casts no vote, so iran alone is no majority of two.
+  a.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] }] });
+  for (const x of [b, c]) x.send({ type: 'REPORT_EVENT', events: [result] });
+  eq(watcher.ofType('FEED_EVENT').length, 0, 'split nation: nothing published');
+  // a's seat leaves; the remaining voters (usa: b, iran: c) agree, and the pending key is re-decided.
+  a.send({ type: 'LEAVE_ROOM' });
+  const won = watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'match_won');
+  eq(won.length, 1, 'published once');
+  eq(won[0].event.actor?.countryId, 'iran', 'iran won');
+  const row = (id: string) => won[0].stats.nations?.find((n) => n.countryId === id);
+  eq([row('iran')?.battlesToday, row('iran')?.winsToday, row('iran')?.activeCommanders], [1, 1, 0], 'iran: one battle, one win; the match is over');
+  eq([row('usa')?.battlesToday, row('usa')?.winsToday], [1, 0], 'usa: one battle, no win');
+});
+
+test('M5.1: a solo-vs-AI room publishes its result but adds no win to the per-nation tally', 1, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const { host } = startSolo(relay);
+  watcher.drain();
+  host.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] }] });
+  const won = watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'match_won');
+  eq(won.length, 1, 'the solo result is on the feed');
+  const usa = won[0].stats.nations?.find((n) => n.countryId === 'usa');
+  eq([usa?.battlesToday, usa?.winsToday], [1, 0], 'battle counted, win not (one voter decides alone)');
+});
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

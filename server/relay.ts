@@ -51,7 +51,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { SOCKET_OPEN, type RelaySocket } from './socket';
 import { addressKey } from './address';
 import { MAX_UNITS_PER_COMMAND } from '../src/engine/constants';
-import { isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
+import { COUNTRY_IDS, isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
 import { blocOf, isPartnerEligible } from '../src/config/blocs';
 import {
   ALL_ROLES,
@@ -1162,6 +1162,7 @@ export function createRelay(options: RelayOptions): Relay {
     for (const [id, ws] of room.sockets) {
       send(ws, { type: 'START_MATCH', config: room.config, reconnectToken: clientById(id)?.token });
     }
+    liveFeed.matchStarted(room.config.players.map((n) => n.countryId));
     liveFeed.publish(feedView(room), {
       kind: 'match_started',
       actor: null,
@@ -1614,6 +1615,8 @@ export function createRelay(options: RelayOptions): Relay {
         // flight reads it or a seat still inside its grace may REJOIN (and see the end).
         if (room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
         room.feed.winner = who(e.winnerId);
+        // Per-nation wins (M5.1): every agreed winner, but only when at least two nations voted.
+        if (votingNations >= 2) liveFeed.matchWon((e.winnerIds ?? []).map((id) => roster.get(id)?.countryId ?? null));
         const finished = feedView(room);
         liveFeed.publish(finished, { kind: e.winnerId ? 'match_won' : 'match_drawn', actor: room.feed.winner, target: null });
         return liveFeed.battlesChanged();
@@ -1743,9 +1746,38 @@ export function createRelay(options: RelayOptions): Relay {
     room.kicked.has(client.id) || (client.address !== undefined && room.kickedAddresses.has(client.address));
   const hostAddress = (room: Room) => clientById(room.lobby.hostId)?.address;
 
+  /**
+   * True when one more human could still join a nation: a free seat in an unlocked human nation, or
+   * a spawn left for a new nation with a playable country nobody joined and no AI holds. Seats that
+   * have not picked a nation yet need one of those places too. maxPlayers alone ignores AI nations,
+   * locks and the playable list (a stranger could be admitted to a room where every SELECT_COUNTRY
+   * fails, blocking the host's start).
+   */
+  function hasJoinableSeat(room: Room): boolean {
+    const { settings } = room.lobby;
+    const joined = nationSlots(room);
+    let places = 0;
+    for (const countryId of joined.keys()) {
+      if (room.lobby.nationLocked[countryId]) continue;
+      places += Math.max(0, settings.maxSeatsPerNation - nationSeats(room, countryId).length);
+    }
+    const spawns = getMapCatalogEntry(settings.mapId).maxPlayers;
+    const freeSpawns = Math.max(0, spawns - joined.size - settings.aiNations.length);
+    const freeCountries = COUNTRY_IDS.filter((c) => isPlayable(c) && !joined.has(c) && !aiNationOf(room, c)).length;
+    places += Math.min(freeSpawns, freeCountries) * settings.maxSeatsPerNation;
+    const undecided = room.lobby.players.filter((p) => p.countryId === null).length;
+    return places > undecided;
+  }
+
   /** A listed room a joiner could take a seat in right now. */
   function openListing(room: Room): boolean {
-    return room.lobby.phase === 'waiting' && room.lobby.settings.listed && room.listingId !== null && humans(room) < room.lobby.settings.maxPlayers;
+    return (
+      room.lobby.phase === 'waiting' &&
+      room.lobby.settings.listed &&
+      room.listingId !== null &&
+      humans(room) < room.lobby.settings.maxPlayers &&
+      hasJoinableSeat(room)
+    );
   }
 
   /** The room's host has picked a nation (a custom room is set up and attended). */
@@ -1844,7 +1876,16 @@ export function createRelay(options: RelayOptions): Relay {
       return send(client.ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? name });
     }
     const others = [...room.sockets.keys()].filter((id) => id !== client.id);
-    const fresh = newRoom(client, name, createSettings({ ...room.lobby.settings, aiNations: room.lobby.settings.aiNations }, room.lobby.settings));
+    // The squad's briefing is private (a quick-play match's settings say listed + quickPlay, which would
+    // hand its seats to the next QUICK_PLAY stranger); the host can still list it from the lobby.
+    const fresh = newRoom(
+      client,
+      name,
+      createSettings(
+        { ...room.lobby.settings, aiNations: room.lobby.settings.aiNations, listed: false },
+        { ...room.lobby.settings, listed: false, quickPlay: false },
+      ),
+    );
     room.regroupCode = fresh.lobby.matchId;
     broadcastLobby(fresh);
     // Still-connected human seats of the finished match (the sender moved to the new room).
@@ -1892,7 +1933,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (client.room === room) return broadcastLobby(room);
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
         if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
-        if (room.lobby.players.length >= room.lobby.settings.maxPlayers) return fail(ws, 'ROOM_FULL', 'Room is full');
+        if (room.lobby.players.length >= room.lobby.settings.maxPlayers || !hasJoinableSeat(room)) return fail(ws, 'ROOM_FULL', 'Room is full');
         return admit(room, client, sanitizeName(msg.name));
       }
 

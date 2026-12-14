@@ -11,11 +11,13 @@
  */
 import { SOCKET_OPEN, type RelaySocket } from './socket';
 import { isBaseStructureId } from '../src/config/structures';
+import { PLAYABLE_COUNTRY_IDS } from '../src/config/countries';
 import {
   MAX_REPORTED_EVENTS,
   feedEventKey,
   type FeedBattle,
   type FeedEvent,
+  type FeedNationTally,
   type FeedPlayer,
   type FeedStats,
   type PlayerId,
@@ -125,7 +127,19 @@ export function sanitizeReport(raw: unknown, rosterIds: ReadonlySet<PlayerId>): 
     case 'match_over': {
       const winnerId = o.winnerId === null ? null : inRoster(o.winnerId) ? o.winnerId : undefined;
       if (winnerId === undefined) return null;
-      return { kind: 'match_over', winnerId };
+      // winnerIds (design (h)): nation ids only, unique, at most the nation count; normalised sorted.
+      // Absent (an older client): the single winner, or none on a draw.
+      let winnerIds: PlayerId[];
+      if (o.winnerIds === undefined) winnerIds = winnerId === null ? [] : [winnerId];
+      else {
+        if (!Array.isArray(o.winnerIds) || o.winnerIds.length > rosterIds.size) return null;
+        if (!o.winnerIds.every(inRoster)) return null;
+        winnerIds = [...new Set(o.winnerIds as PlayerId[])].sort();
+        if (winnerIds.length !== o.winnerIds.length) return null;
+      }
+      // Consistent with winnerId: a draw names no winner, a win names winnerId among the winners.
+      if (winnerId === null ? winnerIds.length !== 0 : !winnerIds.includes(winnerId)) return null;
+      return { kind: 'match_over', winnerId, winnerIds };
     }
     default:
       return null;
@@ -284,6 +298,9 @@ export class LiveFeed {
   private nextId = 1;
   private razedDay = '';
   private razed = 0;
+  /** Per playable nation, since 00:00 UTC (reset with razed): matches started and agreed wins. */
+  private nationBattles = new Map<string, number>();
+  private nationWins = new Map<string, number>();
   private battlesTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -333,6 +350,29 @@ export class LiveFeed {
     return true;
   }
 
+  /**
+   * A match started (backlog M5.1): every playable nation in it fought one more battle today. Each
+   * nation counts once per match, however many seats it has. Counts only: nothing names a player.
+   */
+  matchStarted(countryIds: Iterable<string | null>): void {
+    this.rollDay();
+    for (const id of new Set(countryIds)) {
+      if (id !== null && isTallied(id)) this.nationBattles.set(id, (this.nationBattles.get(id) ?? 0) + 1);
+    }
+  }
+
+  /**
+   * An agreed match_over (a strict majority of voting nations; see tallyReport): credit each winning
+   * nation once. The caller skips rooms with fewer than two voting nations, where one player decides
+   * alone, so the public tally cannot be farmed from solo rooms.
+   */
+  matchWon(countryIds: Iterable<string | null>): void {
+    this.rollDay();
+    for (const id of new Set(countryIds)) {
+      if (id !== null && isTallied(id)) this.nationWins.set(id, (this.nationWins.get(id) ?? 0) + 1);
+    }
+  }
+
   /** A room was created / changed / started / finished: push the battle list soon. */
   battlesChanged(): void {
     if (this.battlesTimer || this.subscribers.size === 0) return;
@@ -378,19 +418,31 @@ export class LiveFeed {
     let battlesInProgress = 0;
     let openLobbies = 0;
     let commandersInBattle = 0;
+    const active = new Map<string, number>();
     for (const r of this.rooms()) {
       if (r.phase === 'waiting') openLobbies++;
       else if (r.feed.finishedAt === null) {
         battlesInProgress++;
-        commandersInBattle += r.players.filter((p) => p.connected).length;
+        for (const p of r.players) {
+          if (!p.connected) continue;
+          commandersInBattle++;
+          if (p.countryId !== null && isTallied(p.countryId)) active.set(p.countryId, (active.get(p.countryId) ?? 0) + 1);
+        }
       }
     }
+    const nations: FeedNationTally[] = PLAYABLE_COUNTRY_IDS.map((countryId) => ({
+      countryId,
+      battlesToday: this.nationBattles.get(countryId) ?? 0,
+      winsToday: this.nationWins.get(countryId) ?? 0,
+      activeCommanders: active.get(countryId) ?? 0,
+    }));
     return {
       battlesInProgress,
       openLobbies,
       commandersInBattle,
       commandersOnline: Math.max(0, this.onlineCount() - this.subscribers.size),
       structuresRazedToday: this.razed,
+      nations,
     };
   }
 
@@ -414,6 +466,8 @@ export class LiveFeed {
     if (day !== this.razedDay) {
       this.razedDay = day;
       this.razed = 0;
+      this.nationBattles.clear();
+      this.nationWins.clear();
     }
   }
 
@@ -426,6 +480,12 @@ export class LiveFeed {
     const data = JSON.stringify(msg);
     for (const ws of this.subscribers) if (ws.readyState === SOCKET_OPEN) ws.send(data);
   }
+}
+
+/** Nations the public per-nation tally covers: the playable ones (src/config), never free text. */
+const TALLIED: ReadonlySet<string> = new Set(PLAYABLE_COUNTRY_IDS);
+function isTallied(countryId: string): boolean {
+  return TALLIED.has(countryId);
 }
 
 export function feedPlayer(p: { name: string; countryId: string | null }): FeedPlayer {

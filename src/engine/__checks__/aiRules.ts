@@ -500,6 +500,50 @@ function checkCollapseSells(): void {
   if (!rebuilt) fail('the collapsed AI sold but never rebuilt a harvester');
 }
 
+/**
+ * SIM_VERSION 27: an unpaid queued harvester must not stop a collapsed AI from selling (it froze
+ * at 995 credits forever), and two idle war factories must not both queue a harvester from one
+ * harvester's worth of credits.
+ */
+function checkCollapseUnpaidHarvester(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  for (const id of ['power_plant', 'power_plant', 'barracks', 'refinery', 'war_factory', 'war_factory', 'radar']) placeNear(sim, priv, b, id, yard);
+  sim.step([]);
+  const harvesterId = b.techTree.structures.refinery?.freeUnit ?? fail('setup: no harvester');
+  for (const e of sim.state.entities) if (e.ownerId === 'b' && e.typeId === harvesterId) e.hp = 0;
+  sim.step([]);
+  const cost = b.techTree.units[harvesterId].cost;
+  const factories = sim.state.entities.filter((e) => e.ownerId === 'b' && e.hp > 0 && e.typeId === 'war_factory');
+  if (factories.length < 2) fail('setup: two war factories');
+
+  // Double queue: credits for one harvester, two idle factories, one think.
+  b.credits = cost + Math.floor(cost / 2);
+  const ai = new AIController(sim, 'b', 'hard');
+  const first = drive(sim, ai, 60).filter((c) => c.type === 'BUILD_UNIT' && c.unitTypeId === harvesterId);
+  if (first.length !== 1) fail(`two idle factories with credits for one harvester queued ${first.length} harvesters`);
+
+  // Unpaid queued harvester: the AI must still sell to pay for it.
+  const { sim: sim2, priv: priv2 } = make('russia');
+  const b2 = sim2.getPlayer('b');
+  const yard2 = yardOf(sim2, 'b');
+  for (const id of ['power_plant', 'power_plant', 'barracks', 'refinery', 'war_factory', 'radar']) placeNear(sim2, priv2, b2, id, yard2);
+  sim2.step([]);
+  for (const e of sim2.state.entities) if (e.ownerId === 'b' && e.typeId === harvesterId) e.hp = 0;
+  sim2.step([]);
+  const wf = sim2.state.entities.find((e) => e.ownerId === 'b' && e.hp > 0 && e.typeId === 'war_factory') ?? fail('setup: war factory');
+  wf.productionQueue.push(harvesterId);
+  wf.productionSeats.push(0);
+  wf.productionActive = false;
+  b2.credits = cost - 100;
+  const cmds = drive(sim2, new AIController(sim2, 'b', 'hard'), 1200);
+  if (!cmds.some((c) => c.type === 'SELL')) fail('a collapsed AI with an unpaid harvester queued never sold anything');
+  const alive = sim2.state.entities.some((e) => e.ownerId === 'b' && e.hp > 0 && e.typeId === harvesterId);
+  const paid = sim2.state.entities.some((e) => e.ownerId === 'b' && e.hp > 0 && e.productionActive && e.productionQueue[0] === harvesterId);
+  if (!alive && !paid) fail('a collapsed AI with an unpaid harvester queued sold but never paid for a harvester');
+}
+
 /** Easy army cap and the human ally's surplus spending (playtest 4 batch 2). */
 function checkEasyCapsAndAllySurplus(): string {
   const run = (humans: ReadonlySet<string> | undefined): number => {
@@ -558,6 +602,7 @@ export function checkAIRules(): void {
   checkNoFogFire();
   checkArmedVictimAlerts();
   checkCollapseSells();
+  checkCollapseUnpaidHarvester();
   const easy = checkEasyCapsAndAllySurplus();
-  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester, unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

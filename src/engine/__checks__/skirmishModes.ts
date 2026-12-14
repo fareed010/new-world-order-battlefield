@@ -21,6 +21,7 @@ import {
   HUMAN_PLAYER_ID,
   SKIRMISH_PARTNER_IDS,
   effectiveSkirmishMode,
+  fitSkirmishRoster,
   planSkirmish,
   skirmishModeBlockedReason,
   skirmishPlayers,
@@ -142,6 +143,18 @@ function checkBlocsGreyed(): void {
     if (skirmishModeBlockedReason(mode, { ...five, mapId: 'random' })) fail(`${mode} greyed out on the 8-spawn map`);
   }
   for (const mode of ['ffa', 'open', 'balanced'] as SkirmishMode[]) if (skirmishModeBlockedReason(mode, five)) fail(`${mode} greyed out`);
+  // Polish loop 20: rows a smaller map hides (4 AIs + 2 partners set on the 8-spawn map, then a
+  // 4-spawn map) are trimmed, and the visible roster fits, so Blocs / Locked stay available.
+  const ai = (n: number) => Array.from({ length: n }, () => ({ countryId: 'random', difficulty: 'normal' as const }));
+  const fit = fitSkirmishRoster('deu', ai(4), ai(2));
+  if (fit.opponents.length !== 3 || fit.partners.length !== 0) fail(`fitSkirmishRoster on a 4-spawn map kept ${fit.opponents.length} AIs + ${fit.partners.length} partners`);
+  for (const mode of ['blocs', 'locked'] as SkirmishMode[]) {
+    if (skirmishModeBlockedReason(mode, { mapId: 'deu', ...fit })) fail(`${mode} greyed out by AI rows the smaller map hides`);
+    if (effectiveSkirmishMode({ mapId: 'deu', ...fit, mode }) !== mode) fail(`${mode} silently swapped for balanced by hidden AI rows`);
+  }
+  const fit2 = fitSkirmishRoster('deu', ai(1), ai(4));
+  if (fit2.opponents.length !== 1 || fit2.partners.length !== 2) fail('fitSkirmishRoster: partners fill the spawns left after the opponents');
+  if (fitSkirmishRoster('deu', ai(1), ai(2), true).partners.length !== 0) fail('fitSkirmishRoster kept partners in ffa');
 }
 
 // 5. Balanced levelling.

@@ -100,6 +100,14 @@
  * the MCV is light-armoured (armour 15, was heavy 30). Golden runs have no SEAT_LEFT and no MCV is
  * shot within GOLDEN_LAST_TICK, so every part stays byte-identical (checked, not re-recorded).
  *
+ * Polish loop 20 (SIM_VERSION 27) re-recorded every part on purpose, for an AI deadlock fix: an
+ * unpaid queued harvester no longer counts as "not collapsed" (an AI sat at 995 credits with no
+ * harvester forever), queued harvesters count toward the harvester target and two idle factories
+ * no longer queue harvesters from the same credits, and a collapsed AI skips REPAIR. Both the
+ * collapse test and the production change move runs on their own (checked): random-3p/123456789
+ * first diverges at tick 5000, random-3p/20261214 and deu-4p/987654321 at 5100; the other three
+ * runs are unchanged.
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -117,12 +125,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18 and playtest 4. */
-const GOLDEN_V1_FINGERPRINT = '26e3390c';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4 and polish loop 20. */
+const GOLDEN_V1_FINGERPRINT = '28a8de26';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18 and playtest 4. */
-const GOLDEN_V2_FINGERPRINT = '2a50580d';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4 and polish loop 20. */
+const GOLDEN_V2_FINGERPRINT = '57b08563';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

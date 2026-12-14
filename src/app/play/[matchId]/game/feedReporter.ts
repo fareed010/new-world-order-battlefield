@@ -103,7 +103,12 @@ export class FeedReporter {
 
     if (st.phase === 'finished' && !this.over) {
       this.over = true;
-      out.push({ kind: 'match_over', winnerId: st.winnerId });
+      // Every winning nation (an alliance victory names each member), sorted as the relay expects.
+      const winnerIds = st.players
+        .filter((p) => ((st.winnerMask >> p.index) & 1) === 1)
+        .map((p) => p.id)
+        .sort();
+      out.push({ kind: 'match_over', winnerId: st.winnerId, winnerIds });
     }
 
     this.structures = now;
