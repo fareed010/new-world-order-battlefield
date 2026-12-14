@@ -705,7 +705,14 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   }
   if (meta) {
     // Selection box spans the footprint horizontally and the sprite's visual height (roof to bottom vertex).
-    const top = pB.y - meta.ay * z;
+    let top = pB.y - meta.ay * z;
+    // Under construction only the bottom part of the sprite is drawn (see drawStructureSprite): anchor the
+    // box (and so the progress bar) at the build line, never above the footprint's top corner, so each bar
+    // sits right on its own foundation instead of floating over neighbours or off the map.
+    if (!e.complete && spr) {
+      const frac = Math.max(0.06, Math.min(1, progress));
+      top = Math.min(pT.y, top + meta.h * (1 - frac) * z);
+    }
     box = { x: pL.x - 2 * z, y: top - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - top + 4 * z };
   } else {
     const h = primitiveStructureHeight(inp, e, progress);
@@ -1426,7 +1433,8 @@ function drawOrderLines(inp: RenderInput): void {
       maxY = Math.max(maxY, q.y);
     }
     if (frameView && !screenBoxInView(frameView, minX, minY, maxX, maxY, 4)) continue;
-    ctx.strokeStyle = 'rgba(134,239,172,0.55)';
+    // Attack-move legs are amber (units fight on the way); plain moves stay green.
+    ctx.strokeStyle = e.attackMove ? 'rgba(251,146,60,0.8)' : 'rgba(134,239,172,0.55)';
     ctx.beginPath();
     ctx.moveTo(prev.x, prev.y);
     for (const q of pts) {

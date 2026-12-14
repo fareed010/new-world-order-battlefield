@@ -63,7 +63,9 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
     ? 'Esc to cancel'
     : offline
       ? 'Uplink offline · skirmish vs AI'
-      : open === null
+      : relay.status === 'connecting'
+        ? 'Linking to HQ…'
+        : open === null
         ? 'Quick match · about 1 min'
         : open === 0
           ? 'Start a new briefing'

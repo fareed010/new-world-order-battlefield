@@ -64,6 +64,7 @@ export default function LobbyClient() {
 
   // Errors whose place is not on screen (another phone tab, a closed sheet) or that are toast-only.
   const lobbyForCopy = snap.lobby ?? session.heldLobby;
+  const inviteCode = search.get('code');
   const toasted = useRef<unknown>(null);
   useEffect(() => {
     const err = snap.lastError;
@@ -73,6 +74,12 @@ export default function LobbyClient() {
       minNations: lobbyForCopy ? minNations(lobbyForCopy) : undefined,
     });
     if (placed.copy.placement === 'screen') return;
+    // /lobby?code=…: the invite landing shows its own card for a failed join; no second, different alert.
+    if (inviteCode && !snap.lobby && INVITE_JOIN_ERRORS.has(err.code)) {
+      toasted.current = err;
+      getRelay().clearError();
+      return;
+    }
     // Quick play: a lone commander readying up is expected to wait (QuickPlayWait says so).
     if (err.code === 'NOT_ENOUGH_NATIONS' && lobbyForCopy?.settings.quickPlay) {
       toasted.current = err;
@@ -86,7 +93,7 @@ export default function LobbyClient() {
     toasted.current = err;
     showToast({ title: placed.copy.title, body: placed.copy.body, tone: placed.copy.tone });
     if (placed.copy.placement === 'toast' || !placed.anchor) getRelay().clearError();
-  }, [snap.lastError, session.last, lobbyForCopy]);
+  }, [snap.lastError, session.last, lobbyForCopy, inviteCode, snap.lobby]);
 
   useEffect(() => {
     if (session.relink !== 'reconnecting') return;
@@ -229,6 +236,9 @@ export default function LobbyClient() {
   }
   return <LeaveForPlay />;
 }
+
+/** Join failures the invite landing (/lobby?code=…) explains on its own card. */
+const INVITE_JOIN_ERRORS: ReadonlySet<string> = new Set(['ROOM_NOT_FOUND', 'WRONG_PHASE', 'ROOM_FULL', 'KICKED']);
 
 function LeaveForPlay() {
   const router = useRouter();

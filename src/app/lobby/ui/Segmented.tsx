@@ -82,7 +82,8 @@ export default function Segmented<T extends string>({
             onClick={() => !off && onChange(o.value)}
             className={
               layout === 'row'
-                ? `min-h-[44px] flex-1 whitespace-nowrap rounded-sm px-3 text-[13px] font-semibold transition-colors ${size === 'sm' ? 'min-w-[64px]' : ''} ${
+                ? // Grow to share the row, but never shrink below the label (wrapped rows stay readable).
+                  `min-h-[44px] flex-[1_0_auto] whitespace-nowrap rounded-sm px-3 text-[13px] font-semibold transition-colors ${size === 'sm' ? 'min-w-[64px]' : ''} ${
                     checked
                       ? 'bg-[rgba(45,212,191,0.12)] text-[var(--accent)] shadow-[inset_0_0_0_1px_var(--accent)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-strong)]'

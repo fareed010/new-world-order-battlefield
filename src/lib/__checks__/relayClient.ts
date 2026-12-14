@@ -294,7 +294,12 @@ async function main() {
     const pings = b.getSnapshot().pings;
     assert(pings.length === 1 && pings[0].x === 5 && pings[0].y === 6 && pings[0].name === 'A', `b got the ping (got ${JSON.stringify(pings)})`);
     const line = b.getSnapshot().chat.at(-1);
-    assert(line && line.fromId === null && line.id < 0 && line.text.includes('(5, 6)'), 'a system chat line for the ping');
+    // Players read no tile coordinates: the line names the sender; the marker shows where.
+    assert(line && line.fromId === null && line.id < 0 && line.text === 'A marked the map', `a system chat line for the ping (got ${line?.text})`);
+    // An allied ping goes out once per ally channel: identical copies arriving together count once.
+    a.sendMapPing(5, 6, 'all');
+    await settle();
+    assert(b.getSnapshot().pings.length === 1, 'a repeated identical ping is dropped');
     a.sendMapPing(7, 8); // default channel 'nation': a's own seat only (b is another nation)
     await settle();
     assert(b.getSnapshot().pings.length === 1, 'a nation ping does not reach another nation');

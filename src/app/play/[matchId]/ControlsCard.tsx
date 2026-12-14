@@ -81,7 +81,7 @@ export default function ControlsCard({ touch, comms = false, onClose }: { touch:
         <button
           type="button"
           onClick={onClose}
-          className="-mr-1 min-h-[28px] px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
+          className="-mr-1 min-h-[28px] px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
         >
           Close<span className="sr-only"> controls</span>
         </button>

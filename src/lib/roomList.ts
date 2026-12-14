@@ -69,9 +69,12 @@ function onVisible() {
 
 function start() {
   const relay = getRelay();
+  // A list kept from an earlier subscription may be long out of date: start from "loading".
+  if (snap.at !== null && Date.now() - snap.at > POLL_MS * 2) snap = EMPTY;
   offMsg = relay.onMessage(onMessage);
   offRelay = relay.subscribe(() => {
-    if (relay.getSnapshot().status === 'closed' && snap.status !== 'offline') set({ status: 'offline' });
+    // A dropped link (e.g. the relay restarted) invalidates the list: never show its stale count later.
+    if (relay.getSnapshot().status === 'closed' && snap.status !== 'offline') set({ status: 'offline', matches: [], at: null });
   });
   document.addEventListener('visibilitychange', onVisible);
   schedule(0);

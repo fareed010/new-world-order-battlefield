@@ -92,7 +92,7 @@ export default function AudioSettingsButton({
           getAudio().unlock();
           setOpen((o) => !o);
         }}
-        className={`inline-flex items-center justify-center transition-colors ${trigger}`}
+        className={`inline-flex items-center justify-center transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger}`}
       >
         <SpeakerIcon muted={allMuted} className={variant === 'hud' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
         {variant === 'hud' ? <span>{allMuted ? 'Sound off' : 'Sound'}</span> : <span className="hidden md:inline">Audio</span>}

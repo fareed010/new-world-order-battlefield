@@ -51,10 +51,15 @@ export default function FieldOrders({
   touch: boolean;
 }) {
   const [hidden, setHidden] = useState(false);
+  // A finished step stays finished (losing the Power Plant later must not un-tick the opening).
+  const [ticked] = useState(() => new Set<string>());
   const owned = (id: string) => structures.find((s) => s.id === id)?.owned ?? 0;
   const building = (id: string) => (structures.find((s) => s.id === id)?.constructingCount ?? 0) > 0;
   const state: OrdersState = { owned, armyCount, radar };
-  const done = STEPS.map((s) => s.done(state));
+  const done = STEPS.map((s) => {
+    if (s.done(state)) ticked.add(s.key);
+    return ticked.has(s.key);
+  });
   const next = done.indexOf(false);
   if (hidden || structures.length === 0) return null;
   const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
@@ -62,8 +67,12 @@ export default function FieldOrders({
   const attack = enemyDirection
     ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.`
     : `Find the enemy: ${select}, ${send}.`;
+  // No Construction Yard (sold or lost): nothing can be built until the MCV deploys.
+  const noYard = structures.every((s) => s.reason === 'Requires Construction Yard');
+  const deploy = touch ? 'No Construction Yard: tap your MCV, then DEPLOY in Build & Command.' : 'No Construction Yard: select your MCV and press F to deploy it.';
   const hint = (i: number) => {
     const s = STEPS[i];
+    if (s.structure && noYard) return deploy;
     if (s.structure && building(s.structure)) return 'Under construction…';
     if (s.structure) return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} near your base.`;
     if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
@@ -73,7 +82,7 @@ export default function FieldOrders({
     <button
       type="button"
       onClick={() => setHidden(true)}
-      className="-mr-1 min-h-[28px] shrink-0 px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
+      className="-mr-1 min-h-[28px] shrink-0 px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
     >
       Hide<span className="sr-only"> field orders</span>
     </button>
@@ -86,7 +95,7 @@ export default function FieldOrders({
         className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden"
       >
         <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
-        <span className="min-w-0 flex-1 truncate">{next === -1 ? attack : STEPS[next].text}</span>
+        <span className="min-w-0 flex-1 truncate">{noYard ? 'Deploy your MCV to build again' : next === -1 ? attack : STEPS[next].text}</span>
         {hideButton}
       </section>
       <section

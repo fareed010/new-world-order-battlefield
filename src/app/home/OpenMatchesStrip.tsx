@@ -24,7 +24,10 @@ export default function OpenMatchesStrip() {
         </Link>
       </div>
       {list.status === 'offline' ? (
-        <p className="rounded-sm border border-dashed border-[var(--line)] px-3 py-3 text-sm text-[var(--text-muted)]">Uplink offline. PLAY starts a skirmish vs AI.</p>
+        <p className="rounded-sm border border-dashed border-[var(--line)] px-3 py-3 text-sm text-[var(--text-muted)]">
+          {/* Same wording as the PLAY button: only a known-down relay turns PLAY into a skirmish. */}
+          {relay.status === 'closed' ? 'Uplink offline. PLAY starts a skirmish vs AI.' : 'HQ is not answering yet. Still trying…'}
+        </p>
       ) : open.length === 0 ? (
         <p className="rounded-sm border border-dashed border-[var(--line)] px-3 py-3 text-sm text-[var(--text-muted)]">
           {list.status === 'loading' ? 'Scanning for briefings…' : 'No open briefings yet. PLAY starts one.'}

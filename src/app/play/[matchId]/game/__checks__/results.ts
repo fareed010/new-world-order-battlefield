@@ -11,8 +11,8 @@
  * - MatchStats: one row per nation with its commanders, grouped by final alliance, winners first.
  * - Legacy free-for-all: Victory / Defeat / Draw copy and the flat scoreboard are unchanged.
  */
-import { Simulation } from '@/engine';
-import type { MatchConfig } from '@/shared/types';
+import { ABANDON_GRACE, Simulation } from '@/engine';
+import { RELAY_SEAT_ID, type GameCommand, type MatchConfig } from '@/shared/types';
 import { allianceFightsOn, defeatCopy, finishedCopy, groupMatchStats, matchStatsRows, shownCommanders, winnerNames } from '../results';
 
 let failures = 0;
@@ -158,6 +158,17 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(sim.state.phase === 'finished' && sim.state.winnerMask === 0, 'draw: everyone destroyed');
   const d = finishedCopy(sim, A, null);
   check(d.title === 'Draw' && d.tone === 'neutral' && d.body === 'No commander survived.', 'draw: copy unchanged');
+}
+
+// --- Abandonment: the opponent's every commander left (playtest: 'eliminated' was wrong) ---------------
+{
+  const sim = new Simulation({ ...config(false), matchId: 'RESULTS-ABANDON', players: config(false).players.slice(0, 2) });
+  sim.step([]);
+  sim.step([{ type: 'SEAT_LEFT', playerId: RELAY_SEAT_ID, seat: B } as GameCommand]);
+  for (let i = 0; i < ABANDON_GRACE + 5 && sim.state.phase === 'running'; i++) sim.step([]);
+  check(sim.state.phase === 'finished' && sim.state.winnerMask === 0b01, 'abandon: A wins once B forfeits');
+  const a = finishedCopy(sim, A, 'Alpha');
+  check(a.title === 'Victory' && a.body === 'Your opponents abandoned the battle.', 'abandon: victory copy says the opponent left');
 }
 
 console.log(`results: ${passed} passed, ${failures} failed`);

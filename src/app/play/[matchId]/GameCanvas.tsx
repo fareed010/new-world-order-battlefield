@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import type { MatchConfig, PlayerId } from '@/shared/types';
+import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
 import { isSkirmishMatchId, type SkirmishSetup } from '@/lib/skirmish';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
@@ -50,7 +50,7 @@ export interface GameCanvasProps {
 const CONTROLS_AUTO_OPEN_S = 5;
 
 /** Backing plate for the left HUD column's status lines (same look as the alert chips). */
-const HUD_CHIP = 'w-fit rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
+const HUD_CHIP = 'w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
 
 /** Match clock as m:ss (e.g. 12:34). */
 function formatClock(seconds: number): string {
@@ -258,9 +258,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     getRelay()
       .regroup()
       .then((r) => {
-        // 'moved': PlayClient follows the socket to the new briefing. 'offer': a squadmate regrouped
-        // first; this click means "go there", so join it directly.
-        if (r.kind === 'offer') {
+        // 'moved': PlayClient follows the socket to the new briefing; take the same nation there (a
+        // fresh room seats nobody). 'offer': a squadmate regrouped first; this click means "go there",
+        // so join it directly.
+        if (r.kind === 'moved') {
+          const mine = config.players.find((p) => p.id === nationOfSeat(config, seatId));
+          if (mine) getRelay().send({ type: 'SELECT_COUNTRY', countryId: mine.countryId });
+        } else if (r.kind === 'offer') {
           void joinAndSeat({ code: r.code }, (url) => router.replace(url)).then((err) => {
             if (err) setRegrouping(false);
           });
@@ -352,6 +356,31 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {touch ? 'Attack-move — tap a destination' : 'Attack-move — left-click a destination, right-click / Esc to cancel'}
               </span>
             )}
+            {hud.powerTargeting && (
+              <span className={`${HUD_CHIP} text-pink-200`}>
+                {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} —{' '}
+                {touch ? 'tap a target' : 'left-click a target, right-click / Esc to cancel'}
+              </span>
+            )}
+            {/* Touch has no right-click or Esc: a real button cancels placement, attack-move, power aim and tool modes. */}
+            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
+              <button
+                type="button"
+                onClick={() => ctrl.cancelArmedAction()}
+                className="pointer-events-auto flex min-h-10 min-w-24 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-rose-200 active:bg-rose-950"
+              >
+                ✕ Cancel
+              </button>
+            )}
+            {/* Opponents whose every commander left: they forfeit when the abandonment grace runs out. */}
+            {!finished &&
+              hud.players
+                .filter((p) => p.abandonedInS !== null && p.relation !== 'self')
+                .map((p) => (
+                  <span key={`abandon-${p.id}`} role="status" className={`${HUD_CHIP} border-amber-400/60 text-amber-200`}>
+                    {p.countryName} abandoned · {p.relation === 'ally' ? 'leaves the field' : 'forfeits'} in {p.abandonedInS}s
+                  </span>
+                ))}
             {/* Role gating: why the last action was refused (another seat of this nation holds the role). */}
             {hud.roleHint && (
               <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
@@ -470,11 +499,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             />
           </div>
         )}
-        {hud.powerTargeting && (
-          <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded border border-pink-400/50 bg-black/80 px-3 py-1.5 font-mono text-[11px] uppercase tracking-widest text-pink-200">
-            {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} — left-click a target, right-click / Esc to cancel
-          </div>
-        )}
 
         {reconnecting && (
           <div
@@ -589,6 +613,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         }}
         onBuildUnit={(id, producerId) => ctrl.queueUnit(id, producerId)}
         onCancelUnit={(id, producerId) => ctrl.cancelUnit(id, producerId)}
+        onUnavailable={(why) => ctrl.explainUnavailable(why)}
         onDeploy={() => ctrl.deploySelected()}
         onUnload={() => ctrl.unloadSelected()}
         onHome={() => {

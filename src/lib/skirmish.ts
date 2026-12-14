@@ -56,7 +56,11 @@ export function createSkirmish(setup: SkirmishSetup): SkirmishSession {
   const bots: SkirmishBot[] = [];
   opponents.forEach((o, i) => {
     const id = `ai-${i + 1}`;
-    const countryId = o.countryId === 'random' ? COUNTRY_IDS[randomU32() % COUNTRY_IDS.length] : o.countryId;
+    // 'random' never mirrors a nation already in the match (the player's own included) while others are free.
+    const taken = new Set(players.map((p) => p.countryId));
+    const free = COUNTRY_IDS.filter((c) => !taken.has(c));
+    const pool = free.length ? free : COUNTRY_IDS;
+    const countryId = o.countryId === 'random' ? pool[randomU32() % pool.length] : o.countryId;
     players.push({ id, name: `AI ${i + 1} (${o.difficulty})`, slot: i + 1, countryId });
     bots.push({ playerId: id, difficulty: o.difficulty });
   });

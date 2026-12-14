@@ -62,6 +62,8 @@ export interface SidebarProps {
   onBuildUnit: (unitTypeId: string, producerId: EntityId | null) => void;
   /** Dequeue one queued unit of this type (right-click, or the corner cancel button). */
   onCancelUnit: (unitTypeId: string, producerId: EntityId | null) => void;
+  /** A locked build tile was clicked / tapped: say why (tooltips never show on touch). */
+  onUnavailable?: (reason: string) => void;
   onDeploy: () => void;
   onUnload: () => void;
   onHome: () => void;
@@ -100,6 +102,7 @@ export default function Sidebar({
   onBuildStructure,
   onBuildUnit,
   onCancelUnit,
+  onUnavailable,
   onDeploy,
   onUnload,
   onHome,
@@ -130,6 +133,7 @@ export default function Sidebar({
     onMinimapPoint(ev.clientX - r.left, ev.clientY - r.top, r.width);
   };
 
+  const compactRadar = drawer !== null && hud.radar !== 'online';
   return (
     <aside
       id="command-sidebar"
@@ -201,7 +205,7 @@ export default function Sidebar({
           type="button"
           onClick={onHome}
           title="Centre on base (H)"
-          className="min-h-[32px] rounded border border-slate-600 px-2.5 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0"
+          className="min-h-[32px] rounded border border-slate-600 px-2.5 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
         >
           Base
         </button>
@@ -211,7 +215,7 @@ export default function Sidebar({
             onClick={onControls}
             title="Controls (? / F1)"
             aria-label="Controls"
-            className="min-h-[32px] rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0"
+            className="min-h-[32px] rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
           >
             ?
           </button>
@@ -259,10 +263,15 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Minimap */}
+      {/* Minimap (phone drawer without radar: a one-line strip, so the build list gets the room) */}
       <div className="border-b border-slate-700/80 p-2">
-        <div className="relative rounded-sm bg-black p-1 ring-1 ring-slate-700">
-          {hud.radar !== 'online' && (
+        <div className={`relative rounded-sm bg-black ring-1 ring-slate-700 ${compactRadar ? 'px-2 py-1.5' : 'p-1'}`}>
+          {compactRadar ? (
+            <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
+              <span className={hud.radar === 'low_power' ? 'animate-pulse text-rose-400' : 'text-slate-500'}>Radar offline</span>
+              <span className="truncate text-slate-500">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
+            </div>
+          ) : hud.radar !== 'online' && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center font-mono uppercase">
               <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'animate-pulse text-rose-400' : 'text-slate-500'}`}>
                 Radar offline
@@ -274,7 +283,7 @@ export default function Sidebar({
           )}
           <canvas
             ref={minimapRef}
-            className={`block w-full ${hud.radar === 'online' ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+            className={`${compactRadar ? 'hidden' : 'block'} w-full ${hud.radar === 'online' ? 'cursor-pointer' : 'cursor-not-allowed'}`}
             style={{ aspectRatio: '2 / 1' }}
             aria-label="Minimap"
             onPointerDown={(ev) => {
@@ -303,7 +312,7 @@ export default function Sidebar({
               onClick={onDiplomacy}
               aria-pressed={diplomacyOpen}
               title="Diplomacy: alliances, proposals, leave"
-              className={`relative ml-auto mr-1 rounded-sm px-1 py-px ring-1 transition-colors ${
+              className={`relative ml-auto mr-1 rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:px-2.5 pointer-coarse:py-2 ${
                 diplomacyOpen ? 'bg-sky-500/15 text-sky-200 ring-sky-400/60' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
               }`}
             >
@@ -321,7 +330,7 @@ export default function Sidebar({
               onClick={onRelationColors}
               aria-pressed={hud.relationColors}
               title="Colour units by relation: own, ally, enemy (C)"
-              className={`rounded-sm px-1 py-px ring-1 transition-colors ${
+              className={`rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:px-2.5 pointer-coarse:py-2 ${
                 hud.relationColors ? 'bg-sky-500/15 text-sky-200 ring-sky-400/60' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
               }`}
             >
@@ -351,7 +360,11 @@ export default function Sidebar({
                   />
                 )}
                 <span className="truncate">{p.name}</span>
-                {p.leavingInS !== null ? (
+                {p.abandonedInS !== null ? (
+                  <span className="shrink-0 tabular-nums text-amber-300" title={`Every commander of ${p.countryName} left: it forfeits in ${p.abandonedInS}s`}>
+                    left · {p.abandonedInS}s
+                  </span>
+                ) : p.leavingInS !== null ? (
                   <span className="shrink-0 tabular-nums text-rose-400">{p.leavingInS}s</span>
                 ) : (
                   <span className="truncate text-slate-500">{p.countryName}</span>
@@ -362,8 +375,8 @@ export default function Sidebar({
         </ul>
       </div>
 
-      {/* Superweapon */}
-      {hud.superweapon.name && (
+      {/* Superweapon (phone drawer: only once its site is built) */}
+      {hud.superweapon.name && (!drawer || hud.superweapon.built) && (
         <div className="border-b border-slate-700/80 px-3 py-2">
           <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
             <span className="text-slate-400">{hud.superweapon.name}</span>
@@ -393,6 +406,7 @@ export default function Sidebar({
                 color={hud.playerColor}
                 active={hud.placing === s.id}
                 onClick={() => onBuildStructure(s.id)}
+                onUnavailable={(why) => onUnavailable?.(why)}
               />
             ))}
           </div>
@@ -411,6 +425,7 @@ export default function Sidebar({
                   u={u}
                   color={hud.playerColor}
                   onClick={() => onBuildUnit(u.id, u.producerId)}
+                  onUnavailable={(why) => onUnavailable?.(why)}
                   onCancel={() => onCancelUnit(u.id, u.producerId)}
                 />
               ))}
@@ -508,7 +523,7 @@ function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => 
       onClick={() => (confirm && !armed ? setArmed(true) : onLeave())}
       aria-label={isArmed ? `Confirm: ${description}` : description}
       title={isArmed ? 'Click again to leave' : description}
-      className={`min-h-[32px] rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 ${
+      className={`min-h-[32px] rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
         isArmed
           ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
           : 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'
@@ -551,7 +566,7 @@ function ToolButton(props: {
         disabled
         title={`${props.label}: ${props.heldBy}`}
         aria-label={`${props.label} (${props.heldBy})`}
-        className="flex cursor-not-allowed items-center justify-center gap-1.5 rounded border border-slate-800 bg-slate-900/60 py-1 font-mono text-[11px] uppercase tracking-widest text-slate-500 opacity-60"
+        className="flex cursor-not-allowed items-center justify-center gap-1.5 rounded border border-slate-800 bg-slate-900/60 py-1 pointer-coarse:min-h-10 font-mono text-[11px] uppercase tracking-widest text-slate-500 opacity-60"
       >
         <LockGlyph className="h-3.5 w-3.5 text-amber-300/80" />
         {props.label}
@@ -568,7 +583,7 @@ function ToolButton(props: {
       onClick={props.onClick}
       title={props.title}
       aria-pressed={props.active}
-      className={`flex items-center justify-center gap-1.5 rounded border py-1 font-mono text-[11px] uppercase tracking-widest transition-colors ${
+      className={`flex items-center justify-center gap-1.5 rounded border py-1 pointer-coarse:min-h-10 font-mono text-[11px] uppercase tracking-widest transition-colors ${
         props.active ? on : 'border-slate-600 bg-slate-800/60 text-slate-300 hover:bg-slate-700/70'
       }`}
     >
@@ -590,16 +605,23 @@ function ProgressFill({ frac, tone }: { frac: number; tone: 'amber' | 'sky' }) {
 /** Build-tile thumbnail behind the label text. */
 const THUMB_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-11 w-16 object-contain object-right-top drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]';
 
+/** Why a build tile is locked, short enough for the tile ("Requires Power Plant"); null when usable. */
+function lockText(heldBy: string | null | undefined, reason: string | null | undefined): string | null {
+  return heldBy ?? reason ?? null;
+}
+
 function StructureButton({
   s,
   active,
   color,
   onClick,
+  onUnavailable,
 }: {
   s: HudStructureButton;
   active: boolean;
   color: string;
   onClick: () => void;
+  onUnavailable: (reason: string) => void;
 }) {
   const title = [
     `${s.name} — $${s.cost}`,
@@ -608,18 +630,21 @@ function StructureButton({
     s.heldBy ?? (s.reason ? `Unavailable: ${s.reason}` : active ? 'Click again to cancel placement' : 'Click, then place on the map'),
   ].join('\n');
   const usable = s.available && s.permitted;
+  const locked = !usable && !active;
+  const why = lockText(s.heldBy, s.reason);
   return (
     <button
       type="button"
-      onClick={onClick}
-      disabled={!usable && !active}
+      // Not `disabled`: a locked tile still answers a click / tap with the reason (no hover on touch).
+      onClick={locked ? () => onUnavailable(why ?? 'Unavailable') : onClick}
+      aria-disabled={locked || undefined}
       title={title}
       className={`group relative flex h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
         active
           ? 'border-amber-300 bg-amber-500/20'
           : usable
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
-            : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-50'
+            : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-60 grayscale'
       }`}
     >
       {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
@@ -634,13 +659,31 @@ function StructureButton({
       </div>
       <div className="relative">
         <div className="truncate text-[11px] leading-tight text-slate-200">{s.name}</div>
-        {s.heldBy ? <HeldBy text={s.heldBy} /> : <div className="font-mono text-[10px] text-amber-300/90">${s.cost}</div>}
+        {s.heldBy ? (
+          <HeldBy text={s.heldBy} />
+        ) : locked && s.reason && s.reason !== 'Insufficient funds' ? (
+          <div className="truncate font-mono text-[10px] text-rose-300/90">{s.reason}</div>
+        ) : (
+          <div className={`font-mono text-[10px] ${locked ? 'text-rose-300/90' : 'text-amber-300/90'}`}>${s.cost}</div>
+        )}
       </div>
     </button>
   );
 }
 
-function UnitButton({ u, color, onClick, onCancel }: { u: HudUnitButton; color: string; onClick: () => void; onCancel: () => void }) {
+function UnitButton({
+  u,
+  color,
+  onClick,
+  onCancel,
+  onUnavailable,
+}: {
+  u: HudUnitButton;
+  color: string;
+  onClick: () => void;
+  onCancel: () => void;
+  onUnavailable: (reason: string) => void;
+}) {
   const title = [
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
@@ -657,19 +700,19 @@ function UnitButton({ u, color, onClick, onCancel }: { u: HudUnitButton; color: 
     <div className="relative">
       <button
         type="button"
-        onClick={onClick}
+        onClick={canQueue ? onClick : () => onUnavailable(lockText(u.heldBy, u.reason) ?? 'Unavailable')}
         onContextMenu={(e) => {
           // Right-click dequeues one (as in C&C).
           e.preventDefault();
           if (u.cancellable > 0) onCancel();
         }}
         data-sfx="none"
-        disabled={!canQueue}
+        aria-disabled={!canQueue || undefined}
         title={title}
         className={`relative flex h-16 w-full flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
           canQueue
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
-            : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-50'
+            : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-60 grayscale'
         } ${u.exclusive ? 'ring-1 ring-inset ring-amber-400/40' : ''}`}
       >
         {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
@@ -689,7 +732,13 @@ function UnitButton({ u, color, onClick, onCancel }: { u: HudUnitButton; color: 
         </div>
         <div className="relative">
           <div className="truncate text-[11px] leading-tight text-slate-200">{u.name}</div>
-          {u.heldBy ? <HeldBy text={u.heldBy} /> : <div className="font-mono text-[10px] text-amber-300/90">${u.cost}</div>}
+          {u.heldBy ? (
+            <HeldBy text={u.heldBy} />
+          ) : !canQueue && u.reason && u.reason !== 'Insufficient funds' ? (
+            <div className="truncate font-mono text-[10px] text-rose-300/90">{u.reason}</div>
+          ) : (
+            <div className="font-mono text-[10px] text-amber-300/90">${u.cost}</div>
+          )}
         </div>
       </button>
       {u.cancellable > 0 && (
@@ -699,7 +748,7 @@ function UnitButton({ u, color, onClick, onCancel }: { u: HudUnitButton; color: 
           data-sfx="none"
           aria-label={`Cancel one ${u.name}`}
           title={`Cancel one ${u.name}`}
-          className="absolute bottom-0.5 right-0.5 flex h-6 w-6 items-center justify-center rounded-none border border-slate-500 bg-black/80 font-mono text-sm leading-none text-slate-200 hover:border-rose-400 hover:text-rose-200"
+          className="absolute bottom-0.5 right-0.5 flex h-6 w-6 pointer-coarse:h-9 pointer-coarse:w-9 items-center justify-center rounded-none border border-slate-500 bg-black/80 font-mono text-sm leading-none text-slate-200 hover:border-rose-400 hover:text-rose-200"
         >
           {'−'}
         </button>

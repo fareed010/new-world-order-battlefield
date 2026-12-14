@@ -4,7 +4,8 @@
  *
  *   quickPlay():  ensureConnected(4 s) -> QUICK_PLAY (atomic on the relay) -> LOBBY_STATE -> seat (D6)
  *                 -> SET_READY (prefs.autoReadyQuickPlay) -> navigate('/lobby').
- *                 Relay down -> an offline skirmish with the profile defaults (D9) + a toast.
+ *                 Relay known down -> an offline skirmish with the profile defaults (D9) + a toast;
+ *                 relay not answering -> a toast that offers the skirmish (never a silent switch).
  *   joinAndSeat({listingId} | {code}): the same seat logic, without auto-ready (custom rooms).
  */
 import { COUNTRY_IDS, isPlayableCountryId } from '@/config/countries';
@@ -130,8 +131,10 @@ function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
     showToast({ title: 'Update available', body: 'Reload to get the latest version.', tone: 'warning', actions: [{ label: 'Reload', onClick: () => location.reload() }] });
   } else if (code === 'LISTING_GONE' || code === 'ROOM_FULL') {
     showToast({ title: 'That briefing just filled or closed', tone: 'info', key: 'gone' });
-  } else if (code === 'ROOM_NOT_FOUND' || code === 'WRONG_PHASE') {
-    showToast({ title: 'That briefing has closed or already deployed', tone: 'info', key: 'gone' });
+  } else if (code === 'ROOM_NOT_FOUND') {
+    showToast({ title: 'No briefing with that code', body: 'Check the 5-character code. The briefing may also have closed.', tone: 'info', key: 'gone' });
+  } else if (code === 'WRONG_PHASE') {
+    showToast({ title: 'That briefing already deployed', body: 'Its match has started. PLAY finds another one.', tone: 'info', key: 'gone' });
   } else if (code === 'KICKED') {
     showToast({ title: 'Removed from that briefing', body: 'The host removed you. You cannot rejoin it.', tone: 'warning' });
   } else if (code === 'TIMEOUT') {
@@ -174,14 +177,27 @@ export async function quickPlay(navigate: (url: string) => void): Promise<void> 
   const relay = getRelay();
   const profile = loadProfile();
   const connected = relay.getSnapshot().status === 'open' && !!relay.getSnapshot().playerId;
+  // The button already read "PLAY vs AI (offline)": the player chose the offline skirmish (D9).
+  const knownOffline = relay.getSnapshot().status === 'closed';
   if (!connected) {
     set({ state: 'connecting' });
     const ok = await relay.ensureConnected(4000);
     if (my !== run) return;
     if (!ok) {
-      set({ state: 'offline' });
-      showToast({ title: 'Uplink lost: playing offline', body: 'Deploying a skirmish against the AI.', tone: 'info' });
-      navigate(offlineSkirmishUrl(profile));
+      if (knownOffline) {
+        set({ state: 'offline' });
+        showToast({ title: 'Playing offline', body: 'HQ is unreachable: deploying a skirmish against the AI.', tone: 'info' });
+        navigate(offlineSkirmishUrl(profile));
+      } else {
+        // The button promised a quick match: never swap it for a skirmish without asking.
+        showToast({
+          title: 'HQ did not answer',
+          body: 'Online play is unreachable right now. Try again, or play a skirmish against the AI.',
+          tone: 'warning',
+          key: 'offline-play',
+          actions: [{ label: 'Play vs AI', onClick: () => navigate(offlineSkirmishUrl(loadProfile())) }],
+        });
+      }
       set({ state: 'idle' });
       return;
     }
@@ -241,6 +257,8 @@ export async function joinAndSeat(
   const r = await outcome;
   if ('error' in r) {
     if (opts.toastErrors !== false) joinErrorToast(r.error);
+    // The caller shows its own copy: do not leave the error for the lobby's generic alert as well.
+    else if (relay.getSnapshot().lastError) relay.clearError();
     return r.error;
   }
   await seat(r.lobby, false);

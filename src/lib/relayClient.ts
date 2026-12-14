@@ -64,6 +64,8 @@ export interface MapPingEntry extends MapPingMessage {
 /** Map pings kept for drawing, and for how long. */
 export const MAX_PINGS = 8;
 export const PING_TTL_MS = 6000;
+/** Identical pings (same sender and tile) this close together are one ping sent on several channels. */
+const PING_DEDUPE_MS = 1500;
 
 export const RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL ?? 'ws://localhost:8080';
 
@@ -107,6 +109,9 @@ const MAX_PENDING_REPORTS = 4 * MAX_REPORTED_EVENTS;
 const REGROUP_TIMEOUT_MS = 5000;
 /** While a REJOIN is in flight only these errors mean the seat is lost (others are ordinary errors). */
 const REJOIN_FATAL: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['REJOIN_FAILED', 'PROTOCOL_MISMATCH', 'VERSION_MISMATCH', 'BAD_MESSAGE']);
+
+/** Messages that only mean something inside a running match. */
+const IN_MATCH_ONLY: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type']>(['SUBMIT_COMMANDS', 'TICK_ACK', 'MAP_PING']);
 
 /** How the relay answered REGROUP: this socket moved to a new briefing, or a squadmate's briefing is offered. */
 export type RegroupResult = { kind: 'moved' } | { kind: 'offer'; code: string; name: string };
@@ -296,6 +301,10 @@ export class RelayClient {
       return;
     }
     if (this.resumeLeft > 0 && !this.rejoinPending && msg.type !== 'PING' && msg.type !== 'REJOIN') return;
+    // Lockstep traffic of a match this socket already left (Regroup / Play again moved it to a waiting
+    // briefing while the old play page still steps a few frames): the relay would answer WRONG_PHASE
+    // in the new room ("Briefing closed" toast).
+    if (!this.snapshot.match && IN_MATCH_ONLY.has(msg.type)) return;
     if (open) this.ws!.send(JSON.stringify(msg));
   }
 
@@ -554,13 +563,15 @@ export class RelayClient {
         // Render-only (M2.8): a marker for a few seconds, plus a system line in the chat.
         if (!this.snapshot.match) break;
         const at = performance.now();
+        // An allied ping arrives once per ally channel: keep the first copy only.
+        if (this.snapshot.pings.some((p) => p.name === msg.name && p.x === msg.x && p.y === msg.y && at - p.receivedAt < PING_DEDUPE_MS)) break;
         const pings = [...this.snapshot.pings.filter((p) => at - p.receivedAt < PING_TTL_MS), { ...msg, receivedAt: at }].slice(-MAX_PINGS);
         const line: ChatMessage = {
           type: 'CHAT_MESSAGE',
           id: -++this.localLineId,
           fromId: null,
           name: msg.name,
-          text: `${msg.name} marked the map (${msg.x}, ${msg.y})`,
+          text: `${msg.name} marked the map${typeof msg.channel === 'object' ? ' for the alliance' : ''}`,
           serverTime: msg.serverTime,
           channel: msg.channel,
         };

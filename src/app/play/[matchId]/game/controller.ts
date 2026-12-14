@@ -24,6 +24,7 @@ import {
   Terrain,
   SkirmishHost,
   type SkirmishBot,
+  ABANDON_GRACE,
   LockstepLoop,
   MAX_UNITS_PER_COMMAND,
   MCV_UNIT_ID,
@@ -237,6 +238,8 @@ export interface HudSnapshot {
     countryName: string;
     relation: Relation;
     leavingInS: number | null;
+    /** Every seat of this nation left: seconds until it forfeits (abandonment), else null. */
+    abandonedInS: number | null;
   }[];
   /** Own / ally / enemy colours instead of faction colours (C, or the legend toggle). */
   relationColors: boolean;
@@ -302,7 +305,10 @@ export interface HudSnapshot {
   roleHint: string | null;
   /** The Controls reference card is open ('?' / F1, or the sidebar '?' button). */
   controlsOpen: boolean;
-  /** Own living combat units (armed, not harvesters / MCV): Field orders' "train units" step. */
+  /**
+   * Combat units (armed, not harvesters / MCV) the local nation has trained this match, starting units
+   * excluded and losses not subtracted: Field orders' "train units" step (never un-ticks).
+   */
   armyCount: number;
   /**
    * Screen compass direction (e.g. 'north-east') from the local start to the nearest enemy start
@@ -369,6 +375,8 @@ const SPEND_LOG_MAX = 8;
 
 /** How long a role-gating refusal stays in the HUD. */
 const ROLE_HINT_MS = 3_000;
+/** Second click on the last Construction Yard in sell mode must come within this window. */
+const SELL_YARD_CONFIRM_MS = 3_000;
 
 /** Max gap between two presses of the same group key to count as a double-tap. */
 const GROUP_DOUBLE_TAP_MS = 350;
@@ -442,7 +450,12 @@ export class GameController {
   /** Notable moments for the homepage live feed (online matches only). */
   private readonly feedReporter = new FeedReporter();
 
-  private mouse = { x: 0, y: 0, inside: false, shift: false };
+  /**
+   * `moved`: a real mousemove has reported the pointer position since it entered the canvas. Chromium
+   * fires mouseenter when the canvas mounts under a still pointer (e.g. right after START), and edge
+   * scrolling from the default (0, 0) would drag the camera off the base into the fogged corner.
+   */
+  private mouse = { x: 0, y: 0, inside: false, shift: false, moved: false };
   /** Touch input (phones/tablets): one finger drags the camera or taps, two fingers pinch-zoom. */
   private touch: { x0: number; y0: number; x: number; y: number; t0: number; moved: boolean; box?: boolean } | null = null;
   /** Last single click / tap on an own unit (double-click: select its type on screen). */
@@ -502,6 +515,7 @@ export class GameController {
       },
     );
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
+    this.trainedArmyCount(); // snapshot the starting army before any tick
     this.centerOnHome();
   }
 
@@ -530,6 +544,9 @@ export class GameController {
 
   /** "Held by <name> (<title>)" for the roles in `mask`. */
   private heldByText(mask: RoleMask): string {
+    // A defeated nation (or a finished match) holds no roles any more: say why plainly, not in role jargon.
+    if (this.sim.state.phase !== 'running') return 'Match over';
+    if (this.sim.findPlayer(this.localNationId)?.defeated) return 'Defeated';
     return heldBy(this.sim, this.localSeatId, mask) ?? 'Not permitted';
   }
 
@@ -537,6 +554,12 @@ export class GameController {
   private refuse(text: string): void {
     this.hint = { text, atMs: performance.now() };
     this.audio.invalidAction();
+  }
+
+  /** A locked build tile was clicked: show why (HUD hint + refusal cue) right away. */
+  explainUnavailable(reason: string): void {
+    this.refuse(reason);
+    this.uiListener?.();
   }
 
   /** True when the local seat may command this unit (own, alive, its duty in the seat's roles). */
@@ -553,7 +576,20 @@ export class GameController {
   // -------------------------------------------------------------------------
 
   /** Called by the LockstepLoop after each simulated tick with the commands it ran. */
+  /** Tick at which the match finished, and the stats then: the results card and record stay frozen. */
+  private finishTick: number | null = null;
+  private finalStats: MatchStatsRow[] | null = null;
+
   private afterStep(commands: readonly GameCommand[]): void {
+    if (this.finishTick === null && this.sim.state.phase === 'finished') {
+      this.finishTick = this.sim.state.tick;
+      this.finalStats = this.matchStats();
+      // Nothing left to aim: drop stale attack-move / placement / power / tool modes.
+      this.attackMoveArmed = false;
+      this.powerTarget = null;
+      this.cancelPlacement();
+      if (this.mode !== 'normal') this.exitCursorMode();
+    }
     const next = takeDiplomacySnapshot(this.sim);
     const events = diplomacyEvents(this.dipPrev, next, commands, this.localNationId, this.localSeatId);
     this.dipPrev = next;
@@ -687,11 +723,18 @@ export class GameController {
     // Browsers only allow audio after a gesture; any click/key in the match unlocks it.
     onWin('pointerdown', () => getAudio().unlock());
     this.audio.start();
-    on(canvas, 'mouseenter', () => {
+    on(canvas, 'mouseenter', (ev) => {
+      const p = this.canvasPoint(ev);
+      this.mouse.x = p.x;
+      this.mouse.y = p.y;
       this.mouse.inside = true;
+      this.mouse.moved = false;
       this.touchInput = false;
     });
-    on(canvas, 'mouseleave', () => (this.mouse.inside = false));
+    on(canvas, 'mouseleave', () => {
+      this.mouse.inside = false;
+      this.mouse.moved = false;
+    });
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
     // Mouse back / forward buttons (X1 / X2) over the battlefield must not navigate away: online,
     // leaving the page forfeits the seat. Chromium navigates on their mouseup / auxclick.
@@ -817,7 +860,8 @@ export class GameController {
   // -------------------------------------------------------------------------
 
   private frame(now: number): void {
-    this.loop.update(now);
+    // A finished skirmish has no peers to keep in step with: freeze it (clock, production, funds).
+    if (!(this.offline && this.finishTick !== null)) this.loop.update(now);
     const dt = this.lastFrameMs === null ? 0 : Math.min(100, now - this.lastFrameMs);
     this.lastFrameMs = now;
 
@@ -980,6 +1024,26 @@ export class GameController {
     this.canvas.style.cursor = this.mode === 'normal' ? '' : h?.valid ? 'pointer' : 'not-allowed';
   }
 
+  /**
+   * Map ping for this nation's seats and, when allied, every ally's seats: the relay has no alliance
+   * channel, so each ally gets a direct ping (own seats are in every copy; the client drops repeats).
+   */
+  private sendPing(x: number, y: number): void {
+    const relay = getRelay();
+    const allies = this.sim.state.players.filter((p) => p.id !== this.localNationId && !p.defeated && this.sim.isAllied(this.localNationId, p.id));
+    if (allies.length === 0) return relay.sendMapPing(x, y);
+    for (const a of allies) relay.sendMapPing(x, y, { to: a.techTree.country.id });
+  }
+
+  private sellYardArm: { id: EntityId; atMs: number } | null = null;
+
+  private isLastYard(e: Entity): boolean {
+    if (this.sim.getStructureDef(e)?.role !== 'construction') return false;
+    return !this.sim.state.entities.some(
+      (o) => o !== e && o.ownerId === e.ownerId && o.kind === 'structure' && o.hp > 0 && this.sim.getStructureDef(o)?.role === 'construction',
+    );
+  }
+
   private applyTool(sx: number, sy: number): void {
     const e = this.pick(sx, sy);
     if (!e || e.kind !== 'structure' || e.ownerId !== this.localNationId) return;
@@ -990,6 +1054,15 @@ export class GameController {
       if (!this.issue({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing })) return;
       this.markers.push({ tx, ty, color: '#4ade80', bornMs: performance.now() });
     } else if (this.mode === 'sell') {
+      // Selling the last Construction Yard ends base building: ask for a second click first.
+      if (e.complete && this.isLastYard(e)) {
+        const now = performance.now();
+        if (this.sellYardArm?.id !== e.id || now - this.sellYardArm.atMs > SELL_YARD_CONFIRM_MS) {
+          this.sellYardArm = { id: e.id, atMs: now };
+          return this.refuse('Selling your last Construction Yard stops all building: click or tap it again to confirm');
+        }
+      }
+      this.sellYardArm = null;
       if (!this.issue({ type: 'SELL', structureId: e.id })) return;
       this.selection.delete(e.id);
       this.markers.push({ tx, ty, color: '#fbbf24', bornMs: performance.now() });
@@ -1007,7 +1080,7 @@ export class GameController {
         dy += d[1];
       }
     }
-    if (this.mouse.inside && !this.touchInput && !this.drag?.active && document.hasFocus()) {
+    if (this.mouse.inside && this.mouse.moved && !this.touchInput && !this.drag?.active && document.hasFocus()) {
       if (this.mouse.x < EDGE_SCROLL_PX) dx -= 1;
       else if (this.mouse.x > this.cam.viewW - EDGE_SCROLL_PX) dx += 1;
       if (this.mouse.y < EDGE_SCROLL_PX) dy -= 1;
@@ -1120,7 +1193,7 @@ export class GameController {
       if (ev.altKey && !this.offline) {
         // Alt+click: a map ping for this nation's seats (render-only, through the relay).
         const t = screenToTile(this.cam, p.x, p.y);
-        if (this.inMap(t)) getRelay().sendMapPing(t.x, t.y);
+        if (this.inMap(t)) this.sendPing(t.x, t.y);
         ev.preventDefault();
         return;
       }
@@ -1168,6 +1241,7 @@ export class GameController {
     const p = this.canvasPoint(ev);
     this.mouse.x = p.x;
     this.mouse.y = p.y;
+    this.mouse.moved = true;
     this.mouse.shift = ev.shiftKey;
     if (this.drag) {
       this.drag.x1 = p.x;
@@ -1390,10 +1464,9 @@ export class GameController {
     } else if (k === ' ') {
       // Jump to the latest alert that has a place (base / harvester under attack, enemy superweapon).
       const a = this.latestPlacedAlert();
-      if (a) {
-        this.centerOnTile(a.tileX! + 0.5, a.tileY! + 0.5);
-        ev.preventDefault();
-      }
+      if (a) this.centerOnTile(a.tileX! + 0.5, a.tileY! + 0.5);
+      else this.notice('No alerts yet (Space jumps to the latest one)');
+      ev.preventDefault();
     }
   }
 
@@ -1548,6 +1621,23 @@ export class GameController {
   }
 
   /** Armed, and not a harvester or the MCV (presentation filter only; no sim change). */
+  /** Combat units present at the start (Field orders counts only what the player trains). */
+  private startingArmy: Set<EntityId> | null = null;
+  private readonly trainedArmy = new Set<EntityId>();
+
+  private trainedArmyCount(): number {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return 0;
+    if (!this.startingArmy) {
+      this.startingArmy = new Set();
+      if (this.sim.state.tick <= 1) for (const e of this.sim.state.entities) if (e.ownerId === me.id && this.isCombatUnit(e)) this.startingArmy.add(e.id);
+    }
+    for (const e of this.sim.state.entities) {
+      if (e.ownerId === me.id && e.hp > 0 && this.isCombatUnit(e) && !this.startingArmy.has(e.id)) this.trainedArmy.add(e.id);
+    }
+    return this.trainedArmy.size;
+  }
+
   private isCombatUnit(e: Entity): boolean {
     return e.kind === 'unit' && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon;
   }
@@ -1654,7 +1744,15 @@ export class GameController {
 
   toggleSound(): void {
     getAudio().unlock();
-    updateBus('master', { muted: !getAudioSettings().master.muted });
+    const muted = !getAudioSettings().master.muted;
+    updateBus('master', { muted });
+    this.notice(muted ? 'Sound off (M)' : 'Sound on (M)');
+  }
+
+  /** A short HUD line for a hotkey that has no other visible effect (no refusal cue). */
+  private notice(text: string): void {
+    this.hint = { text, atMs: performance.now() };
+    this.uiListener?.();
   }
 
   /** Send newly seen notable moments to the relay's public feed (skirmish vs AI stays private). */
@@ -1766,6 +1864,18 @@ export class GameController {
   cancelPlacement(): void {
     this.placement = null;
     this.ghostCache = null;
+  }
+
+  /**
+   * Cancel whatever the pointer is armed with (attack-move, power aim, placement, repair / sell mode):
+   * the on-screen Cancel button for touch players, who have no right-click or Esc.
+   */
+  cancelArmedAction(): void {
+    if (this.attackMoveArmed) this.attackMoveArmed = false;
+    else if (this.powerTarget) this.powerTarget = null;
+    else if (this.placement) this.cancelPlacement();
+    else if (this.mode !== 'normal') this.exitCursorMode();
+    this.uiListener?.();
   }
 
   get placingType(): string | null {
@@ -2071,7 +2181,7 @@ export class GameController {
     const a = mx / L.k + L.minX; // (gx - gy) * 32
     const b = my / L.k; // (gx + gy) * 16
     const t = { x: Math.floor((a / 32 + b / 16) / 2), y: Math.floor((b / 16 - a / 32) / 2) };
-    if (this.inMap(t)) getRelay().sendMapPing(t.x, t.y);
+    if (this.inMap(t)) this.sendPing(t.x, t.y);
   }
 
   /** In-game comms (chat strip) are available: online matches only. */
@@ -2348,7 +2458,7 @@ export class GameController {
     const winners = st.players.filter((p) => ((st.winnerMask >> p.index) & 1) === 1);
     const winnerName = winners.length ? winners.map((p) => nameOf(p.id)).join(' & ') : null;
     return {
-      elapsedSeconds: Math.max(0, Math.floor(st.tick / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
+      elapsedSeconds: Math.max(0, Math.floor((this.finishTick ?? st.tick) / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
       credits: me?.credits ?? 0,
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
@@ -2378,7 +2488,8 @@ export class GameController {
       seat: {
         name: localSeat?.name ?? me?.name ?? 'Spectator',
         titles: roleTitles(roles),
-        spectator: roles === 0,
+        // A defeated nation's seat is not an observer post (skirmish has no posts at all).
+        spectator: roles === 0 && !me?.defeated && st.phase === 'running',
         shared: mySeats.length > 1,
       },
       teammates,
@@ -2394,7 +2505,7 @@ export class GameController {
       powersHeldBy: powerGate.heldBy,
       roleHint,
       controlsOpen: this.controlsOpen,
-      armyCount: me ? this.sim.state.entities.filter((e) => e.ownerId === me.id && e.hp > 0 && this.isCombatUnit(e)).length : 0,
+      armyCount: this.trainedArmyCount(),
       enemyDirection: this.enemyDirection(),
       selection: {
         count: sel.length,
@@ -2441,9 +2552,13 @@ export class GameController {
         countryName: p.techTree.country.name,
         relation: relationOf(sim, this.localNationId, p.id),
         leavingInS: leavingSecondsLeft(sim, this.localNationId, p.id),
+        abandonedInS:
+          !p.defeated && st.phase === 'running' && p.abandonedAtTick >= 0
+            ? Math.max(0, Math.ceil((p.abandonedAtTick + ABANDON_GRACE - st.tick) / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20)))
+            : null,
       })),
       relationColors: this.relationColors,
-      matchStats: st.phase === 'finished' || me?.defeated ? this.matchStats() : null,
+      matchStats: this.finalStats ?? (st.phase === 'finished' || me?.defeated ? this.matchStats() : null),
       statsGrouped: this.diplomacyEnabled,
       finishedCopy: st.phase === 'finished' ? finishedCopy(sim, this.localNationId, winnerName) : null,
       defeatCopy: st.phase !== 'finished' && me?.defeated ? defeatCopy(sim, this.localNationId) : null,

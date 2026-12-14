@@ -99,7 +99,13 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             <button
               type="button"
               aria-expanded={false}
-              onClick={() => setCreateOpen(true)}
+              onClick={() => {
+                setCreateOpen(true);
+                // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus(),
+                );
+              }}
               className="min-h-[44px] rounded-sm border border-[var(--line-strong)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-strong)] hover:border-[var(--accent)]"
             >
               Set up a briefing

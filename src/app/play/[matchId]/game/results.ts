@@ -92,9 +92,12 @@ export function finishedCopy(sim: Simulation, localNationId: PlayerId, legacyWin
   const winners = st.players.filter((p) => isWinnerIndex(st.winnerMask, p.index));
   const won = !!me && isWinnerIndex(st.winnerMask, me.index);
   if (winners.length === 0) return { title: 'Draw', tone: 'neutral', body: 'No commander survived.', eliminated: false };
+  // Every beaten nation was abandoned (all its commanders left): say so, nothing was "eliminated".
+  const beaten = st.players.filter((p) => !isWinnerIndex(st.winnerMask, p.index));
+  const allLeft = beaten.length > 0 && beaten.every((p) => p.abandonedAtTick >= 0);
   if (winners.length === 1) {
     return won
-      ? { title: 'Victory', tone: 'win', body: 'All enemy forces have been eliminated.', eliminated: false }
+      ? { title: 'Victory', tone: 'win', body: allLeft ? 'Your opponents abandoned the battle.' : 'All enemy forces have been eliminated.', eliminated: false }
       : { title: 'Defeat', tone: 'loss', body: `${legacyWinnerName ?? winners[0].name} controls the battlefield.`, eliminated: false };
   }
   const allied = `Allied victory: ${winnerNames(sim).join(', ')}`;
@@ -102,7 +105,7 @@ export function finishedCopy(sim: Simulation, localNationId: PlayerId, legacyWin
   if (me.defeated) {
     return { title: 'Allied victory', tone: 'win', body: `${allied}. Your nation was eliminated, but your alliance held the field.`, eliminated: true };
   }
-  return { title: 'Allied victory', tone: 'win', body: `${allied}. All enemy forces have been eliminated.`, eliminated: false };
+  return { title: 'Allied victory', tone: 'win', body: `${allied}. ${allLeft ? 'The opposing commanders abandoned the battle.' : 'All enemy forces have been eliminated.'}`, eliminated: false };
 }
 
 /** Copy for the mid-match defeat card (the match is still running). */

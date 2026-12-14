@@ -174,13 +174,19 @@ function onMessage(msg: ServerMessage) {
     settle(true);
   } else if (msg.type === 'ERROR') {
     if (state.relink === 'rejoining') {
+      const lostCode = state.heldLobby?.matchId ?? null;
       endRelink();
       clearLastRoom();
       if (msg.code === 'VERSION_MISMATCH' || msg.code === 'PROTOCOL_MISMATCH') return; // full screen
       getRelay().clearError();
       showToast(
         msg.code === 'ROOM_NOT_FOUND'
-          ? { title: 'Room closed', body: 'The room closed while you were away.', tone: 'info' }
+          ? {
+              title: 'Room lost',
+              body: `${lostCode ? `Room ${lostCode}` : 'Your room'} closed while the link was down (HQ may have restarted). Start a new briefing or press PLAY.`,
+              tone: 'warning',
+              durationMs: 10_000,
+            }
           : { title: 'Could not rejoin', body: 'Your old room no longer has a seat for you.', tone: 'warning' },
       );
       return;

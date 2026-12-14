@@ -77,11 +77,18 @@ export function mapWorldBounds(width: number, height: number): { minX: number; m
   return { minX: -height * HW, maxX: width * HW, minY: 0, maxY: (width + height) * HH };
 }
 
-/** Keep the camera centre over the map diamond's bounding box. */
+/**
+ * Keep the camera centre over the map diamond itself (not its bounding box, whose corners are
+ * empty void): clamp in grid space, so the view can never drift into pure black off the map.
+ */
 export function clampCamera(cam: Camera, width: number, height: number): void {
-  const b = mapWorldBounds(width, height);
-  cam.x = Math.min(b.maxX, Math.max(b.minX, cam.x));
-  cam.y = Math.min(b.maxY, Math.max(b.minY, cam.y));
+  const g = worldToGrid(cam.x, cam.y);
+  const gx = Math.min(width, Math.max(0, g.x));
+  const gy = Math.min(height, Math.max(0, g.y));
+  if (gx === g.x && gy === g.y) return;
+  const w = gridToWorld(gx, gy);
+  cam.x = w.x;
+  cam.y = w.y;
 }
 
 /**

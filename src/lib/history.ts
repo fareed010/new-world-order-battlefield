@@ -104,8 +104,18 @@ export interface ServiceStats {
   bestStreak: number;
 }
 
-/** Stats over newest-first entries. Streaks count consecutive wins (abandoned breaks them; draws too). */
-export function deriveStats(entries: readonly HistoryEntry[]): ServiceStats {
+/**
+ * An abandoned skirmish is practice against the AI that the player walked away from (a misclick, a
+ * rematch left after seconds): it stays in Recent operations but never counts as a match, a loss or a
+ * streak break. An abandoned online match is a forfeit and still counts as a loss.
+ */
+export function countsForStats(e: HistoryEntry): boolean {
+  return !(e.mode === 'skirmish' && e.result === 'abandoned');
+}
+
+/** Stats over newest-first entries. Streaks count consecutive wins (abandoned online matches break them; draws too). */
+export function deriveStats(all: readonly HistoryEntry[]): ServiceStats {
+  const entries = all.filter(countsForStats);
   const wins = entries.filter((e) => e.result === 'win').length;
   const losses = entries.filter((e) => e.result === 'loss' || e.result === 'abandoned').length;
   const counts = new Map<CountryId, { n: number; newest: number }>();

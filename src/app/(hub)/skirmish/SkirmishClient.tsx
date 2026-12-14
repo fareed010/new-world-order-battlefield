@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useState } from 'react';
+import { use, useEffect, useState } from 'react';
 import { browser } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { COUNTRY_IDS, getCountry, isCountryId } from '@/config/countries';
@@ -40,6 +40,9 @@ export default function SkirmishClient() {
   const [mapId, setMapId] = useState<string>(initial.mapId);
   const [opponents, setOpponents] = useState<SkirmishOpponent[]>(initial.opponents);
   const [starting, setStarting] = useState(false);
+  // Cache Components keeps this route's state alive (hidden) after Start navigates away, so CHANGE SETUP
+  // would come back to a stuck "Deploying…" button. Hiding the route runs effect cleanups: reset there.
+  useEffect(() => () => setStarting(false), []);
 
   const map = getMapCatalogEntry(mapId);
   const maxOpponents = Math.max(1, map.maxPlayers - 1);
@@ -131,7 +134,7 @@ export default function SkirmishClient() {
                 // A new row copies the last row's difficulty (a newcomer on Easy stays on Easy).
                 setOpponents((l) => [...l.slice(0, maxOpponents), { countryId: 'random', difficulty: l.slice(0, maxOpponents).at(-1)?.difficulty ?? 'normal' }])
               }
-              className="rounded-sm border border-teal-500/50 px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-teal-200 enabled:hover:bg-teal-500/15 disabled:opacity-40"
+              className="rounded-sm border border-teal-500/50 px-2 py-0.5 pointer-coarse:min-h-10 pointer-coarse:px-3 font-mono text-[10px] uppercase tracking-widest text-teal-200 enabled:hover:bg-teal-500/15 disabled:opacity-40"
             >
               + Add AI
             </button>
@@ -144,7 +147,7 @@ export default function SkirmishClient() {
                   aria-label={`AI ${i + 1} country`}
                   value={o.countryId}
                   onChange={(ev) => updateOpponent(i, { countryId: ev.target.value })}
-                  className="rounded-sm border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-xs text-slate-200"
+                  className="rounded-sm border border-slate-700 bg-slate-950 px-1.5 py-0.5 pointer-coarse:min-h-10 text-xs text-slate-200"
                 >
                   <option value="random">Random country</option>
                   {COUNTRY_IDS.map((id) => (
@@ -162,7 +165,7 @@ export default function SkirmishClient() {
                       aria-checked={o.difficulty === d.id}
                       title={d.hint}
                       onClick={() => updateOpponent(i, { difficulty: d.id })}
-                      className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
+                      className={`rounded-sm border px-1.5 py-0.5 pointer-coarse:min-h-10 pointer-coarse:min-w-12 pointer-coarse:px-2.5 font-mono text-[10px] uppercase tracking-wider ${
                         o.difficulty === d.id
                           ? 'border-amber-400 bg-amber-500/15 text-amber-200'
                           : 'border-slate-700 text-slate-400 hover:border-amber-400/60'
@@ -177,7 +180,7 @@ export default function SkirmishClient() {
                     type="button"
                     aria-label={`Remove AI ${i + 1}`}
                     onClick={() => setOpponents((l) => l.filter((_, j) => j !== i))}
-                    className="ml-auto font-mono text-xs text-rose-300/80 hover:text-rose-200"
+                    className="ml-auto font-mono text-xs text-rose-300/80 hover:text-rose-200 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
                   >
                     ✕
                   </button>

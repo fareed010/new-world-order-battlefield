@@ -88,7 +88,8 @@ export default function InsigniaEditor() {
       </Labeled>
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">Tone</legend>
-        <div className="flex flex-wrap gap-2">
+        {/* One even row of swatches at any width (a wrapped 8th swatch sat alone on its own line). */}
+        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${CAMO_TONES.length}, minmax(0, 2.75rem))` }}>
           {CAMO_TONES.map((c, i) => (
             <button
               key={c}
@@ -96,7 +97,7 @@ export default function InsigniaEditor() {
               aria-pressed={p.tone === i}
               aria-label={`Tone ${i + 1}`}
               onClick={() => saveProfile({ emblem: { tone: i } })}
-              className={`h-11 w-11 rounded-sm border ${p.tone === i ? 'border-[var(--accent)]' : 'border-[var(--line-strong)]'}`}
+              className={`h-11 w-full rounded-sm border ${p.tone === i ? 'border-[var(--accent)]' : 'border-[var(--line-strong)]'}`}
             >
               <span aria-hidden className="m-auto block h-5 w-5" style={{ background: c }} />
             </button>

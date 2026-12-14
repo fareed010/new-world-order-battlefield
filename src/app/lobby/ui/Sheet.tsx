@@ -41,7 +41,14 @@ export default function Sheet({
       aria-labelledby={titleId}
       onClose={() => {
         onClose();
-        (opener.current as HTMLElement | null)?.focus?.();
+        // The opener may be gone (e.g. "Open briefing" unmounted when the room screen replaced it):
+        // fall back to the page's main heading so keyboard focus never drops to <body>.
+        const back = opener.current as HTMLElement | null;
+        if (back && back.isConnected && back !== document.body) return back.focus?.();
+        const target = document.querySelector<HTMLElement>('main h1, main h2, main');
+        if (!target) return;
+        if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+        target.focus();
       }}
       onCancel={(e) => {
         e.preventDefault();

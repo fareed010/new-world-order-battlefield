@@ -58,7 +58,7 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
         <h1 id="invite-broken" className="text-xl font-semibold text-[var(--text-strong)]">
           That invite link is broken.
         </h1>
-        <p className="text-sm text-[var(--text-muted)]">Room codes are 5 characters. Ask for a new link, or jump into any open briefing.</p>
+        <p className="text-sm text-[var(--text-muted)]">Room codes are 5 characters. Ask for a new link, or press PLAY to find or start a briefing.</p>
         <PlayButton />
         <div className="grid grid-cols-2 gap-2">
           <Link href="/play#join" className="flex min-h-[44px] items-center justify-center border border-[var(--line)] font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text)] hover:border-[var(--accent)]">
@@ -75,13 +75,20 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
     const e = phase.error;
     if (e === 'KICKED') return <RemovedScreen code="KICKED" onBack={() => router.replace('/play')} />;
     if (e === 'OFFLINE') return <RelayDownScreen onRetry={() => void join()} retrying={false} onOffline={() => router.push(offlineSkirmishUrl())} />;
-    const closed = e === 'ROOM_NOT_FOUND' || e === 'WRONG_PHASE';
     return wrap(
       <Panel labelledBy="invite-closed">
         <h1 id="invite-closed" className="text-xl font-semibold text-[var(--text-strong)]">
-          {closed ? 'That briefing has closed or already deployed.' : e === 'ROOM_FULL' ? 'That briefing is full.' : 'Could not join that briefing.'}
+          {e === 'ROOM_NOT_FOUND'
+            ? `No briefing with code ${code}.`
+            : e === 'WRONG_PHASE'
+              ? 'That briefing already deployed.'
+              : e === 'ROOM_FULL'
+                ? 'That briefing is full.'
+                : 'Could not join that briefing.'}
         </h1>
-        <p className="text-sm text-[var(--text-muted)]">PLAY drops you into the best open briefing instead.</p>
+        <p className="text-sm text-[var(--text-muted)]">
+          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}PLAY finds or starts a briefing for you instead.
+        </p>
         <PlayButton />
         <Link href="/matches" className="flex min-h-[44px] items-center justify-center font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
           Browse matches

@@ -117,7 +117,7 @@ export function HomeLive() {
   const open = stats?.openLobbies ?? 0;
 
   return (
-    <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-3">
+    <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-3 rounded-sm bg-[rgba(8,12,16,0.82)] p-3 backdrop-blur-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="feed-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
           Live from the front
@@ -162,7 +162,7 @@ export function HomeLive() {
 export function FrontStats() {
   const stats = useFeed().stats;
   return (
-    <dl className="grid grid-cols-3 divide-x divide-[var(--line)] border border-[var(--line)] bg-[var(--panel)]">
+    <dl className="grid grid-cols-3 divide-x divide-[var(--line)] border border-[var(--line)] bg-[var(--panel-solid)]">
       <Stat value={stats?.battlesInProgress} label="Battles live" />
       <Stat value={stats?.commandersOnline} label="Online" />
       <Stat value={stats?.structuresRazedToday} label="Razed today" />
@@ -235,5 +235,5 @@ function Stat({ value, label }: { value: number | undefined; label: string }) {
 function EmptyState({ status, what }: { status: FeedSnapshot['status']; what: string }) {
   const text =
     status === 'live' ? what : status === 'connecting' ? 'Connecting to the relay…' : 'The live feed is offline. Retrying…';
-  return <p className="rounded-sm border border-dashed border-[var(--line)] px-4 py-5 text-sm text-[var(--text-muted)]">{text}</p>;
+  return <p className="rounded-sm border border-dashed border-[var(--line)] bg-[var(--panel-solid)] px-4 py-5 text-sm text-[var(--text-muted)]">{text}</p>;
 }
