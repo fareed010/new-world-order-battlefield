@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MatchConfig, PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { type SkirmishSetup } from '@/lib/skirmish';
+import { isSkirmishMatchId, type SkirmishSetup } from '@/lib/skirmish';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -48,6 +48,15 @@ export interface GameCanvasProps {
  */
 /** Seconds into a match before a newcomer's one-time Controls card opens. */
 const CONTROLS_AUTO_OPEN_S = 5;
+
+/** Backing plate for the left HUD column's status lines (same look as the alert chips). */
+const HUD_CHIP = 'w-fit rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
+
+/** Match clock as m:ss (e.g. 12:34). */
+function formatClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
 
 export default function GameCanvas({ config, seatId, bots, skirmishSetup }: GameCanvasProps) {
   const router = useRouter();
@@ -318,24 +327,31 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {/* Left HUD column: status strip and alerts, then Field orders, then support powers at the bottom.
             One flow container, so the pieces push each other down instead of stacking. */}
         <div className="pointer-events-none absolute bottom-3 left-3 top-3 flex flex-col items-start gap-2">
-          <div className="flex flex-col gap-1 font-mono text-[11px] uppercase tracking-widest text-slate-400">
-            <span>
-              Match {config.matchId} · T+{hud.elapsedSeconds}s
+          <div className="flex flex-col items-start gap-1 font-mono text-[11px] uppercase tracking-widest text-slate-300">
+            {/* Every status line sits on a plate: bare text is unreadable over grass and beach terrain. */}
+            <span className={HUD_CHIP}>
+              {isSkirmish || isSkirmishMatchId(config.matchId) ? 'Skirmish' : `Op ${config.matchId}`} · {formatClock(hud.elapsedSeconds)}
             </span>
             {hud.placing && (
-              <span className="normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest">
+              <span className={`${HUD_CHIP} normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest`}>
                 {touch ? 'Placing — tap to preview, tap the same spot again to build' : 'Placing structure — left-click to build, right-click / Esc to cancel'}
               </span>
             )}
             {hud.cursorMode === 'repair' && (
-              <span className="text-emerald-300">
+              <span className={`${HUD_CHIP} text-emerald-300`}>
                 {touch ? 'Repair — tap a damaged structure' : 'Repair mode — click a damaged structure to start/stop repairs, right-click / Esc to exit'}
               </span>
             )}
             {hud.cursorMode === 'sell' && (
-              <span className="text-amber-300">{touch ? 'Sell — tap a structure' : 'Sell mode — click a structure to sell it, right-click / Esc to exit'}</span>
+              <span className={`${HUD_CHIP} text-amber-300`}>
+                {touch ? 'Sell — tap a structure' : 'Sell mode — click a structure to sell it, right-click / Esc to exit'}
+              </span>
             )}
-            {hud.attackMoveArmed && <span className="text-rose-300">Attack-move — left-click a destination, right-click / Esc to cancel</span>}
+            {hud.attackMoveArmed && (
+              <span className={`${HUD_CHIP} text-rose-300`}>
+                {touch ? 'Attack-move — tap a destination' : 'Attack-move — left-click a destination, right-click / Esc to cancel'}
+              </span>
+            )}
             {/* Role gating: why the last action was refused (another seat of this nation holds the role). */}
             {hud.roleHint && (
               <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
@@ -361,15 +377,27 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               ))}
             </div>
             {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
-              <span className="max-w-[16rem] normal-case tracking-normal text-slate-300">
+              <span className={`${HUD_CHIP} max-w-[16rem] normal-case tracking-normal text-slate-300`}>
                 Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect
               </span>
             )}
           </div>
 
-          {newcomer && !finished && !hud.localDefeated && <FieldOrders structures={hud.structures} />}
+          {newcomer && !finished && !hud.localDefeated && (
+            <FieldOrders structures={hud.structures} armyCount={hud.armyCount} radar={hud.radar} enemyDirection={hud.enemyDirection} touch={touch} />
+          )}
 
-          <div className="mt-auto" onPointerUp={refocusBattlefield}>
+          <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
+            {touch && !finished && !hud.localDefeated && !hud.seat.spectator && (
+              <button
+                type="button"
+                onClick={() => ctrl.selectArmy()}
+                aria-label="Select all combat units"
+                className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+              >
+                Army
+              </button>
+            )}
             <SupportPowers powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} />
           </div>
         </div>
@@ -493,32 +521,27 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {finished && !dismissedResults && (
           <ResultsOverlay
-            title={hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'}
-            tone={hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral'}
-            body={
-              hud.isWinner
-                ? 'All enemy forces have been eliminated.'
-                : hud.winnerName
-                  ? `${hud.winnerName} controls the battlefield.`
-                  : 'No commander survived.'
-            }
+            title={hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw')}
+            tone={hud.finishedCopy?.tone ?? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral')}
+            badge={hud.finishedCopy?.eliminated ? 'Eliminated' : null}
+            body={hud.finishedCopy?.body ?? ''}
             recordLine={recordLine}
             roster={roster}
             actions={endActions('View battlefield', () => setDismissedResults(true))}
           >
-            {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} />}
+            {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
           </ResultsOverlay>
         )}
 
         {showDefeat && (
           <ResultsOverlay
-            title="Defeat"
-            tone="loss"
-            body="Your forces have been destroyed. Keep watching, or move on."
+            title={hud.defeatCopy?.title ?? 'Defeat'}
+            tone={hud.defeatCopy?.tone ?? 'loss'}
+            body={hud.defeatCopy?.body ?? 'Your forces have been destroyed. Keep watching, or move on.'}
             roster={roster}
             actions={endActions('Keep watching', () => setDismissedDefeat(true))}
           >
-            {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} />}
+            {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
           </ResultsOverlay>
         )}
       </div>

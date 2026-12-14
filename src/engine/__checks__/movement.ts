@@ -14,6 +14,10 @@
  *   instead of pacing the shoreline;
  * - the AI never sends a wave at (or keeps attackers on) a target its ground army cannot engage;
  * - warheads: damage depends on the target's armour class (rockets beat tanks, rifles beat infantry).
+ * Polish loop 8:
+ * - a structure placed on units walking a MOVE pushes them out without dropping the leg (they reach
+ *   the goal), and pushed units get distinct free tiles;
+ * - a harvester skips a nearer refinery whose ring is walled off and unloads at a reachable one.
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
@@ -104,6 +108,53 @@ function checkFootprintPushOut(): void {
   for (let i = 0; i < 200; i++) step();
   const now = tileOf(rifle);
   if (now.x === from.x && now.y === from.y) fail('the pushed-out unit cannot move afterwards');
+}
+
+function checkPushOutKeepsMove(): void {
+  const { sim, step, ents } = make();
+  const a = sim.getPlayer('A');
+  const riflemen = ents.filter((e) => e.ownerId === 'A' && e.typeId === 'rifleman').slice(0, 2);
+  if (riflemen.length < 2) fail('need two riflemen for A');
+  const spot = openStrip(sim, a.spawn.x, a.spawn.y, 16);
+  const goal = { x: spot.x + 15, y: spot.y + 1 };
+  riflemen.forEach((r, i) => {
+    put(r, spot.x + 1 + i, spot.y + 1);
+    r.order = 'idle';
+  });
+  step([{ type: 'MOVE', playerId: 'A', unitIds: riflemen.map((r) => r.id), target: goal }]);
+  for (let i = 0; i < 3; i++) step();
+  const def = a.techTree.structures['war_factory'];
+  if (!def) fail('no war_factory');
+  // Drop a 3x3 structure on both walkers mid-route.
+  const t0 = tileOf(riflemen[0]);
+  const place = (sim as unknown as { placeStructure: (...args: unknown[]) => Entity }).placeStructure.bind(sim);
+  place(a, def, t0.x - 1, t0.y - 1, true);
+  const pushed = riflemen.filter((r) => r.order === 'move').map((r) => r.moveTarget && `${r.moveTarget.x},${r.moveTarget.y}`);
+  if (pushed.length === 2 && pushed[0] === pushed[1]) fail(`both pushed units were sent to the same free tile (${pushed[0]})`);
+  for (let i = 0; i < 600; i++) step();
+  for (const r of riflemen) {
+    const t = tileOf(r);
+    if (Math.abs(t.x - goal.x) > 2 || Math.abs(t.y - goal.y) > 2) fail(`a pushed-out walker lost its MOVE: at ${t.x},${t.y} (${r.order}), goal ${goal.x},${goal.y}`);
+  }
+}
+
+function checkHarvesterSkipsBoxedRefinery(): void {
+  const { sim, step, ents } = make();
+  const a = sim.getPlayer('A');
+  const W = sim.state.width;
+  const def = a.techTree.structures['refinery'];
+  if (!def) fail('no refinery');
+  const place = (sim as unknown as { placeStructure: (...args: unknown[]) => Entity }).placeStructure.bind(sim);
+  const near = place(a, def, a.spawn.x + 3, a.spawn.y + 3, true);
+  place(a, def, a.spawn.x + 3, a.spawn.y + 14, true);
+  // Wall the nearer refinery in: every ring tile is structure (adjacent buildings, gap 0).
+  const rx = Math.floor(near.x / S);
+  const ry = Math.floor(near.y / S);
+  for (let y = ry - 1; y <= ry + near.tileH; y++)
+    for (let x = rx - 1; x <= rx + near.tileW; x++) if (sim.state.structureGrid[y * W + x] === 0) sim.state.structureGrid[y * W + x] = near.id;
+  if (!ents.some((e) => e.ownerId === 'A' && e.kind === 'unit' && e.cargoCapacity > 0)) fail('no harvester for A');
+  for (let i = 0; i < 6000; i++) step();
+  if (a.creditsHarvested <= 0) fail('harvesters earned nothing with a reachable refinery (locked onto the walled-in one)');
 }
 
 function attackMoveRun(attackMove: boolean): { fired: boolean; arrived: boolean; enemyDead: boolean } {
@@ -380,6 +431,8 @@ function checkWarheads(): void {
 
 export function checkMovement(): void {
   checkFootprintPushOut();
+  checkPushOutKeepsMove();
+  checkHarvesterSkipsBoxedRefinery();
   checkAttackMove();
   checkEasyFirstAttack();
   checkLongNavalMove();
@@ -389,6 +442,6 @@ export function checkMovement(): void {
   checkAIUnreachableTarget();
   checkWarheads();
   console.log(
-    'movement: footprint push-out, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads ok',
+    'movement: footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads ok',
   );
 }

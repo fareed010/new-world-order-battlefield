@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json",
     "map:generate": "tsx scripts/generateCountryMap.ts",
     "test:determinism": "tsx src/engine/__checks__/determinism.ts",
-    "test:relay": "tsx server/__checks__/relay.ts && tsx src/lib/__checks__/relayClient.ts && tsx server/__checks__/address.ts && tsx src/app/lobby/__checks__/model.ts && tsx src/app/audio/__checks__/catalog.ts && tsx 'src/app/play/[matchId]/game/__checks__/roleGate.ts' && tsx 'src/app/play/[matchId]/game/__checks__/alliedRendering.ts' && tsx 'src/app/play/[matchId]/game/__checks__/diplomacyPanel.ts'",
+    "test:relay": "tsx server/__checks__/relay.ts && tsx src/lib/__checks__/relayClient.ts && tsx server/__checks__/address.ts && tsx src/app/lobby/__checks__/model.ts && tsx src/app/audio/__checks__/catalog.ts && tsx 'src/app/play/[matchId]/game/__checks__/roleGate.ts' && tsx 'src/app/play/[matchId]/game/__checks__/alliedRendering.ts' && tsx 'src/app/play/[matchId]/game/__checks__/diplomacyPanel.ts' && tsx 'src/app/play/[matchId]/game/__checks__/results.ts'",
     "sprites:manifest": "node scripts/build-sprite-manifest.mjs",
     "prebuild": "npm run sprites:manifest"
   },

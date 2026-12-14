@@ -37,6 +37,7 @@ import {
   type LocalCommand,
   type LockstepTransport,
 } from '@/engine';
+import { defeatCopy, finishedCopy, matchStatsRows, type MatchStatsRow, type ResultsCopy } from './results';
 import { getRelay, PING_TTL_MS, type MapPingEntry, type RelayStatus } from '@/lib/relayClient';
 import {
   MAX_REPORTED_EVENTS,
@@ -241,6 +242,12 @@ export interface HudSnapshot {
   relationColors: boolean;
   /** Scoreboard once the match is over or the local player is defeated; null while playing. */
   matchStats: MatchStatsRow[] | null;
+  /** Group the scoreboard by final alliance (matches with a diplomacy mode; legacy stays flat). */
+  statsGrouped: boolean;
+  /** End-of-match card copy (backlog M3.6: "Allied victory", eliminated winners); null while running. */
+  finishedCopy: ResultsCopy | null;
+  /** Mid-match defeat card copy ("Your alliance fights on" when allies remain); null unless defeated and running. */
+  defeatCopy: ResultsCopy | null;
   /** Visual alerts (newest first, at most HUD_ALERTS, each shown ALERT_VISIBLE_MS): the on-screen twin of the voice cues. */
   alerts: { id: number; text: string; tone: AlertTone }[];
   /** Attack-move armed (G): the next left-click orders an attack-move. */
@@ -295,6 +302,13 @@ export interface HudSnapshot {
   roleHint: string | null;
   /** The Controls reference card is open ('?' / F1, or the sidebar '?' button). */
   controlsOpen: boolean;
+  /** Own living combat units (armed, not harvesters / MCV): Field orders' "train units" step. */
+  armyCount: number;
+  /**
+   * Screen compass direction (e.g. 'north-east') from the local start to the nearest enemy start
+   * still in the match, or null. Start locations are in every client's config (display only).
+   */
+  enemyDirection: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -321,26 +335,8 @@ const TOUCH_LONG_PRESS_MS = 450;
 const STALL_SHOW_MS = 600;
 export type RadarStatus = 'online' | 'no_radar' | 'low_power';
 
-/** One post-match scoreboard row (see MatchStats). */
-export interface MatchStatsRow {
-  id: PlayerId;
-  name: string;
-  color: string;
-  countryName: string;
-  isLocal: boolean;
-  isWinner: boolean;
-  defeated: boolean;
-  unitsBuilt: number;
-  unitsLost: number;
-  unitsKilled: number;
-  structuresBuilt: number;
-  structuresLost: number;
-  structuresKilled: number;
-  harvested: number;
-  /** Percent of the land (non-water tiles), integers. */
-  territoryPct: number;
-  peakTerritoryPct: number;
-}
+/** One post-match scoreboard row (see MatchStats); built in ./results. */
+export type { MatchStatsRow } from './results';
 
 /** One left-HUD support power / superweapon button. */
 export interface HudPower {
@@ -376,6 +372,8 @@ const ROLE_HINT_MS = 3_000;
 
 /** Max gap between two presses of the same group key to count as a double-tap. */
 const GROUP_DOUBLE_TAP_MS = 350;
+/** Two clicks / taps on the same unit within this window select every unit of its type on screen. */
+const SELECT_DOUBLE_CLICK_MS = 300;
 
 const PAN_KEYS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
@@ -446,7 +444,9 @@ export class GameController {
 
   private mouse = { x: 0, y: 0, inside: false, shift: false };
   /** Touch input (phones/tablets): one finger drags the camera or taps, two fingers pinch-zoom. */
-  private touch: { x0: number; y0: number; x: number; y: number; t0: number; moved: boolean } | null = null;
+  private touch: { x0: number; y0: number; x: number; y: number; t0: number; moved: boolean; box?: boolean } | null = null;
+  /** Last single click / tap on an own unit (double-click: select its type on screen). */
+  private lastUnitClick: { id: EntityId; atMs: number } | null = null;
   private pinch: { dist: number; zoom: number } | null = null;
   /** The last input was a touch: no edge scrolling from a stale "pointer" position. */
   private touchInput = false;
@@ -1181,7 +1181,28 @@ export class GameController {
     const d = this.drag;
     this.drag = null;
     if (d.active) this.boxSelect(d.x0, d.y0, d.x1, d.y1, ev.shiftKey);
-    else this.clickSelect(d.x0, d.y0, ev.shiftKey);
+    else if (!this.doubleClickSelect(d.x0, d.y0)) this.clickSelect(d.x0, d.y0, ev.shiftKey);
+  }
+
+  /**
+   * Second click / tap on the same own unit within SELECT_DOUBLE_CLICK_MS: select every unit of its
+   * type on screen. Returns true when it did; otherwise remembers this click and returns false.
+   */
+  private doubleClickSelect(sx: number, sy: number): boolean {
+    const e = this.pick(sx, sy);
+    const now = performance.now();
+    const last = this.lastUnitClick;
+    if (!e || e.kind !== 'unit' || !this.canCommand(e)) {
+      this.lastUnitClick = null;
+      return false;
+    }
+    if (last && last.id === e.id && now - last.atMs <= SELECT_DOUBLE_CLICK_MS) {
+      this.lastUnitClick = null;
+      this.selectSameTypeOnScreen(e.typeId);
+      return true;
+    }
+    this.lastUnitClick = { id: e.id, atMs: now };
+    return false;
   }
 
   private onWheel(ev: WheelEvent): void {
@@ -1232,7 +1253,21 @@ export class GameController {
     const t = this.touch;
     if (!t || ev.touches.length === 0) return;
     const p = this.touchPoint(ev.touches[0]);
-    if (!t.moved && Math.hypot(p.x - t.x0, p.y - t.y0) > TOUCH_TAP_SLOP) t.moved = true;
+    if (!t.moved && Math.hypot(p.x - t.x0, p.y - t.y0) > TOUCH_TAP_SLOP) {
+      t.moved = true;
+      // Press and hold, then drag: a selection box instead of panning.
+      if (performance.now() - t.t0 >= TOUCH_LONG_PRESS_MS && !this.placement && !this.powerTarget && this.mode === 'normal') {
+        t.box = true;
+        this.drag = { x0: t.x0, y0: t.y0, x1: p.x, y1: p.y, active: true };
+      }
+    }
+    if (t.box && this.drag) {
+      this.drag.x1 = p.x;
+      this.drag.y1 = p.y;
+      t.x = p.x;
+      t.y = p.y;
+      return;
+    }
     if (t.moved) {
       // Drag the map: the world point under the finger follows it.
       this.cam.x -= (p.x - t.x) / this.cam.zoom;
@@ -1253,6 +1288,12 @@ export class GameController {
     }
     const t = this.touch;
     this.touch = null;
+    if (t?.box && this.drag) {
+      const d = this.drag;
+      this.drag = null;
+      this.boxSelect(d.x0, d.y0, d.x1, d.y1, false);
+      return;
+    }
     if (!t || t.moved) return;
     this.tap(t.x0, t.y0, performance.now() - t.t0 >= TOUCH_LONG_PRESS_MS);
   }
@@ -1289,6 +1330,7 @@ export class GameController {
       return;
     }
     const target = this.pick(sx, sy);
+    if (target && target.ownerId === this.localNationId && this.doubleClickSelect(sx, sy)) return;
     if (target && target.ownerId === this.localNationId) this.clickSelect(sx, sy, false);
     else if (this.selectedOwnUnits().length > 0) this.commandAt(sx, sy, false);
     else this.clickSelect(sx, sy, false);
@@ -1340,6 +1382,8 @@ export class GameController {
       this.deploySelected();
     } else if (k === 'u') {
       this.unloadSelected();
+    } else if (k === 'q') {
+      this.selectArmy();
     } else if (k === 'g') {
       // Attack-move: armed units engage what they meet on the way to the clicked spot.
       this.attackMoveArmed = this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
@@ -1481,13 +1525,17 @@ export class GameController {
     const maxX = Math.max(x0, x1);
     const minY = Math.min(y0, y1);
     const maxY = Math.max(y0, y1);
-    const picked: EntityId[] = [];
+    const picked: Entity[] = [];
     for (const e of this.sim.state.entities) {
       // Only units the local seat may command (duty); others can still be clicked for info.
       if (e.kind !== 'unit' || e.ownerId !== this.localNationId || e.hp <= 0 || e.transportId !== null || !this.canCommand(e)) continue;
       const s = this.unitScreenPos(e);
-      if (s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY) picked.push(e.id);
+      if (s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY) picked.push(e);
     }
+    // Combat units first: a box over the base must not send harvesters and the MCV into battle.
+    // Unarmed units stay in when the box caught nothing else, or with Shift (click them one by one too).
+    const combat = additive ? picked : picked.filter((e) => this.isCombatUnit(e));
+    const kept = combat.length > 0 ? combat : picked;
     if (!additive) this.selection.clear();
     else {
       // Additive box only mixes with own units the seat may command.
@@ -1496,7 +1544,42 @@ export class GameController {
         if (!e || e.kind !== 'unit' || !this.canCommand(e)) this.selection.delete(id);
       }
     }
-    for (const id of picked) this.selection.add(id);
+    for (const e of kept) this.selection.add(e.id);
+  }
+
+  /** Armed, and not a harvester or the MCV (presentation filter only; no sim change). */
+  private isCombatUnit(e: Entity): boolean {
+    return e.kind === 'unit' && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon;
+  }
+
+  /** Own living, commandable units outside transports matching `keep`. */
+  private ownCommandableUnits(keep: (e: Entity) => boolean): Entity[] {
+    const out: Entity[] = [];
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'unit' || e.ownerId !== this.localNationId || e.hp <= 0 || e.transportId !== null || !this.canCommand(e)) continue;
+      if (keep(e)) out.push(e);
+    }
+    return out;
+  }
+
+  /** Q / the ARMY button: select every combat unit this seat commands. */
+  selectArmy(): void {
+    const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
+    if (!army.length) return;
+    this.selection.clear();
+    for (const e of army) this.selection.add(e.id);
+  }
+
+  /** Double-click / double-tap a unit: select every own unit of that type on screen. */
+  selectSameTypeOnScreen(typeId: string): void {
+    const same = this.ownCommandableUnits((e) => {
+      if (e.typeId !== typeId) return false;
+      const p = this.unitScreenPos(e);
+      return p.x >= 0 && p.y >= 0 && p.x <= this.cam.viewW && p.y <= this.cam.viewH;
+    });
+    if (!same.length) return;
+    this.selection.clear();
+    for (const e of same) this.selection.add(e.id);
   }
 
   /** Selected own units the local seat may command (duty). */
@@ -1833,6 +1916,7 @@ export class GameController {
     this.minimapCanvas = canvas;
     if (!this.sim.findPlayer(this.localNationId)?.radarOnline) {
       renderMinimapOffline(canvas, this.sim.state, window.devicePixelRatio || 1);
+      this.drawEnemyStarts(canvas);
       this.drawAlertRing(canvas);
       return;
     }
@@ -1849,6 +1933,68 @@ export class GameController {
       window.devicePixelRatio || 1,
     );
     this.drawAlertRing(canvas);
+  }
+
+  /** Enemy nations still in the match (relation 'enemy'), by start location. */
+  private enemyStarts(): TilePos[] {
+    const out: TilePos[] = [];
+    for (const p of this.sim.state.players) {
+      if (p.id === this.localNationId || p.defeated) continue;
+      if (relationOf(this.sim, this.localNationId, p.id) !== 'enemy') continue;
+      out.push(p.spawn);
+    }
+    return out;
+  }
+
+  /** Radar offline: dimmed diamonds at the enemy start locations ("last known intel"). Display only. */
+  private drawEnemyStarts(canvas: HTMLCanvasElement): void {
+    const starts = this.enemyStarts();
+    if (!starts.length) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const L = minimapLayout(this.sim.state, canvas.clientWidth || 256);
+    const s = L.k * dpr;
+    const r = 5 * dpr;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.strokeStyle = 'rgba(248,113,113,0.55)';
+    ctx.fillStyle = 'rgba(248,113,113,0.18)';
+    ctx.lineWidth = Math.max(1, dpr);
+    for (const t of starts) {
+      const gx = t.x + 0.5;
+      const gy = t.y + 0.5;
+      const mx = ((gx - gy) * 32 - L.minX) * s;
+      const my = (gx + gy) * 16 * s;
+      ctx.beginPath();
+      ctx.moveTo(mx, my - r);
+      ctx.lineTo(mx + r, my);
+      ctx.lineTo(mx, my + r);
+      ctx.lineTo(mx - r, my);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Screen compass direction from the local start to the nearest enemy start (iso: north is up on screen). */
+  private enemyDirection(): string | null {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return null;
+    let best: { dx: number; dy: number; d: number } | null = null;
+    for (const t of this.enemyStarts()) {
+      const gx = t.x - me.spawn.x;
+      const gy = t.y - me.spawn.y;
+      const dx = gx - gy; // screen x (per gridToWorld: (gx - gy) * 32)
+      const dy = (gx + gy) / 2; // screen y ((gx + gy) * 16), same scale as dx
+      const d = dx * dx + dy * dy;
+      if (d > 0 && (!best || d < best.d)) best = { dx, dy, d };
+    }
+    if (!best) return null;
+    const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+    const octant = Math.round(Math.atan2(best.dy, best.dx) / (Math.PI / 4));
+    return names[(octant + 8) % 8];
   }
 
   /** Pulsing red ring on the minimap at the latest attacked spot, for ALERT_RING_MS; map pings in amber. Display only. */
@@ -2200,6 +2346,7 @@ export class GameController {
 
     // Alliance victory: every nation in winnerMask won (winnerId is only the lowest-index winner).
     const winners = st.players.filter((p) => ((st.winnerMask >> p.index) & 1) === 1);
+    const winnerName = winners.length ? winners.map((p) => nameOf(p.id)).join(' & ') : null;
     return {
       elapsedSeconds: Math.max(0, Math.floor(st.tick / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
       credits: me?.credits ?? 0,
@@ -2247,6 +2394,8 @@ export class GameController {
       powersHeldBy: powerGate.heldBy,
       roleHint,
       controlsOpen: this.controlsOpen,
+      armyCount: me ? this.sim.state.entities.filter((e) => e.ownerId === me.id && e.hp > 0 && this.isCombatUnit(e)).length : 0,
+      enemyDirection: this.enemyDirection(),
       selection: {
         count: sel.length,
         label,
@@ -2281,7 +2430,7 @@ export class GameController {
       connection: relaySnap.status,
       connectionError: relaySnap.lastError?.message ?? null,
       phase: st.phase,
-      winnerName: winners.length ? winners.map((p) => nameOf(p.id)).join(' & ') : null,
+      winnerName,
       isWinner: winners.some((p) => p.id === this.localNationId),
       localDefeated: me?.defeated ?? false,
       players: st.players.map((p) => ({
@@ -2295,6 +2444,9 @@ export class GameController {
       })),
       relationColors: this.relationColors,
       matchStats: st.phase === 'finished' || me?.defeated ? this.matchStats() : null,
+      statsGrouped: this.diplomacyEnabled,
+      finishedCopy: st.phase === 'finished' ? finishedCopy(sim, this.localNationId, winnerName) : null,
+      defeatCopy: st.phase !== 'finished' && me?.defeated ? defeatCopy(sim, this.localNationId) : null,
     };
   }
 
@@ -2304,25 +2456,7 @@ export class GameController {
   private matchStats(): MatchStatsRow[] {
     const st = this.sim.state;
     if (this.landTiles < 0) this.landTiles = Math.max(1, st.tiles.filter((t) => t !== Terrain.Water).length);
-    const pct = (n: number) => Math.round((n * 100) / this.landTiles);
-    return st.players.map((p) => ({
-      id: p.id,
-      name: p.name,
-      color: slotColor(p.slot),
-      countryName: p.techTree.country.name,
-      isLocal: p.id === this.localNationId,
-      isWinner: ((st.winnerMask >> p.index) & 1) === 1,
-      defeated: p.defeated,
-      unitsBuilt: p.unitsProduced,
-      unitsLost: p.unitsLost,
-      unitsKilled: p.unitsKilled,
-      structuresBuilt: p.structuresBuilt,
-      structuresLost: p.structuresLost,
-      structuresKilled: p.structuresKilled,
-      harvested: p.creditsHarvested,
-      territoryPct: pct(p.territoryTiles),
-      peakTerritoryPct: pct(p.peakTerritoryTiles),
-    }));
+    return matchStatsRows(this.sim, this.localNationId, slotColor, this.landTiles);
   }
 }
 

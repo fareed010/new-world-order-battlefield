@@ -1,68 +1,127 @@
 'use client';
 
 import { useState } from 'react';
-import type { HudStructureButton } from './game/controller';
+import type { HudStructureButton, RadarStatus } from './game/controller';
 
-/** The opening build, in order. Ids are base structure ids from src/config/structures.ts. */
-const STEPS: ReadonlyArray<{ id: string; text: string; why: string }> = [
-  { id: 'power_plant', text: 'Build a Power Plant', why: 'Everything else needs power.' },
-  { id: 'refinery', text: 'Build an Ore Refinery', why: 'Its harvester brings in funds.' },
-  { id: 'barracks', text: 'Build a Barracks', why: 'Train infantry to hold ground.' },
-  { id: 'war_factory', text: 'Build a War Factory', why: 'Tanks win battles.' },
+/** Units to train before the attack step. */
+const ARMY_GOAL = 5;
+
+interface OrdersState {
+  owned: (id: string) => number;
+  armyCount: number;
+  radar: RadarStatus;
+}
+
+/** The opening, in order. Structure ids are base structure ids from src/config/structures.ts. */
+const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: OrdersState) => boolean; structure?: string }> = [
+  { key: 'power_plant', structure: 'power_plant', text: 'Build a Power Plant', why: 'Everything else needs power.', done: (s) => s.owned('power_plant') > 0 },
+  { key: 'refinery', structure: 'refinery', text: 'Build an Ore Refinery', why: 'Its harvester brings in funds.', done: (s) => s.owned('refinery') > 0 },
+  { key: 'barracks', structure: 'barracks', text: 'Build a Barracks', why: 'Train infantry to hold ground.', done: (s) => s.owned('barracks') > 0 },
+  { key: 'war_factory', structure: 'war_factory', text: 'Build a War Factory', why: 'Tanks win battles.', done: (s) => s.owned('war_factory') > 0 },
+  {
+    key: 'army',
+    text: `Train ${ARMY_GOAL} combat units`,
+    why: 'Queue infantry and tanks in the sidebar.',
+    done: (s) => s.armyCount >= ARMY_GOAL,
+  },
+  {
+    key: 'radar',
+    text: 'Build a Radar to switch on the minimap',
+    why: 'Without it the minimap stays dark.',
+    done: (s) => s.radar !== 'no_radar',
+  },
 ];
 
 /**
- * Field orders (new commanders only): a small checklist of the opening build, ticked from the HUD's
- * owned-structure counts, then the attack hint. Hidden once dismissed or when every step is done.
- * Squared hairline panel; no game state of its own.
+ * Field orders (new commanders only): a small checklist of the opening, ticked from the HUD's
+ * owned-structure counts, army size and radar state, then where the enemy is and how to attack.
+ * Phones get the current step as one compact line. Hidden once dismissed. No game state of its own.
  */
-export default function FieldOrders({ structures }: { structures: readonly HudStructureButton[] }) {
+export default function FieldOrders({
+  structures,
+  armyCount,
+  radar,
+  enemyDirection,
+  touch,
+}: {
+  structures: readonly HudStructureButton[];
+  armyCount: number;
+  radar: RadarStatus;
+  enemyDirection: string | null;
+  touch: boolean;
+}) {
   const [hidden, setHidden] = useState(false);
   const owned = (id: string) => structures.find((s) => s.id === id)?.owned ?? 0;
   const building = (id: string) => (structures.find((s) => s.id === id)?.constructingCount ?? 0) > 0;
-  const done = STEPS.map((s) => owned(s.id) > 0);
+  const state: OrdersState = { owned, armyCount, radar };
+  const done = STEPS.map((s) => s.done(state));
   const next = done.indexOf(false);
   if (hidden || structures.length === 0) return null;
-  return (
-    <section
-      aria-labelledby="orders-title"
-      className="pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm sm:block border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200"
+  const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
+  const send = touch ? 'then tap there' : 'press G, then click there';
+  const attack = enemyDirection
+    ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.`
+    : `Find the enemy: ${select}, ${send}.`;
+  const hint = (i: number) => {
+    const s = STEPS[i];
+    if (s.structure && building(s.structure)) return 'Under construction…';
+    if (s.structure) return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} near your base.`;
+    if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
+    return s.why;
+  };
+  const hideButton = (
+    <button
+      type="button"
+      onClick={() => setHidden(true)}
+      className="-mr-1 min-h-[28px] shrink-0 px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="orders-title" className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2dd4bf]">
-          Field orders
-        </h2>
-        <button
-          type="button"
-          onClick={() => setHidden(true)}
-          className="-mr-1 min-h-[28px] px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
-        >
-          Hide<span className="sr-only"> field orders</span>
-        </button>
-      </div>
-      <ol className="mt-1.5 flex flex-col gap-1">
-        {STEPS.map((s, i) => {
-          const ok = done[i];
-          const current = i === next;
-          return (
-            <li key={s.id} className={`flex gap-2 text-[12px] leading-snug ${ok ? 'text-[#7b8a99]' : current ? 'text-[#e6edf3]' : 'text-[#7b8a99]'}`}>
-              <span aria-hidden className={`mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center border text-[9px] ${ok ? 'border-[#2dd4bf] text-[#2dd4bf]' : current ? 'border-[#f2b544]' : 'border-[#2a3846]'}`}>
-                {ok ? '✓' : ''}
-              </span>
-              <span>
-                <span className={ok ? 'line-through decoration-[#2a3846]' : current ? 'font-semibold' : ''}>{s.text}</span>
-                <span className="sr-only">{ok ? ' (done)' : current ? ' (next)' : ''}</span>
-                {current && <span className="block text-[11px] text-[#7b8a99]">{building(s.id) ? 'Under construction…' : `${s.why} Pick it in the sidebar, then click near your base.`}</span>}
-              </span>
-            </li>
-          );
-        })}
-        {next === -1 && (
-          <li className="text-[12px] font-semibold text-[#e6edf3]">
-            Select units (drag a box), then right-click an enemy to attack, or press G and click the ground to attack-move.
-          </li>
-        )}
-      </ol>
-    </section>
+      Hide<span className="sr-only"> field orders</span>
+    </button>
+  );
+  return (
+    <>
+      {/* Phones: the current step only, one line. */}
+      <section
+        aria-label="Field orders"
+        className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden"
+      >
+        <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
+        <span className="min-w-0 flex-1 truncate">{next === -1 ? attack : STEPS[next].text}</span>
+        {hideButton}
+      </section>
+      <section
+        aria-labelledby="orders-title"
+        className="pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200 sm:block"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="orders-title" className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2dd4bf]">
+            Field orders
+          </h2>
+          {hideButton}
+        </div>
+        <ol className="mt-1.5 flex flex-col gap-1">
+          {STEPS.map((s, i) => {
+            const ok = done[i];
+            const current = i === next;
+            return (
+              <li key={s.key} className={`flex gap-2 text-[12px] leading-snug ${current && !ok ? 'text-[#e6edf3]' : 'text-[#7b8a99]'}`}>
+                <span
+                  aria-hidden
+                  className={`mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center border text-[9px] ${ok ? 'border-[#2dd4bf] text-[#2dd4bf]' : current ? 'border-[#f2b544]' : 'border-[#2a3846]'}`}
+                >
+                  {ok ? '✓' : ''}
+                </span>
+                <span>
+                  <span className={ok ? 'line-through decoration-[#2a3846]' : current ? 'font-semibold' : ''}>{s.text}</span>
+                  <span className="sr-only">{ok ? ' (done)' : current ? ' (next)' : ''}</span>
+                  {current && <span className="block text-[11px] text-[#7b8a99]">{hint(i)}</span>}
+                </span>
+              </li>
+            );
+          })}
+          {next === -1 && <li className="text-[12px] font-semibold text-[#e6edf3]">{attack}</li>}
+        </ol>
+      </section>
+    </>
   );
 }

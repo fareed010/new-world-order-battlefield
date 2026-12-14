@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import Insignia from '@/app/identity/Insignia';
 import { useContacts } from '@/app/identity/useProfile';
 import { isPinned, pin, unpin } from '@/lib/contacts';
@@ -12,6 +12,9 @@ export interface ResultAction {
   primary?: boolean;
   busy?: boolean;
 }
+
+/** Actions ignore activations this long after the card opens. */
+const ARM_DELAY_MS = 500;
 
 const TONE = {
   win: { rule: 'border-l-[#2dd4bf]', text: 'text-[#2dd4bf]' },
@@ -28,12 +31,15 @@ export default function ResultsOverlay({
   title,
   body,
   tone,
+  badge,
   recordLine,
   roster,
   actions,
   children,
 }: {
   title: string;
+  /** Small marker beside the title (e.g. "Eliminated" on an allied victory, backlog M3.6). */
+  badge?: string | null;
   body: string;
   tone: keyof typeof TONE;
   recordLine?: string | null;
@@ -43,6 +49,15 @@ export default function ResultsOverlay({
 }) {
   useContacts(); // re-render on Pin
   const t = TONE[tone];
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  /** Actions ignore activations until this time (a key still held from play must not commit one). */
+  const armedAt = useRef(Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    // Focus the title, not a committing action: this card opens mid-play (Defeat, Connection lost),
+    // when Space / Enter may be held, and either would fire a focused Play again / Rematch button.
+    armedAt.current = performance.now() + ARM_DELAY_MS;
+    titleRef.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 p-3 backdrop-blur-[2px]">
       <section
@@ -52,8 +67,17 @@ export default function ResultsOverlay({
         className={`max-h-[92%] w-[min(60rem,100%)] overflow-y-auto rounded-sm border border-l-2 border-[#1f2a36] bg-[#0d131a]/95 p-5 shadow-md shadow-black/40 sm:p-7 ${t.rule}`}
       >
         <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#7b8a99]">After-action report</p>
-        <h2 id="results-title" className={`mt-1 font-mono text-3xl font-bold uppercase tracking-[0.24em] sm:text-4xl ${t.text}`}>
+        <h2
+          id="results-title"
+          ref={titleRef}
+          tabIndex={-1}
+          className={`mt-1 font-mono outline-none text-3xl font-bold uppercase tracking-[0.24em] sm:text-4xl ${t.text}`}>
           {title}
+          {badge && (
+            <span className="ml-3 inline-block translate-y-[-0.35em] border border-[#f87171]/60 px-1.5 py-0.5 align-middle text-[11px] font-normal tracking-[0.2em] text-[#f87171]">
+              {badge}
+            </span>
+          )}
         </h2>
         <p className="mt-2 text-sm text-[#c4ced8]">{body}</p>
         {recordLine && (
@@ -90,13 +114,14 @@ export default function ResultsOverlay({
           </div>
         )}
         <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          {actions.map((a, i) => (
+          {actions.map((a) => (
             <button
               key={a.label}
               type="button"
-              onClick={a.onClick}
+              onClick={() => {
+                if (performance.now() >= armedAt.current) a.onClick();
+              }}
               disabled={a.busy}
-              autoFocus={i === 0}
               className={
                 a.primary
                   ? 'min-h-[48px] rounded-sm bg-[#f2b544] px-6 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-[#1a1204] hover:bg-[#f5c265] disabled:opacity-60'

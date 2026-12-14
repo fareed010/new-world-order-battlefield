@@ -3,7 +3,8 @@
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Click', 'Select unit or building'],
-  ['Drag', 'Box-select units'],
+  ['Drag', 'Box-select (combat units first)'],
+  ['Double-click unit', 'Select its type on screen'],
   ['Right-click', 'Move or attack'],
   ['Right-click ally', 'Move alongside it'],
   ['Shift + right-click', 'Queue waypoints'],
@@ -11,6 +12,7 @@ const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Wheel', 'Zoom'],
 ];
 const KEYS: ReadonlyArray<readonly [string, string]> = [
+  ['Q', 'Select all combat units'],
   ['G', 'Attack-move'],
   ['Ctrl / Alt + 1-9', 'Assign group'],
   ['1-9', 'Select group (twice: centre)'],
@@ -29,6 +31,9 @@ const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Drag', 'Move the map'],
   ['Pinch', 'Zoom'],
   ['Tap unit', 'Select it'],
+  ['Double-tap unit', 'Select its type on screen'],
+  ['Hold, then drag', 'Box-select units'],
+  ['ARMY button', 'Select all combat units'],
   ['Tap ground / enemy', 'Move or attack'],
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],

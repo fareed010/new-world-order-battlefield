@@ -1,0 +1,164 @@
+/**
+ * Results and defeat overlay checks (backlog M3.6), run by `npm run test:relay`. Pure: a real
+ * Simulation in 'blocs' diplomacy (four nations, two blocs: A+B and C+D) next to a legacy
+ * free-for-all one. Nations are defeated by destroying every entity they own (the sim's own defeat
+ * rule then fires in updateVictory).
+ *
+ * Acceptance ("a skirmish blocs win shows both allies as winners"):
+ * - While the match runs, a destroyed ally sees "Your nation has fallen. Your alliance fights on."
+ * - When the other bloc falls, winnerMask holds both allies; each ally's card reads
+ *   "Allied victory: <A>, <B>", the destroyed one marked eliminated; the losers' card names both.
+ * - MatchStats: one row per nation with its commanders, grouped by final alliance, winners first.
+ * - Legacy free-for-all: Victory / Defeat / Draw copy and the flat scoreboard are unchanged.
+ */
+import { Simulation } from '@/engine';
+import type { MatchConfig } from '@/shared/types';
+import { allianceFightsOn, defeatCopy, finishedCopy, groupMatchStats, matchStatsRows, shownCommanders, winnerNames } from '../results';
+
+let failures = 0;
+let passed = 0;
+function check(cond: unknown, msg: string) {
+  if (cond) passed++;
+  else {
+    failures++;
+    console.error(`  FAIL ${msg}`);
+  }
+}
+
+const [A, B, C, D] = ['n-a', 'n-b', 'n-c', 'n-d'];
+const NATIONS = [
+  { id: A, name: 'Alpha', slot: 0, countryId: 'usa', blocId: 'x' },
+  { id: B, name: 'Bravo', slot: 1, countryId: 'united_kingdom', blocId: 'x' },
+  { id: C, name: 'Charlie', slot: 2, countryId: 'china', blocId: 'y' },
+  { id: D, name: 'Delta', slot: 3, countryId: 'russia', blocId: 'y' },
+];
+const config = (blocs: boolean): MatchConfig => ({
+  matchId: blocs ? 'RESULTS-BLOCS' : 'RESULTS-FFA',
+  matchSeed: 777,
+  tickRateHz: 20,
+  inputDelayTicks: 3,
+  mapId: 'random',
+  players: blocs ? NATIONS : NATIONS.map(({ id, name, slot, countryId }) => ({ id, name, slot, countryId })),
+  ...(blocs ? { diplomacy: 'blocs' as const } : {}),
+});
+
+function makeSim(blocs: boolean) {
+  const sim = new Simulation(config(blocs));
+  const step = (n = 1) => {
+    for (let i = 0; i < n; i++) sim.step([]);
+  };
+  step(5);
+  /** Destroy every entity of `nation`; the next step's victory check defeats it. */
+  const destroy = (nation: string) => {
+    for (const e of sim.state.entities) if (e.ownerId === nation) e.hp = 0;
+    step(2);
+  };
+  return { sim, step, destroy };
+}
+
+const color = (slot: number) => `#slot${slot}`;
+const country = (sim: Simulation, id: string) => sim.state.players.find((p) => p.id === id)!.techTree.country.name;
+
+// --- Blocs: allied victory ------------------------------------------------------------------------
+{
+  const { sim, destroy } = makeSim(true);
+  const nameA = country(sim, A);
+  const nameB = country(sim, B);
+  check(sim.isAllied(A, B) && sim.isAllied(C, D) && !sim.isAllied(A, C), 'blocs: starting alliances A+B and C+D');
+  check(!allianceFightsOn(sim, B) && defeatCopy(sim, B).title === 'Defeat', 'blocs: nobody has fallen yet');
+
+  destroy(B);
+  check(sim.state.phase === 'running', 'blocs: losing one ally does not end the match');
+  check(sim.state.players[1].defeated, 'blocs: B defeated');
+  check(allianceFightsOn(sim, B), 'blocs: B sees its alliance fight on');
+  const fallen = defeatCopy(sim, B);
+  check(fallen.body.startsWith('Your nation has fallen. Your alliance fights on.'), `blocs: fights-on copy (${fallen.body})`);
+  check(fallen.body.includes(nameA) && fallen.tone === 'neutral', 'blocs: fights-on copy names the living ally, neutral tone');
+  check(!allianceFightsOn(sim, A), 'blocs: a living nation is not "fallen"');
+
+  // Mid-match scoreboard (the defeat card shows it): B defeated, nobody a winner yet.
+  const mid = matchStatsRows(sim, B, color, 1000);
+  check(mid[1].defeated && !mid[1].isWinner && !mid[1].eliminated, 'blocs: mid-match B is defeated, not yet a winner');
+
+  destroy(C);
+  check(sim.state.phase === 'running', 'blocs: one enemy left, match runs');
+  destroy(D);
+  check(sim.state.phase === 'finished', 'blocs: the match ends when the other bloc falls');
+  check(sim.state.winnerMask === 0b0011, `blocs: winnerMask holds both allies (${sim.state.winnerMask})`);
+  check(sim.state.winnerId === A, 'blocs: winnerId is the lowest-index winner');
+  check(winnerNames(sim).join('|') === `${nameA}|${nameB}`, 'blocs: winner names in index order');
+  check(!allianceFightsOn(sim, B), 'blocs: no fights-on overlay once finished');
+
+  const a = finishedCopy(sim, A, 'Alpha & Bravo');
+  check(a.title === 'Allied victory' && a.tone === 'win' && !a.eliminated, 'blocs: A sees an allied victory');
+  check(a.body.startsWith(`Allied victory: ${nameA}, ${nameB}`), `blocs: A copy names both allies (${a.body})`);
+  const b = finishedCopy(sim, B, 'Alpha & Bravo');
+  check(b.title === 'Allied victory' && b.tone === 'win' && b.eliminated, 'blocs: B wins too, marked eliminated');
+  check(b.body.startsWith(`Allied victory: ${nameA}, ${nameB}`), 'blocs: B copy names both allies');
+  const c = finishedCopy(sim, C, 'Alpha & Bravo');
+  check(c.title === 'Defeat' && c.tone === 'loss' && c.body.includes(`Allied victory: ${nameA}, ${nameB}`), 'blocs: C sees a defeat naming both winners');
+
+  const rows = matchStatsRows(sim, A, color, 1000);
+  check(rows.length === 4, 'blocs: one row per nation');
+  check(rows[0].isWinner && rows[1].isWinner && !rows[2].isWinner && !rows[3].isWinner, 'blocs: both allies are winners in the scoreboard');
+  check(!rows[0].eliminated && rows[1].eliminated, 'blocs: only the destroyed ally is marked eliminated');
+  check(rows[0].isLocal && !rows[1].isLocal, 'blocs: local row');
+  check(rows.every((r, i) => r.commanders.length >= 1 && r.color === `#slot${i}`), 'blocs: every nation lists its commanders');
+
+  const groups = groupMatchStats(rows, true);
+  check(groups.length === 2, `blocs: two final alliances (${groups.length})`);
+  check(groups[0].isWinner && groups[0].rows.map((r) => r.id).join() === `${A},${B}`, 'blocs: the winning alliance comes first');
+  check(!groups[1].isWinner && groups[1].rows.map((r) => r.id).join() === `${C},${D}`, 'blocs: the losing alliance second');
+  check(groups[0].label === `Alliance: ${nameA}, ${nameB}`, `blocs: alliance header (${groups[0].label})`);
+}
+
+// --- Blocs: a solo winner among alliances is labelled unaligned --------------------------------------
+{
+  const rows = [
+    { id: 'x', allianceId: 2, isWinner: false, countryName: 'X' },
+    { id: 'y', allianceId: 0, isWinner: true, countryName: 'Y' },
+    { id: 'z', allianceId: 2, isWinner: false, countryName: 'Z' },
+  ] as unknown as Parameters<typeof groupMatchStats>[0];
+  const g = groupMatchStats(rows, true);
+  check(g[0].label === 'Unaligned: Y' && g[0].isWinner, 'grouping: solo winner first, labelled unaligned');
+  check(g[1].label === 'Alliance: X, Z', 'grouping: rows keep index order inside a group');
+}
+
+// --- Commander display ------------------------------------------------------------------------------
+check(shownCommanders({ name: 'Alpha', commanders: ['Alpha'] }).length === 0, 'commanders: hidden when the only seat carries the nation name');
+check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 'Ana,Ben', 'commanders: shared nation lists every seat');
+
+// --- Legacy free-for-all: unchanged copy and flat table ----------------------------------------------
+{
+  const { sim, destroy } = makeSim(false);
+  check(!sim.isAllied(A, B), 'ffa: nobody allied');
+  destroy(B);
+  check(!allianceFightsOn(sim, B), 'ffa: no fights-on overlay');
+  const d = defeatCopy(sim, B);
+  check(d.title === 'Defeat' && d.tone === 'loss' && d.body === 'Your forces have been destroyed. Keep watching, or move on.', 'ffa: plain defeat card');
+  destroy(C);
+  destroy(D);
+  check(sim.state.phase === 'finished' && sim.state.winnerMask === 0b0001, 'ffa: A wins alone');
+  const a = finishedCopy(sim, A, 'Alpha');
+  check(a.title === 'Victory' && a.body === 'All enemy forces have been eliminated.' && !a.eliminated, 'ffa: victory copy unchanged');
+  const c = finishedCopy(sim, C, 'Alpha');
+  check(c.title === 'Defeat' && c.body === 'Alpha controls the battlefield.', 'ffa: defeat copy unchanged');
+  const rows = matchStatsRows(sim, A, color, 1000);
+  check(rows.every((r) => shownCommanders(r).length === 0), 'ffa: one seat per nation, no commander line');
+  check(rows.every((r) => !r.eliminated), 'ffa: nobody eliminated-but-winning');
+  const g = groupMatchStats(rows, false);
+  check(g.length === 1 && g[0].label === null && g[0].rows.length === 4, 'ffa: flat headerless scoreboard');
+}
+
+// --- Draw -----------------------------------------------------------------------------------------
+{
+  const { sim, step } = makeSim(false);
+  for (const e of sim.state.entities) e.hp = 0;
+  step(2);
+  check(sim.state.phase === 'finished' && sim.state.winnerMask === 0, 'draw: everyone destroyed');
+  const d = finishedCopy(sim, A, null);
+  check(d.title === 'Draw' && d.tone === 'neutral' && d.body === 'No commander survived.', 'draw: copy unchanged');
+}
+
+console.log(`results: ${passed} passed, ${failures} failed`);
+if (failures > 0) process.exit(1);

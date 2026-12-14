@@ -2452,20 +2452,40 @@ export class Simulation {
     this.addEntity(e);
     const W = this.st.width;
     for (let ty = y; ty < y + e.tileH; ty++) for (let tx = x; tx < x + e.tileW; tx++) this.st.structureGrid[ty * W + tx] = e.id;
-    // Push own (and allied, non-leaving) ground units off the footprint.
+    // Push own (and allied, non-leaving) ground units off the footprint. Each pushed unit gets its own
+    // free tile (reserved), and keeps what it was doing: a move resumes its leg after the detour, an
+    // attack / capture / board order is kept and re-paths from outside.
+    const reserved = new Set<number>();
+    const onFootprint = (t: TilePos) => t.x >= x && t.x < x + e.tileW && t.y >= y && t.y < y + e.tileH;
     for (const u of this.st.entities) {
       if (u.kind !== 'unit' || u.hp <= 0 || u.layer === 'air' || u.transportId !== null || !this.placementFriendly(p.id, u.ownerId)) continue;
       const tx = Math.floor(u.x / S);
       const ty = Math.floor(u.y / S);
       if (tx < x || tx >= x + e.tileW || ty < y || ty >= y + e.tileH) continue;
       // Each unit leaves into its own movement domain (ships to water, everything else to land).
-      const free = this.findFreeTileAround(x, y, e.tileW, e.tileH, u.naval ? 'water' : 'ground');
+      const free = this.findFreeTileAround(x, y, e.tileW, e.tileH, u.naval ? 'water' : 'ground', 12, reserved);
       if (!free) continue;
+      reserved.add(free.y * W + free.x);
+      if (u.order === 'attack' || u.order === 'capture' || u.order === 'board') {
+        // Keep the order (target, auto-target, attack-move leg): step out onto the free tile and let
+        // the order logic re-path from there.
+        u.x = u.prevX = free.x * S + HALF;
+        u.y = u.prevY = free.y * S + HALF;
+        this.clearPath(u);
+        continue;
+      }
       if (u.order === 'harvest') {
         // keep automation; it will re-seek after this detour
         u.order = 'move';
         u.resumeHarvest = true;
-      } else if (u.order !== 'move') {
+      } else if (u.order === 'move') {
+        // Walk the current leg on after the detour (queued legs stay behind it).
+        const leg = u.moveTarget;
+        if (leg && !onFootprint(leg)) {
+          u.waypoints.unshift(u.attackMove ? { x: leg.x, y: leg.y, attackMove: true } : { x: leg.x, y: leg.y });
+          if (u.waypoints.length > MAX_WAYPOINTS) u.waypoints.length = MAX_WAYPOINTS;
+        }
+      } else {
         u.order = 'move';
         u.targetId = null;
         u.autoTarget = false;
@@ -2530,9 +2550,10 @@ export class Simulation {
     rh: number,
     domain: 'ground' | 'water' | 'any',
     maxRing = 12,
+    reserved?: ReadonlySet<number>,
   ): TilePos | null {
     const st = this.st;
-    const occupied = new Set<number>();
+    const occupied = new Set<number>(reserved);
     for (const e of st.entities) {
       if (e.kind === 'unit' && e.hp > 0 && e.transportId === null) occupied.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
     }
@@ -3106,14 +3127,20 @@ export class Simulation {
         return;
       }
       case 'return': {
-        const ref = this.findNearestRefinery(e);
-        if (!ref) {
+        // Nearest refinery whose ring the harvester can reach; when A* cannot get to the nearest one
+        // (walled off by buildings), the next one is tried before falling back to the nearest.
+        const refs = this.refineriesByDistance(e);
+        if (!refs.length) {
           e.harvestState = 'waiting';
           e.harvestTimer = HARVEST_RETRY_TICKS;
           return;
         }
+        let ref = refs.find((r) => this.setPathToRefinery(e, r));
+        if (!ref) {
+          ref = refs[0];
+          if (refs.length > 1) this.setPathToRefinery(e, ref);
+        }
         e.targetId = ref.id;
-        this.setPathToRefinery(e, ref);
         e.harvestState = 'to_refinery';
         return;
       }
@@ -3169,7 +3196,7 @@ export class Simulation {
    * distance from the harvester, ties by ring scan order); the first one A* actually reaches
    * wins. If none is reachable, the nearest candidate's partial path is used.
    */
-  private setPathToRefinery(e: Entity, ref: Entity): void {
+  private setPathToRefinery(e: Entity, ref: Entity): boolean {
     const st = this.st;
     const W = st.width;
     const rx = Math.floor(ref.x / S);
@@ -3179,7 +3206,7 @@ export class Simulation {
     const here = ey * W + ex;
     if (this.adjacentToRect(here, ref) && this.passable(here)) {
       this.setPath(e, { x: ex, y: ey });
-      return;
+      return true;
     }
     const cands: { x: number; y: number; d: number; order: number }[] = [];
     let order = 0;
@@ -3196,15 +3223,16 @@ export class Simulation {
       // Fully boxed in: head for the centre (findPath retargets to the nearest passable tile).
       const c = this.centerOf(ref);
       this.setPath(e, { x: Math.floor(c.x / S), y: Math.floor(c.y / S) });
-      return;
+      return false;
     }
     cands.sort((a, b) => a.d - b.d || a.order - b.order);
     for (const c of cands) {
       this.setPath(e, c);
       const goal = c.y * W + c.x;
-      if (e.path.length ? e.path[e.path.length - 1] === goal : here === goal) return;
+      if (e.path.length ? e.path[e.path.length - 1] === goal : here === goal) return true;
     }
     this.setPath(e, cands[0]);
+    return false;
   }
 
   private adjacentToRect(tile: number, r: Entity): boolean {
@@ -3218,22 +3246,45 @@ export class Simulation {
     return Math.max(gx, gy) <= 1;
   }
 
-  private findNearestRefinery(e: Entity): Entity | null {
+  /**
+   * The owner's complete refineries, nearest first (squared centre distance, ties by entity order),
+   * leaving out those with no ring tile the harvester could stand on: passable now (no structure)
+   * and in the harvester's static ground component (cheap, like canWalkTo).
+   */
+  private refineriesByDistance(e: Entity): Entity[] {
     const p = this.playersById.get(e.ownerId);
-    if (!p) return null;
-    let best: Entity | null = null;
-    let bestD = 0;
+    if (!p) return [];
+    const found: { s: Entity; d: number }[] = [];
     for (const s of this.st.entities) {
       if (s.kind !== 'structure' || s.ownerId !== p.id || !s.complete || s.hp <= 0) continue;
       if (p.techTree.structures[s.typeId]?.role !== 'refinery') continue;
+      if (!this.refineryRingReachable(e, s)) continue;
       const c = this.centerOf(s);
-      const d = (c.x - e.x) * (c.x - e.x) + (c.y - e.y) * (c.y - e.y);
-      if (!best || d < bestD) {
-        best = s;
-        bestD = d;
+      found.push({ s, d: (c.x - e.x) * (c.x - e.x) + (c.y - e.y) * (c.y - e.y) });
+    }
+    // Stable sort: entities are in id order, so equal distances keep it.
+    found.sort((a, b) => a.d - b.d);
+    return found.map((f) => f.s);
+  }
+
+  /** Some ring tile around `ref` is passable now and in e's ground component (unknown start: true). */
+  private refineryRingReachable(e: Entity, ref: Entity): boolean {
+    const st = this.st;
+    const W = st.width;
+    const sc = this.groundComp[Math.floor(e.y / S) * W + Math.floor(e.x / S)];
+    const rx = Math.floor(ref.x / S);
+    const ry = Math.floor(ref.y / S);
+    for (let y = ry - 1; y <= ry + ref.tileH; y++) {
+      if (y < 0 || y >= st.height) continue;
+      for (let x = rx - 1; x <= rx + ref.tileW; x++) {
+        if (x < 0 || x >= W) continue;
+        if (y !== ry - 1 && y !== ry + ref.tileH && x !== rx - 1 && x !== rx + ref.tileW) continue;
+        const i = y * W + x;
+        if (!this.passable(i)) continue;
+        if (sc === undefined || sc < 0 || this.groundComp[i] === sc) return true;
       }
     }
-    return best;
+    return false;
   }
 
   /** BFS over passable tiles (8-dir, no corner cutting) for the nearest tile with ore. */

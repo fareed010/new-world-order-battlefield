@@ -75,6 +75,7 @@ import {
   newRoomFeed,
   sanitizeReport,
   tallyReport,
+  evaluatePending,
   type FeedRoomView,
   type RoomFeed,
 } from './feed';
@@ -906,8 +907,9 @@ export function createRelay(options: RelayOptions): Relay {
     if (room.lobby.phase === 'waiting') maybeStartMatch(room);
     else if (room.lobby.phase === 'in_game') {
       injectSeatLeft(room, seatId);
-      // Pending ack comparisons may now be complete (or only waiting on the leaver).
+      // Pending ack comparisons (and feed reports) may now be complete (or only waiting on the leaver).
       for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
+      reevaluateFeed(room);
       flushTicks(room);
     }
   }
@@ -1178,6 +1180,40 @@ export function createRelay(options: RelayOptions): Relay {
     }
     for (const [c, n] of votes) if (n * 2 > byNation.size) return c;
     return null;
+  }
+
+  /**
+   * Feed voters (design (h)): connected seats, grouped by nation. A seat inside its disconnect grace
+   * still votes (it may come back and report; otherwise one player could decide alone whenever the
+   * other side's link blips); once it leaves (grace expiry, LEAVE_ROOM), seatGone re-decides the
+   * pending reports without it.
+   */
+  function feedVoters(room: Room): Map<PlayerId, string> {
+    return new Map(
+      room.lobby.players
+        .filter((p) => p.connected)
+        .map((p) => [p.id, p.countryId === null ? `seat:${p.id}` : nationIdOf(p.countryId)] as const),
+    );
+  }
+
+  /** Act on an agreed report: the role mirror's defeated flag, then the public feed. */
+  function applyAgreed(room: Room, agreed: ReportedEvent, connected: ReadonlyMap<PlayerId, string>) {
+    if (!room.config) return;
+    // The role mirror's defeated flag comes from agreed reports only (design (h)): a strict
+    // majority of nations, so no single nation's seats can mark another nation defeated.
+    if (agreed.kind === 'player_defeated') {
+      if (room.defeated.has(agreed.playerId)) return; // a nation is defeated (and announced) once
+      room.defeated.add(agreed.playerId);
+    }
+    const roster = new Map(room.config.players.map((n) => [n.id, n]));
+    publishAgreed(room, agreed, roster, new Set(connected.values()).size);
+  }
+
+  /** A voter left: pending reports that only waited on it are decided now. */
+  function reevaluateFeed(room: Room) {
+    if (room.lobby.phase !== 'in_game' || !room.config || room.feed.reports.size === 0) return;
+    const connected = feedVoters(room);
+    for (const agreed of evaluatePending(room.feed, connected)) applyAgreed(room, agreed, connected);
   }
 
   /** Turn an agreed client report into a public feed event (names come from the roster, not the report). */
@@ -1571,13 +1607,26 @@ export function createRelay(options: RelayOptions): Relay {
         // A slot past the new map's spawns: renumber the nations 0..n-1, keeping their order.
         if ([...nations.values()].some((slot) => slot >= spawns)) {
           const renumbered = new Map([...nations].sort((x, y) => x[1] - y[1]).map(([c], i) => [c, i] as const));
-          for (const p of room.lobby.players) if (p.countryId !== null) p.slot = renumbered.get(p.countryId)!;
+          for (const p of room.lobby.players) {
+            if (p.countryId === null) continue;
+            const slot = renumbered.get(p.countryId)!;
+            if (slot !== p.slot) p.ready = false; // the seat agreed to a different spawn (as REORDER_SLOTS)
+            p.slot = slot;
+          }
         }
         // Seats readied under another diplomacy mode never agreed to this one (starting blocs, or
         // alliances at all): a mode change unreadies everyone, so it cannot slip in at the last moment.
         // The same holds for the AI opponents: a changed AI line-up unreadies everyone.
         // Partner grants on or off change every nation's tech tree: unready everyone as well.
-        if (next.diplomacy !== room.lobby.settings.diplomacy || next.partnerMode !== room.lobby.settings.partnerMode || aiChanged)
+        // So does another map (other spawns and terrain) or another seats-per-nation limit.
+        const prev = room.lobby.settings;
+        if (
+          next.diplomacy !== prev.diplomacy ||
+          next.partnerMode !== prev.partnerMode ||
+          aiChanged ||
+          next.mapId !== prev.mapId ||
+          next.maxSeatsPerNation !== prev.maxSeatsPerNation
+        )
           for (const p of room.lobby.players) p.ready = false;
         room.lobby.settings = next;
         return broadcastLobby(room);
@@ -1761,24 +1810,13 @@ export function createRelay(options: RelayOptions): Relay {
       case 'REPORT_EVENT': {
         if (room.lobby.phase !== 'in_game' || !Array.isArray(msg.events) || !room.config) return;
         // Sim events name nations (the sim's player ids), not seats.
-        const roster = new Map(room.config.players.map((n) => [n.id, n]));
-        const rosterIds = new Set(roster.keys());
-        // Voters: connected seats, grouped by nation (the tally is per nation, design (h)).
-        const connected = new Map(
-          room.lobby.players
-            .filter((p) => p.connected)
-            .map((p) => [p.id, p.countryId === null ? `seat:${p.id}` : nationIdOf(p.countryId)] as const),
-        );
-        const votingNations = new Set(connected.values()).size;
+        const rosterIds = new Set(room.config.players.map((n) => n.id));
+        const connected = feedVoters(room);
         for (const raw of msg.events.slice(0, MAX_REPORTED_EVENTS)) {
           const report = sanitizeReport(raw, rosterIds);
           if (!report) continue;
           const agreed = tallyReport(room.feed, client.id, report, connected);
-          if (!agreed) continue;
-          // The role mirror's defeated flag comes from agreed reports only (design (h)): a strict
-          // majority of nations, so no single nation's seats can mark another nation defeated.
-          if (agreed.kind === 'player_defeated') room.defeated.add(agreed.playerId);
-          publishAgreed(room, agreed, roster, votingNations);
+          if (agreed) applyAgreed(room, agreed, connected);
         }
         return;
       }

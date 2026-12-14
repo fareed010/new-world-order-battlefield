@@ -190,17 +190,27 @@ export async function quickPlay(navigate: (url: string) => void): Promise<void> 
   const outcome = awaitJoin();
   relay.quickPlay(profile.callSign);
   const r = await outcome;
-  if (my !== run) return;
+  // Cancelled while QUICK_PLAY was in flight: the relay still seated us, so leave that room.
+  if (my !== run) {
+    if ('lobby' in r) leaveStaleRoom(r.lobby.matchId);
+    return;
+  }
   if ('error' in r) {
     joinErrorToast(r.error);
     set({ state: 'idle' });
     return;
   }
   await seat(r.lobby, profile.prefs.autoReadyQuickPlay);
-  if (my !== run) return;
+  if (my !== run) return leaveStaleRoom(r.lobby.matchId);
   set({ state: 'joined' });
   navigate('/lobby');
   set({ state: 'idle' });
+}
+
+/** A cancelled quick play's join landed after the cancel: leave that room if we are still in it. */
+function leaveStaleRoom(matchId: string) {
+  const lobby = getRelay().getSnapshot().lobby;
+  if (lobby?.matchId === matchId && lobby.phase === 'waiting') getRelay().leaveRoom();
 }
 
 /** Esc / second click while busy: stop; leave a room the flow already joined. */

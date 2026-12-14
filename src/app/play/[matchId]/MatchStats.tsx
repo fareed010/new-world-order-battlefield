@@ -1,6 +1,6 @@
 'use client';
 
-import type { MatchStatsRow } from './game/controller';
+import { groupMatchStats, shownCommanders, type MatchStatsRow } from './game/results';
 
 const COLUMNS: { key: keyof MatchStatsRow; label: string; title: string }[] = [
   { key: 'unitsBuilt', label: 'Units built', title: 'Units produced (starting forces excluded)' },
@@ -19,8 +19,21 @@ function formatCell(row: MatchStatsRow, key: keyof MatchStatsRow): string {
   return String(row[key]);
 }
 
-/** Post-match scoreboard: one row per commander, best value of each column highlighted. */
-export default function MatchStats({ rows, durationSeconds }: { rows: MatchStatsRow[]; durationSeconds: number }) {
+/**
+ * Post-match scoreboard: one row per nation (with its commanders), best value of each column
+ * highlighted. With `grouped` (matches with a diplomacy mode, backlog M3.6) rows sit under their final
+ * alliance, winners first; the legacy free-for-all keeps the flat table.
+ */
+export default function MatchStats({
+  rows,
+  durationSeconds,
+  grouped = false,
+}: {
+  rows: MatchStatsRow[];
+  durationSeconds: number;
+  grouped?: boolean;
+}) {
+  const groups = groupMatchStats(rows, grouped);
   const best = new Map<keyof MatchStatsRow, number>();
   for (const c of COLUMNS) {
     // Lower is better for losses; higher for everything else.
@@ -36,7 +49,7 @@ export default function MatchStats({ rows, durationSeconds }: { rows: MatchStats
         <table className="w-full border-collapse font-mono text-xs">
           <thead>
             <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wider text-slate-500">
-              <th className="py-1.5 pr-3 text-left font-normal">Commander</th>
+              <th className="py-1.5 pr-3 text-left font-normal">{grouped ? 'Nation' : 'Commander'}</th>
               {COLUMNS.map((c) => (
                 <th key={c.key} title={c.title} className="px-2 py-1.5 text-right font-normal">
                   {c.label}
@@ -44,30 +57,53 @@ export default function MatchStats({ rows, durationSeconds }: { rows: MatchStats
               ))}
             </tr>
           </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className={`border-b border-slate-800/80 ${r.isLocal ? 'bg-teal-500/5' : ''}`}>
-                <td className="py-1.5 pr-3">
-                  <span className="flex items-center gap-2 text-slate-100">
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
-                    <span className="truncate">{r.name}</span>
-                    {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
-                    {r.isWinner && <span className="text-[9px] uppercase text-amber-300">winner</span>}
-                    {!r.isWinner && r.defeated && <span className="text-[9px] uppercase text-rose-400">defeated</span>}
-                  </span>
-                  <span className="text-[10px] text-slate-500">{r.countryName}</span>
-                </td>
-                {COLUMNS.map((c) => {
-                  const top = rows.length > 1 && Number(r[c.key]) === best.get(c.key);
-                  return (
-                    <td key={c.key} className={`px-2 py-1.5 text-right tabular-nums ${top ? 'text-amber-200' : 'text-slate-300'}`}>
-                      {formatCell(r, c.key)}
+          {groups.map((g) => (
+            <tbody key={g.allianceId}>
+              {g.label && (
+                <tr className="border-b border-slate-700/80">
+                  <th colSpan={COLUMNS.length + 1} scope="rowgroup" className="pb-1 pt-3 text-left font-normal">
+                    <span className="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-slate-400">
+                      <span aria-hidden className={`inline-block h-1.5 w-1.5 ${g.isWinner ? 'bg-amber-300' : 'bg-slate-600'}`} />
+                      {g.label}
+                      {g.isWinner && <span className="text-amber-300">{g.rows.length > 1 ? 'allied victory' : 'victory'}</span>}
+                    </span>
+                  </th>
+                </tr>
+              )}
+              {g.rows.map((r) => {
+                const commanders = shownCommanders(r);
+                return (
+                  <tr key={r.id} className={`border-b border-slate-800/80 ${r.isLocal ? 'bg-teal-500/5' : ''}`}>
+                    <td className="py-1.5 pr-3">
+                      <span className="flex items-center gap-2 text-slate-100">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
+                        <span className={`truncate ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{r.name}</span>
+                        {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
+                        {r.isWinner && <span className="text-[9px] uppercase text-amber-300">winner</span>}
+                        {r.eliminated && <span className="text-[9px] uppercase text-rose-400">eliminated</span>}
+                        {!r.isWinner && r.defeated && <span className="text-[9px] uppercase text-rose-400">defeated</span>}
+                      </span>
+                      <span className="text-[10px] text-slate-500">{r.countryName}</span>
+                      {commanders.length > 0 && (
+                        <span className="block max-w-[16rem] truncate text-[10px] text-slate-400" title={`Commanders: ${commanders.join(', ')}`}>
+                          <span className="sr-only">Commanders: </span>
+                          {commanders.join(' · ')}
+                        </span>
+                      )}
                     </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
+                    {COLUMNS.map((c) => {
+                      const top = rows.length > 1 && Number(r[c.key]) === best.get(c.key);
+                      return (
+                        <td key={c.key} className={`px-2 py-1.5 text-right tabular-nums ${top ? 'text-amber-200' : 'text-slate-300'}`}>
+                          {formatCell(r, c.key)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
         </table>
       </div>
     </div>

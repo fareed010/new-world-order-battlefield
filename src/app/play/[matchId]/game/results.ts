@@ -1,0 +1,184 @@
+/**
+ * Results and defeat overlay model (backlog M3.6, design (i) "Results"). Pure functions of the live
+ * sim, read on the 250 ms HUD pass; nothing here feeds back into the simulation.
+ *
+ * - Alliance victory: every nation in winnerMask won, defeated members included (membership froze at
+ *   defeat). The card reads "Allied victory: United States, United Kingdom"; a winner whose own
+ *   nation fell is marked "eliminated".
+ * - While the match runs, a defeated nation whose alliance still has a living member sees
+ *   "Your nation has fallen. Your alliance fights on." instead of the plain Defeat card.
+ * - MatchStats: one row per nation with its commanders (seat names), grouped by final alliance
+ *   (winners first, then by alliance id). Legacy free-for-all keeps a flat list (one nation per group,
+ *   no headers) and its old Victory / Defeat / Draw copy, so it reads exactly as before.
+ */
+
+import type { Simulation } from '@/engine';
+import type { PlayerId } from '@/shared/types';
+
+export type ResultTone = 'win' | 'loss' | 'neutral';
+
+/** The end-of-match card's copy. */
+export interface ResultsCopy {
+  title: string;
+  tone: ResultTone;
+  body: string;
+  /** The local nation won as part of an alliance but was itself destroyed. */
+  eliminated: boolean;
+}
+
+/** One post-match scoreboard row (see MatchStats). */
+export interface MatchStatsRow {
+  id: PlayerId;
+  name: string;
+  color: string;
+  countryName: string;
+  isLocal: boolean;
+  isWinner: boolean;
+  defeated: boolean;
+  /** Won with the alliance after its own forces were destroyed. */
+  eliminated: boolean;
+  /** Seat names commanding this nation (sim seat order); empty for a nation without seats. */
+  commanders: string[];
+  /** Final alliance id (lowest index in the group; a solo nation's own index). */
+  allianceId: number;
+  unitsBuilt: number;
+  unitsLost: number;
+  unitsKilled: number;
+  structuresBuilt: number;
+  structuresLost: number;
+  structuresKilled: number;
+  harvested: number;
+  /** Percent of the land (non-water tiles), integers. */
+  territoryPct: number;
+  peakTerritoryPct: number;
+}
+
+/** Scoreboard rows of one final alliance (or one solo nation). */
+export interface MatchStatsGroup {
+  allianceId: number;
+  /** Header, or null in a flat (legacy) scoreboard. */
+  label: string | null;
+  isWinner: boolean;
+  rows: MatchStatsRow[];
+}
+
+const isWinnerIndex = (mask: number, index: number) => ((mask >> index) & 1) === 1;
+
+/** Country names of the winning nations, in index order. */
+export function winnerNames(sim: Simulation): string[] {
+  const st = sim.state;
+  return st.players.filter((p) => isWinnerIndex(st.winnerMask, p.index)).map((p) => p.techTree.country.name);
+}
+
+/**
+ * The local nation is defeated while the match runs and at least one nation of its (frozen) alliance
+ * is still alive: "Your alliance fights on".
+ */
+export function allianceFightsOn(sim: Simulation, localNationId: PlayerId): boolean {
+  const st = sim.state;
+  if (st.phase !== 'running') return false;
+  const me = st.players.find((p) => p.id === localNationId);
+  if (!me || !me.defeated) return false;
+  return st.players.some((p) => p !== me && !p.defeated && p.allianceId === me.allianceId);
+}
+
+/**
+ * Copy for the finished-match card. `legacyWinnerName` is the old " & "-joined winner label, kept for
+ * single-winner matches so the free-for-all card reads exactly as before.
+ */
+export function finishedCopy(sim: Simulation, localNationId: PlayerId, legacyWinnerName: string | null): ResultsCopy {
+  const st = sim.state;
+  const me = st.players.find((p) => p.id === localNationId);
+  const winners = st.players.filter((p) => isWinnerIndex(st.winnerMask, p.index));
+  const won = !!me && isWinnerIndex(st.winnerMask, me.index);
+  if (winners.length === 0) return { title: 'Draw', tone: 'neutral', body: 'No commander survived.', eliminated: false };
+  if (winners.length === 1) {
+    return won
+      ? { title: 'Victory', tone: 'win', body: 'All enemy forces have been eliminated.', eliminated: false }
+      : { title: 'Defeat', tone: 'loss', body: `${legacyWinnerName ?? winners[0].name} controls the battlefield.`, eliminated: false };
+  }
+  const allied = `Allied victory: ${winnerNames(sim).join(', ')}`;
+  if (!won) return { title: 'Defeat', tone: 'loss', body: `${allied}. Their alliance controls the battlefield.`, eliminated: false };
+  if (me.defeated) {
+    return { title: 'Allied victory', tone: 'win', body: `${allied}. Your nation was eliminated, but your alliance held the field.`, eliminated: true };
+  }
+  return { title: 'Allied victory', tone: 'win', body: `${allied}. All enemy forces have been eliminated.`, eliminated: false };
+}
+
+/** Copy for the mid-match defeat card (the match is still running). */
+export function defeatCopy(sim: Simulation, localNationId: PlayerId): ResultsCopy {
+  if (allianceFightsOn(sim, localNationId)) {
+    const st = sim.state;
+    const me = st.players.find((p) => p.id === localNationId)!;
+    const alive = st.players.filter((p) => p !== me && !p.defeated && p.allianceId === me.allianceId).map((p) => p.techTree.country.name);
+    return {
+      title: 'Nation fallen',
+      tone: 'neutral',
+      body: `Your nation has fallen. Your alliance fights on. Still in the field: ${alive.join(', ')}. If they prevail, the victory is yours too.`,
+      eliminated: true,
+    };
+  }
+  return { title: 'Defeat', tone: 'loss', body: 'Your forces have been destroyed. Keep watching, or move on.', eliminated: false };
+}
+
+/** One scoreboard row per nation, in nation index order. */
+export function matchStatsRows(
+  sim: Simulation,
+  localNationId: PlayerId,
+  colorOf: (slot: number) => string,
+  landTiles: number,
+): MatchStatsRow[] {
+  const st = sim.state;
+  const pct = (n: number) => Math.round((n * 100) / Math.max(1, landTiles));
+  return st.players.map((p) => {
+    const isWinner = isWinnerIndex(st.winnerMask, p.index);
+    return {
+      id: p.id,
+      name: p.name,
+      color: colorOf(p.slot),
+      countryName: p.techTree.country.name,
+      isLocal: p.id === localNationId,
+      isWinner,
+      defeated: p.defeated,
+      eliminated: isWinner && p.defeated,
+      commanders: st.seats.filter((s) => s.nationIndex === p.index).map((s) => s.name),
+      allianceId: p.allianceId,
+      unitsBuilt: p.unitsProduced,
+      unitsLost: p.unitsLost,
+      unitsKilled: p.unitsKilled,
+      structuresBuilt: p.structuresBuilt,
+      structuresLost: p.structuresLost,
+      structuresKilled: p.structuresKilled,
+      harvested: p.creditsHarvested,
+      territoryPct: pct(p.territoryTiles),
+      peakTerritoryPct: pct(p.peakTerritoryTiles),
+    };
+  });
+}
+
+/**
+ * Rows grouped by final alliance: winners first, then by alliance id; rows keep index order. With
+ * `grouped` false (legacy free-for-all) a single headerless group keeps the old flat table.
+ */
+export function groupMatchStats(rows: readonly MatchStatsRow[], grouped: boolean): MatchStatsGroup[] {
+  if (!grouped) return [{ allianceId: -1, label: null, isWinner: rows.some((r) => r.isWinner), rows: [...rows] }];
+  const byId = new Map<number, MatchStatsRow[]>();
+  for (const r of rows) {
+    const list = byId.get(r.allianceId);
+    if (list) list.push(r);
+    else byId.set(r.allianceId, [r]);
+  }
+  const groups: MatchStatsGroup[] = [...byId.entries()].map(([allianceId, list]) => ({
+    allianceId,
+    label: list.length > 1 ? `Alliance: ${list.map((r) => r.countryName).join(', ')}` : `Unaligned: ${list[0].countryName}`,
+    isWinner: list.some((r) => r.isWinner),
+    rows: list,
+  }));
+  groups.sort((a, b) => Number(b.isWinner) - Number(a.isWinner) || a.allianceId - b.allianceId);
+  return groups;
+}
+
+/** Commander names worth showing under a row: hidden when the only seat carries the nation's name. */
+export function shownCommanders(row: Pick<MatchStatsRow, 'name' | 'commanders'>): string[] {
+  return row.commanders.length === 1 && row.commanders[0] === row.name ? [] : row.commanders;
+}

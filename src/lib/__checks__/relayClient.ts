@@ -188,6 +188,33 @@ async function main() {
     assert((a as unknown as { reconnectToken: string | null }).reconnectToken, 'reconnect token kept');
   });
 
+  await test('a REPORT_EVENT sent while resuming is resent after REJOINED', async () => {
+    const { a, b, seen } = await startMatch();
+    const winnerId = a.getSnapshot().match!.players[0].id;
+    const report = { type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId }] } as unknown as ClientMessage;
+    let resumed: FakeBrowserSocket | null = null;
+    net.afterOpen = (ws) => {
+      net.afterOpen = null;
+      resumed = ws;
+      a.send(report); // before WELCOME / REJOIN: not deliverable yet
+    };
+    socketOf(a).server!.terminate();
+    await settle(80);
+    assert(seen.a.some((m) => m.type === 'REJOINED'), 'REJOINED received');
+    const sent = (resumed as FakeBrowserSocket | null)?.sent.map((m) => m.type) ?? [];
+    const rejoinAt = sent.indexOf('REJOIN');
+    const reportAt = sent.indexOf('REPORT_EVENT');
+    assert(rejoinAt >= 0 && reportAt > rejoinAt, `report resent after the REJOIN (sent ${sent.join(',')})`);
+    b.send(report);
+    await settle();
+    let failure: RegroupFailure | null = null;
+    await b.regroup(500).then(
+      () => {},
+      (f: RegroupFailure) => (failure = f),
+    );
+    assert(failure === null, `both nations' reports counted: regroup works (got ${JSON.stringify(failure)})`);
+  });
+
   await test('leaveMatch during a reconnect frees the seat on the relay at once', async () => {
     const { a, b, seen } = await startMatch();
     const seat = a.getSnapshot().playerId;

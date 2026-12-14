@@ -3037,5 +3037,73 @@ test('R3: REGROUP before the finish is WRONG_PHASE', 3, (relay) => {
   eq(a.errors(), ['WRONG_PHASE'], 'not finished');
 });
 
+// --- Polish loop 8 ---
+
+test('polish 8: flooding the dedup memory cannot republish player_defeated in a solo room', 2, (relay) => {
+  clock.t = 1_000_000;
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const host = new TestClient(relay);
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  host.send({ type: 'SET_READY', ready: true });
+  assert(host.ofType('START_MATCH').length === 1, 'solo match starts');
+  watcher.drain();
+  const structureType = Object.keys(BASE_STRUCTURES)[0];
+  let id = 1;
+  for (let round = 0; round < 3; round++) {
+    host.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-germany' }] });
+    for (let m = 0; m < 66; m++) {
+      host.send({
+        type: 'REPORT_EVENT',
+        events: Array.from({ length: 32 }, () => ({ kind: 'structure_destroyed', entityId: id++, ownerId: 'n-germany', structureType, byId: null })),
+      });
+    }
+  }
+  assert(id > MAX_PUBLISHED_KEYS * 2, 'flooded past the dedup bound');
+  eq(watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'player_defeated').length, 1, 'one player_defeated');
+}, PROD_ABUSE);
+
+test('polish 8: a pending match_over is decided when the other voter leaves (grace expiry, LEAVE_ROOM)', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  b.close();
+  a.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  a.send({ type: 'REGROUP' });
+  eq(a.errors(), ['WRONG_PHASE'], 'still undecided while b is held');
+  a.drain();
+  clock.t += DISCONNECT_GRACE_MS + 1000;
+  relay.heartbeat();
+  a.send({ type: 'REGROUP' });
+  eq(a.errors(), [], 'decided once b expired: regroup works');
+  eq(a.lastLobby().phase, 'waiting', 'regrouped');
+}, PROD_ABUSE);
+
+test('polish 8: LEAVE_ROOM after a lone match_over report decides it', 2, (relay) => {
+  clock.t = 1_000_000;
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  watcher.drain();
+  a.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  eq(watcher.ofType('FEED_EVENT').length, 0, 'one of two nations: not yet');
+  b.send({ type: 'LEAVE_ROOM' });
+  eq(watcher.ofType('FEED_EVENT').map((m) => m.event.kind), ['player_left', 'match_won'], 'decided after b left');
+}, PROD_ABUSE);
+
+test('polish 8: changing the map unreadies everyone (no START_MATCH on a map the guest never agreed to)', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  guest.send({ type: 'SET_READY', ready: true });
+  host.send({ type: 'UPDATE_SETTINGS', settings: { mapId: 'aus' } });
+  eq(host.errors(), [], 'map changed');
+  eq(host.lastLobby().players.find((p) => p.id === guest.id)!.ready, false, 'guest unreadied');
+  host.send({ type: 'SET_READY', ready: true });
+  eq(host.ofType('START_MATCH').length, 0, 'no start');
+});
+
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);
