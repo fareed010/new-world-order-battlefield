@@ -27,10 +27,13 @@ function formatCell(row: MatchStatsRow, key: keyof MatchStatsRow): string {
 export default function MatchStats({
   rows,
   durationSeconds,
+  label = 'Match length',
   grouped = false,
 }: {
   rows: MatchStatsRow[];
   durationSeconds: number;
+  /** What `durationSeconds` is: the match length (Results), or when the player fell (Defeat). */
+  label?: string;
   grouped?: boolean;
 }) {
   const groups = groupMatchStats(rows, grouped);
@@ -44,7 +47,9 @@ export default function MatchStats({
   const ss = String(durationSeconds % 60).padStart(2, '0');
   return (
     <div className="mt-5 text-left">
-      <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.3em] text-slate-500">Match length {mm}:{ss}</p>
+      <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.3em] text-slate-500">
+        {label} {mm}:{ss}
+      </p>
       {/* Phones: the commander column stays put (sticky) while the numbers scroll, and a hint says
           there is more to the right. */}
       <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 sm:hidden" aria-hidden>

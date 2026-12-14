@@ -488,7 +488,7 @@ Vercel deploys need the user's confirmation.
   - the seat-imbalance compensation (`soloNationIncomePct`, default 100 = off)
 - **Per-role budgets (SET_BUDGET)** are deferred. The current mitigations are the priority insertion, queue caps, cancel rights and the spend log. Revisit if playtests show starvation.
 - **Rejoin** only works within the disconnect grace. After SEAT_LEFT the player is a spectator.
-- **Spawns:** country maps have 4 spawns, so 5 nations need the random map until M5 adds RUS/CHN/IRN maps.
+- **Spawns:** the legacy country maps have 4 spawns, so 5 nations need the random map or one of the 6-spawn RUS/CHN/IRN theatres (added in M5.4).
 - **Content:** Iran GDP "pending"; no conflict figures; generic titles; bloc text is factual background only.
 - **Protocol coupling:** client and relay must deploy together at every bump.
 - **Performance:** the fog merge (at most 8 nations) and the 'derived' hash (about 37 KB every 100 ticks) need profiling.

@@ -77,6 +77,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
   const [dismissedDefeat, setDismissedDefeat] = useState(false);
   const [dismissedResults, setDismissedResults] = useState(false);
+  // When the local nation fell (a display value in seconds, not a sim tick): the Defeat card's length
+  // stays put while the match plays on behind it (polish loop 23).
+  const [defeatAt, setDefeatAt] = useState<number | null>(null);
+  if (hud.localDefeated && defeatAt === null) setDefeatAt(hud.elapsedSeconds);
+  else if (!hud.localDefeated && defeatAt !== null) setDefeatAt(null);
   const [regrouping, setRegrouping] = useState(false);
   // Phones: the command sidebar is a drawer, so the battlefield gets the whole screen.
   const narrow = useMedia('(max-width: 639px)');
@@ -700,6 +705,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               onBuild={buildStructure}
               onTrain={(id, producerId) => ctrl.queueUnit(id, producerId)}
               onNextStructure={setOrdersNext}
+              onPointerUp={refocusBattlefield}
             />
           )}
 
@@ -1039,7 +1045,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             roster={roster}
             actions={endActions('Keep watching', () => setDismissedDefeat(true))}
           >
-            {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
+            {hud.matchStats && (
+              <MatchStats rows={hud.matchStats} durationSeconds={defeatAt ?? hud.elapsedSeconds} label="Fell at" grouped={hud.statsGrouped} />
+            )}
           </ResultsOverlay>
         )}
       </div>

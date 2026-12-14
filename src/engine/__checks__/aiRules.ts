@@ -27,6 +27,9 @@
  * - Easy stops producing at maxArmy combat units in all (home plus wave attackers);
  * - an AI allied with a human-led nation, build order done and credits to spare, spends them on
  *   units despite the Easy caps; the same AI next to a hostile human (or none) does not.
+ * Polish loop 23 (SIM_VERSION 30):
+ * - several idle factories queuing in one think keep the reserve: their combat buys together stay
+ *   within the credits above the next structure's price.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -189,6 +192,36 @@ function checkSavesForSuperweapon(): void {
   const cmds = drive(sim, new AIController(sim, 'b', 'hard'), 100);
   const combat = cmds.filter((c) => c.type === 'BUILD_UNIT' && b.techTree.units[c.unitTypeId]?.weapon);
   if (combat.length) fail(`with ${site.cost - 1} credits the hard AI spent its superweapon savings on ${combat.length} combat units`);
+}
+
+/**
+ * Polish loop 23 (SIM_VERSION 30): with several idle factories queuing in one think, the combat buys
+ * together stay within the credits above the reserve (each factory used to size its pick against
+ * the full surplus, so six factories queued 4500 credits of units out of a 1200 surplus).
+ */
+function checkReserveAcrossProducers(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
+  for (const id of hardOrder.slice(0, hardOrder.indexOf('superweapon_site'))) placeNear(sim, priv, b, id, yard);
+  placeNear(sim, priv, b, 'barracks', yard);
+  placeNear(sim, priv, b, 'war_factory', yard);
+  const harvester = b.techTree.units[b.techTree.structures.refinery?.freeUnit ?? ''] ?? fail('setup: no harvester');
+  for (let k = 0; k < 6; k++) priv.spawnUnitNear(b, harvester, yard); // not short of harvesters
+  const site = b.techTree.structures.superweapon_site ?? fail('setup: no superweapon_site');
+  const surplus = 1200;
+  b.credits = site.cost + surplus;
+  const ai = new AIController(sim, 'b', 'hard');
+  let spent = 0;
+  for (let t = 0; t < 200; t++) {
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    for (const c of cmds) if (c.type === 'BUILD_UNIT' && b.techTree.units[c.unitTypeId]?.weapon) spent += b.techTree.units[c.unitTypeId].cost;
+    // Once the site is ordered the reserve moves on to the next structure.
+    if (cmds.some((c) => c.type === 'BUILD_STRUCTURE' && c.structureTypeId === 'superweapon_site')) break;
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (spent > surplus) fail(`with ${surplus} credits above the site's price the hard AI's factories queued ${spent} credits of combat units`);
 }
 
 function checkIgnoresDefeatedHusks(): void {
@@ -639,6 +672,7 @@ export function checkAIRules(): void {
   checkNoSelfStrike();
   checkSpawnPowerOffRock();
   checkSavesForSuperweapon();
+  checkReserveAcrossProducers();
   checkIgnoresDefeatedHusks();
   const waves = checkNormalWaveSize();
   checkHuskNotAutoTargeted();
@@ -650,5 +684,5 @@ export function checkAIRules(): void {
   checkCollapseUnpaidHarvester();
   checkCollapseLostProducer();
   const easy = checkEasyCapsAndAllySurplus();
-  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories), ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

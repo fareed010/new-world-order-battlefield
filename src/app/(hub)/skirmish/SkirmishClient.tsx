@@ -4,7 +4,7 @@ import { use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
-import { MAP_CATALOG, getMapCatalogEntry } from '@/config/maps/catalog';
+import { MAP_CATALOG, RANDOM_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import {
@@ -177,7 +177,11 @@ export default function SkirmishClient() {
     if (now === seededFrom.current) return;
     seededFrom.current = now;
     const d = defaults();
-    setCountryId(d.countryId);
+    // A ?country= in the URL (a homepage nation pick) still wins over the saved setup's nation
+    // (polish loop 23: the re-seed overwrote the nation the render had just taken from the query).
+    const q = new URLSearchParams(window.location.search).get('country');
+    setSeenQuery(q);
+    setCountryId(isPlayableCountryId(q) ? q : d.countryId);
     setMapId(d.mapId);
     setOpponents(d.opponents);
     setMode(d.mode);
@@ -320,21 +324,32 @@ export default function SkirmishClient() {
                   setPartners(fit.partners);
                 }}
                 title={m.blurb}
-                className={`flex flex-col items-start rounded-sm border px-2 py-1.5 text-left transition ${
+                className={`flex items-center gap-2 rounded-sm border p-1.5 text-left transition ${
                   m.id === mapId
                     ? 'border-teal-400 bg-teal-500/20 text-teal-100'
                     : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:border-teal-500/60'
                 }`}
               >
-                <span className="text-sm font-semibold">{m.name}</span>
-                <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">
-                  {m.size}×{m.size} · {m.maxPlayers}p
+                <MapThumb mapId={m.id} compact className="h-11 w-11 shrink-0 rounded-sm border border-slate-800" />
+                <span className="flex min-w-0 flex-col items-start">
+                  <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-slate-500">
+                    {m.id === RANDOM_MAP_ID ? 'Field' : 'Theatre'}
+                  </span>
+                  <span className="truncate text-sm font-semibold">{m.name}</span>
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">
+                    {m.size}×{m.size} · {m.maxPlayers}p
+                  </span>
                 </span>
               </button>
             ))}
           </div>
-          <MapThumb mapId={mapId} className="mt-2 h-36 rounded-sm border border-slate-800" />
-          <p className="mt-2 text-xs text-slate-400">{map.blurb}</p>
+          <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.2em] text-teal-300/80">
+            {map.id === RANDOM_MAP_ID ? `Field: ${map.name}` : `Theatre: ${map.name}`}
+          </p>
+          <MapThumb mapId={mapId} className="mt-1.5 h-36 rounded-sm border border-slate-800" />
+          <p className="mt-2 text-xs text-slate-400">
+            {map.blurb} <span className="whitespace-nowrap tabular-nums">{map.maxPlayers} spawns.</span>
+          </p>
         </section>
 
         <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">

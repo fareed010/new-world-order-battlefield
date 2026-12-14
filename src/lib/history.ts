@@ -12,12 +12,22 @@ export const HISTORY_MAX = 100;
 export const NEWCOMER_MATCHES = 5;
 
 /**
- * Default skirmish AI difficulty for a device with no saved skirmish setup: Easy for a first-ever
- * match, Medium while still a newcomer (polish loop 21: the step to Normal was a cliff), else Normal.
+ * The AI difficulty a player faces by default, skirmish and online "Deploy vs AI" alike (one curve,
+ * polish loop 23): Easy for a first-ever match, Medium while still a newcomer (the step from Easy to
+ * Normal was a cliff) and until the first win, then Normal. Two losses in a row step back one level.
+ * Newest-first entries; abandoned operations do not count.
  */
+export function defaultVsAiDifficulty(entries: readonly HistoryEntry[]): 'easy' | 'medium' | 'normal' {
+  const finished = entries.filter((e) => e.result !== 'abandoned');
+  if (finished.length === 0) return 'easy';
+  let level = finished.length < NEWCOMER_MATCHES || !finished.some((e) => e.result === 'win') ? 1 : 2;
+  if (finished.length >= 2 && finished[0].result === 'loss' && finished[1].result === 'loss') level--;
+  return (['easy', 'medium', 'normal'] as const)[Math.max(0, level)];
+}
+
+/** Default skirmish AI difficulty for a device with no saved skirmish setup (see defaultVsAiDifficulty). */
 export function defaultSkirmishDifficulty(entries: readonly HistoryEntry[]): 'easy' | 'medium' | 'normal' {
-  if (entries.length === 0) return 'easy';
-  return finishedCount(entries) < NEWCOMER_MATCHES ? 'medium' : 'normal';
+  return defaultVsAiDifficulty(entries);
 }
 
 /** Finished (not abandoned) operations in this history. */

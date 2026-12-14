@@ -4124,6 +4124,49 @@ test('polish 22: throwaway solo rooms cannot flood the feed with lifecycle event
   eq(watcher.ofType('FEED_EVENT').length, kinds.length + 1, 'another address still announces its match');
 });
 
+// --- Polish loop 23: departed votes, solo-room feed flood ---
+
+test('polish 23: a forged match_over is not decided by the honest opponent leaving', 2, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['1.1.1.1', '2.2.2.2']);
+  const [a, b] = cs;
+  pick(a, 'china');
+  pick(b, 'usa');
+  readyAll(cs);
+  watcher.drain();
+  a.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-china', winnerIds: ['n-china'] }] });
+  b.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] }] });
+  eq(watcher.ofType('FEED_EVENT').length, 0, 'conflicting reports: nothing published');
+  b.send({ type: 'LEAVE_ROOM' });
+  const kinds = watcher.ofType('FEED_EVENT').map((m) => m.event.kind);
+  assert(!kinds.includes('match_won'), `no match_won after the honest seat left (got ${kinds})`);
+  eq(feedTally(relay).china?.[1] ?? 0, 0, 'china: no win tallied');
+}, { tallyMinMatchTicks: 0 });
+
+test('polish 23: solo-vs-AI rooms from one address cannot flood the feed with in-match moments', 1, (relay) => {
+  clock.t = 1_000_000;
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const rooms: TestClient[] = [];
+  for (let i = 0; i < 4; i++) {
+    const c = new TestClient(relay, '1.2.3.4');
+    create(c, 'Solo', { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+    pick(c, 'usa');
+    c.send({ type: 'SET_READY', ready: true });
+    const config = c.ofType('START_MATCH')[0].config;
+    const ai = config.players.find((n) => n.control === 'ai')!.id;
+    rooms.push(c);
+    c.send({
+      type: 'REPORT_EVENT',
+      events: Array.from({ length: 10 }, (_, k) => ({ kind: 'structure_destroyed', entityId: 1000 + k, ownerId: ai, structureType: 'power_plant', byId: null })),
+    });
+  }
+  const n = watcher.ofType('FEED_EVENT').length;
+  assert(n <= LIFECYCLE_FEED_PER_ADDRESS.capacity, `at most ${LIFECYCLE_FEED_PER_ADDRESS.capacity} feed events from one address, got ${n}`);
+  assert(n >= 1, 'the first solo room still shows on the feed');
+}, PROD_ABUSE);
+
 // --- M5.2: feed schema ---
 
 const feedMsgs = (c: TestClient): FeedServerMsg[] =>

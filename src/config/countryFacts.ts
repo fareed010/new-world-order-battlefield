@@ -154,4 +154,7 @@ export const MAP_GLOBE_LOCATIONS: Readonly<Record<string, readonly [number, numb
   usa: [-98.5, 39.5],
   gbr: [-2, 53.5],
   bra: [-51.9, -10.5],
+  rus: [90, 60],
+  chn: [104, 35],
+  irn: [53.7, 32.4],
 };

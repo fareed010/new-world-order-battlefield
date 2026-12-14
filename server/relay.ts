@@ -1666,7 +1666,15 @@ export function createRelay(options: RelayOptions): Relay {
     const roster = new Map(room.config.players.map((n) => [n.id, n]));
     const nations = nationFeedPlayers(room.config);
     const votingNations = new Set(voters.values()).size;
-    const moment = { rateLimited: true, countRazed: votingNations >= 2, now: now() };
+    // One voting nation decides alone (a solo human, possibly with AI nations): its moments also spend
+    // the host address's and the relay-wide lifecycle tokens, so throwaway solo rooms cannot flood
+    // the public feed with made-up events (the room's own bucket is per room).
+    const moment = {
+      rateLimited: true,
+      countRazed: votingNations >= 2,
+      now: now(),
+      gate: votingNations >= 2 ? undefined : () => takeLifecycleToken(hostAddress(room)),
+    };
     const who = (id: PlayerId | null) => (id === null ? null : nations.get(id) ?? null);
     const view = feedView(room);
     switch (e.kind) {

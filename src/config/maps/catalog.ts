@@ -6,7 +6,7 @@
 /** Procedurally generated skirmish map (from the match seed). */
 export const RANDOM_MAP_ID = 'random';
 
-export const COUNTRY_MAP_IDS = ['aus', 'jpn', 'deu', 'usa', 'gbr', 'bra'] as const;
+export const COUNTRY_MAP_IDS = ['aus', 'jpn', 'deu', 'usa', 'gbr', 'bra', 'rus', 'chn', 'irn'] as const;
 export type CountryMapId = (typeof COUNTRY_MAP_IDS)[number];
 export type MapId = typeof RANDOM_MAP_ID | CountryMapId;
 
@@ -29,6 +29,9 @@ export const MAP_CATALOG: readonly MapCatalogEntry[] = Object.freeze([
   { id: 'usa', name: 'United States', maxPlayers: 4, size: 128, blurb: 'Contiguous states, wide east–west front.' },
   { id: 'gbr', name: 'United Kingdom', maxPlayers: 4, size: 128, blurb: 'Great Britain north to south, coastal fights.' },
   { id: 'bra', name: 'Brazil', maxPlayers: 4, size: 128, blurb: 'Huge interior, rivers and highland passes.' },
+  { id: 'rus', name: 'Russia', maxPlayers: 6, size: 160, blurb: 'Long east–west steppe belt, northern coasts and river lines.' },
+  { id: 'chn', name: 'China', maxPlayers: 6, size: 128, blurb: 'Broad plateau west, river plains and a long eastern coast.' },
+  { id: 'irn', name: 'Iran', maxPlayers: 6, size: 128, blurb: 'Rugged plateau ringed by ranges, gulf coast to the south.' },
 ]);
 
 export const DEFAULT_MAP_ID: MapId = RANDOM_MAP_ID;
@@ -46,6 +49,9 @@ export const MAP_CONTENT_DIGESTS: Readonly<Record<CountryMapId, string>> = Objec
   usa: '6090e338',
   gbr: '94dc1fbc',
   bra: 'b07a2f20',
+  rus: 'dda752e9',
+  chn: 'a12b1e6b',
+  irn: 'a2bc986e',
 });
 
 export function isMapId(v: unknown): v is MapId {

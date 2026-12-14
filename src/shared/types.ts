@@ -90,8 +90,11 @@ export const PROTOCOL_VERSION = 26;
  * 29: (polish loop 22) passengers sunk with their transport count as kills for its killer (stats and
  *     veterancy); a STOP hold ends only for units an order actually reorders (an ATTACK a held unit
  *     cannot carry out, or a LOAD it cannot board, leaves it holding).
+ * 30: (polish loop 23) AI production holds its credit reserve across every factory queuing in one
+ *     think: each queued unit spends from one running amount, so several idle factories no longer
+ *     eat the money saved for the next structure.
  */
-export const SIM_VERSION = 29;
+export const SIM_VERSION = 30;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

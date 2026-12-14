@@ -287,9 +287,10 @@ See design.md in this folder for the semantics behind each step.
 - **Goal:** set page.tsx ORDER to the 5 superpowers then the partners; add an IRN outline and capital pin to globe.json via scripts/buildGlobe.ts.
 - **Accept:** build passes; a visual check of the globe.
 
-### M5.4 Maps
+### M5.4 Maps (done)
 - **Goal:** regenerate the country maps with `--players 6`; add RUS/CHN/IRN maps, the catalog, index.ts and MAP_GLOBE_LOCATIONS; "Theatre:" labels; default random map for 5-nation rooms until done.
 - **Accept:** a 5-nation start on each new map spawns no two nations on one spawn (determinism scenario).
+- **Done:** rus (160x160, mainland), chn and irn (128x128) generated with `--players 6 --balanced-ore` (new generator flags `--balanced-ore`, `--name`; commands in src/config/maps/index.ts), 6 spawns each; catalog, MAP_CONTENT_DIGESTS, index.ts, MAP_GLOBE_LOCATIONS. `analyzeMapFairness` (validate.ts: own ore distance and equal totals, base room, rival distance, sea/naval access). Skirmish map picker shows a preview per map and "Theatre:"/"Field:" labels. `maps.ts` in test:determinism: catalog == data, reachability + fairness for every country map, 5 hard-AI nations on distinct spawns and in sync on each new map. The six legacy 4-spawn maps were deliberately not regenerated: golden plays on deu and legacy skirmish must play exactly as before; 5+ nation rooms now pick a new theatre or the random map.
 
 ### M5.5 Docs
 - **Goal:** update docs/country-facts.md (Iran row and section, rewording, bloc rationale with sources, GDP pending note) and the CLAUDE.md commands (test:relay).

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { attackOrderText, noYardOrder } from './game/hudText';
@@ -70,6 +70,7 @@ export default function FieldOrders({
   onBuild,
   onTrain,
   onNextStructure,
+  onPointerUp,
 }: {
   structures: readonly HudStructureButton[];
   /** Every unit build button (all producers): the army step's one-tap Train picks the cheapest combat unit. */
@@ -80,6 +81,8 @@ export default function FieldOrders({
   onTrain?: (unitTypeId: string, producerId: EntityId | null) => void;
   /** The structure the current order asks for while it can be built now (the sidebar highlights it), else null. */
   onNextStructure?: (structureId: string | null) => void;
+  /** Pointer released on the panel: the play page hands focus back to the battlefield (Space / Enter never re-fire Build / Train). */
+  onPointerUp?: (e: PointerEvent) => void;
   armyCount: number;
   radar: RadarStatus;
   /** Power use above output: production runs at half speed, defences fire at half rate and the radar is off. */
@@ -170,6 +173,7 @@ export default function FieldOrders({
       {/* Phones: the current step only, one line. */}
       <section
         aria-label="Field orders"
+        onPointerUp={onPointerUp}
         className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden"
       >
         <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
@@ -187,6 +191,7 @@ export default function FieldOrders({
       </section>
       <section
         aria-labelledby="orders-title"
+        onPointerUp={onPointerUp}
         className="pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200 sm:block"
       >
         <div className="flex items-center justify-between gap-2">

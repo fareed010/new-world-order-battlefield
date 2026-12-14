@@ -4,6 +4,7 @@
  *   npm run map:generate -- AUS
  *   npm run map:generate -- JPN --players 6 --size 128 --resolution 10m
  *   npm run map:generate -- USA --mainland
+ *   npm run map:generate -- IRN --players 6 --balanced-ore --name Iran
  *
  * Pipeline:
  *   1. Look up the ISO alpha-3 code -> ISO numeric id (world-atlas keys countries by numeric id).
@@ -59,6 +60,10 @@ interface Options {
   beaches: boolean;
   /** Which shape the projection is fitted to. 'auto' = whole country, falling back to the largest island. */
   fit: 'auto' | 'all' | 'largest';
+  /** Scale each base's own ore amount per tile so every spawn starts with the same total ore. */
+  balancedOre: boolean;
+  /** Display name written to the map (default: the ISO English short name). */
+  name: string | null;
   out: string | null;
 }
 
@@ -67,10 +72,11 @@ function usage(msg?: string): never {
   console.error(
     'usage: tsx scripts/generateCountryMap.ts <ISO3> [--players 4] [--size 128] [--neutral-ore N]\n' +
       '                                       [--resolution 10m|50m|110m] [--mainland] [--fit auto|all|largest]\n' +
-      '                                       [--no-rivers] [--no-mountains] [--no-beaches] [--out file.json]\n\n' +
+      '                                       [--no-rivers] [--no-mountains] [--no-beaches] [--balanced-ore] [--name Text] [--out file.json]\n\n' +
       '  --mainland  keep only the largest landmass (drop all other islands)\n' +
       '  --fit       zoom the projection to the whole country (all) or its largest landmass (largest);\n' +
-      '              auto tries all, then largest if the bases do not fit',
+      '              auto tries all, then largest if the bases do not fit\n' +
+      '  --balanced-ore  scale each base ore field\'s amount per tile so every spawn starts with equal ore',
   );
   process.exit(1);
 }
@@ -87,6 +93,8 @@ function parseArgs(argv: string[]): Options {
     mountains: true,
     beaches: true,
     fit: 'auto',
+    balancedOre: false,
+    name: null,
     out: null,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -107,6 +115,8 @@ function parseArgs(argv: string[]): Options {
       case '--no-rivers': opts.rivers = false; break;
       case '--no-mountains': opts.mountains = false; break;
       case '--no-beaches': opts.beaches = false; break;
+      case '--balanced-ore': opts.balancedOre = true; break;
+      case '--name': opts.name = next(); break;
       case '--fit': {
         const f = next();
         if (f !== 'auto' && f !== 'all' && f !== 'largest') usage('--fit must be auto, all or largest');
@@ -636,7 +646,7 @@ function addTerrainFeatures(
 function generate(opts: Options, fit: 'all' | 'largest'): MapDefinition {
   const isoNumeric = countries.alpha3ToNumeric(opts.iso3);
   if (!isoNumeric) usage(`unknown ISO alpha-3 code ${opts.iso3}`);
-  const name = countries.getName(opts.iso3, 'en') ?? opts.iso3;
+  const name = opts.name ?? countries.getName(opts.iso3, 'en') ?? opts.iso3;
 
   let country = loadCountry(isoNumeric, opts.resolution);
   country = opts.mainland ? mainlandOnly(country) : withoutSpecks(country, MIN_POLYGON_AREA_RATIO);
@@ -799,6 +809,14 @@ function generate(opts: Options, fit: 'all' | 'largest'): MapDefinition {
       break;
     }
     paintField(best % size, Math.floor(best / size), 4, NEUTRAL_ORE_AMOUNT, null);
+  }
+
+  // Fair starts: the ragged field edges leave bases with different tile counts; scale the amount
+  // per tile (in steps of the engine's ore divisor, 10) so every base's own ore totals the same.
+  if (opts.balancedOre) {
+    const own = oreFields.filter((o) => o.nearSlot !== null && o.tiles > 0);
+    const target = Math.max(0, ...own.map((o) => o.tiles * o.amountPerTile));
+    for (const o of own) o.amountPerTile = Math.round(target / o.tiles / 10) * 10;
   }
 
   // 8. terrain features

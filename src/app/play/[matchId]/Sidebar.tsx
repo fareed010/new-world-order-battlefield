@@ -21,6 +21,19 @@ function LockGlyph({ className = 'h-3 w-3' }: { className?: string }) {
   );
 }
 
+/** A locked tile's reason in short ("Requires Power Plant" -> "Power Plant"); the tile's title keeps the full sentence. */
+const shortReason = (r: string) => r.replace(/^Requires /, '');
+
+/** A locked tile's reason: lock glyph plus up to two lines (a single truncated line cut most reasons). */
+function TileReason({ reason }: { reason: string }) {
+  return (
+    <div className="flex items-center gap-1 font-mono text-[10px] text-rose-300/90">
+      <LockGlyph className="h-2.5 w-2.5 shrink-0" />
+      <span className="line-clamp-2 leading-tight">{shortReason(reason)}</span>
+    </div>
+  );
+}
+
 /** "Held by <name> (<title>)" caption under a dimmed control. */
 function HeldBy({ text, className = '' }: { text: string; className?: string }) {
   return (
@@ -263,7 +276,7 @@ export default function Sidebar({
               <SpriteImg keys="icons/power" className="h-4 w-5 object-contain" />
               Power
             </span>
-            <span className={hud.lowPower ? 'animate-pulse text-rose-400' : 'text-emerald-300'}>
+            <span className={hud.lowPower ? 'motion-safe:animate-pulse text-rose-400' : 'text-emerald-300'}>
               {hud.powerProduced} / {hud.powerConsumed} ({balance >= 0 ? '+' : ''}
               {balance}){hud.lowPower ? ' LOW' : ''}
             </span>
@@ -286,12 +299,12 @@ export default function Sidebar({
         <div className={`relative rounded-sm bg-black ring-1 ring-slate-700 ${compactRadar ? 'px-2 py-1.5' : 'p-1'}`}>
           {compactRadar ? (
             <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
-              <span className={hud.radar === 'low_power' ? 'animate-pulse text-rose-400' : 'text-slate-500'}>Radar offline</span>
+              <span className={hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}>Radar offline</span>
               <span className="truncate text-slate-500">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
             </div>
           ) : hud.radar !== 'online' && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center font-mono uppercase">
-              <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'animate-pulse text-rose-400' : 'text-slate-500'}`}>
+              <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}`}>
                 Radar offline
               </span>
               <span className="text-[10px] text-slate-500">
@@ -415,7 +428,7 @@ export default function Sidebar({
         <div className="border-b border-slate-700/80 px-3 py-2">
           <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
             <span className="text-slate-400">{hud.superweapon.name}</span>
-            <span className={hud.superweapon.ready ? 'animate-pulse text-rose-300' : 'text-slate-400'}>
+            <span className={hud.superweapon.ready ? 'motion-safe:animate-pulse text-rose-300' : 'text-slate-400'}>
               {hud.superweapon.ready ? 'READY' : hud.superweapon.built ? `${swPct}%` : 'Offline'}
             </span>
           </div>
@@ -715,7 +728,8 @@ function StructureButton({
   const usable = s.available && s.permitted;
   const locked = !usable && !active;
   const why = lockText(s.heldBy, s.reason);
-  const ring = suggested && usable && !active ? ' ring-2 ring-[#2dd4bf] animate-pulse' : '';
+  const ring = suggested && usable && !active ? ' ring-2 ring-[#2dd4bf] motion-safe:animate-pulse' : '';
+  const reasonShown = !s.heldBy && locked && !!s.reason && s.reason !== 'Insufficient funds';
   return (
     <button
       type="button"
@@ -734,7 +748,10 @@ function StructureButton({
       {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
       <SpriteImg keys={`structures/${s.id}`} color={color} className={THUMB_CLASS} />
       <div className="relative flex items-start justify-between gap-1">
-        <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(s.name)}</span>
+        {/* Locked tiles drop the initials so their two-line reason fits. */}
+        {!reasonShown && (
+          <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(s.name)}</span>
+        )}
         {s.defence && s.constructingCount === 0 && (
           // Base defence: fires on its own (the range is in the tooltip).
           <span className="rounded-sm border border-amber-300/40 bg-black/50 px-1 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-amber-200/90">
@@ -751,8 +768,8 @@ function StructureButton({
         <div className="truncate text-[11px] leading-tight text-slate-200">{s.name}</div>
         {s.heldBy ? (
           <HeldBy text={s.heldBy} />
-        ) : locked && s.reason && s.reason !== 'Insufficient funds' ? (
-          <div className="truncate font-mono text-[10px] text-rose-300/90">{s.reason}</div>
+        ) : reasonShown && s.reason ? (
+          <TileReason reason={s.reason} />
         ) : (
           <div className="flex items-baseline gap-1 font-mono text-[10px]">
             <span className={locked ? 'text-rose-300/90' : 'text-amber-300/90'}>${s.cost}</span>
@@ -795,6 +812,7 @@ function UnitButton({
   // Allow queuing while short of funds (the item waits), but not without a producer / prerequisites.
   // Another seat's duty (role gating): dimmed with "Held by ...".
   const canQueue = u.permitted && (u.available || (u.reason === 'Insufficient funds' && u.producerId !== null));
+  const reasonShown = !u.heldBy && !canQueue && !!u.reason && u.reason !== 'Insufficient funds';
   return (
     <div className="relative">
       <button
@@ -817,7 +835,11 @@ function UnitButton({
         {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
         <SpriteImg keys={unitThumbKeys(u.id)} color={color} className={THUMB_CLASS} />
         <div className="relative flex items-start justify-between gap-1">
-          <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(u.name)}</span>
+          {!reasonShown ? (
+            <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(u.name)}</span>
+          ) : (
+            <span />
+          )}
           <span className="flex gap-1">
             {u.exclusive && <span className="font-mono text-[9px] text-amber-300">★</span>}
             {u.queued > 0 && (
@@ -833,8 +855,8 @@ function UnitButton({
           <div className="truncate text-[11px] leading-tight text-slate-200">{u.name}</div>
           {u.heldBy ? (
             <HeldBy text={u.heldBy} />
-          ) : !canQueue && u.reason && u.reason !== 'Insufficient funds' ? (
-            <div className="truncate font-mono text-[10px] text-rose-300/90">{u.reason}</div>
+          ) : reasonShown && u.reason ? (
+            <TileReason reason={u.reason} />
           ) : (
             <div className="font-mono text-[10px] text-amber-300/90">${u.cost}</div>
           )}

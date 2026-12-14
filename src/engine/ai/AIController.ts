@@ -531,6 +531,9 @@ export class AIController {
     // Short of harvesters (SIM_VERSION 23): keep one harvester's price too, so combat buys cannot
     // starve the rebuild of the economy.
     if (harvesterId && harvesters < refineries) reserve += tree.units[harvesterId]?.cost ?? 0;
+    // Credits above the reserve not yet committed in this think (SIM_VERSION 30): every unit queued
+    // below spends from it, so several idle factories together cannot eat the reserve.
+    let spendable = me.credits - reserve;
     // Only units this seat's roles may queue (unit duty); every unit with all roles, as before.
     const buildable = this.sim.getBuildableUnits(me.id).filter((b) => (unitDuty(b.def) & roles) !== 0);
     const staging = this.stagingPoint(me, anchor);
@@ -554,6 +557,8 @@ export class AIController {
         const mcv = buildable.find((b) => b.available && b.def.id === MCV_UNIT_ID && b.def.producedBy === sdef.productionQueue);
         if (mcv) {
           out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: MCV_UNIT_ID });
+          budget -= mcv.def.cost;
+          spendable -= mcv.def.cost;
           wantMcv = false;
           continue;
         }
@@ -566,13 +571,14 @@ export class AIController {
         if (h && budget >= h.def.cost) {
           out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: harvesterId });
           budget -= h.def.cost;
+          spendable -= h.def.cost;
           harvesters++;
           continue;
         }
       }
       if (!surplus && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
       if (!surplus && this.profile.maxArmy > 0 && this.armyOf(own).length >= this.profile.maxArmy) continue;
-      const combat = options.filter((b) => b.def.weapon && me.credits - reserve >= b.def.cost);
+      const combat = options.filter((b) => b.def.weapon && spendable >= b.def.cost);
       if (!combat.length) continue;
       // Weighted toward pricier (stronger) units, deterministic via the AI's own PRNG.
       let total = 0;
@@ -587,6 +593,7 @@ export class AIController {
         }
       }
       out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: pick.def.id });
+      spendable -= pick.def.cost;
     }
   }
 

@@ -30,6 +30,7 @@ import { ERROR_COPY, placeError } from '../errors';
 import { DIPLOMACY_LABELS } from '../model';
 import { aiDisplayName } from '@/shared/aiNames';
 import { SKIRMISH_MODES } from '@/lib/skirmish';
+import { defaultSkirmishDifficulty, defaultVsAiDifficulty, type HistoryEntry, type MatchResult } from '@/lib/history';
 
 let failures = 0;
 let passed = 0;
@@ -308,6 +309,22 @@ for (let seats = 1; seats <= 4; seats++) {
   check(sk('ffa') === DIPLOMACY_LABELS.off && sk('open') === DIPLOMACY_LABELS.open && sk('blocs') === DIPLOMACY_LABELS.blocs && sk('locked') === DIPLOMACY_LABELS.locked, 'Skirmish uses the same mode names');
   check(aiDisplayName(1, 'easy') === 'Bastion · Easy AI' && aiDisplayName(2, 'hard', true) === 'Ironside · Hard partner AI', `AI call signs (${aiDisplayName(1, 'easy')})`);
   check(aiDisplayName(9, 'normal') === 'Bastion 2 · Normal AI' && !/\(/.test(aiDisplayName(3, 'easy')), 'AI call signs stay unique and bracket-free');
+}
+
+// --- polish loop 23: online Deploy vs AI and skirmish share one difficulty curve (no Easy -> Normal cliff) ---
+{
+  /** Newest-first history with these results. */
+  const hist = (...results: MatchResult[]): HistoryEntry[] =>
+    results.map((result, i) => ({ id: `m${i}`, at: 0, mode: 'online', mapId: 'random', countryId: 'usa', result, durationS: 60, opponents: [], squad: [] }));
+  check(defaultVsAiDifficulty([]) === 'easy', 'first match: Easy');
+  check(defaultVsAiDifficulty(hist('abandoned')) === 'easy', 'abandoned only: still Easy');
+  check(defaultVsAiDifficulty(hist('win')) === 'medium', 'a newcomer gets Medium');
+  check(defaultVsAiDifficulty(hist('loss', 'loss', 'loss', 'loss', 'loss')) === 'easy', 'five losses: not Normal (backs off to Easy)');
+  check(defaultVsAiDifficulty(hist('draw', 'loss', 'draw', 'loss', 'draw')) === 'medium', 'five matches with no win: Medium, not Normal');
+  check(defaultVsAiDifficulty(hist('win', 'loss', 'loss', 'loss', 'loss')) === 'normal', 'past newcomer with a win: Normal');
+  check(defaultVsAiDifficulty(hist('loss', 'loss', 'win', 'win', 'win')) === 'medium', 'two losses in a row back off to Medium');
+  const h = hist('win', 'draw', 'loss');
+  check(defaultSkirmishDifficulty(h) === defaultVsAiDifficulty(h), 'skirmish uses the same curve');
 }
 
 if (failures) {

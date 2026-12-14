@@ -1,14 +1,22 @@
 /**
  * Full map definitions (tile data) for the selectable country maps. Imported by the engine.
  * The lobby and the relay only need ./catalog.
+ *
+ * The six-spawn theatres (M5.4) were generated with:
+ *   npm run map:generate -- RUS --players 6 --size 160 --mainland --balanced-ore --name Russia
+ *   npm run map:generate -- CHN --players 6 --balanced-ore --name China
+ *   npm run map:generate -- IRN --players 6 --balanced-ore --name Iran
  */
 import type { MapDefinition } from './types';
 import type { CountryMapId } from './catalog';
 import aus from './aus.json';
 import bra from './bra.json';
+import chn from './chn.json';
 import deu from './deu.json';
 import gbr from './gbr.json';
+import irn from './irn.json';
 import jpn from './jpn.json';
+import rus from './rus.json';
 import usa from './usa.json';
 
 export * from './catalog';
@@ -17,9 +25,12 @@ export type { MapDefinition } from './types';
 const DEFINITIONS: Readonly<Record<CountryMapId, MapDefinition>> = {
   aus: aus as MapDefinition,
   bra: bra as MapDefinition,
+  chn: chn as MapDefinition,
   deu: deu as MapDefinition,
   gbr: gbr as MapDefinition,
+  irn: irn as MapDefinition,
   jpn: jpn as MapDefinition,
+  rus: rus as MapDefinition,
   usa: usa as MapDefinition,
 };
 

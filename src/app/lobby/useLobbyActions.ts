@@ -19,7 +19,7 @@ import type { ActionKind, LastAction } from './errors';
 import { showToast } from '@/app/toasts/toastStore';
 import { loadProfile } from '@/lib/profile';
 import { aiToDeploy } from './model';
-import { finishedCount, loadHistory, NEWCOMER_MATCHES } from '@/lib/history';
+import { defaultVsAiDifficulty, loadHistory } from '@/lib/history';
 
 const PENDING_TIMEOUT_MS = 8000;
 const CHAT_COOLDOWN_MS = 5000;
@@ -321,8 +321,8 @@ export const lobbyActions = {
    */
   deployVsAI(lobby: LobbyState) {
     begin('settings', 'ai');
-    // A newcomer (fewer than NEWCOMER_MATCHES finished operations on this device) faces Easy AI.
-    const difficulty = finishedCount(loadHistory()) < NEWCOMER_MATCHES ? 'easy' : 'normal';
+    // The same curve as skirmish: Easy first, Medium while a newcomer or before a first win, then Normal.
+    const difficulty = defaultVsAiDifficulty(loadHistory());
     getRelay().send({ type: 'UPDATE_SETTINGS', settings: { aiNations: aiToDeploy(lobby, difficulty) } });
     getRelay().send({ type: 'SET_READY', ready: true });
   },

@@ -62,6 +62,12 @@ export interface RoomFeed {
   readonly publishedFinal: Set<string>;
   /** Pending keys each reporter opened (its share of MAX_PENDING_KEYS). */
   readonly opened: Map<PlayerId, number>;
+  /**
+   * The nation each reporter voted for when it reported (seats keep their nation for the match). A
+   * seat that left still votes on the keys it already reported, so a departure never turns a lone
+   * conflicting report into a majority.
+   */
+  readonly voterNations: Map<PlayerId, string>;
   /** Token bucket for rate-limited feed events (FEED_EVENTS_PER_S, FEED_EVENT_BURST). */
   tokens: number;
   tokensAt: number;
@@ -78,6 +84,7 @@ export function newRoomFeed(id: string): RoomFeed {
     published: new Set(),
     publishedFinal: new Set(),
     opened: new Map(),
+    voterNations: new Map(),
     tokens: FEED_EVENT_BURST,
     tokensAt: 0,
   };
@@ -207,6 +214,8 @@ export function recordVote(
   }
   if (votes.has(reporter)) return null;
   votes.set(reporter, JSON.stringify(event));
+  const nation = connected.get(reporter);
+  if (nation !== undefined) feed.voterNations.set(reporter, nation);
   return key;
 }
 
@@ -224,6 +233,19 @@ export function evaluateKey(feed: RoomFeed, key: string, connected: ReadonlyMap<
   // Voting seats per nation.
   const nations = new Map<string, PlayerId[]>();
   for (const [seat, nation] of connected) {
+    const seats = nations.get(nation) ?? [];
+    seats.push(seat);
+    nations.set(nation, seats);
+  }
+  // A nation with no voting seat left keeps the votes its departed seats (left, or inside their
+  // grace) already cast on this key: otherwise a departure would hand the decision to whoever
+  // disagreed with them (a forged match_over, say). A nation that still has a voting seat is
+  // represented by its voting seats only, as before.
+  const live = new Set(nations.keys());
+  for (const seat of votes.keys()) {
+    if (connected.has(seat)) continue;
+    const nation = feed.voterNations.get(seat);
+    if (nation === undefined || live.has(nation)) continue;
     const seats = nations.get(nation) ?? [];
     seats.push(seat);
     nations.set(nation, seats);
@@ -341,15 +363,18 @@ export class LiveFeed {
   /**
    * Publish a moment. `room` supplies battle id and map. With `rateLimited`, the room's token bucket
    * must have a token or the event is dropped (reported in-match moments); `countRazed: false` keeps a
-   * destroyed structure out of the daily stat (rooms with fewer than two voting nations).
+   * destroyed structure out of the daily stat (rooms with fewer than two voting nations). `gate`, when
+   * given, is asked after the room's bucket allowed the event and may still refuse it (rooms with one
+   * voting nation spend the relay's per-address and global lifecycle tokens too).
    * Returns whether the event was published.
    */
   publish(
     room: FeedRoomView,
     e: Omit<FeedEvent, 'id' | 'at' | 'battleId' | 'mapId'>,
-    opts: { rateLimited?: boolean; countRazed?: boolean; now?: number } = {},
+    opts: { rateLimited?: boolean; countRazed?: boolean; now?: number; gate?: () => boolean } = {},
   ): boolean {
     if (opts.rateLimited && !takeFeedToken(room.feed, opts.now)) return false;
+    if (opts.gate && !opts.gate()) return false;
     if (e.kind === 'structure_destroyed' && opts.countRazed !== false) {
       this.rollDay();
       this.razed++;

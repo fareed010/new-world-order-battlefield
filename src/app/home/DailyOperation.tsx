@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { getCountry } from '@/config/countries';
 import { useHistory, useProfile } from '@/app/identity/useProfile';
@@ -29,6 +29,9 @@ export default function DailyOperation() {
   const profile = useProfile();
   const router = useRouter();
   const [launching, setLaunching] = useState(false);
+  // cacheComponents keeps this route mounted but hidden after the push to /play: the cleanup runs
+  // when it is hidden, so the button is live again on the way back to HQ (as in SkirmishClient).
+  useEffect(() => () => setLaunching(false), []);
   const op = day === null ? null : dailyOperation(day);
   const won = campaignWins(history);
   const done = op !== null && operationCompleted(op, history);

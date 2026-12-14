@@ -27,6 +27,7 @@
  * - AI alliance awareness: AI-vs-AI blocs never damage allies, 'open' bloc mates ally by think 3, proposal answers, ally assist, power targeting, role mask (aiAlliance.ts, backlog M4.4),
  * - skirmish modes: ffa legacy config, random/partner sides, blocs greyed on 4-spawn maps, balanced levelling, preview == sim, a balanced-blocs SkirmishHost scenario (skirmishModes.ts, backlog M4.5),
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
+ * - theatre maps: catalog == data, reachability, fairness, naval access, 5-nation starts on distinct spawns on RUS/CHN/IRN (maps.ts, backlog M5.4),
  * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
@@ -36,7 +37,7 @@ import { compareCommands, type GameCommand, type MatchConfig, type PlayerId, typ
 import { Simulation } from '../Simulation';
 import { MCV_UNIT_ID } from '../constants';
 import { SUBTILES_PER_TILE } from '@/config/units';
-import { COUNTRY_MAP_IDS } from '@/config/maps';
+import { COUNTRY_MAP_IDS, getMapCatalogEntry } from '@/config/maps';
 import { Terrain } from '../types';
 import { checkGolden, recordGolden } from './golden';
 import { checkContentHash } from './contentHash';
@@ -61,6 +62,7 @@ import { checkAIAlliance } from './aiAlliance';
 import { checkTone } from './tone';
 import { checkDefences } from './defences';
 import { checkSkirmishModes } from './skirmishModes';
+import { checkMaps } from './maps';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -273,7 +275,8 @@ for (const mapId of COUNTRY_MAP_IDS) {
   const m1 = new Simulation(cfg);
   const m2 = new Simulation(JSON.parse(JSON.stringify(cfg)) as MatchConfig);
   const ms = m1.state;
-  assert(ms.width === 128 && ms.height === 128, `${mapId}: expected 128x128, got ${ms.width}x${ms.height}`);
+  const size = getMapCatalogEntry(mapId).size;
+  assert(ms.width === size && ms.height === size, `${mapId}: expected ${size}x${size}, got ${ms.width}x${ms.height}`);
   const spawns = new Set<string>();
   for (const p of ms.players) {
     spawns.add(`${p.spawn.x},${p.spawn.y}`);
@@ -323,5 +326,6 @@ checkAIAlliance();
 checkTone();
 checkDefences();
 checkSkirmishModes();
+checkMaps();
 checkGolden();
 console.log('PASS: determinism check');

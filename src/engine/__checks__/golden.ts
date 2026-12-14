@@ -118,6 +118,12 @@
  * byte-identical (checked with the structure alert disabled): no golden run issues STOP or reaches
  * that collapse. The new Medium AI difficulty is not used by any golden run.
  *
+ * Polish loop 23 (SIM_VERSION 30) re-recorded every part on purpose, for one AI bug fix: AI reserve
+ * held across multiple producers in one think (each idle factory sized its combat pick against the
+ * full surplus, so several factories together spent the credits saved for the next structure).
+ * random-3p/123456789 first diverges at tick 2400, random-3p/20261214 at 2600, random-3p/987654321
+ * at 3200, deu-4p/20261214 at 3800, deu-4p/123456789 at 5100 and deu-4p/987654321 at 5300.
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -135,12 +141,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4 and polish loops 20 and 21. */
-const GOLDEN_V1_FINGERPRINT = 'd1e73505';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4 and polish loops 20, 21 and 23. */
+const GOLDEN_V1_FINGERPRINT = '4650921e';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4 and polish loops 20 and 21. */
-const GOLDEN_V2_FINGERPRINT = '8556edae';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4 and polish loops 20, 21 and 23. */
+const GOLDEN_V2_FINGERPRINT = 'cbc1f67c';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

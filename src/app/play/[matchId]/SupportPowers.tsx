@@ -73,7 +73,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
           : p.ready
             ? 'Ready'
             : !p.online
-              ? 'Needs'
+              ? p.requires
               : p.secondsLeft >= 60
                 ? `${Math.floor(p.secondsLeft / 60)}:${String(p.secondsLeft % 60).padStart(2, '0')}`
                 : `${p.secondsLeft}s`;
@@ -95,7 +95,8 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
                 : aiming
                 ? 'border-pink-400 ring-2 ring-pink-400/60'
                 : p.ready
-                  ? 'animate-pulse border-teal-300/80 hover:bg-slate-800'
+                  ? // A static highlight; the pulse runs three times when the power becomes ready (not for minutes), and never with reduced motion.
+                    'border-teal-300 ring-1 ring-teal-300/50 shadow-[0_0_8px_rgba(45,212,191,0.4)] motion-safe:animate-[pulse_1s_ease-in-out_3] hover:bg-slate-800'
                   : 'border-slate-700 opacity-80'
             } disabled:cursor-not-allowed`}
           >
@@ -115,11 +116,18 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
               </svg>
             )}
             <span
-              className={`relative mt-1 text-[9px] uppercase tracking-wider ${
-                held ? 'text-slate-500' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-500'
+              className={`relative mt-1 flex max-w-full items-center gap-0.5 px-0.5 text-[9px] uppercase tracking-wider ${
+                held ? 'text-slate-500' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-400'
               }`}
             >
-              {status}
+              {/* Offline: the building it needs (e.g. "Airfield"), behind a small lock. */}
+              {!held && !p.online && !p.ready && !aiming && (
+                <svg viewBox="0 0 16 16" className="h-2 w-2 shrink-0 text-amber-300/80" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor" fillOpacity="0.25" />
+                  <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" strokeLinecap="round" />
+                </svg>
+              )}
+              <span className="truncate">{status}</span>
             </span>
             <span className="pointer-events-none absolute left-full top-1/2 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded border border-slate-700 bg-slate-950/95 px-2 py-1 text-left text-[10px] normal-case text-slate-300 group-hover:block">
               <span className={p.superweapon ? 'text-rose-300' : 'text-teal-300'}>{p.name}</span>
