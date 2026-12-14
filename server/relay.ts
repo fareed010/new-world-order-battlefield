@@ -158,6 +158,11 @@ export interface RelayOptions {
   /** LIST_MATCHES bucket (docs/player-flows.md 4.3): capacity, and ms per refilled token. */
   listRateLimit?: { capacity: number; refillMs: number };
   /**
+   * Room-lifecycle feed events (match_started, player_left): a bucket per client address and one
+   * relay-wide (capacity, ms per refilled token). Defaults to LIFECYCLE_FEED_PER_ADDRESS / _GLOBAL.
+   */
+  lifecycleFeedLimit?: { perAddress: { capacity: number; refillMs: number }; global: { capacity: number; refillMs: number } };
+  /**
    * Broadcast TICKs kept per running match for REJOIN (oldest dropped beyond it). A page reload
    * rebuilds the sim from tick 0, so this bounds the match length a reload can still rejoin.
    * Defaults to TICK_HISTORY_CAP.
@@ -199,8 +204,9 @@ export interface RelayOptions {
 /**
  * The public per-nation tally ('Nations at war', backlog M5.1) counts a match only once an agreed
  * result arrives after at least this many ticks (polish loop 21: matches started and abandoned at
- * once, or "won" at tick 0, inflated it), and only when its voting seats come from at least two
- * different client addresses. Only human-led nations are counted.
+ * once, or "won" at tick 0, inflated it), and only when at least two nations played it from at least
+ * two different client addresses (polish loop 22: the seats recorded at match start that stayed for
+ * at least half this length, not only those still connected). Only human-led nations are counted.
  */
 export const TALLY_MIN_MATCH_TICKS = 3 * 60 * TICK_RATE_HZ;
 
@@ -216,6 +222,13 @@ export const LIST_BUCKET_CAPACITY = 3;
 export const LIST_REFILL_MS = 2000;
 /** At most this many entries in one MATCH_LIST (and one per host address). */
 export const MAX_LISTED_MATCHES = 24;
+/**
+ * Room-lifecycle feed events (match_started, player_left) per client address: a burst of 4, then one
+ * per 15 s, and relay-wide a burst of 20, then 4 per second. Throwaway solo rooms (create, ready,
+ * leave in a loop) cannot flood the public homepage feed or push genuine events out of its recent list.
+ */
+export const LIFECYCLE_FEED_PER_ADDRESS = { capacity: 4, refillMs: 15_000 };
+export const LIFECYCLE_FEED_GLOBAL = { capacity: 20, refillMs: 250 };
 /** Players a QUICK_PLAY room admits. */
 export const QUICK_PLAY_MAX_PLAYERS = 4;
 /** Messages that spend a lobby token (LEAVE_ROOM never does: leaving always works). */
@@ -527,6 +540,14 @@ interface Room {
    * static entries) in code-unit id order, keyed to its nation id. Updated only while flushing.
    */
   seatRoles: RoleSeat[] | null;
+  /**
+   * Human seats of the match (set at match start) -> their client address then (updated on a
+   * successful REJOIN; undefined when the transport gave none). The tally's anti-farm check reads
+   * this, not the live clients: a seat in its disconnect grace has no live client.
+   */
+  seatAddress: Map<PlayerId, string | undefined>;
+  /** Human seats that left the running match -> the room's nextTick when they left. */
+  seatLeftAtTick: Map<PlayerId, Tick>;
   /** Nations an agreed `player_defeated` feed event named (the mirror's defeated flag). */
   defeated: Set<PlayerId>;
   /** Seats a `#relay` SEAT_LEFT was injected for (at most once each). */
@@ -613,6 +634,9 @@ export function createRelay(options: RelayOptions): Relay {
   let totalTickLogBytes = 0;
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
+  const lifecycleLimit = options.lifecycleFeedLimit ?? { perAddress: LIFECYCLE_FEED_PER_ADDRESS, global: LIFECYCLE_FEED_GLOBAL };
+  /** Lifecycle feed buckets: '' is the relay-wide one, otherwise a client address. */
+  const lifecycleBuckets = new Map<string, { tokens: number; at: number }>();
   const clients = new Set<Client>();
   /** Live clients by their current id (a REJOIN re-keys the connection to the reclaimed seat). */
   const clientsById = new Map<PlayerId, Client>();
@@ -620,6 +644,32 @@ export function createRelay(options: RelayOptions): Relay {
   /** Listed waiting rooms by listing id (docs/player-flows.md 4.3). */
   const listings = new Map<string, Room>();
   let roomSerial = 0;
+
+  /**
+   * Spend a lifecycle feed token from the relay-wide bucket and (when known) `address`'s bucket.
+   * Both must have one, or the event is not published (the room still shows in the battle list).
+   */
+  function takeLifecycleToken(address: string | undefined): boolean {
+    const t = now();
+    const level = (key: string, cfg: { capacity: number; refillMs: number }) => {
+      const b = lifecycleBuckets.get(key) ?? { tokens: cfg.capacity, at: t };
+      b.tokens = Math.min(cfg.capacity, b.tokens + Math.max(0, t - b.at) / Math.max(1, cfg.refillMs));
+      b.at = t;
+      lifecycleBuckets.set(key, b);
+      return b;
+    };
+    // Full buckets carry no state: drop them so the map stays small.
+    for (const [key, b] of lifecycleBuckets) {
+      const cfg = key === '' ? lifecycleLimit.global : lifecycleLimit.perAddress;
+      if (b.tokens + Math.max(0, t - b.at) / Math.max(1, cfg.refillMs) >= cfg.capacity) lifecycleBuckets.delete(key);
+    }
+    const global = level('', lifecycleLimit.global);
+    const own = address === undefined ? null : level(address, lifecycleLimit.perAddress);
+    if (global.tokens < 1 || (own && own.tokens < 1)) return false;
+    global.tokens -= 1;
+    if (own) own.tokens -= 1;
+    return true;
+  }
 
   function feedView(room: Room): FeedRoomView {
     return {
@@ -1066,6 +1116,7 @@ export function createRelay(options: RelayOptions): Relay {
       // Keep the player in the roster (their units stay in the sim) but stop waiting on them.
       const p = room.lobby.players.find((pl) => pl.id === seatId);
       if (p) p.connected = false;
+      if (!room.seatLeftAtTick.has(seatId)) room.seatLeftAtTick.set(seatId, room.nextTick);
     } else {
       room.lobby.players = room.lobby.players.filter((pl) => pl.id !== seatId);
       room.nationJoinSeq.delete(seatId);
@@ -1081,7 +1132,9 @@ export function createRelay(options: RelayOptions): Relay {
 
     if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null) {
       const p = room.lobby.players.find((pl) => pl.id === seatId);
-      if (p) liveFeed.publish(feedView(room), { kind: 'player_left', actor: feedPlayer(p), target: null });
+      if (p && takeLifecycleToken(room.seatAddress.get(seatId))) {
+        liveFeed.publish(feedView(room), { kind: 'player_left', actor: feedPlayer(p), target: null });
+      }
     }
     // Seats still inside their reconnect grace keep the room alive (expireAway destroys it after
     // the last one expires: that seatGone call reaches here with `away` empty).
@@ -1170,6 +1223,8 @@ export function createRelay(options: RelayOptions): Relay {
     room.seatRoles = seats
       .map((s) => ({ id: s.id, nation: s.nationId, roles: s.roles, order: s.order, active: true, kind: s.kind, lastCommandTick: 0 }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    room.seatAddress = new Map(seats.filter((s) => s.kind === 'human').map((s) => [s.id, clientById(s.id)?.address] as const));
+    room.seatLeftAtTick = new Map();
     room.feed.startedAt = Date.now();
     room.startedAtClock = now();
     room.paceAnchor = room.startedAtClock;
@@ -1179,12 +1234,14 @@ export function createRelay(options: RelayOptions): Relay {
     for (const [id, ws] of room.sockets) {
       send(ws, { type: 'START_MATCH', config: room.config, reconnectToken: clientById(id)?.token });
     }
-    liveFeed.publish(feedView(room), {
-      kind: 'match_started',
-      actor: null,
-      target: null,
-      players: [...nationFeedPlayers(room.config).values()],
-    });
+    if (takeLifecycleToken(hostAddress(room))) {
+      liveFeed.publish(feedView(room), {
+        kind: 'match_started',
+        actor: null,
+        target: null,
+        players: [...nationFeedPlayers(room.config).values()],
+      });
+    }
 
     // Pre-fill the input-delay window with empty ticks so the clients can start simulating.
     for (let t = 0; t < room.config.inputDelayTicks; t++) broadcastTick(room, { type: 'TICK', tick: t, commands: [] });
@@ -1634,9 +1691,10 @@ export function createRelay(options: RelayOptions): Relay {
         room.feed.winners = feedWinners(nations, e.winnerId, e.winnerIds ?? []);
         room.feed.winner = room.feed.winners[0] ?? null;
         // Per-nation tally (M5.1; polish loop 21): a battle for every human-led nation and a win for
-        // every human-led agreed winner, only for a match that ran TALLY_MIN_MATCH_TICKS and whose
-        // voters are at least two nations on at least two client addresses (no farming from one host).
-        if (tallyCounts(room, voters)) {
+        // every human-led agreed winner, only for a match that ran TALLY_MIN_MATCH_TICKS and that
+        // at least two nations played from at least two client addresses (no farming from one host).
+        // Who played counts, not who is still connected: a win by surrender or quit is tallied too.
+        if (tallyCounts(room)) {
           const human = (n: MatchConfig['players'][number] | undefined) => (n && n.control !== 'ai' ? n.countryId : null);
           liveFeed.battleFought(room.config ? room.config.players.map(human) : []);
           liveFeed.matchWon((e.winnerIds ?? []).map((id) => human(roster.get(id))));
@@ -1653,12 +1711,26 @@ export function createRelay(options: RelayOptions): Relay {
     }
   }
 
-  /** Whether an agreed match_over enters the public per-nation tally (see TALLY_MIN_MATCH_TICKS). */
-  function tallyCounts(room: Room, voters: ReadonlyMap<PlayerId, string>): boolean {
-    if (room.nextTick < tallyMinMatchTicks || new Set(voters.values()).size < 2) return false;
-    // An unknown address counts as one shared address: it can never stand in for a second player.
-    const addresses = new Set([...voters.keys()].map((id) => clientById(id)?.address ?? '?'));
-    return addresses.size >= 2;
+  /**
+   * Whether an agreed match_over enters the public per-nation tally (see TALLY_MIN_MATCH_TICKS): the
+   * match ran long enough, and its participants (human seats that stayed in it for at least half the
+   * minimum length; a seat still present or in its grace counts) are at least two nations on at
+   * least two known client addresses. An unknown address never stands in for a second player.
+   */
+  function tallyCounts(room: Room): boolean {
+    if (room.nextTick < tallyMinMatchTicks || !room.seatRoles) return false;
+    const stayed = Math.floor(tallyMinMatchTicks / 2);
+    const nations = new Set<string>();
+    const addresses = new Set<string>();
+    for (const seat of room.seatRoles) {
+      if (seat.kind !== 'human' || !room.seatAddress.has(seat.id)) continue;
+      const leftAt = room.seatLeftAtTick.get(seat.id);
+      if (leftAt !== undefined && leftAt < stayed) continue;
+      nations.add(String(seat.nation));
+      const address = room.seatAddress.get(seat.id);
+      if (address !== undefined) addresses.add(address);
+    }
+    return nations.size >= 2 && addresses.size >= 2;
   }
 
   function isCommandShape(c: unknown): boolean {
@@ -1734,6 +1806,8 @@ export function createRelay(options: RelayOptions): Relay {
       kicked: new Set(),
       kickedAddresses: new Set(),
       seatRoles: null,
+      seatAddress: new Map(),
+      seatLeftAtTick: new Map(),
       defeated: new Set(),
       seatLeft: new Set(),
       relaySeq: 0,
@@ -2417,6 +2491,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (clientsById.get(client.id) === client) clientsById.delete(client.id);
     client.id = seat;
     clientsById.set(seat, client);
+    if (room.seatAddress.has(seat)) room.seatAddress.set(seat, client.address);
     client.token = randomBytes(16).toString('hex');
     // Submissions lost with the old socket: empty, so the tick can flush.
     const through = Math.min(submitted, room.nextTick + MAX_LEAD_TICKS);

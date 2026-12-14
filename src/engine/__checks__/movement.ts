@@ -575,6 +575,59 @@ function checkStopHarvester(): void {
   if (a.creditsHarvested <= before) fail('a stopped harvester earned nothing in 3000 ticks');
 }
 
+/**
+ * Polish loop 22 (SIM_VERSION 29): an order a held unit cannot carry out (ATTACK on an aircraft for
+ * a tank) leaves its STOP hold in place, so it does not walk off to chase something else.
+ */
+function checkHoldSurvivesSkippedOrder(): void {
+  const { sim, step, ents } = make();
+  const a = sim.getPlayer('A');
+  for (const e of ents) if (e.kind === 'unit') e.hp = 0;
+  step();
+  const spot = openStrip(sim, a.spawn.x, a.spawn.y, 8);
+  const tank = spawnFor(sim, 'A', 'light_tank', spot.x, spot.y);
+  const heliDef = Object.values(sim.getPlayer('B').techTree.units).find((u) => u.category === 'aircraft') ?? fail('setup: B has no aircraft');
+  const heli = spawnFor(sim, 'B', heliDef.id, spot.x + 3, spot.y);
+  if (heli.layer !== 'air' || sim.getUnitDef(tank)!.weapon!.targets.includes('air')) fail('setup: the tank can hit the aircraft');
+  spawnFor(sim, 'B', 'rifleman', spot.x + 6, spot.y);
+  step([{ type: 'STOP', playerId: 'A', unitIds: [tank.id] }]);
+  if (!tank.holdPosition) fail('STOP did not set the hold');
+  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: heli.id }]);
+  if (!tank.holdPosition) fail('an ATTACK the tank cannot carry out ended its STOP hold');
+  for (let i = 0; i < 60; i++) step();
+  const t = tileOf(tank);
+  if (t.x !== spot.x || t.y !== spot.y) fail(`a held tank left its spot (${t.x},${t.y}) after an ATTACK it could not carry out`);
+  step([{ type: 'MOVE', playerId: 'A', unitIds: [tank.id], target: { x: spot.x, y: spot.y + 2 } }]);
+  if (tank.holdPosition) fail('a MOVE did not end the hold');
+}
+
+/** Polish loop 22 (SIM_VERSION 29): passengers sunk with their transport count as the killer's kills. */
+function checkPassengerKills(): void {
+  const { sim, step, ents } = make('jpn');
+  for (const e of ents) if (e.kind === 'unit') e.hp = 0;
+  step();
+  const p = shoreSpot(sim);
+  const tr = spawnFor(sim, 'A', 'hover_transport', p.wx, p.wy);
+  const riders = [spawnFor(sim, 'A', 'rifleman', p.bx, p.by), spawnFor(sim, 'A', 'rifleman', p.bx, p.by)];
+  for (const r of riders) {
+    r.transportId = tr.id;
+    r.x = r.prevX = tr.x;
+    r.y = r.prevY = tr.y;
+  }
+  const ship = spawnFor(sim, 'B', 'destroyer', p.wx, p.wy);
+  put(ship, p.wx, p.wy);
+  const A = sim.getPlayer('A');
+  const B = sim.getPlayer('B');
+  const lost0 = A.unitsLost;
+  const killed0 = B.unitsKilled;
+  (sim as unknown as { damage: (t: Entity, dmg: number, src: Entity) => void }).damage(tr, tr.maxHp * 100, ship);
+  step();
+  if (sim.state.entities.includes(tr) || riders.some((r) => sim.state.entities.includes(r))) fail('the transport or a rider survived');
+  if (A.unitsLost - lost0 !== 3) fail(`a sunk transport with 2 riders cost ${A.unitsLost - lost0} units, not 3`);
+  if (B.unitsKilled - killed0 !== 3) fail(`sinking a transport with 2 riders counted ${B.unitsKilled - killed0} kills, not 3`);
+  if (ship.kills !== 3) fail(`the ship earned ${ship.kills} veterancy kills, not 3`);
+}
+
 export function checkMovement(): void {
   checkSpawnExit();
   checkFootprintPushOut();
@@ -591,7 +644,9 @@ export function checkMovement(): void {
   checkRetaliation();
   checkStructureShelledRetaliation();
   checkStopHarvester();
+  checkHoldSurvivesSkippedOrder();
+  checkPassengerKills();
   console.log(
-    'movement: spawn exit in front, footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate (for themselves and a shelled structure), STOP only pauses harvesters ok',
+    'movement: spawn exit in front, footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate (for themselves and a shelled structure), STOP only pauses harvesters, a skipped order keeps a STOP hold, sunk passengers count as kills ok',
   );
 }

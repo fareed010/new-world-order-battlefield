@@ -748,6 +748,9 @@ export class GameController {
     this.dipPrev = next;
     // Replayed history (reload rejoin): no toasts for proposals long since answered.
     if (!this.catchingUp) for (const ev of events) for (const fn of this.dipListeners) fn(ev);
+    // Replayed history: the old page reported these moments, but the feed keys count superweapon
+    // fires and captures, so the reporter's counters must follow every replayed tick (output dropped).
+    else if (!this.offline) this.feedReporter.observe(this.sim.state);
     const spent = spendEntries(this.sim, commands, this.localNationId, this.spendSeq);
     if (spent.length) {
       this.spendSeq += spent.length;
@@ -1067,6 +1070,8 @@ export class GameController {
     const target = this.replayTarget();
     if (target < 0) {
       this.loop.update(now);
+      // rAF is stopped: report here so a background tab still votes on feed moments (match_over too).
+      if (!this.catchingUp) this.reportFeedEvents();
       return;
     }
     const before = this.sim.tick;

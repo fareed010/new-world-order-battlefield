@@ -1094,6 +1094,7 @@ export class Simulation {
       }
     }
     for (const u of boarders) {
+      u.holdPosition = false;
       u.order = 'board';
       u.targetId = tr.id;
       u.autoTarget = false;
@@ -1957,11 +1958,9 @@ export class Simulation {
     const out: Entity[] = [];
     for (const id of uniq) {
       const e = this.byId.get(id);
-      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles)) {
-        // Any new order ends a STOP hold (cmdStop sets it again).
-        e.holdPosition = false;
-        out.push(e);
-      }
+      // A STOP hold ends only where a unit actually gets a new order (cmdMove, cmdAttack, cmdLoad;
+      // SIM_VERSION 29): a unit the command skips keeps holding.
+      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles)) out.push(e);
     }
     return out;
   }
@@ -1987,6 +1986,7 @@ export class Simulation {
     let ni = 0;
     let ai = 0;
     for (const u of units) {
+      u.holdPosition = false;
       const dest = u.layer === 'air' ? airSlots[ai++] : u.naval ? navalSlots[ni++] : groundSlots[gi++];
       // An attack-move engagement (order 'attack', auto-acquired on the way) is still a move for queuing.
       const moving = u.order === 'move' || (u.order === 'attack' && u.autoTarget && u.attackMove);
@@ -2194,6 +2194,7 @@ export class Simulation {
       if (!this.isEngineerCapturable(target)) return;
       for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
         if (!this.getUnitDef(u)?.canCapture) continue;
+        u.holdPosition = false;
         u.order = 'capture';
         u.targetId = target.id;
         u.autoTarget = false;
@@ -2208,6 +2209,7 @@ export class Simulation {
     for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
       const def = this.getUnitDef(u);
       if (!def || !def.weapon || !def.weapon.targets.includes(target.layer)) continue;
+      u.holdPosition = false;
       u.order = 'attack';
       u.targetId = target.id;
       u.autoTarget = false;
@@ -2737,7 +2739,8 @@ export class Simulation {
   private removeDead(): void {
     const st = this.st;
     const list = st.entities;
-    // Passengers go down with their transport.
+    // Passengers of a transport removed without damage() (defeat, abandonment) go down with it;
+    // damage() already sank (and counted) the riders of a destroyed transport.
     for (const e of list) {
       if (e.transportId === null || e.hp <= 0) continue;
       const tr = this.byId.get(e.transportId);
@@ -3329,6 +3332,17 @@ export class Simulation {
       else killer.structuresKilled++;
     }
     if (source && source.kind === 'unit' && source.hp > 0 && source.ownerId !== t.ownerId) this.creditKill(source);
+    // SIM_VERSION 29: passengers go down with their transport, and each counts as a kill for the
+    // killer (stats and veterancy). removeDead still sinks riders of transports removed otherwise.
+    if (t.kind === 'unit') {
+      for (const p of this.passengersOf(t.id)) {
+        p.hp = 0;
+        const pOwner = this.playersById.get(p.ownerId);
+        if (pOwner) pOwner.unitsLost++;
+        if (killer && byPlayer !== p.ownerId) killer.unitsKilled++;
+        if (source && source.kind === 'unit' && source.hp > 0 && source.ownerId !== p.ownerId) this.creditKill(source);
+      }
+    }
   }
 
   /**

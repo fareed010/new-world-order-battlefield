@@ -18,9 +18,20 @@ const geistMono = Geist_Mono({
 
 const DESCRIPTION = "Real-time strategy in the browser: pick a nation, build a base, outmaneuver your rivals.";
 
+// Absolute base for link-preview URLs: NEXT_PUBLIC_SITE_URL, else the Vercel production domain, else
+// the deployment's own URL (previews), else local dev. Setting metadataBase turns off Next's own
+// Vercel fallback, so it is repeated here.
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL ??
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL}`
+      : "http://localhost:3000");
+
 export const metadata: Metadata = {
   // Absolute URLs for the link previews (invite links pasted into chat apps unfurl with an image).
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
+  metadataBase: new URL(SITE_URL),
   title: { default: "Frontline Command", template: "%s · Frontline Command" },
   description: DESCRIPTION,
   openGraph: { siteName: "Frontline Command", type: "website", title: "Frontline Command", description: DESCRIPTION },

@@ -87,6 +87,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [chatOpen, setChatOpen] = useState(false);
   // DiplomacyPanel visibility (a UI flag; the panel's content comes from the HUD snapshot).
   const [diplomacyOpen, setDiplomacyOpen] = useState(false);
+  // Field orders: the structure the current order asks for (the sidebar rings its tile). UI only.
+  const [ordersNext, setOrdersNext] = useState<string | null>(null);
   const [openDiplomacy] = useState(() => () => setDiplomacyOpen(true));
   useDiplomacyToasts(ctrl, openDiplomacy);
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
@@ -264,7 +266,27 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     return () => window.removeEventListener('keydown', onKey);
   }, [commsOn]);
   // B toggles the Diplomacy panel (alliance modes), with the same text-field / button guards as Enter.
-  const diplomacyKeyOn = !!hud.diplomacy && !finished && !backConfirmShown;
+  // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
+  const diplomacyKeyOn = !!hud.diplomacy && !finished && !showDefeat && !connectionLost && !backConfirmShown;
+  if (diplomacyOpen && (finished || showDefeat || connectionLost)) setDiplomacyOpen(false);
+  // Esc on the Results / Defeat card means 'View battlefield' / 'Keep watching' (capture phase, before
+  // the battlefield's own Esc), unless the Leave dialog is up (that one wins).
+  const resultsShown = finished && !dismissedResults;
+  useEffect(() => {
+    if ((!showDefeat && !resultsShown) || backConfirmShown) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (showDefeat) setDismissedDefeat(true);
+      else setDismissedResults(true);
+      canvasRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [showDefeat, resultsShown, backConfirmShown]);
   useEffect(() => {
     if (!diplomacyKeyOn) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -434,6 +456,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
   // New commanders (fewer than 5 earlier operations on this device) get the opening build as a checklist.
   const newcomer = history.filter((e) => e.id !== config.matchId).length < NEWCOMER_MATCHES;
+  /** Sidebar tile or Field orders Build: start placing (a second click on the same tile cancels it). */
+  const buildStructure = (id: string) => {
+    // Live controller state, not the 250 ms-throttled hud.placing (which can be stale).
+    if (ctrl.placingType === id) ctrl.cancelPlacement();
+    else {
+      ctrl.startPlacement(id);
+      // Phones: get the drawer out of the way so the player can see where to build.
+      if (ctrl.placingType === id) setDrawerOpen(false);
+    }
+  };
   // Simple controls (desktop): left-click on the ground / an enemy gives orders. Newcomers start with it on.
   const simple = !touch && simpleControlsOn(simpleChoice, newcomer);
   useEffect(() => {
@@ -655,7 +687,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
 
           {newcomer && !finished && !hud.localDefeated && (
-            <FieldOrders structures={hud.structures} armyCount={hud.armyCount} radar={hud.radar} enemyDirection={hud.enemyDirection} touch={touch} simple={simple} lowPower={hud.lowPower} mcv={hud.mcv} />
+            <FieldOrders
+              structures={hud.structures}
+              units={hud.unitGroups.flatMap((g) => g.units)}
+              armyCount={hud.armyCount}
+              radar={hud.radar}
+              enemyDirection={hud.enemyDirection}
+              touch={touch}
+              simple={simple}
+              lowPower={hud.lowPower}
+              mcv={hud.mcv}
+              onBuild={buildStructure}
+              onTrain={(id, producerId) => ctrl.queueUnit(id, producerId)}
+              onNextStructure={setOrdersNext}
+            />
           )}
 
           <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
@@ -760,7 +805,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
           </div>
         </div>
-        {hud.controlsOpen && !finished && (
+        {hud.controlsOpen && !finished && !showDefeat && !connectionLost && (
           <ControlsCard
             touch={touch}
             comms={!isSkirmish}
@@ -824,7 +869,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </section>
           </div>
         )}
-        {diplomacyOpen && hud.diplomacy && !finished && (
+        {diplomacyOpen && hud.diplomacy && !finished && !showDefeat && !connectionLost && (
           <div className="absolute right-3 top-3 z-20" onPointerUp={refocusBattlefield}>
             <DiplomacyPanel
               diplomacy={hud.diplomacy}
@@ -968,8 +1013,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             recordLine={recordLine}
             roster={roster}
             actions={endActions('View battlefield', () => setDismissedResults(true))}
+            lead={nextChallengeLine && <p className="mt-2 text-sm font-semibold text-[#2dd4bf]">{nextChallengeLine}</p>}
           >
-            {nextChallengeLine && <p className="mt-2 text-sm font-semibold text-[#2dd4bf]">{nextChallengeLine}</p>}
             {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
           </ResultsOverlay>
         )}
@@ -1063,15 +1108,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         onMinimapPoint={(x, y, w, shift) => ctrl.minimapJump(x, y, w, shift)}
         onMinimapCommand={(x, y, w, shift) => ctrl.minimapCommand(x, y, w, shift)}
         onTogglePause={isSkirmish ? () => ctrl.togglePause() : undefined}
-        onBuildStructure={(id) => {
-          // Live controller state, not the 250 ms-throttled hud.placing (which can be stale).
-          if (ctrl.placingType === id) ctrl.cancelPlacement();
-          else {
-            ctrl.startPlacement(id);
-            // Phones: get the drawer out of the way so the player can see where to build.
-            if (ctrl.placingType === id) setDrawerOpen(false);
-          }
-        }}
+        onBuildStructure={buildStructure}
+        nextStructureId={newcomer && !finished && !hud.localDefeated ? ordersNext : null}
         onBuildUnit={(id, producerId) => ctrl.queueUnit(id, producerId)}
         onCancelUnit={(id, producerId) => ctrl.cancelUnit(id, producerId)}
         onUnavailable={(why) => ctrl.explainUnavailable(why)}

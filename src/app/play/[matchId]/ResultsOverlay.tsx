@@ -35,6 +35,7 @@ export default function ResultsOverlay({
   recordLine,
   roster,
   actions,
+  lead,
   children,
 }: {
   title: string;
@@ -45,6 +46,9 @@ export default function ResultsOverlay({
   recordLine?: string | null;
   roster?: ReadonlyArray<{ name: string; country: string }>;
   actions: ResultAction[];
+  /** One line right above the actions (e.g. the next-challenge offer). */
+  lead?: ReactNode;
+  /** Scoreboard and details: below the actions, so a phone reaches the next step without scrolling. */
   children?: ReactNode;
 }) {
   useContacts(); // re-render on Pin
@@ -86,6 +90,26 @@ export default function ResultsOverlay({
             {recordLine}
           </p>
         )}
+        {lead}
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={() => {
+                if (performance.now() >= armedAt.current) a.onClick();
+              }}
+              disabled={a.busy}
+              className={
+                a.primary
+                  ? 'min-h-[48px] rounded-sm bg-[#f2b544] px-6 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-[#1a1204] hover:bg-[#f5c265] disabled:opacity-60'
+                  : 'min-h-[48px] rounded-sm border border-[#2a3846] px-4 font-mono text-[12px] uppercase tracking-[0.16em] text-[#c4ced8] hover:border-[#2dd4bf] hover:text-[#e6edf3]'
+              }
+            >
+              {a.busy ? `${a.label}…` : a.label}
+            </button>
+          ))}
+        </div>
         {children}
         {roster && roster.length > 0 && (
           <div className="mt-4">
@@ -113,25 +137,6 @@ export default function ResultsOverlay({
             </ul>
           </div>
         )}
-        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          {actions.map((a) => (
-            <button
-              key={a.label}
-              type="button"
-              onClick={() => {
-                if (performance.now() >= armedAt.current) a.onClick();
-              }}
-              disabled={a.busy}
-              className={
-                a.primary
-                  ? 'min-h-[48px] rounded-sm bg-[#f2b544] px-6 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-[#1a1204] hover:bg-[#f5c265] disabled:opacity-60'
-                  : 'min-h-[48px] rounded-sm border border-[#2a3846] px-4 font-mono text-[12px] uppercase tracking-[0.16em] text-[#c4ced8] hover:border-[#2dd4bf] hover:text-[#e6edf3]'
-              }
-            >
-              {a.busy ? `${a.label}…` : a.label}
-            </button>
-          ))}
-        </div>
       </section>
     </div>
   );

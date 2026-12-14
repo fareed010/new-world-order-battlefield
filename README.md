@@ -20,6 +20,15 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Environment variables
+
+| Variable | Where | Default | Purpose |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_RELAY_URL` | frontend | `ws://localhost:8080` | WebSocket URL of the relay server (`/server`). |
+| `NEXT_PUBLIC_SITE_URL` | frontend | Vercel production URL, else the deployment URL, else `http://localhost:3000` | Public site origin used for absolute link-preview (Open Graph / Twitter image) URLs. Set it to the canonical domain. |
+| `PORT` | relay | `8080` | Port the relay listens on. |
+| `MIN_PLAYERS` | relay | `2` | Nations needed to start a match (1 for solo testing). |
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

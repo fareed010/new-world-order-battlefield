@@ -87,8 +87,11 @@ export const PROTOCOL_VERSION = 26;
  * 28: (polish loop 21) a shelled structure alerts its owner's idle units within
  *     RETALIATE_GROUP_TILES of its footprint; STOP only pauses a harvester (it resumes harvesting);
  *     an AI that lost its harvester factory or every refinery rebuilds it (selling spares first).
+ * 29: (polish loop 22) passengers sunk with their transport count as kills for its killer (stats and
+ *     veterancy); a STOP hold ends only for units an order actually reorders (an ATTACK a held unit
+ *     cannot carry out, or a LOAD it cannot board, leaves it holding).
  */
-export const SIM_VERSION = 28;
+export const SIM_VERSION = 29;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

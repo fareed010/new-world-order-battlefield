@@ -119,6 +119,24 @@ export const COUNTRY_FACTS = {
   },
 } as const satisfies Record<PlayableCountryId, CountryFacts>;
 
+/**
+ * Homepage order (backlog M5.3): the five playable superpowers first (by economy, Iran last while
+ * its GDP is pending), then the partner countries (by economy). Display only: the nation picks,
+ * the "Nations at war" tally and the nation cards all follow it. Checked by
+ * src/app/home/__checks__/homeGlobe.ts (every country exactly once, playable ones first).
+ */
+export const HOME_NATION_ORDER = [
+  'usa',
+  'china',
+  'united_kingdom',
+  'russia',
+  'iran',
+  'germany',
+  'japan',
+  'brazil',
+  'australia',
+] as const satisfies readonly PlayableCountryId[];
+
 /** Display text for a GDP figure: the value, or "pending" while it is not yet sourced. */
 export function formatGdp(gdp: string | null): string {
   return gdp ?? 'pending';

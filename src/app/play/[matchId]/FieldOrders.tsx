@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import type { HudStructureButton, RadarStatus } from './game/controller';
+import { useEffect, useState } from 'react';
+import type { EntityId } from '@/shared/types';
+import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { attackOrderText, noYardOrder } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
@@ -65,8 +66,20 @@ export default function FieldOrders({
   simple = false,
   lowPower = false,
   mcv = 'field',
+  units = [],
+  onBuild,
+  onTrain,
+  onNextStructure,
 }: {
   structures: readonly HudStructureButton[];
+  /** Every unit build button (all producers): the army step's one-tap Train picks the cheapest combat unit. */
+  units?: readonly HudUnitButton[];
+  /** One-tap Build for the current step's structure (starts placement). */
+  onBuild?: (structureId: string) => void;
+  /** One-tap Train for the army step. */
+  onTrain?: (unitTypeId: string, producerId: EntityId | null) => void;
+  /** The structure the current order asks for while it can be built now (the sidebar highlights it), else null. */
+  onNextStructure?: (structureId: string | null) => void;
   armyCount: number;
   radar: RadarStatus;
   /** Power use above output: production runs at half speed, defences fire at half rate and the radar is off. */
@@ -92,10 +105,29 @@ export default function FieldOrders({
   });
   const next = done.indexOf(false);
   const expanded = expandedPref ?? next === -1;
+  // No Construction Yard (sold or lost): nothing can be built until the MCV deploys.
+  const noYard = structures.length > 0 && structures.every((s) => s.reason === 'Requires Construction Yard');
+  /** A structure the player can start placing right now (not already going up). */
+  const buildable = (id: string | undefined) => {
+    const b = id ? structures.find((x) => x.id === id) : undefined;
+    return b && b.available && b.permitted && !building(b.id) ? b.id : null;
+  };
+  /** The structure a step asks for (the radar step: the Radar itself until one stands). */
+  const stepStructure = (i: number) => STEPS[i].structure ?? (STEPS[i].key === 'radar' && owned('radar') === 0 ? 'radar' : undefined);
+  const stepBuild = (i: number) => (noYard ? null : buildable(stepStructure(i)));
+  // The order on screen: on low power the Power Plant comes first (the phone line says so too).
+  const shownBuild = hidden || noYard ? null : lowPower ? buildable('power_plant') : next === -1 ? null : stepBuild(next);
+  // Army step: the cheapest combat unit that can be queued now.
+  const trainUnit =
+    next >= 0 && STEPS[next].key === 'army'
+      ? units.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null)
+      : null;
+  useEffect(() => {
+    onNextStructure?.(shownBuild);
+  }, [onNextStructure, shownBuild]);
+  useEffect(() => () => onNextStructure?.(null), [onNextStructure]);
   if (hidden || structures.length === 0) return null;
   const attack = attackOrderText(enemyDirection, touch, simple);
-  // No Construction Yard (sold or lost): nothing can be built until the MCV deploys.
-  const noYard = structures.every((s) => s.reason === 'Requires Construction Yard');
   const yardOrder = noYardOrder(mcv, owned('war_factory') > 0 && owned('tech_center') > 0, touch);
   const deploy = yardOrder.long;
   const hint = (i: number) => {
@@ -111,6 +143,19 @@ export default function FieldOrders({
     if (s.key === 'radar' && radar === 'low_power') return 'Radar is built but unpowered: build a Power Plant.';
     return s.why;
   };
+  const actionClass =
+    'shrink-0 rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2dd4bf] hover:bg-[#2dd4bf]/25 min-h-[24px] pointer-coarse:min-h-10';
+  const actionButton = (build: string | null, label: string, allowTrain: boolean) =>
+    build && onBuild ? (
+      <button type="button" onClick={() => onBuild(build)} className={actionClass}>
+        Build<span className="sr-only"> {label}</span>
+      </button>
+    ) : trainUnit && onTrain && allowTrain ? (
+      <button type="button" onClick={() => onTrain(trainUnit.id, trainUnit.producerId)} className={actionClass} title={`Train a ${trainUnit.name} ($${trainUnit.cost})`}>
+        Train<span className="sr-only"> {trainUnit.name}</span>
+      </button>
+    ) : null;
+  const shownText = noYard ? yardOrder.short : lowPower ? POWER_LOW : next === -1 ? attack : STEPS[next].text;
   const hideButton = (
     <button
       type="button"
@@ -135,8 +180,9 @@ export default function FieldOrders({
           onClick={() => setExpanded(!expanded)}
           className={`min-w-0 flex-1 text-left pointer-coarse:min-h-10 ${expanded ? 'whitespace-normal' : 'truncate'}`}
         >
-          {noYard ? yardOrder.short : lowPower ? POWER_LOW : next === -1 ? attack : STEPS[next].text}
+          {shownText}
         </button>
+        {!noYard && actionButton(shownBuild, shownText, !lowPower)}
         {hideButton}
       </section>
       <section
@@ -171,6 +217,9 @@ export default function FieldOrders({
                   <span className={ok ? 'line-through decoration-[#2a3846]' : current ? 'font-semibold' : ''}>{s.text}</span>
                   <span className="sr-only">{ok ? ' (done)' : current ? ' (next)' : ''}</span>
                   {current && <span className="block text-[11px] text-[#7b8a99]">{hint(i)}</span>}
+                  {current && !noYard && (stepBuild(i) || (s.key === 'army' && trainUnit)) && (
+                    <span className="mt-1 block">{actionButton(stepBuild(i), s.text, true)}</span>
+                  )}
                 </span>
               </li>
             );

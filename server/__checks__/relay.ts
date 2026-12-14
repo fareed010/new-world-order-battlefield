@@ -68,6 +68,7 @@ import {
 import { SIM_CONTENT_HASH, computeContentHash, currentContentTables, matchesContentHash } from '../../src/shared/contentHash';
 import {
   DISCONNECT_GRACE_MS,
+  LIFECYCLE_FEED_PER_ADDRESS,
   STALL_MS,
   LOBBY_BUCKET_CAPACITY,
   LOBBY_BUCKET_WINDOW_MS,
@@ -4078,6 +4079,50 @@ test('polish 21: a full-length match from two addresses is tallied once', 2, (re
   fakeMatch(relay, ['1.2.3.4', '5.6.7.8']);
   eq([feedTally(relay).iran, feedTally(relay).usa], [[1, 1], [1, 0]], 'iran: a battle and a win; usa: a battle');
 }, { tallyMinMatchTicks: 0 });
+
+// --- Polish loop 22: tally participants, lifecycle feed flood ---
+
+test('polish 22: a voter in its disconnect grace does not count as a second address', 2, (relay) => {
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['1.2.3.4', '1.2.3.4']);
+  pick(cs[0], 'iran');
+  pick(cs[1], 'usa');
+  readyAll(cs);
+  const result = { kind: 'match_over', winnerId: 'n-iran', winnerIds: ['n-iran'] };
+  cs[1].send({ type: 'REPORT_EVENT', events: [result] });
+  cs[1].close(); // held in its grace: still a voter, but no live client
+  cs[0].send({ type: 'REPORT_EVENT', events: [result] });
+  eq([feedTally(relay).iran, feedTally(relay).usa], [[0, 0], [0, 0]], 'one address: nothing tallied');
+}, { tallyMinMatchTicks: 0, disconnectGraceMs: DISCONNECT_GRACE_MS });
+
+test('polish 22: a win by the opponent leaving is tallied (two addresses)', 2, (relay) => {
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['1.2.3.4', '5.6.7.8']);
+  pick(cs[0], 'iran');
+  pick(cs[1], 'usa');
+  readyAll(cs);
+  cs[1].send({ type: 'LEAVE_ROOM', surrender: true });
+  cs[0].send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-iran', winnerIds: ['n-iran'] }] });
+  eq([feedTally(relay).iran, feedTally(relay).usa], [[1, 1], [1, 0]], 'iran: a battle and a win; usa: a battle');
+}, { tallyMinMatchTicks: 0 });
+
+test('polish 22: throwaway solo rooms cannot flood the feed with lifecycle events', 1, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const c = new TestClient(relay, '1.2.3.4');
+  for (let i = 0; i < 10; i++) {
+    create(c, 'Flood', { mapId: 'random' });
+    pick(c, 'china');
+    c.send({ type: 'SET_READY', ready: true });
+    assert(c.ofType('START_MATCH').length === i + 1, `match ${i + 1} started`);
+    c.send({ type: 'LEAVE_ROOM' });
+  }
+  const kinds = watcher.ofType('FEED_EVENT').map((m) => m.event.kind);
+  assert(kinds.length <= LIFECYCLE_FEED_PER_ADDRESS.capacity, `at most ${LIFECYCLE_FEED_PER_ADDRESS.capacity} lifecycle events, got ${kinds.length}`);
+  const other = new TestClient(relay, '9.9.9.9');
+  create(other, 'Other', { mapId: 'random' });
+  pick(other, 'china');
+  other.send({ type: 'SET_READY', ready: true });
+  eq(watcher.ofType('FEED_EVENT').length, kinds.length + 1, 'another address still announces its match');
+});
 
 // --- M5.2: feed schema ---
 

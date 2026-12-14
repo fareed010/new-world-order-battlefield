@@ -64,6 +64,8 @@ export interface SidebarProps {
   /** Skirmish: pause / resume (shown when hud.canPause). */
   onTogglePause?: () => void;
   onBuildStructure: (structureTypeId: string) => void;
+  /** Field orders (newcomers): the structure the current order asks for; its tile gets a pulsing ring while usable. */
+  nextStructureId?: string | null;
   onBuildUnit: (unitTypeId: string, producerId: EntityId | null) => void;
   /** Dequeue one queued unit of this type (right-click, or the corner cancel button). */
   onCancelUnit: (unitTypeId: string, producerId: EntityId | null) => void;
@@ -111,6 +113,7 @@ export default function Sidebar({
   onMinimapCommand,
   onTogglePause,
   onBuildStructure,
+  nextStructureId = null,
   onBuildUnit,
   onCancelUnit,
   onUnavailable,
@@ -437,6 +440,7 @@ export default function Sidebar({
                 s={s}
                 color={hud.playerColor}
                 active={hud.placing === s.id}
+                suggested={s.id === nextStructureId}
                 powerBalance={balance}
                 onClick={() => onBuildStructure(s.id)}
                 onUnavailable={(why) => onUnavailable?.(why)}
@@ -682,6 +686,7 @@ function lockText(heldBy: string | null | undefined, reason: string | null | und
 function StructureButton({
   s,
   active,
+  suggested = false,
   color,
   powerBalance,
   onClick,
@@ -689,6 +694,8 @@ function StructureButton({
 }: {
   s: HudStructureButton;
   active: boolean;
+  /** The Field orders' next step: a pulsing teal ring while the tile is usable. */
+  suggested?: boolean;
   color: string;
   /** Current power produced minus consumed (to warn before a build tips the base into low power). */
   powerBalance: number;
@@ -708,6 +715,7 @@ function StructureButton({
   const usable = s.available && s.permitted;
   const locked = !usable && !active;
   const why = lockText(s.heldBy, s.reason);
+  const ring = suggested && usable && !active ? ' ring-2 ring-[#2dd4bf] animate-pulse' : '';
   return (
     <button
       type="button"
@@ -721,7 +729,7 @@ function StructureButton({
           : usable
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
             : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-60 grayscale'
-      }`}
+      }${ring}`}
     >
       {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
       <SpriteImg keys={`structures/${s.id}`} color={color} className={THUMB_CLASS} />

@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { COUNTRY_IDS, getCountry } from '@/config/countries';
+import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
 import { COUNTRY_FACTS, MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import type { FeedBattle } from '@/shared/types';
+import { angleDelta, getGlobeFocus } from './globeFocus';
 
 type Ring = Array<[number, number]>;
 interface GlobeData {
@@ -20,13 +21,28 @@ const SPIN_DEG_PER_S = 6;
 const MIN_FRAME_MS = 33;
 
 const NATIONS = COUNTRY_IDS.map((id) => ({
+  id,
   iso3: COUNTRY_FACTS[id].iso3,
+  name: getCountry(id).name,
   color: getCountry(id).color,
   capital: COUNTRY_FACTS[id].capitalLonLat,
+  /** The playable superpowers get a diamond capital pin; partner countries a small dot. */
+  superpower: isPlayableCountryId(id),
 }));
+/** How fast the globe turns toward a focused nation (fraction of the gap closed per second). */
+const FOCUS_RATE = 3.2;
 
 /** Spinning orthographic globe: the nations, live battles and arcs from each side's home. */
-export function Globe({ battles, reduceMotion = false }: { battles: readonly FeedBattle[]; reduceMotion?: boolean }) {
+export function Globe({
+  battles,
+  reduceMotion = false,
+  focusShiftDeg = 0,
+}: {
+  battles: readonly FeedBattle[];
+  reduceMotion?: boolean;
+  /** On wide screens, park a focused capital this many degrees left of centre (clear of panels on the right). */
+  focusShiftDeg?: number;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const battlesRef = useRef(battles);
   useEffect(() => {
@@ -37,6 +53,10 @@ export function Globe({ battles, reduceMotion = false }: { battles: readonly Fee
   useEffect(() => {
     reduceMotionRef.current = reduceMotion;
   }, [reduceMotion]);
+  const focusShiftRef = useRef(focusShiftDeg);
+  useEffect(() => {
+    focusShiftRef.current = focusShiftDeg;
+  }, [focusShiftDeg]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -84,8 +104,16 @@ export function Globe({ battles, reduceMotion = false }: { battles: readonly Fee
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const still = reduceMotionRef.current;
-      if (!drag && !still) rot[0] += SPIN_DEG_PER_S * dt;
-      draw(canvas, geo, rot, battlesRef.current, still ? 0 : now / 1000);
+      const focus = getGlobeFocus();
+      const target = focus ? NATIONS.find((n) => n.id === focus) : undefined;
+      if (target && !drag) {
+        // Turn to the hovered nation's capital (a jump with reduced motion).
+        const k = still ? 1 : Math.min(1, dt * FOCUS_RATE);
+        const shift = window.innerWidth >= 768 ? focusShiftRef.current : 0;
+        rot[0] += angleDelta(rot[0], -target.capital[0] - shift) * k;
+        rot[1] += (Math.max(-60, Math.min(60, -target.capital[1])) - rot[1]) * k;
+      } else if (!drag && !still) rot[0] += SPIN_DEG_PER_S * dt;
+      draw(canvas, geo, rot, battlesRef.current, still ? 0 : now / 1000, focus);
     };
     raf = requestAnimationFrame(frame);
     // Scrolled out of view (the nation cards below the hero): no frames at all until it is back.
@@ -148,7 +176,7 @@ function meanLat(r: Ring): number {
   return lat;
 }
 
-function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles: readonly FeedBattle[], t: number) {
+function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles: readonly FeedBattle[], t: number, focus: string | null) {
   const dpr = window.devicePixelRatio || 1;
   const size = c.clientWidth || 620;
   const px = Math.round(size * dpr);
@@ -293,6 +321,52 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
   shade.addColorStop(1, 'rgba(0,6,14,0.72)');
   ctx.fillStyle = shade;
   ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+  // Capital pins for every nation: diamonds for the superpowers, dots for the partners. A nation
+  // fighting right now (any live battle in the feed) gets a pulsing ring; the focused one a label.
+  const fighting = new Set<string>();
+  for (const b of battles) if (b.phase === 'in_game') for (const p of b.players) if (p.countryId) fighting.add(p.countryId);
+  for (const n of NATIONS) {
+    const q = proj(n.capital[0], n.capital[1]);
+    if (q[2] <= 0.05) continue;
+    const focused = n.id === focus;
+    if (fighting.has(n.id) || focused) {
+      const pulse = (t * 0.6 + n.capital[0] / 360 + 1) % 1;
+      ctx.beginPath();
+      ctx.arc(q[0], q[1], focused ? 9 + pulse * 8 : 6 + pulse * 12, 0, Math.PI * 2);
+      ctx.strokeStyle = n.color;
+      ctx.globalAlpha = focused ? 0.9 : 1 - pulse;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = n.color;
+    ctx.strokeStyle = 'rgba(6,12,18,0.9)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    if (n.superpower) {
+      const r = focused ? 6.5 : 4.5;
+      ctx.moveTo(q[0], q[1] - r);
+      ctx.lineTo(q[0] + r, q[1]);
+      ctx.lineTo(q[0], q[1] + r);
+      ctx.lineTo(q[0] - r, q[1]);
+      ctx.closePath();
+    } else ctx.arc(q[0], q[1], focused ? 4 : 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (focused) {
+      ctx.font = '700 13px system-ui, sans-serif';
+      // Label away from the centre (toward the limb), clear of the panels over the globe's middle.
+      const left = q[0] < cx;
+      ctx.textAlign = left ? 'right' : 'left';
+      const lx = q[0] + (left ? -12 : 12);
+      ctx.fillStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillText(n.name, lx + 1, q[1] - 7);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(n.name, lx, q[1] - 8);
+      ctx.textAlign = 'left';
+    }
+  }
 
   // Live battles: arcs from each commander's home capital, then a pulse on the battlefield.
   const located = battles.filter((b) => b.phase === 'in_game' && MAP_GLOBE_LOCATIONS[b.mapId]);

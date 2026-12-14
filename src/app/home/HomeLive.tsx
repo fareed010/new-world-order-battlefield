@@ -2,11 +2,16 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { PLAYABLE_COUNTRY_IDS, getCountry } from '@/config/countries';
+import { getCountry, isPlayableCountryId } from '@/config/countries';
+import { HOME_NATION_ORDER } from '@/config/countryFacts';
+import { BLOCS } from '@/config/blocs';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { getFeed, type FeedSnapshot } from '@/lib/feedClient';
 import type { FeedBattle, FeedNationTally, FeedPlayer } from '@/shared/types';
-import { NEUTRAL, battleLine, commanderCount, commanderLabel, describe, nationOf, sideName, winnersOf } from './feedFormat';
+import { NEUTRAL, battleLine, blocTotals, commanderCount, commanderLabel, describe, nationOf, sideName, winnersOf } from './feedFormat';
+
+/** The playable superpowers in homepage order (backlog M5.3). */
+const TALLY_ORDER = HOME_NATION_ORDER.filter(isPlayableCountryId);
 
 function mapName(id: string): string {
   return getMapCatalogEntry(id).name;
@@ -132,7 +137,7 @@ export function NationTally() {
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--line)]">
-          {PLAYABLE_COUNTRY_IDS.map((id) => {
+          {TALLY_ORDER.map((id) => {
             const c = getCountry(id);
             const n = rows.get(id);
             const cell = (v: number | undefined) => (known && v !== undefined ? v.toLocaleString('en-US') : '–');
@@ -155,6 +160,66 @@ export function NationTally() {
           })}
         </tbody>
       </table>
+    </section>
+  );
+}
+
+/**
+ * Bloc rivalry (backlog M5.3): today's wins of the two starting blocs as a tug-of-war bar, from the
+ * same per-nation counts as the tally. Starting alignment only, as in the lobby.
+ */
+export function BlocRivalry() {
+  const stats = useFeed().stats;
+  const known = stats?.nations !== undefined;
+  const [a, b] = BLOCS;
+  if (!a || !b) return null;
+  const ta = blocTotals(stats?.nations, a.superpowers);
+  const tb = blocTotals(stats?.nations, b.superpowers);
+  const total = ta.wins + tb.wins;
+  const share = total === 0 ? 50 : Math.round((ta.wins * 100) / total);
+  const colorA = getCountry(a.superpowers[0]).color;
+  const colorB = getCountry(b.superpowers[0]).color;
+  const side = (bloc: typeof a, t: typeof ta, end: boolean) => (
+    <div className={`flex min-w-0 flex-col gap-1 ${end ? 'items-end text-right' : ''}`}>
+      <span className={`flex items-center gap-1 ${end ? 'flex-row-reverse' : ''}`} aria-hidden>
+        {bloc.superpowers.map((id) => (
+          <span key={id} className="h-2 w-2 shrink-0 rotate-45" style={{ background: getCountry(id).color }} />
+        ))}
+      </span>
+      <span className="text-[13px] font-semibold leading-tight text-[var(--text-strong)]">{bloc.name}</span>
+      <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+        {known ? `${t.wins.toLocaleString('en-US')} ${t.wins === 1 ? 'win' : 'wins'} · ${t.commanders.toLocaleString('en-US')} in battle` : '–'}
+      </span>
+    </div>
+  );
+  return (
+    <section aria-labelledby="bloc-rivalry-title" className="flex flex-col gap-2.5 border border-[var(--line)] bg-[var(--panel-solid)] px-3 py-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id="bloc-rivalry-title" className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+          Bloc rivalry today
+        </h2>
+        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)]">Nation wins</span>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {side(a, ta, false)}
+        {side(b, tb, true)}
+      </div>
+      <div
+        role="img"
+        aria-label={
+          known
+            ? `${a.name} ${ta.wins} ${ta.wins === 1 ? 'win' : 'wins'}, ${b.name} ${tb.wins} ${tb.wins === 1 ? 'win' : 'wins'} today.`
+            : 'Bloc wins today: no data yet.'
+        }
+        className="relative flex h-2 overflow-hidden rounded-sm bg-[var(--panel)]"
+      >
+        <span className="h-full transition-[width] duration-500" style={{ width: `${share}%`, background: colorA, opacity: total ? 0.9 : 0.35 }} />
+        <span className="h-full flex-1" style={{ background: colorB, opacity: total ? 0.9 : 0.35 }} />
+        <span aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-[var(--panel-solid)]" />
+      </div>
+      <p className="text-[11px] leading-snug text-[var(--text-dim)]">
+        Starting alignment only, loosely based on present-day agreements; not a judgement. Presidents can change alliances in a match.
+      </p>
     </section>
   );
 }
