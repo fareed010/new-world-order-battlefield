@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getRelay, relayStore } from '@/lib/relayClient';
-import { CHAT_MAX_LENGTH, type ChatChannel, type ChatMessage } from '@/shared/types';
+import { getRelay, relayStore, type ChatLine } from '@/lib/relayClient';
+import { CHAT_MAX_LENGTH, type ChatChannel } from '@/shared/types';
 
 /** Lines shown at once, and how long a new line stays before it fades (while the input is closed). */
 const VISIBLE_LINES = 5;
@@ -23,11 +23,12 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [text, setText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
-  // Wall clock for the fade (lines carry the relay's serverTime). Display only.
+  // Wall clock for the fade. Lines carry receivedAt in this browser's clock (the relay's serverTime
+  // corrected by the measured offset), so a skewed local clock neither hides nor pins them.
   const [now, setNow] = useState(() => Date.now());
 
   const lines = snap.chat.slice(-VISIBLE_LINES);
-  const fresh = (l: ChatMessage) => now - l.serverTime < LINE_VISIBLE_MS;
+  const fresh = (l: ChatLine) => now - l.receivedAt < LINE_VISIBLE_MS;
   const shown = open ? lines : lines.filter(fresh);
   const anyFresh = lines.some(fresh);
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import { REJOIN_OFFER_MS, getRelay, loadRejoin, relayStore } from '@/lib/relayClient';
+import { REJOIN_OFFER_MS, getRelay, loadRejoin, navigationAllowsRestore, relayStore } from '@/lib/relayClient';
 import { showToast } from '@/app/toasts/toastStore';
 
 /**
@@ -19,7 +19,8 @@ export default function InviteWatcher() {
   const router = useRouter();
   useEffect(() => {
     const stored = loadRejoin();
-    if (!stored || location.pathname.startsWith('/play/') || getRelay().getSnapshot().match) return;
+    // Only after a reload / Back (a duplicated tab copies the seat but must not take it over).
+    if (!stored || !navigationAllowsRestore() || location.pathname.startsWith('/play/') || getRelay().getSnapshot().match) return;
     const age = Date.now() - stored.savedAt;
     if (!(age >= 0 && age < REJOIN_OFFER_MS)) return;
     showToast({

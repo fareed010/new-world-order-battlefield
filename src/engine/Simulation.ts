@@ -50,7 +50,7 @@ import type {
   UnitTypeId,
 } from '@/shared/types';
 import {
-  COUNTRY_IDS,
+  PLAYABLE_COUNTRY_IDS,
   applyPct,
   getCountryTechTree,
   isCountryId,
@@ -332,7 +332,7 @@ export class Simulation {
     const usedSpawns = new Set<number>();
     sorted.forEach((p, index) => {
       if (this.playersById.has(p.id) || p.id === NEUTRAL_OWNER_ID) return; // duplicate / reserved id: ignore
-      const countryId = isCountryId(p.countryId) ? p.countryId : COUNTRY_IDS[0];
+      const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
       const techTree = getCountryTechTree(countryId, partnerId);
@@ -3614,8 +3614,11 @@ export class Simulation {
     if (st.phase !== 'running' || st.players.length < 2) return;
     const alive = st.players.filter((p) => !p.defeated);
     // Victory by alliance: 0 alive = draw; every alive nation in one alliance = that alliance wins,
-    // defeated members included (their membership is frozen at defeat).
-    if (alive.length === 0 || alive.every((p) => p.allianceId === alive[0].allianceId)) {
+    // defeated members included (their membership is frozen at defeat). With two or more alive, a
+    // nation serving its leave notice does not count as part of its group (it is already hostile):
+    // the match goes on until the notice ends (the two then fight) or one side is defeated.
+    const oneGroup = alive.every((p) => p.allianceId === alive[0].allianceId && (alive.length < 2 || p.leaveAtTick < 0));
+    if (alive.length === 0 || oneGroup) {
       st.phase = 'finished';
       let mask = 0;
       if (alive.length > 0) for (const p of st.players) if (p.allianceId === alive[0].allianceId) mask |= 1 << p.index;

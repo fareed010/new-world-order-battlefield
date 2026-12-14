@@ -32,7 +32,7 @@
 import { Simulation } from '../../src/engine/Simulation';
 import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
 import { LocalAIDriver } from '../../src/engine/ai/LocalAIDriver';
-import { COUNTRY_IDS, getCountryTechTree, isPlayableCountryId } from '../../src/config/countries';
+import { COUNTRY_IDS, PLAYABLE_COUNTRY_IDS, getCountryTechTree, isCountryId, isPlayableCountryId } from '../../src/config/countries';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '../../src/config/blocs';
 import { BASE_STRUCTURES } from '../../src/config/structures';
 import {
@@ -161,9 +161,21 @@ function eq<T>(actual: T, expected: T, msg: string): void {
  * mutations back to back). The M2.8 cases pass the production values explicitly (PROD_ABUSE).
  */
 const LEGACY_ABUSE: Partial<RelayOptions> = { disconnectGraceMs: 0, lobbyRateLimit: { capacity: 1e9, windowMs: 1 } };
+/** Cases that drive hundreds of ticks synchronously (no wall clock passes): no tick pacing. */
+const NO_PACING: Partial<RelayOptions> = { tickPacing: false };
+
+/**
+ * Mechanics fixture: every DEFINED country may be joined. Most cases predate the playable list
+ * (backlog M4.1) and need more distinct nations than are playable (5-nation blocs, 8-spawn maps), so
+ * they test the relay rules independently of which countries are flagged playable. The M2.3 / M4.1
+ * NOT_PLAYABLE cases use the real default (REAL_PLAYABLE).
+ */
+const ALL_DEFINED: Partial<RelayOptions> = { isPlayable: isCountryId };
+/** The relay's production rule (createRelay's default: the config's isPlayableCountryId). */
+const REAL_PLAYABLE: Partial<RelayOptions> = { isPlayable: undefined };
 
 function test(name: string, minPlayers: number, body: (relay: Relay) => void, opts: Partial<RelayOptions> = {}): void {
-  const relay = createRelay({ minPlayers, ...LEGACY_ABUSE, ...opts });
+  const relay = createRelay({ minPlayers, ...LEGACY_ABUSE, ...ALL_DEFINED, ...opts });
   try {
     body(relay);
     passed++;
@@ -611,7 +623,7 @@ test('TICK_ACK: matching checksums are silent; differing ones broadcast DESYNC w
   eq(ds[0].tick, b2, 'desync tick');
   eq(ds[0].checksums, { [host.id]: 1, [guest.id]: 2 }, 'checksums per player');
   eq(ds[0].divergedParts, [STATE_HASH_PARTS[1]], 'diverged part named');
-});
+}, NO_PACING);
 
 test('chat: sanitized, broadcast, rate limited', 2, (relay) => {
   const { host, guest } = lobbyOfTwo(relay);
@@ -737,10 +749,9 @@ test('M2.3: a smaller map renumbers nation slots past its spawns', 2, (relay) =>
 });
 
 test(
-  'M2.3: NOT_PLAYABLE for a defined but unplayable country; every country is playable today',
+  'M2.3 / M4.1: NOT_PLAYABLE for a defined but unplayable country (the real playable list)',
   2,
   (relay) => {
-    for (const id of COUNTRY_IDS) assert(isPlayableCountryId(id), `${id} playable until M4.1`);
     assert(!isPlayableCountryId('atlantis'), 'unknown ids are not playable');
     const [a] = room(relay, 1);
     pick(a, 'brazil');
@@ -750,7 +761,31 @@ test(
     pick(a, 'usa');
     eq(seatsView(a), [['P0', 'usa', 0]], 'playable nation joined');
   },
-  { isPlayable: (id) => id !== 'brazil' },
+  REAL_PLAYABLE,
+);
+
+test(
+  'M4.1: humans may join exactly PLAYABLE_COUNTRY_IDS; the former nations stay AI-only',
+  2,
+  (relay) => {
+    const unplayable = COUNTRY_IDS.filter((id) => !PLAYABLE_COUNTRY_IDS.includes(id));
+    eq(unplayable, ['australia', 'brazil', 'germany', 'japan'], 'former nations (design (e))');
+    const [a] = room(relay, 1, { mapId: 'random' });
+    for (const id of unplayable) {
+      pick(a, id);
+      eq(a.errors(), ['NOT_PLAYABLE'], `${id} cannot be joined`);
+      a.drain();
+    }
+    for (const id of PLAYABLE_COUNTRY_IDS) {
+      pick(a, id);
+      eq(a.errors(), [], `${id} can be joined`);
+      eq(seatsView(a)[0][1], id, `joined ${id}`);
+    }
+    a.send({ type: 'UPDATE_SETTINGS', settings: { aiNations: [{ countryId: 'germany', difficulty: 'normal' }] } });
+    eq(a.errors(), [], 'an unplayable country is still a valid AI nation');
+    eq(a.lastLobby().settings.aiNations.map((n) => n.countryId), ['germany'], 'AI nation kept');
+  },
+  REAL_PLAYABLE,
 );
 
 test('M2.3: 2-nation start config lists nations (n-<country>) and their seats; the sim accepts it', 2, (relay) => {
@@ -1238,7 +1273,7 @@ test("M2.5: end to end: two clients' LockstepLoops with LocalAIDriver over the r
   host.send({ type: 'TICK_ACK', tick: b, checksum: 1, parts: rec[0].parts.slice(0, SIM_HASH_PART_COUNT) });
   guest.send({ type: 'TICK_ACK', tick: b, checksum: 2, parts: rec[1].parts.slice(0, SIM_HASH_PART_COUNT) });
   eq(host.ofType('DESYNC').at(-1)?.divergedParts, [], 'parts without the ai part are ignored');
-});
+}, NO_PACING);
 
 
 // --- M2.6 multi-seat nations ---
@@ -1841,7 +1876,7 @@ test('M2.7: the mirror equals the sim\'s seats (sim run on the forwarded stream)
   );
   const boundary = Math.floor(END / STATE_HASH_INTERVAL_TICKS) * STATE_HASH_INTERVAL_TICKS;
   eq(sim.getStateHash(boundary), rawSim.getStateHash(boundary), 'the filter only dropped what the sim drops itself');
-}, quiet);
+}, { ...quiet, ...NO_PACING });
 
 
 // ---------------------------------------------------------------------------
@@ -2042,7 +2077,7 @@ test('M2.8: DESYNC goes only to the seat that disagrees with the majority of nat
   } finally {
     console.error = quietErr;
   }
-});
+}, NO_PACING);
 
 test('M2.8: DESYNC votes per nation: a split nation does not vote; no strict majority -> everyone', 3, (relay) => {
   const quietErr = console.error;
@@ -2069,7 +2104,7 @@ test('M2.8: DESYNC votes per nation: a split nation does not vote; no strict maj
   } finally {
     console.error = quietErr;
   }
-});
+}, NO_PACING);
 
 test('M2.8: reconnect tokens: WELCOME and START_MATCH carry the seat\'s own token, never shown to others', 2, (relay) => {
   const a = new TestClient(relay);
@@ -2295,7 +2330,7 @@ test('reload: a REJOIN with lastTick -1 gets the whole match history; heldThroug
   const last = host.ticks().at(-1)!;
   eq([last.tick, last.commands.map((c) => c.playerId)], [603, [seat]], 'lockstep resumes with the replayed client');
   assert(host.ofType('CHAT_MESSAGE').some((m) => m.text === 'S1 reconnected'), 'reconnect notice');
-}, PROD_ABUSE);
+}, { ...PROD_ABUSE, ...NO_PACING });
 
 test('reload: past the tick-history cap a full REJOIN is refused (a recent one still works)', 2, (relay) => {
   clock.t = 1_000_000;
@@ -2313,7 +2348,7 @@ test('reload: past the tick-history cap a full REJOIN is refused (a recent one s
   eq([recent.errors(), recent.id], [[], seat], 'a socket drop with a recent lastTick still rejoins');
   eq(recent.ticks().map((m) => m.tick), [291, 292, 293, 294, 295, 296, 297, 298, 299], 'the recent gap is resent');
   void host;
-}, { ...PROD_ABUSE, tickHistoryCap: 100 });
+}, { ...PROD_ABUSE, ...NO_PACING, tickHistoryCap: 100 });
 
 test('M2.8: a REJOIN over a half-open old socket terminates it and takes the seat over', 2, (relay) => {
   clock.t = 1_000_000;
@@ -2325,6 +2360,8 @@ test('M2.8: a REJOIN over a half-open old socket terminates it and takes the sea
   thief.send(rejoinMsg(config, seat, tokens[0], last, last)); // someone else's token
   eq(thief.errors(), ['REJOIN_FAILED'], 'a wrong token never touches a live seat');
   eq(guest.ws.readyState, SOCKET_OPEN, 'the live socket is untouched');
+  // The old socket goes half-open: it misses a heartbeat round (FakeSocket never pongs).
+  relay.heartbeat();
   const back = new TestClient(relay);
   back.send(rejoinMsg(config, seat, tokens[1], last, last));
   eq(guest.ws.readyState, SOCKET_CLOSED, 'the old socket is terminated');
@@ -2682,7 +2719,7 @@ test('M2 review: a seat in its disconnect grace does not block desync checks', 3
   } finally {
     console.error = quietErr;
   }
-}, PROD_ABUSE);
+}, { ...PROD_ABUSE, ...NO_PACING });
 
 // --- Polish loop 1 ---
 
@@ -3176,6 +3213,72 @@ test('polish 8: changing the map unreadies everyone (no START_MATCH on a map the
   host.send({ type: 'SET_READY', ready: true });
   eq(host.ofType('START_MATCH').length, 0, 'no start');
 });
+
+// --- Polish loop 12 ---
+
+test('polish 12: SUBMIT_COMMANDS is paced by the wall clock; the tick log is bounded by bytes', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  const d = config.inputDelayTicks;
+  const ids = Array.from({ length: 45 }, (_, k) => k + 1);
+  const big = Array.from({ length: MAX_COMMANDS_PER_TICK }, (_, i) => ({ type: 'MOVE', seq: i, unitIds: ids, target: { x: 4, y: 5 } }));
+  const flood = (from: number) => {
+    for (let tick = from; tick < d + 2000; tick++) {
+      a.send({ type: 'SUBMIT_COMMANDS', tick, commands: big });
+      b.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+    }
+  };
+  flood(d);
+  let stats = relay.tickLogStats(config.matchId)!;
+  eq(stats.nextTick, d + 61, 'no wall time passed: the match stops at input delay + MAX_LEAD_TICKS');
+  assert(a.errors().length > 0 && a.errors().every((c) => c === 'BAD_MESSAGE'), 'the rest are refused');
+  assert(a.ticks().at(-1)!.commands.length === MAX_COMMANDS_PER_TICK, 'the paced ticks carried their commands');
+  clock.t += 10_000; // 10 s = 200 ticks at 20 Hz
+  a.drain();
+  flood(stats.nextTick);
+  stats = relay.tickLogStats(config.matchId)!;
+  eq(stats.nextTick, d + 200 + 61, '10 s later, 200 more ticks may flow');
+  assert(stats.bytes <= 200_000, `the tick log stays under its byte cap (${stats.bytes})`);
+  assert(stats.ticks < stats.nextTick, 'the oldest ticks were trimmed');
+  // A full REJOIN past the trimmed history is refused cleanly.
+  b.close();
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, b.id, tokens[1], -1, -1));
+  eq([back.errors(), back.ofType('REJOINED').length], [['REJOIN_FAILED'], 0], 'no REJOINED for a trimmed history');
+}, { ...PROD_ABUSE, tickHistoryByteCap: 200_000 });
+
+test('polish 12: a REJOIN against a seat whose socket is alive is refused (SEAT_IN_USE); the seat keeps its socket', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const d = config.inputDelayTicks;
+  // A duplicated tab: same seat and token, nothing received yet.
+  const dup = new TestClient(relay);
+  dup.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq([dup.errors(), dup.ofType('REJOINED').length], [['SEAT_IN_USE'], 0], 'refused while the seat is connected');
+  eq(guest.ws.readyState, SOCKET_OPEN, 'the live socket is untouched');
+  // A heartbeat round the seat answers: still alive, still refused.
+  relay.heartbeat();
+  host.conn.pong();
+  guest.conn.pong();
+  dup.drain();
+  dup.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq(dup.errors(), ['SEAT_IN_USE'], 'still refused after an answered heartbeat');
+  // The seat misses a round (half-open), but a REJOIN that fails validation still never kills it.
+  relay.heartbeat();
+  host.conn.pong();
+  const bad = new TestClient(relay);
+  bad.send(rejoinMsg(config, seat, tokens[1], 1_000_000, -1));
+  eq(bad.errors(), ['BAD_MESSAGE'], 'a bad lastTick is refused');
+  eq(guest.ws.readyState, SOCKET_OPEN, 'and the seat keeps its socket');
+  guest.conn.pong();
+  host.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [] });
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [move(1)] });
+  const last = host.ticks().at(-1)!;
+  eq([last.tick, last.commands.map((c) => c.playerId)], [d, [seat]], 'lockstep goes on with the original socket');
+}, PROD_ABUSE);
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

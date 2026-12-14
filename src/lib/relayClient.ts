@@ -52,7 +52,7 @@ export interface RelaySnapshot {
   /** Smoothed round trip to the relay (ms); null until measured. */
   pingMs: number | null;
   /** Chat lines of the current room (oldest first, capped). Map pings add a system line (negative id, fromId null). */
-  chat: ChatMessage[];
+  chat: ChatLine[];
   /** Recent in-game map pings (oldest first; at most MAX_PINGS, each kept PING_TTL_MS). Render-only. */
   pings: MapPingEntry[];
   /** The last public open-match list (LIST_MATCHES), null until one arrives. */
@@ -64,6 +64,12 @@ export interface RelaySnapshot {
   /** After a page reload: the match whose stored seat is being reclaimed (REJOIN in flight), else null. */
   restoring: string | null;
 }
+
+/**
+ * A chat line, stamped with when it was said in this browser's clock (Date.now): the relay's
+ * serverTime corrected by the measured clock offset, so a skewed local clock does not hide or pin it.
+ */
+export type ChatLine = ChatMessage & { receivedAt: number };
 
 /** A received map ping, stamped with the local receive time (performance.now) for fading. */
 export interface MapPingEntry extends MapPingMessage {
@@ -125,6 +131,11 @@ const EMPTY: RelaySnapshot = {
 
 /** How often the client measures its round trip to the relay. */
 const PING_INTERVAL_MS = 2000;
+/**
+ * In a match, no message at all for this long (3 missed PONGs) means the link is dead even if the
+ * browser has not fired onclose (half-open TCP): drop the socket and REJOIN inside the relay's grace.
+ */
+const DEAD_LINK_MS = 6500;
 const MAX_CHAT_LINES = 100;
 /** REJOIN attempts after a mid-match drop, this far apart (the relay holds the seat ~15 s). */
 const RESUME_ATTEMPTS = 6;
@@ -135,6 +146,15 @@ const MAX_PENDING_REPORTS = 4 * MAX_REPORTED_EVENTS;
 const REGROUP_TIMEOUT_MS = 5000;
 /** While a REJOIN is in flight only these errors mean the seat is lost (others are ordinary errors). */
 const REJOIN_FATAL: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['REJOIN_FAILED', 'PROTOCOL_MISMATCH', 'VERSION_MISMATCH', 'BAD_MESSAGE']);
+/** Whether this page load may reclaim a stored seat on its own: a reload or Back/Forward, not a duplicated or new tab. */
+export function navigationAllowsRestore(): boolean {
+  try {
+    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return !nav || nav.type === 'reload' || nav.type === 'back_forward';
+  } catch {
+    return true;
+  }
+}
 
 /** Messages that only mean something inside a running match. */
 const IN_MATCH_ONLY: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type']>(['SUBMIT_COMMANDS', 'TICK_ACK', 'MAP_PING']);
@@ -189,6 +209,14 @@ export class RelayClient {
    */
   private pendingReports: Array<Extract<ClientMessage, { type: 'REPORT_EVENT' }>> = [];
   private readonly resumeDelayMs: number;
+  private readonly pingIntervalMs: number;
+  private readonly deadLinkMs: number;
+  /** performance.now() of the last message (or open) on the current socket. */
+  private lastInboundAt = 0;
+  /** PINGs sent since that last message (a throttled background tab pings rarely: never "dead" on time alone). */
+  private pingsUnanswered = 0;
+  /** Relay clock minus local clock (ms), from PONG; null until measured. */
+  private clockOffsetMs: number | null = null;
   /**
    * Page-reload rejoin: the client rebuilds its sim and replays ticks 0..replayThrough. Submissions for
    * ticks <= skipSubmitThrough are already held by the relay and acks below skipAckBefore were already
@@ -198,8 +226,10 @@ export class RelayClient {
   private skipSubmitThrough = -1;
   private skipAckBefore = 0;
 
-  constructor(opts: { resumeDelayMs?: number } = {}) {
+  constructor(opts: { resumeDelayMs?: number; pingIntervalMs?: number; deadLinkMs?: number } = {}) {
     this.resumeDelayMs = opts.resumeDelayMs ?? RESUME_DELAY_MS;
+    this.pingIntervalMs = opts.pingIntervalMs ?? PING_INTERVAL_MS;
+    this.deadLinkMs = opts.deadLinkMs ?? DEAD_LINK_MS;
   }
 
   // --- store API (arrow fns so they can be passed unbound to useSyncExternalStore) ---
@@ -246,42 +276,19 @@ export class RelayClient {
 
     ws.onopen = () => {
       if (this.resumeLeft === 0) this.update({ status: 'open' });
-      this.startPing();
+      this.lastInboundAt = performance.now();
+      this.pingsUnanswered = 0;
+      this.startPing(ws);
     };
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      this.stopPing();
-      this.rejoinPending = false;
-      // Mid-match drop: try to reclaim the seat while the relay holds it. After the local match finished
-      // the relay does not hold it, so just reconnect plainly (Regroup / Play again need a socket).
-      if (this.resumeLeft === 0 && this.snapshot.match && this.snapshot.playerId && (this.matchFinished || this.reconnectToken)) {
-        this.resumeMode = this.matchFinished ? 'plain' : 'rejoin';
-        this.resumeSeat = { matchId: this.snapshot.match.matchId, seat: this.snapshot.playerId };
-        this.resumeLeft = RESUME_ATTEMPTS;
-      }
-      if (this.resumeLeft > 0) {
-        if (--this.resumeLeft > 0) {
-          this.update({ status: 'connecting', pingMs: null });
-          this.resumeTimer = setTimeout(() => {
-            this.resumeTimer = null;
-            this.openSocket();
-          }, this.resumeDelayMs);
-          return;
-        }
-        this.stopResume();
-        // A page-reload restore that never reached the relay: the grace is over by now.
-        if (this.snapshot.restoring) {
-          clearRejoin();
-          this.update({ restoring: null });
-        }
-      }
-      this.update({ status: 'closed', pingMs: null });
-    };
+    ws.onclose = () => this.handleDrop(ws);
     ws.onerror = () => {
       /* onclose follows */
     };
     ws.onmessage = (ev) => {
+      if (this.ws === ws) {
+        this.lastInboundAt = performance.now();
+        this.pingsUnanswered = 0;
+      }
       let msg: ServerMessage;
       try {
         msg = JSON.parse(String(ev.data));
@@ -290,6 +297,58 @@ export class RelayClient {
       }
       this.handle(msg);
     };
+  }
+
+  /** The socket `ws` is gone (onclose, or found dead by the ping check): resume or report closed. */
+  private handleDrop(ws: WebSocket) {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    this.stopPing();
+    this.rejoinPending = false;
+    // A SEAT_IN_USE retry pending on the old socket is replaced by the reconnect below.
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
+    // Mid-match drop: try to reclaim the seat while the relay holds it. After the local match finished
+    // the relay does not hold it, so just reconnect plainly (Regroup / Play again need a socket).
+    if (this.resumeLeft === 0 && this.snapshot.match && this.snapshot.playerId && (this.matchFinished || this.reconnectToken)) {
+      this.resumeMode = this.matchFinished ? 'plain' : 'rejoin';
+      this.resumeSeat = { matchId: this.snapshot.match.matchId, seat: this.snapshot.playerId };
+      this.resumeLeft = RESUME_ATTEMPTS;
+    }
+    if (this.resumeLeft > 0) {
+      if (--this.resumeLeft > 0) {
+        this.update({ status: 'connecting', pingMs: null });
+        this.resumeTimer = setTimeout(() => {
+          this.resumeTimer = null;
+          this.openSocket();
+        }, this.resumeDelayMs);
+        return;
+      }
+      this.stopResume();
+      // A page-reload restore that never reached the relay: the grace is over by now.
+      if (this.snapshot.restoring) {
+        clearRejoin();
+        this.update({ restoring: null });
+      }
+    }
+    this.update({ status: 'closed', pingMs: null });
+  }
+
+  /**
+   * A silent link (half-open TCP: Wi-Fi switch, NAT timeout) where the browser has not fired onclose:
+   * detach the socket and take the same path onclose would, so the REJOIN lands inside the grace.
+   */
+  private dropDeadSocket(ws: WebSocket) {
+    ws.onopen = null;
+    ws.onclose = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    this.handleDrop(ws);
+    try {
+      ws.close();
+    } catch {
+      /* already closing */
+    }
   }
 
   private stopResume() {
@@ -557,11 +616,26 @@ export class RelayClient {
     this.send({ type: 'MAP_PING', x: Math.round(x), y: Math.round(y), ...(channel === undefined ? {} : { channel }) });
   }
 
-  private startPing() {
+  private startPing(ws: WebSocket) {
     this.stopPing();
-    const ping = () => this.send({ type: 'PING', clientTime: performance.now(), rttMs: this.snapshot.pingMs ?? undefined });
+    const ping = () => {
+      // In a match, silence past deadLinkMs with 3 PINGs unanswered is a dead link (the relay PONGs
+      // every PING): resume now instead of waiting for a late onclose.
+      if (this.ws === ws && this.snapshot.match && this.pingsUnanswered >= 3 && performance.now() - this.lastInboundAt > this.deadLinkMs) {
+        this.dropDeadSocket(ws);
+        return;
+      }
+      if (this.ws === ws && ws.readyState === WebSocket.OPEN) this.pingsUnanswered++;
+      this.send({ type: 'PING', clientTime: performance.now(), rttMs: this.snapshot.pingMs ?? undefined });
+    };
     ping();
-    this.pingTimer = setInterval(ping, PING_INTERVAL_MS);
+    this.pingTimer = setInterval(ping, this.pingIntervalMs);
+  }
+
+  /** A relay timestamp in this browser's clock (minus the measured offset; never in the future). */
+  private localTimeOf(serverTime: number): number {
+    const local = Date.now();
+    return this.clockOffsetMs === null || !Number.isFinite(serverTime) ? local : Math.min(local, serverTime - this.clockOffsetMs);
   }
 
   private stopPing() {
@@ -688,7 +762,7 @@ export class RelayClient {
         break;
       case 'CHAT_MESSAGE':
         if (this.snapshot.lobby?.matchId) {
-          this.update({ chat: [...this.snapshot.chat, msg].slice(-MAX_CHAT_LINES) });
+          this.update({ chat: [...this.snapshot.chat, { ...msg, receivedAt: this.localTimeOf(msg.serverTime) }].slice(-MAX_CHAT_LINES) });
         }
         break;
       case 'MAP_PING': {
@@ -698,7 +772,8 @@ export class RelayClient {
         // An allied ping arrives once per ally channel: keep the first copy only.
         if (this.snapshot.pings.some((p) => p.name === msg.name && p.x === msg.x && p.y === msg.y && at - p.receivedAt < PING_DEDUPE_MS)) break;
         const pings = [...this.snapshot.pings.filter((p) => at - p.receivedAt < PING_TTL_MS), { ...msg, receivedAt: at }].slice(-MAX_PINGS);
-        const line: ChatMessage = {
+        const line: ChatLine = {
+          receivedAt: this.localTimeOf(msg.serverTime),
           type: 'CHAT_MESSAGE',
           id: -++this.localLineId,
           fromId: null,
@@ -764,6 +839,35 @@ export class RelayClient {
         if (this.snapshot.desyncTick === null) this.update({ desyncTick: msg.tick });
         break;
       case 'ERROR':
+        // The seat's old connection still answers the relay (a duplicated tab, or a half-open socket
+        // the relay has not caught yet): not fatal. Retry on this socket; a real half-open one fails
+        // the relay's heartbeat within seconds.
+        if (msg.code === 'SEAT_IN_USE' && this.rejoinPending) {
+          this.rejoinPending = false;
+          const ws = this.ws;
+          if (ws && --this.resumeLeft > 0) {
+            if (this.resumeTimer) clearTimeout(this.resumeTimer);
+            this.resumeTimer = setTimeout(() => {
+              this.resumeTimer = null;
+              if (this.ws === ws && this.resumeLeft > 0) this.sendRejoin();
+            }, this.resumeDelayMs);
+            break;
+          }
+          // Out of attempts: the seat is in use elsewhere. This tab stops trying (its copy of the
+          // seat is forgotten); the other connection keeps playing. Mid-match this is a lost link
+          // (as REJOIN_FAILED); after a reload the idle socket stays open for the lobby.
+          this.stopResume();
+          this.pendingReports = [];
+          clearRejoin();
+          if (this.snapshot.match) {
+            this.reconnectToken = null;
+            this.update({ status: 'closed', lastError: msg, restoring: null });
+            this.ws?.close();
+          } else {
+            this.update({ status: this.ws ? 'open' : 'closed', lastError: msg, restoring: null });
+          }
+          break;
+        }
         // The seat is no longer held (grace over), or the REJOIN was refused for another reason
         // (e.g. the relay was redeployed with a new protocol): the match is lost for this client. Other
         // errors during a resume (e.g. NOT_IN_ROOM for a stray message) are ordinary errors.
@@ -793,6 +897,11 @@ export class RelayClient {
         break;
       case 'PONG': {
         const rtt = performance.now() - Number(msg.clientTime);
+        if (Number.isFinite(rtt) && rtt >= 0 && Number.isFinite(msg.serverTime)) {
+          // The relay stamped serverTime about half a round trip ago.
+          const offset = msg.serverTime - (Date.now() - rtt / 2);
+          this.clockOffsetMs = this.clockOffsetMs === null ? offset : this.clockOffsetMs * 0.8 + offset * 0.2;
+        }
         if (Number.isFinite(rtt) && rtt >= 0) {
           const prev = this.snapshot.pingMs;
           // Light smoothing so the indicator does not flicker.

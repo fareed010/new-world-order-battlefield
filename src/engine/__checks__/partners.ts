@@ -88,7 +88,9 @@ function checkValueClass(): void {
 }
 
 function checkNullTree(): void {
-  const all = COUNTRY_IDS.map((c) => JSON.stringify(getCountryTechTree(c))).join('\n');
+  // `playable` (M4.1) is picker metadata the sim never reads: omitted so the recorded bytes still prove
+  // the trees themselves are unchanged.
+  const all = COUNTRY_IDS.map((c) => JSON.stringify(getCountryTechTree(c), (k, v) => (k === 'playable' ? undefined : v))).join('\n');
   eq('null-partner trees fingerprint (pre-M2.9 bytes)', fnv1a32(all), PRE_PARTNER_TREES_FINGERPRINT);
   for (const c of COUNTRY_IDS) {
     const t = getCountryTechTree(c);

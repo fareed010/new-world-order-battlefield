@@ -7,7 +7,7 @@
 import { ALL_ROLES, ROLE_PREMIER, ROLE_PRESIDENT, effectiveRoles, maxClaimable } from '@/shared/roles';
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
 import { BLOCS } from '@/config/blocs';
-import { isCountryId } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, isCountryId } from '@/config/countries';
 import {
   chatChannels,
   claimOptions,
@@ -18,6 +18,7 @@ import {
   blocBalance,
   minNations,
   DEFAULT_MIN_NATIONS,
+  aiCandidates,
   aiToDeploy,
   nationBoard,
   popcount,
@@ -124,8 +125,12 @@ function relayAccepts(l: LobbyState, me: LobbyPlayer, roles: number): 'ok' | 'RO
     {},
     { mapId: 'aus', aiNations: [{ countryId: 'japan', difficulty: 'normal' }] },
   );
-  check((joinAvailability(map4, map4.players[3], 'germany') as { reason?: string }).reason === 'NO_SPAWN', 'no spawn left');
-  check(joinAvailability(map4, map4.players[0], 'germany').ok, 'sole seat may switch to a new nation');
+  check((joinAvailability(map4, map4.players[3], 'united_kingdom') as { reason?: string }).reason === 'NO_SPAWN', 'no spawn left');
+  check(joinAvailability(map4, map4.players[0], 'united_kingdom').ok, 'sole seat may switch to a new nation');
+  // M4.1: the former nations are not joinable by humans (checked before spawns).
+  for (const id of ['germany', 'australia', 'brazil']) { // (japan is this room's AI nation)
+    check((joinAvailability(map4, map4.players[3], id) as { reason?: string }).reason === 'NOT_PLAYABLE', `${id} not playable`);
+  }
   check(joinAvailability(map4, map4.players[3], 'usa').ok, 'joining an existing nation needs no spawn');
   check(projectedAiSlots(map4).get('japan') === 3, 'AI takes the lowest free slot');
   check(mapMarkers(map4).filter((m) => m.kind === 'free').length === 0, 'no free spawn marker on a full map');
@@ -223,7 +228,13 @@ for (let seats = 1; seats <= 4; seats++) {
   const missing = BLOCS.flatMap((b) => [...b.superpowers, ...b.partners]).filter((id) => !isCountryId(id));
   check(missing.every((id) => !all.includes(id)), `bloc members missing from COUNTRIES skipped (${missing.join(',') || 'none'})`);
   check(groups[0]?.id === BLOCS[0].id, 'first group is the first bloc');
-  check(groups.some((g) => g.id === 'nonaligned'), 'non-aligned group present');
+  // M4.1: the board lists exactly the playable nations (no former nation without an AI seat).
+  check(JSON.stringify([...all].sort()) === JSON.stringify([...PLAYABLE_COUNTRY_IDS]), `board = playable list (${all.join(',')})`);
+  check(!groups.some((g) => g.id === 'nonaligned'), 'no non-aligned group without a non-aligned AI nation');
+  // An AI nation of a former (unplayable) country still shows, in its own group.
+  const withAi = nationBoard(lobby([player('a')], {}, { aiNations: [{ countryId: 'brazil', difficulty: 'normal' }] }), 'a');
+  check(withAi.some((g) => g.id === 'nonaligned' && g.nations.some((n) => n.countryId === 'brazil')), 'non-aligned AI nation on the board');
+  check(aiCandidates(lobby([player('a')])).join(',') === PLAYABLE_COUNTRY_IDS.join(','), 'AI candidates = playable list');
 }
 
 // --- chat ------------------------------------------------------------------------------------------

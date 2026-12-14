@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from 'react';
 import { browser } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { COUNTRY_IDS, getCountry, isCountryId } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
 import { MAP_CATALOG, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
 import type { SkirmishOpponent } from '@/lib/skirmish';
@@ -23,7 +23,8 @@ function defaults() {
   const p = loadProfile();
   const last = p.lastSkirmish;
   return {
-    countryId: last?.countryId ?? p.favouriteNation ?? loadHistory()[0]?.countryId ?? COUNTRY_IDS[0],
+    // Only playable nations (backlog M4.1); a stored pick of a country that is no longer playable falls through.
+    countryId: [last?.countryId, p.favouriteNation, loadHistory()[0]?.countryId].find(isPlayableCountryId) ?? PLAYABLE_COUNTRY_IDS[0],
     mapId: last?.mapId ?? 'random',
     // A first-ever skirmish (no service record yet) starts against Easy.
     opponents: (last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: loadHistory().length === 0 ? 'easy' : 'normal' }]) as SkirmishOpponent[],
@@ -68,8 +69,9 @@ export default function SkirmishClient() {
 
       <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
         <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Your country</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Country">
-          {COUNTRY_IDS.map((id) => {
+        {/* The playable list (backlog M4.1): one row on wider screens however many nations are playable. */}
+        <div className="grid grid-cols-2 gap-2 sm:auto-cols-fr sm:grid-flow-col" role="radiogroup" aria-label="Country">
+          {PLAYABLE_COUNTRY_IDS.map((id) => {
             const c = getCountry(id);
             const active = id === countryId;
             return (
@@ -150,7 +152,7 @@ export default function SkirmishClient() {
                   className="rounded-sm border border-slate-700 bg-slate-950 px-1.5 py-0.5 pointer-coarse:min-h-10 text-xs text-slate-200"
                 >
                   <option value="random">Random country</option>
-                  {COUNTRY_IDS.map((id) => (
+                  {PLAYABLE_COUNTRY_IDS.map((id) => (
                     <option key={id} value={id}>
                       {getCountry(id).name}
                     </option>

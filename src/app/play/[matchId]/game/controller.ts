@@ -91,6 +91,7 @@ import {
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
 import {
+  COMPLETE_FX_MS,
   HIT_FLASH_MS,
   MARKER_LIFETIME_MS,
   deathFxLifetime,
@@ -99,6 +100,7 @@ import {
   renderFrame,
   renderMinimap,
   renderMinimapOffline,
+  type CompleteFx,
   type DeathFx,
   type Marker,
   type PlacementGhost,
@@ -266,6 +268,19 @@ export interface HudSnapshot {
   alerts: { id: number; text: string; tone: AlertTone }[];
   /** Attack-move armed (G): the next left-click orders an attack-move. */
   attackMoveArmed: boolean;
+  /** Skirmish paused (P / Pause, or the sidebar button): the simulation does not step. */
+  paused: boolean;
+  /** Simple controls: a left-click on the ground or an enemy orders the selected units. */
+  simpleControls: boolean;
+  /**
+   * Enemy nations with no buildings left, only units: how many (their units are marked on the map
+   * through fog, so the last ones can be found). Display only.
+   */
+  remnants: { id: PlayerId; units: number }[];
+  /** The local player has given a unit an order this match (the "how to order" hint hides after it). */
+  orderGiven: boolean;
+  /** Pausing is possible (a running single-player skirmish). */
+  canPause: boolean;
   /**
    * The local seat (design (i)). Display strings only: role masks stay in the sim and are re-read on
    * every HUD pass, never held in React state. `shared` = the nation has more than one seat.
@@ -336,6 +351,10 @@ export interface HudSnapshot {
 
 /** Commands that order units around (answered with an acknowledgement blip). */
 const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD']);
+/** How often the enemy-remnant markers are recomputed. */
+const REMNANT_REFRESH_MS = 250;
+/** Alerts the minimap rings (the base or a harvester is being hit). */
+const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvester_attack']);
 
 /** Alerts shown in the HUD ticker, and for how long each. */
 const HUD_ALERTS = 3;
@@ -491,6 +510,10 @@ export class GameController {
   private uiListener: (() => void) | null = null;
   /** Client-only destruction effects and hit flashes (presentation; pruned every frame). */
   private deathFx: DeathFx[] = [];
+  /** Own structures that just finished building (a short ring; presentation only). */
+  private completeFx: CompleteFx[] = [];
+  /** Enemy remnants (no structures left), recomputed at most every REMNANT_REFRESH_MS. */
+  private remnantCache: { atMs: number; tick: number; nations: { id: PlayerId; units: number }[]; units: { x: number; y: number; air: boolean }[] } | null = null;
   private hitFlash = new Map<EntityId, number>();
   private drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null = null;
   private keys = new Set<string>();
@@ -501,6 +524,12 @@ export class GameController {
   private refs = 0;
   private disposeTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  /** Single-player skirmish paused: frame() stops calling loop.update (nothing is sent anywhere). */
+  private paused = false;
+  /** Simple controls (setting): left-click on ground / enemy orders the selection, right-click on ground deselects. */
+  private simpleControls = false;
+  /** A unit order (MOVE / ATTACK / LOAD / UNLOAD) went out this match. */
+  private orderGiven = false;
   private readonly colorByOwner = new Map<PlayerId, string>();
   /** Replaying the relay's tick history after a page-reload rejoin (presentation hooks muted). */
   private catchingUp = false;
@@ -536,6 +565,7 @@ export class GameController {
         // Presentation only (never read by the sim): explosions, scorch marks, hit flashes.
         destroyed: (x, y, size, tileW, tileH, air) => this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: performance.now() }),
         hit: (id) => this.hitFlash.set(id, performance.now()),
+        completed: (x, y, tileW, tileH) => this.completeFx.push({ x, y, tileW, tileH, bornMs: performance.now() }),
       },
     );
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
@@ -740,6 +770,9 @@ export class GameController {
 
   /** Attach to a canvas: input listeners, resize handling, rAF loop. Returns detach. */
   attach(canvas: HTMLCanvasElement): () => void {
+    // A disposed controller (its route was hidden and came back, e.g. browser Back with Cache
+    // Components) never restarts: the caller replaces it or shows that the match ended.
+    if (this.disposed) return () => {};
     this.detach();
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -934,8 +967,9 @@ export class GameController {
   private frame(now: number): void {
     const target = this.replayTarget();
     if (target >= 0) this.catchUpFrame(target);
-    // A finished skirmish has no peers to keep in step with: freeze it (clock, production, funds).
-    else if (!(this.offline && this.finishTick !== null)) this.loop.update(now);
+    // A finished or paused skirmish has no peers to keep in step with: freeze it (clock, production,
+    // funds, AI). Pausing only decides whether the client steps; the sim and its AI are untouched.
+    else if (!(this.offline && (this.finishTick !== null || this.paused))) this.loop.update(now);
     if (this.catchingUp && this.replayTarget() < 0) this.finishCatchUp();
     const dt = this.lastFrameMs === null ? 0 : Math.min(100, now - this.lastFrameMs);
     this.lastFrameMs = now;
@@ -957,6 +991,7 @@ export class GameController {
     this.memory.update(this.sim, vis);
     this.pruneSelection();
     if (this.deathFx.length) this.deathFx = this.deathFx.filter((f) => now - f.bornMs < deathFxLifetime(f));
+    if (this.completeFx.length) this.completeFx = this.completeFx.filter((f) => now - f.bornMs < COMPLETE_FX_MS);
     for (const [id, at] of this.hitFlash) if (now - at >= HIT_FLASH_MS) this.hitFlash.delete(id);
     if (this.markers.length && now - this.markers[0].bornMs > MARKER_LIFETIME_MS) {
       this.markers = this.markers.filter((m) => now - m.bornMs < MARKER_LIFETIME_MS);
@@ -984,9 +1019,11 @@ export class GameController {
       dragRect: this.drag?.active ? this.drag : null,
       markers: this.markers,
       deathFx: this.deathFx,
+      completeFx: this.completeFx,
       hitFlash: this.hitFlash,
       nowMs: now,
     });
+    this.drawRemnants(ctx, now);
     this.drawPings(ctx, now);
   }
 
@@ -1310,6 +1347,11 @@ export class GameController {
         this.attackMoveArmed = false;
         return;
       }
+      // Simple controls: left-click gives orders, so a right-click on empty ground deselects.
+      if (this.simpleControls && !this.pick(p.x, p.y)) {
+        this.selection.clear();
+        return;
+      }
       this.commandAt(p.x, p.y, ev.shiftKey);
     }
   }
@@ -1332,7 +1374,25 @@ export class GameController {
     const d = this.drag;
     this.drag = null;
     if (d.active) this.boxSelect(d.x0, d.y0, d.x1, d.y1, ev.shiftKey);
+    else if (this.simpleClickOrders(d.x0, d.y0)) this.commandAt(d.x0, d.y0, ev.shiftKey);
     else if (!this.doubleClickSelect(d.x0, d.y0)) this.clickSelect(d.x0, d.y0, ev.shiftKey);
+  }
+
+  /**
+   * Simple controls: a plain left-click on the ground or on something hostile, with own commandable
+   * units selected, is an order (as a tap is on touch). A click on anything else still selects.
+   */
+  private simpleClickOrders(sx: number, sy: number): boolean {
+    if (!this.simpleControls || this.selectedOwnUnits().length === 0) return false;
+    const e = this.pick(sx, sy);
+    if (!e) return true;
+    if (e.ownerId === this.localNationId) return false;
+    return rightClickOrder(this.sim, this.localNationId, e.ownerId) === 'ATTACK';
+  }
+
+  /** Simple controls on / off (the player's setting; newcomers start with it on). */
+  setSimpleControls(on: boolean): void {
+    this.simpleControls = on;
   }
 
   /**
@@ -1535,6 +1595,11 @@ export class GameController {
       this.unloadSelected();
     } else if (k === 'q') {
       this.selectArmy();
+    } else if (k === 'p' || k === 'Pause') {
+      if (this.canPause) this.togglePause();
+      else if (this.offline) return;
+      else this.notice('Online matches cannot be paused');
+      ev.preventDefault();
     } else if (k === 'g') {
       // Attack-move: armed units engage what they meet on the way to the clicked spot.
       this.attackMoveArmed = this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
@@ -1545,6 +1610,20 @@ export class GameController {
       else this.notice('No alerts yet (Space jumps to the latest one)');
       ev.preventDefault();
     }
+  }
+
+  /** Whether this match can be paused: a single-player skirmish that is still running. */
+  get canPause(): boolean {
+    return this.offline && this.finishTick === null && !this.disposed;
+  }
+
+  /** Pause / resume a single-player skirmish (online matches cannot pause: peers wait on this seat). */
+  togglePause(paused = !this.paused): void {
+    if (!this.canPause || this.paused === paused) return;
+    this.paused = paused;
+    // Resume from a fresh frame clock, so the time spent paused is not replayed as a burst.
+    if (!paused) this.loop.resetPacing();
+    this.uiListener?.();
   }
 
   /** Open / close (default: flip) the Controls reference card. */
@@ -1564,9 +1643,13 @@ export class GameController {
   }
 
   /** Most recent alert with a location, or null. */
-  private latestPlacedAlert(): MatchAlert | null {
+  /** Latest danger alert with a place (Space jumps there); `kinds` narrows it further. */
+  private latestPlacedAlert(kinds?: ReadonlySet<string>): MatchAlert | null {
     let best: MatchAlert | null = null;
-    for (const a of this.audio.alerts) if (a.tileX !== null && a.tileY !== null && (!best || a.atMs >= best.atMs)) best = a;
+    for (const a of this.audio.alerts) {
+      if (a.tone !== 'danger' || a.tileX === null || a.tileY === null || (kinds && !kinds.has(a.kind))) continue;
+      if (!best || a.atMs >= best.atMs) best = a;
+    }
     return best;
   }
 
@@ -1802,7 +1885,10 @@ export class GameController {
       return false;
     }
     if (!this.loop.issue(cmd)) return false;
-    if (UNIT_ORDER_COMMANDS.has(cmd.type)) this.audio.unitOrder();
+    if (UNIT_ORDER_COMMANDS.has(cmd.type)) {
+      this.audio.unitOrder();
+      this.orderGiven = true;
+    }
     return true;
   }
 
@@ -2112,6 +2198,7 @@ export class GameController {
     if (!this.sim.findPlayer(this.localNationId)?.radarOnline) {
       renderMinimapOffline(canvas, this.sim.state, window.devicePixelRatio || 1);
       this.drawEnemyStarts(canvas);
+      this.drawMinimapRemnants(canvas);
       this.drawAlertRing(canvas);
       return;
     }
@@ -2127,6 +2214,7 @@ export class GameController {
       this.cam,
       window.devicePixelRatio || 1,
     );
+    this.drawMinimapRemnants(canvas);
     this.drawAlertRing(canvas);
   }
 
@@ -2196,8 +2284,8 @@ export class GameController {
   private drawAlertRing(canvas: HTMLCanvasElement): void {
     const now = performance.now();
     for (const p of this.livePings(now)) this.drawMinimapRing(canvas, p.x, p.y, now - p.receivedAt, '242,181,68');
-    const a = this.latestPlacedAlert();
-    if (!a || (a.kind !== 'base_attack' && a.kind !== 'harvester_attack')) return;
+    const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
+    if (!a) return;
     const age = now - a.atMs;
     if (age > ALERT_RING_MS) return;
     this.drawMinimapRing(canvas, a.tileX!, a.tileY!, age, '248,113,113');
@@ -2222,6 +2310,65 @@ export class GameController {
     ctx.arc(mx, my, (4 + phase * 8) * dpr, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
+
+  /**
+   * Enemy nations that have lost every (non-tech) structure but still have units: the match is not
+   * won until those units are gone, so they are marked through fog (client-only; the sim is unchanged).
+   */
+  private remnants(now: number): NonNullable<GameController['remnantCache']> {
+    const st = this.sim.state;
+    const c = this.remnantCache;
+    if (c && (c.tick === st.tick || now - c.atMs < REMNANT_REFRESH_MS)) return c;
+    const out: NonNullable<GameController['remnantCache']> = { atMs: now, tick: st.tick, nations: [], units: [] };
+    this.remnantCache = out;
+    if (st.phase !== 'running') return out;
+    const built = new Set<PlayerId>();
+    for (const e of st.entities) if (e.hp > 0 && e.kind === 'structure' && !this.sim.isTechStructure(e)) built.add(e.ownerId);
+    const hunted = new Map<PlayerId, number>();
+    for (const p of st.players) {
+      if (p.defeated || p.id === this.localNationId || built.has(p.id)) continue;
+      if (relationOf(this.sim, this.localNationId, p.id) !== 'enemy') continue;
+      hunted.set(p.id, 0);
+    }
+    if (!hunted.size) return out;
+    for (const e of st.entities) {
+      if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null) continue;
+      const n = hunted.get(e.ownerId);
+      if (n === undefined) continue;
+      hunted.set(e.ownerId, n + 1);
+      out.units.push({ x: e.x, y: e.y, air: e.layer === 'air' });
+    }
+    for (const [id, units] of hunted) if (units > 0) out.nations.push({ id, units });
+    return out;
+  }
+
+  /** Pulsing red markers on the battlefield at the last units of nations with no buildings left. */
+  private drawRemnants(ctx: CanvasRenderingContext2D, now: number): void {
+    const { units } = this.remnants(now);
+    if (!units.length) return;
+    const phase = (now % 1200) / 1200;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.strokeStyle = `rgba(248,113,113,${(1 - phase) * 0.8 + 0.2})`;
+    ctx.lineWidth = 2;
+    for (const u of units) {
+      const c = gridToScreen(this.cam, u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE);
+      if (u.air) c.y -= 22 * this.cam.zoom;
+      if (c.x < -40 || c.y < -40 || c.x > this.cam.viewW + 40 || c.y > this.cam.viewH + 40) continue;
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, (8 + phase * 14) * this.cam.zoom, (4 + phase * 7) * this.cam.zoom, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** The same markers on the minimap (drawn even with the radar offline: there is nowhere else to look). */
+  private drawMinimapRemnants(canvas: HTMLCanvasElement): void {
+    const now = performance.now();
+    for (const u of this.remnants(now).units) {
+      this.drawMinimapRing(canvas, Math.floor(u.x / SUBTILES_PER_TILE), Math.floor(u.y / SUBTILES_PER_TILE), now, '248,113,113');
+    }
   }
 
   /** Map pings received in the last PING_TTL_MS (online only; never sim state). */
@@ -2269,6 +2416,35 @@ export class GameController {
     if (this.inMap(t)) this.sendPing(t.x, t.y);
   }
 
+  /**
+   * Right-click on the minimap: order the selected units to that spot (Shift queues; an armed
+   * attack-move is used). Radar offline: nothing (as for minimap navigation).
+   */
+  minimapCommand(mx: number, my: number, cssW: number, shift: boolean): void {
+    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) return;
+    const units = this.selectedOwnUnits();
+    if (!units.length) {
+      const locked = this.selectedLockedUnits();
+      if (locked.length) this.refuse(this.heldByText(unitDutyOf(this.sim, locked[0])));
+      return;
+    }
+    const L = minimapLayout(this.sim.state, cssW);
+    const a = mx / L.k + L.minX; // (gx - gy) * 32
+    const b = my / L.k; // (gx + gy) * 16
+    const t = { x: Math.floor((a / 32 + b / 16) / 2), y: Math.floor((b / 16 - a / 32) / 2) };
+    if (!this.inMap(t)) return;
+    const attackMove = this.attackMoveArmed;
+    this.attackMoveArmed = false;
+    const sent = this.issue({
+      type: 'MOVE',
+      unitIds: units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id),
+      target: { x: t.x, y: t.y },
+      ...(shift ? { queue: true } : {}),
+      ...(attackMove ? { attackMove: true } : {}),
+    });
+    if (sent) this.markers.push({ tx: t.x, ty: t.y, color: attackMove ? ATTACK_MOVE_COLOR : '#86efac', bornMs: performance.now() });
+  }
+
   /** In-game comms (chat strip) are available: online matches only. */
   get commsAvailable(): boolean {
     return !this.offline;
@@ -2291,10 +2467,14 @@ export class GameController {
 
   private hudAlerts(): HudSnapshot['alerts'] {
     const now = performance.now();
+    const rank = (t: AlertTone) => (t === 'danger' ? 0 : t === 'warn' ? 1 : 2);
+    // Danger first when the ticker is full (a burst of "unit ready" never hides "Base under attack"),
+    // then newest first.
     return this.audio.alerts
       .filter((a) => now - a.atMs <= ALERT_VISIBLE_MS)
-      .sort((a, b) => b.atMs - a.atMs)
+      .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
+      .sort((a, b) => b.atMs - a.atMs)
       .map((a) => ({ id: a.id, text: a.text, tone: a.tone }));
   }
 
@@ -2586,6 +2766,11 @@ export class GameController {
       sfxMuted: this.soundMuted,
       alerts: this.hudAlerts(),
       attackMoveArmed: this.attackMoveArmed,
+      paused: this.paused && this.canPause,
+      simpleControls: this.simpleControls,
+      remnants: this.remnants(performance.now()).nations,
+      orderGiven: this.orderGiven,
+      canPause: this.canPause,
       seat: {
         name: localSeat?.name ?? me?.name ?? 'Spectator',
         titles: roleTitles(roles),

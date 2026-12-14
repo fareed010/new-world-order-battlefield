@@ -64,9 +64,9 @@ export default function FieldOrders({
   if (hidden || structures.length === 0) return null;
   const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
   const send = touch ? 'then tap there' : 'press G, then click there';
-  const attack = enemyDirection
-    ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.`
-    : `Find the enemy: ${select}, ${send}.`;
+  const attack = `${
+    enemyDirection ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.` : `Find the enemy: ${select}, ${send}.`
+  } Destroy every enemy building and unit to win.`;
   // No Construction Yard (sold or lost): nothing can be built until the MCV deploys.
   const noYard = structures.every((s) => s.reason === 'Requires Construction Yard');
   const deploy = touch ? 'No Construction Yard: tap your MCV, then DEPLOY in Build & Command.' : 'No Construction Yard: select your MCV and press F to deploy it.';

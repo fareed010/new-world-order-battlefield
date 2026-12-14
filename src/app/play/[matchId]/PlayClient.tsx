@@ -5,7 +5,7 @@ import { browser } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { getRelay, loadMatchSession, loadRejoin, relayStore } from '@/lib/relayClient';
+import { getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore } from '@/lib/relayClient';
 import { joinAndSeat } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
@@ -84,16 +84,23 @@ export default function PlayClient() {
   const playerId = snap.playerId;
 
   if (!live || live.matchId !== matchId || !playerId) {
-    // A page reload mid-match: this tab stored the seat; reclaim it inside the relay's grace.
-    if (snap.restoring === matchId || (!snap.lastError && !live && loadRejoin(matchId))) {
+    // A page reload (or Back) mid-match: this tab stored the seat; reclaim it inside the relay's grace.
+    // A duplicated tab copies sessionStorage too, but it must not take the seat from the original.
+    if (snap.restoring === matchId || (!snap.lastError && !live && loadRejoin(matchId) && navigationAllowsRestore())) {
       return <RestoreSeat matchId={matchId} />;
     }
     const stored = loadMatchSession(matchId);
     const refused = snap.lastError?.code === 'REJOIN_FAILED';
+    const elsewhere = snap.lastError?.code === 'SEAT_IN_USE';
     return (
-      <Screen title={refused ? 'Seat released' : 'Connection lost'} tone="rose" backHref="/" backLabel="Back to HQ">
+      <Screen title={refused ? 'Seat released' : elsewhere ? 'Playing in another tab' : 'Connection lost'} tone="rose" backHref="/" backLabel="Back to HQ">
         <p>
-          {refused ? (
+          {elsewhere ? (
+            <>
+              Your seat in match <b className="font-mono text-slate-100">{matchId || '—'}</b> is still connected in another tab
+              or window. Carry on there.
+            </>
+          ) : refused ? (
             <>
               You were away from match <b className="font-mono text-slate-100">{matchId || '—'}</b> longer than the 15-second
               reconnect window, so your seat was released and the battle went on without you.

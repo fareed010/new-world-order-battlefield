@@ -151,6 +151,12 @@ export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
     placement: 'screen',
     tone: 'error',
   },
+  SEAT_IN_USE: {
+    title: 'Seat open elsewhere',
+    body: 'This seat is still playing in another tab or window.',
+    placement: 'toast',
+    tone: 'info',
+  },
   UNKNOWN_COUNTRY: unavailable,
   NOT_PLAYABLE: unavailable,
   BAD_MESSAGE: something,

@@ -25,7 +25,7 @@ import {
   blocOf,
   eligiblePartners,
 } from '@/config/blocs';
-import { COUNTRY_IDS, getCountry, getPartnerGrant, isCountryId, isPlayableCountryId, type PartnerGrant } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, getCountry, getPartnerGrant, isCountryId, isPlayableCountryId, type PartnerGrant } from '@/config/countries';
 import { getCountryFacts } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { fnv1a32 } from '@/shared/contentHash';
@@ -285,7 +285,7 @@ export function nationVM(lobby: LobbyState, self: LobbyPlayer | null, countryId:
 
 /** Countries shown on the board: playable ones, plus any AI nation (an AI may be a non-playable country). */
 function boardCountries(lobby: LobbyState | null): CountryId[] {
-  const out: CountryId[] = COUNTRY_IDS.filter((id) => isPlayableCountryId(id));
+  const out: CountryId[] = [...PLAYABLE_COUNTRY_IDS];
   for (const ai of lobby?.settings.aiNations ?? []) if (isCountryId(ai.countryId) && !out.includes(ai.countryId)) out.push(ai.countryId);
   return out;
 }
@@ -630,7 +630,7 @@ export function settingsSummary(settings: RoomSettings): string[] {
 /** Countries the host may add as AI nations: playable, not joined by humans, not already AI. */
 export function aiCandidates(lobby: LobbyState): CountryId[] {
   const joined = joinedNations(lobby);
-  return COUNTRY_IDS.filter((id) => isPlayableCountryId(id) && !joined.has(id) && !aiOf(lobby, id));
+  return PLAYABLE_COUNTRY_IDS.filter((id) => !joined.has(id) && !aiOf(lobby, id));
 }
 
 /** The first playable country (the "Co-op vs AI" create preset's AI nation). */
@@ -645,11 +645,11 @@ export function aiToDeploy(lobby: LobbyState, difficulty: AIDifficultyId = 'norm
   const taken = new Set<string>([...lobby.players.map((p) => p.countryId).filter((c): c is CountryId => !!c), ...out.map((n) => n.countryId)]);
   const spawns = spawnsOf(lobby.settings);
   let have = nationCount(lobby);
-  const start = parseInt(fnv1a32(lobby.matchId), 16) % COUNTRY_IDS.length;
-  const order = [...COUNTRY_IDS.slice(start), ...COUNTRY_IDS.slice(0, start)];
+  const start = parseInt(fnv1a32(lobby.matchId), 16) % PLAYABLE_COUNTRY_IDS.length;
+  const order = [...PLAYABLE_COUNTRY_IDS.slice(start), ...PLAYABLE_COUNTRY_IDS.slice(0, start)];
   for (const id of order) {
     if (have >= Math.max(minNations(lobby), 2) || have >= spawns) break;
-    if (!isPlayableCountryId(id) || taken.has(id)) continue;
+    if (taken.has(id)) continue;
     out.push({ countryId: id, difficulty });
     taken.add(id);
     have++;
@@ -658,7 +658,7 @@ export function aiToDeploy(lobby: LobbyState, difficulty: AIDifficultyId = 'norm
 }
 
 export function firstAiCandidate(): CountryId | null {
-  return COUNTRY_IDS.find((id) => isPlayableCountryId(id)) ?? null;
+  return PLAYABLE_COUNTRY_IDS[0] ?? null;
 }
 
 /** Largest human seat count of any nation (the seats-per-nation floor). */

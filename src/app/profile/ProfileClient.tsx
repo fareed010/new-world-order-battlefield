@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { use, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, getCountry } from '@/config/countries';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { saveProfile } from '@/lib/profile';
 import { deriveStats, type HistoryEntry } from '@/lib/history';
@@ -141,7 +141,7 @@ export default function ProfileClient() {
                 className="min-h-[40px] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-2 text-sm text-[var(--text-strong)]"
               >
                 <option value="">From history</option>
-                {COUNTRY_IDS.filter(isPlayableCountryId).map((c) => (
+                {PLAYABLE_COUNTRY_IDS.map((c) => (
                   <option key={c} value={c}>
                     {getCountry(c).name}
                   </option>

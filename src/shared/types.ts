@@ -32,8 +32,10 @@ export const PROTOCOL_VERSION = 25;
  *     targets; foundation refund by hp; CANCEL_QUEUE_ITEM resolved by unit type.
  * 13: new units exit onto a free tile on the producer's screen-down side (findExitTile), so they are
  *     visible in front of the building instead of on or behind it.
+ * 14: victory ignores an alive nation serving its leave notice as part of its group (an alliance
+ *     with a leaving member does not win until the notice ends or one side is defeated).
  */
-export const SIM_VERSION = 13;
+export const SIM_VERSION = 14;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -936,6 +938,12 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   /** REJOIN refused: the seat is no longer held (grace over / SEAT_LEFT injected) or the token is wrong. */
   | 'REJOIN_FAILED'
+  /**
+   * REJOIN refused for now: the seat's current connection is still alive (answers heartbeats), e.g.
+   * a duplicated tab. Not fatal: a half-open socket fails the heartbeat within seconds and a retry
+   * then succeeds.
+   */
+  | 'SEAT_IN_USE'
   /** JOIN_LISTED: the listing is unknown, stale, unlisted, started or full (one code: reveals nothing). */
   | 'LISTING_GONE';
 

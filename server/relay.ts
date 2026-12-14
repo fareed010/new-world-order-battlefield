@@ -130,8 +130,8 @@ export interface RelayOptions {
   /** Minimum nations (and so players) before a match may start (1..8). */
   minPlayers: number;
   /**
-   * Which countries' nations may be joined. Defaults to the config's isPlayableCountryId; tests
-   * override it to exercise NOT_PLAYABLE before any country is flagged unplayable (backlog M4.1).
+   * Which countries' nations humans may join. Defaults to the config's isPlayableCountryId (backlog
+   * M4.1: PLAYABLE_COUNTRY_IDS). Mechanics tests widen it to every defined country.
    */
   isPlayable?: (countryId: CountryId) => boolean;
   /** Diagnostic log lines (FORBIDDEN_ROLE drops). Defaults to console.warn; tests collect them. */
@@ -153,6 +153,16 @@ export interface RelayOptions {
    * Defaults to TICK_HISTORY_CAP.
    */
   tickHistoryCap?: number;
+  /**
+   * Byte bound of the same per-match tick log (the serialized TICK frames). Defaults to
+   * TICK_HISTORY_BYTE_CAP. Whichever of the two caps is hit first trims the oldest ticks.
+   */
+  tickHistoryByteCap?: number;
+  /**
+   * Refuse submissions past the wall-clock pace (see pacedTickBound). Default true; only offline
+   * harnesses that drive whole matches synchronously turn it off.
+   */
+  tickPacing?: boolean;
 }
 
 /** Lobby mutations a client may send per LOBBY_BUCKET_WINDOW_MS (design (h): 10 per 5 s). */
@@ -187,11 +197,17 @@ const LOBBY_MUTATIONS: ReadonlySet<string> = new Set([
 /**
  * Broadcast TICKs kept per running match so a rejoining seat can catch up: the whole match (a page
  * reload REJOINs with lastTick -1 and replays from tick 0), up to one hour at 20 Hz. Most ticks are
- * empty (~50 bytes each), so a full log costs a few MB at most. Older ticks are dropped in batches
- * of TICK_HISTORY_TRIM; past the cap a reload can no longer rejoin (a plain socket drop still can).
+ * empty (~50 bytes each), but nothing forces that, so the log is also bounded by bytes
+ * (TICK_HISTORY_BYTE_CAP), and SUBMIT_COMMANDS paces the match by the wall clock. Older ticks are
+ * dropped in batches; past either cap a reload can no longer rejoin (a plain socket drop still can).
  */
 export const TICK_HISTORY_CAP = 72_000;
 const TICK_HISTORY_TRIM = 1024;
+/**
+ * Bytes of serialized TICK frames kept per match. Ticks are not always empty (a tick may carry
+ * MAX_COMMANDS_PER_TICK commands per seat), so the count cap alone does not bound memory.
+ */
+export const TICK_HISTORY_BYTE_CAP = 16 * 1024 * 1024;
 
 /** One accepted connection; the transport forwards its socket events here. */
 export interface RelayConnection {
@@ -221,6 +237,8 @@ export interface Relay {
    * last flushed them, or null when the room does not exist or has not started.
    */
   mirrorSeats(matchId: string): RoleSeat[] | null;
+  /** Bytes and ticks held in an in-game room's tick log (tests), or null when there is no such room. */
+  tickLogStats(matchId: string): { bytes: number; ticks: number; nextTick: number } | null;
 }
 
 const MAX_PLAYERS_CAP = 8;
@@ -230,6 +248,11 @@ const ALL_ROLES_COUNT = 4;
 const WAITING_NOTICE_MS = 1000;
 /** Max ticks a client may submit ahead of the last broadcast tick (anti-flood). */
 const MAX_LEAD_TICKS = 60;
+/**
+ * Wall-clock pacing: a submission may not run more than MAX_LEAD_TICKS ahead of the tick the match
+ * clock (TICK_RATE_HZ since start, plus the input delay) has reached, so seats that all submit at
+ * network speed cannot advance the match faster than real time.
+ */
 /** Acks older than this many ticks behind the broadcast frontier are discarded. */
 const ACK_WINDOW_TICKS = 600;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -429,8 +452,15 @@ interface Room {
   forbiddenAt: Map<PlayerId, number>;
   /** Seats in their disconnect grace (M2.8): still waited on, reclaimable with REJOIN. */
   away: Map<PlayerId, AwaySeat>;
-  /** Broadcast ticks of the match, oldest first, at most tickHistoryCap (resent on REJOIN). */
-  tickLog: TickMsg[];
+  /**
+   * Broadcast ticks of the match, oldest first, with their serialized frame (resent as is on
+   * REJOIN); at most tickHistoryCap ticks and about tickHistoryByteCap bytes.
+   */
+  tickLog: { tick: Tick; data: string }[];
+  /** Sum of the tickLog frames' lengths. */
+  tickLogBytes: number;
+  /** Relay clock (now()) when the match started: the wall-clock pace bound counts from it. */
+  startedAtClock: number;
   /** When the room was made (relay clock), for the listing's age and "oldest first". */
   createdAt: number;
   /** Creation order (ties on createdAt). */
@@ -458,6 +488,8 @@ export function createRelay(options: RelayOptions): Relay {
   const graceMs = Math.max(0, options.disconnectGraceMs ?? DISCONNECT_GRACE_MS);
   const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
   const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
+  const tickPacing = options.tickPacing ?? true;
+  const tickHistoryByteCap = Math.max(1, Math.floor(options.tickHistoryByteCap ?? TICK_HISTORY_BYTE_CAP));
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
   const clients = new Set<Client>();
@@ -996,6 +1028,7 @@ export function createRelay(options: RelayOptions): Relay {
       .map((s) => ({ id: s.id, nation: s.nationId, roles: s.roles, order: s.order, active: true, kind: s.kind, lastCommandTick: 0 }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     room.feed.startedAt = Date.now();
+    room.startedAtClock = now();
     broadcastLobby(room);
     // Per seat: each START_MATCH carries that seat's own reconnect token (M2.8).
     for (const [id, ws] of room.sockets) {
@@ -1042,10 +1075,30 @@ export function createRelay(options: RelayOptions): Relay {
 
   /** Broadcast a TICK and keep it in the room's recent history (resent to a rejoining seat). */
   function broadcastTick(room: Room, msg: TickMsg) {
-    room.tickLog.push(msg);
+    const data = JSON.stringify(msg);
+    room.tickLog.push({ tick: msg.tick, data });
+    room.tickLogBytes += data.length;
     // Trim in batches (an O(n) splice per tick would be quadratic over a long match).
-    if (room.tickLog.length >= tickHistoryCap + tickHistoryTrim) room.tickLog.splice(0, room.tickLog.length - tickHistoryCap);
-    broadcast(room, msg);
+    if (room.tickLog.length >= tickHistoryCap + tickHistoryTrim || room.tickLogBytes > tickHistoryByteCap) {
+      let drop = Math.max(0, room.tickLog.length - tickHistoryCap);
+      let bytes = room.tickLogBytes;
+      for (let i = 0; i < drop; i++) bytes -= room.tickLog[i].data.length;
+      // Past the byte cap: drop down to 3/4 of it, so the next trim is a batch away too.
+      if (bytes > tickHistoryByteCap) {
+        const target = Math.floor((tickHistoryByteCap * 3) / 4);
+        while (drop < room.tickLog.length - 1 && bytes > target) bytes -= room.tickLog[drop++].data.length;
+      }
+      room.tickLog.splice(0, drop);
+      room.tickLogBytes = bytes;
+    }
+    for (const ws of room.sockets.values()) if (ws.readyState === SOCKET_OPEN) ws.send(data);
+  }
+
+  /** The newest tick a submission may name now: wall-clock pace plus MAX_LEAD_TICKS. */
+  function pacedTickBound(room: Room): number {
+    const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
+    const elapsed = Math.max(0, now() - room.startedAtClock);
+    return delay + Math.floor((elapsed * TICK_RATE_HZ) / 1000) + MAX_LEAD_TICKS;
   }
 
   /**
@@ -1344,6 +1397,8 @@ export function createRelay(options: RelayOptions): Relay {
       forbiddenAt: new Map(),
       away: new Map(),
       tickLog: [],
+      tickLogBytes: 0,
+      startedAtClock: 0,
       createdAt: now(),
       serial: roomSerial++,
       listingId: null,
@@ -1479,7 +1534,7 @@ export function createRelay(options: RelayOptions): Relay {
 
     switch (msg.type) {
       case 'PING': {
-        send(ws, { type: 'PONG', clientTime: msg.clientTime, serverTime: Date.now() });
+        send(ws, { type: 'PONG', clientTime: msg.clientTime, serverTime: now() });
         const rtt = Number(msg.rttMs);
         const me = client.room?.lobby.players.find((p) => p.id === client.id);
         if (!me || !Number.isFinite(rtt) || rtt < 0 || rtt > MAX_REPORTED_PING_MS) return;
@@ -1799,6 +1854,11 @@ export function createRelay(options: RelayOptions): Relay {
         const subs = room.submissions.get(tick) ?? new Map<PlayerId, GameCommand[]>();
         if (subs.has(client.id)) return fail(ws, 'BAD_MESSAGE', `Already submitted tick ${tick}`);
 
+        // Ahead of the wall-clock pace: refused and NOT recorded (recording it empty would let the
+        // tick flush, so seats submitting at network speed would still race the match ahead). A real
+        // client cannot get here: its sim only runs on broadcast TICKs, which run at wall-clock pace.
+        if (tickPacing && tick > pacedTickBound(room)) return fail(ws, 'BAD_MESSAGE', `Tick ${tick} is ahead of the match clock`);
+
         const problem =
           msg.commands.length > MAX_COMMANDS_PER_TICK
             ? 'Too many commands'
@@ -1886,22 +1946,35 @@ export function createRelay(options: RelayOptions): Relay {
     // A seat of this room cannot take over another seat of it (leaving its own seat could even
     // destroy the room under the REJOIN).
     if (client.room === room) return refuse();
-    // A half-open old socket (the relay has not noticed the drop yet): the token proves the seat, so
-    // close the old connection now (its seat enters the grace) and take the seat over.
+    const token = typeof msg.token === 'string' ? msg.token : null;
+    // The seat may still have a live connection: a half-open socket the relay has not noticed yet, or
+    // a healthy one (a duplicated tab copies the rejoin token). Only one that missed the current
+    // heartbeat round is taken over; a healthy one keeps the seat (SEAT_IN_USE, the caller may retry).
     const old = clientById(seat);
-    if (old && old !== client && old.room === room && typeof msg.token === 'string' && msg.token === old.token) {
-      closeClient(old);
-      old.ws.terminate();
+    const live = old && old !== client && old.room === room && !old.closed ? old : null;
+    if (live) {
+      if (token === null || token !== live.token) return refuse();
+      if (live.alive) return fail(ws, 'SEAT_IN_USE', 'This seat is still connected');
+    } else {
+      const away = room.away.get(seat);
+      if (!away || token === null || token !== away.token) return refuse();
     }
-    const away = room.away.get(seat);
-    if (!away || typeof msg.token !== 'string' || msg.token !== away.token) return refuse();
+    // Validate everything before touching the old connection: a refused REJOIN never costs a seat.
     const lastTick = msg.lastTick;
     const submitted = msg.submittedThrough;
+    const gapHeld = () => room.tickLog.filter((m) => m.tick > lastTick).length === room.nextTick - (lastTick + 1);
     if (!Number.isInteger(lastTick) || lastTick < -1 || lastTick >= room.nextTick) return fail(ws, 'BAD_MESSAGE', 'REJOIN needs lastTick in -1..nextTick-1');
     if (!Number.isInteger(submitted) || submitted < -1) return fail(ws, 'BAD_MESSAGE', 'REJOIN needs an integer submittedThrough');
+    if (!gapHeld()) return refuse(); // the gap is older than the tick history
+    if (live) {
+      // A half-open old socket: the token proves the seat, so close it now (its seat enters the
+      // grace) and take the seat over.
+      closeClient(live);
+      live.ws.terminate();
+      const away = room.away.get(seat);
+      if (!rooms.has(room.lobby.matchId) || !away || away.token !== token || !gapHeld()) return refuse();
+    }
     const missed = room.tickLog.filter((m) => m.tick > lastTick);
-    const expected = room.nextTick - (lastTick + 1);
-    if (missed.length !== expected) return refuse(); // the gap is older than the tick history
 
     if (client.room) leaveRoom(client);
     room.away.delete(seat);
@@ -1929,7 +2002,7 @@ export function createRelay(options: RelayOptions): Relay {
       nextTick: room.nextTick,
       heldThrough,
     });
-    for (const m of missed) send(ws, m);
+    if (ws.readyState === SOCKET_OPEN) for (const m of missed) ws.send(m.data);
     room.sockets.set(seat, ws);
     client.room = room;
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
@@ -1975,6 +2048,8 @@ export function createRelay(options: RelayOptions): Relay {
       },
       message(data: string) {
         if (client.closed) return;
+        // Any frame proves the peer is there (as a pong does).
+        client.alive = true;
         let msg: ClientMessage;
         try {
           msg = JSON.parse(data);
@@ -2039,9 +2114,15 @@ export function createRelay(options: RelayOptions): Relay {
     return seats ? seats.map((s) => ({ ...s })) : null;
   }
 
+  function tickLogStats(matchId: string) {
+    const room = rooms.get(matchId);
+    return room && room.config ? { bytes: room.tickLogBytes, ticks: room.tickLog.length, nextTick: room.nextTick } : null;
+  }
+
   return {
     connect,
     heartbeat,
+    tickLogStats,
     get roomCount() {
       return rooms.size;
     },

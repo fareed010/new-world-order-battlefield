@@ -58,6 +58,10 @@ export interface SidebarProps {
   onMinimapPoint: (x: number, y: number, cssWidth: number) => void;
   /** Alt+click on the minimap: a map ping there (online only). */
   onMinimapPing?: (x: number, y: number, cssWidth: number) => void;
+  /** Right-click on the minimap: order the selected units there (Shift queues). */
+  onMinimapCommand?: (x: number, y: number, cssWidth: number, shift: boolean) => void;
+  /** Skirmish: pause / resume (shown when hud.canPause). */
+  onTogglePause?: () => void;
   onBuildStructure: (structureTypeId: string) => void;
   onBuildUnit: (unitTypeId: string, producerId: EntityId | null) => void;
   /** Dequeue one queued unit of this type (right-click, or the corner cancel button). */
@@ -99,6 +103,8 @@ export default function Sidebar({
   minimapRef,
   onMinimapPoint,
   onMinimapPing,
+  onMinimapCommand,
+  onTogglePause,
   onBuildStructure,
   onBuildUnit,
   onCancelUnit,
@@ -286,7 +292,17 @@ export default function Sidebar({
             className={`${compactRadar ? 'hidden' : 'block'} w-full ${hud.radar === 'online' ? 'cursor-pointer' : 'cursor-not-allowed'}`}
             style={{ aspectRatio: '2 / 1' }}
             aria-label="Minimap"
+            onContextMenu={(ev) => ev.preventDefault()}
             onPointerDown={(ev) => {
+              if (ev.button === 2) {
+                // Right-click: an order for the selected units (classic radar command), never a pan.
+                ev.preventDefault();
+                if (onMinimapCommand) {
+                  const r = ev.currentTarget.getBoundingClientRect();
+                  onMinimapCommand(ev.clientX - r.left, ev.clientY - r.top, r.width, ev.shiftKey);
+                }
+                return;
+              }
               if (ev.altKey && onMinimapPing) {
                 const r = ev.currentTarget.getBoundingClientRect();
                 onMinimapPing(ev.clientX - r.left, ev.clientY - r.top, r.width);
@@ -497,6 +513,19 @@ export default function Sidebar({
         )}
         <div className="flex items-center justify-between">
           <AudioSettingsButton variant="hud" placement="above-start" />
+          {onTogglePause && hud.canPause && (
+            <button
+              type="button"
+              onClick={onTogglePause}
+              aria-pressed={hud.paused}
+              title={hud.paused ? 'Resume the skirmish (P)' : 'Pause the skirmish (P)'}
+              className={`ml-auto mr-2 min-h-[32px] rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
+                hud.paused ? 'border-amber-400 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35' : 'border-slate-600 text-slate-300 hover:bg-slate-700/60'
+              }`}
+            >
+              {hud.paused ? 'Resume' : 'Pause'}
+            </button>
+          )}
           <LeaveButton onLeave={onLeave} label={leaveLabel} confirm={confirmLeave} consequence={leaveConsequence} />
         </div>
       </div>

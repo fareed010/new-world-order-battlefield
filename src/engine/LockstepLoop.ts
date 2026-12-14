@@ -170,6 +170,16 @@ export class LockstepLoop {
     return steps;
   }
 
+  /**
+   * Forget the frame clock (and banked time): the next update() starts a fresh frame delta. For a
+   * client that stopped calling update() on purpose (a paused skirmish). Pacing only: the steps
+   * taken, and so the simulation, are unchanged.
+   */
+  resetPacing(): void {
+    this.accumulator = 0;
+    this.lastNow = null;
+  }
+
   /** Call once per animation frame. */
   update(nowMs: number): void {
     const sim = this.sim;

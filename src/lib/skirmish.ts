@@ -4,7 +4,7 @@
  */
 
 import type { AIDifficulty, SkirmishBot } from '@/engine';
-import { COUNTRY_IDS } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { TICK_RATE_HZ, type CountryId, type MatchConfig, type PlayerId } from '@/shared/types';
 
@@ -58,8 +58,8 @@ export function createSkirmish(setup: SkirmishSetup): SkirmishSession {
     const id = `ai-${i + 1}`;
     // 'random' never mirrors a nation already in the match (the player's own included) while others are free.
     const taken = new Set(players.map((p) => p.countryId));
-    const free = COUNTRY_IDS.filter((c) => !taken.has(c));
-    const pool = free.length ? free : COUNTRY_IDS;
+    const free = PLAYABLE_COUNTRY_IDS.filter((c) => !taken.has(c));
+    const pool = free.length ? free : PLAYABLE_COUNTRY_IDS;
     const countryId = o.countryId === 'random' ? pool[randomU32() % pool.length] : o.countryId;
     players.push({ id, name: `AI ${i + 1} (${o.difficulty})`, slot: i + 1, countryId });
     bots.push({ playerId: id, difficulty: o.difficulty });
@@ -93,5 +93,17 @@ export function loadSkirmish(matchId: string): SkirmishSession | null {
     return s?.config?.matchId === matchId && Array.isArray(s.bots) ? s : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Forget a skirmish session (Leave / Back to HQ / Change setup): a reload or browser Back to its URL
+ * then shows "Skirmish ended" instead of restarting the battle.
+ */
+export function clearSkirmish(matchId: string): void {
+  try {
+    sessionStorage.removeItem(STORAGE_PREFIX + matchId);
+  } catch {
+    /* storage unavailable */
   }
 }

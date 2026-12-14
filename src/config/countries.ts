@@ -130,10 +130,11 @@ export interface CountrySpec {
   supportPowers: readonly [SupportPowerId, SupportPowerId];
   startingUnits: readonly StartingUnit[];
   /**
-   * Whether players may join this country's nation (online SELECT_COUNTRY). Absent = playable.
-   * (Backlog M4.1 sets it per country; until then every defined country is playable.)
+   * Whether humans may pick this country (online SELECT_COUNTRY, the lobby board, the skirmish
+   * picker). Unplayable countries stay fully defined (facts, maps, sprites, partner grants, AI
+   * nations and old configs keep working); design (e), backlog M4.1.
    */
-  playable?: boolean;
+  playable: boolean;
 }
 
 /** CountrySpec plus the merged effect of both passives (what getCountryTechTree consumes). */
@@ -196,6 +197,7 @@ function country(spec: CountrySpec): CountryDefinition {
 export const COUNTRIES = {
   usa: country({
     id: 'usa',
+    playable: true,
     name: 'United States',
     tagline: 'Rule the skies, strike from orbit.',
     color: '#3b82f6',
@@ -252,6 +254,7 @@ export const COUNTRIES = {
 
   germany: country({
     id: 'germany',
+    playable: false,
     name: 'Germany',
     tagline: 'Engineered armor that refuses to fall.',
     color: '#a3a3a3',
@@ -313,6 +316,7 @@ export const COUNTRIES = {
 
   china: country({
     id: 'china',
+    playable: true,
     name: 'China',
     tagline: 'Overwhelm the enemy with numbers.',
     color: '#ef4444',
@@ -374,6 +378,7 @@ export const COUNTRIES = {
 
   australia: country({
     id: 'australia',
+    playable: false,
     name: 'Australia',
     tagline: 'Rich land, fast raiders.',
     color: '#f59e0b',
@@ -432,6 +437,7 @@ export const COUNTRIES = {
 
   united_kingdom: country({
     id: 'united_kingdom',
+    playable: true,
     name: 'United Kingdom',
     tagline: 'Rule the waves, see everything first.',
     color: '#6366f1',
@@ -488,6 +494,7 @@ export const COUNTRIES = {
 
   japan: country({
     id: 'japan',
+    playable: false,
     name: 'Japan',
     tagline: 'Advanced robotics, disciplined defence.',
     color: '#ec4899',
@@ -546,6 +553,7 @@ export const COUNTRIES = {
 
   brazil: country({
     id: 'brazil',
+    playable: false,
     name: 'Brazil',
     tagline: 'Rivers, jungle and an economy that never sleeps.',
     color: '#22c55e',
@@ -608,6 +616,7 @@ export const COUNTRIES = {
 
   russia: country({
     id: 'russia',
+    playable: true,
     name: 'Russia',
     tagline: 'Heavy industry and endless winters.',
     color: '#0ea5e9',
@@ -705,8 +714,15 @@ export function isCountryId(id: unknown): id is PlayableCountryId {
 
 /** A defined country whose nation players may join (see CountrySpec.playable). */
 export function isPlayableCountryId(id: unknown): id is PlayableCountryId {
-  return isCountryId(id) && (COUNTRIES[id] as CountryDefinition).playable !== false;
+  return isCountryId(id) && (COUNTRIES[id] as CountryDefinition).playable;
 }
+
+/**
+ * The countries humans may pick (CountrySpec.playable), sorted like COUNTRY_IDS. COUNTRY_IDS still
+ * lists every defined country. [0] is the sim's fallback for an unknown country id (backlog M4.1).
+ */
+export const PLAYABLE_COUNTRY_IDS: readonly PlayableCountryId[] = COUNTRY_IDS.filter((id) => COUNTRIES[id].playable);
+if (PLAYABLE_COUNTRY_IDS.length === 0) throw new Error('countries.ts: no playable country');
 
 /** A partner value the tech tree can merge: a country with a grant, or DOMESTIC_PARTNER. */
 export function isPartnerId(id: unknown): id is PartnerId {

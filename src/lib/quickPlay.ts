@@ -8,7 +8,7 @@
  *                 relay not answering -> a toast that offers the skirmish (never a silent switch).
  *   joinAndSeat({listingId} | {code}): the same seat logic, without auto-ready (custom rooms).
  */
-import { COUNTRY_IDS, isPlayableCountryId } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, isPlayableCountryId } from '@/config/countries';
 import type { CountryId, ErrorCode, LobbyState, RoomSettings, ServerMessage } from '@/shared/types';
 import { showToast } from '@/app/toasts/toastStore';
 import { getRelay } from './relayClient';
@@ -54,7 +54,7 @@ export function nationCandidates(lobby: LobbyState, meId: string | null, profile
     ...lobby.players.filter((p) => p.id !== meId && p.countryId).map((p) => p.countryId as string),
     ...lobby.settings.aiNations.map((n) => n.countryId),
   ]);
-  const order = [profile.favouriteNation, history[0]?.countryId ?? null, ...COUNTRY_IDS];
+  const order = [profile.favouriteNation, history[0]?.countryId ?? null, ...PLAYABLE_COUNTRY_IDS];
   const out: CountryId[] = [];
   for (const c of order) if (c && isPlayableCountryId(c) && !taken.has(c) && !out.includes(c)) out.push(c);
   return out;
@@ -146,7 +146,7 @@ function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
 /** D9: the offline skirmish from the profile defaults. Returns the play URL. */
 export function offlineSkirmishUrl(profile: Profile = loadProfile()): string {
   const last = profile.lastSkirmish;
-  const countryId = last?.countryId ?? profile.favouriteNation ?? loadHistory()[0]?.countryId ?? COUNTRY_IDS[0];
+  const countryId = [last?.countryId, profile.favouriteNation, loadHistory()[0]?.countryId].find(isPlayableCountryId) ?? PLAYABLE_COUNTRY_IDS[0];
   const setup: SkirmishSetup = {
     playerName: profile.callSign,
     countryId,

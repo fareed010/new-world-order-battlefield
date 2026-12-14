@@ -3,7 +3,7 @@
  * favourite nation, last skirmish setup and gameplay preferences. localStorage only (`rts.profile.v1`);
  * only the call sign is ever sent anywhere (to the relay, as the seat name, exactly as before).
  */
-import { isPlayableCountryId, COUNTRY_IDS } from '@/config/countries';
+import { isPlayableCountryId, PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { isMapId } from '@/config/maps/catalog';
 import { isBaseUnitId } from '@/config/units';
 import { isAIDifficultyId, type AIDifficultyId, type CountryId } from '@/shared/types';
@@ -193,4 +193,4 @@ const SERVER_PROFILE: Profile = {
 export const getServerProfile = (): Profile => SERVER_PROFILE;
 
 /** The first playable nation in config order (the D6 fallback). */
-export const FIRST_NATION: CountryId = COUNTRY_IDS[0];
+export const FIRST_NATION: CountryId = PLAYABLE_COUNTRY_IDS[0];

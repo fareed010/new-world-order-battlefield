@@ -30,8 +30,9 @@ class ServerSide implements RelaySocket {
   conn!: RelayConnection;
   constructor(private readonly client: FakeBrowserSocket) {}
   send(data: string): void {
+    if (this.client.blackhole) return;
     queueMicrotask(() => {
-      if (this.client.readyState === SOCKET_OPEN) this.client.onmessage?.({ data });
+      if (this.client.readyState === SOCKET_OPEN && !this.client.blackhole) this.client.onmessage?.({ data });
     });
   }
   ping(): void {}
@@ -55,6 +56,8 @@ class FakeBrowserSocket {
   onmessage: ((ev: { data: string }) => void) | null = null;
   server: ServerSide | null = null;
   readonly sent: ClientMessage[] = [];
+  /** A half-open link: nothing gets through either way, and no close event ever reaches either end. */
+  blackhole = false;
 
   constructor(readonly url: string) {
     sockets.push(this);
@@ -76,11 +79,11 @@ class FakeBrowserSocket {
   send(data: string): void {
     if (this.readyState !== SOCKET_OPEN) throw new Error('send on a closed socket');
     this.sent.push(JSON.parse(data) as ClientMessage);
-    this.server!.conn.message(data);
+    if (!this.blackhole) this.server!.conn.message(data);
   }
   close(): void {
     if (this.readyState === CLOSED) return;
-    if (this.server && this.server.readyState !== CLOSED) {
+    if (this.server && this.server.readyState !== CLOSED && !this.blackhole) {
       this.server.readyState = CLOSED;
       this.server.conn.close();
     }
@@ -131,16 +134,18 @@ async function test(name: string, body: (relay: Relay) => Promise<void>, opts: P
 }
 
 const live: RelayClient[] = [];
-function client(): RelayClient {
-  const c = new RelayClient({ resumeDelayMs: 5 });
+function client(opts: { pingIntervalMs?: number; deadLinkMs?: number } = {}): RelayClient {
+  const c = new RelayClient({ resumeDelayMs: 5, ...opts });
   live.push(c);
   return c;
 }
 
 /** Two clients in one room, both ready: returns them after START_MATCH. */
-async function startMatch(): Promise<{ a: RelayClient; b: RelayClient; seen: { a: ServerMessage[]; b: ServerMessage[] } }> {
-  const a = client();
-  const b = client();
+async function startMatch(
+  opts: { pingIntervalMs?: number; deadLinkMs?: number } = {},
+): Promise<{ a: RelayClient; b: RelayClient; seen: { a: ServerMessage[]; b: ServerMessage[] } }> {
+  const a = client(opts);
+  const b = client(opts);
   const seen = { a: [] as ServerMessage[], b: [] as ServerMessage[] };
   a.onMessage((m) => seen.a.push(m));
   b.onMessage((m) => seen.b.push(m));
@@ -153,7 +158,7 @@ async function startMatch(): Promise<{ a: RelayClient; b: RelayClient; seen: { a
   b.joinRoom(code, 'B');
   await settle();
   a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
-  b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'russia' });
   await settle();
   a.send({ type: 'SET_READY', ready: true });
   b.send({ type: 'SET_READY', ready: true });
@@ -375,7 +380,7 @@ async function main() {
     assert(a2.getSnapshot().lastError === null, `no error (got ${a2.getSnapshot().lastError?.message})`);
     assert(loadRejoin(matchId)?.token === (a2 as unknown as { reconnectToken: string }).reconnectToken, 'the rotated token is stored');
     assert(seen.b.some((m) => m.type === 'CHAT_MESSAGE' && m.text === 'A reconnected'), 'b sees the reconnect');
-  });
+  }, { tickPacing: false });
 
   let now = 1_000_000;
   await test('a restore after the grace fails cleanly (REJOIN_FAILED, stored seat forgotten)', async (relay) => {
@@ -407,6 +412,51 @@ async function main() {
     a.persistSeat();
     assert(loadRejoin() === null, 'no match: nothing to persist');
   });
+
+  await test('a silently dead link (no PONGs, no onclose) is dropped and the seat REJOINed in time', async (relay) => {
+    const { a, seen } = await startMatch({ pingIntervalMs: 15, deadLinkMs: 60 });
+    const seat = a.getSnapshot().playerId;
+    const old = socketOf(a);
+    old.blackhole = true; // half-open: the browser never fires onclose
+    relay.heartbeat(); // the relay's round: the old socket never answers it
+    await settle(250);
+    const now = socketOf(a);
+    assert(now !== old, 'a new socket was opened');
+    assert(now.sent.some((m) => m.type === 'REJOIN'), 'the new socket sent REJOIN');
+    assert(seen.a.some((m) => m.type === 'REJOINED'), 'REJOINED received');
+    const snap = a.getSnapshot();
+    assert(snap.status === 'open' && snap.playerId === seat && snap.match, `seat and match kept (status ${snap.status}, error ${snap.lastError?.code})`);
+  });
+
+  await test('SEAT_IN_USE is not fatal: the REJOIN is retried until the old socket fails the heartbeat', async (relay) => {
+    const { a, seen } = await startMatch({ pingIntervalMs: 15, deadLinkMs: 60 });
+    const old = socketOf(a);
+    // The relay still thinks the old socket is alive (no heartbeat round yet). After the first
+    // refusal a heartbeat round runs: the old socket misses it.
+    let refusedWhileResuming = false;
+    a.onMessage((m) => {
+      if (m.type !== 'ERROR' || m.code !== 'SEAT_IN_USE' || refusedWhileResuming) return;
+      refusedWhileResuming = a.getSnapshot().match !== null && a.getSnapshot().lastError?.code !== 'SEAT_IN_USE';
+      relay.heartbeat();
+    });
+    old.blackhole = true;
+    await settle(200);
+    assert(refusedWhileResuming, 'the first REJOIN was refused with SEAT_IN_USE, the match kept');
+    assert(seen.a.some((m) => m.type === 'REJOINED'), 'the retry took the seat over');
+    assert(a.getSnapshot().status === 'open' && a.getSnapshot().lastError === null, `open, no error (got ${a.getSnapshot().lastError?.code})`);
+  });
+
+  for (const skew of [-60_000, 60_000]) {
+    await test(`chat lines are aged in the local clock (relay clock ${skew > 0 ? 'ahead' : 'behind'} by 60 s)`, async () => {
+      const { a, b } = await startMatch();
+      b.sendChat('contact north');
+      await settle();
+      const line = a.getSnapshot().chat.find((l) => l.text === 'contact north');
+      assert(line, 'line received');
+      assert(Math.abs(line.serverTime - Date.now() - skew) < 2000, 'serverTime is the relay clock');
+      assert(Math.abs(Date.now() - line.receivedAt) < 2000, `receivedAt is local time (off by ${Date.now() - line.receivedAt} ms)`);
+    }, { now: () => Date.now() + skew });
+  }
 
   for (const c of live) c.disconnect();
   if (failures) {

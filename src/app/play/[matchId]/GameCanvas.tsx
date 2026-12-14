@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { isSkirmishMatchId, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, isSkirmishMatchId, type SkirmishSetup } from '@/lib/skirmish';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -17,6 +18,7 @@ import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders from './FieldOrders';
 import ControlsCard from './ControlsCard';
 import { controlsSeen } from '@/lib/controlsSeen';
+import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { getGameController, type HudSnapshot } from './game/controller';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
@@ -63,8 +65,11 @@ const SKIRMISH_RECORD_MIN_S = 10;
 
 export default function GameCanvas({ config, seatId, bots, skirmishSetup }: GameCanvasProps) {
   const router = useRouter();
-  // Same instance across Strict Mode double-invocation (module-level cache).
-  const [ctrl] = useState(() => getGameController(config, seatId, bots));
+  // Same instance across Strict Mode double-invocation (module-level cache). Replaced only when the
+  // route comes back (Cache Components keeps it hidden, not unmounted) with a disposed controller.
+  const [ctrl, setCtrl] = useState(() => getGameController(config, seatId, bots));
+  // A skirmish whose route was left and came back (browser Back): it ended, it does not resume.
+  const [skirmishEnded, setSkirmishEnded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
@@ -83,10 +88,21 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [openDiplomacy] = useState(() => () => setDiplomacyOpen(true));
   useDiplomacyToasts(ctrl, openDiplomacy);
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
+  const simpleChoice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (ctrl.isDisposed) {
+      // The route was hidden (Leave / Back to HQ / Change setup disposed the controller) and is shown
+      // again. A skirmish is over; online, a fresh controller is a deliberate restart (PlayClient
+      // only renders this while the relay still has the match).
+      const t = setTimeout(() => {
+        if (bots) setSkirmishEnded(true);
+        else setCtrl(getGameController(config, seatId, bots));
+      }, 0);
+      return () => clearTimeout(t);
+    }
     ctrl.retain();
     const detach = ctrl.attach(canvas);
     const refresh = () => {
@@ -103,6 +119,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       detach();
       ctrl.release();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- per controller; config / seatId / bots are fixed for this mount (keyed by match)
   }, [ctrl]);
 
   const isSkirmish = !!bots;
@@ -254,14 +271,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [config, seatId, isSkirmish]);
 
   const exitHref = '/';
+  // A skirmish that is left is over: a reload or Back to its URL shows "Skirmish ended".
+  const endSkirmish = () => {
+    if (isSkirmish) clearSkirmish(config.matchId);
+  };
   const leave = () => {
     if (!finished) writeRecord(outcome);
+    endSkirmish();
     // Unmount releases the controller, which sends LEAVE_ROOM online (socket stays open).
     router.push(exitHref);
   };
   const rematch = skirmishSetup
     ? () => {
         if (!finished) writeRecord(outcome);
+        endSkirmish();
         router.replace(startSkirmish(skirmishSetup));
       }
     : undefined;
@@ -277,11 +300,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const rematchEasier = easierSetup
     ? () => {
         if (!finished) writeRecord(outcome);
+        endSkirmish();
         router.replace(startSkirmish(easierSetup));
       }
     : undefined;
   const changeSetup = () => {
     if (!finished) writeRecord(outcome);
+    endSkirmish();
     router.push('/skirmish');
   };
   const playAgain = () => {
@@ -342,6 +367,33 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
   // New commanders (fewer than 5 earlier operations on this device) get the opening build as a checklist.
   const newcomer = history.filter((e) => e.id !== config.matchId).length < NEWCOMER_MATCHES;
+  // Simple controls (desktop): left-click on the ground / an enemy gives orders. Newcomers start with it on.
+  const simple = !touch && simpleControlsOn(simpleChoice, newcomer);
+  useEffect(() => {
+    ctrl.setSimpleControls(simple);
+  }, [ctrl, simple]);
+  // Tab title: a background tab still says when the base is hit, the seat is lost or the match ends.
+  const dangerAlert = hud.alerts.find((a) => a.tone === 'danger')?.text ?? null;
+  const tabTitle = finished
+    ? `${hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'} · Frontline Command`
+    : hud.localDefeated
+      ? 'Defeated · Frontline Command'
+      : dangerAlert
+        ? `(!) ${dangerAlert} · Battle`
+        : hud.waitingFor.length > 0
+          ? `Waiting for ${hud.waitingFor.join(', ')} · Battle`
+          : hud.paused
+            ? 'Paused · Battle'
+            : 'Battle · Frontline Command';
+  useEffect(() => {
+    const original = document.title;
+    return () => {
+      document.title = original;
+    };
+  }, []);
+  useEffect(() => {
+    if (document.title !== tabTitle) document.title = tabTitle;
+  }, [tabTitle]);
   // Newcomers get the Controls card once per device, a few seconds in. Not on touch screens: there it
   // covers the base while the player is already tapping, and the touch hint chip plus Field orders
   // already teach the gestures (the '?' button still opens it).
@@ -357,6 +409,23 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   const waiting = !finished && (hud.waitingFor.length > 0 || hud.stalled);
+
+  if (skirmishEnded) {
+    return (
+      <div className="fixed inset-0 flex items-center justify-center bg-black p-6 text-slate-200">
+        <div className="w-[min(32rem,100%)] rounded-sm border border-amber-400/50 bg-[#0d131a]/95 p-8 text-center text-sm text-slate-300 shadow-2xl">
+          <h1 className="font-mono text-2xl font-bold uppercase tracking-[0.3em] text-amber-300">Skirmish ended</h1>
+          <p className="mt-4">You left this skirmish. Start a new one from the skirmish setup.</p>
+          <Link
+            href="/skirmish"
+            className="mt-6 inline-block rounded-sm border border-slate-500 bg-slate-800 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-100 hover:bg-slate-700"
+          >
+            New skirmish
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 flex select-none overflow-hidden bg-black text-slate-200">
@@ -421,6 +490,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     {p.countryName} abandoned · {p.relation === 'ally' ? 'leaves the field' : 'forfeits'} in {p.abandonedInS}s
                   </span>
                 ))}
+            {/* Enemies with no buildings left: the match is won once their last units fall. */}
+            {!finished &&
+              hud.remnants.map((r) => {
+                const p = hud.players.find((x) => x.id === r.id);
+                return (
+                  <span key={`remnant-${r.id}`} role="status" className={`${HUD_CHIP} border-rose-400/60 normal-case tracking-normal text-rose-200`}>
+                    {p?.countryName || p?.name || 'Enemy'}: {r.units} {r.units === 1 ? 'unit' : 'units'} left (shown on map)
+                  </span>
+                );
+              })}
             {/* Role gating: why the last action was refused (another seat of this nation holds the role). */}
             {hud.roleHint && (
               <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
@@ -450,6 +529,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect
               </span>
             )}
+            {/* Desktop twin of the touch hint: how to give the first order (hidden once one was given). */}
+            {!touch && newcomer && !finished && !hud.localDefeated && hud.selection.ownUnits > 0 && !hud.orderGiven &&
+              !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && !hud.attackMoveArmed && (
+                <span role="status" className={`${HUD_CHIP} max-w-[22rem] normal-case tracking-normal text-emerald-200`}>
+                  {hud.simpleControls
+                    ? 'Click the ground to move · click an enemy to attack · right-click empty ground to deselect'
+                    : 'Right-click the ground to move · right-click an enemy to attack'}
+                </span>
+              )}
           </div>
 
           {newcomer && !finished && !hud.localDefeated && (
@@ -503,7 +591,26 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
           </div>
         </div>
-        {hud.controlsOpen && !finished && <ControlsCard touch={touch} comms={!isSkirmish} docked={hud.controlsDocked} onClose={() => ctrl.toggleControls(false)} />}
+        {hud.paused && !finished && (
+          <button
+            type="button"
+            onClick={() => ctrl.togglePause(false)}
+            className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-amber-400/70 bg-black/85 px-6 py-3 font-mono text-sm font-semibold uppercase tracking-[0.25em] text-amber-200 shadow-2xl hover:bg-black/95"
+          >
+            Paused<span className="ml-3 text-xs tracking-widest text-slate-400">{touch ? 'Tap to resume' : 'P to resume'}</span>
+          </button>
+        )}
+        {hud.controlsOpen && !finished && (
+          <ControlsCard
+            touch={touch}
+            comms={!isSkirmish}
+            docked={hud.controlsDocked}
+            pause={isSkirmish}
+            simple={simple}
+            onSimpleChange={(on) => simpleControls.set(on)}
+            onClose={() => ctrl.toggleControls(false)}
+          />
+        )}
         {commsOn && (
           <CommsStrip
             open={chatOpen}
@@ -697,6 +804,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         hud={hud}
         minimapRef={minimapRef}
         onMinimapPoint={(x, y, w) => ctrl.minimapJump(x, y, w)}
+        onMinimapCommand={(x, y, w, shift) => ctrl.minimapCommand(x, y, w, shift)}
+        onTogglePause={isSkirmish ? () => ctrl.togglePause() : undefined}
         onBuildStructure={(id) => {
           // Live controller state, not the 250 ms-throttled hud.placing (which can be stale).
           if (ctrl.placingType === id) ctrl.cancelPlacement();

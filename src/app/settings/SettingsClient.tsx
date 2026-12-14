@@ -1,20 +1,35 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useState } from 'react';
+import { use, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
 import { resetProfile, saveProfile, PROFILE_KEY } from '@/lib/profile';
-import { clearHistory, HISTORY_KEY } from '@/lib/history';
+import { clearHistory, HISTORY_KEY, NEWCOMER_MATCHES } from '@/lib/history';
+import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
 import AudioMixer from '@/app/audio/AudioMixer';
 import CallSignInput from '@/app/identity/CallSignInput';
 import Insignia from '@/app/identity/Insignia';
-import { useProfile } from '@/app/identity/useProfile';
+import { useHistory, useProfile } from '@/app/identity/useProfile';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import Segmented from '@/app/lobby/ui/Segmented';
 import Switch from '@/app/lobby/ui/Switch';
 import { showToast } from '@/app/toasts/toastStore';
 import { Column, KEYS, MOUSE, TOUCH } from '@/app/play/[matchId]/ControlsCard';
+
+/** Desktop "Simple controls" (left-click the ground or an enemy to give orders); newcomers start with it on. */
+function SimpleControlsSwitch() {
+  const choice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
+  const newcomer = useHistory().length < NEWCOMER_MATCHES;
+  return (
+    <Switch
+      id="pref-simple-controls"
+      checked={simpleControlsOn(choice, newcomer)}
+      onChange={(v) => simpleControls.set(v)}
+      label="Simple controls: left-click the ground or an enemy to give orders"
+    />
+  );
+}
 
 function Panel({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
   return (
@@ -94,6 +109,7 @@ export default function SettingsClient() {
           onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })}
           label="Auto-deploy vs AI when alone (55 s)"
         />
+        <SimpleControlsSwitch />
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-[var(--text-strong)]">Reduced motion</span>
           <Segmented<'system' | 'on' | 'off'>

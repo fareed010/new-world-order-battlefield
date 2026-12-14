@@ -31,6 +31,8 @@ export interface MatchFxSink {
   destroyed(x: number, y: number, size: 'small' | 'large', tileW: number, tileH: number, air: boolean): void;
   /** A visible unit or structure lost hp since the last tick. */
   hit(id: number): void;
+  /** An own structure finished construction at subtile (x, y) (centre) with this footprint. */
+  completed?(x: number, y: number, tileW: number, tileH: number): void;
 }
 
 interface SeenStructure {
@@ -68,7 +70,18 @@ interface SeenPlayer {
 }
 
 /** Visual alert kinds (the on-screen twin of the voice cues; display only). */
-export type AlertKind = 'base_attack' | 'harvester_attack' | 'low_power' | 'enemy_superweapon' | 'superweapon_ready' | 'alliance_proposal';
+export type AlertKind =
+  | 'base_attack'
+  | 'harvester_attack'
+  | 'low_power'
+  | 'enemy_superweapon'
+  | 'superweapon_ready'
+  | 'alliance_proposal'
+  | 'structure_online'
+  | 'unit_ready'
+  | 'production_stalled'
+  | 'unit_lost'
+  | 'structure_lost';
 export type AlertTone = 'danger' | 'warn' | 'info';
 
 export interface MatchAlert {
@@ -81,6 +94,8 @@ export interface MatchAlert {
   tileY: number | null;
   /** performance.now() of the latest occurrence. */
   atMs: number;
+  /** Occurrences merged into this entry (e.g. "3 units ready"). */
+  count: number;
 }
 
 const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
@@ -90,10 +105,24 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger' },
   superweapon_ready: { text: 'Superweapon ready', tone: 'info' },
   alliance_proposal: { text: 'Alliance proposal received', tone: 'info' },
+  structure_online: { text: 'Structure online', tone: 'info' },
+  unit_ready: { text: 'Unit ready', tone: 'info' },
+  production_stalled: { text: 'Production waiting for funds', tone: 'warn' },
+  unit_lost: { text: 'Unit lost', tone: 'danger' },
+  structure_lost: { text: 'Structure lost', tone: 'danger' },
+};
+/**
+ * Text of a merged alert: one occurrence keeps its own text (e.g. "Rifleman ready"), several become
+ * a count. Kinds without a plural keep the first text.
+ */
+const ALERT_PLURAL: Partial<Record<AlertKind, (n: number) => string>> = {
+  unit_ready: (n) => `${n} units ready`,
+  unit_lost: (n) => `${n} units lost`,
+  structure_lost: (n) => `${n} structures lost`,
 };
 /** A repeat of the same alert within this window refreshes the existing entry instead of adding one. */
 const ALERT_MERGE_MS = 6_000;
-const ALERT_BUFFER = 8;
+const ALERT_BUFFER = 12;
 
 /** Base attacked within this window keeps the battle music on the tense track. */
 const INTENSITY_HOLD_MS = 30_000;
@@ -154,20 +183,30 @@ export class MatchAudio {
     return this.alertLog;
   }
 
-  private alert(kind: AlertKind, subX: number | null, subY: number | null, nowMs: number): void {
+  /**
+   * Record a visual alert (shown whether or not sound is on). `text` overrides the kind's default;
+   * `count` occurrences at once (merged as "<n> units ready"). A repeat within ALERT_MERGE_MS
+   * refreshes the entry: kinds with a plural add up, others merge only with the same text.
+   */
+  private alert(kind: AlertKind, subX: number | null, subY: number | null, nowMs: number, text?: string, count = 1): void {
     const tileX = subX === null ? null : Math.floor(subX / SUBTILES_PER_TILE);
     const tileY = subY === null ? null : Math.floor(subY / SUBTILES_PER_TILE);
-    const last = this.alertLog.findLast((a) => a.kind === kind);
+    const plural = ALERT_PLURAL[kind];
+    const own = text ?? ALERT_TEXT[kind].text;
+    const last = this.alertLog.findLast((a) => a.kind === kind && (plural !== undefined || a.text === own));
     if (last && nowMs - last.atMs < ALERT_MERGE_MS) {
       last.atMs = nowMs;
+      last.count += count;
+      if (plural) last.text = plural(last.count);
       if (tileX !== null) {
         last.tileX = tileX;
         last.tileY = tileY;
       }
       return;
     }
-    const { text, tone } = ALERT_TEXT[kind];
-    this.alertLog.push({ id: this.nextAlertId++, kind, text, tone, tileX, tileY, atMs: nowMs });
+    const { tone } = ALERT_TEXT[kind];
+    const shown = count > 1 && plural ? plural(count) : own;
+    this.alertLog.push({ id: this.nextAlertId++, kind, text: shown, tone, tileX, tileY, atMs: nowMs, count });
     if (this.alertLog.length > ALERT_BUFFER) this.alertLog.shift();
   }
 
@@ -337,6 +376,9 @@ export class MatchAudio {
             });
           }
           if (!first && prevS && !prevS.complete && e.complete) {
+            const name = sim.getStructureDef(e)?.name;
+            this.alert('structure_online', c.x, c.y, nowMs, name ? `${name} online` : undefined);
+            this.fxSink?.completed?.(c.x, c.y, e.tileW, e.tileH);
             fx.push(() => {
               audio.playSfx('construction_complete');
               audio.say('structure_online');
@@ -380,6 +422,10 @@ export class MatchAudio {
         const destroyed = Math.max(0, Math.min(list.length, lostGrowth.get(owner)?.structures ?? 0));
         list.forEach((s, i) => {
           if (i < destroyed) {
+            if (me && owner === me.id) {
+              const name = me.techTree.structures[s.typeId]?.name;
+              this.alert('structure_lost', s.cx, s.cy, nowMs, name ? `${name} lost` : undefined);
+            }
             if (s.audible) {
               this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false);
               fx.push(() => {
@@ -402,6 +448,7 @@ export class MatchAudio {
         unitBudget.set(u.ownerId, left - 1);
         const ent = sim.getEntity(id);
         const boarded = !!ent && ent.transportId !== null;
+        if (me && u.ownerId === me.id && !boarded) this.alert('unit_lost', u.x, u.y, nowMs);
         if (u.audible && !boarded) {
           this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air);
           fx.push(() => audio.playSfxAt('explosion_small', this.at(u.x, u.y, u.air)));
@@ -458,7 +505,24 @@ export class MatchAudio {
       }
       if (me.unitsLost > prevMe.unitsLost) fx.push(() => audio.say('unit_lost'));
       if (me.structuresLost > prevMe.structuresLost) fx.push(() => audio.say('structure_lost'));
-      if (me.unitsProduced > prevMe.unitsProduced) fx.push(() => audio.say('unit_ready'));
+      if (me.unitsProduced > prevMe.unitsProduced) {
+        const n = me.unitsProduced - prevMe.unitsProduced;
+        // Name the unit when one is ready: a new own unit this tick (not one leaving a transport).
+        let name: string | undefined;
+        let at: { x: number; y: number } | null = null;
+        if (n === 1) {
+          for (const [id, u] of units) {
+            if (u.ownerId !== me.id || this.units.has(id)) continue;
+            const ent = sim.getEntity(id);
+            if (!ent) continue;
+            name = sim.getUnitDef(ent)?.name;
+            at = { x: u.x, y: u.y };
+            break;
+          }
+        }
+        this.alert('unit_ready', at?.x ?? null, at?.y ?? null, nowMs, name ? `${name} ready` : undefined, n);
+        fx.push(() => audio.say('unit_ready'));
+      }
       if (me.superweaponReady && !prevMe.superweaponReady) {
         fx.push(() => audio.say('superweapon_ready'));
         this.alert('superweapon_ready', null, null, nowMs);
@@ -500,7 +564,10 @@ export class MatchAudio {
     // Production stalled for lack of credits.
     if (me) {
       const stalled = sim.getProductionQueues(me.id).some((q) => q.waitingForFunds);
-      if (!first && stalled && !this.stalled) fx.push(() => audio.say('insufficient_funds'));
+      if (!first && stalled && !this.stalled) {
+        this.alert('production_stalled', null, null, nowMs);
+        fx.push(() => audio.say('insufficient_funds'));
+      }
       this.stalled = stalled;
     }
 

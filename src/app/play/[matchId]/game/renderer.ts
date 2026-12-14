@@ -79,6 +79,16 @@ const LARGE_BLAST_STAGGER_MS = 150;
 export const SCORCH_MS = 20_000;
 /** White hit flash on a unit / structure that just lost hp. */
 export const HIT_FLASH_MS = 120;
+/** An own structure that just finished building: a ring expands from its footprint (client-only). */
+export interface CompleteFx {
+  /** Footprint centre in subtiles (like entityCenter). */
+  x: number;
+  y: number;
+  tileW: number;
+  tileH: number;
+  bornMs: number;
+}
+export const COMPLETE_FX_MS = 1100;
 /** Lifetime of a DeathFx entry (the controller prunes after this). */
 export const deathFxLifetime = (f: DeathFx): number =>
   f.size === 'large' ? SCORCH_MS : DEATH_BLAST_MS;
@@ -108,6 +118,8 @@ export interface RenderInput {
   deathFx?: readonly DeathFx[];
   /** Entity id -> when it was last hit (performance.now ms). */
   hitFlash?: ReadonlyMap<EntityId, number>;
+  /** Own structures that just completed (construction-complete ring). */
+  completeFx?: readonly CompleteFx[];
   nowMs: number;
 }
 
@@ -1352,6 +1364,42 @@ function drawDeathFx(inp: RenderInput): void {
   ctx.restore();
 }
 
+/** Construction complete: two teal outlines grow out of the footprint and fade. */
+function drawCompleteFx(inp: RenderInput): void {
+  const list = inp.completeFx;
+  if (!list?.length) return;
+  const { ctx, cam } = inp;
+  ctx.save();
+  ctx.strokeStyle = '#2dd4bf';
+  for (const f of list) {
+    const age = inp.nowMs - f.bornMs;
+    if (age < 0 || age >= COMPLETE_FX_MS) continue;
+    const cx = f.x / SUBTILES_PER_TILE;
+    const cy = f.y / SUBTILES_PER_TILE;
+    for (const delay of [0, 250]) {
+      const t = (age - delay) / (COMPLETE_FX_MS - 250);
+      if (t < 0 || t >= 1) continue;
+      const grow = 1 + 0.6 * t;
+      const hw = (f.tileW / 2) * grow;
+      const hh = (f.tileH / 2) * grow;
+      const pts = [gridToScreen(cam, cx - hw, cy - hh), gridToScreen(cam, cx + hw, cy - hh), gridToScreen(cam, cx + hw, cy + hh), gridToScreen(cam, cx - hw, cy + hh)];
+      if (frameView) {
+        const xs = pts.map((p) => p.x);
+        const ys = pts.map((p) => p.y);
+        if (!screenBoxInView(frameView, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), 4)) continue;
+      }
+      ctx.globalAlpha = 0.9 * (1 - t);
+      ctx.lineWidth = Math.max(1, 2.5 * cam.zoom * (1 - t * 0.5));
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /** A short white flash on visible entities that just lost hp. */
 function drawHitFlash(inp: RenderInput): void {
   const flashes = inp.hitFlash;
@@ -1746,6 +1794,7 @@ export function renderFrame(inp: RenderInput): void {
   drawShots(inp);
   drawHitFlash(inp);
   drawDeathFx(inp);
+  drawCompleteFx(inp);
 
   drawPowerZones(inp);
   if (inp.placement) drawPlacement(inp, inp.placement, range);

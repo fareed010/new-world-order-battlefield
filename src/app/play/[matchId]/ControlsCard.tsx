@@ -8,6 +8,7 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click', 'Move or attack'],
   ['Right-click ally', 'Move alongside it'],
   ['Shift + right-click', 'Queue waypoints'],
+  ['Right-click minimap', 'Send selected units there'],
   ['Shift + click', 'Keep placing structures'],
   ['Wheel', 'Zoom'],
 ];
@@ -21,10 +22,16 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['H', 'Centre on base'],
   ['Space', 'Jump to latest alert'],
   ['WASD / arrows', 'Pan the map'],
+  ['P', 'Pause (skirmish)'],
   ['M', 'Mute sound'],
   ['C', 'Own / ally / enemy colours'],
   ['Esc', 'Cancel'],
   ['? / F1', 'This card'],
+];
+/** Simple controls (setting): what changes in the mouse column. */
+const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
+  ['Click ground / enemy', 'Move or attack (units selected)'],
+  ['Right-click ground', 'Deselect'],
 ];
 /** Touch reference (phones / tablets). */
 export const TOUCH: ReadonlyArray<readonly [string, string]> = [
@@ -70,14 +77,25 @@ export default function ControlsCard({
   touch,
   comms = false,
   docked = false,
+  pause = false,
+  simple = false,
+  onSimpleChange,
   onClose,
 }: {
   touch: boolean;
   comms?: boolean;
   /** Auto-opened for a newcomer: sit in the top-right corner, clear of the base at the centre. */
   docked?: boolean;
+  /** The match can be paused (skirmish): list the P key. */
+  pause?: boolean;
+  /** Simple controls are on (desktop): left-click gives orders. */
+  simple?: boolean;
+  /** Desktop: flip the Simple controls setting (a toggle on the card). */
+  onSimpleChange?: (on: boolean) => void;
   onClose: () => void;
 }) {
+  const keys = pause ? KEYS : KEYS.filter(([k]) => k !== 'P');
+  const mouse = simple ? [...SIMPLE_MOUSE, ...MOUSE] : MOUSE;
   const place = docked
     ? 'right-3 top-3 max-h-[calc(100%-1.5rem)] w-[min(30rem,calc(100%-1.5rem))] overflow-y-auto'
     : 'left-1/2 top-1/2 w-[min(34rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2';
@@ -105,11 +123,29 @@ export default function ControlsCard({
           <Column title="Touch" rows={TOUCH} />
         ) : (
           <>
-            <Column title="Mouse" rows={MOUSE} />
-            <Column title="Keys" rows={comms ? [...KEYS, ...COMMS_KEYS] : KEYS} />
+            <Column title="Mouse" rows={mouse} />
+            <Column title="Keys" rows={comms ? [...keys, ...COMMS_KEYS] : keys} />
           </>
         )}
       </div>
+      {!touch && onSimpleChange && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={simple}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSimpleChange(!simple);
+          }}
+          className="mt-3 flex w-full items-center justify-between gap-3 rounded-sm border border-[#1f2a36] px-2 py-1.5 text-left text-[12px] hover:border-[#2dd4bf]/60"
+        >
+          <span>
+            <span className="font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">Simple controls</span>
+            <span className="ml-2 text-[#c4ced8]">Left-click the ground or an enemy to give orders</span>
+          </span>
+          <span className={`font-mono text-[10px] uppercase tracking-widest ${simple ? 'text-[#2dd4bf]' : 'text-[#7b8a99]'}`}>{simple ? 'On' : 'Off'}</span>
+        </button>
+      )}
     </section>
   );
 }

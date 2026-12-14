@@ -11,6 +11,7 @@
  *   the leave itself and the rejoin cooldown;
  * - the no-collusion refusal at N=5 with 2 defeated (PROPOSE refused, a live proposal swept);
  * - defeat during the notice freezes membership (and the frozen member shares the win);
+ * - an ally serving its leave notice when the last enemy falls is no shared win (the match goes on);
  * - a defeated lead hands the lead to the lowest-index surviving member (proposals redirect to it,
  *   it may propose and accept), while allianceId stays the canonical minimum index;
  * - 'locked' ignores every diplomacy command.
@@ -495,6 +496,45 @@ function defeatDuringNotice(): Scenario {
   };
 }
 
+/**
+ * Blocs, 3 nations ({0,1}, 2): n1 serves its leave notice when the last enemy falls. The pair is
+ * already hostile, so it is no shared win: the match goes on, the leave applies, and the survivor wins.
+ */
+function leavingAllyNoSharedWin(): Scenario {
+  const leaveAt = MIN_MEMBERSHIP + LEAVE_NOTICE;
+  return {
+    name: 'leaving-ally-no-shared-win',
+    nations: 3,
+    diplomacy: 'blocs',
+    blocs: ['a', 'a', null],
+    events: {
+      [MIN_MEMBERSHIP]: { cmds: [[1, leave]], expect: (sim) => eq('leaveAtTick', P(sim, 1).leaveAtTick, leaveAt) },
+      [MIN_MEMBERSHIP + 10]: {
+        poke: kill(2),
+        expect: (sim) => {
+          eq('n2 defeated', P(sim, 2).defeated, true);
+          eq('phase with an ally leaving', sim.state.phase, 'running');
+          eq('winnerMask', sim.state.winnerMask, 0);
+          if (!sim.isHostile(id(0), id(1))) fail('the pair should already be hostile');
+        },
+      },
+      [leaveAt]: {
+        expect: (sim) => {
+          expectGroups(sim, '0,1,2', 'leave applied');
+          eq('phase after the leave', sim.state.phase, 'running');
+        },
+      },
+      [leaveAt + 5]: {
+        poke: kill(1),
+        expect: (sim) => {
+          eq('phase', sim.state.phase, 'finished');
+          eq('winnerMask: n0 alone', sim.state.winnerMask, 0b001);
+        },
+      },
+    },
+  };
+}
+
 /** Open, 7 nations (cap 4): two groups of 2 would fit the cap but groups never merge. */
 function noGroupMerge(): Scenario {
   return {
@@ -588,7 +628,7 @@ function locked(): Scenario {
 }
 
 export function checkDiplomacy(): void {
-  const scenarios = [proposals(), noGroupMerge(), leaving(), noCollusion(), defeatDuringNotice(), defeatedLead(), locked()];
+  const scenarios = [proposals(), noGroupMerge(), leaving(), noCollusion(), defeatDuringNotice(), leavingAllyNoSharedWin(), defeatedLead(), locked()];
   for (const s of scenarios) runTwice(s);
   console.log(`diplomacy: ${scenarios.map((s) => s.name).join(', ')} ok (each in order and shuffled)`);
 }
