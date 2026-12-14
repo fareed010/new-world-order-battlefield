@@ -50,6 +50,20 @@
  * and "AI spawn-power targeting" (a spawn power aims at the nearest visible open tile, not rock /
  * water / its own buildings where the sim refused it).
  *
+ * Polish loop 16 (SIM_VERSION 19) re-recorded every part on purpose: "idle units retaliate". An idle
+ * unit hit by a hostile unit now attacks it back (with idle own units within 3 tiles), with the
+ * auto-target leash lifted for RETALIATE_TICKS, so artillery no longer shells defenders that stand
+ * still (random-3p/123456789 first diverges at tick 3600). The other loop-16 sim change (the AI
+ * ignores a defeated nation's inert structures) leaves every golden run unchanged on its own
+ * (checked): no golden nation is defeated within GOLDEN_LAST_TICK.
+ *
+ * Backlog F1 base defences (SIM_VERSION 20) re-recorded every part on purpose: the AI build orders
+ * now include a Gun Turret (every difficulty, last on Easy) and a Missile Emplacement (Normal /
+ * Hard), placed toward the nearest hostile spawn, and those defences fire on hostile units in range
+ * (random-3p/123456789 first diverges at tick 1300, when the Hard AI queues its turret). The engine
+ * change alone (defences, armour class, retaliation against defences, no tower creep) left every
+ * golden run byte-identical (checked before the AI build orders changed): no structure had a weapon.
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -67,12 +81,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13 and 15. */
-const GOLDEN_V1_FINGERPRINT = '3b761a73';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16 and backlog F1. */
+const GOLDEN_V1_FINGERPRINT = '142e1663';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13 and 15. */
-const GOLDEN_V2_FINGERPRINT = '253de8ae';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16 and backlog F1. */
+const GOLDEN_V2_FINGERPRINT = '371787b2';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

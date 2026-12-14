@@ -20,6 +20,7 @@
  */
 
 import { WARHEAD_MATCHUP } from '@/config/units';
+import type { ResolvedStructure } from '@/config/countries';
 import {
   Terrain,
   SkirmishHost,
@@ -114,6 +115,14 @@ import {
 // HUD snapshot (the only game data that is copied into React state)
 // ---------------------------------------------------------------------------
 
+/** Build-card / selection line for a base defence (backlog F1); null for non-defence structures. */
+export function defenceLine(def: Pick<ResolvedStructure, 'role' | 'weapon'> | undefined): string | null {
+  const w = def?.role === 'defense' ? def.weapon : undefined;
+  if (!w) return null;
+  const layers = w.targets.includes('air') ? (w.targets.includes('ground') ? 'ground and air' : 'air') : 'ground';
+  return `Defence · range ${w.rangeTiles} tiles · hits ${layers} · ${WARHEAD_MATCHUP[w.warhead] ?? ''}`.replace(/ · $/, '');
+}
+
 export interface HudStructureButton {
   id: string;
   name: string;
@@ -123,6 +132,11 @@ export interface HudStructureButton {
   reason?: string;
   footprint: string;
   power: number;
+  /**
+   * Base defences (backlog F1): "Defence · range 6 tiles · ground targets · Strong vs ..." for the
+   * build card; null for every other structure.
+   */
+  defence: string | null;
   /** 0..1 progress of the most advanced site of this type under construction, or null. */
   constructing: number | null;
   constructingCount: number;
@@ -1057,6 +1071,7 @@ export class GameController {
     }
     if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
     if (!this.sim.isPowerReady(this.localNationId, powerId)) return;
+    if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
     this.disarmPointer('power');
     this.powerTarget = powerId;
     // Touch: no aim circle until the first tap (never validate against a stale tap position).
@@ -1117,6 +1132,8 @@ export class GameController {
     }
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return;
+    // Paused (aimed before the pause): keep the aim, so the click after P fires it.
+    if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
     this.powerTarget = null;
     if (!this.issue({ type: 'USE_POWER', powerId: id, target: { x: t.x, y: t.y } })) return;
     this.audio.powerFired();
@@ -1667,6 +1684,7 @@ export class GameController {
       // Attack-move: armed units engage what they meet on the way to the clicked spot.
       const armed = this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
       if (armed) this.disarmPointer('attackMove');
+      else this.notice('Select combat units first, then G to attack-move');
       this.attackMoveArmed = armed;
     } else if (k === ' ') {
       // Jump to the latest alert that has a place (base / harvester under attack, enemy superweapon).
@@ -1747,6 +1765,7 @@ export class GameController {
     if (!trs.length) {
       const locked = this.selectedLoadedTransports(false);
       if (locked.length) this.refuse(this.heldByText(unitDutyOf(this.sim, locked[0])));
+      else this.notice('Select a loaded transport to unload');
       return;
     }
     this.issue({ type: 'UNLOAD', transportIds: trs.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id) });
@@ -1795,7 +1814,7 @@ export class GameController {
   /** N: select group N. Pressing N again quickly (double-tap) centres the camera on it. */
   private recallGroup(n: number, nowMs: number): void {
     const live = this.liveGroup(n);
-    if (!live.length) return;
+    if (!live.length) return this.notice(`Group ${n} is empty: Ctrl+${n} assigns the selection`);
     const doubleTap =
       this.lastGroupRecall?.group === n && nowMs - this.lastGroupRecall.atMs <= GROUP_DOUBLE_TAP_MS;
     this.selection.clear();
@@ -1893,9 +1912,32 @@ export class GameController {
   /** Q / the ARMY button: select every combat unit this seat commands. */
   selectArmy(): void {
     const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
-    if (!army.length) return;
+    if (!army.length) {
+      const where = this.armyProducerNames();
+      this.notice(where ? `No combat units yet: build some at your ${where}` : 'No combat units yet');
+      return;
+    }
     this.selection.clear();
     for (const e of army) this.selection.add(e.id);
+  }
+
+  /** "Barracks / War Factory": the nation's buildable structures that produce armed ground units. */
+  private armyProducerNames(): string {
+    const tree = this.sim.findPlayer(this.localNationId)?.techTree;
+    if (!tree) return '';
+    const queues = new Set(
+      Object.values(tree.units)
+        .filter((u) => !!u.weapon && u.category !== 'naval' && u.category !== 'aircraft' && !u.transportCapacity && u.id !== MCV_UNIT_ID)
+        .map((u) => u.producedBy),
+    );
+    // Cheapest first: the factories a new player reaches first (Barracks, then War Factory).
+    const defs = tree.structureIds
+      .map((id) => tree.structures[id])
+      .filter((def) => def.buildable && !!def.productionQueue && queues.has(def.productionQueue))
+      .sort((a, b) => a.cost - b.cost);
+    const names: string[] = [];
+    for (const def of defs) if (!names.includes(def.name)) names.push(def.name);
+    return names.slice(0, 2).join(' / ');
   }
 
   /** The on-screen "N selected ×" chip (touch): drop the whole selection. */
@@ -2166,6 +2208,8 @@ export class GameController {
       this.audio.invalidAction();
       return;
     }
+    // Paused: say so and keep the placement armed (the refusal only asks to resume).
+    if (this.pausedNow) return this.explainUnavailable(PAUSED_REFUSAL);
     if (!this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: pl.typeId, position: { x: g.x, y: g.y } })) {
       this.cancelPlacement(); // the seat lost the role while placing
       return;
@@ -2241,6 +2285,7 @@ export class GameController {
       const lockedMcv = this.selectedLockedUnits().find((u) => u.typeId === MCV_UNIT_ID);
       const need = lockedMcv ? unitDutyOf(this.sim, lockedMcv) : structureDuty(def);
       if (lockedMcv || this.selectedOwnUnits().some((u) => u.typeId === MCV_UNIT_ID)) this.refuse(this.heldByText(need));
+      else this.notice('Select your MCV, then F to deploy');
       return;
     }
     for (const u of this.selectedOwnUnits()) {
@@ -2635,6 +2680,7 @@ export class GameController {
             reason: over ? 'Match over' : reason,
             footprint: `${def.footprint.w}x${def.footprint.h}`,
             power: def.power,
+            defence: defenceLine(def),
             constructing: best,
             constructingCount: count,
             owned: ownedByType.get(def.id) ?? 0,
@@ -2711,6 +2757,10 @@ export class GameController {
       }
       const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
       if (sim.isTechStructure(e)) hint = def?.description ?? null;
+      if (e.kind === 'structure') {
+        const line = defenceLine(sim.getStructureDef(e));
+        if (line) hint = `${line} · fires on its own${e.ownerId === this.localNationId && me?.lowPower ? ' · LOW POWER: half rate' : ''}`;
+      }
       if (e.kind === 'structure' && e.ownerId === this.localNationId && e.complete && sim.getStructureDef(e)?.productionQueue && (roles & RALLY_DUTY) !== 0)
         hint = this.touchInput || this.simpleControls
           ? 'Click/tap the ground to set a rally point · queue units in the sidebar'

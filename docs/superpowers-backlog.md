@@ -293,3 +293,12 @@ See design.md in this folder for the semantics behind each step.
 ### M5.6 Release checklist
 - **Goal:** deploy the relay (Fly/Railway) and Vercel together at each protocol bump.
 - **Accept:** user confirmation before any Vercel deploy.
+
+## F: Fun gaps found in playtests
+
+### F1 Base defence structures (done, SIM_VERSION 20)
+- **Goal:** newcomers can defend the base without units (iter15: there were no base defences).
+- **Files:** src/config/structures.ts (role 'defense', `weapon`, `armorClass`: gun_turret after the Barracks, missile_emplacement after the Radar), Simulation.ts (updateDefences, armour class, retaliation against defences, defences are not build anchors and claim no territory), config/ai.ts + AIController.ts (build orders, AI_DEFENCE_OFFSET_TILES toward the nearest hostile spawn), HUD (build-card "Def" badge and range/matchup line, selection hint, Field Orders step, sidebar order), renderer (sandbag gun pit / concrete missile revetment drawn in canvas, shots from the gun), matchAudio (defence shots).
+- **Accept:**
+  - `defences.ts` in test:determinism: a Gun Turret never fires with own and allied units in range, destroys a 5-rifleman squad attack-moving onto it (every shot at a hostile, kills credited), is no build anchor, deterministic; Hard AI builds 1-2 defences on the enemy side of its yard, Easy at most one.
+  - SIM_VERSION 20 and the content hash change; golden re-recorded once with a history note in golden.ts (the engine change alone left golden byte-identical; the AI build orders moved it).

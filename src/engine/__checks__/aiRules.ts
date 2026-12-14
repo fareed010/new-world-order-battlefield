@@ -9,11 +9,15 @@
  * - a spawn power aimed at a staging point on rock moves to the nearest open visible tile and fires;
  * - a hard AI saves the full price of its next structure (the 5000-credit superweapon site)
  *   instead of spending everything above a 1500 reserve on combat units.
+ * Polish loop 16 (SIM_VERSION 19):
+ * - the AI does not send its waves at a surrendered nation's inert structures while a live enemy
+ *   remains (random map, 3 nations, seed 11: the first hard wave went to the empty yard).
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { Simulation } from '../Simulation';
+import { AI_DIFFICULTIES } from '@/config/ai';
 import { AIController } from '../ai/AIController';
 import { Terrain, type Entity, type PlayerState } from '../types';
 import type { TilePos } from '@/shared/types';
@@ -157,7 +161,9 @@ function checkSavesForSuperweapon(): void {
   const { sim, priv } = make('russia');
   const b = sim.getPlayer('b');
   const yard = yardOf(sim, 'b');
-  const order = ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'refinery', 'radar', 'power_plant', 'war_factory', 'airfield', 'tech_center', 'power_plant', 'power_plant'];
+  // Everything the hard build order places before its superweapon site (incl. the F1 defences).
+  const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
+  const order = hardOrder.slice(0, hardOrder.indexOf('superweapon_site'));
   for (const id of order) placeNear(sim, priv, b, id, yard);
   const site = b.techTree.structures.superweapon_site ?? fail('setup: no superweapon_site');
   if (site.cost <= 1500) fail('setup: the site is no dearer than the old reserve cap');
@@ -167,6 +173,38 @@ function checkSavesForSuperweapon(): void {
   if (combat.length) fail(`with ${site.cost - 1} credits the hard AI spent its superweapon savings on ${combat.length} combat units`);
 }
 
+function checkIgnoresDefeatedHusks(): void {
+  const cfg: MatchConfig = {
+    matchId: 'AIHUSK',
+    matchSeed: 11,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    players: [
+      { id: 'a', name: 'A', slot: 0, countryId: 'usa' },
+      { id: 'b', name: 'B', slot: 1, countryId: 'russia' },
+      { id: 'c', name: 'C', slot: 2, countryId: 'china' },
+    ],
+  };
+  const sim = new Simulation(cfg);
+  const ai = new AIController(sim, 'b', 'hard');
+  let waves = 0;
+  for (let t = 0; t < 3200; t++) {
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    if (sim.tick + 1 === 100) cmds.push({ type: 'SEAT_LEFT', seat: 'c', surrender: true, playerId: '#relay', seq: 0, tick: 100 } as GameCommand);
+    for (const c of cmds) {
+      if (c.type !== 'ATTACK') continue;
+      const e = sim.getEntity(c.targetId);
+      if (e?.ownerId === 'c') fail(`tick ${sim.tick + 1}: the AI attacked a surrendered nation's ${e.typeId} while nation a is alive`);
+      waves++;
+    }
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (!sim.getPlayer('c').defeated) fail('setup: c did not surrender');
+  if (!sim.state.entities.some((e) => e.ownerId === 'c')) fail('setup: c left no inert structures');
+  if (!waves) fail('the AI sent no wave by tick 3200');
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -174,5 +212,6 @@ export function checkAIRules(): void {
   checkNoSelfStrike();
   checkSpawnPowerOffRock();
   checkSavesForSuperweapon();
-  console.log(`aiRules: unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (${Date.now() - t} ms)`);
+  checkIgnoresDefeatedHusks();
+  console.log(`aiRules: unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

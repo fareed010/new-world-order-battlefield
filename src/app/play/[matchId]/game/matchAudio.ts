@@ -394,6 +394,8 @@ export class MatchAudio {
         const prevS = this.structures.get(e.id);
         structures.set(e.id, { ownerId: e.ownerId, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, tileW: e.tileW, tileH: e.tileH, audible });
         if (audible) this.trackHit(e, seenHp, first);
+        // Base defences (backlog F1) fire like units.
+        if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.defenceWeapon(e, c));
         if (mine) {
           ownStructures.push({ x: c.x, y: c.y });
           if (e.repairing) repairing = true;
@@ -696,6 +698,13 @@ export class MatchAudio {
   }
 
   /** Weapon report for a unit that fired this tick (class from its category and weapon stats). */
+  /** A base defence's shot: machine gun for small arms, rocket for missiles. */
+  private defenceWeapon(e: Entity, c: { x: number; y: number }): void {
+    const w = this.sim.getStructureDef(e)?.weapon;
+    if (!w) return;
+    this.audio.playSfxAt(w.warhead === 'small_arms' ? 'weapon_vehicle_mg' : 'weapon_rocket', this.at(c.x, c.y));
+  }
+
   private weapon(e: Entity): void {
     const def = this.sim.getUnitDef(e);
     const w = def?.weapon;

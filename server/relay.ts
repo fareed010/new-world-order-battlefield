@@ -224,6 +224,12 @@ export const TICK_HISTORY_BYTE_CAP = 16 * 1024 * 1024;
  */
 export const REPLAY_FREE_TICKS = 400;
 export const REPLAY_COOLDOWN_MS = 10_000;
+/**
+ * Stall allowance per replayed tick for a seat that just REJOINed: the client rebuilds its sim by
+ * stepping the whole gap in small slices per frame before it can submit again, and only PINGs in
+ * the meantime (checkStall counts submissions only).
+ */
+export const REPLAY_STALL_MS_PER_TICK = 3;
 /** A replay is written while the socket's send buffer is under this; above it, it resumes later. */
 export const REPLAY_LOW_WATER_BYTES = 1024 * 1024;
 const REPLAY_POLL_MS = 25;
@@ -496,6 +502,8 @@ interface Room {
   startedAtClock: number;
   /** Relay clock (now()) of the last tick broadcast (or the match start): blocked on nextTick since. */
   blockedSince: number;
+  /** Seat id -> relay clock until which a REJOINed seat is still replaying its gap (not stalled). */
+  catchUpUntil: Map<PlayerId, number>;
   /** When the room was made (relay clock), for the listing's age and "oldest first". */
   createdAt: number;
   /** Creation order (ties on createdAt). */
@@ -956,6 +964,11 @@ export function createRelay(options: RelayOptions): Relay {
       if (now() - away.since < graceMs) continue;
       room.away.delete(id);
       if (!rooms.has(room.lobby.matchId)) return;
+      if (room.lobby.phase === 'in_game' && room.feed.finishedAt !== null) {
+        // Expired after the finish: its fresh connection can still REGROUP with the seat's token.
+        room.finishedSeats.set(id, away.token);
+        if (room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
+      }
       seatGone(room, id);
     }
   }
@@ -1138,8 +1151,14 @@ export function createRelay(options: RelayOptions): Relay {
     if (stallMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return;
     if (now() - room.blockedSince < stallMs) return;
     const subs = room.submissions.get(room.nextTick);
-    const stalled = connectedIds(room).filter((id) => !subs?.has(id) && !room.away.has(id) && room.sockets.has(id));
-    room.blockedSince = now();
+    const t = now();
+    for (const [id, until] of [...room.catchUpUntil]) if (until <= t) room.catchUpUntil.delete(id);
+    // A seat still replaying its REJOIN gap is busy, not frozen.
+    const stalled = connectedIds(room).filter((id) => !subs?.has(id) && !room.away.has(id) && room.sockets.has(id) && !room.catchUpUntil.has(id));
+    // While a seat still catches up, the clock is not restarted: once its allowance ends, the next
+    // heartbeat checks it at once.
+    const catching = connectedIds(room).some((id) => !subs?.has(id) && room.catchUpUntil.has(id));
+    if (!catching) room.blockedSince = now();
     for (const id of stalled) {
       const client = clientsById.get(id);
       if (!client || client.room !== room) continue;
@@ -1152,9 +1171,9 @@ export function createRelay(options: RelayOptions): Relay {
   /** Broadcast a TICK and keep it in the room's recent history (resent to a rejoining seat). */
   function broadcastTick(room: Room, msg: TickMsg) {
     const data = JSON.stringify(msg);
-    // After the agreed match_over nobody can REJOIN (no seat is held), so the log is dead weight;
-    // it is kept only while a replay still reads from it.
-    if (room.feed.finishedAt === null || room.replays.size > 0) {
+    // After the agreed match_over no new seat is held, so the log is dead weight; it is kept only
+    // while a replay still reads from it or a seat that dropped before the finish may still REJOIN.
+    if (room.feed.finishedAt === null || room.replays.size > 0 || room.away.size > 0) {
       room.tickLog.push({ tick: msg.tick, data });
       room.tickLogBytes += data.length;
     }
@@ -1207,7 +1226,7 @@ export function createRelay(options: RelayOptions): Relay {
     const { ws } = r;
     const done = () => {
       room.replays.delete(seat);
-      if (room.feed.finishedAt !== null && room.replays.size === 0) clearTickLog(room);
+      if (room.feed.finishedAt !== null && room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
     };
     if (rooms.get(room.lobby.matchId) !== room || room.sockets.get(seat) !== ws || ws.readyState !== SOCKET_OPEN) return done();
     const log = room.tickLog;
@@ -1458,8 +1477,9 @@ export function createRelay(options: RelayOptions): Relay {
       case 'match_over': {
         if (room.feed.finishedAt !== null) return;
         room.feed.finishedAt = Date.now();
-        // No seat can REJOIN a finished match: drop its tick history (a replay in flight keeps it).
-        if (room.replays.size === 0) clearTickLog(room);
+        // No new seat is held once the match is finished: drop its tick history, unless a replay in
+        // flight reads it or a seat still inside its grace may REJOIN (and see the end).
+        if (room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
         room.feed.winner = who(e.winnerId);
         const finished = feedView(room);
         liveFeed.publish(finished, { kind: e.winnerId ? 'match_won' : 'match_drawn', actor: room.feed.winner, target: null });
@@ -1551,6 +1571,7 @@ export function createRelay(options: RelayOptions): Relay {
       replayAt: new Map(),
       startedAtClock: 0,
       blockedSince: 0,
+      catchUpUntil: new Map(),
       createdAt: now(),
       serial: roomSerial++,
       listingId: null,
@@ -2187,6 +2208,10 @@ export function createRelay(options: RelayOptions): Relay {
     const prev = room.replays.get(seat);
     if (prev?.timer) clearTimeout(prev.timer);
     room.replays.set(seat, { ws, sentThrough: lastTick, timer: null });
+    // The stall clock ran on while the seat was away: restart it, and give the client time to
+    // replay its gap (a reload rebuilds the whole match) before it must submit again.
+    room.blockedSince = now();
+    room.catchUpUntil.set(seat, now() + stallMs + (room.nextTick - (lastTick + 1)) * REPLAY_STALL_MS_PER_TICK);
     pumpReplay(room, seat);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
     postChat(room, null, `${name} reconnected`);

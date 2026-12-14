@@ -22,6 +22,9 @@
  * - new units leave their producer onto a free tile on its screen-down side (x + y >= the
  *   footprint's front corner), never on or behind the building, with no structure right in front of
  *   them, and each on its own tile (even when the nearest front tile is already taken).
+ * Polish loop 16 (SIM_VERSION 19):
+ * - idle units shelled by artillery from beyond their sight answer it (the one hit and its idle
+ *   neighbours) instead of standing still until they die.
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
@@ -482,6 +485,34 @@ function checkSpawnExit(): void {
   if (seen.size < 6) fail(`only ${seen.size} of 6 queued units were produced`);
 }
 
+function checkRetaliation(): void {
+  const { sim, step, ents } = make();
+  const a = sim.getPlayer('A');
+  for (const e of ents) if (e.kind === 'unit') e.hp = 0; // only the scenario's units fight
+  step();
+  const spot = openStrip(sim, a.spawn.x, a.spawn.y, 14);
+  const hit = spawnFor(sim, 'A', 'light_tank', spot.x, spot.y);
+  const buddy = spawnFor(sim, 'A', 'light_tank', spot.x, spot.y + 2);
+  // B's longest-range ground gun (artillery, or the nation's replacement for it).
+  const guns = Object.values(sim.getPlayer('B').techTree.units).filter((u) => u.category !== 'naval' && u.category !== 'aircraft' && u.weapon?.targets.includes('ground'));
+  const gunDef = guns.reduce((best, u) => (u.weapon!.rangeTiles > best.weapon!.rangeTiles ? u : best));
+  if (gunDef.weapon!.rangeTiles < 10) fail('setup: B has no gun that reaches 10 tiles');
+  const gun = spawnFor(sim, 'B', gunDef.id, spot.x + 10, spot.y);
+  const tankDef = sim.getUnitDef(hit)!;
+  if (10 <= Math.max(tankDef.sightTiles, tankDef.weapon!.rangeTiles) + 2) fail('setup: the artillery is within the auto-target leash');
+  step([{ type: 'ATTACK', playerId: 'B', unitIds: [gun.id], targetId: hit.id }]);
+  let hitFired = false;
+  let buddyFired = false;
+  for (let i = 0; i < 600 && gun.hp > 0; i++) {
+    step();
+    if (hit.lastFireTargetId === gun.id) hitFired = true;
+    if (buddy.lastFireTargetId === gun.id) buddyFired = true;
+  }
+  if (!hitFired) fail('an idle tank shelled from beyond its sight never fired back');
+  if (!buddyFired) fail('an idle tank next to a shelled one did not join the answer');
+  if (gun.hp > 0 && sim.state.entities.includes(gun)) fail('two tanks answering an artillery piece did not destroy it in 30 s');
+}
+
 export function checkMovement(): void {
   checkSpawnExit();
   checkFootprintPushOut();
@@ -495,7 +526,8 @@ export function checkMovement(): void {
   checkAttackMovePastShip();
   checkAIUnreachableTarget();
   checkWarheads();
+  checkRetaliation();
   console.log(
-    'movement: spawn exit in front, footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads ok',
+    'movement: spawn exit in front, footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate ok',
   );
 }

@@ -47,7 +47,9 @@ function eq(label: string, got: unknown, want: unknown): void {
 // Re-recorded in playtest 3 (SIM_VERSION 16): superweapon chargeTicks 7200 -> 6000 (6 -> 5 minutes).
 // Re-recorded in M4.3 (tone rewording): passive/superweapon/tagline text only; tone.ts proves the
 // text-stripped trees are unchanged, so no stat moved.
-const PRE_PARTNER_TREES_FINGERPRINT = 'a53c379b';
+// Re-recorded in backlog F1 (SIM_VERSION 20): two new base structures (gun_turret,
+// missile_emplacement) in every tree; no existing unit or structure stat moved.
+const PRE_PARTNER_TREES_FINGERPRINT = 'd9272fa9';
 /** Countries defined after the fingerprint was recorded (their trees are checked in their own step). */
 const ADDED_AFTER_RECORDING: ReadonlySet<string> = new Set(['iran']);
 

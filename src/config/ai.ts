@@ -44,7 +44,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     capArmyAtWave: true,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
-    buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'radar'],
+    // One Gun Turret, last (backlog F1: fewer defences on Easy, so a newcomer's raids still land).
+    buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'radar', 'gun_turret'],
   },
   normal: {
     thinkIntervalTicks: 20,
@@ -62,8 +63,10 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
       'barracks',
       'power_plant',
       'war_factory',
+      'gun_turret',
       'refinery',
       'radar',
+      'missile_emplacement',
       'power_plant',
       'tech_center',
       'power_plant',
@@ -86,11 +89,13 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
       'barracks',
       'power_plant',
       'war_factory',
+      'gun_turret',
       'refinery',
       'radar',
       'power_plant',
       'war_factory',
       'airfield',
+      'missile_emplacement',
       'tech_center',
       'power_plant',
       'power_plant',
@@ -103,5 +108,10 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
 export const AI_BASE_RADIUS_TILES = 16;
 /** Search radius (tiles from the yard) for structure placement. */
 export const AI_PLACEMENT_RADIUS_TILES = 18;
+/**
+ * Base defences (role 'defense', backlog F1) are placed this many tiles from the yard centre toward
+ * the nearest hostile nation's spawn (inside the yard's build radius), so they cover the approach.
+ */
+export const AI_DEFENCE_OFFSET_TILES = 5;
 /** Wave attackers left idle re-acquire the nearest enemy every this many thinks. */
 export const AI_RETARGET_INTERVAL_THINKS = 3;

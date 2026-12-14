@@ -47,8 +47,18 @@ export const PROTOCOL_VERSION = 25;
  *     front / staging point (it was refused on rock, water or own structures and never fired); the
  *     AI reserves the next structure's full price (no 1500 cap), so a hard AI can save for its
  *     superweapon site.
+ * 19: an idle unit hit by a hostile unit attacks it back (with idle own units within 3 tiles), with
+ *     the auto-target leash lifted for RETALIATE_TICKS (Entity.retaliateUntil, hashed when set); the
+ *     AI no longer treats a defeated nation's inert structures as enemies (wave, retarget, defence
+ *     and power targets).
+ * 20: base defences (backlog F1): structures with a weapon (Gun Turret, Missile Emplacement; config
+ *     structures.ts role 'defense') auto-target hostile units in range (Simulation.updateDefences;
+ *     half rate on low power); defences are not build-zone anchors and claim no territory; a
+ *     structure's armorClass scales incoming warheads (absent = 'structure'); idle units retaliate
+ *     against a defence that shoots them; the AI builds a Gun Turret (all difficulties) and a
+ *     Missile Emplacement (Normal / Hard) toward the nearest hostile spawn.
  */
-export const SIM_VERSION = 18;
+export const SIM_VERSION = 20;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

@@ -77,9 +77,17 @@ export default function Home() {
               <>
                 <div className="flex items-center gap-2.5">
                   <span className="h-3.5 w-3.5 shrink-0 rotate-45" style={{ background: c.color }} />
-                  <h3 className="text-lg font-semibold text-slate-50">{c.name}</h3>
+                  <h3 id={`nation-${id}`} className="text-lg font-semibold text-slate-50">
+                    {c.name}
+                  </h3>
                   {playable ? (
-                    <span className="ml-auto font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)]">Play →</span>
+                    // Stretched link: the whole card stays clickable, and the facts below stay readable to screen readers.
+                    <Link
+                      href={`/skirmish?country=${id}`}
+                      className="ml-auto font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)] outline-none after:absolute after:inset-0 after:content-['']"
+                    >
+                      Play<span className="sr-only"> {c.name}</span> →
+                    </Link>
                   ) : (
                     <span className="ml-auto rounded-sm border border-slate-600 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
                       In development
@@ -104,19 +112,18 @@ export default function Home() {
                 </div>
               </>
             );
-            const card = 'flex flex-col gap-2.5 rounded-sm border border-[#1F2A36] bg-[#0D131A]/80 p-4';
-            return playable ? (
-              <Link
+            const card = 'relative flex flex-col gap-2.5 rounded-sm border border-[#1F2A36] bg-[#0D131A]/80 p-4';
+            return (
+              <article
                 key={id}
-                href={`/skirmish?country=${id}`}
-                aria-label={`Play ${c.name} in a skirmish`}
-                className={`${card} transition-colors hover:border-[var(--accent)] focus-visible:border-[var(--accent)]`}
+                aria-labelledby={`nation-${id}`}
+                className={
+                  playable
+                    ? `${card} transition-colors hover:border-[var(--accent)] has-[a:focus-visible]:border-[var(--accent)] has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[var(--accent)]`
+                    : // Dashed frame, not opacity: dimming the whole card took its small text below 4.5:1 (playtest 3).
+                      `${card} border-dashed`
+                }
               >
-                {body}
-              </Link>
-            ) : (
-              // Dashed frame, not opacity: dimming the whole card took its small text below 4.5:1 (playtest 3).
-              <article key={id} className={`${card} border-dashed`}>
                 {body}
               </article>
             );

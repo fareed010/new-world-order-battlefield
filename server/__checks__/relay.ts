@@ -72,6 +72,7 @@ import {
   REPLAY_COOLDOWN_MS,
   REPLAY_FREE_TICKS,
   REPLAY_LOW_WATER_BYTES,
+  REPLAY_STALL_MS_PER_TICK,
   SEND_BUFFER_CAP,
   createRelay,
   type Relay,
@@ -2398,6 +2399,75 @@ test('reload: past the tick-history cap a full REJOIN is refused (a recent one s
   eq(recent.ticks().map((m) => m.tick), [291, 292, 293, 294, 295, 296, 297, 298, 299], 'the recent gap is resent');
   void host;
 }, { ...PROD_ABUSE, ...NO_PACING, tickHistoryCap: 100 });
+
+test('polish 16: a reload REJOIN 14 s after the drop is not dropped as a stall while it replays', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const gap = 2000;
+  advance(cs, config.inputDelayTicks, gap - 1);
+  guest.close(); // the page reloads
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap, commands: [] });
+  let back: TestClient | null = null;
+  const beat = (ms: number) => {
+    clock.t += ms;
+    relay.heartbeat();
+    host.conn.pong();
+    if (back && back.ws.readyState === SOCKET_OPEN) back.conn.pong(); // the replaying tab still PINGs
+  };
+  beat(14_000);
+  back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq([back.errors(), back.id], [[], seat], 'the reload reclaims its seat');
+  for (let i = 0; i < 4; i++) beat(5000);
+  eq(back.ws.readyState, SOCKET_OPEN, '20 s into its replay, the reloaded seat is still connected');
+  const allowance = STALL_MS + gap * REPLAY_STALL_MS_PER_TICK;
+  beat(allowance - 20_000 - 1000);
+  eq(back.ws.readyState, SOCKET_OPEN, 'still connected inside its catch-up allowance');
+  beat(2000);
+  assert(back.ws.readyState !== SOCKET_OPEN, 'a seat that never submits after its catch-up allowance is still dropped');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 16: a seat inside its grace can REJOIN after the others agreed match_over, and see the end', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const seat = c.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 9);
+  const lastSeen = c.ticks().at(-1)!.tick;
+  for (const tick of [d + 10, d + 11]) c.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+  c.close();
+  advance([a, b], d + 10, d + 11);
+  for (const x of [a, b]) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  assert(relay.tickLogStats(config.matchId)!.ticks > 0, 'the tick log is kept while a seat is away');
+  clock.t += 3000;
+  relay.heartbeat();
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[2], lastSeen, d + 11));
+  eq([back.errors(), back.id], [[], seat], 'the seat in its grace rejoins the finished match');
+  eq(back.ticks().map((m) => m.tick), [d + 10, d + 11], 'and receives the ticks it missed');
+  eq(relay.tickLogStats(config.matchId)!.ticks, 0, 'the log is dropped once nobody can need it');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 16: a seat whose grace expires after the finish can still REGROUP from a fresh connection', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const seat = c.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 9);
+  c.close();
+  for (const x of [a, b]) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.heartbeat();
+  eq(relay.tickLogStats(config.matchId)!.ticks, 0, 'the log is dropped when the last away seat expires');
+  const fresh = new TestClient(relay);
+  fresh.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[2] });
+  eq(fresh.errors(), [], 'the expired seat still regroups with its token');
+  eq(fresh.lastLobby().phase, 'waiting', 'into a fresh briefing');
+}, { ...PROD_ABUSE, ...NO_PACING });
 
 test('M2.8: a REJOIN over a half-open old socket terminates it and takes the seat over', 2, (relay) => {
   clock.t = 1_000_000;

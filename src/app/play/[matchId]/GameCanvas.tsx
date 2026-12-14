@@ -21,7 +21,7 @@ import { controlsSeen } from '@/lib/controlsSeen';
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { getGameController, type HudSnapshot } from './game/controller';
 import { waitingNotice } from './game/waitingNotice';
-import { connectionLostCopy } from './game/hudText';
+import { connectionLostCopy, desyncCopy } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import SupportPowers from './SupportPowers';
@@ -232,8 +232,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [diplomacyOpen, backConfirm]);
-  // Enter on the battlefield opens the in-match chat (online only).
-  const commsOn = !isSkirmish && !finished;
+  const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
+  const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
+  // Enter on the battlefield opens the in-match chat (online only). Not under the Defeat /
+  // Connection-lost overlays or the Leave dialog: the input would sit hidden beneath them.
+  const commsOn = !isSkirmish && !finished && !showDefeat && !connectionLost && !backConfirm;
   useEffect(() => {
     if (!commsOn) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -429,8 +432,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     controlsSeen.set(true);
     ctrl.toggleControls(true, true);
   }, [autoControls, ctrl]);
-  const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
-  const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
+  const lostCopy = connectionLostCopy(hud.connectionErrorCode);
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
   const waiting = !finished && !isSkirmish && (hud.waitingFor.length > 0 || hud.stalled);
@@ -794,21 +796,44 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           )}
 
           {hud.desyncTick !== null && (
-            <div className="rounded border border-rose-500/60 bg-rose-950/90 px-4 py-2 text-center font-mono text-xs uppercase tracking-widest text-rose-200 shadow-lg">
-              Desync detected at tick {hud.desyncTick} — simulations have diverged
+            <div
+              role="alert"
+              title={`Desync at tick ${hud.desyncTick}`}
+              className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded border border-rose-500/60 bg-rose-950/90 px-4 py-2 text-center shadow-lg"
+            >
+              <div>
+                <div className="font-mono text-xs font-semibold uppercase tracking-widest text-rose-200">{desyncCopy().title}</div>
+                <div className="mt-0.5 text-xs text-rose-100/85">{desyncCopy().detail}</div>
+              </div>
+              <button
+                type="button"
+                onClick={leave}
+                className="rounded-sm border border-rose-400/70 px-3 py-1.5 font-mono text-[11px] uppercase tracking-widest text-rose-100 hover:bg-rose-500/20"
+              >
+                Leave match
+              </button>
             </div>
           )}
         </div>
 
         {connectionLost && !finished && (
           <ResultsOverlay
-            title={connectionLostCopy(hud.connectionErrorCode).title}
+            title={lostCopy.title}
             tone="loss"
-            body={connectionLostCopy(hud.connectionErrorCode).body}
-            actions={[
-              { label: 'Play again', onClick: playAgain, primary: true, busy: isBusy(qp.state) },
-              { label: 'Back to HQ', onClick: leave },
-            ]}
+            body={lostCopy.body}
+            actions={
+              lostCopy.action === 'reload'
+                ? [
+                    { label: 'Reload', onClick: () => window.location.reload(), primary: true },
+                    { label: 'Back to HQ', onClick: leave },
+                  ]
+                : lostCopy.action === 'none'
+                  ? [{ label: 'Back to HQ', onClick: leave, primary: true }]
+                  : [
+                      { label: 'Play again', onClick: playAgain, primary: true, busy: isBusy(qp.state) },
+                      { label: 'Back to HQ', onClick: leave },
+                    ]
+            }
           />
         )}
 

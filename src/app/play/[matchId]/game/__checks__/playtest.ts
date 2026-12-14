@@ -8,7 +8,7 @@ import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from 
 import { deriveStats, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { waitingNotice } from '../waitingNotice';
-import { attackOrderText, byBuildOrder, hasSquadmates, connectionLostCopy, withArticle } from '../hudText';
+import { attackOrderText, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -139,6 +139,15 @@ for (const code of [null, 'REJOIN_FAILED', 'SEAT_IN_USE', 'VERSION_MISMATCH', 'S
   check(!/relay|grace|roles|seat/i.test(`${c.title} ${c.body}`), `connection lost (${code}): no jargon in "${c.body}"`);
 }
 check(connectionLostCopy('REJOIN_FAILED').body.includes('away too long'), 'connection lost: REJOIN_FAILED says you were away too long');
+// Polish 16: the card's main action fits the cause.
+check(connectionLostCopy('VERSION_MISMATCH').action === 'reload' && connectionLostCopy('PROTOCOL_MISMATCH').action === 'reload', 'connection lost: a new version offers Reload');
+check(connectionLostCopy('SEAT_IN_USE').action === 'none', 'connection lost: another tab offers no Play again');
+check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_FAILED').action === 'play', 'connection lost: otherwise Play again');
+{
+  const d = desyncCopy();
+  check(!/tick|simulation|desync|relay/i.test(`${d.title} ${d.detail}`), `desync banner: no jargon in "${d.title}: ${d.detail}"`);
+  check(/leave/i.test(d.detail), 'desync banner: says what to do next');
+}
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

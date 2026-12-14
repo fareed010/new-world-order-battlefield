@@ -225,6 +225,13 @@ export class RelayClient {
    */
   private leavingMatch = false;
   /**
+   * Lockstep traffic (SUBMIT_COMMANDS / TICK_ACK) sent while leavingMatch: held, not dropped, because
+   * the move may be refused (WRONG_PHASE, ROOM_FULL, RATE_LIMITED) or answered with a REGROUP_OFFER,
+   * and then the socket is still a seat of the match and the relay waits on those ticks. Sent in
+   * order when the move did not happen (releaseHeldLockstep); discarded once `match` changes.
+   */
+  private heldLockstep: ClientMessage[] = [];
+  /**
    * The finished match's seat and its last REJOIN token, kept when the socket dropped after the end
    * (the plain reconnect's WELCOME token replaces reconnectToken): REGROUP sends it so the relay can
    * re-attach this roomless connection to the finished match.
@@ -274,7 +281,10 @@ export class RelayClient {
   getServerSnapshot = (): RelaySnapshot => EMPTY;
 
   private update(patch: Partial<RelaySnapshot>) {
-    if ('match' in patch) this.leavingMatch = false;
+    if ('match' in patch) {
+      this.leavingMatch = false;
+      this.heldLockstep = []; // the socket moved (or the match changed): the old match's traffic is moot
+    }
     this.snapshot = { ...this.snapshot, ...patch };
     for (const l of this.listeners) l();
   }
@@ -563,9 +573,24 @@ export class RelayClient {
     // Lockstep traffic of a match this socket already left (Regroup / Play again moved it to a waiting
     // briefing while the old play page still steps a few frames): the relay would answer WRONG_PHASE
     // in the new room ("Briefing closed" toast).
-    if ((!this.snapshot.match || this.leavingMatch) && IN_MATCH_ONLY.has(msg.type)) return;
+    if (!this.snapshot.match && IN_MATCH_ONLY.has(msg.type)) return;
+    if (this.leavingMatch && IN_MATCH_ONLY.has(msg.type)) {
+      // Held until the move is confirmed (dropped) or refused (sent): see heldLockstep. Pings are
+      // cosmetic and simply dropped.
+      if (msg.type !== 'MAP_PING') this.heldLockstep.push(msg);
+      return;
+    }
     if (this.snapshot.match && ROOM_MOVES.has(msg.type)) this.leavingMatch = true;
     if (open) this.ws!.send(JSON.stringify(msg));
+  }
+
+  /** The room move did not happen (refused, answered with an offer, or unanswered): resume lockstep. */
+  private releaseHeldLockstep() {
+    if (!this.leavingMatch) return;
+    this.leavingMatch = false;
+    const held = this.heldLockstep;
+    this.heldLockstep = [];
+    for (const m of held) this.send(m);
   }
 
   /**
@@ -657,6 +682,8 @@ export class RelayClient {
           resolve({ kind: 'moved' });
         } else if (m.type === 'REGROUP_OFFER') {
           done();
+          // Offered a squadmate's briefing instead: this socket is still in the match.
+          this.releaseHeldLockstep();
           resolve({ kind: 'offer', code: m.code, name: m.name });
         } else if (m.type === 'ERROR') {
           done();
@@ -665,6 +692,7 @@ export class RelayClient {
       });
       const timer = setTimeout(() => {
         done();
+        this.releaseHeldLockstep();
         reject({ code: 'TIMEOUT', message: 'The relay did not answer' } satisfies RegroupFailure);
       }, timeoutMs);
       // A roomless post-finish connection proves its old seat so the relay can regroup from there.
@@ -931,8 +959,9 @@ export class RelayClient {
         if (this.snapshot.desyncTick === null) this.update({ desyncTick: msg.tick });
         break;
       case 'ERROR':
-        // A refused room move (e.g. REGROUP before the result is confirmed) leaves the socket in the match.
-        this.leavingMatch = false;
+        // A refused room move (e.g. REGROUP before the result is confirmed) leaves the socket in the match:
+        // the lockstep traffic held meanwhile goes out now, or the relay would wait on it for good.
+        this.releaseHeldLockstep();
         // The seat's old connection still answers the relay (a duplicated tab, or a half-open socket
         // the relay has not caught yet): not fatal. Retry on this socket; a real half-open one fails
         // the relay's heartbeat within seconds.

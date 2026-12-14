@@ -132,7 +132,11 @@ const ROLE_HEIGHT: Record<string, number> = {
   support: 34,
   superweapon: 40,
   tech: 28,
+  defense: 18,
 };
+
+/** Screen height (px at zoom 1) of a base defence's gun / launcher above its footprint centre (muzzle origin). */
+const DEFENCE_MUZZLE_UP: Record<number, number> = { 1: 12, 2: 17 };
 
 const AIR_OFFSET = 22;
 
@@ -711,8 +715,11 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   const meta = spriteMeta(key);
   const spr = meta ? getSprite(key, color, item.dim ? 'grey' : 'normal') : null;
   let box: ScreenBox;
+  const defence = !spr && inp.sim.getStructureDef(e)?.role === 'defense';
   if (spr) {
     drawStructureSprite(inp, item, spr, pT, pR, pB, pL, progress);
+  } else if (defence) {
+    drawDefence(inp, item, progress);
   } else {
     drawStructurePrimitive(inp, item, progress);
   }
@@ -812,6 +819,171 @@ function primitiveStructureHeight(inp: RenderInput, e: Readonly<Entity>, progres
   const def = inp.sim.getStructureDef(e);
   const fullH = (ROLE_HEIGHT[def?.role ?? 'support'] ?? 24) * inp.cam.zoom;
   return fullH * (e.complete ? 1 : Math.max(0.12, progress));
+}
+
+/**
+ * Base defences (backlog F1), drawn in canvas (no sprite art): a concrete pad with a sandbag ring and
+ * a low olive gun pit whose machine gun follows the engine facing (Gun Turret, 1x1), or a concrete
+ * revetment with a rotating four-tube launcher (Missile Emplacement, 2x2). The owner's colour shows
+ * as a band on the gun pit / launcher. Under construction: a ghosted body on a scaffolded pad.
+ */
+function drawDefence(inp: RenderInput, item: DrawItem, progress: number): void {
+  const { ctx, cam } = inp;
+  const e = item.e!;
+  const z = cam.zoom;
+  const color = inp.colorOf(e.ownerId);
+  const fx = e.x / SUBTILES_PER_TILE;
+  const fy = e.y / SUBTILES_PER_TILE;
+  const pT = gridToScreen(cam, fx, fy);
+  const pR = gridToScreen(cam, fx + e.tileW, fy);
+  const pB = gridToScreen(cam, fx + e.tileW, fy + e.tileH);
+  const pL = gridToScreen(cam, fx, fy + e.tileH);
+  const c = gridToScreen(cam, fx + e.tileW / 2, fy + e.tileH / 2);
+  const rx = (pR.x - pL.x) / 2;
+  const ry = (pB.y - pT.y) / 2;
+  const big = e.tileW >= 2;
+  const ang = facingScreenAngle(e.facing);
+
+  ctx.save();
+  if (item.dim) ctx.globalAlpha = 0.65;
+  // Concrete pad.
+  poly(ctx, [pT, pR, pB, pL]);
+  ctx.fillStyle = '#44474a';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  if (!e.complete) {
+    ctx.strokeStyle = 'rgba(250,204,21,0.6)';
+    ctx.lineWidth = Math.max(1, 1.4 * z);
+    ctx.setLineDash([4 * z, 3 * z]);
+    poly(ctx, [pT, pR, pB, pL]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha *= 0.35 + 0.5 * Math.max(0, Math.min(1, progress));
+  }
+
+  if (!big) {
+    // Sandbag ring: back half, gun pit, then the front half over it.
+    const bags = (front: boolean) => {
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        const by = Math.sin(a);
+        if (front !== by >= 0) continue;
+        const bx = c.x + Math.cos(a) * rx * 0.78;
+        const byy = c.y + by * ry * 0.78 - 2 * z;
+        ctx.beginPath();
+        ctx.ellipse(bx, byy, 3.4 * z, 2.2 * z, a + Math.PI / 2, 0, Math.PI * 2);
+        ctx.fillStyle = k % 2 ? '#a08d63' : '#8f7d55';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(40,32,18,0.7)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    };
+    bags(false);
+    const h = 7 * z;
+    const rb = rx * 0.42;
+    const rby = ry * 0.42;
+    // Pit body: a short olive cylinder with the owner's band.
+    ctx.beginPath();
+    ctx.moveTo(c.x - rb, c.y);
+    ctx.lineTo(c.x - rb, c.y - h);
+    ctx.ellipse(c.x, c.y - h, rb, rby, 0, Math.PI, 0, true);
+    ctx.lineTo(c.x + rb, c.y);
+    ctx.ellipse(c.x, c.y, rb, rby, 0, 0, Math.PI, false);
+    ctx.fillStyle = '#4a5233';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y - h * 0.45, rb, rby, 0, 0, Math.PI, false);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.5, 2.2 * z);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y - h, rb, rby, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#5d6741';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (e.complete) {
+      // Machine gun on a pintle: shield plate and barrel along the facing.
+      const gx = c.x;
+      const gy = c.y - h - 2 * z;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#2b2f24';
+      ctx.fillRect(-3 * z, -3.2 * z, 5 * z, 6.4 * z);
+      ctx.strokeStyle = '#1b1d1f';
+      ctx.lineWidth = 2.2 * z;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(1 * z, 0);
+      ctx.lineTo(12 * z, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+    bags(true);
+  } else {
+    // Concrete revetment: an octagonal low wall.
+    const wall = 5 * z;
+    const ring: Point[] = [];
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+      ring.push({ x: c.x + Math.cos(a) * rx * 0.82, y: c.y + Math.sin(a) * ry * 0.82 });
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = ring[k];
+      const b = ring[(k + 1) % 8];
+      if (a.y + b.y < 2 * c.y) continue; // back faces hidden behind the top
+      poly(ctx, [a, b, up(b, wall), up(a, wall)]);
+      ctx.fillStyle = a.x < b.x ? '#6b6f73' : '#5a5e62';
+      ctx.fill();
+    }
+    poly(ctx, ring.map((p) => up(p, wall)));
+    ctx.fillStyle = '#7f8387';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    poly(ctx, ring.map((p) => up({ x: c.x + (p.x - c.x) * 0.72, y: c.y + (p.y - c.y) * 0.72 }, wall)));
+    ctx.fillStyle = '#3f4245';
+    ctx.fill();
+    // Turntable and launcher.
+    const ty = c.y - wall - 2 * z;
+    ctx.beginPath();
+    ctx.ellipse(c.x, ty, rx * 0.3, ry * 0.3, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#2f3330';
+    ctx.fill();
+    if (e.complete) {
+      ctx.save();
+      ctx.translate(c.x, ty - 5 * z);
+      ctx.rotate(ang);
+      const L = 20 * z;
+      const Wd = 12 * z;
+      ctx.fillStyle = '#4d5a3c';
+      ctx.fillRect(-L / 2, -Wd / 2, L, Wd);
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-L / 2, -Wd / 2, L, Wd);
+      ctx.fillStyle = color;
+      ctx.fillRect(-L / 2 + 2 * z, -Wd / 2, 3 * z, Wd);
+      // Four tube mouths on the front face.
+      ctx.fillStyle = '#16181a';
+      for (const oy of [-0.27, 0.27]) {
+        for (const ox of [0.36, 0.46]) {
+          ctx.beginPath();
+          ctx.arc(L * ox, Wd * oy, 1.9 * z, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+  ctx.restore();
 }
 
 /** Flat-shaded box fallback (no sprite file, or still loading). */
@@ -1246,7 +1418,7 @@ function drawShots(inp: RenderInput): void {
   ctx.save();
   ctx.lineCap = 'round';
   for (const e of st.entities) {
-    if (e.kind !== 'unit' || e.lastFireTargetId === null || st.tick - e.lastFireTick > 1) continue;
+    if (e.lastFireTargetId === null || st.tick - e.lastFireTick > 1) continue;
     const t = sim.getEntity(e.lastFireTargetId);
     if (!t) continue;
     // A hidden shooter must not reveal its position: without it, only the impact is drawn.
@@ -1263,7 +1435,11 @@ function drawShots(inp: RenderInput): void {
       if (t.layer === 'air') b.y -= AIR_OFFSET * cam.zoom;
     }
     let a: Point | null = null;
-    if (vs) {
+    if (vs && e.kind === 'structure') {
+      // Base defence (backlog F1): from the gun / launcher above the footprint centre.
+      a = gridToScreen(cam, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
+      a.y -= (DEFENCE_MUZZLE_UP[e.tileW] ?? 12) * cam.zoom;
+    } else if (vs) {
       const p = lerpPosition(e, inp.alpha);
       a = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
       if (e.layer === 'air') a.y -= AIR_OFFSET * cam.zoom;

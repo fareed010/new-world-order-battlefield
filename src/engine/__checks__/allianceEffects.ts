@@ -133,9 +133,15 @@ function checkTargeting(): void {
   for (let t = 0; t < 10; t++) sim.step([]);
   if (me.targetId === ally.id || hurt(ally)) fail('an ATTACK order on an ally was carried out');
   const foe = unitAt(sim, 1, c.x + 4, c.y + 6);
-  for (let t = 0; t < 30; t++) sim.step([]);
+  // The foe is hostile to both allies and may answer whichever shoots it first (retaliation,
+  // SIM_VERSION 19); only friendly fire on the ally is a failure.
+  let foeShotAlly = false;
+  for (let t = 0; t < 30; t++) {
+    sim.step([]);
+    if (foe.lastFireTargetId === ally.id) foeShotAlly = true;
+  }
   if (!hurt(foe)) fail('the hostile unit next to the allies was never attacked');
-  if (hurt(ally)) fail('the ally was hurt during the fight with the hostile unit');
+  if (hurt(ally) && !foeShotAlly) fail('the ally was hurt during the fight with the hostile unit');
 }
 
 function checkSplash(): void {

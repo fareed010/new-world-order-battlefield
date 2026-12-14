@@ -23,8 +23,9 @@
  * - tech rules: checkpoints not engineer-capturable, tech buildings not anchors, unreachable chase throttled (techRules.ts),
  * - client identity: localSeatId/localNationId split, seat-stamped skirmish commands (identity.ts, backlog M3.1),
  * - movement: footprint push-out, attack-move, Easy AI first-attack timing (movement.ts, polish loop 5),
+ * - base defences: no friendly fire, a turret kills an approaching squad, no tower creep, AI builds 1-2 (defences.ts, backlog F1),
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
- * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15) is reproduced exactly.
+ * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
  */
@@ -55,6 +56,7 @@ import { checkIdentity } from './identity';
 import { checkMovement } from './movement';
 import { checkAIRules } from './aiRules';
 import { checkTone } from './tone';
+import { checkDefences } from './defences';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -314,5 +316,6 @@ checkIdentity();
 checkMovement();
 checkAIRules();
 checkTone();
+checkDefences();
 checkGolden();
 console.log('PASS: determinism check');

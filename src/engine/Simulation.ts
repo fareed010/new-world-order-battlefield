@@ -83,6 +83,8 @@ import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
+  RETALIATE_GROUP_TILES,
+  RETALIATE_TICKS,
   CANCEL_COOLDOWN,
   DECLINE_COOLDOWN,
   LEAVE_NOTICE,
@@ -1208,6 +1210,7 @@ export class Simulation {
     this.updateVeterancyHeal();
     this.updateTechBuildings();
     this.updateUnits();
+    this.updateDefences();
     this.updateZones();
     this.removeDead();
     this.updatePower();
@@ -1301,7 +1304,8 @@ export class Simulation {
       if (fx) {
         if (fx.kind !== 'territory') continue; // other tech buildings claim nothing
         r = fx.radiusTiles;
-      } else r = this.buildRadiusOf(p, e);
+      } else if (this.isDefence(p, e)) continue; // defences claim no ground (no tower creep)
+      else r = this.buildRadiusOf(p, e);
       const owner = p.index + 1;
       const ex = Math.floor(e.x / S);
       const ey = Math.floor(e.y / S);
@@ -1455,6 +1459,8 @@ export class Simulation {
         if (e.attackMoveGoal) h = hashInt(hashInt(h, e.attackMoveGoal.x), e.attackMoveGoal.y);
         else h = hashInt(h, -1);
       }
+      // Retaliation window (SIM_VERSION 19), mixed in only when ever set.
+      if (e.retaliateUntil !== -1) h = hashInt(hashInt(h, 0x5254), e.retaliateUntil);
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
     }
@@ -1719,7 +1725,7 @@ export class Simulation {
     const p = this.playersById.get(playerId);
     if (!p) return zone;
     for (const e of st.entities) {
-      if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete || this.isTechStructure(e)) continue;
+      if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete || this.isTechStructure(e) || this.isDefence(p, e)) continue;
       const r = this.buildRadiusOf(p, e);
       const ex = Math.floor(e.x / S);
       const ey = Math.floor(e.y / S);
@@ -1732,6 +1738,11 @@ export class Simulation {
     const me = p.index + 1;
     for (let i = 0; i < zone.length; i++) if (this.territory[i] === me) zone[i] = 1;
     return zone;
+  }
+
+  /** Base defences (role 'defense', backlog F1): never build-zone anchors and claim no territory. */
+  private isDefence(p: PlayerState, e: Entity): boolean {
+    return p.techTree.structures[e.typeId]?.role === 'defense';
   }
 
   /** Proximity radius a completed structure grants for new placements. */
@@ -2347,8 +2358,9 @@ export class Simulation {
     // cannot creep tick by tick).
     for (const e of this.st.entities) {
       if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete) continue;
-      // Captured tech buildings are not anchors (checkpoints extend building via territory below).
-      if (this.isTechStructure(e)) continue;
+      // Captured tech buildings are not anchors (checkpoints extend building via territory below),
+      // nor are defences (a turret line must not creep a base across the map).
+      if (this.isTechStructure(e) || this.isDefence(p, e)) continue;
       const ex = Math.floor(e.x / S);
       const ey = Math.floor(e.y / S);
       const gx = Math.max(0, ex - (x + w - 1), x - (ex + e.tileW - 1));
@@ -2441,6 +2453,7 @@ export class Simulation {
       resumeHarvest: false,
       attackMove: false,
       attackMoveGoal: null,
+      retaliateUntil: -1,
     };
   }
 
@@ -3017,7 +3030,8 @@ export class Simulation {
       return;
     }
     const d = this.distSq(e, t);
-    if (e.autoTarget) {
+    // The leash is lifted while answering an attacker (retaliate): it may be shooting from beyond sight.
+    if (e.autoTarget && this.st.tick >= e.retaliateUntil) {
       const leash = (Math.max(def.sightTiles, w.rangeTiles) + 2) * S;
       if (d > leash * leash) {
         drop();
@@ -3053,6 +3067,72 @@ export class Simulation {
     this.moveAlongPath(e, def.speed);
   }
 
+  // -------------------------------------------------------------------------
+  // Base defences (backlog F1)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Every completed, live defence (a structure whose def has a weapon) of a nation still in the
+   * match keeps a target and fires on it: the current target while it stays hostile, hittable and in
+   * range, else (on its AUTO_ACQUIRE slot) the nearest hostile unit in range, ties to the lowest id
+   * (entities are in id order). Only units are targeted, never structures. Range is measured from
+   * the footprint centre to the target's centre, in integer subtiles. Low power: the cooldown runs
+   * at half speed (canProgress), like construction and production. Before F1 no structure had a
+   * weapon, so this changes nothing in a match without defences.
+   */
+  private updateDefences(): void {
+    const list = this.st.entities;
+    const n = list.length;
+    for (let i = 0; i < n; i++) {
+      const e = list[i];
+      if (e.kind !== 'structure' || e.hp <= 0 || !e.complete) continue;
+      const p = this.playersById.get(e.ownerId);
+      if (!p || p.defeated) continue;
+      const w = hasOwn(p.techTree.structures, e.typeId) ? p.techTree.structures[e.typeId].weapon : undefined;
+      if (!w) continue;
+      if (e.cooldown > 0 && this.canProgress(p)) e.cooldown--;
+      const c = this.centerOf(e);
+      const r = w.rangeTiles * S + HALF;
+      const rr = r * r;
+      const inRange = (t: Entity): boolean => {
+        const dx = t.x - c.x;
+        const dy = t.y - c.y;
+        return dx * dx + dy * dy <= rr;
+      };
+      const valid = (t: Entity | undefined): t is Entity =>
+        !!t && t.kind === 'unit' && t.hp > 0 && t.transportId === null && this.isHostile(e.ownerId, t.ownerId) && w.targets.includes(t.layer) && inRange(t);
+      let t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
+      if (!valid(t)) {
+        // Lost its target (killed, left range): pick the next one at once, else scan on its slot.
+        const hadTarget = e.targetId !== null;
+        t = undefined;
+        e.targetId = null;
+        e.autoTarget = false;
+        if (hadTarget || (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0) {
+          let bestD = 0;
+          for (let k = 0; k < list.length; k++) {
+            const o = list[k];
+            if (!valid(o)) continue;
+            const dx = o.x - c.x;
+            const dy = o.y - c.y;
+            const d = dx * dx + dy * dy;
+            if (!t || d < bestD) {
+              t = o;
+              bestD = d;
+            }
+          }
+          if (t) {
+            e.targetId = t.id;
+            e.autoTarget = true;
+          }
+        }
+      }
+      if (!t) continue;
+      if (t.x !== c.x || t.y !== c.y) e.facing = facingOf(t.x - c.x, t.y - c.y);
+      if (e.cooldown === 0) this.fire(e, t, w);
+    }
+  }
+
   private fire(e: Entity, t: Entity, w: NonNullable<ResolvedUnit['weapon']>): void {
     const rank = VETERANCY_RANKS[e.rank] ?? VETERANCY_RANKS[0];
     const dmg = applyPct(w.damage, rank.damagePct);
@@ -3075,7 +3155,7 @@ export class Simulation {
 
   /** A shot's damage against t scaled by the weapon's warhead for t's class (config WARHEAD_VS; integer percent). */
   private warheadDamage(dmg: number, w: NonNullable<ResolvedUnit['weapon']>, t: Entity): number {
-    const cls: DamageClass = t.kind === 'structure' ? 'structure' : (this.getUnitDef(t)?.armorClass ?? 'none');
+    const cls: DamageClass = t.kind === 'structure' ? (this.getStructureDef(t)?.armorClass ?? 'structure') : (this.getUnitDef(t)?.armorClass ?? 'none');
     const table = hasOwn(WARHEAD_VS, w.warhead) ? WARHEAD_VS[w.warhead] : null;
     return table ? applyPct(dmg, table[cls]) : dmg;
   }
@@ -3087,7 +3167,20 @@ export class Simulation {
     if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return;
     const wasAlive = t.hp > 0;
     t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
-    if (!wasAlive || t.hp > 0) return;
+    if (wasAlive && t.hp > 0) {
+      // Still standing: an idle unit (and its idle neighbours) answers a hostile unit's fire.
+      if (source && t.kind === 'unit' && this.retaliate(t, source)) {
+        const rr = RETALIATE_GROUP_TILES * S;
+        for (const o of this.st.entities) {
+          if (o === t || o.kind !== 'unit' || o.ownerId !== t.ownerId || o.hp <= 0) continue;
+          const dx = o.x - t.x;
+          const dy = o.y - t.y;
+          if (dx * dx + dy * dy <= rr * rr) this.retaliate(o, source);
+        }
+      }
+      return;
+    }
+    if (!wasAlive) return;
     // Destroyed this hit: match stats for both sides, veterancy for the firing unit.
     const owner = this.playersById.get(t.ownerId);
     if (owner) {
@@ -3100,6 +3193,37 @@ export class Simulation {
       else killer.structuresKilled++;
     }
     if (source && source.kind === 'unit' && source.hp > 0 && source.ownerId !== t.ownerId) this.creditKill(source);
+  }
+
+  /**
+   * Point unit u at the hostile unit `src` that shot it (or a neighbour), when u is idle or on an
+   * auto-acquired target it cannot currently hit, and its weapon can engage src. Returns true when
+   * u was given the retaliation order.
+   */
+  private retaliate(u: Entity, src: Entity): boolean {
+    // Sources: hostile units, and armed defences (backlog F1; structures never fired before F1).
+    if (u.hp <= 0 || u.transportId !== null || src.hp <= 0 || src.transportId !== null) return false;
+    if (src.kind !== 'unit' && !this.getStructureDef(src)?.weapon) return false;
+    if (!this.isHostile(u.ownerId, src.ownerId)) return false;
+    const def = this.getUnitDef(u);
+    const w = def?.weapon;
+    if (!def || !w) return false;
+    if (u.order === 'attack') {
+      if (!u.autoTarget || u.targetId === src.id) return false;
+      const cur = u.targetId !== null ? this.byId.get(u.targetId) : undefined;
+      if (cur && cur.hp > 0) {
+        const r = w.rangeTiles * S + HALF;
+        if (this.distSq(u, cur) <= r * r) return false; // busy shooting something it can hit
+      }
+    } else if (u.order !== 'idle') {
+      return false;
+    }
+    if (!this.canEngage(u, src)) return false;
+    u.order = 'attack';
+    u.targetId = src.id;
+    u.autoTarget = true;
+    u.retaliateUntil = this.st.tick + RETALIATE_TICKS;
+    return true;
   }
 
   /** Count a kill and promote: max hp (and current hp by the same amount) follow the new rank. */

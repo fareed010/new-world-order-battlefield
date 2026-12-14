@@ -4,10 +4,10 @@
  */
 
 import type { StructureTypeId, UnitTypeId } from '@/shared/types';
-import type { ProductionStructureId } from './units';
+import type { DamageClass, ProductionStructureId, WeaponDefinition } from './units';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 
-export type StructureRole = 'construction' | 'power' | 'production' | 'refinery' | 'support' | 'superweapon' | 'tech';
+export type StructureRole = 'construction' | 'power' | 'production' | 'refinery' | 'support' | 'superweapon' | 'tech' | 'defense';
 
 /**
  * Neutral tech building effects, applied while a player owns the building (captured by an engineer).
@@ -59,6 +59,17 @@ export interface StructureDefinition {
    * Absent = Premier only. Read through structureDuty() in src/config/roles.ts.
    */
   duty?: RoleMask;
+  /**
+   * Base defences (role 'defense', backlog F1): a fixed weapon that auto-targets hostile units in
+   * range (Simulation.updateDefences). Same integer stats as a unit weapon; range is measured from
+   * the footprint centre. Defences fire at half rate on low power and are not build-zone anchors.
+   */
+  weapon?: WeaponDefinition;
+  /**
+   * Class incoming warheads are scaled against (config WARHEAD_VS). Absent = 'structure'.
+   * Hardened defences use 'heavy' (shrugs off rifles and shells, weak to anti-tank rockets).
+   */
+  armorClass?: DamageClass;
 }
 
 const def = (s: StructureDefinition): StructureDefinition => s;
@@ -238,6 +249,49 @@ export const BASE_STRUCTURES = {
     productionQueue: null,
     freeUnit: null,
     duty: ROLE_PRESIDENT | ROLE_PREMIER,
+  }),
+  // -------------------------------------------------------------------------
+  // Base defences (backlog F1): fixed weapons that guard the base on their own.
+  // -------------------------------------------------------------------------
+  gun_turret: def({
+    id: 'gun_turret',
+    name: 'Gun Turret',
+    description:
+      'Sandbagged heavy machine-gun post. Fires on its own at enemy infantry and light vehicles within 6 tiles. Weak against tanks and artillery.',
+    role: 'defense',
+    buildable: true,
+    prerequisites: ['barracks'],
+    cost: 600,
+    buildTimeTicks: 240,
+    hp: 800,
+    armor: 30,
+    armorClass: 'structure',
+    footprint: { w: 1, h: 1 },
+    power: -15,
+    sightTiles: 7,
+    productionQueue: null,
+    freeUnit: null,
+    weapon: { warhead: 'small_arms', damage: 20, rangeTiles: 6, cooldownTicks: 10, targets: ['ground'], splashTiles: 0 },
+  }),
+  missile_emplacement: def({
+    id: 'missile_emplacement',
+    name: 'Missile Emplacement',
+    description:
+      'Hardened concrete launcher. Fires guided missiles on its own at enemy armour and aircraft within 8 tiles. Weak against infantry.',
+    role: 'defense',
+    buildable: true,
+    prerequisites: ['radar'],
+    cost: 1200,
+    buildTimeTicks: 360,
+    hp: 1100,
+    armor: 35,
+    armorClass: 'heavy',
+    footprint: { w: 2, h: 2 },
+    power: -40,
+    sightTiles: 9,
+    productionQueue: null,
+    freeUnit: null,
+    weapon: { warhead: 'ap_rocket', damage: 50, rangeTiles: 8, cooldownTicks: 36, targets: ['ground', 'air'], splashTiles: 0 },
   }),
   // -------------------------------------------------------------------------
   // Neutral tech buildings: placed by the map, never built. Captured by engineers.

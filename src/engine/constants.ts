@@ -39,6 +39,9 @@ export const MCV_UNIT_ID = 'mcv';
 
 export const FOG_UPDATE_INTERVAL_TICKS = 4;
 export const AUTO_ACQUIRE_INTERVAL_TICKS = 4;
+/** Retaliation (SIM_VERSION 19): leash-free window after being hit, and the radius of the idle group that answers. */
+export const RETALIATE_TICKS = 100;
+export const RETALIATE_GROUP_TILES = 3;
 export const CHASE_REPATH_TICKS = 10;
 
 export const PATH_MAX_EXPANSIONS = 4000;

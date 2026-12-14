@@ -6,6 +6,9 @@
  *   factory selected is an order, not a deselect);
  * - a second finger or a touchcancel clears a touch box-select rectangle;
  * - F on an MCV with no room to deploy says so.
+ * Polish loop 16:
+ * - in a paused skirmish, a power click keeps the aim and a placement click keeps the placement;
+ * - Q, G, F, U and an empty control group say what to do instead of doing nothing.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -35,6 +38,10 @@ type Priv = {
   pinch: unknown;
   markers: unknown[];
   hint: { text: string } | null;
+  mouse: { x: number; y: number; inside: boolean };
+  firePowerAt(sx: number, sy: number): void;
+  tryPlace(keepPlacing: boolean): void;
+  currentGhost(): { ok: boolean } | null;
   simpleClickOrders(sx: number, sy: number): boolean;
   onMouseDown(ev: unknown): void;
   onKeyDown(ev: unknown): void;
@@ -153,6 +160,56 @@ async function main() {
   (sim as unknown as { canPlaceStructure: typeof realCanPlace }).canPlaceStructure = realCanPlace;
   const hintText = (): string => p.hint?.text ?? 'none';
   check(hintText().startsWith('No room to deploy here'), `F with no room says so (hint: ${hintText()})`);
+
+  // --- Paused skirmish: clicks keep the armed power / placement ---
+  const key = (k: string, code = `Key${k.toUpperCase()}`) =>
+    p.onKeyDown({ key: k, code, target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+  c.selection.clear();
+  c.togglePause(true);
+  const sw = me.techTree.superweapon.id;
+  p.powerTarget = sw;
+  p.hint = null;
+  const spot = groundNear(Math.floor(yard.x / S) + 8, Math.floor(yard.y / S) + 8);
+  p.firePowerAt(spot.x, spot.y);
+  check(p.powerTarget === sw, 'paused: a power click keeps the aim');
+  check(hintText().startsWith('Paused'), `paused: the power click says why (hint: ${hintText()})`);
+  c.togglePause(false);
+  c.startPlacement('power_plant');
+  let placed = false;
+  for (let dy = -10; dy <= 10 && !placed; dy++)
+    for (let dx = -10; dx <= 10 && !placed; dx++) {
+      const s2 = gridToScreen(c.cam, Math.floor(yard.x / S) + dx + 0.5, Math.floor(yard.y / S) + dy + 0.5);
+      p.mouse = { x: s2.x, y: s2.y, inside: true };
+      if (p.currentGhost()?.ok) placed = true;
+    }
+  check(placed, 'setup: a valid power plant spot');
+  c.togglePause(true);
+  p.hint = null;
+  p.tryPlace(false);
+  check(c.placingType === 'power_plant', 'paused: a placement click keeps the placement');
+  check(hintText().startsWith('Paused'), `paused: the placement click says why (hint: ${hintText()})`);
+  c.togglePause(false);
+  c.cancelPlacement();
+  p.powerTarget = null;
+
+  // --- Hotkeys with nothing to act on say so ---
+  c.selection.clear();
+  p.hint = null;
+  key('g');
+  check(/^Select combat units first/.test(hintText()), `G with nothing selected explains (hint: ${hintText()})`);
+  p.hint = null;
+  key('f');
+  check(/^Select your MCV/.test(hintText()), `F with no MCV selected explains (hint: ${hintText()})`);
+  p.hint = null;
+  key('u');
+  check(/^Select a loaded transport/.test(hintText()), `U with no transport explains (hint: ${hintText()})`);
+  p.hint = null;
+  key('7', 'Digit7');
+  check(hintText() === 'Group 7 is empty: Ctrl+7 assigns the selection', `an empty group explains (hint: ${hintText()})`);
+  for (const e of sim.state.entities) if (e.ownerId === 'me' && e.kind === 'unit' && sim.getUnitDef(e)?.weapon) e.hp = 0;
+  p.hint = null;
+  key('q');
+  check(/^No combat units yet: build some at your \S/.test(hintText()), `Q with no army names the producers (hint: ${hintText()})`);
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);

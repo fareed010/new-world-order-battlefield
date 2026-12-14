@@ -471,6 +471,13 @@ Every step:
 
 Vercel deploys need the user's confirmation.
 
+## (k2) Base defences (backlog F1)
+
+- Data only in src/config/structures.ts: a structure with role `'defense'` carries a unit-style `weapon` (integer damage, warhead, range in tiles, cooldown in ticks, target layers) and an optional `armorClass` for incoming warheads (absent = `'structure'`).
+- Engine (`Simulation.updateDefences`, after `updateUnits`): every complete, live defence of an undefeated nation keeps its target while it stays a hostile (`isHostile`), hittable, live unit in range (squared integer distance from the footprint centre); otherwise it picks the nearest such unit (id order breaks ties) at once after losing a target, else on its AUTO_ACQUIRE slot. Units only, never structures; allies and own units are never targeted, and `damage()` still refuses non-hostile damage. Low power halves the fire rate (`canProgress`).
+- Defences are not build-zone anchors and claim no territory, so a turret line cannot creep a base forward. Idle units retaliate against a defence that hits them.
+- AI: Easy builds one Gun Turret last; Normal and Hard build a Gun Turret after the War Factory and a Missile Emplacement later, `AI_DEFENCE_OFFSET_TILES` from the yard toward the nearest hostile spawn.
+
 ## (l) Risks and open questions
 
 - **Balance, to playtest:**

@@ -18,6 +18,13 @@ const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: O
   { key: 'power_plant', structure: 'power_plant', text: 'Build a Power Plant', why: 'Everything else needs power.', done: (s) => s.owned('power_plant') > 0 },
   { key: 'refinery', structure: 'refinery', text: 'Build an Ore Refinery', why: 'Its harvester brings in funds.', done: (s) => s.owned('refinery') > 0 },
   { key: 'barracks', structure: 'barracks', text: 'Build a Barracks', why: 'Train infantry to hold ground.', done: (s) => s.owned('barracks') > 0 },
+  {
+    key: 'gun_turret',
+    structure: 'gun_turret',
+    text: 'Build a Gun Turret at your base edge',
+    why: 'It guards the base on its own: it fires at enemy infantry and light vehicles that come close.',
+    done: (s) => s.owned('gun_turret') > 0,
+  },
   { key: 'war_factory', structure: 'war_factory', text: 'Build a War Factory', why: 'Tanks win battles.', done: (s) => s.owned('war_factory') > 0 },
   {
     key: 'army',
@@ -80,6 +87,7 @@ export default function FieldOrders({
     // Shared nation: another seat holds the building role, so this seat cannot pick it.
     const btn = s.structure ? structures.find((x) => x.id === s.structure) : undefined;
     if (btn && !btn.permitted) return `${btn.heldBy ?? 'Another seat builds this'}: it ticks off when they build it.`;
+    if (s.structure === 'gun_turret') return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} on the side facing the enemy.`;
     if (s.structure) return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} near your base.`;
     if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
     return s.why;

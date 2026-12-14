@@ -19,8 +19,12 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { DOMESTIC_GRANT } from '@/config/blocs';
 import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
 
-/** Fingerprint of the numeric/structural country content, recorded before M4.3. */
-const STATS_FINGERPRINT = '9b2c7144';
+/**
+ * Fingerprint of the numeric/structural country content, recorded before M4.3. Re-recorded in
+ * backlog F1 (SIM_VERSION 20): every tree gained the two base defences; no existing stat moved
+ * (partners.ts pins the trees the same way).
+ */
+const STATS_FINGERPRINT = '5af0a803';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 

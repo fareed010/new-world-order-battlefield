@@ -8,6 +8,8 @@
  *   results' seat id, and regroup() settles (rejects on WRONG_PHASE, never hangs; after a post-finish
  *   drop it proves the old seat with its token and regroups, polish 13);
  * - regroup() resolves with the squadmate's offer instead of raising a regroup toast.
+ * - lockstep traffic sent while a room move is in flight is held, and sent in order when the move is
+ *   refused (polish 16: dropping it froze the old match's lockstep for every seat).
  * - a page reload (a brand-new RelayClient in the same tab) reclaims the stored seat with restoreSeat():
  *   the whole tick history comes back, held submissions / old acks are not resent, lockstep resumes;
  *   a refused or expired restore falls back cleanly; a deliberate leave / the finish forget the seat.
@@ -330,6 +332,26 @@ async function main() {
     const before = sock.sent.length;
     a.send({ type: 'SUBMIT_COMMANDS', tick: 3, commands: [] });
     assert(sock.sent.length === before + 1 && sock.sent.at(-1)?.type === 'SUBMIT_COMMANDS', 'submission sent after the refusal');
+  });
+
+  await test('lockstep traffic sent while a refused regroup is in flight still reaches the relay (polish 16)', async () => {
+    const { a } = await startMatch();
+    const refused = a.regroup(500).catch((f: RegroupFailure) => f);
+    for (let i = 0; i < 10 && !socketOf(a).sent.some((m) => m.type === 'REGROUP'); i++) await Promise.resolve();
+    const sock = socketOf(a);
+    assert(sock.sent.some((m) => m.type === 'REGROUP'), 'REGROUP sent');
+    // The LockstepLoop keeps stepping during the round trip: these must not be lost.
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 4, commands: [] });
+    a.send({ type: 'TICK_ACK', tick: 1, checksum: 0, parts: [] } as unknown as ClientMessage);
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 5, commands: [] });
+    const result = await refused;
+    assert('code' in result && result.code === 'WRONG_PHASE', `regroup refused with WRONG_PHASE (got ${JSON.stringify(result)})`);
+    const after = sock.sent.slice(sock.sent.findIndex((m) => m.type === 'REGROUP') + 1);
+    const lockstep = after.filter((m) => m.type === 'SUBMIT_COMMANDS' || m.type === 'TICK_ACK').map((m) => `${m.type}:${(m as { tick: number }).tick}`);
+    assert(
+      lockstep.join(',') === 'SUBMIT_COMMANDS:4,TICK_ACK:1,SUBMIT_COMMANDS:5',
+      `the held submissions went out in order after the refusal (got ${lockstep.join(',')})`,
+    );
   });
 
   await test('in-game map pings reach the snapshot (pings + a system chat line), capped and fading', async () => {

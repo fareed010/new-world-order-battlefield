@@ -171,6 +171,12 @@ export interface Entity {
   attackMove: boolean;
   /** Leg goal to resume after an attack-move engagement (null = none). */
   attackMoveGoal: TilePos | null;
+  /**
+   * Retaliation window (SIM_VERSION 19): an idle unit hit by a hostile unit attacks it back, and the
+   * auto-target leash is lifted until this tick, so it can close on an attacker beyond its sight
+   * (artillery). -1 = never retaliated.
+   */
+  retaliateUntil: number;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */

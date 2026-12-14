@@ -26,7 +26,7 @@ import { DUTY_TABLES } from '@/config/roles';
 import { BLOCS, DOMESTIC_GRANT, NONALIGNED_PARTNERS } from '@/config/blocs';
 import { MAP_CONTENT_DIGESTS } from '@/config/maps/catalog';
 import * as ENGINE_CONSTANTS from '@/engine/constants';
-import { AI_BASE_RADIUS_TILES, AI_DIFFICULTIES, AI_PLACEMENT_RADIUS_TILES, AI_RETARGET_INTERVAL_THINKS } from '@/config/ai';
+import { AI_BASE_RADIUS_TILES, AI_DEFENCE_OFFSET_TILES, AI_DIFFICULTIES, AI_PLACEMENT_RADIUS_TILES, AI_RETARGET_INTERVAL_THINKS } from '@/config/ai';
 
 /** Inputs of the content hash, by name (the names are part of the hashed text). */
 export interface ContentTables {
@@ -82,6 +82,7 @@ export function currentContentTables(): ContentTables {
       baseRadiusTiles: AI_BASE_RADIUS_TILES,
       placementRadiusTiles: AI_PLACEMENT_RADIUS_TILES,
       retargetIntervalThinks: AI_RETARGET_INTERVAL_THINKS,
+      defenceOffsetTiles: AI_DEFENCE_OFFSET_TILES,
     },
   };
 }

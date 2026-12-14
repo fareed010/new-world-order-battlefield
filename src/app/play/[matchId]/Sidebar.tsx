@@ -672,6 +672,7 @@ function StructureButton({
   const title = [
     `${s.name} — $${s.cost}`,
     s.description,
+    ...(s.defence ? [s.defence] : []),
     `Footprint ${s.footprint}, power ${s.power > 0 ? '+' : ''}${s.power}`,
     ...(tipsLow ? ['Warning: building this causes LOW POWER (radar offline, everything at half speed). Build a Power Plant first.'] : []),
     s.heldBy ?? (s.reason ? `Unavailable: ${s.reason}` : active ? 'Click again to cancel placement' : 'Click, then place on the map'),
@@ -698,6 +699,12 @@ function StructureButton({
       <SpriteImg keys={`structures/${s.id}`} color={color} className={THUMB_CLASS} />
       <div className="relative flex items-start justify-between gap-1">
         <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(s.name)}</span>
+        {s.defence && s.constructingCount === 0 && (
+          // Base defence: fires on its own (the range is in the tooltip).
+          <span className="rounded-sm border border-amber-300/40 bg-black/50 px-1 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-amber-200/90">
+            Def
+          </span>
+        )}
         {s.constructingCount > 0 && (
           <span className="rounded bg-amber-500/80 px-1 font-mono text-[9px] font-bold text-black">
             {Math.floor((s.constructing ?? 0) * 100)}%

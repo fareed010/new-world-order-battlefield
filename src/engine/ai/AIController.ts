@@ -16,6 +16,7 @@
 import type { TilePos } from '@/shared/types';
 import {
   AI_BASE_RADIUS_TILES,
+  AI_DEFENCE_OFFSET_TILES,
   AI_DIFFICULTIES,
   AI_PLACEMENT_RADIUS_TILES,
   AI_RETARGET_INTERVAL_THINKS,
@@ -24,7 +25,7 @@ import {
 } from '@/config/ai';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
-import { HASH_SEED, finalizeHash, hashInt } from '../math';
+import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
 import type { Simulation } from '../Simulation';
 import { SUBTILES_PER_TILE as S, isTerrainPassable, type Entity, type PlayerState } from '../types';
@@ -210,6 +211,16 @@ export class AIController {
         ax = Math.floor((yx + ore.x) / 2);
         ay = Math.floor((yy + ore.y) / 2);
       }
+    } else if (def.role === 'defense') {
+      // Defences cover the approach: offset from the yard toward the nearest hostile spawn.
+      const foe = this.nearestHostileSpawn(me, yx, yy);
+      if (foe) {
+        const dx = foe.x - yx;
+        const dy = foe.y - yy;
+        const len = Math.max(1, isqrt(dx * dx + dy * dy));
+        ax = yx + Math.trunc((dx * AI_DEFENCE_OFFSET_TILES) / len);
+        ay = yy + Math.trunc((dy * AI_DEFENCE_OFFSET_TILES) / len);
+      }
     }
     const candidates: { x: number; y: number; d: number }[] = [];
     for (let dy = -PLACEMENT_RADIUS_TILES; dy <= PLACEMENT_RADIUS_TILES; dy++) {
@@ -241,6 +252,23 @@ export class AIController {
       fallback ??= { x: c.x, y: c.y };
     }
     return fallback;
+  }
+
+  /** Spawn of the nearest hostile, undefeated nation (ties: lowest slot order), or null. */
+  private nearestHostileSpawn(me: PlayerState, x: number, y: number): TilePos | null {
+    let best: TilePos | null = null;
+    let bestD = 0;
+    for (const p of this.sim.state.players) {
+      if (p.id === me.id || p.defeated || !this.sim.isHostile(me.id, p.id)) continue;
+      const dx = p.spawn.x - x;
+      const dy = p.spawn.y - y;
+      const d = dx * dx + dy * dy;
+      if (!best || d < bestD) {
+        best = p.spawn;
+        bestD = d;
+      }
+    }
+    return best;
   }
 
   private laneClear(x: number, y: number, w: number, h: number): boolean {
@@ -387,8 +415,19 @@ export class AIController {
   // Army
   // -------------------------------------------------------------------------
 
+  /**
+   * A live target of a nation still in the match. A defeated (surrendered / abandoned) nation's inert
+   * structures are left on the map but are not worth a wave (SIM_VERSION 19).
+   */
   private isEnemy(me: PlayerState, e: Entity): boolean {
-    return this.sim.isHostile(me.id, e.ownerId) && e.ownerId !== '' && e.hp > 0 && e.transportId === null && !this.sim.isTechStructure(e);
+    return (
+      this.sim.isHostile(me.id, e.ownerId) &&
+      e.ownerId !== '' &&
+      e.hp > 0 &&
+      e.transportId === null &&
+      !this.sim.isTechStructure(e) &&
+      !this.sim.findPlayer(e.ownerId)?.defeated
+    );
   }
 
   /** Combat ground units the AI commands (no MCV, naval or transports). */
