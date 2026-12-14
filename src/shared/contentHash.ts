@@ -6,7 +6,8 @@
  * Pure TS, no Node/DOM APIs. The JSON is canonical (object keys sorted), so the hash only
  * depends on the data, never on property insertion order.
  *
- * Tables still to be added by later backlog steps when they exist: BLOCS and the partner grants.
+ * Tables still to be added by later backlog steps when they exist: the partner grants.
+ * BLOCS (M2.4) is hashed because the relay derives starting groups (MatchConfig blocIds) from it.
  * The per-blueprint duties (M1.8) are hashed with BASE_UNITS / BASE_STRUCTURES.
  */
 
@@ -18,6 +19,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { ALL_ROLES, COMMAND_ROLE_MASK, DEFAULT_ROLE_SPLITS, MAX_SEATS_PER_NATION, ROLE_ORDER, VACANT_ROLE_IDLE } from './roles';
 import { DUTY_TABLES } from '@/config/roles';
+import { BLOCS, NONALIGNED_PARTNERS } from '@/config/blocs';
 
 /** Inputs of the content hash, by name (the names are part of the hashed text). */
 export interface ContentTables {
@@ -32,6 +34,8 @@ export interface ContentTables {
   mapTechBuildings: unknown;
   /** Role tables the sim reads (src/shared/roles.ts, src/config/roles.ts): seats, command masks, duties. */
   roleTables: unknown;
+  /** Starting blocs (src/config/blocs.ts): which nations start grouped in 'blocs' / 'locked' play. */
+  blocs: unknown;
 }
 
 /** The live tables the current build simulates with. */
@@ -54,6 +58,7 @@ export function currentContentTables(): ContentTables {
       vacantRoleIdle: VACANT_ROLE_IDLE,
       duties: DUTY_TABLES,
     },
+    blocs: { blocs: BLOCS, nonalignedPartners: NONALIGNED_PARTNERS },
   };
 }
 
@@ -89,3 +94,11 @@ export function computeContentHash(tables: ContentTables): string {
 
 /** Content fingerprint of this build; computed once at module load. */
 export const SIM_CONTENT_HASH: string = computeContentHash(currentContentTables());
+
+/**
+ * Content gate (backlog M2.1): true when a peer's / match's content hash equals this build's.
+ * The relay applies it to CREATE_ROOM / JOIN_ROOM; a client applies it to START_MATCH configs.
+ */
+export function matchesContentHash(hash: unknown): boolean {
+  return hash === SIM_CONTENT_HASH;
+}

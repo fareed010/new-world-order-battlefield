@@ -16,3 +16,4 @@ export { Pathfinder } from './pathfinding';
 export { generateMap, spawnPoints, type GeneratedMap } from './map';
 export { AIController, AI_DIFFICULTIES, type AIDifficulty } from './ai/AIController';
 export { SkirmishHost, type SkirmishBot } from './SkirmishHost';
+export { LocalAIDriver, type LocalAISeat } from './ai/LocalAIDriver';

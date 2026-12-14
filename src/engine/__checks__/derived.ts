@@ -1,6 +1,6 @@
 /**
  * Backlog M1.5 acceptance checks: the 'derived' state hash part (design (j)).
- * - 'derived' is in STATE_HASH_PARTS (last), stateHashParts() and the recorded TICK_ACK hashes
+ * - 'derived' is in STATE_HASH_PARTS (last of the SIM_HASH_PART_COUNT parts; only the optional 'ai' part follows), stateHashParts() and the recorded TICK_ACK hashes
  *   carry it, and checksum() covers it;
  * - flipping ONE visibility tile (visible <-> not visible) of one nation changes 'derived' and no
  *   other part; the same flip in another nation gives a different value; restoring it restores the
@@ -11,7 +11,7 @@
  *   (re-canonicalised with compareCommands, as the relay does).
  */
 
-import { STATE_HASH_INTERVAL_TICKS, STATE_HASH_PARTS, compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
+import { SIM_HASH_PART_COUNT, STATE_HASH_INTERVAL_TICKS, STATE_HASH_PARTS, compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 
@@ -64,7 +64,7 @@ function shuffle<T>(xs: T[], next: () => number): T[] {
  */
 function runAI(cfg: MatchConfig, ticks: number, shuffleSeed: number | null): string[] {
   const sim = new Simulation(cfg);
-  const bots = [...cfg.players].sort((a, b) => a.slot - b.slot).map((p) => new AIController(sim, p.id, cfg.matchSeed, 'hard'));
+  const bots = [...cfg.players].sort((a, b) => a.slot - b.slot).map((p) => new AIController(sim, p.id, 'hard'));
   const seq = new Map<string, number>(bots.map((b) => [b.playerId, 0]));
   const next = shuffleSeed === null ? null : lcg(shuffleSeed);
   const out: string[] = [];
@@ -94,13 +94,14 @@ function runAI(cfg: MatchConfig, ticks: number, shuffleSeed: number | null): str
 
 export function checkDerived(): void {
   // Layout.
-  if (DI !== STATE_HASH_PARTS.length - 1) fail("derived: 'derived' is not the last hash part");
+  // 'derived' is the last part every match hashes; only the optional 'ai' part (M2.5) follows it.
+  if (DI !== SIM_HASH_PART_COUNT - 1) fail("derived: 'derived' is not the last sim hash part");
   const sim = new Simulation(makeConfig(31337));
   while (sim.state.tick < STATE_HASH_INTERVAL_TICKS) sim.step([]);
   const base = sim.stateHashParts();
-  if (base.length !== STATE_HASH_PARTS.length) fail('derived: stateHashParts length does not match STATE_HASH_PARTS');
+  if (base.length !== SIM_HASH_PART_COUNT) fail('derived: stateHashParts length does not match SIM_HASH_PART_COUNT');
   const rec = sim.getStateHash(sim.state.tick);
-  if (!rec || rec.parts.length !== STATE_HASH_PARTS.length || rec.parts[DI] !== base[DI]) fail('derived: the recorded hash does not carry the derived part');
+  if (!rec || rec.parts.length !== SIM_HASH_PART_COUNT || rec.parts[DI] !== base[DI]) fail('derived: the recorded hash does not carry the derived part');
   const baseSum = sim.checksum();
 
   // One visibility tile flipped.

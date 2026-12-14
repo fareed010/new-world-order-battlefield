@@ -32,7 +32,7 @@ import {
   type LockstepTransport,
 } from '@/engine';
 import { getRelay, type RelayStatus } from '@/lib/relayClient';
-import { MAX_REPORTED_EVENTS, STATE_HASH_PARTS, type DesyncMsg, type EntityId, type MatchConfig, type PlayerId, type TilePos } from '@/shared/types';
+import { MAX_REPORTED_EVENTS, STATE_HASH_PARTS, nationOfSeat, type DesyncMsg, type EntityId, type MatchConfig, type PlayerId, type TilePos } from '@/shared/types';
 import { slotColor } from './colors';
 import { FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
@@ -956,13 +956,14 @@ export class GameController {
   private logDesync(msg: DesyncMsg): void {
     const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0');
     const players = this.sim.state.players;
-    const name = (id: PlayerId) => players.find((p) => p.id === id)?.name ?? id;
+    // Checksums are keyed by seat; name each by its nation.
+    const name = (seat: PlayerId) => players.find((p) => p.id === nationOfSeat(this.config, seat))?.name ?? seat;
     const local = this.sim.getStateHash(msg.tick);
-    const parts = local ? STATE_HASH_PARTS.map((n, i) => `${n}=${hex(local.parts[i])}`).join(' ') : 'not recorded';
+    const parts = local ? local.parts.map((h, i) => `${STATE_HASH_PARTS[i] ?? i}=${hex(h)}`).join(' ') : 'not recorded';
     console.error(
       `[desync] tick ${msg.tick}: diverged=[${msg.divergedParts.join(',') || 'unknown'}] ` +
         Object.entries(msg.checksums)
-          .map(([id, h]) => `${name(id)}${id === this.localPlayerId ? ' (you)' : ''}=${hex(h)}`)
+          .map(([id, h]) => `${name(id)}${nationOfSeat(this.config, id) === this.localPlayerId ? ' (you)' : ''}=${hex(h)}`)
           .join(' ') +
         ` | local sections: ${parts}`,
     );
@@ -1421,7 +1422,11 @@ export class GameController {
       },
       stalled: this.stallVisible,
       bufferedTicks: this.loop.bufferedTicks,
-      waitingFor: (relaySnap.waiting?.waitingFor ?? []).filter((id) => id !== this.localPlayerId).map(nameOf),
+      // The relay names seats; show their nations (one seat per nation for now).
+      waitingFor: (relaySnap.waiting?.waitingFor ?? [])
+        .map((id) => nationOfSeat(this.config, id))
+        .filter((id) => id !== this.localPlayerId)
+        .map(nameOf),
       desyncTick: relaySnap.desyncTick,
       connection: relaySnap.status,
       phase: st.phase,

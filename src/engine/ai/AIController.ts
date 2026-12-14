@@ -16,6 +16,7 @@
 import type { TilePos } from '@/shared/types';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
+import { HASH_SEED, finalizeHash, hashInt } from '../math';
 import { Mulberry32 } from '../prng';
 import type { Simulation } from '../Simulation';
 import { SUBTILES_PER_TILE as S, type Entity, type PlayerState } from '../types';
@@ -98,9 +99,17 @@ const BASE_RADIUS_TILES = 16;
 const PLACEMENT_RADIUS_TILES = 18;
 /** Units already this close to their wave target re-acquire the nearest enemy instead. */
 const RETARGET_INTERVAL_THINKS = 3;
+/**
+ * Seed mixer for a seat's join order within its nation (design (g)). Order 0 mixes in 0, so a
+ * nation's single all-roles seat keeps the per-nation seed (and the golden hashes).
+ */
+const SEAT_ORDER_SEED_K2 = 0x85ebca6b;
 
 export class AIController {
+  /** The seat this controller commands as (commands carry it as playerId). */
   readonly playerId: string;
+  /** The nation that seat commands (the PlayerState the AI reads and plays for). */
+  readonly nationId: string;
   private readonly sim: Simulation;
   private readonly rng: Mulberry32;
   private readonly profile: DifficultyProfile;
@@ -111,20 +120,46 @@ export class AIController {
   private thinks = 0;
   private ralliedIds = new Set<number>();
 
-  constructor(sim: Simulation, playerId: string, seed: number, difficulty: AIDifficulty = 'normal') {
+  /**
+   * `seatId` is resolved to its nation through the sim's seats (an implicit seat's id is the nation
+   * id, as in skirmish). Seed: the match seed mixed with the nation's slot (today's per-nation seed),
+   * XOR imul(seat order, K2), so co-nation AI seats differ while a single seat keeps today's seed.
+   */
+  constructor(sim: Simulation, seatId: string, difficulty: AIDifficulty = 'normal') {
     this.sim = sim;
-    this.playerId = playerId;
-    this.profile = AI_DIFFICULTIES[difficulty] ?? AI_DIFFICULTIES.normal;
-    const slot = sim.findPlayer(playerId)?.slot ?? 0;
-    this.rng = new Mulberry32((seed ^ Math.imul(slot + 1, 0x9e3779b1)) >>> 0);
+    this.playerId = seatId;
+    const nation = sim.nationOfSeat(seatId) ?? sim.findPlayer(seatId);
+    this.nationId = nation?.id ?? seatId;
+    this.profile = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? AI_DIFFICULTIES[difficulty] : AI_DIFFICULTIES.normal;
+    const slot = nation?.slot ?? 0;
+    const order = sim.findSeat(seatId)?.order ?? 0;
+    const seed = sim.config.matchSeed;
+    this.rng = new Mulberry32((seed ^ Math.imul(slot + 1, 0x9e3779b1) ^ Math.imul(order, SEAT_ORDER_SEED_K2)) >>> 0);
     this.offset = (slot * 7) % this.profile.thinkIntervalTicks;
     this.waveSize = this.profile.firstWave;
+  }
+
+  /**
+   * Digest of the controller's private state for the 'ai' hash part (design (j)): rng state,
+   * waveSize, thinks and the sorted attacker ids, plus the sorted rallied producer ids (they decide
+   * which SET_RALLY orders are issued). Integer-only, independent of Set insertion order.
+   */
+  stateDigest(): number {
+    let h = HASH_SEED;
+    h = hashInt(hashInt(hashInt(h, this.rng.state), this.waveSize), this.thinks);
+    const attackers = [...this.attackers].sort((a, b) => a - b);
+    h = hashInt(h, attackers.length);
+    for (const id of attackers) h = hashInt(h, id);
+    const rallied = [...this.ralliedIds].sort((a, b) => a - b);
+    h = hashInt(h, rallied.length);
+    for (const id of rallied) h = hashInt(h, id);
+    return finalizeHash(h);
   }
 
   /** Call once after every simulated tick; returns the commands to submit for this player. */
   update(): LocalCommand[] {
     const sim = this.sim;
-    const me = sim.findPlayer(this.playerId);
+    const me = sim.findPlayer(this.nationId);
     if (!me || me.defeated || sim.state.phase !== 'running') return [];
     if ((sim.tick + this.offset) % this.profile.thinkIntervalTicks !== 0) return [];
     this.thinks++;

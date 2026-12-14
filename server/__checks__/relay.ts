@@ -1,0 +1,1820 @@
+/**
+ * Relay checks: `npm run test:relay` (backlog M2.2).
+ *
+ * Drives the transport-independent relay (server/relay.ts) in-process with fake sockets: no
+ * port is opened and no process is spawned. Every case gets a fresh relay and disposes it, so
+ * no timer outlives the run.
+ *
+ * Cases cover today's flows: connect/WELCOME, protocol gate, content gate (M2.1), create, join, lobby rules
+ * (nation join, ready, host transfer), start (START_MATCH + pre-filled input
+ * delay ticks), lockstep tick flush (ordering, stamping, rejects), disconnect mid-match,
+ * desync detection, chat, heartbeat, and solo start with minPlayers=1; plus nations as join targets
+ * (M2.3: join/switch/leave slots, NATION_FULL, NO_SPAWN, NOT_PLAYABLE, MAP_TOO_SMALL, the start config);
+ * plus blocs at start (M2.4: the diplomacy setting, blocIds in the start config checked against the
+ * sim's starting alliances, the cap preview, host REORDER_SLOTS, diplomacy commands dropped when 'off');
+ * plus online AI nations (M2.5: the aiNations setting, NATION_FULL / NO_SPAWN / MAP_TOO_SMALL counting
+ * AI nations, one human plus AI nations starting a match, and an end-to-end run of two clients'
+ * LockstepLoops with LocalAIDriver over the relay whose acks carry and agree on the 'ai' part);
+ * plus multi-seat nations (M2.6: maxSeatsPerNation, shared slots and join order, effective roles in
+ * the lobby, CLAIM_ROLES conflicts (ROLE_TAKEN / ROLE_LIMIT), hoarding prevented, only seats whose
+ * roles changed unreadied, LOCK_NATION, KICK, and the start config's per-nation role partition
+ * accepted as is by the sim); plus the flush-time role mirror (M2.7: role-forbidden commands dropped
+ * with a rate-limited FORBIDDEN_ROLE, payload shape checks, client SEAT_LEFT rejected, the `#relay`
+ * SEAT_LEFT injected for a leaver and its heir's commands passing, the defeated flag from agreed
+ * reports, and the mirror equal to the seats of a sim run on the forwarded stream).
+ */
+import { Simulation } from '../../src/engine/Simulation';
+import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
+import { LocalAIDriver } from '../../src/engine/ai/LocalAIDriver';
+import { COUNTRY_IDS, isPlayableCountryId } from '../../src/config/countries';
+import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '../../src/config/blocs';
+import {
+  ALL_ROLES,
+  ROLE_MILITARY,
+  ROLE_MINING,
+  ROLE_PREMIER,
+  ROLE_PRESIDENT,
+  isRolePartition,
+} from '../../src/shared/roles';
+import {
+  DEFAULT_INPUT_DELAY_TICKS,
+  MAX_COMMANDS_PER_TICK,
+  PROTOCOL_VERSION,
+  STATE_HASH_INTERVAL_TICKS,
+  STATE_HASH_PARTS,
+  SIM_HASH_PART_COUNT,
+  RELAY_SEAT_ID,
+  compareCommands,
+  hashPartCount,
+  type ErrorCode,
+  type GameCommand,
+  type LobbyState,
+  type MatchConfig,
+  type ServerMessage,
+  type TickMsg,
+} from '../../src/shared/types';
+import { SIM_CONTENT_HASH, computeContentHash, currentContentTables, matchesContentHash } from '../../src/shared/contentHash';
+import { createRelay, type Relay, type RelayConnection, type RelayOptions } from '../relay';
+import { SOCKET_OPEN, type RelaySocket } from '../socket';
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+const SOCKET_CLOSED = 3;
+
+class FakeSocket implements RelaySocket {
+  readyState = SOCKET_OPEN;
+  readonly inbox: ServerMessage[] = [];
+  pings = 0;
+  conn!: RelayConnection;
+
+  send(data: string): void {
+    this.inbox.push(JSON.parse(data) as ServerMessage);
+  }
+  ping(): void {
+    this.pings++;
+  }
+  /** Like ws: terminate() closes the socket and fires 'close'. */
+  terminate(): void {
+    if (this.readyState === SOCKET_CLOSED) return;
+    this.readyState = SOCKET_CLOSED;
+    this.conn.close();
+  }
+}
+
+class TestClient {
+  readonly ws = new FakeSocket();
+  readonly conn: RelayConnection;
+  constructor(relay: Relay) {
+    this.conn = relay.connect(this.ws);
+    this.ws.conn = this.conn;
+  }
+  get id(): string {
+    return this.conn.playerId;
+  }
+  /** Untyped on purpose: cases also send malformed messages. */
+  send(msg: object): void {
+    this.conn.message(JSON.stringify(msg));
+  }
+  raw(data: string): void {
+    this.conn.message(data);
+  }
+  close(): void {
+    this.ws.terminate();
+  }
+  /** Messages received so far, then forget them. */
+  drain(): ServerMessage[] {
+    return this.ws.inbox.splice(0);
+  }
+  ofType<T extends ServerMessage['type']>(type: T): Extract<ServerMessage, { type: T }>[] {
+    return this.ws.inbox.filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
+  }
+  lastLobby(): LobbyState {
+    const all = this.ofType('LOBBY_STATE');
+    assert(all.length > 0, 'expected a LOBBY_STATE');
+    return all[all.length - 1].lobby;
+  }
+  errors(): ErrorCode[] {
+    return this.ofType('ERROR').map((e) => e.code);
+  }
+  ticks(): TickMsg[] {
+    return this.ofType('TICK');
+  }
+}
+
+let failures = 0;
+let passed = 0;
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+function eq<T>(actual: T, expected: T, msg: string): void {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) throw new Error(`${msg}: expected ${e}, got ${a}`);
+}
+
+function test(name: string, minPlayers: number, body: (relay: Relay) => void, opts: Partial<RelayOptions> = {}): void {
+  const relay = createRelay({ minPlayers, ...opts });
+  try {
+    body(relay);
+    passed++;
+    console.log(`  ok   ${name}`);
+  } catch (err) {
+    failures++;
+    console.error(`  FAIL ${name}\n       ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    relay.dispose();
+  }
+}
+
+const create = (c: TestClient, name = 'Host', settings?: Record<string, unknown>) =>
+  c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name, ...(settings ? { settings } : {}) });
+const join = (c: TestClient, matchId: string, name = 'Guest') =>
+  c.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId, name });
+
+/** Host creates, guest joins; returns the room code. */
+function lobbyOfTwo(relay: Relay): { host: TestClient; guest: TestClient; code: string } {
+  const host = new TestClient(relay);
+  const guest = new TestClient(relay);
+  create(host);
+  const code = host.lastLobby().matchId;
+  join(guest, code);
+  return { host, guest, code };
+}
+
+/** Both pick distinct countries and ready up; returns the START_MATCH config. */
+function startTwo(relay: Relay): { host: TestClient; guest: TestClient; config: MatchConfig } {
+  const { host, guest } = lobbyOfTwo(relay);
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  host.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SET_READY', ready: true });
+  const starts = host.ofType('START_MATCH');
+  assert(starts.length === 1, 'host got one START_MATCH');
+  host.drain();
+  guest.drain();
+  return { host, guest, config: starts[0].config };
+}
+
+const move = (seq: number, extra: Record<string, unknown> = {}) => ({
+  type: 'MOVE',
+  seq,
+  unitIds: [1],
+  target: { x: 4, y: 5 },
+  ...extra,
+});
+
+// ---------------------------------------------------------------------------
+// Cases
+// ---------------------------------------------------------------------------
+
+console.log('relay checks');
+
+test('connect sends WELCOME with the player id', 2, (relay) => {
+  const c = new TestClient(relay);
+  const w = c.ofType('WELCOME');
+  eq(w.length, 1, 'one WELCOME');
+  eq(w[0].playerId, c.id, 'WELCOME carries the connection id');
+});
+
+test('malformed frames and room-less messages are rejected', 2, (relay) => {
+  const c = new TestClient(relay);
+  c.drain();
+  c.raw('not json');
+  c.send({ nope: 1 });
+  c.send({ type: 'SET_READY', ready: true });
+  eq(c.errors(), ['BAD_MESSAGE', 'BAD_MESSAGE', 'NOT_IN_ROOM'], 'error codes');
+});
+
+test('CREATE/JOIN with the wrong protocol version get PROTOCOL_MISMATCH', 2, (relay) => {
+  const c = new TestClient(relay);
+  c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION - 1, name: 'Old' });
+  c.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION + 1, matchId: 'ABCDE', name: 'New' });
+  eq(c.errors(), ['PROTOCOL_MISMATCH', 'PROTOCOL_MISMATCH'], 'error codes');
+  eq(relay.roomCount, 0, 'no room created');
+});
+
+// --- M2.1 content and version gate ---
+
+/** A content hash from a build whose data differs (one unit's cost changed). */
+function otherBuildHash(): string {
+  const tables = currentContentTables();
+  const units = JSON.parse(JSON.stringify(tables.baseUnits)) as Record<string, { cost: number }>;
+  const first = Object.keys(units).sort()[0];
+  units[first].cost += 1;
+  return computeContentHash({ ...tables, baseUnits: units });
+}
+
+test('M2.1: CREATE_ROOM with a mismatched content hash gets VERSION_MISMATCH', 2, (relay) => {
+  const stale = otherBuildHash();
+  assert(stale !== SIM_CONTENT_HASH, 'mutated tables give another hash');
+  const c = new TestClient(relay);
+  c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: stale, name: 'Stale' });
+  c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, name: 'NoHash' });
+  c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: 123, name: 'BadType' });
+  eq(c.errors(), ['VERSION_MISMATCH', 'VERSION_MISMATCH', 'VERSION_MISMATCH'], 'error codes');
+  eq(c.ofType('LOBBY_STATE').length, 0, 'no lobby sent');
+  eq(relay.roomCount, 0, 'no room created');
+  // The protocol gate runs first: an old protocol is reported as such even with a bad hash.
+  c.drain();
+  c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION - 1, contentHash: stale, name: 'Old' });
+  eq(c.errors(), ['PROTOCOL_MISMATCH'], 'protocol checked before content');
+});
+
+test('M2.1: JOIN_ROOM with a mismatched content hash gets VERSION_MISMATCH and is not admitted', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host);
+  const code = host.lastLobby().matchId;
+  host.drain();
+  const stale = new TestClient(relay);
+  stale.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: otherBuildHash(), matchId: code, name: 'Stale' });
+  stale.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, matchId: code, name: 'NoHash' });
+  eq(stale.errors(), ['VERSION_MISMATCH', 'VERSION_MISMATCH'], 'error codes');
+  eq(stale.ofType('LOBBY_STATE').length, 0, 'mismatched client sees no lobby');
+  eq(host.ofType('LOBBY_STATE').length, 0, 'room unchanged (no rebroadcast)');
+  // A client already in a room keeps it when a mismatched join is refused.
+  const other = new TestClient(relay);
+  create(other, 'Other');
+  const otherCode = other.lastLobby().matchId;
+  other.drain();
+  other.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: otherBuildHash(), matchId: code, name: 'Other' });
+  eq(other.errors(), ['VERSION_MISMATCH'], 'refused');
+  eq(relay.roomCount, 2, 'both rooms still open');
+  join(stale, code);
+  eq(stale.lastLobby().players.map((p) => p.id), [host.id, stale.id], 'a matching hash is admitted');
+  eq(stale.errors(), ['VERSION_MISMATCH', 'VERSION_MISMATCH'], 'no new error');
+  assert(otherCode !== code, 'distinct rooms');
+});
+
+test('M2.1: START_MATCH config carries the content hash; clients refuse a mismatched one', 2, (relay) => {
+  const { config } = startTwo(relay);
+  eq(config.contentHash, SIM_CONTENT_HASH, 'config.contentHash');
+  assert(matchesContentHash(config.contentHash), 'a client accepts its own build hash');
+  assert(!matchesContentHash(otherBuildHash()), 'a client refuses another build hash');
+  assert(!matchesContentHash(undefined), 'a client refuses a config without a hash');
+});
+
+test('create: host lobby in waiting phase with sanitized settings', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host, '   ', { maxPlayers: 99, uniqueCountries: false, mapId: 'no-such-map' });
+  const lobby = host.lastLobby();
+  eq(relay.roomCount, 1, 'one room');
+  assert(/^[A-Z2-9]{5}$/.test(lobby.matchId), `room code shape: ${lobby.matchId}`);
+  eq(lobby.phase, 'waiting', 'phase');
+  eq(lobby.hostId, host.id, 'host id');
+  eq(lobby.players.length, 1, 'one player');
+  eq(lobby.players[0].name, 'Commander', 'blank name falls back');
+  eq(lobby.players[0].isHost, true, 'isHost');
+  eq(lobby.players[0].slot, -1, 'no slot before joining a nation');
+  assert(lobby.settings.maxPlayers <= 8, 'maxPlayers clamped');
+  assert(!('uniqueCountries' in lobby.settings), 'uniqueCountries setting removed (M2.3)');
+  assert(lobby.settings.mapId !== 'no-such-map', 'unknown map ignored');
+});
+
+test('join: both see the roster, joiner gets chat history, bad joins fail', 2, (relay) => {
+  const { host, guest, code } = lobbyOfTwo(relay);
+  const hl = host.lastLobby();
+  const gl = guest.lastLobby();
+  eq(hl, gl, 'host and guest see the same lobby');
+  eq(
+    gl.players.map((p) => [p.id, p.slot, p.isHost]),
+    [
+      [host.id, -1, true],
+      [guest.id, -1, false],
+    ],
+    'roster (no nation, no slot yet)',
+  );
+  const sys = host.ofType('CHAT_MESSAGE').filter((m) => m.fromId === null);
+  assert(sys.some((m) => m.text === 'Guest joined'), 'join notice');
+
+  // A late joiner receives the chat history.
+  host.send({ type: 'CHAT', text: '  hello\nthere  ' });
+  const late = new TestClient(relay);
+  join(late, code.toLowerCase(), 'Late');
+  const history = late.ofType('CHAT_MESSAGE');
+  assert(history.some((m) => m.fromId === host.id && m.text === 'hello there'), 'chat history sanitized and replayed');
+
+  const lost = new TestClient(relay);
+  join(lost, 'ZZZZZ');
+  eq(lost.errors(), ['ROOM_NOT_FOUND'], 'unknown room');
+});
+
+test('join: ROOM_FULL at maxPlayers and WRONG_PHASE once started', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host, 'Host', { maxPlayers: 2 });
+  const code = host.lastLobby().matchId;
+  const a = new TestClient(relay);
+  join(a, code);
+  const b = new TestClient(relay);
+  join(b, code);
+  eq(b.errors(), ['ROOM_FULL'], 'third player refused');
+
+  const s = startTwo(relay);
+  const c = new TestClient(relay);
+  join(c, s.config.matchId);
+  eq(c.errors(), ['WRONG_PHASE'], 'in-game room refused');
+});
+
+test('country pick: unknown, nation full, ready rules', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  host.send({ type: 'UPDATE_SETTINGS', settings: { maxSeatsPerNation: 1 } }); // one seat per nation (M2.6)
+  guest.drain();
+  guest.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'atlantis' });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  eq(guest.errors(), ['NOT_READY', 'UNKNOWN_COUNTRY', 'NATION_FULL'], 'guest errors');
+  guest.drain();
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  guest.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'france' });
+  eq(guest.errors(), ['WRONG_PHASE'], 'cannot change country while ready');
+  const lobby = guest.lastLobby();
+  eq(
+    lobby.players.map((p) => [p.countryId, p.ready]),
+    [
+      ['usa', false],
+      ['germany', true],
+    ],
+    'picks and ready flags',
+  );
+  eq(lobby.phase, 'waiting', 'not started while host unready');
+});
+
+test('settings: host only; the legacy uniqueCountries flag is ignored', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  guest.drain();
+  guest.send({ type: 'UPDATE_SETTINGS', settings: { maxPlayers: 3 } });
+  eq(guest.errors(), ['NOT_HOST'], 'guest cannot change settings');
+  host.send({ type: 'UPDATE_SETTINGS', settings: { uniqueCountries: false, maxPlayers: 3 } });
+  const lobby = host.lastLobby();
+  eq(lobby.settings.maxPlayers, 3, 'setting applied');
+  assert(!('uniqueCountries' in lobby.settings), 'unknown setting dropped');
+  eq(lobby.players.map((p) => [p.countryId, p.slot]), [['usa', 0], [null, -1]], 'nations untouched');
+});
+
+test('lobby leave: host transfer, empty room destroyed', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  guest.drain();
+  host.close();
+  const lobby = guest.lastLobby();
+  eq(lobby.hostId, guest.id, 'host passed to guest');
+  eq(lobby.players.length, 1, 'host removed in lobby phase');
+  eq(lobby.players[0].isHost, true, 'isHost updated');
+  assert(guest.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && m.text === 'Host left'), 'leave notice');
+  guest.send({ type: 'LEAVE_ROOM' });
+  eq(relay.roomCount, 0, 'room destroyed when empty');
+});
+
+test('start: needs minPlayers; START_MATCH config and pre-filled delay ticks', 2, (relay) => {
+  const solo = new TestClient(relay);
+  create(solo);
+  solo.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  solo.send({ type: 'SET_READY', ready: true });
+  eq(solo.ofType('START_MATCH').length, 0, 'one player cannot start with minPlayers=2');
+  eq(solo.errors(), ['NOT_ENOUGH_NATIONS'], 'the readier is told why');
+
+  const { host, guest } = lobbyOfTwo(relay);
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  host.send({ type: 'SET_READY', ready: true });
+  eq(host.ofType('START_MATCH').length, 0, 'waits for everyone ready');
+  guest.send({ type: 'SET_READY', ready: true });
+
+  const hs = host.ofType('START_MATCH');
+  const gs = guest.ofType('START_MATCH');
+  eq(hs.length, 1, 'host START_MATCH');
+  eq(gs.length, 1, 'guest START_MATCH');
+  eq(hs[0].config, gs[0].config, 'identical config for everyone');
+  const cfg = hs[0].config;
+  eq(cfg.matchId, host.lastLobby().matchId, 'matchId is the room code');
+  assert(Number.isInteger(cfg.matchSeed) && cfg.matchSeed >= 0 && cfg.matchSeed < 2 ** 32, 'uint32 seed');
+  eq(cfg.inputDelayTicks, DEFAULT_INPUT_DELAY_TICKS, 'input delay');
+  eq(
+    cfg.players.map((p) => [p.id, p.slot, p.countryId]),
+    [
+      ['n-usa', 0, 'usa'],
+      ['n-germany', 1, 'germany'],
+    ],
+    'nations sorted by slot',
+  );
+  eq(host.lastLobby().phase, 'in_game', 'phase in_game');
+  for (const c of [host, guest]) {
+    eq(
+      c.ticks().map((t) => [t.tick, t.commands.length]),
+      Array.from({ length: cfg.inputDelayTicks }, (_, t) => [t, 0]),
+      'empty ticks 0..inputDelay-1',
+    );
+  }
+  host.drain();
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'france' });
+  host.send({ type: 'SET_READY', ready: false });
+  eq(host.errors(), ['WRONG_PHASE', 'WRONG_PHASE'], 'lobby actions locked in game');
+});
+
+test('solo start with minPlayers=1 (MIN_PLAYERS=1 testing mode)', 1, (relay) => {
+  const solo = new TestClient(relay);
+  create(solo);
+  solo.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  solo.send({ type: 'SET_READY', ready: true });
+  eq(solo.ofType('START_MATCH').length, 1, 'starts alone');
+  solo.drain();
+  const d = DEFAULT_INPUT_DELAY_TICKS;
+  solo.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [move(1)] });
+  eq(
+    solo.ticks().map((t) => t.tick),
+    [d],
+    'own submission flushes immediately',
+  );
+});
+
+test('tick flush: waits for all, canonical order, relay stamps playerId and tick', 2, (relay) => {
+  const { host, guest, config } = startTwo(relay);
+  const t = config.inputDelayTicks;
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [move(2), move(1, { playerId: guest.id, tick: 999 })] });
+  eq(host.ticks().length + guest.ticks().length, 0, 'no TICK until everyone submitted');
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [move(7)] });
+  const ht = host.ticks();
+  const gt = guest.ticks();
+  eq(ht, gt, 'everyone receives the same bundle');
+  eq(ht.length, 1, 'one TICK');
+  eq(ht[0].tick, t, 'tick number');
+  const cmds = ht[0].commands;
+  for (const c of cmds) eq(c.tick, t, 'tick stamped');
+  const byHost = cmds.filter((c) => c.playerId === host.id).map((c) => c.seq);
+  const byGuest = cmds.filter((c) => c.playerId === guest.id).map((c) => c.seq);
+  eq(byHost, [1, 2], 'spoofed playerId overwritten; seq order within a player');
+  eq(byGuest, [7], 'guest command');
+  const ids = cmds.map((c) => c.playerId);
+  eq(ids, [...ids].sort(), 'commands grouped by playerId in code-unit order');
+});
+
+test('tick flush: out-of-order submissions flush consecutively; empty ticks still flush', 2, (relay) => {
+  const { host, guest, config } = startTwo(relay);
+  const t = config.inputDelayTicks;
+  for (const c of [host, guest]) c.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  for (const c of [host, guest]) c.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [] });
+  eq(host.ticks().length, 0, 'gap at t blocks later ticks');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [move(1)] });
+  eq(
+    host.ticks().map((m) => [m.tick, m.commands.length]),
+    [
+      [t, 1],
+      [t + 1, 0],
+      [t + 2, 0],
+    ],
+    'three ticks in order',
+  );
+});
+
+test('tick submit rejects: past, duplicate, too far ahead, bad shape, wrong phase', 2, (relay) => {
+  const lobbyOnly = lobbyOfTwo(relay);
+  lobbyOnly.host.drain();
+  lobbyOnly.host.send({ type: 'SUBMIT_COMMANDS', tick: 0, commands: [] });
+  eq(lobbyOnly.host.errors(), ['WRONG_PHASE'], 'no submissions before the match');
+
+  const { host, guest, config } = startTwo(relay);
+  const t = config.inputDelayTicks;
+  host.send({ type: 'SUBMIT_COMMANDS', tick: 0, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 61, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: 1.5, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: 'x' });
+  eq(host.errors(), ['BAD_MESSAGE', 'BAD_MESSAGE', 'BAD_MESSAGE', 'BAD_MESSAGE', 'BAD_MESSAGE'], 'bad submissions');
+  eq(host.ticks().length, 0, 'nothing broadcast');
+  host.drain();
+
+  // A malformed command list is recorded as an empty submission (the tick still flushes).
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [move(1), { type: 'NOT_A_COMMAND', seq: 2 }] });
+  eq(guest.errors(), ['BAD_MESSAGE'], 'malformed command reported');
+  eq(host.ticks().map((m) => [m.tick, m.commands.length]), [[t, 0]], 'tick flushed empty');
+
+  // Relay-only commands (SEAT_LEFT) are never accepted from a client.
+  guest.drain();
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [] });
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [{ type: 'SEAT_LEFT', seq: 1, seat: host.id }] });
+  eq(guest.errors(), ['BAD_MESSAGE'], 'client SEAT_LEFT rejected');
+  eq(guest.ticks().map((m) => [m.tick, m.commands.length]), [[t + 1, 0]], 'SEAT_LEFT never forwarded');
+
+  // Too many commands.
+  guest.drain();
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  const flood = Array.from({ length: MAX_COMMANDS_PER_TICK + 1 }, (_, i) => move(i + 1));
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: flood });
+  eq(guest.errors(), ['BAD_MESSAGE'], 'flood rejected');
+  eq(guest.ticks().map((m) => [m.tick, m.commands.length]), [[t + 2, 0]], 'flood tick flushed empty');
+});
+
+test('disconnect mid-match: player kept as disconnected, no longer waited on', 2, (relay) => {
+  const { host, guest, config } = startTwo(relay);
+  const t = config.inputDelayTicks;
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [move(1)] });
+  eq(host.ticks().length, 0, 'waiting on guest');
+  guest.close();
+  eq(host.ticks().map((m) => m.tick), [t], 'pending tick flushes once the guest is gone');
+  const lobby = host.lastLobby();
+  eq(
+    lobby.players.map((p) => [p.id, p.connected]),
+    [
+      [host.id, true],
+      [guest.id, false],
+    ],
+    'guest stays in the roster, disconnected',
+  );
+  assert(host.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && m.text === 'Guest left'), 'leave notice');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [] });
+  eq(host.ticks().map((m) => m.tick), [t, t + 1], 'solo host keeps advancing');
+  host.close();
+  eq(relay.roomCount, 0, 'room destroyed when the last socket leaves');
+});
+
+test('TICK_ACK: matching checksums are silent; differing ones broadcast DESYNC with parts', 2, (relay) => {
+  const { host, guest, config } = startTwo(relay);
+  const t = config.inputDelayTicks;
+  // Advance past the first two hash boundaries.
+  const last = 2 * STATE_HASH_INTERVAL_TICKS;
+  for (let tick = t; tick <= last; tick++) {
+    host.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+    guest.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+  }
+  eq(host.ticks().at(-1)?.tick, last, 'flushed through the boundary');
+  // A match without AI seats acks SIM_HASH_PART_COUNT parts (no trailing 'ai', M2.5).
+  const parts = STATE_HASH_PARTS.slice(0, SIM_HASH_PART_COUNT).map((_, i) => i + 1);
+  const b1 = STATE_HASH_INTERVAL_TICKS;
+  host.send({ type: 'TICK_ACK', tick: b1, checksum: 42, parts });
+  guest.send({ type: 'TICK_ACK', tick: b1, checksum: 42, parts });
+  host.send({ type: 'TICK_ACK', tick: b1 + 1, checksum: 1 });
+  guest.send({ type: 'TICK_ACK', tick: b1 + 1, checksum: 2 });
+  eq(host.ofType('DESYNC').length, 0, 'agreeing or non-boundary acks raise nothing');
+
+  const b2 = 2 * STATE_HASH_INTERVAL_TICKS;
+  const otherParts = [...parts];
+  otherParts[1] += 100;
+  host.send({ type: 'TICK_ACK', tick: b2, checksum: 1, parts });
+  eq(host.ofType('DESYNC').length, 0, 'waits for every connected player');
+  guest.send({ type: 'TICK_ACK', tick: b2, checksum: 2, parts: otherParts });
+  const ds = host.ofType('DESYNC');
+  eq(ds.length, 1, 'one DESYNC');
+  eq(guest.ofType('DESYNC'), ds, 'broadcast to everyone');
+  eq(ds[0].tick, b2, 'desync tick');
+  eq(ds[0].checksums, { [host.id]: 1, [guest.id]: 2 }, 'checksums per player');
+  eq(ds[0].divergedParts, [STATE_HASH_PARTS[1]], 'diverged part named');
+});
+
+test('chat: sanitized, broadcast, rate limited', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  guest.drain();
+  host.drain();
+  host.send({ type: 'CHAT', text: '   ' });
+  for (let i = 0; i < 6; i++) host.send({ type: 'CHAT', text: `line ${i}` });
+  const lines = guest.ofType('CHAT_MESSAGE').map((m) => m.text);
+  eq(lines, ['line 0', 'line 1', 'line 2', 'line 3', 'line 4'], 'five lines, blank dropped');
+  eq(host.errors(), ['RATE_LIMITED'], 'sixth line rate limited');
+});
+
+test('heartbeat: a socket that never pongs is terminated and leaves its room', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  relay.heartbeat();
+  eq([host.ws.pings, guest.ws.pings], [1, 1], 'both pinged');
+  host.conn.pong();
+  guest.drain();
+  relay.heartbeat();
+  eq(guest.ws.readyState, SOCKET_CLOSED, 'silent guest terminated');
+  eq(host.lastLobby().players.map((p) => p.id), [host.id], 'guest removed from the lobby');
+  eq(host.ws.readyState, SOCKET_OPEN, 'responsive host kept');
+});
+
+test('PING: PONG echoes clientTime; reported RTT shown in the lobby', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  guest.drain();
+  host.send({ type: 'PING', clientTime: 1234, rttMs: 48.6 });
+  const pong = host.ofType('PONG');
+  eq(pong.length, 1, 'one PONG');
+  eq(pong[0].clientTime, 1234, 'clientTime echoed');
+  eq(guest.lastLobby().players.find((p) => p.id === host.id)?.pingMs, 49, 'rounded RTT broadcast');
+});
+
+// --- M2.3 nations as join targets ---
+
+/** `n` clients in one room (the first hosts it, with `settings`). */
+function room(relay: Relay, n: number, settings?: Record<string, unknown>): TestClient[] {
+  const cs = Array.from({ length: n }, () => new TestClient(relay));
+  create(cs[0], 'P0', settings);
+  const code = cs[0].lastLobby().matchId;
+  cs.slice(1).forEach((c, i) => join(c, code, `P${i + 1}`));
+  return cs;
+}
+const pick = (c: TestClient, countryId: string | null) => c.send({ type: 'SELECT_COUNTRY', countryId });
+/** [countryId, slot] per seat, in join order. */
+const seatsView = (c: TestClient) => c.lastLobby().players.map((p) => [p.name, p.countryId, p.slot]);
+
+test('M2.3: join, switch and leave free nation slots (first seat takes the lowest free slot)', 2, (relay) => {
+  const [a, b, c, d] = room(relay, 4, { mapId: 'random', maxPlayers: 4, maxSeatsPerNation: 1 });
+  pick(a, 'usa');
+  pick(b, 'germany');
+  pick(c, 'china');
+  eq(seatsView(a), [['P0', 'usa', 0], ['P1', 'germany', 1], ['P2', 'china', 2], ['P3', null, -1]], 'joins take slots 0,1,2');
+
+  // Switch: B leaves germany (slot 1 freed) and founds japan in the lowest free slot.
+  pick(b, 'japan');
+  eq(seatsView(a)[1], ['P1', 'japan', 1], 'switch reuses the freed slot');
+  pick(d, 'germany');
+  eq(seatsView(a)[3], ['P3', 'germany', 3], 'germany joinable again after its last seat left');
+
+  // Leave a nation (null): A's slot 0 is freed; switching into a held nation is NATION_FULL.
+  pick(a, null);
+  eq(seatsView(a)[0], ['P0', null, -1], 'leaving a nation clears country and slot');
+  a.drain();
+  pick(a, 'china');
+  eq(a.errors(), ['NATION_FULL'], 'a nation seats one human with maxSeatsPerNation 1');
+  pick(a, 'brazil');
+  eq(seatsView(a)[0], ['P0', 'brazil', 0], 'slot 0 reused');
+
+  // Leaving the room frees the nation (and its slot 2) too.
+  c.send({ type: 'LEAVE_ROOM' });
+  const e = new TestClient(relay);
+  join(e, a.lastLobby().matchId, 'P4');
+  pick(e, 'china');
+  eq(seatsView(a)[3], ['P4', 'china', 2], "the leaver's nation and slot are free again");
+});
+
+test('M2.3: NO_SPAWN when the map has no spawn left for another nation; MAP_TOO_SMALL counts nations', 2, (relay) => {
+  const cs = room(relay, 5, { mapId: 'random', maxPlayers: 5, maxSeatsPerNation: 1 });
+  const [p0, p1, p2, p3, p4] = cs;
+  ['usa', 'germany', 'china', 'japan', 'russia'].forEach((cid, i) => pick(cs[i], cid));
+  p0.drain();
+  p0.send({ type: 'UPDATE_SETTINGS', settings: { mapId: 'usa' } });
+  eq(p0.errors(), ['MAP_TOO_SMALL'], '5 nations do not fit 4 spawns');
+
+  // With 4 nations (one seat without a nation) the 4-spawn map is allowed although 5 humans are in.
+  pick(p4, null);
+  p0.drain();
+  p0.send({ type: 'UPDATE_SETTINGS', settings: { mapId: 'usa' } });
+  eq(p0.errors(), [], 'nations, not humans, are counted');
+  eq(p0.lastLobby().settings.mapId, 'usa', 'map applied');
+  eq(p0.lastLobby().players.length, 5, 'five humans kept');
+
+  p4.drain();
+  pick(p4, 'russia');
+  eq(p4.errors(), ['NO_SPAWN'], 'a fifth nation has no spawn');
+  pick(p4, 'usa');
+  eq(p4.errors(), ['NO_SPAWN', 'NATION_FULL'], 'an existing nation is full instead');
+  eq(seatsView(p0)[4], ['P4', null, -1], 'still nationless');
+
+  // A seat switching nations frees its own spawn first, so switching never hits NO_SPAWN.
+  p3.drain();
+  pick(p3, 'russia');
+  eq(p3.errors(), [], 'switch on a full map');
+  eq(seatsView(p0)[3], ['P3', 'russia', 3], 'same slot');
+
+  // Once a nation is released, its spawn is free for a new one.
+  pick(p2, null);
+  pick(p4, 'brazil');
+  eq(seatsView(p0)[4], ['P4', 'brazil', 2], 'freed spawn taken');
+  eq(p1.errors(), [], 'bystander saw no errors');
+});
+
+test('M2.3: a smaller map renumbers nation slots past its spawns', 2, (relay) => {
+  const cs = room(relay, 6, { mapId: 'random', maxPlayers: 6 });
+  ['usa', 'germany', 'china', 'japan', 'russia', 'brazil'].forEach((cid, i) => pick(cs[i], cid));
+  for (const i of [1, 2, 3, 4]) pick(cs[i], null);
+  eq(seatsView(cs[0]).filter((v) => v[1]).map((v) => v[2]), [0, 5], 'nations at slots 0 and 5');
+  cs[0].send({ type: 'UPDATE_SETTINGS', settings: { mapId: 'usa' } });
+  eq(cs[0].errors(), [], 'two nations fit');
+  eq(seatsView(cs[0]).filter((v) => v[1]).map((v) => [v[1], v[2]]), [['usa', 0], ['brazil', 1]], 'renumbered in order');
+});
+
+test(
+  'M2.3: NOT_PLAYABLE for a defined but unplayable country; every country is playable today',
+  2,
+  (relay) => {
+    for (const id of COUNTRY_IDS) assert(isPlayableCountryId(id), `${id} playable until M4.1`);
+    assert(!isPlayableCountryId('atlantis'), 'unknown ids are not playable');
+    const [a] = room(relay, 1);
+    pick(a, 'brazil');
+    pick(a, 'atlantis');
+    eq(a.errors(), ['NOT_PLAYABLE', 'UNKNOWN_COUNTRY'], 'error codes');
+    eq(seatsView(a), [['P0', null, -1]], 'not joined');
+    pick(a, 'usa');
+    eq(seatsView(a), [['P0', 'usa', 0]], 'playable nation joined');
+  },
+  { isPlayable: (id) => id !== 'brazil' },
+);
+
+test('M2.3: 2-nation start config lists nations (n-<country>) and their seats; the sim accepts it', 2, (relay) => {
+  const { host, guest, config } = startTwo(relay);
+  eq(
+    config.players,
+    [
+      { id: 'n-usa', name: 'Host', slot: 0, countryId: 'usa' },
+      { id: 'n-germany', name: 'Guest', slot: 1, countryId: 'germany' },
+    ],
+    'nations',
+  );
+  eq(
+    config.seats,
+    [
+      { id: host.id, name: 'Host', nationId: 'n-usa', roles: ALL_ROLES, order: 0, kind: 'human' },
+      { id: guest.id, name: 'Guest', nationId: 'n-germany', roles: ALL_ROLES, order: 0, kind: 'human' },
+    ],
+    'seats',
+  );
+
+  // Every client builds the sim from this config; seats are explicit (not implicit) and commands
+  // stamped with a seat id act for that seat's nation only.
+  const sim = new Simulation(config);
+  eq(
+    sim.state.seats.map((s) => [s.id, sim.state.players[s.nationIndex].id, s.roles, s.implicit]).sort(),
+    [
+      [host.id, 'n-usa', ALL_ROLES, false],
+      [guest.id, 'n-germany', ALL_ROLES, false],
+    ].sort(),
+    'sim seats',
+  );
+  const usaUnit = sim.state.entities.find((e) => e.ownerId === 'n-usa' && e.kind === 'unit');
+  assert(usaUnit, 'n-usa has starting units');
+  const t = config.inputDelayTicks;
+  const target = { x: 2, y: 2 };
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [move(1, { unitIds: [usaUnit.id], target })] });
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [move(1, { unitIds: [usaUnit.id], target })] });
+  for (const m of host.ticks()) if (m.tick > sim.tick) {
+    while (sim.tick + 1 < m.tick) sim.step([]);
+    sim.step(m.commands);
+  }
+  eq(sim.tick, t, 'stepped through the relayed tick');
+  const lastCmd = (id: string) => sim.state.seats.find((s) => s.id === id)!.lastCommandTick;
+  eq([lastCmd(host.id), lastCmd(guest.id)], [t, t], 'both seats issued');
+  eq(sim.state.entities.find((e) => e.id === usaUnit.id)?.order !== 'idle', true, "the host's MOVE ordered its nation's unit");
+});
+
+test('M2.3: feed reports name nations; seat ids are not in the roster', 2, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const { host, guest } = startTwo(relay);
+  watcher.drain();
+  for (const c of [host, guest]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: guest.id }] });
+  eq(watcher.ofType('FEED_EVENT').length, 0, 'a seat id is not a sim player');
+  for (const c of [host, guest]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-germany' }] });
+  const ev = watcher.ofType('FEED_EVENT').map((m) => m.event);
+  eq(ev.map((e) => [e.kind, e.target]), [['player_defeated', { name: 'Guest', countryId: 'germany' }]], 'nation event published');
+});
+
+test('M2.3: NOT_ENOUGH_NATIONS only for the readier that completes the room', 3, (relay) => {
+  const [a, b] = room(relay, 2);
+  pick(a, 'usa');
+  pick(b, 'germany');
+  a.send({ type: 'SET_READY', ready: true });
+  b.drain();
+  b.send({ type: 'SET_READY', ready: true });
+  eq(a.errors(), [], 'not told: someone was still unready');
+  eq(b.errors(), ['NOT_ENOUGH_NATIONS'], '2 nations < 3');
+  eq(b.lastLobby().phase, 'waiting', 'still waiting');
+});
+
+// --- M2.4 blocs at start ---
+
+/** Seats 0..n-1 join `countries` in order (slots 0..n-1) in a room with `settings`. */
+function nationsRoom(relay: Relay, countries: string[], settings: Record<string, unknown>): TestClient[] {
+  const cs = room(relay, countries.length, { mapId: 'random', maxPlayers: countries.length, ...settings });
+  countries.forEach((cid, i) => pick(cs[i], cid));
+  return cs;
+}
+function readyAll(cs: TestClient[]): MatchConfig {
+  for (const c of cs) c.send({ type: 'SET_READY', ready: true });
+  const starts = cs[0].ofType('START_MATCH');
+  assert(starts.length === 1, 'one START_MATCH');
+  return starts[0].config;
+}
+/** Nation id -> the sim's starting allianceId, built from the relayed config. */
+function simAlliances(config: MatchConfig): Record<string, number> {
+  const sim = new Simulation(config);
+  return Object.fromEntries(sim.state.players.map((p) => [p.id, p.allianceId]));
+}
+
+test('M2.4: BLOCS data: each country in at most one bloc; non-aligned partners have no bloc', 2, () => {
+  const listed = [...BLOCS.flatMap((b) => [...b.superpowers, ...b.partners]), ...NONALIGNED_PARTNERS];
+  eq(new Set(listed).size, listed.length, 'no country listed twice');
+  eq(new Set(BLOCS.map((b) => b.id)).size, BLOCS.length, 'bloc ids unique');
+  for (const b of BLOCS) for (const c of [...b.superpowers, ...b.partners]) eq(blocOf(c), b.id, `blocOf(${c})`);
+  for (const c of NONALIGNED_PARTNERS) eq(blocOf(c), null, `blocOf(${c})`);
+  eq(blocOf('atlantis'), null, 'unknown country');
+  // Every defined country except the non-aligned ones starts in some bloc.
+  for (const c of COUNTRY_IDS) if (!NONALIGNED_PARTNERS.includes(c)) assert(blocOf(c) !== null, `${c} has a bloc`);
+});
+
+test("M2.4: diplomacy setting: default 'off', host sets a valid mode, junk ignored; preview only for blocs/locked", 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  eq(host.lastLobby().settings.diplomacy, 'off', "default 'off'");
+  eq(host.lastLobby().blocPreview, null, 'no preview when off');
+  guest.send({ type: 'UPDATE_SETTINGS', settings: { diplomacy: 'blocs' } });
+  eq(guest.errors(), ['NOT_HOST'], 'guest cannot change diplomacy');
+  host.send({ type: 'UPDATE_SETTINGS', settings: { diplomacy: 'open' } });
+  eq(host.lastLobby().settings.diplomacy, 'open', 'open applied');
+  eq(host.lastLobby().blocPreview, null, "no preview in 'open'");
+  host.send({ type: 'UPDATE_SETTINGS', settings: { diplomacy: 'chaos' } });
+  eq(host.lastLobby().settings.diplomacy, 'open', 'unknown mode ignored');
+  host.send({ type: 'UPDATE_SETTINGS', settings: { diplomacy: 'locked' } });
+  const preview = host.lastLobby().blocPreview;
+  eq(preview, { cap: 0, nations: [], solo: [] }, 'empty preview without nations');
+  const other = new TestClient(relay);
+  create(other, 'Other', { diplomacy: 'blocs' });
+  eq(other.lastLobby().settings.diplomacy, 'blocs', 'CREATE_ROOM settings accept diplomacy');
+});
+
+test('M2.4: changing the diplomacy mode unreadies every seat; other setting changes do not', 3, (relay) => {
+  const cs = nationsRoom(relay, ['usa', 'united_kingdom', 'china'], {});
+  cs[1].send({ type: 'SET_READY', ready: true });
+  cs[2].send({ type: 'SET_READY', ready: true });
+  cs[0].send({ type: 'UPDATE_SETTINGS', settings: { maxPlayers: 3 } });
+  eq(cs[0].lastLobby().players.map((p) => p.ready), [false, true, true], 'no-op mode keeps readiness');
+  cs[0].send({ type: 'UPDATE_SETTINGS', settings: { diplomacy: 'blocs' } });
+  eq(cs[0].lastLobby().players.map((p) => p.ready), [false, false, false], 'mode change unreadies all');
+  // The host readying alone cannot start a 'blocs' match the others readied for as 'off'.
+  cs[0].send({ type: 'SET_READY', ready: true });
+  eq(cs[0].ofType('START_MATCH').length, 0, 'no start');
+});
+
+test("M2.4: 'off' start config has no diplomacy and no blocIds (today's free-for-all)", 2, (relay) => {
+  const cs = nationsRoom(relay, ['usa', 'united_kingdom'], {});
+  const config = readyAll(cs);
+  eq(config.diplomacy, undefined, 'no diplomacy field');
+  eq(config.players.map((p) => 'blocId' in p), [false, false], 'no blocId fields');
+  eq(simAlliances(config), { 'n-usa': 0, 'n-united_kingdom': 1 }, 'bloc mates start solo');
+});
+
+test("M2.4: 'blocs' start config carries blocIds from BLOCS; the sim groups bloc mates", 2, (relay) => {
+  const cs = nationsRoom(relay, ['usa', 'china', 'united_kingdom', 'brazil', 'russia'], { diplomacy: 'blocs' });
+  const preview = cs[0].lastLobby().blocPreview;
+  eq(preview?.cap, 3, 'cap (5 + 1) >> 1');
+  eq(preview?.solo, [], 'nobody over the cap');
+  const config = readyAll(cs);
+  eq(config.diplomacy, 'blocs', 'diplomacy copied');
+  eq(
+    config.players.map((p) => [p.countryId, p.slot, p.blocId]),
+    [
+      ['usa', 0, 'atlantic_pacific'],
+      ['china', 1, 'eurasian'],
+      ['united_kingdom', 2, 'atlantic_pacific'],
+      ['brazil', 3, null],
+      ['russia', 4, 'eurasian'],
+    ],
+    'blocIds by slot',
+  );
+  eq(
+    simAlliances(config),
+    { 'n-usa': 0, 'n-china': 1, 'n-united_kingdom': 0, 'n-brazil': 3, 'n-russia': 1 },
+    'sim starting alliances',
+  );
+});
+
+test('M2.4: the cap preview names the highest-slot excess member, matching the sim (locked)', 2, (relay) => {
+  // 4 nations: cap 2. Atlantic–Pacific has 3 members; germany (slot 3) is the highest-slot one.
+  const cs = nationsRoom(relay, ['usa', 'united_kingdom', 'china', 'germany'], { diplomacy: 'locked' });
+  const preview = cs[0].lastLobby().blocPreview!;
+  eq(preview.cap, 2, 'cap');
+  eq(preview.solo, ['germany'], 'highest-slot excess member starts solo');
+  eq(
+    preview.nations.map((n) => [n.countryId, n.slot, n.blocId]),
+    [
+      ['usa', 0, 'atlantic_pacific'],
+      ['united_kingdom', 1, 'atlantic_pacific'],
+      ['china', 2, 'eurasian'],
+      ['germany', 3, 'atlantic_pacific'],
+    ],
+    'preview nations by slot',
+  );
+  // A guest sees the same preview.
+  eq(cs[3].lastLobby().blocPreview, preview, 'broadcast to every seat');
+  const config = readyAll(cs);
+  eq(config.diplomacy, 'locked', 'locked copied');
+  const al = simAlliances(config);
+  eq(al, { 'n-usa': 0, 'n-united_kingdom': 0, 'n-china': 2, 'n-germany': 3 }, 'sim agrees: germany solo');
+  // Cut by the cap = the sim left it outside the group its bloc's first (lowest-slot) member founded.
+  config.players.forEach((n, i) => {
+    const founder = config.players.findIndex((q) => q.blocId === n.blocId);
+    const cut = n.blocId != null && founder < i && al[n.id] !== al[config.players[founder].id];
+    eq(cut, preview.solo.includes(n.countryId), `preview vs sim for ${n.countryId}`);
+  });
+});
+
+test('M2.4: host REORDER_SLOTS permutes the used slots, unreadies moved seats, changes who starts solo', 2, (relay) => {
+  const cs = room(relay, 4, { mapId: 'random', maxPlayers: 4, diplomacy: 'blocs' });
+  ['usa', 'united_kingdom', 'russia', 'germany'].forEach((cid, i) => pick(cs[i], cid));
+  cs[2].send({ type: 'SET_READY', ready: true });
+  cs[3].send({ type: 'SET_READY', ready: true });
+  eq(cs[0].lastLobby().blocPreview?.solo, ['germany'], 'germany solo before the reorder');
+  for (const c of cs) c.drain();
+
+  // Guests cannot reorder; bad permutations are rejected.
+  cs[1].send({ type: 'REORDER_SLOTS', order: ['germany', 'usa', 'united_kingdom', 'russia'] });
+  eq(cs[1].errors(), ['NOT_HOST'], 'host only');
+  for (const order of [
+    ['germany', 'usa', 'united_kingdom'],
+    ['germany', 'usa', 'united_kingdom', 'china'],
+    ['germany', 'germany', 'usa', 'united_kingdom'],
+    'germany',
+    ['germany', 'usa', 'united_kingdom', 'russia', 'brazil'],
+  ]) cs[0].send({ type: 'REORDER_SLOTS', order });
+  eq(cs[0].errors(), Array(5).fill('BAD_MESSAGE'), 'not a permutation of the joined nations');
+  eq(cs[0].ofType('LOBBY_STATE').length, 0, 'rejected reorders change nothing');
+
+  cs[0].send({ type: 'REORDER_SLOTS', order: ['germany', 'usa', 'russia', 'united_kingdom'] });
+  const lobby = cs[0].lastLobby();
+  eq(
+    lobby.players.map((p) => [p.countryId, p.slot, p.ready]),
+    [
+      ['usa', 1, false],
+      ['united_kingdom', 3, false],
+      ['russia', 2, true],
+      ['germany', 0, false],
+    ],
+    'slots permuted; only moved seats unreadied (russia kept slot 2 and stays ready)',
+  );
+  eq(lobby.blocPreview?.solo, ['united_kingdom'], 'now the UK is the highest-slot excess member');
+
+  const config = readyAll(cs);
+  eq(config.players.map((p) => [p.countryId, p.slot]), [['germany', 0], ['usa', 1], ['russia', 2], ['united_kingdom', 3]], 'config by new slot');
+  eq(simAlliances(config), { 'n-germany': 0, 'n-usa': 0, 'n-russia': 2, 'n-united_kingdom': 3 }, 'sim agrees');
+  cs[0].drain();
+  cs[0].send({ type: 'REORDER_SLOTS', order: ['usa', 'germany', 'russia', 'united_kingdom'] });
+  eq(cs[0].errors(), ['WRONG_PHASE'], 'not once started');
+});
+
+test("M2.4: diplomacy commands are dropped in 'off' rooms (other commands kept) and relayed otherwise", 2, (relay) => {
+  const propose = (seq: number) => ({ type: 'PROPOSE_ALLIANCE', seq, to: 'n-united_kingdom' });
+  const leave = (seq: number) => ({ type: 'LEAVE_ALLIANCE', seq });
+  for (const diplomacy of ['off', 'open'] as const) {
+    const cs = nationsRoom(relay, ['usa', 'united_kingdom'], { diplomacy });
+    const config = readyAll(cs);
+    for (const c of cs) c.drain();
+    const t = config.inputDelayTicks;
+    cs[0].send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [propose(1), move(2), leave(3)] });
+    cs[1].send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [{ type: 'RESPOND_ALLIANCE', seq: 1, from: 'n-usa', accept: true }] });
+    const tick = cs[0].ticks().find((m) => m.tick === t);
+    assert(tick, `tick ${t} flushed (${diplomacy})`);
+    if (diplomacy === 'off') {
+      eq(tick.commands.map((c) => c.type), ['MOVE'], 'only the MOVE survives');
+      eq(cs[0].errors(), ['BAD_MESSAGE'], 'sender told');
+      eq(cs[1].errors(), ['BAD_MESSAGE'], 'responder told');
+    } else {
+      eq(tick.commands.map((c) => c.type).sort(), ['LEAVE_ALLIANCE', 'MOVE', 'PROPOSE_ALLIANCE', 'RESPOND_ALLIANCE'], 'all relayed');
+      eq([...cs[0].errors(), ...cs[1].errors()], [], 'no errors');
+    }
+    for (const c of cs) c.close();
+  }
+});
+
+// --- M2.5 online AI nations ---
+
+const setAI = (c: TestClient, aiNations: unknown) => c.send({ type: 'UPDATE_SETTINGS', settings: { aiNations } });
+
+test('M2.5: aiNations setting: default empty, host only, junk dropped, a change unreadies everyone', 8, (relay) => {
+  const cs = room(relay, 2, { mapId: 'random' });
+  eq(cs[0].lastLobby().settings.aiNations, [], 'default: no AI nations');
+  pick(cs[0], 'usa');
+  pick(cs[1], 'united_kingdom');
+  for (const c of cs) c.send({ type: 'SET_READY', ready: true });
+  for (const c of cs) c.drain(); // minPlayers 8: the readier heard NOT_ENOUGH_NATIONS
+  setAI(cs[1], [{ countryId: 'russia', difficulty: 'hard' }]);
+  eq(cs[1].errors(), ['NOT_HOST'], 'host only');
+  setAI(cs[0], [
+    { countryId: 'russia', difficulty: 'hard' },
+    { countryId: 'atlantis', difficulty: 'hard' },
+    { countryId: 'russia', difficulty: 'easy' },
+    { countryId: 'china', difficulty: 'godlike' },
+    5,
+    null,
+    { difficulty: 'easy' },
+  ]);
+  const lobby = cs[0].lastLobby();
+  eq(lobby.settings.aiNations, [{ countryId: 'russia', difficulty: 'hard' }, { countryId: 'china', difficulty: 'normal' }], 'sanitized');
+  eq(lobby.players.map((p) => p.ready), [false, false], 'a new AI line-up unreadies every seat');
+  for (const c of cs) c.send({ type: 'SET_READY', ready: true });
+  for (const c of cs) c.drain();
+  setAI(cs[0], [{ countryId: 'russia', difficulty: 'hard' }, { countryId: 'china', difficulty: 'normal' }]);
+  cs[0].send({ type: 'UPDATE_SETTINGS', settings: { maxPlayers: 3 } });
+  eq(cs[0].lastLobby().players.map((p) => p.ready), [true, true], 'the same line-up or other settings keep readiness');
+  setAI(cs[0], []);
+  eq(cs[0].lastLobby().settings.aiNations, [], 'cleared');
+  eq(cs[0].errors(), [], 'no errors for the host');
+});
+
+test('M2.5: AI nations hold their nation and a spawn: NATION_FULL both ways, NO_SPAWN / MAP_TOO_SMALL count them', 2, (relay) => {
+  const cs = room(relay, 2, { mapId: 'deu' }); // 4 spawns
+  pick(cs[0], 'usa');
+  setAI(cs[0], [{ countryId: 'usa', difficulty: 'hard' }]);
+  eq(cs[0].errors(), ['NATION_FULL'], 'a joined nation cannot become an AI nation');
+  eq(cs[0].lastLobby().settings.aiNations, [], 'unchanged');
+  cs[0].drain();
+  setAI(cs[0], ['russia', 'china', 'germany'].map((countryId) => ({ countryId, difficulty: 'easy' })));
+  eq(cs[0].errors(), [], '1 human + 3 AI nations fit 4 spawns');
+  pick(cs[1], 'russia');
+  eq(cs[1].errors(), ['NATION_FULL'], 'an AI nation cannot be joined');
+  cs[1].drain();
+  pick(cs[1], 'japan');
+  eq(cs[1].errors(), ['NO_SPAWN'], 'AI nations hold spawns');
+  eq(cs[0].lastLobby().players[1].countryId, null, 'guest has no nation');
+  setAI(cs[0], ['russia', 'china', 'germany', 'japan'].map((countryId) => ({ countryId, difficulty: 'easy' })));
+  eq(cs[0].errors(), ['NO_SPAWN'], 'a 4th AI nation does not fit');
+  cs[0].drain();
+  cs[0].send({ type: 'UPDATE_SETTINGS', settings: { mapId: 'random' } });
+  setAI(cs[0], ['russia', 'china', 'germany', 'japan'].map((countryId) => ({ countryId, difficulty: 'easy' })));
+  eq(cs[0].errors(), [], 'it fits the 8-spawn map');
+  cs[0].send({ type: 'UPDATE_SETTINGS', settings: { mapId: 'deu' } });
+  eq(cs[0].errors(), ['MAP_TOO_SMALL'], 'a smaller map counts AI nations');
+  eq(cs[0].lastLobby().settings.mapId, 'random', 'map unchanged');
+
+  // CREATE_ROOM keeps at most spawns - 1 AI nations (room for the host's nation).
+  const solo = new TestClient(relay);
+  create(solo, 'Solo', { mapId: 'deu', aiNations: ['russia', 'china', 'germany', 'japan', 'brazil'].map((countryId) => ({ countryId, difficulty: 'hard' })) });
+  eq(solo.lastLobby().settings.aiNations.map((n) => n.countryId), ['russia', 'china', 'germany'], 'capped to 3 on a 4-spawn map');
+});
+
+test('M2.5: a non-playable country may be an AI nation (humans still get NOT_PLAYABLE)', 2, (relay) => {
+  const cs = room(relay, 2, { mapId: 'random' });
+  setAI(cs[0], [{ countryId: 'brazil', difficulty: 'normal' }]);
+  eq(cs[0].lastLobby().settings.aiNations, [{ countryId: 'brazil', difficulty: 'normal' }], 'accepted as an AI nation');
+  pick(cs[1], 'germany');
+  eq(cs[1].errors(), ['NOT_PLAYABLE'], 'humans cannot join it');
+}, { isPlayable: (c) => c !== 'brazil' && c !== 'germany' });
+
+test('M2.5: one human plus AI nations starts an online match; AI nations fill free slots with kind ai seats', 2, (relay) => {
+  const host = new TestClient(relay);
+  const ai = [
+    { countryId: 'russia', difficulty: 'hard' },
+    { countryId: 'china', difficulty: 'easy' },
+  ];
+  create(host, 'Host', { mapId: 'random', aiNations: ai });
+  pick(host, 'usa');
+  const preview = host.lastLobby();
+  eq(preview.blocPreview, null, "no preview in 'off' rooms");
+  host.send({ type: 'SET_READY', ready: true });
+  const starts = host.ofType('START_MATCH');
+  eq(starts.length, 1, 'started with one human');
+  const config = starts[0].config;
+  eq(
+    config.players,
+    [
+      { id: 'n-usa', name: 'Host', slot: 0, countryId: 'usa' },
+      { id: 'n-russia', name: 'AI 1 (hard)', slot: 1, countryId: 'russia', control: 'ai', aiDifficulty: 'hard' },
+      { id: 'n-china', name: 'AI 2 (easy)', slot: 2, countryId: 'china', control: 'ai', aiDifficulty: 'easy' },
+    ],
+    'nations by slot',
+  );
+  eq(
+    config.seats,
+    [
+      { id: host.id, name: 'Host', nationId: 'n-usa', roles: ALL_ROLES, order: 0, kind: 'human' },
+      { id: 'ai-russia', name: 'AI 1 (hard)', nationId: 'n-russia', roles: ALL_ROLES, order: 0, kind: 'ai' },
+      { id: 'ai-china', name: 'AI 2 (easy)', nationId: 'n-china', roles: ALL_ROLES, order: 0, kind: 'ai' },
+    ],
+    'AI seats in the config',
+  );
+  eq(hashPartCount(config), STATE_HASH_PARTS.length, "acks carry the 'ai' part");
+  const sim = new Simulation(config);
+  eq(
+    sim.state.seats.map((x) => [x.id, x.kind, x.implicit]),
+    [['ai-china', 'ai', false], ['ai-russia', 'ai', false], [host.id, 'human', false]].sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+    'the sim keeps every seat',
+  );
+  eq(LocalAIDriver.seatsOf(sim), [{ seatId: 'ai-china', difficulty: 'easy' }, { seatId: 'ai-russia', difficulty: 'hard' }], 'clients drive both AI seats');
+  eq(sim.stateHashParts().length, STATE_HASH_PARTS.length, 'the sim hashes the ai part');
+});
+
+test('M2.5: AI nations count toward MIN_NATIONS; a guest takes a lower slot than the AI nations', 3, (relay) => {
+  const cs = room(relay, 2, { mapId: 'random', aiNations: [{ countryId: 'russia', difficulty: 'normal' }] });
+  pick(cs[0], 'usa');
+  cs[0].send({ type: 'SET_READY', ready: true });
+  cs[1].send({ type: 'SET_READY', ready: false });
+  // Guest has no nation yet: not everyone ready. Guest picks; host's nation 0, guest 1, AI 2.
+  pick(cs[1], 'united_kingdom');
+  cs[1].send({ type: 'SET_READY', ready: true });
+  const config = cs[0].ofType('START_MATCH')[0]?.config;
+  assert(config, '2 human + 1 AI nations reach minPlayers=3');
+  eq(config.players.map((p) => [p.countryId, p.slot, p.control ?? 'human']), [['usa', 0, 'human'], ['united_kingdom', 1, 'human'], ['russia', 2, 'ai']], 'slots');
+
+  // Without enough nations, NOT_ENOUGH_NATIONS (AI included in the count).
+  const lone = room(relay, 1, { mapId: 'random', aiNations: [{ countryId: 'china', difficulty: 'normal' }] });
+  pick(lone[0], 'usa');
+  lone[0].send({ type: 'SET_READY', ready: true });
+  eq(lone[0].errors(), ['NOT_ENOUGH_NATIONS'], '1 human + 1 AI < 3');
+});
+
+test("M2.5: blocs: AI nations start in their bloc (preview and config); 'off' rooms keep today's shape for humans", 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host, 'Host', { mapId: 'random', diplomacy: 'blocs', aiNations: [{ countryId: 'united_kingdom', difficulty: 'hard' }, { countryId: 'russia', difficulty: 'hard' }] });
+  pick(host, 'usa');
+  const preview = host.lastLobby().blocPreview;
+  eq(preview?.nations.map((n) => n.countryId), ['usa', 'united_kingdom', 'russia'], 'preview lists AI nations');
+  host.send({ type: 'SET_READY', ready: true });
+  const config = host.ofType('START_MATCH')[0].config;
+  eq(config.players.map((p) => p.blocId), [blocOf('usa'), blocOf('united_kingdom'), blocOf('russia')], 'blocIds');
+  eq(simAlliances(config), { 'n-usa': 0, 'n-united_kingdom': 0, 'n-russia': 2 }, 'the human allied with the AI bloc mate');
+});
+
+/** LockstepTransport over a TestClient: TICKs from its inbox; submissions and acks to the relay. */
+function clientTransport(c: TestClient, seen: Set<string>): LockstepTransport {
+  return {
+    drainTicks: () => {
+      const ticks: TickMsg[] = [];
+      const inbox = c.ws.inbox;
+      for (let i = 0; i < inbox.length; ) {
+        const m = inbox[i];
+        if (m.type === 'TICK') {
+          for (const cmd of m.commands) seen.add(cmd.playerId);
+          ticks.push(m);
+          inbox.splice(i, 1);
+        } else i++;
+      }
+      return ticks;
+    },
+    submit: (tick, commands) => c.send({ type: 'SUBMIT_COMMANDS', tick, commands }),
+    ack: (tick, checksum, parts) => c.send({ type: 'TICK_ACK', tick, checksum, parts }),
+  };
+}
+
+test("M2.5: end to end: two clients' LockstepLoops with LocalAIDriver over the relay agree, acks carry the 'ai' part", 2, (relay) => {
+  const host = new TestClient(relay);
+  const guest = new TestClient(relay);
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'russia', difficulty: 'hard' }, { countryId: 'china', difficulty: 'normal' }] });
+  join(guest, host.lastLobby().matchId);
+  pick(host, 'usa');
+  pick(guest, 'united_kingdom');
+  host.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SET_READY', ready: true });
+  const configs = [host, guest].map((c) => c.ofType('START_MATCH')[0]?.config);
+  assert(configs[0] && configs[1], 'both started');
+  const seen = new Set<string>();
+  const clients = [host, guest];
+  const sims = configs.map((cfg) => new Simulation(cfg!));
+  const loops = sims.map((sim, i) => new LockstepLoop(sim, clientTransport(clients[i], seen), clients[i].id));
+  eq(loops.map((l) => l.ai?.seatIds), [['ai-china', 'ai-russia'], ['ai-china', 'ai-russia']], 'each client drives the AI seats');
+  // The host orders its units now and then, so relayed and local AI commands are merged.
+  const END = 1000;
+  for (let round = 0; Math.min(sims[0].tick, sims[1].tick) < END; round++) {
+    assert(round < 50_000, 'lockstep stalled');
+    if (round % 97 === 0 && sims[0].tick >= 0) {
+      const own = sims[0].state.entities.filter((e) => e.ownerId === 'n-usa' && e.kind === 'unit').map((e) => e.id);
+      const home = sims[0].findPlayer('n-usa')!.spawn;
+      loops[0].issue({ type: 'MOVE', unitIds: own.slice(0, 4), target: { x: home.x + (round % 2 ? 2 : -2), y: home.y + 2 } });
+    }
+    loops[0].stepAvailable();
+    if (round % 2 === 0) loops[1].stepAvailable();
+  }
+  eq([...host.ofType('DESYNC'), ...guest.ofType('DESYNC')].length, 0, 'no DESYNC over the run');
+  eq([...host.errors(), ...guest.errors()], [], 'no errors');
+  assert(seen.has(host.id), 'the host commands were relayed');
+  assert(!seen.has('ai-russia') && !seen.has('ai-china'), 'AI commands never cross the relay');
+  for (const id of ['n-russia', 'n-china']) {
+    const p = sims[1].findPlayer(id)!;
+    assert(p.structuresBuilt > 0, `${id} plays (${p.structuresBuilt} structures built)`);
+  }
+  assert((sims[0].findSeat('ai-russia')?.lastCommandTick ?? 0) > 0, 'AI commands applied');
+
+  // The relay compares the 8-part acks and names the 'ai' part when only it differs.
+  const b = Math.floor(Math.min(sims[0].tick, sims[1].tick) / STATE_HASH_INTERVAL_TICKS) * STATE_HASH_INTERVAL_TICKS;
+  const rec = [sims[0].getStateHash(b), sims[1].getStateHash(b)];
+  assert(rec[0] && rec[1], `hash recorded at ${b}`);
+  eq(rec[0].parts.length, STATE_HASH_PARTS.length, 'recorded with the ai part');
+  eq(rec[0], rec[1], 'clients agree');
+  const forged = [...rec[1].parts];
+  forged[STATE_HASH_PARTS.indexOf('ai')] ^= 1;
+  host.send({ type: 'TICK_ACK', tick: b, checksum: rec[0].hash, parts: rec[0].parts });
+  guest.send({ type: 'TICK_ACK', tick: b, checksum: rec[1].hash ^ 1, parts: forged });
+  eq(host.ofType('DESYNC').at(-1)?.divergedParts, ['ai'], "the 'ai' part is named");
+  // A 7-part ack in an AI match is not comparable part by part.
+  host.send({ type: 'TICK_ACK', tick: b, checksum: 1, parts: rec[0].parts.slice(0, SIM_HASH_PART_COUNT) });
+  guest.send({ type: 'TICK_ACK', tick: b, checksum: 2, parts: rec[1].parts.slice(0, SIM_HASH_PART_COUNT) });
+  eq(host.ofType('DESYNC').at(-1)?.divergedParts, [], 'parts without the ai part are ignored');
+});
+
+
+// --- M2.6 multi-seat nations ---
+
+const PRES = ROLE_PRESIDENT;
+const PREM = ROLE_PREMIER;
+const MINE = ROLE_MINING;
+const MIL = ROLE_MILITARY;
+const claim = (c: TestClient, roles: unknown) => c.send({ type: 'CLAIM_ROLES', roles });
+/** [name, countryId, slot, order, claimedRoles, roles, ready] per seat, in room join order. */
+const rolesView = (c: TestClient) =>
+  c.lastLobby().players.map((p) => [p.name, p.countryId, p.slot, p.order, p.claimedRoles, p.roles, p.ready]);
+const rolesOf = (c: TestClient) => c.lastLobby().players.map((p) => p.roles);
+
+test('M2.6: maxSeatsPerNation setting: default 4, clamped 1..4, caps maxPlayers at spawns x seats', 2, (relay) => {
+  const [a, b] = room(relay, 2, { mapId: 'usa', maxPlayers: 8 });
+  eq(a.lastLobby().settings.maxSeatsPerNation, 4, 'default 4');
+  eq(a.lastLobby().settings.maxPlayers, 8, '4 spawns x 4 seats admits 8 humans (cap 8)');
+  eq(a.lastLobby().nationLocked, {}, 'no nation locked');
+  a.send({ type: 'UPDATE_SETTINGS', settings: { maxSeatsPerNation: 9 } });
+  eq(a.lastLobby().settings.maxSeatsPerNation, 4, 'clamped to 4');
+  a.send({ type: 'UPDATE_SETTINGS', settings: { maxSeatsPerNation: 'x' } });
+  eq(a.lastLobby().settings.maxSeatsPerNation, 4, 'junk ignored');
+  a.send({ type: 'UPDATE_SETTINGS', settings: { maxSeatsPerNation: 0 } });
+  eq(a.lastLobby().settings.maxSeatsPerNation, 1, 'clamped to 1');
+  eq(a.lastLobby().settings.maxPlayers, 4, 'one seat per nation: at most the 4 spawns');
+  a.send({ type: 'UPDATE_SETTINGS', settings: { maxSeatsPerNation: 2, maxPlayers: 8 } });
+  eq([a.lastLobby().settings.maxSeatsPerNation, a.lastLobby().settings.maxPlayers], [2, 8], '2 seats x 4 spawns');
+  b.send({ type: 'UPDATE_SETTINGS', settings: { maxSeatsPerNation: 3 } });
+  eq(b.errors(), ['NOT_HOST'], 'host only');
+
+  pick(a, 'usa');
+  pick(b, 'usa');
+  eq(a.errors(), [], 'no errors so far');
+  a.send({ type: 'UPDATE_SETTINGS', settings: { maxSeatsPerNation: 1 } });
+  eq(a.errors(), ['NATION_FULL'], 'cannot drop below a nation\'s seat count');
+  eq(a.lastLobby().settings.maxSeatsPerNation, 2, 'setting unchanged');
+});
+
+test('M2.6: seats share their nation\'s slot; join order, default role splits, NATION_FULL at the cap', 2, (relay) => {
+  const cs = room(relay, 5, { mapId: 'random', maxPlayers: 5 });
+  const [a, b, c, d, e] = cs;
+  pick(a, 'usa');
+  eq(rolesView(a)[0], ['P0', 'usa', 0, 0, 0, ALL_ROLES, false], 'a lone seat holds every role');
+  pick(e, 'germany');
+  pick(b, 'usa');
+  eq(rolesOf(a).slice(0, 2), [PRES | MIL, PREM | MINE], '2 seats: default split in join order');
+  eq(rolesView(a)[1].slice(1, 4), ['usa', 0, 1], 'second seat: same slot, order 1');
+  pick(c, 'usa');
+  eq(rolesOf(a).slice(0, 3), [PRES | MINE, PREM, MIL], '3 seats');
+  pick(d, 'usa');
+  eq(rolesOf(a).slice(0, 4), [PRES, PREM, MINE, MIL], '4 seats');
+  eq(rolesOf(a)[4], ALL_ROLES, 'the other nation is unaffected');
+
+  // A fifth seat: the nation is full (maxSeatsPerNation 4).
+  e.drain();
+  pick(e, 'usa');
+  eq(e.errors(), ['NATION_FULL'], 'fifth seat refused');
+
+  // The first seat leaves: the rest move up in join order and the split follows.
+  pick(a, null);
+  eq(rolesView(a)[0], ['P0', null, -1, -1, 0, 0, false], 'nationless seat: no roles, no order');
+  eq(
+    rolesView(a).slice(1, 4).map((v) => [v[3], v[5]]),
+    [
+      [0, PRES | MINE],
+      [1, PREM],
+      [2, MIL],
+    ],
+    'order and roles renumbered',
+  );
+  // Rejoining goes to the back of the join order.
+  pick(a, 'usa');
+  eq(rolesView(a)[0].slice(2, 4), [0, 3], 'same slot, last in order');
+});
+
+test('M2.6: CLAIM_ROLES: claims stand, ROLE_TAKEN on conflicts, ROLE_LIMIT, bad input', 2, (relay) => {
+  const [a, b, c] = room(relay, 3, { mapId: 'random', maxPlayers: 3 });
+  claim(c, PRES);
+  eq(c.errors(), ['NOT_READY'], 'needs a nation');
+  pick(a, 'usa');
+  pick(b, 'usa');
+  a.drain();
+  claim(a, 16);
+  claim(a, -1);
+  claim(a, 1.5);
+  claim(a, 'x');
+  eq(a.errors(), ['BAD_MESSAGE', 'BAD_MESSAGE', 'BAD_MESSAGE', 'BAD_MESSAGE'], 'not a role mask');
+
+  // B claims Premier + Military: they stand, A gets the rest.
+  claim(b, PREM | MIL);
+  eq(rolesView(a).slice(0, 2).map((v) => [v[4], v[5]]), [[0, PRES | MINE], [PREM | MIL, PREM | MIL]], 'claim applied');
+  a.drain();
+  claim(a, PRES | MIL);
+  eq(a.errors(), ['ROLE_TAKEN'], 'overlaps B\'s claim');
+  claim(a, PRES | MINE | ROLE_PREMIER);
+  eq(a.errors(), ['ROLE_TAKEN', 'ROLE_TAKEN'], 'still overlapping');
+  b.drain();
+  claim(b, PREM | MIL | MINE);
+  eq(b.errors(), ['ROLE_LIMIT'], '3 roles > maxClaimable(2) = 2');
+  claim(a, PRES | MINE);
+  eq(rolesOf(a).slice(0, 2), [PRES | MINE, PREM | MIL], 'disjoint claims both stand');
+
+  // While ready, a seat cannot change its claim; a release (0) is always within limits.
+  a.send({ type: 'SET_READY', ready: true });
+  a.drain();
+  claim(a, 0);
+  eq(a.errors(), ['WRONG_PHASE'], 'ready seats cannot claim');
+  a.send({ type: 'SET_READY', ready: false });
+  claim(a, 0);
+  eq(rolesView(a)[0][4], 0, 'claim released');
+  eq(rolesOf(a).slice(0, 2), [PRES | MINE, PREM | MIL], 'unclaimed roles go to the seat with the fewest');
+
+  // Switching nations drops the claim.
+  claim(a, PRES);
+  pick(a, 'germany');
+  eq(rolesView(a)[0].slice(1, 6), ['germany', 1, 0, 0, ALL_ROLES], 'claim reset on switch');
+  eq(rolesOf(a)[1], ALL_ROLES, 'B alone in usa holds every role');
+  eq(rolesView(a)[1][4], PREM | MIL, "B's claim (within the 1-seat limit) stands");
+  eq(a.errors().filter((x) => x !== 'WRONG_PHASE'), [], 'no other errors');
+});
+
+test('M2.6: hoarding prevented: limits follow the seat count and leave a role for every unclaimed seat', 2, (relay) => {
+  const [a, b, c, d] = room(relay, 4, { mapId: 'random', maxPlayers: 4 });
+  pick(a, 'usa');
+  claim(a, ALL_ROLES);
+  eq(rolesView(a)[0].slice(4, 6), [ALL_ROLES, ALL_ROLES], 'alone: may claim all 4');
+
+  // B joins: A's 4-role claim no longer fits maxClaimable(2) = 2 and is dropped, so B gets roles.
+  pick(b, 'usa');
+  eq(rolesView(a).slice(0, 2).map((v) => [v[4], v[5]]), [[0, PRES | MIL], [0, PREM | MINE]], 'hoard dropped on join');
+
+  // Three seats: A may claim 2, then B only 1 (C, without a claim, keeps one role), C gets the last.
+  pick(c, 'usa');
+  claim(a, PRES | PREM);
+  b.drain();
+  claim(b, MINE | MIL);
+  eq(b.errors(), ['ROLE_LIMIT'], 'would leave C nothing');
+  claim(b, MINE);
+  eq(rolesOf(a).slice(0, 3), [PRES | PREM, MINE, MIL], 'C keeps Military');
+  c.drain();
+  claim(c, MIL | PRES);
+  eq(c.errors(), ['ROLE_TAKEN'], 'President is claimed');
+
+  // Two seats each claimed 2 roles, then a third joins: the latest claim is dropped so it has a role.
+  pick(c, null);
+  claim(b, MINE | MIL);
+  eq(rolesOf(a).slice(0, 2), [PRES | PREM, MINE | MIL], 'two seats, two claims each');
+  pick(c, 'usa');
+  eq(rolesView(a).slice(0, 3).map((v) => [v[4], v[5]]), [[PRES | PREM, PRES | PREM], [0, MINE], [0, MIL]], 'newest claim dropped for the joiner');
+
+  // Four seats: one role each.
+  pick(d, 'usa');
+  eq(rolesView(a)[0].slice(4, 6), [0, PRES], "A's 2-role claim exceeds maxClaimable(4) = 1");
+  d.drain();
+  claim(d, PRES | PREM);
+  eq(d.errors(), ['ROLE_LIMIT'], 'at most 1 of 4');
+  claim(d, PRES);
+  eq(rolesOf(a), [PREM, MINE, MIL, PRES], 'every role has exactly one holder');
+  assert(isRolePartition(rolesOf(a)), 'partition');
+});
+
+test('M2.6: only seats whose effective roles changed are unreadied', 2, (relay) => {
+  // D stays nationless (and unready) so the room never starts.
+  const [a, b, c, d] = room(relay, 4, { mapId: 'random', maxPlayers: 4 });
+  pick(a, 'usa');
+  pick(b, 'usa');
+  pick(c, 'germany');
+  b.send({ type: 'SET_READY', ready: true });
+  c.send({ type: 'SET_READY', ready: true });
+  const ready = () => a.lastLobby().players.map((p) => p.ready);
+  eq(ready(), [false, true, true, false], 'B and C ready');
+  claim(a, PRES | MIL); // A's default roles: nothing changes
+  eq(ready(), [false, true, true, false], 'no effective change: nobody unreadied');
+  claim(a, PREM | MINE); // swaps A's and B's roles
+  eq(rolesOf(a).slice(0, 2), [PREM | MINE, PRES | MIL], 'roles swapped');
+  eq(ready(), [false, false, true, false], 'B unreadied, the other nation untouched');
+
+  b.send({ type: 'SET_READY', ready: true });
+  pick(d, 'usa'); // a third seat changes the split for A and B
+  eq(ready(), [false, false, true, false], 'the join unreadied B, not C');
+  b.send({ type: 'SET_READY', ready: true });
+  c.send({ type: 'SET_READY', ready: false });
+  c.send({ type: 'SET_READY', ready: true });
+  // A seat leaving the room hands its roles to the rest of its nation.
+  d.send({ type: 'LEAVE_ROOM' });
+  eq(ready(), [false, false, true], 'the leave unreadied B (roles changed), not C');
+  eq(a.lastLobby().phase, 'waiting', 'still in the lobby');
+});
+
+test('M2.6: LOCK_NATION: first seat only; NATION_LOCKED for joiners; lock passes on, cleared when empty', 2, (relay) => {
+  const [a, b, c] = room(relay, 3, { mapId: 'random', maxPlayers: 3 });
+  a.send({ type: 'LOCK_NATION', locked: true });
+  eq(a.errors(), ['NOT_READY'], 'needs a nation');
+  pick(a, 'usa');
+  pick(b, 'usa');
+  b.drain();
+  b.send({ type: 'LOCK_NATION', locked: true });
+  eq(b.errors(), ['NOT_HOST'], 'not the first seat');
+  a.send({ type: 'LOCK_NATION', locked: 'yes' });
+  eq(a.errors().slice(-1), ['BAD_MESSAGE'], 'locked must be a boolean');
+  a.send({ type: 'LOCK_NATION', locked: true });
+  eq(c.lastLobby().nationLocked, { usa: true }, 'usa locked');
+  c.drain();
+  pick(c, 'usa');
+  eq(c.errors(), ['NATION_LOCKED'], 'locked nation refuses joiners');
+  pick(c, 'germany');
+  eq(c.errors(), ['NATION_LOCKED'], 'other nations are open');
+
+  // The first seat leaves: the lock stays and B (now first) may lift it.
+  pick(a, null);
+  eq(c.lastLobby().nationLocked, { usa: true }, 'lock kept');
+  b.send({ type: 'LOCK_NATION', locked: false });
+  eq(c.lastLobby().nationLocked, {}, 'unlocked by the new first seat');
+  pick(a, 'usa');
+  eq(rolesView(a)[0].slice(1, 4), ['usa', 0, 1], 'joinable again');
+
+  // The last seats leave: the lock ends with the nation.
+  b.send({ type: 'LOCK_NATION', locked: true });
+  pick(b, null);
+  pick(a, null);
+  eq(c.lastLobby().nationLocked, {}, 'empty nation: lock cleared');
+  pick(b, 'usa');
+  eq(rolesView(a)[1].slice(1, 3), ['usa', 0], 'founded anew');
+});
+
+test('M2.6: KICK: host only, lobby only; the kicked seat leaves, frees its nation, may not rejoin', 2, (relay) => {
+  const [a, b, c] = room(relay, 3, { mapId: 'random', maxPlayers: 3 });
+  const code = a.lastLobby().matchId;
+  pick(b, 'usa');
+  pick(c, 'usa');
+  b.drain();
+  b.send({ type: 'KICK', seat: c.id });
+  eq(b.errors(), ['NOT_HOST'], 'host only');
+  a.drain();
+  a.send({ type: 'KICK', seat: a.id });
+  a.send({ type: 'KICK', seat: 'nobody' });
+  a.send({ type: 'KICK' });
+  eq(a.errors(), ['BAD_MESSAGE', 'BAD_MESSAGE', 'BAD_MESSAGE'], 'not self, not unknown seats');
+
+  const outsider = new TestClient(relay);
+  create(outsider, 'Elsewhere');
+  a.send({ type: 'KICK', seat: outsider.id });
+  eq(a.errors().length, 4, 'a seat of another room cannot be kicked');
+  eq(outsider.lastLobby().players.length, 1, 'outsider untouched');
+
+  c.drain();
+  a.send({ type: 'KICK', seat: c.id });
+  eq(c.errors(), ['KICKED'], 'the kicked seat is told');
+  eq(a.lastLobby().players.map((p) => p.name), ['P0', 'P1'], 'removed from the roster');
+  eq(rolesOf(a), [0, ALL_ROLES], 'its roles went back to the nation');
+  join(c, code, 'Again');
+  eq(c.errors(), ['KICKED', 'KICKED'], 'may not rejoin');
+  eq(a.lastLobby().players.length, 2, 'not readmitted');
+
+  // In game: WRONG_PHASE.
+  const s = startTwo(relay);
+  s.host.send({ type: 'KICK', seat: s.guest.id });
+  eq(s.host.errors(), ['WRONG_PHASE'], 'no kicks in game');
+});
+
+test('M2.6: start: each nation\'s seats partition its roles; the sim takes them as is', 2, (relay) => {
+  const [a, b, c, d] = room(relay, 4, { mapId: 'random', maxPlayers: 4, diplomacy: 'blocs' });
+  pick(a, 'usa');
+  pick(b, 'usa');
+  pick(c, 'usa');
+  pick(d, 'russia');
+  claim(c, PRES);
+  claim(b, MINE | MIL);
+  const config = readyAll([a, b, c, d]);
+  eq(
+    config.players,
+    [
+      { id: 'n-usa', name: 'P0 & P1 & P2', slot: 0, countryId: 'usa', blocId: blocOf('usa') },
+      { id: 'n-russia', name: 'P3', slot: 1, countryId: 'russia', blocId: blocOf('russia') },
+    ],
+    'nations',
+  );
+  eq(
+    config.seats,
+    [
+      { id: a.id, name: 'P0', nationId: 'n-usa', roles: PREM, order: 0, kind: 'human' },
+      { id: b.id, name: 'P1', nationId: 'n-usa', roles: MINE | MIL, order: 1, kind: 'human' },
+      { id: c.id, name: 'P2', nationId: 'n-usa', roles: PRES, order: 2, kind: 'human' },
+      { id: d.id, name: 'P3', nationId: 'n-russia', roles: ALL_ROLES, order: 0, kind: 'human' },
+    ],
+    'seats carry the lobby\'s effective roles',
+  );
+  for (const nation of config.players) {
+    assert(isRolePartition(config.seats!.filter((s) => s.nationId === nation.id).map((s) => s.roles)), `${nation.id} partitioned`);
+  }
+  const sim = new Simulation(config);
+  const simSeats = [...sim.state.seats]
+    .map((s) => [s.id, sim.state.players[s.nationIndex].id, s.roles, s.order, s.implicit])
+    .sort((x, y) => (String(x[0]) < String(y[0]) ? -1 : 1));
+  const expected = config
+    .seats!.map((s) => [s.id, s.nationId, s.roles, s.order, false])
+    .sort((x, y) => (String(x[0]) < String(y[0]) ? -1 : 1));
+  eq(simSeats, expected, 'the sim keeps the relay\'s partition (no fallback, no implicit seats)');
+  eq(a.lastLobby().phase, 'in_game', 'started');
+  a.drain();
+  claim(a, PRES);
+  a.send({ type: 'LOCK_NATION', locked: true });
+  eq(a.errors(), ['WRONG_PHASE', 'WRONG_PHASE'], 'roles and locks are fixed once started');
+});
+
+
+// --- M2.7 flush-time role mirror ---
+
+/**
+ * A started 4-seat match: usa has a (PREM, order 0), b (MINE|MIL, order 1), c (PRES, order 2);
+ * russia has d (all roles). Returns the clients, the config and the first submittable tick.
+ */
+function rolesMatch(relay: Relay, settings: Record<string, unknown> = {}) {
+  const [a, b, c, d] = room(relay, 4, { mapId: 'random', maxPlayers: 4, ...settings });
+  pick(a, 'usa');
+  pick(b, 'usa');
+  pick(c, 'usa');
+  pick(d, 'russia');
+  claim(c, PRES);
+  claim(b, MINE | MIL);
+  const config = readyAll([a, b, c, d]);
+  for (const x of [a, b, c, d]) x.drain();
+  return { a, b, c, d, config, t: config.inputDelayTicks };
+}
+/** Every client in `cs` submits tick `tick`: `cmds[i]` for cs[i] (default: nothing). */
+function submitAll(cs: TestClient[], tick: number, cmds: object[][] = []) {
+  cs.forEach((c, i) => c.send({ type: 'SUBMIT_COMMANDS', tick, commands: cmds[i] ?? [] }));
+}
+const powerCmd = (seq: number) => ({ type: 'USE_POWER', seq, powerId: 'x', target: { x: 1, y: 1 } });
+const sell = (seq: number) => ({ type: 'SELL', seq, structureId: 1 });
+const rally = (seq: number) => ({ type: 'SET_RALLY', seq, structureIds: [1], target: null });
+/** [seat, type] of the commands of the last TICK `c` received. */
+const lastTickCmds = (c: TestClient) => (c.ticks().at(-1)?.commands ?? []).map((x) => [x.playerId, x.type]);
+/** [id, roles, active] of the relay's mirror. */
+const mirrorView = (relay: Relay, matchId: string) => relay.mirrorSeats(matchId)!.map((s) => [s.id, s.roles, s.active]);
+const sortById = <T extends unknown[]>(rows: T[]) => rows.sort((x, y) => (String(x[0]) < String(y[0]) ? -1 : 1));
+
+const logLines: string[] = [];
+const collectLog = { log: (line: string) => void logLines.push(line) };
+const quiet = { log: () => undefined };
+
+test(
+  'M2.7: role-forbidden commands are dropped; FORBIDDEN_ROLE rate-limited per seat and logged with the type',
+  2,
+  (relay) => {
+    logLines.length = 0;
+    const { a, b, c, d, config, t } = rolesMatch(relay);
+    // a = PREM: USE_POWER and SET_RALLY forbidden, MOVE/SELL allowed. b = MINE|MIL: SELL forbidden.
+    // c = PRES: MOVE forbidden, USE_POWER allowed. d = all roles: everything allowed.
+    submitAll([a, b, c, d], t, [
+      [powerCmd(1), move(2), rally(3), sell(4)],
+      [sell(1), rally(2)],
+      [move(1), powerCmd(2)],
+      [powerCmd(1), sell(2), rally(3), move(4)],
+    ]);
+    const sorted = (rows: string[][]) => sortById(rows.map((r) => [...r]));
+    eq(
+      sorted(lastTickCmds(a) as string[][]),
+      sorted([
+        [a.id, 'MOVE'],
+        [a.id, 'SELL'],
+        [b.id, 'SET_RALLY'],
+        [c.id, 'USE_POWER'],
+        [d.id, 'USE_POWER'],
+        [d.id, 'SELL'],
+        [d.id, 'SET_RALLY'],
+        [d.id, 'MOVE'],
+      ]),
+      'only commands a role of the seat may issue are broadcast',
+    );
+    eq(a.ticks().at(-1), d.ticks().at(-1), 'everyone gets the same filtered bundle');
+    eq([a.errors(), b.errors(), c.errors(), d.errors()], [['FORBIDDEN_ROLE'], ['FORBIDDEN_ROLE'], ['FORBIDDEN_ROLE'], []], 'one notice per seat');
+    eq(logLines.length, 3, 'one log line per seat');
+    assert(logLines.some((l) => l.includes(`seat=${a.id}`) && l.includes('type=USE_POWER')), 'log names the type');
+    assert(logLines.some((l) => l.includes(`seat=${b.id}`) && l.includes('type=SELL')), 'log names the type (b)');
+    for (const x of [a, b, c, d]) x.drain();
+    // Within the notice window more forbidden commands are still dropped, silently.
+    submitAll([a, b, c, d], t + 1, [[powerCmd(5)], [], [move(3)], []]);
+    eq(lastTickCmds(a), [], 'still dropped');
+    eq([a.errors(), c.errors()], [[], []], 'no second notice within the window');
+    eq(logLines.length, 3, 'no second log line');
+    // The start config's partition is the mirror's (lastCommandTick: the forwarded ticks).
+    const mirror = relay.mirrorSeats(config.matchId)!;
+    eq(
+      mirror.map((s) => [s.id, s.roles, s.active, s.lastCommandTick]),
+      sortById([
+        [a.id, PREM, true, t],
+        [b.id, MINE | MIL, true, t],
+        [c.id, PRES, true, t],
+        [d.id, ALL_ROLES, true, t],
+      ]),
+      'mirror: roles unchanged; only forwarded commands count as activity',
+    );
+  },
+  collectLog,
+);
+
+test('M2.7: a client-sent SEAT_LEFT is rejected; nobody speaks as #relay; payload shapes are checked', 2, (relay) => {
+  const { a, b, c, d, config, t } = rolesMatch(relay, { diplomacy: 'open' });
+  const before = mirrorView(relay, config.matchId);
+  submitAll([a, b, c, d], t, [[], [], [{ type: 'SEAT_LEFT', seq: 1, seat: a.id }], []]);
+  eq(c.errors(), ['BAD_MESSAGE'], 'client SEAT_LEFT rejected');
+  eq(lastTickCmds(a), [], 'never forwarded');
+  eq(mirrorView(relay, config.matchId), before, 'the mirror is unchanged');
+  // A spoofed RELAY_SEAT_ID is overwritten with the sender's seat (then role-checked as that seat).
+  submitAll([a, b, c, d], t + 1, [[], [], [powerCmd(1)], [{ ...powerCmd(1), playerId: RELAY_SEAT_ID }]]);
+  eq(lastTickCmds(a), [[c.id, 'USE_POWER'], [d.id, 'USE_POWER']].sort((x, y) => (x[0] < y[0] ? -1 : 1)), 'stamped with the real seats');
+  for (const x of [a, b, c, d]) x.drain();
+
+  // Payload shapes: one bad command makes the whole submission empty (BAD_MESSAGE).
+  const long = 'x'.repeat(65);
+  const bad: object[] = [
+    { type: 'ASSIGN_ROLE', seq: 1, seat: a.id, role: PRES | PREM },
+    { type: 'ASSIGN_ROLE', seq: 1, seat: 7, role: PRES },
+    { type: 'CLAIM_VACANT_ROLE', seq: 1, role: 0 },
+    { type: 'CLAIM_VACANT_ROLE', seq: 1, role: 16 },
+    { type: 'RESPOND_ALLIANCE', seq: 1, from: 'n-russia', accept: 'yes' },
+    { type: 'PROPOSE_ALLIANCE', seq: 1, to: long },
+    { type: 'BUILD_UNIT', seq: 1, producerId: 1, unitTypeId: long },
+    { type: 'BUILD_STRUCTURE', seq: 1, structureTypeId: null, position: { x: 1, y: 1 } },
+    { type: 'USE_POWER', seq: 1, target: { x: 1, y: 1 } },
+  ];
+  let tick = t + 2;
+  for (const cmd of bad) {
+    submitAll([a, b, c, d], tick, [[], [], [], [cmd]]);
+    eq(d.errors(), ['BAD_MESSAGE'], `rejected: ${JSON.stringify(cmd).slice(0, 60)}`);
+    eq(lastTickCmds(a), [], 'flushed empty');
+    for (const x of [a, b, c, d]) x.drain();
+    tick++;
+  }
+  const good: object[] = [
+    { type: 'RESPOND_ALLIANCE', seq: 1, from: 'n-usa', accept: false },
+    { type: 'PROPOSE_ALLIANCE', seq: 2, to: 'x'.repeat(64) },
+    { type: 'CLAIM_VACANT_ROLE', seq: 3, role: ROLE_MILITARY },
+    { type: 'BUILD_UNIT', seq: 4, producerId: 1, unitTypeId: 'rifleman' },
+  ];
+  submitAll([a, b, c, d], tick, [[], [], [], good]);
+  eq(d.errors(), [], 'well-formed payloads accepted');
+  eq(lastTickCmds(a).length, good.length, 'and forwarded');
+}, quiet);
+
+test('M2.7: a leaver gets a #relay SEAT_LEFT at the next tick; the heir\'s commands pass from then on', 2, (relay) => {
+  const { a, b, c, d, config, t } = rolesMatch(relay);
+  // a (PREM) may not fire powers yet.
+  submitAll([a, b, c, d], t, [[powerCmd(1)], [], [], []]);
+  eq(lastTickCmds(a), [], 'forbidden while c holds PRES');
+  // c submits two ticks ahead, then leaves while nothing is submitted for t + 1 yet.
+  c.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [powerCmd(2)] });
+  c.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [powerCmd(3)] });
+  for (const x of [a, b, d]) x.drain();
+  c.close();
+  eq(a.ticks().length, 0, 'the SEAT_LEFT waits for the tick to complete');
+  eq(mirrorView(relay, config.matchId).find((r) => r[0] === c.id), [c.id, PRES, true], 'the mirror changes only at flush');
+  submitAll([a, b, d], t + 1, [[powerCmd(4)], [], []]);
+  const tick1 = a.ticks().at(-1)!;
+  eq(tick1.tick, t + 1, 'flushed t + 1');
+  eq(tick1.commands[0], { type: 'SEAT_LEFT', playerId: RELAY_SEAT_ID, tick: t + 1, seq: 0, seat: c.id }, 'SEAT_LEFT first in the bundle');
+  eq(
+    tick1.commands.map((x) => [x.playerId, x.type]),
+    [
+      [RELAY_SEAT_ID, 'SEAT_LEFT'],
+      [a.id, 'USE_POWER'],
+    ],
+    "the heir (lowest order: a) fires in the same tick; the leaver's queued command is dropped",
+  );
+  submitAll([a, b, d], t + 2, [[powerCmd(5)], [], []]);
+  eq(lastTickCmds(a), [[a.id, 'USE_POWER']], "the leaver's later submission is dropped too");
+  eq([a.errors(), b.errors(), d.errors()], [[], [], []], 'no FORBIDDEN_ROLE for the heir');
+  eq(
+    mirrorView(relay, config.matchId),
+    sortById([
+      [a.id, PREM | PRES, true],
+      [b.id, MINE | MIL, true],
+      [c.id, 0, false],
+      [d.id, ALL_ROLES, true],
+    ]),
+    'mirror: c inactive, its roles with a',
+  );
+  const lobby = a.lastLobby();
+  assert(!lobby.players.some((p) => p.id === RELAY_SEAT_ID), '#relay is not a seat in the lobby');
+  // The last seat of a nation leaves: SEAT_LEFT is still sent; its roles stay with it.
+  d.close();
+  submitAll([a, b], t + 3, [[], [move(1)]]);
+  eq(lastTickCmds(a), [[RELAY_SEAT_ID, 'SEAT_LEFT'], [b.id, 'MOVE']], 'SEAT_LEFT for d (bucket created at the next tick)');
+  eq(a.ticks().at(-1)!.commands[0], { type: 'SEAT_LEFT', playerId: RELAY_SEAT_ID, tick: t + 3, seq: 1, seat: d.id }, 'relay seq increases');
+  eq(mirrorView(relay, config.matchId).find((r) => r[0] === d.id), [d.id, ALL_ROLES, false], 'no heir: roles stay, seat inactive');
+  // WAITING never names #relay; a lobby-phase leave sends nothing.
+  for (const w of [...a.ofType('WAITING'), ...b.ofType('WAITING')]) assert(!w.waitingFor.includes(RELAY_SEAT_ID), 'not waited on');
+}, quiet);
+
+test('M2.7: the defeated flag comes from agreed player_defeated reports', 2, (relay) => {
+  const { a, b, c, d, config, t } = rolesMatch(relay);
+  submitAll([a, b, c, d], t, [[], [], [], []]);
+  // One report is not agreement (4 connected seats need 3).
+  c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  submitAll([a, b, c, d], t + 1, [[], [], [{ type: 'ASSIGN_ROLE', seq: 1, seat: a.id, role: ROLE_MILITARY }], []]);
+  eq(mirrorView(relay, config.matchId).find((r) => r[0] === a.id), [a.id, PREM | MIL, true], 'not defeated yet: ASSIGN_ROLE applied');
+  for (const x of [a, b, d]) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  const beforeTicks = relay.mirrorSeats(config.matchId)!.map((s) => s.lastCommandTick);
+  submitAll([a, b, c, d], t + 2, [[], [], [{ type: 'ASSIGN_ROLE', seq: 2, seat: b.id, role: PRES }], []]);
+  eq(lastTickCmds(a), [[c.id, 'ASSIGN_ROLE']], 'forwarded (the sim drops it itself)');
+  const after = relay.mirrorSeats(config.matchId)!;
+  eq(after.map((s) => [s.id, s.roles]), sortById([[a.id, PREM | MIL], [b.id, MINE], [c.id, PRES], [d.id, ALL_ROLES]]), 'defeated: roles frozen');
+  eq(after.map((s) => s.lastCommandTick), beforeTicks, 'defeated: no activity recorded');
+}, quiet);
+
+test('M2.7: the mirror equals the sim\'s seats (sim run on the forwarded stream); forbidden junk changes nothing', 2, (relay) => {
+  const { a, b, c, d, config, t } = rolesMatch(relay);
+  const cs = [a, b, c, d];
+  const sim = new Simulation(config);
+  const rawSim = new Simulation(config);
+  /** Every command each live client submitted, as the relay stamps it (incl. what it drops). */
+  const raw = new Map<number, GameCommand[]>();
+  const live = new Set(cs);
+  let forbiddenSeen = 0;
+  const step = () => {
+    for (const msg of a.ticks()) {
+      sim.step(msg.commands);
+      const relayed = msg.commands.filter((x) => x.playerId === RELAY_SEAT_ID);
+      rawSim.step([...relayed, ...(raw.get(msg.tick) ?? [])].sort(compareCommands));
+      raw.delete(msg.tick);
+      const simSeats = [...sim.state.seats].map((s) => ({
+        id: s.id,
+        nation: sim.state.players[s.nationIndex].id,
+        roles: s.roles,
+        order: s.order,
+        active: s.active,
+        kind: s.kind,
+        lastCommandTick: s.lastCommandTick,
+      }));
+      eq(relay.mirrorSeats(config.matchId), simSeats, `mirror == sim seats at tick ${msg.tick}`);
+    }
+    for (const x of cs) forbiddenSeen += x.errors().filter((e) => e === 'FORBIDDEN_ROLE').length;
+    for (const x of cs) x.drain();
+  };
+  // rolesMatch drained the pre-filled (empty) input-delay ticks: replay them.
+  for (let k = 0; k < t; k++) {
+    sim.step([]);
+    rawSim.step([]);
+  }
+  const script = new Map<number, Map<TestClient, object[]>>();
+  const at = (tick: number, who: TestClient, ...cmds: object[]) => {
+    const m = script.get(tick) ?? new Map<TestClient, object[]>();
+    m.set(who, [...(m.get(who) ?? []), ...cmds]);
+    script.set(tick, m);
+  };
+  const assign = (seq: number, seat: TestClient, role: number) => ({ type: 'ASSIGN_ROLE', seq, seat: seat.id, role });
+  const claimVacant = (seq: number, role: number) => ({ type: 'CLAIM_VACANT_ROLE', seq, role });
+  // Junk every few ticks: commands none of the sender's roles allow.
+  for (let k = t; k < t + 400; k += 7) {
+    at(k, a, powerCmd(k * 10));
+    // c: MOVE is forbidden only while it holds just PRES (it gets PREM at t + 14); SET_RALLY always.
+    if (k < t + 12) at(k, c, move(k * 10));
+    at(k, c, rally(k * 10 + 1));
+    at(k, b, sell(k * 10));
+  }
+  at(t + 5, c, assign(1, a, ROLE_MILITARY)); // PRES gives MIL to a (b keeps MINE)
+  at(t + 6, b, assign(1, a, ROLE_MINING)); // b is not PRES: forbidden
+  at(t + 6, b, rally(2)); // b still has MINE: allowed
+  at(t + 9, a, claimVacant(1, ROLE_PRESIDENT)); // c is active and not idle: rejected by the reducer
+  at(t + 10, a, move(2), claimVacant(3, ROLE_PRESIDENT), assign(4, b, ROLE_PRESIDENT)); // same-tick order
+  at(t + 12, c, assign(2, b, ROLE_PRESIDENT)); // c gives PRES away; b is President now
+  at(t + 13, c, powerCmd(3)); // c lost PRES: forbidden
+  at(t + 14, b, powerCmd(3), assign(4, c, ROLE_PREMIER)); // b (PRES) takes PREM from a for c
+  const END = t + 3700;
+  const IDLE_CLAIM = t + 3650; // c has issued nothing since t + 14: idle >= VACANT_ROLE_IDLE
+  at(t + 3000, a, claimVacant(5, ROLE_PREMIER)); // too early: c not idle long enough
+  at(IDLE_CLAIM, a, claimVacant(6, ROLE_PREMIER));
+  const LEAVE = t + 3660; // b (PRES|MINE) leaves; the heir is the lowest-order active seat (a)
+  for (let k = t; k <= END; k++) {
+    if (k === LEAVE) {
+      b.close();
+      live.delete(b);
+    }
+    for (const x of cs) {
+      if (!live.has(x)) continue;
+      const cmds = script.get(k)?.get(x) ?? [];
+      raw.set(k, [...(raw.get(k) ?? []), ...cmds.map((cmd) => ({ ...cmd, playerId: x.id, tick: k }) as GameCommand)]);
+      x.send({ type: 'SUBMIT_COMMANDS', tick: k, commands: cmds });
+    }
+    step();
+    if (k === t + 14 || k === t + 3000) {
+      const r = (x: TestClient) => sim.findSeat(x.id)!.roles;
+      eq([r(a), r(b), r(c)], [MIL, MINE | PRES, PREM], `roles after tick ${k} (an early vacant claim is refused)`);
+    }
+  }
+  assert(forbiddenSeen > 0, 'junk was submitted and dropped');
+  eq(sim.tick, END, 'simulated every tick');
+  const roles = Object.fromEntries(sim.state.seats.map((s) => [s.id, [s.roles, s.active]]));
+  eq(
+    [roles[a.id], roles[b.id], roles[c.id], roles[d.id]],
+    [
+      [MIL | PREM | PRES | MINE, true],
+      [0, false],
+      [0, true],
+      [ALL_ROLES, true],
+    ],
+    'assign, idle claim and SEAT_LEFT all took effect in the sim',
+  );
+  const boundary = Math.floor(END / STATE_HASH_INTERVAL_TICKS) * STATE_HASH_INTERVAL_TICKS;
+  eq(sim.getStateHash(boundary), rawSim.getStateHash(boundary), 'the filter only dropped what the sim drops itself');
+}, quiet);
+
+console.log(`relay checks: ${passed} passed, ${failures} failed`);
+if (failures > 0) process.exit(1);

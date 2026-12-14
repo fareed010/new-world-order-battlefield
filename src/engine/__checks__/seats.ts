@@ -87,7 +87,10 @@ function makeCmds(tick: number, list: [string, Body][], seqs: Map<string, number
 const seatView = (sim: Simulation) =>
   sim.state.seats.map((s) => ({ id: s.id, nation: s.nationIndex, roles: s.roles, order: s.order, kind: s.kind, active: s.active, implicit: s.implicit }));
 
-const nonDiplomacyParts = (parts: number[]) => parts.filter((_, i) => STATE_HASH_PARTS[i] !== 'diplomacy').join('.');
+// The sim parts other than 'diplomacy'. A config with a kind 'ai' seat also carries the trailing
+// 'ai' part (M2.5: the LocalAIDriver's state), which a seatless config lacks, so it is left out too.
+const nonDiplomacyParts = (parts: number[]) =>
+  parts.filter((_, i) => STATE_HASH_PARTS[i] !== 'diplomacy' && STATE_HASH_PARTS[i] !== 'ai').join('.');
 const DIPLOMACY_PART = STATE_HASH_PARTS.indexOf('diplomacy');
 
 // ---------------------------------------------------------------------------------------------

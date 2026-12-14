@@ -8,6 +8,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { loadMatchSession, relayStore } from '@/lib/relayClient';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
 import { getCountry, isCountryId } from '@/config/countries';
+import { nationOfSeat } from '@/shared/types';
 
 function LoadingBattlefield() {
   return (
@@ -73,7 +74,7 @@ export default function PlayClient() {
               {stored.config.players.map((p) => (
                 <li key={p.id}>
                   Slot {p.slot + 1}: {p.name} — {isCountryId(p.countryId) ? getCountry(p.countryId).name : p.countryId}
-                  {p.id === stored.playerId ? ' (you)' : ''}
+                  {p.id === nationOfSeat(stored.config, stored.playerId) ? ' (you)' : ''}
                 </li>
               ))}
             </ul>
@@ -91,7 +92,9 @@ export default function PlayClient() {
     );
   }
 
-  if (!live.players.some((p) => p.id === playerId)) {
+  // Online, the connection is a seat; the game runs from its nation's point of view.
+  const nationId = nationOfSeat(live, playerId);
+  if (!live.players.some((p) => p.id === nationId)) {
     return (
       <Screen title="Not in this match" tone="amber">
         <p>This connection is not one of the players in match {live.matchId}.</p>
@@ -99,7 +102,7 @@ export default function PlayClient() {
     );
   }
 
-  return <GameCanvas key={`${live.matchId}:${live.matchSeed}:${playerId}`} config={live} playerId={playerId} />;
+  return <GameCanvas key={`${live.matchId}:${live.matchSeed}:${nationId}`} config={live} playerId={nationId} />;
 }
 
 function Screen({ title, tone, children }: { title: string; tone: 'rose' | 'amber'; children: ReactNode }) {

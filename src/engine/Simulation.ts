@@ -257,6 +257,12 @@ export class Simulation {
    * last-yard rule) apply only there, so single-seat nations play exactly as before.
    */
   private nationSeatCount: Int32Array = new Int32Array(0);
+  /**
+   * True when a validated seat has kind 'ai' (online AI nations, M2.5): the hash then carries the
+   * trailing 'ai' part, read from `aiHashSource` (the LocalAIDriver every client runs). Fixed at start.
+   */
+  private hasAiSeats = false;
+  private aiHashSource: (() => number) | null = null;
   private readonly visibility = new Map<PlayerId, Uint8Array>();
   /** Territory owner per tile: 0 = nobody / contested, else player index + 1. */
   private territory: Uint8Array = new Uint8Array(0);
@@ -496,6 +502,16 @@ export class Simulation {
     seats.forEach((s, i) => this.seatIndexById.set(s.id, i));
     this.nationSeatCount = new Int32Array(st.players.length);
     for (const s of seats) this.nationSeatCount[s.nationIndex]++;
+    this.hasAiSeats = seats.some((s) => s.kind === 'ai' && !s.implicit);
+  }
+
+  /**
+   * Source of the 'ai' hash part (design (j)): the private state of the AI controllers that run
+   * outside the sim. Only consulted in matches with AI seats; with none registered the part is a
+   * constant. The source must be deterministic (same value on every client at the same tick).
+   */
+  setAiHashSource(source: (() => number) | null): void {
+    this.aiHashSource = source;
   }
 
   /** Re-labels every group with its minimum member index (call after any membership change). */
@@ -1215,7 +1231,8 @@ export class Simulation {
 
   /**
    * Per-section uint32 hashes in STATE_HASH_PARTS order (core, players, zones, entities, ore,
-   * diplomacy, derived), so a desync report can say which part of the state diverged.
+   * diplomacy, derived, and 'ai' only in matches with AI seats), so a desync report can say which
+   * part of the state diverged.
    */
   stateHashParts(): number[] {
     const st = this.st;
@@ -1335,7 +1352,10 @@ export class Simulation {
       if (e.miningRally) h = hashInt(hashInt(hashInt(hashInt(h, 7), e.id), e.miningRally.x), e.miningRally.y);
     }
     const diplomacy = finalizeHash(h);
-    return [core, players, zones, entities, oreHash, diplomacy, this.derivedHash()];
+    const parts = [core, players, zones, entities, oreHash, diplomacy, this.derivedHash()];
+    // 'ai' (M2.5), last and only with AI seats: every other match keeps its SIM_HASH_PART_COUNT parts.
+    if (this.hasAiSeats) parts.push(this.aiHashSource ? this.aiHashSource() >>> 0 : finalizeHash(HASH_SEED));
+    return parts;
   }
 
   /**

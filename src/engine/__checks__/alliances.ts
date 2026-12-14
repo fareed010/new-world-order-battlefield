@@ -14,7 +14,7 @@
  * (The golden regeneration with unchanged non-diplomacy parts is proven by checkGolden.)
  */
 
-import { STATE_HASH_PARTS, compareCommands, type DiplomacyMode, type GameCommand, type MatchConfig } from '@/shared/types';
+import { SIM_HASH_PART_COUNT, STATE_HASH_PARTS, compareCommands, type DiplomacyMode, type GameCommand, type MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { MAX_NATIONS } from '../constants';
@@ -50,7 +50,7 @@ function expectGroups(label: string, cfg: MatchConfig, want: number[]): Simulati
 function runAI(cfg: MatchConfig, ticks: number): string[] {
   const sim = new Simulation(cfg);
   const ids = [...cfg.players].sort((a, b) => a.slot - b.slot).map((p) => p.id);
-  const bots = ids.map((id) => new AIController(sim, id, cfg.matchSeed, 'hard'));
+  const bots = ids.map((id) => new AIController(sim, id, 'hard'));
   const seq = ids.map(() => 0);
   const out: string[] = [];
   let pending: GameCommand[] = [];
@@ -119,8 +119,8 @@ export function checkAlliances(): void {
   const dv = STATE_HASH_PARTS.indexOf('derived');
   const hb = sim.stateHashParts();
   const ho = new Simulation(makeConfig(blocs4, 'open')).stateHashParts();
-  if (hb.length !== STATE_HASH_PARTS.length) fail('alliances: stateHashParts length does not match STATE_HASH_PARTS');
-  STATE_HASH_PARTS.forEach((name, i) => {
+  if (hb.length !== SIM_HASH_PART_COUNT) fail('alliances: stateHashParts length does not match SIM_HASH_PART_COUNT');
+  STATE_HASH_PARTS.slice(0, SIM_HASH_PART_COUNT).forEach((name, i) => {
     if (i !== di && i !== dv && hb[i] !== ho[i]) fail(`alliances: part '${name}' differs between blocs and open at construction`);
   });
   if (hb[di] === ho[di]) fail("alliances: 'diplomacy' part does not reflect the starting groups");

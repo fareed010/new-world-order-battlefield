@@ -18,7 +18,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 21;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -35,9 +35,21 @@ export const STATE_HASH_INTERVAL_TICKS = 100;
 /**
  * Order of the per-section hashes in TickAckMsg.parts (lets a desync name what diverged).
  * 'derived' (M1.5) covers visibility (vis === 2 per nation) and the territory grid.
+ * 'ai' (M2.5) digests the private state of the AI seats every client runs locally (LocalAIDriver).
+ * It is the LAST part and present only in matches with explicit AI seats (MatchConfig.seats with
+ * kind 'ai'); every other match (skirmish, human-only rooms) hashes the first SIM_HASH_PART_COUNT
+ * parts exactly as before.
  */
-export const STATE_HASH_PARTS = ['core', 'players', 'zones', 'entities', 'ore', 'diplomacy', 'derived'] as const;
+export const STATE_HASH_PARTS = ['core', 'players', 'zones', 'entities', 'ore', 'diplomacy', 'derived', 'ai'] as const;
 export type StateHashPart = (typeof STATE_HASH_PARTS)[number];
+/** Parts every match hashes (all but the trailing 'ai'). */
+export const SIM_HASH_PART_COUNT = STATE_HASH_PARTS.length - 1;
+/** AI difficulty levels (engine profiles in src/engine/ai/AIController.ts AI_DIFFICULTIES). */
+export const AI_DIFFICULTY_IDS = ['easy', 'normal', 'hard'] as const;
+export type AIDifficultyId = (typeof AI_DIFFICULTY_IDS)[number];
+export function isAIDifficultyId(v: unknown): v is AIDifficultyId {
+  return (AI_DIFFICULTY_IDS as readonly unknown[]).includes(v);
+}
 export const DEFAULT_INPUT_DELAY_TICKS = 3;
 /**
  * Max commands in one SUBMIT_COMMANDS. The server rejects larger submissions (it then records
@@ -66,6 +78,13 @@ export type BlocId = string;
  */
 export const DIPLOMACY_MODES = ['open', 'blocs', 'locked'] as const;
 export type DiplomacyMode = (typeof DIPLOMACY_MODES)[number];
+/**
+ * Room diplomacy setting (backlog M2.4): 'off' (the default) is today's free-for-all: the start config
+ * carries no diplomacy and no blocIds, and the relay drops diplomacy commands. Otherwise the mode is
+ * copied into MatchConfig.diplomacy and each nation gets its blocId from src/config/blocs.ts.
+ */
+export const ROOM_DIPLOMACY_SETTINGS = ['off', ...DIPLOMACY_MODES] as const;
+export type RoomDiplomacy = (typeof ROOM_DIPLOMACY_SETTINGS)[number];
 /** Deterministic entity id allocated by the simulation (integer). */
 export type EntityId = number;
 /** Simulation tick (integer, starts at 0). */
@@ -112,6 +131,17 @@ export const RELAY_SEAT_ID = '#relay';
 /** Commands only the relay may issue (as RELAY_SEAT_ID). Relays reject them from clients. */
 export const RELAY_COMMAND_TYPES = ['SEAT_LEFT'] as const satisfies readonly CommandType[];
 export type RelayCommandType = (typeof RELAY_COMMAND_TYPES)[number];
+/**
+ * Diplomacy commands (design (b)). The relay drops them in rooms whose diplomacy setting is 'off'
+ * (today's free-for-all), so no client can form alliances there.
+ */
+export const DIPLOMACY_COMMAND_TYPES = [
+  'PROPOSE_ALLIANCE',
+  'RESPOND_ALLIANCE',
+  'CANCEL_PROPOSAL',
+  'VETO_PROPOSAL',
+  'LEAVE_ALLIANCE',
+] as const satisfies readonly CommandType[];
 
 interface CommandBase<T extends CommandType> {
   type: T;
@@ -284,20 +314,52 @@ export type GameCommandInput = DistributiveOmit<GameCommand, 'playerId' | 'tick'
 export type LobbyPhase = 'waiting' | 'in_game' | 'finished';
 
 export interface RoomSettings {
-  /** When true, no two players may lock the same country. */
-  uniqueCountries: boolean;
+  /** Human seats the room admits (1..8, at most the map's spawns times maxSeatsPerNation). */
   maxPlayers: number;
+  /**
+   * Seats one nation may hold (backlog M2.6), 1..MAX_SEATS_PER_NATION (src/shared/roles.ts), default 4.
+   * A nation's seats share its spawn and split its roles (LobbyPlayer.roles).
+   */
+  maxSeatsPerNation: number;
   /** Map id from src/config/maps/catalog.ts ('random' = procedural skirmish map). */
   mapId: string;
+  /** Diplomacy for the match (default 'off' = today's free-for-all; see RoomDiplomacy). */
+  diplomacy: RoomDiplomacy;
+  /**
+   * AI-controlled nations (backlog M2.5), in the order they take the lowest spawn slots left free by
+   * the human nations at start. Each is a playable country no human seat has joined; humans plus AI
+   * nations never exceed the map's spawns. Every client runs these seats locally (LocalAIDriver).
+   */
+  aiNations: AINationSetting[];
+}
+
+export interface AINationSetting {
+  countryId: CountryId;
+  difficulty: AIDifficultyId;
 }
 
 export interface LobbyPlayer {
   id: PlayerId;
   name: string;
-  /** Spawn slot index, 0-based. */
+  /** The joined nation's spawn slot (0-based); -1 while the seat has joined no nation. */
   slot: number;
-  /** Locked-in country; null until the player locks one. */
+  /**
+   * The nation this seat joined (SELECT_COUNTRY = "join the nation of this country"; the nation's id is
+   * nationIdOf(countryId)). Null until the seat joins one.
+   */
   countryId: CountryId | null;
+  /**
+   * Roles this seat claimed with CLAIM_ROLES (src/shared/roles.ts bitmask; 0 = no claim). Claims are
+   * disjoint within a nation and reset when the seat leaves or switches nation (backlog M2.6).
+   */
+  claimedRoles: number;
+  /**
+   * Effective roles (effectiveRoles over the nation's claims in join order): what this seat will hold
+   * at start. Every role of a nation has exactly one holder. 0 while the seat has joined no nation.
+   */
+  roles: number;
+  /** Join order within the nation (0 = first seat, who may LOCK_NATION); -1 without a nation. */
+  order: number;
   ready: boolean;
   isHost: boolean;
   connected: boolean;
@@ -312,6 +374,26 @@ export interface LobbyState {
   phase: LobbyPhase;
   settings: RoomSettings;
   players: LobbyPlayer[];
+  /**
+   * Starting-bloc preview (backlog M2.4), null unless diplomacy is 'blocs' or 'locked'. Uses the
+   * sim's rule: in slot order a nation joins its bloc's group while the group is below `cap`;
+   * otherwise (the highest-slot excess members) it starts solo.
+   */
+  blocPreview: BlocPreview | null;
+  /**
+   * Nations whose first seat closed them to new seats (LOCK_NATION, backlog M2.6). Only locked nations
+   * are listed; the lock ends when the nation's last seat leaves.
+   */
+  nationLocked: Partial<Record<CountryId, boolean>>;
+}
+
+export interface BlocPreview {
+  /** Alliance size cap: (nations + 1) >> 1, as the sim computes maxAllianceSize. */
+  cap: number;
+  /** Joined nations by slot with their starting bloc (null = none). */
+  nations: Array<{ countryId: CountryId; slot: number; blocId: BlocId | null }>;
+  /** Nations that have a bloc but start solo because the bloc is over the cap, in slot order. */
+  solo: CountryId[];
 }
 
 /** Final, immutable setup every client needs to start an identical simulation. */
@@ -329,7 +411,16 @@ export interface MatchConfig {
    * reads BLOCS): with diplomacy 'blocs' or 'locked', nations sharing a blocId start allied (up to
    * the alliance size cap, in slot order). Absent, null or '' = no bloc (starts solo).
    */
-  players: Array<Pick<LobbyPlayer, 'id' | 'name' | 'slot'> & { countryId: CountryId; blocId?: BlocId | null }>;
+  players: Array<
+    Pick<LobbyPlayer, 'id' | 'name' | 'slot'> & {
+      countryId: CountryId;
+      blocId?: BlocId | null;
+      /** 'ai' = an AI nation (online: its seat in `seats` has kind 'ai'); absent = 'human'. */
+      control?: 'human' | 'ai';
+      /** Difficulty of an AI nation's controller (default 'normal'). */
+      aiDifficulty?: AIDifficultyId;
+    }
+  >;
   /** Diplomacy mode (default 'open': everyone starts solo, as in today's free-for-all; alliances may form). */
   diplomacy?: DiplomacyMode;
   /**
@@ -338,6 +429,12 @@ export interface MatchConfig {
    * implicit seat {id: nationId, roles: ALL_ROLES, order: 0}; absent = all implicit (today's behaviour).
    */
   seats?: MatchSeat[];
+  /**
+   * SIM_CONTENT_HASH (src/shared/contentHash.ts) every peer in the room was verified to share
+   * (relay matches only clients with the same hash). A client refuses a START_MATCH whose hash
+   * differs from its own. Absent in local skirmish (single build). The sim never reads it.
+   */
+  contentHash?: string;
 }
 
 export type SeatKind = 'human' | 'ai';
@@ -356,6 +453,32 @@ export interface MatchSeat {
   kind: SeatKind;
 }
 
+/** Online nation id of a country's nation (design (a)); skirmish keeps 'human' / 'ai-N'. */
+export function nationIdOf(countryId: CountryId): PlayerId {
+  return `n-${countryId}`;
+}
+
+/** Seat id of an online AI nation's controller (never a relay-issued id, never a nation id). */
+export function aiSeatIdOf(countryId: CountryId): PlayerId {
+  return `ai-${countryId}`;
+}
+
+/**
+ * TickAckMsg.parts length for a match: SIM_HASH_PART_COUNT, plus the trailing 'ai' part when the
+ * config declares AI seats (the sim appends it exactly then; see Simulation.stateHashParts).
+ */
+export function hashPartCount(config: Pick<MatchConfig, 'seats'>): number {
+  return config.seats?.some((s) => s?.kind === 'ai') ? STATE_HASH_PARTS.length : SIM_HASH_PART_COUNT;
+}
+
+/**
+ * The nation a seat commands: its MatchConfig.seats entry's nationId, else the id itself (implicit
+ * seats, i.e. skirmish and configs without `seats`, where the seat id is the nation id).
+ */
+export function nationOfSeat(config: Pick<MatchConfig, 'seats'>, seatId: PlayerId): PlayerId {
+  return config.seats?.find((s) => s.id === seatId)?.nationId ?? seatId;
+}
+
 // ---------------------------------------------------------------------------
 // Client -> Server messages
 // ---------------------------------------------------------------------------
@@ -363,6 +486,8 @@ export interface MatchSeat {
 export interface CreateRoomMsg {
   type: 'CREATE_ROOM';
   protocolVersion: number;
+  /** The client's SIM_CONTENT_HASH; the room only admits clients with the same hash. */
+  contentHash: string;
   name: string;
   settings?: Partial<RoomSettings>;
 }
@@ -370,6 +495,8 @@ export interface CreateRoomMsg {
 export interface JoinRoomMsg {
   type: 'JOIN_ROOM';
   protocolVersion: number;
+  /** Must equal the room's content hash (else VERSION_MISMATCH). */
+  contentHash: string;
   matchId: string;
   name: string;
 }
@@ -384,10 +511,57 @@ export interface UpdateSettingsMsg {
   settings: Partial<RoomSettings>;
 }
 
-/** Lock in (or change, while not ready) a country. null clears the selection. */
+/**
+ * Join the nation of `countryId` (a playable country), or leave the current nation with null.
+ * Switching leaves the old nation first. The first seat of a nation takes the lowest free spawn slot;
+ * the last seat to leave frees it. A nation holds up to RoomSettings.maxSeatsPerNation seats (M2.6);
+ * joining resets the seat's role claim. Errors: UNKNOWN_COUNTRY, NOT_PLAYABLE, NATION_FULL, NATION_LOCKED,
+ * NO_SPAWN.
+ */
 export interface SelectCountryMsg {
   type: 'SELECT_COUNTRY';
   countryId: CountryId | null;
+}
+
+/**
+ * Host only, lobby phase only (backlog M2.4): reassign the joined nations' spawn slots. `order` lists
+ * every joined nation's countryId exactly once; the slots currently in use are handed out in that
+ * order (lowest slot first). Seats whose slot changed are unreadied. Errors: NOT_HOST, WRONG_PHASE,
+ * BAD_MESSAGE (not a permutation of the joined nations).
+ */
+export interface ReorderSlotsMsg {
+  type: 'REORDER_SLOTS';
+  order: CountryId[];
+}
+
+/**
+ * Claim roles in the seat's nation (backlog M2.6): `roles` is a role bitmask (0 = drop the claim).
+ * Lobby only, while not ready and in a nation. It must be disjoint from the other seats' claims
+ * (else ROLE_TAKEN), hold at most maxClaimable(seats in the nation) roles and leave at least one
+ * unclaimed role for every other seat without a claim (else ROLE_LIMIT; anti-hoarding). Seats whose
+ * effective roles change are unreadied.
+ */
+export interface ClaimRolesMsg {
+  type: 'CLAIM_ROLES';
+  roles: number;
+}
+
+/**
+ * Close (or reopen) the seat's nation to new seats (backlog M2.6). Only the nation's first seat
+ * (order 0) may send it, in the lobby. Joining a locked nation fails with NATION_LOCKED.
+ */
+export interface LockNationMsg {
+  type: 'LOCK_NATION';
+  locked: boolean;
+}
+
+/**
+ * Host only, lobby only (backlog M2.6): remove seat `seat` from the room. The kicked socket gets
+ * ERROR KICKED and may not rejoin that room.
+ */
+export interface KickMsg {
+  type: 'KICK';
+  seat: PlayerId;
 }
 
 /** Match starts automatically once every player is ready. */
@@ -409,7 +583,7 @@ export interface TickAckMsg {
   tick: Tick;
   /** Hash of simulation state after `tick` (uint32). */
   checksum: number;
-  /** Per-section uint32 hashes in STATE_HASH_PARTS order. */
+  /** Per-section uint32 hashes in STATE_HASH_PARTS order (hashPartCount(config) of them). */
   parts?: number[];
 }
 
@@ -480,6 +654,10 @@ export type ClientMessage =
   | LeaveRoomMsg
   | UpdateSettingsMsg
   | SelectCountryMsg
+  | ReorderSlotsMsg
+  | ClaimRolesMsg
+  | LockNationMsg
+  | KickMsg
   | SetReadyMsg
   | SubmitCommandsMsg
   | TickAckMsg
@@ -535,6 +713,8 @@ export interface DesyncMsg {
 export type ErrorCode =
   | 'BAD_MESSAGE'
   | 'PROTOCOL_MISMATCH'
+  /** The client's SIM_CONTENT_HASH differs from the relay's / room's (different game data or rules). */
+  | 'VERSION_MISMATCH'
   | 'ROOM_NOT_FOUND'
   | 'ROOM_FULL'
   | 'NOT_HOST'
@@ -542,8 +722,29 @@ export type ErrorCode =
   | 'WRONG_PHASE'
   | 'NOT_IN_ROOM'
   | 'UNKNOWN_COUNTRY'
-  | 'COUNTRY_TAKEN'
+  /** The country exists but is not offered to players. */
+  | 'NOT_PLAYABLE'
+  /** The nation already has as many seats as it may hold. */
+  | 'NATION_FULL'
+  /** The nation's first seat closed it to new seats (LOCK_NATION). */
+  | 'NATION_LOCKED'
+  /** CLAIM_ROLES: another seat of the nation already claimed one of these roles. */
+  | 'ROLE_TAKEN'
+  /** CLAIM_ROLES: more roles than the seat may claim (anti-hoarding). */
+  | 'ROLE_LIMIT'
+  /** The host removed this seat from the room (KICK); it may not rejoin that room. */
+  | 'KICKED'
+  /** Joining would create a nation the map has no spawn for. */
+  | 'NO_SPAWN'
+  /** Everyone is ready, but fewer nations than the relay's minimum were joined. */
+  | 'NOT_ENOUGH_NATIONS'
+  /** The map has fewer spawns than the room has nations. */
   | 'MAP_TOO_SMALL'
+  /**
+   * In game (M2.7): the relay dropped a command because none of the seat's current roles may issue
+   * it (COMMAND_ROLE_MASK). Rate-limited per seat; the sim would have dropped it too.
+   */
+  | 'FORBIDDEN_ROLE'
   | 'RATE_LIMITED';
 
 export interface ErrorMsg {

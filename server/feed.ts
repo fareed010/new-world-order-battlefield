@@ -8,7 +8,7 @@
  * identically. One player alone cannot put a made-up event on the homepage (except in a solo
  * room, where they are the whole match).
  */
-import { WebSocket } from 'ws';
+import { SOCKET_OPEN, type RelaySocket } from './socket';
 import { isBaseStructureId } from '../src/config/structures';
 import {
   MAX_REPORTED_EVENTS,
@@ -149,7 +149,7 @@ interface FinishedBattle {
 
 /** Subscribers, recent events and stats. One per relay process. */
 export class LiveFeed {
-  private readonly subscribers = new Set<WebSocket>();
+  private readonly subscribers = new Set<RelaySocket>();
   private readonly recent: FeedEvent[] = [];
   private readonly finished: FinishedBattle[] = [];
   private nextId = 1;
@@ -166,16 +166,16 @@ export class LiveFeed {
     return this.subscribers.size;
   }
 
-  subscribe(ws: WebSocket): void {
+  subscribe(ws: RelaySocket): void {
     this.subscribers.add(ws);
     this.send(ws, { type: 'FEED_SNAPSHOT', serverTime: Date.now(), stats: this.stats(), battles: this.battles(), events: this.recent });
   }
 
-  unsubscribe(ws: WebSocket): void {
+  unsubscribe(ws: RelaySocket): void {
     this.subscribers.delete(ws);
   }
 
-  isSubscriber(ws: WebSocket): boolean {
+  isSubscriber(ws: RelaySocket): boolean {
     return this.subscribers.has(ws);
   }
 
@@ -207,6 +207,12 @@ export class LiveFeed {
       if (this.finished.length > 10) this.finished.shift();
     }
     this.battlesChanged();
+  }
+
+  /** Cancel the pending battle-list push (tests dispose the relay between cases). */
+  dispose(): void {
+    if (this.battlesTimer) clearTimeout(this.battlesTimer);
+    this.battlesTimer = null;
   }
 
   stats(): FeedStats {
@@ -248,14 +254,14 @@ export class LiveFeed {
     }
   }
 
-  private send(ws: WebSocket, msg: ServerMessage): void {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  private send(ws: RelaySocket, msg: ServerMessage): void {
+    if (ws.readyState === SOCKET_OPEN) ws.send(JSON.stringify(msg));
   }
 
   private broadcast(msg: ServerMessage): void {
     if (this.subscribers.size === 0) return;
     const data = JSON.stringify(msg);
-    for (const ws of this.subscribers) if (ws.readyState === WebSocket.OPEN) ws.send(data);
+    for (const ws of this.subscribers) if (ws.readyState === SOCKET_OPEN) ws.send(data);
   }
 }
 

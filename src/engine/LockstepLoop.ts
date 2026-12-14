@@ -12,6 +12,10 @@
  *   for the following ticks (the server rejects larger submissions).
  * - A TICK_ACK {tick, checksum, parts} is sent every STATE_HASH_INTERVAL_TICKS ticks (hash recorded by the sim).
  *
+ * - Online AI nations (MatchConfig.seats with kind 'ai', backlog M2.5): a LocalAIDriver runs the AI
+ *   seats on every client. Their commands for tick N are planned right after tick N - inputDelayTicks
+ *   is simulated and merged into TICK N locally (compareCommands order) before it is simulated.
+ *
  * Pacing: update(nowMs) steps on a fixed timestep (rAF). While the page is hidden, the
  * caller should instead call stepAvailable() whenever TICKs arrive, so this client's
  * submissions are never held back by throttled timers (every peer waits on them).
@@ -22,6 +26,7 @@ import {
   STATE_HASH_INTERVAL_TICKS,
   type DistributiveOmit, type GameCommandInput, type PlayerId, type TickMsg } from '@/shared/types';
 import type { Simulation } from './Simulation';
+import { LocalAIDriver } from './ai/LocalAIDriver';
 
 export interface LockstepTransport {
   /** Remove and return all TICK messages received since the last call. */
@@ -51,6 +56,8 @@ export class LockstepLoop {
   private lastNow: number | null = null;
   private _stalled = false;
   private readonly stepMs: number;
+  /** Runs the match's AI seats locally (null without AI seats: skirmish, human-only rooms). */
+  readonly ai: LocalAIDriver | null;
 
   constructor(
     readonly sim: Simulation,
@@ -59,6 +66,7 @@ export class LockstepLoop {
   ) {
     const hz = sim.config.tickRateHz > 0 ? sim.config.tickRateHz : 20;
     this.stepMs = 1000 / hz;
+    this.ai = LocalAIDriver.forSim(sim);
   }
 
   /** Queue a local command; it is sent with the next submission (executes inputDelayTicks later). */
@@ -81,7 +89,9 @@ export class LockstepLoop {
   /** Simulate buffered tick `next` and send the submission (+ ack) that must follow it. */
   private stepOne(next: TickMsg): void {
     const sim = this.sim;
-    sim.step(Array.isArray(next.commands) ? next.commands : []);
+    const relayed = Array.isArray(next.commands) ? next.commands : [];
+    sim.step(this.ai ? this.ai.merge(next.tick, relayed) : relayed);
+    this.ai?.afterStep(next.tick);
     const commands = this.pending.splice(0, MAX_COMMANDS_PER_TICK);
     this.transport.submit(next.tick + sim.config.inputDelayTicks, commands);
     const rec = sim.getStateHash(next.tick);

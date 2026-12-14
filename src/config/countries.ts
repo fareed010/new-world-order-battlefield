@@ -112,6 +112,11 @@ export interface CountrySpec {
   /** Exactly two support powers from SUPPORT_POWERS (left HUD, cooldown based). */
   supportPowers: readonly [SupportPowerId, SupportPowerId];
   startingUnits: readonly StartingUnit[];
+  /**
+   * Whether players may join this country's nation (online SELECT_COUNTRY). Absent = playable.
+   * (Backlog M4.1 sets it per country; until then every defined country is playable.)
+   */
+  playable?: boolean;
 }
 
 /** CountrySpec plus the merged effect of both passives (what getCountryTechTree consumes). */
@@ -648,6 +653,11 @@ export const COUNTRY_IDS = (Object.keys(COUNTRIES) as PlayableCountryId[]).sort(
 
 export function isCountryId(id: unknown): id is PlayableCountryId {
   return typeof id === 'string' && Object.prototype.hasOwnProperty.call(COUNTRIES, id);
+}
+
+/** A defined country whose nation players may join (see CountrySpec.playable). */
+export function isPlayableCountryId(id: unknown): id is PlayableCountryId {
+  return isCountryId(id) && (COUNTRIES[id] as CountryDefinition).playable !== false;
 }
 
 export function getCountry(countryId: CountryId): CountryDefinition {

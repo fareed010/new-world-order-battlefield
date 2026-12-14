@@ -35,7 +35,6 @@ export default function LobbyClient() {
 
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '');
   const [joinCode, setJoinCode] = useState('');
-  const [uniqueOnCreate, setUniqueOnCreate] = useState(true);
   const [copied, setCopied] = useState(false);
   // The match this lobby instance has already handled: either redirected to /play for it, or it
   // was already running when the page mounted (user navigated back), which must not auto-redirect.
@@ -203,14 +202,10 @@ export default function LobbyClient() {
           {!inRoom ? (
             <>
               <Panel title="Open a new room">
-                <label className="flex cursor-pointer items-center justify-between gap-2 text-sm text-slate-300">
-                  Unique countries
-                  <Toggle checked={uniqueOnCreate} onChange={setUniqueOnCreate} />
-                </label>
                 <button
                   type="button"
                   disabled={!connected || !trimmedName}
-                  onClick={() => relay.createRoom(trimmedName, uniqueOnCreate)}
+                  onClick={() => relay.createRoom(trimmedName)}
                   className={primaryBtn}
                 >
                   Create room
@@ -252,24 +247,13 @@ export default function LobbyClient() {
                     {copied ? 'Copied' : 'Copy'}
                   </button>
                 </div>
-                <label className="flex items-center justify-between gap-2 text-sm text-slate-300">
-                  <span>
-                    Unique countries
-                    {!isHost && <span className="ml-2 font-mono text-[10px] uppercase text-slate-500">(host only)</span>}
-                  </span>
-                  <Toggle
-                    checked={lobby.settings.uniqueCountries}
-                    disabled={!isHost || lobby.phase !== 'waiting'}
-                    onChange={(v) => relay.send({ type: 'UPDATE_SETTINGS', settings: { uniqueCountries: v } })}
-                  />
-                </label>
               </Panel>
 
               <Panel title="Battlefield">
                 <MapPicker
                   selected={lobby.settings.mapId}
-                  occupiedSlots={lobby.players.map((p) => p.slot)}
-                  players={lobby.players.length}
+                  occupiedSlots={lobby.players.filter((p) => p.slot >= 0).map((p) => p.slot)}
+                  players={new Set(lobby.players.flatMap((p) => (p.countryId ? [p.countryId] : []))).size}
                   editable={isHost && lobby.phase === 'waiting'}
                   onSelect={(mapId) => relay.send({ type: 'UPDATE_SETTINGS', settings: { mapId } })}
                 />
@@ -278,7 +262,7 @@ export default function LobbyClient() {
               <Panel title={`Commanders ${lobby.players.length}/${lobby.settings.maxPlayers}`}>
                 <ul className="flex flex-col gap-1.5">
                   {[...lobby.players]
-                    .sort((a, b) => a.slot - b.slot)
+                    .sort((a, b) => (a.slot < 0 ? 99 : a.slot) - (b.slot < 0 ? 99 : b.slot))
                     .map((p) => (
                       <PlayerRow key={p.id} player={p} isMe={p.id === snap.playerId} />
                     ))}
@@ -340,7 +324,6 @@ export default function LobbyClient() {
         <CountryBrowser
           lockedCountryId={me?.countryId ?? null}
           pickedBy={pickedBy}
-          uniqueCountries={lobby?.settings.uniqueCountries ?? false}
           canLock={lockHint === null}
           lockHint={lockHint}
           onLock={(countryId) => relay.send({ type: 'SELECT_COUNTRY', countryId })}
@@ -414,33 +397,6 @@ function MapPicker({
   );
 }
 
-function Toggle({
-  checked,
-  onChange,
-  disabled,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative h-5 w-10 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
-        checked ? 'border-teal-400 bg-teal-500/40' : 'border-slate-600 bg-slate-800'
-      }`}
-    >
-      <span
-        className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-slate-100 transition-all ${checked ? 'left-5' : 'left-0.5'}`}
-      />
-    </button>
-  );
-}
-
 function PlayerRow({ player: p, isMe }: { player: LobbyPlayer; isMe: boolean }) {
   const color = countryColor(p.countryId);
   return (
@@ -449,7 +405,7 @@ function PlayerRow({ player: p, isMe }: { player: LobbyPlayer; isMe: boolean }) 
         isMe ? 'border-teal-500/40 bg-teal-500/5' : 'border-slate-800 bg-slate-900/50'
       } ${p.connected ? '' : 'opacity-50'}`}
     >
-      <span className="w-6 font-mono text-xs text-slate-500">#{p.slot + 1}</span>
+      <span className="w-6 font-mono text-xs text-slate-500">{p.slot >= 0 ? `#${p.slot + 1}` : '–'}</span>
       <span className="h-6 w-1 rounded-sm" style={{ backgroundColor: color ?? '#334155' }} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-2 truncate text-sm text-slate-100">

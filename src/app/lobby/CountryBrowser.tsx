@@ -14,10 +14,8 @@ import { TICK_RATE_HZ, type CountryId } from '@/shared/types';
 export interface CountryBrowserProps {
   /** Country the local player has locked in (null if none / not in a room). */
   lockedCountryId: CountryId | null;
-  /** countryId -> names of *other* players that locked it. */
+  /** countryId -> names of *other* players in that country's nation (a nation seats one player for now). */
   pickedBy: Record<CountryId, string[]>;
-  /** When true, countries picked by others cannot be locked. */
-  uniqueCountries: boolean;
   /** Whether the lock-in button is usable at all (in a room, not ready, connected). */
   canLock: boolean;
   /** Why lock-in is unavailable, shown when canLock is false. */
@@ -50,7 +48,6 @@ function superweaponDetail(sw: SuperweaponDefinition): string {
 export default function CountryBrowser({
   lockedCountryId,
   pickedBy,
-  uniqueCountries,
   canLock,
   lockHint,
   onLock,
@@ -65,7 +62,7 @@ export default function CountryBrowser({
   const country = getCountry(id);
   const tree = getCountryTechTree(id);
   const exclusives = tree.unitIds.map((u) => tree.units[u]).filter((u) => u.exclusive);
-  const takenByOthers = uniqueCountries && (pickedBy[id]?.length ?? 0) > 0;
+  const takenByOthers = (pickedBy[id]?.length ?? 0) > 0;
   const isMine = lockedCountryId === id;
 
   let lockLabel = 'Lock in';
@@ -109,7 +106,7 @@ export default function CountryBrowser({
         {COUNTRY_IDS.map((cid, i) => {
           const c = getCountry(cid);
           const others = pickedBy[cid] ?? [];
-          const taken = uniqueCountries && others.length > 0;
+          const taken = others.length > 0;
           const active = i === index;
           return (
             <button

@@ -386,7 +386,7 @@ interface RunStats {
 function runRouted(seed: number, ticks: number, withJunk: boolean): RunStats {
   const sim = new Simulation(makeConfig(seed));
   const nations = ['n-a', 'n-b', 'n-c'];
-  const bots = nations.map((id) => new AIController(sim, id, seed, 'hard'));
+  const bots = nations.map((id) => new AIController(sim, id, 'hard'));
   const seqs = new Map<string, number>();
   const junkSeqs = new Map<string, number>();
   const routed: Record<string, number> = {};

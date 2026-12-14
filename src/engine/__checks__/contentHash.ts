@@ -75,6 +75,7 @@ export function checkContentHash(): void {
     { ...base, baseStructures: { ...(base.baseStructures as object), extra: 1 } },
     { ...base, unitLimits: { ...(base.unitLimits as object), maxArmor: 81 } },
     { ...base, roleTables: { ...(base.roleTables as object), maxSeatsPerNation: 5 } },
+    { ...base, blocs: { ...(base.blocs as object), nonalignedPartners: [] } },
   ];
   for (const t of bumped) if (computeContentHash(t) === SIM_CONTENT_HASH) fail('a table change did not change the content hash');
 

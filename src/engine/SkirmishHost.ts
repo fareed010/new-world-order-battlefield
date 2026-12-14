@@ -29,7 +29,7 @@ export class SkirmishHost implements LockstepTransport {
     private readonly humanId: PlayerId,
     bots: readonly SkirmishBot[],
   ) {
-    this.bots = bots.map((b) => new AIController(sim, b.playerId, sim.config.matchSeed, b.difficulty));
+    this.bots = bots.map((b) => new AIController(sim, b.playerId, b.difficulty));
     for (let t = 0; t < sim.config.inputDelayTicks; t++) this.ready.push({ type: 'TICK', tick: t, commands: [] });
   }
 

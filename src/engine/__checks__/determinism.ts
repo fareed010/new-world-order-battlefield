@@ -40,6 +40,7 @@ import { checkSeats } from './seats';
 import { checkRoles } from './roles';
 import { checkSeatCommands } from './seatCommands';
 import { checkGuardrails } from './guardrails';
+import { checkLocalAI } from './localAI';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -290,5 +291,6 @@ checkSeats();
 checkRoles();
 checkSeatCommands();
 checkGuardrails();
+checkLocalAI();
 checkGolden();
 console.log('PASS: determinism check');

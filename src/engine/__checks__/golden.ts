@@ -18,7 +18,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fnv1a32 } from '@/shared/contentHash';
-import { compareCommands, STATE_HASH_PARTS, type GameCommand, type MatchConfig, type PlayerId } from '@/shared/types';
+import { compareCommands, SIM_HASH_PART_COUNT, STATE_HASH_PARTS, type GameCommand, type MatchConfig, type PlayerId } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController, type AIDifficulty } from '../ai/AIController';
 import golden from './golden.json';
@@ -97,7 +97,7 @@ export function runGolden(cfg: GoldenConfig, seed: number): string[] {
   const sim = new Simulation({ ...cfg.config, matchSeed: seed });
   // Players in slot order so AI update order (and per-player seq) never depends on config order.
   const ids = [...cfg.config.players].sort((x, y) => x.slot - y.slot).map((p) => p.id);
-  const bots = ids.map((id) => new AIController(sim, id, seed, cfg.difficulties[id] ?? 'normal'));
+  const bots = ids.map((id) => new AIController(sim, id, cfg.difficulties[id] ?? 'normal'));
   const seq: number[] = ids.map(() => 0);
   const out: string[] = [];
   let pending: GameCommand[] = [];
@@ -156,7 +156,8 @@ export function checkGolden(): void {
   const fp2 = partsFingerprint(data, GOLDEN_V2_PARTS);
   if (fp2 !== GOLDEN_V2_FINGERPRINT) fail(`golden: the pre-derived parts differ from the M1.3 recording (${fp2} != ${GOLDEN_V2_FINGERPRINT})`);
   for (const k of Object.keys(data)) {
-    for (const x of data[k]) if (x.split('.').length !== STATE_HASH_PARTS.length) fail(`golden: ${k} has a sample with the wrong part count`);
+    // Golden configs have no AI seats, so no trailing 'ai' part (M2.5).
+    for (const x of data[k]) if (x.split('.').length !== SIM_HASH_PART_COUNT) fail(`golden: ${k} has a sample with the wrong part count`);
   }
   const distinct = new Set(Object.values(data).map((s) => s[samples - 1]));
   if (distinct.size !== GOLDEN_CONFIGS.length * GOLDEN_SEEDS.length) fail('golden: runs are not distinct');

@@ -20,6 +20,7 @@ import {
   type TickMsg,
   type WaitingMsg,
 } from '@/shared/types';
+import { SIM_CONTENT_HASH, matchesContentHash } from '@/shared/contentHash';
 
 export type RelayStatus = 'idle' | 'connecting' | 'open' | 'closed';
 
@@ -149,12 +150,12 @@ class RelayClient {
 
   // --- lobby helpers ---
 
-  createRoom(name: string, uniqueCountries = true) {
-    this.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, name, settings: { uniqueCountries } });
+  createRoom(name: string) {
+    this.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name });
   }
 
   joinRoom(matchId: string, name: string) {
-    this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, matchId: matchId.trim().toUpperCase(), name });
+    this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: matchId.trim().toUpperCase(), name });
   }
 
   /**
@@ -227,6 +228,23 @@ class RelayClient {
         }
         break;
       case 'START_MATCH': {
+        // Refuse a match simulated with different rules/data (it would desync): leave the room so
+        // the others are not kept waiting on this client, and surface the reason.
+        if (!matchesContentHash(msg.config.contentHash)) {
+          this.send({ type: 'LEAVE_ROOM' });
+          this.tickBuffer = [];
+          this.update({
+            lobby: null,
+            match: null,
+            chat: [],
+            lastError: {
+              type: 'ERROR',
+              code: 'VERSION_MISMATCH',
+              message: 'This match uses different game data than your client; reload to update',
+            },
+          });
+          return;
+        }
         this.tickBuffer = [];
         this.update({ match: msg.config, waiting: null, desyncTick: null });
         saveMatchSession({
@@ -249,7 +267,12 @@ class RelayClient {
         if (this.snapshot.desyncTick === null) this.update({ desyncTick: msg.tick });
         break;
       case 'ERROR':
-        this.update({ lastError: msg });
+        // Kicked by the host (M2.6): the relay already removed this seat from the room.
+        if (msg.code === 'KICKED' && this.snapshot.lobby?.phase === 'waiting') {
+          this.update({ lobby: null, chat: [], lastError: msg });
+        } else {
+          this.update({ lastError: msg });
+        }
         break;
       case 'PONG': {
         const rtt = performance.now() - Number(msg.clientTime);
