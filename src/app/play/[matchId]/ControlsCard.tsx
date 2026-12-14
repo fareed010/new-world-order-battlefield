@@ -1,0 +1,90 @@
+'use client';
+
+/** Mouse / keyboard reference (desktop). Lines stay under six words. */
+const MOUSE: ReadonlyArray<readonly [string, string]> = [
+  ['Click', 'Select unit or building'],
+  ['Drag', 'Box-select units'],
+  ['Right-click', 'Move or attack'],
+  ['Right-click ally', 'Move alongside it'],
+  ['Shift + right-click', 'Queue waypoints'],
+  ['Shift + click', 'Keep placing structures'],
+  ['Wheel', 'Zoom'],
+];
+const KEYS: ReadonlyArray<readonly [string, string]> = [
+  ['G', 'Attack-move'],
+  ['Ctrl / Alt + 1-9', 'Assign group'],
+  ['1-9', 'Select group (twice: centre)'],
+  ['F', 'Deploy'],
+  ['U', 'Unload transport'],
+  ['H', 'Centre on base'],
+  ['Space', 'Jump to latest alert'],
+  ['WASD / arrows', 'Pan the map'],
+  ['M', 'Mute sound'],
+  ['C', 'Own / ally / enemy colours'],
+  ['Esc', 'Cancel'],
+  ['? / F1', 'This card'],
+];
+/** Touch reference (phones / tablets). */
+const TOUCH: ReadonlyArray<readonly [string, string]> = [
+  ['Drag', 'Move the map'],
+  ['Pinch', 'Zoom'],
+  ['Tap unit', 'Select it'],
+  ['Tap ground / enemy', 'Move or attack'],
+  ['Hold', 'Clear selection'],
+  ['Tap, tap again', 'Place a structure'],
+  ['Tap power, tap target', 'Fire a support power'],
+];
+
+function Column({ title, rows }: { title: string; rows: ReadonlyArray<readonly [string, string]> }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#7b8a99]">{title}</h3>
+      <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px] leading-snug">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="whitespace-nowrap font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">{k}</dt>
+            <dd className="text-[#e6edf3]">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * Controls reference card ('?' / F1, or the sidebar '?' button). Squared hairline panel; touch devices
+ * get their own gestures. Any click on it, or Esc, closes it.
+ */
+export default function ControlsCard({ touch, onClose }: { touch: boolean; onClose: () => void }) {
+  return (
+    <section
+      role="dialog"
+      aria-labelledby="controls-title"
+      onClick={onClose}
+      className="pointer-events-auto absolute left-1/2 top-1/2 z-20 w-[min(34rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-sm border border-[#1f2a36] border-t-2 border-t-[#2dd4bf] bg-[#0d131a]/95 px-4 py-3 text-slate-200 shadow-2xl"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="controls-title" className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[#2dd4bf]">
+          Controls
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="-mr-1 min-h-[28px] px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
+        >
+          Close<span className="sr-only"> controls</span>
+        </button>
+      </div>
+      <div className="mt-2 flex flex-col gap-4 sm:flex-row">
+        {touch ? (
+          <Column title="Touch" rows={TOUCH} />
+        ) : (
+          <>
+            <Column title="Mouse" rows={MOUSE} />
+            <Column title="Keys" rows={KEYS} />
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

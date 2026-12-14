@@ -41,6 +41,7 @@ import { MAX_REPORTED_EVENTS, STATE_HASH_PARTS, nationOfSeat, type DesyncMsg, ty
 import { slotColor } from './colors';
 import { FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
+import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
 import { getAudio } from '@/app/audio/engine';
@@ -66,12 +67,15 @@ import {
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
 import {
+  HIT_FLASH_MS,
   MARKER_LIFETIME_MS,
+  deathFxLifetime,
   isEntityVisibleTo,
   minimapLayout,
   renderFrame,
   renderMinimap,
   renderMinimapOffline,
+  type DeathFx,
   type Marker,
   type PlacementGhost,
   type PowerGhost,
@@ -196,7 +200,21 @@ export interface HudSnapshot {
   winnerName: string | null;
   isWinner: boolean;
   localDefeated: boolean;
-  players: { id: PlayerId; name: string; color: string; defeated: boolean; countryName: string }[];
+  /**
+   * Legend rows. `color` follows the relation colour toggle; `relation` is seen from the local nation
+   * (backlog M3.3); `leavingInS` counts down a leave notice between the local nation and this one.
+   */
+  players: {
+    id: PlayerId;
+    name: string;
+    color: string;
+    defeated: boolean;
+    countryName: string;
+    relation: Relation;
+    leavingInS: number | null;
+  }[];
+  /** Own / ally / enemy colours instead of faction colours (C, or the legend toggle). */
+  relationColors: boolean;
   /** Scoreboard once the match is over or the local player is defeated; null while playing. */
   matchStats: MatchStatsRow[] | null;
   /** Visual alerts (newest first, at most HUD_ALERTS, each shown ALERT_VISIBLE_MS): the on-screen twin of the voice cues. */
@@ -216,6 +234,8 @@ export interface HudSnapshot {
   powersHeldBy: string | null;
   /** Why the last action was refused (role gating), shown briefly; null when none. */
   roleHint: string | null;
+  /** The Controls reference card is open ('?' / F1, or the sidebar '?' button). */
+  controlsOpen: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -362,6 +382,13 @@ export class GameController {
   private pinch: { dist: number; zoom: number } | null = null;
   /** The last input was a touch: no edge scrolling from a stale "pointer" position. */
   private touchInput = false;
+  /** Controls reference card (UI flag only). */
+  private controlsOpen = false;
+  /** Called when a UI flag the HUD shows changes outside the HUD refresh (e.g. a hotkey). */
+  private uiListener: (() => void) | null = null;
+  /** Client-only destruction effects and hit flashes (presentation; pruned every frame). */
+  private deathFx: DeathFx[] = [];
+  private hitFlash = new Map<EntityId, number>();
   private drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null = null;
   private keys = new Set<string>();
   private lastFrameMs: number | null = null;
@@ -390,15 +417,37 @@ export class GameController {
         };
     this.loop = new LockstepLoop(this.sim, transport, localSeatId);
     this.memory = new FogMemory(this.localNationId);
-    this.audio = new MatchAudio(this.sim, this.localNationId, localSeatId, (sx, sy, air) => {
-      const s = gridToScreen(this.cam, sx / SUBTILES_PER_TILE, sy / SUBTILES_PER_TILE);
-      return { x: s.x, y: air ? s.y - 22 * this.cam.zoom : s.y, viewW: this.cam.viewW, viewH: this.cam.viewH };
-    });
+    this.audio = new MatchAudio(
+      this.sim,
+      this.localNationId,
+      localSeatId,
+      (sx, sy, air) => {
+        const s = gridToScreen(this.cam, sx / SUBTILES_PER_TILE, sy / SUBTILES_PER_TILE);
+        return { x: s.x, y: air ? s.y - 22 * this.cam.zoom : s.y, viewW: this.cam.viewW, viewH: this.cam.viewH };
+      },
+      {
+        // Presentation only (never read by the sim): explosions, scorch marks, hit flashes.
+        destroyed: (x, y, size, tileW, tileH, air) => this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: performance.now() }),
+        hit: (id) => this.hitFlash.set(id, performance.now()),
+      },
+    );
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
     this.centerOnHome();
   }
 
-  colorOf = (ownerId: PlayerId): string => this.colorByOwner.get(ownerId) ?? '#9ca3af';
+  /** Own / ally / enemy palette instead of faction colours (presentation only; never in React state). */
+  private relationColors = false;
+
+  colorOf = (ownerId: PlayerId): string => {
+    const faction = this.colorByOwner.get(ownerId);
+    if (faction === undefined) return '#9ca3af'; // neutral / unknown
+    return this.relationColors ? RELATION_COLORS[relationOf(this.sim, this.localNationId, ownerId)] : faction;
+  };
+
+  /** Flip (or set) the own / ally / enemy colour mode (C key or the legend toggle). */
+  toggleRelationColors(on = !this.relationColors): void {
+    this.relationColors = on;
+  }
 
   // -------------------------------------------------------------------------
   // Role gating (backlog M3.2). Roles are read live from sim.state.seats on every use.
@@ -596,6 +645,8 @@ export class GameController {
     const vis = this.sim.getVisibility(this.localNationId);
     this.memory.update(this.sim, vis);
     this.pruneSelection();
+    if (this.deathFx.length) this.deathFx = this.deathFx.filter((f) => now - f.bornMs < deathFxLifetime(f));
+    for (const [id, at] of this.hitFlash) if (now - at >= HIT_FLASH_MS) this.hitFlash.delete(id);
     if (this.markers.length && now - this.markers[0].bornMs > MARKER_LIFETIME_MS) {
       this.markers = this.markers.filter((m) => now - m.bornMs < MARKER_LIFETIME_MS);
     }
@@ -621,6 +672,8 @@ export class GameController {
       powerGhost: this.powerGhost(),
       dragRect: this.drag?.active ? this.drag : null,
       markers: this.markers,
+      deathFx: this.deathFx,
+      hitFlash: this.hitFlash,
       nowMs: now,
     });
   }
@@ -644,6 +697,8 @@ export class GameController {
     this.cancelPlacement();
     if (this.mode !== 'normal') this.exitCursorMode();
     this.powerTarget = powerId;
+    // Touch: no aim circle until the first tap (never validate against a stale tap position).
+    if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
   }
 
@@ -655,10 +710,16 @@ export class GameController {
   }
 
   private powerGhost(): PowerGhost | null {
-    if (!this.powerTarget || !this.mouse.inside) return null;
+    if (!this.mouse.inside) return null;
+    return this.powerGhostAt(this.mouse.x, this.mouse.y);
+  }
+
+  /** The aim of the armed power at screen point (sx, sy), with its validity. */
+  private powerGhostAt(sx: number, sy: number): PowerGhost | null {
+    if (!this.powerTarget) return null;
     const def = this.powerDef(this.powerTarget);
     if (!def) return null;
-    const t = screenToTile(this.cam, this.mouse.x, this.mouse.y);
+    const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return null;
     let valid = true;
     if (def.kind === 'spawn') {
@@ -672,7 +733,8 @@ export class GameController {
   private firePowerAt(sx: number, sy: number): void {
     const id = this.powerTarget;
     if (!id) return;
-    const g = this.powerGhost();
+    // Validate the point actually clicked / tapped (on touch the mouse position is not the tap).
+    const g = this.powerGhostAt(sx, sy);
     if (!g || !g.valid) {
       this.audio.invalidAction(); // keep aiming
       return;
@@ -1004,6 +1066,10 @@ export class GameController {
    */
   private tap(sx: number, sy: number, long: boolean): void {
     if (this.powerTarget) {
+      // The aim circle follows the finger (shown at the tap while aiming continues after a refusal).
+      this.mouse.x = sx;
+      this.mouse.y = sy;
+      this.mouse.inside = true;
       this.firePowerAt(sx, sy);
       return;
     }
@@ -1051,8 +1117,14 @@ export class GameController {
       ev.preventDefault();
       return;
     }
+    if (k === '?' || k === 'F1') {
+      this.toggleControls();
+      ev.preventDefault();
+      return;
+    }
     if (k === 'escape') {
-      if (this.attackMoveArmed) this.attackMoveArmed = false;
+      if (this.controlsOpen) this.toggleControls(false);
+      else if (this.attackMoveArmed) this.attackMoveArmed = false;
       else if (this.powerTarget) this.powerTarget = null;
       else if (this.placement) this.cancelPlacement();
       else if (this.mode !== 'normal') this.exitCursorMode();
@@ -1060,6 +1132,8 @@ export class GameController {
       ev.preventDefault();
     } else if (k === 'm') {
       this.toggleSound();
+    } else if (k === 'c') {
+      this.toggleRelationColors();
     } else if (k === 'h') {
       this.centerOnHome();
     } else if (k === 'f') {
@@ -1077,6 +1151,21 @@ export class GameController {
         ev.preventDefault();
       }
     }
+  }
+
+  /** Open / close (default: flip) the Controls reference card. */
+  toggleControls(open = !this.controlsOpen): void {
+    if (this.controlsOpen === open) return;
+    this.controlsOpen = open;
+    this.uiListener?.();
+  }
+
+  /** The HUD listens for UI flags changed by hotkeys (shown at once, not on the next refresh). */
+  onUiChange(fn: () => void): () => void {
+    this.uiListener = fn;
+    return () => {
+      if (this.uiListener === fn) this.uiListener = null;
+    };
   }
 
   /** Most recent alert with a location, or null. */
@@ -1335,7 +1424,9 @@ export class GameController {
         return;
       }
     }
-    if (target && targetVisible && this.sim.isTechStructure(target) && target.ownerId !== this.localNationId) {
+    // Allies (and the local nation) are never attacked: a right-click on them just moves there.
+    const hostileTarget = !!target && rightClickOrder(this.sim, this.localNationId, target.ownerId) === 'ATTACK';
+    if (target && targetVisible && hostileTarget && this.sim.isTechStructure(target)) {
       // Tech building: engineers capture it, everyone else just escorts to it. Territory buildings
       // (border checkpoints) are held by standing on them, so every unit just moves there.
       const capturable = this.sim.isEngineerCapturable(target);
@@ -1353,7 +1444,7 @@ export class GameController {
       this.markers.push({ tx, ty, color: capturers.length ? '#38bdf8' : '#86efac', bornMs: performance.now() });
       return;
     }
-    if (target && targetVisible && target.ownerId !== this.localNationId) {
+    if (target && targetVisible && hostileTarget) {
       if (!this.issue({ type: 'ATTACK', unitIds, targetId: target.id })) return;
       const tx = Math.floor(target.x / SUBTILES_PER_TILE);
       const ty = Math.floor(target.y / SUBTILES_PER_TILE);
@@ -1616,6 +1707,11 @@ export class GameController {
     const relaySnap = this.offline
       ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus, lastError: null }
       : getRelay().getSnapshot();
+    // Online: once the local sim has finished, a dropped link only needs a plain reconnect (no REJOIN).
+    if (!this.offline && st.phase === 'finished' && !this.finishReported) {
+      this.finishReported = true;
+      getRelay().markFinished(this.config.matchId);
+    }
     const me = sim.findPlayer(this.localNationId);
     const nameOf = (id: PlayerId) =>
       id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
@@ -1842,6 +1938,7 @@ export class GameController {
       },
       powersHeldBy: powerGate.heldBy,
       roleHint,
+      controlsOpen: this.controlsOpen,
       selection: {
         count: sel.length,
         label,
@@ -1882,15 +1979,19 @@ export class GameController {
       players: st.players.map((p) => ({
         id: p.id,
         name: p.name,
-        color: slotColor(p.slot),
+        color: this.colorOf(p.id),
         defeated: p.defeated,
         countryName: p.techTree.country.name,
+        relation: relationOf(sim, this.localNationId, p.id),
+        leavingInS: leavingSecondsLeft(sim, this.localNationId, p.id),
       })),
+      relationColors: this.relationColors,
       matchStats: st.phase === 'finished' || me?.defeated ? this.matchStats() : null,
     };
   }
 
   private landTiles = -1;
+  private finishReported = false;
 
   private matchStats(): MatchStatsRow[] {
     const st = this.sim.state;

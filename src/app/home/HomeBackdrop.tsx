@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useReducedMotion } from '@/app/shell/useReducedMotion';
 import { Globe } from './Globe';
 import { useFeed } from './HomeLive';
 
@@ -10,21 +10,15 @@ import { useFeed } from './HomeLive';
  */
 export default function HomeBackdrop() {
   const snap = useFeed();
-  const [still, setStill] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = () => setStill(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
+  // Settings > Reduced motion (or the OS when set to System); static on the server and first render.
+  const still = useReducedMotion();
   return (
     <div aria-hidden className="pointer-events-none h-[160px] overflow-hidden opacity-60 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-[62%] md:opacity-40">
       {still ? (
         <div className="h-full w-full bg-[radial-gradient(circle_at_60%_45%,rgba(45,212,191,0.12),transparent_60%)]" />
       ) : (
         <div className="flex h-full w-full items-center justify-center [&_canvas]:max-h-full max-md:[&_canvas]:h-full max-md:[&_canvas]:w-auto">
-          <Globe battles={snap.battles} />
+          <Globe battles={snap.battles} reduceMotion={still} />
         </div>
       )}
     </div>

@@ -6,11 +6,15 @@
  * footprint tiles is visible. A snapshot is taken while any footprint tile is visible; an
  * entry is dropped only once its footprint is seen again without that structure.
  *
+ * Own and vision-sharing allied structures are always drawn live, so they are never remembered; a
+ * remembered structure whose owner has since become a vision-sharing ally is dropped (backlog M3.3).
+ *
  * Client-only presentation state: never feeds back into the simulation.
  */
 
 import { SUBTILES_PER_TILE, Visibility, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
+import { seesAsOwn } from './relations';
 
 /** Frozen copy of the fields needed to draw a remembered structure. */
 export type RememberedStructure = Readonly<Entity>;
@@ -46,10 +50,15 @@ export class FogMemory {
       const live = sim.getEntity(id);
       if (!live || live.hp <= 0) this.seen.delete(id);
     }
+    // Forget structures now drawn live: their owner became an ally (or it was captured by one).
+    for (const [id, m] of this.seen) {
+      const live = sim.getEntity(id);
+      if (seesAsOwn(sim, this.localNationId, live && live.hp > 0 ? live.ownerId : m.ownerId)) this.seen.delete(id);
+    }
 
-    // Snapshot every enemy structure that is currently visible.
+    // Snapshot every enemy (not own, not vision-sharing ally) structure that is currently visible.
     for (const e of st.entities) {
-      if (e.kind !== 'structure' || e.hp <= 0 || e.ownerId === this.localNationId) continue;
+      if (e.kind !== 'structure' || e.hp <= 0 || seesAsOwn(sim, this.localNationId, e.ownerId)) continue;
       const tx = Math.floor(e.x / SUBTILES_PER_TILE);
       const ty = Math.floor(e.y / SUBTILES_PER_TILE);
       if (!anyVisible(tx, ty, e.tileW, e.tileH)) continue;

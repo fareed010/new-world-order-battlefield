@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation';
 import type { MatchConfig, PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
 import { type SkirmishSetup } from '@/lib/skirmish';
-import { getRelay } from '@/lib/relayClient';
-import { quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
+import { getRelay, type RegroupFailure } from '@/lib/relayClient';
+import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
+import { showToast } from '@/app/toasts/toastStore';
 import { record, upgradeAbandoned, deriveStats, type MatchResult } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
 import { touchRecent } from '@/lib/contacts';
@@ -14,6 +15,8 @@ import { getCountry, isCountryId } from '@/config/countries';
 import { buildHistoryEntry, matchHumans } from './game/matchRecord';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders from './FieldOrders';
+import ControlsCard from './ControlsCard';
+import { controlsSeen } from '@/lib/controlsSeen';
 import { getGameController, type HudSnapshot } from './game/controller';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
@@ -41,6 +44,8 @@ export interface GameCanvasProps {
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
 const NEWCOMER_MATCHES = 5;
+/** Seconds into a match before a newcomer's one-time Controls card opens. */
+const CONTROLS_AUTO_OPEN_S = 5;
 
 export default function GameCanvas({ config, seatId, bots, skirmishSetup }: GameCanvasProps) {
   const router = useRouter();
@@ -69,8 +74,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     };
     refresh();
     const id = setInterval(refresh, HUD_INTERVAL_MS);
+    // Hotkey-driven UI flags (e.g. the Controls card) show at once, not on the next HUD refresh.
+    const offUi = ctrl.onUiChange(() => setHud(ctrl.buildHudSnapshot()));
     return () => {
       clearInterval(id);
+      offUi();
       detach();
       ctrl.release();
     };
@@ -164,8 +172,27 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     void quickPlay((url) => router.push(url));
   };
   const regroup = () => {
+    if (regrouping) return;
     setRegrouping(true);
-    getRelay().regroup();
+    getRelay()
+      .regroup()
+      .then((r) => {
+        // 'moved': PlayClient follows the socket to the new briefing. 'offer': a squadmate regrouped
+        // first; this click means "go there", so join it directly.
+        if (r.kind === 'offer') {
+          void joinAndSeat({ code: r.code }, (url) => router.replace(url)).then((err) => {
+            if (err) setRegrouping(false);
+          });
+        }
+      })
+      .catch((f: RegroupFailure) => {
+        setRegrouping(false);
+        showToast(
+          f.code === 'WRONG_PHASE'
+            ? { key: 'regroup', title: 'Regroup not open yet', body: 'Regroup opens once the result is confirmed.', tone: 'info' }
+            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach HQ.' : f.message, tone: 'warning' },
+        );
+      });
   };
   const stats = finished && history.some((e) => e.id === config.matchId && e.result !== 'abandoned') ? deriveStats(history) : null;
   const recordLine = stats
@@ -191,6 +218,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
   // New commanders (fewer than 5 earlier operations on this device) get the opening build as a checklist.
   const newcomer = history.filter((e) => e.id !== config.matchId).length < NEWCOMER_MATCHES;
+  // Newcomers get the Controls card once per device, a few seconds in.
+  const autoControls = newcomer && !finished && !hud.localDefeated && hud.elapsedSeconds >= CONTROLS_AUTO_OPEN_S;
+  useEffect(() => {
+    if (!autoControls || controlsSeen.get()) return;
+    controlsSeen.set(true);
+    ctrl.toggleControls(true);
+  }, [autoControls, ctrl]);
   const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
   const reconnecting = !finished && hud.connection === 'connecting';
@@ -206,59 +240,65 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           className={`absolute inset-0 block touch-none outline-none ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
-        {/* Top-left status strip */}
-        <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1 font-mono text-[11px] uppercase tracking-widest text-slate-400">
-          <span>
-            Match {config.matchId} · T+{hud.elapsedSeconds}s
-          </span>
-          {hud.placing && (
-            <span className="normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest">
-              {touch ? 'Placing — tap to preview, tap the same spot again to build' : 'Placing structure — left-click to build, right-click / Esc to cancel'}
+        {/* Left HUD column: status strip and alerts, then Field orders, then support powers at the bottom.
+            One flow container, so the pieces push each other down instead of stacking. */}
+        <div className="pointer-events-none absolute bottom-3 left-3 top-3 flex flex-col items-start gap-2">
+          <div className="flex flex-col gap-1 font-mono text-[11px] uppercase tracking-widest text-slate-400">
+            <span>
+              Match {config.matchId} · T+{hud.elapsedSeconds}s
             </span>
-          )}
-          {hud.cursorMode === 'repair' && (
-            <span className="text-emerald-300">
-              {touch ? 'Repair — tap a damaged structure' : 'Repair mode — click a damaged structure to start/stop repairs, right-click / Esc to exit'}
-            </span>
-          )}
-          {hud.cursorMode === 'sell' && (
-            <span className="text-amber-300">{touch ? 'Sell — tap a structure' : 'Sell mode — click a structure to sell it, right-click / Esc to exit'}</span>
-          )}
-          {hud.attackMoveArmed && <span className="text-rose-300">Attack-move — left-click a destination, right-click / Esc to cancel</span>}
-          {/* Role gating: why the last action was refused (another seat of this nation holds the role). */}
-          {hud.roleHint && (
-            <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
-              {hud.roleHint}
-            </span>
-          )}
-          {/* Visual twin of the voice alerts (works with sound off). Space jumps to the latest attacked spot. */}
-          <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
-            {hud.alerts.map((a) => (
-              <span
-                key={a.id}
-                className={`rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
-                  a.tone === 'danger'
-                    ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
-                    : a.tone === 'warn'
-                      ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
-                      : 'border-sky-400/50 bg-slate-950/70 text-sky-200'
-                }`}
-              >
-                {a.text}
-                {!touch && a.tone === 'danger' ? <span className="ml-2 text-slate-400">Space: go there</span> : null}
+            {hud.placing && (
+              <span className="normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest">
+                {touch ? 'Placing — tap to preview, tap the same spot again to build' : 'Placing structure — left-click to build, right-click / Esc to cancel'}
               </span>
-            ))}
+            )}
+            {hud.cursorMode === 'repair' && (
+              <span className="text-emerald-300">
+                {touch ? 'Repair — tap a damaged structure' : 'Repair mode — click a damaged structure to start/stop repairs, right-click / Esc to exit'}
+              </span>
+            )}
+            {hud.cursorMode === 'sell' && (
+              <span className="text-amber-300">{touch ? 'Sell — tap a structure' : 'Sell mode — click a structure to sell it, right-click / Esc to exit'}</span>
+            )}
+            {hud.attackMoveArmed && <span className="text-rose-300">Attack-move — left-click a destination, right-click / Esc to cancel</span>}
+            {/* Role gating: why the last action was refused (another seat of this nation holds the role). */}
+            {hud.roleHint && (
+              <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
+                {hud.roleHint}
+              </span>
+            )}
+            {/* Visual twin of the voice alerts (works with sound off). Space jumps to the latest attacked spot. */}
+            <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
+              {hud.alerts.map((a) => (
+                <span
+                  key={a.id}
+                  className={`rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
+                    a.tone === 'danger'
+                      ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
+                      : a.tone === 'warn'
+                        ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
+                        : 'border-sky-400/50 bg-slate-950/70 text-sky-200'
+                  }`}
+                >
+                  {a.text}
+                  {!touch && a.tone === 'danger' ? <span className="ml-2 text-slate-400">Space: go there</span> : null}
+                </span>
+              ))}
+            </div>
+            {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
+              <span className="max-w-[16rem] normal-case tracking-normal text-slate-300">
+                Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect
+              </span>
+            )}
           </div>
-          {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
-            <span className="max-w-[16rem] normal-case tracking-normal text-slate-300">
-              Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect
-            </span>
-          )}
+
+          {newcomer && !finished && !hud.localDefeated && <FieldOrders structures={hud.structures} />}
+
+          <div className="mt-auto">
+            <SupportPowers powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} />
+          </div>
         </div>
-
-        {newcomer && !finished && !hud.localDefeated && <FieldOrders structures={hud.structures} />}
-
-        <SupportPowers powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} />
+        {hud.controlsOpen && !finished && <ControlsCard touch={touch} onClose={() => ctrl.toggleControls(false)} />}
         {hud.powerTargeting && (
           <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded border border-pink-400/50 bg-black/80 px-3 py-1.5 font-mono text-[11px] uppercase tracking-widest text-pink-200">
             {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} — left-click a target, right-click / Esc to cancel
@@ -388,6 +428,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           ctrl.centerOnHome();
           setDrawerOpen(false);
         }}
+        onControls={() => {
+          ctrl.toggleControls();
+          setDrawerOpen(false);
+        }}
+        onRelationColors={() => ctrl.toggleRelationColors()}
         onLeave={leave}
         leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
         confirmLeave={!finished && !hud.localDefeated}

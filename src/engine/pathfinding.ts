@@ -13,6 +13,42 @@
 
 export type PassableFn = (tileIndex: number) => boolean;
 
+/**
+ * Static connectivity components (8-connected, same no-corner-cutting rule as A*) of the tiles
+ * where `passable` holds. Tiles that fail it get -1. Labels are assigned in row-major scan order.
+ */
+export function computeComponents(width: number, height: number, passable: PassableFn): Int32Array {
+  const n = width * height;
+  const comp = new Int32Array(n).fill(-1);
+  const queue = new Int32Array(n);
+  let label = 0;
+  for (let s = 0; s < n; s++) {
+    if (comp[s] !== -1 || !passable(s)) continue;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = s;
+    comp[s] = label;
+    while (head < tail) {
+      const cur = queue[head++];
+      const cx = cur % width;
+      const cy = (cur - cx) / width;
+      for (let d = 0; d < 8; d++) {
+        const [dx, dy] = DIRS[d];
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const ni = ny * width + nx;
+        if (comp[ni] !== -1 || !passable(ni)) continue;
+        if (dx !== 0 && dy !== 0 && (!passable(cy * width + nx) || !passable(ny * width + cx))) continue;
+        comp[ni] = label;
+        queue[tail++] = ni;
+      }
+    }
+    label++;
+  }
+  return comp;
+}
+
 const DIRS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 10],
   [0, 1, 10],
@@ -62,9 +98,10 @@ export class Pathfinder {
       let bestD = 0;
       for (let y = y0 - d; y <= y0 + d; y++) {
         if (y < 0 || y >= this.height) continue;
-        for (let x = x0 - d; x <= x0 + d; x++) {
+        // Only the ring's perimeter, still in row-major order (same result as a full-square scan).
+        const edgeRow = y === y0 - d || y === y0 + d;
+        for (let x = x0 - d; x <= x0 + d; x += edgeRow ? 1 : 2 * d) {
           if (x < 0 || x >= this.width) continue;
-          if (Math.max(Math.abs(x - x0), Math.abs(y - y0)) !== d) continue;
           const i = y * this.width + x;
           if (!passable(i)) continue;
           const dd = (x - x0) * (x - x0) + (y - y0) * (y - y0);

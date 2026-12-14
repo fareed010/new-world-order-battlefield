@@ -26,7 +26,7 @@ export default function FieldOrders({ structures }: { structures: readonly HudSt
   return (
     <section
       aria-labelledby="orders-title"
-      className="pointer-events-auto absolute left-3 top-14 hidden sm:block w-[min(17rem,calc(100%-1.5rem))] rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200"
+      className="pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm sm:block border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id="orders-title" className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2dd4bf]">

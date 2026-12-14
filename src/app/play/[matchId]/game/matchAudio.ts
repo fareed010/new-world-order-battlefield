@@ -22,12 +22,25 @@ import type { SfxId } from '@/app/audio/catalog';
 /** Map a subtile position to the current screen (camera) position. */
 export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
 
+/**
+ * Visual twins of the destruction / hit cues (they work with sound off). Fed from the same diff and the
+ * same visibility rule as the sounds, so fog never leaks.
+ */
+export interface MatchFxSink {
+  /** A visible unit or structure was destroyed at subtile (x, y); structures pass their footprint. */
+  destroyed(x: number, y: number, size: 'small' | 'large', tileW: number, tileH: number, air: boolean): void;
+  /** A visible unit or structure lost hp since the last tick. */
+  hit(id: number): void;
+}
+
 interface SeenStructure {
   ownerId: PlayerId;
   typeId: string;
   complete: boolean;
   cx: number;
   cy: number;
+  tileW: number;
+  tileH: number;
   /** Was visible to the local player last tick (or owned / allied). */
   audible: boolean;
 }
@@ -109,6 +122,8 @@ export class MatchAudio {
   private units = new Map<number, SeenUnit>();
   private structures = new Map<number, SeenStructure>();
   private hp = new Map<number, number>();
+  /** hp of every entity visible last tick (for the hit flash). */
+  private seenHp = new Map<number, number>();
   private players = new Map<PlayerId, SeenPlayer>();
   private proposals: Int32Array | null = null;
   private announcedSites = new Set<number>();
@@ -127,6 +142,7 @@ export class MatchAudio {
     private readonly localNationId: PlayerId,
     private readonly localSeatId: PlayerId,
     private readonly screenOf: ScreenOf,
+    private readonly fxSink: MatchFxSink | null = null,
   ) {}
 
   private get audio() {
@@ -178,6 +194,13 @@ export class MatchAudio {
       fn();
     }, ms);
     this.timers.add(t);
+  }
+
+  /** Record a visible entity's hp; report a drop since the last tick it was seen. */
+  private trackHit(e: Entity, seenHp: Map<number, number>, first: boolean): void {
+    seenHp.set(e.id, e.hp);
+    const before = this.seenHp.get(e.id);
+    if (!first && before !== undefined && e.hp < before) this.fxSink?.hit(e.id);
   }
 
   private at(subX: number, subY: number, air = false): ScreenPos {
@@ -256,6 +279,7 @@ export class MatchAudio {
     const units = new Map<number, SeenUnit>();
     const structures = new Map<number, SeenStructure>();
     const hp = new Map<number, number>();
+    const seenHp = new Map<number, number>();
     let ownStructureHit = false;
     let harvesterHit = false;
     /** Where the latest hit landed (subtile centre), for the visual alert. */
@@ -273,6 +297,7 @@ export class MatchAudio {
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
         units.set(e.id, { ownerId: e.ownerId, x: e.x, y: e.y, air, audible, harvestState: e.harvestState });
+        if (audible) this.trackHit(e, seenHp, first);
         if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.weapon(e));
         if (mine) {
           const before = this.hp.get(e.id);
@@ -288,7 +313,8 @@ export class MatchAudio {
       } else {
         const audible = mine || allied(e.ownerId) || this.structureVisible(e, vis, W, H);
         const prevS = this.structures.get(e.id);
-        structures.set(e.id, { ownerId: e.ownerId, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, audible });
+        structures.set(e.id, { ownerId: e.ownerId, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, tileW: e.tileW, tileH: e.tileH, audible });
+        if (audible) this.trackHit(e, seenHp, first);
         if (mine) {
           if (e.repairing) repairing = true;
           const before = this.hp.get(e.id);
@@ -347,6 +373,7 @@ export class MatchAudio {
         list.forEach((s, i) => {
           if (i < destroyed) {
             if (s.audible) {
+              this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false);
               fx.push(() => {
                 audio.playSfxAt('building_collapse', this.at(s.cx, s.cy));
                 audio.playSfxAt('explosion_large', this.at(s.cx, s.cy), 0.8);
@@ -367,7 +394,10 @@ export class MatchAudio {
         unitBudget.set(u.ownerId, left - 1);
         const ent = sim.getEntity(id);
         const boarded = !!ent && ent.transportId !== null;
-        if (u.audible && !boarded) fx.push(() => audio.playSfxAt('explosion_small', this.at(u.x, u.y, u.air)));
+        if (u.audible && !boarded) {
+          this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air);
+          fx.push(() => audio.playSfxAt('explosion_small', this.at(u.x, u.y, u.air)));
+        }
       }
     }
 
@@ -517,6 +547,7 @@ export class MatchAudio {
     this.units = units;
     this.structures = structures;
     this.hp = hp;
+    this.seenHp = seenHp;
     for (const p of st.players) this.players.set(p.id, snapPlayer(p));
     // The end-of-match tick plays only the sting and the result line.
     if (!endedNow) for (const f of fx) f();

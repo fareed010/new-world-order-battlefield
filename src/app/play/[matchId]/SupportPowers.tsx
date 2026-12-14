@@ -48,14 +48,14 @@ interface SupportPowersProps {
 }
 
 /**
- * Left-edge HUD column: country support powers plus the superweapon, each with a cooldown ring.
+ * Left-edge HUD column (bottom slot, laid out by GameCanvas): country support powers plus the superweapon, each with a cooldown ring.
  * Purely presentational; data comes from the throttled HudSnapshot. Only the President fires powers
  * (role gating): for other seats every button stays visible, dimmed and locked, with "Held by ...".
  */
 export default function SupportPowers({ powers, targeting, onSelect }: SupportPowersProps) {
   if (powers.length === 0) return null;
   return (
-    <div className="absolute left-3 top-1/2 flex -translate-y-1/2 flex-col gap-2">
+    <div className="pointer-events-auto flex flex-col gap-2">
       {powers.map((p) => {
         const pct = Math.max(0, Math.min(100, Math.round(p.progress * 100)));
         const aiming = targeting === p.id;

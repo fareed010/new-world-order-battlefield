@@ -125,7 +125,7 @@ import {
 import { generateMap, loadMapDefinition } from './map';
 import { getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
-import { Pathfinder } from './pathfinding';
+import { Pathfinder, computeComponents } from './pathfinding';
 import { Mulberry32 } from './prng';
 import {
   Terrain,
@@ -276,6 +276,11 @@ export class Simulation {
   /** Recent power firings for rendering only (not part of the simulation state). */
   private powerEvents: PowerEvent[] = [];
   private readonly pathfinder: Pathfinder;
+  /** Static terrain connectivity per movement domain (computed once at map load; -1 = not traversable). */
+  private readonly groundComp: Int32Array;
+  private readonly waterComp: Int32Array;
+  /** A* expansion cap: large enough to reach any goal in the start's component on this map. */
+  private readonly pathMaxExpansions: number;
   /** Unit types delivered as freeUnit by 'refinery' role structures (data driven). */
   private readonly harvesterTypes = new Set<string>();
   private readonly strHashCache = new Map<string, number>();
@@ -294,6 +299,9 @@ export class Simulation {
         : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);
+    this.groundComp = computeComponents(map.width, map.height, (i) => isTerrainPassable(map.tiles[i]));
+    this.waterComp = computeComponents(map.width, map.height, (i) => isTerrainNavigable(map.tiles[i]));
+    this.pathMaxExpansions = Math.max(PATH_MAX_EXPANSIONS, n);
     this.bfsSeen = new Uint32Array(n);
     this.bfsQueue = new Int32Array(n);
 
@@ -1321,7 +1329,10 @@ export class Simulation {
       h = hashInt(h, e.pathIndex);
       h = hashInt(h, e.pathGoal);
       h = hashInt(h, e.waypoints.length);
-      for (const w of e.waypoints) h = hashInt(hashInt(h, w.x), w.y);
+      for (const w of e.waypoints) {
+        h = hashInt(hashInt(h, w.x), w.y);
+        if (w.attackMove) h = hashInt(h, 0x414d); // only when set: legacy states hash as before
+      }
       if (e.moveTarget) h = hashInt(hashInt(hashInt(h, 1), e.moveTarget.x), e.moveTarget.y);
       else h = hashInt(h, -1);
       h = hashInt(h, e.lastRepathTick);
@@ -1825,8 +1836,13 @@ export class Simulation {
     let ai = 0;
     for (const u of units) {
       const dest = u.layer === 'air' ? airSlots[ai++] : u.naval ? navalSlots[ni++] : groundSlots[gi++];
-      if (cmd.queue === true && u.order === 'move') {
-        if (u.waypoints.length < MAX_WAYPOINTS) u.waypoints.push(dest);
+      // An attack-move engagement (order 'attack', auto-acquired on the way) is still a move for queuing.
+      const moving = u.order === 'move' || (u.order === 'attack' && u.autoTarget && u.attackMove);
+      if (cmd.queue === true && moving) {
+        if (u.waypoints.length < MAX_WAYPOINTS) {
+          const am = attackMove && !this.harvesterTypes.has(u.typeId) && !!this.getUnitDef(u)?.weapon;
+          u.waypoints.push(am ? { x: dest.x, y: dest.y, attackMove: true } : dest);
+        }
         continue;
       }
       u.waypoints = [];
@@ -2308,11 +2324,12 @@ export class Simulation {
     for (let ty = y; ty < y + e.tileH; ty++) for (let tx = x; tx < x + e.tileW; tx++) this.st.structureGrid[ty * W + tx] = e.id;
     // Push own (and allied, non-leaving) ground units off the footprint.
     for (const u of this.st.entities) {
-      if (u.kind !== 'unit' || u.hp <= 0 || u.layer === 'air' || !this.placementFriendly(p.id, u.ownerId)) continue;
+      if (u.kind !== 'unit' || u.hp <= 0 || u.layer === 'air' || u.transportId !== null || !this.placementFriendly(p.id, u.ownerId)) continue;
       const tx = Math.floor(u.x / S);
       const ty = Math.floor(u.y / S);
       if (tx < x || tx >= x + e.tileW || ty < y || ty >= y + e.tileH) continue;
-      const free = this.findFreeTileAround(x, y, e.tileW, e.tileH, 'ground');
+      // Each unit leaves into its own movement domain (ships to water, everything else to land).
+      const free = this.findFreeTileAround(x, y, e.tileW, e.tileH, u.naval ? 'water' : 'ground');
       if (!free) continue;
       if (u.order === 'harvest') {
         // keep automation; it will re-seek after this detour
@@ -2556,8 +2573,29 @@ export class Simulation {
       if (start === goal && (e.x !== dest.x * S + HALF || e.y !== dest.y * S + HALF)) e.path = [goal];
       return;
     }
-    e.path = this.pathfinder.findPath(start, goal, this.passFor(e), PATH_MAX_EXPANSIONS);
+    const pass = this.passFor(e);
+    e.path = this.pathfinder.findPath(start, this.reachableGoal(e, start, goal), pass, this.pathMaxExpansions);
     if (e.path.length === 0 && (e.x !== dest.x * S + HALF || e.y !== dest.y * S + HALF) && start === goal) e.path = [goal];
+  }
+
+  /**
+   * The goal A* should aim for. A blocked goal is retargeted to the nearest passable tile (the same
+   * ring search findPath does). If that tile is in a different static component than the start, it is
+   * retargeted again to the nearest passable tile of the start's component, so an unreachable goal
+   * never makes A* flood the whole component.
+   */
+  private reachableGoal(e: Entity, start: number, goal: number): number {
+    const pass = this.passFor(e);
+    const comp = e.naval ? this.waterComp : this.groundComp;
+    if (!pass(goal)) {
+      const alt = this.pathfinder.nearestPassable(goal, pass);
+      if (alt !== -1) goal = alt;
+    }
+    const sc = comp[start];
+    if (sc < 0 || comp[goal] === sc) return goal;
+    const st = this.st;
+    const alt = this.pathfinder.nearestPassable(goal, (i) => comp[i] === sc && pass(i), Math.max(st.width, st.height));
+    return alt !== -1 ? alt : goal;
   }
 
   /** Advance along the path. Returns true when the path is exhausted. */
@@ -2647,7 +2685,10 @@ export class Simulation {
     if (!this.moveAlongPath(e, def.speed)) return;
     const next = e.waypoints.shift();
     if (next) {
-      this.setPath(e, next);
+      // Each queued leg carries its own attack-move flag.
+      e.attackMove = next.attackMove === true;
+      e.attackMoveGoal = null;
+      this.setPath(e, { x: next.x, y: next.y });
       return;
     }
     this.clearPath(e);

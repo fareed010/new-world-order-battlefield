@@ -66,6 +66,11 @@ export type HarvestState =
   | 'unloading'
   | 'waiting'; // no ore / no refinery: retries after harvestTimer ticks
 
+/** A queued move leg; attackMove is set (only) when that leg is an attack-move. */
+export interface Waypoint extends TilePos {
+  attackMove?: true;
+}
+
 export interface Entity {
   readonly id: EntityId;
   kind: EntityKind;
@@ -139,7 +144,7 @@ export interface Entity {
   /** Final destination tile of the current move, if any. */
   moveTarget: TilePos | null;
   /** Queued (shift-click) move destinations. */
-  waypoints: TilePos[];
+  waypoints: Waypoint[];
   /** Current path as tile indices; path[pathIndex] is the next tile to walk to. */
   path: number[];
   pathIndex: number;

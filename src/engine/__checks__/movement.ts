@@ -5,13 +5,17 @@
  * - attack-move: armed units engage hostiles met on the way, then walk on to the goal; a plain MOVE
  *   still walks past without firing;
  * - Easy AI launches no attack wave before its firstAttackTick.
+ * Polish loop 6:
+ * - a long naval MOVE across a 128x128 country map reaches its goal (the A* cap used to cut it short);
+ * - a ship inside a new Naval Yard footprint is pushed out onto water, never onto land;
+ * - shift-queuing a MOVE while an attack-move is engaged keeps the queued route and the leg goal.
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { AI_DIFFICULTIES } from '@/config/ai';
-import { isTerrainPassable, type Entity } from '../types';
+import { isTerrainNavigable, isTerrainPassable, type Entity } from '../types';
 import { SUBTILES_PER_TILE } from '@/config/units';
 
 const S = SUBTILES_PER_TILE;
@@ -22,13 +26,13 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
-function make(): { sim: Simulation; step: (cmds?: Record<string, unknown>[]) => void; ents: Entity[] } {
+function make(mapId = 'random'): { sim: Simulation; step: (cmds?: Record<string, unknown>[]) => void; ents: Entity[] } {
   const config: MatchConfig = {
     matchId: 'MOVE',
     matchSeed: 7,
     tickRateHz: 20,
     inputDelayTicks: 3,
-    mapId: 'random',
+    mapId,
     players: [
       { id: 'A', name: 'A', slot: 0, countryId: 'usa' },
       { id: 'B', name: 'B', slot: 1, countryId: 'russia' },
@@ -160,9 +164,100 @@ function checkEasyFirstAttack(): void {
   }
 }
 
+type SimPrivate = {
+  placeStructure: (...args: unknown[]) => Entity;
+  spawnUnitNear: (...args: unknown[]) => Entity;
+};
+
+function spawnGunboat(sim: Simulation, x: number, y: number): Entity {
+  const a = sim.getPlayer('A');
+  const def = a.techTree.units['gunboat'];
+  if (!def) fail('no gunboat in the tech tree');
+  const yard = sim.state.entities.find((e) => e.ownerId === 'A' && e.kind === 'structure');
+  if (!yard) fail('no structure for A');
+  const boat = (sim as unknown as SimPrivate).spawnUnitNear(a, def, yard);
+  if (!boat.naval) fail('spawned gunboat is not naval');
+  put(boat, x, y);
+  boat.order = 'idle';
+  return boat;
+}
+
+function checkLongNavalMove(): void {
+  // gbr: (124,83) -> (12,28) is reachable by water but far beyond the old 4000-node A* cap.
+  const { sim, step } = make('gbr');
+  const W = sim.state.width;
+  const water = (x: number, y: number) => isTerrainNavigable(sim.state.tiles[y * W + x]);
+  if (!water(124, 83) || !water(12, 28)) fail('gbr naval test tiles are not water');
+  const boat = spawnGunboat(sim, 124, 83);
+  const goal = { x: 12, y: 28 };
+  step([{ type: 'MOVE', playerId: 'A', unitIds: [boat.id], target: goal }]);
+  for (let i = 0; i < 3000 && boat.order === 'move'; i++) step();
+  const t = tileOf(boat);
+  const d = Math.max(Math.abs(t.x - goal.x), Math.abs(t.y - goal.y));
+  if (d > 2) fail(`a long naval MOVE on gbr stopped at (${t.x},${t.y}), ${d} tiles from (${goal.x},${goal.y})`);
+}
+
+function checkNavalYardPushOut(): void {
+  const { sim, step } = make('gbr');
+  const a = sim.getPlayer('A');
+  const st = sim.state;
+  const W = st.width;
+  const def = a.techTree.structures['naval_yard'];
+  if (!def) fail('no naval_yard in the tech tree');
+  const fw = def.footprint.w;
+  const fh = def.footprint.h;
+  // An open-water spot: the footprint plus a one-tile margin is all navigable and free.
+  let spot: { x: number; y: number } | null = null;
+  for (let y = 2; y < st.height - fh - 2 && !spot; y++) {
+    for (let x = 2; x < W - fw - 2 && !spot; x++) {
+      let ok = true;
+      for (let dy = -1; dy <= fh && ok; dy++)
+        for (let dx = -1; dx <= fw && ok; dx++) ok = isTerrainNavigable(st.tiles[(y + dy) * W + x + dx]) && st.structureGrid[(y + dy) * W + x + dx] === 0;
+      if (ok) spot = { x, y };
+    }
+  }
+  if (!spot) fail('no open water for a naval yard on gbr');
+  const boat = spawnGunboat(sim, spot.x + (fw >> 1), spot.y + (fh >> 1));
+  (sim as unknown as SimPrivate).placeStructure(a, def, spot.x, spot.y, true);
+  for (let i = 0; i < 100; i++) step();
+  const t = tileOf(boat);
+  if (!isTerrainNavigable(st.tiles[t.y * W + t.x])) fail(`a ship pushed out of a new naval yard ended on land at (${t.x},${t.y})`);
+  if (st.structureGrid[t.y * W + t.x] !== 0) fail('a ship stayed inside a new naval yard');
+}
+
+function checkQueueDuringAttackMove(): void {
+  const { sim, step, ents } = make();
+  const a = sim.getPlayer('A');
+  const rifle = ents.find((e) => e.ownerId === 'A' && e.typeId === 'rifleman');
+  const foe = ents.find((e) => e.ownerId === 'B' && e.typeId === 'rifleman');
+  if (!rifle || !foe) fail('no riflemen');
+  const spot = openStrip(sim, a.spawn.x, a.spawn.y, 14);
+  put(rifle, spot.x, spot.y);
+  rifle.order = 'idle';
+  // A tough unarmed target off the route keeps the mover engaged for a while.
+  put(foe, spot.x + 5, spot.y + 2);
+  foe.typeId = 'engineer';
+  foe.order = 'idle';
+  foe.hp = 100000;
+  const goal = { x: spot.x + 13, y: spot.y };
+  step([{ type: 'MOVE', playerId: 'A', unitIds: [rifle.id], target: goal, attackMove: true }]);
+  step([{ type: 'MOVE', playerId: 'A', unitIds: [rifle.id], target: { x: goal.x, y: goal.y + 1 }, queue: true }]);
+  const order = () => rifle.order as string;
+  for (let i = 0; i < 200 && order() !== 'attack'; i++) step();
+  if (order() !== 'attack') fail('the attack-move never engaged');
+  step([{ type: 'MOVE', playerId: 'A', unitIds: [rifle.id], target: { x: goal.x, y: goal.y + 2 }, queue: true, attackMove: true }]);
+  if (rifle.waypoints.length !== 2) fail(`a queued MOVE during an attack-move engagement dropped the route (${rifle.waypoints.length} waypoints)`);
+  if (!rifle.attackMove || !rifle.attackMoveGoal || rifle.attackMoveGoal.x !== goal.x || rifle.attackMoveGoal.y !== goal.y)
+    fail('a queued MOVE during an attack-move engagement dropped the attack-move leg goal');
+  if (rifle.waypoints[0].attackMove || !rifle.waypoints[1].attackMove) fail('queued legs do not keep their own attack-move flag');
+}
+
 export function checkMovement(): void {
   checkFootprintPushOut();
   checkAttackMove();
   checkEasyFirstAttack();
-  console.log('movement: footprint push-out, attack-move, Easy AI first-attack timing ok');
+  checkLongNavalMove();
+  checkNavalYardPushOut();
+  checkQueueDuringAttackMove();
+  console.log('movement: footprint push-out, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move ok');
 }

@@ -17,6 +17,7 @@ import {
   type ChatChannel,
   type ChatMessage,
   type ClientMessage,
+  type ErrorCode,
   type ErrorMsg,
   type LobbyState,
   type MatchConfig,
@@ -86,8 +87,20 @@ const MAX_CHAT_LINES = 100;
 /** REJOIN attempts after a mid-match drop, this far apart (the relay holds the seat ~15 s). */
 const RESUME_ATTEMPTS = 6;
 const RESUME_DELAY_MS = 2000;
+/** Regroup gives up waiting for the relay's answer after this long. */
+const REGROUP_TIMEOUT_MS = 5000;
+/** While a REJOIN is in flight only these errors mean the seat is lost (others are ordinary errors). */
+const REJOIN_FATAL: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['REJOIN_FAILED', 'PROTOCOL_MISMATCH', 'VERSION_MISMATCH', 'BAD_MESSAGE']);
 
-class RelayClient {
+/** How the relay answered REGROUP: this socket moved to a new briefing, or a squadmate's briefing is offered. */
+export type RegroupResult = { kind: 'moved' } | { kind: 'offer'; code: string; name: string };
+/** Why REGROUP did not move this client (rejects regroup()). */
+export interface RegroupFailure {
+  code: ErrorCode | 'TIMEOUT' | 'OFFLINE';
+  message: string;
+}
+
+export class RelayClient {
   private ws: WebSocket | null = null;
   private snapshot: RelaySnapshot = EMPTY;
   private listeners = new Set<() => void>();
@@ -104,6 +117,28 @@ class RelayClient {
   /** Reconnecting after a mid-match drop: attempts left (0 = not resuming). */
   private resumeLeft = 0;
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * 'rejoin': reclaim the held seat of a running match. 'plain': the local match has finished, so the
+   * relay no longer holds the seat; just get a fresh connection (for Regroup / Play again).
+   */
+  private resumeMode: 'rejoin' | 'plain' = 'rejoin';
+  /** The seat being resumed (kept even if leaveMatch() clears snapshot.match meanwhile). */
+  private resumeSeat: { matchId: string; seat: PlayerId } | null = null;
+  /** REJOIN sent on the current socket, answer (REJOINED / ERROR) not yet received. */
+  private rejoinPending = false;
+  /** leaveMatch() during a resume: finish the REJOIN, then LEAVE_ROOM so the relay frees the seat now. */
+  private leaveAfterRejoin = false;
+  /** The local simulation reported the end of the match (markFinished). */
+  private matchFinished = false;
+  /** The id of a post-finish fresh connection, adopted once this client moves off the finished match. */
+  private freshPlayerId: PlayerId | null = null;
+  /** A regroup() is waiting for its answer (its REGROUP_OFFER is not shown as a squadmate's offer). */
+  private regroupPending = false;
+  private readonly resumeDelayMs: number;
+
+  constructor(opts: { resumeDelayMs?: number } = {}) {
+    this.resumeDelayMs = opts.resumeDelayMs ?? RESUME_DELAY_MS;
+  }
 
   // --- store API (arrow fns so they can be passed unbound to useSyncExternalStore) ---
 
@@ -128,10 +163,14 @@ class RelayClient {
     if (this.ws && this.snapshot.status === 'open' && this.snapshot.playerId) return Promise.resolve();
     const ready = new Promise<void>((resolve) => this.openWaiters.push(resolve));
     if (this.ws && this.snapshot.status === 'connecting') return ready;
+    // Already reconnecting on its own (between attempts): wait for that instead of starting over.
+    if (this.resumeLeft > 0 || this.resumeTimer !== null) return ready;
 
     this.stopResume();
     this.tickBuffer = [];
     this.reconnectToken = null;
+    this.matchFinished = false;
+    this.freshPlayerId = null;
     this.url = url;
     this.update({ ...EMPTY, status: 'connecting' });
     this.openSocket();
@@ -150,18 +189,24 @@ class RelayClient {
       if (this.ws !== ws) return;
       this.ws = null;
       this.stopPing();
-      // Mid-match drop: try to reclaim the seat while the relay holds it.
-      if (this.snapshot.match && this.reconnectToken && this.snapshot.playerId) {
-        if (this.resumeLeft === 0) this.resumeLeft = RESUME_ATTEMPTS;
+      this.rejoinPending = false;
+      // Mid-match drop: try to reclaim the seat while the relay holds it. After the local match finished
+      // the relay does not hold it, so just reconnect plainly (Regroup / Play again need a socket).
+      if (this.resumeLeft === 0 && this.snapshot.match && this.snapshot.playerId && (this.matchFinished || this.reconnectToken)) {
+        this.resumeMode = this.matchFinished ? 'plain' : 'rejoin';
+        this.resumeSeat = { matchId: this.snapshot.match.matchId, seat: this.snapshot.playerId };
+        this.resumeLeft = RESUME_ATTEMPTS;
+      }
+      if (this.resumeLeft > 0) {
         if (--this.resumeLeft > 0) {
           this.update({ status: 'connecting', pingMs: null });
           this.resumeTimer = setTimeout(() => {
             this.resumeTimer = null;
             this.openSocket();
-          }, RESUME_DELAY_MS);
+          }, this.resumeDelayMs);
           return;
         }
-        this.resumeLeft = 0;
+        this.stopResume();
       }
       this.update({ status: 'closed', pingMs: null });
     };
@@ -183,11 +228,29 @@ class RelayClient {
     this.resumeLeft = 0;
     if (this.resumeTimer) clearTimeout(this.resumeTimer);
     this.resumeTimer = null;
+    this.resumeSeat = null;
+    this.rejoinPending = false;
+    this.leaveAfterRejoin = false;
+  }
+
+  /** The game reports that its local simulation reached the end of match `matchId`. */
+  markFinished(matchId: string) {
+    if (this.snapshot.match?.matchId === matchId) this.matchFinished = true;
+  }
+
+  /** Moving off the finished match: a post-finish fresh connection's id becomes this client's id. */
+  private adoptFreshId(): Partial<RelaySnapshot> {
+    const id = this.freshPlayerId;
+    this.freshPlayerId = null;
+    this.matchFinished = false;
+    return id ? { playerId: id } : {};
   }
 
   disconnect() {
     this.stopResume();
     this.reconnectToken = null;
+    this.matchFinished = false;
+    this.freshPlayerId = null;
     const ws = this.ws;
     this.ws = null;
     this.stopPing();
@@ -199,6 +262,9 @@ class RelayClient {
   send(msg: ClientMessage) {
     // Counted even when the socket is down: on REJOIN the relay treats lost submissions as empty.
     if (msg.type === 'SUBMIT_COMMANDS') this.lastSubmitTick = Math.max(this.lastSubmitTick, msg.tick);
+    // Resuming, before the REJOIN went out: the new connection is in no room, so anything else would
+    // only earn NOT_IN_ROOM errors (lost submissions count as empty through REJOIN's submittedThrough).
+    if (this.resumeLeft > 0 && !this.rejoinPending && msg.type !== 'PING' && msg.type !== 'REJOIN') return;
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
@@ -269,9 +335,39 @@ class RelayClient {
     this.send({ type: 'UPDATE_SETTINGS', settings: { listed } });
   }
 
-  /** After the match finished: open (or reuse) the next room for the squad (phase 2). */
-  regroup() {
-    this.send({ type: 'REGROUP' });
+  /**
+   * After the match finished: open (or reuse) the next room for the squad (phase 2). Resolves with
+   * how the relay answered ('moved': LOBBY_STATE of the new briefing; 'offer': a squadmate already
+   * regrouped, join that code). Rejects with a RegroupFailure on an ERROR (e.g. WRONG_PHASE while the
+   * result is not yet confirmed), no connection, or no answer in time.
+   */
+  async regroup(timeoutMs = REGROUP_TIMEOUT_MS): Promise<RegroupResult> {
+    if (!(await this.ensureConnected())) throw { code: 'OFFLINE', message: 'No connection to the relay' } satisfies RegroupFailure;
+    return new Promise<RegroupResult>((resolve, reject) => {
+      this.regroupPending = true;
+      const done = () => {
+        clearTimeout(timer);
+        off();
+        this.regroupPending = false;
+      };
+      const off = this.onMessage((m) => {
+        if (m.type === 'LOBBY_STATE' && m.lobby.phase === 'waiting') {
+          done();
+          resolve({ kind: 'moved' });
+        } else if (m.type === 'REGROUP_OFFER') {
+          done();
+          resolve({ kind: 'offer', code: m.code, name: m.name });
+        } else if (m.type === 'ERROR') {
+          done();
+          reject({ code: m.code, message: m.message } satisfies RegroupFailure);
+        }
+      });
+      const timer = setTimeout(() => {
+        done();
+        reject({ code: 'TIMEOUT', message: 'The relay did not answer' } satisfies RegroupFailure);
+      }, timeoutMs);
+      this.send({ type: 'REGROUP' });
+    });
   }
 
   clearRegroupOffer() {
@@ -317,10 +413,17 @@ class RelayClient {
    * buffered ticks are cleared so the lobby does not offer "Return to battle".
    */
   leaveMatch() {
-    this.send({ type: 'LEAVE_ROOM' });
-    this.stopResume();
+    const resuming = this.resumeLeft > 0 || this.resumeTimer !== null;
+    if (resuming && this.resumeMode === 'rejoin') {
+      // The relay still holds the seat (and the room waits on it). A LEAVE_ROOM now would be dropped or
+      // reach a roomless connection, so finish the REJOIN and leave from REJOINED (the relay then
+      // frees the seat at once instead of after the grace).
+      this.leaveAfterRejoin = true;
+    } else {
+      this.send({ type: 'LEAVE_ROOM' });
+    }
     this.tickBuffer = [];
-    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [] });
+    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [], ...this.adoptFreshId() });
   }
 
   clearError() {
@@ -341,29 +444,45 @@ class RelayClient {
   private handle(msg: ServerMessage) {
     switch (msg.type) {
       case 'WELCOME':
-        if (this.resumeLeft > 0 && this.snapshot.match && this.reconnectToken && this.snapshot.playerId) {
+        if (this.resumeLeft > 0 && this.resumeMode === 'rejoin' && this.resumeSeat && this.reconnectToken) {
           // A fresh connection after a mid-match drop: reclaim the seat instead of taking the new id.
+          this.rejoinPending = true;
           this.send({
             type: 'REJOIN',
             protocolVersion: PROTOCOL_VERSION,
             contentHash: SIM_CONTENT_HASH,
-            matchId: this.snapshot.match.matchId,
-            seat: this.snapshot.playerId,
+            matchId: this.resumeSeat.matchId,
+            seat: this.resumeSeat.seat,
             token: this.reconnectToken,
             lastTick: this.lastTickSeen,
             submittedThrough: this.lastSubmitTick,
           });
           return;
         }
+        if (this.resumeLeft > 0 && this.resumeMode === 'plain') {
+          // Reconnected after the match finished: the results stay on screen (snapshot.match and the
+          // seat id are kept); the new id is adopted once the client moves on (adoptFreshId).
+          this.stopResume();
+          this.reconnectToken = msg.reconnectToken ?? null;
+          if (this.snapshot.match) {
+            this.freshPlayerId = msg.playerId;
+            this.update({ status: 'open' });
+          } else {
+            this.update({ status: 'open', playerId: msg.playerId });
+          }
+          for (const w of this.openWaiters.splice(0)) w();
+          break;
+        }
         this.reconnectToken = msg.reconnectToken ?? null;
         // 'open' here too: onopen skips it while resuming, and a leaveMatch() before WELCOME ends the resume.
         this.update({ status: 'open', playerId: msg.playerId });
         for (const w of this.openWaiters.splice(0)) w();
         break;
-      case 'REJOINED':
+      case 'REJOINED': {
+        const leaving = this.leaveAfterRejoin || !this.snapshot.match;
         this.stopResume();
         this.reconnectToken = msg.reconnectToken;
-        if (!this.snapshot.match) {
+        if (leaving) {
           // The player left (leaveMatch) while the REJOIN was in flight: give the seat up again and
           // do not show the running match's lobby.
           this.send({ type: 'LEAVE_ROOM' });
@@ -375,6 +494,7 @@ class RelayClient {
         this.update({ status: 'open', playerId: msg.playerId, lobby: msg.lobby, waiting: null });
         for (const w of this.openWaiters.splice(0)) w();
         break;
+      }
       case 'LOBBY_STATE':
         if (msg.lobby.phase === 'waiting') saveLastRoom(msg.lobby.matchId);
         // Moved on from a finished match (Regroup / Play again / a regroup offer): the relay already
@@ -382,7 +502,7 @@ class RelayClient {
         if (msg.lobby.phase === 'waiting' && this.snapshot.match && this.snapshot.match.matchId !== msg.lobby.matchId) {
           this.stopResume();
           this.tickBuffer = [];
-          this.update({ match: null, waiting: null, desyncTick: null });
+          this.update({ match: null, waiting: null, desyncTick: null, ...this.adoptFreshId() });
         }
         // A different room: its chat starts fresh (the server replays recent history after this).
         this.update(
@@ -414,6 +534,8 @@ class RelayClient {
         }
         clearLastRoom();
         this.tickBuffer = [];
+        this.matchFinished = false;
+        this.freshPlayerId = null;
         this.lastTickSeen = -1;
         this.lastSubmitTick = -1;
         if (msg.reconnectToken) this.reconnectToken = msg.reconnectToken;
@@ -442,8 +564,9 @@ class RelayClient {
         break;
       case 'ERROR':
         // The seat is no longer held (grace over), or the REJOIN was refused for another reason
-        // (e.g. the relay was redeployed with a new protocol): the match is lost for this client.
-        if (msg.code === 'REJOIN_FAILED' || this.resumeLeft > 0) {
+        // (e.g. the relay was redeployed with a new protocol): the match is lost for this client. Other
+        // errors during a resume (e.g. NOT_IN_ROOM for a stray message) are ordinary errors.
+        if (msg.code === 'REJOIN_FAILED' || (this.rejoinPending && REJOIN_FATAL.has(msg.code))) {
           this.stopResume();
           this.reconnectToken = null;
           this.update({ status: 'closed', lastError: msg });
@@ -462,7 +585,8 @@ class RelayClient {
         this.update({ matchList: msg.matches, matchListAt: Date.now() });
         break;
       case 'REGROUP_OFFER':
-        this.update({ regroupOffer: { code: msg.code, name: msg.name } });
+        // The answer to this client's own REGROUP is handled by regroup()'s caller, not offered as a toast.
+        if (!this.regroupPending) this.update({ regroupOffer: { code: msg.code, name: msg.name } });
         break;
       case 'PONG': {
         const rtt = performance.now() - Number(msg.clientTime);
@@ -531,7 +655,6 @@ export function getRelay(): RelayClient {
   return instance;
 }
 
-export type { RelayClient };
 
 /** SSR-safe store bindings: useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot). */
 export const relayStore = {

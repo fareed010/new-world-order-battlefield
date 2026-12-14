@@ -24,12 +24,17 @@ const NATIONS = COUNTRY_IDS.map((id) => ({
 }));
 
 /** Spinning orthographic globe: the eight nations, live battles and arcs from each side's home. */
-export function Globe({ battles }: { battles: readonly FeedBattle[] }) {
+export function Globe({ battles, reduceMotion = false }: { battles: readonly FeedBattle[]; reduceMotion?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const battlesRef = useRef(battles);
   useEffect(() => {
     battlesRef.current = battles;
   }, [battles]);
+  // Decided by the caller (useReducedMotion: Settings, else the OS); a ref so the RAF loop sees changes.
+  const reduceMotionRef = useRef(reduceMotion);
+  useEffect(() => {
+    reduceMotionRef.current = reduceMotion;
+  }, [reduceMotion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -43,7 +48,6 @@ export function Globe({ battles }: { battles: readonly FeedBattle[] }) {
       })
       .catch(() => {});
 
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const rot = [-20, -22];
     let drag: [number, number, number, number] | null = null;
     let last = performance.now();
@@ -70,8 +74,9 @@ export function Globe({ battles }: { battles: readonly FeedBattle[] }) {
     const frame = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (!drag && !reduceMotion) rot[0] += SPIN_DEG_PER_S * dt;
-      draw(canvas, geo, rot, battlesRef.current, reduceMotion ? 0 : now / 1000);
+      const still = reduceMotionRef.current;
+      if (!drag && !still) rot[0] += SPIN_DEG_PER_S * dt;
+      draw(canvas, geo, rot, battlesRef.current, still ? 0 : now / 1000);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);

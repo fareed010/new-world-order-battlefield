@@ -29,7 +29,7 @@ export const PROTOCOL_VERSION = 24;
  * lockstep simulation on every client (M2.5), so AI behaviour is part of the simulation.
  * 10: units trapped by a new footprint are placed outside it; attack-move; AI first-attack timing.
  */
-export const SIM_VERSION = 10;
+export const SIM_VERSION = 11;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

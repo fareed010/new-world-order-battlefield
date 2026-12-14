@@ -16,6 +16,7 @@ import {
 import type { EntityId, PlayerId } from '@/shared/types';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
+import { ALLY_RING_COLOR, LEAVING_RING_COLOR, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, territoryFriendship } from './relations';
 import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 import { firstSprite, getSprite, manifestReady, spriteMeta, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
@@ -61,6 +62,27 @@ export interface Marker {
 
 export const MARKER_LIFETIME_MS = 650;
 
+/** A destroyed unit / structure (client-only presentation; subtile centre, like entityCenter). */
+export interface DeathFx {
+  x: number;
+  y: number;
+  size: 'small' | 'large';
+  tileW: number;
+  tileH: number;
+  air: boolean;
+  bornMs: number;
+}
+/** One blast's life; structures stagger three of them. */
+export const DEATH_BLAST_MS = 700;
+const LARGE_BLAST_STAGGER_MS = 150;
+/** How long a structure's scorch mark stays on the ground (fading). */
+export const SCORCH_MS = 20_000;
+/** White hit flash on a unit / structure that just lost hp. */
+export const HIT_FLASH_MS = 120;
+/** Lifetime of a DeathFx entry (the controller prunes after this). */
+export const deathFxLifetime = (f: DeathFx): number =>
+  f.size === 'large' ? SCORCH_MS : DEATH_BLAST_MS;
+
 export interface RenderInput {
   ctx: CanvasRenderingContext2D;
   dpr: number;
@@ -82,6 +104,10 @@ export interface RenderInput {
   powerGhost?: PowerGhost | null;
   dragRect: { x0: number; y0: number; x1: number; y1: number } | null;
   markers: readonly Marker[];
+  /** Recent destructions (explosions; scorch marks for structures). */
+  deathFx?: readonly DeathFx[];
+  /** Entity id -> when it was last hit (performance.now ms). */
+  hitFlash?: ReadonlyMap<EntityId, number>;
   nowMs: number;
 }
 
@@ -354,6 +380,9 @@ function drawTerritory(inp: RenderInput, r: ViewArea): void {
   const owners = sim.getTerritory().owners;
   if (!owners.length) return;
   const own = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= st.height ? 0 : owners[y * W + x]);
+  // Border lines only between hostile nations (and on the outer edge); allies share an open frontier.
+  const friends = territoryFriendship(sim);
+  const edge = (k: number, x: number, y: number) => drawsBorder(friends, k, own(x, y));
   for (let k = 1; k <= st.players.length; k++) {
     const color = inp.colorOf(st.players[k - 1].id);
     const fill = new Path2D();
@@ -364,19 +393,19 @@ function drawTerritory(inp: RenderInput, r: ViewArea): void {
         if (owners[y * W + x] !== k || vis[y * W + x] === Visibility.Unexplored) continue;
         any = true;
         fill.rect(x, y, 1, 1);
-        if (own(x + 1, y) !== k) {
+        if (edge(k, x + 1, y)) {
           edges.moveTo(x + 1, y);
           edges.lineTo(x + 1, y + 1);
         }
-        if (own(x - 1, y) !== k) {
+        if (edge(k, x - 1, y)) {
           edges.moveTo(x, y);
           edges.lineTo(x, y + 1);
         }
-        if (own(x, y + 1) !== k) {
+        if (edge(k, x, y + 1)) {
           edges.moveTo(x, y + 1);
           edges.lineTo(x + 1, y + 1);
         }
-        if (own(x, y - 1) !== k) {
+        if (edge(k, x, y - 1)) {
           edges.moveTo(x, y);
           edges.lineTo(x + 1, y);
         }
@@ -422,9 +451,13 @@ function entityVisible(inp: RenderInput, e: Entity): boolean {
   return isEntityVisibleTo(inp.sim, inp.vis, inp.localNationId, e);
 }
 
+/**
+ * Whether the local nation sees a live entity. Own and vision-sharing allied entities always count as
+ * seen (design (i): allied entities render like own ones for visibility).
+ */
 export function isEntityVisibleTo(sim: Simulation, vis: Uint8Array, localNationId: PlayerId, e: Readonly<Entity>): boolean {
   if (e.transportId !== null) return false; // riding inside a transport: not on the map
-  if (e.ownerId === localNationId) return true;
+  if (seesAsOwn(sim, localNationId, e.ownerId)) return true;
   const st = sim.state;
   if (e.kind === 'unit') {
     const tx = Math.floor(e.x / SUBTILES_PER_TILE);
@@ -857,6 +890,7 @@ function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, 
     ctx.fillRect(topCx - barW / 2, barTop - 7 * z, barW * progress, 4 * z);
   }
   if (!item.dim) drawCaptureRing(inp, e, topCx, barTop - 16 * z);
+  if (!item.dim) drawAllyPip(inp, e, box.x + 5 * z, box.y + 5 * z);
   const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
   if (!item.dim && (selected || hover || e.hp < e.maxHp || e.repairing)) drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z);
   if (e.repairing && !item.dim) drawRepairIcon(ctx, box.x + box.w - 6 * z, box.y + 6 * z, z, inp.nowMs);
@@ -890,6 +924,7 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   const sx = g.x;
   const sy = g.y - lift;
 
+  drawAllyRing(inp, e, g.x, g.y);
   const art = unitArt(e.typeId, e.facing);
   const spr = art ? getSprite(art.key, color) : null;
   if (art && spr) {
@@ -1062,6 +1097,70 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
 }
 
 /**
+ * Ally ring (design (i)): a light-blue ellipse on the ground under every allied unit. A leaving ally's
+ * ring is red and runs down with its leave notice (full at the start, empty when it turns hostile).
+ * Own and enemy units get nothing, so the free-for-all looks exactly as before.
+ */
+function drawAllyRing(inp: RenderInput, e: Entity, gx: number, gy: number): void {
+  const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
+  if (rel !== 'ally' && rel !== 'leaving') return;
+  const { ctx } = inp;
+  const z = inp.cam.zoom;
+  const rx = 13 * z;
+  const ry = 6.5 * z;
+  ctx.save();
+  ctx.lineWidth = Math.max(1, 1.5 * z);
+  if (rel === 'ally') {
+    ctx.strokeStyle = ALLY_RING_COLOR;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    const frac = leavingFraction(leavingTicksLeft(inp.sim, inp.localNationId, e.ownerId) ?? 0);
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = LEAVING_RING_COLOR;
+    ctx.lineWidth = Math.max(1.5, 2 * z);
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Ally pip on an allied structure (top-left of its box): a light-blue dot; for a leaving ally a red
+ * countdown ring around it (same timing as the unit ring).
+ */
+function drawAllyPip(inp: RenderInput, e: Readonly<Entity>, x: number, y: number): void {
+  const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
+  if (rel !== 'ally' && rel !== 'leaving') return;
+  const { ctx } = inp;
+  const s = Math.max(0.8, inp.cam.zoom);
+  const r = 3.5 * s;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = rel === 'ally' ? ALLY_RING_COLOR : 'rgba(127,29,29,0.9)';
+  ctx.fill();
+  ctx.lineWidth = 1 * s;
+  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+  ctx.stroke();
+  if (rel === 'leaving') {
+    const frac = leavingFraction(leavingTicksLeft(inp.sim, inp.localNationId, e.ownerId) ?? 0);
+    ctx.lineWidth = 2 * s;
+    ctx.strokeStyle = LEAVING_RING_COLOR;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 2.5 * s, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
  * Padlock badge at the top-left corner of a selected own unit another seat commands (selected for
  * info only; role gating, backlog M3.2).
  */
@@ -1176,6 +1275,113 @@ function drawShots(inp: RenderInput): void {
       ctx.arc(b.x, b.y - 2 * cam.zoom, 4 * cam.zoom, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+  ctx.restore();
+}
+
+/** Scorch marks under destroyed structures (ground layer, before entities). */
+function drawScorch(inp: RenderInput): void {
+  const list = inp.deathFx;
+  if (!list?.length) return;
+  const { ctx, cam } = inp;
+  ctx.save();
+  for (const f of list) {
+    if (f.size !== 'large') continue;
+    const age = inp.nowMs - f.bornMs;
+    if (age < 0 || age >= SCORCH_MS) continue;
+    const x0 = f.x / SUBTILES_PER_TILE - f.tileW / 2;
+    const y0 = f.y / SUBTILES_PER_TILE - f.tileH / 2;
+    const left = gridToScreen(cam, x0, y0 + f.tileH);
+    const right = gridToScreen(cam, x0 + f.tileW, y0);
+    const c = gridToScreen(cam, f.x / SUBTILES_PER_TILE, f.y / SUBTILES_PER_TILE);
+    const rx = Math.max(4, ((right.x - left.x) / 2) * 0.7);
+    if (frameView && !screenBoxInView(frameView, c.x - rx, c.y - rx, c.x + rx, c.y + rx, 0)) continue;
+    const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, rx);
+    g.addColorStop(0, 'rgba(12,10,8,0.85)');
+    g.addColorStop(0.6, 'rgba(24,18,14,0.5)');
+    g.addColorStop(1, 'rgba(24,18,14,0)');
+    ctx.globalAlpha = 0.75 * (1 - age / SCORCH_MS);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, rx, rx * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Blasts of destroyed units (one) and structures (three, staggered across the footprint). */
+const LARGE_BLASTS: ReadonlyArray<readonly [number, number]> = [
+  [-0.25, -0.2],
+  [0.2, 0.1],
+  [0, 0.3],
+];
+function drawDeathFx(inp: RenderInput): void {
+  const list = inp.deathFx;
+  if (!list?.length) return;
+  const { ctx, cam } = inp;
+  const blast = getSprite('fx/explosion');
+  ctx.save();
+  const one = (gx: number, gy: number, air: boolean, age: number, scale: number) => {
+    if (age < 0 || age >= DEATH_BLAST_MS) return;
+    const t = age / DEATH_BLAST_MS;
+    const p = gridToScreen(cam, gx, gy);
+    if (air) p.y -= AIR_OFFSET * cam.zoom;
+    const s = (0.5 + 0.9 * t) * scale * cam.zoom;
+    if (frameView && !screenBoxInView(frameView, p.x, p.y, p.x, p.y, 40 * s)) return;
+    ctx.globalAlpha = 1 - t * t;
+    if (blast) drawFx(ctx, blast, p.x, p.y - 4 * cam.zoom, s);
+    else {
+      ctx.fillStyle = 'rgba(255,140,50,0.85)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - 4 * cam.zoom, 9 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+  for (const f of list) {
+    const age = inp.nowMs - f.bornMs;
+    const gx = f.x / SUBTILES_PER_TILE;
+    const gy = f.y / SUBTILES_PER_TILE;
+    if (f.size === 'small') one(gx, gy, f.air, age, 0.8);
+    else
+      LARGE_BLASTS.forEach(([ox, oy], k) => one(gx + ox * f.tileW, gy + oy * f.tileH, false, age - k * LARGE_BLAST_STAGGER_MS, 1.3));
+  }
+  ctx.restore();
+}
+
+/** A short white flash on visible entities that just lost hp. */
+function drawHitFlash(inp: RenderInput): void {
+  const flashes = inp.hitFlash;
+  if (!flashes?.size) return;
+  const { ctx, cam, sim } = inp;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [id, at] of flashes) {
+    const age = inp.nowMs - at;
+    if (age < 0 || age >= HIT_FLASH_MS) continue;
+    const e = sim.getEntity(id);
+    if (!e || e.hp <= 0 || !entityVisible(inp, e)) continue;
+    let p: Point;
+    let r: number;
+    if (e.kind === 'structure') {
+      p = gridToScreen(cam, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
+      p.y -= 12 * cam.zoom;
+      r = 14 * Math.max(e.tileW, e.tileH) * cam.zoom;
+    } else {
+      const lp = lerpPosition(e, inp.alpha);
+      p = gridToScreen(cam, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE);
+      if (e.layer === 'air') p.y -= AIR_OFFSET * cam.zoom;
+      p.y -= 6 * cam.zoom;
+      r = 12 * cam.zoom;
+    }
+    if (frameView && !screenBoxInView(frameView, p.x, p.y, p.x, p.y, r)) continue;
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.7)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha = 1 - age / HIT_FLASH_MS;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -1523,6 +1729,7 @@ export function renderFrame(inp: RenderInput): void {
   drawList.sort(byDepth);
   airList.sort(byDepth);
 
+  drawScorch(inp);
   drawOrderLines(inp);
   for (const item of drawList) {
     const e = item.e;
@@ -1532,6 +1739,8 @@ export function renderFrame(inp: RenderInput): void {
   }
   for (const item of airList) drawUnit(inp, item.e as Entity, true);
   drawShots(inp);
+  drawHitFlash(inp);
+  drawDeathFx(inp);
 
   drawPowerZones(inp);
   if (inp.placement) drawPlacement(inp, inp.placement, range);
@@ -1653,13 +1862,16 @@ export function renderMinimap(
   if (owners.length) {
     const W = st.width;
     const own = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= st.height ? 0 : owners[y * W + x]);
+    // Hostile-only borders, as on the main view: no edge between two allies' territories.
+    const friends = territoryFriendship(sim);
+    const edge = (k: number, x: number, y: number) => drawsBorder(friends, k, own(x, y));
     for (let k = 1; k <= st.players.length; k++) {
       ctx.beginPath();
       let any = false;
       for (let y = 0; y < st.height; y++) {
         for (let x = 0; x < W; x++) {
           if (owners[y * W + x] !== k || vis[y * W + x] === Visibility.Unexplored) continue;
-          if (own(x + 1, y) === k && own(x - 1, y) === k && own(x, y + 1) === k && own(x, y - 1) === k) continue;
+          if (!edge(k, x + 1, y) && !edge(k, x - 1, y) && !edge(k, x, y + 1) && !edge(k, x, y - 1)) continue;
           ctx.rect(x, y, 1, 1);
           any = true;
         }
@@ -1684,7 +1896,8 @@ export function renderMinimap(
     const tx = Math.floor(e.x / SUBTILES_PER_TILE);
     const ty = Math.floor(e.y / SUBTILES_PER_TILE);
     if (e.kind === 'structure') {
-      if (e.ownerId !== localNationId) continue; // enemy structures: drawn from memory below
+      // Own and allied structures live; enemy structures are drawn from memory below.
+      if (!seesAsOwn(sim, localNationId, e.ownerId)) continue;
       ctx.fillStyle = colorOf(e.ownerId);
       ctx.fillRect(tx, ty, e.tileW, e.tileH);
     } else {
@@ -1694,7 +1907,8 @@ export function renderMinimap(
     }
   }
 
-  // Enemy structures as last seen (memory is refreshed with current vision before this call).
+  // Enemy structures as last seen (memory is refreshed with current vision before this call; it never
+  // holds allied structures).
   for (const m of memory.values()) {
     ctx.fillStyle = colorOf(m.ownerId);
     ctx.fillRect(Math.floor(m.x / SUBTILES_PER_TILE), Math.floor(m.y / SUBTILES_PER_TILE), m.tileW, m.tileH);

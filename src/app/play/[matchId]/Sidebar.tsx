@@ -60,6 +60,10 @@ export interface SidebarProps {
   onDeploy: () => void;
   onUnload: () => void;
   onHome: () => void;
+  /** Open the Controls reference card. */
+  onControls?: () => void;
+  /** Flip faction / relation (own, ally, enemy) colours on the map, minimap and legend (C). */
+  onRelationColors?: () => void;
   onLeave: () => void;
   /** Accessible name of the Leave button (e.g. 'Leave match'). */
   leaveLabel?: string;
@@ -84,6 +88,8 @@ export default function Sidebar({
   onDeploy,
   onUnload,
   onHome,
+  onControls,
+  onRelationColors,
   onLeave,
   leaveLabel = 'Leave match',
   confirmLeave = false,
@@ -179,6 +185,17 @@ export default function Sidebar({
         >
           Base
         </button>
+        {onControls && (
+          <button
+            type="button"
+            onClick={onControls}
+            title="Controls (? / F1)"
+            aria-label="Controls"
+            className="min-h-[32px] rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0"
+          >
+            ?
+          </button>
+        )}
       </div>
 
       {/* Command staff: the local seat's roles and the nation's other seats (shared nations only). */}
@@ -274,19 +291,53 @@ export default function Sidebar({
             onPointerCancel={() => (dragging.current = false)}
           />
         </div>
-        {/* Faction legend: the minimap dot color of each player. */}
-        <ul className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5" aria-label="Players">
-          {hud.players.map((p) => (
-            <li
-              key={p.id}
-              title={`${p.name} — ${p.countryName}${p.defeated ? ' (defeated)' : ''}`}
-              className={`flex min-w-0 items-center gap-1 font-mono text-[10px] ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-300'}`}
+        {/* Faction legend: the minimap dot color of each player; allies carry a pip (backlog M3.3). */}
+        <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] uppercase tracking-widest text-slate-500">
+          <span>Nations</span>
+          {onRelationColors && (
+            <button
+              type="button"
+              onClick={onRelationColors}
+              aria-pressed={hud.relationColors}
+              title="Colour units by relation: own, ally, enemy (C)"
+              className={`rounded-sm px-1 py-px ring-1 transition-colors ${
+                hud.relationColors ? 'bg-sky-500/15 text-sky-200 ring-sky-400/60' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+              }`}
             >
-              <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black" style={{ background: p.color }} />
-              <span className="truncate">{p.name}</span>
-              <span className="truncate text-slate-500">{p.countryName}</span>
-            </li>
-          ))}
+              {hud.relationColors ? 'Relation' : 'Faction'}
+            </button>
+          )}
+        </div>
+        <ul className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5" aria-label="Players">
+          {hud.players.map((p) => {
+            const tag =
+              p.relation === 'self' ? 'you' : p.relation === 'ally' ? 'ally' : p.relation === 'leaving' ? 'leaving alliance' : null;
+            return (
+              <li
+                key={p.id}
+                title={`${p.name} — ${p.countryName}${tag ? ` (${tag})` : ''}${p.defeated ? ' (defeated)' : ''}`}
+                className={`flex min-w-0 items-center gap-1 font-mono text-[10px] ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-300'}`}
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black" style={{ background: p.color }} />
+                {p.relation === 'ally' && (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-300 ring-1 ring-black" aria-label="Ally" role="img" />
+                )}
+                {p.relation === 'leaving' && (
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-900 ring-1 ring-rose-500"
+                    aria-label="Leaving alliance"
+                    role="img"
+                  />
+                )}
+                <span className="truncate">{p.name}</span>
+                {p.leavingInS !== null ? (
+                  <span className="shrink-0 tabular-nums text-rose-400">{p.leavingInS}s</span>
+                ) : (
+                  <span className="truncate text-slate-500">{p.countryName}</span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
 
