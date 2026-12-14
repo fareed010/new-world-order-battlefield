@@ -146,7 +146,7 @@ function checkSplash(): void {
   const own = unitAt(sim, 0, c.x + 7, c.y + 5);
   const ally = unitAt(sim, 2, c.x + 6, c.y + 6);
   const foe2 = unitAt(sim, 3, c.x + 5, c.y + 5);
-  const w: Weapon = { damage: 90, rangeTiles: 11, cooldownTicks: 80, targets: ['ground'], splashTiles: 2 } as Weapon;
+  const w: Weapon = { warhead: 'he_shell', damage: 90, rangeTiles: 11, cooldownTicks: 80, targets: ['ground'], splashTiles: 2 } as Weapon;
   internals(sim).fire(shooter, target, w);
   if (!hurt(target) || !hurt(foe2)) fail('splash did not hit the hostile units');
   if (hurt(ally)) fail('splash hit an allied unit');

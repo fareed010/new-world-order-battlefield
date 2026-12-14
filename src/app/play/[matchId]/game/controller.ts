@@ -19,6 +19,7 @@
  * are no longer held up waiting for this client's submissions.
  */
 
+import { WARHEAD_MATCHUP } from '@/config/units';
 import {
   Terrain,
   SkirmishHost,
@@ -36,8 +37,29 @@ import {
   type LocalCommand,
   type LockstepTransport,
 } from '@/engine';
-import { getRelay, type RelayStatus } from '@/lib/relayClient';
-import { MAX_REPORTED_EVENTS, STATE_HASH_PARTS, nationOfSeat, type DesyncMsg, type EntityId, type MatchConfig, type PlayerId, type TilePos } from '@/shared/types';
+import { getRelay, PING_TTL_MS, type MapPingEntry, type RelayStatus } from '@/lib/relayClient';
+import {
+  MAX_REPORTED_EVENTS,
+  STATE_HASH_PARTS,
+  nationOfSeat,
+  type DesyncMsg,
+  type DiplomacyMode,
+  type EntityId,
+  type GameCommand,
+  type MatchConfig,
+  type PlayerId,
+  type TilePos,
+} from '@/shared/types';
+import {
+  diplomacyEvents,
+  leaveReason,
+  nationRows,
+  takeDiplomacySnapshot,
+  type DiplomacyEvent,
+  type DiplomacyNationRow,
+  type DiplomacySnapshot,
+} from './diplomacy';
+import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, type ClaimableRole, type RoleKey, type SpendEntry, type TeammateRow } from './staff';
 import { slotColor } from './colors';
 import { FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
@@ -111,6 +133,8 @@ export interface HudUnitButton {
   id: string;
   name: string;
   description: string;
+  /** Warhead matchup line ("Strong vs vehicles, weak vs infantry"); null when unarmed. */
+  matchup: string | null;
   cost: number;
   available: boolean;
   reason?: string;
@@ -226,8 +250,43 @@ export interface HudSnapshot {
    * every HUD pass, never held in React state. `shared` = the nation has more than one seat.
    */
   seat: { name: string; titles: string[]; spectator: boolean; shared: boolean };
-  /** Every seat of the local nation (sim seat order), the local one included. */
-  teammates: { id: PlayerId; name: string; titles: string[]; active: boolean; isLocal: boolean }[];
+  /**
+   * Every seat of the local nation (sim seat order), the local one included (TeammateList, backlog
+   * M3.4). Roles appear as keyed titles; `assignable` lists what the local President may hand over.
+   */
+  teammates: (TeammateRow & { titles: string[] })[];
+  /** Roles of the local nation the local seat may claim (holder left or idle), CLAIM_VACANT_ROLE. */
+  claimable: ClaimableRole[];
+  /**
+   * DiplomacyPanel header (backlog M3.4), or null when the match has no diplomacy (legacy
+   * free-for-all rooms and skirmish without a diplomacy mode).
+   */
+  diplomacy: {
+    mode: DiplomacyMode;
+    /** The local seat holds President (may send diplomacy commands). */
+    canAct: boolean;
+    /** When not: "Held by Ana (President)". */
+    heldBy: string | null;
+    /** Online, not President, and the nation has an active President to suggest to. */
+    canSuggest: boolean;
+    /** Current allies (names), the local nation excluded. */
+    allies: string[];
+    /** The nation that speaks for the local alliance, when not the local nation. */
+    leadName: string | null;
+    leave: { available: boolean; reason: string | null; leavingInS: number | null };
+    /** Live proposals waiting for the local nation's answer (button badge). */
+    incoming: number;
+  } | null;
+  /** DiplomacyPanel rows: every other nation (empty when `diplomacy` is null). */
+  nations: (DiplomacyNationRow & { color: string })[];
+  /** Recent credit spending by the local nation's seats, newest first (SpendLog). */
+  spendLog: SpendEntry[];
+  /** Production queues of the local nation with who queued each item (queue cancel). */
+  queues: {
+    producerId: EntityId;
+    producerName: string;
+    items: { index: number; unitTypeId: string; name: string; owner: string | null; isLocal: boolean; cancellable: boolean }[];
+  }[];
   /** Sidebar tool strip gating: null = usable, else "Held by ...". */
   tools: { repair: string | null; sell: string | null };
   /** Superweapon bar gating (President): null = usable, else "Held by ...". */
@@ -309,6 +368,9 @@ export type CursorMode = 'normal' | 'repair' | 'sell';
 /** Rally flag / marker color (matches the renderer's rally line). */
 const RALLY_COLOR = '#facc15';
 
+/** SpendLog lines kept (newest first). */
+const SPEND_LOG_MAX = 8;
+
 /** How long a role-gating refusal stays in the HUD. */
 const ROLE_HINT_MS = 3_000;
 
@@ -367,6 +429,12 @@ export class GameController {
   private markers: Marker[] = [];
   /** Last role-gating refusal (HUD hint). */
   private hint: { text: string; atMs: number } | null = null;
+  /** Diplomacy / staff state after the last simulated tick (toast diff baseline). */
+  private dipPrev: DiplomacySnapshot;
+  private readonly dipListeners = new Set<(ev: DiplomacyEvent) => void>();
+  /** SpendLog (presentation only), newest first. */
+  private spendLog: SpendEntry[] = [];
+  private spendSeq = 1;
   /** Cosmetic sound cues derived from sim state (read-only; never feeds back into the sim). */
   private readonly audio: MatchAudio;
   /** Single-player skirmish (local host, no relay). */
@@ -416,6 +484,8 @@ export class GameController {
           ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
         };
     this.loop = new LockstepLoop(this.sim, transport, localSeatId);
+    this.dipPrev = takeDiplomacySnapshot(this.sim);
+    this.loop.onStepped = (_tick, commands) => this.afterStep(commands);
     this.memory = new FogMemory(this.localNationId);
     this.audio = new MatchAudio(
       this.sim,
@@ -478,6 +548,119 @@ export class GameController {
   lockedOf = (e: Entity): boolean => e.kind === 'unit' && e.ownerId === this.localNationId && !this.canCommand(e);
 
   // -------------------------------------------------------------------------
+  // Diplomacy, staff and spend log (backlog M3.4). Read-only observers of the simulated ticks plus
+  // small command senders; every command still goes through issue() (role pre-check).
+  // -------------------------------------------------------------------------
+
+  /** Called by the LockstepLoop after each simulated tick with the commands it ran. */
+  private afterStep(commands: readonly GameCommand[]): void {
+    const next = takeDiplomacySnapshot(this.sim);
+    const events = diplomacyEvents(this.dipPrev, next, commands, this.localNationId, this.localSeatId);
+    this.dipPrev = next;
+    for (const ev of events) for (const fn of this.dipListeners) fn(ev);
+    const spent = spendEntries(this.sim, commands, this.localNationId, this.spendSeq);
+    if (spent.length) {
+      this.spendSeq += spent.length;
+      this.spendLog = [...spent.reverse(), ...this.spendLog].slice(0, SPEND_LOG_MAX);
+    }
+  }
+
+  /** Subscribe to diplomacy / staff events (DiplomacyToasts). Returns unsubscribe. */
+  onDiplomacyEvent(fn: (ev: DiplomacyEvent) => void): () => void {
+    this.dipListeners.add(fn);
+    return () => this.dipListeners.delete(fn);
+  }
+
+  /** The match has a diplomacy mode (the DiplomacyPanel is shown). */
+  get diplomacyEnabled(): boolean {
+    return this.config.diplomacy !== undefined;
+  }
+
+  /** The local seat may send diplomacy commands right now (holds President). */
+  canActDiplomacy(): boolean {
+    return (this.roles & ROLE_PRESIDENT) !== 0;
+  }
+
+  /** Online seats without President can suggest a move to their President (nation chat). */
+  canSuggest(): boolean {
+    if (this.offline || this.canActDiplomacy()) return false;
+    return nationSeats(this.sim, this.localSeatId).some((s) => s.active && s.id !== this.localSeatId && (s.roles & ROLE_PRESIDENT) !== 0);
+  }
+
+  private nationName(id: PlayerId): string {
+    return this.sim.findPlayer(id)?.name ?? id;
+  }
+
+  proposeAlliance(to: PlayerId): boolean {
+    return this.issue({ type: 'PROPOSE_ALLIANCE', to });
+  }
+
+  respondAlliance(from: PlayerId, accept: boolean): boolean {
+    return this.issue({ type: 'RESPOND_ALLIANCE', from, accept });
+  }
+
+  cancelProposal(to: PlayerId): boolean {
+    return this.issue({ type: 'CANCEL_PROPOSAL', to });
+  }
+
+  vetoProposal(to: PlayerId): boolean {
+    return this.issue({ type: 'VETO_PROPOSAL', to });
+  }
+
+  leaveAlliance(): boolean {
+    return this.issue({ type: 'LEAVE_ALLIANCE' });
+  }
+
+  /**
+   * "Suggest to President": a nation-channel chat line (online only; render-only, never in the sim).
+   * `action` names the move, e.g. suggest('accept', 'n-germany').
+   */
+  suggestToPresident(action: 'propose' | 'accept' | 'decline' | 'cancel' | 'veto' | 'leave', nationId?: PlayerId): boolean {
+    if (!this.canSuggest()) return false;
+    const who = nationId ? this.nationName(nationId) : '';
+    const text =
+      action === 'propose'
+        ? `Suggestion: propose an alliance to ${who}.`
+        : action === 'accept'
+          ? `Suggestion: accept ${who}'s alliance proposal.`
+          : action === 'decline'
+            ? `Suggestion: decline ${who}'s alliance proposal.`
+            : action === 'cancel'
+              ? `Suggestion: withdraw our proposal to ${who}.`
+              : action === 'veto'
+                ? `Suggestion: veto the alliance with ${who}.`
+                : 'Suggestion: leave the alliance.';
+    getRelay().sendChat(text, 'nation');
+    this.hint = { text: 'Suggestion sent to your President', atMs: performance.now() };
+    return true;
+  }
+
+  /** President: hand role `key` to seat `seatId` of the local nation (ASSIGN_ROLE). */
+  assignRole(seatId: PlayerId, key: RoleKey): boolean {
+    if (!isRoleKey(key)) return false;
+    return this.issue({ type: 'ASSIGN_ROLE', seat: seatId, role: ROLE_KEY_BITS[key] });
+  }
+
+  /** Take role `key` when its holder left or has been idle (CLAIM_VACANT_ROLE). */
+  claimVacantRole(key: RoleKey): boolean {
+    if (!isRoleKey(key)) return false;
+    return this.issue({ type: 'CLAIM_VACANT_ROLE', role: ROLE_KEY_BITS[key] });
+  }
+
+  /** Cancel item `index` of a producer's queue (queue list ✕); resolved by unit type when it runs. */
+  cancelQueueItem(producerId: EntityId, index: number): void {
+    const p = this.sim.getEntity(producerId);
+    if (!p || p.ownerId !== this.localNationId) return;
+    const unitTypeId = p.productionQueue[index];
+    if (unitTypeId === undefined) return;
+    if (!mayCancelQueueItem(this.sim, this.localSeatId, p, index)) {
+      this.refuse(`Queued by another seat · ${this.heldByText(ROLE_PREMIER | ROLE_PRESIDENT)}`);
+      return;
+    }
+    if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index, unitTypeId })) this.audio.unitCancelled();
+  }
+
+  // -------------------------------------------------------------------------
   // Lifecycle
   // -------------------------------------------------------------------------
 
@@ -510,6 +693,13 @@ export class GameController {
     });
     on(canvas, 'mouseleave', () => (this.mouse.inside = false));
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
+    // Mouse back / forward buttons (X1 / X2) over the battlefield must not navigate away: online,
+    // leaving the page forfeits the seat. Chromium navigates on their mouseup / auxclick.
+    const noNavButton = (ev: MouseEvent) => {
+      if (ev.button === 3 || ev.button === 4) ev.preventDefault();
+    };
+    on(canvas, 'mouseup', noNavButton);
+    on(canvas, 'auxclick', noNavButton);
     on(canvas, 'wheel', (ev) => this.onWheel(ev), { passive: false });
     on(canvas, 'touchstart', (ev) => this.onTouchStart(ev), { passive: false });
     on(canvas, 'touchmove', (ev) => this.onTouchMove(ev), { passive: false });
@@ -676,6 +866,7 @@ export class GameController {
       hitFlash: this.hitFlash,
       nowMs: now,
     });
+    this.drawPings(ctx, now);
   }
 
   // -------------------------------------------------------------------------
@@ -926,6 +1117,13 @@ export class GameController {
     this.mouse.shift = ev.shiftKey;
     this.canvas?.focus();
     if (ev.button === 0) {
+      if (ev.altKey && !this.offline) {
+        // Alt+click: a map ping for this nation's seats (render-only, through the relay).
+        const t = screenToTile(this.cam, p.x, p.y);
+        if (this.inMap(t)) getRelay().sendMapPing(t.x, t.y);
+        ev.preventDefault();
+        return;
+      }
       if (this.powerTarget) {
         this.firePowerAt(p.x, p.y);
         return;
@@ -1099,6 +1297,8 @@ export class GameController {
   private onKeyDown(ev: KeyboardEvent): void {
     const t = ev.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    // Space / Enter on a focused HUD control activate that control (keyboard users); never also a hotkey.
+    if (t && (t.tagName === 'BUTTON' || t.tagName === 'SELECT') && (ev.key === ' ' || ev.key === 'Enter')) return;
     // Control groups. Use ev.code so Shift / keyboard layout don't change the digit.
     // Ctrl+N assigns; Alt+N is an alias because some browsers reserve Ctrl+1..9 for tab switching.
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(ev.code)?.[1];
@@ -1576,7 +1776,7 @@ export class GameController {
         if (p.productionQueue.includes(unitTypeId)) foreign = true;
         continue;
       }
-      if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index })) this.audio.unitCancelled();
+      if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index, unitTypeId })) this.audio.unitCancelled();
       return;
     }
     if (foreign) this.refuse(`Queued by another seat · ${this.heldByText(ROLE_PREMIER | ROLE_PRESIDENT)}`);
@@ -1651,30 +1851,86 @@ export class GameController {
     this.drawAlertRing(canvas);
   }
 
-  /** Pulsing red ring on the minimap at the latest attacked spot, for ALERT_RING_MS. Display only. */
+  /** Pulsing red ring on the minimap at the latest attacked spot, for ALERT_RING_MS; map pings in amber. Display only. */
   private drawAlertRing(canvas: HTMLCanvasElement): void {
+    const now = performance.now();
+    for (const p of this.livePings(now)) this.drawMinimapRing(canvas, p.x, p.y, now - p.receivedAt, '242,181,68');
     const a = this.latestPlacedAlert();
     if (!a || (a.kind !== 'base_attack' && a.kind !== 'harvester_attack')) return;
-    const age = performance.now() - a.atMs;
+    const age = now - a.atMs;
     if (age > ALERT_RING_MS) return;
+    this.drawMinimapRing(canvas, a.tileX!, a.tileY!, age, '248,113,113');
+  }
+
+  private drawMinimapRing(canvas: HTMLCanvasElement, tileX: number, tileY: number, age: number, rgb: string): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const dpr = window.devicePixelRatio || 1;
     const L = minimapLayout(this.sim.state, canvas.clientWidth || 256);
-    const gx = a.tileX! + 0.5;
-    const gy = a.tileY! + 0.5;
+    const gx = tileX + 0.5;
+    const gy = tileY + 0.5;
     const s = L.k * dpr;
     const mx = ((gx - gy) * 32 - L.minX) * s;
     const my = (gx + gy) * 16 * s;
     const phase = (age % 1000) / 1000;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.strokeStyle = `rgba(248,113,113,${(1 - phase) * 0.9 + 0.1})`;
+    ctx.strokeStyle = `rgba(${rgb},${(1 - phase) * 0.9 + 0.1})`;
     ctx.lineWidth = 2 * dpr;
     ctx.beginPath();
     ctx.arc(mx, my, (4 + phase * 8) * dpr, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
+
+  /** Map pings received in the last PING_TTL_MS (online only; never sim state). */
+  private livePings(now: number): MapPingEntry[] {
+    if (this.offline) return [];
+    return getRelay()
+      .getSnapshot()
+      .pings.filter((p) => now - p.receivedAt < PING_TTL_MS);
+  }
+
+  /** Pulsing amber markers with the sender's name on the battlefield for live map pings. */
+  private drawPings(ctx: CanvasRenderingContext2D, now: number): void {
+    const pings = this.livePings(now);
+    if (!pings.length) return;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.font = '600 11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    for (const p of pings) {
+      const age = now - p.receivedAt;
+      const c = gridToScreen(this.cam, p.x + 0.5, p.y + 0.5);
+      const phase = (age % 1000) / 1000;
+      const fade = Math.max(0, 1 - age / PING_TTL_MS);
+      ctx.strokeStyle = `rgba(242,181,68,${((1 - phase) * 0.8 + 0.2) * fade})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, (10 + phase * 22) * this.cam.zoom, (5 + phase * 11) * this.cam.zoom, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(0,0,0,${0.6 * fade})`;
+      const w = ctx.measureText(p.name).width + 8;
+      ctx.fillRect(c.x - w / 2, c.y - 30, w, 15);
+      ctx.fillStyle = `rgba(242,181,68,${fade})`;
+      ctx.fillText(p.name, c.x, c.y - 19);
+    }
+    ctx.restore();
+  }
+
+  /** Alt+click on the minimap: a map ping at that point (online only). */
+  minimapPing(mx: number, my: number, cssW: number): void {
+    if (this.offline) return;
+    const L = minimapLayout(this.sim.state, cssW);
+    const a = mx / L.k + L.minX; // (gx - gy) * 32
+    const b = my / L.k; // (gx + gy) * 16
+    const t = { x: Math.floor((a / 32 + b / 16) / 2), y: Math.floor((b / 16 - a / 32) / 2) };
+    if (this.inMap(t)) getRelay().sendMapPing(t.x, t.y);
+  }
+
+  /** In-game comms (chat strip) are available: online matches only. */
+  get commsAvailable(): boolean {
+    return !this.offline;
   }
 
   /** Centre the camera on a minimap point (CSS px inside a minimap of the given CSS width). */
@@ -1786,6 +2042,7 @@ export class GameController {
           id: def.id,
           name: def.name,
           description: def.description,
+          matchup: def.weapon ? (WARHEAD_MATCHUP[def.weapon.warhead] ?? null) : null,
           cost: def.cost,
           available,
           reason,
@@ -1882,13 +2139,59 @@ export class GameController {
     // Seat and teammates (display strings only; no role masks leave the controller).
     const mySeats = nationSeats(sim, this.localSeatId);
     const localSeat = sim.findSeat(this.localSeatId);
-    const teammates = mySeats.map((s) => ({
-      id: s.id,
-      name: s.name,
-      titles: roleTitles(s.roles),
-      active: s.active,
-      isLocal: s.id === this.localSeatId,
-    }));
+    const teammates = teammateRows(sim, this.localSeatId).map((t) => ({ ...t, titles: t.badges.map((r) => r.title) }));
+
+    // Diplomacy panel (only in matches with a diplomacy mode).
+    const dipOn = this.diplomacyEnabled && !!me;
+    const canAct = (roles & ROLE_PRESIDENT) !== 0;
+    const nations = dipOn ? nationRows(sim, this.localNationId).map((r) => ({ ...r, color: this.colorOf(r.id) })) : [];
+    const leaveBlock = dipOn ? sim.leaveBlock(this.localNationId) : null;
+    const leadId = me ? sim.allianceLeadId(me.id) : null;
+    const diplomacy: HudSnapshot['diplomacy'] =
+      dipOn && me
+        ? {
+            mode: st.diplomacy,
+            canAct,
+            heldBy: canAct ? null : this.heldByText(ROLE_PRESIDENT),
+            canSuggest: this.canSuggest(),
+            allies: sim
+              .allianceMembers(me.id)
+              .filter((id) => id !== me.id)
+              .map((id) => this.nationName(id)),
+            leadName: leadId && leadId !== me.id ? this.nationName(leadId) : null,
+            leave: {
+              available: leaveBlock === null,
+              reason: leaveBlock === null ? null : leaveReason(sim, me.id, leaveBlock),
+              leavingInS: me.leaveAtTick >= 0 ? Math.ceil((me.leaveAtTick - st.tick) / tickHz) : null,
+            },
+            incoming: nations.filter((r) => r.proposalInS !== null).length,
+          }
+        : null;
+
+    // Production queues with the seat that queued each item (queue cancel).
+    const queueList: HudSnapshot['queues'] = [];
+    if (me) {
+      for (const q of queues) {
+        if (!q.queue.length) continue;
+        const producer = sim.getEntity(q.producerId);
+        if (!producer) continue;
+        queueList.push({
+          producerId: q.producerId,
+          producerName: me.techTree.structures[q.producerTypeId]?.name ?? q.producerTypeId,
+          items: q.queue.map((unitTypeId, index) => {
+            const seat = st.seats[producer.productionSeats[index] ?? -1];
+            return {
+              index,
+              unitTypeId,
+              name: me.techTree.units[unitTypeId]?.name ?? unitTypeId,
+              owner: seat ? seat.name : null,
+              isLocal: seat ? seat.id === this.localSeatId : false,
+              cancellable: mayCancelQueueItem(sim, this.localSeatId, producer, index),
+            };
+          }),
+        });
+      }
+    }
     const lockedUnits = this.selectedLockedUnits();
     const lockedMcv = lockedUnits.find((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle');
     const lockedTransports = this.selectedLoadedTransports(false);
@@ -1932,6 +2235,11 @@ export class GameController {
         shared: mySeats.length > 1,
       },
       teammates,
+      claimable: claimableRoles(sim, this.localSeatId),
+      diplomacy,
+      nations,
+      spendLog: this.spendLog,
+      queues: queueList,
       tools: {
         repair: (roles & (ROLE_PREMIER | ROLE_MINING)) !== 0 ? null : this.heldByText(ROLE_PREMIER | ROLE_MINING),
         sell: (roles & SELL_DUTY) !== 0 ? null : this.heldByText(SELL_DUTY),

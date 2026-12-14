@@ -8,6 +8,13 @@ import { isObject, localStore } from './localStore';
 
 export const HISTORY_KEY = 'rts.history.v1';
 export const HISTORY_MAX = 100;
+/** Players with fewer finished operations than this get newcomer help (opening checklist, Easy AI on Deploy vs AI). */
+export const NEWCOMER_MATCHES = 5;
+
+/** Finished (not abandoned) operations in this history. */
+export function finishedCount(entries: readonly HistoryEntry[]): number {
+  return entries.filter((e) => e.result !== 'abandoned').length;
+}
 
 export type MatchResult = 'win' | 'loss' | 'draw' | 'abandoned';
 

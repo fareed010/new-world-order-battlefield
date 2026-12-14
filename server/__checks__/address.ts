@@ -2,7 +2,7 @@
  * KICK address trust checks (docs/player-flows.md 4.2, cases K1-K6; K7, the end-to-end KICK case,
  * lives in relay.ts). Part of `npm run test:relay`.
  */
-import { clientAddress, createConnectionLimiter, type AddressRequest } from '../address';
+import { addressKey, clientAddress, createConnectionLimiter, type AddressRequest } from '../address';
 
 let failures = 0;
 let passed = 0;
@@ -48,6 +48,46 @@ check('K6c: trusted but empty headers -> socket address', clientAddress(req({ 'f
   t += 12_000; // one token back
   check('C5: the bucket refills over time', lim.admit(a), true);
   check('C6: an unknown address is not limited', [1, 2, 3, 4, 5, 6].every(() => lim.admit(undefined)), true);
+}
+
+// IPv6 keys by /64 (polish 7): rotating the low 64 bits must not dodge the per-address limits.
+{
+  check('A1: IPv6 keys by its /64', addressKey('2001:DB8:1:2::abcd'), '2001:db8:1:2::/64');
+  check('A2: two addresses in one /64 share a key', addressKey('2001:db8:1:2:ffff:1:2:3'), addressKey('2001:0db8:0001:0002::9'));
+  check('A3: a different /64 is a different key', addressKey('2001:db8:1:3::1') === addressKey('2001:db8:1:2::1'), false);
+  check('A4: IPv4 kept as is', addressKey(' 203.0.113.9 '), '203.0.113.9');
+  check('A5: IPv4-mapped IPv6 -> IPv4', addressKey('::ffff:203.0.113.9'), '203.0.113.9');
+  check('A5b: IPv4-mapped in hex -> IPv4', addressKey('::ffff:cb00:7109'), '203.0.113.9');
+  check('A6: ::1 keys by its /64', addressKey('::1'), '0:0:0:0::/64');
+  check('A7: junk -> undefined', addressKey(''), undefined);
+  const t = 0;
+  const lim = createConnectionLimiter({ maxOpenPerAddress: 12, connectsPerWindow: 1000, windowMs: 60_000 }, () => t);
+  let admitted = 0;
+  for (let i = 0; i < 1000; i++) if (lim.admit(`2001:db8:1:2:${(i % 65536).toString(16)}:${i.toString(16)}::1`)) admitted++;
+  check('A8: one /64 shares the open-socket cap', admitted, 12);
+  check('A8b: open count keyed by the /64', lim.openCount('2001:db8:1:2::77'), 12);
+}
+
+// Bucket map stays bounded (polish 7): addresses that connect and close quickly are swept.
+{
+  let t = 0;
+  const lim = createConnectionLimiter({ maxOpenPerAddress: 12, connectsPerWindow: 30, windowMs: 60_000 }, () => t);
+  for (let i = 0; i < 1000; i++) {
+    const a = `198.18.${i >> 8}.${i & 255}`;
+    lim.admit(a);
+    lim.release(a);
+  }
+  check('B1: quick closes leave buckets before the sweep', lim.bucketCount(), 1000);
+  lim.sweep();
+  check('B2: a sweep inside the window keeps them', lim.bucketCount(), 1000);
+  lim.admit('198.18.0.1');
+  t += 60_000;
+  lim.sweep();
+  check('B3: after windowMs the sweep forgets closed addresses', lim.bucketCount(), 1);
+  check('B3b: an address with an open socket keeps its bucket', lim.openCount('198.18.0.1'), 1);
+  lim.release('198.18.0.1');
+  lim.sweep();
+  check('B4: everything closed -> no buckets, no open sockets', lim.bucketCount() + lim.openCount('198.18.0.1'), 0);
 }
 
 console.log(`address checks: ${passed} passed, ${failures} failed`);

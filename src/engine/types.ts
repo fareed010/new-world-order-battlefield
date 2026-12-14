@@ -367,3 +367,27 @@ export const Visibility = {
   Explored: 1,
   Visible: 2,
 } as const;
+
+/**
+ * Why a PROPOSE_ALLIANCE from one nation to another would be dropped right now (read-only queries
+ * Simulation.proposalBlock / leaveBlock, backlog M3.4: the HUD shows the reason on a disabled button).
+ * The sim's own command path never reads these; it keeps its boolean checks.
+ */
+export type DiplomacyBlock =
+  | 'locked'
+  | 'unknown'
+  | 'self'
+  | 'defeated'
+  | 'allied'
+  | 'leaving'
+  | 'rejoin_cooldown'
+  | 'pair_cooldown'
+  | 'both_grouped'
+  | 'not_lead'
+  | 'cap'
+  | 'collusion'
+  | 'pending'
+  | 'max_outgoing';
+
+/** Why a LEAVE_ALLIANCE would be dropped right now. */
+export type LeaveBlock = 'locked' | 'defeated' | 'solo' | 'leaving' | 'min_membership';

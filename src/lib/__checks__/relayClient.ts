@@ -260,6 +260,20 @@ async function main() {
     assert(b.getSnapshot().regroupOffer === null, 'own regroup answer is not shown as an offer toast');
   });
 
+  await test('in-game map pings reach the snapshot (pings + a system chat line), capped and fading', async () => {
+    const { a, b } = await startMatch();
+    a.sendMapPing(5, 6, 'all');
+    await settle();
+    const pings = b.getSnapshot().pings;
+    assert(pings.length === 1 && pings[0].x === 5 && pings[0].y === 6 && pings[0].name === 'A', `b got the ping (got ${JSON.stringify(pings)})`);
+    const line = b.getSnapshot().chat.at(-1);
+    assert(line && line.fromId === null && line.id < 0 && line.text.includes('(5, 6)'), 'a system chat line for the ping');
+    a.sendMapPing(7, 8); // default channel 'nation': a's own seat only (b is another nation)
+    await settle();
+    assert(b.getSnapshot().pings.length === 1, 'a nation ping does not reach another nation');
+    assert(a.getSnapshot().pings.some((p) => p.x === 7 && p.y === 8), 'the sender sees its own nation ping');
+  });
+
   for (const c of live) c.disconnect();
   if (failures) {
     console.error(`relayClient: ${failures} failed`);

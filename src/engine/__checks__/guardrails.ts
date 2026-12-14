@@ -164,6 +164,21 @@ function runScenario(): number[] {
   // Empty the barracks queue (PREM may cancel anything) so it does not interfere below.
   while (barracks.productionQueue.length) step([['a-prem', { type: 'CANCEL_QUEUE_ITEM', producerId: barracks.id, index: barracks.productionQueue.length - 1 }]]);
 
+  // --- CANCEL_QUEUE_ITEM resolves by unit type at execution (polish 7) ---------------------------
+  // Two quick right-clicks on Engineer both carry index 2 (computed from the same client view).
+  for (const u of ['rifleman', 'engineer', 'engineer', 'rocket_trooper']) step([['a-mil', { type: 'BUILD_UNIT', producerId: barracks.id, unitTypeId: u }]]);
+  eq('typed cancel: queue set up', barracks.productionQueue, ['rifleman', 'engineer', 'engineer', 'rocket_trooper']);
+  step([
+    ['a-mil', { type: 'CANCEL_QUEUE_ITEM', producerId: barracks.id, index: 2, unitTypeId: 'engineer' }],
+    ['a-mil', { type: 'CANCEL_QUEUE_ITEM', producerId: barracks.id, index: 2, unitTypeId: 'engineer' }],
+  ]);
+  eq('two stale-index engineer cancels remove both engineers, not the rocket trooper', barracks.productionQueue, ['rifleman', 'rocket_trooper']);
+  step([['a-mil', { type: 'CANCEL_QUEUE_ITEM', producerId: barracks.id, index: 1, unitTypeId: 'engineer' }]]);
+  eq('no item of that type left: a no-op', barracks.productionQueue, ['rifleman', 'rocket_trooper']);
+  step([['a-mine', { type: 'CANCEL_QUEUE_ITEM', producerId: barracks.id, index: 1, unitTypeId: 'rocket_trooper' }]]);
+  eq("a typed cancel still respects seat rights (MINING vs MIL's item)", barracks.productionQueue, ['rifleman', 'rocket_trooper']);
+  while (barracks.productionQueue.length) step([['a-prem', { type: 'CANCEL_QUEUE_ITEM', producerId: barracks.id, index: barracks.productionQueue.length - 1 }]]);
+
   build([['a-mine', A, 'refinery']]);
   build([['a-prem', A, 'war_factory']]);
   const factory = one(A, 'war_factory');
@@ -316,6 +331,19 @@ function runScenario(): number[] {
   eq('a captured tech building has no sell value', sim.sellValue(tech), 0);
   step([[B, { type: 'SELL', structureId: tech.id }]]);
   eq('SELL leaves a captured tech building standing', [tech.hp > 0, sim.getEntity(tech.id) !== undefined, sim.findPlayer(B)!.lastSellTick], [true, true, -1]);
+
+  // --- Foundation cancel refund scales with remaining hp (polish 7) --------------------------------
+  {
+    const ppCost = sim.getPlayer(B).techTree.structures.power_plant.cost;
+    step([[B, { type: 'BUILD_STRUCTURE', structureTypeId: 'power_plant', position: spotFor(B, 'power_plant') }]]);
+    const fnd = own(B, (e) => e.typeId === 'power_plant' && !e.complete)[0];
+    if (!fnd) fail('no power plant foundation');
+    eq('an undamaged foundation cancels for a full refund', sim.sellValue(fnd), ppCost);
+    fnd.hp = 1; // as if shot down to 1 hp (both runs poke identically)
+    eq('a 1-hp foundation refunds by its remaining hp, not in full', sim.sellValue(fnd), Math.floor(ppCost / fnd.maxHp));
+    step([[B, { type: 'SELL', structureId: fnd.id }]]);
+    eq('the foundation is gone', sim.getEntity(fnd.id), undefined);
+  }
 
   // --- Solo nation: several sells per tick and its last yard, as before ----------------------------
   const bCount = own(B, (e) => e.kind === 'structure').length;

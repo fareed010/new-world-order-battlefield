@@ -39,6 +39,11 @@ const RETARGET_INTERVAL_THINKS = AI_RETARGET_INTERVAL_THINKS;
  * nation's single all-roles seat keeps the per-nation seed (and the golden hashes).
  */
 const SEAT_ORDER_SEED_K2 = 0x85ebca6b;
+/**
+ * An attacker on an 'attack' order whose path is used up and that has not fired for this long is
+ * stuck (its target cannot be reached from where it stands): it is retargeted like an idle one.
+ */
+const STUCK_ATTACK_TICKS = 200;
 
 export class AIController {
   /** The seat this controller commands as (commands carry it as playerId). */
@@ -398,24 +403,37 @@ export class AIController {
     const waveReady =
       sim.tick >= this.profile.firstAttackTick && (this.lastWaveTick < 0 || sim.tick - this.lastWaveTick >= this.profile.waveIntervalTicks);
     if (waveReady && home.length >= this.waveSize) {
-      const target = this.waveTarget(me, enemies);
+      const wave = home.slice(0, MAX_UNITS_PER_COMMAND);
+      const target = this.waveTarget(me, enemies, wave);
       if (target) {
-        const ids = home.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
+        const ids = wave.map((u) => u.id);
         for (const id of ids) this.attackers.add(id);
         out.push({ type: 'ATTACK', unitIds: ids, targetId: target.id });
         this.lastWaveTick = sim.tick;
         this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
       }
     }
-    // Attackers that finished their target pick the nearest enemy.
+    // Attackers that finished their target pick the nearest enemy; so do attackers stuck on a
+    // target they cannot reach or engage (not their current target again).
     if (this.thinks % RETARGET_INTERVAL_THINKS === 0) {
-      const idle = army.filter((u) => this.attackers.has(u.id) && u.order === 'idle');
-      this.attackNearestEach(idle, enemies, out);
+      const idle = army.filter((u) => this.attackers.has(u.id) && (u.order === 'idle' || this.isStuckAttacking(u)));
+      this.attackNearestEach(idle, enemies, out, true);
     }
   }
 
-  /** Enemy production / construction first, then anything: nearest to our spawn. */
-  private waveTarget(me: PlayerState, enemies: Entity[]): Entity | null {
+  /** On an 'attack' order with nothing to do: the target is unengageable, or the path is used up and it has not fired for a while. */
+  private isStuckAttacking(u: Entity): boolean {
+    if (u.order !== 'attack') return false;
+    const t = u.targetId !== null ? this.sim.getEntity(u.targetId) : undefined;
+    if (t && t.hp > 0 && !this.sim.canEngage(u, t)) return true;
+    return u.pathIndex >= u.path.length && this.sim.tick - u.lastFireTick >= STUCK_ATTACK_TICKS;
+  }
+
+  /**
+   * Enemy production / construction first, then anything: nearest to our spawn. Targets no unit of
+   * the wave can engage (a ship or a parked transport for a ground army) are skipped.
+   */
+  private waveTarget(me: PlayerState, enemies: Entity[], wave: Entity[]): Entity | null {
     const sx = me.spawn.x * S;
     const sy = me.spawn.y * S;
     const score = (e: Entity) => {
@@ -427,6 +445,7 @@ export class AIController {
     for (const e of enemies) {
       const s = score(e);
       if (s < bestScore || (s === bestScore && best && e.id < best.id)) {
+        if (!wave.some((u) => this.sim.canEngage(u, e))) continue;
         bestScore = s;
         best = e;
       }
@@ -434,18 +453,22 @@ export class AIController {
     return best;
   }
 
-  /** Group units by their nearest target and issue one ATTACK per target. */
-  private attackNearestEach(units: Entity[], targets: Entity[], out: LocalCommand[]): void {
+  /**
+   * Group units by their nearest engageable target and issue one ATTACK per target. With
+   * `skipCurrent`, a unit already on an 'attack' order never picks its current target again.
+   */
+  private attackNearestEach(units: Entity[], targets: Entity[], out: LocalCommand[], skipCurrent = false): void {
     if (!units.length || !targets.length) return;
     const groups = new Map<number, number[]>();
     for (const u of units) {
-      const ud = this.sim.getUnitDef(u);
+      const avoid = skipCurrent && u.order === 'attack' ? u.targetId : null;
       let best: Entity | null = null;
       let bestD = Infinity;
       for (const t of targets) {
-        if (ud?.weapon && !ud.weapon.targets.includes(t.layer)) continue;
+        if (t.id === avoid) continue;
         const d = (t.x - u.x) ** 2 + (t.y - u.y) ** 2;
         if (d < bestD || (d === bestD && best && t.id < best.id)) {
+          if (!this.sim.canEngage(u, t)) continue;
           bestD = d;
           best = t;
         }

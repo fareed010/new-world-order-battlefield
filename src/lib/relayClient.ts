@@ -20,6 +20,7 @@ import {
   type ErrorCode,
   type ErrorMsg,
   type LobbyState,
+  type MapPingMessage,
   type MatchConfig,
   type OpenMatch,
   type PlayerId,
@@ -42,8 +43,10 @@ export interface RelaySnapshot {
   desyncTick: number | null;
   /** Smoothed round trip to the relay (ms); null until measured. */
   pingMs: number | null;
-  /** Chat lines of the current room (oldest first, capped). */
+  /** Chat lines of the current room (oldest first, capped). Map pings add a system line (negative id, fromId null). */
   chat: ChatMessage[];
+  /** Recent in-game map pings (oldest first; at most MAX_PINGS, each kept PING_TTL_MS). Render-only. */
+  pings: MapPingEntry[];
   /** The last public open-match list (LIST_MATCHES), null until one arrives. */
   matchList: OpenMatch[] | null;
   /** When (Date.now) matchList arrived. */
@@ -51,6 +54,15 @@ export interface RelaySnapshot {
   /** A squadmate regrouped after the match (phase 2): the room to JOIN_ROOM. */
   regroupOffer: { code: string; name: string } | null;
 }
+
+/** A received map ping, stamped with the local receive time (performance.now) for fading. */
+export interface MapPingEntry extends MapPingMessage {
+  receivedAt: number;
+}
+
+/** Map pings kept for drawing, and for how long. */
+export const MAX_PINGS = 8;
+export const PING_TTL_MS = 6000;
 
 export const RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL ?? 'ws://localhost:8080';
 
@@ -76,6 +88,7 @@ const EMPTY: RelaySnapshot = {
   desyncTick: null,
   pingMs: null,
   chat: [],
+  pings: [],
   matchList: null,
   matchListAt: null,
   regroupOffer: null,
@@ -108,6 +121,8 @@ export class RelayClient {
   private tickBuffer: TickMsg[] = [];
   private openWaiters: Array<() => void> = [];
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  /** Ids of local system chat lines (map pings) count down from -1, so they never clash with the relay's. */
+  private localLineId = 0;
   private url: string = RELAY_URL;
   /** This seat's REJOIN secret (WELCOME / START_MATCH / REJOINED). */
   private reconnectToken: string | null = null;
@@ -381,7 +396,7 @@ export class RelayClient {
   leaveRoom() {
     this.send({ type: 'LEAVE_ROOM' });
     clearLastRoom();
-    this.update({ lobby: null, chat: [] });
+    this.update({ lobby: null, chat: [], pings: [] });
   }
 
   /** Chat on a channel (M2.8): 'all' (default), 'nation', or `{to: countryId}` (a direct message). */
@@ -423,7 +438,7 @@ export class RelayClient {
       this.send({ type: 'LEAVE_ROOM' });
     }
     this.tickBuffer = [];
-    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [], ...this.adoptFreshId() });
+    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [], pings: [], ...this.adoptFreshId() });
   }
 
   clearError() {
@@ -506,7 +521,7 @@ export class RelayClient {
         }
         // A different room: its chat starts fresh (the server replays recent history after this).
         this.update(
-          this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby } : { lobby: msg.lobby, chat: [] },
+          this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby } : { lobby: msg.lobby, chat: [], pings: [] },
         );
         break;
       case 'CHAT_MESSAGE':
@@ -514,6 +529,23 @@ export class RelayClient {
           this.update({ chat: [...this.snapshot.chat, msg].slice(-MAX_CHAT_LINES) });
         }
         break;
+      case 'MAP_PING': {
+        // Render-only (M2.8): a marker for a few seconds, plus a system line in the chat.
+        if (!this.snapshot.match) break;
+        const at = performance.now();
+        const pings = [...this.snapshot.pings.filter((p) => at - p.receivedAt < PING_TTL_MS), { ...msg, receivedAt: at }].slice(-MAX_PINGS);
+        const line: ChatMessage = {
+          type: 'CHAT_MESSAGE',
+          id: -++this.localLineId,
+          fromId: null,
+          name: msg.name,
+          text: `${msg.name} marked the map (${msg.x}, ${msg.y})`,
+          serverTime: msg.serverTime,
+          channel: msg.channel,
+        };
+        this.update({ pings, chat: [...this.snapshot.chat, line].slice(-MAX_CHAT_LINES) });
+        break;
+      }
       case 'START_MATCH': {
         // Refuse a match simulated with different rules/data (it would desync): leave the room so
         // the others are not kept waiting on this client, and surface the reason.
@@ -539,7 +571,7 @@ export class RelayClient {
         this.lastTickSeen = -1;
         this.lastSubmitTick = -1;
         if (msg.reconnectToken) this.reconnectToken = msg.reconnectToken;
-        this.update({ match: msg.config, waiting: null, desyncTick: null });
+        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [] });
         saveMatchSession({
           matchId: msg.config.matchId,
           playerId: this.snapshot.playerId!,
@@ -576,7 +608,7 @@ export class RelayClient {
         // Kicked by the host (M2.6): the relay already removed this seat from the room.
         if (msg.code === 'KICKED') clearLastRoom();
         if (msg.code === 'KICKED' && this.snapshot.lobby?.phase === 'waiting') {
-          this.update({ lobby: null, chat: [], lastError: msg });
+          this.update({ lobby: null, chat: [], pings: [], lastError: msg });
         } else {
           this.update({ lastError: msg });
         }

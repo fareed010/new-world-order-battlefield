@@ -24,7 +24,7 @@
 import {
   MAX_COMMANDS_PER_TICK,
   STATE_HASH_INTERVAL_TICKS,
-  type DistributiveOmit, type GameCommandInput, type PlayerId, type TickMsg } from '@/shared/types';
+  type DistributiveOmit, type GameCommand, type GameCommandInput, type PlayerId, type TickMsg } from '@/shared/types';
 import type { Simulation } from './Simulation';
 import { LocalAIDriver } from './ai/LocalAIDriver';
 
@@ -58,6 +58,11 @@ export class LockstepLoop {
   private readonly stepMs: number;
   /** Runs the match's AI seats locally (null without AI seats: skirmish, human-only rooms). */
   readonly ai: LocalAIDriver | null;
+  /**
+   * Presentation hook (HUD toasts, spend log): called right after each tick is simulated with the
+   * commands that tick ran. Read-only by contract: it must never mutate the sim or the commands.
+   */
+  onStepped: ((tick: number, commands: readonly GameCommand[]) => void) | null = null;
 
   constructor(
     readonly sim: Simulation,
@@ -94,8 +99,10 @@ export class LockstepLoop {
   private stepOne(next: TickMsg): void {
     const sim = this.sim;
     const relayed = Array.isArray(next.commands) ? next.commands : [];
-    sim.step(this.ai ? this.ai.merge(next.tick, relayed) : relayed);
+    const ran = this.ai ? this.ai.merge(next.tick, relayed) : relayed;
+    sim.step(ran);
     this.ai?.afterStep(next.tick);
+    this.onStepped?.(next.tick, ran);
     const commands = this.pending.splice(0, MAX_COMMANDS_PER_TICK);
     this.transport.submit(next.tick + sim.config.inputDelayTicks, commands);
     const rec = sim.getStateHash(next.tick);

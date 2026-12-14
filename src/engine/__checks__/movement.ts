@@ -9,6 +9,11 @@
  * - a long naval MOVE across a 128x128 country map reaches its goal (the A* cap used to cut it short);
  * - a ship inside a new Naval Yard footprint is pushed out onto water, never onto land;
  * - shift-queuing a MOVE while an attack-move is engaged keeps the queued route and the leg goal.
+ * Polish loop 7:
+ * - an attack-move past an unreachable hostile on the water (out of weapon range) reaches its goal
+ *   instead of pacing the shoreline;
+ * - the AI never sends a wave at (or keeps attackers on) a target its ground army cannot engage;
+ * - warheads: damage depends on the target's armour class (rockets beat tanks, rifles beat infantry).
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
@@ -252,6 +257,127 @@ function checkQueueDuringAttackMove(): void {
   if (rifle.waypoints[0].attackMove || !rifle.waypoints[1].attackMove) fail('queued legs do not keep their own attack-move flag');
 }
 
+/** A water tile whose nearest land is 5-6 tiles away, with a straight 12-tile land line from that bank. */
+function shoreSpot(sim: Simulation): { wx: number; wy: number; bx: number; by: number; dx: number; dy: number } {
+  const st = sim.state;
+  const W = st.width;
+  const H = st.height;
+  const land = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && isTerrainPassable(st.tiles[y * W + x]) && !st.structureGrid[y * W + x];
+  for (let y = 10; y < H - 10; y++)
+    for (let x = 10; x < W - 10; x++) {
+      if (!isTerrainNavigable(st.tiles[y * W + x])) continue;
+      let bd = 1e9;
+      let bx = 0;
+      let by = 0;
+      for (let dy = -7; dy <= 7; dy++)
+        for (let dx = -7; dx <= 7; dx++)
+          if (land(x + dx, y + dy) && dx * dx + dy * dy < bd) {
+            bd = dx * dx + dy * dy;
+            bx = x + dx;
+            by = y + dy;
+          }
+      if (bd < 30 || bd > 36) continue;
+      const ux = Math.sign(bx - x);
+      const uy = Math.sign(by - y);
+      let ok = true;
+      for (let k = 0; k <= 12; k++) if (!land(bx + ux * k, by + uy * k)) ok = false;
+      if (ok) return { wx: x, wy: y, bx, by, dx: bx + ux * 12, dy: by + uy * 12 };
+    }
+  return fail('no shore spot on the map');
+}
+
+function spawnFor(sim: Simulation, owner: string, typeId: string, x: number, y: number): Entity {
+  const p = sim.getPlayer(owner);
+  const def = p.techTree.units[typeId];
+  if (!def) fail(`no ${typeId} in the tech tree`);
+  const anchor = sim.state.entities.find((e) => e.ownerId === owner) ?? fail(`no entity for ${owner}`);
+  const u = (sim as unknown as SimPrivate).spawnUnitNear(p, def, anchor);
+  put(u, x, y);
+  u.order = 'idle';
+  return u;
+}
+
+function checkAttackMovePastShip(): void {
+  for (const mapId of ['jpn', 'aus']) {
+    const { sim, step } = make(mapId);
+    const p = shoreSpot(sim);
+    spawnFor(sim, 'B', 'hover_transport', p.wx, p.wy);
+    const buggy = spawnFor(sim, 'A', 'recon_buggy', p.bx, p.by);
+    step([{ type: 'MOVE', playerId: 'A', unitIds: [buggy.id], target: { x: p.dx, y: p.dy }, attackMove: true }]);
+    for (let i = 0; i < 600; i++) step();
+    const t = tileOf(buggy);
+    if (t.x !== p.dx || t.y !== p.dy || buggy.order !== 'idle')
+      fail(`${mapId}: an attack-move past a hostile on the water stalled at (${t.x},${t.y}) ${buggy.order}, goal (${p.dx},${p.dy})`);
+  }
+}
+
+type AIPrivate = {
+  waveTarget: (me: unknown, enemies: Entity[], wave: Entity[]) => Entity | null;
+  isStuckAttacking: (u: Entity) => boolean;
+};
+
+function checkAIUnreachableTarget(): void {
+  const { sim, ents } = make('jpn');
+  const st = sim.state;
+  const W = st.width;
+  const H = st.height;
+  const a = sim.getPlayer('A');
+  // Open water nearest to A's spawn, at least 12 tiles from any land.
+  let pick: { x: number; y: number } | null = null;
+  let pd = Infinity;
+  for (let y = 2; y < H - 2; y++)
+    for (let x = 2; x < W - 2; x++) {
+      if (!isTerrainNavigable(st.tiles[y * W + x])) continue;
+      let far = true;
+      for (let dy = -12; dy <= 12 && far; dy++)
+        for (let dx = -12; dx <= 12 && far; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < W && yy < H && isTerrainPassable(st.tiles[yy * W + xx])) far = false;
+        }
+      const d = (x - a.spawn.x) ** 2 + (y - a.spawn.y) ** 2;
+      if (far && d < pd) {
+        pd = d;
+        pick = { x, y };
+      }
+    }
+  if (!pick) fail('no open water on jpn');
+  const tr = spawnFor(sim, 'B', 'hover_transport', pick.x, pick.y);
+  const rifle = ents.find((e) => e.ownerId === 'A' && e.typeId === 'rifleman') ?? fail('no rifleman');
+  const foe = ents.find((e) => e.ownerId === 'B' && e.typeId === 'rifleman') ?? fail('no enemy rifleman');
+  if (sim.canEngage(rifle, tr)) fail('a rifleman on land can engage a transport far out at sea');
+  if (!sim.canEngage(rifle, foe)) fail('a rifleman cannot engage an enemy rifleman on land');
+  const bot = new AIController(sim, 'A', 'normal') as unknown as AIPrivate;
+  if (bot.waveTarget(a, [tr], [rifle]) !== null) fail('the AI picked an unreachable transport as its wave target');
+  if (bot.waveTarget(a, [tr, foe], [rifle]) !== foe) fail('the AI did not skip the unreachable transport for a reachable target');
+  rifle.order = 'attack';
+  rifle.targetId = tr.id;
+  if (!bot.isStuckAttacking(rifle)) fail('an attacker ordered onto an unreachable target is not retargeted');
+}
+
+function checkWarheads(): void {
+  const { sim, ents } = make();
+  const a = sim.getPlayer('A');
+  const anchor = ents.find((e) => e.ownerId === 'A') ?? fail('no A entity');
+  const at = (owner: string, typeId: string) => spawnFor(sim, owner, typeId, Math.floor(anchor.x / S), Math.floor(anchor.y / S));
+  type Fire = { fire: (e: Entity, t: Entity, w: unknown) => void };
+  const hit = (shooterType: string, targetType: string): number => {
+    const shooter = at('A', shooterType);
+    const target = at('B', targetType);
+    const hp = target.hp;
+    (sim as unknown as Fire).fire(shooter, target, a.techTree.units[shooterType].weapon);
+    return hp - target.hp;
+  };
+  const rifleVsTank = hit('rifleman', 'heavy_tank');
+  const rocketVsTank = hit('rocket_trooper', 'heavy_tank');
+  const rifleVsRifle = hit('rifleman', 'rifleman');
+  const rocketVsRifle = hit('rocket_trooper', 'rifleman');
+  // Per credit (rifleman 100, rocket trooper 300; equal cooldown ratio 1:2) rockets must out-damage rifles on tanks.
+  if (rocketVsTank * 100 * 20 <= rifleVsTank * 300 * 40) fail(`rockets do not out-trade rifles vs a heavy tank (${rocketVsTank} vs ${rifleVsTank} per shot)`);
+  if (rocketVsRifle >= rifleVsRifle * 3) fail(`rockets out-trade rifles vs infantry (${rocketVsRifle} vs ${rifleVsRifle} per shot)`);
+  if (hit('light_tank', 'rifleman') <= a.techTree.units.light_tank.weapon!.damage) fail('a tank cannon is not strong vs infantry');
+}
+
 export function checkMovement(): void {
   checkFootprintPushOut();
   checkAttackMove();
@@ -259,5 +385,10 @@ export function checkMovement(): void {
   checkLongNavalMove();
   checkNavalYardPushOut();
   checkQueueDuringAttackMove();
-  console.log('movement: footprint push-out, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move ok');
+  checkAttackMovePastShip();
+  checkAIUnreachableTarget();
+  checkWarheads();
+  console.log(
+    'movement: footprint push-out, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads ok',
+  );
 }

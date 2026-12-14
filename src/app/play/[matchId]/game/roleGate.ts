@@ -219,7 +219,14 @@ export function gateCommand(sim: Simulation, seatId: PlayerId, nationId: PlayerI
     }
     case 'CANCEL_QUEUE_ITEM': {
       const p = sim.getEntity(cmd.producerId);
-      if (p && !mayCancelQueueItem(sim, seatId, p, cmd.index)) return heldBy(sim, seatId, QUEUE_CANCEL_DUTY) ?? 'Not permitted';
+      // With a unit type the sim resolves the item when the command runs: any item of that type
+      // this seat may cancel is enough (mirrors cmdCancelQueueItem).
+      const ok =
+        p &&
+        (typeof cmd.unitTypeId === 'string'
+          ? p.productionQueue.some((id, i) => id === cmd.unitTypeId && mayCancelQueueItem(sim, seatId, p, i))
+          : mayCancelQueueItem(sim, seatId, p, cmd.index));
+      if (p && !ok) return heldBy(sim, seatId, QUEUE_CANCEL_DUTY) ?? 'Not permitted';
       return null;
     }
     default: {

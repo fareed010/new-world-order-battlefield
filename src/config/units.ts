@@ -23,9 +23,38 @@ export type ArmorClass = 'none' | 'light' | 'heavy' | 'air';
 /** What a weapon is allowed to shoot at. */
 export type TargetLayer = 'ground' | 'air';
 
+/**
+ * Warheads: what a weapon is good against. A shot's damage is scaled by WARHEAD_VS (integer
+ * percent) for the target's armour class (structures: 'structure') before armour reduces it.
+ */
+export type WarheadId = 'small_arms' | 'ap_rocket' | 'cannon' | 'he_shell';
+/** The class a warhead is scaled against: a unit's armorClass, or 'structure'. */
+export type DamageClass = ArmorClass | 'structure';
+
+export const WARHEAD_VS: Readonly<Record<WarheadId, Readonly<Record<DamageClass, number>>>> = {
+  // Rifles, machine guns: shred infantry, scratch armour.
+  small_arms: { none: 100, light: 50, heavy: 20, air: 100, structure: 40 },
+  // Anti-tank / anti-air rockets: weak against infantry.
+  ap_rocket: { none: 40, light: 125, heavy: 200, air: 150, structure: 75 },
+  // Tank guns: good all-round, best against armour and infantry in the open.
+  cannon: { none: 125, light: 100, heavy: 100, air: 100, structure: 80 },
+  // Artillery / naval shells: siege, soft targets.
+  he_shell: { none: 100, light: 80, heavy: 50, air: 100, structure: 125 },
+};
+
+/** Player-facing matchup line per warhead (HUD tooltips). */
+export const WARHEAD_MATCHUP: Readonly<Record<WarheadId, string>> = {
+  small_arms: 'Strong vs infantry, weak vs vehicles',
+  ap_rocket: 'Strong vs vehicles and aircraft, weak vs infantry',
+  cannon: 'Strong vs vehicles and infantry',
+  he_shell: 'Strong vs structures and infantry, weak vs heavy armor',
+};
+
 export interface WeaponDefinition {
-  /** Damage per shot (integer). */
+  /** Damage per shot (integer), before the warhead's percent for the target's class. */
   damage: number;
+  /** What it is good against (WARHEAD_VS). */
+  warhead: WarheadId;
   /** Range in whole tiles. */
   rangeTiles: number;
   /** Ticks between shots. */
@@ -96,7 +125,7 @@ export const BASE_UNITS = {
     armorClass: 'none',
     speed: 15,
     sightTiles: 5,
-    weapon: { damage: 15, rangeTiles: 4, cooldownTicks: 20, targets: ['ground'], splashTiles: 0 },
+    weapon: { warhead: 'small_arms', damage: 15, rangeTiles: 4, cooldownTicks: 20, targets: ['ground'], splashTiles: 0 },
   }),
   rocket_trooper: def({
     id: 'rocket_trooper',
@@ -112,7 +141,7 @@ export const BASE_UNITS = {
     armorClass: 'none',
     speed: 14,
     sightTiles: 6,
-    weapon: { damage: 45, rangeTiles: 6, cooldownTicks: 40, targets: ['ground', 'air'], splashTiles: 0 },
+    weapon: { warhead: 'ap_rocket', damage: 45, rangeTiles: 6, cooldownTicks: 40, targets: ['ground', 'air'], splashTiles: 0 },
   }),
   engineer: def({
     id: 'engineer',
@@ -146,7 +175,7 @@ export const BASE_UNITS = {
     armorClass: 'light',
     speed: 45,
     sightTiles: 8,
-    weapon: { damage: 12, rangeTiles: 4, cooldownTicks: 11, targets: ['ground'], splashTiles: 0 },
+    weapon: { warhead: 'small_arms', damage: 12, rangeTiles: 4, cooldownTicks: 11, targets: ['ground'], splashTiles: 0 },
     duty: ROLE_MINING | ROLE_MILITARY,
   }),
   light_tank: def({
@@ -163,7 +192,7 @@ export const BASE_UNITS = {
     armorClass: 'heavy',
     speed: 29,
     sightTiles: 6,
-    weapon: { damage: 40, rangeTiles: 5, cooldownTicks: 27, targets: ['ground'], splashTiles: 0 },
+    weapon: { warhead: 'cannon', damage: 40, rangeTiles: 5, cooldownTicks: 27, targets: ['ground'], splashTiles: 0 },
   }),
   heavy_tank: def({
     id: 'heavy_tank',
@@ -179,7 +208,7 @@ export const BASE_UNITS = {
     armorClass: 'heavy',
     speed: 20,
     sightTiles: 6,
-    weapon: { damage: 70, rangeTiles: 5, cooldownTicks: 40, targets: ['ground'], splashTiles: 0 },
+    weapon: { warhead: 'cannon', damage: 70, rangeTiles: 5, cooldownTicks: 40, targets: ['ground'], splashTiles: 0 },
   }),
   artillery: def({
     id: 'artillery',
@@ -195,7 +224,7 @@ export const BASE_UNITS = {
     armorClass: 'light',
     speed: 18,
     sightTiles: 5,
-    weapon: { damage: 90, rangeTiles: 11, cooldownTicks: 80, targets: ['ground'], splashTiles: 1 },
+    weapon: { warhead: 'he_shell', damage: 90, rangeTiles: 11, cooldownTicks: 80, targets: ['ground'], splashTiles: 1 },
   }),
   harvester: def({
     id: 'harvester',
@@ -245,7 +274,7 @@ export const BASE_UNITS = {
     armorClass: 'air',
     speed: 41,
     sightTiles: 7,
-    weapon: { damage: 35, rangeTiles: 5, cooldownTicks: 16, targets: ['ground'], splashTiles: 0 },
+    weapon: { warhead: 'ap_rocket', damage: 35, rangeTiles: 5, cooldownTicks: 16, targets: ['ground'], splashTiles: 0 },
   }),
   // -------------------------------------------------------------------------
   // Naval: built at a Naval Yard, restricted to water tiles.
@@ -264,7 +293,7 @@ export const BASE_UNITS = {
     armorClass: 'light',
     speed: 30,
     sightTiles: 7,
-    weapon: { damage: 25, rangeTiles: 5, cooldownTicks: 20, targets: ['ground', 'air'], splashTiles: 0 },
+    weapon: { warhead: 'small_arms', damage: 25, rangeTiles: 5, cooldownTicks: 20, targets: ['ground', 'air'], splashTiles: 0 },
     movement: 'naval',
   }),
   destroyer: def({
@@ -281,7 +310,7 @@ export const BASE_UNITS = {
     armorClass: 'heavy',
     speed: 16,
     sightTiles: 8,
-    weapon: { damage: 90, rangeTiles: 8, cooldownTicks: 55, targets: ['ground'], splashTiles: 1 },
+    weapon: { warhead: 'he_shell', damage: 90, rangeTiles: 8, cooldownTicks: 55, targets: ['ground'], splashTiles: 1 },
     movement: 'naval',
   }),
   hover_transport: def({

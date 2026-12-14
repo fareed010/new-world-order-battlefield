@@ -2544,6 +2544,22 @@ test('M2 review: a KICKed player cannot come back from a new connection at the s
   eq(a.lastLobby().players.map((p) => p.name), ['Host', 'Other'], 'only the other player was admitted');
 });
 
+test('polish 7: a KICK ban covers the whole IPv6 /64 (rotating the low bits does not get back in)', 2, (relay) => {
+  const a = new TestClient(relay, '2001:db8:aa:1::1');
+  const b = new TestClient(relay, '2001:db8:bb:2::10');
+  create(a);
+  const code = a.lastLobby().matchId;
+  join(b, code);
+  a.send({ type: 'KICK', seat: b.id });
+  eq(b.errors(), ['KICKED'], 'kicked');
+  const again = new TestClient(relay, '2001:db8:bb:2:dead:beef:1:2');
+  join(again, code, 'Rotated');
+  eq(again.errors(), ['KICKED'], 'another address in the same /64 is refused');
+  const other = new TestClient(relay, '2001:db8:bb:3::10');
+  join(other, code, 'Other');
+  eq(other.errors(), [], 'a different /64 joins');
+});
+
 test('M2 review: rapid PINGs update the reported RTT (and the lobby) at most once per window', 2, (relay) => {
   clock.t = 7_000_000;
   const { host, guest } = lobbyOfTwo(relay);

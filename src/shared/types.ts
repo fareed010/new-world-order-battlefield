@@ -20,7 +20,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -28,8 +28,10 @@ export const PROTOCOL_VERSION = 24;
  * Changes to AIController logic (src/engine/ai) need a bump too: online AI nations run inside the
  * lockstep simulation on every client (M2.5), so AI behaviour is part of the simulation.
  * 10: units trapped by a new footprint are placed outside it; attack-move; AI first-attack timing.
+ * 12: weapon warheads vs armour class; no auto-acquire of unreachable targets; AI skips unreachable
+ *     targets; foundation refund by hp; CANCEL_QUEUE_ITEM resolved by unit type.
  */
-export const SIM_VERSION = 11;
+export const SIM_VERSION = 12;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -220,13 +222,17 @@ export interface RepairCommand extends CommandBase<'REPAIR'> {
 }
 
 /**
- * Remove item `index` (0 = the item in progress) from the production queue of own structure
- * `producerId`. Allowed to the seat that queued the item, or to the Premier / President. A paid
- * item in progress is refunded in full; unpaid items cost nothing.
+ * Remove one `unitTypeId` item from the production queue of own structure `producerId` (0 = the
+ * item in progress). Allowed to the seat that queued the item, or to the Premier / President. A
+ * paid item in progress is refunded in full; unpaid items cost nothing. The item is resolved when
+ * the command runs (inputDelayTicks after it was issued): `index` is used only while it still holds
+ * `unitTypeId`, otherwise the last item of that type this seat may cancel goes; none -> no-op.
+ * Without `unitTypeId` (legacy scripts) `index` is taken as is.
  */
 export interface CancelQueueItemCommand extends CommandBase<'CANCEL_QUEUE_ITEM'> {
   producerId: EntityId;
   index: number;
+  unitTypeId?: string;
 }
 
 /** Sell an own structure for a partial refund (cancel with full refund while under construction). */

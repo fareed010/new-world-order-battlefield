@@ -7,6 +7,9 @@ import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/cont
 import { unitThumbKeys } from './game/sprites';
 import { useSpriteUrl } from './game/useSpriteUrl';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
+import type { RoleKey } from './game/staff';
+import SpendLog from './SpendLog';
+import TeammateList from './TeammateList';
 
 /** Padlock glyph for controls another seat holds (role gating). */
 function LockGlyph({ className = 'h-3 w-3' }: { className?: string }) {
@@ -53,6 +56,8 @@ export interface SidebarProps {
   hud: HudSnapshot;
   minimapRef: RefObject<HTMLCanvasElement | null>;
   onMinimapPoint: (x: number, y: number, cssWidth: number) => void;
+  /** Alt+click on the minimap: a map ping there (online only). */
+  onMinimapPing?: (x: number, y: number, cssWidth: number) => void;
   onBuildStructure: (structureTypeId: string) => void;
   onBuildUnit: (unitTypeId: string, producerId: EntityId | null) => void;
   /** Dequeue one queued unit of this type (right-click, or the corner cancel button). */
@@ -75,6 +80,15 @@ export interface SidebarProps {
   onToolMode: (mode: 'repair' | 'sell') => void;
   /** Phones: the sidebar is a drawer over the battlefield. `drawer` is null on wider screens. */
   drawer?: { open: boolean; onClose: () => void } | null;
+  /** President: hand a role to a teammate (TeammateList). */
+  onAssignRole?: (seatId: string, role: RoleKey) => void;
+  /** Take a vacant role (TeammateList). */
+  onClaimRole?: (role: RoleKey) => void;
+  /** Cancel one queued item (queue list). */
+  onCancelQueueItem?: (producerId: EntityId, index: number) => void;
+  /** Open / close the DiplomacyPanel (shown when the match has diplomacy). */
+  onDiplomacy?: () => void;
+  diplomacyOpen?: boolean;
 }
 
 /** Classic right-hand command sidebar. Pure presentation of the throttled HudSnapshot. */
@@ -82,6 +96,7 @@ export default function Sidebar({
   hud,
   minimapRef,
   onMinimapPoint,
+  onMinimapPing,
   onBuildStructure,
   onBuildUnit,
   onCancelUnit,
@@ -96,6 +111,11 @@ export default function Sidebar({
   leaveConsequence,
   onToolMode,
   drawer = null,
+  onAssignRole,
+  onClaimRole,
+  onCancelQueueItem,
+  onDiplomacy,
+  diplomacyOpen = false,
 }: SidebarProps) {
   const dragging = useRef(false);
 
@@ -200,31 +220,9 @@ export default function Sidebar({
 
       {/* Command staff: the local seat's roles and the nation's other seats (shared nations only). */}
       {(hud.seat.shared || hud.seat.spectator) && (
-        <div className="space-y-1 border-b border-slate-700/80 px-3 py-1.5" aria-label="Command staff">
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="mr-0.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">Your post</span>
-            {hud.seat.spectator ? (
-              <span className="rounded-sm border border-slate-700 px-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">Observer</span>
-            ) : (
-              hud.seat.titles.map((t) => (
-                <span key={t} className="rounded-sm border border-[#f2b544]/50 bg-[#f2b544]/10 px-1.5 font-mono text-[10px] uppercase tracking-wider text-[#f2b544]">
-                  {t}
-                </span>
-              ))
-            )}
-          </div>
-          <ul className="space-y-0.5">
-            {hud.teammates
-              .filter((t) => !t.isLocal)
-              .map((t) => (
-                <li key={t.id} className={`flex min-w-0 items-baseline gap-1.5 font-mono text-[10px] ${t.active ? 'text-slate-300' : 'text-slate-600 line-through'}`}>
-                  <span className="truncate">{t.name}</span>
-                  <span className="truncate text-slate-500">{t.titles.length ? t.titles.join(' · ') : 'Observer'}</span>
-                </li>
-              ))}
-          </ul>
-        </div>
+        <TeammateList hud={hud} onAssign={(id, role) => onAssignRole?.(id, role)} onClaim={(role) => onClaimRole?.(role)} />
       )}
+      {hud.seat.shared && <SpendLog hud={hud} onCancel={(id, index) => onCancelQueueItem?.(id, index)} />}
 
       {/* Funds + power */}
       <div className="space-y-2 border-b border-slate-700/80 px-3 py-2">
@@ -280,6 +278,11 @@ export default function Sidebar({
             style={{ aspectRatio: '2 / 1' }}
             aria-label="Minimap"
             onPointerDown={(ev) => {
+              if (ev.altKey && onMinimapPing) {
+                const r = ev.currentTarget.getBoundingClientRect();
+                onMinimapPing(ev.clientX - r.left, ev.clientY - r.top, r.width);
+                return;
+              }
               dragging.current = true;
               ev.currentTarget.setPointerCapture(ev.pointerId);
               minimapPoint(ev);
@@ -294,6 +297,24 @@ export default function Sidebar({
         {/* Faction legend: the minimap dot color of each player; allies carry a pip (backlog M3.3). */}
         <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] uppercase tracking-widest text-slate-500">
           <span>Nations</span>
+          {hud.diplomacy && onDiplomacy && (
+            <button
+              type="button"
+              onClick={onDiplomacy}
+              aria-pressed={diplomacyOpen}
+              title="Diplomacy: alliances, proposals, leave"
+              className={`relative ml-auto mr-1 rounded-sm px-1 py-px ring-1 transition-colors ${
+                diplomacyOpen ? 'bg-sky-500/15 text-sky-200 ring-sky-400/60' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+              }`}
+            >
+              Diplomacy
+              {hud.diplomacy.incoming > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#f2b544] px-0.5 text-[9px] font-bold text-black">
+                  {hud.diplomacy.incoming}
+                </span>
+              )}
+            </button>
+          )}
           {onRelationColors && (
             <button
               type="button"
@@ -623,6 +644,7 @@ function UnitButton({ u, color, onClick, onCancel }: { u: HudUnitButton; color: 
   const title = [
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
+    u.matchup ?? '',
     u.heldBy ?? (u.reason ? `Unavailable: ${u.reason}` : 'Click to queue · right-click to cancel one'),
     u.waitingForFunds ? 'Waiting for funds' : '',
   ]

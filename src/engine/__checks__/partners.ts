@@ -43,7 +43,8 @@ function eq(label: string, got: unknown, want: unknown): void {
  * recorded from the tree code before partners existed (M2.9). Re-record only together with an
  * intentional change to the country or unit data (a new country, a stat change).
  */
-const PRE_PARTNER_TREES_FINGERPRINT = '8bf46b5e';
+// Re-recorded in polish loop 7: weapons gained a warhead (armour-class damage table).
+const PRE_PARTNER_TREES_FINGERPRINT = '9f7591a5';
 
 function checkValueClass(): void {
   const vc = PARTNER_GRANT_VALUE_CLASS;

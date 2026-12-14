@@ -19,6 +19,7 @@ import type { ActionKind, LastAction } from './errors';
 import { showToast } from '@/app/toasts/toastStore';
 import { loadProfile } from '@/lib/profile';
 import { aiToDeploy } from './model';
+import { finishedCount, loadHistory, NEWCOMER_MATCHES } from '@/lib/history';
 
 const PENDING_TIMEOUT_MS = 8000;
 const CHAT_COOLDOWN_MS = 5000;
@@ -314,7 +315,9 @@ export const lobbyActions = {
    */
   deployVsAI(lobby: LobbyState) {
     begin('settings', 'ai');
-    getRelay().send({ type: 'UPDATE_SETTINGS', settings: { aiNations: aiToDeploy(lobby) } });
+    // A newcomer (fewer than NEWCOMER_MATCHES finished operations on this device) faces Easy AI.
+    const difficulty = finishedCount(loadHistory()) < NEWCOMER_MATCHES ? 'easy' : 'normal';
+    getRelay().send({ type: 'UPDATE_SETTINGS', settings: { aiNations: aiToDeploy(lobby, difficulty) } });
     getRelay().send({ type: 'SET_READY', ready: true });
   },
   /** Host: list the room in Matches or make it invite-only (D5). */

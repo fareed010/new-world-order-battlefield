@@ -1,0 +1,93 @@
+'use client';
+
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { getRelay, relayStore } from '@/lib/relayClient';
+import { CHAT_MAX_LENGTH, type ChatChannel, type ChatMessage } from '@/shared/types';
+
+/** Lines shown at once, and how long a new line stays before it fades (while the input is closed). */
+const VISIBLE_LINES = 5;
+const LINE_VISIBLE_MS = 10_000;
+
+function channelLabel(c: ChatChannel | undefined): string {
+  if (c === undefined || c === 'all') return 'All';
+  if (c === 'nation') return 'Nation';
+  return 'Direct';
+}
+
+/**
+ * In-match comms (online only): the last few chat lines and map pings, fading out, and a one-line
+ * input. Enter (on the battlefield) opens it; Enter sends to this nation's seats, Shift+Enter to
+ * everyone, Esc closes. Reads the relay snapshot only (never sim state).
+ */
+export default function CommsStrip({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
+  const [text, setText] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Wall clock for the fade (lines carry the relay's serverTime). Display only.
+  const [now, setNow] = useState(() => Date.now());
+
+  const lines = snap.chat.slice(-VISIBLE_LINES);
+  const fresh = (l: ChatMessage) => now - l.serverTime < LINE_VISIBLE_MS;
+  const shown = open ? lines : lines.filter(fresh);
+  const anyFresh = lines.some(fresh);
+
+  // Tick once a second while something is still showing.
+  useEffect(() => {
+    if (!anyFresh) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [anyFresh]);
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
+  const close = () => {
+    setText('');
+    onClose();
+  };
+
+  if (!open && shown.length === 0) return null;
+  return (
+    <div className="pointer-events-none absolute bottom-16 left-1/2 z-10 flex w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 flex-col gap-1">
+      <ol role="log" aria-live="polite" aria-label="Match chat" className="flex flex-col gap-0.5">
+        {shown.map((l) => (
+          <li
+            key={l.id}
+            className={`w-fit max-w-full truncate rounded-none bg-black/70 px-2 py-0.5 font-mono text-[11px] ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
+          >
+            <span className="text-slate-500">[{channelLabel(l.channel)}]</span>{' '}
+            {l.fromId === null ? l.text : (
+              <>
+                <span className="text-sky-300">{l.name}:</span> {l.text}
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+      {open && (
+        <input
+          ref={inputRef}
+          type="text"
+          value={text}
+          maxLength={CHAT_MAX_LENGTH}
+          aria-label="Chat message. Enter sends to your nation, Shift+Enter to everyone, Esc closes"
+          placeholder="Enter: nation · Shift+Enter: all · Esc: close"
+          onChange={(e) => setText(e.target.value)}
+          onBlur={close}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              close();
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              if (text.trim()) getRelay().sendChat(text, e.shiftKey ? 'all' : 'nation');
+              close();
+            }
+          }}
+          className="pointer-events-auto w-full rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 font-mono text-[12px] text-slate-100 outline-none placeholder:text-slate-500"
+        />
+      )}
+    </div>
+  );
+}

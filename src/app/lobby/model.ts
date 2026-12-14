@@ -28,6 +28,7 @@ import {
 import { COUNTRY_IDS, getCountry, getPartnerGrant, isCountryId, isPlayableCountryId, type PartnerGrant } from '@/config/countries';
 import { getCountryFacts } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { fnv1a32 } from '@/shared/contentHash';
 
 // ---------------------------------------------------------------------------------------------
 // Types
@@ -634,18 +635,22 @@ export function aiCandidates(lobby: LobbyState): CountryId[] {
 
 /** The first playable country (the "Co-op vs AI" create preset's AI nation). */
 /**
- * D7 "Deploy vs AI": the room's AI line-up plus normal AI nations (first free playable countries in
- * config order, never a joined one) until the room has minNations nations and the map's spawns allow.
+ * D7 "Deploy vs AI": the room's AI line-up plus AI nations of `difficulty` (free playable countries,
+ * never a joined one) until the room has minNations nations and the map's spawns allow. The country
+ * order is rotated by a hash of the room code, so the opponent varies between rooms (not sim state:
+ * the result is a room setting every client receives from the relay).
  */
-export function aiToDeploy(lobby: LobbyState): AINationSetting[] {
+export function aiToDeploy(lobby: LobbyState, difficulty: AIDifficultyId = 'normal'): AINationSetting[] {
   const out = [...lobby.settings.aiNations];
   const taken = new Set<string>([...lobby.players.map((p) => p.countryId).filter((c): c is CountryId => !!c), ...out.map((n) => n.countryId)]);
   const spawns = spawnsOf(lobby.settings);
   let have = nationCount(lobby);
-  for (const id of COUNTRY_IDS) {
+  const start = parseInt(fnv1a32(lobby.matchId), 16) % COUNTRY_IDS.length;
+  const order = [...COUNTRY_IDS.slice(start), ...COUNTRY_IDS.slice(0, start)];
+  for (const id of order) {
     if (have >= Math.max(minNations(lobby), 2) || have >= spawns) break;
     if (!isPlayableCountryId(id) || taken.has(id)) continue;
-    out.push({ countryId: id, difficulty: 'normal' });
+    out.push({ countryId: id, difficulty });
     taken.add(id);
     have++;
   }

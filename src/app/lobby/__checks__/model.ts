@@ -184,6 +184,12 @@ for (let seats = 1; seats <= 4; seats++) {
   check(nations?.fix?.target === 'deploy-ai', 'host fix adds an AI opponent and deploys');
   const ai = aiToDeploy(l);
   check(ai.length >= 1 && ai.every((n) => !l.players.some((p) => p.countryId === n.countryId)), 'aiToDeploy adds free nations only');
+  check(ai.every((n) => n.difficulty === 'normal'), 'aiToDeploy defaults to Normal AI');
+  check(aiToDeploy(l, 'easy').every((n) => n.difficulty === 'easy'), 'aiToDeploy uses the given difficulty (Easy for newcomers)');
+  // The nation rotates with the room code (not always the first country in config order).
+  const picks = new Set(['ABCDE', 'QWERT', 'ZXCVB', 'MNBVC', 'LKJHG', 'POIUY'].map((code) => aiToDeploy({ ...l, matchId: code })[0]?.countryId));
+  check(picks.size >= 2, `aiToDeploy varies the AI nation by room code (got ${[...picks].join(',')})`);
+  check(aiToDeploy({ ...l, matchId: 'QWERT' })[0]?.countryId === aiToDeploy({ ...l, matchId: 'QWERT' })[0]?.countryId, 'aiToDeploy is stable for one room');
   check(nations?.text === 'Need at least 2 nations (1 now)', `nations text: ${nations?.text}`);
 
   const solo = lobby([player('a', { countryId: 'usa', slot: 0, order: 0, ready: true, isHost: true })]);

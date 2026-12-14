@@ -6,6 +6,10 @@ import { getRelay, relayStore } from '@/lib/relayClient';
 /**
  * Relay link status for the hub nav: "Uplink 42 ms" / "Linking" / "Offline". Mounting it warms the
  * relay socket so PLAY is one round trip away.
+ *
+ * Accessibility: only the connection state is a live region (announced when it changes). The ping
+ * number changes every couple of seconds, so it is visible text only (aria-hidden), with a non-live
+ * sr-only copy and a tooltip ("Relay latency 42 ms") to read it on demand.
  */
 export default function UplinkPill({ dotOnly = false }: { dotOnly?: boolean }) {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
@@ -13,16 +17,32 @@ export default function UplinkPill({ dotOnly = false }: { dotOnly?: boolean }) {
     const r = getRelay();
     if (r.getSnapshot().status === 'idle') void r.connect();
   }, []);
+  const ping = snap.status === 'open' && snap.pingMs !== null ? snap.pingMs : null;
   const s =
     snap.status === 'open'
-      ? { dot: 'bg-[var(--ok)]', word: snap.pingMs !== null ? `Uplink ${snap.pingMs} ms` : 'Uplink', tone: 'text-[var(--text-muted)]' }
+      ? { dot: 'bg-[var(--ok)]', word: 'Uplink', state: 'Uplink connected', tone: 'text-[var(--text-muted)]' }
       : snap.status === 'closed'
-        ? { dot: 'bg-[var(--err)]', word: 'Offline', tone: 'text-[var(--err)]' }
-        : { dot: 'bg-[var(--warn)] bf-pulse', word: 'Linking', tone: 'text-[var(--warn)]' };
+        ? { dot: 'bg-[var(--err)]', word: 'Offline', state: 'Offline', tone: 'text-[var(--err)]' }
+        : { dot: 'bg-[var(--warn)] bf-pulse', word: 'Linking', state: 'Linking', tone: 'text-[var(--warn)]' };
+  const latency = ping !== null ? `Relay latency ${ping} ms` : undefined;
   return (
-    <span role="status" className={`flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] ${s.tone}`}>
+    <span
+      title={latency}
+      className={`relative flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] ${s.tone}`}
+    >
       <span aria-hidden className={`h-2 w-2 ${s.dot}`} />
-      <span className={dotOnly ? 'sr-only' : 'tabular-nums'}>{s.word}</span>
+      {!dotOnly && (
+        <span aria-hidden className="tabular-nums">
+          {s.word}
+          {ping !== null ? ` ${ping} ms` : ''}
+        </span>
+      )}
+      {/* Announced only when the state word changes, never on a ping update. */}
+      <span role="status" className="sr-only">
+        {s.state}
+      </span>
+      {/* Not live: read on demand (browse mode), never announced as it changes. */}
+      {latency && <span className="sr-only">{latency}</span>}
     </span>
   );
 }

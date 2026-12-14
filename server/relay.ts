@@ -49,6 +49,7 @@
  */
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { SOCKET_OPEN, type RelaySocket } from './socket';
+import { addressKey } from './address';
 import { MAX_UNITS_PER_COMMAND } from '../src/engine/constants';
 import { isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
 import { blocOf, isPartnerEligible } from '../src/config/blocs';
@@ -272,7 +273,7 @@ const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], 'SEAT_LEFT'>,
   LEAVE_ALLIANCE: {},
   ASSIGN_ROLE: { seat: 'str', role: 'role' },
   CLAIM_VACANT_ROLE: { role: 'role' },
-  CANCEL_QUEUE_ITEM: { producerId: 'num', index: 'num' },
+  CANCEL_QUEUE_ITEM: { producerId: 'num', index: 'num', unitTypeId: 'str' },
 };
 
 /** One field rebuilt per its kind, or undefined (the field is left out). */
@@ -331,13 +332,8 @@ const DEFAULT_SETTINGS: RoomSettings = {
   quickPlay: false,
 };
 
-/** A remote address in one form (IPv4-mapped IPv6 as plain IPv4); undefined when unknown or junk. */
-function normalizeAddress(address: string | undefined): string | undefined {
-  if (typeof address !== 'string') return undefined;
-  const a = address.trim().toLowerCase();
-  if (a.length === 0 || a.length > 64) return undefined;
-  return a.startsWith('::ffff:') ? a.slice(7) : a;
-}
+/** A remote address in one form (server/address.ts addressKey: IPv6 by its /64); undefined when unknown or junk. */
+const normalizeAddress = addressKey;
 
 /** Set bits of a role mask (0..4). */
 function roleCount(mask: number): number {

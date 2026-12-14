@@ -8,7 +8,7 @@ import { type SkirmishSetup } from '@/lib/skirmish';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
-import { record, upgradeAbandoned, deriveStats, type MatchResult } from '@/lib/history';
+import { record, upgradeAbandoned, deriveStats, NEWCOMER_MATCHES, type MatchResult } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
 import { touchRecent } from '@/lib/contacts';
 import { getCountry, isCountryId } from '@/config/countries';
@@ -21,6 +21,9 @@ import { getGameController, type HudSnapshot } from './game/controller';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import SupportPowers from './SupportPowers';
+import CommsStrip from './CommsStrip';
+import DiplomacyPanel from './DiplomacyPanel';
+import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 
 /**
@@ -43,7 +46,6 @@ export interface GameCanvasProps {
  * Canvas + sidebar for a running match. Loaded with next/dynamic({ ssr: false }) from PlayClient.
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
-const NEWCOMER_MATCHES = 5;
 /** Seconds into a match before a newcomer's one-time Controls card opens. */
 const CONTROLS_AUTO_OPEN_S = 5;
 
@@ -61,6 +63,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const narrow = useMedia('(max-width: 639px)');
   const touch = useMedia('(pointer: coarse)');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Browser Back during a running online match asks first (history guard below).
+  const [backConfirm, setBackConfirm] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  // DiplomacyPanel visibility (a UI flag; the panel's content comes from the HUD snapshot).
+  const [diplomacyOpen, setDiplomacyOpen] = useState(false);
+  const [openDiplomacy] = useState(() => () => setDiplomacyOpen(true));
+  useDiplomacyToasts(ctrl, openDiplomacy);
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
 
   useEffect(() => {
@@ -128,6 +137,54 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [guardUnload]);
+  // In-app history Back (browser button, mouse back button, Alt+Left / Cmd+[) fires no beforeunload,
+  // and the unmount would LEAVE_ROOM at once. Push a sentinel entry for the same URL (Next keeps its
+  // router state on native pushState); a Back pops it, which we catch, re-push and confirm.
+  const guardKey = `rts-back-guard:${config.matchId}`;
+  const guardsLive = useRef(0);
+  useEffect(() => {
+    if (!guardUnload) return;
+    guardsLive.current++;
+    const isSentinel = (state: unknown) => !!state && (state as Record<string, unknown>)[guardKey] === true;
+    if (!isSentinel(window.history.state)) {
+      window.history.pushState({ ...(window.history.state ?? {}), [guardKey]: true }, '', window.location.href);
+    }
+    const onPopState = (ev: PopStateEvent) => {
+      if (isSentinel(ev.state)) return; // moved forward onto the sentinel (or a remount re-pushed it)
+      window.history.pushState({ ...(window.history.state ?? {}), [guardKey]: true }, '', window.location.href);
+      setBackConfirm(true);
+    };
+    window.addEventListener('popstate', onPopState);
+    const live = guardsLive;
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      live.current--;
+      // Guard over (finished / defeated) or unmounted in place: drop the sentinel if still on top.
+      // Deferred, so a Strict Mode remount (which re-arms at once) keeps it.
+      setTimeout(() => {
+        if (live.current === 0 && isSentinel(window.history.state)) window.history.back();
+      }, 0);
+    };
+  }, [guardUnload, guardKey]);
+  // Enter on the battlefield opens the in-match chat (online only).
+  const commsOn = !isSkirmish && !finished;
+  useEffect(() => {
+    if (!commsOn) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Enter' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      ev.preventDefault();
+      setChatOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [commsOn]);
+  // After a pointer press on HUD chrome (sidebar, support powers) hand focus back to the battlefield,
+  // so Space / Enter never re-trigger the clicked button (keyboard Tab focus is left alone).
+  const refocusBattlefield = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'touch' && (e.target as HTMLElement).closest('button')) canvasRef.current?.focus({ preventScroll: true });
+  };
   // Any other unmount (browser Back inside the app, a Rematch that remounts with a new key...) writes
   // the record too. release()'s dispose timer is queued before this one, so isDisposed is true only
   // on a real unmount, never on a Strict Mode remount. record() dedupes by match id.
@@ -161,6 +218,21 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ? () => {
         if (!finished) writeRecord(outcome);
         router.replace(startSkirmish(skirmishSetup));
+      }
+    : undefined;
+  // After a skirmish defeat against Normal / Hard AI: the same rematch one difficulty step lower.
+  const lost = finished ? !hud.isWinner : hud.localDefeated;
+  const easierSetup =
+    skirmishSetup && lost && skirmishSetup.opponents.some((o) => o.difficulty !== 'easy')
+      ? {
+          ...skirmishSetup,
+          opponents: skirmishSetup.opponents.map((o) => ({ ...o, difficulty: o.difficulty === 'hard' ? ('normal' as const) : ('easy' as const) })),
+        }
+      : null;
+  const rematchEasier = easierSetup
+    ? () => {
+        if (!finished) writeRecord(outcome);
+        router.replace(startSkirmish(easierSetup));
       }
     : undefined;
   const changeSetup = () => {
@@ -205,6 +277,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     isSkirmish
       ? [
           ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true }] : []),
+          ...(rematchEasier && easierSetup
+            ? [{ label: easierSetup.opponents.every((o) => o.difficulty === 'easy') ? 'Rematch on Easy' : 'Rematch, easier AI', onClick: rematchEasier }]
+            : []),
           { label: 'Change setup', onClick: changeSetup },
           { label: watchLabel, onClick: onWatch },
           { label: 'Back to HQ', onClick: leave },
@@ -294,11 +369,79 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
           {newcomer && !finished && !hud.localDefeated && <FieldOrders structures={hud.structures} />}
 
-          <div className="mt-auto">
+          <div className="mt-auto" onPointerUp={refocusBattlefield}>
             <SupportPowers powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} />
           </div>
         </div>
-        {hud.controlsOpen && !finished && <ControlsCard touch={touch} onClose={() => ctrl.toggleControls(false)} />}
+        {hud.controlsOpen && !finished && <ControlsCard touch={touch} comms={!isSkirmish} onClose={() => ctrl.toggleControls(false)} />}
+        {commsOn && (
+          <CommsStrip
+            open={chatOpen}
+            onClose={() => {
+              setChatOpen(false);
+              canvasRef.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
+        {backConfirm && guardUnload && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-3">
+            <section
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="back-confirm-title"
+              aria-describedby="back-confirm-body"
+              className="w-[min(26rem,100%)] rounded-sm border border-l-2 border-[#1f2a36] border-l-[#f87171] bg-[#0d131a]/95 p-5 shadow-md shadow-black/40"
+            >
+              <h2 id="back-confirm-title" className="font-mono text-lg font-bold uppercase tracking-[0.2em] text-[#f87171]">
+                Leave match?
+              </h2>
+              <p id="back-confirm-body" className="mt-2 text-sm text-[#c4ced8]">
+                Forfeits your seat: you cannot rejoin a running online match.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => {
+                    setBackConfirm(false);
+                    canvasRef.current?.focus({ preventScroll: true });
+                  }}
+                  className="rounded-sm border border-[#f2b544] bg-[#f2b544] px-4 py-2 font-mono text-xs font-semibold uppercase tracking-widest text-black hover:bg-[#f5c76b]"
+                >
+                  Stay in match
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBackConfirm(false);
+                    leave();
+                  }}
+                  className="rounded-sm border border-rose-500/60 px-4 py-2 font-mono text-xs uppercase tracking-widest text-rose-200 hover:bg-rose-500/15"
+                >
+                  Leave match
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+        {diplomacyOpen && hud.diplomacy && !finished && (
+          <div className="absolute right-3 top-3 z-20" onPointerUp={refocusBattlefield}>
+            <DiplomacyPanel
+              diplomacy={hud.diplomacy}
+              nations={hud.nations}
+              onPropose={(id) => ctrl.proposeAlliance(id)}
+              onRespond={(from, accept) => ctrl.respondAlliance(from, accept)}
+              onCancel={(id) => ctrl.cancelProposal(id)}
+              onVeto={(id) => ctrl.vetoProposal(id)}
+              onLeave={() => ctrl.leaveAlliance()}
+              onSuggest={(action, id) => ctrl.suggestToPresident(action, id)}
+              onClose={() => {
+                setDiplomacyOpen(false);
+                canvasRef.current?.focus({ preventScroll: true });
+              }}
+            />
+          </div>
+        )}
         {hud.powerTargeting && (
           <div className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded border border-pink-400/50 bg-black/80 px-3 py-1.5 font-mono text-[11px] uppercase tracking-widest text-pink-200">
             {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} — left-click a target, right-click / Esc to cancel
@@ -406,6 +549,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         </>
       )}
 
+      <div className="contents" onPointerUp={refocusBattlefield}>
       <Sidebar
         drawer={narrow ? { open: drawerOpen, onClose: () => setDrawerOpen(false) } : null}
         hud={hud}
@@ -433,6 +577,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           setDrawerOpen(false);
         }}
         onRelationColors={() => ctrl.toggleRelationColors()}
+        onAssignRole={(id, role) => ctrl.assignRole(id, role)}
+        onClaimRole={(role) => ctrl.claimVacantRole(role)}
+        onCancelQueueItem={(id, index) => ctrl.cancelQueueItem(id, index)}
+        onDiplomacy={() => {
+          setDiplomacyOpen((o) => !o);
+          setDrawerOpen(false);
+        }}
+        diplomacyOpen={diplomacyOpen}
         onLeave={leave}
         leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
         confirmLeave={!finished && !hud.localDefeated}
@@ -443,7 +595,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           ctrl.toggleCursorMode(m);
           setDrawerOpen(false);
         }}
+        onMinimapPing={isSkirmish ? undefined : (x, y, w) => ctrl.minimapPing(x, y, w)}
       />
+      </div>
     </div>
   );
 }

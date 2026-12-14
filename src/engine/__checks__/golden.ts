@@ -13,7 +13,11 @@
  * Polish loop 5 (SIM_VERSION 10) re-recorded every part on purpose, for two real-behaviour fixes:
  * units trapped inside a new 3x3 footprint are now placed outside it (an AI rifleman was trapped
  * in a war factory around tick 1000 of random-3p), and the difficulty curve's AI first-attack
- * timing (firstAttackTick / waveIntervalTicks). The fingerprints below pin that recording.
+ * timing (firstAttackTick / waveIntervalTicks).
+ * Polish loop 7 (SIM_VERSION 12) re-recorded every part on purpose: damage now depends on the
+ * target's armour class (weapon warheads, config WARHEAD_VS: there were no unit counters), units
+ * no longer auto-acquire hostiles they can neither hit nor walk to, and the AI skips unreachable
+ * wave targets and retargets stuck attackers. The fingerprints below pin that recording.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
@@ -32,12 +36,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loop 5. */
-const GOLDEN_V1_FINGERPRINT = 'fafbc7c7';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5 and 7. */
+const GOLDEN_V1_FINGERPRINT = '75d46a73';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loop 5. */
-const GOLDEN_V2_FINGERPRINT = '34058f8a';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5 and 7. */
+const GOLDEN_V2_FINGERPRINT = '841b593c';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

@@ -55,7 +55,13 @@ function Column({ title, rows }: { title: string; rows: ReadonlyArray<readonly [
  * Controls reference card ('?' / F1, or the sidebar '?' button). Squared hairline panel; touch devices
  * get their own gestures. Any click on it, or Esc, closes it.
  */
-export default function ControlsCard({ touch, onClose }: { touch: boolean; onClose: () => void }) {
+/** Online-only keys (in-match comms). */
+const COMMS_KEYS: ReadonlyArray<readonly [string, string]> = [
+  ['Enter', 'Chat (Shift+Enter: all)'],
+  ['Alt + click', 'Ping the map'],
+];
+
+export default function ControlsCard({ touch, comms = false, onClose }: { touch: boolean; comms?: boolean; onClose: () => void }) {
   return (
     <section
       role="dialog"
@@ -81,7 +87,7 @@ export default function ControlsCard({ touch, onClose }: { touch: boolean; onClo
         ) : (
           <>
             <Column title="Mouse" rows={MOUSE} />
-            <Column title="Keys" rows={KEYS} />
+            <Column title="Keys" rows={comms ? [...KEYS, ...COMMS_KEYS] : KEYS} />
           </>
         )}
       </div>

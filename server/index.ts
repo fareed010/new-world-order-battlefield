@@ -62,7 +62,10 @@ wss.on('connection', (ws, req) => {
   ws.on('close', () => conn.close());
 });
 
-const heartbeat = setInterval(() => relay.heartbeat(), HEARTBEAT_MS);
+const heartbeat = setInterval(() => {
+  relay.heartbeat();
+  limiter.sweep();
+}, HEARTBEAT_MS);
 wss.on('close', () => {
   clearInterval(heartbeat);
   relay.dispose();

@@ -58,7 +58,7 @@ import {
   type ResolvedStructure,
   type ResolvedUnit,
 } from '@/config/countries';
-import { SUBTILES_PER_TILE } from '@/config/units';
+import { SUBTILES_PER_TILE, WARHEAD_VS, type DamageClass } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
 import { COMMAND_TYPES, DIPLOMACY_MODES, RELAY_COMMAND_TYPES, RELAY_SEAT_ID, STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
 import {
@@ -132,8 +132,10 @@ import {
   isTerrainBuildable,
   isTerrainNavigable,
   isTerrainPassable,
+  type DiplomacyBlock,
   type Entity,
   type HarvestState,
+  type LeaveBlock,
   type MatchPhase,
   type PlayerState,
   type PowerEvent,
@@ -754,6 +756,117 @@ export class Simulation {
     if (this.groupSize(player.allianceId) < 2 || st.tick < player.joinedTick + MIN_MEMBERSHIP) return;
     player.leaveAtTick = st.tick + LEAVE_NOTICE;
     this.sweepProposals(); // a leaving lead's proposals die with the notice
+  }
+
+  // -------------------------------------------------------------------------
+  // Read-only diplomacy queries (backlog M3.4: DiplomacyPanel buttons and their disabled reasons).
+  // They mirror the command checks above without touching state; the command path never calls them,
+  // so they cannot change the simulation or its hash.
+  // -------------------------------------------------------------------------
+
+  /** pairAllowed broken down into the first failing condition (null = allowed; same order of checks). */
+  private pairBlock(a: PlayerState, b: PlayerState): DiplomacyBlock | null {
+    const st = this.st;
+    const tick = st.tick;
+    if (a === b) return 'self';
+    if (a.defeated || b.defeated) return 'defeated';
+    if (a.allianceId === b.allianceId) return 'allied';
+    if (a.leaveAtTick >= 0 || b.leaveAtTick >= 0) return 'leaving';
+    if (tick < a.rejoinCooldownUntil || tick < b.rejoinCooldownUntil) return 'rejoin_cooldown';
+    if (tick < st.pairCooldownUntil[a.index * st.players.length + b.index]) return 'pair_cooldown';
+    const sa = this.groupSize(a.allianceId);
+    const sb = this.groupSize(b.allianceId);
+    if (sa > 1 && sb > 1) return 'both_grouped';
+    if ((sa > 1 && a !== this.leadOf(a)) || (sb > 1 && b !== this.leadOf(b))) return 'not_lead';
+    if (sa + sb > st.maxAllianceSize) return 'cap';
+    for (const q of st.players) {
+      if (!q.defeated && q.allianceId !== a.allianceId && q.allianceId !== b.allianceId) return null;
+    }
+    return 'collusion';
+  }
+
+  /**
+   * Why PROPOSE_ALLIANCE{to: toId} from nation `fromId` would be dropped on the next tick, or null
+   * when it would be applied (as a new proposal, or as an acceptance of a crossed live proposal).
+   */
+  proposalBlock(fromId: PlayerId, toId: PlayerId): DiplomacyBlock | null {
+    if (this.st.diplomacy === 'locked') return 'locked';
+    const from = this.nationById(fromId);
+    if (!from) return 'unknown';
+    if (from.defeated) return 'defeated';
+    const named = this.nationById(toId);
+    if (!named) return 'unknown';
+    if (named === from) return 'self';
+    if (named.allianceId === from.allianceId) return 'allied';
+    const target = this.proposalTarget(toId);
+    if (!target) return 'defeated';
+    const block = this.pairBlock(from, target);
+    if (block) return block;
+    if (this.proposalLive(target, from)) return null;
+    if (this.proposalLive(from, target)) return 'pending';
+    let outgoing = 0;
+    for (const q of this.st.players) if (this.proposalLive(from, q)) outgoing++;
+    return outgoing >= MAX_OUTGOING ? 'max_outgoing' : null;
+  }
+
+  /** Ticks until the live proposal `fromId` -> `toId` (exact pair, no lead redirect) expires; 0 = none. */
+  proposalTicksLeft(fromId: PlayerId, toId: PlayerId): number {
+    const from = this.nationById(fromId);
+    const to = this.nationById(toId);
+    if (!from || !to || from === to) return 0;
+    const exp = this.st.proposalExpiry[from.index * this.st.players.length + to.index];
+    return exp > this.st.tick ? exp - this.st.tick : 0;
+  }
+
+  /** Ticks until the pair cooldown between two nations ends (in the a -> b direction); 0 = none. */
+  pairCooldownTicks(aId: PlayerId, bId: PlayerId): number {
+    const a = this.nationById(aId);
+    const b = this.nationById(bId);
+    if (!a || !b || a === b) return 0;
+    return Math.max(0, this.st.pairCooldownUntil[a.index * this.st.players.length + b.index] - this.st.tick);
+  }
+
+  /** The nation that speaks for `id`'s alliance (itself when solo), or null for unknown ids. */
+  allianceLeadId(id: PlayerId): PlayerId | null {
+    const p = this.nationById(id);
+    return p ? this.leadOf(p).id : null;
+  }
+
+  /** Members of `id`'s alliance in nation index order (itself included; defeated members too). */
+  allianceMembers(id: PlayerId): PlayerId[] {
+    const p = this.nationById(id);
+    if (!p) return [];
+    return this.st.players.filter((q) => q.allianceId === p.allianceId).map((q) => q.id);
+  }
+
+  /** Nations with a live proposal to or from `id`'s lead that a member of `id`'s group may veto. */
+  vetoableWith(id: PlayerId): PlayerId[] {
+    const p = this.nationById(id);
+    if (!p || this.st.diplomacy === 'locked' || p.defeated || this.groupSize(p.allianceId) < 2) return [];
+    const lead = this.leadOf(p);
+    const out: PlayerId[] = [];
+    for (const q of this.st.players) {
+      if (q.allianceId === lead.allianceId) continue;
+      if (this.proposalLive(lead, q) || this.proposalLive(q, lead)) out.push(q.id);
+    }
+    return out;
+  }
+
+  /** Why LEAVE_ALLIANCE from nation `id` would be dropped on the next tick, or null. */
+  leaveBlock(id: PlayerId): LeaveBlock | null {
+    const p = this.nationById(id);
+    if (this.st.diplomacy === 'locked') return 'locked';
+    if (!p || p.defeated) return 'defeated';
+    if (p.leaveAtTick >= 0) return 'leaving';
+    if (this.groupSize(p.allianceId) < 2) return 'solo';
+    // The command runs on a later tick; compare with the tick it would run at the earliest.
+    return this.st.tick + 1 < p.joinedTick + MIN_MEMBERSHIP ? 'min_membership' : null;
+  }
+
+  /** Ticks until a nation may serve its leave notice (0 = may leave now or not in a group). */
+  leaveWaitTicks(id: PlayerId): number {
+    const p = this.nationById(id);
+    return p ? Math.max(0, p.joinedTick + MIN_MEMBERSHIP - (this.st.tick + 1)) : 0;
   }
 
   /**
@@ -1915,7 +2028,9 @@ export class Simulation {
     const p = this.playersById.get(e.ownerId);
     const def = p?.techTree.structures[e.typeId];
     if (!def) return 0;
-    if (!e.complete) return def.cost; // cancel a foundation: full refund
+    // Cancel a foundation: refund scaled by its remaining hp (an undamaged cancel refunds in full),
+    // so a foundation is not a free damage sponge / wall sold back just before it falls.
+    if (!e.complete) return Math.floor((def.cost * e.hp) / Math.max(1, e.maxHp));
     return Math.floor((applyPct(def.cost, SELL_REFUND_PCT) * e.hp) / Math.max(1, e.maxHp));
   }
 
@@ -2067,9 +2182,24 @@ export class Simulation {
     if (!isInt(cmd.producerId) || !isInt(cmd.index)) return;
     const producer = this.byId.get(cmd.producerId);
     if (!producer || producer.kind !== 'structure' || producer.ownerId !== player.id || producer.hp <= 0) return;
-    const i = cmd.index;
-    if (i < 0 || i >= producer.productionQueue.length) return;
-    if (producer.productionSeats[i] !== seatIndex && (roles & (ROLE_PREMIER | ROLE_PRESIDENT)) === 0) return;
+    const q = producer.productionQueue;
+    const may = (k: number) => producer.productionSeats[k] === seatIndex || (roles & (ROLE_PREMIER | ROLE_PRESIDENT)) !== 0;
+    let i = cmd.index;
+    if (typeof cmd.unitTypeId === 'string') {
+      // Resolve at execution time: the queue may have moved since the client picked the index
+      // (the head finished, another seat's priority insert, a second quick cancel).
+      if (!(i >= 0 && i < q.length && q[i] === cmd.unitTypeId && may(i))) {
+        i = -1;
+        for (let k = q.length - 1; k >= 0; k--) {
+          if (q[k] === cmd.unitTypeId && may(k)) {
+            i = k;
+            break;
+          }
+        }
+      }
+    }
+    if (i < 0 || i >= q.length) return;
+    if (!may(i)) return;
     if (i === 0 && producer.productionActive) {
       const id = producer.productionQueue[0];
       if (hasOwn(player.techTree.units, id)) player.credits += player.techTree.units[id].cost;
@@ -2703,16 +2833,58 @@ export class Simulation {
     }
   }
 
+  /**
+   * True when unit `e` can walk to target `t` (static movement components, so no hashed state):
+   * air units always; ground units when the target's tile (any footprint or ring tile of a
+   * structure) is in e's groundComp, naval units likewise in waterComp. Unknown start: true.
+   */
+  private canWalkTo(e: Entity, t: Entity): boolean {
+    if (e.layer === 'air') return true;
+    const comp = e.naval ? this.waterComp : this.groundComp;
+    const W = this.st.width;
+    const H = this.st.height;
+    const sc = comp[Math.floor(e.y / S) * W + Math.floor(e.x / S)];
+    if (sc === undefined || sc < 0) return true;
+    if (t.kind !== 'structure') return comp[Math.floor(t.y / S) * W + Math.floor(t.x / S)] === sc;
+    const tx = Math.floor(t.x / S);
+    const ty = Math.floor(t.y / S);
+    for (let y = ty - 1; y <= ty + t.tileH; y++) {
+      if (y < 0 || y >= H) continue;
+      for (let x = tx - 1; x <= tx + t.tileW; x++) {
+        if (x >= 0 && x < W && comp[y * W + x] === sc) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Read-only: can `unit` engage `target` (in weapon range right now, or able to walk to it)?
+   * Its weapon must hit the target's layer. Used by the AI to skip unreachable targets (a ship or a
+   * parked transport for a ground army); acquireTarget applies the same rule.
+   */
+  canEngage(unit: Readonly<Entity>, target: Readonly<Entity>): boolean {
+    const def = this.getUnitDef(unit as Entity);
+    const w = def?.weapon;
+    if (!w || !w.targets.includes(target.layer)) return false;
+    const r = w.rangeTiles * S + HALF;
+    if (this.distSq(unit as Entity, target as Entity) <= r * r) return true;
+    return this.canWalkTo(unit as Entity, target as Entity);
+  }
+
   /** Nearest hostile target within max(sight, weapon range), or null (the idle auto-acquire scan). */
   private acquireTarget(e: Entity, def: ResolvedUnit): Entity | null {
     if (!def.weapon) return null;
     const range = Math.max(def.sightTiles, def.weapon.rangeTiles) * S;
+    const reach = def.weapon.rangeTiles * S + HALF;
     let best: Entity | null = null;
     let bestD = 0;
     for (const t of this.st.entities) {
       if (t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
       const d = this.distSq(e, t);
       if (d > range * range) continue;
+      // Out of weapon reach and not walkable to (a ship, a unit across water): chasing it would only
+      // pace the shoreline (and stall an attack-move), so it is not acquired.
+      if (d > reach * reach && !this.canWalkTo(e, t)) continue;
       if (!best || d < bestD) {
         best = t;
         bestD = d;
@@ -2797,7 +2969,7 @@ export class Simulation {
     e.cooldown = Math.max(1, applyPct(w.cooldownTicks, rank.cooldownPct));
     e.lastFireTick = this.st.tick;
     e.lastFireTargetId = t.id;
-    this.damage(t, dmg, e);
+    this.damage(t, this.warheadDamage(dmg, w, t), e);
     if (w.splashTiles > 0) {
       const c = this.centerOf(t);
       const rr = w.splashTiles * S;
@@ -2806,9 +2978,16 @@ export class Simulation {
         const oc = this.closestPoint(o, c.x, c.y);
         const dx = oc.x - c.x;
         const dy = oc.y - c.y;
-        if (dx * dx + dy * dy <= rr * rr) this.damage(o, dmg, e);
+        if (dx * dx + dy * dy <= rr * rr) this.damage(o, this.warheadDamage(dmg, w, o), e);
       }
     }
+  }
+
+  /** A shot's damage against t scaled by the weapon's warhead for t's class (config WARHEAD_VS; integer percent). */
+  private warheadDamage(dmg: number, w: NonNullable<ResolvedUnit['weapon']>, t: Entity): number {
+    const cls: DamageClass = t.kind === 'structure' ? 'structure' : (this.getUnitDef(t)?.armorClass ?? 'none');
+    const table = hasOwn(WARHEAD_VS, w.warhead) ? WARHEAD_VS[w.warhead] : null;
+    return table ? applyPct(dmg, table[cls]) : dmg;
   }
 
   /** Apply armor-reduced damage; `source` (a firing unit) is credited with the kill if this one finishes t. */

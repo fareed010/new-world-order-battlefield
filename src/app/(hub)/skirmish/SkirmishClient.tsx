@@ -127,7 +127,10 @@ export default function SkirmishClient() {
             <button
               type="button"
               disabled={shown.length >= maxOpponents}
-              onClick={() => setOpponents((l) => [...l.slice(0, maxOpponents), { countryId: 'random', difficulty: 'normal' }])}
+              onClick={() =>
+                // A new row copies the last row's difficulty (a newcomer on Easy stays on Easy).
+                setOpponents((l) => [...l.slice(0, maxOpponents), { countryId: 'random', difficulty: l.slice(0, maxOpponents).at(-1)?.difficulty ?? 'normal' }])
+              }
               className="rounded-sm border border-teal-500/50 px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-teal-200 enabled:hover:bg-teal-500/15 disabled:opacity-40"
             >
               + Add AI

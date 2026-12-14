@@ -17,7 +17,7 @@
 
 import { SIM_VERSION } from './types';
 import { COUNTRIES, PARTNER_GRANTS, PARTNER_GRANT_VALUE_CLASS } from '@/config/countries';
-import { BASE_UNITS, MAX_ARMOR, SUBTILES_PER_TILE } from '@/config/units';
+import { BASE_UNITS, MAX_ARMOR, SUBTILES_PER_TILE, WARHEAD_VS } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS } from '@/config/structures';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { VETERANCY_RANKS } from '@/config/veterancy';
@@ -59,7 +59,7 @@ export function currentContentTables(): ContentTables {
     simVersion: SIM_VERSION,
     countries: COUNTRIES,
     baseUnits: BASE_UNITS,
-    unitLimits: { maxArmor: MAX_ARMOR, subtilesPerTile: SUBTILES_PER_TILE },
+    unitLimits: { maxArmor: MAX_ARMOR, subtilesPerTile: SUBTILES_PER_TILE, warheadVs: WARHEAD_VS },
     baseStructures: BASE_STRUCTURES,
     supportPowers: SUPPORT_POWERS,
     veterancyRanks: VETERANCY_RANKS,
