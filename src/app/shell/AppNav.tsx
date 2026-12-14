@@ -37,14 +37,18 @@ export default function AppNav() {
   }, [motion]);
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--panel-solid)]">
-      <div className="mx-auto hidden h-14 w-full max-w-[1360px] items-center gap-4 px-6 md:flex">
-        <Wordmark />
-        <nav aria-label="Primary" className="flex flex-1 items-center justify-center">
+      {/* Three columns (1fr auto 1fr): the tabs stay centred on the page whatever the side clusters
+          hold (PLAY only on some pages, call sign and ping arriving after load), so they never jump. */}
+      <div className="mx-auto hidden h-14 w-full max-w-[1360px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 px-6 md:grid">
+        <div className="justify-self-start">
+          <Wordmark />
+        </div>
+        <nav aria-label="Primary" className="flex items-center justify-center">
           {NAV_ITEMS.map((item) => (
             <NavLink key={item.href} item={item} active={item.match(pathname)} />
           ))}
         </nav>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 justify-self-end">
           <NavPlayButton />
           <UplinkPill />
           <IdentityChip />

@@ -188,7 +188,7 @@ function checkPartial(): void {
       4,
       [
         ['s-a2', { type: 'MOVE', unitIds: [ua2.id], target: near(sim, nid(0), 2) }],
-        ['s-a2', { type: 'MOVE', unitIds: [mcvA.id], target: near(sim, nid(0), 2) }],
+        ['s-a2', { type: 'MOVE', unitIds: [mcvA.id], target: near(sim, nid(0), 6) }],
       ],
       seqs,
     ),
@@ -337,16 +337,16 @@ function checkSeatLeft(): void {
   const b = twin.stateHashParts();
   if (nonDiplomacyParts(a) !== nonDiplomacyParts(b)) fail('SEAT_LEFT changed a non-diplomacy part');
   if (a[DIPLOMACY_PART] === b[DIPLOMACY_PART]) fail('SEAT_LEFT is not reflected in the diplomacy part');
-  sim.step(makeCmds(5, [['s-a2', { type: 'MOVE', unitIds: [u.id], target: near(sim, nid(0), 3) }]], seqs));
+  sim.step(makeCmds(5, [['s-a2', { type: 'MOVE', unitIds: [u.id], target: near(sim, nid(0), 7) }]], seqs));
   eq('inactive seat command dropped', u.order, 'idle');
   eq('inactive seat lastCommandTick unchanged', sim.findSeat('s-a2')?.lastCommandTick, 0);
-  sim.step(makeCmds(6, [['s-a1', { type: 'MOVE', unitIds: [u.id], target: near(sim, nid(0), 3) }]], seqs));
+  sim.step(makeCmds(6, [['s-a1', { type: 'MOVE', unitIds: [u.id], target: near(sim, nid(0), 7) }]], seqs));
   eq('remaining seat still commands', u.order, 'move');
 
   // Implicit seats: relay SEAT_LEFT deactivates the nation's only seat and turns seat hashing on.
   sim.step(makeCmds(7, [[RELAY_SEAT_ID, left(nid(1))]], seqs));
   eq('implicit seat inactive', sim.findSeat(nid(1))?.active, false);
-  sim.step(makeCmds(8, [[nid(1), { type: 'MOVE', unitIds: [ub.id], target: near(sim, nid(1), 3) }]], seqs));
+  sim.step(makeCmds(8, [[nid(1), { type: 'MOVE', unitIds: [ub.id], target: near(sim, nid(1), 7) }]], seqs));
   eq('left implicit seat dropped', ub.order, 'idle');
   const implicitOnly = new Simulation(makeConfig(3));
   const implicitTwin = new Simulation(makeConfig(3));

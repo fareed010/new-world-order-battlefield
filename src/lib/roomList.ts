@@ -17,6 +17,13 @@ export interface RoomListSnapshot {
 
 const POLL_MS = 5000;
 const BACKOFF_MS = 10_000;
+/**
+ * Relay unreachable: each poll is a reconnect attempt (and a "WebSocket connection failed" line in the
+ * console), so back off from 20 s, doubling up to a minute, until a list arrives again. The first
+ * poll does not re-dial a relay the match socket has just found closed.
+ */
+const OFFLINE_MIN_MS = 20_000;
+const OFFLINE_MAX_MS = 60_000;
 const EMPTY: RoomListSnapshot = { status: 'loading', matches: [], at: null };
 
 let snap: RoomListSnapshot = EMPTY;
@@ -26,6 +33,9 @@ let offMsg: (() => void) | null = null;
 let offRelay: (() => void) | null = null;
 let lastAsk = 0;
 let backoff = false;
+let offlineMs = 0;
+/** Retry pressed: dial the relay on the next poll even if it was just found closed. */
+let dialNow = false;
 
 function set(patch: Partial<RoomListSnapshot>) {
   snap = { ...snap, ...patch };
@@ -47,15 +57,20 @@ async function tick() {
   if (listeners.size === 0) return;
   if (document.visibilityState === 'visible') {
     const relay = getRelay();
-    const ok = await relay.ensureConnected(4000);
+    const skipDial = relay.getSnapshot().status === 'closed' && offlineMs === 0 && !dialNow;
+    dialNow = false;
+    const ok = skipDial ? false : await relay.ensureConnected(4000);
     if (listeners.size === 0) return;
-    if (!ok) set({ status: 'offline' });
-    else {
+    if (!ok) {
+      set({ status: 'offline' });
+      offlineMs = offlineMs === 0 ? OFFLINE_MIN_MS : Math.min(OFFLINE_MAX_MS, offlineMs * 2);
+    } else {
+      offlineMs = 0;
       lastAsk = Date.now();
       relay.listMatches();
     }
   }
-  schedule(backoff ? BACKOFF_MS : POLL_MS);
+  schedule(offlineMs > 0 ? offlineMs : backoff ? BACKOFF_MS : POLL_MS);
 }
 
 function schedule(ms: number) {
@@ -74,7 +89,13 @@ function start() {
   offMsg = relay.onMessage(onMessage);
   offRelay = relay.subscribe(() => {
     // A dropped link (e.g. the relay restarted) invalidates the list: never show its stale count later.
-    if (relay.getSnapshot().status === 'closed' && snap.status !== 'offline') set({ status: 'offline', matches: [], at: null });
+    const status = relay.getSnapshot().status;
+    if (status === 'closed' && snap.status !== 'offline') set({ status: 'offline', matches: [], at: null });
+    // Back online through another path (Retry, a join): poll now instead of waiting out the back-off.
+    if (status === 'open' && offlineMs > 0) {
+      offlineMs = 0;
+      schedule(0);
+    }
   });
   document.addEventListener('visibilitychange', onVisible);
   schedule(0);
@@ -103,6 +124,8 @@ export const roomList = {
   getServerSnapshot: (): RoomListSnapshot => EMPTY,
   /** Ask now (Retry, or after LISTING_GONE). */
   refresh() {
+    offlineMs = 0;
+    dialNow = true;
     if (snap.status === 'offline') set({ status: 'loading' });
     schedule(0);
   },

@@ -179,6 +179,14 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * The sim jumped ahead (history replayed after a page-reload rejoin): take the next update as a
+   * fresh baseline, so the jump plays no sounds or alerts.
+   */
+  resync(): void {
+    this.started = false;
+  }
+
   dispose(): void {
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();

@@ -2252,6 +2252,69 @@ const rejoinMsg = (config: MatchConfig, seat: string, token: string, lastTick: n
   submittedThrough,
 });
 
+test('reload: a REJOIN with lastTick -1 gets the whole match history; heldThrough covers the old page\'s submissions', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const d = config.inputDelayTicks;
+  // Well past the old 256-tick window: 600 ticks with a command from the guest now and then.
+  for (let tick = d; tick < 600; tick++) {
+    host.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+    guest.send({ type: 'SUBMIT_COMMANDS', tick, commands: tick % 100 === 0 ? [move(tick)] : [] });
+  }
+  // The old page had stepped to 599 and so submitted 600..602 before the reload closed its socket.
+  for (let tick = 600; tick < 600 + d; tick++) guest.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+  const live = guest.ticks();
+  eq(live.length, 600 - d, 'the guest saw ticks d..599 (0..d-1 came with the start)');
+  guest.close();
+  host.send({ type: 'SUBMIT_COMMANDS', tick: 600, commands: [] });
+  eq(host.ticks().at(-1)!.tick, 600, 'tick 600 flushes on the submission the old page sent');
+  host.drain();
+
+  // The reloaded page: a fresh connection, nothing received, submissions unknown.
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq([back.errors(), back.id], [[], seat], 'accepted as the old seat');
+  const rj = back.ofType('REJOINED')[0];
+  eq([rj.nextTick, rj.heldThrough], [601, 600 + d - 1], 'nextTick and the held submissions (601, 602)');
+  const resent = back.ticks();
+  eq(resent.map((m) => m.tick), Array.from({ length: 601 }, (_, i) => i), 'every tick 0..600 resent in order');
+  eq(JSON.stringify(resent.slice(d, 600)), JSON.stringify(live), 'byte-identical to what the old page received');
+  eq(resent.slice(0, d).every((m) => m.commands.length === 0), true, 'the pre-filled input-delay ticks are empty');
+  // Replaying, the client skips ticks <= heldThrough; submitting one again is refused.
+  back.drain();
+  back.send({ type: 'SUBMIT_COMMANDS', tick: rj.heldThrough!, commands: [] });
+  eq(back.errors(), ['BAD_MESSAGE'], 'a held tick cannot be submitted twice');
+  back.drain();
+  host.send({ type: 'SUBMIT_COMMANDS', tick: 601, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: 602, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: 603, commands: [] });
+  eq(back.ticks().map((m) => m.tick), [601, 602], 'the held ticks flush');
+  back.send({ type: 'SUBMIT_COMMANDS', tick: rj.heldThrough! + 1, commands: [move(9)] });
+  const last = host.ticks().at(-1)!;
+  eq([last.tick, last.commands.map((c) => c.playerId)], [603, [seat]], 'lockstep resumes with the replayed client');
+  assert(host.ofType('CHAT_MESSAGE').some((m) => m.text === 'S1 reconnected'), 'reconnect notice');
+}, PROD_ABUSE);
+
+test('reload: past the tick-history cap a full REJOIN is refused (a recent one still works)', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  advance(cs, config.inputDelayTicks, 299);
+  eq(guest.ticks().at(-1)!.tick, 299, 'ticks flowed');
+  guest.close();
+  const full = new TestClient(relay);
+  full.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq(full.errors(), ['REJOIN_FAILED'], 'tick 0 is no longer held: the reload cannot rebuild');
+  const recent = new TestClient(relay);
+  recent.send(rejoinMsg(config, seat, tokens[1], 290, 299));
+  eq([recent.errors(), recent.id], [[], seat], 'a socket drop with a recent lastTick still rejoins');
+  eq(recent.ticks().map((m) => m.tick), [291, 292, 293, 294, 295, 296, 297, 298, 299], 'the recent gap is resent');
+  void host;
+}, { ...PROD_ABUSE, tickHistoryCap: 100 });
+
 test('M2.8: a REJOIN over a half-open old socket terminates it and takes the seat over', 2, (relay) => {
   clock.t = 1_000_000;
   const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
@@ -2924,7 +2987,7 @@ test('L11: QUICK_PLAY creates a listed quick room; later quick players fill it, 
   eq(relay.roomCount, 2, 'two rooms');
 });
 
-test('L12: QUICK_PLAY ignores private rooms, prefers quick rooms, falls back to custom listed rooms; a kicked client is placed elsewhere', 2, (relay) => {
+test('L12: QUICK_PLAY ignores private rooms, prefers quick rooms, falls back to custom listed rooms whose host picked a nation; a kicked client is placed elsewhere', 2, (relay) => {
   const priv = new TestClient(relay, '10.4.0.1');
   create(priv);
   const q = new TestClient(relay, '10.4.0.3');
@@ -2940,9 +3003,18 @@ test('L12: QUICK_PLAY ignores private rooms, prefers quick rooms, falls back to 
   eq(k.lastLobby().matchId, qRoom, 'a quick room beats a custom listed room');
   q.send({ type: 'KICK', seat: k.id });
   eq(k.errors(), ['KICKED'], 'kicked');
+  // The custom host has not picked a nation yet: an idle briefing is no quick-play target.
   const k2 = new TestClient(relay, '10.4.0.4');
   quickPlay(k2, 'K again');
-  eq(k2.lastLobby().matchId, customRoom, 'the kicked address falls back to the custom listed room');
+  assert(k2.lastLobby().matchId !== customRoom, 'an idle custom host (no nation) is skipped by quick play');
+  eq(k2.lastLobby().settings.quickPlay, true, 'a new quick room instead');
+  eq(relay.roomCount, 4, 'one new quick room');
+  k2.send({ type: 'LEAVE_ROOM' });
+  eq(relay.roomCount, 3, 'the empty quick room closes');
+  pick(custom, 'usa');
+  const k3 = new TestClient(relay, '10.4.0.4');
+  quickPlay(k3, 'K third');
+  eq(k3.lastLobby().matchId, customRoom, 'the kicked address falls back to the custom listed room once its host picked a nation');
   eq(relay.roomCount, 3, 'no new room while a listed briefing has a free seat');
   eq(custom.lastLobby().players.length, 2, 'the custom host sees the quick player join');
 });

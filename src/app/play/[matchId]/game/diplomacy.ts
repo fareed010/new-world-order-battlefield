@@ -58,7 +58,7 @@ export function proposeReason(sim: Simulation, fromId: PlayerId, toId: PlayerId,
       return 'Only an alliance lead can be approached';
     }
     case 'cap':
-      return `Alliance cap: ${sim.state.maxAllianceSize} nations`;
+      return sim.state.maxAllianceSize < 2 ? 'Alliances need 3+ nations' : `Alliance cap: ${sim.state.maxAllianceSize} nations`;
     case 'collusion':
       return 'At least one rival nation must remain';
     case 'pending':

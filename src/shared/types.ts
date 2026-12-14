@@ -30,8 +30,10 @@ export const PROTOCOL_VERSION = 25;
  * 10: units trapped by a new footprint are placed outside it; attack-move; AI first-attack timing.
  * 12: weapon warheads vs armour class; no auto-acquire of unreachable targets; AI skips unreachable
  *     targets; foundation refund by hp; CANCEL_QUEUE_ITEM resolved by unit type.
+ * 13: new units exit onto a free tile on the producer's screen-down side (findExitTile), so they are
+ *     visible in front of the building instead of on or behind it.
  */
-export const SIM_VERSION = 12;
+export const SIM_VERSION = 13;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -694,7 +696,10 @@ export interface MapPingSendMsg {
  * WELCOME). `seat` and `token` come from the dropped connection's WELCOME / START_MATCH / REJOINED.
  * Accepted only while the relay still holds the seat (the disconnect grace, before SEAT_LEFT).
  * `lastTick`: the highest TICK the client received (-1 = none); the relay resends the later ones.
- * `submittedThrough`: the highest tick the client sent SUBMIT_COMMANDS for (lost ones count as empty).
+ * A page reload rejoins with lastTick -1 (the client rebuilds its sim from the start config and
+ * replays the whole history; the relay keeps up to its tick-history cap of the match).
+ * `submittedThrough`: the highest tick the client sent SUBMIT_COMMANDS for (lost ones count as empty;
+ * -1 = unknown, e.g. after a reload: nothing is filled and REJOINED.heldThrough says what is held).
  * Errors: REJOIN_FAILED (unknown room or seat, bad token, grace over, ticks no longer held).
  */
 export interface RejoinMsg {
@@ -851,6 +856,12 @@ export interface RejoinedMsg {
   lobby: LobbyState;
   /** The next tick the relay will broadcast. */
   nextTick: Tick;
+  /**
+   * The relay holds this seat's submissions for every tick up to here (>= nextTick - 1). A client
+   * that replays the history from tick 0 must not submit ticks <= heldThrough again (the relay
+   * would refuse them as already submitted / already broadcast).
+   */
+  heldThrough?: Tick;
 }
 
 /**

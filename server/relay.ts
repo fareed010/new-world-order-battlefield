@@ -147,6 +147,12 @@ export interface RelayOptions {
   lobbyRateLimit?: { capacity: number; windowMs: number };
   /** LIST_MATCHES bucket (docs/player-flows.md 4.3): capacity, and ms per refilled token. */
   listRateLimit?: { capacity: number; refillMs: number };
+  /**
+   * Broadcast TICKs kept per running match for REJOIN (oldest dropped beyond it). A page reload
+   * rebuilds the sim from tick 0, so this bounds the match length a reload can still rejoin.
+   * Defaults to TICK_HISTORY_CAP.
+   */
+  tickHistoryCap?: number;
 }
 
 /** Lobby mutations a client may send per LOBBY_BUCKET_WINDOW_MS (design (h): 10 per 5 s). */
@@ -178,8 +184,14 @@ const LOBBY_MUTATIONS: ReadonlySet<string> = new Set([
   'REORDER_SLOTS',
   'SET_READY',
 ]);
-/** Broadcast TICKs kept per room so a rejoining seat can catch up (bounds the gap a REJOIN may cover). */
-const TICK_HISTORY = 256;
+/**
+ * Broadcast TICKs kept per running match so a rejoining seat can catch up: the whole match (a page
+ * reload REJOINs with lastTick -1 and replays from tick 0), up to one hour at 20 Hz. Most ticks are
+ * empty (~50 bytes each), so a full log costs a few MB at most. Older ticks are dropped in batches
+ * of TICK_HISTORY_TRIM; past the cap a reload can no longer rejoin (a plain socket drop still can).
+ */
+export const TICK_HISTORY_CAP = 72_000;
+const TICK_HISTORY_TRIM = 1024;
 
 /** One accepted connection; the transport forwards its socket events here. */
 export interface RelayConnection {
@@ -417,7 +429,7 @@ interface Room {
   forbiddenAt: Map<PlayerId, number>;
   /** Seats in their disconnect grace (M2.8): still waited on, reclaimable with REJOIN. */
   away: Map<PlayerId, AwaySeat>;
-  /** The last TICK_HISTORY broadcast ticks, oldest first (resent on REJOIN). */
+  /** Broadcast ticks of the match, oldest first, at most tickHistoryCap (resent on REJOIN). */
   tickLog: TickMsg[];
   /** When the room was made (relay clock), for the listing's age and "oldest first". */
   createdAt: number;
@@ -444,6 +456,8 @@ export function createRelay(options: RelayOptions): Relay {
   const log = options.log ?? ((line: string) => console.warn(line));
   const now = options.now ?? (() => Date.now());
   const graceMs = Math.max(0, options.disconnectGraceMs ?? DISCONNECT_GRACE_MS);
+  const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
+  const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
   const clients = new Set<Client>();
@@ -1029,7 +1043,8 @@ export function createRelay(options: RelayOptions): Relay {
   /** Broadcast a TICK and keep it in the room's recent history (resent to a rejoining seat). */
   function broadcastTick(room: Room, msg: TickMsg) {
     room.tickLog.push(msg);
-    if (room.tickLog.length > TICK_HISTORY) room.tickLog.splice(0, room.tickLog.length - TICK_HISTORY);
+    // Trim in batches (an O(n) splice per tick would be quadratic over a long match).
+    if (room.tickLog.length >= tickHistoryCap + tickHistoryTrim) room.tickLog.splice(0, room.tickLog.length - tickHistoryCap);
     broadcast(room, msg);
   }
 
@@ -1368,6 +1383,11 @@ export function createRelay(options: RelayOptions): Relay {
     return room.lobby.phase === 'waiting' && room.lobby.settings.listed && room.listingId !== null && humans(room) < room.lobby.settings.maxPlayers;
   }
 
+  /** The room's host has picked a nation (a custom room is set up and attended). */
+  function hostPicked(room: Room): boolean {
+    return room.lobby.players.some((p) => p.id === room.lobby.hostId && p.countryId !== null);
+  }
+
   /** Quick play first, then most humans, then oldest. */
   function byListingOrder(a: Room, b: Room): number {
     return (
@@ -1527,10 +1547,12 @@ export function createRelay(options: RelayOptions): Relay {
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
         const name = sanitizeName(msg.name);
         // Atomic in the single-threaded relay: pick and seat in one step, so two quick players never race.
-        // Any listed open room qualifies (its host opted in to strangers); quick-play rooms come first
+        // Listed open rooms qualify (their hosts opted in to strangers); quick-play rooms come first
         // (byListingOrder), so PLAY never leaves a player alone while a listed briefing has a free seat.
+        // A custom room qualifies only once its host has picked a nation: an idle host who never sets
+        // up would park quick players in a briefing that never starts.
         const best = [...listings.values()]
-          .filter((r) => openListing(r) && r !== client.room && !isKicked(r, client))
+          .filter((r) => openListing(r) && r !== client.room && !isKicked(r, client) && (r.lobby.settings.quickPlay || hostPicked(r)))
           .sort(byListingOrder)[0];
         if (best) return admit(best, client, name);
         const room = newRoom(
@@ -1887,10 +1909,6 @@ export function createRelay(options: RelayOptions): Relay {
     client.id = seat;
     clientsById.set(seat, client);
     client.token = randomBytes(16).toString('hex');
-    send(ws, { type: 'REJOINED', playerId: seat, reconnectToken: client.token, config: room.config, lobby: room.lobby, nextTick: room.nextTick });
-    for (const m of missed) send(ws, m);
-    room.sockets.set(seat, ws);
-    client.room = room;
     // Submissions lost with the old socket: empty, so the tick can flush.
     const through = Math.min(submitted, room.nextTick + MAX_LEAD_TICKS);
     for (let t = room.nextTick; t <= through; t++) {
@@ -1898,6 +1916,22 @@ export function createRelay(options: RelayOptions): Relay {
       if (!subs.has(seat)) subs.set(seat, []);
       room.submissions.set(t, subs);
     }
+    // The seat's submissions the relay holds (contiguous from nextTick): a client that rebuilt its
+    // sim (page reload, lastTick -1) must not submit these again while replaying.
+    let heldThrough = room.nextTick - 1;
+    while (room.submissions.get(heldThrough + 1)?.has(seat)) heldThrough++;
+    send(ws, {
+      type: 'REJOINED',
+      playerId: seat,
+      reconnectToken: client.token,
+      config: room.config,
+      lobby: room.lobby,
+      nextTick: room.nextTick,
+      heldThrough,
+    });
+    for (const m of missed) send(ws, m);
+    room.sockets.set(seat, ws);
+    client.room = room;
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
     postChat(room, null, `${name} reconnected`);
     flushTicks(room);
@@ -1979,6 +2013,7 @@ export function createRelay(options: RelayOptions): Relay {
   // would wait on it forever. terminate() fires 'close' -> dropRoom: a seat in a running match is held for
   // the disconnect grace (then leaves), otherwise it leaves at once.
   function heartbeat() {
+    liveFeed.onlineTick();
     for (const room of [...rooms.values()]) expireAway(room);
     for (const c of clients) {
       if (!c.alive) {

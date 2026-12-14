@@ -218,10 +218,21 @@ export interface HudSnapshot {
   stalled: boolean;
   bufferedTicks: number;
   waitingFor: string[];
+  /**
+   * Seconds left of the relay's disconnect grace (server DISCONNECT_GRACE_MS, 15 s) since the current
+   * wait began: after it a disconnected commander's seat is released and the match goes on. Null
+   * when not waiting.
+   */
+  waitingGraceS: number | null;
   desyncTick: number | null;
   connection: RelayStatus;
   /** Last relay error message (e.g. a failed REJOIN), for the connection-lost overlay. */
   connectionError: string | null;
+  /**
+   * After a page reload the sim is rebuilt from tick 0 and fast-forwards through the relay's history:
+   * progress (0..100) and how much match time is still to replay; null when playing live.
+   */
+  catchUp: { percent: number; secondsLeft: number } | null;
   phase: 'running' | 'finished';
   winnerName: string | null;
   isWinner: boolean;
@@ -279,6 +290,8 @@ export interface HudSnapshot {
     heldBy: string | null;
     /** Online, not President, and the nation has an active President to suggest to. */
     canSuggest: boolean;
+    /** False when the alliance cap is below 2 (a 2-nation match): nobody can ever ally. */
+    alliancesPossible: boolean;
     /** Current allies (names), the local nation excluded. */
     allies: string[];
     /** The nation that speaks for the local alliance, when not the local nation. */
@@ -305,6 +318,8 @@ export interface HudSnapshot {
   roleHint: string | null;
   /** The Controls reference card is open ('?' / F1, or the sidebar '?' button). */
   controlsOpen: boolean;
+  /** The card was opened automatically for a newcomer: it docks in a corner instead of the centre. */
+  controlsDocked: boolean;
   /**
    * Combat units (armed, not harvesters / MCV) the local nation has trained this match, starting units
    * excluded and losses not subtracted: Field orders' "train units" step (never un-ticks).
@@ -324,6 +339,8 @@ const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD']
 
 /** Alerts shown in the HUD ticker, and for how long each. */
 const HUD_ALERTS = 3;
+/** The relay's disconnect grace (server/relay.ts DISCONNECT_GRACE_MS), for the waiting banner. */
+const WAIT_GRACE_S = 15;
 const ALERT_VISIBLE_MS = 6_000;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
@@ -339,6 +356,10 @@ const DRAG_THRESHOLD = 5;
 const TOUCH_TAP_SLOP = 10;
 const TOUCH_LONG_PRESS_MS = 450;
 const STALL_SHOW_MS = 600;
+/** Per animation frame, at most this long replaying history after a page-reload rejoin. */
+const CATCH_UP_BUDGET_MS = 28;
+/** Ticks per stepAvailable() slice while replaying (the budget is checked between slices). */
+const CATCH_UP_SLICE = 40;
 export type RadarStatus = 'online' | 'no_radar' | 'low_power';
 
 /** One post-match scoreboard row (see MatchStats); built in ./results. */
@@ -465,6 +486,7 @@ export class GameController {
   private touchInput = false;
   /** Controls reference card (UI flag only). */
   private controlsOpen = false;
+  private controlsDocked = false;
   /** Called when a UI flag the HUD shows changes outside the HUD refresh (e.g. a hotkey). */
   private uiListener: (() => void) | null = null;
   /** Client-only destruction effects and hit flashes (presentation; pruned every frame). */
@@ -480,6 +502,8 @@ export class GameController {
   private disposeTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private readonly colorByOwner = new Map<PlayerId, string>();
+  /** Replaying the relay's tick history after a page-reload rejoin (presentation hooks muted). */
+  private catchingUp = false;
 
   constructor(config: MatchConfig, localSeatId: PlayerId, bots?: readonly SkirmishBot[]) {
     this.config = config;
@@ -578,12 +602,17 @@ export class GameController {
   /** Called by the LockstepLoop after each simulated tick with the commands it ran. */
   /** Tick at which the match finished, and the stats then: the results card and record stay frozen. */
   private finishTick: number | null = null;
+  /** performance.now() when the current relay WAITING began (waiting banner countdown); UI only. */
+  private waitingSinceMs: number | null = null;
   private finalStats: MatchStatsRow[] | null = null;
+  /** Local funds when the match finished: the HUD behind the results stops counting (online sims keep ticking). */
+  private finalCredits: number | null = null;
 
   private afterStep(commands: readonly GameCommand[]): void {
     if (this.finishTick === null && this.sim.state.phase === 'finished') {
       this.finishTick = this.sim.state.tick;
       this.finalStats = this.matchStats();
+      this.finalCredits = this.sim.findPlayer(this.localNationId)?.credits ?? null;
       // Nothing left to aim: drop stale attack-move / placement / power / tool modes.
       this.attackMoveArmed = false;
       this.powerTarget = null;
@@ -593,12 +622,21 @@ export class GameController {
     const next = takeDiplomacySnapshot(this.sim);
     const events = diplomacyEvents(this.dipPrev, next, commands, this.localNationId, this.localSeatId);
     this.dipPrev = next;
-    for (const ev of events) for (const fn of this.dipListeners) fn(ev);
+    // Replayed history (reload rejoin): no toasts for proposals long since answered.
+    if (!this.catchingUp) for (const ev of events) for (const fn of this.dipListeners) fn(ev);
     const spent = spendEntries(this.sim, commands, this.localNationId, this.spendSeq);
     if (spent.length) {
       this.spendSeq += spent.length;
       this.spendLog = [...spent.reverse(), ...this.spendLog].slice(0, SPEND_LOG_MAX);
     }
+  }
+
+  private catchUpProgress(): HudSnapshot['catchUp'] {
+    const target = this.replayTarget();
+    if (target < 0) return null;
+    const done = Math.max(0, this.sim.tick + 1);
+    const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    return { percent: Math.min(99, Math.floor((done * 100) / (target + 1))), secondsLeft: Math.ceil((target - this.sim.tick) / hz) };
   }
 
   /** Subscribe to diplomacy / staff events (DiplomacyToasts). Returns unsubscribe. */
@@ -859,9 +897,46 @@ export class GameController {
   // Frame
   // -------------------------------------------------------------------------
 
+  /**
+   * The last tick of the history to replay after a page-reload rejoin, while the sim is still below
+   * it; else -1 (playing live).
+   */
+  private replayTarget(): number {
+    if (this.offline) return -1;
+    const relay = getRelay();
+    if (relay.getSnapshot().match?.matchId !== this.config.matchId) return -1;
+    const target = relay.replayThrough;
+    return this.sim.tick < target ? target : -1;
+  }
+
+  /**
+   * Page-reload rejoin: replay the received history as fast as the frame budget allows. Lockstep
+   * stalls for everyone until this client submits again, so this runs well ahead of real time; each
+   * frame still renders, so the page stays responsive and the overlay shows progress.
+   */
+  private catchUpFrame(target: number): void {
+    this.catchingUp = true;
+    const t0 = performance.now();
+    while (this.sim.tick < target && performance.now() - t0 < CATCH_UP_BUDGET_MS) {
+      if (this.loop.stepAvailable(CATCH_UP_SLICE) === 0) break; // the rest is still arriving
+    }
+  }
+
+  /** Caught up with the live match: re-baseline the presentation observers (no stale alerts or reports). */
+  private finishCatchUp(): void {
+    this.catchingUp = false;
+    this.feedReporter.observe(this.sim.state); // events from the replayed past were reported by the old page
+    this.audio.resync();
+    this.centerOnHome();
+    this.uiListener?.();
+  }
+
   private frame(now: number): void {
+    const target = this.replayTarget();
+    if (target >= 0) this.catchUpFrame(target);
     // A finished skirmish has no peers to keep in step with: freeze it (clock, production, funds).
-    if (!(this.offline && this.finishTick !== null)) this.loop.update(now);
+    else if (!(this.offline && this.finishTick !== null)) this.loop.update(now);
+    if (this.catchingUp && this.replayTarget() < 0) this.finishCatchUp();
     const dt = this.lastFrameMs === null ? 0 : Math.min(100, now - this.lastFrameMs);
     this.lastFrameMs = now;
 
@@ -873,8 +948,10 @@ export class GameController {
       this.stallVisible = false;
     }
 
-    this.audio.update();
-    this.reportFeedEvents();
+    if (!this.catchingUp) {
+      this.audio.update();
+      this.reportFeedEvents();
+    }
     this.panCamera(dt);
     const vis = this.sim.getVisibility(this.localNationId);
     this.memory.update(this.sim, vis);
@@ -1471,9 +1548,10 @@ export class GameController {
   }
 
   /** Open / close (default: flip) the Controls reference card. */
-  toggleControls(open = !this.controlsOpen): void {
+  toggleControls(open = !this.controlsOpen, docked = false): void {
     if (this.controlsOpen === open) return;
     this.controlsOpen = open;
+    this.controlsDocked = open && docked;
     this.uiListener?.();
   }
 
@@ -1660,6 +1738,12 @@ export class GameController {
     for (const e of army) this.selection.add(e.id);
   }
 
+  /** The on-screen "N selected ×" chip (touch): drop the whole selection. */
+  clearSelection(): void {
+    this.selection.clear();
+    this.uiListener?.();
+  }
+
   /** Double-click / double-tap a unit: select every own unit of that type on screen. */
   selectSameTypeOnScreen(typeId: string): void {
     const same = this.ownCommandableUnits((e) => {
@@ -1710,6 +1794,8 @@ export class GameController {
    */
   private issue(cmd: LocalCommand): boolean {
     if (this.sim.state.phase !== 'running') return false;
+    // Replaying history: the submissions it would ride on are not sent (the relay already has them).
+    if (this.catchingUp) return false;
     const refusal = gateCommand(this.sim, this.localSeatId, this.localNationId, cmd);
     if (refusal) {
       this.refuse(refusal);
@@ -2227,6 +2313,18 @@ export class GameController {
     const me = sim.findPlayer(this.localNationId);
     const nameOf = (id: PlayerId) =>
       id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
+    const waitingFor: string[] = [
+      ...new Set(
+        (relaySnap.waiting?.waitingFor ?? [])
+          .filter((id) => id !== this.localSeatId)
+          .map((id) => {
+            const nation = nationOfSeat(this.config, id);
+            return nation === this.localNationId ? (sim.findSeat(id)?.name ?? nameOf(nation)) : nameOf(nation);
+          }),
+      ),
+    ];
+    if (waitingFor.length === 0) this.waitingSinceMs = null;
+    else if (this.waitingSinceMs === null) this.waitingSinceMs = performance.now();
     // Role gating: read live from sim.state.seats on this pass; only derived booleans/strings leave.
     const roles = this.roles;
     const gate = (permitted: boolean, mask: RoleMask) => ({ permitted, heldBy: permitted ? null : this.heldByText(mask) });
@@ -2236,6 +2334,8 @@ export class GameController {
     if (me)
       for (const e of st.entities)
         if (e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0) ownedByType.set(e.typeId, (ownedByType.get(e.typeId) ?? 0) + 1);
+    // After the result nothing can be built (the world keeps running behind the results card).
+    const over = st.phase === 'finished';
     const structures: HudStructureButton[] = me
       ? sim.getBuildableStructures(me.id).map(({ def, available, reason }) => {
           let best: number | null = null;
@@ -2251,8 +2351,8 @@ export class GameController {
             name: def.name,
             description: def.description,
             cost: def.cost,
-            available,
-            reason,
+            available: available && !over,
+            reason: over ? 'Match over' : reason,
             footprint: `${def.footprint.w}x${def.footprint.h}`,
             power: def.power,
             constructing: best,
@@ -2300,8 +2400,8 @@ export class GameController {
           description: def.description,
           matchup: def.weapon ? (WARHEAD_MATCHUP[def.weapon.warhead] ?? null) : null,
           cost: def.cost,
-          available,
-          reason,
+          available: available && !over,
+          reason: over ? 'Match over' : reason,
           producerId,
           exclusive: def.exclusive,
           queued,
@@ -2410,6 +2510,7 @@ export class GameController {
             canAct,
             heldBy: canAct ? null : this.heldByText(ROLE_PRESIDENT),
             canSuggest: this.canSuggest(),
+            alliancesPossible: st.maxAllianceSize >= 2,
             allies: sim
               .allianceMembers(me.id)
               .filter((id) => id !== me.id)
@@ -2459,12 +2560,13 @@ export class GameController {
     const winnerName = winners.length ? winners.map((p) => nameOf(p.id)).join(' & ') : null;
     return {
       elapsedSeconds: Math.max(0, Math.floor((this.finishTick ?? st.tick) / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
-      credits: me?.credits ?? 0,
+      credits: this.finalCredits ?? me?.credits ?? 0,
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
       lowPower: me?.lowPower ?? false,
       radar: this.radarStatus(),
-      playerName: me?.name ?? 'Spectator',
+      // A shared nation's name lists its commanders ("Ana & Ben"); drop the ones who left.
+      playerName: me ? (teammates.length > 1 && teammates.some((t) => t.active) ? teammates.filter((t) => t.active).map((t) => t.name).join(' & ') : me.name) : 'Spectator',
       playerColor: me ? slotColor(me.slot) : '#9ca3af',
       countryName: country?.name ?? '',
       countryColor: country?.color ?? '#9ca3af',
@@ -2505,6 +2607,7 @@ export class GameController {
       powersHeldBy: powerGate.heldBy,
       roleHint,
       controlsOpen: this.controlsOpen,
+      controlsDocked: this.controlsDocked,
       armyCount: this.trainedArmyCount(),
       enemyDirection: this.enemyDirection(),
       selection: {
@@ -2527,19 +2630,12 @@ export class GameController {
       bufferedTicks: this.loop.bufferedTicks,
       // The relay names seats: a co-seat of our own nation is shown by its seat name, other seats by
       // their nation (each name once).
-      waitingFor: [
-        ...new Set(
-          (relaySnap.waiting?.waitingFor ?? [])
-            .filter((id) => id !== this.localSeatId)
-            .map((id) => {
-              const nation = nationOfSeat(this.config, id);
-              return nation === this.localNationId ? (sim.findSeat(id)?.name ?? nameOf(nation)) : nameOf(nation);
-            }),
-        ),
-      ],
+      waitingFor,
+      waitingGraceS: this.waitingSinceMs === null ? null : Math.max(0, WAIT_GRACE_S - Math.floor((performance.now() - this.waitingSinceMs) / 1000)),
       desyncTick: relaySnap.desyncTick,
       connection: relaySnap.status,
       connectionError: relaySnap.lastError?.message ?? null,
+      catchUp: this.catchUpProgress(),
       phase: st.phase,
       winnerName,
       isWinner: winners.some((p) => p.id === this.localNationId),

@@ -486,6 +486,16 @@ PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch 
 
 - Within the 15 s grace: "Reconnecting… [Try rejoin]", using REJOIN with the stored token, as today.
 - After it: "You were dropped from the battle." with [Play again] [Back to HQ]. History records `abandoned`.
+- Page reload (F5) or a closed-and-reopened tab within the grace: the seat secret (match id, seat, reconnect
+  token) lives in this tab's sessionStorage (`rts.rejoin`; written at START_MATCH / REJOINED / pagehide, cleared
+  on Leave, at the end of the match and on a refused REJOIN). /play/[matchId] shows "Reconnecting to your
+  battle…" [Leave the battle] and REJOINs with lastTick -1; the relay resends the whole tick history (kept up to
+  `TICK_HISTORY_CAP`, one hour at 20 Hz) and REJOINED.heldThrough. The page rebuilds the sim from the start config
+  and fast-forwards through the history behind a "Reconnecting to your battle… Catching up" progress overlay
+  (input, toasts, sounds and feed reports muted; past submissions / acks not resent), then play resumes in
+  lockstep. Too late: "Seat released" with [Back to HQ]. Landing on another page within ~20 s offers a
+  "Your battle is still running · Rejoin" toast. A reload no longer sends LEAVE_ROOM, so a closed tab costs the
+  other seats the 15 s grace.
 
 ### 7.7 Toasts (InviteWatcher plus actions)
 

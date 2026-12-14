@@ -74,6 +74,9 @@ export default function FieldOrders({
     const s = STEPS[i];
     if (s.structure && noYard) return deploy;
     if (s.structure && building(s.structure)) return 'Under construction…';
+    // Shared nation: another seat holds the building role, so this seat cannot pick it.
+    const btn = s.structure ? structures.find((x) => x.id === s.structure) : undefined;
+    if (btn && !btn.permitted) return `${btn.heldBy ?? 'Another seat builds this'}: it ticks off when they build it.`;
     if (s.structure) return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} near your base.`;
     if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
     return s.why;

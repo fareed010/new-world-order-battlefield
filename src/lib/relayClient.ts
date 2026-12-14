@@ -10,6 +10,13 @@
  * token (M2.8); inside the relay's disconnect grace it gets its seat back, the relay resends the missed
  * TICKs and lockstep resumes. Meanwhile the status is 'connecting'.
  *
+ * A page reload loses the socket and every in-memory field, so the seat's reconnect token and match id
+ * are also kept in sessionStorage (this tab only; cleared on a deliberate leave, the end of the match,
+ * or a refused REJOIN). The reloaded /play/[matchId] calls restoreSeat(): it REJOINs with lastTick -1,
+ * the relay resends the whole tick history, and the play page rebuilds the simulation from the start
+ * config and replays it (fast-forward) before play resumes. Submissions and acks for the replayed past
+ * are not sent again (REJOINED.heldThrough / nextTick).
+ *
  * React usage: useSyncExternalStore(relay.subscribe, relay.getSnapshot, relay.getServerSnapshot)
  */
 import {
@@ -54,6 +61,8 @@ export interface RelaySnapshot {
   matchListAt: number | null;
   /** A squadmate regrouped after the match (phase 2): the room to JOIN_ROOM. */
   regroupOffer: { code: string; name: string } | null;
+  /** After a page reload: the match whose stored seat is being reclaimed (REJOIN in flight), else null. */
+  restoring: string | null;
 }
 
 /** A received map ping, stamped with the local receive time (performance.now) for fading. */
@@ -70,6 +79,13 @@ const PING_DEDUPE_MS = 1500;
 export const RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL ?? 'ws://localhost:8080';
 
 const SESSION_KEY = 'rts.match';
+/** The seat to reclaim after a page reload (this tab only): see StoredRejoin. */
+const REJOIN_KEY = 'rts.rejoin';
+/**
+ * A stored seat older than this (since the page last saved it, normally at pagehide) is not offered
+ * outside the play page: the relay's grace (15 s) is surely over. The play page always just tries.
+ */
+export const REJOIN_OFFER_MS = 20_000;
 /** The room code of the last lobby this tab sat in (for auto-rejoin after a dropped link). */
 const LAST_ROOM_KEY = 'rts.lastRoom';
 
@@ -79,6 +95,15 @@ export interface StoredMatchSession {
   playerId: PlayerId;
   matchSeed: number;
   config: MatchConfig;
+}
+
+/** The running match's seat secret, kept so a reloaded page can REJOIN within the relay's grace. */
+export interface StoredRejoin {
+  matchId: string;
+  seat: PlayerId;
+  token: string;
+  /** Date.now() of the last save (START_MATCH, REJOINED, pagehide). */
+  savedAt: number;
 }
 
 const EMPTY: RelaySnapshot = {
@@ -95,6 +120,7 @@ const EMPTY: RelaySnapshot = {
   matchList: null,
   matchListAt: null,
   regroupOffer: null,
+  restoring: null,
 };
 
 /** How often the client measures its round trip to the relay. */
@@ -163,6 +189,14 @@ export class RelayClient {
    */
   private pendingReports: Array<Extract<ClientMessage, { type: 'REPORT_EVENT' }>> = [];
   private readonly resumeDelayMs: number;
+  /**
+   * Page-reload rejoin: the client rebuilds its sim and replays ticks 0..replayThrough. Submissions for
+   * ticks <= skipSubmitThrough are already held by the relay and acks below skipAckBefore were already
+   * compared, so neither is sent again. -1 / 0 when not replaying.
+   */
+  private replayThroughTick = -1;
+  private skipSubmitThrough = -1;
+  private skipAckBefore = 0;
 
   constructor(opts: { resumeDelayMs?: number } = {}) {
     this.resumeDelayMs = opts.resumeDelayMs ?? RESUME_DELAY_MS;
@@ -199,6 +233,7 @@ export class RelayClient {
     this.reconnectToken = null;
     this.matchFinished = false;
     this.freshPlayerId = null;
+    this.resetReplay();
     this.url = url;
     this.update({ ...EMPTY, status: 'connecting' });
     this.openSocket();
@@ -235,6 +270,11 @@ export class RelayClient {
           return;
         }
         this.stopResume();
+        // A page-reload restore that never reached the relay: the grace is over by now.
+        if (this.snapshot.restoring) {
+          clearRejoin();
+          this.update({ restoring: null });
+        }
       }
       this.update({ status: 'closed', pingMs: null });
     };
@@ -263,7 +303,84 @@ export class RelayClient {
 
   /** The game reports that its local simulation reached the end of match `matchId`. */
   markFinished(matchId: string) {
-    if (this.snapshot.match?.matchId === matchId) this.matchFinished = true;
+    if (this.snapshot.match?.matchId === matchId) {
+      this.matchFinished = true;
+      clearRejoin(); // nothing to come back to after a reload
+    }
+  }
+
+  private resetReplay() {
+    this.replayThroughTick = -1;
+    this.skipSubmitThrough = -1;
+    this.skipAckBefore = 0;
+  }
+
+  /**
+   * After a page reload: the last tick of the history being replayed (the rebuilt sim is catching up
+   * while its tick is below this); -1 when not replaying.
+   */
+  get replayThrough(): number {
+    return this.replayThroughTick;
+  }
+
+  /**
+   * Page reload during an online match (playtest fix): reclaim the seat this tab stored for `matchId`.
+   * Returns false when there is nothing to restore (no stored seat for that match, or the match is
+   * already live here). Otherwise snapshot.restoring is set until REJOINED (snapshot.match is the
+   * running match again; the relay resends every tick from 0) or a refusal (lastError REJOIN_FAILED,
+   * the stored seat is forgotten).
+   */
+  restoreSeat(matchId: string): boolean {
+    const stored = loadRejoin(matchId);
+    if (!stored) return false;
+    if (this.snapshot.match) return false;
+    if (this.snapshot.restoring === matchId) return true;
+    this.stopResume();
+    this.tickBuffer = [];
+    this.pendingReports = [];
+    this.matchFinished = false;
+    this.freshPlayerId = null;
+    this.resetReplay();
+    this.reconnectToken = stored.token;
+    this.lastTickSeen = -1;
+    this.lastSubmitTick = -1;
+    this.resumeMode = 'rejoin';
+    this.resumeSeat = { matchId: stored.matchId, seat: stored.seat };
+    this.resumeLeft = RESUME_ATTEMPTS;
+    const ws = this.ws;
+    if (ws && ws.readyState === WebSocket.OPEN && this.snapshot.status === 'open' && this.snapshot.playerId) {
+      // An idle connection is already up (another component connected first): REJOIN on it.
+      this.update({ restoring: matchId, lastError: null, lobby: null, chat: [], pings: [] });
+      this.sendRejoin();
+    } else {
+      this.update({ restoring: matchId, lastError: null, status: 'connecting' });
+      // Not connected yet: open the socket; one still connecting REJOINs on its WELCOME.
+      if (!ws) this.openSocket();
+    }
+    return true;
+  }
+
+  /** Keep the seat for a reload (pagehide): refreshes the stored secret's timestamp. */
+  persistSeat() {
+    const m = this.snapshot.match;
+    const seat = this.resumeSeat?.seat ?? this.snapshot.playerId;
+    if (!m || !seat || !this.reconnectToken || this.matchFinished) return;
+    saveRejoin({ matchId: m.matchId, seat, token: this.reconnectToken, savedAt: Date.now() });
+  }
+
+  private sendRejoin() {
+    if (!this.resumeSeat || !this.reconnectToken) return;
+    this.rejoinPending = true;
+    this.send({
+      type: 'REJOIN',
+      protocolVersion: PROTOCOL_VERSION,
+      contentHash: SIM_CONTENT_HASH,
+      matchId: this.resumeSeat.matchId,
+      seat: this.resumeSeat.seat,
+      token: this.reconnectToken,
+      lastTick: this.lastTickSeen,
+      submittedThrough: this.lastSubmitTick,
+    });
   }
 
   /** Moving off the finished match: a post-finish fresh connection's id becomes this client's id. */
@@ -276,6 +393,8 @@ export class RelayClient {
 
   disconnect() {
     this.stopResume();
+    this.resetReplay();
+    clearRejoin();
     this.pendingReports = [];
     this.reconnectToken = null;
     this.matchFinished = false;
@@ -291,6 +410,9 @@ export class RelayClient {
   send(msg: ClientMessage) {
     // Counted even when the socket is down: on REJOIN the relay treats lost submissions as empty.
     if (msg.type === 'SUBMIT_COMMANDS') this.lastSubmitTick = Math.max(this.lastSubmitTick, msg.tick);
+    // Replaying after a reload: the relay already holds these submissions / compared these acks.
+    if (msg.type === 'SUBMIT_COMMANDS' && msg.tick <= this.skipSubmitThrough) return;
+    if (msg.type === 'TICK_ACK' && msg.tick < this.skipAckBefore) return;
     // Resuming, before the REJOIN went out: the new connection is in no room, so anything else would
     // only earn NOT_IN_ROOM errors (lost submissions count as empty through REJOIN's submittedThrough).
     const open = this.ws?.readyState === WebSocket.OPEN;
@@ -462,9 +584,11 @@ export class RelayClient {
     } else {
       this.send({ type: 'LEAVE_ROOM' });
     }
+    clearRejoin(); // a deliberate leave: a later reload must not reclaim the seat
+    this.resetReplay();
     this.pendingReports = [];
     this.tickBuffer = [];
-    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [], pings: [], ...this.adoptFreshId() });
+    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [], pings: [], restoring: null, ...this.adoptFreshId() });
   }
 
   clearError() {
@@ -486,18 +610,9 @@ export class RelayClient {
     switch (msg.type) {
       case 'WELCOME':
         if (this.resumeLeft > 0 && this.resumeMode === 'rejoin' && this.resumeSeat && this.reconnectToken) {
-          // A fresh connection after a mid-match drop: reclaim the seat instead of taking the new id.
-          this.rejoinPending = true;
-          this.send({
-            type: 'REJOIN',
-            protocolVersion: PROTOCOL_VERSION,
-            contentHash: SIM_CONTENT_HASH,
-            matchId: this.resumeSeat.matchId,
-            seat: this.resumeSeat.seat,
-            token: this.reconnectToken,
-            lastTick: this.lastTickSeen,
-            submittedThrough: this.lastSubmitTick,
-          });
+          // A fresh connection after a mid-match drop (or a page reload): reclaim the seat instead of
+          // taking the new id.
+          this.sendRejoin();
           return;
         }
         if (this.resumeLeft > 0 && this.resumeMode === 'plain') {
@@ -521,18 +636,35 @@ export class RelayClient {
         for (const w of this.openWaiters.splice(0)) w();
         break;
       case 'REJOINED': {
-        const leaving = this.leaveAfterRejoin || !this.snapshot.match;
+        const restoring = !this.leaveAfterRejoin && !this.snapshot.match && this.snapshot.restoring === msg.config.matchId;
+        const leaving = this.leaveAfterRejoin || (!this.snapshot.match && !restoring);
         this.stopResume();
         this.reconnectToken = msg.reconnectToken;
         if (leaving) {
           // The player left (leaveMatch) while the REJOIN was in flight: give the seat up again and
           // do not show the running match's lobby.
+          clearRejoin();
           this.pendingReports = [];
           this.send({ type: 'LEAVE_ROOM' });
           this.tickBuffer = [];
-          this.update({ status: 'open', playerId: msg.playerId, waiting: null });
+          this.update({ status: 'open', playerId: msg.playerId, waiting: null, restoring: null });
           for (const w of this.openWaiters.splice(0)) w();
           break;
+        }
+        saveRejoin({ matchId: msg.config.matchId, seat: msg.playerId, token: msg.reconnectToken, savedAt: Date.now() });
+        if (restoring) {
+          // Page reload: the relay resends every tick from 0 (lastTick -1). The play page rebuilds the
+          // sim from this config and replays them; the past's submissions and acks are not resent.
+          const held = Math.max(msg.nextTick - 1, msg.heldThrough ?? msg.nextTick - 1);
+          this.tickBuffer = [];
+          this.lastTickSeen = -1;
+          this.lastSubmitTick = held;
+          this.skipSubmitThrough = held;
+          this.skipAckBefore = msg.nextTick;
+          this.replayThroughTick = msg.nextTick - 1;
+          this.matchFinished = false;
+          this.update({ match: msg.config, desyncTick: null, pings: [], restoring: null });
+          saveMatchSession({ matchId: msg.config.matchId, playerId: msg.playerId, matchSeed: msg.config.matchSeed, config: msg.config });
         }
         this.update({ status: 'open', playerId: msg.playerId, lobby: msg.lobby, waiting: null });
         // The seat is back: resend the moments reported while the link was down.
@@ -603,8 +735,12 @@ export class RelayClient {
         this.freshPlayerId = null;
         this.lastTickSeen = -1;
         this.lastSubmitTick = -1;
+        this.resetReplay();
         if (msg.reconnectToken) this.reconnectToken = msg.reconnectToken;
-        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [] });
+        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [], restoring: null });
+        if (this.reconnectToken && this.snapshot.playerId) {
+          saveRejoin({ matchId: msg.config.matchId, seat: this.snapshot.playerId, token: this.reconnectToken, savedAt: Date.now() });
+        }
         saveMatchSession({
           matchId: msg.config.matchId,
           playerId: this.snapshot.playerId!,
@@ -635,7 +771,8 @@ export class RelayClient {
           this.stopResume();
           this.pendingReports = [];
           this.reconnectToken = null;
-          this.update({ status: 'closed', lastError: msg });
+          clearRejoin();
+          this.update({ status: 'closed', lastError: msg, restoring: null });
           this.ws?.close();
           break;
         }
@@ -698,6 +835,35 @@ export function clearLastRoom() {
     sessionStorage.removeItem(LAST_ROOM_KEY);
   } catch {
     /* storage unavailable */
+  }
+}
+
+function saveRejoin(s: StoredRejoin) {
+  try {
+    sessionStorage.setItem(REJOIN_KEY, JSON.stringify(s));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function clearRejoin() {
+  try {
+    sessionStorage.removeItem(REJOIN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** The seat this tab may reclaim after a reload (for `matchId`, or any match when omitted). */
+export function loadRejoin(matchId?: string): StoredRejoin | null {
+  try {
+    const raw = sessionStorage.getItem(REJOIN_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as StoredRejoin;
+    if (!s || typeof s.matchId !== 'string' || typeof s.seat !== 'string' || typeof s.token !== 'string') return null;
+    return matchId === undefined || s.matchId === matchId ? s : null;
+  } catch {
+    return null;
   }
 }
 

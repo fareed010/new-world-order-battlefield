@@ -49,7 +49,12 @@ const MAX_FRAME_MS = 250;
 export const MAX_PENDING_COMMANDS = MAX_COMMANDS_PER_TICK * 4;
 
 export class LockstepLoop {
-  private readonly buffer: TickMsg[] = [];
+  /**
+   * Received, not yet simulated ticks in tick order: `buffer[head..]` (a head index instead of
+   * shift(), so replaying a long tick history after a page-reload REJOIN stays linear).
+   */
+  private buffer: TickMsg[] = [];
+  private head = 0;
   private pending: GameCommandInput[] = [];
   private seq = 0;
   private accumulator = 0;
@@ -87,12 +92,44 @@ export class LockstepLoop {
 
   private drain(): void {
     const sim = this.sim;
+    let unsorted = false;
     for (const msg of this.transport.drainTicks()) {
       if (!msg || typeof msg.tick !== 'number' || msg.tick <= sim.tick) continue;
-      if (this.buffer.some((b) => b.tick === msg.tick)) continue;
+      const last = this.buffer.length > this.head ? this.buffer[this.buffer.length - 1].tick : -Infinity;
+      if (msg.tick > last) {
+        // The usual case (ticks arrive in order): append without a scan.
+        this.buffer.push(msg);
+        continue;
+      }
+      if (this.buffer.some((b, i) => i >= this.head && b.tick === msg.tick)) continue;
       this.buffer.push(msg);
+      unsorted = true;
     }
-    this.buffer.sort((a, b) => a.tick - b.tick);
+    if (unsorted) {
+      this.buffer = this.buffer.slice(this.head).sort((a, b) => a.tick - b.tick);
+      this.head = 0;
+    }
+  }
+
+  /** The first buffered tick that is still ahead of the sim (stale ones are skipped), or undefined. */
+  private peek(): TickMsg | undefined {
+    const tick = this.sim.tick;
+    while (this.head < this.buffer.length && this.buffer[this.head].tick <= tick) this.head++;
+    if (this.head >= this.buffer.length) {
+      if (this.buffer.length) this.buffer = [];
+      this.head = 0;
+      return undefined;
+    }
+    return this.buffer[this.head];
+  }
+
+  /** Drop the tick peek() returned (compacting the array now and then). */
+  private take(): void {
+    this.head++;
+    if (this.head >= 1024 && this.head * 2 >= this.buffer.length) {
+      this.buffer = this.buffer.slice(this.head);
+      this.head = 0;
+    }
   }
 
   /** Simulate buffered tick `next` and send the submission (+ ack) that must follow it. */
@@ -110,19 +147,19 @@ export class LockstepLoop {
   }
 
   /**
-   * Immediately simulate every contiguous buffered tick, ignoring the frame accumulator.
-   * For hidden tabs: call on each TICK arrival so submissions go out without timer delay.
+   * Immediately simulate every contiguous buffered tick (at most `maxSteps`), ignoring the frame
+   * accumulator. For hidden tabs: call on each TICK arrival so submissions go out without timer delay.
+   * Also used in bounded slices to replay a long received history (rejoin after a page reload).
    * Returns the number of ticks stepped.
    */
-  stepAvailable(): number {
+  stepAvailable(maxSteps = Number.POSITIVE_INFINITY): number {
     const sim = this.sim;
     this.drain();
     let steps = 0;
-    for (;;) {
-      while (this.buffer.length && this.buffer[0].tick <= sim.tick) this.buffer.shift();
-      const next = this.buffer[0];
+    while (steps < maxSteps) {
+      const next = this.peek();
       if (!next || next.tick !== sim.tick + 1) break;
-      this.buffer.shift();
+      this.take();
       this.stepOne(next);
       steps++;
     }
@@ -145,18 +182,17 @@ export class LockstepLoop {
 
     let steps = 0;
     while (steps < MAX_STEPS_PER_UPDATE) {
-      while (this.buffer.length && this.buffer[0].tick <= sim.tick) this.buffer.shift();
-      const next = this.buffer[0];
+      const next = this.peek();
       if (!next || next.tick !== sim.tick + 1) {
         // Waiting on the server. Don't bank more than one step of time while stalled.
         this._stalled = this.accumulator >= this.stepMs;
         if (this.accumulator > this.stepMs) this.accumulator = this.stepMs;
         return;
       }
-      const catchingUp = this.buffer.length > CATCH_UP_THRESHOLD;
+      const catchingUp = this.bufferedTicks > CATCH_UP_THRESHOLD;
       if (this.accumulator < this.stepMs && !catchingUp) break;
       this.accumulator = Math.max(0, this.accumulator - this.stepMs);
-      this.buffer.shift();
+      this.take();
       this.stepOne(next);
       steps++;
     }
@@ -177,6 +213,6 @@ export class LockstepLoop {
 
   /** Number of received-but-not-yet-simulated ticks. */
   get bufferedTicks(): number {
-    return this.buffer.length;
+    return this.buffer.length - this.head;
   }
 }

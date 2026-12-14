@@ -7,11 +7,14 @@
  * - after the local match finished, a dropped link reconnects plainly (no REJOIN_FAILED), keeps the
  *   results' seat id, and regroup() settles (rejects on WRONG_PHASE / NOT_IN_ROOM, never hangs);
  * - regroup() resolves with the squadmate's offer instead of raising a regroup toast.
+ * - a page reload (a brand-new RelayClient in the same tab) reclaims the stored seat with restoreSeat():
+ *   the whole tick history comes back, held submissions / old acks are not resent, lockstep resumes;
+ *   a refused or expired restore falls back cleanly; a deliberate leave / the finish forget the seat.
  */
 import { type ClientMessage, type ServerMessage } from '@/shared/types';
-import { createRelay, type Relay, type RelayConnection } from '../../../server/relay';
+import { createRelay, DISCONNECT_GRACE_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
-import { RelayClient, type RegroupFailure } from '../relayClient';
+import { RelayClient, loadRejoin, type RegroupFailure } from '../relayClient';
 
 const CLOSED = 3;
 
@@ -108,8 +111,9 @@ function assert(cond: unknown, msg: string): asserts cond {
 }
 
 let failures = 0;
-async function test(name: string, body: (relay: Relay) => Promise<void>): Promise<void> {
-  const relay = createRelay({ minPlayers: 2, log: () => {} });
+async function test(name: string, body: (relay: Relay) => Promise<void>, opts: Partial<RelayOptions> = {}): Promise<void> {
+  store.clear();
+  const relay = createRelay({ minPlayers: 2, log: () => {}, ...opts });
   net.relay = relay;
   net.up = true;
   net.afterOpen = null;
@@ -304,6 +308,104 @@ async function main() {
     await settle();
     assert(b.getSnapshot().pings.length === 1, 'a nation ping does not reach another nation');
     assert(a.getSnapshot().pings.some((p) => p.x === 7 && p.y === 8), 'the sender sees its own nation ping');
+  });
+
+  /**
+   * The old page goes away (a reload): its socket closes without LEAVE_ROOM and its memory is gone;
+   * only this tab's sessionStorage survives. Returns the seat it held.
+   */
+  const reload = (c: RelayClient) => {
+    c.persistSeat(); // pagehide
+    const kept = new Map(store);
+    c.disconnect(); // the socket closes (no LEAVE_ROOM); in-memory state is gone
+    store.clear();
+    for (const [k, v] of kept) store.set(k, v);
+  };
+  /** Both seats submit empty commands for ticks from..to. */
+  const play = async (cs: RelayClient[], from: number, to: number) => {
+    for (let t = from; t <= to; t++) for (const c of cs) c.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+    await settle();
+  };
+
+  await test('a page reload reclaims the stored seat: full history, no resent past, lockstep resumes', async () => {
+    const { a, b, seen } = await startMatch();
+    const matchId = a.getSnapshot().match!.matchId;
+    const seat = a.getSnapshot().playerId!;
+    const d = a.getSnapshot().match!.inputDelayTicks;
+    // One sessionStorage stands in for both tabs here: b's START_MATCH came last, so store a's seat again.
+    assert(loadRejoin(matchId)?.seat === b.getSnapshot().playerId, 'START_MATCH stored the seat for a reload');
+    a.persistSeat();
+    assert(loadRejoin(matchId)?.seat === seat, 'persistSeat stores this seat');
+    await play([a, b], d, 399); // well past the old 256-tick window
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 400, commands: [] }); // the old page was 3 ticks ahead
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 401, commands: [] });
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 402, commands: [] });
+    await settle();
+    reload(a);
+    await settle();
+    assert(seen.b.some((m) => m.type === 'CHAT_MESSAGE' && m.text === 'A lost connection'), 'the seat is held (lost connection), not left');
+
+    const a2 = client();
+    const seen2: ServerMessage[] = [];
+    a2.onMessage((m) => seen2.push(m));
+    assert(a2.restoreSeat('OTHER') === false, 'no stored seat for another match');
+    assert(a2.restoreSeat(matchId) === true, 'restore started');
+    assert(a2.getSnapshot().restoring === matchId && a2.getSnapshot().status === 'connecting', 'restoring state for the UI');
+    assert(a2.restoreSeat(matchId) === true, 'idempotent (Strict Mode effects)');
+    await settle(80);
+    const snap = a2.getSnapshot();
+    assert(snap.status === 'open' && snap.restoring === null, `restored (status ${snap.status}, error ${snap.lastError?.code})`);
+    assert(snap.playerId === seat && snap.match?.matchId === matchId, 'same seat, match config back');
+    const ticks = a2.drainTicks().map((m) => m.tick);
+    assert(ticks.length === 400 && ticks[0] === 0 && ticks.at(-1) === 399, `ticks 0..399 resent (got ${ticks.length}: ${ticks[0]}..${ticks.at(-1)})`);
+    assert(a2.replayThrough === 399, `replayThrough 399 (got ${a2.replayThrough})`);
+    const rejoined = seen2.find((m) => m.type === 'REJOINED');
+    assert(rejoined && rejoined.type === 'REJOINED' && rejoined.heldThrough === 402, 'the relay holds the old page submissions through 402');
+    const ws = socketOf(a2);
+    const before = ws.sent.length;
+    // Replaying ticks 0..399 submits 3..402 and acks the old boundaries: none of it goes out.
+    for (let t = 0; t <= 399; t++) {
+      a2.send({ type: 'SUBMIT_COMMANDS', tick: t + d, commands: [] });
+      if (t % 100 === 0) a2.send({ type: 'TICK_ACK', tick: t, checksum: 1, parts: [] } as ClientMessage);
+    }
+    assert(ws.sent.length === before, `nothing from the replayed past was sent (sent ${ws.sent.slice(before).map((m) => m.type).join(',')})`);
+    await play([a2, b], 400, 410); // a2 submits 400..402 (skipped: held), b fills them; then both play on
+    const after = a2.drainTicks().map((m) => m.tick);
+    assert(after[0] === 400 && after.at(-1) === 410, `live ticks 400..410 after the replay (got ${after.join(',')})`);
+    assert(a2.getSnapshot().lastError === null, `no error (got ${a2.getSnapshot().lastError?.message})`);
+    assert(loadRejoin(matchId)?.token === (a2 as unknown as { reconnectToken: string }).reconnectToken, 'the rotated token is stored');
+    assert(seen.b.some((m) => m.type === 'CHAT_MESSAGE' && m.text === 'A reconnected'), 'b sees the reconnect');
+  });
+
+  let now = 1_000_000;
+  await test('a restore after the grace fails cleanly (REJOIN_FAILED, stored seat forgotten)', async (relay) => {
+    const { a } = await startMatch();
+    const matchId = a.getSnapshot().match!.matchId;
+    reload(a);
+    await settle();
+    now += DISCONNECT_GRACE_MS + 1;
+    relay.heartbeat();
+    const a2 = client();
+    assert(a2.restoreSeat(matchId), 'restore attempted');
+    await settle(80);
+    const snap = a2.getSnapshot();
+    assert(snap.lastError?.code === 'REJOIN_FAILED' && snap.restoring === null && !snap.match, `refused (got ${snap.lastError?.code})`);
+    assert(loadRejoin() === null, 'the stored seat is forgotten');
+    assert(a2.restoreSeat(matchId) === false, 'nothing left to restore');
+  }, { now: () => now });
+
+  await test('a deliberate leave and the end of the match forget the stored seat', async () => {
+    const { a, b } = await startMatch();
+    const ma = a.getSnapshot().match!.matchId;
+    assert(loadRejoin(ma), 'stored at start');
+    b.markFinished(ma); // same tab store in this test: b's finish clears it
+    assert(loadRejoin() === null, 'markFinished clears it');
+    a.persistSeat();
+    assert(loadRejoin(ma), 'persistSeat stores it again');
+    a.leaveMatch();
+    assert(loadRejoin() === null, 'leaveMatch clears it');
+    a.persistSeat();
+    assert(loadRejoin() === null, 'no match: nothing to persist');
   });
 
   for (const c of live) c.disconnect();

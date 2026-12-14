@@ -198,7 +198,11 @@ export default function LobbyClient() {
   if (snap.status === 'closed' && !lobby) {
     return (
       <LobbyShell topBar={topBar(null)}>
-        <RelayDownScreen onRetry={() => void relay.connect()} retrying={false} onOffline={() => router.push(offlineSkirmishUrl())} />
+        <RelayDownScreen
+          context={inviteCode ? `Can't reach HQ to join ${inviteCode.toUpperCase()}` : undefined}
+          onRetry={() => void relay.connect()}
+          onOffline={() => router.push(offlineSkirmishUrl())}
+        />
       </LobbyShell>
     );
   }

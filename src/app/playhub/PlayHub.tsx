@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RoomSettings } from '@/shared/types';
 import { relayStore } from '@/lib/relayClient';
@@ -13,9 +13,13 @@ import JoinByCodeForm from '@/app/lobby/screens/JoinByCodeForm';
 import NationPrimer from '@/app/lobby/screens/NationPrimer';
 import MenuMusic from '@/app/audio/MenuMusic';
 
-function Tile({ id, title, copy, children }: { id: string; title: string; copy: string; children: React.ReactNode }) {
+function Tile({ id, title, copy, wide = false, children }: { id: string; title: string; copy: string; wide?: boolean; children: React.ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className={`bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4 ${wide ? 'md:col-span-2' : ''}`}
+    >
       <div>
         <h2 id={`${id}-title`} className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
           {title}
@@ -35,6 +39,12 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
   const [joining, setJoining] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const connected = relay.status !== 'closed';
+  // Home's CODE card links to /play#join: put the cursor in the code box.
+  useEffect(() => {
+    if (window.location.hash !== '#join') return;
+    const id = requestAnimationFrame(() => document.getElementById('room-code')?.focus({ preventScroll: false }));
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   const create = async (settings: Partial<RoomSettings>) => {
     setCreating(true);
@@ -53,7 +63,8 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
         <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Play</h1>
       </div>
       <PlayButton shortcut />
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      {/* items-start: an open briefing form never stretches its neighbour into a tall empty tile. */}
+      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         <Tile id="browse" title="Browse matches" copy="Open briefings other commanders listed. Pick one and join.">
           <Link
             href="/matches"
@@ -92,7 +103,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             }}
           />
         </Tile>
-        <Tile id="create" title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
+        <Tile id="create" wide={createOpen} title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
           {createOpen ? (
             <CreateRoomCard disabled={!connected} busy={creating} onCreate={(s) => void create(s)} primary={false} />
           ) : (
@@ -102,9 +113,11 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
               onClick={() => {
                 setCreateOpen(true);
                 // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
-                requestAnimationFrame(() =>
-                  document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus(),
-                );
+                requestAnimationFrame(() => {
+                  document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus({ preventScroll: true });
+                  // Bring the whole form (down to its Open briefing button) into view.
+                  document.getElementById('create')?.scrollIntoView({ block: 'nearest' });
+                });
               }}
               className="min-h-[44px] rounded-sm border border-[var(--line-strong)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-strong)] hover:border-[var(--accent)]"
             >

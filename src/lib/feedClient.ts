@@ -5,7 +5,7 @@
  * React usage: useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getServerSnapshot)
  */
 import type { FeedBattle, FeedEvent, FeedStats, ServerMessage } from '@/shared/types';
-import { RELAY_URL } from './relayClient';
+import { RELAY_URL, relayStore } from './relayClient';
 
 export type FeedStatus = 'connecting' | 'live' | 'offline';
 
@@ -22,6 +22,11 @@ export interface FeedSnapshot {
 const MAX_EVENTS = 40;
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 30_000;
+/**
+ * While the match socket says the relay is down, the feed only re-tries this rarely on its own: it
+ * follows the match socket back up instead (the room list keeps re-dialling it with a back-off).
+ */
+const RELAY_DOWN_RETRY_MS = 120_000;
 /** Keep the socket briefly after the last listener leaves (React strict mode remounts). */
 const IDLE_CLOSE_MS = 1000;
 
@@ -34,6 +39,8 @@ class FeedClient {
   private retryMs = RETRY_MIN_MS;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Waiting for the match socket to settle / come back before opening (relay known to be down). */
+  private relayWait: (() => void) | null = null;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -55,7 +62,44 @@ class FeedClient {
     for (const l of this.listeners) l();
   }
 
-  private open() {
+  /**
+   * The match socket (relayClient) already reports whether the relay is reachable. While it is
+   * connecting or closed, opening a second socket only adds another "WebSocket connection failed"
+   * console error per retry: wait for it to open instead (with a slow fallback retry).
+   */
+  private relayBlocked(): boolean {
+    const status = relayStore.getSnapshot().status;
+    if (status !== 'connecting' && status !== 'closed') return false;
+    if (!this.relayWait) {
+      const off = relayStore.subscribe(() => {
+        const st = relayStore.getSnapshot().status;
+        if (st === 'connecting') return;
+        if (st === 'closed') {
+          this.update({ status: 'offline' });
+          return;
+        }
+        off();
+        this.relayWait = null;
+        if (this.listeners.size > 0 && !this.ws) this.open();
+      });
+      this.relayWait = off;
+    }
+    if (status === 'closed') {
+      this.update({ status: 'offline' });
+      if (!this.retryTimer && this.listeners.size > 0) {
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = null;
+          this.relayWait?.();
+          this.relayWait = null;
+          if (this.listeners.size > 0 && !this.ws) this.open(true);
+        }, RELAY_DOWN_RETRY_MS);
+      }
+    }
+    return true;
+  }
+
+  private open(force = false) {
+    if (!force && this.relayBlocked()) return;
     let ws: WebSocket;
     try {
       ws = new WebSocket(RELAY_URL);
@@ -95,6 +139,8 @@ class FeedClient {
 
   private close() {
     this.idleTimer = null;
+    this.relayWait?.();
+    this.relayWait = null;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     const ws = this.ws;

@@ -11,7 +11,8 @@ const LABEL = {
   connecting: 'Contacting HQ…',
   searching: 'Finding a briefing…',
   joined: 'Deploying…',
-  offline: 'PLAY vs AI (offline)',
+  // The sub-line already says 'Uplink offline': a short label stays on one line on phones.
+  offline: 'PLAY vs AI',
   error: 'PLAY',
 } as const;
 
@@ -94,9 +95,9 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
       aria-keyshortcuts={shortcut ? 'P' : undefined}
       aria-busy={busy || undefined}
       aria-describedby="play-sub"
-      className={`bf-ticks relative flex min-h-[72px] w-full flex-col items-center justify-center gap-0.5 rounded-sm bg-[var(--cta)] px-6 text-[var(--on-cta)] transition-colors duration-150 hover:bg-[var(--cta-hover)] ${className}`}
+      className={`bf-ticks relative flex min-h-[72px] w-full flex-col items-center justify-center gap-0.5 rounded-sm bg-[var(--cta)] px-4 py-2.5 text-[var(--on-cta)] sm:px-6 transition-colors duration-150 hover:bg-[var(--cta-hover)] ${className}`}
     >
-      <span className="font-mono text-[20px] font-bold uppercase tracking-[0.18em]">{label}</span>
+      <span className="whitespace-nowrap font-mono text-[18px] font-bold uppercase tracking-[0.12em] sm:text-[20px] sm:tracking-[0.18em]">{label}</span>
       <span id="play-sub" className="font-mono text-[11px] uppercase tracking-[0.14em] opacity-75">
         {sub}
         {shortcut && !busy && <span className="max-md:hidden"> · press P</span>}

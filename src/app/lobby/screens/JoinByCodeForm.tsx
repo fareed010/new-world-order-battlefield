@@ -29,14 +29,20 @@ export default function JoinByCodeForm({
   onJoin: (code: string) => void;
 }) {
   const [code, setCode] = useState(() => clean(initialCode));
+  // Set by a submit with a short code; cleared by the next edit. Drives the inline error.
+  const [tried, setTried] = useState(false);
   const valid = /^[A-Z0-9]{5}$/.test(code);
+  const showError = tried && !valid;
   return (
     <form
+      // The browser's own pattern check would block the submit silently: our inline hint explains it.
+      noValidate
       className="flex flex-col gap-2"
       aria-labelledby={labelledBy ?? 'join-title'}
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid && !disabled && !busy) onJoin(code);
+        if (!valid) return setTried(true);
+        if (!disabled && !busy) onJoin(code);
       }}
     >
       {!labelledBy && (
@@ -51,11 +57,17 @@ export default function JoinByCodeForm({
         <input
           id="room-code"
           value={code}
-          onChange={(e) => setCode(clean(e.target.value))}
+          onChange={(e) => {
+            setCode(clean(e.target.value));
+            setTried(false);
+          }}
           onPaste={(e) => {
             e.preventDefault();
             setCode(fromPaste(e.clipboardData.getData('text')));
+            setTried(false);
           }}
+          aria-invalid={showError || undefined}
+          aria-describedby="join-hint"
           inputMode="text"
           autoCapitalize="characters"
           autoCorrect="off"
@@ -71,7 +83,8 @@ export default function JoinByCodeForm({
           type="submit"
           variant={autoFocus ? 'primary' : 'secondary'}
           className="flex-1"
-          unavailable={!valid || disabled}
+          // A short code still submits (Enter or click) so the inline error below can explain it.
+          unavailable={disabled}
           busy={busy}
           busyText={`Joining ${code}…`}
           autoFocus={autoFocus}
@@ -80,11 +93,14 @@ export default function JoinByCodeForm({
           Join briefing
         </Button>
       </div>
-      {!valid && (
-        <p id="join-hint" className="text-xs text-[var(--text-muted)]">
-          Enter the 5-character room code.
-        </p>
-      )}
+      {/* Always one line tall, so the panel never jumps when the code completes. */}
+      <p id="join-hint" role={showError ? 'alert' : undefined} className={`min-h-4 text-xs ${showError ? 'text-[#f87171]' : 'text-[var(--text-muted)]'}`}>
+        {showError
+          ? `Codes are 5 characters: ${5 - code.length} more to go.`
+          : valid
+            ? `Ready: Join briefing ${code}.`
+            : 'Enter the 5-character room code.'}
+      </p>
       <AnchoredError anchor="entry-join" />
     </form>
   );

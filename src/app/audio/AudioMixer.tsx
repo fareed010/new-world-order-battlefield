@@ -84,7 +84,7 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
                     {b.muted ? 'MUTE' : String(pct).padStart(3, '0')}
                   </span>
                 </div>
-                <span id={`${inputId}-hint`} className="block truncate text-[11px] text-[#64748b]">
+                <span id={`${inputId}-hint`} className="block truncate text-[11px] text-[#94a3b8]">
                   {LABELS[id].hint}
                 </span>
                 <input

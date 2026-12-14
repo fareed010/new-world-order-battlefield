@@ -49,7 +49,8 @@ export default function TeammateList({
                   )}
                 </span>
               </div>
-              <RoleBadges roles={t.badges} dim={!t.active} />
+              {/* A departed seat holds nothing any more: "left" says it all (no Observer chip). */}
+              {t.active && <RoleBadges roles={t.badges} />}
               {assignFor === t.id && t.assignable.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 pt-0.5" role="group" aria-label={`Assign a role to ${t.name}`}>
                   <span className="font-mono text-[9px] uppercase tracking-widest text-slate-500">Give</span>

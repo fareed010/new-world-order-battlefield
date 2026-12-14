@@ -6,6 +6,7 @@
  */
 import { clampCamera, worldToGrid, gridToWorld, type Camera } from '../iso';
 import { deriveStats, type HistoryEntry } from '@/lib/history';
+import { restrictCallSign } from '@/lib/callSign';
 
 let failures = 0;
 let passed = 0;
@@ -61,6 +62,15 @@ function check(cond: unknown, msg: string) {
   check(s.winRate === 1 && s.currentStreak === 1 && s.bestStreak === 1, 'stats: an abandoned skirmish does not break the streak');
   const o = deriveStats([entry('d', 'online', 'abandoned'), entry('e', 'online', 'win')]);
   check(o.matches === 2 && o.losses === 1 && o.currentStreak === 0, 'stats: an abandoned online match is still a forfeit');
+}
+
+// --- Call signs: markup and look-alike Unicode are dropped (polish loop 10) -------------------------
+{
+  const odd = restrictCallSign('<b>Ünïcødé Gёneral');
+  check(odd.removed && /^[A-Z0-9 _.-]*$/.test(odd.value), `call sign: restricted to A-Z 0-9 space - _ . (${odd.value})`);
+  check(odd.value.startsWith('BUNIC'), `call sign: accents fold to the base letter (${odd.value})`);
+  const plain = restrictCallSign('warden-72');
+  check(!plain.removed && plain.value === 'WARDEN-72', `call sign: a plain one is only upper-cased (${plain.value})`);
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

@@ -270,6 +270,10 @@ export class AudioEngine {
   /** Call from a user gesture (pointer / key): creates or resumes the AudioContext. */
   unlock(): void {
     if (typeof window === 'undefined') return;
+    // A touchstart / touch pointerdown is not an activating gesture: creating the context there makes
+    // Chrome log "The AudioContext was not allowed to start". Wait for the touchend / click that follows.
+    const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
+    if (ua && !ua.isActive && (!this.ctx || this.ctx.state !== 'running')) return;
     if (!this.ctx) {
       const Ctor =
         window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

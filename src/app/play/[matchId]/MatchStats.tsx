@@ -45,11 +45,16 @@ export default function MatchStats({
   return (
     <div className="mt-5 text-left">
       <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.3em] text-slate-500">Match length {mm}:{ss}</p>
+      {/* Phones: the commander column stays put (sticky) while the numbers scroll, and a hint says
+          there is more to the right. */}
+      <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 sm:hidden" aria-hidden>
+        Swipe the table for all {COLUMNS.length} columns →
+      </p>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse font-mono text-xs">
           <thead>
             <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wider text-slate-500">
-              <th className="py-1.5 pr-3 text-left font-normal">{grouped ? 'Nation' : 'Commander'}</th>
+              <th className="sticky left-0 z-[1] bg-[#0d131a] py-1.5 pr-3 text-left font-normal">{grouped ? 'Nation' : 'Commander'}</th>
               {COLUMNS.map((c) => (
                 <th key={c.key} title={c.title} className="px-2 py-1.5 text-right font-normal">
                   {c.label}
@@ -74,7 +79,7 @@ export default function MatchStats({
                 const commanders = shownCommanders(r);
                 return (
                   <tr key={r.id} className={`border-b border-slate-800/80 ${r.isLocal ? 'bg-teal-500/5' : ''}`}>
-                    <td className="py-1.5 pr-3">
+                    <td className="sticky left-0 z-[1] max-w-[9.5rem] bg-[#0d131a] py-1.5 pr-3 sm:max-w-none">
                       <span className="flex items-center gap-2 text-slate-100">
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
                         <span className={`truncate ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{r.name}</span>
@@ -94,7 +99,7 @@ export default function MatchStats({
                     {COLUMNS.map((c) => {
                       const top = rows.length > 1 && Number(r[c.key]) === best.get(c.key);
                       return (
-                        <td key={c.key} className={`px-2 py-1.5 text-right tabular-nums ${top ? 'text-amber-200' : 'text-slate-300'}`}>
+                        <td key={c.key} className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${top ? 'text-amber-200' : 'text-slate-300'}`}>
                           {formatCell(r, c.key)}
                         </td>
                       );

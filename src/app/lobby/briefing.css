@@ -180,3 +180,10 @@ html[data-motion='reduce'] .briefing *::after {
 html[data-motion='reduce'] .briefing .bf-sweep {
   display: none;
 }
+
+/* Hub pages: always reserve the scrollbar gutter, so short pages (Home, Settings) and long ones (Play,
+   Matches) centre the top nav identically and the tabs never shift sideways between pages. Scoped
+   with :has() so the full-screen game and lobby never get an empty gutter. */
+html:has(.briefing.hub) {
+  scrollbar-gutter: stable;
+}

@@ -706,13 +706,10 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   if (meta) {
     // Selection box spans the footprint horizontally and the sprite's visual height (roof to bottom vertex).
     let top = pB.y - meta.ay * z;
-    // Under construction only the bottom part of the sprite is drawn (see drawStructureSprite): anchor the
-    // box (and so the progress bar) at the build line, never above the footprint's top corner, so each bar
-    // sits right on its own foundation instead of floating over neighbours or off the map.
-    if (!e.complete && spr) {
-      const frac = Math.max(0.06, Math.min(1, progress));
-      top = Math.min(pT.y, top + meta.h * (1 - frac) * z);
-    }
+    // Under construction: anchor the box (and so the progress bar) at the footprint's top corner at every
+    // progress, so each bar sits right on its own foundation instead of rising with the build line (tall
+    // sprites with cranes put it 100-170 px above the site, over neighbours or under HUD chrome).
+    if (!e.complete && spr) top = pT.y;
     box = { x: pL.x - 2 * z, y: top - 2 * z, w: pR.x - pL.x + 4 * z, h: pB.y - top + 4 * z };
   } else {
     const h = primitiveStructureHeight(inp, e, progress);

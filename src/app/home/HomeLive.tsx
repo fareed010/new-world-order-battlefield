@@ -213,8 +213,15 @@ function LiveBadge({ status, battles, fronts }: { status: FeedSnapshot['status']
       </span>
     );
   }
-  const text =
-    battles === 0 ? 'Live · quiet on all fronts' : `Live · ${battles} ${battles === 1 ? 'battle' : 'battles'}${fronts > 1 ? ` on ${fronts} fronts` : ''}`;
+  // No battles: a calm steady dot, not the red pulsing LIVE alarm.
+  if (battles === 0)
+    return (
+      <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+        <span className="h-2 w-2 bg-[var(--accent)]" />
+        Quiet on all fronts
+      </span>
+    );
+  const text = `Live · ${battles} ${battles === 1 ? 'battle' : 'battles'}${fronts > 1 ? ` on ${fronts} fronts` : ''}`;
   return (
     <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F7A6AC]">
       <span className="bf-pulse h-2 w-2 bg-[#F0525A]" />

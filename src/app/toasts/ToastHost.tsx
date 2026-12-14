@@ -26,11 +26,12 @@ export default function ToastHost() {
   const inGame = pathname.startsWith('/play/');
   const phone = inLobby || inGame ? 'top-[60px]' : 'bottom-[calc(72px+env(safe-area-inset-bottom))]';
   // Desktop: bottom right, lifted above the lobby's CommandBar so it never covers Ready.
-  const desk = inLobby ? 'md:bottom-24' : 'md:bottom-5';
+  // In a match, keep clear of the 300 px command sidebar (build grid, Leave) on the right.
+  const desk = `${inLobby ? 'md:bottom-24' : 'md:bottom-5'} ${inGame ? 'md:right-[316px]' : 'md:right-5'}`;
   return (
     <div
       aria-live="polite"
-      className={`pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-3 ${phone} md:inset-x-auto ${desk} md:right-5 md:top-auto md:w-[380px] md:items-stretch md:px-0`}
+      className={`pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-3 ${phone} md:inset-x-auto ${desk} md:top-auto md:w-[380px] md:items-stretch md:px-0`}
     >
       {toasts.map((t) => (
         <Toast key={t.id} toast={t} />

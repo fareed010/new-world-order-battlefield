@@ -45,6 +45,8 @@ interface SupportPowersProps {
   powers: HudPower[];
   targeting: string | null;
   onSelect: (powerId: string) => void;
+  /** A power whose building is missing was pressed: say which building it needs (touch has no hover). */
+  onExplain?: (text: string) => void;
 }
 
 /**
@@ -52,7 +54,7 @@ interface SupportPowersProps {
  * Purely presentational; data comes from the throttled HudSnapshot. Only the President fires powers
  * (role gating): for other seats every button stays visible, dimmed and locked, with "Held by ...".
  */
-export default function SupportPowers({ powers, targeting, onSelect }: SupportPowersProps) {
+export default function SupportPowers({ powers, targeting, onSelect, onExplain }: SupportPowersProps) {
   if (powers.length === 0) return null;
   return (
     <div className="pointer-events-auto flex flex-col gap-2">
@@ -68,7 +70,7 @@ export default function SupportPowers({ powers, targeting, onSelect }: SupportPo
           : p.ready
             ? 'Ready'
             : !p.online
-              ? 'Offline'
+              ? 'Needs'
               : p.secondsLeft >= 60
                 ? `${Math.floor(p.secondsLeft / 60)}:${String(p.secondsLeft % 60).padStart(2, '0')}`
                 : `${p.secondsLeft}s`;
@@ -80,10 +82,10 @@ export default function SupportPowers({ powers, targeting, onSelect }: SupportPo
             key={p.id}
             type="button"
             title={title}
-            aria-label={`${p.name}: ${held ? (p.heldBy ?? 'Locked') : status}`}
-            disabled={held || (!p.ready && !aiming)}
+            aria-label={`${p.name}: ${held ? (p.heldBy ?? 'Locked') : !p.online ? `needs ${p.requires}` : status}`}
+            disabled={held || (!p.ready && !aiming && (p.online || !onExplain))}
             data-sfx="none"
-            onClick={() => onSelect(p.id)}
+            onClick={() => (!p.online && !held && !p.ready ? onExplain?.(`${p.name}: build a ${p.requires} first`) : onSelect(p.id))}
             className={`group relative flex h-14 w-14 flex-col items-center justify-center rounded-lg border bg-slate-950/85 font-mono shadow-lg transition ${
               held
                 ? 'border-slate-800 opacity-50 grayscale'

@@ -224,7 +224,7 @@ export default function NationCard({
           <NationEmblem color={markColor} size={30} dim={!!n.ai} />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex flex-wrap items-center gap-2">
-              <span className="text-[17px] font-semibold text-[var(--text-strong)] sm:text-[18px]">{n.name}</span>
+              <span className="whitespace-nowrap text-[17px] font-semibold text-[var(--text-strong)] sm:text-[18px]">{n.name}</span>
               {n.slot !== null && <SlotGlyph slot={n.slot} label />}
               {n.ai?.projectedSlot !== null && n.ai?.projectedSlot !== undefined && (
                 <SlotGlyph slot={n.ai.projectedSlot} hollow label={`Projected slot ${n.ai.projectedSlot + 1}`} />
@@ -232,10 +232,11 @@ export default function NationCard({
             </span>
             <span className="line-clamp-2 text-[13px] leading-snug text-[var(--text-muted)]">{n.tagline}</span>
           </span>
+          {/* The unit portrait only on wide screens: at 1280 px it squeezed names and taglines. */}
           {exclusive && (
             <span
               aria-hidden
-              className="hidden h-[52px] w-[64px] shrink-0 items-center justify-center rounded-sm border border-[var(--line)] bg-[var(--table)] lg:flex"
+              className="hidden h-[52px] w-[64px] shrink-0 items-center justify-center rounded-sm border border-[var(--line)] bg-[var(--table)] 2xl:flex"
             >
               <UnitSprite unitId={exclusive.id} color={markSlot !== null ? markColor : null} size={60} className={n.ai ? 'opacity-70' : ''} />
             </span>

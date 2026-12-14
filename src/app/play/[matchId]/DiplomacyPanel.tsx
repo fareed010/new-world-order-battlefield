@@ -93,7 +93,10 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
             </div>
           )
         )}
-        {!d.canAct && d.heldBy && <p className="font-mono text-[10px] text-slate-400">{d.heldBy} decides; you may suggest moves.</p>}
+        {!d.canAct && d.heldBy && d.alliancesPossible && <p className="font-mono text-[10px] text-slate-400">{d.heldBy}. You may suggest moves.</p>}
+        {!d.alliancesPossible && (
+          <p className="font-mono text-[10px] text-amber-200">Alliances need 3+ nations: this match is every nation for itself.</p>
+        )}
       </div>
 
       <ul className="max-h-[50vh] divide-y divide-[#1f2a36] overflow-y-auto" aria-label="Nations">
@@ -162,7 +165,8 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
                     </>
                   ) : (
                     n.relation === 'enemy' &&
-                    showActions && (
+                    showActions &&
+                    d.alliancesPossible && (
                       <>
                         <button
                           type="button"

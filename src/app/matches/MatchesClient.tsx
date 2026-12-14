@@ -61,8 +61,10 @@ export default function MatchesClient() {
         </div>
       ) : list.status === 'loading' ? (
         <ul aria-label="Loading briefings" className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }, (_, i) => (
-            <li key={i} aria-hidden className="bf-pulse aspect-[4/3] rounded-sm border border-[var(--line)] bg-[var(--panel)]" />
+          {/* One row of card-height placeholders (most of the time there are 0-3 rooms), so the page
+              below does not jump up by several hundred px when the list arrives. */}
+          {['', 'hidden md:block', 'hidden lg:block'].map((vis, i) => (
+            <li key={i} aria-hidden className={`bf-pulse h-[148px] rounded-sm border border-[var(--line)] bg-[var(--panel)] ${vis}`} />
           ))}
         </ul>
       ) : shown.length === 0 ? (

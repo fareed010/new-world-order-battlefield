@@ -342,6 +342,22 @@ export class LiveFeed {
     }, BATTLES_DEBOUNCE_MS);
   }
 
+  /** Last commandersOnline seen by onlineTick(). */
+  private lastOnline = -1;
+
+  /**
+   * Called on the relay heartbeat (every few seconds): when the number of commanders online changed
+   * since the last tick, push fresh stats (debounced like any battle change). Connections themselves
+   * never push (a connect loop must not fan out), so Home's ONLINE count is at most a heartbeat stale.
+   */
+  onlineTick(): void {
+    const online = Math.max(0, this.onlineCount() - this.subscribers.size);
+    if (online === this.lastOnline) return;
+    const first = this.lastOnline < 0;
+    this.lastOnline = online;
+    if (!first) this.battlesChanged();
+  }
+
   /** A room is closing: keep a finished match visible for a while. */
   roomClosed(room: FeedRoomView): void {
     if (room.feed.finishedAt !== null) {

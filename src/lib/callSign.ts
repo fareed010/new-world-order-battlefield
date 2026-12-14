@@ -44,3 +44,18 @@ export function sanitizeCallSign(name: unknown): string {
     .slice(0, CALL_SIGN_MAX)
     .trim();
 }
+
+/** Characters a call sign may use (after accents are folded away): plain A-Z, digits, space, - _ . */
+const CALL_SIGN_DISALLOWED = /[^A-Z0-9 _.-]/g;
+
+/**
+ * A typed call sign limited to the allowed set (polish loop 10: markup and look-alike Unicode such as a
+ * Cyrillic 'ё' let one commander pass as another). Accents fold to their base letter (Ü -> U), the
+ * result is upper-cased, anything else is dropped, then the relay's cleaning applies. `removed` is
+ * true when characters were dropped, so the editor can say so.
+ */
+export function restrictCallSign(raw: string): { value: string; removed: boolean } {
+  const folded = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const kept = folded.replace(CALL_SIGN_DISALLOWED, '');
+  return { value: sanitizeCallSign(kept), removed: kept !== folded };
+}

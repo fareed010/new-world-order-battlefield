@@ -5,7 +5,7 @@ import { browser } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { getRelay, loadMatchSession, relayStore } from '@/lib/relayClient';
+import { getRelay, loadMatchSession, loadRejoin, relayStore } from '@/lib/relayClient';
 import { joinAndSeat } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
@@ -61,6 +61,8 @@ export default function PlayClient() {
       title: `${offer.name} is regrouping`,
       body: 'Same squad, new briefing.',
       tone: 'info',
+      // Stays until used or dismissed: the squadmate may read the results for a while first.
+      durationMs: 0,
       actions: [{ label: 'Join', onClick: () => void joinAndSeat({ code: offer.code }, (url) => router.replace(url)) }],
     });
   }, [offer, router]);
@@ -82,13 +84,26 @@ export default function PlayClient() {
   const playerId = snap.playerId;
 
   if (!live || live.matchId !== matchId || !playerId) {
+    // A page reload mid-match: this tab stored the seat; reclaim it inside the relay's grace.
+    if (snap.restoring === matchId || (!snap.lastError && !live && loadRejoin(matchId))) {
+      return <RestoreSeat matchId={matchId} />;
+    }
     const stored = loadMatchSession(matchId);
+    const refused = snap.lastError?.code === 'REJOIN_FAILED';
     return (
-      <Screen title="Connection lost" tone="rose" backHref="/" backLabel="Back to HQ">
+      <Screen title={refused ? 'Seat released' : 'Connection lost'} tone="rose" backHref="/" backLabel="Back to HQ">
         <p>
-          There is no live connection to match <b className="font-mono text-slate-100">{matchId || '—'}</b>. A dropped link
-          reconnects on its own while the match page stays open, but after a page reload (or once the grace period has
-          passed) the seat cannot be restored.
+          {refused ? (
+            <>
+              You were away from match <b className="font-mono text-slate-100">{matchId || '—'}</b> longer than the 15-second
+              reconnect window, so your seat was released and the battle went on without you.
+            </>
+          ) : (
+            <>
+              There is no live connection to match <b className="font-mono text-slate-100">{matchId || '—'}</b>. A dropped link or
+              a page reload reconnects on its own within 15 seconds; after that the seat is released.
+            </>
+          )}
         </p>
         {stored && (
           <div className="mt-4 rounded-sm border border-slate-700 bg-slate-900/70 p-3 text-left font-mono text-xs text-slate-400">
@@ -127,6 +142,39 @@ export default function PlayClient() {
   }
 
   return <GameCanvas key={`${live.matchId}:${live.matchSeed}:${playerId}`} config={live} seatId={playerId} />;
+}
+
+/** Page reload during an online match: REJOIN with the stored seat; the match renders once REJOINED. */
+function RestoreSeat({ matchId }: { matchId: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    getRelay().restoreSeat(matchId);
+  }, [matchId]);
+  const giveUp = () => {
+    getRelay().leaveMatch(); // frees the seat now (after the REJOIN lands) and forgets it
+    router.replace('/');
+  };
+  return (
+    <div role="status" aria-live="polite" className="flex h-full items-center justify-center p-6">
+      <div className="w-[min(28rem,100%)] rounded-sm border border-teal-400/40 bg-[#0d131a]/95 p-8 text-center shadow-2xl">
+        <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-teal-300/70">Re-establishing uplink</div>
+        <h1 className="mt-2 font-mono text-xl font-bold uppercase tracking-[0.2em] text-slate-100">Reconnecting to your battle…</h1>
+        <p className="mt-3 text-sm text-slate-400">
+          Your seat in <b className="font-mono text-slate-200">{matchId}</b> is held for 15 seconds. Hang tight, commander.
+        </p>
+        <div className="mx-auto mt-5 h-1 w-40 overflow-hidden rounded-sm bg-slate-800">
+          <div className="h-full w-1/3 animate-pulse bg-teal-400/80" />
+        </div>
+        <button
+          type="button"
+          onClick={giveUp}
+          className="mt-6 rounded-sm border border-slate-600 bg-slate-800/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-700"
+        >
+          Leave the battle
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function LoadingBriefing() {

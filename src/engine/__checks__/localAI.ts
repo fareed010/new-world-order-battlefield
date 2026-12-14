@@ -74,6 +74,8 @@ class Hub {
   private readonly outboxes: TickMsg[][];
   private nextTick: number;
   readonly acks: Ack[][];
+  /** Every broadcast TICK in order (the relay's full match history, resent on a page-reload REJOIN). */
+  readonly log: TickMsg[] = [];
 
   constructor(
     private readonly seatIds: PlayerId[],
@@ -81,7 +83,10 @@ class Hub {
   ) {
     this.outboxes = seatIds.map(() => []);
     this.acks = seatIds.map(() => []);
-    for (let t = 0; t < delay; t++) for (const box of this.outboxes) box.push({ type: 'TICK', tick: t, commands: [] });
+    for (let t = 0; t < delay; t++) {
+      for (const box of this.outboxes) box.push({ type: 'TICK', tick: t, commands: [] });
+      this.log.push({ type: 'TICK', tick: t, commands: [] });
+    }
     this.nextTick = delay;
   }
 
@@ -107,6 +112,7 @@ class Hub {
       this.subs.delete(this.nextTick);
       // Each client gets its own copy (as over the wire).
       for (const box of this.outboxes) box.push(JSON.parse(JSON.stringify({ type: 'TICK', tick: this.nextTick, commands })) as TickMsg);
+      this.log.push(JSON.parse(JSON.stringify({ type: 'TICK', tick: this.nextTick, commands })) as TickMsg);
       this.nextTick++;
     }
   }
@@ -116,6 +122,7 @@ interface OnlineRun {
   sims: Simulation[];
   loops: LockstepLoop[];
   acks: Ack[][];
+  log: TickMsg[];
 }
 
 /** Two clients (seat-h1, seat-h2); client 1 steps only every third round. seat-h1 orders its units around. */
@@ -142,7 +149,7 @@ function runOnline(seed: number, ticks: number): OnlineRun {
     loops[0].stepAvailable();
     if (round % 3 === 0) loops[1].stepAvailable();
   }
-  return { sims, loops, acks: hub.acks };
+  return { sims, loops, acks: hub.acks, log: hub.log };
 }
 
 const upTo = (acks: Ack[], ticks: number) => acks.filter((a) => a.tick <= ticks);
@@ -222,10 +229,61 @@ export function checkLocalAI(): void {
   const tO = other.acks[0].find((x) => x.tick === 1000)!;
   if (tA.parts[AI] === tO.parts[AI]) fail('localAI: the ai part ignores the match seed');
 
+  checkReloadReplay(run);
+
   const ai = sim.state.players.filter((p) => p.id === 'n-russia' || p.id === 'n-china');
   console.log(
     `localAI: 2 instances agree on ${a.length} hashes (incl. 'ai') over ${TICKS} ticks; ` +
       ai.map((p) => `${p.id} built ${p.structuresBuilt}/produced ${p.unitsProduced}`).join(', ') +
       ` (${Date.now() - started} ms)`,
   );
+}
+
+/**
+ * Page-reload rejoin (playtest fix): a client rebuilt from the start config that replays the relay's
+ * full tick history (delivered all at once, in one burst) reaches the same state as the clients that
+ * played live: every state hash matches. The replay runs in bounded slices (as the play page does,
+ * a few ms per frame) and stays linear in the history length.
+ */
+function checkReloadReplay(run: OnlineRun): void {
+  const live = run.sims[0];
+  const config = onlineConfig(20261214);
+  const sim = new Simulation(JSON.parse(JSON.stringify(config)) as MatchConfig);
+  const history = run.log.filter((m) => m.tick <= live.tick).map((m) => JSON.parse(JSON.stringify(m)) as TickMsg);
+  let delivered = false;
+  const submitted: number[] = [];
+  const acks: Ack[] = [];
+  const loop = new LockstepLoop(
+    sim,
+    {
+      drainTicks: () => {
+        if (delivered) return [];
+        delivered = true;
+        // Arrives slightly shuffled at the end (a resent tick crossing a live one) to exercise the sort path.
+        const out = [...history];
+        if (out.length > 2) [out[out.length - 1], out[out.length - 2]] = [out[out.length - 2], out[out.length - 1]];
+        return out;
+      },
+      submit: (tick) => submitted.push(tick),
+      ack: (tick, hash, parts) => acks.push({ tick, hash, parts: [...parts] }),
+    },
+    'seat-h2',
+  );
+  const started = Date.now();
+  let slices = 0;
+  while (loop.stepAvailable(200) > 0) slices++;
+  const ms = Date.now() - started;
+  if (sim.tick !== live.tick) fail(`replay: rebuilt sim reached tick ${sim.tick}, live is at ${live.tick}`);
+  const a = live.getStateHash(sim.tick - (sim.tick % 100));
+  const liveAcks = upTo(run.acks[1], live.tick);
+  if (acks.length !== liveAcks.length) fail(`replay: ${acks.length} acks, live client sent ${liveAcks.length}`);
+  for (let i = 0; i < acks.length; i++) {
+    const x = acks[i];
+    const y = liveAcks[i];
+    if (x.tick !== y.tick || x.hash !== y.hash) fail(`replay: rebuilt sim diverged at tick ${x.tick}: ${hex(x.hash)} != ${hex(y.hash)}`);
+  }
+  if (a && acks.length && acks[acks.length - 1].hash !== a.hash) fail('replay: final hash differs from the live sim');
+  if (submitted.length !== sim.tick + 1 || loop.bufferedTicks !== 0) fail('replay: unexpected submissions / leftover buffer');
+  if (slices < 2) fail('replay: stepAvailable(maxSteps) did not bound the slice');
+  console.log(`replay: rebuilt sim replayed ${sim.tick + 1} ticks (${slices} slices) in ${ms} ms and matches all ${acks.length} live hashes`);
 }

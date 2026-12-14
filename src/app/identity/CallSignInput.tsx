@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { CALL_SIGN_MAX, generateCallSign, sanitizeCallSign } from '@/lib/callSign';
+import { CALL_SIGN_MAX, generateCallSign, restrictCallSign } from '@/lib/callSign';
 
 /**
  * Call sign editor (docs/player-flows.md D3), generalised from the lobby's old CallSignField. Commits
@@ -23,11 +23,15 @@ export default function CallSignInput({
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  // Set when the last commit dropped characters outside A-Z, 0-9, space, - _ . (cleared by typing).
+  const [notice, setNotice] = useState(false);
   const shown = draft ?? value;
+  const invalid = draft !== null && restrictCallSign(draft).removed;
   const commit = () => {
     if (draft === null) return;
-    const clean = sanitizeCallSign(draft);
+    const { value: clean, removed } = restrictCallSign(draft);
     if (clean && clean !== value) onCommit(clean);
+    setNotice(removed);
     setDraft(null);
   };
   return (
@@ -40,7 +44,11 @@ export default function CallSignInput({
           id={id}
           value={shown}
           autoFocus={autoFocus}
-          onChange={(e) => setDraft(e.target.value.slice(0, CALL_SIGN_MAX))}
+          onChange={(e) => {
+            setDraft(e.target.value.slice(0, CALL_SIGN_MAX));
+            setNotice(false);
+          }}
+          aria-invalid={invalid || undefined}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -68,10 +76,18 @@ export default function CallSignInput({
           New
         </button>
       </div>
-      {!compact && (
-        <p id={`${id}-help`} className="text-xs text-[var(--text-muted)]">
-          Shown to others in a briefing. Stored on this device only. Do not use your real name.
+      {invalid || notice ? (
+        <p id={`${id}-help`} role="status" className="text-xs text-[#fbbf24]">
+          {invalid
+            ? 'Only letters A-Z, digits, spaces, - _ and . are kept; the rest is removed when you save.'
+            : 'Saved without the characters call signs cannot use (letters A-Z, digits, spaces, - _ . only).'}
         </p>
+      ) : (
+        !compact && (
+          <p id={`${id}-help`} className="text-xs text-[var(--text-muted)]">
+            Shown to others in a briefing. Stored on this device only. Do not use your real name.
+          </p>
+        )
       )}
     </div>
   );

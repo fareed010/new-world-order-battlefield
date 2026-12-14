@@ -14,6 +14,7 @@ import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import Segmented from '@/app/lobby/ui/Segmented';
 import Switch from '@/app/lobby/ui/Switch';
 import { showToast } from '@/app/toasts/toastStore';
+import { Column, KEYS, MOUSE, TOUCH } from '@/app/play/[matchId]/ControlsCard';
 
 function Panel({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
   return (
@@ -106,6 +107,15 @@ export default function SettingsClient() {
               { value: 'off', label: 'Off' },
             ]}
           />
+        </div>
+      </Panel>
+
+      <Panel title="Controls" id="controls">
+        <p className="text-[13px] text-[var(--text-muted)]">In battle, press ? or F1 (or the ? button in the sidebar) to see this card.</p>
+        <div className="flex flex-col gap-4 sm:flex-row">
+          <Column title="Mouse" rows={MOUSE} />
+          <Column title="Keys" rows={KEYS} />
+          <Column title="Touch" rows={TOUCH} />
         </div>
       </Panel>
 

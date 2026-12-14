@@ -58,6 +58,9 @@ function formatClock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/** Abandoned skirmishes shorter than this are not written to the match history. */
+const SKIRMISH_RECORD_MIN_S = 10;
+
 export default function GameCanvas({ config, seatId, bots, skirmishSetup }: GameCanvasProps) {
   const router = useRouter();
   // Same instance across Strict Mode double-invocation (module-level cache).
@@ -110,6 +113,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const outcome: MatchResult = finished ? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'draw') : hud.localDefeated ? 'loss' : 'abandoned';
   const history = useHistory();
   const writeRecord = (result: MatchResult, durationS: number = hud.elapsedSeconds) => {
+    // A skirmish closed within its first seconds was never really played: keep it out of Recent
+    // operations (stats already skip abandoned skirmishes).
+    if (result === 'abandoned' && isSkirmish && durationS < SKIRMISH_RECORD_MIN_S) return;
     const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS });
     if (!e) return;
     if (result === 'abandoned') record(e);
@@ -121,13 +127,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [finished]);
   useEffect(() => {
     if (finished) return;
-    const onHide = (ev: PageTransitionEvent) => {
+    const onHide = () => {
       writeRecord(outcome);
-      // Online: a deliberate tab close / reload leaves the room now, so the other seats never wait
-      // out this seat's reconnect grace (a reloaded page cannot reclaim the seat anyway).
-      if (!isSkirmish && !ev.persisted) {
+      // Online: a reload (or tab close) keeps the seat. The socket just closes, the relay holds the
+      // seat for its reconnect grace, and a reloaded page reclaims it from sessionStorage
+      // (restoreSeat). A closed tab simply never comes back: the seat leaves after the grace.
+      if (!isSkirmish) {
         const relay = getRelay();
-        if (relay.getSnapshot().match?.matchId === config.matchId) relay.leaveMatch();
+        if (relay.getSnapshot().match?.matchId === config.matchId) relay.persistSeat();
       }
     };
     window.addEventListener('pagehide', onHide);
@@ -175,6 +182,35 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       }, 0);
     };
   }, [guardUnload, guardKey]);
+  // Esc on the 'Leave match?' dialog means Stay (capture phase, before the battlefield's own Esc).
+  useEffect(() => {
+    if (!backConfirm) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      setBackConfirm(false);
+      canvasRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [backConfirm]);
+  // Esc closes the Diplomacy panel first (capture phase, before the battlefield's own Esc), unless the
+  // Leave dialog is up (that one wins) or the key is meant for a text field (chat input).
+  useEffect(() => {
+    if (!diplomacyOpen || backConfirm) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      setDiplomacyOpen(false);
+      canvasRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [diplomacyOpen, backConfirm]);
   // Enter on the battlefield opens the in-match chat (online only).
   const commsOn = !isSkirmish && !finished;
   useEffect(() => {
@@ -306,16 +342,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
   // New commanders (fewer than 5 earlier operations on this device) get the opening build as a checklist.
   const newcomer = history.filter((e) => e.id !== config.matchId).length < NEWCOMER_MATCHES;
-  // Newcomers get the Controls card once per device, a few seconds in.
-  const autoControls = newcomer && !finished && !hud.localDefeated && hud.elapsedSeconds >= CONTROLS_AUTO_OPEN_S;
+  // Newcomers get the Controls card once per device, a few seconds in. Not on touch screens: there it
+  // covers the base while the player is already tapping, and the touch hint chip plus Field orders
+  // already teach the gestures (the '?' button still opens it).
+  const autoControls = newcomer && !touch && !finished && !hud.localDefeated && !hud.catchUp && hud.elapsedSeconds >= CONTROLS_AUTO_OPEN_S;
+  // The auto-opened card docks in the top-right corner of the battlefield, clear of the base at the
+  // centre, so the newcomer can keep building while reading it; '?' / F1 opens it centred as before.
   useEffect(() => {
     if (!autoControls || controlsSeen.get()) return;
     controlsSeen.set(true);
-    ctrl.toggleControls(true);
+    ctrl.toggleControls(true, true);
   }, [autoControls, ctrl]);
   const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
-  const reconnecting = !finished && hud.connection === 'connecting';
+  const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   const waiting = !finished && (hud.waitingFor.length > 0 || hud.stalled);
 
   return (
@@ -417,20 +457,53 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           )}
 
           <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
-            {touch && !finished && !hud.localDefeated && !hud.seat.spectator && (
+            {/* Touch: what is selected, on the battlefield (the drawer is usually closed), with a quick clear. */}
+            {touch && !finished && hud.selection.count > 0 && (
               <button
                 type="button"
-                onClick={() => ctrl.selectArmy()}
-                aria-label="Select all combat units"
-                className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                onClick={() => ctrl.clearSelection()}
+                aria-label={`${hud.selection.count} selected. Clear selection`}
+                className="pointer-events-auto flex min-h-10 items-center gap-2 rounded-sm border border-emerald-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-emerald-200 active:bg-emerald-950"
               >
-                Army
+                {hud.selection.count === 1 ? hud.selection.label || '1 selected' : `${hud.selection.count} selected`}
+                <span aria-hidden className="text-slate-400">✕</span>
               </button>
             )}
-            <SupportPowers powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} />
+            {/* Touch: ARMY, and BASE as a way home from the black, unexplored shroud without the drawer. */}
+            {touch && !finished && !hud.seat.spectator && (
+              <div className="flex gap-2">
+                {!hud.localDefeated && (
+                  <button
+                    type="button"
+                    onClick={() => ctrl.selectArmy()}
+                    aria-label="Select all combat units"
+                    className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                  >
+                    Army
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => ctrl.centerOnHome()}
+                  aria-label="Centre on your base"
+                  className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                >
+                  Base
+                </button>
+              </div>
+            )}
+            {/* The world keeps running behind the results: no power timers once the match is decided. */}
+            {!finished && (
+              <SupportPowers
+                powers={hud.powers}
+                targeting={hud.powerTargeting}
+                onSelect={(id) => ctrl.togglePowerTargeting(id)}
+                onExplain={(text) => ctrl.explainUnavailable(text)}
+              />
+            )}
           </div>
         </div>
-        {hud.controlsOpen && !finished && <ControlsCard touch={touch} comms={!isSkirmish} onClose={() => ctrl.toggleControls(false)} />}
+        {hud.controlsOpen && !finished && <ControlsCard touch={touch} comms={!isSkirmish} docked={hud.controlsDocked} onClose={() => ctrl.toggleControls(false)} />}
         {commsOn && (
           <CommsStrip
             open={chatOpen}
@@ -500,6 +573,23 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
 
+        {hud.catchUp && !connectionLost && (
+          <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px]">
+            <div className="w-[min(26rem,92vw)] rounded-sm border border-teal-400/40 bg-[#0d131a]/95 p-6 text-center shadow-2xl">
+              <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-teal-300/70">Uplink restored</div>
+              <h2 className="mt-2 font-mono text-lg font-bold uppercase tracking-[0.2em] text-slate-100">Reconnecting to your battle…</h2>
+              <p className="mt-2 text-sm text-slate-400">
+                Catching up on what happened while you were away
+                {hud.catchUp.secondsLeft > 0 ? ` (${formatClock(hud.catchUp.secondsLeft)} of battle to go)` : ''}.
+              </p>
+              <div className="mt-4 h-2 overflow-hidden rounded-sm border border-slate-700 bg-slate-900">
+                <div className="h-full bg-teal-400/80 transition-[width] duration-200" style={{ width: `${hud.catchUp.percent}%` }} />
+              </div>
+              <div className="mt-1 text-right font-mono text-[10px] tabular-nums text-slate-500">{hud.catchUp.percent}%</div>
+            </div>
+          </div>
+        )}
+
         {reconnecting && (
           <div
             role="status"
@@ -512,6 +602,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {waiting && !connectionLost && !reconnecting && (
           <div className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg">
             {hud.waitingFor.length > 0 ? `Waiting for ${hud.waitingFor.join(', ')}…` : 'Waiting for server…'}
+            {hud.waitingFor.length > 0 && hud.waitingGraceS !== null && (
+              <span className="ml-2 text-amber-200/70">
+                {hud.waitingGraceS > 0 ? `the battle goes on in ${hud.waitingGraceS}s if they don't return` : 'releasing their seat…'}
+              </span>
+            )}
           </div>
         )}
 

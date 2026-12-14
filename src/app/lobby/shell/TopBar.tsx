@@ -45,8 +45,8 @@ export default function TopBar({
         >
           <span aria-hidden className="inline-block h-3 w-3 rotate-45 bg-[var(--cta)]" />
           <span className="text-[13px] sm:text-[15px]">
-            <span className={room ? 'sr-only sm:not-sr-only' : 'sm:hidden'}>{room ? 'FRONTLINE COMMAND' : 'FRONTLINE'}</span>
-            {!room && <span className="hidden sm:inline">FRONTLINE COMMAND</span>}
+            {/* Full wordmark on phones too (it fits beside the uplink and audio); a room bar needs the space. */}
+            <span className={room ? 'sr-only sm:not-sr-only' : 'whitespace-nowrap'}>FRONTLINE COMMAND</span>
           </span>
         </Link>
         <span className="flex-1" />

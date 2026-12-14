@@ -18,6 +18,10 @@
  * - a structure placed on units walking a MOVE pushes them out without dropping the leg (they reach
  *   the goal), and pushed units get distinct free tiles;
  * - a harvester skips a nearer refinery whose ring is walled off and unloads at a reachable one.
+ * Polish loop 10 (SIM_VERSION 13):
+ * - new units leave their producer onto a free tile on its screen-down side (x + y >= the
+ *   footprint's front corner), never on or behind the building, with no structure right in front of
+ *   them, and each on its own tile (even when the nearest front tile is already taken).
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
@@ -163,6 +167,10 @@ function attackMoveRun(attackMove: boolean): { fired: boolean; arrived: boolean;
   const rifle = ents.find((e) => e.ownerId === 'A' && e.typeId === 'rifleman');
   const foe = ents.find((e) => e.ownerId === 'B' && e.typeId === 'rifleman');
   if (!rifle || !foe) fail('no riflemen');
+  // Only the mover may shoot: the other starting units (which now wait in front of the yard) would
+  // auto-fire at the foe if the strip lands near them.
+  for (const e of ents) if (e.ownerId === 'A' && e.kind === 'unit' && e !== rifle) e.hp = 0;
+  step();
   const spot = openStrip(sim, a.spawn.x, a.spawn.y, 14);
   put(rifle, spot.x, spot.y);
   rifle.order = 'idle';
@@ -429,7 +437,53 @@ function checkWarheads(): void {
   if (hit('light_tank', 'rifleman') <= a.techTree.units.light_tank.weapon!.damage) fail('a tank cannon is not strong vs infantry');
 }
 
+function checkSpawnExit(): void {
+  const { sim, step, ents } = make();
+  const a = sim.getPlayer('A');
+  const W = sim.state.width;
+  const place = (sim as unknown as { placeStructure: (...args: unknown[]) => Entity }).placeStructure.bind(sim);
+  const spot = openStrip(sim, a.spawn.x + 6, a.spawn.y + 6, 12);
+  const factory = place(a, a.techTree.structures['war_factory'], spot.x, spot.y - 1, true);
+  const barracks = place(a, a.techTree.structures['barracks'], spot.x + 6, spot.y - 1, true);
+  // Something already parked on the factory's front corner: the next new unit must pick another tile.
+  const parked = ents.find((e) => e.ownerId === 'A' && e.typeId === 'rifleman');
+  if (!parked) fail('no rifleman for A');
+  const fcx = Math.floor(factory.x / S) + factory.tileW;
+  const fcy = Math.floor(factory.y / S) + factory.tileH;
+  put(parked, fcx, fcy);
+  parked.order = 'idle';
+  a.credits = 100000;
+  const before = new Set(ents.map((e) => e.id));
+  step([
+    { type: 'BUILD_UNIT', playerId: 'A', producerId: factory.id, unitTypeId: 'light_tank', count: 3 },
+    { type: 'BUILD_UNIT', playerId: 'A', producerId: barracks.id, unitTypeId: 'rifleman', count: 3 },
+  ]);
+  const seen = new Map<number, Entity>();
+  for (let i = 0; i < 3000 && seen.size < 6; i++) {
+    step();
+    for (const e of sim.state.entities as Entity[]) {
+      if (e.kind !== 'unit' || before.has(e.id) || seen.has(e.id) || e.ownerId !== 'A') continue;
+      if (e.typeId !== 'light_tank' && e.typeId !== 'rifleman') continue;
+      seen.set(e.id, e);
+      const prod = e.typeId === 'light_tank' ? factory : barracks;
+      const t = tileOf(e);
+      const px = Math.floor(prod.x / S);
+      const py = Math.floor(prod.y / S);
+      const where = `${e.typeId} #${e.id} at ${t.x},${t.y} (producer ${px},${py} ${prod.tileW}x${prod.tileH})`;
+      if (sim.state.structureGrid[t.y * W + t.x] !== 0) fail(`a new unit spawned on a structure: ${where}`);
+      if (t.x + t.y < px + prod.tileW + py + prod.tileH) fail(`a new unit spawned beside/behind its producer, not in front: ${where}`);
+      for (const [dx, dy] of [[1, 0], [0, 1], [1, 1]]) {
+        if (sim.state.structureGrid[(t.y + dy) * W + t.x + dx] !== 0) fail(`a new unit spawned hidden behind a structure: ${where}`);
+      }
+      const others = (sim.state.entities as Entity[]).filter((o) => o !== e && o.kind === 'unit' && o.hp > 0 && o.transportId === null);
+      if (others.some((o) => o.order === 'idle' && tileOf(o).x === t.x && tileOf(o).y === t.y)) fail(`a new unit spawned on an idle unit's tile: ${where}`);
+    }
+  }
+  if (seen.size < 6) fail(`only ${seen.size} of 6 queued units were produced`);
+}
+
 export function checkMovement(): void {
+  checkSpawnExit();
   checkFootprintPushOut();
   checkPushOutKeepsMove();
   checkHarvesterSkipsBoxedRefinery();
@@ -442,6 +496,6 @@ export function checkMovement(): void {
   checkAIUnreachableTarget();
   checkWarheads();
   console.log(
-    'movement: footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads ok',
+    'movement: spawn exit in front, footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads ok',
   );
 }

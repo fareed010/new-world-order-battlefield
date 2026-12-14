@@ -94,7 +94,7 @@ export default function ResultsOverlay({
               {roster.map((r) => {
                 const pinned = isPinned(r.name);
                 return (
-                  <li key={r.name} className="flex items-center gap-2.5 bg-[#0d131a] px-3 py-1.5">
+                  <li key={r.name} className="flex items-center gap-2.5 bg-[#0d131a] px-3 py-1.5 sm:odd:last:col-span-2">
                     <Insignia callSign={r.name} size={24} />
                     <span className="min-w-0 flex-1 truncate font-mono text-[12px] uppercase tracking-[0.08em] text-[#e6edf3]">{r.name}</span>
                     <span className="hidden text-xs text-[#7b8a99] sm:inline">{r.country}</span>

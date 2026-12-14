@@ -43,6 +43,15 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
     }
   };
 
+  /** Retry from the relay-down card: stays on that card (its own "Retrying…" feedback) until it works. */
+  const retryJoin = async () => {
+    if (started.current) return;
+    started.current = true;
+    const err = await joinAndSeat({ code }, (url) => router.replace(url), { toastErrors: false });
+    started.current = false;
+    if (err) setPhase({ error: err });
+  };
+
   useEffect(() => {
     if (!valid || phase !== 'countdown') return;
     const t = setTimeout(() => void join(), AUTO_JOIN_MS);
@@ -74,7 +83,10 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
   if (typeof phase === 'object') {
     const e = phase.error;
     if (e === 'KICKED') return <RemovedScreen code="KICKED" onBack={() => router.replace('/play')} />;
-    if (e === 'OFFLINE') return <RelayDownScreen onRetry={() => void join()} retrying={false} onOffline={() => router.push(offlineSkirmishUrl())} />;
+    if (e === 'OFFLINE')
+      return (
+        <RelayDownScreen context={`Can't reach HQ to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(offlineSkirmishUrl())} />
+      );
     return wrap(
       <Panel labelledBy="invite-closed">
         <h1 id="invite-closed" className="text-xl font-semibold text-[var(--text-strong)]">

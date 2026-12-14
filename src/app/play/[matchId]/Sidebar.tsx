@@ -505,16 +505,19 @@ export default function Sidebar({
 }
 
 /** How long the armed 'Confirm leave?' state lasts before it disarms itself. */
-const LEAVE_CONFIRM_MS = 3000;
+const LEAVE_CONFIRM_S = 5;
 
-/** Two-step Leave: the first click arms it, a second click within LEAVE_CONFIRM_MS leaves. */
+/** Two-step Leave: the first click arms it (with a visible countdown), a second click within LEAVE_CONFIRM_S leaves. */
 function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => void; label: string; confirm: boolean; consequence?: string }) {
-  const [armed, setArmed] = useState(false);
+  // Seconds left while armed; 0 = not armed.
+  const [left, setLeft] = useState(0);
+  const armed = left > 0;
   useEffect(() => {
     if (!armed) return;
-    const id = setTimeout(() => setArmed(false), LEAVE_CONFIRM_MS);
+    const id = setTimeout(() => setLeft((n) => Math.max(0, n - 1)), 1000);
     return () => clearTimeout(id);
-  }, [armed]);
+  }, [armed, left]);
+  const setArmed = (on: boolean) => setLeft(on ? LEAVE_CONFIRM_S : 0);
   const isArmed = armed && confirm;
   const description = consequence ? `${label}. ${consequence}` : label;
   return (
@@ -529,7 +532,7 @@ function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => 
           : 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'
       }`}
     >
-      {isArmed ? 'Confirm leave?' : 'Leave'}
+      {isArmed ? `Confirm leave? ${left}` : 'Leave'}
     </button>
   );
 }

@@ -364,5 +364,26 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(views[0].events.length === 0, 'legacy free-for-all raises no diplomacy toasts');
 }
 
+// --- 5. Two nations: no alliance is possible, and the reason says so (polish loop 10) ----------------
+{
+  const config: MatchConfig = {
+    matchId: 'DIPLO2',
+    matchSeed: 5,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    diplomacy: 'blocs',
+    players: [
+      { id: 'n-a', name: 'Alpha', slot: 0, countryId: 'australia' },
+      { id: 'n-b', name: 'Bravo', slot: 1, countryId: 'brazil' },
+    ],
+  };
+  const { sim, idle } = harness(config, [['n-a', 'n-a']]);
+  idle(3);
+  const r = nationRows(sim, 'n-a').find((x) => x.id === 'n-b')!;
+  check(sim.state.maxAllianceSize < 2, `2 nations: cap ${sim.state.maxAllianceSize}`);
+  check(!r.canPropose && r.reason === 'Alliances need 3+ nations', `2 nations: propose reason ${r.reason}`);
+}
+
 console.log(`diplomacyPanel: ${passed} passed, ${failures} failed`);
 if (failures) process.exit(1);

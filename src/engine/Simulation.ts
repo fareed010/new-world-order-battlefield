@@ -235,6 +235,8 @@ export interface ConstructionInfo {
 
 /** Periodic state hashes kept for late desync reports. */
 const STATE_HASH_HISTORY = 16;
+/** How many rings out findExitTile looks for a free tile on a producer's screen-down side. */
+const EXIT_MAX_RING = 4;
 
 export interface StateHashRecord {
   tick: number;
@@ -2517,7 +2519,9 @@ export class Simulation {
     const naval = def.movement === 'naval';
     const ntx = Math.floor(near.x / S);
     const nty = Math.floor(near.y / S);
-    const tile = this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, air ? 'any' : naval ? 'water' : 'ground') ?? {
+    const domain = air ? 'any' : naval ? 'water' : 'ground';
+    const tile = this.findExitTile(ntx, nty, near.tileW, near.tileH, domain) ??
+      this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, domain) ?? {
       x: clampInt(ntx + near.tileW, 0, this.st.width - 1),
       y: clampInt(nty + near.tileH, 0, this.st.height - 1),
     };
@@ -2536,6 +2540,60 @@ export class Simulation {
       e.cargoCapacity = HARVESTER_CAPACITY;
     }
     return this.addEntity(e);
+  }
+
+  /**
+   * Exit tile for a unit leaving a producer (SIM_VERSION 13): the nearest free, valid tile on the
+   * producer's screen-down side, i.e. with x + y >= the footprint's front corner (rx + w) + (ry + h),
+   * so the renderer (painter's order on x + y) always draws the unit in front of the building.
+   * Rings around the footprint are scanned outwards (up to EXIT_MAX_RING); within a ring the tile
+   * nearest the straight-down axis wins (ties: y, then x). A tile whose screen-down neighbours hold a
+   * structure would be hidden behind that structure, so such tiles are only a fallback. Null when no
+   * free front tile exists (the caller then uses findFreeTileAround).
+   */
+  private findExitTile(rx: number, ry: number, rw: number, rh: number, domain: 'ground' | 'water' | 'any'): TilePos | null {
+    const st = this.st;
+    const W = st.width;
+    const occupied = new Set<number>();
+    for (const e of st.entities) {
+      if (e.kind === 'unit' && e.hp > 0 && e.transportId === null) occupied.add(Math.floor(e.y / S) * W + Math.floor(e.x / S));
+    }
+    const fx = rx + rw;
+    const fy = ry + rh;
+    const axis = fx - fy;
+    const hasStructure = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < st.height && st.structureGrid[y * W + x] !== 0;
+    // Ground units stay in the producer's walkable region (never across a river from it).
+    const home = domain === 'ground' && rx >= 0 && ry >= 0 && rx < W && ry < st.height ? this.groundComp[ry * W + rx] : -1;
+    let hidden: TilePos | null = null;
+    for (let d = 1; d <= EXIT_MAX_RING; d++) {
+      let best: TilePos | null = null;
+      let bestScore = 0;
+      for (let y = ry - d; y <= ry + rh - 1 + d; y++) {
+        if (y < 0 || y >= st.height) continue;
+        for (let x = rx - d; x <= rx + rw - 1 + d; x++) {
+          if (x < 0 || x >= W || x + y < fx + fy) continue;
+          const onRing = y === ry - d || y === ry + rh - 1 + d || x === rx - d || x === rx + rw - 1 + d;
+          if (!onRing) continue;
+          const i = y * W + x;
+          if (st.structureGrid[i] !== 0 || occupied.has(i)) continue;
+          if (domain === 'ground' && !isTerrainPassable(st.tiles[i])) continue;
+          if (domain === 'water' && !isTerrainNavigable(st.tiles[i])) continue;
+          if (home >= 0 && this.groundComp[i] !== home) continue;
+          if (hasStructure(x + 1, y) || hasStructure(x, y + 1) || hasStructure(x + 1, y + 1)) {
+            if (!hidden) hidden = { x, y };
+            continue;
+          }
+          const off = x - y - axis;
+          const score = off < 0 ? -off : off;
+          if (!best || score < bestScore) {
+            best = { x, y };
+            bestScore = score;
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return hidden;
   }
 
   /**
