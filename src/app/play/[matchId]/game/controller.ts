@@ -42,7 +42,9 @@ import { slotColor } from './colors';
 import { FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
-import { SfxPlayer } from './audio';
+import { MatchAudio } from './matchAudio';
+import { getAudio } from '@/app/audio/engine';
+import { getAudioSettings, updateBus } from '@/app/audio/settings';
 import { clampCamera, gridToScreen, gridToWorld, screenToTile, type Camera } from './iso';
 import {
   MARKER_LIFETIME_MS,
@@ -266,14 +268,10 @@ export class GameController {
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
   private markers: Marker[] = [];
-  private sfx = new SfxPlayer();
+  /** Cosmetic sound cues derived from sim state (read-only; never feeds back into the sim). */
+  private readonly audio: MatchAudio;
   /** Single-player skirmish (local host, no relay). */
   private readonly offline: boolean;
-  /** Last tick audio events were derived for, plus the state they are diffed against. */
-  private audioTick = -1;
-  private audioHp = new Map<number, number>();
-  private audioIncomplete = new Set<number>();
-  private audioLowPower = false;
   /** Last-seen enemy structures (fog of war presentation). */
   private readonly memory: FogMemory;
   /** Notable moments for the homepage live feed (online matches only). */
@@ -308,6 +306,10 @@ export class GameController {
         };
     this.loop = new LockstepLoop(this.sim, transport, localSeatId);
     this.memory = new FogMemory(this.localNationId);
+    this.audio = new MatchAudio(this.sim, this.localNationId, localSeatId, (sx, sy, air) => {
+      const s = gridToScreen(this.cam, sx / SUBTILES_PER_TILE, sy / SUBTILES_PER_TILE);
+      return { x: s.x, y: air ? s.y - 22 * this.cam.zoom : s.y, viewW: this.cam.viewW, viewH: this.cam.viewH };
+    });
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
     this.centerOnHome();
   }
@@ -339,7 +341,8 @@ export class GameController {
 
     on(canvas, 'mousedown', (ev) => this.onMouseDown(ev));
     // Browsers only allow audio after a gesture; any click/key in the match unlocks it.
-    onWin('pointerdown', () => this.sfx.unlock());
+    onWin('pointerdown', () => getAudio().unlock());
+    this.audio.start();
     on(canvas, 'mouseenter', () => (this.mouse.inside = true));
     on(canvas, 'mouseleave', () => (this.mouse.inside = false));
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
@@ -426,7 +429,7 @@ export class GameController {
     if (this.disposed) return;
     this.disposed = true;
     this.detach();
-    this.sfx.dispose();
+    this.audio.dispose();
     const relay = getRelay();
     if (!this.offline && relay.getSnapshot().match?.matchId === this.config.matchId) relay.leaveMatch();
     if (current === this) current = null;
@@ -465,7 +468,7 @@ export class GameController {
       this.stallVisible = false;
     }
 
-    this.updateAudio();
+    this.audio.update();
     this.reportFeedEvents();
     this.panCamera(dt);
     const vis = this.sim.getVisibility(this.localNationId);
@@ -517,6 +520,7 @@ export class GameController {
     this.cancelPlacement();
     if (this.mode !== 'normal') this.exitCursorMode();
     this.powerTarget = powerId;
+    this.audio.targeting();
   }
 
   private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
@@ -545,10 +549,14 @@ export class GameController {
     const id = this.powerTarget;
     if (!id) return;
     const g = this.powerGhost();
-    if (!g || !g.valid) return; // keep aiming
+    if (!g || !g.valid) {
+      this.audio.invalidAction(); // keep aiming
+      return;
+    }
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return;
     this.issue({ type: 'USE_POWER', powerId: id, target: { x: t.x, y: t.y } });
+    this.audio.powerFired();
     this.markers.push({ tx: t.x, ty: t.y, color: '#f472b6', bornMs: performance.now() });
     this.powerTarget = null;
   }
@@ -964,7 +972,7 @@ export class GameController {
   private issue(cmd: LocalCommand): void {
     if (this.sim.state.phase !== 'running') return;
     this.loop.issue(cmd);
-    if (UNIT_ORDER_COMMANDS.has(cmd.type)) this.sfx.play('ack');
+    if (UNIT_ORDER_COMMANDS.has(cmd.type)) this.audio.unitOrder();
   }
 
   /** Console report for a server-detected desync: every player's hash plus this client's section hashes. */
@@ -984,50 +992,14 @@ export class GameController {
     );
   }
 
+  /** Master mute (audio settings; the M key and the HUD share it). */
   get soundMuted(): boolean {
-    return this.sfx.muted;
+    return getAudioSettings().master.muted;
   }
 
   toggleSound(): void {
-    this.sfx.unlock();
-    this.sfx.toggleMuted();
-  }
-
-  /**
-   * Derive sound cues from simulation state once per new tick (client-only, read-only):
-   * own structure finished, own power going low, own entity losing hp.
-   */
-  private updateAudio(): void {
-    const st = this.sim.state;
-    if (st.tick === this.audioTick) return;
-    const first = this.audioTick < 0;
-    this.audioTick = st.tick;
-    const me = this.sim.findPlayer(this.localNationId);
-    if (!me || me.defeated) return;
-
-    let completed = false;
-    let attacked = false;
-    const hp = new Map<number, number>();
-    const incomplete = new Set<number>();
-    for (const e of st.entities) {
-      if (e.ownerId !== me.id || e.hp <= 0) continue;
-      const prev = this.audioHp.get(e.id);
-      if (prev !== undefined && e.hp < prev) attacked = true;
-      hp.set(e.id, e.hp);
-      if (e.kind === 'structure') {
-        if (!e.complete) incomplete.add(e.id);
-        else if (this.audioIncomplete.has(e.id)) completed = true;
-      }
-    }
-    this.audioHp = hp;
-    this.audioIncomplete = incomplete;
-    const lowNow = me.lowPower;
-    const wentLow = lowNow && !this.audioLowPower;
-    this.audioLowPower = lowNow;
-    if (first) return;
-    if (completed) this.sfx.play('construction_complete');
-    if (wentLow) this.sfx.play('low_power');
-    if (attacked) this.sfx.play('under_attack');
+    getAudio().unlock();
+    updateBus('master', { muted: !getAudioSettings().master.muted });
   }
 
   /** Send newly seen notable moments to the relay's public feed (skirmish vs AI stays private). */
@@ -1151,7 +1123,11 @@ export class GameController {
   private tryPlace(keepPlacing: boolean): void {
     const pl = this.placement;
     const g = this.currentGhost();
-    if (!pl || !g || !g.ok) return;
+    if (!pl || !g) return;
+    if (!g.ok) {
+      this.audio.invalidAction();
+      return;
+    }
     this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: pl.typeId, position: { x: g.x, y: g.y } });
     this.markers.push({ tx: g.x, ty: g.y, color: '#facc15', bornMs: performance.now() });
     if (!keepPlacing) this.cancelPlacement();
@@ -1172,6 +1148,7 @@ export class GameController {
     }
     if (producerId === null) return;
     this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: 1 });
+    this.audio.unitQueued(me.credits < def.cost);
   }
 
   /** Deploy a selected idle MCV into the construction structure (3x3 around it). */
@@ -1424,7 +1401,7 @@ export class GameController {
       unitGroups: [...groups.values()],
       placing: this.placement?.typeId ?? null,
       cursorMode: this.mode,
-      sfxMuted: this.sfx.muted,
+      sfxMuted: this.soundMuted,
       selection: {
         count: sel.length,
         label,

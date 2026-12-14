@@ -212,10 +212,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         leaveConsequence={
           isSkirmish ? 'Ends this skirmish.' : 'Forfeits your seat: you cannot rejoin a running online match.'
         }
-        onToggleSound={() => {
-          ctrl.toggleSound();
-          setHud(ctrl.buildHudSnapshot());
-        }}
         onToolMode={(m) => ctrl.toggleCursorMode(m)}
       />
     </div>

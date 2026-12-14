@@ -6,6 +6,7 @@ import type { RelayStatus } from '@/lib/relayClient';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import UplinkStatus from './UplinkStatus';
 import RoomCodeChip, { shareInvite } from './RoomCodeChip';
+import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 
 /** Sticky header: wordmark, link status, room code and Leave room (in a ⋯ menu on phones). */
 export default function TopBar({
@@ -33,6 +34,7 @@ export default function TopBar({
         </Link>
         <span className="flex-1" />
         <UplinkStatus status={status} pingMs={pingMs} />
+        <AudioSettingsButton />
         {room && (
           <>
             <RoomCodeChip code={room.code} />

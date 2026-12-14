@@ -6,6 +6,7 @@ import { initials } from './game/colors';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
 import { unitThumbKeys } from './game/sprites';
 import { useSpriteUrl } from './game/useSpriteUrl';
+import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 
 /**
  * Small sprite image (recoloured blob URL of a static SVG). Plain <img>: next/image cannot
@@ -44,8 +45,6 @@ export interface SidebarProps {
   confirmLeave?: boolean;
   /** What leaving does, shown in the tooltip and the confirm state. */
   leaveConsequence?: string;
-  /** Toggle sound effects (M). */
-  onToggleSound: () => void;
   /** Toggle the repair / sell tool (clicking the active tool turns it off). */
   onToolMode: (mode: 'repair' | 'sell') => void;
 }
@@ -64,7 +63,6 @@ export default function Sidebar({
   leaveLabel = 'Leave match',
   confirmLeave = false,
   leaveConsequence,
-  onToggleSound,
   onToolMode,
 }: SidebarProps) {
   const dragging = useRef(false);
@@ -321,15 +319,7 @@ export default function Sidebar({
           </button>
         )}
         <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onToggleSound}
-            aria-pressed={!hud.sfxMuted}
-            title="Toggle sound effects (M)"
-            className="rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800"
-          >
-            Sound {hud.sfxMuted ? 'off' : 'on'}
-          </button>
+          <AudioSettingsButton variant="hud" placement="above-start" />
           <LeaveButton onLeave={onLeave} label={leaveLabel} confirm={confirmLeave} consequence={leaveConsequence} />
         </div>
       </div>
@@ -471,6 +461,7 @@ function UnitButton({ u, color, onClick }: { u: HudUnitButton; color: string; on
     <button
       type="button"
       onClick={onClick}
+      data-sfx="none"
       disabled={!canQueue}
       title={title}
       className={`relative flex h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${

@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { COUNTRY_IDS, getCountry } from '@/config/countries';
 import { COUNTRY_FACTS, FACTS_SOURCES } from '@/config/countryFacts';
 import { HomeLive } from './home/HomeLive';
+import AudioSettingsButton from './audio/AudioSettingsButton';
+import MenuMusic from './audio/MenuMusic';
 
 // Homepage order: biggest economies first.
 const ORDER = ['usa', 'china', 'germany', 'japan', 'united_kingdom', 'brazil', 'russia', 'australia'] as const;
@@ -22,7 +24,9 @@ export default function Home() {
         <a href="#nations" className="text-sm text-slate-300 hover:text-white">
           Nations
         </a>
+        <AudioSettingsButton />
       </nav>
+      <MenuMusic />
 
       <HomeLive />
 

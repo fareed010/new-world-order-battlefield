@@ -1,0 +1,116 @@
+/**
+ * Audio settings (volumes + mutes per bus), persisted in localStorage. Framework-free store with a
+ * subscribe/getSnapshot pair for useSyncExternalStore. Client-only, cosmetic.
+ */
+
+export type BusId = 'master' | 'music' | 'sfx' | 'voice' | 'ui';
+export const BUS_IDS: readonly BusId[] = ['master', 'music', 'sfx', 'voice', 'ui'];
+
+export interface BusSetting {
+  /** 0..1 */
+  volume: number;
+  muted: boolean;
+}
+
+export type AudioSettings = Readonly<Record<BusId, BusSetting>>;
+
+const KEY = 'fc:audio:v1';
+/** Pre-existing in-match mute toggle (game/audio.ts); honoured once as the initial master mute. */
+const LEGACY_MUTE_KEY = 'rts:sfx-muted';
+
+export const DEFAULT_SETTINGS: AudioSettings = {
+  master: { volume: 0.8, muted: false },
+  music: { volume: 0.5, muted: false },
+  sfx: { volume: 0.8, muted: false },
+  voice: { volume: 0.9, muted: false },
+  ui: { volume: 0.6, muted: false },
+};
+
+let settings: AudioSettings = DEFAULT_SETTINGS;
+let loaded = false;
+const listeners = new Set<() => void>();
+
+function clamp01(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+}
+
+function load(): void {
+  if (loaded || typeof window === 'undefined') return;
+  loaded = true;
+  // Another tab changed the settings: follow it.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    read();
+    for (const l of listeners) l();
+  });
+  read();
+}
+
+function read(): void {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<BusId, Partial<BusSetting>>>;
+      const next = { ...DEFAULT_SETTINGS } as Record<BusId, BusSetting>;
+      for (const id of BUS_IDS) {
+        const p = parsed?.[id];
+        next[id] = { volume: clamp01(p?.volume, DEFAULT_SETTINGS[id].volume), muted: p?.muted === true };
+      }
+      settings = next;
+    } else if (localStorage.getItem(LEGACY_MUTE_KEY) === '1') {
+      settings = { ...DEFAULT_SETTINGS, master: { ...DEFAULT_SETTINGS.master, muted: true } };
+    }
+  } catch {
+    // storage blocked or corrupt: defaults
+  }
+}
+
+function save(): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(settings));
+  } catch {
+    // ignore
+  }
+}
+
+export function getAudioSettings(): AudioSettings {
+  load();
+  return settings;
+}
+
+export function getServerAudioSettings(): AudioSettings {
+  return DEFAULT_SETTINGS;
+}
+
+export function subscribeAudioSettings(fn: () => void): () => void {
+  load();
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function updateBus(id: BusId, patch: Partial<BusSetting>): void {
+  load();
+  const cur = settings[id];
+  const next: BusSetting = {
+    volume: patch.volume === undefined ? cur.volume : clamp01(patch.volume, cur.volume),
+    muted: patch.muted === undefined ? cur.muted : patch.muted,
+  };
+  if (next.volume === cur.volume && next.muted === cur.muted) return;
+  settings = { ...settings, [id]: next };
+  save();
+  for (const l of listeners) l();
+}
+
+export function resetAudioSettings(): void {
+  settings = DEFAULT_SETTINGS;
+  save();
+  for (const l of listeners) l();
+}
+
+/** Effective linear gain of a bus (0 when muted). Master is applied separately. */
+export function busGain(s: AudioSettings, id: BusId): number {
+  const b = s[id];
+  if (b.muted) return 0;
+  // Perceptual curve: sliders feel linear in loudness.
+  return b.volume * b.volume;
+}

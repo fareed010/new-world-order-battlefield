@@ -7,6 +7,8 @@ import { COUNTRY_IDS, getCountry } from '@/config/countries';
 import { MAP_CATALOG, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
 import { createSkirmish, type SkirmishOpponent } from '@/lib/skirmish';
+import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
+import MenuMusic from '@/app/audio/MenuMusic';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
   { id: 'easy', label: 'Easy', hint: 'Slow decisions, small late waves, no support powers.' },
@@ -42,13 +44,17 @@ export default function SkirmishClient() {
           <p className="font-mono text-[10px] uppercase tracking-[0.4em] text-teal-400/70">Single Player</p>
           <h1 className="text-3xl font-black uppercase tracking-tight text-slate-100">Skirmish vs AI</h1>
         </div>
-        <Link
-          href="/lobby"
-          className="rounded-sm border border-slate-600 px-3 py-1 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-800"
-        >
-          Multiplayer lobby
-        </Link>
+        <div className="flex items-center gap-2">
+          <AudioSettingsButton />
+          <Link
+            href="/lobby"
+            className="rounded-sm border border-slate-600 px-3 py-1 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-800"
+          >
+            Multiplayer lobby
+          </Link>
+        </div>
       </header>
+      <MenuMusic scene={starting ? 'off' : 'menu'} />
 
       <section className="rounded-md border border-slate-700/80 bg-slate-950/70 p-4">
         <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Your country</h2>
@@ -179,6 +185,7 @@ export default function SkirmishClient() {
         <button
           type="button"
           onClick={start}
+          data-sfx="confirm"
           disabled={starting}
           className="rounded-sm border border-teal-400 bg-teal-500/20 px-6 py-2 font-mono text-sm font-bold uppercase tracking-[0.3em] text-teal-100 hover:bg-teal-500/30 disabled:opacity-50"
         >

@@ -1,0 +1,438 @@
+{
+  "version": 1,
+  "game": "Frontline Command",
+  "source": "Generated with ElevenLabs for this project (sfx: eleven_text_to_sound_v3; voice: eleven_v4, voice 'Alex - Clear American Narrator'; music: eleven_music_v2_5, instrumental). See docs/audio.md.",
+  "voiceId": "VsqG3QVn2x4pZWyY8nfb",
+  "count": 53,
+  "entries": [
+    {
+      "id": "weapon_rifle",
+      "kind": "sfx",
+      "file": "/audio/sfx/weapon_rifle.mp3",
+      "durationMs": 600,
+      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'infantry' and a gun weapon (rifleman, and exclusive replacements) has lastFireTick === state.tick and lastFireTargetId !== null.",
+      "priority": 4
+    },
+    {
+      "id": "weapon_rocket",
+      "kind": "sfx",
+      "file": "/audio/sfx/weapon_rocket.mp3",
+      "durationMs": 947,
+      "trigger": "Per-tick diff in controller.updateAudio(): rocket_trooper (or units replacing it) fires (lastFireTick === tick).",
+      "priority": 4
+    },
+    {
+      "id": "weapon_vehicle_mg",
+      "kind": "sfx",
+      "file": "/audio/sfx/weapon_vehicle_mg.mp3",
+      "durationMs": 680,
+      "trigger": "Per-tick diff in controller.updateAudio(): vehicle unit with fast weapon cooldown (recon_buggy and replacements) fires.",
+      "priority": 4
+    },
+    {
+      "id": "weapon_tank_cannon",
+      "kind": "sfx",
+      "file": "/audio/sfx/weapon_tank_cannon.mp3",
+      "durationMs": 1096,
+      "trigger": "Per-tick diff in controller.updateAudio(): light_tank / heavy_tank (and replacements) fires.",
+      "priority": 3
+    },
+    {
+      "id": "weapon_artillery",
+      "kind": "sfx",
+      "file": "/audio/sfx/weapon_artillery.mp3",
+      "durationMs": 1860,
+      "trigger": "Per-tick diff in controller.updateAudio(): artillery (and replacements) fires.",
+      "priority": 3
+    },
+    {
+      "id": "weapon_heli_gun",
+      "kind": "sfx",
+      "file": "/audio/sfx/weapon_heli_gun.mp3",
+      "durationMs": 800,
+      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'aircraft' fires.",
+      "priority": 4
+    },
+    {
+      "id": "weapon_naval_gun",
+      "kind": "sfx",
+      "file": "/audio/sfx/weapon_naval_gun.mp3",
+      "durationMs": 1071,
+      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'naval' and a weapon (gunboat, destroyer) fires.",
+      "priority": 3
+    },
+    {
+      "id": "explosion_small",
+      "kind": "sfx",
+      "file": "/audio/sfx/explosion_small.mp3",
+      "durationMs": 808,
+      "trigger": "Per-tick diff in controller.updateAudio(): a unit entity id present last tick is gone this tick and was not boarded into a transport (transportId was null); also on hits with splashTiles >= 1 (artillery/destroyer impact at target).",
+      "priority": 3
+    },
+    {
+      "id": "explosion_large",
+      "kind": "sfx",
+      "file": "/audio/sfx/explosion_large.mp3",
+      "durationMs": 2087,
+      "trigger": "Per-tick diff in controller.updateAudio(): structure destroyed (same rule as FeedReporter structure_destroyed: vanished and owner's structuresLost grew), and superweapon / strike PowerEvent impacts.",
+      "priority": 2
+    },
+    {
+      "id": "building_collapse",
+      "kind": "sfx",
+      "file": "/audio/sfx/building_collapse.mp3",
+      "durationMs": 2235,
+      "trigger": "Per-tick diff in controller.updateAudio(): structure destroyed (any owner, visible to local player).",
+      "priority": 2
+    },
+    {
+      "id": "construction_place",
+      "kind": "sfx",
+      "file": "/audio/sfx/construction_place.mp3",
+      "durationMs": 611,
+      "trigger": "Per-tick diff in controller.updateAudio(): own new structure entity appears with complete === false (after a PLACE command is executed).",
+      "priority": 3
+    },
+    {
+      "id": "construction_complete",
+      "kind": "sfx",
+      "file": "/audio/sfx/construction_complete.mp3",
+      "durationMs": 592,
+      "trigger": "Per-tick diff in controller.updateAudio(): own structure transitions complete false -> true (existing audioIncomplete logic).",
+      "priority": 2
+    },
+    {
+      "id": "sell",
+      "kind": "sfx",
+      "file": "/audio/sfx/sell.mp3",
+      "durationMs": 1000,
+      "trigger": "Per-tick diff in controller.updateAudio(): own structure vanishes without structuresLost growing (sold), or controller issues SELL command locally.",
+      "priority": 3
+    },
+    {
+      "id": "repair",
+      "kind": "sfx",
+      "file": "/audio/sfx/repair.mp3",
+      "durationMs": 2000,
+      "trigger": "Per-tick diff in controller.updateAudio(): own structure with repairing === true (loop while any visible own structure is repairing).",
+      "priority": 4,
+      "loop": true
+    },
+    {
+      "id": "harvester_unload",
+      "kind": "sfx",
+      "file": "/audio/sfx/harvester_unload.mp3",
+      "durationMs": 2000,
+      "trigger": "Per-tick diff in controller.updateAudio(): own harvester harvestState transitions to the unloading state at a refinery.",
+      "priority": 4
+    },
+    {
+      "id": "ui_click",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_click.mp3",
+      "durationMs": 275,
+      "trigger": "Any button press in HUD (Sidebar build/queue buttons, repair/sell toggles, SupportPowers buttons), lobby (src/app/lobby screens) and homepage CTAs.",
+      "priority": 5
+    },
+    {
+      "id": "ui_hover",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_hover.mp3",
+      "durationMs": 248,
+      "trigger": "Pointer enters an enabled button/card in lobby, homepage, Sidebar build grid.",
+      "priority": 5
+    },
+    {
+      "id": "ui_confirm",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_confirm.mp3",
+      "durationMs": 447,
+      "trigger": "Lobby: ready-up, nation locked, room created/joined, match starting; in-game: production queued, support power fired.",
+      "priority": 4
+    },
+    {
+      "id": "ui_error",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_error.mp3",
+      "durationMs": 287,
+      "trigger": "Invalid placement click, disabled build button pressed, lobby errors (src/app/lobby/errors.ts), insufficient funds.",
+      "priority": 4
+    },
+    {
+      "id": "ui_notify",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_notify.mp3",
+      "durationMs": 219,
+      "trigger": "Lobby: player joins/leaves room, chat/toast; in-game: alliance toast appears, public feed item.",
+      "priority": 4
+    },
+    {
+      "id": "money_tick",
+      "kind": "sfx",
+      "file": "/audio/sfx/money_tick.mp3",
+      "durationMs": 196,
+      "trigger": "Per-tick diff in controller.updateAudio(): local player's credits increase vs last tick (harvest income, sell refund).",
+      "priority": 5
+    },
+    {
+      "id": "radar_online",
+      "kind": "sfx",
+      "file": "/audio/sfx/radar_online.mp3",
+      "durationMs": 1235,
+      "trigger": "Per-tick diff in controller.updateAudio(): local PlayerState.radarOnline false -> true.",
+      "priority": 3
+    },
+    {
+      "id": "power_down",
+      "kind": "sfx",
+      "file": "/audio/sfx/power_down.mp3",
+      "durationMs": 1401,
+      "trigger": "Per-tick diff in controller.updateAudio(): local PlayerState.lowPower false -> true.",
+      "priority": 2
+    },
+    {
+      "id": "alarm",
+      "kind": "sfx",
+      "file": "/audio/sfx/alarm.mp3",
+      "durationMs": 1538,
+      "trigger": "Per-tick diff in controller.updateAudio(): own entity hp dropped vs last tick (existing attacked detection) - base attack only.",
+      "priority": 2
+    },
+    {
+      "id": "aircraft_flyby",
+      "kind": "sfx",
+      "file": "/audio/sfx/aircraft_flyby.mp3",
+      "durationMs": 3000,
+      "trigger": "PowerEvent for airstrike or paratrooper_drop (src/config/supportPowers.ts) appears in sim state.",
+      "priority": 3
+    },
+    {
+      "id": "superweapon_launch",
+      "kind": "sfx",
+      "file": "/audio/sfx/superweapon_launch.mp3",
+      "durationMs": 4067,
+      "trigger": "Any player's superweaponReady true -> false while their superweapon_site still stands (same rule as FeedReporter superweapon_fired), or superweapon PowerEvent appears.",
+      "priority": 1
+    },
+    {
+      "id": "dust_storm",
+      "kind": "sfx",
+      "file": "/audio/sfx/dust_storm.mp3",
+      "durationMs": 10000,
+      "trigger": "Ambient loop while a weather/dust-storm overlay is active. No such event exists in the engine today: reserve for a future cosmetic, client-only weather overlay or desert maps (src/config/maps).",
+      "priority": 5,
+      "loop": true
+    },
+    {
+      "id": "unit_ack",
+      "kind": "sfx",
+      "file": "/audio/sfx/unit_ack.mp3",
+      "durationMs": 331,
+      "trigger": "Local MOVE/ATTACK/etc command issued (controller line ~967, UNIT_ORDER_COMMANDS).",
+      "priority": 4
+    },
+    {
+      "id": "structure_online",
+      "kind": "voice",
+      "file": "/audio/voice/structure_online.mp3",
+      "durationMs": 1490,
+      "trigger": "Own structure complete false -> true.",
+      "priority": 2
+    },
+    {
+      "id": "unit_ready",
+      "kind": "voice",
+      "file": "/audio/voice/unit_ready.mp3",
+      "durationMs": 1611,
+      "trigger": "Own new unit entity appears near own production structure (p.unitsProduced increments).",
+      "priority": 3
+    },
+    {
+      "id": "building",
+      "kind": "voice",
+      "file": "/audio/voice/building.mp3",
+      "durationMs": 1580,
+      "trigger": "Local player starts a structure build (BUILD command executed / Sidebar onBuildStructure).",
+      "priority": 4
+    },
+    {
+      "id": "insufficient_funds",
+      "kind": "voice",
+      "file": "/audio/voice/insufficient_funds.mp3",
+      "durationMs": 1428,
+      "trigger": "Local build/queue attempted with credits below cost (client pre-check in Sidebar/controller), or production stalls at zero credits.",
+      "priority": 3
+    },
+    {
+      "id": "low_power",
+      "kind": "voice",
+      "file": "/audio/voice/low_power.mp3",
+      "durationMs": 2175,
+      "trigger": "Local lowPower false -> true.",
+      "priority": 2
+    },
+    {
+      "id": "base_under_attack",
+      "kind": "voice",
+      "file": "/audio/voice/base_under_attack.mp3",
+      "durationMs": 1658,
+      "trigger": "Own structure hp drops vs last tick.",
+      "priority": 1
+    },
+    {
+      "id": "harvester_under_attack",
+      "kind": "voice",
+      "file": "/audio/voice/harvester_under_attack.mp3",
+      "durationMs": 1574,
+      "trigger": "Own harvester hp drops vs last tick.",
+      "priority": 2
+    },
+    {
+      "id": "unit_lost",
+      "kind": "voice",
+      "file": "/audio/voice/unit_lost.mp3",
+      "durationMs": 1240,
+      "trigger": "Own PlayerState.unitsLost increases.",
+      "priority": 3
+    },
+    {
+      "id": "structure_lost",
+      "kind": "voice",
+      "file": "/audio/voice/structure_lost.mp3",
+      "durationMs": 1482,
+      "trigger": "Own PlayerState.structuresLost increases.",
+      "priority": 2
+    },
+    {
+      "id": "superweapon_ready",
+      "kind": "voice",
+      "file": "/audio/voice/superweapon_ready.mp3",
+      "durationMs": 2730,
+      "trigger": "Local superweaponReady false -> true.",
+      "priority": 1
+    },
+    {
+      "id": "enemy_superweapon_detected",
+      "kind": "voice",
+      "file": "/audio/voice/enemy_superweapon_detected.mp3",
+      "durationMs": 3316,
+      "trigger": "Hostile (non-allied) structure of type superweapon_site completes and is visible/explored by the local player, or hostile superweapon fires.",
+      "priority": 1
+    },
+    {
+      "id": "alliance_formed",
+      "kind": "voice",
+      "file": "/audio/voice/alliance_formed.mp3",
+      "durationMs": 1300,
+      "trigger": "Local PlayerState.allianceId changes to a shared alliance with another player.",
+      "priority": 2
+    },
+    {
+      "id": "alliance_proposal",
+      "kind": "voice",
+      "file": "/audio/voice/alliance_proposal.mp3",
+      "durationMs": 1795,
+      "trigger": "state.proposalExpiry[from * n + local] becomes > tick (new proposal to the local nation).",
+      "priority": 2
+    },
+    {
+      "id": "ally_leaving",
+      "kind": "voice",
+      "file": "/audio/voice/ally_leaving.mp3",
+      "durationMs": 2953,
+      "trigger": "An allied player's leaveAtTick becomes set (> 0) or allianceId diverges from local's.",
+      "priority": 2
+    },
+    {
+      "id": "structure_captured",
+      "kind": "voice",
+      "file": "/audio/voice/structure_captured.mp3",
+      "durationMs": 1362,
+      "trigger": "A structure changes owner to the local player (FeedReporter structure_captured rule, byId === local).",
+      "priority": 2
+    },
+    {
+      "id": "reinforcements",
+      "kind": "voice",
+      "file": "/audio/voice/reinforcements.mp3",
+      "durationMs": 1675,
+      "trigger": "Local paratrooper_drop PowerEvent or spawn-kind superweapon (e.g. rally_call) resolves.",
+      "priority": 2
+    },
+    {
+      "id": "victory",
+      "kind": "voice",
+      "file": "/audio/voice/victory.mp3",
+      "durationMs": 3193,
+      "trigger": "state.phase === 'finished' and local nation's bit is set in winnerMask.",
+      "priority": 1
+    },
+    {
+      "id": "defeat",
+      "kind": "voice",
+      "file": "/audio/voice/defeat.mp3",
+      "durationMs": 2956,
+      "trigger": "Local player.defeated false -> true, or phase finished without local win.",
+      "priority": 1
+    },
+    {
+      "id": "role_assigned",
+      "kind": "voice",
+      "file": "/audio/voice/role_assigned.mp3",
+      "durationMs": 1678,
+      "trigger": "Local seat's roles mask is set/changed (SeatState.roles; shared/roles.ts) at match start or in lobby room screen.",
+      "priority": 3
+    },
+    {
+      "id": "select_target",
+      "kind": "voice",
+      "file": "/audio/voice/select_target.mp3",
+      "durationMs": 1786,
+      "trigger": "Entering support-power or superweapon targeting mode in SupportPowers.tsx.",
+      "priority": 3
+    },
+    {
+      "id": "menu_lobby_loop",
+      "kind": "music",
+      "file": "/audio/music/menu_lobby_loop.mp3",
+      "durationMs": 90000,
+      "trigger": "Homepage (src/app/page.tsx, src/app/home) and lobby (src/app/lobby) after first user gesture; continues across lobby screens; fades out on DeployingOverlay.",
+      "priority": 3,
+      "loop": true
+    },
+    {
+      "id": "battle_a",
+      "kind": "music",
+      "file": "/audio/music/battle_a.mp3",
+      "durationMs": 75000,
+      "trigger": "In-match background; starts at match start, alternates with battle_b on each loop end.",
+      "priority": 3,
+      "loop": true
+    },
+    {
+      "id": "battle_b",
+      "kind": "music",
+      "file": "/audio/music/battle_b.mp3",
+      "durationMs": 75000,
+      "trigger": "In-match background, alternate track; preferred when local base is under attack or a superweapon is ready/fired.",
+      "priority": 3,
+      "loop": true
+    },
+    {
+      "id": "victory_sting",
+      "kind": "music",
+      "file": "/audio/music/victory_sting.mp3",
+      "durationMs": 12000,
+      "trigger": "state.phase becomes 'finished' with local win (results screen in GameCanvas/MatchStats).",
+      "priority": 1
+    },
+    {
+      "id": "defeat_sting",
+      "kind": "music",
+      "file": "/audio/music/defeat_sting.mp3",
+      "durationMs": 12000,
+      "trigger": "Local player defeated (showDefeat overlay) or match finished without local win.",
+      "priority": 1
+    }
+  ]
+}

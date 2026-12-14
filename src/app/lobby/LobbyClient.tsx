@@ -17,6 +17,8 @@ import EntryScreen from './screens/EntryScreen';
 import RoomScreen from './screens/RoomScreen';
 import DeployingOverlay from './screens/DeployingOverlay';
 import RemovedScreen from './screens/RemovedScreen';
+import MenuMusic from '@/app/audio/MenuMusic';
+import { useLobbyAudio } from './useLobbyAudio';
 
 function relayHost(): string {
   try {
@@ -43,6 +45,7 @@ export default function LobbyClient() {
   const search = useSearchParams();
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const session = useLobbySession();
+  useLobbyAudio(snap, session);
 
   // Connect on mount. Never disconnect on unmount: /play reuses the socket.
   useEffect(() => {
@@ -99,9 +102,15 @@ export default function LobbyClient() {
   const connected = snap.status === 'open' && !!snap.playerId;
   const err = snap.lastError;
   const leave = () => lobbyActions.leaveRoom();
+  // The menu loop fades out while the battlefield loads.
+  const deployingNow =
+    !!snap.match && (snap.match.matchId !== session.redirected || session.deploying === snap.match.matchId);
 
   const topBar = (room: { code: string; isHost: boolean } | null) => (
-    <TopBar status={snap.status} pingMs={snap.pingMs} room={room} onLeave={leave} />
+    <>
+      <TopBar status={snap.status} pingMs={snap.pingMs} room={room} onLeave={leave} />
+      <MenuMusic scene={deployingNow ? 'off' : 'menu'} />
+    </>
   );
 
   // 2. Terminal.

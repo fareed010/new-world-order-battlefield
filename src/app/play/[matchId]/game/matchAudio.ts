@@ -1,0 +1,477 @@
+/**
+ * In-match sound cues. Client-only and purely cosmetic: it reads the local Simulation state once per
+ * new tick (diffing against what it saw last time) and tells the audio engine what to play. It never
+ * writes to the simulation or issues commands, so it cannot affect lockstep determinism.
+ *
+ * Every rule is keyed by entity kind / category / weapon stats / power kind (data), never by
+ * country or power id.
+ */
+
+import {
+  SUBTILES_PER_TILE,
+  Visibility,
+  entityCenter,
+  type Entity,
+  type PlayerState,
+  type Simulation,
+} from '@/engine';
+import type { PlayerId } from '@/shared/types';
+import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
+import type { SfxId } from '@/app/audio/catalog';
+
+/** Map a subtile position to the current screen (camera) position. */
+export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
+
+interface SeenStructure {
+  ownerId: PlayerId;
+  typeId: string;
+  complete: boolean;
+  cx: number;
+  cy: number;
+  /** Was visible to the local player last tick (or owned / allied). */
+  audible: boolean;
+}
+
+interface SeenUnit {
+  ownerId: PlayerId;
+  x: number;
+  y: number;
+  air: boolean;
+  audible: boolean;
+  harvestState: string;
+}
+
+interface SeenPlayer {
+  credits: number;
+  lowPower: boolean;
+  radarOnline: boolean;
+  unitsLost: number;
+  unitsProduced: number;
+  structuresLost: number;
+  superweaponReady: boolean;
+  defeated: boolean;
+  allianceId: number;
+  leaveAtTick: number;
+}
+
+/** Base attacked within this window keeps the battle music on the tense track. */
+const INTENSITY_HOLD_MS = 30_000;
+/** Delay from a launch / shot to its impact sound. */
+const IMPACT_DELAY_MS = 350;
+const STRIKE_DELAY_MS = 1200;
+
+function snapPlayer(p: PlayerState): SeenPlayer {
+  return {
+    credits: p.credits,
+    lowPower: p.lowPower,
+    radarOnline: p.radarOnline,
+    unitsLost: p.unitsLost,
+    unitsProduced: p.unitsProduced,
+    structuresLost: p.structuresLost,
+    superweaponReady: p.superweaponReady,
+    defeated: p.defeated,
+    allianceId: p.allianceId,
+    leaveAtTick: p.leaveAtTick,
+  };
+}
+
+export class MatchAudio {
+  private lastTick = -1;
+  private started = false;
+  private units = new Map<number, SeenUnit>();
+  private structures = new Map<number, SeenStructure>();
+  private hp = new Map<number, number>();
+  private players = new Map<PlayerId, SeenPlayer>();
+  private proposals: Int32Array | null = null;
+  private announcedSites = new Set<number>();
+  private stalled = false;
+  private seatRoles = -1;
+  private attackedAtMs = -Infinity;
+  private superweaponAtMs = -Infinity;
+  private ended = false;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+
+  constructor(
+    private readonly sim: Simulation,
+    private readonly localNationId: PlayerId,
+    private readonly localSeatId: PlayerId,
+    private readonly screenOf: ScreenOf,
+  ) {}
+
+  private get audio() {
+    return getAudio();
+  }
+
+  /** Match is on screen: preload the in-match set and start the battle music. */
+  start(): void {
+    this.audio.preload(MATCH_PRELOAD);
+    if (this.sim.state.phase === 'running' && !this.sim.findPlayer(this.localNationId)?.defeated) {
+      this.audio.setMusicScene('battle');
+    }
+  }
+
+  dispose(): void {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+    this.audio.stopAllLoops();
+    this.audio.clearVoiceQueue();
+    // Leaving the match: stop the battle track (menu screens set their own scene on mount).
+    if (this.audio.musicScene === 'battle') this.audio.setMusicScene('off');
+  }
+
+  private later(ms: number, fn: () => void): void {
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      fn();
+    }, ms);
+    this.timers.add(t);
+  }
+
+  private at(subX: number, subY: number, air = false): ScreenPos {
+    return this.screenOf(subX, subY, air);
+  }
+
+  // -------------------------------------------------------------------------
+  // Local UI events (called by the controller)
+  // -------------------------------------------------------------------------
+
+  unitOrder(): void {
+    this.audio.playSfx('unit_ack', { gain: 0.9 });
+  }
+
+  invalidAction(): void {
+    this.audio.playUi('ui_error');
+  }
+
+  /** A unit was queued from the HUD (short of funds: the item waits). */
+  unitQueued(shortOfFunds: boolean): void {
+    if (shortOfFunds) {
+      this.audio.playUi('ui_error');
+      this.audio.say('insufficient_funds');
+    } else {
+      this.audio.playUi('ui_confirm');
+    }
+  }
+
+  /** Entered support-power / superweapon targeting. */
+  targeting(): void {
+    this.audio.playUi('ui_confirm');
+    this.audio.say('select_target');
+  }
+
+  powerFired(): void {
+    this.audio.playUi('ui_confirm');
+  }
+
+  // -------------------------------------------------------------------------
+  // Per-tick diff
+  // -------------------------------------------------------------------------
+
+  /** Call every frame; work happens only when the simulation advanced. */
+  update(): void {
+    const sim = this.sim;
+    const st = sim.state;
+    if (st.tick === this.lastTick) return;
+    const prevTick = this.lastTick;
+    this.lastTick = st.tick;
+    const audio = this.audio;
+    const first = !this.started;
+    this.started = true;
+    const me = sim.findPlayer(this.localNationId);
+    const vis = sim.getVisibility(this.localNationId);
+    const W = st.width;
+    const H = st.height;
+    const tileVisible = (subX: number, subY: number) => {
+      const tx = Math.floor(subX / SUBTILES_PER_TILE);
+      const ty = Math.floor(subY / SUBTILES_PER_TILE);
+      return tx >= 0 && ty >= 0 && tx < W && ty < H && vis[ty * W + tx] === Visibility.Visible;
+    };
+    const allied = (owner: PlayerId) => {
+      if (!me) return false;
+      if (owner === me.id) return true;
+      const p = sim.findPlayer(owner);
+      return !!p && p.allianceId === me.allianceId;
+    };
+    const nowMs = performance.now();
+
+    // --- entities ---------------------------------------------------------
+    const units = new Map<number, SeenUnit>();
+    const structures = new Map<number, SeenStructure>();
+    const hp = new Map<number, number>();
+    let ownStructureHit = false;
+    let harvesterHit = false;
+    let repairing = false;
+    const fx: Array<() => void> = [];
+
+    for (const e of st.entities) {
+      if (e.hp <= 0) continue;
+      const c = entityCenter(e);
+      const mine = !!me && e.ownerId === me.id;
+      if (e.kind === 'unit') {
+        if (e.transportId !== null) continue;
+        const air = e.layer === 'air';
+        const audible = mine || tileVisible(e.x, e.y);
+        units.set(e.id, { ownerId: e.ownerId, x: e.x, y: e.y, air, audible, harvestState: e.harvestState });
+        if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.weapon(e));
+        if (mine) {
+          const before = this.hp.get(e.id);
+          if (before !== undefined && e.hp < before && e.cargoCapacity > 0) harvesterHit = true;
+          const prevU = this.units.get(e.id);
+          if (!first && prevU && prevU.harvestState !== 'unloading' && e.harvestState === 'unloading') {
+            fx.push(() => audio.playSfxAt('harvester_unload', this.at(e.x, e.y)));
+          }
+        }
+      } else {
+        const audible = mine || allied(e.ownerId) || this.structureVisible(e, vis, W, H);
+        const prevS = this.structures.get(e.id);
+        structures.set(e.id, { ownerId: e.ownerId, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, audible });
+        if (mine) {
+          if (e.repairing) repairing = true;
+          const before = this.hp.get(e.id);
+          if (before !== undefined && e.hp < before) ownStructureHit = true;
+          if (!first && !prevS && !e.complete) {
+            fx.push(() => {
+              audio.playSfxAt('construction_place', this.at(c.x, c.y));
+              audio.say('building');
+            });
+          }
+          if (!first && prevS && !prevS.complete && e.complete) {
+            fx.push(() => {
+              audio.playSfx('construction_complete');
+              audio.say('structure_online');
+            });
+          }
+          if (!first && prevS && prevS.ownerId !== e.ownerId) fx.push(() => audio.say('structure_captured'));
+        }
+        // A hostile superweapon structure the local player can see.
+        if (me && !allied(e.ownerId) && e.complete && audible && !this.announcedSites.has(e.id)) {
+          const owner = sim.findPlayer(e.ownerId);
+          if (owner && owner.techTree.superweapon.requiresStructure === e.typeId) {
+            this.announcedSites.add(e.id);
+            if (!first) fx.push(() => audio.say('enemy_superweapon_detected'));
+          }
+        }
+      }
+      if (mine) hp.set(e.id, e.hp);
+    }
+
+    // --- destroyed / sold -------------------------------------------------
+    if (!first) {
+      const lostGrowth = new Map<PlayerId, { units: number; structures: number }>();
+      for (const p of st.players) {
+        const prev = this.players.get(p.id);
+        lostGrowth.set(p.id, {
+          units: prev ? p.unitsLost - prev.unitsLost : 0,
+          structures: prev ? p.structuresLost - prev.structuresLost : 0,
+        });
+      }
+      const vanishedS = new Map<PlayerId, SeenStructure[]>();
+      for (const [id, s] of this.structures) {
+        if (structures.has(id)) continue;
+        const list = vanishedS.get(s.ownerId) ?? [];
+        list.push(s);
+        vanishedS.set(s.ownerId, list);
+      }
+      for (const [owner, list] of vanishedS) {
+        const destroyed = Math.max(0, Math.min(list.length, lostGrowth.get(owner)?.structures ?? 0));
+        list.forEach((s, i) => {
+          if (i < destroyed) {
+            if (s.audible) {
+              fx.push(() => {
+                audio.playSfxAt('building_collapse', this.at(s.cx, s.cy));
+                audio.playSfxAt('explosion_large', this.at(s.cx, s.cy), 0.8);
+              });
+            }
+          } else if (me && owner === me.id && i === destroyed) {
+            fx.push(() => audio.playSfx('sell'));
+          }
+        });
+      }
+      // Units: vanished (not boarded: boarded units keep existing with transportId set) and counted lost.
+      const unitBudget = new Map<PlayerId, number>();
+      for (const [owner, g] of lostGrowth) unitBudget.set(owner, g.units);
+      for (const [id, u] of this.units) {
+        if (units.has(id)) continue;
+        const left = unitBudget.get(u.ownerId) ?? 0;
+        if (left <= 0) continue;
+        unitBudget.set(u.ownerId, left - 1);
+        const ent = sim.getEntity(id);
+        const boarded = !!ent && ent.transportId !== null;
+        if (u.audible && !boarded) fx.push(() => audio.playSfxAt('explosion_small', this.at(u.x, u.y, u.air)));
+      }
+    }
+
+    // --- power events (support powers and superweapons) -------------------
+    if (!first) {
+      for (const ev of sim.getPowerEvents(prevTick + 1)) {
+        const owner = sim.findPlayer(ev.ownerId);
+        const isSuper = !!owner && owner.techTree.superweapon.id === ev.powerId;
+        const sx = ev.x * SUBTILES_PER_TILE + SUBTILES_PER_TILE / 2;
+        const sy = ev.y * SUBTILES_PER_TILE + SUBTILES_PER_TILE / 2;
+        const friendly = allied(ev.ownerId);
+        const seen = friendly || tileVisible(sx, sy);
+        const local = !!me && ev.ownerId === me.id;
+        if (isSuper) {
+          this.superweaponAtMs = nowMs;
+          fx.push(() => audio.playSfx('superweapon_launch'));
+          if (!friendly) fx.push(() => audio.say('enemy_superweapon_detected'));
+          if (ev.kind === 'strike' || ev.kind === 'damage_over_time') {
+            this.later(STRIKE_DELAY_MS * 2, () => audio.playSfxAt('explosion_large', this.at(sx, sy), 1.2));
+          }
+          if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
+          continue;
+        }
+        if (ev.kind === 'strike') {
+          if (seen) {
+            fx.push(() => audio.playSfxAt('aircraft_flyby', this.at(sx, sy, true)));
+            this.later(STRIKE_DELAY_MS, () => audio.playSfxAt('explosion_large', this.at(sx, sy)));
+          }
+        } else if (ev.kind === 'spawn') {
+          if (seen) fx.push(() => audio.playSfxAt('aircraft_flyby', this.at(sx, sy, true)));
+          if (local) this.later(STRIKE_DELAY_MS, () => audio.say('reinforcements'));
+        }
+      }
+    }
+
+    // --- players ------------------------------------------------------------
+    const prevMe = me ? this.players.get(me.id) : undefined;
+    if (!first && me && prevMe) {
+      if (me.credits > prevMe.credits) fx.push(() => audio.playSfx('money_tick'));
+      if (me.radarOnline && !prevMe.radarOnline) fx.push(() => audio.playSfx('radar_online'));
+      if (me.lowPower && !prevMe.lowPower) {
+        fx.push(() => {
+          audio.playSfx('power_down');
+          audio.say('low_power');
+        });
+      }
+      if (me.unitsLost > prevMe.unitsLost) fx.push(() => audio.say('unit_lost'));
+      if (me.structuresLost > prevMe.structuresLost) fx.push(() => audio.say('structure_lost'));
+      if (me.unitsProduced > prevMe.unitsProduced) fx.push(() => audio.say('unit_ready'));
+      if (me.superweaponReady && !prevMe.superweaponReady) fx.push(() => audio.say('superweapon_ready'));
+      if (me.allianceId !== prevMe.allianceId) {
+        const partners = st.players.some((p) => p.id !== me.id && p.allianceId === me.allianceId);
+        if (partners) fx.push(() => audio.say('alliance_formed'));
+      }
+    }
+    if (!first && me) {
+      for (const p of st.players) {
+        if (p.id === me.id) continue;
+        const prev = this.players.get(p.id);
+        if (!prev) continue;
+        if (p.leaveAtTick >= 0 && prev.leaveAtTick < 0 && prev.allianceId === me.allianceId) fx.push(() => audio.say('ally_leaving'));
+        if (p.superweaponReady === false && prev.superweaponReady && !allied(p.id)) {
+          // Hostile superweapon spent (fired): the PowerEvent path above also covers it when it resolves.
+          this.superweaponAtMs = nowMs;
+        }
+      }
+      // New alliance proposal addressed to the local nation.
+      const n = st.players.length;
+      const pe = st.proposalExpiry;
+      for (let from = 0; from < n; from++) {
+        if (from === me.index) continue;
+        const v = pe[from * n + me.index];
+        const before = this.proposals ? this.proposals[from * n + me.index] : 0;
+        if (v > st.tick && v !== before) {
+          fx.push(() => {
+            audio.playUi('ui_notify');
+            audio.say('alliance_proposal');
+          });
+        }
+      }
+    }
+    this.proposals = Int32Array.from(st.proposalExpiry);
+
+    // Production stalled for lack of credits.
+    if (me) {
+      const stalled = sim.getProductionQueues(me.id).some((q) => q.waitingForFunds);
+      if (!first && stalled && !this.stalled) fx.push(() => audio.say('insufficient_funds'));
+      this.stalled = stalled;
+    }
+
+    // Seat roles (shared command of a nation): announce the local seat's roles.
+    const seat = st.seats.find((s) => s.id === this.localSeatId);
+    if (seat && !seat.implicit && st.seats.filter((s) => s.nationIndex === seat.nationIndex).length > 1) {
+      if (seat.roles !== this.seatRoles && seat.roles !== 0) fx.push(() => audio.say('role_assigned'));
+      this.seatRoles = seat.roles;
+    }
+
+    // Under attack.
+    if (!first && ownStructureHit) {
+      this.attackedAtMs = nowMs;
+      fx.push(() => {
+        audio.playSfx('alarm');
+        audio.say('base_under_attack');
+      });
+    }
+    if (!first && harvesterHit) fx.push(() => audio.say('harvester_under_attack'));
+
+    // Repair loop while any own structure is repairing.
+    if (repairing && !this.ended) audio.startLoop('repair', 'repair', 0.45);
+    else audio.stopLoop('repair');
+
+    // End of match / local defeat.
+    let endedNow = false;
+    if (!this.ended && me) {
+      const won = ((st.winnerMask >> me.index) & 1) === 1;
+      if (st.phase === 'finished' || (me.defeated && !prevMe?.defeated && !first)) {
+        this.ended = true;
+        endedNow = true;
+        audio.clearVoiceQueue();
+        audio.stopAllLoops();
+        const victory = st.phase === 'finished' && won;
+        audio.playSting(victory ? 'victory_sting' : 'defeat_sting');
+        audio.say(victory ? 'victory' : 'defeat');
+      } else if (me.defeated && first) {
+        this.ended = true;
+      }
+    }
+
+    // Battle music: prefer the tense track while the base is under fire or a superweapon is live.
+    audio.setBattleIntensity(
+      nowMs - this.attackedAtMs < INTENSITY_HOLD_MS || !!me?.superweaponReady || nowMs - this.superweaponAtMs < 2 * INTENSITY_HOLD_MS,
+    );
+
+    // Commit.
+    this.units = units;
+    this.structures = structures;
+    this.hp = hp;
+    for (const p of st.players) this.players.set(p.id, snapPlayer(p));
+    // The end-of-match tick plays only the sting and the result line.
+    if (!endedNow) for (const f of fx) f();
+  }
+
+  private structureVisible(e: Entity, vis: Uint8Array, W: number, H: number): boolean {
+    const tx = Math.floor(e.x / SUBTILES_PER_TILE);
+    const ty = Math.floor(e.y / SUBTILES_PER_TILE);
+    for (let y = ty; y < ty + e.tileH; y++) {
+      for (let x = tx; x < tx + e.tileW; x++) {
+        if (x >= 0 && y >= 0 && x < W && y < H && vis[y * W + x] === Visibility.Visible) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Weapon report for a unit that fired this tick (class from its category and weapon stats). */
+  private weapon(e: Entity): void {
+    const def = this.sim.getUnitDef(e);
+    const w = def?.weapon;
+    if (!def || !w) return;
+    let id: SfxId;
+    if (def.category === 'aircraft') id = 'weapon_heli_gun';
+    else if (def.category === 'naval') id = 'weapon_naval_gun';
+    else if (def.category === 'infantry') id = w.targets.includes('air') || w.damage >= 40 ? 'weapon_rocket' : 'weapon_rifle';
+    else if (w.splashTiles >= 1 || w.rangeTiles >= 8) id = 'weapon_artillery';
+    else if (w.cooldownTicks <= 16) id = 'weapon_vehicle_mg';
+    else id = 'weapon_tank_cannon';
+    const air = e.layer === 'air';
+    this.audio.playSfxAt(id, this.at(e.x, e.y, air));
+    // Splash weapons: impact at the target.
+    if (w.splashTiles >= 1 && e.lastFireTargetId !== null) {
+      const t = this.sim.getEntity(e.lastFireTargetId);
+      if (t) {
+        const c = entityCenter(t);
+        this.later(IMPACT_DELAY_MS, () => this.audio.playSfxAt('explosion_small', this.at(c.x, c.y), 0.8));
+      }
+    }
+  }
+}

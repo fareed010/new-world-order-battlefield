@@ -78,6 +78,7 @@ export default function SupportPowers({ powers, targeting, onSelect }: SupportPo
             title={title}
             aria-label={`${p.name}: ${status}`}
             disabled={!p.ready && !aiming}
+            data-sfx="none"
             onClick={() => onSelect(p.id)}
             className={`group relative flex h-14 w-14 flex-col items-center justify-center rounded-lg border bg-slate-950/85 font-mono shadow-lg transition ${
               aiming
