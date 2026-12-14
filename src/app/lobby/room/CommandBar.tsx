@@ -1,0 +1,175 @@
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import type { Blocker, CommandSubState, FocusTarget, Readiness } from '../model';
+import Button from '../ui/Button';
+import AnchoredError from '../ui/AnchoredError';
+import StartChecklist from './StartChecklist';
+
+function names(list: string[]) {
+  if (list.length <= 2) return list.join(', ');
+  return `${list.slice(0, 2).join(', ')} +${list.length - 2}`;
+}
+
+/** Sticky bottom bar: readiness summary (toggles the start checklist) and the one primary action. */
+export default function CommandBar({
+  sub,
+  readiness: r,
+  blockers,
+  waitingOthers,
+  pending,
+  onPrimary,
+  onSecondary,
+  onFix,
+}: {
+  sub: CommandSubState;
+  readiness: Readiness;
+  blockers: Blocker[];
+  /** Names of the other commanders not yet ready. */
+  waitingOthers: string[];
+  pending: boolean;
+  onPrimary: () => void;
+  onSecondary?: () => void;
+  onFix: (t: FocusTarget) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const firstOther = blockers.find((b) => b.id !== 'me-ready' && b.id !== 'me-nation');
+  const counts = `${r.ready} of ${r.total} ready · ${r.nations} ${r.nations === 1 ? 'nation' : 'nations'}${r.aiNations ? ` (${r.aiNations} AI)` : ''}`;
+
+  let summary: ReactNode;
+  let primary: ReactNode;
+  let secondary: ReactNode = null;
+  switch (sub) {
+    case 'no-nation':
+      summary = <span>Choose a nation to take a seat</span>;
+      primary = (
+        <Button variant="primary" size="lg" onClick={onPrimary} className="w-full sm:w-auto">
+          Choose a nation
+        </Button>
+      );
+      break;
+    case 'not-ready':
+      // Not ready yet: a neutral marker; the green check is kept for "you are standing by".
+      summary = (
+        <span>
+          <span aria-hidden className="text-[var(--text-muted)]">○ </span>
+          {counts}
+        </span>
+      );
+      primary = (
+        <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="w-full sm:w-auto">
+          Ready up
+        </Button>
+      );
+      secondary = onSecondary && (
+        <span className="hidden sm:block">
+          <Button variant="ghost" onClick={onSecondary} disabled={pending}>
+            Leave nation
+          </Button>
+        </span>
+      );
+      break;
+    case 'standing-by':
+      summary = (
+        <span>
+          <span aria-hidden className="text-[var(--ok)]">✓ </span>
+          Standing by.{waitingOthers.length ? ` Waiting on ${names(waitingOthers)}` : ''}
+        </span>
+      );
+      primary = (
+        <Button id="ready" variant="outline" size="lg" busy={pending} busyText="Standing down…" onClick={onPrimary} className="w-full sm:w-auto">
+          Stand down
+        </Button>
+      );
+      break;
+    case 'blocked':
+      summary = (
+        <span className="text-[var(--warn)]">
+          <span aria-hidden>⚠ </span>All ready, but {firstOther?.text.toLowerCase() ?? 'the match cannot start yet'}
+        </span>
+      );
+      primary = (
+        <Button id="ready" variant="outline" size="lg" busy={pending} onClick={onPrimary} className="w-full sm:w-auto">
+          Stand down
+        </Button>
+      );
+      break;
+    case 'reconnecting':
+      summary = <span className="text-[var(--warn)]">Reconnecting…</span>;
+      primary = (
+        <Button variant="secondary" size="lg" unavailable className="w-full sm:w-auto">
+          Waiting for link
+        </Button>
+      );
+      break;
+    case 'deploying':
+      summary = <span>Deploying…</span>;
+      primary = (
+        <Button variant="primary" size="lg" unavailable className="w-full sm:w-auto">
+          Deploying
+        </Button>
+      );
+      break;
+  }
+
+  return (
+    <footer
+      id="lobby-status"
+      tabIndex={-1}
+      role="region"
+      aria-label="Your status"
+      className="sticky bottom-0 z-30 border-t focus:outline-none border-[var(--line)] bg-[rgba(4,7,11,0.94)] backdrop-blur"
+    >
+      <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-2 px-3 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 sm:px-6">
+        <AnchoredError anchor="ready" />
+        <div className="flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-center">
+          <div className="relative flex min-w-0 flex-1 items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls="start-checklist"
+              onClick={() => setOpen((o) => !o)}
+              className="flex min-h-[44px] min-w-0 items-center gap-2 rounded-md px-1 text-left text-[14px] font-semibold text-[var(--text)] hover:text-[var(--text-strong)]"
+            >
+              <span aria-live="polite" className="min-w-0 truncate">
+                {summary}
+              </span>
+              <span aria-hidden className="text-[var(--text-muted)]">
+                {open ? '▴' : '▾'}
+              </span>
+              <span className="sr-only">Start checklist</span>
+            </button>
+            {sub === 'blocked' && firstOther?.fix && (
+              <button
+                type="button"
+                onClick={() => onFix(firstOther.fix!.target)}
+                className="min-h-[44px] shrink-0 px-2 text-sm font-semibold text-[var(--accent)] hover:underline"
+              >
+                Fix
+              </button>
+            )}
+            {open && (
+              <div
+                id="start-checklist"
+                className="absolute bottom-full left-0 z-40 mb-2 w-[min(92vw,380px)] rounded-xl border border-[var(--line-strong)] bg-[var(--panel-solid)] p-3 shadow-2xl"
+                onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+              >
+                <StartChecklist
+                  blockers={blockers}
+                  onFix={(t) => {
+                    setOpen(false);
+                    onFix(t);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {secondary}
+            {primary}
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}

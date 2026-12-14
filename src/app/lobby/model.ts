@@ -1,0 +1,678 @@
+/**
+ * Lobby view model (docs/lobby-redesign.md section 3). Pure and deterministic: no React, no DOM, no
+ * Date, no randomness. Reads the server's LobbyState plus static data from src/config and src/shared.
+ */
+import {
+  DOMESTIC_PARTNER,
+  type AIDifficultyId,
+  type ChatChannel,
+  type ChatMessage,
+  type CountryId,
+  type LobbyPlayer,
+  type LobbyState,
+  type PartnerId,
+  type PlayerId,
+  type RoomDiplomacy,
+  type RoomSettings,
+} from '@/shared/types';
+import { ROLE_MINING, ROLE_ORDER, ROLE_PRESIDENT, ROLE_TITLES, maxClaimable } from '@/shared/roles';
+import {
+  BLOCS,
+  DOMESTIC_GRANT,
+  NONALIGNED_PARTNERS,
+  NONALIGNED_RATIONALE,
+  blocOf,
+  eligiblePartners,
+} from '@/config/blocs';
+import { COUNTRY_IDS, getCountry, getPartnerGrant, isCountryId, isPlayableCountryId, type PartnerGrant } from '@/config/countries';
+import { getCountryFacts } from '@/config/countryFacts';
+import { getMapCatalogEntry } from '@/config/maps/catalog';
+
+// ---------------------------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------------------------
+
+export type SeatState = 'filled' | 'open' | 'ai' | 'closed';
+export type SeatStatus = 'ready' | 'standby' | 'offline';
+
+export interface SeatRoleVM {
+  bit: number;
+  title: string;
+  claimed: boolean;
+}
+
+export interface SeatVM {
+  kind: SeatState;
+  player?: LobbyPlayer;
+  isMe: boolean;
+  /** The nation's slot (-1 for an unjoined nation; AI nations take their projected slot at start). */
+  slot: number;
+  roles: SeatRoleVM[];
+  status: SeatStatus;
+  pingMs: number | null;
+}
+
+export type BlockReason =
+  | 'MINE'
+  | 'READY'
+  | 'FULL'
+  | 'LOCKED'
+  | 'AI_CONTROLLED'
+  | 'NO_SPAWN'
+  | 'NOT_PLAYABLE'
+  | 'ROOM_STARTING';
+export type Availability = { ok: true } | { ok: false; reason: BlockReason };
+
+export interface NationVM {
+  countryId: CountryId;
+  name: string;
+  tagline: string;
+  color: string;
+  iso3: string | null;
+  blocId: string | null;
+  blocName: string | null;
+  /** null = no human joined it. */
+  slot: number | null;
+  seats: SeatVM[];
+  /** Human seats taken. */
+  seatCount: number;
+  seatCap: number;
+  locked: boolean;
+  ai: { difficulty: AIDifficultyId; projectedSlot: number | null } | null;
+  /** The nation's partner pick (null = default / none). */
+  partner: PartnerId | null;
+  /** Roles held by nobody (only unjoined nations: all four). */
+  openRoles: number;
+  join: Availability;
+  isMine: boolean;
+  startsSolo: boolean;
+  /** Seat that may close the nation (order 0), if any. */
+  firstSeatName: string | null;
+}
+
+export type GroupId = string;
+export interface BlocGroupVM {
+  id: GroupId | 'nonaligned' | 'unaffiliated';
+  name: string;
+  rationale: string | null;
+  nations: NationVM[];
+}
+
+export type FocusTarget = 'board' | 'ready' | 'host-ai' | 'host-map' | `nation:${string}`;
+export interface Blocker {
+  id: string;
+  text: string;
+  /** True when this blocker is already resolved (kept in the checklist as a ✓ line). */
+  done?: boolean;
+  fix?: { label: string; target: FocusTarget };
+}
+
+export const DEFAULT_MIN_NATIONS = 2;
+const ROLE_COUNT = ROLE_ORDER.length;
+
+// ---------------------------------------------------------------------------------------------
+// Basics
+// ---------------------------------------------------------------------------------------------
+
+export function popcount(m: number): number {
+  let n = 0;
+  for (const bit of ROLE_ORDER) if ((m & bit) !== 0) n++;
+  return n;
+}
+
+export function me(lobby: LobbyState | null, playerId: PlayerId | null): LobbyPlayer | null {
+  if (!lobby || !playerId) return null;
+  return lobby.players.find((p) => p.id === playerId) ?? null;
+}
+
+export function countryName(id: CountryId): string {
+  return isCountryId(id) ? getCountry(id).name : id;
+}
+
+/** Least nations (human + AI) the relay starts a match with. Reads lobby.minNations when the relay sends it. */
+export function minNations(lobby: LobbyState): number {
+  const v = (lobby as LobbyState & { minNations?: unknown }).minNations;
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : DEFAULT_MIN_NATIONS;
+}
+
+/** Seats of a nation in join order. */
+export function nationSeats(lobby: LobbyState, countryId: CountryId): LobbyPlayer[] {
+  return lobby.players.filter((p) => p.countryId === countryId).sort((a, b) => a.order - b.order);
+}
+
+/** Joined human nations: countryId -> slot. */
+export function joinedNations(lobby: LobbyState, exceptPlayer?: PlayerId): Map<CountryId, number> {
+  const out = new Map<CountryId, number>();
+  for (const p of lobby.players) {
+    if (p.id === exceptPlayer || p.countryId === null) continue;
+    if (!out.has(p.countryId)) out.set(p.countryId, p.slot);
+  }
+  return out;
+}
+
+export function spawnsOf(settings: RoomSettings): number {
+  return getMapCatalogEntry(settings.mapId).maxPlayers;
+}
+
+/** Nations in the match: joined human nations plus AI nations. */
+export function nationCount(lobby: LobbyState): number {
+  return joinedNations(lobby).size + lobby.settings.aiNations.length;
+}
+
+function aiOf(lobby: LobbyState, countryId: CountryId) {
+  return lobby.settings.aiNations.find((a) => a.countryId === countryId) ?? null;
+}
+
+/** Where AI nations will start: the lowest spawn slots the human nations leave free, in aiNations order. */
+export function projectedAiSlots(lobby: LobbyState): Map<CountryId, number | null> {
+  const used = new Set(joinedNations(lobby).values());
+  const spawns = spawnsOf(lobby.settings);
+  const out = new Map<CountryId, number | null>();
+  let s = 0;
+  for (const ai of lobby.settings.aiNations) {
+    while (used.has(s)) s++;
+    out.set(ai.countryId, s < spawns ? s : null);
+    used.add(s);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Joining
+// ---------------------------------------------------------------------------------------------
+
+export function joinAvailability(lobby: LobbyState, self: LobbyPlayer | null, countryId: CountryId): Availability {
+  const no = (reason: BlockReason): Availability => ({ ok: false, reason });
+  if (self && self.countryId === countryId) return no('MINE');
+  if (lobby.phase !== 'waiting') return no('ROOM_STARTING');
+  if (self?.ready) return no('READY');
+  if (aiOf(lobby, countryId)) return no('AI_CONTROLLED');
+  if (!isPlayableCountryId(countryId)) return no('NOT_PLAYABLE');
+  const others = joinedNations(lobby, self?.id);
+  if (others.has(countryId)) {
+    if (lobby.nationLocked[countryId]) return no('LOCKED');
+    const seats = lobby.players.filter((p) => p.id !== self?.id && p.countryId === countryId).length;
+    if (seats >= lobby.settings.maxSeatsPerNation) return no('FULL');
+    return { ok: true };
+  }
+  if (others.size + 1 + lobby.settings.aiNations.length > spawnsOf(lobby.settings)) return no('NO_SPAWN');
+  return { ok: true };
+}
+
+export const JOIN_REASON_COPY: Record<Exclude<BlockReason, 'MINE'>, (cap: number) => string> = {
+  READY: () => 'Stand down to switch nation',
+  FULL: (cap) => `All ${cap} seats taken`,
+  LOCKED: () => 'Closed by its first seat',
+  AI_CONTROLLED: () => 'Controlled by AI',
+  NO_SPAWN: () => 'Map has no spawn left',
+  NOT_PLAYABLE: () => 'Not available yet',
+  ROOM_STARTING: () => 'The match is starting',
+};
+
+// ---------------------------------------------------------------------------------------------
+// Nation board
+// ---------------------------------------------------------------------------------------------
+
+function seatRoles(p: LobbyPlayer): SeatRoleVM[] {
+  return ROLE_ORDER.filter((bit) => (p.roles & bit) !== 0).map((bit) => ({
+    bit,
+    title: ROLE_TITLES[bit],
+    claimed: (p.claimedRoles & bit) !== 0,
+  }));
+}
+
+export function seatStatus(p: LobbyPlayer): SeatStatus {
+  if (!p.connected) return 'offline';
+  return p.ready ? 'ready' : 'standby';
+}
+
+export function nationVM(lobby: LobbyState, self: LobbyPlayer | null, countryId: CountryId): NationVM {
+  const c = getCountry(countryId);
+  const members = nationSeats(lobby, countryId);
+  const cap = lobby.settings.maxSeatsPerNation;
+  const ai = aiOf(lobby, countryId);
+  const locked = !!lobby.nationLocked[countryId];
+  const slot = members.length ? members[0].slot : null;
+  const blocId = blocOf(countryId);
+  const seats: SeatVM[] = [];
+  if (ai) {
+    const projected = projectedAiSlots(lobby).get(countryId) ?? null;
+    seats.push({ kind: 'ai', isMe: false, slot: projected ?? -1, roles: [], status: 'ready', pingMs: null });
+  } else {
+    for (const p of members) {
+      seats.push({
+        kind: 'filled',
+        player: p,
+        isMe: p.id === self?.id,
+        slot: p.slot,
+        roles: seatRoles(p),
+        status: seatStatus(p),
+        pingMs: p.connected ? p.pingMs : null,
+      });
+    }
+    for (let i = members.length; i < cap; i++) {
+      seats.push({ kind: locked ? 'closed' : 'open', isMe: false, slot: slot ?? -1, roles: [], status: 'standby', pingMs: null });
+    }
+  }
+  return {
+    countryId,
+    name: c.name,
+    tagline: c.tagline,
+    color: c.color,
+    iso3: getCountryFacts(countryId)?.iso3 ?? null,
+    blocId,
+    blocName: blocId ? (BLOCS.find((b) => b.id === blocId)?.name ?? null) : null,
+    slot,
+    seats,
+    seatCount: members.length,
+    seatCap: cap,
+    locked,
+    ai: ai ? { difficulty: ai.difficulty, projectedSlot: projectedAiSlots(lobby).get(countryId) ?? null } : null,
+    partner: lobby.partners[countryId] ?? null,
+    openRoles: members.length || ai ? 0 : ROLE_COUNT,
+    join: joinAvailability(lobby, self, countryId),
+    isMine: !!self && self.countryId === countryId,
+    startsSolo: !!lobby.blocPreview?.solo.includes(countryId),
+    firstSeatName: members[0]?.name ?? null,
+  };
+}
+
+/** Countries shown on the board: playable ones, plus any AI nation (an AI may be a non-playable country). */
+function boardCountries(lobby: LobbyState | null): CountryId[] {
+  const out: CountryId[] = COUNTRY_IDS.filter((id) => isPlayableCountryId(id));
+  for (const ai of lobby?.settings.aiNations ?? []) if (isCountryId(ai.countryId) && !out.includes(ai.countryId)) out.push(ai.countryId);
+  return out;
+}
+
+/**
+ * Static grouping (no lobby needed): BLOCS in array order (superpowers then partners), then the
+ * non-aligned partners, then every other country. Members missing from COUNTRIES are skipped.
+ */
+export function nationGroups(include: readonly CountryId[]): Array<{ id: string; name: string; rationale: string | null; ids: CountryId[] }> {
+  const seen = new Set<CountryId>();
+  const pick = (ids: readonly CountryId[]) => {
+    const out: CountryId[] = [];
+    for (const id of ids) {
+      if (!include.includes(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    return out;
+  };
+  const groups: Array<{ id: string; name: string; rationale: string | null; ids: CountryId[] }> = [];
+  for (const b of BLOCS) groups.push({ id: b.id, name: b.name, rationale: b.rationale, ids: pick([...b.superpowers, ...b.partners]) });
+  groups.push({ id: 'nonaligned', name: 'Non-aligned', rationale: NONALIGNED_RATIONALE, ids: pick(NONALIGNED_PARTNERS) });
+  groups.push({ id: 'unaffiliated', name: 'Unaffiliated', rationale: null, ids: pick(include) });
+  return groups.filter((g) => g.ids.length > 0);
+}
+
+export function nationBoard(lobby: LobbyState, playerId: PlayerId | null): BlocGroupVM[] {
+  const self = me(lobby, playerId);
+  return nationGroups(boardCountries(lobby)).map((g) => ({
+    id: g.id,
+    name: g.name,
+    rationale: g.rationale,
+    nations: g.ids.map((id) => nationVM(lobby, self, id)),
+  }));
+}
+
+export function myNation(lobby: LobbyState, playerId: PlayerId | null): NationVM | null {
+  const self = me(lobby, playerId);
+  return self?.countryId ? nationVM(lobby, self, self.countryId) : null;
+}
+
+/** The board's playable countries, grouped, for the entry screen primer (no room needed). */
+export function primerGroups() {
+  return nationGroups(boardCountries(null));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Roles
+// ---------------------------------------------------------------------------------------------
+
+export type ClaimBlock = 'ROLE_TAKEN' | 'ROLE_LIMIT' | 'READY';
+export interface ClaimOption {
+  bit: number;
+  title: string;
+  /** Claimed by me. */
+  mine: boolean;
+  /** Effective holder at start (name), null when nobody. */
+  holder: string | null;
+  holderIsMe: boolean;
+  /** Another seat's claim on this role. */
+  takenBy: string | null;
+  disabled: boolean;
+  reason: ClaimBlock | null;
+  /** Claim limit for ROLE_LIMIT copy. */
+  max: number;
+  seats: number;
+}
+
+export function claimOptions(lobby: LobbyState, self: LobbyPlayer): ClaimOption[] {
+  if (!self.countryId) return [];
+  const seats = nationSeats(lobby, self.countryId);
+  const others = seats.filter((p) => p.id !== self.id);
+  const othersClaimed = others.reduce((m, p) => m | p.claimedRoles, 0);
+  const unclaimedOthers = others.filter((p) => p.claimedRoles === 0).length;
+  const cap = maxClaimable(seats.length);
+  return ROLE_ORDER.map((bit) => {
+    const holderSeat = seats.find((p) => (p.roles & bit) !== 0) ?? null;
+    const claimer = others.find((p) => (p.claimedRoles & bit) !== 0) ?? null;
+    const next = self.claimedRoles ^ bit;
+    let reason: ClaimBlock | null = null;
+    if (self.ready) reason = 'READY';
+    else if (claimer) reason = 'ROLE_TAKEN';
+    else if (next !== 0 && (popcount(next) > cap || popcount(next | othersClaimed) + unclaimedOthers > ROLE_COUNT)) reason = 'ROLE_LIMIT';
+    return {
+      bit,
+      title: ROLE_TITLES[bit],
+      mine: (self.claimedRoles & bit) !== 0,
+      holder: holderSeat?.name ?? null,
+      holderIsMe: holderSeat?.id === self.id,
+      takenBy: claimer?.name ?? null,
+      disabled: reason !== null,
+      reason,
+      max: cap,
+      seats: seats.length,
+    };
+  });
+}
+
+export function lightRoleWarning(lobby: LobbyState, self: LobbyPlayer): boolean {
+  return !!self.countryId && self.roles === ROLE_MINING && nationSeats(lobby, self.countryId).length > 1;
+}
+
+export function canLock(self: LobbyPlayer): boolean {
+  return self.countryId !== null && self.order === 0 && !self.ready;
+}
+
+export function isPresident(self: LobbyPlayer): boolean {
+  return (self.roles & ROLE_PRESIDENT) !== 0;
+}
+
+export function canPickPartner(lobby: LobbyState, self: LobbyPlayer): boolean {
+  return lobby.settings.partnerMode === 'bonus' && !!self.countryId && isPresident(self) && !self.ready;
+}
+
+export interface PartnerOption {
+  id: PartnerId;
+  name: string;
+  grant: PartnerGrant;
+}
+
+export function partnerOptions(countryId: CountryId): PartnerOption[] {
+  return eligiblePartners(countryId)
+    .filter((p) => p === DOMESTIC_PARTNER || isCountryId(p))
+    .map((p) => ({ id: p, name: p === DOMESTIC_PARTNER ? DOMESTIC_GRANT.name : getCountry(p).name, grant: getPartnerGrant(p) }));
+}
+
+export function partnerLabel(partner: PartnerId | null): string {
+  if (partner === null || partner === DOMESTIC_PARTNER) return `${DOMESTIC_GRANT.name} (default)`;
+  return `${getPartnerGrant(partner).name} (${countryName(partner)})`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Readiness and start blockers
+// ---------------------------------------------------------------------------------------------
+
+export interface Readiness {
+  ready: number;
+  total: number;
+  waitingOn: string[];
+  nations: number;
+  aiNations: number;
+  allReady: boolean;
+}
+
+export function readiness(lobby: LobbyState): Readiness {
+  const ready = lobby.players.filter((p) => p.ready && p.countryId !== null).length;
+  return {
+    ready,
+    total: lobby.players.length,
+    waitingOn: lobby.players.filter((p) => !(p.ready && p.countryId !== null)).map((p) => p.name),
+    nations: nationCount(lobby),
+    aiNations: lobby.settings.aiNations.length,
+    allReady: lobby.players.length > 0 && ready === lobby.players.length,
+  };
+}
+
+function plural(n: number, one: string, many: string) {
+  return n === 1 ? one : many;
+}
+
+/** Why the match has not started yet, in the order a commander should fix them. Empty = starts when the last seat readies. */
+export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Blocker[] {
+  const out: Blocker[] = [];
+  const isHost = !!self && lobby.hostId === self.id;
+  if (self && !self.countryId) out.push({ id: 'me-nation', text: 'You have not chosen a nation', fix: { label: 'Choose one', target: 'board' } });
+  if (self && self.countryId && !self.ready) out.push({ id: 'me-ready', text: 'You are not ready yet', fix: { label: 'Go to Ready', target: 'ready' } });
+  const others = lobby.players.filter((p) => p.id !== self?.id);
+  const noNation = others.filter((p) => p.countryId === null).length;
+  if (noNation > 0)
+    out.push({ id: 'others-nation', text: `${noNation} ${plural(noNation, 'commander has', 'commanders have')} not chosen a nation` });
+  const waiting = others.filter((p) => p.countryId !== null && !p.ready).map((p) => p.name);
+  if (waiting.length) out.push({ id: 'others-ready', text: `Waiting on ${waiting.join(', ')}` });
+  const min = minNations(lobby);
+  const have = nationCount(lobby);
+  if (have < min)
+    out.push({
+      id: 'nations',
+      text: `Need at least ${min} nations (${have} now)`,
+      fix: isHost ? { label: 'Add an AI nation', target: 'host-ai' } : { label: 'Join another nation', target: 'board' },
+    });
+  const spawns = spawnsOf(lobby.settings);
+  if (have > spawns)
+    out.push({
+      id: 'spawns',
+      text: `Map has ${spawns} spawns for ${have} nations`,
+      ...(isHost ? { fix: { label: 'Change map', target: 'host-map' as const } } : {}),
+    });
+  for (const p of lobby.players) if (!p.connected) out.push({ id: `offline-${p.id}`, text: `${p.name} is offline` });
+  return out;
+}
+
+export type CommandSubState = 'no-nation' | 'not-ready' | 'standing-by' | 'blocked' | 'deploying' | 'reconnecting';
+
+export function commandSubState(lobby: LobbyState, self: LobbyPlayer | null, blockers: Blocker[]): CommandSubState {
+  if (lobby.phase !== 'waiting') return 'deploying';
+  if (!self?.countryId) return 'no-nation';
+  if (!self.ready) return 'not-ready';
+  if (readiness(lobby).allReady && blockers.length > 0) return 'blocked';
+  return 'standing-by';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Starting alignment
+// ---------------------------------------------------------------------------------------------
+
+export interface AlignmentGroup {
+  id: string;
+  name: string;
+  nations: Array<{ countryId: CountryId; slot: number; seats: number; ai: boolean }>;
+}
+export interface AlignmentVM {
+  cap: number;
+  groups: AlignmentGroup[];
+  solo: Array<{ countryId: CountryId; slot: number; seats: number; ai: boolean }>;
+  unaligned: Array<{ countryId: CountryId; slot: number; seats: number; ai: boolean }>;
+}
+
+export function alignment(lobby: LobbyState): AlignmentVM | null {
+  const p = lobby.blocPreview;
+  if (!p) return null;
+  const aiSlots = projectedAiSlots(lobby);
+  const entry = (countryId: CountryId, slot: number) => ({
+    countryId,
+    slot,
+    seats: lobby.players.filter((x) => x.countryId === countryId).length,
+    ai: aiSlots.has(countryId),
+  });
+  const groups: AlignmentGroup[] = [];
+  const solo = [];
+  const unaligned = [];
+  for (const n of [...p.nations].sort((a, b) => a.slot - b.slot)) {
+    if (p.solo.includes(n.countryId)) solo.push(entry(n.countryId, n.slot));
+    else if (n.blocId === null) unaligned.push(entry(n.countryId, n.slot));
+    else {
+      let g = groups.find((x) => x.id === n.blocId);
+      if (!g) {
+        g = { id: n.blocId, name: BLOCS.find((b) => b.id === n.blocId)?.name ?? n.blocId, nations: [] };
+        groups.push(g);
+      }
+      g.nations.push(entry(n.countryId, n.slot));
+    }
+  }
+  groups.sort((a, b) => BLOCS.findIndex((x) => x.id === a.id) - BLOCS.findIndex((x) => x.id === b.id));
+  return { cap: p.cap, groups, solo, unaligned };
+}
+
+/**
+ * Commanders per starting group (blocs, and every solo / unaligned nation alone); an AI nation counts
+ * as one commander (it has no human seats but is a full side). warn: spread > 1.
+ */
+export function blocBalance(lobby: LobbyState): { warn: boolean; max: number; min: number } {
+  const a = alignment(lobby);
+  if (!a) return { warn: false, max: 0, min: 0 };
+  const weight = (x: { seats: number; ai: boolean }) => (x.ai ? 1 : x.seats);
+  const counts = [
+    ...a.groups.map((g) => g.nations.reduce((n, x) => n + weight(x), 0)),
+    ...a.solo.map(weight),
+    ...a.unaligned.map(weight),
+  ];
+  if (counts.length < 2) return { warn: false, max: counts[0] ?? 0, min: counts[0] ?? 0 };
+  const max = Math.max(...counts);
+  const min = Math.min(...counts);
+  return { warn: max - min > 1, max, min };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------------------------------------
+
+export interface ChannelVM {
+  key: string;
+  channel: ChatChannel;
+  label: string;
+}
+
+export function channelKey(c: ChatChannel | undefined): string {
+  if (c === undefined || c === 'all') return 'all';
+  if (c === 'nation') return 'nation';
+  return `to:${c.to}`;
+}
+
+export function chatChannels(lobby: LobbyState, self: LobbyPlayer | null): ChannelVM[] {
+  const out: ChannelVM[] = [{ key: 'all', channel: 'all', label: 'All' }];
+  if (!self?.countryId) return out;
+  out.push({ key: 'nation', channel: 'nation', label: countryName(self.countryId) });
+  for (const id of joinedNations(lobby).keys()) {
+    if (id === self.countryId) continue;
+    out.push({ key: `to:${id}`, channel: { to: id }, label: `Direct: ${countryName(id)}` });
+  }
+  return out;
+}
+
+/** The nation a chat line was sent from (by its sender's seat), if known. */
+export function senderNation(msg: ChatMessage, lobby: LobbyState): CountryId | null {
+  return lobby.players.find((p) => p.id === msg.fromId)?.countryId ?? null;
+}
+
+/**
+ * The channel key under which a line is filed for the reader: 'all', 'nation', or 'to:<other nation>'
+ * (a direct line I sent to X, or one X's seats sent to my nation, both file under X).
+ */
+export function lineKey(msg: ChatMessage, lobby: LobbyState, self: LobbyPlayer | null): string {
+  const c = msg.channel;
+  if (c === undefined || c === 'all') return 'all';
+  if (c === 'nation') return 'nation';
+  const from = senderNation(msg, lobby);
+  if (self?.countryId && from === self.countryId) return `to:${c.to}`;
+  return from ? `to:${from}` : `to:${c.to}`;
+}
+
+export function lineChannelLabel(msg: ChatMessage, lobby: LobbyState, self: LobbyPlayer | null): { tag: string; tone: 'all' | 'nation' | 'dm' } {
+  const c = msg.channel;
+  if (c === undefined || c === 'all') return { tag: 'ALL', tone: 'all' };
+  if (c === 'nation') return { tag: 'NATION', tone: 'nation' };
+  const from = senderNation(msg, lobby);
+  if (self?.countryId && from === self.countryId) return { tag: `DM → ${countryName(c.to)}`, tone: 'dm' };
+  return { tag: `DM ← ${from ? countryName(from) : countryName(c.to)}`, tone: 'dm' };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------------------------
+
+export const DIPLOMACY_LABELS: Record<RoomDiplomacy, string> = {
+  off: 'Off',
+  open: 'Open',
+  blocs: 'Starting blocs',
+  locked: 'Locked blocs',
+};
+
+export function settingsSummary(settings: RoomSettings): string[] {
+  return [
+    getMapCatalogEntry(settings.mapId).name,
+    `Diplomacy: ${DIPLOMACY_LABELS[settings.diplomacy]}`,
+    `${settings.maxSeatsPerNation} ${plural(settings.maxSeatsPerNation, 'seat', 'seats')} / nation`,
+    `${settings.maxPlayers} commanders max`,
+    `Partners: ${settings.partnerMode === 'bonus' ? 'On' : 'Off'}`,
+    `AI: ${settings.aiNations.length}`,
+  ];
+}
+
+/** Countries the host may add as AI nations: playable, not joined by humans, not already AI. */
+export function aiCandidates(lobby: LobbyState): CountryId[] {
+  const joined = joinedNations(lobby);
+  return COUNTRY_IDS.filter((id) => isPlayableCountryId(id) && !joined.has(id) && !aiOf(lobby, id));
+}
+
+/** The first playable country (the "Co-op vs AI" create preset's AI nation). */
+export function firstAiCandidate(): CountryId | null {
+  return COUNTRY_IDS.find((id) => isPlayableCountryId(id)) ?? null;
+}
+
+/** Largest human seat count of any nation (the seats-per-nation floor). */
+export function largestNation(lobby: LobbyState): { countryId: CountryId | null; seats: number } {
+  let best: { countryId: CountryId | null; seats: number } = { countryId: null, seats: 0 };
+  for (const id of joinedNations(lobby).keys()) {
+    const n = lobby.players.filter((p) => p.countryId === id).length;
+    if (n > best.seats) best = { countryId: id, seats: n };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Map markers
+// ---------------------------------------------------------------------------------------------
+
+export interface MapMarker {
+  slot: number;
+  kind: 'human' | 'ai' | 'free';
+  countryId: CountryId | null;
+  label: string;
+}
+
+export function mapMarkers(lobby: LobbyState): MapMarker[] {
+  const spawns = spawnsOf(lobby.settings);
+  const out: MapMarker[] = [];
+  const taken = new Set<number>();
+  for (const [id, slot] of joinedNations(lobby)) {
+    out.push({ slot, kind: 'human', countryId: id, label: countryName(id) });
+    taken.add(slot);
+  }
+  for (const [id, slot] of projectedAiSlots(lobby)) {
+    if (slot === null) continue;
+    out.push({ slot, kind: 'ai', countryId: id, label: `${countryName(id)} (AI, projected)` });
+    taken.add(slot);
+  }
+  for (let s = 0; s < spawns; s++) if (!taken.has(s)) out.push({ slot: s, kind: 'free', countryId: null, label: 'Free spawn' });
+  return out.sort((a, b) => a.slot - b.slot);
+}
+
+/** Joined nations in slot order (the host's reorder list). */
+export function slotOrder(lobby: LobbyState): Array<{ countryId: CountryId; slot: number; seats: number }> {
+  return [...joinedNations(lobby)]
+    .map(([countryId, slot]) => ({ countryId, slot, seats: lobby.players.filter((p) => p.countryId === countryId).length }))
+    .sort((a, b) => a.slot - b.slot);
+}

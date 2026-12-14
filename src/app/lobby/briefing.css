@@ -1,0 +1,168 @@
+/*
+ * Lobby "briefing room" tokens (docs/lobby-redesign.md section 9). Scoped to .briefing so no other
+ * page changes. Components reference them through Tailwind arbitrary values, e.g. bg-[var(--panel)].
+ */
+.briefing {
+  --bg: #04070b;
+  --panel: rgba(13, 19, 26, 0.85);
+  --panel-solid: #0d131a;
+  --panel-raised: #111a23;
+  --table: #0a1a1f;
+  --line: #1f2a36;
+  --line-strong: #2a3846;
+  --text: #e2e8f0;
+  --text-strong: #f8fafc;
+  --text-muted: #94a3b8;
+  --text-dim: #64748b;
+  --cta: #f2b544;
+  --cta-hover: #ffd27a;
+  --on-cta: #1a1204;
+  --accent: #2dd4bf;
+  --on-accent: #04131a;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --warn-bg: #2a2210;
+  --err: #f87171;
+  --err-bg: #2a1215;
+  --err-line: #7f1d1d;
+  --info: #7dd3fc;
+  --info-bg: #0c2230;
+  --ai: #9aa7b6;
+  --closed: #a5b4fc;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  background-color: var(--bg);
+  background-image: radial-gradient(ellipse 80% 60% at 70% 20%, #0e2233 0%, #04070b 70%);
+  color: var(--text);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.briefing :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Controls flush with a clipping (overflow-hidden) card: draw the ring inside so it is not cut off. */
+.briefing .bf-inset-focus:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Framed panel with 8 px corner ticks. */
+.briefing .bf-ticks {
+  position: relative;
+}
+.briefing .bf-ticks::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  border-radius: inherit;
+  --t: var(--line-strong);
+  background:
+    linear-gradient(var(--t), var(--t)) top left / 8px 2px no-repeat,
+    linear-gradient(var(--t), var(--t)) top left / 2px 8px no-repeat,
+    linear-gradient(var(--t), var(--t)) top right / 8px 2px no-repeat,
+    linear-gradient(var(--t), var(--t)) top right / 2px 8px no-repeat,
+    linear-gradient(var(--t), var(--t)) bottom left / 8px 2px no-repeat,
+    linear-gradient(var(--t), var(--t)) bottom left / 2px 8px no-repeat,
+    linear-gradient(var(--t), var(--t)) bottom right / 8px 2px no-repeat,
+    linear-gradient(var(--t), var(--t)) bottom right / 2px 8px no-repeat;
+}
+
+/* Map table: felt with a faint 32 px grid and a teal frame glow. */
+.briefing .bf-table {
+  background-color: var(--table);
+  background-image:
+    linear-gradient(rgba(45, 212, 191, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(45, 212, 191, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.35), 0 0 24px rgba(45, 212, 191, 0.08);
+}
+
+/* Optional radar sweep over the map table. */
+.briefing .bf-sweep {
+  background: conic-gradient(from 0deg, rgba(45, 212, 191, 0.12), transparent 18%);
+  animation: bf-sweep 4s linear infinite;
+  mix-blend-mode: screen;
+}
+@keyframes bf-sweep {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes bf-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.briefing .bf-pulse {
+  animation: bf-pulse 1.2s ease-in-out infinite;
+}
+@keyframes bf-fade {
+  from {
+    opacity: 0;
+  }
+}
+.briefing .bf-fade {
+  animation: bf-fade 400ms var(--ease);
+}
+
+/* Room grid: phone = one panel (tabs); tablet = board | (briefing over comms); desktop = three columns. */
+.briefing .bf-room {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 640px) {
+  .briefing .bf-room {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-areas: 'board brief' 'board comms';
+    grid-template-rows: auto 1fr;
+  }
+  .briefing .bf-area-board {
+    grid-area: board;
+  }
+  .briefing .bf-area-brief {
+    grid-area: brief;
+  }
+  .briefing .bf-area-comms {
+    grid-area: comms;
+    min-height: 280px;
+  }
+}
+@media (min-width: 1024px) {
+  .briefing .bf-room {
+    grid-template-columns: minmax(0, 1fr) 360px 320px;
+    grid-template-areas: 'board brief comms';
+    grid-template-rows: minmax(0, 1fr);
+    /* The shell is one viewport tall (LobbyShell fill): the grid takes what the top bar, any
+       status strip and the CommandBar (with its error line) leave, so nothing hides behind them. */
+    min-height: 0;
+  }
+  .briefing .bf-col {
+    /* Positioned so absolutely positioned descendants (sr-only text, menus) are clipped by the
+       column's scroller instead of stretching the document (the page itself must not scroll). */
+    position: relative;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+
+.briefing dialog::backdrop {
+  background: rgba(2, 6, 10, 0.72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .briefing *,
+  .briefing *::before,
+  .briefing *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .briefing .bf-sweep {
+    display: none;
+  }
+}

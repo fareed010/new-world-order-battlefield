@@ -1,19 +1,6 @@
 /** Renderer palette. Team colors are per lobby slot (two players may share a country). */
 
-export const SLOT_COLORS: readonly string[] = [
-  '#3b82f6', // blue
-  '#ef4444', // red
-  '#22c55e', // green
-  '#eab308', // yellow
-  '#a855f7', // purple
-  '#f97316', // orange
-  '#14b8a6', // teal
-  '#ec4899', // pink
-];
-
-export function slotColor(slot: number): string {
-  return SLOT_COLORS[((slot % SLOT_COLORS.length) + SLOT_COLORS.length) % SLOT_COLORS.length];
-}
+export { SLOT_COLORS, slotColor } from '@/app/components/slotColors';
 
 /** Multiply an #rrggbb color's channels by f (0..2) and return rgb(). */
 export function shade(hex: string, f: number): string {

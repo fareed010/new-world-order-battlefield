@@ -1,0 +1,261 @@
+/**
+ * Lobby view-model checks (docs/lobby-redesign.md section 3), run by `npm run test:relay`.
+ * Pure: builds LobbyState fixtures and checks joinAvailability, claimOptions (ROLE_TAKEN / ROLE_LIMIT
+ * for 1–4 seats, mirroring the relay's CLAIM_ROLES rules), the startBlockers order, nationBoard grouping
+ * (bloc members missing from COUNTRIES are skipped) and placeError anchors.
+ */
+import { ALL_ROLES, ROLE_PREMIER, ROLE_PRESIDENT, effectiveRoles, maxClaimable } from '@/shared/roles';
+import type { LobbyPlayer, LobbyState } from '@/shared/types';
+import { BLOCS } from '@/config/blocs';
+import { isCountryId } from '@/config/countries';
+import {
+  chatChannels,
+  claimOptions,
+  commandSubState,
+  joinAvailability,
+  lineChannelLabel,
+  mapMarkers,
+  blocBalance,
+  minNations,
+  nationBoard,
+  popcount,
+  projectedAiSlots,
+  startBlockers,
+} from '../model';
+import { ERROR_COPY, placeError } from '../errors';
+
+let failures = 0;
+let passed = 0;
+function check(cond: unknown, msg: string) {
+  if (cond) passed++;
+  else {
+    failures++;
+    console.error(`  FAIL ${msg}`);
+  }
+}
+
+function player(id: string, patch: Partial<LobbyPlayer> = {}): LobbyPlayer {
+  return {
+    id,
+    name: id.toUpperCase(),
+    slot: -1,
+    countryId: null,
+    claimedRoles: 0,
+    roles: 0,
+    order: -1,
+    ready: false,
+    isHost: false,
+    connected: true,
+    pingMs: 20,
+    ...patch,
+  };
+}
+
+function lobby(players: LobbyPlayer[], patch: Partial<LobbyState> = {}, settings: Partial<LobbyState['settings']> = {}): LobbyState {
+  // Effective roles per nation, as the relay computes them.
+  const byNation = new Map<string, LobbyPlayer[]>();
+  for (const p of players) if (p.countryId) byNation.set(p.countryId, [...(byNation.get(p.countryId) ?? []), p]);
+  for (const seats of byNation.values()) {
+    seats.sort((a, b) => a.order - b.order);
+    const roles = effectiveRoles(seats.map((s) => s.claimedRoles));
+    seats.forEach((s, i) => (s.roles = roles[i]));
+  }
+  return {
+    matchId: 'ABCDE',
+    hostId: players[0]?.id ?? 'h',
+    phase: 'waiting',
+    settings: {
+      maxPlayers: 8,
+      maxSeatsPerNation: 4,
+      mapId: 'random',
+      diplomacy: 'off',
+      aiNations: [],
+      partnerMode: 'off',
+      ...settings,
+    },
+    players,
+    blocPreview: null,
+    nationLocked: {},
+    partners: {},
+    ...patch,
+  };
+}
+
+/** The relay's CLAIM_ROLES acceptance rule (server/relay.ts), for cross-checking claimOptions. */
+function relayAccepts(l: LobbyState, me: LobbyPlayer, roles: number): 'ok' | 'ROLE_TAKEN' | 'ROLE_LIMIT' {
+  const others = l.players.filter((p) => p.countryId === me.countryId && p.id !== me.id);
+  const othersClaimed = others.reduce((m, p) => m | p.claimedRoles, 0);
+  if ((roles & othersClaimed) !== 0) return 'ROLE_TAKEN';
+  if (roles !== 0) {
+    const cap = maxClaimable(others.length + 1);
+    const unclaimed = others.filter((p) => p.claimedRoles === 0).length;
+    if (popcount(roles) > cap || popcount(roles | othersClaimed) + unclaimed > 4) return 'ROLE_LIMIT';
+  }
+  return 'ok';
+}
+
+// --- joinAvailability ----------------------------------------------------------------------------
+{
+  const a = player('a', { countryId: 'usa', slot: 0, order: 0, isHost: true });
+  const b = player('b');
+  const l = lobby([a, b], {}, { maxSeatsPerNation: 1 });
+  check(joinAvailability(l, a, 'usa').ok === false && (joinAvailability(l, a, 'usa') as { reason: string }).reason === 'MINE', 'own nation is MINE');
+  check((joinAvailability(l, b, 'usa') as { reason?: string }).reason === 'FULL', 'full nation');
+  check(joinAvailability(l, b, 'china').ok, 'empty nation joinable');
+  const locked = lobby([player('a', { countryId: 'usa', slot: 0, order: 0 }), player('b')], { nationLocked: { usa: true } });
+  check((joinAvailability(locked, locked.players[1], 'usa') as { reason?: string }).reason === 'LOCKED', 'locked nation');
+  const ai = lobby([player('a')], {}, { aiNations: [{ countryId: 'china', difficulty: 'hard' }] });
+  check((joinAvailability(ai, ai.players[0], 'china') as { reason?: string }).reason === 'AI_CONTROLLED', 'AI nation');
+  const readyP = player('r', { countryId: 'usa', slot: 0, order: 0, ready: true });
+  check((joinAvailability(lobby([readyP]), readyP, 'china') as { reason?: string }).reason === 'READY', 'ready seat cannot switch');
+  // 4-spawn map: 3 human nations + 1 AI fill it; a 5th nation has no spawn. A sole seat switching frees its own.
+  const map4 = lobby(
+    [
+      player('a', { countryId: 'usa', slot: 0, order: 0 }),
+      player('b', { countryId: 'china', slot: 1, order: 0 }),
+      player('c', { countryId: 'russia', slot: 2, order: 0 }),
+      player('d'),
+    ],
+    {},
+    { mapId: 'aus', aiNations: [{ countryId: 'japan', difficulty: 'normal' }] },
+  );
+  check((joinAvailability(map4, map4.players[3], 'germany') as { reason?: string }).reason === 'NO_SPAWN', 'no spawn left');
+  check(joinAvailability(map4, map4.players[0], 'germany').ok, 'sole seat may switch to a new nation');
+  check(joinAvailability(map4, map4.players[3], 'usa').ok, 'joining an existing nation needs no spawn');
+  check(projectedAiSlots(map4).get('japan') === 3, 'AI takes the lowest free slot');
+  check(mapMarkers(map4).filter((m) => m.kind === 'free').length === 0, 'no free spawn marker on a full map');
+}
+
+// --- claimOptions vs the relay rule, 1..4 seats, every claim combination -------------------------
+for (let seats = 1; seats <= 4; seats++) {
+  for (let otherMask = 0; otherMask <= ALL_ROLES; otherMask++) {
+    // Seat 0 is me; seat 1 (if any) holds otherMask; remaining seats claim nothing.
+    if (seats === 1 && otherMask !== 0) continue;
+    for (let mine = 0; mine <= ALL_ROLES; mine++) {
+      if ((mine & otherMask) !== 0) continue;
+      const players = Array.from({ length: seats }, (_, i) =>
+        player(`p${i}`, { countryId: 'usa', slot: 0, order: i, claimedRoles: i === 0 ? mine : i === 1 ? otherMask : 0 }),
+      );
+      const l = lobby(players);
+      const me = l.players[0];
+      // Only consider states the relay could have reached (my current claim accepted).
+      if (relayAccepts(l, me, mine) !== 'ok') continue;
+      if (seats > 1 && relayAccepts(l, l.players[1], otherMask) !== 'ok') continue;
+      for (const o of claimOptions(l, me)) {
+        const next = mine ^ o.bit;
+        const relay = relayAccepts(l, me, next);
+        const ui = o.reason ?? 'ok';
+        if (ui !== relay) check(false, `seats=${seats} other=${otherMask} mine=${mine} bit=${o.bit}: ui ${ui} vs relay ${relay}`);
+        else passed++;
+      }
+    }
+  }
+}
+{
+  const a = player('a', { countryId: 'usa', slot: 0, order: 0, claimedRoles: ROLE_PRESIDENT });
+  const b = player('b', { countryId: 'usa', slot: 0, order: 1 });
+  const l = lobby([a, b]);
+  const opts = claimOptions(l, l.players[1]);
+  check(opts.find((o) => o.bit === ROLE_PRESIDENT)?.reason === 'ROLE_TAKEN', 'claimed role shows ROLE_TAKEN');
+  check(opts.find((o) => o.bit === ROLE_PRESIDENT)?.takenBy === 'A', 'ROLE_TAKEN names the claimer');
+  check(opts.find((o) => o.bit === ROLE_PREMIER)?.reason === null, 'free role claimable');
+  const ready = lobby([player('a', { countryId: 'usa', slot: 0, order: 0, ready: true })]);
+  check(claimOptions(ready, ready.players[0]).every((o) => o.reason === 'READY'), 'ready seat cannot claim');
+}
+
+// --- startBlockers order ---------------------------------------------------------------------------
+{
+  const me = player('me', { isHost: true });
+  const other = player('o', { countryId: 'usa', slot: 0, order: 0 });
+  const idle = player('i');
+  const off = player('x', { countryId: 'usa', slot: 0, order: 1, connected: false });
+  const l = lobby([me, other, idle, off]);
+  const ids = startBlockers(l, l.players[0]).map((b) => b.id);
+  check(
+    JSON.stringify(ids) === JSON.stringify(['me-nation', 'others-nation', 'others-ready', 'nations', 'offline-x']),
+    `blocker order ${ids.join(',')}`,
+  );
+  const nations = startBlockers(l, l.players[0]).find((b) => b.id === 'nations');
+  check(nations?.fix?.target === 'host-ai', 'host fix adds an AI nation');
+  check(nations?.text === 'Need at least 2 nations (1 now)', `nations text: ${nations?.text}`);
+
+  const solo = lobby([player('a', { countryId: 'usa', slot: 0, order: 0, ready: true, isHost: true })]);
+  const bl = startBlockers(solo, solo.players[0]);
+  check(bl.length === 1 && bl[0].id === 'nations', 'all ready but one nation: only the nations blocker');
+  check(commandSubState(solo, solo.players[0], bl) === 'blocked', 'sub-state blocked');
+  check(minNations({ ...solo, minNations: 3 } as LobbyState) === 3, 'minNations reads the relay field when present');
+  check(minNations(solo) === 2, 'minNations defaults to 2');
+
+  const go = lobby(
+    [player('a', { countryId: 'usa', slot: 0, order: 0, ready: true }), player('b', { countryId: 'china', slot: 1, order: 0 })],
+  );
+  check(commandSubState(go, go.players[0], startBlockers(go, go.players[0])) === 'standing-by', 'standing by');
+  check(commandSubState(go, go.players[1], startBlockers(go, go.players[1])) === 'not-ready', 'not ready');
+}
+
+// --- nationBoard -------------------------------------------------------------------------------------
+{
+  const l = lobby([player('a')]);
+  const groups = nationBoard(l, 'a');
+  const all = groups.flatMap((g) => g.nations.map((n) => n.countryId));
+  check(all.every((id) => isCountryId(id)), 'board lists only defined countries');
+  check(new Set(all).size === all.length, 'each nation once');
+  const missing = BLOCS.flatMap((b) => [...b.superpowers, ...b.partners]).filter((id) => !isCountryId(id));
+  check(missing.every((id) => !all.includes(id)), `bloc members missing from COUNTRIES skipped (${missing.join(',') || 'none'})`);
+  check(groups[0]?.id === BLOCS[0].id, 'first group is the first bloc');
+  check(groups.some((g) => g.id === 'nonaligned'), 'non-aligned group present');
+}
+
+// --- chat ------------------------------------------------------------------------------------------
+{
+  const a = player('a', { countryId: 'usa', slot: 0, order: 0 });
+  const b = player('b', { countryId: 'china', slot: 1, order: 0 });
+  const l = lobby([a, b]);
+  const ch = chatChannels(l, l.players[0]).map((c) => c.key);
+  check(JSON.stringify(ch) === JSON.stringify(['all', 'nation', 'to:china']), `channels ${ch.join(',')}`);
+  check(chatChannels(l, player('z')).length === 1, 'no nation: only All');
+  const dmIn = { type: 'CHAT_MESSAGE' as const, id: 1, fromId: 'b', name: 'B', text: 'hi', serverTime: 0, channel: { to: 'usa' } };
+  check(lineChannelLabel(dmIn, l, l.players[0]).tag.startsWith('DM ←'), 'incoming DM tag');
+  check(lineChannelLabel({ ...dmIn, fromId: 'a', channel: { to: 'china' } }, l, l.players[0]).tag.startsWith('DM →'), 'outgoing DM tag');
+}
+
+// --- bloc balance: an AI nation counts as one commander -------------------------------------------
+{
+  const a = player('a', { countryId: 'usa', slot: 0, order: 0 });
+  const b = player('b', { countryId: 'russia', slot: 1, order: 0 });
+  const c = player('c', { countryId: 'usa', slot: 0, order: 1 });
+  const l = lobby(
+    [a, b, c],
+    {
+      blocPreview: {
+        cap: 2,
+        nations: [
+          { countryId: 'usa', slot: 0, blocId: 'atlantic_pacific' },
+          { countryId: 'russia', slot: 1, blocId: 'eurasian' },
+          { countryId: 'japan', slot: 2, blocId: 'atlantic_pacific' },
+        ],
+        solo: ['japan'],
+      },
+    },
+    { diplomacy: 'blocs', aiNations: [{ countryId: 'japan', difficulty: 'normal' }] },
+  );
+  const bal = blocBalance(l);
+  check(bal.max === 2 && bal.min === 1 && !bal.warn, `AI-only solo group counts as 1 (got ${bal.max} vs ${bal.min})`);
+}
+
+// --- errors ------------------------------------------------------------------------------------------
+{
+  check(Object.values(ERROR_COPY).every((c) => c.title && c.body), 'every error code has copy');
+  const full = placeError({ type: 'ERROR', code: 'NATION_FULL', message: 'x' }, { kind: 'selectCountry', target: 'usa', at: 0 }, { seatCap: 3 });
+  check(full.anchor === 'join-usa' && full.copy.body.includes('All 3 seats'), 'NATION_FULL at the join button with the cap');
+  const rl = placeError({ type: 'ERROR', code: 'RATE_LIMITED', message: 'x' }, { kind: 'chat', at: 0 });
+  check(rl.anchor === 'composer', 'chat rate limit at the composer');
+  check(placeError({ type: 'ERROR', code: 'KICKED', message: 'x' }, null).copy.placement === 'screen', 'KICKED is a screen');
+  check(placeError({ type: 'ERROR', code: 'NOT_HOST', message: 'x' }, null).anchor === null, 'NOT_HOST is a toast');
+}
+
+if (failures) {
+  console.error(`lobby model checks: ${failures} failed, ${passed} passed`);
+  process.exit(1);
+}
+console.log(`lobby model checks: ${passed} passed`);

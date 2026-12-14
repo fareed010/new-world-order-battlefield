@@ -21,6 +21,7 @@ import {
   type LobbyState,
   type MatchConfig,
   type PlayerId,
+  type RoomSettings,
   type ServerMessage,
   type TickMsg,
   type WaitingMsg,
@@ -46,6 +47,8 @@ export interface RelaySnapshot {
 export const RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL ?? 'ws://localhost:8080';
 
 const SESSION_KEY = 'rts.match';
+/** The room code of the last lobby this tab sat in (for auto-rejoin after a dropped link). */
+const LAST_ROOM_KEY = 'rts.lastRoom';
 
 /** What the lobby stores for /play so a page can at least identify the match after a reload. */
 export interface StoredMatchSession {
@@ -197,8 +200,15 @@ class RelayClient {
 
   // --- lobby helpers ---
 
-  createRoom(name: string) {
-    this.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name });
+  /** Open a room; `settings` (optional) are the room's initial settings (the relay sanitizes them). */
+  createRoom(name: string, settings?: Partial<RoomSettings>) {
+    this.send({
+      type: 'CREATE_ROOM',
+      protocolVersion: PROTOCOL_VERSION,
+      contentHash: SIM_CONTENT_HASH,
+      name,
+      ...(settings && Object.keys(settings).length ? { settings } : {}),
+    });
   }
 
   joinRoom(matchId: string, name: string) {
@@ -211,6 +221,7 @@ class RelayClient {
    */
   leaveRoom() {
     this.send({ type: 'LEAVE_ROOM' });
+    clearLastRoom();
     this.update({ lobby: null, chat: [] });
   }
 
@@ -302,6 +313,7 @@ class RelayClient {
         for (const w of this.openWaiters.splice(0)) w();
         break;
       case 'LOBBY_STATE':
+        if (msg.lobby.phase === 'waiting') saveLastRoom(msg.lobby.matchId);
         // A different room: its chat starts fresh (the server replays recent history after this).
         this.update(
           this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby } : { lobby: msg.lobby, chat: [] },
@@ -330,6 +342,7 @@ class RelayClient {
           });
           return;
         }
+        clearLastRoom();
         this.tickBuffer = [];
         this.lastTickSeen = -1;
         this.lastSubmitTick = -1;
@@ -368,6 +381,7 @@ class RelayClient {
           break;
         }
         // Kicked by the host (M2.6): the relay already removed this seat from the room.
+        if (msg.code === 'KICKED') clearLastRoom();
         if (msg.code === 'KICKED' && this.snapshot.lobby?.phase === 'waiting') {
           this.update({ lobby: null, chat: [], lastError: msg });
         } else {
@@ -391,6 +405,31 @@ class RelayClient {
 export function saveMatchSession(s: StoredMatchSession) {
   try {
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Remember the lobby's room code for this tab (auto-rejoin after the link drops). */
+export function saveLastRoom(code: string) {
+  try {
+    sessionStorage.setItem(LAST_ROOM_KEY, code);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function loadLastRoom(): string | null {
+  try {
+    return sessionStorage.getItem(LAST_ROOM_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearLastRoom() {
+  try {
+    sessionStorage.removeItem(LAST_ROOM_KEY);
   } catch {
     /* storage unavailable */
   }
