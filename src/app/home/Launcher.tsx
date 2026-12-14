@@ -9,6 +9,11 @@ import ContinueCard from './ContinueCard';
 import QuickModes from './QuickModes';
 import OpenMatchesStrip from './OpenMatchesStrip';
 import SquadStrip from './SquadStrip';
+import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
+
+const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+/** The heading counts the nations a player can pick today, so it stays true as more become playable. */
+const PLAYABLE_COUNT = NUMBER_WORDS[PLAYABLE_COUNTRY_IDS.length] ?? String(PLAYABLE_COUNTRY_IDS.length);
 
 /** The launcher column (docs/player-flows.md 6.1): PLAY first, then everything else. */
 export default function Launcher() {
@@ -18,7 +23,7 @@ export default function Launcher() {
     <div className="flex w-full max-w-[520px] flex-col gap-4">
       <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Frontline Command · Theatre open</p>
       <h1 className="text-balance text-[28px] font-bold leading-tight tracking-tight text-[var(--text-strong)] sm:text-4xl">
-        Eight nations. One world at war.
+        {PLAYABLE_COUNT} {PLAYABLE_COUNTRY_IDS.length === 1 ? 'nation' : 'nations'}. One world at war.
       </h1>
       <div className="flex flex-col gap-1.5">
         <PlayButton shortcut />

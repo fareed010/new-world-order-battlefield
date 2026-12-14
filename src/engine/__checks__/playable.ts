@@ -1,7 +1,7 @@
 /**
  * Backlog M4.1 acceptance checks: the playable list (design (c) countries.ts, (e) "former nations").
  * - Every CountrySpec states `playable`; PLAYABLE_COUNTRY_IDS is exactly the design's list
- *   [china, iran, russia, united_kingdom, usa] restricted to the defined countries (iran lands in M4.2),
+ *   [china, iran, russia, united_kingdom, usa] restricted to the defined countries (all five since M4.2),
  *   sorted like COUNTRY_IDS. COUNTRY_IDS still lists every defined country.
  * - isPlayableCountryId: playable ids only; unplayable countries stay defined with full tech trees.
  * - The sim's fallback for an unknown country id is PLAYABLE_COUNTRY_IDS[0].

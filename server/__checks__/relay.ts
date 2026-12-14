@@ -64,6 +64,7 @@ import {
 import { SIM_CONTENT_HASH, computeContentHash, currentContentTables, matchesContentHash } from '../../src/shared/contentHash';
 import {
   DISCONNECT_GRACE_MS,
+  STALL_MS,
   LOBBY_BUCKET_CAPACITY,
   LOBBY_BUCKET_WINDOW_MS,
   MAX_LISTED_MATCHES,
@@ -2124,6 +2125,38 @@ test('M2.8: reconnect tokens: WELCOME and START_MATCH carry the seat\'s own toke
   assert(!JSON.stringify(a.ofType('START_MATCH')).includes(tb), "a never sees b's token");
 }, PROD_ABUSE);
 
+test('polish 13: a seat that keeps answering pings but stops submitting is dropped after STALL_MS, then leaves after the grace', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const d = config.inputDelayTicks;
+  host.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [] }); // the guest's tab is frozen: it never submits
+  const round = () => {
+    relay.heartbeat();
+    host.conn.pong();
+    if (guest.ws.readyState === SOCKET_OPEN) guest.conn.pong(); // the browser still answers pings
+  };
+  for (let i = 0; i < 5; i++) {
+    clock.t += (STALL_MS - 1) / 5;
+    round();
+  }
+  eq(guest.ws.readyState, SOCKET_OPEN, 'still connected just inside STALL_MS');
+  eq(host.ticks().length, 0, 'tick d still waits on the guest');
+  clock.t += 1;
+  round();
+  assert(guest.ws.readyState !== SOCKET_OPEN, 'the stalled seat is dropped after STALL_MS');
+  assert(host.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && m.text === 'S1 lost connection'), 'it enters the disconnect grace');
+  eq(host.ticks().length, 0, 'the held seat is still waited on during the grace');
+  eq(relay.mirrorSeats(config.matchId)!.find((s) => s.id === guest.id)!.active, true, 'no SEAT_LEFT yet');
+  clock.t += DISCONNECT_GRACE_MS;
+  round();
+  const ticks = host.ticks();
+  eq(ticks.map((m) => m.tick), [d], 'tick d flushes once the grace ran out');
+  eq(ticks[0].commands.map((c) => [c.type, (c as { seat?: string }).seat]), [['SEAT_LEFT', guest.id]], 'with a SEAT_LEFT for the stalled seat');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: d + 1, commands: [] });
+  eq(host.ticks().map((m) => m.tick), [d, d + 1], 'the match goes on');
+}, { ...PROD_ABUSE, tickPacing: false });
+
 test('M2.8: a reconnect inside the grace keeps the seat id; missed ticks are resent; lockstep resumes', 2, (relay) => {
   clock.t = 1_000_000;
   const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
@@ -3145,6 +3178,28 @@ test('R3: REGROUP before the finish is WRONG_PHASE', 3, (relay) => {
   a.send({ type: 'REGROUP' });
   eq(a.errors(), ['WRONG_PHASE'], 'not finished');
 });
+
+test('polish 13: a seat whose socket dropped after the finish regroups from a fresh connection with its old token', 3, (relay) => {
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  for (const c of cs) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  for (const c of cs) c.drain();
+  const [a, b] = cs;
+  const seat = a.id;
+  a.close(); // dropped after the end: the relay does not hold the seat
+  const fresh = new TestClient(relay);
+  fresh.send({ type: 'REGROUP' });
+  eq(fresh.errors(), ['NOT_IN_ROOM'], 'a bare REGROUP from a roomless connection is refused');
+  fresh.drain();
+  fresh.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[2] });
+  fresh.send({ type: 'REGROUP', matchId: config.matchId, seat: b.id, token: tokens[0] });
+  eq(fresh.errors(), ['NOT_IN_ROOM', 'NOT_IN_ROOM'], "a wrong token, or a seat that never dropped, is refused");
+  fresh.drain();
+  fresh.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[0] });
+  eq(fresh.errors(), [], 'the old seat token re-attaches the connection');
+  const lobby = fresh.lastLobby();
+  eq([lobby.phase, lobby.hostId, lobby.players.map((p) => p.name)], ['waiting', fresh.id, ['S0']], 'a fresh briefing under the old call sign');
+  eq(b.ofType('REGROUP_OFFER').map((o) => [o.code, o.name]), [[lobby.matchId, 'S0']], 'squadmates are offered it');
+}, { disconnectGraceMs: DISCONNECT_GRACE_MS });
 
 // --- Polish loop 8 ---
 

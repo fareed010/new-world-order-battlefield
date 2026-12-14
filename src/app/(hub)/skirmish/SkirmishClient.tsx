@@ -2,7 +2,7 @@
 
 import { use, useEffect, useState } from 'react';
 import { browser } from 'react-dom';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
 import { MAP_CATALOG, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
@@ -36,8 +36,19 @@ export default function SkirmishClient() {
   // Defaults come from localStorage: render only in the browser.
   use(browser('The skirmish setup reads the local profile.'));
   const router = useRouter();
-  const [initial] = useState(defaults);
+  // ?country=<id> (the homepage nation cards) preselects a playable nation.
+  const queryCountry = useSearchParams().get('country');
+  const [initial] = useState(() => {
+    const d = defaults();
+    return isPlayableCountryId(queryCountry) ? { ...d, countryId: queryCountry } : d;
+  });
   const [countryId, setCountryId] = useState<string>(initial.countryId);
+  // The route may be kept alive (Cache Components): follow a later ?country= too.
+  const [seenQuery, setSeenQuery] = useState(queryCountry);
+  if (queryCountry !== seenQuery) {
+    setSeenQuery(queryCountry);
+    if (isPlayableCountryId(queryCountry)) setCountryId(queryCountry);
+  }
   const [mapId, setMapId] = useState<string>(initial.mapId);
   const [opponents, setOpponents] = useState<SkirmishOpponent[]>(initial.opponents);
   const [starting, setStarting] = useState(false);

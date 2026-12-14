@@ -24,6 +24,13 @@
  * tile behind / on top of the building on screen (playtest: "new units park on or behind the
  * building that made them"). Every spawn position moves, so all parts change. The fingerprints
  * below pin that recording.
+ * Polish loop 13 (SIM_VERSION 15) re-recorded every part on purpose, for an AI bug fix: an enemy
+ * unit inside the AI's base that no AI unit can engage (an aircraft over a ground-only army, an
+ * unarmed transport) no longer counts as an intruder, and the AI still retargets stuck or idle
+ * attackers while it defends. Before, such a unit froze the AI's waves and retargeting for good
+ * (random-3p/123456789 first diverges at tick 3600, deu-4p/987654321 at tick 4200 from the
+ * intruder filter alone). The other loop-13 AI fixes (no-yard production, powers off own units)
+ * and the active-seat guardrail leave every golden run unchanged on their own.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
@@ -42,12 +49,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7 and 10. */
-const GOLDEN_V1_FINGERPRINT = 'd8ee5156';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10 and 13. */
+const GOLDEN_V1_FINGERPRINT = 'd366cede';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7 and 10. */
-const GOLDEN_V2_FINGERPRINT = 'a253b007';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10 and 13. */
+const GOLDEN_V2_FINGERPRINT = 'de580c5d';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

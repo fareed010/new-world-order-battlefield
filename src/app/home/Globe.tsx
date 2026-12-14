@@ -23,7 +23,7 @@ const NATIONS = COUNTRY_IDS.map((id) => ({
   capital: COUNTRY_FACTS[id].capitalLonLat,
 }));
 
-/** Spinning orthographic globe: the eight nations, live battles and arcs from each side's home. */
+/** Spinning orthographic globe: the nations, live battles and arcs from each side's home. */
 export function Globe({ battles, reduceMotion = false }: { battles: readonly FeedBattle[]; reduceMotion?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const battlesRef = useRef(battles);
@@ -93,8 +93,8 @@ export function Globe({ battles, reduceMotion = false }: { battles: readonly Fee
   const live = battles.filter((b) => b.phase === 'in_game');
   const label =
     live.length === 0
-      ? 'Globe of the eight nations. No battles in progress.'
-      : `Globe of the eight nations. Battles in progress on: ${live.map((b) => getMapCatalogEntry(b.mapId).name).join(', ')}.`;
+      ? 'Globe of the nations at war. No battles in progress.'
+      : `Globe of the nations at war. Battles in progress on: ${live.map((b) => getMapCatalogEntry(b.mapId).name).join(', ')}.`;
 
   return (
     <canvas

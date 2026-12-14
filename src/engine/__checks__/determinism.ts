@@ -19,10 +19,12 @@
  * - production and economy guardrails: queue cancel/cap/priority, miningRally, SELL limits (guardrails.ts, backlog M1.10),
  * - the 'derived' hash part: one-tile vis/territory flips, shuffled-run determinism (derived.ts, backlog M1.5),
  * - partners: grant value class, null-partner tree byte-identical, merge per partner, eligibility (partners.ts, backlog M2.9),
+ * - Iran: spec, pending GDP, no replaces collisions, DoT budget 960, 5-nation determinism (iran.ts, backlog M4.2),
  * - tech rules: checkpoints not engineer-capturable, tech buildings not anchors, unreachable chase throttled (techRules.ts),
  * - client identity: localSeatId/localNationId split, seat-stamped skirmish commands (identity.ts, backlog M3.1),
  * - movement: footprint push-out, attack-move, Easy AI first-attack timing (movement.ts, polish loop 5),
- * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5) is reproduced exactly.
+ * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13),
+ * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
  */
@@ -47,9 +49,11 @@ import { checkGuardrails } from './guardrails';
 import { checkLocalAI } from './localAI';
 import { checkPartners } from './partners';
 import { checkPlayable } from './playable';
+import { checkIran } from './iran';
 import { checkTechRules } from './techRules';
 import { checkIdentity } from './identity';
 import { checkMovement } from './movement';
+import { checkAIRules } from './aiRules';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -303,8 +307,10 @@ checkGuardrails();
 checkLocalAI();
 checkPartners();
 checkPlayable();
+checkIran();
 checkTechRules();
 checkIdentity();
 checkMovement();
+checkAIRules();
 checkGolden();
 console.log('PASS: determinism check');

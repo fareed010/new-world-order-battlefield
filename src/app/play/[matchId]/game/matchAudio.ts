@@ -8,6 +8,8 @@
  */
 
 import {
+  MCV_UNIT_ID,
+  NEUTRAL_OWNER_ID,
   SUBTILES_PER_TILE,
   Visibility,
   entityCenter,
@@ -72,6 +74,8 @@ interface SeenPlayer {
 /** Visual alert kinds (the on-screen twin of the voice cues; display only). */
 export type AlertKind =
   | 'base_attack'
+  | 'enemy_sighted'
+  | 'units_attack'
   | 'harvester_attack'
   | 'low_power'
   | 'enemy_superweapon'
@@ -100,6 +104,8 @@ export interface MatchAlert {
 
 const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   base_attack: { text: 'Base under attack', tone: 'danger' },
+  enemy_sighted: { text: 'Enemy forces approaching', tone: 'danger' },
+  units_attack: { text: 'Units under attack', tone: 'warn' },
   harvester_attack: { text: 'Harvester under attack', tone: 'danger' },
   low_power: { text: 'Low power', tone: 'warn' },
   enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger' },
@@ -123,6 +129,15 @@ const ALERT_PLURAL: Partial<Record<AlertKind, (n: number) => string>> = {
 /** A repeat of the same alert within this window refreshes the existing entry instead of adding one. */
 const ALERT_MERGE_MS = 6_000;
 const ALERT_BUFFER = 12;
+
+/** Hostile combat units within this many tiles of an own structure count as an approaching force. */
+const THREAT_RADIUS_TILES = 10;
+/** This many of them at once raise 'enemy_sighted' (a lone scout does not). */
+const THREAT_MIN_UNITS = 2;
+/** 'enemy_sighted' at most once per this window. */
+const SIGHTED_THROTTLE_MS = 30_000;
+/** 'units_attack' only when no own (non-harvester) unit was hit for this long before. */
+const UNITS_HIT_QUIET_MS = 10_000;
 
 /** Base attacked within this window keeps the battle music on the tense track. */
 const INTENSITY_HOLD_MS = 30_000;
@@ -159,6 +174,11 @@ export class MatchAudio {
   private stalled = false;
   private seatRoles = -1;
   private attackedAtMs = -Infinity;
+  /** Visible hostile combat units near the base last update, and when 'enemy_sighted' last fired. */
+  private threatCount = 0;
+  private sightedAtMs = -Infinity;
+  /** Last time an own non-harvester unit lost hp. */
+  private unitHitAtMs = -Infinity;
   private superweaponAtMs = -Infinity;
   private ended = false;
   private timers = new Set<ReturnType<typeof setTimeout>>();
@@ -332,6 +352,11 @@ export class MatchAudio {
     /** Where the latest hit landed (subtile centre), for the visual alert. */
     let hitAt: { x: number; y: number } | null = null;
     let harvesterAt: { x: number; y: number } | null = null;
+    let ownUnitHit = false;
+    let unitHitAt: { x: number; y: number } | null = null;
+    /** Visible hostile combat units (weapon; not harvesters / MCVs) and own structure centres. */
+    const hostiles: { x: number; y: number }[] = [];
+    const ownStructures: { x: number; y: number }[] = [];
     let repairing = false;
     const fx: Array<() => void> = [];
 
@@ -344,6 +369,10 @@ export class MatchAudio {
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
         units.set(e.id, { ownerId: e.ownerId, x: e.x, y: e.y, air, audible, harvestState: e.harvestState });
+        if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
+          const def = sim.getUnitDef(e);
+          if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y });
+        }
         if (audible) this.trackHit(e, seenHp, first);
         if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.weapon(e));
         if (mine) {
@@ -351,6 +380,9 @@ export class MatchAudio {
           if (before !== undefined && e.hp < before && e.cargoCapacity > 0) {
             harvesterHit = true;
             harvesterAt = { x: e.x, y: e.y };
+          } else if (before !== undefined && e.hp < before) {
+            ownUnitHit = true;
+            unitHitAt = { x: e.x, y: e.y };
           }
           const prevU = this.units.get(e.id);
           if (!first && prevU && prevU.harvestState !== 'unloading' && e.harvestState === 'unloading') {
@@ -363,6 +395,7 @@ export class MatchAudio {
         structures.set(e.id, { ownerId: e.ownerId, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, tileW: e.tileW, tileH: e.tileH, audible });
         if (audible) this.trackHit(e, seenHp, first);
         if (mine) {
+          ownStructures.push({ x: c.x, y: c.y });
           if (e.repairing) repairing = true;
           const before = this.hp.get(e.id);
           if (before !== undefined && e.hp < before) {
@@ -586,6 +619,29 @@ export class MatchAudio {
         audio.playSfx('alarm');
         audio.say('base_under_attack');
       });
+    }
+    // Early warning: a hostile force closing on the base, before anything is hit.
+    const r = THREAT_RADIUS_TILES * SUBTILES_PER_TILE;
+    let threat = 0;
+    let threatAt: { x: number; y: number } | null = null;
+    for (const h of hostiles) {
+      if (!ownStructures.some((o) => (h.x - o.x) ** 2 + (h.y - o.y) ** 2 <= r * r)) continue;
+      threat++;
+      threatAt ??= h;
+    }
+    if (!first && this.threatCount < THREAT_MIN_UNITS && threat >= THREAT_MIN_UNITS && nowMs - this.sightedAtMs >= SIGHTED_THROTTLE_MS) {
+      this.sightedAtMs = nowMs;
+      this.alert('enemy_sighted', threatAt?.x ?? null, threatAt?.y ?? null, nowMs);
+      fx.push(() => audio.playSfx('alarm'));
+    }
+    this.threatCount = threat;
+    // Own combat units taking fire away from the base (the first hit after a quiet spell).
+    if (!first && ownUnitHit) {
+      if (nowMs - this.unitHitAtMs >= UNITS_HIT_QUIET_MS) {
+        this.alert('units_attack', unitHitAt?.x ?? null, unitHitAt?.y ?? null, nowMs);
+        if (!ownStructureHit) fx.push(() => audio.playSfx('alarm'));
+      }
+      this.unitHitAtMs = nowMs;
     }
     if (!first && harvesterHit) {
       this.alert('harvester_attack', harvesterAt?.x ?? null, harvesterAt?.y ?? null, nowMs);

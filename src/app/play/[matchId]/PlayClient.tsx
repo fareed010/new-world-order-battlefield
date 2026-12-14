@@ -1,13 +1,13 @@
 'use client';
 
-import { use, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { use, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore } from '@/lib/relayClient';
 import { joinAndSeat } from '@/lib/quickPlay';
-import { showToast } from '@/app/toasts/toastStore';
+import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
 import { getCountry, isCountryId } from '@/config/countries';
 import { nationOfSeat } from '@/shared/types';
@@ -52,20 +52,53 @@ export default function PlayClient() {
   }, [movedTo, router]);
 
   // A squadmate regrouped after the match (docs/player-flows.md 7.5): offer to follow them.
+  // The toast belongs to this finished match's results: it is dismissed when the player leaves them
+  // (unmount, or the relay's match is no longer this one), so a later click can never pull the
+  // player out of another battle or briefing.
   const offer = snap.regroupOffer;
+  const regroupToasts = useRef(new Set<number>());
   useEffect(() => {
     if (!offer) return;
     getRelay().clearRegroupOffer();
-    showToast({
+    const ids = regroupToasts.current;
+    const id = showToast({
       key: `regroup-${offer.code}`,
       title: `${offer.name} is regrouping`,
       body: 'Same squad, new briefing.',
       tone: 'info',
-      // Stays until used or dismissed: the squadmate may read the results for a while first.
-      durationMs: 0,
-      actions: [{ label: 'Join', onClick: () => void joinAndSeat({ code: offer.code }, (url) => router.replace(url)) }],
+      // A minute: the squadmate may read the results for a while first.
+      durationMs: 60_000,
+      actions: [
+        {
+          label: 'Join',
+          onClick: () => {
+            const now = getRelay().getSnapshot();
+            // Already somewhere else (another match, or seated in a briefing): joining would leave it.
+            if ((now.match && now.match.matchId !== matchId) || now.lobby?.phase === 'waiting') {
+              dismissToast(id);
+              ids.delete(id);
+              return;
+            }
+            void joinAndSeat({ code: offer.code }, (url) => router.replace(url));
+          },
+        },
+      ],
     });
-  }, [offer, router]);
+    ids.add(id);
+  }, [offer, router, matchId]);
+  const liveMatchId = snap.match?.matchId ?? null;
+  useEffect(() => {
+    if (liveMatchId === matchId) return;
+    for (const id of regroupToasts.current) dismissToast(id);
+    regroupToasts.current.clear();
+  }, [liveMatchId, matchId]);
+  useEffect(() => {
+    const ids = regroupToasts.current;
+    return () => {
+      for (const id of ids) dismissToast(id);
+      ids.clear();
+    };
+  }, [matchId]);
   if (movedTo) return <LoadingBriefing />;
 
   // Single-player skirmish: config + AI seats come from sessionStorage; no relay involved.
@@ -88,6 +121,16 @@ export default function PlayClient() {
     // A duplicated tab copies sessionStorage too, but it must not take the seat from the original.
     if (snap.restoring === matchId || (!snap.lastError && !live && loadRejoin(matchId) && navigationAllowsRestore())) {
       return <RestoreSeat matchId={matchId} />;
+    }
+    if (snap.leftMatchId === matchId && !snap.lastError) {
+      return (
+        <Screen title="You left this match" tone="amber" backHref="/" backLabel="Back to HQ">
+          <p>
+            You left match <b className="font-mono text-slate-100">{matchId || '—'}</b>. Your seat was released; start or join a new
+            battle from HQ.
+          </p>
+        </Screen>
+      );
     }
     const stored = loadMatchSession(matchId);
     const refused = snap.lastError?.code === 'REJOIN_FAILED';

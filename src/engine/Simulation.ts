@@ -261,7 +261,6 @@ export class Simulation {
    * the seat-arbitration rules of M1.10 (queue priority and per-seat cap, SELL rate limit and the
    * last-yard rule) apply only there, so single-seat nations play exactly as before.
    */
-  private nationSeatCount: Int32Array = new Int32Array(0);
   /**
    * True when a validated seat has kind 'ai' (online AI nations, M2.5): the hash then carries the
    * trailing 'ai' part, read from `aiHashSource` (the LocalAIDriver every client runs). Fixed at start.
@@ -516,8 +515,6 @@ export class Simulation {
     st.seats = seats;
     for (const s of seats) this.seatsById.set(s.id, s);
     seats.forEach((s, i) => this.seatIndexById.set(s.id, i));
-    this.nationSeatCount = new Int32Array(st.players.length);
-    for (const s of seats) this.nationSeatCount[s.nationIndex]++;
     this.hasAiSeats = seats.some((s) => s.kind === 'ai' && !s.implicit);
   }
 
@@ -2036,9 +2033,15 @@ export class Simulation {
     return Math.floor((applyPct(def.cost, SELL_REFUND_PCT) * e.hp) / Math.max(1, e.maxHp));
   }
 
-  /** More than one seat commands this nation: the seat-arbitration guardrails apply (M1.10). */
+  /**
+   * More than one *active* seat commands this nation: the seat-arbitration guardrails apply (M1.10).
+   * A seat that left (SEAT_LEFT) no longer counts, so a nation whose partners all left plays like a
+   * single-seat nation again (design (b)). seat.active is hashed whenever any seat is inactive.
+   */
   private isGuarded(player: PlayerState): boolean {
-    return this.nationSeatCount[player.index] > 1;
+    let n = 0;
+    for (const s of this.st.seats) if (s.active && s.nationIndex === player.index && ++n > 1) return true;
+    return false;
   }
 
   /**

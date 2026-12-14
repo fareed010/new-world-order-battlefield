@@ -670,6 +670,65 @@ export const COUNTRIES = {
       { unitTypeId: 'rifleman', count: 4 },
     ],
   }),
+
+  // Design (e): traits rest on energy reserves (EIA: 3rd-largest proved oil, 2nd-largest gas
+  // reserves) and the steel and vehicle industry (worldsteel 2024: 31.0 Mt, 10th worldwide).
+  iran: country({
+    id: 'iran',
+    playable: true,
+    name: 'Iran',
+    tagline: 'High plateau between two seas; energy and heavy industry.',
+    color: '#14b8a6',
+    passives: [
+      {
+        name: 'Energy Reserves',
+        description: 'Plentiful energy powers the base and pays for every load of ore.',
+        economy: { powerOutputPct: 115, harvestYieldPct: 110 },
+      },
+      {
+        name: 'Steel and Vehicle Industry',
+        description: 'Domestic steel mills and car plants keep vehicles cheap.',
+        unitModifiers: [{ label: 'Vehicle cost -8%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 92 }],
+      },
+    ],
+    exclusiveUnits: [
+      {
+        // Derived from Artillery (hp 280, range 11 per design); priced like the other replacing uniques.
+        id: 'zagros_battery',
+        name: 'Zagros Rocket Battery',
+        description: 'Replaces Artillery. Mobile rocket launcher that fires quicker and relocates faster.',
+        category: 'vehicle',
+        producedBy: 'war_factory',
+        prerequisites: ['war_factory', 'radar'],
+        cost: 1050,
+        buildTimeTicks: 320,
+        hp: 280,
+        armor: 10,
+        armorClass: 'light',
+        speed: 20,
+        sightTiles: 6,
+        weapon: { warhead: 'he_shell', damage: 85, rangeTiles: 11, cooldownTicks: 70, targets: ['ground'], splashTiles: 1 },
+        replaces: 'artillery',
+      },
+    ],
+    superweapon: {
+      id: 'plateau_dust_front',
+      kind: 'damage_over_time',
+      name: 'Plateau Dust Front',
+      description: 'A wall of wind-driven plateau dust grinds down everything caught in the open.',
+      chargeTicks: SUPERWEAPON_CHARGE_TICKS,
+      requiresStructure: 'superweapon_site',
+      radiusTiles: 4,
+      damagePerTick: 4,
+      durationTicks: 240,
+    },
+    supportPowers: ['recon_drone', 'emergency_repair'],
+    startingUnits: [
+      { unitTypeId: 'mcv', count: 1 },
+      { unitTypeId: 'rifleman', count: 3 },
+      { unitTypeId: 'engineer', count: 1 },
+    ],
+  }),
 } as const satisfies Record<string, CountryDefinition>;
 
 export type PlayableCountryId = keyof typeof COUNTRIES;

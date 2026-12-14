@@ -275,11 +275,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const endSkirmish = () => {
     if (isSkirmish) clearSkirmish(config.matchId);
   };
+  // While the Back guard's sentinel entry is on top, replace it instead of pushing over it: a push
+  // would leave two dead /play entries behind HQ in the history.
+  const navigateAway = (href: string) => {
+    const state = window.history.state as Record<string, unknown> | null;
+    if (state && state[guardKey] === true) router.replace(href);
+    else router.push(href);
+  };
   const leave = () => {
     if (!finished) writeRecord(outcome);
     endSkirmish();
     // Unmount releases the controller, which sends LEAVE_ROOM online (socket stays open).
-    router.push(exitHref);
+    navigateAway(exitHref);
   };
   const rematch = skirmishSetup
     ? () => {
@@ -307,7 +314,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const changeSetup = () => {
     if (!finished) writeRecord(outcome);
     endSkirmish();
-    router.push('/skirmish');
+    navigateAway('/skirmish');
   };
   const playAgain = () => {
     if (!finished) writeRecord(outcome);

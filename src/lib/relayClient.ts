@@ -63,6 +63,8 @@ export interface RelaySnapshot {
   regroupOffer: { code: string; name: string } | null;
   /** After a page reload: the match whose stored seat is being reclaimed (REJOIN in flight), else null. */
   restoring: string | null;
+  /** The match this client deliberately left last (leaveMatch), so its URL says so instead of "Connection lost". */
+  leftMatchId: string | null;
 }
 
 /**
@@ -127,6 +129,7 @@ const EMPTY: RelaySnapshot = {
   matchListAt: null,
   regroupOffer: null,
   restoring: null,
+  leftMatchId: null,
 };
 
 /** How often the client measures its round trip to the relay. */
@@ -204,6 +207,12 @@ export class RelayClient {
   /** A regroup() is waiting for its answer (its REGROUP_OFFER is not shown as a squadmate's offer). */
   private regroupPending = false;
   /**
+   * The finished match's seat and its last REJOIN token, kept when the socket dropped after the end
+   * (the plain reconnect's WELCOME token replaces reconnectToken): REGROUP sends it so the relay can
+   * re-attach this roomless connection to the finished match.
+   */
+  private finishedSeat: { matchId: string; seat: PlayerId; token: string } | null = null;
+  /**
    * REPORT_EVENT messages sent while the socket was down or resuming: the game reports each moment
    * once, so they are resent after REJOINED (capped; dropped when the match is left or replaced).
    */
@@ -263,6 +272,7 @@ export class RelayClient {
     this.reconnectToken = null;
     this.matchFinished = false;
     this.freshPlayerId = null;
+    this.finishedSeat = null;
     this.resetReplay();
     this.url = url;
     this.update({ ...EMPTY, status: 'connecting' });
@@ -313,6 +323,10 @@ export class RelayClient {
     if (this.resumeLeft === 0 && this.snapshot.match && this.snapshot.playerId && (this.matchFinished || this.reconnectToken)) {
       this.resumeMode = this.matchFinished ? 'plain' : 'rejoin';
       this.resumeSeat = { matchId: this.snapshot.match.matchId, seat: this.snapshot.playerId };
+      // Only the first post-finish drop: later ones would hold the fresh connection's token.
+      if (this.matchFinished && this.reconnectToken && this.finishedSeat?.matchId !== this.resumeSeat.matchId) {
+        this.finishedSeat = { ...this.resumeSeat, token: this.reconnectToken };
+      }
       this.resumeLeft = RESUME_ATTEMPTS;
     }
     if (this.resumeLeft > 0) {
@@ -399,6 +413,7 @@ export class RelayClient {
     this.pendingReports = [];
     this.matchFinished = false;
     this.freshPlayerId = null;
+    this.finishedSeat = null;
     this.resetReplay();
     this.reconnectToken = stored.token;
     this.lastTickSeen = -1;
@@ -446,6 +461,7 @@ export class RelayClient {
   private adoptFreshId(): Partial<RelaySnapshot> {
     const id = this.freshPlayerId;
     this.freshPlayerId = null;
+    this.finishedSeat = null;
     this.matchFinished = false;
     return id ? { playerId: id } : {};
   }
@@ -458,6 +474,7 @@ export class RelayClient {
     this.reconnectToken = null;
     this.matchFinished = false;
     this.freshPlayerId = null;
+    this.finishedSeat = null;
     const ws = this.ws;
     this.ws = null;
     this.stopPing();
@@ -587,7 +604,9 @@ export class RelayClient {
         done();
         reject({ code: 'TIMEOUT', message: 'The relay did not answer' } satisfies RegroupFailure);
       }, timeoutMs);
-      this.send({ type: 'REGROUP' });
+      // A roomless post-finish connection proves its old seat so the relay can regroup from there.
+      const fs = this.freshPlayerId !== null && this.snapshot.match?.matchId === this.finishedSeat?.matchId ? this.finishedSeat : null;
+      this.send(fs ? { type: 'REGROUP', matchId: fs.matchId, seat: fs.seat, token: fs.token } : { type: 'REGROUP' });
     });
   }
 
@@ -659,10 +678,11 @@ export class RelayClient {
       this.send({ type: 'LEAVE_ROOM' });
     }
     clearRejoin(); // a deliberate leave: a later reload must not reclaim the seat
+    const leftMatchId = this.snapshot.match?.matchId ?? this.resumeSeat?.matchId ?? this.snapshot.restoring ?? this.snapshot.leftMatchId;
     this.resetReplay();
     this.pendingReports = [];
     this.tickBuffer = [];
-    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [], pings: [], restoring: null, ...this.adoptFreshId() });
+    this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [], pings: [], restoring: null, leftMatchId, ...this.adoptFreshId() });
   }
 
   clearError() {
@@ -808,6 +828,7 @@ export class RelayClient {
         this.pendingReports = [];
         this.matchFinished = false;
         this.freshPlayerId = null;
+        this.finishedSeat = null;
         this.lastTickSeen = -1;
         this.lastSubmitTick = -1;
         this.resetReplay();

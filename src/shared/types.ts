@@ -34,8 +34,11 @@ export const PROTOCOL_VERSION = 25;
  *     visible in front of the building instead of on or behind it.
  * 14: victory ignores an alive nation serving its leave notice as part of its group (an alliance
  *     with a leaving member does not win until the notice ends or one side is defeated).
+ * 15: seat guardrails count only active seats (a nation whose partners left is unguarded again);
+ *     AI: base defence only counts intruders it can engage and still retargets stuck attackers,
+ *     keeps producing (an MCV first) without a yard, and keeps damage powers off its own units.
  */
-export const SIM_VERSION = 14;
+export const SIM_VERSION = 15;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -796,6 +799,13 @@ export interface QuickPlayMsg {
  */
 export interface RegroupMsg {
   type: 'REGROUP';
+  /**
+   * Only from a connection in no room (its socket dropped after the match finished and it
+   * reconnected plainly): the finished match, the old seat id and that seat's last REJOIN token.
+   */
+  matchId?: string;
+  seat?: PlayerId;
+  token?: string;
 }
 
 export type ClientMessage =
@@ -881,6 +891,11 @@ export interface WaitingMsg {
   type: 'WAITING';
   tick: Tick;
   waitingFor: PlayerId[];
+  /**
+   * The waited-on seats that are in their disconnect grace, with the ms left of it (relative, so
+   * clock skew does not matter): only these are released on a timer. Absent from older relays.
+   */
+  away?: { id: PlayerId; graceMsLeft: number }[];
 }
 
 /**

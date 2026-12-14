@@ -4,9 +4,11 @@
  * - an own structure finishing gives "<Name> online" and a completion ring for the renderer;
  * - a produced unit gives "<Name> ready"; several at once merge into "<n> units ready";
  * - production waiting for funds gives a warning line;
- * - a lost unit / structure gives a danger line with a tile (Space jumps there).
+ * - a lost unit / structure gives a danger line with a tile (Space jumps there);
+ * - two visible hostile combat units near the base give 'Enemy forces approaching' (polish 13),
+ *   once per throttle window; an own combat unit taking fire gives 'Units under attack'.
  */
-import { Simulation } from '@/engine';
+import { SUBTILES_PER_TILE, Simulation } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
 import { MatchAudio } from '../matchAudio';
 
@@ -80,6 +82,39 @@ if (unit) {
   step();
   const lost = audio.alerts.find((a) => a.kind === 'unit_lost');
   check(lost && lost.tone === 'danger' && lost.tileX !== null, 'unit lost line with a tile');
+}
+
+// Early warning (polish 13): two hostile combat units close on the base, before anything is hit.
+{
+  const base = sim.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'structure' && e.hp > 0);
+  const foes = sim.state.entities.filter((e) => e.ownerId === 'n-b' && e.kind === 'unit' && e.hp > 0 && sim.getUnitDef(e)?.weapon && e.cargoCapacity === 0);
+  check(base && foes.length >= 2, 'setup: a base and two enemy combat units');
+  if (base && foes.length >= 2) {
+    sim.step([]);
+    for (const [i, f] of foes.slice(0, 2).entries()) {
+      // A few tiles off the base, inside its sight (the fog is lifted there).
+      f.x = base.x + (3 + i) * SUBTILES_PER_TILE;
+      f.y = base.y;
+    }
+    audio.update();
+    const sighted = audio.alerts.filter((a) => a.kind === 'enemy_sighted');
+    check(sighted.length === 1 && sighted[0].tone === 'danger' && sighted[0].tileX !== null, `enemy sighted line with a tile (${texts().join(' | ')})`);
+    step(3);
+    check(audio.alerts.filter((a) => a.kind === 'enemy_sighted').length === 1, 'not repeated while they stay');
+  }
+}
+
+// Own combat unit hit: 'Units under attack' (warn).
+{
+  const mine = sim.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'unit' && e.hp > 1 && e.cargoCapacity === 0);
+  check(mine, 'the nation has a combat unit');
+  if (mine) {
+    sim.step([]);
+    mine.hp -= 1;
+    audio.update();
+    const hit = audio.alerts.find((a) => a.kind === 'units_attack');
+    check(hit && hit.tone === 'warn' && hit.tileX !== null, `units under attack line (${texts().join(' | ')})`);
+  }
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

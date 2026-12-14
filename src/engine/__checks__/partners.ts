@@ -45,6 +45,8 @@ function eq(label: string, got: unknown, want: unknown): void {
  */
 // Re-recorded in polish loop 7: weapons gained a warhead (armour-class damage table).
 const PRE_PARTNER_TREES_FINGERPRINT = '9f7591a5';
+/** Countries defined after the fingerprint was recorded (their trees are checked in their own step). */
+const ADDED_AFTER_RECORDING: ReadonlySet<string> = new Set(['iran']);
 
 function checkValueClass(): void {
   const vc = PARTNER_GRANT_VALUE_CLASS;
@@ -90,7 +92,9 @@ function checkValueClass(): void {
 function checkNullTree(): void {
   // `playable` (M4.1) is picker metadata the sim never reads: omitted so the recorded bytes still prove
   // the trees themselves are unchanged.
-  const all = COUNTRY_IDS.map((c) => JSON.stringify(getCountryTechTree(c), (k, v) => (k === 'playable' ? undefined : v))).join('\n');
+  // Countries added after the recording (Iran, M4.2) are left out, so the bytes still prove every
+  // earlier country's tree is unchanged.
+  const all = COUNTRY_IDS.filter((c) => !ADDED_AFTER_RECORDING.has(c)).map((c) => JSON.stringify(getCountryTechTree(c), (k, v) => (k === 'playable' ? undefined : v))).join('\n');
   eq('null-partner trees fingerprint (pre-M2.9 bytes)', fnv1a32(all), PRE_PARTNER_TREES_FINGERPRINT);
   for (const c of COUNTRY_IDS) {
     const t = getCountryTechTree(c);

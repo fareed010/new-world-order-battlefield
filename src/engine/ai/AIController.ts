@@ -109,22 +109,31 @@ export class AIController {
     const out: LocalCommand[] = [];
     const own = sim.state.entities.filter((e) => e.ownerId === me.id && e.hp > 0 && e.transportId === null);
     const yard = own.find((e) => e.kind === 'structure' && me.techTree.structures[e.typeId]?.role === 'construction');
-    if (!yard) {
-      this.deployMcv(me, own, out);
-      this.manageArmy(me, own, null, out);
-      return out;
-    }
-    this.buildStructures(me, own, yard, out);
+    if (yard) this.buildStructures(me, own, yard, out);
+    else this.deployMcv(me, own, out);
+    // Without a yard the base still has an anchor (its first live completed structure, else the
+    // spawn tile), so factories keep producing (an MCV first, to rebuild the yard) and powers fire.
+    const anchor = yard ? this.centerOf(yard) : this.baseAnchor(me, own);
     this.repair(me, own, out);
-    this.produce(me, own, yard, out);
-    this.manageArmy(me, own, yard, out);
-    if (this.profile.usePowers) this.usePowers(me, own, yard, out);
+    this.produce(me, own, anchor, !yard, out);
+    this.manageArmy(me, own, yard ?? null, out);
+    if (this.profile.usePowers) this.usePowers(me, own, anchor, out);
     return out;
   }
 
   // -------------------------------------------------------------------------
   // Base building
   // -------------------------------------------------------------------------
+
+  private centerOf(e: Entity): TilePos {
+    return { x: Math.floor(e.x / S) + Math.floor(e.tileW / 2), y: Math.floor(e.y / S) + Math.floor(e.tileH / 2) };
+  }
+
+  /** Base centre without a yard: the first live completed structure (id order), else the spawn tile. */
+  private baseAnchor(me: PlayerState, own: Entity[]): TilePos {
+    const s = own.find((e) => e.kind === 'structure' && e.complete && !this.sim.isTechStructure(e));
+    return s ? this.centerOf(s) : { x: me.spawn.x, y: me.spawn.y };
+  }
 
   private deployMcv(me: PlayerState, own: Entity[], out: LocalCommand[]): void {
     const yardId = me.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
@@ -275,7 +284,11 @@ export class AIController {
   // Production
   // -------------------------------------------------------------------------
 
-  private produce(me: PlayerState, own: Entity[], yard: Entity, out: LocalCommand[]): void {
+  /**
+   * `rebuildYard`: the nation has no construction yard. Unless an MCV already exists (on the field
+   * or queued), one producer that can build it queues one first so deployMcv can rebuild the base.
+   */
+  private produce(me: PlayerState, own: Entity[], anchor: TilePos, rebuildYard: boolean, out: LocalCommand[]): void {
     const tree = me.techTree;
     const harvesterId = tree.structureIds.map((id) => tree.structures[id]).find((d) => d.role === 'refinery')?.freeUnit ?? null;
     const refineries = own.filter((e) => e.kind === 'structure' && tree.structures[e.typeId]?.role === 'refinery' && e.complete).length;
@@ -285,7 +298,10 @@ export class AIController {
     const nextId = this.nextStructure(me, own);
     const reserve = nextId ? Math.min(tree.structures[nextId]?.cost ?? 0, 1500) : 0;
     const buildable = this.sim.getBuildableUnits(me.id);
-    const staging = this.stagingPoint(me, yard);
+    const staging = this.stagingPoint(me, anchor);
+    let wantMcv =
+      rebuildYard &&
+      !own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)));
 
     for (const prod of own) {
       if (prod.kind !== 'structure' || !prod.complete) continue;
@@ -296,6 +312,14 @@ export class AIController {
         out.push({ type: 'SET_RALLY', structureIds: [prod.id], target: staging });
       }
       if (prod.productionQueue.length > 0) continue;
+      if (wantMcv) {
+        const mcv = buildable.find((b) => b.available && b.def.id === MCV_UNIT_ID && b.def.producedBy === sdef.productionQueue);
+        if (mcv) {
+          out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: MCV_UNIT_ID });
+          wantMcv = false;
+          continue;
+        }
+      }
       const options = buildable.filter(
         (b) => b.available && b.def.producedBy === sdef.productionQueue && b.def.id !== MCV_UNIT_ID && !b.def.transportCapacity,
       );
@@ -325,11 +349,11 @@ export class AIController {
     }
   }
 
-  /** A gathering point a few tiles from the yard toward the nearest enemy. */
-  private stagingPoint(me: PlayerState, yard: Entity): TilePos {
+  /** A gathering point a few tiles from the base anchor (the yard's centre) toward the nearest enemy. */
+  private stagingPoint(me: PlayerState, anchor: TilePos): TilePos {
     const st = this.sim.state;
-    const yx = Math.floor(yard.x / S) + Math.floor(yard.tileW / 2);
-    const yy = Math.floor(yard.y / S) + Math.floor(yard.tileH / 2);
+    const yx = anchor.x;
+    const yy = anchor.y;
     const enemy = this.enemySpawn(me);
     if (!enemy) return { x: yx, y: yy + 4 };
     const dx = enemy.x - yx;
@@ -385,22 +409,28 @@ export class AIController {
     const enemies = sim.state.entities.filter((e) => this.isEnemy(me, e));
     if (!enemies.length || !army.length) return;
 
-    // Defence: enemy units inside the base pull every non-attacking unit.
+    // Defence: enemy units inside the base pull every non-attacking unit. Only intruders some unit
+    // of the army can engage count: an aircraft or an unarmed transport the army cannot hit must not
+    // freeze the AI's waves for good.
+    let defending = false;
     if (yard) {
       const bx = yard.x + ((yard.tileW * S) >> 1);
       const by = yard.y + ((yard.tileH * S) >> 1);
       const r = BASE_RADIUS_TILES * S;
-      const intruders = enemies.filter((e) => e.kind === 'unit' && (e.x - bx) ** 2 + (e.y - by) ** 2 <= r * r);
+      const intruders = enemies.filter(
+        (e) => e.kind === 'unit' && (e.x - bx) ** 2 + (e.y - by) ** 2 <= r * r && army.some((u) => sim.canEngage(u, e)),
+      );
       if (intruders.length) {
         const defenders = army.filter((u) => !this.attackers.has(u.id) && (u.order === 'idle' || u.order === 'move'));
         this.attackNearestEach(defenders, intruders, out);
-        return;
+        defending = true;
       }
     }
 
-    // Attack waves.
+    // Attack waves (not while defending the base).
     const home = army.filter((u) => !this.attackers.has(u.id));
     const waveReady =
+      !defending &&
       sim.tick >= this.profile.firstAttackTick && (this.lastWaveTick < 0 || sim.tick - this.lastWaveTick >= this.profile.waveIntervalTicks);
     if (waveReady && home.length >= this.waveSize) {
       const wave = home.slice(0, MAX_UNITS_PER_COMMAND);
@@ -487,29 +517,42 @@ export class AIController {
   // Support powers / superweapon
   // -------------------------------------------------------------------------
 
-  private usePowers(me: PlayerState, own: Entity[], yard: Entity, out: LocalCommand[]): void {
+  private usePowers(me: PlayerState, own: Entity[], anchor: TilePos, out: LocalCommand[]): void {
     const sim = this.sim;
     const tree = me.techTree;
-    const powers: { id: string; kind: string }[] = [
-      ...tree.supportPowers.map((p) => ({ id: p.id, kind: p.kind })),
-      { id: tree.superweapon.id, kind: tree.superweapon.kind },
+    const powers: { id: string; kind: string; radiusTiles: number }[] = [
+      ...tree.supportPowers.map((p) => ({ id: p.id, kind: p.kind, radiusTiles: p.radiusTiles })),
+      { id: tree.superweapon.id, kind: tree.superweapon.kind, radiusTiles: tree.superweapon.radiusTiles },
     ];
     const enemyStructures = sim.state.entities.filter((e) => e.kind === 'structure' && this.isEnemy(me, e));
     const tileOf = (e: Entity): TilePos => ({
       x: Math.floor(e.x / S) + (e.kind === 'structure' ? e.tileW >> 1 : 0),
       y: Math.floor(e.y / S) + (e.kind === 'structure' ? e.tileH >> 1 : 0),
     });
-    // Densest enemy structure: the one with most other enemy structures within 6 tiles.
-    let hot: Entity | null = null;
-    let hotN = -1;
-    for (const a of enemyStructures) {
-      let n = 0;
-      for (const b of enemyStructures) if ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= (6 * S) ** 2) n++;
-      if (n > hotN || (n === hotN && hot && a.id < hot.id)) {
-        hotN = n;
-        hot = a;
+    const ownUnits = own.filter((e) => e.kind === 'unit');
+    /**
+     * Densest enemy structure (the one with most other enemy structures within 6 tiles) with no own
+     * unit within `radiusTiles + 1` of its centre: damage powers also hit the firer's own units, so
+     * the AI never drops one on its own siege army.
+     */
+    const hotFor = (radiusTiles: number): Entity | null => {
+      const keep = (radiusTiles + 1) * S;
+      let hot: Entity | null = null;
+      let hotN = -1;
+      for (const a of enemyStructures) {
+        let n = 0;
+        for (const b of enemyStructures) if ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= (6 * S) ** 2) n++;
+        if (n > hotN || (n === hotN && hot && a.id < hot.id)) {
+          const t = tileOf(a);
+          const cx = t.x * S + (S >> 1);
+          const cy = t.y * S + (S >> 1);
+          if (radiusTiles >= 0 && ownUnits.some((u) => (u.x - cx) ** 2 + (u.y - cy) ** 2 <= keep * keep)) continue;
+          hotN = n;
+          hot = a;
+        }
       }
-    }
+      return hot;
+    };
     const vis = sim.getVisibility(me.id);
     const W = sim.state.width;
     for (const p of powers) {
@@ -517,10 +560,16 @@ export class AIController {
       let target: TilePos | null = null;
       switch (p.kind) {
         case 'strike':
-        case 'damage_over_time':
-        case 'reveal':
+        case 'damage_over_time': {
+          const hot = hotFor(p.radiusTiles);
           target = hot ? tileOf(hot) : null;
           break;
+        }
+        case 'reveal': {
+          const hot = hotFor(-1); // harmless: own units nearby do not matter
+          target = hot ? tileOf(hot) : null;
+          break;
+        }
         case 'repair': {
           const hurt = own.filter((e) => e.hp * 10 < e.maxHp * 6);
           if (hurt.length >= 2) target = tileOf(hurt[0]);
@@ -529,7 +578,7 @@ export class AIController {
         case 'spawn': {
           // Reinforce the attack front if it is visible open ground, else the staging point.
           const lead = own.find((e) => this.attackers.has(e.id));
-          const t = lead ? tileOf(lead) : this.stagingPoint(me, yard);
+          const t = lead ? tileOf(lead) : this.stagingPoint(me, anchor);
           if (vis[t.y * W + t.x] === 2) target = t;
           break;
         }

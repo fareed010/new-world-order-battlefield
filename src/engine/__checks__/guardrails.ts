@@ -13,10 +13,12 @@
  *   targets do not use up the interval, and the last construction yard is never sold;
  * - the solo nation keeps the old behaviour (no per-seat cap, several sells per tick, last yard);
  * - a captured tech building can never be sold (sellValue 0, SELL ignored), by any nation;
- * - two runs of the scenario hash identically.
+ * - two runs of the scenario hash identically;
+ * - once a co-op partner leaves (SEAT_LEFT), the lone remaining seat is no longer guarded: no
+ *   per-seat queue cap and several sells per tick (polish loop 13).
  */
 
-import { compareCommands, STATE_HASH_PARTS, type GameCommand, type MatchConfig, type MatchSeat, type TilePos } from '@/shared/types';
+import { compareCommands, RELAY_SEAT_ID, STATE_HASH_PARTS, type GameCommand, type MatchConfig, type MatchSeat, type TilePos } from '@/shared/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
 import { Simulation } from '../Simulation';
 import { MAX_QUEUED_PER_SEAT, SELL_INTERVAL } from '../constants';
@@ -358,6 +360,59 @@ function runScenario(): number[] {
   return sim.stateHashParts();
 }
 
+/** A 2-seat nation whose partner left plays like a single-seat nation again (polish loop 13). */
+function checkPartnerLeft(): void {
+  const cfg: MatchConfig = {
+    ...CONFIG,
+    matchId: 'GUARD-LEFT',
+    seats: [seat('a-1', ROLE_PRESIDENT | ROLE_MILITARY, 0), seat('a-2', ROLE_PREMIER | ROLE_MINING, 1)],
+  };
+  const sim = new Simulation(cfg);
+  const seqs = new Map<string, number>();
+  const step = (list: Sent[] = []): void => {
+    const tick = sim.tick + 1;
+    const cmds = list.map(([sender, body]) => {
+      const seq = seqs.get(sender) ?? 0;
+      seqs.set(sender, seq + 1);
+      return { ...body, playerId: sender, tick, seq } as unknown as GameCommand;
+    });
+    sim.step(cmds.sort(compareCommands));
+  };
+  const own = (pred: (e: Entity) => boolean) => sim.state.entities.filter((e) => e.ownerId === A && e.hp > 0 && pred(e));
+  const spot = (sid: string): TilePos => {
+    const sp = sim.findPlayer(A)!.spawn;
+    for (let r = 2; r < 16; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const p = { x: sp.x + dx, y: sp.y + dy };
+          if (sim.canPlaceStructure(A, sid, p)) return p;
+        }
+    return fail(`no spot for ${sid}`);
+  };
+  step();
+  sim.getPlayer(A).credits = 200000;
+  for (const sid of ['power_plant', 'barracks']) {
+    step([['a-2', { type: 'BUILD_STRUCTURE', structureTypeId: sid, position: spot(sid) }]]);
+    for (let i = 0; i < 3000 && own((e) => e.typeId === sid && !e.complete).length > 0; i++) step();
+    if (own((e) => e.typeId === sid && e.complete).length !== 1) fail(`partner-left: ${sid} never completed`);
+  }
+  step([[RELAY_SEAT_ID, { type: 'SEAT_LEFT', seat: 'a-2' }]]);
+  eq('partner-left: a-2 inactive', sim.state.seats.filter((s) => s.id.startsWith('a-')).map((s) => s.active), [true, false]);
+  const barracks = own((e) => e.typeId === 'barracks')[0];
+  step([
+    ['a-1', { type: 'BUILD_UNIT', producerId: barracks.id, unitTypeId: 'rifleman', count: 5 }],
+    ['a-1', { type: 'BUILD_UNIT', producerId: barracks.id, unitTypeId: 'rifleman', count: 5 }],
+  ]);
+  eq('partner-left: the lone seat is not capped at MAX_QUEUED_PER_SEAT', barracks.productionQueue.length, 10);
+  const before = own((e) => e.kind === 'structure').length;
+  step([
+    ['a-1', { type: 'SELL', structureId: own((e) => e.typeId === 'power_plant')[0].id }],
+    ['a-1', { type: 'SELL', structureId: barracks.id }],
+  ]);
+  eq('partner-left: the lone seat sells several structures in one tick', own((e) => e.kind === 'structure').length, before - 2);
+}
+
 export function checkGuardrails(): void {
   const t = Date.now();
   const h1 = runScenario();
@@ -366,4 +421,6 @@ export function checkGuardrails(): void {
   const h2 = runScenario();
   eq('two scenario runs hash identically', h2, h1);
   console.log(`guardrails: two runs agree (${Date.now() - t} ms)`);
+  checkPartnerLeft();
+  console.log('guardrails: a nation whose partner left is unguarded again (no per-seat cap, free selling)');
 }

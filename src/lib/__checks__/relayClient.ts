@@ -5,7 +5,8 @@
  * - messages the game sends while resuming (before REJOIN) do not cost the reclaimed seat;
  * - leaveMatch() during a reconnect still frees the seat on the relay at once (SEAT_LEFT);
  * - after the local match finished, a dropped link reconnects plainly (no REJOIN_FAILED), keeps the
- *   results' seat id, and regroup() settles (rejects on WRONG_PHASE / NOT_IN_ROOM, never hangs);
+ *   results' seat id, and regroup() settles (rejects on WRONG_PHASE, never hangs; after a post-finish
+ *   drop it proves the old seat with its token and regroups, polish 13);
  * - regroup() resolves with the squadmate's offer instead of raising a regroup toast.
  * - a page reload (a brand-new RelayClient in the same tab) reclaims the stored seat with restoreSeat():
  *   the whole tick history comes back, held submissions / old acks are not resent, lockstep resumes;
@@ -257,14 +258,14 @@ async function main() {
     assert(snap.status === 'open', `reconnected (got ${snap.status})`);
     assert(snap.lastError === null, `no error surfaced (got ${snap.lastError?.code})`);
     assert(snap.match && snap.playerId === seat, 'results keep the match and seat');
-    let failure: RegroupFailure | null = null;
-    await a.regroup(500).then(
-      () => {},
-      (f: RegroupFailure) => (failure = f),
-    );
-    assert(failure !== null, 'regroup from a roomless connection is refused, not left hanging');
-    a.leaveMatch();
-    assert(a.getSnapshot().playerId !== seat, 'leaving adopts the fresh connection id');
+    // Polish 13: the roomless post-finish connection proves its old seat, so regroup works.
+    const result = await a.regroup(500).catch((f: RegroupFailure) => f);
+    assert(!('code' in result) && result.kind === 'moved', `regroup after a post-finish drop moves the sender (got ${JSON.stringify(result)})`);
+    await settle();
+    const snap2 = a.getSnapshot();
+    assert(snap2.lobby?.phase === 'waiting' && !snap2.match, 'a is in the new briefing');
+    assert(snap2.playerId !== seat && snap2.lobby.hostId === snap2.playerId, 'moving on adopts the fresh connection id');
+    assert(b.getSnapshot().regroupOffer?.code === snap2.lobby.matchId, "the squadmate is offered a's briefing");
   });
 
   await test('regroup before the relay confirms the result rejects with WRONG_PHASE', async () => {

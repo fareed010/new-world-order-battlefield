@@ -15,7 +15,8 @@ export interface CountryFacts {
   /** [longitude, latitude] of the capital. */
   capitalLonLat: readonly [number, number];
   population: string;
-  gdp: string;
+  /** Nominal GDP, or null while the figure is not yet pulled from the source vintage (shown as "pending"; see formatGdp). */
+  gdp: string | null;
   landArea: string;
   terrain: string;
   /** Why the in-game traits fit, in one line. */
@@ -105,7 +106,23 @@ export const COUNTRY_FACTS = {
     terrain: 'Broad western plains, the Urals, Siberian taiga and Arctic tundra. Eleven time zones.',
     groundedIn: 'A harsh continental climate and an energy, metals and heavy-industry base.',
   },
+  iran: {
+    iso3: 'IRN',
+    capital: 'Tehran',
+    capitalLonLat: [51.42, 35.7],
+    population: '91.6 M',
+    // Pending until pulled from the same IMF Oct 2024 WEO vintage as the others (design (e)).
+    gdp: null,
+    landArea: '1.53 M km²',
+    terrain: 'A high central plateau with salt deserts, ringed by the Zagros and Alborz ranges. Caspian and Gulf coasts.',
+    groundedIn: 'Some of the largest proved oil and gas reserves, a top-ten steel industry and domestic vehicle plants.',
+  },
 } as const satisfies Record<PlayableCountryId, CountryFacts>;
+
+/** Display text for a GDP figure: the value, or "pending" while it is not yet sourced. */
+export function formatGdp(gdp: string | null): string {
+  return gdp ?? 'pending';
+}
 
 export function getCountryFacts(id: string): CountryFacts | null {
   return Object.prototype.hasOwnProperty.call(COUNTRY_FACTS, id) ? COUNTRY_FACTS[id as PlayableCountryId] : null;

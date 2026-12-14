@@ -1,15 +1,19 @@
-import { COUNTRY_IDS, getCountry } from '@/config/countries';
-import { COUNTRY_FACTS, FACTS_SOURCES } from '@/config/countryFacts';
+import Link from 'next/link';
+import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
+import { COUNTRY_FACTS, FACTS_SOURCES, formatGdp } from '@/config/countryFacts';
 import { FrontStats, HomeLive } from '../home/HomeLive';
 import HomeBackdrop from '../home/HomeBackdrop';
 import Launcher from '../home/Launcher';
 import MenuMusic from '../audio/MenuMusic';
 
-// Homepage order: biggest economies first.
-const ORDER = ['usa', 'china', 'germany', 'japan', 'united_kingdom', 'brazil', 'russia', 'australia'] as const;
+// Homepage order: biggest economies first (Iran, GDP pending, sits by its land-area peers).
+const ORDER = ['usa', 'china', 'germany', 'japan', 'united_kingdom', 'brazil', 'russia', 'iran', 'australia'] as const;
 
 export default function Home() {
-  const nations = ORDER.filter((id) => (COUNTRY_IDS as readonly string[]).includes(id));
+  // Playable nations first (stable within each group); the rest are marked "In development".
+  const nations = ORDER.filter((id) => (COUNTRY_IDS as readonly string[]).includes(id)).sort(
+    (a, b) => Number(isPlayableCountryId(b)) - Number(isPlayableCountryId(a)),
+  );
   return (
     <div className="flex flex-1 flex-col">
       <MenuMusic />
@@ -39,16 +43,24 @@ export default function Home() {
             const c = getCountry(id);
             const f = COUNTRY_FACTS[id];
             const unique = c.exclusiveUnits[0]?.name;
-            return (
-              <article key={id} className="flex flex-col gap-2.5 rounded-sm border border-[#1F2A36] bg-[#0D131A]/80 p-4">
+            const playable = isPlayableCountryId(id);
+            const body = (
+              <>
                 <div className="flex items-center gap-2.5">
                   <span className="h-3.5 w-3.5 shrink-0 rotate-45" style={{ background: c.color }} />
                   <h3 className="text-lg font-semibold text-slate-50">{c.name}</h3>
+                  {playable ? (
+                    <span className="ml-auto font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)]">Play →</span>
+                  ) : (
+                    <span className="ml-auto rounded-sm border border-slate-600 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
+                      In development
+                    </span>
+                  )}
                 </div>
                 <dl className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-xs">
                   <Fact label="Capital" value={f.capital} />
                   <Fact label="Population" value={f.population} mono />
-                  <Fact label="GDP" value={f.gdp} mono />
+                  <Fact label="GDP" value={formatGdp(f.gdp)} mono />
                   <Fact label="Land" value={f.landArea} mono />
                 </dl>
                 <p className="text-xs leading-relaxed text-slate-300">{f.terrain}</p>
@@ -60,6 +72,21 @@ export default function Home() {
                   </span>
                   <span className="text-xs leading-snug text-slate-400">Grounded in: {f.groundedIn}</span>
                 </div>
+              </>
+            );
+            const card = 'flex flex-col gap-2.5 rounded-sm border border-[#1F2A36] bg-[#0D131A]/80 p-4';
+            return playable ? (
+              <Link
+                key={id}
+                href={`/skirmish?country=${id}`}
+                aria-label={`Play ${c.name} in a skirmish`}
+                className={`${card} transition-colors hover:border-[var(--accent)] focus-visible:border-[var(--accent)]`}
+              >
+                {body}
+              </Link>
+            ) : (
+              <article key={id} className={`${card} opacity-70`}>
+                {body}
               </article>
             );
           })}

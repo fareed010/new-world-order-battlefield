@@ -1,7 +1,7 @@
 'use client';
 
 import { describePassive, getCountry, getCountryTechTree, type SuperweaponDefinition } from '@/config/countries';
-import { getCountryFacts, FACTS_SOURCES } from '@/config/countryFacts';
+import { getCountryFacts, FACTS_SOURCES, formatGdp } from '@/config/countryFacts';
 import { BASE_UNITS, SUBTILES_PER_TILE, isBaseUnitId } from '@/config/units';
 import { TICK_RATE_HZ, type CountryId } from '@/shared/types';
 import Stencil from '../ui/Stencil';
@@ -111,7 +111,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
           <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs sm:grid-cols-4">
             <Fact label="Capital" value={facts.capital} />
             <Fact label="Population" value={facts.population} mono />
-            <Fact label="GDP" value={facts.gdp} mono />
+            <Fact label="GDP" value={formatGdp(facts.gdp)} mono />
             <Fact label="Land area" value={facts.landArea} mono />
           </dl>
           <p className="mt-2 text-xs text-[var(--text-muted)]">{facts.terrain}</p>

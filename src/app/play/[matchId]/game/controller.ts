@@ -221,9 +221,9 @@ export interface HudSnapshot {
   bufferedTicks: number;
   waitingFor: string[];
   /**
-   * Seconds left of the relay's disconnect grace (server DISCONNECT_GRACE_MS, 15 s) since the current
-   * wait began: after it a disconnected commander's seat is released and the match goes on. Null
-   * when not waiting.
+   * Seconds left of the relay's disconnect grace for the waited-on seats it holds (WAITING.away):
+   * after it a disconnected commander's seat is released and the match goes on. Null when not
+   * waiting on any seat in its grace.
    */
   waitingGraceS: number | null;
   desyncTick: number | null;
@@ -358,8 +358,6 @@ const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvest
 
 /** Alerts shown in the HUD ticker, and for how long each. */
 const HUD_ALERTS = 3;
-/** The relay's disconnect grace (server/relay.ts DISCONNECT_GRACE_MS), for the waiting banner. */
-const WAIT_GRACE_S = 15;
 const ALERT_VISIBLE_MS = 6_000;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
@@ -632,8 +630,8 @@ export class GameController {
   /** Called by the LockstepLoop after each simulated tick with the commands it ran. */
   /** Tick at which the match finished, and the stats then: the results card and record stay frozen. */
   private finishTick: number | null = null;
-  /** performance.now() when the current relay WAITING began (waiting banner countdown); UI only. */
-  private waitingSinceMs: number | null = null;
+  /** The last relay WAITING and performance.now() when it arrived (grace countdown); UI only. */
+  private waitingSeen: { msg: object; atMs: number } | null = null;
   private finalStats: MatchStatsRow[] | null = null;
   /** Local funds when the match finished: the HUD behind the results stops counting (online sims keep ticking). */
   private finalCredits: number | null = null;
@@ -2502,8 +2500,16 @@ export class GameController {
           }),
       ),
     ];
-    if (waitingFor.length === 0) this.waitingSinceMs = null;
-    else if (this.waitingSinceMs === null) this.waitingSinceMs = performance.now();
+    // Count down only for waited-on seats the relay holds in their disconnect grace (WAITING.away):
+    // a seat that is connected but slow is not on a timer, so no countdown is promised for it.
+    const waitingMsg = relaySnap.waiting;
+    if (!waitingMsg) this.waitingSeen = null;
+    else if (this.waitingSeen?.msg !== waitingMsg) this.waitingSeen = { msg: waitingMsg, atMs: performance.now() };
+    const awayLeftMs = (waitingMsg?.away ?? []).filter((a) => a.id !== this.localSeatId).map((a) => a.graceMsLeft);
+    const waitingGraceS =
+      waitingFor.length > 0 && awayLeftMs.length > 0 && this.waitingSeen
+        ? Math.max(0, Math.ceil((Math.min(...awayLeftMs) - (performance.now() - this.waitingSeen.atMs)) / 1000))
+        : null;
     // Role gating: read live from sim.state.seats on this pass; only derived booleans/strings leave.
     const roles = this.roles;
     const gate = (permitted: boolean, mask: RoleMask) => ({ permitted, heldBy: permitted ? null : this.heldByText(mask) });
@@ -2815,7 +2821,7 @@ export class GameController {
       // The relay names seats: a co-seat of our own nation is shown by its seat name, other seats by
       // their nation (each name once).
       waitingFor,
-      waitingGraceS: this.waitingSinceMs === null ? null : Math.max(0, WAIT_GRACE_S - Math.floor((performance.now() - this.waitingSinceMs) / 1000)),
+      waitingGraceS,
       desyncTick: relaySnap.desyncTick,
       connection: relaySnap.status,
       connectionError: relaySnap.lastError?.message ?? null,

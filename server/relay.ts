@@ -143,6 +143,13 @@ export interface RelayOptions {
    * leaves at once). Defaults to DISCONNECT_GRACE_MS. Expiry is checked on every heartbeat().
    */
   disconnectGraceMs?: number;
+  /**
+   * How long a running match may stay blocked on one tick before the seats it waits on (connected,
+   * not in their grace, not submitted) are treated like dropped sockets: they enter the disconnect
+   * grace (REJOIN still works) and then leave. Catches tabs whose JS is frozen while the browser still
+   * answers pings. 0 = off. Defaults to STALL_MS. Checked on every heartbeat().
+   */
+  stallMs?: number;
   /** Lobby mutation token bucket (M2.8). Defaults to LOBBY_BUCKET_CAPACITY per LOBBY_BUCKET_WINDOW_MS. */
   lobbyRateLimit?: { capacity: number; windowMs: number };
   /** LIST_MATCHES bucket (docs/player-flows.md 4.3): capacity, and ms per refilled token. */
@@ -170,6 +177,8 @@ export const LOBBY_BUCKET_CAPACITY = 10;
 export const LOBBY_BUCKET_WINDOW_MS = 5000;
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT. */
 export const DISCONNECT_GRACE_MS = 15_000;
+/** Default stall timeout: a match blocked this long on one tick drops the seats it waits on. */
+export const STALL_MS = 30_000;
 /** LIST_MATCHES: a burst of LIST_BUCKET_CAPACITY, then one per LIST_REFILL_MS (its own bucket). */
 export const LIST_BUCKET_CAPACITY = 3;
 export const LIST_REFILL_MS = 2000;
@@ -453,6 +462,11 @@ interface Room {
   /** Seats in their disconnect grace (M2.8): still waited on, reclaimable with REJOIN. */
   away: Map<PlayerId, AwaySeat>;
   /**
+   * Human seats whose socket dropped after the match finished (seat id -> its REJOIN token): their
+   * fresh connection is in no room, so REGROUP {matchId, seat, token} re-attaches them for regroup.
+   */
+  finishedSeats: Map<PlayerId, string>;
+  /**
    * Broadcast ticks of the match, oldest first, with their serialized frame (resent as is on
    * REJOIN); at most tickHistoryCap ticks and about tickHistoryByteCap bytes.
    */
@@ -461,6 +475,8 @@ interface Room {
   tickLogBytes: number;
   /** Relay clock (now()) when the match started: the wall-clock pace bound counts from it. */
   startedAtClock: number;
+  /** Relay clock (now()) of the last tick broadcast (or the match start): blocked on nextTick since. */
+  blockedSince: number;
   /** When the room was made (relay clock), for the listing's age and "oldest first". */
   createdAt: number;
   /** Creation order (ties on createdAt). */
@@ -486,6 +502,7 @@ export function createRelay(options: RelayOptions): Relay {
   const log = options.log ?? ((line: string) => console.warn(line));
   const now = options.now ?? (() => Date.now());
   const graceMs = Math.max(0, options.disconnectGraceMs ?? DISCONNECT_GRACE_MS);
+  const stallMs = Math.max(0, options.stallMs ?? STALL_MS);
   const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
   const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
   const tickPacing = options.tickPacing ?? true;
@@ -895,7 +912,13 @@ export function createRelay(options: RelayOptions): Relay {
       !room.seatLeft.has(client.id) &&
       !room.defeated.has(String(seat.nation)) &&
       room.feed.finishedAt === null;
-    if (!holdable) return leaveRoom(client);
+    if (!holdable) {
+      // After the match: remember the seat so its reconnected socket can still REGROUP the squad.
+      if (room.lobby.phase === 'in_game' && room.feed.finishedAt !== null && seat?.kind === 'human') {
+        room.finishedSeats.set(client.id, client.token);
+      }
+      return leaveRoom(client);
+    }
     client.room = null;
     room.sockets.delete(client.id);
     // Even the last socket's seat is held (e.g. one human against AI nations); if nobody comes back,
@@ -1029,6 +1052,7 @@ export function createRelay(options: RelayOptions): Relay {
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     room.feed.startedAt = Date.now();
     room.startedAtClock = now();
+    room.blockedSince = room.startedAtClock;
     broadcastLobby(room);
     // Per seat: each START_MATCH carries that seat's own reconnect token (M2.8).
     for (const [id, ws] of room.sockets) {
@@ -1070,7 +1094,32 @@ export function createRelay(options: RelayOptions): Relay {
       room.nextTick += 1;
       advanced = true;
     }
-    if (advanced) armWaitingNotice(room);
+    if (advanced) {
+      room.blockedSince = now();
+      armWaitingNotice(room);
+    }
+  }
+
+  /**
+   * Stall timeout (heartbeat): a running match blocked on one tick for stallMs drops every seat it
+   * waits on that is connected, not in its grace and has not submitted the tick, like a dead socket
+   * (closeClient + terminate): the seat enters the normal disconnect grace, REJOIN still works, and
+   * the grace expiry releases it. A tab whose JS is frozen still answers WS pings in the browser's
+   * network stack, so the pong check alone never releases it.
+   */
+  function checkStall(room: Room) {
+    if (stallMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return;
+    if (now() - room.blockedSince < stallMs) return;
+    const subs = room.submissions.get(room.nextTick);
+    const stalled = connectedIds(room).filter((id) => !subs?.has(id) && !room.away.has(id) && room.sockets.has(id));
+    room.blockedSince = now();
+    for (const id of stalled) {
+      const client = clientsById.get(id);
+      if (!client || client.room !== room) continue;
+      log(`[relay] STALL room=${room.lobby.matchId} seat=${id} tick=${room.nextTick}: no submission for ${stallMs} ms, dropping the socket`);
+      closeClient(client);
+      client.ws.terminate();
+    }
   }
 
   /** Broadcast a TICK and keep it in the room's recent history (resent to a rejoining seat). */
@@ -1176,7 +1225,11 @@ export function createRelay(options: RelayOptions): Relay {
       if (room.lobby.phase !== 'in_game' || room.nextTick !== tick) return;
       const subs = room.submissions.get(tick);
       const waitingFor = connectedIds(room).filter((id) => !subs?.has(id));
-      if (waitingFor.length) broadcast(room, { type: 'WAITING', tick, waitingFor });
+      // Seats in their disconnect grace, with the time left: only these will be released on a timer.
+      const away = waitingFor
+        .filter((id) => room.away.has(id))
+        .map((id) => ({ id, graceMsLeft: Math.max(0, room.away.get(id)!.since + graceMs - now()) }));
+      if (waitingFor.length) broadcast(room, { type: 'WAITING', tick, waitingFor, away });
       armWaitingNotice(room);
     }, WAITING_NOTICE_MS);
   }
@@ -1396,9 +1449,11 @@ export function createRelay(options: RelayOptions): Relay {
       relaySeq: 0,
       forbiddenAt: new Map(),
       away: new Map(),
+      finishedSeats: new Map(),
       tickLog: [],
       tickLogBytes: 0,
       startedAtClock: 0,
+      blockedSince: 0,
       createdAt: now(),
       serial: roomSerial++,
       listingId: null,
@@ -1511,9 +1566,23 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** REGROUP (phase 2): after the finish, one fresh waiting room per finished room, offered to its humans. */
-  function regroup(client: Client, room: Room) {
+  /**
+   * REGROUP from a connection in no room: a seat of a finished match whose socket dropped after the
+   * end (its client reconnected plainly) proves the seat with its old token and regroups from there.
+   */
+  function regroupFinishedSeat(client: Client, msg: Extract<ClientMessage, { type: 'REGROUP' }>) {
+    const room = typeof msg.matchId === 'string' ? rooms.get(msg.matchId) : undefined;
+    const seat = typeof msg.seat === 'string' ? msg.seat : null;
+    const token = typeof msg.token === 'string' ? msg.token : null;
+    if (!room || seat === null || token === null || room.finishedSeats.get(seat) !== token) {
+      return fail(client.ws, 'NOT_IN_ROOM', 'Create or join a room first');
+    }
+    return regroup(client, room, seat);
+  }
+
+  function regroup(client: Client, room: Room, seatId: PlayerId = client.id) {
     if (room.lobby.phase !== 'in_game' || room.feed.finishedAt === null) return fail(client.ws, 'WRONG_PHASE', 'Regroup after the match ends');
-    const me = room.lobby.players.find((p) => p.id === client.id);
+    const me = room.lobby.players.find((p) => p.id === seatId);
     const name = me?.name ?? 'Commander';
     const existing = room.regroupCode === null ? undefined : rooms.get(room.regroupCode);
     if (existing && existing.lobby.phase === 'waiting') {
@@ -1626,6 +1695,10 @@ export function createRelay(options: RelayOptions): Relay {
 
       case 'SUBSCRIBE_FEED':
         return liveFeed.subscribe(ws);
+
+      case 'REGROUP':
+        if (!client.room) return regroupFinishedSeat(client, msg);
+        break;
     }
 
     const room = client.room;
@@ -2090,6 +2163,7 @@ export function createRelay(options: RelayOptions): Relay {
   function heartbeat() {
     liveFeed.onlineTick();
     for (const room of [...rooms.values()]) expireAway(room);
+    for (const room of [...rooms.values()]) checkStall(room);
     for (const c of clients) {
       if (!c.alive) {
         c.ws.terminate();
