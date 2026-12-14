@@ -39,6 +39,7 @@
  */
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { SOCKET_OPEN, type RelaySocket } from './socket';
+import { MAX_UNITS_PER_COMMAND } from '../src/engine/constants';
 import { isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
 import { blocOf, isPartnerEligible } from '../src/config/blocs';
 import {
@@ -167,7 +168,11 @@ export interface RelayConnection {
 }
 
 export interface Relay {
-  connect(ws: RelaySocket): RelayConnection;
+  /**
+   * Accept a connection. `address` is the client's remote address as the transport sees it (used to
+   * keep KICKed players out of the room after they reconnect); omit it when unknown.
+   */
+  connect(ws: RelaySocket, address?: string): RelayConnection;
   /** One heartbeat round: terminate sockets that have not ponged since the last round, ping the rest. */
   heartbeat(): void;
   /** Number of open rooms (for tests). */
@@ -199,6 +204,8 @@ const CHAT_MAX_PER_WINDOW = 5;
 /** Ping reports: ignore absurd values; rebroadcast the lobby only on a noticeable change. */
 const MAX_REPORTED_PING_MS = 10_000;
 const PING_REBROADCAST_DELTA_MS = 5;
+/** A client's reported RTT is taken at most once per this many ms (clients report every 2 s). */
+const PING_REPORT_MIN_MS = 1500;
 /** FORBIDDEN_ROLE: at most one notice (and log line) per seat per this many ms. */
 const FORBIDDEN_NOTICE_MS = 1000;
 /** Longest string a command payload field may carry (ids, type ids, power ids). */
@@ -215,6 +222,79 @@ const STRING_FIELDS: Readonly<Partial<Record<string, readonly string[]>>> = {
   ASSIGN_ROLE: ['seat'],
 };
 
+/** How the relay rebuilds one payload field of a client command (anything else is dropped). */
+type FieldKind = 'ids' | 'num' | 'str' | 'bool' | 'pos' | 'posOrNull' | 'role';
+/**
+ * Per command type: the payload fields the sim reads (besides type / seq). SUBMIT_COMMANDS rebuilds
+ * every command from this list, so unknown fields never reach the other seats, id lists are bounded
+ * like the sim bounds them, and tile positions carry only x / y.
+ */
+const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], 'SEAT_LEFT'>, Readonly<Record<string, FieldKind>>>> = {
+  MOVE: { unitIds: 'ids', target: 'pos', queue: 'bool' },
+  BUILD_UNIT: { producerId: 'num', unitTypeId: 'str', count: 'num' },
+  BUILD_STRUCTURE: { structureTypeId: 'str', position: 'pos' },
+  ATTACK: { unitIds: 'ids', targetId: 'num' },
+  SET_RALLY: { structureIds: 'ids', target: 'posOrNull' },
+  REPAIR: { structureIds: 'ids', enabled: 'bool' },
+  SELL: { structureId: 'num' },
+  LOAD: { unitIds: 'ids', transportId: 'num' },
+  UNLOAD: { transportIds: 'ids' },
+  USE_POWER: { powerId: 'str', target: 'pos' },
+  PROPOSE_ALLIANCE: { to: 'str' },
+  RESPOND_ALLIANCE: { from: 'str', accept: 'bool' },
+  CANCEL_PROPOSAL: { to: 'str' },
+  VETO_PROPOSAL: { to: 'str' },
+  LEAVE_ALLIANCE: {},
+  ASSIGN_ROLE: { seat: 'str', role: 'role' },
+  CLAIM_VACANT_ROLE: { role: 'role' },
+  CANCEL_QUEUE_ITEM: { producerId: 'num', index: 'num' },
+};
+
+/** One field rebuilt per its kind, or undefined (the field is left out). */
+function cleanField(kind: FieldKind, v: unknown): unknown {
+  switch (kind) {
+    case 'ids': {
+      // As the sim reads id lists: integers, first occurrence, at most MAX_UNITS_PER_COMMAND.
+      if (!Array.isArray(v)) return undefined;
+      const out: number[] = [];
+      const seen = new Set<number>();
+      for (const id of v) {
+        if (!Number.isInteger(id) || seen.has(id as number)) continue;
+        seen.add(id as number);
+        out.push(id as number);
+        if (out.length >= MAX_UNITS_PER_COMMAND) break;
+      }
+      return out;
+    }
+    case 'num':
+    case 'role':
+      return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+    case 'str':
+      return typeof v === 'string' && v.length <= MAX_PAYLOAD_STRING ? v : undefined;
+    case 'bool':
+      return typeof v === 'boolean' ? v : undefined;
+    case 'posOrNull':
+      if (v === null) return null;
+    // falls through
+    case 'pos': {
+      if (typeof v !== 'object' || v === null) return undefined;
+      const { x, y } = v as { x?: unknown; y?: unknown };
+      return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
+    }
+  }
+}
+
+/** A shape-checked client command rebuilt from COMMAND_FIELDS (type, seq and the known fields only). */
+function cleanCommand(c: GameCommandInput): GameCommandInput {
+  const raw = c as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = { type: raw.type, seq: raw.seq };
+  for (const [field, kind] of Object.entries(COMMAND_FIELDS[c.type as keyof typeof COMMAND_FIELDS] ?? {})) {
+    const v = cleanField(kind, raw[field]);
+    if (v !== undefined) out[field] = v;
+  }
+  return out as unknown as GameCommandInput;
+}
+
 const DEFAULT_SETTINGS: RoomSettings = {
   maxPlayers: 4,
   mapId: DEFAULT_MAP_ID,
@@ -223,6 +303,14 @@ const DEFAULT_SETTINGS: RoomSettings = {
   maxSeatsPerNation: MAX_SEATS_PER_NATION,
   partnerMode: 'off',
 };
+
+/** A remote address in one form (IPv4-mapped IPv6 as plain IPv4); undefined when unknown or junk. */
+function normalizeAddress(address: string | undefined): string | undefined {
+  if (typeof address !== 'string') return undefined;
+  const a = address.trim().toLowerCase();
+  if (a.length === 0 || a.length > 64) return undefined;
+  return a.startsWith('::ffff:') ? a.slice(7) : a;
+}
 
 /** Set bits of a role mask (0..4). */
 function roleCount(mask: number): number {
@@ -241,6 +329,10 @@ interface Client {
   chatTimes: number[];
   /** Times (ms) of recent map pings, for rate limiting. */
   pingTimes: number[];
+  /** When (ms) this client's reported RTT was last taken (PING_REPORT_MIN_MS throttle). */
+  rttReportAt: number;
+  /** Remote address (from the transport; may be undefined), for KICK bans. */
+  address: string | undefined;
   /** Lobby mutation token bucket (M2.8): tokens left and when they were last refilled. */
   lobbyTokens: number;
   lobbyTokensAt: number;
@@ -277,8 +369,12 @@ interface Room {
   /** Seat id -> when it joined its current nation (room-local counter): the nation's join order. */
   nationJoinSeq: Map<PlayerId, number>;
   nextJoinSeq: number;
-  /** Seats the host kicked: they may not rejoin this room. */
+  /**
+   * Seats the host kicked and their remote addresses: they may not join this room again, from this
+   * connection or a new one (a reload gets a new seat id, so the address is what keeps them out).
+   */
   kicked: Set<PlayerId>;
+  kickedAddresses: Set<string>;
   /**
    * Role mirror (M2.7), set at match start: every seat of the start config (AI seats included, as
    * static entries) in code-unit id order, keyed to its nation id. Updated only while flushing.
@@ -427,8 +523,21 @@ export function createRelay(options: RelayOptions): Relay {
     return settings;
   }
 
+  /**
+   * Display names reach other seats, system chat lines and the public feed: control characters
+   * (newlines included), zero-width and bidi-override / isolate characters are removed so a name
+   * cannot break lines or render as someone else's.
+   */
   function sanitizeName(name: unknown): string {
-    return (typeof name === 'string' ? name.trim().slice(0, 24) : '') || 'Commander';
+    if (typeof name !== 'string') return 'Commander';
+    const clean = name
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 24)
+      .trim();
+    return clean || 'Commander';
   }
 
   function addPlayer(room: Room, client: Client, name: string) {
@@ -690,6 +799,8 @@ export function createRelay(options: RelayOptions): Relay {
     room.away.set(client.id, { since: now(), token: client.token });
     const name = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
     postChat(room, null, `${name} lost connection`);
+    // Pending ack comparisons may have been waiting only on this seat.
+    for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
   }
 
   /** Seats whose disconnect grace ran out leave (heartbeat; also checked before a REJOIN). */
@@ -902,10 +1013,10 @@ export function createRelay(options: RelayOptions): Relay {
 
   /** A role-forbidden command was dropped: tell its seat and log the type, at most once per window. */
   function forbidden(room: Room, seat: RoleSeat, cmd: GameCommand) {
-    const now = Date.now();
+    const at = now();
     const last = room.forbiddenAt.get(seat.id);
-    if (last !== undefined && now - last < FORBIDDEN_NOTICE_MS) return;
-    room.forbiddenAt.set(seat.id, now);
+    if (last !== undefined && at - last < FORBIDDEN_NOTICE_MS) return;
+    room.forbiddenAt.set(seat.id, at);
     log(`[relay] FORBIDDEN_ROLE room=${room.lobby.matchId} seat=${seat.id} type=${cmd.type} roles=${seat.roles} tick=${cmd.tick}`);
     const ws = room.sockets.get(seat.id);
     if (ws) fail(ws, 'FORBIDDEN_ROLE', `Your roles do not allow ${cmd.type}; command dropped`);
@@ -947,12 +1058,14 @@ export function createRelay(options: RelayOptions): Relay {
 
   /**
    * Compare checksums for `tick` once every currently connected player has acked it.
-   * Acks from players who have since disconnected are ignored.
+   * Acks from players who have since disconnected are ignored, and so are seats in their disconnect
+   * grace: the acks they send while their socket is down are lost (a REJOIN does not replay them), so
+   * waiting on them would skip the comparison entirely.
    */
   function evaluateAcks(room: Room, tick: Tick) {
     const acks = room.acks.get(tick);
     if (!acks) return;
-    const live = connectedIds(room);
+    const live = connectedIds(room).filter((id) => !room.away.has(id));
     if (live.length === 0 || !live.every((id) => acks.has(id))) return;
     const checksums: Record<PlayerId, number> = {};
     for (const id of live) checksums[id] = acks.get(id)!.checksum;
@@ -1064,7 +1177,7 @@ export function createRelay(options: RelayOptions): Relay {
   /**
    * Content gate (backlog M2.1): every client in every room simulates with the relay's
    * SIM_CONTENT_HASH, so all peers of a match share the same rules and data. (The relay itself
-   * reads that data: countries now, blocs and role tables in later steps.)
+   * reads that data too: countries, blocs, partner eligibility and the role tables.)
    */
   function failContent(ws: RelaySocket) {
     return fail(ws, 'VERSION_MISMATCH', `Game data differs from the server (${SIM_CONTENT_HASH}); reload to update`);
@@ -1081,6 +1194,10 @@ export function createRelay(options: RelayOptions): Relay {
         const rtt = Number(msg.rttMs);
         const me = client.room?.lobby.players.find((p) => p.id === client.id);
         if (!me || !Number.isFinite(rtt) || rtt < 0 || rtt > MAX_REPORTED_PING_MS) return;
+        // PING is not a lobby mutation (it never spends a token), so throttle what it may trigger.
+        const at = now();
+        if (at - client.rttReportAt < PING_REPORT_MIN_MS) return;
+        client.rttReportAt = at;
         const ms = Math.round(rtt);
         const changed = me.pingMs === null || Math.abs(me.pingMs - ms) >= PING_REBROADCAST_DELTA_MS;
         me.pingMs = ms;
@@ -1120,6 +1237,7 @@ export function createRelay(options: RelayOptions): Relay {
           nationJoinSeq: new Map(),
           nextJoinSeq: 0,
           kicked: new Set(),
+          kickedAddresses: new Set(),
           seatRoles: null,
           defeated: new Set(),
           seatLeft: new Set(),
@@ -1142,7 +1260,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (!room) return fail(ws, 'ROOM_NOT_FOUND', `No room ${code}`);
         if (client.room === room) return broadcastLobby(room);
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
-        if (room.kicked.has(client.id)) return fail(ws, 'KICKED', 'The host removed you from this room');
+        if (room.kicked.has(client.id) || (client.address !== undefined && room.kickedAddresses.has(client.address))) return fail(ws, 'KICKED', 'The host removed you from this room');
         if (room.lobby.players.length >= room.lobby.settings.maxPlayers) return fail(ws, 'ROOM_FULL', 'Room is full');
         if (client.room) leaveRoom(client);
         addPlayer(room, client, sanitizeName(msg.name));
@@ -1321,6 +1439,7 @@ export function createRelay(options: RelayOptions): Relay {
         const target = typeof msg.seat === 'string' && msg.seat !== client.id ? clientById(msg.seat) : undefined;
         if (!target || target.room !== room) return fail(ws, 'BAD_MESSAGE', 'KICK needs another seat of this room');
         room.kicked.add(target.id);
+        if (target.address !== undefined) room.kickedAddresses.add(target.address);
         fail(target.ws, 'KICKED', 'The host removed you from this room');
         return leaveRoom(target);
       }
@@ -1393,7 +1512,7 @@ export function createRelay(options: RelayOptions): Relay {
         }
         subs.set(
           client.id,
-          commands.map((c) => ({ ...c, playerId: client.id, tick }) as GameCommand),
+          commands.map((c) => ({ ...cleanCommand(c), playerId: client.id, tick }) as GameCommand),
         );
         room.submissions.set(tick, subs);
         return flushTicks(room);
@@ -1404,13 +1523,19 @@ export function createRelay(options: RelayOptions): Relay {
         // Sim events name nations (the sim's player ids), not seats.
         const roster = new Map(room.config.players.map((n) => [n.id, n]));
         const rosterIds = new Set(roster.keys());
-        const connected = connectedIds(room);
+        // Voters: connected seats, grouped by nation (the tally is per nation, design (h)).
+        const connected = new Map(
+          room.lobby.players
+            .filter((p) => p.connected)
+            .map((p) => [p.id, p.countryId === null ? `seat:${p.id}` : nationIdOf(p.countryId)] as const),
+        );
         for (const raw of msg.events.slice(0, MAX_REPORTED_EVENTS)) {
           const report = sanitizeReport(raw, rosterIds);
           if (!report) continue;
           const agreed = tallyReport(room.feed, client.id, report, connected);
           if (!agreed) continue;
-          // The role mirror's defeated flag comes from agreed reports only (design (h)).
+          // The role mirror's defeated flag comes from agreed reports only (design (h)): a strict
+          // majority of nations, so no single nation's seats can mark another nation defeated.
           if (agreed.kind === 'player_defeated') room.defeated.add(agreed.playerId);
           publishAgreed(room, agreed, roster);
         }
@@ -1506,7 +1631,7 @@ export function createRelay(options: RelayOptions): Relay {
     return undefined;
   }
 
-  function connect(ws: RelaySocket): RelayConnection {
+  function connect(ws: RelaySocket, address?: string): RelayConnection {
     const client: Client = {
       id: randomUUID(),
       ws,
@@ -1514,6 +1639,8 @@ export function createRelay(options: RelayOptions): Relay {
       alive: true,
       chatTimes: [],
       pingTimes: [],
+      rttReportAt: Number.NEGATIVE_INFINITY,
+      address: normalizeAddress(address),
       lobbyTokens: bucket.capacity,
       lobbyTokensAt: now(),
       token: randomBytes(16).toString('hex'),
@@ -1564,7 +1691,8 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   // A half-open peer (sleeping laptop, dropped Wi-Fi) never fires 'close', and lockstep
-  // would wait on it forever. terminate() fires 'close' -> leaveRoom -> the player is no longer waited on.
+  // would wait on it forever. terminate() fires 'close' -> dropRoom: a seat in a running match is held for
+  // the disconnect grace (then leaves), otherwise it leaves at once.
   function heartbeat() {
     for (const room of [...rooms.values()]) expireAway(room);
     for (const c of clients) {

@@ -25,13 +25,16 @@
  * (M2.8: the lobby token bucket, nation / direct-message chat routing, map pings, DESYNC sent only to
  * the outlier, and a reconnect inside the disconnect grace keeping the seat id); plus partners (M2.9:
  * the partnerMode setting, SELECT_PARTNER errors incl. PARTNER_INELIGIBLE, President only,
- * non-exclusive picks, and the start config's partnerIds merged by the sim).
+ * non-exclusive picks, and the start config's partnerIds merged by the sim); plus the M2 review fixes
+ * (per-nation feed tally, per-reporter pending-key quota, KICK by address, PING throttle, command field
+ * whitelist, name cleaning, desync checks not blocked by a seat in its grace).
  */
 import { Simulation } from '../../src/engine/Simulation';
 import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
 import { LocalAIDriver } from '../../src/engine/ai/LocalAIDriver';
 import { COUNTRY_IDS, getCountryTechTree, isPlayableCountryId } from '../../src/config/countries';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '../../src/config/blocs';
+import { BASE_STRUCTURES } from '../../src/config/structures';
 import {
   ALL_ROLES,
   ROLE_MILITARY,
@@ -99,8 +102,8 @@ class FakeSocket implements RelaySocket {
 class TestClient {
   readonly ws = new FakeSocket();
   readonly conn: RelayConnection;
-  constructor(relay: Relay) {
-    this.conn = relay.connect(this.ws);
+  constructor(relay: Relay, address?: string) {
+    this.conn = relay.connect(this.ws, address);
     this.ws.conn = this.conn;
   }
   get id(): string {
@@ -2413,6 +2416,147 @@ test('M2.9: SELECT_PARTNER spends a lobby token', 2, (relay) => {
   pick(a, 'usa');
   for (let i = 0; i < LOBBY_BUCKET_CAPACITY - 1; i++) partner(a, i % 2 === 0 ? 'brazil' : 'germany');
   eq(a.errors(), ['RATE_LIMITED'], 'the bucket runs dry (CREATE_ROOM and SELECT_COUNTRY spent two)');
+}, PROD_ABUSE);
+
+
+// --- M2 review fixes ---
+
+test('M2 review: a nation holding a majority of seats cannot get another nation marked defeated (per-nation tally)', 2, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const [a, b, c, d, e] = room(relay, 5, { mapId: 'random', maxPlayers: 5 });
+  pick(a, 'usa');
+  pick(b, 'usa');
+  pick(c, 'usa');
+  pick(d, 'russia');
+  pick(e, 'russia');
+  claim(d, PRES | MIL);
+  const config = readyAll([a, b, c, d, e]);
+  const t = config.inputDelayTicks;
+  const cs = [a, b, c, d, e];
+  for (const x of [...cs, watcher]) x.drain();
+  const defeatRussia = { kind: 'player_defeated', playerId: 'n-russia' };
+  // usa's three seats are 3 of 5 connected seats, but one nation of two: no majority of nations.
+  for (const x of [a, b, c]) x.send({ type: 'REPORT_EVENT', events: [defeatRussia] });
+  eq(watcher.ofType('FEED_EVENT').length, 0, 'no forged defeat on the public feed');
+  submitAll(cs, t, [[], [], [], [{ type: 'ASSIGN_ROLE', seq: 1, seat: e.id, role: PRES }], []]);
+  const eRow = () => relay.mirrorSeats(config.matchId)!.find((s) => s.id === e.id)!;
+  eq(eRow().roles, PRES | PREM | MINE, 'the mirror applied ASSIGN_ROLE (russia is not defeated)');
+  submitAll(cs, t + 1, [[], [], [], [], [powerCmd(1)]]);
+  eq(lastTickCmds(a), [[e.id, 'USE_POWER']], "the new President's command is forwarded");
+  eq(e.errors(), [], 'no FORBIDDEN_ROLE');
+  eq(eRow().lastCommandTick, t + 1, 'activity recorded');
+  // A nation votes only when all its connected seats agree: one russia seat is not russia's vote.
+  d.send({ type: 'REPORT_EVENT', events: [defeatRussia] });
+  eq(watcher.ofType('FEED_EVENT').length, 0, 'russia split: still no majority');
+  // The legitimate result (both nations agree) publishes and freezes the mirror.
+  e.send({ type: 'REPORT_EVENT', events: [defeatRussia] });
+  eq(watcher.ofType('FEED_EVENT').map((m) => m.event.kind), ['player_defeated'], 'agreed by both nations');
+  submitAll(cs, t + 2, [[], [], [], [], [powerCmd(2)]]);
+  eq(eRow().lastCommandTick, t + 1, 'defeated: no activity recorded');
+});
+
+test('M2 review: a REPORT_EVENT flood cannot block other seats\' reports or player_defeated', 2, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const { host, guest, config } = startTwo(relay);
+  const structureType = Object.keys(BASE_STRUCTURES)[0];
+  let id = 1;
+  for (let i = 0; i < 130; i++) {
+    const events = Array.from({ length: 32 }, () => ({ kind: 'structure_destroyed', entityId: id++, ownerId: 'n-germany', structureType, byId: null }));
+    host.send({ type: 'REPORT_EVENT', events });
+  }
+  watcher.drain();
+  // A real event both seats see still publishes (the guest's share of pending keys is untouched).
+  const real = { kind: 'structure_destroyed', entityId: 99_999, ownerId: 'n-usa', structureType, byId: 'n-germany' };
+  guest.send({ type: 'REPORT_EVENT', events: [real] });
+  host.send({ type: 'REPORT_EVENT', events: [real] });
+  eq(watcher.ofType('FEED_EVENT').map((m) => m.event.kind), ['structure_destroyed'], 'a real event still agrees');
+  // player_defeated is never refused by the cap: the mirror freezes the nation's activity.
+  for (const c of [host, guest]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  eq(watcher.ofType('FEED_EVENT').map((m) => m.event.kind), ['structure_destroyed', 'player_defeated'], 'defeat agreed');
+  const t = config.inputDelayTicks;
+  submitAll([host, guest], t, [[move(1)], [move(1)]]);
+  const row = (c: TestClient) => relay.mirrorSeats(config.matchId)!.find((s) => s.id === c.id)!;
+  eq([row(host).lastCommandTick, row(guest).lastCommandTick], [0, t], "the defeated nation's activity is frozen");
+});
+
+test('M2 review: a KICKed player cannot come back from a new connection at the same address', 2, (relay) => {
+  const a = new TestClient(relay, '10.0.0.1');
+  const b = new TestClient(relay, '::ffff:10.0.0.2');
+  create(a);
+  const code = a.lastLobby().matchId;
+  join(b, code);
+  a.send({ type: 'KICK', seat: b.id });
+  eq(b.errors(), ['KICKED'], 'kicked');
+  const again = new TestClient(relay, '10.0.0.2');
+  join(again, code, 'Reloaded');
+  eq(again.errors(), ['KICKED'], 'a reload from the same address is refused');
+  const other = new TestClient(relay, '10.0.0.3');
+  join(other, code, 'Other');
+  eq(other.errors(), [], 'another address joins');
+  eq(a.lastLobby().players.map((p) => p.name), ['Host', 'Other'], 'only the other player was admitted');
+});
+
+test('M2 review: rapid PINGs update the reported RTT (and the lobby) at most once per window', 2, (relay) => {
+  clock.t = 7_000_000;
+  const { host, guest } = lobbyOfTwo(relay);
+  guest.drain();
+  for (let i = 0; i < 100; i++) host.send({ type: 'PING', clientTime: i, rttMs: i % 2 === 0 ? 0 : 100 });
+  eq(host.ofType('PONG').length, 100, 'every PING gets its PONG');
+  eq(guest.ofType('LOBBY_STATE').length, 1, 'one LOBBY_STATE for 100 PINGs');
+  clock.t += 2000;
+  host.send({ type: 'PING', clientTime: 1, rttMs: 100 });
+  eq(guest.ofType('LOBBY_STATE').length, 2, 'the next window takes a new RTT');
+  eq(guest.lastLobby().players.find((p) => p.id === host.id)?.pingMs, 100, 'and shows it');
+}, { now: () => clock.t });
+
+test('M2 review: forwarded commands carry only known fields; id lists are bounded like the sim bounds them', 2, (relay) => {
+  const { host, guest, config } = startTwo(relay);
+  const t = config.inputDelayTicks;
+  const ids = Array.from({ length: 5000 }, (_, i) => (i % 3 === 0 ? i : i === 1 ? 'x' : i));
+  submitAll([host, guest], t, [
+    [move(1, { unitIds: [7, 7, ...ids], junk: 'j'.repeat(30_000), target: { x: 4, y: 5, z: 'nope' } })],
+    [{ type: 'SET_RALLY', seq: 1, structureIds: [3], target: null, extra: { deep: true } }],
+  ]);
+  const cmds = host.ticks().at(-1)!.commands;
+  const mv = cmds.find((c) => c.type === 'MOVE') as Extract<GameCommand, { type: 'MOVE' }>;
+  eq(Object.keys(mv).sort(), ['playerId', 'seq', 'target', 'tick', 'type', 'unitIds'], 'MOVE fields');
+  eq(mv.unitIds.length, 256, 'at most MAX_UNITS_PER_COMMAND ids');
+  eq(mv.unitIds.slice(0, 3), [7, 0, 2], 'integers, first occurrence, in order');
+  eq(mv.target, { x: 4, y: 5 }, 'a tile carries x and y only');
+  const rally = cmds.find((c) => c.type === 'SET_RALLY')!;
+  eq(rally, { type: 'SET_RALLY', seq: 1, structureIds: [3], target: null, playerId: guest.id, tick: t }, 'SET_RALLY keeps target null');
+  eq(host.ticks().at(-1), guest.ticks().at(-1), 'everyone gets the same bundle');
+});
+
+test('M2 review: player names lose control, zero-width and bidi-override characters', 2, (relay) => {
+  const a = new TestClient(relay);
+  create(a, 'Evil\nName‮gnp.exe​');
+  const b = new TestClient(relay);
+  join(b, a.lastLobby().matchId, '‮⁦\u0007');
+  eq(a.lastLobby().players.map((p) => p.name), ['Evil Namegnp.exe', 'Commander'], 'cleaned names (empty -> Commander)');
+  const joined = a.ofType('CHAT_MESSAGE').map((m) => m.text);
+  assert(joined.includes('Commander joined'), 'the system line uses the cleaned name');
+});
+
+test('M2 review: a seat in its disconnect grace does not block desync checks', 3, (relay) => {
+  const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const b = STATE_HASH_INTERVAL_TICKS;
+  advance(cs, config.inputDelayTicks, b);
+  cs[2].close(); // held for the grace: still waited on for ticks, but its acks are lost
+  const quietErr = console.error;
+  console.error = () => {};
+  try {
+    cs[0].send({ type: 'TICK_ACK', tick: b, checksum: 1 });
+    cs[1].send({ type: 'TICK_ACK', tick: b, checksum: 2 });
+    eq([cs[0].ofType('DESYNC').length, cs[1].ofType('DESYNC').length], [1, 1], 'compared without the away seat');
+    // Lockstep itself still waits on the away seat (it may REJOIN inside the grace).
+    for (const c of cs.slice(0, 2)) c.send({ type: 'SUBMIT_COMMANDS', tick: b + 1, commands: [] });
+    eq(cs[0].ticks().at(-1)?.tick, b, 'the away seat is still waited on for ticks');
+  } finally {
+    console.error = quietErr;
+  }
 }, PROD_ABUSE);
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);

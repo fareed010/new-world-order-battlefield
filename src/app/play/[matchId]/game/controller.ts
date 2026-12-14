@@ -1422,7 +1422,8 @@ export class GameController {
       },
       stalled: this.stallVisible,
       bufferedTicks: this.loop.bufferedTicks,
-      // The relay names seats; show their nations (one seat per nation for now).
+      // The relay names seats; show their nations (the lobby UI offers one seat per nation for now, so a
+      // waiting co-seat of our own nation is filtered out here; revisit with the M3 role HUD).
       waitingFor: (relaySnap.waiting?.waitingFor ?? [])
         .map((id) => nationOfSeat(this.config, id))
         .filter((id) => id !== this.localPlayerId)

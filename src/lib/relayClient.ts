@@ -282,12 +282,22 @@ class RelayClient {
           return;
         }
         this.reconnectToken = msg.reconnectToken ?? null;
-        this.update({ playerId: msg.playerId });
+        // 'open' here too: onopen skips it while resuming, and a leaveMatch() before WELCOME ends the resume.
+        this.update({ status: 'open', playerId: msg.playerId });
         for (const w of this.openWaiters.splice(0)) w();
         break;
       case 'REJOINED':
         this.stopResume();
         this.reconnectToken = msg.reconnectToken;
+        if (!this.snapshot.match) {
+          // The player left (leaveMatch) while the REJOIN was in flight: give the seat up again and
+          // do not show the running match's lobby.
+          this.send({ type: 'LEAVE_ROOM' });
+          this.tickBuffer = [];
+          this.update({ status: 'open', playerId: msg.playerId, waiting: null });
+          for (const w of this.openWaiters.splice(0)) w();
+          break;
+        }
         this.update({ status: 'open', playerId: msg.playerId, lobby: msg.lobby, waiting: null });
         for (const w of this.openWaiters.splice(0)) w();
         break;
@@ -334,6 +344,7 @@ class RelayClient {
         break;
       }
       case 'TICK':
+        if (!this.snapshot.match) break; // not in a match (left, or refused it): nothing to step
         if (msg.tick <= this.lastTickSeen) break; // never twice (a REJOIN resends from lastTickSeen + 1)
         this.lastTickSeen = msg.tick;
         this.tickBuffer.push(msg);

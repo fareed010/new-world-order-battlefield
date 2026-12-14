@@ -14,7 +14,7 @@ import { TICK_RATE_HZ, type CountryId } from '@/shared/types';
 export interface CountryBrowserProps {
   /** Country the local player has locked in (null if none / not in a room). */
   lockedCountryId: CountryId | null;
-  /** countryId -> names of *other* players in that country's nation (a nation seats one player for now). */
+  /** countryId -> names of *other* players in that country's nation (the lobby UI offers one seat per nation for now; the relay allows up to maxSeatsPerNation). */
   pickedBy: Record<CountryId, string[]>;
   /** Whether the lock-in button is usable at all (in a room, not ready, connected). */
   canLock: boolean;

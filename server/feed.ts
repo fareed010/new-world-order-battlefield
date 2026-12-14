@@ -4,9 +4,10 @@
  * The relay never simulates, so in-match moments (a structure destroyed, a superweapon fired,
  * the winner) come from the players' clients via REPORT_EVENT. Every client simulates the same
  * deterministic match, so an honest client reports exactly what the others report; the relay
- * publishes a moment only once a strict majority of the connected players reported it
- * identically. One player alone cannot put a made-up event on the homepage (except in a solo
- * room, where they are the whole match).
+ * publishes a moment only once a strict majority of the nations with a connected seat reported it
+ * identically (a nation votes when all of its connected seats agree). Neither one player nor one
+ * nation's seats can put a made-up event on the homepage (except in a solo room, where they are the
+ * whole match).
  */
 import { SOCKET_OPEN, type RelaySocket } from './socket';
 import { isBaseStructureId } from '../src/config/structures';
@@ -43,10 +44,12 @@ export interface RoomFeed {
   /** key -> reporter -> canonical JSON of what they reported. */
   readonly reports: Map<string, Map<PlayerId, string>>;
   readonly published: Set<string>;
+  /** Pending keys each reporter opened (its share of MAX_PENDING_KEYS). */
+  readonly opened: Map<PlayerId, number>;
 }
 
 export function newRoomFeed(id: string): RoomFeed {
-  return { id, startedAt: null, finishedAt: null, winner: null, reports: new Map(), published: new Set() };
+  return { id, startedAt: null, finishedAt: null, winner: null, reports: new Map(), published: new Set(), opened: new Map() };
 }
 
 /** What the feed needs to know about a room (kept separate from the relay's Room type). */
@@ -96,48 +99,86 @@ export function sanitizeReport(raw: unknown, rosterIds: ReadonlySet<PlayerId>): 
   }
 }
 
+/** Kinds whose keys are bounded by the roster (nations + 1): never refused by the pending-key cap. */
+const UNCAPPED_KINDS: ReadonlySet<ReportedEvent['kind']> = new Set(['player_defeated', 'match_over']);
+
 /**
- * Count one player's report. Returns the event to publish once a strict majority of the
- * connected players agree, else null. structure_destroyed may disagree only on `byId`
- * (clients attribute a kill only when it is unambiguous in the frame they saw it): once every
- * connected player has reported and no full payload has a majority, it is published with
- * byId null.
+ * Count one seat's report (design (h): the tally is per NATION). `connected` maps every connected
+ * seat to its nation. A nation votes for a payload only once all of its connected seats reported it
+ * identically; an event is published once a strict majority of the nations with a connected seat
+ * vote for it, so extra seats (or tabs) in one nation add no weight. structure_destroyed may disagree
+ * only on `byId` (clients attribute a kill only when it is unambiguous in the frame they saw it):
+ * once every connected seat has reported and no full payload has a majority, nations vote on the
+ * payload with byId null.
+ *
+ * Pending keys are bounded per room (MAX_PENDING_KEYS) and per reporter (an equal share of that
+ * bound), so one seat flooding made-up keys cannot stop other seats' reports from being counted;
+ * player_defeated / match_over keys (at most nations + 1) are always accepted.
  */
 export function tallyReport(
   feed: RoomFeed,
   reporter: PlayerId,
   event: ReportedEvent,
-  connected: readonly PlayerId[],
+  connected: ReadonlyMap<PlayerId, string>,
 ): ReportedEvent | null {
   const key = feedEventKey(event);
   if (feed.published.has(key)) return null;
   let votes = feed.reports.get(key);
   if (!votes) {
-    if (feed.reports.size >= MAX_PENDING_KEYS) return null;
+    if (!UNCAPPED_KINDS.has(event.kind)) {
+      const quota = Math.max(1, Math.floor(MAX_PENDING_KEYS / Math.max(1, connected.size)));
+      if (feed.reports.size >= MAX_PENDING_KEYS || (feed.opened.get(reporter) ?? 0) >= quota) return null;
+      feed.opened.set(reporter, (feed.opened.get(reporter) ?? 0) + 1);
+    }
     votes = new Map();
     feed.reports.set(key, votes);
   }
   if (votes.has(reporter)) return null;
   votes.set(reporter, JSON.stringify(event));
 
-  const live = new Set(connected);
-  const liveVotes = [...votes].filter(([id]) => live.has(id)).map(([, json]) => json);
-  const need = Math.floor(live.size / 2) + 1;
-  const count = new Map<string, number>();
-  for (const json of liveVotes) count.set(json, (count.get(json) ?? 0) + 1);
-  let winner: string | null = null;
-  for (const [json, n] of count) if (n >= need) winner = json;
+  // Connected seats per nation.
+  const nations = new Map<string, PlayerId[]>();
+  for (const [seat, nation] of connected) {
+    const seats = nations.get(nation) ?? [];
+    seats.push(seat);
+    nations.set(nation, seats);
+  }
+  const need = Math.floor(nations.size / 2) + 1;
+  /** Each nation's vote (all its connected seats reported the same projected payload), counted. */
+  const tally = (project: (json: string) => string): string | null => {
+    const count = new Map<string, number>();
+    for (const seats of nations.values()) {
+      if (!seats.every((s) => votes!.has(s))) continue;
+      const jsons = new Set(seats.map((s) => project(votes!.get(s)!)));
+      if (jsons.size !== 1) continue;
+      const [json] = jsons;
+      count.set(json, (count.get(json) ?? 0) + 1);
+    }
+    for (const [json, n] of count) if (n >= need) return json;
+    return null;
+  };
 
-  if (!winner && event.kind === 'structure_destroyed' && liveVotes.length >= live.size && live.size > 0) {
-    const cores = liveVotes.map((json) => JSON.stringify({ ...(JSON.parse(json) as ReportedEvent), byId: null }));
-    const coreCount = new Map<string, number>();
-    for (const c of cores) coreCount.set(c, (coreCount.get(c) ?? 0) + 1);
-    for (const [c, n] of coreCount) if (n >= need) winner = c;
+  let winner = tally((json) => json);
+  const everyoneReported = connected.size > 0 && [...connected.keys()].every((s) => votes!.has(s));
+  if (!winner && event.kind === 'structure_destroyed' && everyoneReported) {
+    winner = tally((json) => JSON.stringify({ ...(JSON.parse(json) as ReportedEvent), byId: null }));
   }
   if (!winner) return null;
-  feed.reports.delete(key);
+  closeKey(feed, key, !UNCAPPED_KINDS.has(event.kind));
   feed.published.add(key);
   return JSON.parse(winner) as ReportedEvent;
+}
+
+/** Forget a pending key, giving its opener's quota back. */
+function closeKey(feed: RoomFeed, key: string, quotaCounted: boolean): void {
+  const votes = feed.reports.get(key);
+  if (!votes) return;
+  feed.reports.delete(key);
+  if (!quotaCounted) return;
+  const [opener] = votes.keys();
+  const n = opener === undefined ? 0 : feed.opened.get(opener) ?? 0;
+  if (n > 1) feed.opened.set(opener!, n - 1);
+  else if (opener !== undefined) feed.opened.delete(opener);
 }
 
 export { MAX_REPORTED_EVENTS };

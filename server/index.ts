@@ -4,6 +4,7 @@
  *
  * The server never simulates the game; it only orders and relays player intent.
  */
+import type { IncomingMessage } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { PROTOCOL_VERSION, TICK_RATE_HZ } from '../src/shared/types';
 import { createRelay } from './relay';
@@ -34,12 +35,27 @@ wss.on('error', (err) => {
   console.error('[relay] server error', err);
 });
 
-wss.on('connection', (ws) => {
-  const conn = relay.connect(ws);
+/**
+ * The client's address for KICK bans. Behind the hosting proxy (Fly.io / Railway) the socket's peer is
+ * the proxy, so prefer the proxy's client-ip header, then the last X-Forwarded-For hop (the one the
+ * nearest proxy appended), then the socket's peer address.
+ */
+function remoteAddress(req: IncomingMessage): string | undefined {
+  const header = (name: string) => {
+    const v = req.headers[name];
+    return (Array.isArray(v) ? v.at(-1) : v)?.trim() || undefined;
+  };
+  const forwarded = header('x-forwarded-for')?.split(',').at(-1)?.trim() || undefined;
+  return header('fly-client-ip') ?? forwarded ?? req.socket.remoteAddress;
+}
+
+wss.on('connection', (ws, req) => {
+  const conn = relay.connect(ws, remoteAddress(req));
 
   // Malformed frames (bad RSV bits, invalid UTF-8, oversized payload, ...) emit 'error' on the
   // socket; without a listener Node would crash the whole relay. ws closes the socket
-  // afterwards, which runs the 'close' handler below (leaveRoom).
+  // afterwards, which runs the 'close' handler below (dropRoom: a seat in a running match is held for
+  // the disconnect grace, otherwise it leaves).
   ws.on('error', (err) => {
     console.warn('[relay] socket error', err.message);
   });
