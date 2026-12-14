@@ -2,63 +2,14 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, getCountry } from '@/config/countries';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
-import { BASE_STRUCTURES, isBaseStructureId } from '@/config/structures';
 import { getFeed, type FeedSnapshot } from '@/lib/feedClient';
-import type { FeedBattle, FeedEvent, FeedNationTally, FeedPlayer } from '@/shared/types';
-
-const NEUTRAL = '#9AA7B6';
-
-function nationOf(p: FeedPlayer | null): { name: string; color: string } | null {
-  if (!p?.countryId || !isCountryId(p.countryId)) return null;
-  const c = getCountry(p.countryId);
-  return { name: c.name, color: c.color };
-}
-
-function who(p: FeedPlayer | null): string {
-  if (!p) return 'A commander';
-  const n = nationOf(p);
-  return n ? `${p.name} (${n.name})` : p.name;
-}
-
-function structureName(id: string | undefined): string {
-  return id && isBaseStructureId(id) ? BASE_STRUCTURES[id].name : 'a structure';
-}
+import type { FeedBattle, FeedNationTally, FeedPlayer } from '@/shared/types';
+import { NEUTRAL, battleLine, commanderCount, commanderLabel, describe, nationOf, sideName, winnersOf } from './feedFormat';
 
 function mapName(id: string): string {
   return getMapCatalogEntry(id).name;
-}
-
-/** One feed line: lead (bold), rest, and the colour of the nation it is about. */
-function describe(e: FeedEvent): { lead: string; rest: string; color: string } {
-  const color = nationOf(e.actor)?.color ?? nationOf(e.target)?.color ?? NEUTRAL;
-  switch (e.kind) {
-    case 'match_started': {
-      const sides = (e.players ?? []).map((p) => nationOf(p)?.name ?? p.name);
-      return sides.length
-        ? { lead: 'Battle started:', rest: sides.join(' vs '), color: NEUTRAL }
-        : { lead: 'Battle started', rest: '', color: NEUTRAL };
-    }
-    case 'structure_destroyed':
-      return e.actor
-        ? { lead: who(e.actor), rest: `destroyed ${who(e.target)}'s ${structureName(e.structureType)}`, color }
-        : { lead: who(e.target), rest: `lost a ${structureName(e.structureType)}`, color };
-    case 'structure_captured':
-      return { lead: who(e.actor), rest: `captured a ${structureName(e.structureType)}`, color };
-    case 'superweapon_fired': {
-      const c = e.actor?.countryId && isCountryId(e.actor.countryId) ? getCountry(e.actor.countryId) : null;
-      return { lead: who(e.actor), rest: `fired ${c ? c.superweapon.name : 'a superweapon'}`, color };
-    }
-    case 'player_defeated':
-      return { lead: who(e.target), rest: 'was defeated', color };
-    case 'player_left':
-      return { lead: who(e.actor), rest: 'left the battle', color };
-    case 'match_won':
-      return { lead: who(e.actor), rest: 'won the battle', color };
-    case 'match_drawn':
-      return { lead: 'Battle ended', rest: 'in a draw', color: NEUTRAL };
-  }
 }
 
 function ago(ms: number): string {
@@ -67,23 +18,6 @@ function ago(ms: number): string {
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   return `${Math.floor(s / 3600)}h`;
-}
-
-function clock(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-function battleLine(b: FeedBattle, now: number): { detail: string; badge: string; tone: string } {
-  const sides = b.players.map((p) => nationOf(p)?.name ?? p.name).join(' vs ');
-  if (b.phase === 'lobby') {
-    return { detail: `Lobby open · ${b.players.length} of ${b.maxPlayers} commanders`, badge: 'waiting', tone: '#F2B544' };
-  }
-  if (b.phase === 'finished') {
-    const result = b.winner ? `${nationOf(b.winner)?.name ?? b.winner.name} won` : 'Draw';
-    return { detail: `${sides} · ${result}`, badge: 'ended', tone: NEUTRAL };
-  }
-  return { detail: `${sides} · ${clock(now - (b.startedAt ?? now))}`, badge: 'live', tone: '#F0727A' };
 }
 
 /** Re-render every second so ages and match clocks tick. */
@@ -242,20 +176,63 @@ export function LiveBattles() {
           {battles.slice(0, 9).map((b) => {
             const line = battleLine(b, now);
             return (
-              <li key={b.id} className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-semibold text-[var(--text-strong)]">{mapName(b.mapId)}</span>
-                  <span className="truncate text-xs text-[var(--text-muted)]">{line.detail}</span>
+              <li key={b.id} className="flex flex-col gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
+                <span className="flex items-center gap-3">
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="font-semibold text-[var(--text-strong)]">{mapName(b.mapId)}</span>
+                    <span className="truncate text-xs text-[var(--text-muted)]">{line.detail}</span>
+                  </span>
+                  <span className="font-mono text-[11px] uppercase tracking-[0.12em]" style={{ color: line.tone }}>
+                    {line.badge}
+                  </span>
                 </span>
-                <span className="font-mono text-[11px] uppercase tracking-[0.12em]" style={{ color: line.tone }}>
-                  {line.badge}
-                </span>
+                <BattleSides battle={b} />
               </li>
             );
           })}
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * The nations in a battle (feed schema 2: who commands each, "won" on the winners). A schema 1
+ * relay sends no commanders: the chips then show the nation alone.
+ */
+function BattleSides({ battle }: { battle: FeedBattle }) {
+  const won = new Set(battle.phase === 'finished' ? winnersOf(battle.winners, battle.winner).map((w) => `${w.countryId}|${w.name}`) : []);
+  if (battle.players.length === 0) return null;
+  return (
+    <ul aria-label="Nations" className="flex flex-wrap gap-1.5">
+      {battle.players.map((p: FeedPlayer, i) => {
+        const color = nationOf(p)?.color ?? NEUTRAL;
+        const count = commanderCount(p);
+        const winner = won.has(`${p.countryId}|${p.name}`);
+        const title = count === null ? sideName(p) : count === 'ai' ? `${sideName(p)}: AI-held` : `${sideName(p)}: ${commanderLabel(p)}`;
+        return (
+          <li
+            key={`${p.countryId ?? 'x'}-${i}`}
+            title={title}
+            className={`flex max-w-full items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-[11px] ${winner ? 'border-[var(--accent)] text-[var(--text-strong)]' : 'border-[var(--line)] text-[var(--text-muted)]'}`}
+          >
+            <span aria-hidden className="h-1.5 w-1.5 shrink-0 rotate-45" style={{ background: color }} />
+            <span className="truncate font-semibold">{sideName(p)}</span>
+            {count !== null && (
+              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-dim)]">
+                <span aria-hidden>{count === 'ai' ? 'AI' : `×${count}`}</span>
+                <span className="sr-only">{count === 'ai' ? ' AI-held' : ` ${count === 1 ? 'commander' : 'commanders'}: ${commanderLabel(p)}`}</span>
+              </span>
+            )}
+            {winner && (
+              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--accent)]">
+                won
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

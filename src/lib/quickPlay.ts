@@ -9,11 +9,11 @@
  *   joinAndSeat({listingId} | {code}): the same seat logic, without auto-ready (custom rooms).
  */
 import { PLAYABLE_COUNTRY_IDS, isPlayableCountryId } from '@/config/countries';
-import type { CountryId, ErrorCode, LobbyState, RoomSettings, ServerMessage } from '@/shared/types';
+import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type RoomSettings, type ServerMessage } from '@/shared/types';
 import { showToast } from '@/app/toasts/toastStore';
 import { getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
-import { loadHistory, type HistoryEntry } from './history';
+import { defaultSkirmishDifficulty, loadHistory, type HistoryEntry } from './history';
 import { createSkirmish, type SkirmishSetup } from './skirmish';
 
 export type QuickPlayState = 'idle' | 'connecting' | 'searching' | 'joined' | 'offline' | 'error';
@@ -164,8 +164,8 @@ export function offlineSkirmishUrl(profile: Profile = loadProfile()): string {
     playerName: profile.callSign,
     countryId,
     mapId: last?.mapId ?? 'random',
-    // A first-ever skirmish (no service record yet) starts against Easy.
-    opponents: last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: loadHistory().length === 0 ? 'easy' : 'normal' }],
+    // A first-ever skirmish (no service record yet) starts against Easy, a newcomer's against Medium.
+    opponents: last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: defaultSkirmishDifficulty(loadHistory()) }],
     mode: last?.mode ?? 'ffa',
     partners: last?.partners ?? [],
   };
@@ -178,10 +178,10 @@ export function startSkirmish(setup: SkirmishSetup): string {
     lastSkirmish: {
       countryId: setup.countryId,
       mapId: setup.mapId,
-      ai: setup.opponents.map((o) => ({ countryId: o.countryId, difficulty: o.difficulty === 'hard' || o.difficulty === 'easy' ? o.difficulty : 'normal' })),
+      ai: setup.opponents.map((o) => ({ countryId: o.countryId, difficulty: isAIDifficultyId(o.difficulty) ? o.difficulty : 'normal' })),
       ...(setup.mode && setup.mode !== 'ffa' ? { mode: setup.mode } : {}),
       ...(setup.partners?.length
-        ? { partners: setup.partners.map((o) => ({ countryId: o.countryId, difficulty: o.difficulty === 'hard' || o.difficulty === 'easy' ? o.difficulty : 'normal' })) }
+        ? { partners: setup.partners.map((o) => ({ countryId: o.countryId, difficulty: isAIDifficultyId(o.difficulty) ? o.difficulty : 'normal' })) }
         : {}),
     },
   });

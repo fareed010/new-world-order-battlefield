@@ -2014,10 +2014,25 @@ export class Simulation {
    * and hold where they stand; harvesters keep resumeHarvest. Same unit and role checks as MOVE.
    * SIM_VERSION 24: they keep holding (holdPosition) until their next order: they fire at what is in
    * weapon range but neither auto-acquire nor retaliate against anything they would have to walk to.
+   * SIM_VERSION 28: a harvester only pauses (harvest order, 'waiting' for HARVEST_RETRY_TICKS) and
+   * then picks its automation up again; an idle harvester never harvested again.
    */
   private cmdStop(player: PlayerState, cmd: StopCommand, roles: RoleMask): void {
     const units = this.ownUnits(player, cmd.unitIds, roles);
     for (const u of units) {
+      if (this.harvesterTypes.has(u.typeId)) {
+        u.waypoints = [];
+        u.targetId = null;
+        u.autoTarget = false;
+        u.attackMove = false;
+        u.attackMoveGoal = null;
+        u.resumeHarvest = false;
+        u.order = 'harvest';
+        u.harvestState = 'waiting';
+        u.harvestTimer = HARVEST_RETRY_TICKS;
+        this.clearPath(u);
+        continue;
+      }
       u.waypoints = [];
       u.targetId = null;
       u.autoTarget = false;
@@ -3285,6 +3300,17 @@ export class Simulation {
           if (o === t || o.kind !== 'unit' || o.ownerId !== t.ownerId || o.hp <= 0) continue;
           const dx = o.x - t.x;
           const dy = o.y - t.y;
+          if (dx * dx + dy * dy <= rr * rr) this.retaliate(o, source);
+        }
+      } else if (source && t.kind === 'structure' && this.playersById.has(t.ownerId)) {
+        // SIM_VERSION 28: a shelled structure alerts its owner's idle units next to its footprint (a
+        // gun shelling the base from beyond their sight went unanswered; retaliate filters the source).
+        const rr = RETALIATE_GROUP_TILES * S;
+        for (const o of this.st.entities) {
+          if (o.kind !== 'unit' || o.ownerId !== t.ownerId || o.hp <= 0) continue;
+          const p = this.closestPoint(t, o.x, o.y);
+          const dx = o.x - p.x;
+          const dy = o.y - p.y;
           if (dx * dx + dy * dy <= rr * rr) this.retaliate(o, source);
         }
       }

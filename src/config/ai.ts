@@ -9,7 +9,7 @@
 
 import { TICK_RATE_HZ } from '@/shared/types';
 
-export type AIDifficulty = 'easy' | 'normal' | 'hard';
+export type AIDifficulty = 'easy' | 'medium' | 'normal' | 'hard';
 
 export interface DifficultyProfile {
   thinkIntervalTicks: number;
@@ -60,6 +60,23 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     usePowers: false,
     // One Gun Turret, last (backlog F1: fewer defences on Easy, so a newcomer's raids still land).
     buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'radar', 'gun_turret'],
+  },
+  // Polish loop 21: the step between Easy and Normal ('Next challenge' after a first Easy win went
+  // straight to uncapped minute-by-minute waves with powers). Easy's build plus a turret and a second
+  // refinery, a capped army, waves every 2 minutes, no powers.
+  medium: {
+    thinkIntervalTicks: 30,
+    firstWave: 5,
+    waveGrowth: 1,
+    maxWave: 12,
+    firstAttackTick: (MINUTE * 9) / 2,
+    waveIntervalTicks: MINUTE * 2,
+    capArmyAtWave: true,
+    maxArmy: 16,
+    waveTakesAll: false,
+    extraHarvestersPerRefinery: 0,
+    usePowers: false,
+    buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'gun_turret', 'refinery', 'radar', 'gun_turret'],
   },
   normal: {
     thinkIntervalTicks: 20,

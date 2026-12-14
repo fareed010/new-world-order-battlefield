@@ -164,6 +164,23 @@ export default function PlayClient() {
       );
     }
     const stored = loadMatchSession(matchId);
+    // Never seated here (a friend's pasted /play link, a stale bookmark): nothing will reconnect.
+    if (!stored && !loadRejoin(matchId) && !snap.lastError) {
+      return (
+        <Screen title="Not your battle" tone="amber" backHref="/lobby" backLabel="Join with code">
+          <p>
+            Match <b className="font-mono text-slate-100">{matchId || '—'}</b> is not running in this tab. To join friends, ask for their
+            invite link or room code; running battles cannot be joined.
+          </p>
+          <Link
+            href="/matches"
+            className="mt-4 inline-block font-mono text-xs uppercase tracking-widest text-amber-200 underline-offset-4 hover:underline"
+          >
+            Open Matches
+          </Link>
+        </Screen>
+      );
+    }
     const refused = snap.lastError?.code === 'REJOIN_FAILED';
     const elsewhere = snap.lastError?.code === 'SEAT_IN_USE';
     return (

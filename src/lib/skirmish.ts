@@ -206,7 +206,7 @@ export function planSkirmish(setup: SkirmishSetup, rand?: () => number): Skirmis
       side = blocOf(countryId);
     }
     if (countryId !== 'random') taken.add(countryId);
-    nations.push({ id: `ai-${i + 1}`, slot: i + 1, countryId, kind: 'ai', difficulty: o.difficulty, row: i, side, blocId: null, start: 'enemy' });
+    nations.push({ id: skirmishOpponentNationId(i), slot: i + 1, countryId, kind: 'ai', difficulty: o.difficulty, row: i, side, blocId: null, start: 'enemy' });
   });
   partners.forEach((o, i) => {
     const side = smallerSide(true);
@@ -231,19 +231,8 @@ export function planSkirmish(setup: SkirmishSetup, rand?: () => number): Skirmis
     }
   }
 
-  // Starting groups exactly as Simulation.initAlliances: in slot order a nation joins its bloc's group
-  // while the group is below the cap ('open' and 'ffa': everyone solo).
   const cap = (nations.length + 1) >> 1;
-  const group = nations.map((_, i) => i);
-  if (diplomacy === 'blocs' || diplomacy === 'locked') {
-    nations.forEach((n, i) => {
-      if (n.blocId === null) return;
-      const first = nations.findIndex((q) => q.blocId === n.blocId);
-      if (first === i) return;
-      const size = nations.slice(0, i).filter((q, j) => q.blocId === n.blocId && group[j] === group[first]).length;
-      if (size < cap) group[i] = group[first];
-    });
-  }
+  const group = startingGroups(nations, diplomacy);
   const blocStart = diplomacy === 'blocs' || diplomacy === 'locked';
   for (let i = 1; i < nations.length; i++) {
     const n = nations[i];
@@ -253,6 +242,57 @@ export function planSkirmish(setup: SkirmishSetup, rand?: () => number): Skirmis
     else n.start = 'enemy';
   }
   return { mode, diplomacy, nations, cap };
+}
+
+/**
+ * Starting alliance groups exactly as Simulation.initAlliances: in slot order a nation joins its
+ * bloc's group while the group is below the cap ('open' and 'ffa': everyone solo). `nations` in
+ * slot order; returns each nation's group (the index of its group's first member).
+ */
+function startingGroups(nations: ReadonlyArray<{ blocId?: BlocId | null }>, diplomacy: DiplomacyMode | null | undefined): number[] {
+  const cap = (nations.length + 1) >> 1;
+  const group = nations.map((_, i) => i);
+  if (diplomacy === 'blocs' || diplomacy === 'locked') {
+    nations.forEach((n, i) => {
+      if (n.blocId == null) return;
+      const first = nations.findIndex((q) => q.blocId === n.blocId);
+      if (first === i) return;
+      const size = nations.slice(0, i).filter((q, j) => q.blocId === n.blocId && group[j] === group[first]).length;
+      if (size < cap) group[i] = group[first];
+    });
+  }
+  return group;
+}
+
+/**
+ * Nations of a played skirmish that started allied with `selfId` (same starting group), so a
+ * difficulty change after the match touches only the opponent rows that were enemies.
+ */
+export function startingAllies(config: Pick<MatchConfig, 'players' | 'diplomacy'>, selfId: PlayerId): Set<PlayerId> {
+  const nations = [...config.players].sort((a, b) => a.slot - b.slot);
+  const group = startingGroups(nations, config.diplomacy);
+  const me = nations.findIndex((n) => n.id === selfId);
+  const out = new Set<PlayerId>();
+  if (me < 0) return out;
+  nations.forEach((n, i) => {
+    if (i !== me && group[i] === group[me]) out.add(n.id);
+  });
+  return out;
+}
+
+/** Skirmish difficulty ladder, easiest first (rematch easier / next challenge step along it). */
+export const SKIRMISH_DIFFICULTY_LADDER: readonly AIDifficulty[] = ['easy', 'medium', 'normal', 'hard'];
+
+/** One step up (+1) or down (-1) the ladder, clamped at its ends. */
+export function stepDifficulty(d: AIDifficulty, by: 1 | -1): AIDifficulty {
+  const i = SKIRMISH_DIFFICULTY_LADDER.indexOf(d);
+  const at = i < 0 ? SKIRMISH_DIFFICULTY_LADDER.indexOf('normal') : i;
+  return SKIRMISH_DIFFICULTY_LADDER[Math.max(0, Math.min(SKIRMISH_DIFFICULTY_LADDER.length - 1, at + by))];
+}
+
+/** Opponent row `row` of a skirmish setup plays as this nation id (see planSkirmish). */
+export function skirmishOpponentNationId(row: number): PlayerId {
+  return `ai-${row + 1}`;
 }
 
 /** The MatchConfig players and bots of a fully drawn plan (every country resolved). */

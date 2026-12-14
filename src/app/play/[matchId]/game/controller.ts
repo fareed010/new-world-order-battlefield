@@ -406,6 +406,26 @@ const PAN_SPEED = 900; // world px / s at zoom 1
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
+/**
+ * Wheel input (polish loop 21): a laptop trackpad's two-finger scroll pans the map; a pinch
+ * (ctrlKey), a line-mode wheel or a mouse wheel's big integer steps zoom. A trackpad gesture keeps
+ * panning for this long after its last pan event, so a fast swipe's large steps never flip to zoom.
+ */
+const WHEEL_PAN_STICKY_MS = 250;
+/** A mouse wheel notch reports at least this many pixels of deltaY (trackpads send small steps). */
+const WHEEL_NOTCH_MIN_PX = 40;
+
+/** What a wheel event should do: 'zoom' (pinch, mouse wheel) or 'pan' (trackpad scroll). */
+export function wheelIntent(
+  ev: { ctrlKey: boolean; deltaMode: number; deltaX: number; deltaY: number },
+  msSinceLastPan: number,
+): 'zoom' | 'pan' {
+  if (ev.ctrlKey) return 'zoom'; // a trackpad pinch (and Ctrl+wheel)
+  if (ev.deltaMode === 1) return 'zoom'; // a line-mode mouse wheel (Firefox)
+  if (msSinceLastPan < WHEEL_PAN_STICKY_MS) return 'pan';
+  if (ev.deltaX === 0 && Number.isInteger(ev.deltaY) && Math.abs(ev.deltaY) >= WHEEL_NOTCH_MIN_PX) return 'zoom';
+  return 'pan';
+}
 /** Touch: finger travel (CSS px) that turns a tap into a camera drag, and the hold that clears the selection. */
 const TOUCH_TAP_SLOP = 10;
 const TOUCH_LONG_PRESS_MS = 450;
@@ -565,6 +585,10 @@ export class GameController {
   private remnantCache: { atMs: number; tick: number; nations: { id: PlayerId; units: number }[]; units: { x: number; y: number; air: boolean }[] } | null = null;
   private hitFlash = new Map<EntityId, number>();
   private drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null = null;
+  /** Middle-button drag pan: the last pointer position (camera moves with the pointer). */
+  private panDrag: { x: number; y: number } | null = null;
+  /** performance.now() of the last wheel pan (keeps a trackpad gesture panning). */
+  private lastWheelPanMs = -Infinity;
   private keys = new Set<string>();
   private lastFrameMs: number | null = null;
   private stalledSinceMs: number | null = null;
@@ -903,6 +927,7 @@ export class GameController {
     onWin('blur', () => {
       this.keys.clear();
       this.drag = null;
+      this.panDrag = null;
     });
 
     const parent = canvas.parentElement ?? canvas;
@@ -1532,6 +1557,12 @@ export class GameController {
     this.mouse.y = p.y;
     this.mouse.shift = ev.shiftKey;
     this.canvas?.focus();
+    if (ev.button === 1) {
+      // Middle-button drag pans the map (and never starts the browser's autoscroll).
+      ev.preventDefault();
+      this.panDrag = { x: p.x, y: p.y };
+      return;
+    }
     if (ev.button === 0) {
       if (ev.altKey && !this.offline) {
         // Alt+click: a map ping for this nation's seats (render-only, through the relay).
@@ -1601,6 +1632,10 @@ export class GameController {
     this.mouse.y = p.y;
     this.mouse.moved = true;
     this.mouse.shift = ev.shiftKey;
+    if (this.panDrag) {
+      this.panCameraBy(this.panDrag.x - p.x, this.panDrag.y - p.y);
+      this.panDrag = { x: p.x, y: p.y };
+    }
     if (this.drag) {
       this.drag.x1 = p.x;
       this.drag.y1 = p.y;
@@ -1609,6 +1644,7 @@ export class GameController {
   }
 
   private onMouseUp(ev: MouseEvent): void {
+    if (ev.button === 1) this.panDrag = null;
     if (ev.button !== 0 || !this.drag) return;
     const d = this.drag;
     this.drag = null;
@@ -1660,8 +1696,26 @@ export class GameController {
 
   private onWheel(ev: WheelEvent): void {
     ev.preventDefault();
+    const now = performance.now();
+    if (wheelIntent(ev, now - this.lastWheelPanMs) === 'pan') {
+      this.lastWheelPanMs = now;
+      // Page-mode deltas count screens; pixel-mode ones are screen pixels.
+      const unit = ev.deltaMode === 2 ? this.cam.viewH : 1;
+      this.panCameraBy(ev.deltaX * unit, ev.deltaY * unit);
+      return;
+    }
     const p = this.canvasPoint(ev);
-    this.zoomAround(p.x, p.y, this.cam.zoom * Math.exp(-ev.deltaY * 0.0015));
+    // Pinch steps are small (a few px each); a line-mode notch is ~3 lines.
+    const k = ev.ctrlKey ? 0.01 : ev.deltaMode === 1 ? 0.05 : 0.0015;
+    this.zoomAround(p.x, p.y, this.cam.zoom * Math.exp(-ev.deltaY * k));
+  }
+
+  /** Move the camera by (dx, dy) screen pixels at the current zoom. */
+  private panCameraBy(dx: number, dy: number): void {
+    if (!dx && !dy) return;
+    this.cam.x += dx / this.cam.zoom;
+    this.cam.y += dy / this.cam.zoom;
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
   }
 
   /** Set the zoom, keeping the world point under screen point (sx, sy) fixed. */
@@ -1861,6 +1915,10 @@ export class GameController {
       this.unloadSelected();
     } else if (k === 'x') {
       this.stopSelected();
+    } else if (k === 'r') {
+      this.toggleCursorMode('repair');
+    } else if (k === 'v') {
+      this.toggleCursorMode('sell');
     } else if (k === 'q') {
       this.selectArmy();
     } else if (k === 'p' || k === 'Pause') {

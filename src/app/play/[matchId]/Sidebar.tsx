@@ -175,7 +175,7 @@ export default function Sidebar({
           tone="emerald"
           label="Repair"
           heldBy={hud.tools.repair}
-          title="Repair mode: click your damaged structures to start/stop repairs (costs credits). Right-click or Esc to exit."
+          title="Repair mode: click your damaged structures to start/stop repairs (costs credits). Right-click or Esc to exit. (R)"
           onClick={() => onToolMode('repair')}
           icon={
             <SpriteImg
@@ -194,7 +194,7 @@ export default function Sidebar({
           tone="amber"
           label="Sell"
           heldBy={hud.tools.sell}
-          title="Sell mode: click your structures to sell them (50% refund scaled by health; cancels foundations for a full refund). Right-click or Esc to exit."
+          title="Sell mode: click your structures to sell them (50% refund scaled by health; cancels foundations for a full refund). Right-click or Esc to exit. (V)"
           onClick={() => onToolMode('sell')}
           icon={
             <SpriteImg
@@ -342,7 +342,7 @@ export default function Sidebar({
               type="button"
               onClick={onDiplomacy}
               aria-pressed={diplomacyOpen}
-              title="Diplomacy: alliances, proposals, leave"
+              title="Diplomacy: alliances, proposals, leave (B)"
               className={`relative ml-auto mr-1 rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:min-h-10 pointer-coarse:px-2.5 pointer-coarse:py-2 ${
                 diplomacyOpen ? 'bg-sky-500/15 text-sky-200 ring-sky-400/60' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
               }`}

@@ -4,7 +4,8 @@
  *
  * React usage: useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getServerSnapshot)
  */
-import type { FeedBattle, FeedEvent, FeedStats, ServerMessage } from '@/shared/types';
+import { parseFeedMessage, type FeedServerMsg } from '@/shared/feedSchema';
+import { FEED_SCHEMA_VERSION, type FeedBattle, type FeedEvent, type FeedStats } from '@/shared/types';
 import { RELAY_URL, relayStore } from './relayClient';
 
 export type FeedStatus = 'connecting' | 'live' | 'offline';
@@ -17,6 +18,11 @@ export interface FeedSnapshot {
   events: FeedEvent[];
   /** serverTime - Date.now() at the last message (to age server timestamps). */
   clockOffsetMs: number;
+  /**
+   * Feed schema the relay speaks to us (docs/feed-schema.md): 1 = a relay from before M5.2 (no
+   * commanders / winners; battles and events are normalised to the current shape regardless).
+   */
+  schema: number;
 }
 
 const MAX_EVENTS = 40;
@@ -30,7 +36,7 @@ const RELAY_DOWN_RETRY_MS = 120_000;
 /** Keep the socket briefly after the last listener leaves (React strict mode remounts). */
 const IDLE_CLOSE_MS = 1000;
 
-const EMPTY: FeedSnapshot = { status: 'connecting', stats: null, battles: [], events: [], clockOffsetMs: 0 };
+const EMPTY: FeedSnapshot = { status: 'connecting', stats: null, battles: [], events: [], clockOffsetMs: 0, schema: FEED_SCHEMA_VERSION };
 
 class FeedClient {
   private ws: WebSocket | null = null;
@@ -107,15 +113,17 @@ class FeedClient {
       return this.scheduleRetry();
     }
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'SUBSCRIBE_FEED' }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'SUBSCRIBE_FEED', schema: FEED_SCHEMA_VERSION }));
     ws.onmessage = (ev) => {
-      let msg: ServerMessage;
+      let raw: unknown;
       try {
-        msg = JSON.parse(String(ev.data));
+        raw = JSON.parse(String(ev.data));
       } catch {
         return;
       }
-      this.handle(msg);
+      // Validated and normalised to the current schema, whatever version the relay speaks.
+      const msg = parseFeedMessage(raw);
+      if (msg) this.handle(msg);
     };
     ws.onerror = () => {
       /* onclose follows */
@@ -149,12 +157,14 @@ class FeedClient {
     this.snapshot = EMPTY;
   }
 
-  private handle(msg: ServerMessage) {
+  private handle(msg: FeedServerMsg) {
+    const schema = msg.schema ?? 1;
     switch (msg.type) {
       case 'FEED_SNAPSHOT':
         this.retryMs = RETRY_MIN_MS;
         return this.update({
           status: 'live',
+          schema,
           stats: msg.stats,
           battles: msg.battles,
           events: [...msg.events].reverse().slice(0, MAX_EVENTS),

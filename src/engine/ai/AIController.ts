@@ -276,28 +276,47 @@ export class AIController {
   }
 
   /**
-   * True when the economy has collapsed: a refinery and the harvester's producer stand, but no
-   * harvester lives or is paid for in a queue, and the credits cannot buy one.
+   * True when the economy has collapsed: no harvester lives or is paid for in a queue, and the
+   * credits cannot restore income. With a refinery and the harvester's producer standing that means
+   * the credits cannot buy a harvester. With either lost (and neither being rebuilt; polish loop 21:
+   * the AI froze forever with a refinery but no factory, or with neither) it means they cannot buy
+   * the cheapest way back: a refinery (it comes with a free harvester), or the producer plus a
+   * harvester when a refinery still stands.
    */
   private collapsed(me: PlayerState, own: Entity[]): boolean {
     const h = this.harvesterOf(me);
-    if (!h || h.producedBy === null || me.credits >= h.cost) return false;
+    if (!h || h.producedBy === null) return false;
     const tree = me.techTree;
-    if (!own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.role === 'refinery')) return false;
-    if (!own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.productionQueue === h.producedBy)) return false;
+    const isRefinery = (e: Entity) => e.kind === 'structure' && tree.structures[e.typeId]?.role === 'refinery';
+    const isProducer = (e: Entity) => e.kind === 'structure' && tree.structures[e.typeId]?.productionQueue === h.producedBy;
+    const refinery = own.some((e) => e.complete && isRefinery(e));
+    const producer = own.some((e) => e.complete && isProducer(e));
     // Only a live or paid-for harvester counts (SIM_VERSION 27): an unpaid queued one can never be
     // paid without income, so it must not keep the AI from selling.
-    return !own.some(
+    const harvesting = own.some(
       (e) => (e.kind === 'unit' && e.typeId === h.id) || (e.kind === 'structure' && e.productionActive && e.productionQueue[0] === h.id),
     );
+    if (refinery && producer) return me.credits < h.cost && !harvesting;
+    if (refinery && harvesting) return false;
+    // A refinery or producer under construction is the way back already.
+    if (own.some((e) => !e.complete && (isRefinery(e) || isProducer(e)))) return false;
+    let refineryCost = Infinity;
+    let producerCost = Infinity;
+    for (const id of tree.structureIds) {
+      const def = tree.structures[id];
+      if (def.role === 'refinery') refineryCost = Math.min(refineryCost, def.cost);
+      if (def.productionQueue === h.producedBy) producerCost = Math.min(producerCost, def.cost);
+    }
+    const restore = refinery ? Math.min(refineryCost, producerCost + h.cost) : refineryCost;
+    return restore !== Infinity && me.credits < restore;
   }
 
   /**
    * Economic collapse (SIM_VERSION 23): sell the least essential structure that refunds the most,
    * at most once per COLLAPSE_SELL_INTERVAL_TICKS, so a harvester can be bought again. Support
    * structures first, then defences, then a power plant the base can spare, then a factory that
-   * cannot build the harvester; never the yard, a refinery or the harvester's factory. Only while the harvester's producer stands and nothing is
-   * under construction. Returns true when it sold.
+   * cannot build the harvester; never the yard, a refinery or the harvester's factory. Only while
+   * nothing is under construction. Returns true when it sold.
    */
   private sellForHarvester(me: PlayerState, own: Entity[], out: LocalCommand[]): boolean {
     const sim = this.sim;
@@ -346,12 +365,17 @@ export class AIController {
     if (this.collapsed(me, own)) return;
     const id = this.nextStructure(me, own);
     if (!id) return;
-    // A refinery but no live harvester: build only with a harvester's price to spare.
+    // A refinery but no live harvester: build only with a harvester's price to spare, unless no
+    // harvester can be bought anyway (its producer is gone; polish loop 21) or this structure is
+    // the way back (the producer, or a refinery with its free harvester).
     const h = this.harvesterOf(me);
     if (h && !own.some((e) => e.kind === 'unit' && e.typeId === h.id)) {
       const tree = me.techTree;
       const refinery = own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.role === 'refinery');
-      if (refinery && me.credits < h.cost + (tree.structures[id]?.cost ?? 0)) return;
+      const canBuy = own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.productionQueue === h.producedBy);
+      const def = tree.structures[id];
+      const restores = def?.role === 'refinery' || (h.producedBy !== null && def?.productionQueue === h.producedBy);
+      if (canBuy && !restores && refinery && me.credits < h.cost + (def?.cost ?? 0)) return;
     }
     const info = this.sim.getBuildableStructures(me.id).find((b) => b.def.id === id);
     if (!info?.available) return;

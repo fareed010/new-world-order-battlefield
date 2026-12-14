@@ -47,6 +47,7 @@ import {
 } from '../../src/shared/roles';
 import {
   DEFAULT_INPUT_DELAY_TICKS,
+  FEED_SCHEMA_VERSION,
   MAP_PING_MAX_COORD,
   MAX_COMMANDS_PER_TICK,
   PROTOCOL_VERSION,
@@ -87,6 +88,7 @@ import {
 import { SOCKET_OPEN, type RelaySocket } from '../socket';
 import { clientAddress } from '../address';
 import { FEED_EVENT_BURST, FEED_EVENTS_PER_S, MAX_PUBLISHED_KEYS, newRoomFeed, sanitizeReport, tallyReport } from '../feed';
+import { feedMessageProblem, type FeedServerMsg } from '../../src/shared/feedSchema';
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -672,8 +674,8 @@ test('PING: PONG echoes clientTime; reported RTT shown in the lobby', 2, (relay)
 // --- M2.3 nations as join targets ---
 
 /** `n` clients in one room (the first hosts it, with `settings`). */
-function room(relay: Relay, n: number, settings?: Record<string, unknown>): TestClient[] {
-  const cs = Array.from({ length: n }, () => new TestClient(relay));
+function room(relay: Relay, n: number, settings?: Record<string, unknown>, addresses?: string[]): TestClient[] {
+  const cs = Array.from({ length: n }, (_, i) => new TestClient(relay, addresses?.[i]));
   create(cs[0], 'P0', settings);
   const code = cs[0].lastLobby().matchId;
   cs.slice(1).forEach((c, i) => join(c, code, `P${i + 1}`));
@@ -3950,7 +3952,7 @@ test('M5.1: sanitizeReport match_over: winnerIds unique, sorted, nation ids only
 test('M5.1: four sybil seats on one nation cannot forge match_over; a legitimate 2-nation result publishes and is tallied', 2, (relay) => {
   const watcher = new TestClient(relay);
   watcher.send({ type: 'SUBSCRIBE_FEED' });
-  const cs = room(relay, 5, { mapId: 'random', maxPlayers: 5 });
+  const cs = room(relay, 5, { mapId: 'random', maxPlayers: 5 }, ['10.0.0.1', '10.0.0.2', '10.0.0.3', '10.0.0.4', '10.0.0.5']);
   const [a, b, c, d, e] = cs;
   for (const x of [a, b, c, d]) pick(x, 'usa');
   pick(e, 'iran');
@@ -3965,8 +3967,9 @@ test('M5.1: four sybil seats on one nation cannot forge match_over; a legitimate
     'one row per playable nation (Iran included), in config order',
   );
   eq(Object.keys(started.stats.nations![0]).sort(), ['activeCommanders', 'battlesToday', 'countryId', 'winsToday'], 'counts only: no names or ids');
-  eq(tally(started.stats).usa, [1, 0, 4], 'usa: one battle, four commanders in it');
-  eq(tally(started.stats).iran, [1, 0, 1], 'iran: one battle, one commander');
+  // Battles count at the agreed result (polish loop 21), not at the start.
+  eq(tally(started.stats).usa, [0, 0, 4], 'usa: four commanders in it, no battle counted yet');
+  eq(tally(started.stats).iran, [0, 0, 1], 'iran: one commander');
   eq(tally(started.stats).china, [0, 0, 0], 'china: idle');
   for (const x of [...cs, watcher]) x.drain();
 
@@ -3979,7 +3982,7 @@ test('M5.1: four sybil seats on one nation cannot forge match_over; a legitimate
   const late = new TestClient(relay);
   late.send({ type: 'SUBSCRIBE_FEED' });
   const snap = late.ofType('FEED_SNAPSHOT')[0];
-  eq([tally(snap.stats).usa, tally(snap.stats).iran], [[1, 0, 4], [1, 0, 1]], 'no win tallied; the match still runs');
+  eq([tally(snap.stats).usa, tally(snap.stats).iran], [[0, 0, 4], [0, 0, 1]], 'nothing tallied; the match still runs');
 
   // The legitimate result: iran's seat agrees, so both nations vote for it.
   e.send({ type: 'REPORT_EVENT', events: [forged] });
@@ -3987,12 +3990,12 @@ test('M5.1: four sybil seats on one nation cannot forge match_over; a legitimate
   eq(won.length, 1, 'agreed by both nations: published');
   eq(won[0].event.actor?.countryId, 'usa', 'usa won');
   eq([tally(won[0].stats).usa, tally(won[0].stats).iran], [[1, 1, 0], [1, 0, 0]], 'usa credited once (not per seat)');
-});
+}, { tallyMinMatchTicks: 0 });
 
 test('M5.1: a split nation casts no vote; once every seat agrees the result publishes', 2, (relay) => {
   const watcher = new TestClient(relay);
   watcher.send({ type: 'SUBSCRIBE_FEED' });
-  const cs = room(relay, 3, { mapId: 'random', maxPlayers: 3 });
+  const cs = room(relay, 3, { mapId: 'random', maxPlayers: 3 }, ['10.0.0.1', '10.0.0.2', '10.0.0.3']);
   const [a, b, c] = cs;
   pick(a, 'usa');
   pick(b, 'usa');
@@ -4012,9 +4015,9 @@ test('M5.1: a split nation casts no vote; once every seat agrees the result publ
   const row = (id: string) => won[0].stats.nations?.find((n) => n.countryId === id);
   eq([row('iran')?.battlesToday, row('iran')?.winsToday, row('iran')?.activeCommanders], [1, 1, 0], 'iran: one battle, one win; the match is over');
   eq([row('usa')?.battlesToday, row('usa')?.winsToday], [1, 0], 'usa: one battle, no win');
-});
+}, { tallyMinMatchTicks: 0 });
 
-test('M5.1: a solo-vs-AI room publishes its result but adds no win to the per-nation tally', 1, (relay) => {
+test('M5.1: a solo-vs-AI room publishes its result but adds nothing to the per-nation tally', 1, (relay) => {
   const watcher = new TestClient(relay);
   watcher.send({ type: 'SUBSCRIBE_FEED' });
   const { host } = startSolo(relay);
@@ -4023,7 +4026,141 @@ test('M5.1: a solo-vs-AI room publishes its result but adds no win to the per-na
   const won = watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'match_won');
   eq(won.length, 1, 'the solo result is on the feed');
   const usa = won[0].stats.nations?.find((n) => n.countryId === 'usa');
-  eq([usa?.battlesToday, usa?.winsToday], [1, 0], 'battle counted, win not (one voter decides alone)');
+  eq([usa?.battlesToday, usa?.winsToday], [0, 0], 'no battle, no win (one voter decides alone)');
+  const germany = won[0].stats.nations?.find((n) => n.countryId === 'germany');
+  eq(germany?.battlesToday ?? 0, 0, 'the AI nation is never counted');
+}, { tallyMinMatchTicks: 0 });
+
+// --- Polish loop 21: the public tally cannot be farmed ---
+
+/** Per-nation [battlesToday, winsToday] from a fresh feed snapshot. */
+function feedTally(relay: Relay): Record<string, [number, number]> {
+  const w = new TestClient(relay);
+  w.send({ type: 'SUBSCRIBE_FEED' });
+  const snap = w.ofType('FEED_SNAPSHOT')[0];
+  w.close();
+  return Object.fromEntries((snap.stats.nations ?? []).map((n) => [n.countryId, [n.battlesToday, n.winsToday]]));
+}
+
+/** Two seats (iran, usa) on the given addresses start a match and both report an iran win at once. */
+function fakeMatch(relay: Relay, addresses: [string, string]): void {
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, addresses);
+  pick(cs[0], 'iran');
+  pick(cs[1], 'usa');
+  readyAll(cs);
+  for (const c of cs) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-iran', winnerIds: ['n-iran'] }] });
+  for (const c of cs) c.close();
+}
+
+test('polish 21: matches started and left at once add no battles to the tally', 1, (relay) => {
+  const c = new TestClient(relay, '1.2.3.4');
+  for (let i = 0; i < 5; i++) {
+    create(c, 'Farmer', { mapId: 'random' });
+    pick(c, 'china');
+    c.send({ type: 'SET_READY', ready: true });
+    assert(c.ofType('START_MATCH').length === i + 1, `match ${i + 1} started`);
+    c.send({ type: 'LEAVE_ROOM' });
+  }
+  eq(feedTally(relay).china, [0, 0], 'china: no battle counted');
+});
+
+test('polish 21: an instant agreed win from one address is not tallied', 2, (relay) => {
+  for (let i = 0; i < 3; i++) fakeMatch(relay, ['1.2.3.4', '1.2.3.4']);
+  eq([feedTally(relay).iran, feedTally(relay).usa], [[0, 0], [0, 0]], 'one address: nothing tallied (even with no minimum length)');
+}, { tallyMinMatchTicks: 0 });
+
+test('polish 21: an agreed win at tick 0 from two addresses is not tallied', 2, (relay) => {
+  for (let i = 0; i < 3; i++) fakeMatch(relay, ['1.2.3.4', '5.6.7.8']);
+  eq([feedTally(relay).iran, feedTally(relay).usa], [[0, 0], [0, 0]], 'shorter than TALLY_MIN_MATCH_TICKS: nothing tallied');
+});
+
+test('polish 21: a full-length match from two addresses is tallied once', 2, (relay) => {
+  fakeMatch(relay, ['1.2.3.4', '5.6.7.8']);
+  eq([feedTally(relay).iran, feedTally(relay).usa], [[1, 1], [1, 0]], 'iran: a battle and a win; usa: a battle');
+}, { tallyMinMatchTicks: 0 });
+
+// --- M5.2: feed schema ---
+
+const feedMsgs = (c: TestClient): FeedServerMsg[] =>
+  c.ws.inbox.filter((m): m is FeedServerMsg => m.type === 'FEED_SNAPSHOT' || m.type === 'FEED_EVENT' || m.type === 'FEED_BATTLES');
+
+/** Usa (two seats), germany, china; three addresses so the result is a real multi-nation vote. */
+function schemaRoom(relay: Relay): { cs: TestClient[]; config: MatchConfig } {
+  const cs = room(relay, 4, { mapId: 'random', maxPlayers: 4 }, ['10.1.0.1', '10.1.0.2', '10.1.0.3', '10.1.0.4']);
+  pick(cs[0], 'usa');
+  pick(cs[1], 'usa');
+  pick(cs[2], 'germany');
+  pick(cs[3], 'china');
+  return { cs, config: readyAll(cs) };
+}
+
+test('M5.2: SUBSCRIBE_FEED negotiates the schema: absent/junk = 1, newer = ours', 1, (relay) => {
+  const subs = [undefined, 'two', 0, 1.5, 1, 2, 99].map((schema) => {
+    const c = new TestClient(relay);
+    c.send(schema === undefined ? { type: 'SUBSCRIBE_FEED' } : { type: 'SUBSCRIBE_FEED', schema });
+    return c;
+  });
+  eq(
+    subs.map((c) => c.ofType('FEED_SNAPSHOT')[0].schema ?? 1),
+    [1, 1, 1, 1, 1, FEED_SCHEMA_VERSION, FEED_SCHEMA_VERSION],
+    'schema per subscriber',
+  );
+  assert(!('schema' in subs[0].ofType('FEED_SNAPSHOT')[0]), 'a schema 1 message carries no stamp');
+});
+
+test('M5.2: a live match shows on the feed: nations with commanders, match_started lists nations, commandersInBattle counts seats', 2, (relay) => {
+  const v2 = new TestClient(relay);
+  v2.send({ type: 'SUBSCRIBE_FEED', schema: FEED_SCHEMA_VERSION });
+  const v1 = new TestClient(relay);
+  v1.send({ type: 'SUBSCRIBE_FEED' });
+  const { config } = schemaRoom(relay);
+  eq(config.players.map((p) => p.countryId), ['usa', 'germany', 'china'], 'three nations');
+  const started = v2.ofType('FEED_EVENT').find((m) => m.event.kind === 'match_started');
+  assert(started, 'match_started on the v2 feed');
+  eq(started.schema, FEED_SCHEMA_VERSION, 'stamped');
+  eq(
+    started.event.players,
+    [
+      { name: 'P0 & P1', countryId: 'usa', commanders: ['P0', 'P1'] },
+      { name: 'P2', countryId: 'germany', commanders: ['P2'] },
+      { name: 'P3', countryId: 'china', commanders: ['P3'] },
+    ],
+    'one entry per nation, its call signs in join order',
+  );
+  eq(started.stats.commandersInBattle, 4, 'seats, not nations');
+  const late = new TestClient(relay);
+  late.send({ type: 'SUBSCRIBE_FEED', schema: FEED_SCHEMA_VERSION });
+  const snap = late.ofType('FEED_SNAPSHOT')[0];
+  eq(snap.battles.length, 1, 'the running match is listed');
+  const b = snap.battles[0];
+  eq([b.phase, b.players.map((p) => [p.countryId, p.commanders]), b.winner, b.winners], ['in_game', [['usa', ['P0', 'P1']], ['germany', ['P2']], ['china', ['P3']]], null, []], 'a live battle');
+  const v1Started = v1.ofType('FEED_EVENT').find((m) => m.event.kind === 'match_started');
+  assert(v1Started, 'match_started on the v1 feed');
+  eq(v1Started.event.players, [{ name: 'P0 & P1', countryId: 'usa' }, { name: 'P2', countryId: 'germany' }, { name: 'P3', countryId: 'china' }], 'v1: the original shape');
+  for (const c of [v1, v2, late]) for (const m of feedMsgs(c)) eq(feedMessageProblem(m), null, `${m.type} valid`);
+});
+
+test('M5.2: an alliance victory: winners (winner first), winner = winners[0]; v1 subscribers get winner only', 2, (relay) => {
+  const v2 = new TestClient(relay);
+  v2.send({ type: 'SUBSCRIBE_FEED', schema: FEED_SCHEMA_VERSION });
+  const v1 = new TestClient(relay);
+  v1.send({ type: 'SUBSCRIBE_FEED' });
+  const { cs } = schemaRoom(relay);
+  for (const c of [...cs, v1, v2]) c.drain();
+  for (const c of cs) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-china', winnerIds: ['n-china', 'n-usa'] }] });
+  const won = v2.ofType('FEED_EVENT').find((m) => m.event.kind === 'match_won');
+  assert(won, 'match_won published');
+  eq(won.event.winners?.map((w) => w.countryId), ['china', 'usa'], 'winnerId first, then slot order');
+  eq(won.event.actor, won.event.winners?.[0], 'actor = winners[0]');
+  const late = new TestClient(relay);
+  late.send({ type: 'SUBSCRIBE_FEED', schema: FEED_SCHEMA_VERSION });
+  const b = late.ofType('FEED_SNAPSHOT')[0].battles[0];
+  eq([b.phase, b.winners?.map((w) => w.countryId), b.winner?.countryId], ['finished', ['china', 'usa'], 'china'], 'finished battle');
+  eq(b.winners?.[1].commanders, ['P0', 'P1'], 'winner commanders');
+  const v1Won = v1.ofType('FEED_EVENT').find((m) => m.event.kind === 'match_won');
+  assert(v1Won, 'v1 sees the win');
+  eq([v1Won.event.actor, 'winners' in v1Won.event], [{ name: 'P3', countryId: 'china' }, false], 'v1: winner only, no commanders');
+  for (const c of [v1, v2, late]) for (const m of feedMsgs(c)) eq(feedMessageProblem(m), null, `${m.type} valid`);
 });
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);

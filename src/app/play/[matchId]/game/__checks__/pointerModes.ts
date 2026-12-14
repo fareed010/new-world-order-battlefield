@@ -19,6 +19,10 @@
  * - classic controls: a left-click on empty ground that drops a unit selection says how to move.
  * Playtest 4 batch 3:
  * - a minimap click (left or right) with the radar offline explains instead of doing nothing.
+ * Polish loop 21:
+ * - a trackpad two-finger scroll pans (it zoomed); a pinch and a mouse wheel notch zoom;
+ * - a middle-button drag pans the map;
+ * - R and V toggle the repair and sell tools.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -54,6 +58,10 @@ type Priv = {
   currentGhost(): { ok: boolean } | null;
   simpleClickOrders(sx: number, sy: number): boolean;
   onMouseDown(ev: unknown): void;
+  onMouseMove(ev: unknown): void;
+  onMouseUp(ev: unknown): void;
+  onWheel(ev: unknown): void;
+  lastWheelPanMs: number;
   onKeyDown(ev: unknown): void;
   onTouchStart(ev: unknown): void;
   onTouchEnd(ev: unknown): void;
@@ -364,6 +372,52 @@ async function main() {
   check(p.pick(empty.x, empty.y) === null, 'setup: empty ground to click');
   (p as unknown as { clickSelect(sx: number, sy: number, additive: boolean): void }).clickSelect(empty.x, empty.y, false);
   check(c.selection.size === 0 && hintText() === DESELECT_NUDGE, `classic deselect on the ground says how to move (hint: ${hintText()})`);
+
+  // --- Polish loop 21: wheel / trackpad camera, middle-drag pan, R / V tools ---
+  const { wheelIntent } = await import('../controller');
+  const wheel = (deltaX: number, deltaY: number, extra: { ctrlKey?: boolean; deltaMode?: number } = {}) => ({
+    deltaX,
+    deltaY,
+    deltaMode: extra.deltaMode ?? 0,
+    ctrlKey: extra.ctrlKey ?? false,
+    clientX: 400,
+    clientY: 300,
+    preventDefault() {},
+  });
+  check(wheelIntent(wheel(0, 4.5), Infinity) === 'pan', 'a trackpad scroll step pans');
+  check(wheelIntent(wheel(12, 3), Infinity) === 'pan', 'a sideways trackpad scroll pans');
+  check(wheelIntent(wheel(0, 3, { ctrlKey: true }), 0) === 'zoom', 'a pinch zooms');
+  check(wheelIntent(wheel(0, 3, { deltaMode: 1 }), Infinity) === 'zoom', 'a line-mode wheel zooms');
+  check(wheelIntent(wheel(0, 100), Infinity) === 'zoom', 'a mouse wheel notch zooms');
+  check(wheelIntent(wheel(0, 100), 50) === 'pan', 'a fast trackpad swipe keeps panning');
+  c.cam.viewW = 800;
+  c.cam.viewH = 600;
+  c.cam.zoom = 1;
+  c.centerOnTile(Math.floor(sim.state.width / 2), Math.floor(sim.state.height / 2));
+  const cam0 = { x: c.cam.x, y: c.cam.y, zoom: c.cam.zoom };
+  p.lastWheelPanMs = -Infinity;
+  p.onWheel(wheel(30, 20));
+  check(c.cam.zoom === cam0.zoom && c.cam.x > cam0.x && c.cam.y > cam0.y, `a two-finger scroll pans without zooming (cam ${c.cam.x},${c.cam.y} zoom ${c.cam.zoom})`);
+  p.lastWheelPanMs = -Infinity;
+  p.onWheel(wheel(0, -3, { ctrlKey: true }));
+  check(c.cam.zoom > cam0.zoom, 'a pinch zooms in');
+  c.cam.zoom = 1;
+  const cam1 = { x: c.cam.x, y: c.cam.y };
+  p.onMouseDown({ button: 1, clientX: 400, clientY: 300, shiftKey: false, altKey: false, preventDefault() {} });
+  p.onMouseMove({ clientX: 360, clientY: 280, shiftKey: false });
+  p.onMouseUp({ button: 1, clientX: 360, clientY: 280, shiftKey: false });
+  check(Math.abs(c.cam.x - (cam1.x + 40)) < 1e-6 && Math.abs(c.cam.y - (cam1.y + 20)) < 1e-6, `a middle-drag pans with the pointer (cam ${c.cam.x - cam1.x},${c.cam.y - cam1.y})`);
+  p.onMouseMove({ clientX: 300, clientY: 200, shiftKey: false });
+  check(Math.abs(c.cam.x - (cam1.x + 40)) < 1e-6, 'the pan stops on mouse-up');
+  check(p.drag === null, 'a middle-drag starts no box-select');
+  const press = (k: string) => p.onKeyDown({ key: k, code: `Key${k.toUpperCase()}`, target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+  if (c.cursorMode !== 'normal') c.toggleCursorMode(c.cursorMode as 'repair' | 'sell');
+  press('r');
+  check(c.cursorMode === 'repair', 'R arms the repair tool');
+  press('v');
+  check(c.cursorMode === 'sell', 'V switches to the sell tool');
+  press('v');
+  check(c.cursorMode === 'normal', 'V again turns the sell tool off');
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);

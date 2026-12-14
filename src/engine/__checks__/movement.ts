@@ -25,6 +25,9 @@
  * Polish loop 16 (SIM_VERSION 19):
  * - idle units shelled by artillery from beyond their sight answer it (the one hit and its idle
  *   neighbours) instead of standing still until they die.
+ * Polish loop 21 (SIM_VERSION 28):
+ * - idle units beside a structure shelled from beyond their sight answer the gun;
+ * - STOP pauses a harvester instead of parking it for good.
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
@@ -513,6 +516,65 @@ function checkRetaliation(): void {
   if (gun.hp > 0 && sim.state.entities.includes(gun)) fail('two tanks answering an artillery piece did not destroy it in 30 s');
 }
 
+/**
+ * Polish loop 21 (SIM_VERSION 28): idle units next to a structure shelled from beyond their sight
+ * answer the gun (only units being hit alerted their neighbours before).
+ */
+function checkStructureShelledRetaliation(): void {
+  const { sim, step, ents } = make();
+  for (const e of ents) if (e.kind === 'unit') e.hp = 0;
+  step();
+  const st = sim.state;
+  const W = st.width;
+  const yard = ents.find((e) => e.ownerId === 'A' && e.typeId === 'construction_yard') ?? fail('A has no yard');
+  const yx = Math.floor(yard.x / S);
+  const yy = Math.floor(yard.y / S);
+  const free = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < W && y < st.height && isTerrainPassable(st.tiles[y * W + x]) && st.structureGrid[y * W + x] === 0;
+  // Two tank tiles 2 tiles off the yard's left side (beyond the splash, within RETALIATE_GROUP_TILES
+  // of the footprint), the gun 8-9 tiles off its right side.
+  const spots: { x: number; y: number }[] = [];
+  for (let dy = 0; dy < yard.tileH && spots.length < 2; dy++) if (free(yx - 2, yy + dy)) spots.push({ x: yx - 2, y: yy + dy });
+  if (spots.length < 2) fail('setup: no room beside the yard');
+  let gunAt: { x: number; y: number } | null = null;
+  for (let d = 9; d >= 8 && !gunAt; d--) for (let dy = -2; dy <= yard.tileH + 1 && !gunAt; dy++) if (free(yx + yard.tileW - 1 + d, yy + dy)) gunAt = { x: yx + yard.tileW - 1 + d, y: yy + dy };
+  if (!gunAt) fail('setup: no room for the gun');
+  const tanks = spots.map((p) => spawnFor(sim, 'A', 'light_tank', p.x, p.y));
+  const guns = Object.values(sim.getPlayer('B').techTree.units).filter((u) => u.category !== 'naval' && u.category !== 'aircraft' && u.weapon?.targets.includes('ground'));
+  const gunDef = guns.reduce((best, u) => (u.weapon!.rangeTiles > best.weapon!.rangeTiles ? u : best));
+  if (gunDef.weapon!.rangeTiles < 10) fail('setup: B has no gun that reaches 10 tiles');
+  const gun = spawnFor(sim, 'B', gunDef.id, gunAt.x, gunAt.y);
+  step([{ type: 'ATTACK', playerId: 'B', unitIds: [gun.id], targetId: yard.id }]);
+  const fired = new Set<number>();
+  for (let i = 0; i < 1200 && gun.hp > 0; i++) {
+    step();
+    for (const t of tanks) if (t.lastFireTargetId === gun.id) fired.add(t.id);
+    // The tanks stand outside the splash: only the yard's alert can send them.
+    if (!fired.size && tanks.some((t) => t.hp < t.maxHp)) fail('setup: the splash reached the tanks');
+  }
+  if (yard.hp >= yard.maxHp) fail('setup: the gun never hit the yard');
+  if (fired.size < 2) fail(`only ${fired.size} of 2 idle tanks beside a shelled yard answered the gun`);
+}
+
+/** Polish loop 21 (SIM_VERSION 28): STOP pauses a harvester; it goes back to harvesting on its own. */
+function checkStopHarvester(): void {
+  const { sim, step, ents } = make();
+  const a = sim.getPlayer('A');
+  const place = (sim as unknown as { placeStructure: (...args: unknown[]) => Entity }).placeStructure.bind(sim);
+  const ref = a.techTree.structures['refinery'] ?? fail('no refinery');
+  place(a, ref, a.spawn.x + 3, a.spawn.y + 3, true);
+  step();
+  const h = ents.find((e) => e.ownerId === 'A' && e.kind === 'unit' && e.cargoCapacity > 0 && e.hp > 0) ?? fail('no harvester for A');
+  for (let i = 0; i < 300; i++) step();
+  if (h.order !== 'harvest') fail(`setup: the harvester is not harvesting (${h.order})`);
+  step([{ type: 'STOP', playerId: 'A', unitIds: [h.id] }]);
+  if (h.path.length !== 0) fail('a stopped harvester kept walking');
+  const before = a.creditsHarvested;
+  for (let i = 0; i < 3000; i++) step();
+  if (h.order !== 'harvest') fail(`a stopped harvester never went back to harvesting (order ${h.order})`);
+  if (a.creditsHarvested <= before) fail('a stopped harvester earned nothing in 3000 ticks');
+}
+
 export function checkMovement(): void {
   checkSpawnExit();
   checkFootprintPushOut();
@@ -527,7 +589,9 @@ export function checkMovement(): void {
   checkAIUnreachableTarget();
   checkWarheads();
   checkRetaliation();
+  checkStructureShelledRetaliation();
+  checkStopHarvester();
   console.log(
-    'movement: spawn exit in front, footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate ok',
+    'movement: spawn exit in front, footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate (for themselves and a shelled structure), STOP only pauses harvesters ok',
   );
 }

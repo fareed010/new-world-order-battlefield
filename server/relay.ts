@@ -73,6 +73,8 @@ import {
   LiveFeed,
   MAX_REPORTED_EVENTS,
   feedPlayer,
+  feedWinners,
+  nationFeedPlayers,
   newRoomFeed,
   sanitizeReport,
   tallyReport,
@@ -187,7 +189,20 @@ export interface RelayOptions {
    * clearTimeout; tests that drive a fake clock pass their own.
    */
   timers?: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
+  /**
+   * Shortest match (in ticks) whose agreed result enters the public per-nation tally. Defaults to
+   * TALLY_MIN_MATCH_TICKS; tally mechanics tests lower it.
+   */
+  tallyMinMatchTicks?: number;
 }
+
+/**
+ * The public per-nation tally ('Nations at war', backlog M5.1) counts a match only once an agreed
+ * result arrives after at least this many ticks (polish loop 21: matches started and abandoned at
+ * once, or "won" at tick 0, inflated it), and only when its voting seats come from at least two
+ * different client addresses. Only human-led nations are counted.
+ */
+export const TALLY_MIN_MATCH_TICKS = 3 * 60 * TICK_RATE_HZ;
 
 /** Lobby mutations a client may send per LOBBY_BUCKET_WINDOW_MS (design (h): 10 per 5 s). */
 export const LOBBY_BUCKET_CAPACITY = 10;
@@ -586,6 +601,7 @@ export function createRelay(options: RelayOptions): Relay {
   const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
   const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
   const tickPacing = options.tickPacing ?? true;
+  const tallyMinMatchTicks = Math.max(0, Math.floor(options.tallyMinMatchTicks ?? TALLY_MIN_MATCH_TICKS));
   const timers = options.timers ?? {
     set: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clear: (h: unknown) => clearTimeout(h as NodeJS.Timeout),
@@ -612,6 +628,7 @@ export function createRelay(options: RelayOptions): Relay {
       mapId: room.config?.mapId ?? room.lobby.settings.mapId,
       maxPlayers: room.lobby.settings.maxPlayers,
       players: [...room.lobby.players].sort((a, b) => a.slot - b.slot),
+      nations: room.config ? [...nationFeedPlayers(room.config).values()] : null,
     };
   }
 
@@ -1162,12 +1179,11 @@ export function createRelay(options: RelayOptions): Relay {
     for (const [id, ws] of room.sockets) {
       send(ws, { type: 'START_MATCH', config: room.config, reconnectToken: clientById(id)?.token });
     }
-    liveFeed.matchStarted(room.config.players.map((n) => n.countryId));
     liveFeed.publish(feedView(room), {
       kind: 'match_started',
       actor: null,
       target: null,
-      players: room.config.players.map(feedPlayer),
+      players: [...nationFeedPlayers(room.config).values()],
     });
 
     // Pre-fill the input-delay window with empty ticks so the clients can start simulating.
@@ -1572,8 +1588,7 @@ export function createRelay(options: RelayOptions): Relay {
       if (room.defeated.has(agreed.playerId)) return; // a nation is defeated (and announced) once
       room.defeated.add(agreed.playerId);
     }
-    const roster = new Map(room.config.players.map((n) => [n.id, n]));
-    publishAgreed(room, agreed, roster, new Set(connected.values()).size);
+    publishAgreed(room, agreed, connected);
   }
 
   /** A voter left: pending reports that only waited on it are decided now. */
@@ -1585,15 +1600,17 @@ export function createRelay(options: RelayOptions): Relay {
 
   /** Turn an agreed client report into a public feed event (names come from the roster, not the report). */
   /**
-   * Publish an agreed report. In-match moments are rate limited per room; `votingNations` below 2
+   * Publish an agreed report. In-match moments are rate limited per room; fewer than 2 voting nations
    * (a solo human, possibly with AI nations, decides alone) keeps them out of the daily razed stat.
+   * `voters`: the voting seats and their nations (feedVoters).
    */
-  function publishAgreed(room: Room, e: ReportedEvent, roster: Map<PlayerId, MatchConfig['players'][number]>, votingNations: number) {
+  function publishAgreed(room: Room, e: ReportedEvent, voters: ReadonlyMap<PlayerId, string>) {
+    if (!room.config) return;
+    const roster = new Map(room.config.players.map((n) => [n.id, n]));
+    const nations = nationFeedPlayers(room.config);
+    const votingNations = new Set(voters.values()).size;
     const moment = { rateLimited: true, countRazed: votingNations >= 2, now: now() };
-    const who = (id: PlayerId | null) => {
-      const p = id === null ? undefined : roster.get(id);
-      return p ? feedPlayer(p) : null;
-    };
+    const who = (id: PlayerId | null) => (id === null ? null : nations.get(id) ?? null);
     const view = feedView(room);
     switch (e.kind) {
       case 'structure_destroyed':
@@ -1614,14 +1631,34 @@ export function createRelay(options: RelayOptions): Relay {
         // No new seat is held once the match is finished: drop its tick history, unless a replay in
         // flight reads it or a seat still inside its grace may REJOIN (and see the end).
         if (room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
-        room.feed.winner = who(e.winnerId);
-        // Per-nation wins (M5.1): every agreed winner, but only when at least two nations voted.
-        if (votingNations >= 2) liveFeed.matchWon((e.winnerIds ?? []).map((id) => roster.get(id)?.countryId ?? null));
+        room.feed.winners = feedWinners(nations, e.winnerId, e.winnerIds ?? []);
+        room.feed.winner = room.feed.winners[0] ?? null;
+        // Per-nation tally (M5.1; polish loop 21): a battle for every human-led nation and a win for
+        // every human-led agreed winner, only for a match that ran TALLY_MIN_MATCH_TICKS and whose
+        // voters are at least two nations on at least two client addresses (no farming from one host).
+        if (tallyCounts(room, voters)) {
+          const human = (n: MatchConfig['players'][number] | undefined) => (n && n.control !== 'ai' ? n.countryId : null);
+          liveFeed.battleFought(room.config ? room.config.players.map(human) : []);
+          liveFeed.matchWon((e.winnerIds ?? []).map((id) => human(roster.get(id))));
+        }
         const finished = feedView(room);
-        liveFeed.publish(finished, { kind: e.winnerId ? 'match_won' : 'match_drawn', actor: room.feed.winner, target: null });
+        liveFeed.publish(
+          finished,
+          room.feed.winner
+            ? { kind: 'match_won', actor: room.feed.winner, target: null, winners: room.feed.winners }
+            : { kind: 'match_drawn', actor: null, target: null },
+        );
         return liveFeed.battlesChanged();
       }
     }
+  }
+
+  /** Whether an agreed match_over enters the public per-nation tally (see TALLY_MIN_MATCH_TICKS). */
+  function tallyCounts(room: Room, voters: ReadonlyMap<PlayerId, string>): boolean {
+    if (room.nextTick < tallyMinMatchTicks || new Set(voters.values()).size < 2) return false;
+    // An unknown address counts as one shared address: it can never stand in for a second player.
+    const addresses = new Set([...voters.keys()].map((id) => clientById(id)?.address ?? '?'));
+    return addresses.size >= 2;
   }
 
   function isCommandShape(c: unknown): boolean {
@@ -1990,7 +2027,7 @@ export function createRelay(options: RelayOptions): Relay {
         return rejoin(client, msg);
 
       case 'SUBSCRIBE_FEED':
-        return liveFeed.subscribe(ws);
+        return liveFeed.subscribe(ws, msg.schema);
 
       case 'REGROUP':
         if (!client.room) return regroupFinishedSeat(client, msg);

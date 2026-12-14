@@ -36,6 +36,7 @@ import NationIntel from './NationIntel';
 
 const DIFFICULTY: Record<string, string> = {
   easy: 'Easy',
+  medium: 'Medium',
   normal: 'Normal',
   hard: 'Hard',
 };

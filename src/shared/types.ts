@@ -84,8 +84,11 @@ export const PROTOCOL_VERSION = 26;
  * 27: AI economy collapse: only a live or paid-for harvester blocks selling (an unpaid queued one
  *     no longer deadlocks the AI); queued harvesters count toward the harvester target and two
  *     factories never commit the same credits in one think; no REPAIR while collapsed.
+ * 28: (polish loop 21) a shelled structure alerts its owner's idle units within
+ *     RETALIATE_GROUP_TILES of its footprint; STOP only pauses a harvester (it resumes harvesting);
+ *     an AI that lost its harvester factory or every refinery rebuilds it (selling spares first).
  */
-export const SIM_VERSION = 27;
+export const SIM_VERSION = 28;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -106,7 +109,7 @@ export type StateHashPart = (typeof STATE_HASH_PARTS)[number];
 /** Parts every match hashes (all but the trailing 'ai'). */
 export const SIM_HASH_PART_COUNT = STATE_HASH_PARTS.length - 1;
 /** AI difficulty levels (engine profiles in src/engine/ai/AIController.ts AI_DIFFICULTIES). */
-export const AI_DIFFICULTY_IDS = ['easy', 'normal', 'hard'] as const;
+export const AI_DIFFICULTY_IDS = ['easy', 'medium', 'normal', 'hard'] as const;
 export type AIDifficultyId = (typeof AI_DIFFICULTY_IDS)[number];
 export function isAIDifficultyId(v: unknown): v is AIDifficultyId {
   return (AI_DIFFICULTY_IDS as readonly unknown[]).includes(v);
@@ -789,6 +792,19 @@ export interface RejoinMsg {
 export const MAX_REPORTED_EVENTS = 32;
 
 /**
+ * Version of the public feed schema (FEED_SNAPSHOT / FEED_EVENT / FEED_BATTLES), documented in
+ * docs/feed-schema.md and validated by src/shared/feedSchema.ts on both ends. Independent of
+ * PROTOCOL_VERSION: the feed is read-only and must keep working across relay / client deploys.
+ * A subscriber names the newest version it understands in SUBSCRIBE_FEED.schema (absent = 1); the
+ * relay sends min(that, its own) and stamps every feed message with it (a v1 message has no stamp).
+ * Changes within the feed are additive only (new optional fields); readers ignore unknown fields.
+ *  1: the original feed (no `schema` field).
+ *  2: backlog M5.2: battle and event players are nations, each with `commanders` (its human call
+ *     signs); `winners` on finished battles and match_won events (winner = winners[0]).
+ */
+export const FEED_SCHEMA_VERSION = 2;
+
+/**
  * A notable moment a client observed in its own simulation. Every client simulates the same
  * match, so the relay publishes an event only once more than half of the connected players
  * reported it identically (keyed by `feedEventKey`). Ids are entity / player ids, never names.
@@ -832,6 +848,8 @@ export interface ReportEventMsg {
 /** Any socket (no room needed) -> relay: start receiving the public live feed. */
 export interface SubscribeFeedMsg {
   type: 'SUBSCRIBE_FEED';
+  /** Newest feed schema the subscriber understands (FEED_SCHEMA_VERSION); absent = 1 (older clients). */
+  schema?: number;
 }
 
 /**
@@ -1073,9 +1091,18 @@ export interface MapPingMessage {
   serverTime: number;
 }
 
+/**
+ * A side on the public feed. In a started match this is a NATION: `name` is its display name (its
+ * human seats' call signs joined with ' & ', or the AI nation's name), `countryId` its country.
+ */
 export interface FeedPlayer {
   name: string;
   countryId: CountryId | null;
+  /**
+   * Feed schema 2: the call signs of the nation's human seats in join order ([] = an AI-held
+   * nation). Absent from schema 1 messages (older relays): render `name` alone.
+   */
+  commanders?: string[];
 }
 
 /** A room as the public feed shows it. `id` is an opaque feed id, never the room code. */
@@ -1088,8 +1115,13 @@ export interface FeedBattle {
   /** Server ms; null while in the lobby. */
   startedAt: number | null;
   finishedAt: number | null;
-  /** Set when finished; null on a draw or while running. */
+  /** Set when finished; null on a draw or while running. Always winners[0] when winners is present. */
   winner: FeedPlayer | null;
+  /**
+   * Feed schema 2: every winning nation (an alliance victory names each member), winner first, then
+   * slot order; [] on a draw or while running. Absent from schema 1: readers use [winner].
+   */
+  winners?: FeedPlayer[];
 }
 
 export type FeedEventKind =
@@ -1115,8 +1147,10 @@ export interface FeedEvent {
   /** Who it happened to (owner of a destroyed structure, defeated player). */
   target: FeedPlayer | null;
   structureType?: StructureTypeId;
-  /** match_started: everyone in the match. */
+  /** match_started: every nation in the match (slot order). */
   players?: FeedPlayer[];
+  /** Feed schema 2, match_won only: every winning nation, `actor` first (actor = winners[0]). */
+  winners?: FeedPlayer[];
 }
 
 export interface FeedStats {
@@ -1148,6 +1182,8 @@ export interface FeedNationTally {
 
 export interface FeedSnapshotMsg {
   type: 'FEED_SNAPSHOT';
+  /** Feed schema of this message (absent = 1). */
+  schema?: number;
   serverTime: number;
   stats: FeedStats;
   battles: FeedBattle[];
@@ -1157,12 +1193,16 @@ export interface FeedSnapshotMsg {
 
 export interface FeedEventMsg {
   type: 'FEED_EVENT';
+  /** Feed schema of this message (absent = 1). */
+  schema?: number;
   event: FeedEvent;
   stats: FeedStats;
 }
 
 export interface FeedBattlesMsg {
   type: 'FEED_BATTLES';
+  /** Feed schema of this message (absent = 1). */
+  schema?: number;
   serverTime: number;
   stats: FeedStats;
   battles: FeedBattle[];

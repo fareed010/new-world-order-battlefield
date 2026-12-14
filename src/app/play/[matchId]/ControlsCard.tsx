@@ -11,7 +11,8 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click (factory selected)', 'Set its rally point'],
   ['Right-click minimap', 'Send selected units there (needs radar)'],
   ['Shift + click', 'Keep placing structures'],
-  ['Wheel', 'Zoom'],
+  ['Two-finger scroll / middle-drag', 'Move the map'],
+  ['Pinch / mouse wheel', 'Zoom'],
 ];
 export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Q', 'Select all combat units'],
@@ -21,6 +22,9 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['1-9', 'Select group (twice: centre)'],
   ['F', 'Deploy'],
   ['U', 'Unload transport'],
+  ['R', 'Repair mode'],
+  ['V', 'Sell mode'],
+  ['B', 'Diplomacy (alliance modes)'],
   ['H', 'Centre on base'],
   ['Space', 'Jump to latest alert'],
   ['WASD / arrows', 'Pan the map'],

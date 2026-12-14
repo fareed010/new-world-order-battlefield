@@ -12,7 +12,9 @@
 import { SOCKET_OPEN, type RelaySocket } from './socket';
 import { isBaseStructureId } from '../src/config/structures';
 import { PLAYABLE_COUNTRY_IDS } from '../src/config/countries';
+import { encodeFeedMessage, feedMessageProblem, negotiateFeedSchema, parseFeedMessage, type FeedServerMsg } from '../src/shared/feedSchema';
 import {
+  FEED_SCHEMA_VERSION,
   MAX_REPORTED_EVENTS,
   feedEventKey,
   type FeedBattle,
@@ -20,9 +22,9 @@ import {
   type FeedNationTally,
   type FeedPlayer,
   type FeedStats,
+  type MatchConfig,
   type PlayerId,
   type ReportedEvent,
-  type ServerMessage,
 } from '../src/shared/types';
 
 /** Events kept for new subscribers. */
@@ -50,6 +52,8 @@ export interface RoomFeed {
   startedAt: number | null;
   finishedAt: number | null;
   winner: FeedPlayer | null;
+  /** Every winning nation, winner first (feed schema 2; [] on a draw or while running). */
+  winners: FeedPlayer[];
   /** key -> reporter -> canonical JSON of what they reported. */
   readonly reports: Map<string, Map<PlayerId, string>>;
   /** Published keys of in-match moments (bounded: oldest evicted beyond MAX_PUBLISHED_KEYS). */
@@ -69,6 +73,7 @@ export function newRoomFeed(id: string): RoomFeed {
     startedAt: null,
     finishedAt: null,
     winner: null,
+    winners: [],
     reports: new Map(),
     published: new Set(),
     publishedFinal: new Set(),
@@ -94,7 +99,10 @@ export interface FeedRoomView {
   phase: 'waiting' | 'in_game' | 'finished';
   mapId: string;
   maxPlayers: number;
+  /** Seats (lobby players): counted in stats (commandersInBattle counts seats, not nations). */
   players: Array<{ id: PlayerId; name: string; countryId: string | null; connected: boolean }>;
+  /** Once started: the match's nations as the feed shows them (nationFeedPlayers), slot order. */
+  nations: FeedPlayer[] | null;
 }
 
 const isPlayerId = (v: unknown): v is PlayerId => typeof v === 'string' && v.length > 0 && v.length <= 64;
@@ -292,7 +300,8 @@ interface FinishedBattle {
 
 /** Subscribers, recent events and stats. One per relay process. */
 export class LiveFeed {
-  private readonly subscribers = new Set<RelaySocket>();
+  /** Subscriber -> the feed schema it is sent (negotiateFeedSchema). */
+  private readonly subscribers = new Map<RelaySocket, number>();
   private readonly recent: FeedEvent[] = [];
   private readonly finished: FinishedBattle[] = [];
   private nextId = 1;
@@ -312,11 +321,13 @@ export class LiveFeed {
     return this.subscribers.size;
   }
 
-  subscribe(ws: RelaySocket): void {
+  /** `requestedSchema`: SUBSCRIBE_FEED.schema, untrusted (absent = a schema 1 client). */
+  subscribe(ws: RelaySocket, requestedSchema?: unknown): void {
     // Already subscribed: no second snapshot (each one walks every room and costs a multi-KB reply).
     if (this.subscribers.has(ws)) return;
-    this.subscribers.add(ws);
-    this.send(ws, { type: 'FEED_SNAPSHOT', serverTime: Date.now(), stats: this.stats(), battles: this.battles(), events: this.recent });
+    const schema = negotiateFeedSchema(requestedSchema);
+    this.subscribers.set(ws, schema);
+    this.send(ws, schema, { type: 'FEED_SNAPSHOT', serverTime: Date.now(), stats: this.stats(), battles: this.battles(), events: this.recent });
   }
 
   unsubscribe(ws: RelaySocket): void {
@@ -351,10 +362,12 @@ export class LiveFeed {
   }
 
   /**
-   * A match started (backlog M5.1): every playable nation in it fought one more battle today. Each
-   * nation counts once per match, however many seats it has. Counts only: nothing names a player.
+   * A finished match the relay counts (backlog M5.1; polish loop 21: at its agreed result, not at its
+   * start, see the relay's TALLY_MIN_MATCH_TICKS): every playable nation in it fought one more battle
+   * today. Each nation counts once per match, however many seats it has. Counts only: nothing names a
+   * player.
    */
-  matchStarted(countryIds: Iterable<string | null>): void {
+  battleFought(countryIds: Iterable<string | null>): void {
     this.rollDay();
     for (const id of new Set(countryIds)) {
       if (id !== null && isTallied(id)) this.nationBattles.set(id, (this.nationBattles.get(id) ?? 0) + 1);
@@ -363,8 +376,8 @@ export class LiveFeed {
 
   /**
    * An agreed match_over (a strict majority of voting nations; see tallyReport): credit each winning
-   * nation once. The caller skips rooms with fewer than two voting nations, where one player decides
-   * alone, so the public tally cannot be farmed from solo rooms.
+   * nation once. The caller skips rooms with fewer than two voting nations or client addresses, and
+   * short matches, so the public tally cannot be farmed from solo or self-played rooms.
    */
   matchWon(countryIds: Iterable<string | null>): void {
     this.rollDay();
@@ -471,15 +484,37 @@ export class LiveFeed {
     }
   }
 
-  private send(ws: RelaySocket, msg: ServerMessage): void {
-    if (ws.readyState === SOCKET_OPEN) ws.send(JSON.stringify(msg));
+  private send(ws: RelaySocket, schema: number, msg: FeedServerMsg): void {
+    const valid = ws.readyState === SOCKET_OPEN ? checked(msg) : null;
+    if (valid) ws.send(JSON.stringify(encodeFeedMessage(valid, schema)));
   }
 
-  private broadcast(msg: ServerMessage): void {
+  private broadcast(msg: FeedServerMsg): void {
     if (this.subscribers.size === 0) return;
-    const data = JSON.stringify(msg);
-    for (const ws of this.subscribers) if (ws.readyState === SOCKET_OPEN) ws.send(data);
+    const valid = checked(msg);
+    if (!valid) return;
+    // Encode once per schema version in use.
+    const data = new Map<number, string>();
+    for (const [ws, schema] of this.subscribers) {
+      if (ws.readyState !== SOCKET_OPEN) continue;
+      let json = data.get(schema);
+      if (json === undefined) data.set(schema, (json = JSON.stringify(encodeFeedMessage(valid, schema))));
+      ws.send(json);
+    }
   }
+}
+
+/**
+ * Validate an outgoing feed message against the public schema (docs/feed-schema.md) before it is
+ * sent. The relay builds it from sanitised data, so a problem is a relay bug: it is logged and the
+ * offending items are dropped (parseFeedMessage) rather than sent to every homepage; a message whose
+ * envelope is broken is not sent at all.
+ */
+function checked(msg: FeedServerMsg): FeedServerMsg | null {
+  const problem = feedMessageProblem(msg);
+  if (problem === null) return msg;
+  console.error(`[feed] schema v${FEED_SCHEMA_VERSION}: ${problem}; dropping the invalid items`);
+  return parseFeedMessage(msg);
 }
 
 /** Nations the public per-nation tally covers: the playable ones (src/config), never free text. */
@@ -492,16 +527,52 @@ export function feedPlayer(p: { name: string; countryId: string | null }): FeedP
   return { name: p.name, countryId: p.countryId };
 }
 
+/**
+ * The match's nations as the public feed shows them (feed schema 2): name, country and the call
+ * signs of the nation's human seats in join order ([] for an AI nation). Keyed by nation id, in slot
+ * order. Seat ids never leave the relay.
+ */
+export function nationFeedPlayers(config: Pick<MatchConfig, 'players' | 'seats'>): Map<PlayerId, FeedPlayer> {
+  const out = new Map<PlayerId, FeedPlayer>();
+  for (const n of [...config.players].sort((a, b) => a.slot - b.slot)) {
+    let commanders: string[];
+    if (config.seats) {
+      commanders = config.seats
+        .filter((s) => s.nationId === n.id && s.kind === 'human')
+        .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map((s) => s.name);
+    } else commanders = n.control === 'ai' ? [] : [n.name];
+    out.set(n.id, { name: n.name, countryId: n.countryId, commanders });
+  }
+  return out;
+}
+
+/**
+ * Every winning nation for the feed, `winnerId` (the sim's lowest-index winner) first, then the rest
+ * in slot order, so winner = winners[0].
+ */
+export function feedWinners(nations: ReadonlyMap<PlayerId, FeedPlayer>, winnerId: PlayerId | null, winnerIds: readonly PlayerId[]): FeedPlayer[] {
+  if (winnerId === null) return [];
+  const ids = new Set(winnerIds);
+  ids.add(winnerId);
+  const out: FeedPlayer[] = [];
+  const first = nations.get(winnerId);
+  if (first) out.push(first);
+  for (const [id, p] of nations) if (id !== winnerId && ids.has(id)) out.push(p);
+  return out;
+}
+
 function toBattle(r: FeedRoomView): FeedBattle {
   const phase = r.phase === 'waiting' ? 'lobby' : r.feed.finishedAt !== null ? 'finished' : 'in_game';
   return {
     id: r.feed.id,
     mapId: r.mapId,
     phase,
-    players: r.players.map(feedPlayer),
+    players: r.nations ?? r.players.map(feedPlayer),
     maxPlayers: r.maxPlayers,
     startedAt: r.feed.startedAt,
     finishedAt: r.feed.finishedAt,
     winner: r.feed.winner,
+    winners: r.feed.winners,
   };
 }

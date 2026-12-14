@@ -11,6 +11,15 @@ export const HISTORY_MAX = 100;
 /** Players with fewer finished operations than this get newcomer help (opening checklist, Easy AI on Deploy vs AI). */
 export const NEWCOMER_MATCHES = 5;
 
+/**
+ * Default skirmish AI difficulty for a device with no saved skirmish setup: Easy for a first-ever
+ * match, Medium while still a newcomer (polish loop 21: the step to Normal was a cliff), else Normal.
+ */
+export function defaultSkirmishDifficulty(entries: readonly HistoryEntry[]): 'easy' | 'medium' | 'normal' {
+  if (entries.length === 0) return 'easy';
+  return finishedCount(entries) < NEWCOMER_MATCHES ? 'medium' : 'normal';
+}
+
 /** Finished (not abandoned) operations in this history. */
 export function finishedCount(entries: readonly HistoryEntry[]): number {
   return entries.filter((e) => e.result !== 'abandoned').length;

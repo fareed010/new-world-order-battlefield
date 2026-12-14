@@ -153,6 +153,8 @@ function checkSpawnPowerOffRock(): void {
   const yard = yardOf(sim, 'b');
   placeNear(sim, priv, b, 'power_plant', yard);
   placeNear(sim, priv, b, 'radar', yard);
+  // A refinery with its harvester: with no income at all the AI would sell the radar (polish loop 21).
+  placeNear(sim, priv, b, 'refinery', yard);
   const i = b.techTree.supportPowers.findIndex((sp) => sp.id === 'paratrooper_drop');
   if (i < 0) fail('setup: china has no paratrooper_drop');
   b.powerCooldowns[i] = 0;
@@ -544,6 +546,49 @@ function checkCollapseUnpaidHarvester(): void {
   if (!alive && !paid) fail('a collapsed AI with an unpaid harvester queued sold but never paid for a harvester');
 }
 
+/**
+ * Polish loop 21: an AI that lost its harvester factory (or every refinery and the factory) froze
+ * forever: collapsed() needed both to stand, and buildStructures kept a harvester's price on top of
+ * the factory's. It must now rebuild the way back, selling spare structures first when short.
+ */
+function checkCollapseLostProducer(): void {
+  const setup = (lose: string[], credits: number) => {
+    const { sim, priv } = make('russia');
+    const b = sim.getPlayer('b');
+    const yard = yardOf(sim, 'b');
+    for (const id of ['power_plant', 'power_plant', 'barracks', 'refinery', 'war_factory', 'radar', 'missile_emplacement', 'gun_turret']) {
+      placeNear(sim, priv, b, id, yard);
+    }
+    sim.step([]);
+    const harvesterId = b.techTree.structures.refinery?.freeUnit ?? fail('setup: no harvester');
+    for (const e of sim.state.entities) if (e.ownerId === 'b' && (e.typeId === harvesterId || lose.includes(e.typeId))) e.hp = 0;
+    sim.step([]);
+    if (sim.state.entities.some((e) => e.ownerId === 'b' && e.hp > 0 && (e.typeId === harvesterId || lose.includes(e.typeId)))) fail('setup: losses');
+    b.credits = credits;
+    return { sim, b, harvesterId };
+  };
+  const harvesting = (sim: Simulation, harvesterId: string) =>
+    sim.state.entities.some((e) => e.ownerId === 'b' && e.hp > 0 && (e.typeId === harvesterId || (e.productionActive && e.productionQueue[0] === harvesterId)));
+
+  // No war factory (the refinery stands), credits for the factory but not factory + harvester.
+  const one = setup(['war_factory'], 2500);
+  const cmds1 = drive(one.sim, new AIController(one.sim, 'b', 'normal'), 3000);
+  if (!cmds1.some((c) => c.type === 'BUILD_STRUCTURE' && c.structureTypeId === 'war_factory')) {
+    fail('an AI with a refinery, no war factory, no harvester and 2500 credits never rebuilt the factory');
+  }
+  if (!harvesting(one.sim, one.harvesterId)) fail('an AI that lost its war factory and harvesters never got a harvester back');
+
+  // No refinery and no war factory, credits below a refinery: sell spare structures, then rebuild.
+  const two = setup(['refinery', 'war_factory'], 1500);
+  const typeOf = new Map(two.sim.state.entities.filter((e) => e.ownerId === 'b').map((e) => [e.id, e.typeId]));
+  const cmds2 = drive(two.sim, new AIController(two.sim, 'b', 'normal'), 3000);
+  const sold = cmds2.filter((c) => c.type === 'SELL').map((c) => (c.type === 'SELL' ? typeOf.get(c.structureId) : ''));
+  if (!sold.length) fail('an AI with no refinery, no war factory and 1500 credits never sold anything');
+  if (sold.includes('construction_yard')) fail('the collapsed AI sold its yard');
+  if (!cmds2.some((c) => c.type === 'BUILD_STRUCTURE' && c.structureTypeId === 'refinery')) fail('the collapsed AI sold but never rebuilt a refinery');
+  if (!harvesting(two.sim, two.harvesterId)) fail('an AI that lost its refineries never got a harvester back');
+}
+
 /** Easy army cap and the human ally's surplus spending (playtest 4 batch 2). */
 function checkEasyCapsAndAllySurplus(): string {
   const run = (humans: ReadonlySet<string> | undefined): number => {
@@ -603,6 +648,7 @@ export function checkAIRules(): void {
   checkArmedVictimAlerts();
   checkCollapseSells();
   checkCollapseUnpaidHarvester();
+  checkCollapseLostProducer();
   const easy = checkEasyCapsAndAllySurplus();
-  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

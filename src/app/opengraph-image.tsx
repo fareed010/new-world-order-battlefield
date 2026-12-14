@@ -1,0 +1,40 @@
+import { ImageResponse } from 'next/og';
+
+export const alt = 'Frontline Command: five nations, one world at war.';
+export const size = { width: 1200, height: 630 };
+export const contentType = 'image/png';
+
+/** Link preview for every route (invite links included): a static card, rendered at build time. */
+export default function OpengraphImage() {
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#04070b',
+          color: '#e2e8f0',
+        }}
+      >
+        <div
+          style={{
+            width: 120,
+            height: 120,
+            display: 'flex',
+            transform: 'rotate(45deg)',
+            border: '10px solid #f59e0b',
+            background: 'rgba(245, 158, 11, 0.15)',
+            marginBottom: 64,
+          }}
+        />
+        <div style={{ display: 'flex', fontSize: 92, fontWeight: 800, letterSpacing: 8, color: '#f8fafc' }}>FRONTLINE COMMAND</div>
+        <div style={{ display: 'flex', marginTop: 24, fontSize: 40, letterSpacing: 4, color: '#fbbf24' }}>Five nations. One world at war.</div>
+      </div>
+    ),
+    size,
+  );
+}

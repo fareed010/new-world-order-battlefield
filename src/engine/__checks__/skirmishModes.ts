@@ -24,7 +24,10 @@ import {
   fitSkirmishRoster,
   planSkirmish,
   skirmishModeBlockedReason,
+  skirmishOpponentNationId,
   skirmishPlayers,
+  startingAllies,
+  stepDifficulty,
   type SkirmishMode,
   type SkirmishSetup,
 } from '@/lib/skirmish';
@@ -190,9 +193,16 @@ function checkPreviewMatchesSim(): void {
       for (const n of plan.nations) {
         if (n.kind === 'human') continue;
         if (sim.isAllied(HUMAN_PLAYER_ID, n.id) !== (n.start === 'ally')) fail(`${mode} roster ${r}: ${n.id} preview ${n.start}, sim allied ${sim.isAllied(HUMAN_PLAYER_ID, n.id)}`);
+        // Polish loop 21: the results screen's ally test (rematch easier / next challenge) agrees.
+        if (startingAllies(sim.config, HUMAN_PLAYER_ID).has(n.id) !== (n.start === 'ally')) fail(`${mode} roster ${r}: startingAllies disagrees on ${n.id}`);
+        if (n.kind === 'ai' && n.id !== skirmishOpponentNationId(n.row)) fail(`${mode} roster ${r}: opponent row ${n.row} plays as ${n.id}`);
       }
     });
   }
+  const ladder = ['easy', 'medium', 'normal', 'hard'] as const;
+  ladder.forEach((d, i) => {
+    if (stepDifficulty(d, 1) !== ladder[Math.min(3, i + 1)] || stepDifficulty(d, -1) !== ladder[Math.max(0, i - 1)]) fail(`difficulty ladder step from ${d}`);
+  });
 }
 
 // 7. Determinism scenario: a balanced-blocs skirmish through SkirmishHost.
@@ -242,5 +252,5 @@ export function checkSkirmishModes(): void {
   const a = runBalanced();
   const b = runBalanced();
   if (a.length !== b.length || a.some((h, i) => h !== b[i])) fail('scenario: two balanced-blocs runs diverged');
-  console.log(`skirmish modes: ffa legacy, sides, partners, greying, levelling, preview == sim; balanced blocs ${a.length} hashes in sync`);
+  console.log(`skirmish modes: ffa legacy, sides, partners, greying, levelling, preview == sim == results ally test, difficulty ladder; balanced blocs ${a.length} hashes in sync`);
 }

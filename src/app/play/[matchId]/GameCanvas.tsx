@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, isSkirmishMatchId, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, isSkirmishMatchId, skirmishOpponentNationId, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -263,6 +263,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [commsOn]);
+  // B toggles the Diplomacy panel (alliance modes), with the same text-field / button guards as Enter.
+  const diplomacyKeyOn = !!hud.diplomacy && !finished && !backConfirmShown;
+  useEffect(() => {
+    if (!diplomacyKeyOn) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key.toLowerCase() !== 'b' || ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      ev.preventDefault();
+      setDiplomacyOpen((o) => !o);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [diplomacyKeyOn]);
   // After a pointer press on HUD chrome (sidebar, support powers) hand focus back to the battlefield,
   // so Space / Enter never re-trigger the clicked button (keyboard Tab focus is left alone).
   const refocusBattlefield = (e: React.PointerEvent) => {
@@ -316,28 +330,26 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         router.replace(startSkirmish(skirmishSetup));
       }
     : undefined;
-  // After a skirmish defeat against Normal / Hard AI: the same rematch one difficulty step lower.
+  // After a skirmish defeat / win: the same rematch one difficulty step lower / higher
+  // (Easy -> Medium -> Normal -> Hard). Only opponent rows that started as enemies change (polish
+  // loop 21): an AI that started allied with the player (bloc modes) keeps its difficulty, and is
+  // neither "beaten" nor an "easier opponent" in the labels.
   const lost = finished ? !hud.isWinner : hud.localDefeated;
-  const easierSetup =
-    skirmishSetup && lost && skirmishSetup.opponents.some((o) => o.difficulty !== 'easy')
-      ? {
-          ...skirmishSetup,
-          opponents: skirmishSetup.opponents.map((o) => ({ ...o, difficulty: o.difficulty === 'hard' ? ('normal' as const) : ('easy' as const) })),
-        }
-      : null;
-  // After a skirmish win against Easy / Normal AI: the next challenge, one difficulty step higher.
-  const harderSetup =
-    skirmishSetup && finished && hud.isWinner && skirmishSetup.opponents.some((o) => o.difficulty !== 'hard')
-      ? {
-          ...skirmishSetup,
-          opponents: skirmishSetup.opponents.map((o) => ({ ...o, difficulty: o.difficulty === 'easy' ? ('normal' as const) : ('hard' as const) })),
-        }
-      : null;
-  const DIFF_LABEL = { easy: 'Easy', normal: 'Normal', hard: 'Hard' } as const;
+  const startAllies = skirmishSetup ? startingAllies(config, nationOfSeat(config, seatId) ?? seatId) : null;
+  const isEnemyRow = (i: number) => !startAllies?.has(skirmishOpponentNationId(i));
+  const enemyRows = skirmishSetup ? skirmishSetup.opponents.filter((_, i) => isEnemyRow(i)) : [];
+  const stepRows = (setup: SkirmishSetup, by: 1 | -1): SkirmishSetup => ({
+    ...setup,
+    opponents: setup.opponents.map((o, i) => (isEnemyRow(i) ? { ...o, difficulty: stepDifficulty(o.difficulty, by) } : o)),
+  });
+  const easierSetup = skirmishSetup && lost && enemyRows.some((o) => o.difficulty !== 'easy') ? stepRows(skirmishSetup, -1) : null;
+  const harderSetup = skirmishSetup && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? stepRows(skirmishSetup, 1) : null;
+  const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', normal: 'Normal', hard: 'Hard' } as const;
   const uniformDifficulty = (opps: ReadonlyArray<{ difficulty: keyof typeof DIFF_LABEL }>) =>
     opps.length > 0 && opps.every((o) => o.difficulty === opps[0].difficulty) ? DIFF_LABEL[opps[0].difficulty] : null;
-  const beatLabel = harderSetup && skirmishSetup ? uniformDifficulty(skirmishSetup.opponents) : null;
-  const nextLabel = harderSetup ? uniformDifficulty(harderSetup.opponents) : null;
+  const enemiesOf = (setup: SkirmishSetup) => setup.opponents.filter((_, i) => isEnemyRow(i));
+  const beatLabel = harderSetup && skirmishSetup ? uniformDifficulty(enemiesOf(skirmishSetup)) : null;
+  const nextLabel = harderSetup ? uniformDifficulty(enemiesOf(harderSetup)) : null;
   const nextChallengeLine = harderSetup
     ? beatLabel && nextLabel
       ? `You beat ${beatLabel}. Ready for ${nextLabel}?`
@@ -407,7 +419,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             : []),
           ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder }] : []),
           ...(rematchEasier && easierSetup
-            ? [{ label: easierSetup.opponents.every((o) => o.difficulty === 'easy') ? 'Rematch on Easy' : 'Rematch, easier AI', onClick: rematchEasier }]
+            ? [{ label: enemiesOf(easierSetup).every((o) => o.difficulty === 'easy') ? 'Rematch on Easy' : 'Rematch, easier AI', onClick: rematchEasier }]
             : []),
           { label: 'Change setup', onClick: changeSetup },
           { label: watchLabel, onClick: onWatch },

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -16,9 +16,20 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const DESCRIPTION = "Real-time strategy in the browser: pick a nation, build a base, outmaneuver your rivals.";
+
 export const metadata: Metadata = {
+  // Absolute URLs for the link previews (invite links pasted into chat apps unfurl with an image).
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
   title: { default: "Frontline Command", template: "%s · Frontline Command" },
-  description: "Real-time strategy in the browser: pick a nation, build a base, outmaneuver your rivals.",
+  description: DESCRIPTION,
+  openGraph: { siteName: "Frontline Command", type: "website", title: "Frontline Command", description: DESCRIPTION },
+  twitter: { card: "summary_large_image" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#04070b",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

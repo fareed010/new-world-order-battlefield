@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useEffect, useState, type ReactNode } from 'react';
+import { use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
@@ -19,13 +19,14 @@ import {
   type SkirmishPlanNation,
 } from '@/lib/skirmish';
 import { loadProfile } from '@/lib/profile';
-import { loadHistory } from '@/lib/history';
+import { defaultSkirmishDifficulty, loadHistory } from '@/lib/history';
 import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 import MapThumb from '@/app/components/MapThumb';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
   { id: 'easy', label: 'Easy', hint: 'Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers.' },
+  { id: 'medium', label: 'Medium', hint: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers.' },
   { id: 'normal', label: 'Normal', hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
   { id: 'hard', label: 'Hard', hint: 'First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon.' },
 ];
@@ -38,8 +39,8 @@ function defaults() {
     // Only playable nations (backlog M4.1); a stored pick of a country that is no longer playable falls through.
     countryId: [last?.countryId, p.favouriteNation, loadHistory()[0]?.countryId].find(isPlayableCountryId) ?? PLAYABLE_COUNTRY_IDS[0],
     mapId: last?.mapId ?? 'random',
-    // A first-ever skirmish (no service record yet) starts against Easy.
-    opponents: (last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: loadHistory().length === 0 ? 'easy' : 'normal' }]) as SkirmishOpponent[],
+    // A first-ever skirmish (no service record yet) starts against Easy, a newcomer's against Medium.
+    opponents: (last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: defaultSkirmishDifficulty(loadHistory()) }]) as SkirmishOpponent[],
     // Newcomers start in the plain free-for-all (backlog M4.5); a returning player keeps their mode.
     mode: (last?.mode ?? 'ffa') as SkirmishMode,
     partners: (last?.partners ?? []) as SkirmishOpponent[],
@@ -167,6 +168,21 @@ export default function SkirmishClient() {
   // Cache Components keeps this route's state alive (hidden) after Start navigates away, so CHANGE SETUP
   // would come back to a stuck "Deploying…" button. Hiding the route runs effect cleanups: reset there.
   useEffect(() => () => setStarting(false), []);
+  // The saved setup this state was seeded from. Next challenge / Rematch easier / Quick skirmish save
+  // a new lastSkirmish while the route is hidden (polish loop 21: Change setup then showed, and Start
+  // overwrote, the old one): effects re-run when the route is shown again, so re-seed from it then.
+  const seededFrom = useRef(JSON.stringify(loadProfile().lastSkirmish ?? null));
+  useEffect(() => {
+    const now = JSON.stringify(loadProfile().lastSkirmish ?? null);
+    if (now === seededFrom.current) return;
+    seededFrom.current = now;
+    const d = defaults();
+    setCountryId(d.countryId);
+    setMapId(d.mapId);
+    setOpponents(d.opponents);
+    setMode(d.mode);
+    setPartners(d.partners);
+  }, []);
 
   const map = getMapCatalogEntry(mapId);
   const maxOpponents = Math.max(1, map.maxPlayers - 1);
@@ -190,9 +206,10 @@ export default function SkirmishClient() {
 
   const start = () => {
     setStarting(true);
-    router.push(
-      startSkirmish({ playerName: loadProfile().callSign, countryId, mapId, opponents: shown, mode: playedMode, partners: playedMode === 'ffa' ? [] : shownPartners }),
-    );
+    const url = startSkirmish({ playerName: loadProfile().callSign, countryId, mapId, opponents: shown, mode: playedMode, partners: playedMode === 'ffa' ? [] : shownPartners });
+    // This page saved it: what is on screen already matches.
+    seededFrom.current = JSON.stringify(loadProfile().lastSkirmish ?? null);
+    router.push(url);
   };
 
   return (

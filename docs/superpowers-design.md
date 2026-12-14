@@ -57,7 +57,7 @@ Concepts:
 - ErrorCodes:
   - Add `NATION_FULL, NATION_LOCKED, NO_SPAWN, ROLE_TAKEN, ROLE_LIMIT, NOT_PLAYABLE, PARTNER_INELIGIBLE, NOT_ENOUGH_NATIONS, FORBIDDEN_ROLE, RATE_LIMITED, VERSION_MISMATCH`.
   - Remove `COUNTRY_TAKEN`. `PARTNER_TAKEN` is not needed because partners are non-exclusive.
-- Feed: `match_over{winnerId, winnerIds?}`, `FeedBattle.winners?` (`winner = winners[0]` is kept), `FeedPlayer.commanders?: string[]`.
+- Feed: `match_over{winnerId, winnerIds?}`, `FeedBattle.winners?` (`winner = winners[0]` is kept), `FeedPlayer.commanders?: string[]`. Versioned as feed schema 2 (`FEED_SCHEMA_VERSION`, negotiated by `SUBSCRIBE_FEED.schema`), see docs/feed-schema.md.
 - `STATE_HASH_PARTS` adds 'diplomacy', 'ai' and 'derived', appended at the end.
 - Chat: `CHAT{text, channel?: 'all'|'nation'|{to: CountryId}}`. `{to}` is a direct message to every seat of that nation, used for diplomacy.
 
