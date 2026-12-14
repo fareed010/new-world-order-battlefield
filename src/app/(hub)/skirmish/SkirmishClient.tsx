@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
-import Link from 'next/link';
+import { use, useState } from 'react';
+import { browser } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { COUNTRY_IDS, getCountry } from '@/config/countries';
+import { COUNTRY_IDS, getCountry, isCountryId } from '@/config/countries';
 import { MAP_CATALOG, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
-import { createSkirmish, type SkirmishOpponent } from '@/lib/skirmish';
-import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
+import type { SkirmishOpponent } from '@/lib/skirmish';
+import { loadProfile } from '@/lib/profile';
+import { loadHistory } from '@/lib/history';
+import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
@@ -16,12 +18,26 @@ const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
   { id: 'hard', label: 'Hard', hint: 'Fast decisions, early growing waves, double factories.' },
 ];
 
+/** Profile defaults (docs/player-flows.md 7.5): the last skirmish, else the favourite / last-played nation. */
+function defaults() {
+  const p = loadProfile();
+  const last = p.lastSkirmish;
+  return {
+    countryId: last?.countryId ?? p.favouriteNation ?? loadHistory()[0]?.countryId ?? COUNTRY_IDS[0],
+    mapId: last?.mapId ?? 'random',
+    opponents: (last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: 'normal' }]) as SkirmishOpponent[],
+  };
+}
+
 /** Single-player setup: country, map and up to (map seats - 1) AI opponents. Runs fully offline. */
 export default function SkirmishClient() {
+  // Defaults come from localStorage: render only in the browser.
+  use(browser('The skirmish setup reads the local profile.'));
   const router = useRouter();
-  const [countryId, setCountryId] = useState<string>(COUNTRY_IDS[0]);
-  const [mapId, setMapId] = useState<string>('random');
-  const [opponents, setOpponents] = useState<SkirmishOpponent[]>([{ countryId: 'random', difficulty: 'normal' }]);
+  const [initial] = useState(defaults);
+  const [countryId, setCountryId] = useState<string>(initial.countryId);
+  const [mapId, setMapId] = useState<string>(initial.mapId);
+  const [opponents, setOpponents] = useState<SkirmishOpponent[]>(initial.opponents);
   const [starting, setStarting] = useState(false);
 
   const map = getMapCatalogEntry(mapId);
@@ -33,8 +49,7 @@ export default function SkirmishClient() {
 
   const start = () => {
     setStarting(true);
-    const s = createSkirmish({ playerName: 'Commander', countryId, mapId, opponents: shown });
-    router.push(`/play/${encodeURIComponent(s.config.matchId)}`);
+    router.push(startSkirmish({ playerName: loadProfile().callSign, countryId, mapId, opponents: shown }));
   };
 
   return (
@@ -44,19 +59,10 @@ export default function SkirmishClient() {
           <p className="font-mono text-[10px] uppercase tracking-[0.4em] text-teal-400/70">Single Player</p>
           <h1 className="text-3xl font-black uppercase tracking-tight text-slate-100">Skirmish vs AI</h1>
         </div>
-        <div className="flex items-center gap-2">
-          <AudioSettingsButton />
-          <Link
-            href="/lobby"
-            className="rounded-sm border border-slate-600 px-3 py-1 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-800"
-          >
-            Multiplayer lobby
-          </Link>
-        </div>
       </header>
       <MenuMusic scene={starting ? 'off' : 'menu'} />
 
-      <section className="rounded-md border border-slate-700/80 bg-slate-950/70 p-4">
+      <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
         <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Your country</h2>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Country">
           {COUNTRY_IDS.map((id) => {
@@ -74,7 +80,7 @@ export default function SkirmishClient() {
                 }`}
               >
                 <span className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: c.color }} />
+                  <span className="h-2.5 w-2.5 rotate-45" style={{ background: c.color }} />
                   {c.name}
                 </span>
                 <span className="mt-0.5 block truncate text-[11px] text-slate-400">{c.passiveName}</span>
@@ -85,7 +91,7 @@ export default function SkirmishClient() {
       </section>
 
       <div className="grid gap-5 md:grid-cols-2">
-        <section className="rounded-md border border-slate-700/80 bg-slate-950/70 p-4">
+        <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
           <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Battlefield</h2>
           <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Map">
             {MAP_CATALOG.map((m) => (
@@ -112,7 +118,7 @@ export default function SkirmishClient() {
           <p className="mt-2 text-xs text-slate-400">{map.blurb}</p>
         </section>
 
-        <section className="rounded-md border border-slate-700/80 bg-slate-950/70 p-4">
+        <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">
               Opponents ({shown.length}/{maxOpponents})
@@ -181,13 +187,17 @@ export default function SkirmishClient() {
         </section>
       </div>
 
-      <div className="flex justify-end">
+      {/* Sticky so the start button is always one tap away (above the phone tab bar, 4rem). */}
+      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex items-center justify-between gap-3 border-t border-slate-700/80 bg-[#070b10]/95 px-4 py-3 backdrop-blur md:bottom-0">
+        <p className="min-w-0 truncate text-sm text-slate-300">
+          <span className="font-semibold text-slate-100">{isCountryId(countryId) ? getCountry(countryId).name : 'Random'}</span> · {map.name} · {shown.length} AI
+        </p>
         <button
           type="button"
           onClick={start}
           data-sfx="confirm"
           disabled={starting}
-          className="rounded-sm border border-teal-400 bg-teal-500/20 px-6 py-2 font-mono text-sm font-bold uppercase tracking-[0.3em] text-teal-100 hover:bg-teal-500/30 disabled:opacity-50"
+          className="min-h-[52px] shrink-0 rounded-sm bg-[var(--cta)] px-6 font-mono text-sm font-bold uppercase tracking-[0.24em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-50"
         >
           {starting ? 'Deploying…' : 'Start skirmish'}
         </button>

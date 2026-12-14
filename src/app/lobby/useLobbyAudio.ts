@@ -3,7 +3,6 @@
 import { useEffect, useRef } from 'react';
 import type { RelaySnapshot } from '@/lib/relayClient';
 import { getAudio } from '@/app/audio/engine';
-import type { LobbySession } from './useLobbyActions';
 
 interface Seen {
   room: string | null;
@@ -14,15 +13,14 @@ interface Seen {
   error: unknown;
   chatId: number;
   match: string | null;
-  toast: number;
 }
 
 /**
  * Lobby sound cues, derived by diffing the relay snapshot and lobby session (UI only):
  * room created/joined, ready, nation locked and match starting (confirm); seats joining or leaving,
- * chat and toasts (notify); errors (error); the local seat's roles changing (voice).
+ * chat (notify); errors (error); the local seat's roles changing (voice). Toast cues come from ToastHost.
  */
-export function useLobbyAudio(snap: RelaySnapshot, session: LobbySession): void {
+export function useLobbyAudio(snap: RelaySnapshot): void {
   const seen = useRef<Seen | null>(null);
   useEffect(() => {
     const audio = getAudio();
@@ -38,7 +36,6 @@ export function useLobbyAudio(snap: RelaySnapshot, session: LobbySession): void 
       error: snap.lastError,
       chatId: snap.chat.length ? snap.chat[snap.chat.length - 1].id : -1,
       match: snap.match?.matchId ?? null,
-      toast: session.toast?.id ?? -1,
     };
     const prev = seen.current;
     seen.current = now;
@@ -56,6 +53,5 @@ export function useLobbyAudio(snap: RelaySnapshot, session: LobbySession): void 
     }
     if (now.error && now.error !== prev.error) audio.playUi('ui_error');
     if (now.chatId > prev.chatId && snap.chat[snap.chat.length - 1]?.fromId !== snap.playerId) audio.playUi('ui_notify');
-    if (session.toast && now.toast !== prev.toast) audio.playUi(session.toast.tone === 'error' ? 'ui_error' : 'ui_notify');
-  }, [snap, session.toast]);
+  }, [snap]);
 }

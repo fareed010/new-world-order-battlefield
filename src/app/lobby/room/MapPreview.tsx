@@ -107,7 +107,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
       <div
         role="img"
         aria-label={label}
-        className="flex aspect-[16/10] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--line-strong)] bg-[radial-gradient(circle_at_50%_50%,rgba(45,212,191,0.10),transparent_65%)] p-6 text-center"
+        className="flex aspect-[16/10] w-full flex-col items-center justify-center gap-2 rounded-sm border border-dashed border-[var(--line-strong)] bg-[radial-gradient(circle_at_50%_50%,rgba(45,212,191,0.10),transparent_65%)] p-6 text-center"
       >
         <svg aria-hidden viewBox="0 0 48 48" width="44" height="44" className="text-[var(--accent)] opacity-80">
           <circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="3 4" />
@@ -122,7 +122,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
     );
   }
   return (
-    <div className="relative aspect-square w-full overflow-hidden rounded-lg">
+    <div className="relative aspect-square w-full overflow-hidden rounded-sm">
       <canvas ref={canvasRef} role="img" aria-label={shown ? label : 'Loading map preview'} className="h-full w-full [image-rendering:pixelated]" />
       {!shown && (
         <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">

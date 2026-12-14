@@ -1,0 +1,105 @@
+'use client';
+
+import { useState, useSyncExternalStore } from 'react';
+import { useRouter } from 'next/navigation';
+import { relayStore } from '@/lib/relayClient';
+import { roomList } from '@/lib/roomList';
+import { createPrivateBriefing, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { requestInviteSheet } from '@/lib/invite';
+import MatchCard from '@/app/components/MatchCard';
+import PlayButton from '@/app/components/PlayButton';
+import { useJoinListed } from '@/app/components/useJoinListed';
+import { LiveBattles } from '@/app/home/HomeLive';
+import MatchFilters, { type Filters } from './MatchFilters';
+
+const secondary =
+  'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-strong)] hover:border-[var(--accent)]';
+
+/** /matches (docs/player-flows.md 6.3): listed open briefings as cards, then the live battles. */
+export default function MatchesClient() {
+  const router = useRouter();
+  const list = useSyncExternalStore(roomList.subscribe, roomList.getSnapshot, roomList.getServerSnapshot);
+  const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
+  const { busy, join } = useJoinListed();
+  const [filters, setFilters] = useState<Filters>({ mode: 'all', mapId: 'all', hasRoom: true });
+  const [creating, setCreating] = useState(false);
+  const shown = list.matches.filter(
+    (m) =>
+      (filters.mode === 'all' || (filters.mode === 'ffa') === (m.diplomacy === 'off')) &&
+      (filters.mapId === 'all' || m.mapId === filters.mapId) &&
+      (!filters.hasRoom || m.humans < m.maxPlayers),
+  );
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 py-6 md:px-8 md:py-10">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Open briefings</p>
+          <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Matches</h1>
+        </div>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-dim)]" aria-live="polite">
+          {list.status === 'ready' ? `${shown.length} shown · refreshes every 5 s` : list.status === 'offline' ? 'Uplink offline' : 'Scanning…'}
+        </p>
+      </div>
+      <MatchFilters value={filters} onChange={setFilters} />
+
+      {list.status === 'offline' ? (
+        <div className="flex flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">
+          <p className="text-[15px] font-semibold text-[var(--text-strong)]">Uplink offline.</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => router.push(offlineSkirmishUrl())}
+              className="min-h-[44px] rounded-sm bg-[var(--cta)] px-4 font-mono text-[12px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
+            >
+              PLAY vs AI (offline)
+            </button>
+            <button type="button" onClick={() => roomList.refresh()} className={secondary}>
+              Retry
+            </button>
+          </div>
+        </div>
+      ) : list.status === 'loading' ? (
+        <ul aria-label="Loading briefings" className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }, (_, i) => (
+            <li key={i} aria-hidden className="bf-pulse aspect-[4/3] rounded-sm border border-[var(--line)] bg-[var(--panel)]" />
+          ))}
+        </ul>
+      ) : shown.length === 0 ? (
+        <div className="flex flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">
+          <p className="text-[15px] font-semibold text-[var(--text-strong)]">No open briefings{list.matches.length ? ' match these filters' : ''}.</p>
+          <div className="flex w-full max-w-[520px] flex-col gap-2 sm:flex-row">
+            <div className="flex-1">
+              <PlayButton variant="compact" className="h-11 w-full justify-center" />
+            </div>
+            <button
+              type="button"
+              disabled={creating}
+              onClick={async () => {
+                setCreating(true);
+                const code = await createPrivateBriefing({ listed: true });
+                setCreating(false);
+                if (!code) return;
+                requestInviteSheet(code);
+                router.push('/lobby');
+              }}
+              className={secondary}
+            >
+              {creating ? 'Opening…' : 'Create briefing'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {shown.map((m) => (
+            <li key={m.listingId}>
+              <MatchCard match={m} myPing={relay.pingMs} busy={busy === m.listingId} onJoin={() => void join(m.listingId)} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <LiveBattles />
+    </div>
+  );
+}

@@ -1,0 +1,155 @@
+'use client';
+
+import Link from 'next/link';
+import { use, useState } from 'react';
+import { browser } from 'react-dom';
+import { resetProfile, saveProfile, PROFILE_KEY } from '@/lib/profile';
+import { clearHistory, HISTORY_KEY } from '@/lib/history';
+import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
+import AudioMixer from '@/app/audio/AudioMixer';
+import CallSignInput from '@/app/identity/CallSignInput';
+import Insignia from '@/app/identity/Insignia';
+import { useProfile } from '@/app/identity/useProfile';
+import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
+import Segmented from '@/app/lobby/ui/Segmented';
+import Switch from '@/app/lobby/ui/Switch';
+import { showToast } from '@/app/toasts/toastStore';
+
+function Panel({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
+      <h2 id={`${id}-title`} className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+type Danger = 'history' | 'contacts' | 'all' | null;
+const DANGER_COPY: Record<Exclude<Danger, null>, { title: string; body: string; label: string }> = {
+  history: { title: 'Clear your match history?', body: 'Your service record starts again from zero.', label: 'Clear history' },
+  contacts: { title: 'Clear your contacts?', body: 'Recent and pinned call signs are forgotten.', label: 'Clear contacts' },
+  all: { title: 'Reset everything?', body: 'History, contacts and your profile are removed. You get a new call sign.', label: 'Reset everything' },
+};
+
+function exportLocalData() {
+  const data: Record<string, unknown> = {};
+  for (const key of [PROFILE_KEY, HISTORY_KEY, CONTACTS_KEY]) {
+    try {
+      data[key] = JSON.parse(localStorage.getItem(key) ?? 'null');
+    } catch {
+      data[key] = null;
+    }
+  }
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'frontline-command-local-data.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** /settings (docs/player-flows.md 6.5): identity, audio, gameplay and local data. */
+export default function SettingsClient() {
+  use(browser('Settings are stored on this device.'));
+  const profile = useProfile();
+  const [danger, setDanger] = useState<Danger>(null);
+  const dangerBtn =
+    'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]';
+  return (
+    <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-6 md:px-8 md:py-10">
+      <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Settings</h1>
+
+      <Panel title="Identity" id="identity">
+        <div className="flex items-center gap-3">
+          <Insignia callSign={profile.callSign} emblem={profile.emblem} size={48} />
+          <div className="min-w-0 flex-1">
+            <CallSignInput value={profile.callSign} onCommit={(callSign) => saveProfile({ callSign })} />
+          </div>
+        </div>
+        <Link href="/profile" className="self-start font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
+          Edit insignia →
+        </Link>
+      </Panel>
+
+      <Panel title="Audio" id="audio">
+        <div className="border border-[var(--line)] bg-[var(--panel-solid)]">
+          <AudioMixer idPrefix="settings-audio" label="Comms mix" />
+        </div>
+      </Panel>
+
+      <Panel title="Gameplay" id="gameplay">
+        <Switch
+          id="pref-autoready"
+          checked={profile.prefs.autoReadyQuickPlay}
+          onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })}
+          label="Auto-ready in quick play"
+        />
+        <Switch
+          id="pref-autodeploy"
+          checked={profile.prefs.autoDeployAlone}
+          onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })}
+          label="Auto-deploy vs AI when alone (55 s)"
+        />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold text-[var(--text-strong)]">Reduced motion</span>
+          <Segmented<'system' | 'on' | 'off'>
+            label="Reduced motion"
+            size="sm"
+            value={profile.prefs.reducedMotion}
+            onChange={(reducedMotion) => saveProfile({ prefs: { reducedMotion } })}
+            options={[
+              { value: 'system', label: 'System' },
+              { value: 'on', label: 'On' },
+              { value: 'off', label: 'Off' },
+            ]}
+          />
+        </div>
+      </Panel>
+
+      <Panel title="Local data" id="local-data">
+        <p className="text-sm text-[var(--text-muted)]">
+          Your profile, match history and contacts live in this browser only. Nothing is uploaded; only your call sign is shown to
+          players in a briefing.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={exportLocalData}
+            className="min-h-[44px] rounded-sm border border-[var(--accent)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+          >
+            Export JSON
+          </button>
+          <button type="button" className={dangerBtn} onClick={() => setDanger('history')}>
+            Clear history
+          </button>
+          <button type="button" className={dangerBtn} onClick={() => setDanger('contacts')}>
+            Clear contacts
+          </button>
+          <button type="button" className={dangerBtn} onClick={() => setDanger('all')}>
+            Reset everything
+          </button>
+        </div>
+      </Panel>
+
+      <ConfirmDialog
+        open={danger !== null}
+        title={danger ? DANGER_COPY[danger].title : ''}
+        body={danger ? DANGER_COPY[danger].body : ''}
+        confirmLabel={danger ? DANGER_COPY[danger].label : 'Confirm'}
+        cancelLabel="Keep"
+        danger
+        onCancel={() => setDanger(null)}
+        onConfirm={() => {
+          if (danger === 'history' || danger === 'all') clearHistory();
+          if (danger === 'contacts' || danger === 'all') clearContacts();
+          if (danger === 'all') resetProfile();
+          setDanger(null);
+          showToast({ title: 'Local data cleared', tone: 'ok' });
+        }}
+      />
+    </div>
+  );
+}

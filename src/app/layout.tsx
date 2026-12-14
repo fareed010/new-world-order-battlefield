@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import AudioBinder from "./audio/AudioBinder";
+import ToastHost from "./toasts/ToastHost";
+import InviteWatcher from "./shell/InviteWatcher";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -27,6 +30,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         {children}
         <AudioBinder />
+        {/* App-wide toasts and the invite watcher (docs/player-flows.md 7.7); Suspense: they read the URL. */}
+        <Suspense fallback={null}>
+          <ToastHost />
+          <InviteWatcher />
+        </Suspense>
       </body>
     </html>
   );

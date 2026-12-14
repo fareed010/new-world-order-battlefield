@@ -50,7 +50,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
         }
         onClick?.(e);
       }}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg transition-colors duration-[120ms] ${sizing} ${VARIANTS[variant]} ${
+      className={`inline-flex items-center justify-center gap-2 rounded-sm transition-colors duration-[120ms] ${sizing} ${VARIANTS[variant]} ${
         off ? 'cursor-not-allowed opacity-55 hover:bg-inherit' : ''
       } ${className}`}
       {...rest}

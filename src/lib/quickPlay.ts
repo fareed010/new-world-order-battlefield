@@ -1,0 +1,259 @@
+/**
+ * Quick play and "join and take a seat" flows (docs/player-flows.md 7.1, D6, D9, D13). Framework-free:
+ * the PlayButton, Matches cards and the invite landing call these and read the state store.
+ *
+ *   quickPlay():  ensureConnected(4 s) -> QUICK_PLAY (atomic on the relay) -> LOBBY_STATE -> seat (D6)
+ *                 -> SET_READY (prefs.autoReadyQuickPlay) -> navigate('/lobby').
+ *                 Relay down -> an offline skirmish with the profile defaults (D9) + a toast.
+ *   joinAndSeat({listingId} | {code}): the same seat logic, without auto-ready (custom rooms).
+ */
+import { COUNTRY_IDS, isPlayableCountryId } from '@/config/countries';
+import type { CountryId, ErrorCode, LobbyState, RoomSettings, ServerMessage } from '@/shared/types';
+import { showToast } from '@/app/toasts/toastStore';
+import { getRelay } from './relayClient';
+import { loadProfile, saveProfile, type Profile } from './profile';
+import { loadHistory, type HistoryEntry } from './history';
+import { createSkirmish, type SkirmishSetup } from './skirmish';
+
+export type QuickPlayState = 'idle' | 'connecting' | 'searching' | 'joined' | 'offline' | 'error';
+
+export interface QuickPlaySnapshot {
+  state: QuickPlayState;
+  /** Disabled until (Date.now) after RATE_LIMITED. */
+  coolUntil: number;
+}
+
+let snap: QuickPlaySnapshot = { state: 'idle', coolUntil: 0 };
+const listeners = new Set<() => void>();
+let run = 0;
+
+function set(patch: Partial<QuickPlaySnapshot>) {
+  snap = { ...snap, ...patch };
+  for (const l of listeners) l();
+}
+
+export const quickPlayStore = {
+  subscribe(fn: () => void) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  },
+  getSnapshot: () => snap,
+  getServerSnapshot: (): QuickPlaySnapshot => IDLE,
+};
+const IDLE: QuickPlaySnapshot = { state: 'idle', coolUntil: 0 };
+
+export const isBusy = (s: QuickPlayState) => s === 'connecting' || s === 'searching';
+
+/**
+ * D6: nations to try, in order: the favourite if free, else the last played, else the first free
+ * playable nation in config order. "Free" = no seat and no AI nation holds it.
+ */
+export function nationCandidates(lobby: LobbyState, meId: string | null, profile: Pick<Profile, 'favouriteNation'>, history: readonly HistoryEntry[]): CountryId[] {
+  const taken = new Set<string>([
+    ...lobby.players.filter((p) => p.id !== meId && p.countryId).map((p) => p.countryId as string),
+    ...lobby.settings.aiNations.map((n) => n.countryId),
+  ]);
+  const order = [profile.favouriteNation, history[0]?.countryId ?? null, ...COUNTRY_IDS];
+  const out: CountryId[] = [];
+  for (const c of order) if (c && isPlayableCountryId(c) && !taken.has(c) && !out.includes(c)) out.push(c);
+  return out;
+}
+
+/** Wait for the first message matching `pick` (returns its value), or null after `ms`. */
+function waitFor<T>(pick: (m: ServerMessage) => T | undefined, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const off = getRelay().onMessage((m) => {
+      const v = pick(m);
+      if (v === undefined) return;
+      clearTimeout(timer);
+      off();
+      resolve(v);
+    });
+    const timer = setTimeout(() => {
+      off();
+      resolve(null);
+    }, ms);
+  });
+}
+
+type JoinOutcome = { lobby: LobbyState } | { error: ErrorCode | 'TIMEOUT' };
+
+const JOIN_ERRORS: ReadonlySet<ErrorCode> = new Set([
+  'ROOM_NOT_FOUND',
+  'ROOM_FULL',
+  'WRONG_PHASE',
+  'KICKED',
+  'LISTING_GONE',
+  'RATE_LIMITED',
+  'PROTOCOL_MISMATCH',
+  'VERSION_MISMATCH',
+  'BAD_MESSAGE',
+]);
+
+function awaitJoin(): Promise<JoinOutcome> {
+  return waitFor<JoinOutcome>((m) => {
+    if (m.type === 'LOBBY_STATE' && m.lobby.phase === 'waiting') return { lobby: m.lobby };
+    if (m.type === 'ERROR' && JOIN_ERRORS.has(m.code)) return { error: m.code };
+    return undefined;
+  }, 8000).then((v) => v ?? { error: 'TIMEOUT' });
+}
+
+/** D6: take the first candidate nation that the relay accepts (max 3 tries); optionally ready up. */
+async function seat(lobby: LobbyState, autoReady: boolean): Promise<boolean> {
+  const relay = getRelay();
+  const me = relay.getSnapshot().playerId;
+  if (lobby.players.find((p) => p.id === me)?.countryId) return true;
+  const candidates = nationCandidates(lobby, me, loadProfile(), loadHistory()).slice(0, 3);
+  for (const c of candidates) {
+    const result = waitFor<boolean>((m) => {
+      if (m.type === 'LOBBY_STATE') return m.lobby.players.find((p) => p.id === me)?.countryId === c ? true : undefined;
+      if (m.type === 'ERROR') return false;
+      return undefined;
+    }, 3000);
+    relay.send({ type: 'SELECT_COUNTRY', countryId: c });
+    if (await result) {
+      if (autoReady) relay.send({ type: 'SET_READY', ready: true });
+      return true;
+    }
+    // A refused pick is handled here (try the next one), not shown as a lobby error.
+    if (relay.getSnapshot().lastError) relay.clearError();
+  }
+  return false;
+}
+
+function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
+  const relay = getRelay();
+  if (code === 'RATE_LIMITED') {
+    set({ coolUntil: Date.now() + 2000 });
+    showToast({ title: 'Hold on a second', tone: 'warning', key: 'rate' });
+  } else if (code === 'PROTOCOL_MISMATCH' || code === 'VERSION_MISMATCH') {
+    showToast({ title: 'Update available', body: 'Reload to get the latest version.', tone: 'warning', actions: [{ label: 'Reload', onClick: () => location.reload() }] });
+  } else if (code === 'LISTING_GONE' || code === 'ROOM_FULL') {
+    showToast({ title: 'That briefing just filled or closed', tone: 'info', key: 'gone' });
+  } else if (code === 'ROOM_NOT_FOUND' || code === 'WRONG_PHASE') {
+    showToast({ title: 'That briefing has closed or already deployed', tone: 'info', key: 'gone' });
+  } else if (code === 'KICKED') {
+    showToast({ title: 'Removed from that briefing', body: 'The host removed you. You cannot rejoin it.', tone: 'warning' });
+  } else if (code === 'TIMEOUT') {
+    showToast({ title: 'HQ did not answer', body: 'Try again in a moment.', tone: 'warning' });
+  }
+  if (relay.getSnapshot().lastError) relay.clearError();
+}
+
+/** D9: the offline skirmish from the profile defaults. Returns the play URL. */
+export function offlineSkirmishUrl(profile: Profile = loadProfile()): string {
+  const last = profile.lastSkirmish;
+  const countryId = last?.countryId ?? profile.favouriteNation ?? loadHistory()[0]?.countryId ?? COUNTRY_IDS[0];
+  const setup: SkirmishSetup = {
+    playerName: profile.callSign,
+    countryId,
+    mapId: last?.mapId ?? 'random',
+    opponents: last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: 'normal' }],
+  };
+  return startSkirmish(setup);
+}
+
+/** Store the setup as lastSkirmish and build the session; returns /play/<id>. */
+export function startSkirmish(setup: SkirmishSetup): string {
+  saveProfile({
+    lastSkirmish: {
+      countryId: setup.countryId,
+      mapId: setup.mapId,
+      ai: setup.opponents.map((o) => ({ countryId: o.countryId, difficulty: o.difficulty === 'hard' || o.difficulty === 'easy' ? o.difficulty : 'normal' })),
+    },
+  });
+  const s = createSkirmish(setup);
+  return `/play/${encodeURIComponent(s.config.matchId)}`;
+}
+
+/** 7.1: the PLAY action. `navigate` is the router push. */
+export async function quickPlay(navigate: (url: string) => void): Promise<void> {
+  if (isBusy(snap.state) || Date.now() < snap.coolUntil) return;
+  const my = ++run;
+  const relay = getRelay();
+  const profile = loadProfile();
+  const connected = relay.getSnapshot().status === 'open' && !!relay.getSnapshot().playerId;
+  if (!connected) {
+    set({ state: 'connecting' });
+    const ok = await relay.ensureConnected(4000);
+    if (my !== run) return;
+    if (!ok) {
+      set({ state: 'offline' });
+      showToast({ title: 'Uplink lost: playing offline', body: 'Deploying a skirmish against the AI.', tone: 'info' });
+      navigate(offlineSkirmishUrl(profile));
+      set({ state: 'idle' });
+      return;
+    }
+  }
+  set({ state: 'searching' });
+  const outcome = awaitJoin();
+  relay.quickPlay(profile.callSign);
+  const r = await outcome;
+  if (my !== run) return;
+  if ('error' in r) {
+    joinErrorToast(r.error);
+    set({ state: 'idle' });
+    return;
+  }
+  await seat(r.lobby, profile.prefs.autoReadyQuickPlay);
+  if (my !== run) return;
+  set({ state: 'joined' });
+  navigate('/lobby');
+  set({ state: 'idle' });
+}
+
+/** Esc / second click while busy: stop; leave a room the flow already joined. */
+export function cancelQuickPlay() {
+  if (!isBusy(snap.state)) return;
+  run++;
+  const relay = getRelay();
+  if (relay.getSnapshot().lobby?.phase === 'waiting') relay.leaveRoom();
+  set({ state: 'idle' });
+}
+
+/**
+ * Join a listed room (Matches card) or a room code (invite link), seat per D6 without auto-ready,
+ * then navigate to the lobby. Resolves the error code for the caller's own copy (e.g. the invite page).
+ */
+export async function joinAndSeat(
+  target: { listingId: string } | { code: string },
+  navigate: (url: string) => void,
+  opts: { toastErrors?: boolean } = {},
+): Promise<ErrorCode | 'TIMEOUT' | 'OFFLINE' | null> {
+  const relay = getRelay();
+  const ok = await relay.ensureConnected(4000);
+  if (!ok) return 'OFFLINE';
+  const name = loadProfile().callSign;
+  const outcome = awaitJoin();
+  if ('listingId' in target) relay.joinListed(target.listingId, name);
+  else relay.joinRoom(target.code, name);
+  const r = await outcome;
+  if ('error' in r) {
+    if (opts.toastErrors !== false) joinErrorToast(r.error);
+    return r.error;
+  }
+  await seat(r.lobby, false);
+  navigate('/lobby');
+  return null;
+}
+
+/**
+ * Create a briefing (default: private, for Play with friends / Copy invite) and take a seat. Returns its
+ * code, or null (a toast explains).
+ */
+export async function createPrivateBriefing(settings: Partial<RoomSettings> = { listed: false }): Promise<string | null> {
+  const relay = getRelay();
+  if (!(await relay.ensureConnected(4000))) {
+    showToast({ title: 'Uplink offline', body: 'Could not reach HQ. Try again, or play a skirmish.', tone: 'warning' });
+    return null;
+  }
+  const outcome = awaitJoin();
+  relay.createRoom(loadProfile().callSign, settings);
+  const r = await outcome;
+  if ('error' in r) {
+    joinErrorToast(r.error);
+    return null;
+  }
+  await seat(r.lobby, false);
+  return r.lobby.matchId;
+}

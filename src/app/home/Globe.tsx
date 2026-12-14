@@ -283,14 +283,30 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     ctx.fill();
     const name = getMapCatalogEntry(b.mapId).name;
     ctx.font = '600 12px system-ui, sans-serif';
-    // Near the right rim the label would be clipped by the sphere: put it on the left instead.
-    const left = q[0] + 10 + ctx.measureText(name).width > cx + Math.sqrt(Math.max(0, R * R - (q[1] - cy) ** 2)) - 4;
-    ctx.textAlign = left ? 'right' : 'left';
-    const lx = left ? q[0] - 10 : q[0] + 10;
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillText(name, lx + 1, q[1] + 5);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(name, lx, q[1] + 4);
+    // The sphere clips the label: put it right of the marker, else left, else centred below; on a
+    // small globe where none fits, leave the pulsing marker unlabelled rather than show a stub.
+    const w = ctx.measureText(name).width;
+    const half = (y: number) => Math.sqrt(Math.max(0, R * R - (y - cy) ** 2)) - 4;
+    let ly = q[1] + 4;
+    let lx: number;
+    if (q[0] + 10 + w <= cx + half(ly)) {
+      ctx.textAlign = 'left';
+      lx = q[0] + 10;
+    } else if (q[0] - 10 - w >= cx - half(ly)) {
+      ctx.textAlign = 'right';
+      lx = q[0] - 10;
+    } else {
+      ly = q[1] + 22;
+      ctx.textAlign = 'center';
+      lx = Math.min(Math.max(q[0], cx - half(ly) + w / 2), cx + half(ly) - w / 2);
+      if (w > 2 * half(ly)) lx = NaN;
+    }
+    if (!Number.isNaN(lx)) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillText(name, lx + 1, ly + 1);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(name, lx, ly);
+    }
     ctx.textAlign = 'left';
   });
   ctx.restore();

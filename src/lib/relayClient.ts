@@ -20,6 +20,7 @@ import {
   type ErrorMsg,
   type LobbyState,
   type MatchConfig,
+  type OpenMatch,
   type PlayerId,
   type RoomSettings,
   type ServerMessage,
@@ -42,6 +43,12 @@ export interface RelaySnapshot {
   pingMs: number | null;
   /** Chat lines of the current room (oldest first, capped). */
   chat: ChatMessage[];
+  /** The last public open-match list (LIST_MATCHES), null until one arrives. */
+  matchList: OpenMatch[] | null;
+  /** When (Date.now) matchList arrived. */
+  matchListAt: number | null;
+  /** A squadmate regrouped after the match (phase 2): the room to JOIN_ROOM. */
+  regroupOffer: { code: string; name: string } | null;
 }
 
 export const RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL ?? 'ws://localhost:8080';
@@ -68,6 +75,9 @@ const EMPTY: RelaySnapshot = {
   desyncTick: null,
   pingMs: null,
   chat: [],
+  matchList: null,
+  matchListAt: null,
+  regroupOffer: null,
 };
 
 /** How often the client measures its round trip to the relay. */
@@ -192,6 +202,30 @@ class RelayClient {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
+  /**
+   * Connect if needed and wait at most `timeoutMs` for WELCOME. Resolves false on timeout or a closed
+   * socket (quick play's offline fallback, docs/player-flows.md D9); never rejects.
+   */
+  ensureConnected(timeoutMs = 4000): Promise<boolean> {
+    const s = this.snapshot;
+    if (this.ws && s.status === 'open' && s.playerId) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      let done = false;
+      const finish = (ok: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        off();
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      const off = this.subscribe(() => {
+        if (this.snapshot.status === 'closed') finish(false);
+      });
+      void this.connect().then(() => finish(true));
+    });
+  }
+
   /** Raw message stream (e.g. for ERROR toasts). Returns unsubscribe. */
   onMessage(handler: (msg: ServerMessage) => void): () => void {
     this.messageHandlers.add(handler);
@@ -213,6 +247,35 @@ class RelayClient {
 
   joinRoom(matchId: string, name: string) {
     this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: matchId.trim().toUpperCase(), name });
+  }
+
+  /** Join the best open quick-play room, or open a listed one (atomic on the relay, D13). */
+  quickPlay(name: string) {
+    this.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name });
+  }
+
+  /** Ask for the public open-match list (MATCH_LIST lands in snapshot.matchList). Rate limited by the relay. */
+  listMatches() {
+    this.send({ type: 'LIST_MATCHES', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH });
+  }
+
+  /** Join a listed room by its opaque listing id. */
+  joinListed(listingId: string, name: string) {
+    this.send({ type: 'JOIN_LISTED', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, listingId, name });
+  }
+
+  /** Host: list or unlist the room in Matches (sugar for UPDATE_SETTINGS). */
+  setListed(listed: boolean) {
+    this.send({ type: 'UPDATE_SETTINGS', settings: { listed } });
+  }
+
+  /** After the match finished: open (or reuse) the next room for the squad (phase 2). */
+  regroup() {
+    this.send({ type: 'REGROUP' });
+  }
+
+  clearRegroupOffer() {
+    this.update({ regroupOffer: null });
   }
 
   /**
@@ -314,6 +377,13 @@ class RelayClient {
         break;
       case 'LOBBY_STATE':
         if (msg.lobby.phase === 'waiting') saveLastRoom(msg.lobby.matchId);
+        // Moved on from a finished match (Regroup / Play again / a regroup offer): the relay already
+        // took this socket out of the old room, so the play page must not LEAVE_ROOM the new one.
+        if (msg.lobby.phase === 'waiting' && this.snapshot.match && this.snapshot.match.matchId !== msg.lobby.matchId) {
+          this.stopResume();
+          this.tickBuffer = [];
+          this.update({ match: null, waiting: null, desyncTick: null });
+        }
         // A different room: its chat starts fresh (the server replays recent history after this).
         this.update(
           this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby } : { lobby: msg.lobby, chat: [] },
@@ -387,6 +457,12 @@ class RelayClient {
         } else {
           this.update({ lastError: msg });
         }
+        break;
+      case 'MATCH_LIST':
+        this.update({ matchList: msg.matches, matchListAt: Date.now() });
+        break;
+      case 'REGROUP_OFFER':
+        this.update({ regroupOffer: { code: msg.code, name: msg.name } });
         break;
       case 'PONG': {
         const rtt = performance.now() - Number(msg.clientTime);

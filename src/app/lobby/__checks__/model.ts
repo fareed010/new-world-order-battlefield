@@ -17,6 +17,8 @@ import {
   mapMarkers,
   blocBalance,
   minNations,
+  DEFAULT_MIN_NATIONS,
+  aiToDeploy,
   nationBoard,
   popcount,
   projectedAiSlots,
@@ -62,6 +64,7 @@ function lobby(players: LobbyPlayer[], patch: Partial<LobbyState> = {}, settings
   }
   return {
     matchId: 'ABCDE',
+    minNations: 2,
     hostId: players[0]?.id ?? 'h',
     phase: 'waiting',
     settings: {
@@ -71,6 +74,8 @@ function lobby(players: LobbyPlayer[], patch: Partial<LobbyState> = {}, settings
       diplomacy: 'off',
       aiNations: [],
       partnerMode: 'off',
+      listed: false,
+      quickPlay: false,
       ...settings,
     },
     players,
@@ -176,15 +181,24 @@ for (let seats = 1; seats <= 4; seats++) {
     `blocker order ${ids.join(',')}`,
   );
   const nations = startBlockers(l, l.players[0]).find((b) => b.id === 'nations');
-  check(nations?.fix?.target === 'host-ai', 'host fix adds an AI nation');
+  check(nations?.fix?.target === 'deploy-ai', 'host fix adds an AI opponent and deploys');
+  const ai = aiToDeploy(l);
+  check(ai.length >= 1 && ai.every((n) => !l.players.some((p) => p.countryId === n.countryId)), 'aiToDeploy adds free nations only');
   check(nations?.text === 'Need at least 2 nations (1 now)', `nations text: ${nations?.text}`);
 
   const solo = lobby([player('a', { countryId: 'usa', slot: 0, order: 0, ready: true, isHost: true })]);
   const bl = startBlockers(solo, solo.players[0]);
   check(bl.length === 1 && bl[0].id === 'nations', 'all ready but one nation: only the nations blocker');
   check(commandSubState(solo, solo.players[0], bl) === 'blocked', 'sub-state blocked');
-  check(minNations({ ...solo, minNations: 3 } as LobbyState) === 3, 'minNations reads the relay field when present');
-  check(minNations(solo) === 2, 'minNations defaults to 2');
+  // M1/M2 (docs/player-flows.md 4.1): the relay's value wins; an older relay without it falls back.
+  check(minNations({ ...solo, minNations: 3 }) === 3, 'minNations reads the relay field');
+  check(minNations({ ...solo, minNations: 1 }) === 1, 'minNations 1 (solo testing relay)');
+  const legacy: Partial<LobbyState> = { ...solo };
+  delete legacy.minNations;
+  check(minNations(legacy as LobbyState) === DEFAULT_MIN_NATIONS, 'minNations falls back when the field is missing');
+  check(minNations({ ...solo, minNations: 0 }) === DEFAULT_MIN_NATIONS, 'minNations falls back on junk');
+  const three = lobby([player('a', { countryId: 'usa', slot: 0, order: 0, ready: true, isHost: true }), player('b', { countryId: 'china', slot: 1, order: 0, ready: true })], { minNations: 3 });
+  check(startBlockers(three, three.players[0]).some((b) => b.id === 'nations'), 'the checklist uses lobby.minNations');
 
   const go = lobby(
     [player('a', { countryId: 'usa', slot: 0, order: 0, ready: true }), player('b', { countryId: 'china', slot: 1, order: 0 })],

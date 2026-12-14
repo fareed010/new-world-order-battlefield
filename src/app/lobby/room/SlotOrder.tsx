@@ -29,7 +29,7 @@ export default function SlotOrder({
     requestAnimationFrame(() => document.getElementById(`move-${ids[i]}-${d < 0 ? 'up' : 'down'}`)?.focus());
   };
   const btn =
-    'group relative flex h-11 w-11 items-center justify-center rounded-md border border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text-strong)] hover:border-[var(--accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+    'group relative flex h-11 w-11 items-center justify-center rounded-sm border border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text-strong)] hover:border-[var(--accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
   return (
     <div className="flex flex-col gap-2">
       <Stencil as="h3">Slot order</Stencil>
@@ -38,7 +38,7 @@ export default function SlotOrder({
       ) : (
         <ol id="host-reorder" className="flex flex-col gap-1.5">
           {nations.map((n, i) => (
-            <li key={n.countryId} className="flex items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--panel-raised)] px-2 py-1">
+            <li key={n.countryId} className="flex items-center gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel-raised)] px-2 py-1">
               <SlotGlyph slot={n.slot} label={`Slot ${n.slot + 1}`} />
               <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">{n.slot + 1}</span>
               <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-strong)]">{countryName(n.countryId)}</span>

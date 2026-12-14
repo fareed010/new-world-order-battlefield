@@ -69,3 +69,9 @@ export function glyphPolygon(g: GlyphId): ReadonlyArray<readonly [number, number
       return null;
   }
 }
+
+/**
+ * Muted camo tones for player insignia (docs/player-flows.md 9.4): olive, khaki, field grey, slate,
+ * sand, bronze, moss, steel. Low saturation on purpose: an insignia never reads as a team colour.
+ */
+export const CAMO_TONES: readonly string[] = ['#6b7a4f', '#8a7d5a', '#6f747a', '#55677a', '#a08f6c', '#8a6a48', '#5a6b55', '#7b8794'];

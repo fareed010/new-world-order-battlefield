@@ -52,7 +52,7 @@ export default function AlignmentPanel({
       )}
       {empty && <p className="text-sm text-[var(--text-muted)]">Groups appear when nations are joined.</p>}
       {preview.groups.map((g) => (
-        <div key={g.id} className="rounded-lg border border-[var(--line)] bg-[var(--panel-raised)] p-2">
+        <div key={g.id} className="rounded-sm border border-[var(--line)] bg-[var(--panel-raised)] p-2">
           <p className="mb-1 text-sm font-semibold text-[var(--text-strong)]">{g.name}</p>
           <ul className="flex flex-col gap-1">
             {g.nations.map((e) => (
@@ -62,7 +62,7 @@ export default function AlignmentPanel({
         </div>
       ))}
       {preview.solo.length > 0 && (
-        <div className="rounded-lg border border-[rgba(125,211,252,0.35)] bg-[var(--info-bg)] p-2">
+        <div className="rounded-sm border border-[rgba(125,211,252,0.35)] bg-[var(--info-bg)] p-2">
           <p className="text-sm font-semibold text-[var(--info)]">
             <span aria-hidden>◇ </span>Starts solo (over the cap)
           </p>
@@ -75,7 +75,7 @@ export default function AlignmentPanel({
         </div>
       )}
       {preview.unaligned.length > 0 && (
-        <div className="rounded-lg border border-[var(--line)] p-2">
+        <div className="rounded-sm border border-[var(--line)] p-2">
           <p className="mb-1 text-sm font-semibold text-[var(--text-strong)]">Unaligned at start</p>
           <ul className="flex flex-col gap-1">
             {preview.unaligned.map((e) => (

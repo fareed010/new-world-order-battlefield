@@ -33,7 +33,7 @@ export default function AiNationsEditor({
       ) : (
         <ul className="flex flex-col gap-2">
           {ai.map((n, i) => (
-            <li key={n.countryId} className="flex flex-col gap-2 rounded-lg border border-[var(--line)] bg-[var(--panel-raised)] p-2">
+            <li key={n.countryId} className="flex flex-col gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel-raised)] p-2">
               <div className="flex items-center gap-2">
                 <NationEmblem color={isCountryId(n.countryId) ? getCountry(n.countryId).color : '#64748B'} size={22} />
                 <span className="flex-1 text-sm font-semibold text-[var(--text-strong)]">{countryName(n.countryId)}</span>
@@ -54,7 +54,7 @@ export default function AiNationsEditor({
         </ul>
       )}
       {candidates.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border border-dashed border-[var(--line-strong)] p-2">
+        <div className="flex flex-col gap-2 rounded-sm border border-dashed border-[var(--line-strong)] p-2">
           <label htmlFor="ai-add" className="text-sm font-semibold text-[var(--text-strong)]">
             Add AI nation
           </label>
@@ -62,7 +62,7 @@ export default function AiNationsEditor({
             id="ai-add"
             value={chosen}
             onChange={(e) => setPick(e.target.value)}
-            className="min-h-[44px] rounded-lg border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 text-[16px] text-[var(--text-strong)]"
+            className="min-h-[44px] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 text-[16px] text-[var(--text-strong)]"
           >
             {candidates.map((c) => (
               <option key={c} value={c}>

@@ -13,7 +13,7 @@ export default function NationPrimer() {
   const [open, setOpen] = useState(false);
   return (
     <details
-      className="bf-ticks rounded-xl border border-[var(--line)] bg-[var(--panel)]"
+      className="bf-ticks rounded-sm border border-[var(--line)] bg-[var(--panel)]"
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
     >
       <summary className="flex min-h-[52px] cursor-pointer items-center px-4 text-sm font-semibold text-[var(--text-strong)]">
@@ -32,7 +32,7 @@ export default function NationPrimer() {
                 {g.ids.map((id) => {
                   const c = getCountry(id);
                   return (
-                    <li key={id} className="rounded-lg border border-[var(--line)] bg-[var(--panel-raised)]">
+                    <li key={id} className="rounded-sm border border-[var(--line)] bg-[var(--panel-raised)]">
                       <details>
                         <summary className="flex min-h-[52px] cursor-pointer items-center gap-3 px-3">
                           <NationEmblem color={c.color} size={24} />

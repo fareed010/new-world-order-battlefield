@@ -19,6 +19,9 @@ import BriefingPanel from '../room/BriefingPanel';
 import CommsPanel from '../room/CommsPanel';
 import CommandBar from '../room/CommandBar';
 import HostSettingsSheet from '../room/HostSettingsSheet';
+import InviteSheet from '../room/InviteSheet';
+import QuickPlayWait from '../room/QuickPlayWait';
+import QuickRoster from '../room/QuickRoster';
 
 type Tab = 'nations' | 'briefing' | 'comms';
 const TABS: Tab[] = ['nations', 'briefing', 'comms'];
@@ -58,6 +61,11 @@ export default function RoomScreen({
   const ready = useMemo(() => readiness(lobby), [lobby]);
   const sub = frozen ? 'reconnecting' : commandSubState(lobby, self, blockers);
 
+  // Quick-play and one-seat briefings start collapsed (docs/player-flows.md 7.2): wait panel + roster.
+  const quick = lobby.settings.quickPlay;
+  const collapsible = quick || lobby.settings.maxSeatsPerNation === 1;
+  const [full, setFull] = useState(!collapsible);
+  const alone = !!self && lobby.players.length === 1;
   const [tab, setTab] = useState<Tab>('nations');
   const [sheet, setSheet] = useState(false);
   const [expandNation, setExpandNation] = useState<string | null>(null);
@@ -94,6 +102,8 @@ export default function RoomScreen({
 
   const focusLater = (fn: () => void) => requestAnimationFrame(() => requestAnimationFrame(fn));
   const onFix = (t: FocusTarget) => {
+    if (t === 'deploy-ai') return lobbyActions.deployVsAI(lobby);
+    if (!full && (t === 'board' || t.startsWith('nation:'))) setFull(true);
     if (t === 'board') {
       if (isPhone) changeTab('nations');
       focusLater(() => (document.querySelector('[data-join-available]') as HTMLElement | null)?.focus());
@@ -128,8 +138,82 @@ export default function RoomScreen({
   const panelProps = (t: Tab) =>
     isPhone ? { role: 'tabpanel' as const, id: `panel-${t}`, 'aria-labelledby': `tab-${t}` } : {};
 
+  const commandBar = (
+    <CommandBar
+      sub={sub}
+      readiness={ready}
+      blockers={blockers}
+      waitingOthers={lobby.players.filter((p) => p.id !== playerId && !(p.ready && p.countryId)).map((p) => p.name)}
+      pending={session.pending === 'ready' || session.pending === 'selectCountry'}
+      onFix={onFix}
+      searching={quick && alone}
+      nationName={self?.countryId ? countryName(self.countryId) : null}
+      onChangeNation={() => {
+        if (self?.ready) lobbyActions.setReady(false);
+        onFix('board');
+      }}
+      onPrimary={() => {
+        if (sub === 'no-nation') onFix('board');
+        else if (sub === 'not-ready') lobbyActions.setReady(true);
+        else if (sub === 'standing-by' || sub === 'blocked') lobbyActions.setReady(false);
+      }}
+      onSecondary={sub === 'not-ready' ? () => lobbyActions.selectCountry(null) : undefined}
+    />
+  );
+  const sheets = (
+    <>
+      {isHost && <HostSettingsSheet open={sheet} onClose={() => setSheet(false)} lobby={lobby} />}
+      <InviteSheet lobby={lobby} isHost={isHost} />
+    </>
+  );
+  const toggle = collapsible && (
+    <button
+      type="button"
+      aria-expanded={full}
+      onClick={() => setFull((f) => !f)}
+      className="min-h-[44px] self-start font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline"
+    >
+      {full ? 'Hide full briefing' : 'Show full briefing'}
+    </button>
+  );
+
+  if (!full) {
+    return (
+      <>
+        <div className="grid flex-1 grid-cols-1 content-start gap-4 pb-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:content-stretch lg:overflow-y-auto">
+          <div className="flex min-w-0 flex-col gap-4">
+            {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
+            <QuickRoster lobby={lobby} playerId={playerId} />
+            {toggle}
+          </div>
+          {isPhone ? (
+            <details className="group min-w-0">
+              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] [&::-webkit-details-marker]:hidden">
+                <span>Comms{chat.some((m) => m.fromId !== null) ? ` (${chat.filter((m) => m.fromId !== null).length})` : ''}</span>
+                <span aria-hidden className="text-[var(--accent)]">
+                  <span className="group-open:hidden">Open +</span>
+                  <span className="hidden group-open:inline">Close −</span>
+                </span>
+              </summary>
+              <div className="flex h-[360px] flex-col">
+                <CommsPanel chat={chat} lobby={lobby} self={self} visible connected={connected && !frozen} />
+              </div>
+            </details>
+          ) : (
+            <div className="flex min-h-[360px] min-w-0 flex-col">
+              <CommsPanel chat={chat} lobby={lobby} self={self} visible connected={connected && !frozen} />
+            </div>
+          )}
+        </div>
+        {commandBar}
+        {sheets}
+      </>
+    );
+  }
+
   return (
     <>
+      {toggle}
       {isPhone && (
         <div
           role="tablist"
@@ -160,7 +244,7 @@ export default function RoomScreen({
               {t === 'comms' && commsUnread.length > 0 && (
                 <span
                   aria-hidden
-                  className={`rounded-full px-1.5 text-[11px] ${commsPrivate ? 'bg-[var(--warn-bg)] text-[var(--warn)]' : 'bg-[var(--panel-raised)] text-[var(--text-muted)]'}`}
+                  className={`rounded-sm px-1.5 text-[11px] ${commsPrivate ? 'bg-[var(--warn-bg)] text-[var(--warn)]' : 'bg-[var(--panel-raised)] text-[var(--text-muted)]'}`}
                 >
                   {commsUnread.length}
                 </span>
@@ -198,22 +282,8 @@ export default function RoomScreen({
         </div>
       </div>
 
-      <CommandBar
-        sub={sub}
-        readiness={ready}
-        blockers={blockers}
-        waitingOthers={lobby.players.filter((p) => p.id !== playerId && !(p.ready && p.countryId)).map((p) => p.name)}
-        pending={session.pending === 'ready' || session.pending === 'selectCountry'}
-        onFix={onFix}
-        onPrimary={() => {
-          if (sub === 'no-nation') onFix('board');
-          else if (sub === 'not-ready') lobbyActions.setReady(true);
-          else if (sub === 'standing-by' || sub === 'blocked') lobbyActions.setReady(false);
-        }}
-        onSecondary={sub === 'not-ready' ? () => lobbyActions.selectCountry(null) : undefined}
-      />
-
-      {isHost && <HostSettingsSheet open={sheet} onClose={() => setSheet(false)} lobby={lobby} />}
+      {commandBar}
+      {sheets}
     </>
   );
 }

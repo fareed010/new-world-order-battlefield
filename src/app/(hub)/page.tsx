@@ -1,9 +1,9 @@
-import Link from 'next/link';
 import { COUNTRY_IDS, getCountry } from '@/config/countries';
 import { COUNTRY_FACTS, FACTS_SOURCES } from '@/config/countryFacts';
-import { HomeLive } from './home/HomeLive';
-import AudioSettingsButton from './audio/AudioSettingsButton';
-import MenuMusic from './audio/MenuMusic';
+import { FrontStats, HomeLive } from '../home/HomeLive';
+import HomeBackdrop from '../home/HomeBackdrop';
+import Launcher from '../home/Launcher';
+import MenuMusic from '../audio/MenuMusic';
 
 // Homepage order: biggest economies first.
 const ORDER = ['usa', 'china', 'germany', 'japan', 'united_kingdom', 'brazil', 'russia', 'australia'] as const;
@@ -11,28 +11,23 @@ const ORDER = ['usa', 'china', 'germany', 'japan', 'united_kingdom', 'brazil', '
 export default function Home() {
   const nations = ORDER.filter((id) => (COUNTRY_IDS as readonly string[]).includes(id));
   return (
-    <main className="flex flex-1 flex-col bg-[#04070B] bg-[radial-gradient(ellipse_80%_60%_at_70%_20%,#0E2233_0%,#04070B_70%)] font-sans text-slate-200">
-      <nav className="mx-auto flex w-full max-w-[1360px] flex-wrap items-center gap-6 px-8 py-5">
-        <span className="text-lg font-bold tracking-[0.1em] text-slate-50">FRONTLINE COMMAND</span>
-        <span className="flex-1" />
-        <Link href="/lobby" className="text-sm text-slate-300 hover:text-white">
-          Play online
-        </Link>
-        <Link href="/skirmish" className="text-sm text-slate-300 hover:text-white">
-          Skirmish vs AI
-        </Link>
-        <a href="#nations" className="text-sm text-slate-300 hover:text-white">
-          Nations
-        </a>
-        <AudioSettingsButton />
-      </nav>
+    <div className="flex flex-1 flex-col">
       <MenuMusic />
+      {/* Launcher (docs/player-flows.md 6.1): the globe behind, PLAY in the left column, the live front on the right. */}
+      <section className="relative overflow-hidden">
+        <HomeBackdrop />
+        <div className="relative mx-auto flex w-full max-w-[1360px] flex-col gap-8 px-4 pb-10 pt-4 md:min-h-[calc(100dvh-56px)] md:flex-row md:items-start md:justify-between md:px-8 md:pt-10">
+          <Launcher />
+          <div className="flex w-full max-w-[460px] flex-col gap-4 md:mt-24">
+            <FrontStats />
+            <HomeLive />
+          </div>
+        </div>
+      </section>
 
-      <HomeLive />
-
-      <section id="nations" aria-labelledby="nations-title" className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-8 pb-16 pt-6">
+      <section id="nations" aria-labelledby="nations-title" className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 pb-16 pt-6 md:px-8">
         <div className="flex flex-col gap-1.5">
-          <h2 id="nations-title" className="text-4xl font-bold text-slate-50">
+          <h2 id="nations-title" className="text-3xl font-bold text-slate-50">
             Real nations. Real-world strengths.
           </h2>
           <p className="max-w-[760px] text-[15px] leading-relaxed text-slate-300">
@@ -45,7 +40,7 @@ export default function Home() {
             const f = COUNTRY_FACTS[id];
             const unique = c.exclusiveUnits[0]?.name;
             return (
-              <article key={id} className="flex flex-col gap-2.5 rounded-xl border border-[#1F2A36] bg-[#0D131A]/80 p-4">
+              <article key={id} className="flex flex-col gap-2.5 rounded-sm border border-[#1F2A36] bg-[#0D131A]/80 p-4">
                 <div className="flex items-center gap-2.5">
                   <span className="h-3.5 w-3.5 shrink-0 rotate-45" style={{ background: c.color }} />
                   <h3 className="text-lg font-semibold text-slate-50">{c.name}</h3>
@@ -71,12 +66,12 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="mx-auto flex w-full max-w-[1360px] flex-wrap gap-4 border-t border-[#1F2A36] px-8 pb-10 pt-6 text-xs text-slate-400">
+      <footer className="mx-auto flex w-full max-w-[1360px] flex-wrap gap-4 border-t border-[#1F2A36] px-4 pb-10 pt-6 text-xs text-slate-400 md:px-8">
         <span>Frontline Command — an original browser RTS.</span>
         <span className="flex-1" />
         <span>Map data: Natural Earth via world-atlas.</span>
       </footer>
-    </main>
+    </div>
   );
 }
 

@@ -66,12 +66,15 @@ import {
   DISCONNECT_GRACE_MS,
   LOBBY_BUCKET_CAPACITY,
   LOBBY_BUCKET_WINDOW_MS,
+  MAX_LISTED_MATCHES,
+  QUICK_PLAY_MAX_PLAYERS,
   createRelay,
   type Relay,
   type RelayConnection,
   type RelayOptions,
 } from '../relay';
 import { SOCKET_OPEN, type RelaySocket } from '../socket';
+import { clientAddress } from '../address';
 import { FEED_EVENT_BURST, FEED_EVENTS_PER_S, MAX_PUBLISHED_KEYS, newRoomFeed, tallyReport } from '../feed';
 
 // ---------------------------------------------------------------------------
@@ -2609,6 +2612,351 @@ test('polish: a repeated SUBSCRIBE_FEED from the same socket sends no second sna
   watcher.send({ type: 'SUBSCRIBE_FEED' });
   watcher.send({ type: 'SUBSCRIBE_FEED' });
   eq(watcher.ofType('FEED_SNAPSHOT').length, 1, 'one snapshot');
+});
+
+// ---------------------------------------------------------------------------
+// Player flows (docs/player-flows.md section 4): minNations (M1-M2), KICK address end to end (K7),
+// the opt-in public listing and quick play (L1-L14), REGROUP (R1-R3).
+// ---------------------------------------------------------------------------
+
+const listReq = (c: TestClient, contentHash = SIM_CONTENT_HASH) =>
+  c.send({ type: 'LIST_MATCHES', protocolVersion: PROTOCOL_VERSION, contentHash });
+const lastList = (c: TestClient) => {
+  const all = c.ofType('MATCH_LIST');
+  assert(all.length > 0, 'expected a MATCH_LIST');
+  return all[all.length - 1].matches;
+};
+const joinListed = (c: TestClient, listingId: unknown, name = 'Lister') =>
+  c.send({ type: 'JOIN_LISTED', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, listingId, name });
+const quickPlay = (c: TestClient, name = 'Quick') =>
+  c.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name });
+const setListed = (c: TestClient, listed: unknown) => c.send({ type: 'UPDATE_SETTINGS', settings: { listed } });
+/** Every string anywhere inside a message (keys included). */
+function allStrings(v: unknown, out: string[] = []): string[] {
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) for (const x of v) allStrings(x, out);
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+    out.push(k);
+    allStrings(x, out);
+  }
+  return out;
+}
+function assertNoSecrets(msgs: unknown[], code: string, ids: string[], what: string) {
+  for (const s of allStrings(msgs)) {
+    assert(!s.includes(code), `${what} contains the room code (${s})`);
+    assert(!ids.includes(s), `${what} contains a player id (${s})`);
+  }
+}
+
+test('M1: LOBBY_STATE carries minNations from the relay (minPlayers 3)', 3, (relay) => {
+  const host = new TestClient(relay);
+  create(host);
+  eq(host.lastLobby().minNations, 3, 'minNations');
+  const q = new TestClient(relay);
+  quickPlay(q);
+  eq(q.lastLobby().minNations, 3, 'quick-play rooms carry it too');
+});
+
+test('M2: LOBBY_STATE carries minNations from the relay (minPlayers 1)', 1, (relay) => {
+  const host = new TestClient(relay);
+  create(host);
+  eq(host.lastLobby().minNations, 1, 'minNations');
+});
+
+test('K7: a spoofed X-Forwarded-For cannot get another player banned (no proxy env: socket addresses)', 2, (relay) => {
+  // server/index.ts passes clientAddress(req) with process.env; without FLY_APP_NAME / TRUST_PROXY the
+  // forged header is ignored, so the two clients keep their own socket addresses.
+  const spoofed = { 'x-forwarded-for': '203.0.113.9', 'fly-client-ip': '203.0.113.9' };
+  const noEnv = {};
+  const addrA = clientAddress({ headers: spoofed, socket: { remoteAddress: '10.1.0.1' } }, noEnv);
+  const addrB = clientAddress({ headers: spoofed, socket: { remoteAddress: '10.1.0.2' } }, noEnv);
+  eq([addrA, addrB], ['10.1.0.1', '10.1.0.2'], 'socket addresses');
+  const host = new TestClient(relay, '10.1.0.9');
+  create(host);
+  const code = host.lastLobby().matchId;
+  const a = new TestClient(relay, addrA);
+  const b = new TestClient(relay, addrB);
+  join(a, code, 'A');
+  join(b, code, 'B');
+  host.send({ type: 'KICK', seat: a.id });
+  eq(a.errors(), ['KICKED'], 'a kicked');
+  b.send({ type: 'LEAVE_ROOM' });
+  const b2 = new TestClient(relay, clientAddress({ headers: spoofed, socket: { remoteAddress: '10.1.0.2' } }, noEnv));
+  join(b2, code, 'B again');
+  eq(b2.errors(), [], 'b rejoins despite sharing the forged header with a');
+  const a2 = new TestClient(relay, addrA);
+  join(a2, code, 'A again');
+  eq(a2.errors(), ['KICKED'], 'a stays out');
+});
+
+test('L1: CREATE_ROOM defaults to listed:false; LIST_MATCHES returns []', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host);
+  eq([host.lastLobby().settings.listed, host.lastLobby().settings.quickPlay], [false, false], 'private custom room');
+  const viewer = new TestClient(relay);
+  listReq(viewer);
+  eq(lastList(viewer), [], 'nothing listed');
+});
+
+test('L2: a host lists the room; the entry has no code, no matchId and no player ids', 2, (relay) => {
+  const { host, guest, code } = lobbyOfTwo(relay);
+  host.send({ type: 'PING', clientTime: 0, rttMs: 44 });
+  setListed(host, true);
+  eq(host.lastLobby().settings.listed, true, 'everyone sees Public');
+  eq(Object.keys(host.lastLobby()).includes('listingId'), false, 'LobbyState never carries the listing id');
+  const viewer = new TestClient(relay);
+  listReq(viewer);
+  const list = lastList(viewer);
+  eq(list.length, 1, 'one listing');
+  const m = list[0];
+  eq(
+    [m.mapId, m.diplomacy, m.quickPlay, m.humans, m.maxPlayers, m.hostName, m.aiNations, m.pingMs],
+    [host.lastLobby().settings.mapId, 'off', false, 2, 4, 'Host', 0, 40],
+    'entry fields (median ping rounded to 10)',
+  );
+  eq(Object.keys(m).sort(), ['ageS', 'aiNations', 'diplomacy', 'hostName', 'humans', 'listingId', 'mapId', 'maxPlayers', 'nations', 'pingMs', 'quickPlay'], 'no other fields');
+  assertNoSecrets(viewer.ofType('MATCH_LIST'), code, [host.id, guest.id, viewer.id], 'MATCH_LIST');
+});
+
+test('L3: only the host may set listed; a non-boolean is BAD_MESSAGE', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  setListed(guest, true);
+  eq(guest.errors(), ['NOT_HOST'], 'guest');
+  setListed(host, 'yes');
+  eq(host.errors(), ['BAD_MESSAGE'], 'listed must be boolean');
+  eq(host.lastLobby().settings.listed, false, 'unchanged');
+  host.send({ type: 'UPDATE_SETTINGS', settings: { quickPlay: true } });
+  eq(host.lastLobby().settings.quickPlay, false, 'quickPlay is read-only');
+});
+
+test('L4: JOIN_LISTED joins by listing id (the joiner learns the code); unknown / garbage ids fail', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host, 'Host', { listed: true });
+  const code = host.lastLobby().matchId;
+  const viewer = new TestClient(relay);
+  listReq(viewer);
+  const id = lastList(viewer)[0].listingId;
+  joinListed(viewer, 'AAAAAAAA');
+  eq(viewer.errors(), ['LISTING_GONE'], 'unknown id');
+  viewer.drain();
+  joinListed(viewer, 'not a valid id!');
+  joinListed(viewer, 42);
+  joinListed(viewer, 'x'.repeat(17));
+  eq(viewer.errors(), ['BAD_MESSAGE', 'BAD_MESSAGE', 'BAD_MESSAGE'], 'garbage ids');
+  viewer.drain();
+  joinListed(viewer, id, 'Viewer');
+  eq(viewer.errors(), [], 'joined');
+  eq(viewer.lastLobby().matchId, code, "the joiner's LOBBY_STATE has the code");
+  eq(host.lastLobby().players.map((p) => p.name), ['Host', 'Viewer'], 'roster');
+});
+
+test('L5: unlist then relist: the old listing id is gone and the new one differs', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host, 'Host', { listed: true });
+  const viewer = new TestClient(relay);
+  listReq(viewer);
+  const first = lastList(viewer)[0].listingId;
+  setListed(host, false);
+  listReq(viewer);
+  eq(lastList(viewer), [], 'unlisted');
+  setListed(host, true);
+  listReq(viewer);
+  const second = lastList(viewer)[0].listingId;
+  assert(second !== first, 'a fresh listing id');
+  viewer.drain();
+  joinListed(viewer, first);
+  eq(viewer.errors(), ['LISTING_GONE'], 'stale id');
+});
+
+test('L6: a room that starts its match leaves the list; its id is gone', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  setListed(host, true);
+  const viewer = new TestClient(relay);
+  listReq(viewer);
+  const id = lastList(viewer)[0].listingId;
+  pick(host, 'usa');
+  pick(guest, 'germany');
+  host.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SET_READY', ready: true });
+  assert(host.ofType('START_MATCH').length === 1, 'started');
+  listReq(viewer);
+  eq(lastList(viewer), [], 'not listed in game');
+  joinListed(viewer, id);
+  eq(viewer.errors(), ['LISTING_GONE'], 'in game');
+});
+
+test('L7: a full room is not listed; JOIN_LISTED to it is LISTING_GONE', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host, 'Host', { listed: true, maxPlayers: 2 });
+  const viewer = new TestClient(relay);
+  listReq(viewer);
+  const id = lastList(viewer)[0].listingId;
+  const other = new TestClient(relay);
+  joinListed(other, id, 'Other');
+  eq(other.errors(), [], 'second seat taken');
+  listReq(viewer);
+  eq(lastList(viewer), [], 'full: not listed');
+  joinListed(viewer, id);
+  eq(viewer.errors(), ['LISTING_GONE'], 'full maps to LISTING_GONE');
+});
+
+test('L8: another content hash sees no listings; JOIN_LISTED with it is VERSION_MISMATCH', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host, 'Host', { listed: true });
+  const viewer = new TestClient(relay);
+  listReq(viewer, otherBuildHash());
+  eq(lastList(viewer), [], 'nothing for another build');
+  listReq(viewer);
+  const id = lastList(viewer)[0].listingId;
+  viewer.send({ type: 'JOIN_LISTED', protocolVersion: PROTOCOL_VERSION, contentHash: otherBuildHash(), listingId: id, name: 'X' });
+  eq(viewer.errors(), ['VERSION_MISMATCH'], 'content gate');
+  viewer.send({ type: 'LIST_MATCHES', protocolVersion: PROTOCOL_VERSION - 1, contentHash: SIM_CONTENT_HASH });
+  eq(viewer.errors(), ['VERSION_MISMATCH', 'PROTOCOL_MISMATCH'], 'protocol gate');
+});
+
+test('L9: LIST_MATCHES: a burst of 3, the 4th within 2 s is RATE_LIMITED; works again later; no lobby token spent', 2, (relay) => {
+  clock.t = 9_000_000;
+  const viewer = new TestClient(relay);
+  for (let i = 0; i < 4; i++) listReq(viewer);
+  eq(viewer.ofType('MATCH_LIST').length, 3, 'three lists');
+  eq(viewer.errors(), ['RATE_LIMITED'], 'fourth refused');
+  viewer.drain();
+  clock.t += 2000;
+  listReq(viewer);
+  listReq(viewer);
+  eq([viewer.ofType('MATCH_LIST').length, viewer.errors()], [1, ['RATE_LIMITED']], 'one token per 2 s');
+  viewer.drain();
+  // The lobby bucket is untouched: ten lobby mutations still pass.
+  create(viewer);
+  for (let i = 0; i < 9; i++) viewer.send({ type: 'SET_READY', ready: false });
+  eq(viewer.errors(), [], 'lobby tokens unspent by lists');
+}, PROD_ABUSE);
+
+test('L10: the list is capped at 24 entries and one per host address', 2, (relay) => {
+  for (let i = 0; i < 30; i++) create(new TestClient(relay, `10.2.0.${i + 1}`), `H${i}`, { listed: true });
+  const viewer = new TestClient(relay);
+  listReq(viewer);
+  eq(lastList(viewer).length, MAX_LISTED_MATCHES, 'capped');
+  const relay2 = createRelay({ minPlayers: 2, ...LEGACY_ABUSE });
+  try {
+    for (let i = 0; i < 3; i++) create(new TestClient(relay2, '10.3.0.1'), `Same${i}`, { listed: true });
+    create(new TestClient(relay2, '10.3.0.2'), 'Other', { listed: true });
+    const v = new TestClient(relay2);
+    listReq(v);
+    eq(lastList(v).map((m) => m.hostName), ['Same0', 'Other'], 'one entry per host address (the oldest)');
+  } finally {
+    relay2.dispose();
+  }
+});
+
+test('L11: QUICK_PLAY creates a listed quick room; later quick players fill it, then a new one opens', 2, (relay) => {
+  const qs = Array.from({ length: 5 }, () => new TestClient(relay));
+  quickPlay(qs[0], 'Q0');
+  const first = qs[0].lastLobby();
+  eq(
+    [first.settings.listed, first.settings.quickPlay, first.settings.maxPlayers, first.settings.mapId, first.settings.diplomacy, first.settings.aiNations, first.hostId],
+    [true, true, QUICK_PLAY_MAX_PLAYERS, 'random', 'off', [], qs[0].id],
+    'quick room defaults; creator hosts',
+  );
+  for (let i = 1; i < 4; i++) quickPlay(qs[i], `Q${i}`);
+  for (let i = 1; i < 4; i++) eq(qs[i].lastLobby().matchId, first.matchId, `Q${i} joins the same room`);
+  eq(qs[0].lastLobby().players.length, 4, 'full');
+  quickPlay(qs[4], 'Q4');
+  assert(qs[4].lastLobby().matchId !== first.matchId, 'a full room makes QUICK_PLAY open a new one');
+  eq(relay.roomCount, 2, 'two rooms');
+});
+
+test('L12: QUICK_PLAY ignores private rooms, prefers quick rooms, falls back to custom listed rooms; a kicked client is placed elsewhere', 2, (relay) => {
+  const priv = new TestClient(relay, '10.4.0.1');
+  create(priv);
+  const q = new TestClient(relay, '10.4.0.3');
+  quickPlay(q, 'Q');
+  const qRoom = q.lastLobby().matchId;
+  assert(qRoom !== priv.lastLobby().matchId, 'a private room is never a quick-play candidate');
+  eq(q.lastLobby().settings.quickPlay, true, 'a new quick room');
+  const custom = new TestClient(relay, '10.4.0.2');
+  create(custom, 'Custom', { listed: true });
+  const customRoom = custom.lastLobby().matchId;
+  const k = new TestClient(relay, '10.4.0.4');
+  quickPlay(k, 'K');
+  eq(k.lastLobby().matchId, qRoom, 'a quick room beats a custom listed room');
+  q.send({ type: 'KICK', seat: k.id });
+  eq(k.errors(), ['KICKED'], 'kicked');
+  const k2 = new TestClient(relay, '10.4.0.4');
+  quickPlay(k2, 'K again');
+  eq(k2.lastLobby().matchId, customRoom, 'the kicked address falls back to the custom listed room');
+  eq(relay.roomCount, 3, 'no new room while a listed briefing has a free seat');
+  eq(custom.lastLobby().players.length, 2, 'the custom host sees the quick player join');
+});
+
+test('L13: quick play alone plus one AI nation, all ready, starts the match (D7)', 2, (relay) => {
+  const q = new TestClient(relay);
+  quickPlay(q);
+  pick(q, 'usa');
+  q.send({ type: 'UPDATE_SETTINGS', settings: { aiNations: [{ countryId: 'germany', difficulty: 'normal' }] } });
+  q.send({ type: 'SET_READY', ready: true });
+  eq(q.errors(), [], 'no errors');
+  const start = q.ofType('START_MATCH');
+  eq(start.length, 1, 'START_MATCH');
+  eq(start[0].config.players.map((p) => [p.countryId, p.control ?? 'human']), [['usa', 'human'], ['germany', 'ai']], 'one human, one AI nation');
+});
+
+test('L14: no FEED_* message or MATCH_LIST in a create/list/join/start/finish run contains the room code', 2, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const host = new TestClient(relay);
+  quickPlay(host, 'Alpha');
+  const code = host.lastLobby().matchId;
+  listReq(watcher);
+  const guest = new TestClient(relay);
+  joinListed(guest, lastList(watcher)[0].listingId, 'Bravo');
+  listReq(watcher);
+  pick(host, 'usa');
+  pick(guest, 'germany');
+  host.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SET_READY', ready: true });
+  const config = host.ofType('START_MATCH')[0].config;
+  for (const c of [host, guest]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  listReq(watcher);
+  const pub = watcher.ws.inbox.filter((m) => m.type.startsWith('FEED_') || m.type === 'MATCH_LIST');
+  assert(pub.some((m) => m.type === 'FEED_EVENT' && m.event.kind === 'match_won'), 'the run finished in the feed');
+  assertNoSecrets(pub, code, [host.id, guest.id, watcher.id], 'public messages');
+});
+
+const regroupRun = (relay: Relay, finish = true) => {
+  const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
+  if (finish) for (const c of cs) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  for (const c of cs) c.drain();
+  return cs;
+};
+
+test('R1: REGROUP after the finish opens a waiting room hosted by the sender, offered to connected seats only', 3, (relay) => {
+  const [a, b, c] = regroupRun(relay);
+  c.close();
+  a.send({ type: 'REGROUP' });
+  eq(a.errors(), [], 'no error');
+  const fresh = a.lastLobby();
+  eq([fresh.phase, fresh.hostId, fresh.players.length], ['waiting', a.id, 1], 'fresh room, sender hosts');
+  eq(b.ofType('REGROUP_OFFER').map((o) => [o.code, o.name]), [[fresh.matchId, 'S0']], 'b is offered it');
+  eq(c.ofType('REGROUP_OFFER').length, 0, 'the disconnected seat is not');
+  join(b, fresh.matchId, 'S1');
+  eq(a.lastLobby().players.length, 2, 'accepting is a JOIN_ROOM');
+}, { disconnectGraceMs: 0 });
+
+test('R2: a second REGROUP reuses the regrouped room', 3, (relay) => {
+  const [a, b] = regroupRun(relay);
+  a.send({ type: 'REGROUP' });
+  const code = a.lastLobby().matchId;
+  b.drain();
+  b.send({ type: 'REGROUP' });
+  eq(b.ofType('REGROUP_OFFER').map((o) => o.code), [code], 'the same offer');
+  eq(relay.roomCount, 2, 'no third room');
+});
+
+test('R3: REGROUP before the finish is WRONG_PHASE', 3, (relay) => {
+  const [a] = regroupRun(relay, false);
+  a.send({ type: 'REGROUP' });
+  eq(a.errors(), ['WRONG_PHASE'], 'not finished');
 });
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);

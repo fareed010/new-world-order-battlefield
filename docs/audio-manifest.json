@@ -6,7 +6,7 @@
   "voiceName": "Alex - Clear American Narrator",
   "voiceRationale": "From creative_list_voices (languages ['en'], descriptives calm/professional/neutral/crisp): neutral American, well-enunciated, steady pace, trustworthy; fits an original, generic command-AI announcer. Suggest stability ~0.6, style 0, light radio-band EQ applied client-side.",
   "styleGuide": {
-    "ux": "Roblox-like UX per user request: bright, tactile, friendly UI sounds and upbeat accessible music, while combat SFX stay grounded in a realistic modern-military setting. Do not name or imitate any specific game or work in prompts.",
+    "ux": "Casual-friendly UX per user request: bright, tactile, friendly UI sounds and upbeat accessible music, while combat SFX stay grounded in a realistic modern-military setting. Do not name or imitate any specific game or work in prompts.",
     "announcer": "Original generic command AI; no real people, no imitation of other games' announcers or catchphrases.",
     "privacy": "Prompts contain no personal data."
   },
@@ -119,7 +119,7 @@
       "prompt": "Placing a prefab building on the ground: heavy thud, hydraulic hiss, quick ratchet clank, satisfying and chunky. Duration 0.8 seconds.",
       "trigger": "Per-tick diff in controller.updateAudio(): own new structure entity appears with complete === false (after a PLACE command is executed).",
       "priority": 3,
-      "notes": "Satisfying, chunky placement feel (Roblox-like build feedback)."
+      "notes": "Satisfying, chunky placement feel (casual-friendly build feedback)."
     },
     {
       "id": "construction_complete",
@@ -164,7 +164,7 @@
       "prompt": "Clean soft UI button click, rounded and bubbly, friendly casual-game feel, very short, no reverb. Duration 0.15 seconds.",
       "trigger": "Any button press in HUD (Sidebar build/queue buttons, repair/sell toggles, SupportPowers buttons), lobby (src/app/lobby screens) and homepage CTAs.",
       "priority": 5,
-      "notes": "Roblox-like UX: light, tactile, playful. Volume via UI bus."
+      "notes": "Casual-friendly UX: light, tactile, playful. Volume via UI bus."
     },
     {
       "id": "ui_hover",
@@ -461,7 +461,7 @@
       "prompt": "Instrumental, original modern military-themed menu music: upbeat and inviting, steady mid-tempo 100 BPM, punchy electronic drums, warm synth pads, light orchestral strings and brass stabs, hopeful and adventurous, accessible casual-game energy rather than grim. Clean loop point. No vocals. Duration 90 seconds.",
       "trigger": "Homepage (src/app/page.tsx, src/app/home) and lobby (src/app/lobby) after first user gesture; continues across lobby screens; fades out on DeployingOverlay.",
       "priority": 3,
-      "notes": "Roblox-like friendly feel; volume -14 LUFS target, menu bus."
+      "notes": "Casual, friendly feel; volume -14 LUFS target, menu bus."
     },
     {
       "id": "battle_a",

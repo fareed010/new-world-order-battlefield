@@ -5,6 +5,11 @@ import Button from '../ui/Button';
 import AnchoredError from '../ui/AnchoredError';
 
 const clean = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+/** A pasted invite link (/join/CODE or ?code=CODE) yields its code; anything else is cleaned as typed. */
+const fromPaste = (v: string) => {
+  const m = /(?:\/join\/|[?&]code=)([A-Za-z0-9]{5})(?![A-Za-z0-9])/.exec(v);
+  return m ? m[1].toUpperCase() : clean(v);
+};
 
 /** Join a room by its 5-character code. */
 export default function JoinByCodeForm({
@@ -12,8 +17,11 @@ export default function JoinByCodeForm({
   disabled,
   busy,
   autoFocus,
+  labelledBy,
   onJoin,
 }: {
+  /** Id of an outer heading; when given, the form's own "Join with code" heading is omitted. */
+  labelledBy?: string;
   initialCode: string;
   disabled: boolean;
   busy: boolean;
@@ -25,15 +33,17 @@ export default function JoinByCodeForm({
   return (
     <form
       className="flex flex-col gap-2"
-      aria-labelledby="join-title"
+      aria-labelledby={labelledBy ?? 'join-title'}
       onSubmit={(e) => {
         e.preventDefault();
         if (valid && !disabled && !busy) onJoin(code);
       }}
     >
-      <h2 id="join-title" className="text-base font-semibold text-[var(--text-strong)]">
-        Join with code
-      </h2>
+      {!labelledBy && (
+        <h2 id="join-title" className="text-base font-semibold text-[var(--text-strong)]">
+          Join with code
+        </h2>
+      )}
       <div className="flex gap-2">
         <label htmlFor="room-code" className="sr-only">
           Room code (5 characters)
@@ -44,7 +54,7 @@ export default function JoinByCodeForm({
           onChange={(e) => setCode(clean(e.target.value))}
           onPaste={(e) => {
             e.preventDefault();
-            setCode(clean(e.clipboardData.getData('text')));
+            setCode(fromPaste(e.clipboardData.getData('text')));
           }}
           inputMode="text"
           autoCapitalize="characters"
@@ -54,7 +64,7 @@ export default function JoinByCodeForm({
           maxLength={5}
           pattern="[A-Z0-9]{5}"
           placeholder="CODE"
-          className="min-h-[44px] w-[8.5rem] rounded-lg border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 text-center font-mono text-xl uppercase tracking-[0.3em] text-[var(--text-strong)] placeholder:text-[var(--text-dim)] focus:border-[var(--accent)]"
+          className="min-h-[44px] w-[8.5rem] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 text-center font-mono text-xl uppercase tracking-[0.3em] text-[var(--text-strong)] placeholder:text-[var(--text-dim)] focus:border-[var(--accent)]"
         />
         <Button
           id="entry-join"

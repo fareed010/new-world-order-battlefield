@@ -3,7 +3,7 @@ export default function RoleChip({ title, holder, claimed, small }: { title: str
   return (
     <span
       title={claimed ? 'Claimed in the lobby' : 'Assigned automatically by join order; claim a role to change it.'}
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 ${small ? 'py-0.5 text-[12px]' : 'py-1 text-[13px]'} ${
+      className={`inline-flex items-center gap-1.5 rounded-sm border px-2 ${small ? 'py-0.5 text-[12px]' : 'py-1 text-[13px]'} ${
         claimed ? 'border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text-strong)]' : 'border-dashed border-[var(--line-strong)] text-[var(--text)]'
       }`}
     >

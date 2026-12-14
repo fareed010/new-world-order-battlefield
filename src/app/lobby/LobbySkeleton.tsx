@@ -10,7 +10,7 @@ export default function LobbySkeleton() {
       </div>
       <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 px-3 py-6 sm:px-6">
         {[0, 1, 2].map((i) => (
-          <div key={i} className="h-16 rounded-xl border border-[var(--line)] bg-[var(--panel)] opacity-70" />
+          <div key={i} className="h-16 rounded-sm border border-[var(--line)] bg-[var(--panel)] opacity-70" />
         ))}
       </div>
     </div>

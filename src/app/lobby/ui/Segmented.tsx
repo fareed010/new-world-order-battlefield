@@ -61,7 +61,7 @@ export default function Segmented<T extends string>({
       aria-label={label}
       aria-labelledby={labelledBy}
       aria-disabled={disabled || undefined}
-      className={layout === 'row' ? 'flex flex-wrap gap-1 rounded-lg border border-[var(--line)] bg-[var(--panel-solid)] p-1' : 'grid gap-2'}
+      className={layout === 'row' ? 'flex flex-wrap gap-1 rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-1' : 'grid gap-2'}
     >
       {options.map((o, i) => {
         const checked = o.value === value;
@@ -82,12 +82,12 @@ export default function Segmented<T extends string>({
             onClick={() => !off && onChange(o.value)}
             className={
               layout === 'row'
-                ? `min-h-[44px] flex-1 rounded-md px-3 text-[13px] font-semibold transition-colors ${size === 'sm' ? 'min-w-[64px]' : ''} ${
+                ? `min-h-[44px] flex-1 whitespace-nowrap rounded-sm px-3 text-[13px] font-semibold transition-colors ${size === 'sm' ? 'min-w-[64px]' : ''} ${
                     checked
-                      ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                      ? 'bg-[rgba(45,212,191,0.12)] text-[var(--accent)] shadow-[inset_0_0_0_1px_var(--accent)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-strong)]'
                   } ${off ? 'cursor-not-allowed opacity-50' : ''}`
-                : `flex min-h-[44px] flex-col items-start gap-0.5 rounded-lg border p-3 text-left transition-colors ${
+                : `flex min-h-[44px] flex-col items-start gap-0.5 rounded-sm border p-3 text-left transition-colors ${
                     checked
                       ? 'border-[var(--accent)] bg-[rgba(45,212,191,0.07)]'
                       : 'border-[var(--line)] bg-[var(--panel-raised)] hover:border-[var(--line-strong)]'

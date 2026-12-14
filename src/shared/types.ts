@@ -20,7 +20,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -350,6 +350,13 @@ export interface RoomSettings {
   aiNations: AINationSetting[];
   /** Partner grants (backlog M2.9; default 'off' = today's play; see PartnerMode). */
   partnerMode: PartnerMode;
+  /**
+   * Listed in the public open-match list (docs/player-flows.md D5): opt-in by the host. Default false
+   * for CREATE_ROOM, true for QUICK_PLAY rooms. Listings never carry the room code (an opaque listingId).
+   */
+  listed: boolean;
+  /** Made by QUICK_PLAY (read-only: UPDATE_SETTINGS ignores it). Clients show the quick-play layout. */
+  quickPlay: boolean;
 }
 
 export interface AINationSetting {
@@ -389,6 +396,8 @@ export interface LobbyPlayer {
 export interface LobbyState {
   /** Room code; also used as the match id in /play/[matchId]. */
   matchId: string;
+  /** Least nations (human + AI) the relay starts a match with (its MIN_PLAYERS; docs/player-flows.md D15). */
+  minNations: number;
   hostId: PlayerId;
   phase: LobbyPhase;
   settings: RoomSettings;
@@ -736,6 +745,41 @@ export interface SubscribeFeedMsg {
   type: 'SUBSCRIBE_FEED';
 }
 
+/**
+ * Public open-match list (docs/player-flows.md 4.3): waiting rooms whose host listed them, with this
+ * client's content hash. Any socket, no room needed; rate limited (its own bucket, not the lobby's).
+ */
+export interface ListMatchesMsg {
+  type: 'LIST_MATCHES';
+  protocolVersion: number;
+  contentHash: string;
+}
+
+/** Join a listed room by its opaque listing id (never by code). Spends a lobby token. */
+export interface JoinListedMsg {
+  type: 'JOIN_LISTED';
+  protocolVersion: number;
+  contentHash: string;
+  listingId: string;
+  name: string;
+}
+
+/** Join the best open quick-play room, or create a listed quick-play room (atomic on the relay). */
+export interface QuickPlayMsg {
+  type: 'QUICK_PLAY';
+  protocolVersion: number;
+  contentHash: string;
+  name: string;
+}
+
+/**
+ * After the match finished (phase 2 of docs/player-flows.md): open (or reuse) a fresh waiting room with
+ * the same settings and offer it to every still-connected human seat of this room (REGROUP_OFFER).
+ */
+export interface RegroupMsg {
+  type: 'REGROUP';
+}
+
 export type ClientMessage =
   | CreateRoomMsg
   | JoinRoomMsg
@@ -755,7 +799,11 @@ export type ClientMessage =
   | MapPingSendMsg
   | RejoinMsg
   | ReportEventMsg
-  | SubscribeFeedMsg;
+  | SubscribeFeedMsg
+  | ListMatchesMsg
+  | JoinListedMsg
+  | QuickPlayMsg
+  | RegroupMsg;
 
 // ---------------------------------------------------------------------------
 // Server -> Client messages
@@ -865,7 +913,9 @@ export type ErrorCode =
   /** Too many chat lines, map pings or lobby mutations (10 per 5 s per client, M2.8). */
   | 'RATE_LIMITED'
   /** REJOIN refused: the seat is no longer held (grace over / SEAT_LEFT injected) or the token is wrong. */
-  | 'REJOIN_FAILED';
+  | 'REJOIN_FAILED'
+  /** JOIN_LISTED: the listing is unknown, stale, unlisted, started or full (one code: reveals nothing). */
+  | 'LISTING_GONE';
 
 export interface ErrorMsg {
   type: 'ERROR';
@@ -982,6 +1032,46 @@ export interface FeedBattlesMsg {
   battles: FeedBattle[];
 }
 
+/**
+ * One listed open match (docs/player-flows.md 4.3). Never carries the room code, the feed id or any
+ * player id: only what a discovery card shows.
+ */
+export interface OpenMatch {
+  /** Opaque, regenerated whenever the room is re-listed. */
+  listingId: string;
+  /** Map id ('random' = procedural). */
+  mapId: string;
+  /** 'off' = free-for-all; anything else plays with blocs / alliances. */
+  diplomacy: RoomDiplomacy;
+  quickPlay: boolean;
+  /** Seated humans. */
+  humans: number;
+  maxPlayers: number;
+  /** Joined human nations, then AI nations, in slot order. */
+  nations: CountryId[];
+  aiNations: number;
+  /** The host's call sign (sanitised; already public in the feed). */
+  hostName: string;
+  /** Median of the seats' reported round trips, rounded to 10 ms; null when unknown. */
+  pingMs: number | null;
+  /** Seconds since the room was created. */
+  ageS: number;
+}
+
+export interface MatchListMsg {
+  type: 'MATCH_LIST';
+  serverTime: number;
+  matches: OpenMatch[];
+}
+
+/** REGROUP (phase 2): a squadmate opened room `code` for the next match; accepting is a JOIN_ROOM. */
+export interface RegroupOfferMsg {
+  type: 'REGROUP_OFFER';
+  code: string;
+  /** Who regrouped (call sign). */
+  name: string;
+}
+
 export type ServerMessage =
   | WelcomeMsg
   | LobbyStateMsg
@@ -996,7 +1086,9 @@ export type ServerMessage =
   | RejoinedMsg
   | FeedSnapshotMsg
   | FeedEventMsg
-  | FeedBattlesMsg;
+  | FeedBattlesMsg
+  | MatchListMsg
+  | RegroupOfferMsg;
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -31,7 +31,7 @@ export default function Badge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 font-mono text-[12px] font-semibold uppercase tracking-[0.04em] ${TONES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 font-mono text-[12px] font-semibold uppercase tracking-[0.04em] ${TONES[tone]} ${className}`}
     >
       {glyph && <span aria-hidden>{glyph}</span>}
       {children}

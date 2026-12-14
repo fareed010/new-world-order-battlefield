@@ -1,0 +1,113 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import Insignia from '@/app/identity/Insignia';
+import { useContacts } from '@/app/identity/useProfile';
+import { isPinned, pin, unpin } from '@/lib/contacts';
+
+export interface ResultAction {
+  label: string;
+  onClick: () => void;
+  /** The one amber action. */
+  primary?: boolean;
+  busy?: boolean;
+}
+
+const TONE = {
+  win: { rule: 'border-l-[#2dd4bf]', text: 'text-[#2dd4bf]' },
+  loss: { rule: 'border-l-[#f87171]', text: 'text-[#f87171]' },
+  neutral: { rule: 'border-l-[#f2b544]', text: 'text-[#f2b544]' },
+} as const;
+
+/**
+ * End-of-match card (docs/player-flows.md 7.5): outcome, scoreboard, service-record line, the
+ * commanders you fought with (Pin), and the next step first: Rematch / Play again, then Regroup.
+ * Squared, hairline military panel; the battlefield stays visible behind it.
+ */
+export default function ResultsOverlay({
+  title,
+  body,
+  tone,
+  recordLine,
+  roster,
+  actions,
+  children,
+}: {
+  title: string;
+  body: string;
+  tone: keyof typeof TONE;
+  recordLine?: string | null;
+  roster?: ReadonlyArray<{ name: string; country: string }>;
+  actions: ResultAction[];
+  children?: ReactNode;
+}) {
+  useContacts(); // re-render on Pin
+  const t = TONE[tone];
+  return (
+    <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 p-3 backdrop-blur-[2px]">
+      <section
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="results-title"
+        className={`max-h-[92%] w-[min(60rem,100%)] overflow-y-auto rounded-sm border border-l-2 border-[#1f2a36] bg-[#0d131a]/95 p-5 shadow-md shadow-black/40 sm:p-7 ${t.rule}`}
+      >
+        <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#7b8a99]">After-action report</p>
+        <h2 id="results-title" className={`mt-1 font-mono text-3xl font-bold uppercase tracking-[0.24em] sm:text-4xl ${t.text}`}>
+          {title}
+        </h2>
+        <p className="mt-2 text-sm text-[#c4ced8]">{body}</p>
+        {recordLine && (
+          <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-[#7b8a99]">
+            <span aria-hidden className="mr-1.5 inline-block h-1.5 w-1.5 bg-[#2dd4bf] align-middle" />
+            {recordLine}
+          </p>
+        )}
+        {children}
+        {roster && roster.length > 0 && (
+          <div className="mt-4">
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#7b8a99]">Commanders in this battle</p>
+            <ul className="mt-1.5 grid grid-cols-1 gap-px border border-[#1f2a36] bg-[#1f2a36] sm:grid-cols-2">
+              {roster.map((r) => {
+                const pinned = isPinned(r.name);
+                return (
+                  <li key={r.name} className="flex items-center gap-2.5 bg-[#0d131a] px-3 py-1.5">
+                    <Insignia callSign={r.name} size={24} />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[12px] uppercase tracking-[0.08em] text-[#e6edf3]">{r.name}</span>
+                    <span className="hidden text-xs text-[#7b8a99] sm:inline">{r.country}</span>
+                    <button
+                      type="button"
+                      aria-pressed={pinned}
+                      onClick={() => (pinned ? unpin(r.name) : pin(r.name))}
+                      className={`min-h-[36px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] ${pinned ? 'text-[#2dd4bf]' : 'text-[#7b8a99] hover:text-[#e6edf3]'}`}
+                    >
+                      {pinned ? 'Pinned' : 'Pin'}
+                      <span className="sr-only"> {r.name}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          {actions.map((a, i) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={a.onClick}
+              disabled={a.busy}
+              autoFocus={i === 0}
+              className={
+                a.primary
+                  ? 'min-h-[48px] rounded-sm bg-[#f2b544] px-6 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-[#1a1204] hover:bg-[#f5c265] disabled:opacity-60'
+                  : 'min-h-[48px] rounded-sm border border-[#2a3846] px-4 font-mono text-[12px] uppercase tracking-[0.16em] text-[#c4ced8] hover:border-[#2dd4bf] hover:text-[#e6edf3]'
+              }
+            >
+              {a.busy ? `${a.label}…` : a.label}
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

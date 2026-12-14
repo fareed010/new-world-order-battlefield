@@ -28,7 +28,7 @@ export default function RemovedScreen({ code, onBack }: { code: ErrorCode; onBac
               </Button>
               <Link
                 href="/"
-                className="flex min-h-[44px] items-center rounded-lg border border-[var(--line-strong)] bg-[var(--panel-raised)] px-4 text-sm text-[var(--text-strong)]"
+                className="flex min-h-[44px] items-center rounded-sm border border-[var(--line-strong)] bg-[var(--panel-raised)] px-4 text-sm text-[var(--text-strong)]"
               >
                 Home
               </Link>

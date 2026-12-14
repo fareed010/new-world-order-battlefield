@@ -16,19 +16,13 @@ import { useSyncExternalStore } from 'react';
 import { getRelay, loadLastRoom, clearLastRoom } from '@/lib/relayClient';
 import type { ChatChannel, CountryId, LobbyState, PartnerId, PlayerId, RoomSettings, ServerMessage } from '@/shared/types';
 import type { ActionKind, LastAction } from './errors';
+import { showToast } from '@/app/toasts/toastStore';
+import { loadProfile } from '@/lib/profile';
+import { aiToDeploy } from './model';
 
-export const NAME_KEY = 'rts.commanderName';
 const PENDING_TIMEOUT_MS = 8000;
-const TOAST_MS = 6000;
 const CHAT_COOLDOWN_MS = 5000;
 export const SETTINGS_DEBOUNCE_MS = 400;
-
-export interface ToastMsg {
-  id: number;
-  title: string;
-  body: string;
-  tone: 'error' | 'warning' | 'info' | 'ok';
-}
 
 export type Relink = 'none' | 'reconnecting' | 'rejoining';
 
@@ -44,7 +38,6 @@ export interface LobbySession {
   relink: Relink;
   /** True once a relink has lasted 15 s ("Retry now"). */
   relinkLong: boolean;
-  toast: ToastMsg | null;
   /** Host edits not yet answered: shown in the controls instead of the server value. */
   draft: Partial<RoomSettings> | null;
   /** A settings field the server just applied ("Applied" flash). */
@@ -67,7 +60,6 @@ const INITIAL: LobbySession = {
   heldPlayerId: null,
   relink: 'none',
   relinkLong: false,
-  toast: null,
   draft: null,
   applied: null,
   redirected: null,
@@ -80,7 +72,6 @@ let state: LobbySession = INITIAL;
 const listeners = new Set<() => void>();
 let started = false;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let relinkTimer: ReturnType<typeof setTimeout> | null = null;
 let relinkLongTimer: ReturnType<typeof setTimeout> | null = null;
 let settingsTimer: ReturnType<typeof setTimeout> | null = null;
@@ -88,7 +79,6 @@ let appliedTimer: ReturnType<typeof setTimeout> | null = null;
 let chatTimer: ReturnType<typeof setTimeout> | null = null;
 let queued: Partial<RoomSettings> | null = null;
 let relinkAttempts = 0;
-let toastSeq = 0;
 let lastChatText = '';
 let rejectSeq = 0;
 
@@ -106,26 +96,9 @@ function subscribe(l: () => void) {
 const getSnapshot = () => state;
 const getServerSnapshot = () => INITIAL;
 
-export function savedName(): string {
-  try {
-    return localStorage.getItem(NAME_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
+// --- toasts (the app-wide store, docs/player-flows.md 7.7) ----------------------------------
 
-// --- toasts ---------------------------------------------------------------------------------
-
-export function showToast(t: Omit<ToastMsg, 'id'>) {
-  if (toastTimer) clearTimeout(toastTimer);
-  set({ toast: { ...t, id: ++toastSeq } });
-  toastTimer = setTimeout(() => set({ toast: null }), TOAST_MS);
-}
-
-export function dismissToast() {
-  if (toastTimer) clearTimeout(toastTimer);
-  set({ toast: null });
-}
+export { showToast, dismissAllToasts as dismissToast } from '@/app/toasts/toastStore';
 
 // --- relink -----------------------------------------------------------------------------------
 
@@ -177,7 +150,7 @@ function onRelayChange() {
   }
   if (state.relink === 'reconnecting' && snap.status === 'open' && snap.playerId && !snap.lobby) {
     const code = loadLastRoom() ?? state.heldLobby?.matchId ?? null;
-    const name = savedName().trim();
+    const name = loadProfile().callSign;
     if (!code || !name) {
       endRelink();
       return;
@@ -271,6 +244,8 @@ const SETTINGS_FIELD: Record<keyof RoomSettings, string> = {
   maxPlayers: 'players',
   partnerMode: 'partners',
   aiNations: 'ai',
+  listed: 'listed',
+  quickPlay: 'listed',
 };
 
 function flushSettings() {
@@ -332,6 +307,20 @@ export const lobbyActions = {
   reorder(order: CountryId[]) {
     begin('reorder', 'reorder');
     getRelay().send({ type: 'REORDER_SLOTS', order });
+  },
+  /**
+   * D7 "Deploy vs AI now" (host): add AI opponents up to the relay's minimum, then ready up. The
+   * AI change unreadies everyone, so SET_READY follows it; the relay starts once all are ready.
+   */
+  deployVsAI(lobby: LobbyState) {
+    begin('settings', 'ai');
+    getRelay().send({ type: 'UPDATE_SETTINGS', settings: { aiNations: aiToDeploy(lobby) } });
+    getRelay().send({ type: 'SET_READY', ready: true });
+  },
+  /** Host: list the room in Matches or make it invite-only (D5). */
+  setListed(listed: boolean) {
+    begin('settings', 'listed');
+    getRelay().setListed(listed);
   },
   kick(seat: PlayerId) {
     begin('kick', seat);

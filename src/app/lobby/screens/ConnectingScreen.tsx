@@ -26,7 +26,7 @@ export default function ConnectingScreen({ relayHost }: { relayHost: string }) {
           <p className="max-w-sm text-sm text-[var(--text-muted)]">Still trying. Check your connection, or play Skirmish vs AI meanwhile.</p>
           <Link
             href="/skirmish"
-            className="flex min-h-[44px] items-center rounded-lg border border-[var(--line-strong)] bg-[var(--panel-raised)] px-4 text-sm text-[var(--text-strong)] hover:border-[var(--accent)]"
+            className="flex min-h-[44px] items-center rounded-sm border border-[var(--line-strong)] bg-[var(--panel-raised)] px-4 text-sm text-[var(--text-strong)] hover:border-[var(--accent)]"
           >
             Skirmish vs AI
           </Link>

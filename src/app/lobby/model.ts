@@ -5,6 +5,7 @@
 import {
   DOMESTIC_PARTNER,
   type AIDifficultyId,
+  type AINationSetting,
   type ChatChannel,
   type ChatMessage,
   type CountryId,
@@ -98,7 +99,8 @@ export interface BlocGroupVM {
   nations: NationVM[];
 }
 
-export type FocusTarget = 'board' | 'ready' | 'host-ai' | 'host-map' | `nation:${string}`;
+/** 'deploy-ai': host action "Add AI opponent and deploy" (docs/player-flows.md D7). */
+export type FocusTarget = 'board' | 'ready' | 'host-ai' | 'host-map' | 'deploy-ai' | `nation:${string}`;
 export interface Blocker {
   id: string;
   text: string;
@@ -129,9 +131,12 @@ export function countryName(id: CountryId): string {
   return isCountryId(id) ? getCountry(id).name : id;
 }
 
-/** Least nations (human + AI) the relay starts a match with. Reads lobby.minNations when the relay sends it. */
+/**
+ * Least nations (human + AI) the relay starts a match with: lobby.minNations (protocol 24). The default is
+ * only a fallback for an older relay during a rolling deploy (docs/player-flows.md D15).
+ */
 export function minNations(lobby: LobbyState): number {
-  const v = (lobby as LobbyState & { minNations?: unknown }).minNations;
+  const v: unknown = lobby.minNations;
   return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : DEFAULT_MIN_NATIONS;
 }
 
@@ -458,7 +463,7 @@ export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Bloc
     out.push({
       id: 'nations',
       text: `Need at least ${min} nations (${have} now)`,
-      fix: isHost ? { label: 'Add an AI nation', target: 'host-ai' } : { label: 'Join another nation', target: 'board' },
+      fix: isHost ? { label: 'Add AI opponent and deploy', target: 'deploy-ai' } : { label: 'Join another nation', target: 'board' },
     });
   const spawns = spawnsOf(lobby.settings);
   if (have > spawns)
@@ -628,6 +633,25 @@ export function aiCandidates(lobby: LobbyState): CountryId[] {
 }
 
 /** The first playable country (the "Co-op vs AI" create preset's AI nation). */
+/**
+ * D7 "Deploy vs AI": the room's AI line-up plus normal AI nations (first free playable countries in
+ * config order, never a joined one) until the room has minNations nations and the map's spawns allow.
+ */
+export function aiToDeploy(lobby: LobbyState): AINationSetting[] {
+  const out = [...lobby.settings.aiNations];
+  const taken = new Set<string>([...lobby.players.map((p) => p.countryId).filter((c): c is CountryId => !!c), ...out.map((n) => n.countryId)]);
+  const spawns = spawnsOf(lobby.settings);
+  let have = nationCount(lobby);
+  for (const id of COUNTRY_IDS) {
+    if (have >= Math.max(minNations(lobby), 2) || have >= spawns) break;
+    if (!isPlayableCountryId(id) || taken.has(id)) continue;
+    out.push({ countryId: id, difficulty: 'normal' });
+    taken.add(id);
+    have++;
+  }
+  return out;
+}
+
 export function firstAiCandidate(): CountryId | null {
   return COUNTRY_IDS.find((id) => isPlayableCountryId(id)) ?? null;
 }

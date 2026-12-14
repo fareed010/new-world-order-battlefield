@@ -39,7 +39,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
     <div className="flex flex-col gap-4 text-sm">
       <div className="grid gap-3 sm:grid-cols-2">
         {country.passives.map((p, i) => (
-          <div key={p.name} className="rounded-lg border border-[var(--line)] bg-[var(--panel-solid)] p-3">
+          <div key={p.name} className="rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-3">
             <Stencil as="h4">
               Passive {i + 1} · {p.name}
             </Stencil>
@@ -59,7 +59,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
         <Stencil as="h4">Exclusive units</Stencil>
         <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
           {exclusives.map((u) => (
-            <div key={u.id} className="rounded-lg border border-[var(--line)] bg-[var(--panel-solid)] p-3">
+            <div key={u.id} className="rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-3">
               <UnitSprite unitId={u.id} size={72} className="mx-auto mb-1" />
               <div className="flex items-baseline justify-between gap-2">
                 <span className="font-semibold text-[var(--text-strong)]">{u.name}</span>

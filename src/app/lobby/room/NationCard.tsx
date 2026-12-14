@@ -207,7 +207,7 @@ export default function NationCard({
 
   return (
     <li
-      className={`overflow-hidden rounded-xl border bg-[var(--panel)] ${
+      className={`overflow-hidden rounded-sm border bg-[var(--panel)] ${
         n.isMine ? 'border-[rgba(45,212,191,0.45)]' : 'border-[var(--line)]'
       } ${variant === 'pinned' ? 'bf-ticks' : ''}`}
     >
@@ -235,7 +235,7 @@ export default function NationCard({
           {exclusive && (
             <span
               aria-hidden
-              className="hidden h-[52px] w-[64px] shrink-0 items-center justify-center rounded-md border border-[var(--line)] bg-[var(--table)] lg:flex"
+              className="hidden h-[52px] w-[64px] shrink-0 items-center justify-center rounded-sm border border-[var(--line)] bg-[var(--table)] lg:flex"
             >
               <UnitSprite unitId={exclusive.id} color={markSlot !== null ? markColor : null} size={60} className={n.ai ? 'opacity-70' : ''} />
             </span>
@@ -349,7 +349,7 @@ export default function NationCard({
 
             {!n.isMine && n.seatCount > 0 && partnerOn && <p className="text-sm text-[var(--text)]">Partner: {partnerLabel(n.partner)}</p>}
 
-            <details className="rounded-lg border border-[var(--line)] bg-[var(--panel-solid)]">
+            <details className="rounded-sm border border-[var(--line)] bg-[var(--panel-solid)]">
               <summary className="flex min-h-[44px] cursor-pointer items-center px-3 text-sm font-semibold text-[var(--text-strong)]">
                 Intel: passives, units, superweapon
               </summary>

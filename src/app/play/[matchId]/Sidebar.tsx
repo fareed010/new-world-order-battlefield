@@ -47,6 +47,8 @@ export interface SidebarProps {
   leaveConsequence?: string;
   /** Toggle the repair / sell tool (clicking the active tool turns it off). */
   onToolMode: (mode: 'repair' | 'sell') => void;
+  /** Phones: the sidebar is a drawer over the battlefield. `drawer` is null on wider screens. */
+  drawer?: { open: boolean; onClose: () => void } | null;
 }
 
 /** Classic right-hand command sidebar. Pure presentation of the throttled HudSnapshot. */
@@ -64,6 +66,7 @@ export default function Sidebar({
   confirmLeave = false,
   leaveConsequence,
   onToolMode,
+  drawer = null,
 }: SidebarProps) {
   const dragging = useRef(false);
 
@@ -79,7 +82,24 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="flex w-[300px] shrink-0 flex-col border-l-2 border-slate-700 bg-gradient-to-b from-slate-900 via-[#0d1218] to-slate-950 shadow-[inset_2px_0_0_rgba(255,255,255,0.04)]">
+    <aside
+      id="command-sidebar"
+      aria-label="Command sidebar"
+      inert={drawer !== null && !drawer.open}
+      className={`flex w-[300px] shrink-0 flex-col border-l-2 ${
+        drawer ? `fixed inset-y-0 right-0 z-30 max-w-[88vw] transition-transform duration-200 motion-reduce:transition-none ${drawer.open ? 'translate-x-0' : 'translate-x-full'}` : ''
+      } border-slate-700 bg-gradient-to-b from-slate-900 via-[#0d1218] to-slate-950 shadow-[inset_2px_0_0_rgba(255,255,255,0.04)]`}
+    >
+      {drawer && (
+        <button
+          type="button"
+          onClick={drawer.onClose}
+          className="flex min-h-[44px] items-center justify-between border-b border-slate-700/80 bg-black/40 px-3 font-mono text-[11px] uppercase tracking-[0.18em] text-slate-300 hover:text-white"
+        >
+          <span>Back to battlefield</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      )}
       {/* Tool strip: repair wrench + sell */}
       <div className="grid grid-cols-2 gap-1 border-b border-slate-700/80 bg-black/30 p-1.5" role="toolbar" aria-label="Structure tools">
         <ToolButton
@@ -130,7 +150,7 @@ export default function Sidebar({
           type="button"
           onClick={onHome}
           title="Centre on base (H)"
-          className="rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800"
+          className="min-h-[32px] rounded border border-slate-600 px-2.5 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0"
         >
           Base
         </button>
@@ -346,7 +366,7 @@ function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => 
       onClick={() => (confirm && !armed ? setArmed(true) : onLeave())}
       aria-label={isArmed ? `Confirm: ${description}` : description}
       title={isArmed ? 'Click again to leave' : description}
-      className={`rounded border px-2 py-0.5 font-mono text-[10px] uppercase ${
+      className={`min-h-[32px] rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 ${
         isArmed
           ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
           : 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'

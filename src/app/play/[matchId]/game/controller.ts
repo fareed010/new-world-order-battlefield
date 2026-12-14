@@ -76,6 +76,8 @@ export interface HudStructureButton {
   /** 0..1 progress of the most advanced site of this type under construction, or null. */
   constructing: number | null;
   constructingCount: number;
+  /** Completed, living structures of this type the local nation owns (drives the Field orders coach). */
+  owned: number;
 }
 
 export interface HudUnitButton {
@@ -171,6 +173,9 @@ const PAN_SPEED = 900; // world px / s at zoom 1
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
+/** Touch: finger travel (CSS px) that turns a tap into a camera drag, and the hold that clears the selection. */
+const TOUCH_TAP_SLOP = 10;
+const TOUCH_LONG_PRESS_MS = 450;
 const STALL_SHOW_MS = 600;
 export type RadarStatus = 'online' | 'no_radar' | 'low_power';
 
@@ -278,6 +283,11 @@ export class GameController {
   private readonly feedReporter = new FeedReporter();
 
   private mouse = { x: 0, y: 0, inside: false, shift: false };
+  /** Touch input (phones/tablets): one finger drags the camera or taps, two fingers pinch-zoom. */
+  private touch: { x0: number; y0: number; x: number; y: number; t0: number; moved: boolean } | null = null;
+  private pinch: { dist: number; zoom: number } | null = null;
+  /** The last input was a touch: no edge scrolling from a stale "pointer" position. */
+  private touchInput = false;
   private drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null = null;
   private keys = new Set<string>();
   private lastFrameMs: number | null = null;
@@ -343,10 +353,20 @@ export class GameController {
     // Browsers only allow audio after a gesture; any click/key in the match unlocks it.
     onWin('pointerdown', () => getAudio().unlock());
     this.audio.start();
-    on(canvas, 'mouseenter', () => (this.mouse.inside = true));
+    on(canvas, 'mouseenter', () => {
+      this.mouse.inside = true;
+      this.touchInput = false;
+    });
     on(canvas, 'mouseleave', () => (this.mouse.inside = false));
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
     on(canvas, 'wheel', (ev) => this.onWheel(ev), { passive: false });
+    on(canvas, 'touchstart', (ev) => this.onTouchStart(ev), { passive: false });
+    on(canvas, 'touchmove', (ev) => this.onTouchMove(ev), { passive: false });
+    on(canvas, 'touchend', (ev) => this.onTouchEnd(ev), { passive: false });
+    on(canvas, 'touchcancel', () => {
+      this.touch = null;
+      this.pinch = null;
+    });
     onWin('mousemove', (ev) => this.onMouseMove(ev));
     onWin('mouseup', (ev) => this.onMouseUp(ev));
     onWin('keydown', (ev) => this.onKeyDown(ev));
@@ -624,7 +644,7 @@ export class GameController {
         dy += d[1];
       }
     }
-    if (this.mouse.inside && !this.drag?.active && document.hasFocus()) {
+    if (this.mouse.inside && !this.touchInput && !this.drag?.active && document.hasFocus()) {
       if (this.mouse.x < EDGE_SCROLL_PX) dx -= 1;
       else if (this.mouse.x > this.cam.viewW - EDGE_SCROLL_PX) dx += 1;
       if (this.mouse.y < EDGE_SCROLL_PX) dy -= 1;
@@ -727,6 +747,7 @@ export class GameController {
   // -------------------------------------------------------------------------
 
   private onMouseDown(ev: MouseEvent): void {
+    this.touchInput = false;
     const p = this.canvasPoint(ev);
     this.mouse.x = p.x;
     this.mouse.y = p.y;
@@ -787,13 +808,107 @@ export class GameController {
   private onWheel(ev: WheelEvent): void {
     ev.preventDefault();
     const p = this.canvasPoint(ev);
-    const before = { x: (p.x - this.cam.viewW / 2) / this.cam.zoom + this.cam.x, y: (p.y - this.cam.viewH / 2) / this.cam.zoom + this.cam.y };
-    const factor = Math.exp(-ev.deltaY * 0.0015);
-    this.cam.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.cam.zoom * factor));
-    // Keep the world point under the cursor fixed.
-    this.cam.x = before.x - (p.x - this.cam.viewW / 2) / this.cam.zoom;
-    this.cam.y = before.y - (p.y - this.cam.viewH / 2) / this.cam.zoom;
+    this.zoomAround(p.x, p.y, this.cam.zoom * Math.exp(-ev.deltaY * 0.0015));
+  }
+
+  /** Set the zoom, keeping the world point under screen point (sx, sy) fixed. */
+  private zoomAround(sx: number, sy: number, zoom: number): void {
+    const before = { x: (sx - this.cam.viewW / 2) / this.cam.zoom + this.cam.x, y: (sy - this.cam.viewH / 2) / this.cam.zoom + this.cam.y };
+    this.cam.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+    this.cam.x = before.x - (sx - this.cam.viewW / 2) / this.cam.zoom;
+    this.cam.y = before.y - (sy - this.cam.viewH / 2) / this.cam.zoom;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  private touchPoint(t: Touch): { x: number; y: number } {
+    const r = this.canvas?.getBoundingClientRect();
+    return r ? { x: t.clientX - r.left, y: t.clientY - r.top } : { x: t.clientX, y: t.clientY };
+  }
+
+  private onTouchStart(ev: TouchEvent): void {
+    // No page scroll / zoom and no emulated mouse events: touch has its own scheme.
+    ev.preventDefault();
+    this.touchInput = true;
+    this.canvas?.focus();
+    if (ev.touches.length >= 2) {
+      const a = this.touchPoint(ev.touches[0]);
+      const b = this.touchPoint(ev.touches[1]);
+      this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.cam.zoom };
+      this.touch = null;
+      return;
+    }
+    const p = this.touchPoint(ev.touches[0]);
+    this.touch = { x0: p.x, y0: p.y, x: p.x, y: p.y, t0: performance.now(), moved: false };
+  }
+
+  private onTouchMove(ev: TouchEvent): void {
+    ev.preventDefault();
+    if (this.pinch && ev.touches.length >= 2) {
+      const a = this.touchPoint(ev.touches[0]);
+      const b = this.touchPoint(ev.touches[1]);
+      const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      this.zoomAround((a.x + b.x) / 2, (a.y + b.y) / 2, (this.pinch.zoom * d) / this.pinch.dist);
+      return;
+    }
+    const t = this.touch;
+    if (!t || ev.touches.length === 0) return;
+    const p = this.touchPoint(ev.touches[0]);
+    if (!t.moved && Math.hypot(p.x - t.x0, p.y - t.y0) > TOUCH_TAP_SLOP) t.moved = true;
+    if (t.moved) {
+      // Drag the map: the world point under the finger follows it.
+      this.cam.x -= (p.x - t.x) / this.cam.zoom;
+      this.cam.y -= (p.y - t.y) / this.cam.zoom;
+      clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    }
+    t.x = p.x;
+    t.y = p.y;
+  }
+
+  private onTouchEnd(ev: TouchEvent): void {
+    ev.preventDefault();
+    if (this.pinch) {
+      // A pinch never ends in a tap, even when one finger lifts first.
+      if (ev.touches.length === 0) this.pinch = null;
+      this.touch = null;
+      return;
+    }
+    const t = this.touch;
+    this.touch = null;
+    if (!t || t.moved) return;
+    this.tap(t.x0, t.y0, performance.now() - t.t0 >= TOUCH_LONG_PRESS_MS);
+  }
+
+  /**
+   * A touch tap. Placing: the first tap previews the footprint, a second tap on the same tile builds.
+   * Otherwise: tap your own unit or building to select it; with units selected, tap ground or an
+   * enemy to order them (move / attack); tap elsewhere to clear; press and hold to clear.
+   */
+  private tap(sx: number, sy: number, long: boolean): void {
+    if (this.powerTarget) {
+      this.firePowerAt(sx, sy);
+      return;
+    }
+    if (this.placement) {
+      const prev = this.mouse.inside ? screenToTile(this.cam, this.mouse.x, this.mouse.y) : null;
+      const next = screenToTile(this.cam, sx, sy);
+      this.mouse.x = sx;
+      this.mouse.y = sy;
+      this.mouse.inside = true;
+      if (prev && prev.x === next.x && prev.y === next.y) this.tryPlace(false);
+      return;
+    }
+    if (this.mode !== 'normal') {
+      this.applyTool(sx, sy);
+      return;
+    }
+    if (long) {
+      this.selection.clear();
+      return;
+    }
+    const target = this.pick(sx, sy);
+    if (target && target.ownerId === this.localNationId) this.clickSelect(sx, sy, false);
+    else if (this.selectedOwnUnits().length > 0) this.commandAt(sx, sy, false);
+    else this.clickSelect(sx, sy, false);
   }
 
   private onKeyDown(ev: KeyboardEvent): void {
@@ -1087,6 +1202,8 @@ export class GameController {
     if (this.mode !== 'normal') this.exitCursorMode();
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h };
     this.ghostCache = null;
+    // Touch: no ghost until the first tap, so a stale tap position never builds on the next tap.
+    if (this.touchInput) this.mouse.inside = false;
   }
 
   cancelPlacement(): void {
@@ -1237,6 +1354,10 @@ export class GameController {
       id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
 
     const construction = me ? sim.getConstructionInfo(me.id) : [];
+    const ownedByType = new Map<string, number>();
+    if (me)
+      for (const e of st.entities)
+        if (e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0) ownedByType.set(e.typeId, (ownedByType.get(e.typeId) ?? 0) + 1);
     const structures: HudStructureButton[] = me
       ? sim.getBuildableStructures(me.id).map(({ def, available, reason }) => {
           let best: number | null = null;
@@ -1258,6 +1379,7 @@ export class GameController {
             power: def.power,
             constructing: best,
             constructingCount: count,
+            owned: ownedByType.get(def.id) ?? 0,
           };
         })
       : [];

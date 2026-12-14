@@ -1,0 +1,133 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ROOM_CODE_RE } from '@/lib/invite';
+import { joinAndSeat, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { profileExistedAtLoad, saveProfile } from '@/lib/profile';
+import type { ErrorCode } from '@/shared/types';
+import PlayButton from '@/app/components/PlayButton';
+import CallSignInput from '@/app/identity/CallSignInput';
+import Insignia from '@/app/identity/Insignia';
+import { useProfile } from '@/app/identity/useProfile';
+import RemovedScreen from '@/app/lobby/screens/RemovedScreen';
+import RelayDownScreen from '@/app/lobby/screens/RelayDownScreen';
+import Panel from '@/app/lobby/ui/Panel';
+
+type Phase = 'countdown' | 'first' | 'joining' | { error: ErrorCode | 'TIMEOUT' | 'OFFLINE' };
+
+const AUTO_JOIN_MS = 1500;
+
+/**
+ * The invite landing (docs/player-flows.md D8, 7.4) for /join/CODE and /lobby?code=CODE. With a
+ * profile from an earlier visit it auto-joins after 1.5 s (Cancel stops it); on a first visit it shows
+ * one card: the generated call sign (editable) and Join briefing. Seats per D6, then /lobby.
+ */
+export default function InviteLanding({ rawCode }: { rawCode: string }) {
+  const router = useRouter();
+  const profile = useProfile();
+  const code = rawCode.trim().toUpperCase();
+  const valid = ROOM_CODE_RE.test(code);
+  const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'countdown' : 'first'));
+  const started = useRef(false);
+
+  const join = async () => {
+    if (started.current) return;
+    started.current = true;
+    setPhase('joining');
+    const err = await joinAndSeat({ code }, (url) => router.replace(url), { toastErrors: false });
+    if (err) {
+      started.current = false;
+      setPhase({ error: err });
+    }
+  };
+
+  useEffect(() => {
+    if (!valid || phase !== 'countdown') return;
+    const t = setTimeout(() => void join(), AUTO_JOIN_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- join is stable for this code
+  }, [valid, phase]);
+
+  const wrap = (children: React.ReactNode) => <div className="mx-auto flex w-full max-w-[480px] flex-1 flex-col justify-center gap-4 py-10">{children}</div>;
+
+  if (!valid)
+    return wrap(
+      <Panel labelledBy="invite-broken">
+        <h1 id="invite-broken" className="text-xl font-semibold text-[var(--text-strong)]">
+          That invite link is broken.
+        </h1>
+        <p className="text-sm text-[var(--text-muted)]">Room codes are 5 characters. Ask for a new link, or jump into any open briefing.</p>
+        <PlayButton />
+        <div className="grid grid-cols-2 gap-2">
+          <Link href="/play#join" className="flex min-h-[44px] items-center justify-center border border-[var(--line)] font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text)] hover:border-[var(--accent)]">
+            Enter a code
+          </Link>
+          <Link href="/matches" className="flex min-h-[44px] items-center justify-center border border-[var(--line)] font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text)] hover:border-[var(--accent)]">
+            Browse matches
+          </Link>
+        </div>
+      </Panel>,
+    );
+
+  if (typeof phase === 'object') {
+    const e = phase.error;
+    if (e === 'KICKED') return <RemovedScreen code="KICKED" onBack={() => router.replace('/play')} />;
+    if (e === 'OFFLINE') return <RelayDownScreen onRetry={() => void join()} retrying={false} onOffline={() => router.push(offlineSkirmishUrl())} />;
+    const closed = e === 'ROOM_NOT_FOUND' || e === 'WRONG_PHASE';
+    return wrap(
+      <Panel labelledBy="invite-closed">
+        <h1 id="invite-closed" className="text-xl font-semibold text-[var(--text-strong)]">
+          {closed ? 'That briefing has closed or already deployed.' : e === 'ROOM_FULL' ? 'That briefing is full.' : 'Could not join that briefing.'}
+        </h1>
+        <p className="text-sm text-[var(--text-muted)]">PLAY drops you into the best open briefing instead.</p>
+        <PlayButton />
+        <Link href="/matches" className="flex min-h-[44px] items-center justify-center font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
+          Browse matches
+        </Link>
+      </Panel>,
+    );
+  }
+
+  if (phase === 'first')
+    return wrap(
+      <Panel labelledBy="invite-first">
+        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Invitation · briefing {code}</p>
+        <h1 id="invite-first" className="text-2xl font-bold tracking-tight text-[var(--text-strong)]">
+          You have been called up.
+        </h1>
+        <div className="flex items-center gap-3">
+          <Insignia callSign={profile.callSign} emblem={profile.emblem} size={48} />
+          <div className="min-w-0 flex-1">
+            <CallSignInput value={profile.callSign} onCommit={(callSign) => saveProfile({ callSign })} compact />
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void join()}
+          className="min-h-[56px] rounded-sm bg-[var(--cta)] font-mono text-[15px] font-bold uppercase tracking-[0.18em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
+        >
+          Join briefing
+        </button>
+        <p className="text-xs text-[var(--text-muted)]">Your call sign is stored on this device only. You can change it any time.</p>
+      </Panel>,
+    );
+
+  return wrap(
+    <div role="status" aria-live="polite" className="bf-ticks flex flex-col items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-6 text-center">
+      <span aria-hidden className="bf-pulse h-2 w-2 bg-[var(--accent)]" />
+      <p className="font-mono text-[13px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">Joining briefing {code}…</p>
+      <p className="text-xs text-[var(--text-muted)]">as {profile.callSign}</p>
+      {phase === 'countdown' && (
+        <button
+          type="button"
+          onClick={() => setPhase('first')}
+          className="min-h-[44px] px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+        >
+          Cancel
+        </button>
+      )}
+    </div>,
+  );
+}

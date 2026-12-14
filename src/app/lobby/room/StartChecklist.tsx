@@ -25,7 +25,7 @@ export default function StartChecklist({ blockers, onFix }: { blockers: Blocker[
             <button
               type="button"
               onClick={() => onFix(b.fix!.target)}
-              className="min-h-[44px] rounded-md px-2 text-sm font-semibold text-[var(--accent)] hover:underline"
+              className="min-h-[44px] rounded-sm px-2 text-sm font-semibold text-[var(--accent)] hover:underline"
             >
               {b.fix.label}
             </button>

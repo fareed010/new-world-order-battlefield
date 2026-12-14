@@ -58,7 +58,7 @@ export default function RoleClaimer({
                 aria-describedby={`${descId}${reason ? ` ${reasonId}` : ''}`}
                 title={ROLE_DESCRIPTIONS[o.bit]}
                 onClick={() => !off && !pending && onClaim(claimedMask ^ o.bit)}
-                className={`flex min-h-[52px] flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors ${
+                className={`flex min-h-[52px] flex-col items-start justify-center rounded-sm border px-3 py-2 text-left transition-colors ${
                   o.mine
                     ? 'border-[var(--accent)] bg-[rgba(45,212,191,0.08)]'
                     : 'border-[var(--line-strong)] bg-[var(--panel-raised)] hover:border-[var(--accent)]'

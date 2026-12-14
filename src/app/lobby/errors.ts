@@ -134,6 +134,7 @@ export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
     tone: 'error',
   },
   ROOM_FULL: { title: 'Room full', body: 'This briefing has no free seat.', placement: 'inline', tone: 'error' },
+  LISTING_GONE: { title: 'Briefing unavailable', body: 'That briefing just filled or closed.', placement: 'toast', tone: 'info' },
   KICKED: {
     title: 'Removed from the briefing',
     body: 'The host removed you from this room. You cannot rejoin it.',

@@ -42,7 +42,7 @@ export default function NationBoard({
   return (
     <section
       aria-labelledby="board-title"
-      className="bf-ticks flex flex-col gap-5 max-sm:before:hidden sm:rounded-xl sm:border sm:border-[var(--line)] sm:bg-[var(--panel)] sm:p-4"
+      className="bf-ticks flex flex-col gap-5 max-sm:before:hidden sm:rounded-sm sm:border sm:border-[var(--line)] sm:bg-[var(--panel)] sm:p-4"
     >
       <Stencil as="h2" id="board-title">
         Forces · Nation board

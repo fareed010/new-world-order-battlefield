@@ -24,3 +24,54 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
+
+/*
+ * Mixer slider (docs/player-flows.md 9.3): a 2 px hairline track, the filled part in the accent teal
+ * (--fill set inline), and a 10x14 rectangular thumb. App-wide (not scoped to .briefing) because the
+ * audio popover also opens over the in-game HUD. Native input[type=range] keeps keyboard and AT support.
+ */
+.fc-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  background: transparent;
+  cursor: pointer;
+  accent-color: #2dd4bf;
+}
+.fc-range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(to right, #2dd4bf 0 var(--fill, 0%), #2a3846 var(--fill, 0%) 100%);
+}
+.fc-range::-moz-range-track {
+  height: 2px;
+  background: #2a3846;
+}
+.fc-range::-moz-range-progress {
+  height: 2px;
+  background: #2dd4bf;
+}
+.fc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 14px;
+  margin-top: -6px;
+  border-radius: 0;
+  border: 1px solid #04131a;
+  background: #e2e8f0;
+}
+.fc-range::-moz-range-thumb {
+  width: 10px;
+  height: 14px;
+  border-radius: 0;
+  border: 1px solid #04131a;
+  background: #e2e8f0;
+}
+.fc-range:focus-visible {
+  outline: 2px solid #2dd4bf;
+  outline-offset: 2px;
+}
+.fc-range[data-muted='true'] {
+  opacity: 0.4;
+}

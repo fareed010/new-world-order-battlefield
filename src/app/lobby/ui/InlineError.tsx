@@ -28,7 +28,7 @@ export default function InlineError({
     <div
       id={id}
       role={alert ? 'alert' : undefined}
-      className={`flex flex-wrap items-start gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-[13px] leading-snug ${tones[tone]}`}
+      className={`flex flex-wrap items-start gap-x-2 gap-y-1 rounded-sm border px-3 py-2 text-[13px] leading-snug ${tones[tone]}`}
     >
       <span aria-hidden>{glyph}</span>
       <span className="min-w-0 flex-1">

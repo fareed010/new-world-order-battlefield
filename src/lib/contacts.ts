@@ -1,0 +1,96 @@
+/**
+ * Local contacts (docs/player-flows.md section 5, D10): recent squadmates and pinned call signs in
+ * `rts.contacts.v1`. Names only: there are no accounts or presence. Never sent anywhere.
+ */
+import { isPlayableCountryId } from '@/config/countries';
+import type { CountryId } from '@/shared/types';
+import { sanitizeCallSign } from './callSign';
+import { isObject, localStore } from './localStore';
+
+export const CONTACTS_KEY = 'rts.contacts.v1';
+export const RECENT_MAX = 30;
+export const PINNED_MAX = 50;
+
+export interface RecentContact {
+  name: string;
+  lastSeen: number;
+  lastNation: CountryId | null;
+}
+export interface PinnedContact {
+  name: string;
+  pinnedAt: number;
+  note?: string;
+}
+export interface Contacts {
+  recent: RecentContact[];
+  pinned: PinnedContact[];
+}
+
+const EMPTY: Contacts = { recent: [], pinned: [] };
+
+function validate(raw: unknown): Contacts | null {
+  if (!isObject(raw)) return null;
+  const recent = (Array.isArray(raw.recent) ? raw.recent : [])
+    .filter(isObject)
+    .map((r) => ({
+      name: sanitizeCallSign(r.name),
+      lastSeen: Number.isFinite(r.lastSeen) ? (r.lastSeen as number) : 0,
+      lastNation: typeof r.lastNation === 'string' && isPlayableCountryId(r.lastNation) ? r.lastNation : null,
+    }))
+    .filter((r) => r.name)
+    .slice(0, RECENT_MAX);
+  const pinned = (Array.isArray(raw.pinned) ? raw.pinned : [])
+    .filter(isObject)
+    .map((r) => ({
+      name: sanitizeCallSign(r.name),
+      pinnedAt: Number.isFinite(r.pinnedAt) ? (r.pinnedAt as number) : 0,
+      ...(typeof r.note === 'string' ? { note: r.note.slice(0, 80) } : {}),
+    }))
+    .filter((r) => r.name)
+    .slice(0, PINNED_MAX);
+  return { recent, pinned };
+}
+
+const store = localStore<Contacts>(CONTACTS_KEY, () => ({ recent: [], pinned: [] }), validate);
+
+export const loadContacts = (): Contacts => store.get();
+export const subscribeContacts = store.subscribe;
+export const getServerContacts = (): Contacts => EMPTY;
+export const clearContacts = () => store.set({ recent: [], pinned: [] });
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export function isPinned(name: string): boolean {
+  return store.get().pinned.some((p) => same(p.name, name));
+}
+
+export function pin(name: string, note?: string) {
+  const n = sanitizeCallSign(name);
+  if (!n) return;
+  store.update((c) =>
+    c.pinned.some((p) => same(p.name, n))
+      ? c
+      : { ...c, pinned: [{ name: n, pinnedAt: Date.now(), ...(note ? { note } : {}) }, ...c.pinned].slice(0, PINNED_MAX) },
+  );
+}
+
+export function unpin(name: string) {
+  store.update((c) => ({ ...c, pinned: c.pinned.filter((p) => !same(p.name, name)) }));
+}
+
+/** Forget a name everywhere. */
+export function remove(name: string) {
+  store.update((c) => ({ recent: c.recent.filter((r) => !same(r.name, name)), pinned: c.pinned.filter((p) => !same(p.name, name)) }));
+}
+
+/** Seen in a match (other humans only; the caller filters out the local player). */
+export function touchRecent(people: ReadonlyArray<{ name: string; countryId: CountryId | null }>, at = Date.now()) {
+  const fresh = people
+    .map((p) => ({ name: sanitizeCallSign(p.name), lastSeen: at, lastNation: p.countryId && isPlayableCountryId(p.countryId) ? p.countryId : null }))
+    .filter((p) => p.name);
+  if (!fresh.length) return;
+  store.update((c) => ({
+    ...c,
+    recent: [...fresh, ...c.recent.filter((r) => !fresh.some((f) => same(f.name, r.name)))].slice(0, RECENT_MAX),
+  }));
+}

@@ -1,0 +1,148 @@
+/**
+ * Local match history (docs/player-flows.md section 5, D14): a 100-entry ring buffer in
+ * `rts.history.v1`, written once per matchId by the play page. Never sent anywhere.
+ */
+import { isPlayableCountryId } from '@/config/countries';
+import type { CountryId } from '@/shared/types';
+import { isObject, localStore } from './localStore';
+
+export const HISTORY_KEY = 'rts.history.v1';
+export const HISTORY_MAX = 100;
+
+export type MatchResult = 'win' | 'loss' | 'draw' | 'abandoned';
+
+export interface HistoryEntry {
+  /** The match id (skirmish-… or a room code). */
+  id: string;
+  /** Date.now() at the end. */
+  at: number;
+  mode: 'skirmish' | 'online';
+  mapId: string;
+  countryId: CountryId;
+  result: MatchResult;
+  durationS: number;
+  opponents: Array<{ name: string; countryId: CountryId; ai: boolean }>;
+  /** Other humans on my side / in my match (online). */
+  squad: string[];
+}
+
+const RESULTS: readonly MatchResult[] = ['win', 'loss', 'draw', 'abandoned'];
+const str = (v: unknown, max = 64) => (typeof v === 'string' ? v.slice(0, max) : null);
+
+function validEntry(raw: unknown): HistoryEntry | null {
+  if (!isObject(raw)) return null;
+  const id = str(raw.id);
+  const mapId = str(raw.mapId);
+  if (!id || mapId === null || typeof raw.countryId !== 'string' || !isPlayableCountryId(raw.countryId)) return null;
+  if (!RESULTS.includes(raw.result as MatchResult) || (raw.mode !== 'skirmish' && raw.mode !== 'online')) return null;
+  const opponents = Array.isArray(raw.opponents)
+    ? raw.opponents
+        .filter(isObject)
+        .filter((o) => typeof o.countryId === 'string' && isPlayableCountryId(o.countryId))
+        .map((o) => ({ name: str(o.name, 24) ?? '', countryId: o.countryId as CountryId, ai: o.ai === true }))
+        .slice(0, 8)
+    : [];
+  return {
+    id,
+    at: Number.isFinite(raw.at) ? (raw.at as number) : 0,
+    mode: raw.mode,
+    mapId,
+    countryId: raw.countryId,
+    result: raw.result as MatchResult,
+    durationS: Number.isFinite(raw.durationS) ? Math.max(0, Math.round(raw.durationS as number)) : 0,
+    opponents,
+    squad: Array.isArray(raw.squad) ? raw.squad.map((s) => str(s, 24)).filter((s): s is string => !!s).slice(0, 8) : [],
+  };
+}
+
+const store = localStore<HistoryEntry[]>(HISTORY_KEY, () => [], (raw) =>
+  Array.isArray(raw) ? raw.map(validEntry).filter((e): e is HistoryEntry => e !== null).slice(0, HISTORY_MAX) : null,
+);
+
+/** Newest first. */
+export const loadHistory = (): HistoryEntry[] => store.get();
+export const subscribeHistory = store.subscribe;
+export const getServerHistory = (): HistoryEntry[] => store.initial;
+export const clearHistory = () => store.set([]);
+
+/** Add an entry; a matchId already recorded is ignored (the play page may re-mount). Returns whether it was added. */
+export function record(entry: HistoryEntry): boolean {
+  const e = validEntry(entry);
+  if (!e) return false;
+  const all = store.get();
+  if (all.some((x) => x.id === e.id)) return false;
+  store.set([e, ...all].slice(0, HISTORY_MAX));
+  return true;
+}
+
+/** Replace an `abandoned` record with the real outcome (a reload after pagehide). */
+export function upgradeAbandoned(entry: HistoryEntry): void {
+  const all = store.get();
+  const i = all.findIndex((x) => x.id === entry.id);
+  if (i < 0) return void record(entry);
+  if (all[i].result !== 'abandoned' || entry.result === 'abandoned') return;
+  const next = [...all];
+  next[i] = { ...all[i], ...entry };
+  store.set(next);
+}
+
+export interface ServiceStats {
+  matches: number;
+  wins: number;
+  losses: number;
+  /** 0..1; 0 with no decided matches. */
+  winRate: number;
+  favouriteNation: CountryId | null;
+  currentStreak: number;
+  bestStreak: number;
+}
+
+/** Stats over newest-first entries. Streaks count consecutive wins (abandoned breaks them; draws too). */
+export function deriveStats(entries: readonly HistoryEntry[]): ServiceStats {
+  const wins = entries.filter((e) => e.result === 'win').length;
+  const losses = entries.filter((e) => e.result === 'loss' || e.result === 'abandoned').length;
+  const counts = new Map<CountryId, { n: number; newest: number }>();
+  entries.forEach((e, i) => {
+    const c = counts.get(e.countryId);
+    counts.set(e.countryId, { n: (c?.n ?? 0) + 1, newest: Math.min(c?.newest ?? i, i) });
+  });
+  let favouriteNation: CountryId | null = null;
+  let best = { n: 0, newest: Infinity };
+  for (const [id, c] of counts) {
+    if (c.n > best.n || (c.n === best.n && c.newest < best.newest)) {
+      best = c;
+      favouriteNation = id;
+    }
+  }
+  let currentStreak = 0;
+  for (const e of entries) {
+    if (e.result !== 'win') break;
+    currentStreak++;
+  }
+  let bestStreak = 0;
+  let run = 0;
+  for (const e of entries) {
+    run = e.result === 'win' ? run + 1 : 0;
+    bestStreak = Math.max(bestStreak, run);
+  }
+  return {
+    matches: entries.length,
+    wins,
+    losses,
+    winRate: wins + losses === 0 ? 0 : wins / (wins + losses),
+    favouriteNation,
+    currentStreak,
+    bestStreak,
+  };
+}
+
+/** Unique human names from online matches (opponents and squad), most recent first. */
+export function recentPlayers(entries: readonly HistoryEntry[]): string[] {
+  const out: string[] = [];
+  for (const e of entries) {
+    for (const n of [...e.squad, ...e.opponents.filter((o) => !o.ai).map((o) => o.name)]) {
+      if (n && !out.includes(n)) out.push(n);
+    }
+  }
+  return out;
+}

@@ -4,6 +4,10 @@ Status: final spec. It merges proposal B ("Fast and Functional"), used as the ba
 Scope: `src/app/lobby/**`, one small client change in `src/lib/relayClient.ts`, one line in `src/app/globals.css`, and one additive relay field (`minNations`, section 11) with a `test:relay` case.
 Nothing in `src/engine` changes.
 
+> Follow-up: the hub around this lobby (PLAY / quick play, Matches, invites, profile, toasts) and the
+> changes it made here (no entry screen, InviteSheet, QuickPlayWait, Public / Invite-only) are specified
+> in [docs/player-flows.md](./player-flows.md).
+
 ---
 
 ## 0. Judging

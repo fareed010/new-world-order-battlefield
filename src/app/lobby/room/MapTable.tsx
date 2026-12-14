@@ -14,7 +14,7 @@ export default function MapTable({ mapId, markers }: { mapId: string; markers: M
   return (
     <div className="flex flex-col gap-2">
       <Stencil as="h3">{map.id === RANDOM_MAP_ID ? `Field: ${map.name}` : `Theatre: ${map.name}`}</Stencil>
-      <div className="bf-table relative mx-auto w-full max-w-[360px] overflow-hidden rounded-xl p-2">
+      <div className="bf-table relative mx-auto w-full max-w-[360px] overflow-hidden rounded-sm p-2">
         <MapPreview mapId={mapId} markers={markers} label={label} />
       </div>
       <p className="text-xs text-[var(--text-muted)]">

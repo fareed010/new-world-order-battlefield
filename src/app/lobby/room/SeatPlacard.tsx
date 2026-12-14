@@ -33,7 +33,7 @@ export default function SeatPlacard({
 }) {
   const [menu, setMenu] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const base = 'flex min-h-[56px] items-center gap-2 rounded-lg px-3 py-2';
+  const base = 'flex min-h-[56px] items-center gap-2 rounded-sm px-3 py-2';
   if (seat.kind === 'open')
     return (
       <li className={`${base} border border-dashed border-[var(--line-strong)] text-sm text-[var(--text-muted)]`}>
@@ -104,13 +104,13 @@ export default function SeatPlacard({
             aria-expanded={menu}
             onClick={() => setMenu((m) => !m)}
             onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}
-            className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            className="flex h-11 w-11 items-center justify-center rounded-sm text-[var(--text-muted)] hover:text-[var(--text-strong)]"
           >
             <span aria-hidden>⋯</span>
             <span className="sr-only">Seat options for {p.name}</span>
           </button>
           {menu && (
-            <span className="absolute right-0 top-11 z-20 block w-48 rounded-lg border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl">
+            <span className="absolute right-0 top-11 z-20 block w-48 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl">
               <button
                 type="button"
                 autoFocus
@@ -119,7 +119,7 @@ export default function SeatPlacard({
                   setMenu(false);
                   setConfirm(true);
                 }}
-                className="min-h-[44px] w-full rounded-md px-3 text-left text-sm font-semibold text-[var(--err)] hover:bg-[var(--err-bg)]"
+                className="min-h-[44px] w-full rounded-sm px-3 text-left text-sm font-semibold text-[var(--err)] hover:bg-[var(--err-bg)]"
               >
                 Remove from room
               </button>

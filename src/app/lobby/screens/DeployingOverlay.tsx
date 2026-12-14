@@ -23,7 +23,7 @@ export default function DeployingOverlay({ lobby }: { lobby: LobbyState | null }
         {lobby && <p className="text-[var(--text-muted)]">{getMapCatalogEntry(lobby.settings.mapId).name}</p>}
         <ul className="flex flex-col gap-2 text-left">
           {nations.map((n) => (
-            <li key={n.countryId} className="flex items-center gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2">
+            <li key={n.countryId} className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2">
               <NationEmblem color={isCountryId(n.countryId) ? getCountry(n.countryId).color : '#64748B'} size={24} />
               <span className="flex-1 font-semibold text-[var(--text-strong)]">{countryName(n.countryId)}</span>
               <SlotGlyph slot={n.slot} label />
@@ -33,7 +33,7 @@ export default function DeployingOverlay({ lobby }: { lobby: LobbyState | null }
             </li>
           ))}
           {ai.map(([id, slot]) => (
-            <li key={id} className="flex items-center gap-3 rounded-lg border border-dashed border-[var(--line-strong)] px-3 py-2">
+            <li key={id} className="flex items-center gap-3 rounded-sm border border-dashed border-[var(--line-strong)] px-3 py-2">
               <NationEmblem color={isCountryId(id) ? getCountry(id).color : '#64748B'} size={24} dim />
               <span className="flex-1 text-[var(--text)]">{countryName(id)}</span>
               {slot !== null && <SlotGlyph slot={slot} label />}

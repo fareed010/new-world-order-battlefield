@@ -1,0 +1,113 @@
+'use client';
+
+import Link from 'next/link';
+import { useState, useSyncExternalStore } from 'react';
+import { useRouter } from 'next/navigation';
+import type { RoomSettings } from '@/shared/types';
+import { relayStore } from '@/lib/relayClient';
+import { createPrivateBriefing, joinAndSeat, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { requestInviteSheet } from '@/lib/invite';
+import PlayButton from '@/app/components/PlayButton';
+import CreateRoomCard from '@/app/lobby/screens/CreateRoomCard';
+import JoinByCodeForm from '@/app/lobby/screens/JoinByCodeForm';
+import NationPrimer from '@/app/lobby/screens/NationPrimer';
+import MenuMusic from '@/app/audio/MenuMusic';
+
+function Tile({ id, title, copy, children }: { id: string; title: string; copy: string; children: React.ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
+      <div>
+        <h2 id={`${id}-title`} className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
+          {title}
+        </h2>
+        <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">{copy}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** /play (docs/player-flows.md 6.2): PLAY, then four ways in. */
+export default function PlayHub({ initialCode = '' }: { initialCode?: string }) {
+  const router = useRouter();
+  const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
+  const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const connected = relay.status !== 'closed';
+
+  const create = async (settings: Partial<RoomSettings>) => {
+    setCreating(true);
+    const code = await createPrivateBriefing(settings);
+    setCreating(false);
+    if (!code) return;
+    requestInviteSheet(code);
+    router.push('/lobby');
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5 px-4 py-6 md:px-8 md:py-10">
+      <MenuMusic />
+      <div className="flex flex-col gap-1">
+        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Operations</p>
+        <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Play</h1>
+      </div>
+      <PlayButton shortcut />
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <Tile id="browse" title="Browse matches" copy="Open briefings other commanders listed. Pick one and join.">
+          <Link
+            href="/matches"
+            className="flex min-h-[44px] items-center justify-center rounded-sm border border-[var(--accent)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+          >
+            Open Matches
+          </Link>
+        </Tile>
+        <Tile id="skirmish" title="Skirmish vs AI" copy="Offline, against computer commanders. Your last setup, one click.">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => router.push(offlineSkirmishUrl())}
+              className="min-h-[44px] flex-1 rounded-sm border border-[var(--accent)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+            >
+              Quick skirmish
+            </button>
+            <Link
+              href="/skirmish"
+              className="flex min-h-[44px] items-center rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] uppercase tracking-[0.16em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            >
+              Customise
+            </Link>
+          </div>
+        </Tile>
+        <Tile id="join" title="Join with code" copy="A friend's 5-character room code, or their invite link.">
+          <JoinByCodeForm
+            labelledBy="join-title"
+            initialCode={initialCode}
+            disabled={!connected}
+            busy={joining}
+            onJoin={async (code) => {
+              setJoining(true);
+              await joinAndSeat({ code }, (url) => router.push(url));
+              setJoining(false);
+            }}
+          />
+        </Tile>
+        <Tile id="create" title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
+          {createOpen ? (
+            <CreateRoomCard disabled={!connected} busy={creating} onCreate={(s) => void create(s)} primary={false} />
+          ) : (
+            <button
+              type="button"
+              aria-expanded={false}
+              onClick={() => setCreateOpen(true)}
+              className="min-h-[44px] rounded-sm border border-[var(--line-strong)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-strong)] hover:border-[var(--accent)]"
+            >
+              Set up a briefing
+            </button>
+          )}
+        </Tile>
+      </div>
+      <NationPrimer />
+    </div>
+  );
+}

@@ -1,0 +1,111 @@
+'use client';
+
+import { useId } from 'react';
+import { BUS_IDS, resetAudioSettings, updateBus, type BusId } from './settings';
+import { useAudioSettings } from './useAudioSettings';
+
+const LABELS: Record<BusId, { name: string; hint: string }> = {
+  master: { name: 'Master', hint: 'Everything' },
+  music: { name: 'Music', hint: 'Menu and battle tracks' },
+  sfx: { name: 'Effects', hint: 'Weapons, explosions, base' },
+  voice: { name: 'Voice', hint: 'Command AI announcements' },
+  ui: { name: 'Interface', hint: 'Clicks and notifications' },
+};
+
+/** Speaker glyph: square caps and joins, 1.5 px strokes, no fills (docs/player-flows.md 9.3). */
+export function SpeakerIcon({ muted, className }: { muted: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+      <path d="M11 5 6 9H3v6h3l5 4V5z" />
+      {muted ? (
+        <>
+          <path d="m16 9 5 6" />
+          <path d="m21 9-5 6" />
+        </>
+      ) : (
+        <>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+          <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * The comms mix: one hairline-separated row per bus (mute toggle, mono label, readout, slider).
+ * Shared by the audio popover and /settings. Colours are literal (the popover also opens over the
+ * in-game HUD, outside the .briefing token scope); they match the briefing tokens.
+ */
+export default function AudioMixer({ idPrefix, header = true, label = 'Audio · Comms mix' }: { idPrefix?: string; header?: boolean; label?: string }) {
+  const s = useAudioSettings();
+  const autoId = useId();
+  const pid = idPrefix ?? autoId;
+  return (
+    <div className="text-left font-sans normal-case tracking-normal text-[#e2e8f0]">
+      {header && (
+        <div className="flex items-center justify-between border-b border-[#1f2a36] px-3 py-2">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#94a3b8]">{label}</span>
+          <button
+            type="button"
+            onClick={resetAudioSettings}
+            className="min-h-[28px] px-1 font-mono text-[11px] uppercase tracking-[0.14em] text-[#94a3b8] hover:text-[#f8fafc]"
+          >
+            Reset
+          </button>
+        </div>
+      )}
+      <ul className="flex flex-col divide-y divide-[#1f2a36]">
+        {BUS_IDS.map((id) => {
+          const b = s[id];
+          const pct = Math.round(b.volume * 100);
+          const off = b.muted || b.volume === 0;
+          const inputId = `${pid}-${id}`;
+          return (
+            <li key={id} className={`flex items-center gap-2.5 py-2 pr-3 ${id === 'master' ? 'border-l-2 border-l-[#2dd4bf] pl-2.5' : 'pl-3'}`}>
+              <button
+                type="button"
+                aria-pressed={b.muted}
+                aria-label={`Mute ${LABELS[id].name}`}
+                title={b.muted ? `Unmute ${LABELS[id].name}` : `Mute ${LABELS[id].name}`}
+                onClick={() => updateBus(id, { muted: !b.muted })}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border transition-colors duration-150 ${
+                  off ? 'border-[#f2b544] text-[#f2b544]' : 'border-[#2a3846] text-[#94a3b8] hover:border-[#2dd4bf] hover:text-[#f8fafc]'
+                }`}
+              >
+                <SpeakerIcon muted={off} className="h-4 w-4" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <label htmlFor={inputId} className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#f8fafc]">
+                    {LABELS[id].name}
+                  </label>
+                  <span className="font-mono text-[11px] tabular-nums text-[#94a3b8]" aria-hidden>
+                    {b.muted ? 'MUTE' : String(pct).padStart(3, '0')}
+                  </span>
+                </div>
+                <span id={`${inputId}-hint`} className="block truncate text-[11px] text-[#64748b]">
+                  {LABELS[id].hint}
+                </span>
+                <input
+                  id={inputId}
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={pct}
+                  aria-valuetext={b.muted ? 'Muted' : `${pct}%`}
+                  aria-describedby={`${inputId}-hint`}
+                  data-muted={b.muted ? 'true' : undefined}
+                  style={{ ['--fill' as string]: `${b.muted ? 0 : pct}%` }}
+                  onChange={(e) => updateBus(id, { volume: Number(e.target.value) / 100, muted: false })}
+                  className="fc-range mt-1"
+                />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

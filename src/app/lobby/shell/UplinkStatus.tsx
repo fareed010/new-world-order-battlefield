@@ -7,7 +7,7 @@ export default function UplinkStatus({ status, pingMs }: { status: RelayStatus; 
   const s =
     status === 'open'
       ? { glyph: '●', word: 'LINKED', cls: 'text-[var(--ok)]', pulse: false }
-      : status === 'connecting'
+      : status === 'connecting' || status === 'idle' // idle: the socket has not been asked yet; not an outage
         ? { glyph: '◌', word: 'LINKING…', cls: 'text-[var(--warn)]', pulse: true }
         : { glyph: '⊘', word: 'OFFLINE', cls: 'text-[var(--err)]', pulse: false };
   return (

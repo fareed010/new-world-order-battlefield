@@ -47,7 +47,9 @@
 }
 
 /* Framed panel with 8 px corner ticks. */
-.briefing .bf-ticks {
+/* Positioned panels (popovers: .absolute / .fixed / .sticky) keep their own position; this rule is
+   unlayered, so without the :not() it would beat the Tailwind utility and drop popovers into the flow. */
+.briefing .bf-ticks:not(.absolute):not(.fixed):not(.sticky) {
   position: relative;
 }
 .briefing .bf-ticks::before {
@@ -154,15 +156,27 @@
   background: rgba(2, 6, 10, 0.72);
 }
 
+/* Reduced motion: the system setting, unless Settings forces motion on (data-motion='full'); or forced
+   by Settings (data-motion='reduce'), docs/player-flows.md 6.5. */
 @media (prefers-reduced-motion: reduce) {
-  .briefing *,
-  .briefing *::before,
-  .briefing *::after {
+  html:not([data-motion='full']) .briefing *,
+  html:not([data-motion='full']) .briefing *::before,
+  html:not([data-motion='full']) .briefing *::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
   }
-  .briefing .bf-sweep {
+  html:not([data-motion='full']) .briefing .bf-sweep {
     display: none;
   }
+}
+html[data-motion='reduce'] .briefing *,
+html[data-motion='reduce'] .briefing *::before,
+html[data-motion='reduce'] .briefing *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion='reduce'] .briefing .bf-sweep {
+  display: none;
 }

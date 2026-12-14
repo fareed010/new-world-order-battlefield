@@ -45,7 +45,7 @@ export default function ConfirmDialog({
         e.preventDefault();
         onCancel();
       }}
-      className="m-auto w-[min(92vw,420px)] rounded-xl border border-[var(--line-strong)] bg-[var(--panel-solid)] p-5 text-[var(--text)]"
+      className="m-auto w-[min(92vw,420px)] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-5 text-[var(--text)]"
     >
       {open && (
         <div className="flex flex-col gap-4">

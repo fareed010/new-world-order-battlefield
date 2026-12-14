@@ -29,7 +29,7 @@ export default function RoomOrders({
       </div>
       <ul className="flex flex-wrap gap-1.5">
         {settingsSummary(settings).map((s) => (
-          <li key={s} className="rounded-md border border-[var(--line)] bg-[var(--panel-raised)] px-2 py-1 text-xs text-[var(--text)]">
+          <li key={s} className="rounded-sm border border-[var(--line)] bg-[var(--panel-raised)] px-2 py-1 text-xs text-[var(--text)]">
             {s}
           </li>
         ))}

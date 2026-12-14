@@ -13,12 +13,13 @@ import { announce } from './ui/LiveRegion';
 import Button from './ui/Button';
 import ConnectingScreen from './screens/ConnectingScreen';
 import RelayDownScreen from './screens/RelayDownScreen';
-import EntryScreen from './screens/EntryScreen';
 import RoomScreen from './screens/RoomScreen';
 import DeployingOverlay from './screens/DeployingOverlay';
 import RemovedScreen from './screens/RemovedScreen';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { useLobbyAudio } from './useLobbyAudio';
+import InviteLanding from '@/app/join/InviteLanding';
+import { offlineSkirmishUrl } from '@/lib/quickPlay';
 
 function relayHost(): string {
   try {
@@ -45,7 +46,7 @@ export default function LobbyClient() {
   const search = useSearchParams();
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const session = useLobbySession();
-  useLobbyAudio(snap, session);
+  useLobbyAudio(snap);
 
   // Connect on mount. Never disconnect on unmount: /play reuses the socket.
   useEffect(() => {
@@ -72,6 +73,12 @@ export default function LobbyClient() {
       minNations: lobbyForCopy ? minNations(lobbyForCopy) : undefined,
     });
     if (placed.copy.placement === 'screen') return;
+    // Quick play: a lone commander readying up is expected to wait (QuickPlayWait says so).
+    if (err.code === 'NOT_ENOUGH_NATIONS' && lobbyForCopy?.settings.quickPlay) {
+      toasted.current = err;
+      getRelay().clearError();
+      return;
+    }
     if (placed.copy.placement === 'inline' && placed.anchor) {
       const el = document.getElementById(placed.anchor);
       if (el && el.getClientRects().length > 0) return;
@@ -106,7 +113,7 @@ export default function LobbyClient() {
   const deployingNow =
     !!snap.match && (snap.match.matchId !== session.redirected || session.deploying === snap.match.matchId);
 
-  const topBar = (room: { code: string; isHost: boolean } | null) => (
+  const topBar = (room: { code: string; isHost: boolean; listed?: boolean } | null) => (
     <>
       <TopBar status={snap.status} pingMs={snap.pingMs} room={room} onLeave={leave} />
       <MenuMusic scene={deployingNow ? 'off' : 'menu'} />
@@ -184,7 +191,7 @@ export default function LobbyClient() {
   if (snap.status === 'closed' && !lobby) {
     return (
       <LobbyShell topBar={topBar(null)}>
-        <RelayDownScreen onRetry={() => void relay.connect()} retrying={false} />
+        <RelayDownScreen onRetry={() => void relay.connect()} retrying={false} onOffline={() => router.push(offlineSkirmishUrl())} />
       </LobbyShell>
     );
   }
@@ -192,29 +199,45 @@ export default function LobbyClient() {
   // 8. Room.
   if (lobby && self) {
     return (
-      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id })} statusLink fill>
+      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed })} statusLink fill>
         <RoomScreen lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} frozen={false} />
       </LobbyShell>
     );
   }
 
-  // 7. Entry (with the running-match banner when the player came back from a live battle).
-  const pending = session.pending === 'create' || session.pending === 'join' ? session.pending : null;
+  // 7. No room. /lobby?code=CODE is the invite landing (D8); a live match offers the way back;
+  // otherwise the old entry screen is gone: Play (/play) is where rooms are found or created.
+  const code = search.get('code');
+  if (code) {
+    return (
+      <LobbyShell topBar={topBar(null)}>
+        <InviteLanding rawCode={code} />
+      </LobbyShell>
+    );
+  }
+  if (match && snap.playerId) {
+    return (
+      <LobbyShell topBar={topBar(null)}>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
+          <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">Battle in progress</p>
+          <Button variant="primary" size="lg" onClick={() => router.push(playUrl(match.matchId, snap.playerId!, match.matchSeed))}>
+            Return to battle
+          </Button>
+        </div>
+      </LobbyShell>
+    );
+  }
+  return <LeaveForPlay />;
+}
+
+function LeaveForPlay() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace('/play');
+  }, [router]);
   return (
-    <LobbyShell topBar={topBar(null)}>
-      <EntryScreen
-        connected={connected}
-        pending={pending}
-        initialCode={search.get('code') ?? ''}
-        relayHost={host}
-        runningMatch={
-          match && snap.playerId
-            ? { onReturn: () => router.push(playUrl(match.matchId, snap.playerId!, match.matchSeed)) }
-            : null
-        }
-        onCreate={(name, settings) => lobbyActions.create(name, settings)}
-        onJoin={(code, name) => lobbyActions.join(code, name)}
-      />
-    </LobbyShell>
+    <p role="status" className="p-8 font-mono text-xs uppercase tracking-[0.14em] text-[var(--text-muted)]">
+      Back to Play…
+    </p>
   );
 }

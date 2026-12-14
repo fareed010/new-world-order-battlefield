@@ -21,6 +21,9 @@ export default function CommandBar({
   onPrimary,
   onSecondary,
   onFix,
+  nationName,
+  onChangeNation,
+  searching,
 }: {
   sub: CommandSubState;
   readiness: Readiness;
@@ -31,6 +34,11 @@ export default function CommandBar({
   onPrimary: () => void;
   onSecondary?: () => void;
   onFix: (t: FocusTarget) => void;
+  /** "Your nation: Germany · Change" (docs/player-flows.md 6, CommandBar). */
+  nationName?: string | null;
+  onChangeNation?: () => void;
+  /** Alone in a quick-play room: waiting for commanders is expected, not a warning. */
+  searching?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const firstOther = blockers.find((b) => b.id !== 'me-ready' && b.id !== 'me-nation');
@@ -83,7 +91,12 @@ export default function CommandBar({
       );
       break;
     case 'blocked':
-      summary = (
+      summary = searching ? (
+        <span>
+          <span aria-hidden className="text-[var(--ok)]">✓ </span>
+          Standing by. Searching for commanders…
+        </span>
+      ) : (
         <span className="text-[var(--warn)]">
           <span aria-hidden>⚠ </span>All ready, but {firstOther?.text.toLowerCase() ?? 'the match cannot start yet'}
         </span>
@@ -129,7 +142,7 @@ export default function CommandBar({
               aria-expanded={open}
               aria-controls="start-checklist"
               onClick={() => setOpen((o) => !o)}
-              className="flex min-h-[44px] min-w-0 items-center gap-2 rounded-md px-1 text-left text-[14px] font-semibold text-[var(--text)] hover:text-[var(--text-strong)]"
+              className="flex min-h-[44px] min-w-0 items-center gap-2 rounded-sm px-1 text-left text-[14px] font-semibold text-[var(--text)] hover:text-[var(--text-strong)]"
             >
               <span aria-live="polite" className="min-w-0 truncate">
                 {summary}
@@ -139,7 +152,15 @@ export default function CommandBar({
               </span>
               <span className="sr-only">Start checklist</span>
             </button>
-            {sub === 'blocked' && firstOther?.fix && (
+            {nationName && onChangeNation && (
+              <span className="hidden shrink-0 items-center gap-1.5 text-[13px] text-[var(--text-muted)] md:flex">
+                Your nation: <span className="font-semibold text-[var(--text-strong)]">{nationName}</span>
+                <button type="button" onClick={onChangeNation} className="min-h-[44px] px-1 font-semibold text-[var(--accent)] hover:underline">
+                  Change
+                </button>
+              </span>
+            )}
+            {sub === 'blocked' && !searching && firstOther?.fix && (
               <button
                 type="button"
                 onClick={() => onFix(firstOther.fix!.target)}
@@ -151,7 +172,7 @@ export default function CommandBar({
             {open && (
               <div
                 id="start-checklist"
-                className="absolute bottom-full left-0 z-40 mb-2 w-[min(92vw,380px)] rounded-xl border border-[var(--line-strong)] bg-[var(--panel-solid)] p-3 shadow-2xl"
+                className="absolute bottom-full left-0 z-40 mb-2 w-[min(92vw,380px)] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-3 shadow-2xl"
                 onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
               >
                 <StartChecklist

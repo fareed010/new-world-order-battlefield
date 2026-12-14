@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { RoomSettings } from '@/shared/types';
 import Button from '../ui/Button';
 import Segmented from '../ui/Segmented';
+import Switch from '../ui/Switch';
 import AnchoredError from '../ui/AnchoredError';
 import { firstAiCandidate } from '../model';
 
@@ -18,17 +19,23 @@ function presetSettings(p: Preset): Partial<RoomSettings> {
   return {};
 }
 
-/** Open a new room with a preset. */
+/**
+ * Open a new room with a preset and the "List in Matches" switch (off by default: custom briefings are
+ * invite-only, docs/player-flows.md D5). `primary` = the screen's amber action.
+ */
 export default function CreateRoomCard({
   disabled,
   busy,
   onCreate,
+  primary = true,
 }: {
   disabled: boolean;
   busy: boolean;
   onCreate: (settings: Partial<RoomSettings>) => void;
+  primary?: boolean;
 }) {
   const [preset, setPreset] = useState<Preset>('ffa');
+  const [listed, setListed] = useState(false);
   return (
     <div className="flex flex-col gap-3" role="group" aria-labelledby="create-title">
       <h2 id="create-title" className="text-base font-semibold text-[var(--text-strong)]">
@@ -45,14 +52,20 @@ export default function CreateRoomCard({
           { value: 'coop', label: 'Co-op vs AI', description: 'Human nations against one AI nation.' },
         ]}
       />
+      <div className="flex flex-col gap-0.5">
+        <Switch id="create-listed" checked={listed} onChange={setListed} label="List in Matches" describedBy="create-listed-help" />
+        <p id="create-listed-help" className="text-xs text-[var(--text-muted)]">
+          {listed ? 'Anyone can find and join it from Matches. The room code stays private.' : 'Invite only: people join with your link or code.'}
+        </p>
+      </div>
       <Button
         id="entry-create"
-        variant="primary"
+        variant={primary ? 'primary' : 'outline'}
         size="lg"
         unavailable={disabled}
         busy={busy}
         busyText="Opening…"
-        onClick={() => onCreate(presetSettings(preset))}
+        onClick={() => onCreate({ ...presetSettings(preset), listed })}
       >
         Open briefing
       </Button>

@@ -47,7 +47,7 @@ export default function Sheet({
         e.preventDefault();
         onClose();
       }}
-      className="m-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-hidden rounded-t-2xl border border-[var(--line-strong)] bg-[var(--panel-solid)] p-0 text-[var(--text)] sm:ml-auto sm:mr-0 sm:mt-0 sm:h-dvh sm:max-h-dvh sm:w-[440px] sm:rounded-none sm:rounded-l-2xl"
+      className="m-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-hidden rounded-t-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-0 text-[var(--text)] sm:ml-auto sm:mr-0 sm:mt-0 sm:h-dvh sm:max-h-dvh sm:w-[440px] sm:rounded-none sm:rounded-l-sm"
     >
       {open && (
         <div className="flex max-h-[88dvh] flex-col sm:h-dvh sm:max-h-dvh">
@@ -58,7 +58,7 @@ export default function Sheet({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-11 w-11 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              className="flex h-11 w-11 items-center justify-center rounded-sm text-[var(--text-muted)] hover:text-[var(--text-strong)]"
             >
               <span aria-hidden>✕</span>
               <span className="sr-only">Close {title}</span>

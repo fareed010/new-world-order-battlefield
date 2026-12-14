@@ -2,9 +2,8 @@
 
 import type { ReactNode } from 'react';
 import LiveRegion from '../ui/LiveRegion';
-import Toast from '../ui/Toast';
 
-/** Header, main area, the optional sticky CommandBar, live regions and the toast host. */
+/** Header, main area, the optional sticky CommandBar and live regions (toasts: the app-wide ToastHost). */
 export default function LobbyShell({
   topBar,
   strip,
@@ -29,14 +28,14 @@ export default function LobbyShell({
       <nav aria-label="Skip links" className="contents">
         <a
           href="#lobby-main"
-          className="sr-only z-50 rounded-md bg-[var(--cta)] px-4 py-3 font-semibold text-[var(--on-cta)] focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:px-4 focus:py-3"
+          className="sr-only z-50 rounded-sm bg-[var(--cta)] px-4 py-3 font-semibold text-[var(--on-cta)] focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:px-4 focus:py-3"
         >
           Skip to content
         </a>
         {statusLink && (
           <a
             href="#lobby-status"
-            className="sr-only z-50 rounded-md bg-[var(--cta)] px-4 py-3 font-semibold text-[var(--on-cta)] focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:px-4 focus:py-3"
+            className="sr-only z-50 rounded-sm bg-[var(--cta)] px-4 py-3 font-semibold text-[var(--on-cta)] focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:px-4 focus:py-3"
           >
             Skip to your status and Ready
           </a>
@@ -55,7 +54,6 @@ export default function LobbyShell({
       </main>
       {commandBar}
       <LiveRegion />
-      <Toast />
     </div>
   );
 }

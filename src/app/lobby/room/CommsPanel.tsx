@@ -57,7 +57,7 @@ function Composer({
           disabled={disabled}
           placeholder={disabled ? 'Comms offline' : `Message ${label}`}
           autoComplete="off"
-          className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 text-[16px] text-[var(--text-strong)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] disabled:opacity-60 sm:text-sm"
+          className="min-h-[44px] min-w-0 flex-1 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 text-[16px] text-[var(--text-strong)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] disabled:opacity-60 sm:text-sm"
         />
         <Button type="submit" variant="secondary" unavailable={off || !draft.trim()}>
           Send
@@ -161,13 +161,13 @@ export default function CommsPanel({
                   title={disabledTab(c) ? 'Join a nation to use this channel' : undefined}
                   onKeyDown={(e) => onTabKey(e, i)}
                   onClick={() => !disabledTab(c) && activate(c.key)}
-                  className={`flex min-h-[44px] max-w-[11rem] items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold ${
+                  className={`flex min-h-[44px] max-w-[11rem] items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-semibold ${
                     sel ? 'bg-[var(--panel-raised)] text-[var(--text-strong)] shadow-[inset_0_-2px_0_var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text-strong)]'
                   }`}
                 >
                   <span className="truncate">{c.key === 'nation' ? `Nation: ${c.label}` : c.key.startsWith('to:') ? c.label.replace('Direct: ', 'DM ') : c.label}</span>
                   {n > 0 && (
-                    <span className="rounded-full bg-[var(--warn-bg)] px-1.5 font-mono text-[11px] text-[var(--warn)]">
+                    <span className="rounded-sm bg-[var(--warn-bg)] px-1.5 font-mono text-[11px] text-[var(--warn)]">
                       {n}
                       <span className="sr-only"> unread</span>
                     </span>
@@ -197,7 +197,7 @@ export default function CommsPanel({
               aria-haspopup="true"
               aria-expanded={dmMenu}
               onClick={() => setDmMenu((m) => !m)}
-              className="flex min-h-[44px] items-center gap-1 rounded-md px-2.5 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              className="flex min-h-[44px] items-center gap-1 rounded-sm px-2.5 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)]"
             >
               Direct <span aria-hidden>▾</span>
               {dmChannels.some((c) => !openDms.includes(c.key) && unread(c.key) > 0) && (
@@ -208,7 +208,7 @@ export default function CommsPanel({
             </button>
             {dmMenu && (
               <ul
-                className="absolute left-0 top-11 z-20 w-56 rounded-lg border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl"
+                className="absolute left-0 top-11 z-20 w-56 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl"
                 onKeyDown={(e) => e.key === 'Escape' && setDmMenu(false)}
               >
                 {dmChannels.map((c) => (
@@ -220,7 +220,7 @@ export default function CommsPanel({
                         setOpenDms((d) => (d.includes(c.key) ? d : [...d, c.key]));
                         activate(c.key);
                       }}
-                      className="flex min-h-[44px] w-full items-center justify-between rounded-md px-3 text-left text-sm text-[var(--text)] hover:bg-[var(--panel-raised)]"
+                      className="flex min-h-[44px] w-full items-center justify-between rounded-sm px-3 text-left text-sm text-[var(--text)] hover:bg-[var(--panel-raised)]"
                     >
                       {c.label}
                       {unread(c.key) > 0 && <span className="font-mono text-[11px] text-[var(--warn)]">{unread(c.key)} new</span>}
@@ -251,7 +251,7 @@ export default function CommsPanel({
               if (!bottom) setIdWhenScrolledUp(lastId);
             }
           }}
-          className="flex min-h-[160px] flex-1 flex-col gap-1 overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--panel-solid)] p-2 text-sm [scrollbar-width:thin] lg:max-h-none"
+          className="flex min-h-[160px] flex-1 flex-col gap-1 overflow-y-auto rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-2 text-sm [scrollbar-width:thin] lg:max-h-none"
           style={{ maxHeight: 'min(60dvh, 520px)' }}
         >
           {lines.length === 0 && (
@@ -292,7 +292,7 @@ export default function CommsPanel({
               if (el) el.scrollTop = el.scrollHeight;
               setAtBottom(true);
             }}
-            className="absolute bottom-2 left-1/2 min-h-[36px] -translate-x-1/2 rounded-full border border-[var(--accent)] bg-[var(--panel-solid)] px-3 text-xs font-semibold text-[var(--accent)]"
+            className="absolute bottom-2 left-1/2 min-h-[36px] -translate-x-1/2 rounded-sm border border-[var(--accent)] bg-[var(--panel-solid)] px-3 text-xs font-semibold text-[var(--accent)]"
           >
             New messages ↓
           </button>

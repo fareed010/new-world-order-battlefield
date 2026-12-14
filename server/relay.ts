@@ -33,6 +33,16 @@
  *     drops mid-match is still waited on for `disconnectGraceMs`, and a REJOIN with its reconnect
  *     token inside the grace takes the seat id back (resending missed ticks) so lockstep resumes.
  *     After the grace the seat leaves as before (`#relay` SEAT_LEFT).
+ *  7. Player flows (docs/player-flows.md): LobbyState.minNations tells clients the start floor.
+ *     Open-match list, opt-in only: a room appears in MATCH_LIST only while its host set
+ *     `settings.listed` (quick-play rooms are listed by default). Entries never carry the room code
+ *     or player ids: a per-listing opaque `listingId` (new on every re-list) is what JOIN_LISTED
+ *     takes. LIST_MATCHES has its own token bucket (LIST_BUCKET_CAPACITY / LIST_REFILL_MS), at most
+ *     MAX_LISTED_MATCHES entries, one per host address. QUICK_PLAY joins the best listed open room
+ *     (quick-play rooms first) or creates one, atomically. REGROUP (after the finish) opens a waiting room with the same
+ *     settings and sends REGROUP_OFFER to the match's still-connected seats.
+ *     The client address used for KICK bans comes from server/address.ts (proxy headers trusted only
+ *     on Fly or with TRUST_PROXY=1).
  *
  * The server never simulates the game; it only orders and relays player intent. The one exception
  * the design allows is the role mirror above: seats' roles and active flags, nothing else.
@@ -101,6 +111,7 @@ import {
   type LobbyState,
   type MatchConfig,
   type MatchSeat,
+  type OpenMatch,
   type PlayerId,
   type ReportedEvent,
   type RoomDiplomacy,
@@ -132,6 +143,8 @@ export interface RelayOptions {
   disconnectGraceMs?: number;
   /** Lobby mutation token bucket (M2.8). Defaults to LOBBY_BUCKET_CAPACITY per LOBBY_BUCKET_WINDOW_MS. */
   lobbyRateLimit?: { capacity: number; windowMs: number };
+  /** LIST_MATCHES bucket (docs/player-flows.md 4.3): capacity, and ms per refilled token. */
+  listRateLimit?: { capacity: number; refillMs: number };
 }
 
 /** Lobby mutations a client may send per LOBBY_BUCKET_WINDOW_MS (design (h): 10 per 5 s). */
@@ -139,10 +152,20 @@ export const LOBBY_BUCKET_CAPACITY = 10;
 export const LOBBY_BUCKET_WINDOW_MS = 5000;
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT. */
 export const DISCONNECT_GRACE_MS = 15_000;
+/** LIST_MATCHES: a burst of LIST_BUCKET_CAPACITY, then one per LIST_REFILL_MS (its own bucket). */
+export const LIST_BUCKET_CAPACITY = 3;
+export const LIST_REFILL_MS = 2000;
+/** At most this many entries in one MATCH_LIST (and one per host address). */
+export const MAX_LISTED_MATCHES = 24;
+/** Players a QUICK_PLAY room admits. */
+export const QUICK_PLAY_MAX_PLAYERS = 4;
 /** Messages that spend a lobby token (LEAVE_ROOM never does: leaving always works). */
 const LOBBY_MUTATIONS: ReadonlySet<string> = new Set([
   'CREATE_ROOM',
   'JOIN_ROOM',
+  'JOIN_LISTED',
+  'QUICK_PLAY',
+  'REGROUP',
   'REJOIN',
   'UPDATE_SETTINGS',
   'SELECT_COUNTRY',
@@ -196,6 +219,8 @@ const MAX_LEAD_TICKS = 60;
 /** Acks older than this many ticks behind the broadcast frontier are discarded. */
 const ACK_WINDOW_TICKS = 600;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** A listing id as clients may send it (randomBytes(6) in base64url is 8 chars). */
+const LISTING_ID_RE = /^[A-Za-z0-9_-]{1,16}$/;
 
 /** Chat: lines kept per room for late joiners, and the per-client rate limit. */
 const CHAT_HISTORY = 50;
@@ -302,6 +327,8 @@ const DEFAULT_SETTINGS: RoomSettings = {
   aiNations: [],
   maxSeatsPerNation: MAX_SEATS_PER_NATION,
   partnerMode: 'off',
+  listed: false,
+  quickPlay: false,
 };
 
 /** A remote address in one form (IPv4-mapped IPv6 as plain IPv4); undefined when unknown or junk. */
@@ -336,6 +363,9 @@ interface Client {
   /** Lobby mutation token bucket (M2.8): tokens left and when they were last refilled. */
   lobbyTokens: number;
   lobbyTokensAt: number;
+  /** LIST_MATCHES bucket. */
+  listTokens: number;
+  listTokensAt: number;
   /** Secret for REJOIN (M2.8). */
   token: string;
   /** The connection's close has been handled (by the transport, or by a REJOIN taking its seat). */
@@ -392,6 +422,17 @@ interface Room {
   away: Map<PlayerId, AwaySeat>;
   /** The last TICK_HISTORY broadcast ticks, oldest first (resent on REJOIN). */
   tickLog: TickMsg[];
+  /** When the room was made (relay clock), for the listing's age and "oldest first". */
+  createdAt: number;
+  /** Creation order (ties on createdAt). */
+  serial: number;
+  /**
+   * Opaque public listing id while the room is listed and waiting (docs/player-flows.md D5); null
+   * otherwise. A fresh id each time the room is (re-)listed. Never sent in LobbyState.
+   */
+  listingId: string | null;
+  /** REGROUP (phase 2): the code of the room this finished match regrouped into. */
+  regroupCode: string | null;
 }
 
 interface AckRecord {
@@ -407,8 +448,12 @@ export function createRelay(options: RelayOptions): Relay {
   const now = options.now ?? (() => Date.now());
   const graceMs = Math.max(0, options.disconnectGraceMs ?? DISCONNECT_GRACE_MS);
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
+  const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
   const clients = new Set<Client>();
   const rooms = new Map<string, Room>();
+  /** Listed waiting rooms by listing id (docs/player-flows.md 4.3). */
+  const listings = new Map<string, Room>();
+  let roomSerial = 0;
 
   function feedView(room: Room): FeedRoomView {
     return {
@@ -443,6 +488,7 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function broadcastLobby(room: Room) {
+    syncListing(room);
     if (room.lobby.phase === 'waiting') refreshRoles(room);
     room.lobby.blocPreview = blocPreview(room);
     broadcast(room, { type: 'LOBBY_STATE', lobby: room.lobby });
@@ -469,7 +515,11 @@ export function createRelay(options: RelayOptions): Relay {
       aiNations: base.aiNations,
       maxSeatsPerNation: base.maxSeatsPerNation,
       partnerMode: base.partnerMode,
+      listed: base.listed,
+      // Read-only: only QUICK_PLAY sets it (newRoom), never a client patch.
+      quickPlay: base.quickPlay,
     };
+    if (patch && typeof patch.listed === 'boolean') next.listed = patch.listed;
     if (patch && Number.isInteger(patch.maxPlayers)) {
       next.maxPlayers = Math.min(MAX_PLAYERS_CAP, Math.max(1, patch.maxPlayers!));
     }
@@ -516,8 +566,8 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** A new room's settings: AI nations beyond the map's spawns (one kept for the host) are dropped. */
-  function createSettings(patch: Partial<RoomSettings> | undefined): RoomSettings {
-    const settings = sanitizeSettings(DEFAULT_SETTINGS, patch);
+  function createSettings(patch: Partial<RoomSettings> | undefined, base: RoomSettings = DEFAULT_SETTINGS): RoomSettings {
+    const settings = sanitizeSettings(base, patch);
     const spawns = getMapCatalogEntry(settings.mapId).maxPlayers;
     settings.aiNations = settings.aiNations.slice(0, Math.max(0, spawns - 1));
     return settings;
@@ -768,6 +818,7 @@ export function createRelay(options: RelayOptions): Relay {
 
   function destroyRoom(room: Room) {
     if (room.waitingTimer) clearTimeout(room.waitingTimer);
+    unlist(room);
     rooms.delete(room.lobby.matchId);
     liveFeed.roomClosed(feedView(room));
   }
@@ -1192,6 +1243,171 @@ export function createRelay(options: RelayOptions): Relay {
     return fail(ws, 'VERSION_MISMATCH', `Game data differs from the server (${SIM_CONTENT_HASH}); reload to update`);
   }
 
+  // ---------------------------------------------------------------------------
+  // Room creation and the public listing (docs/player-flows.md 4.3)
+  // ---------------------------------------------------------------------------
+
+  /** A fresh waiting room hosted by `client` (CREATE_ROOM, QUICK_PLAY's create path, REGROUP). */
+  function newRoom(client: Client, name: string, settings: RoomSettings): Room {
+    if (client.room) leaveRoom(client);
+    const matchId = newRoomCode();
+    const room: Room = {
+      lobby: {
+        matchId,
+        minNations: MIN_NATIONS,
+        hostId: client.id,
+        phase: 'waiting',
+        settings,
+        players: [],
+        blocPreview: null,
+        nationLocked: {},
+        partners: {},
+      },
+      sockets: new Map(),
+      config: null,
+      nextTick: 0,
+      submissions: new Map(),
+      acks: new Map(),
+      firstDesyncTick: null,
+      desyncCount: 0,
+      waitingTimer: null,
+      chat: [],
+      nextChatId: 1,
+      feed: newRoomFeed(randomBytes(4).toString('hex')),
+      nationJoinSeq: new Map(),
+      nextJoinSeq: 0,
+      kicked: new Set(),
+      kickedAddresses: new Set(),
+      seatRoles: null,
+      defeated: new Set(),
+      seatLeft: new Set(),
+      relaySeq: 0,
+      forbiddenAt: new Map(),
+      away: new Map(),
+      tickLog: [],
+      createdAt: now(),
+      serial: roomSerial++,
+      listingId: null,
+      regroupCode: null,
+    };
+    rooms.set(matchId, room);
+    addPlayer(room, client, name);
+    return room;
+  }
+
+  /** Keep the listing map in step with the room: listed while waiting and `listed`, else not. */
+  function syncListing(room: Room) {
+    const want = room.lobby.phase === 'waiting' && room.lobby.settings.listed && rooms.has(room.lobby.matchId);
+    if (want && room.listingId === null) {
+      let id: string;
+      do id = randomBytes(6).toString('base64url');
+      while (listings.has(id));
+      room.listingId = id;
+      listings.set(id, room);
+    } else if (!want) unlist(room);
+  }
+
+  function unlist(room: Room) {
+    if (room.listingId === null) return;
+    listings.delete(room.listingId);
+    room.listingId = null;
+  }
+
+  /** Seated humans (connected or not; a waiting room drops leavers at once). */
+  const humans = (room: Room) => room.lobby.players.length;
+  const isKicked = (room: Room, client: Client) =>
+    room.kicked.has(client.id) || (client.address !== undefined && room.kickedAddresses.has(client.address));
+  const hostAddress = (room: Room) => clientById(room.lobby.hostId)?.address;
+
+  /** A listed room a joiner could take a seat in right now. */
+  function openListing(room: Room): boolean {
+    return room.lobby.phase === 'waiting' && room.lobby.settings.listed && room.listingId !== null && humans(room) < room.lobby.settings.maxPlayers;
+  }
+
+  /** Quick play first, then most humans, then oldest. */
+  function byListingOrder(a: Room, b: Room): number {
+    return (
+      Number(b.lobby.settings.quickPlay) - Number(a.lobby.settings.quickPlay) ||
+      humans(b) - humans(a) ||
+      a.createdAt - b.createdAt ||
+      a.serial - b.serial
+    );
+  }
+
+  function openMatch(room: Room): OpenMatch {
+    const pings = room.lobby.players.map((p) => p.pingMs).filter((v): v is number => typeof v === 'number').sort((x, y) => x - y);
+    const mid = pings.length >> 1;
+    const median = pings.length === 0 ? null : pings.length % 2 ? pings[mid] : (pings[mid - 1] + pings[mid]) / 2;
+    const host = room.lobby.players.find((p) => p.id === room.lobby.hostId);
+    return {
+      listingId: room.listingId!,
+      mapId: room.lobby.settings.mapId,
+      diplomacy: room.lobby.settings.diplomacy,
+      quickPlay: room.lobby.settings.quickPlay,
+      humans: humans(room),
+      maxPlayers: room.lobby.settings.maxPlayers,
+      nations: matchNations(room).sort((a, b) => Number(a.ai !== null) - Number(b.ai !== null) || a.slot - b.slot).map((n) => n.countryId),
+      aiNations: room.lobby.settings.aiNations.length,
+      hostName: host?.name ?? 'Commander',
+      pingMs: median === null ? null : Math.round(median / 10) * 10,
+      ageS: Math.max(0, Math.floor((now() - room.createdAt) / 1000)),
+    };
+  }
+
+  /** The public list: open listed rooms with this content, one per host address, at most MAX_LISTED_MATCHES. */
+  function listMatches(): OpenMatch[] {
+    const out: OpenMatch[] = [];
+    const hosts = new Set<string>();
+    for (const room of [...listings.values()].filter(openListing).sort(byListingOrder)) {
+      const addr = hostAddress(room);
+      if (addr !== undefined) {
+        if (hosts.has(addr)) continue;
+        hosts.add(addr);
+      }
+      out.push(openMatch(room));
+      if (out.length >= MAX_LISTED_MATCHES) break;
+    }
+    return out;
+  }
+
+  /** LIST_MATCHES bucket: refills one token per refillMs up to capacity. */
+  function takeListToken(client: Client): boolean {
+    const at = now();
+    const refill = (at - client.listTokensAt) / listBucket.refillMs;
+    client.listTokens = Math.min(listBucket.capacity, client.listTokens + Math.max(0, refill));
+    client.listTokensAt = at;
+    if (client.listTokens < 1) return false;
+    client.listTokens -= 1;
+    return true;
+  }
+
+  /** Seat `client` in `room` (JOIN_ROOM, JOIN_LISTED, QUICK_PLAY): roster, chat history, join notice. */
+  function admit(room: Room, client: Client, name: string) {
+    if (client.room) leaveRoom(client);
+    addPlayer(room, client, name);
+    broadcastLobby(room);
+    // History first (to the joiner only), then announce them to everyone.
+    for (const c of room.chat) send(client.ws, c);
+    postChat(room, null, `${name} joined`);
+  }
+
+  /** REGROUP (phase 2): after the finish, one fresh waiting room per finished room, offered to its humans. */
+  function regroup(client: Client, room: Room) {
+    if (room.lobby.phase !== 'in_game' || room.feed.finishedAt === null) return fail(client.ws, 'WRONG_PHASE', 'Regroup after the match ends');
+    const me = room.lobby.players.find((p) => p.id === client.id);
+    const name = me?.name ?? 'Commander';
+    const existing = room.regroupCode === null ? undefined : rooms.get(room.regroupCode);
+    if (existing && existing.lobby.phase === 'waiting') {
+      return send(client.ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? name });
+    }
+    const others = [...room.sockets.keys()].filter((id) => id !== client.id);
+    const fresh = newRoom(client, name, createSettings({ ...room.lobby.settings, aiNations: room.lobby.settings.aiNations }, room.lobby.settings));
+    room.regroupCode = fresh.lobby.matchId;
+    broadcastLobby(fresh);
+    // Still-connected human seats of the finished match (the sender moved to the new room).
+    sendTo(room, others, { type: 'REGROUP_OFFER', code: fresh.lobby.matchId, name });
+  }
+
   function handle(client: Client, msg: ClientMessage) {
     const { ws } = client;
     if (LOBBY_MUTATIONS.has(msg.type) && !takeLobbyToken(client))
@@ -1219,44 +1435,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (msg.protocolVersion !== PROTOCOL_VERSION)
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
-        if (client.room) leaveRoom(client);
-        const matchId = newRoomCode();
-        const room: Room = {
-          lobby: {
-            matchId,
-            hostId: client.id,
-            phase: 'waiting',
-            settings: createSettings(msg.settings),
-            players: [],
-            blocPreview: null,
-            nationLocked: {},
-            partners: {},
-          },
-          sockets: new Map(),
-          config: null,
-          nextTick: 0,
-          submissions: new Map(),
-          acks: new Map(),
-          firstDesyncTick: null,
-          desyncCount: 0,
-          waitingTimer: null,
-          chat: [],
-          nextChatId: 1,
-          feed: newRoomFeed(randomBytes(4).toString('hex')),
-          nationJoinSeq: new Map(),
-          nextJoinSeq: 0,
-          kicked: new Set(),
-          kickedAddresses: new Set(),
-          seatRoles: null,
-          defeated: new Set(),
-          seatLeft: new Set(),
-          relaySeq: 0,
-          forbiddenAt: new Map(),
-          away: new Map(),
-          tickLog: [],
-        };
-        rooms.set(matchId, room);
-        addPlayer(room, client, sanitizeName(msg.name));
+        const room = newRoom(client, sanitizeName(msg.name), createSettings(msg.settings));
         return broadcastLobby(room);
       }
 
@@ -1269,14 +1448,53 @@ export function createRelay(options: RelayOptions): Relay {
         if (!room) return fail(ws, 'ROOM_NOT_FOUND', `No room ${code}`);
         if (client.room === room) return broadcastLobby(room);
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
-        if (room.kicked.has(client.id) || (client.address !== undefined && room.kickedAddresses.has(client.address))) return fail(ws, 'KICKED', 'The host removed you from this room');
+        if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
         if (room.lobby.players.length >= room.lobby.settings.maxPlayers) return fail(ws, 'ROOM_FULL', 'Room is full');
-        if (client.room) leaveRoom(client);
-        addPlayer(room, client, sanitizeName(msg.name));
-        broadcastLobby(room);
-        // History first (to the joiner only), then announce them to everyone.
-        for (const c of room.chat) send(ws, c);
-        return postChat(room, null, `${sanitizeName(msg.name)} joined`);
+        return admit(room, client, sanitizeName(msg.name));
+      }
+
+      case 'LIST_MATCHES': {
+        // Not a lobby mutation: its own bucket, and no room needed.
+        if (msg.protocolVersion !== PROTOCOL_VERSION)
+          return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
+        if (!takeListToken(client)) return fail(ws, 'RATE_LIMITED', 'Slow down: too many match list requests');
+        // Every room on this relay runs SIM_CONTENT_HASH: another build sees no compatible rooms.
+        const matches = matchesContentHash(msg.contentHash) ? listMatches() : [];
+        return send(ws, { type: 'MATCH_LIST', serverTime: Date.now(), matches });
+      }
+
+      case 'JOIN_LISTED': {
+        if (msg.protocolVersion !== PROTOCOL_VERSION)
+          return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
+        if (!matchesContentHash(msg.contentHash)) return failContent(ws);
+        if (typeof msg.listingId !== 'string' || !LISTING_ID_RE.test(msg.listingId))
+          return fail(ws, 'BAD_MESSAGE', 'JOIN_LISTED needs a listingId');
+        const room = listings.get(msg.listingId);
+        const gone = () => fail(ws, 'LISTING_GONE', 'That briefing just filled or closed');
+        if (!room || !openListing(room)) return gone();
+        if (client.room === room) return broadcastLobby(room);
+        if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
+        return admit(room, client, sanitizeName(msg.name));
+      }
+
+      case 'QUICK_PLAY': {
+        if (msg.protocolVersion !== PROTOCOL_VERSION)
+          return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
+        if (!matchesContentHash(msg.contentHash)) return failContent(ws);
+        const name = sanitizeName(msg.name);
+        // Atomic in the single-threaded relay: pick and seat in one step, so two quick players never race.
+        // Any listed open room qualifies (its host opted in to strangers); quick-play rooms come first
+        // (byListingOrder), so PLAY never leaves a player alone while a listed briefing has a free seat.
+        const best = [...listings.values()]
+          .filter((r) => openListing(r) && r !== client.room && !isKicked(r, client))
+          .sort(byListingOrder)[0];
+        if (best) return admit(best, client, name);
+        const room = newRoom(
+          client,
+          name,
+          createSettings({ maxPlayers: QUICK_PLAY_MAX_PLAYERS, mapId: 'random', diplomacy: 'off' }, { ...DEFAULT_SETTINGS, listed: true, quickPlay: true }),
+        );
+        return broadcastLobby(room);
       }
 
       case 'LEAVE_ROOM':
@@ -1316,9 +1534,14 @@ export function createRelay(options: RelayOptions): Relay {
         return route.to === null ? broadcast(room, ping) : sendTo(room, route.to, ping);
       }
 
+      case 'REGROUP':
+        return regroup(client, room);
+
       case 'UPDATE_SETTINGS': {
         if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can change settings');
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        const listed: unknown = (msg.settings as Record<string, unknown> | undefined)?.listed;
+        if (listed !== undefined && typeof listed !== 'boolean') return fail(ws, 'BAD_MESSAGE', 'listed must be a boolean');
         const next = sanitizeSettings(room.lobby.settings, msg.settings);
         // Spawns seat nations: the map needs one per joined nation.
         const nations = nationSlots(room);
@@ -1653,6 +1876,8 @@ export function createRelay(options: RelayOptions): Relay {
       address: normalizeAddress(address),
       lobbyTokens: bucket.capacity,
       lobbyTokensAt: now(),
+      listTokens: listBucket.capacity,
+      listTokensAt: now(),
       token: randomBytes(16).toString('hex'),
       closed: false,
     };

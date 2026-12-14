@@ -1,11 +1,13 @@
 'use client';
 
-import { use, useSyncExternalStore, type ReactNode } from 'react';
+import { use, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
-import { loadMatchSession, relayStore } from '@/lib/relayClient';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { getRelay, loadMatchSession, relayStore } from '@/lib/relayClient';
+import { joinAndSeat } from '@/lib/quickPlay';
+import { showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
 import { getCountry, isCountryId } from '@/config/countries';
 import { nationOfSeat } from '@/shared/types';
@@ -40,6 +42,29 @@ export default function PlayClient() {
 
   const matchId = safeDecode(params.matchId ?? '');
   const seedHint = search.get('seed');
+  const router = useRouter();
+
+  // Regroup / Play again moved this socket into a waiting briefing: follow it to the lobby.
+  const movedTo =
+    !isSkirmishMatchId(matchId) && snap.lobby?.phase === 'waiting' && snap.lobby.matchId !== matchId ? snap.lobby.matchId : null;
+  useEffect(() => {
+    if (movedTo) router.replace('/lobby');
+  }, [movedTo, router]);
+
+  // A squadmate regrouped after the match (docs/player-flows.md 7.5): offer to follow them.
+  const offer = snap.regroupOffer;
+  useEffect(() => {
+    if (!offer) return;
+    getRelay().clearRegroupOffer();
+    showToast({
+      key: `regroup-${offer.code}`,
+      title: `${offer.name} is regrouping`,
+      body: 'Same squad, new briefing.',
+      tone: 'info',
+      actions: [{ label: 'Join', onClick: () => void joinAndSeat({ code: offer.code }, (url) => router.replace(url)) }],
+    });
+  }, [offer, router]);
+  if (movedTo) return <LoadingBriefing />;
 
   // Single-player skirmish: config + AI seats come from sessionStorage; no relay involved.
   if (isSkirmishMatchId(matchId)) {
@@ -59,14 +84,14 @@ export default function PlayClient() {
   if (!live || live.matchId !== matchId || !playerId) {
     const stored = loadMatchSession(matchId);
     return (
-      <Screen title="Connection lost" tone="rose">
+      <Screen title="Connection lost" tone="rose" backHref="/" backLabel="Back to HQ">
         <p>
           There is no live connection to match <b className="font-mono text-slate-100">{matchId || '—'}</b>. A dropped link
           reconnects on its own while the match page stays open, but after a page reload (or once the grace period has
           passed) the seat cannot be restored.
         </p>
         {stored && (
-          <div className="mt-4 rounded border border-slate-700 bg-slate-900/70 p-3 text-left font-mono text-xs text-slate-400">
+          <div className="mt-4 rounded-sm border border-slate-700 bg-slate-900/70 p-3 text-left font-mono text-xs text-slate-400">
             <div>Seed {stored.matchSeed}</div>
             <ul className="mt-1 space-y-0.5">
               {stored.config.players.map((p) => (
@@ -104,12 +129,20 @@ export default function PlayClient() {
   return <GameCanvas key={`${live.matchId}:${live.matchSeed}:${playerId}`} config={live} seatId={playerId} />;
 }
 
+function LoadingBriefing() {
+  return (
+    <div role="status" className="flex h-full items-center justify-center font-mono text-sm uppercase tracking-[0.3em] text-teal-300/70">
+      Moving to briefing…
+    </div>
+  );
+}
+
 function Screen({
   title,
   tone,
   children,
-  backHref = '/lobby',
-  backLabel = 'Return to lobby',
+  backHref = '/',
+  backLabel = 'Back to HQ',
 }: {
   title: string;
   tone: 'rose' | 'amber';
@@ -120,7 +153,7 @@ function Screen({
   return (
     <div className="flex h-full items-center justify-center p-6">
       <div
-        className={`w-[min(32rem,100%)] rounded-md border bg-slate-950/90 p-8 text-center text-sm text-slate-300 shadow-2xl ${
+        className={`w-[min(32rem,100%)] rounded-sm border bg-[#0d131a]/95 p-8 text-center text-sm text-slate-300 shadow-2xl ${
           tone === 'rose' ? 'border-rose-500/50' : 'border-amber-400/50'
         }`}
       >
@@ -132,7 +165,7 @@ function Screen({
         <div className="mt-4">{children}</div>
         <Link
           href={backHref}
-          className="mt-6 inline-block rounded border border-slate-500 bg-slate-800 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-100 hover:bg-slate-700"
+          className="mt-6 inline-block rounded-sm border border-slate-500 bg-slate-800 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-100 hover:bg-slate-700"
         >
           {backLabel}
         </Link>

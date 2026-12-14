@@ -1,0 +1,81 @@
+/**
+ * App-wide toasts (docs/player-flows.md 7.7). Framework-free store: at most 3 visible, newest first,
+ * 4 s by default, optional actions. React reads it through useSyncExternalStore (ToastHost).
+ */
+export type ToastTone = 'error' | 'warning' | 'info' | 'ok';
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastMsg {
+  id: number;
+  title: string;
+  body?: string;
+  tone: ToastTone;
+  actions?: ToastAction[];
+  /** ms on screen; 0 = until dismissed. */
+  durationMs: number;
+  /** No sound cue (the caller already played one). */
+  silent?: boolean;
+  /** A toast with the same key replaces the older one (e.g. repeated "Hold on a second"). */
+  key?: string;
+}
+
+export const MAX_TOASTS = 3;
+export const TOAST_MS = 4000;
+
+let toasts: readonly ToastMsg[] = [];
+let seq = 0;
+const listeners = new Set<() => void>();
+const timers = new Map<number, ReturnType<typeof setTimeout>>();
+
+function emit() {
+  for (const l of listeners) l();
+}
+
+export function showToast(t: Omit<ToastMsg, 'id' | 'durationMs'> & { durationMs?: number }): number {
+  const id = ++seq;
+  const msg: ToastMsg = { ...t, id, durationMs: t.durationMs ?? (t.actions?.length ? 8000 : TOAST_MS) };
+  const kept = toasts.filter((x) => !(t.key && x.key === t.key));
+  for (const gone of toasts) if (!kept.includes(gone)) clearTimer(gone.id);
+  const next = [msg, ...kept];
+  for (const dropped of next.slice(MAX_TOASTS)) clearTimer(dropped.id);
+  toasts = next.slice(0, MAX_TOASTS);
+  if (msg.durationMs > 0 && typeof window !== 'undefined') timers.set(id, setTimeout(() => dismissToast(id), msg.durationMs));
+  emit();
+  return id;
+}
+
+function clearTimer(id: number) {
+  const t = timers.get(id);
+  if (t) clearTimeout(t);
+  timers.delete(id);
+}
+
+export function dismissToast(id?: number) {
+  if (id === undefined) return dismissAllToasts();
+  clearTimer(id);
+  const next = toasts.filter((t) => t.id !== id);
+  if (next.length === toasts.length) return;
+  toasts = next;
+  emit();
+}
+
+export function dismissAllToasts() {
+  for (const t of toasts) clearTimer(t.id);
+  if (!toasts.length) return;
+  toasts = [];
+  emit();
+}
+
+export const toastStore = {
+  subscribe(fn: () => void) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  },
+  getSnapshot: (): readonly ToastMsg[] => toasts,
+  getServerSnapshot: (): readonly ToastMsg[] => EMPTY,
+};
+const EMPTY: readonly ToastMsg[] = [];

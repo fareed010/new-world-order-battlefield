@@ -1,14 +1,24 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MatchConfig, PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { createSkirmish, type SkirmishSetup } from '@/lib/skirmish';
+import { type SkirmishSetup } from '@/lib/skirmish';
+import { getRelay } from '@/lib/relayClient';
+import { quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
+import { record, upgradeAbandoned, deriveStats, type MatchResult } from '@/lib/history';
+import { useHistory } from '@/app/identity/useProfile';
+import { touchRecent } from '@/lib/contacts';
+import { getCountry, isCountryId } from '@/config/countries';
+import { buildHistoryEntry, matchHumans } from './game/matchRecord';
+import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
+import FieldOrders from './FieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import SupportPowers from './SupportPowers';
+import { useMedia } from './useMedia';
 
 /**
  * HUD refresh period. The HUD snapshot is the only game data held in React state, and it
@@ -30,6 +40,8 @@ export interface GameCanvasProps {
  * Canvas + sidebar for a running match. Loaded with next/dynamic({ ssr: false }) from PlayClient.
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
+const NEWCOMER_MATCHES = 5;
+
 export default function GameCanvas({ config, seatId, bots, skirmishSetup }: GameCanvasProps) {
   const router = useRouter();
   // Same instance across Strict Mode double-invocation (module-level cache).
@@ -39,6 +51,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
   const [dismissedDefeat, setDismissedDefeat] = useState(false);
   const [dismissedResults, setDismissedResults] = useState(false);
+  const [regrouping, setRegrouping] = useState(false);
+  // Phones: the command sidebar is a drawer, so the battlefield gets the whole screen.
+  const narrow = useMedia('(max-width: 639px)');
+  const touch = useMedia('(pointer: coarse)');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -58,22 +76,83 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     };
   }, [ctrl]);
 
-  // A skirmish returns to its setup page (the online lobby would try to reach the relay).
   const isSkirmish = !!bots;
-  const exitHref = isSkirmish ? '/skirmish' : '/lobby';
-  const exitLabel = isSkirmish ? 'New skirmish' : 'Return to lobby';
+  const finished = hud.phase === 'finished';
+
+  // Service record (docs/player-flows.md 5): once per match id. Leaving or closing the tab before the
+  // end writes 'abandoned' (a loss if already defeated); the real outcome replaces it if it comes.
+  const outcome: MatchResult = finished ? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'draw') : hud.localDefeated ? 'loss' : 'abandoned';
+  const history = useHistory();
+  const writeRecord = (result: MatchResult) => {
+    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS: hud.elapsedSeconds });
+    if (!e) return;
+    if (result === 'abandoned') record(e);
+    else upgradeAbandoned(e);
+  };
+  useEffect(() => {
+    if (finished) writeRecord(outcome);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per finish (record() dedupes by match id)
+  }, [finished]);
+  useEffect(() => {
+    if (finished) return;
+    const onHide = () => writeRecord(outcome);
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed when the outcome changes
+  }, [finished, outcome, hud.elapsedSeconds]);
+  // Online: the other commanders become Recent contacts (local only).
+  const humans = isSkirmish ? [] : matchHumans(config, seatId);
+  useEffect(() => {
+    if (!isSkirmish) touchRecent(matchHumans(config, seatId));
+  }, [config, seatId, isSkirmish]);
+
+  const exitHref = '/';
   const leave = () => {
+    if (!finished) writeRecord(outcome);
     // Unmount releases the controller, which sends LEAVE_ROOM online (socket stays open).
     router.push(exitHref);
   };
   const rematch = skirmishSetup
     ? () => {
-        const s = createSkirmish(skirmishSetup);
-        router.replace(`/play/${encodeURIComponent(s.config.matchId)}`);
+        router.replace(startSkirmish(skirmishSetup));
       }
     : undefined;
+  const changeSetup = () => {
+    if (!finished) writeRecord(outcome);
+    router.push('/skirmish');
+  };
+  const playAgain = () => {
+    if (!finished) writeRecord(outcome);
+    void quickPlay((url) => router.push(url));
+  };
+  const regroup = () => {
+    setRegrouping(true);
+    getRelay().regroup();
+  };
+  const stats = finished && history.some((e) => e.id === config.matchId && e.result !== 'abandoned') ? deriveStats(history) : null;
+  const recordLine = stats
+    ? `Service record: ${stats.matches} ${stats.matches === 1 ? 'operation' : 'operations'} · ${stats.wins} ${stats.wins === 1 ? 'win' : 'wins'}${
+        stats.currentStreak > 1 ? ` · streak ${stats.currentStreak}` : ''
+      }`
+    : null;
+  const roster = humans.map((h) => ({ name: h.name, country: isCountryId(h.countryId) ? getCountry(h.countryId).name : '' }));
+  const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
+    isSkirmish
+      ? [
+          ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true }] : []),
+          { label: 'Change setup', onClick: changeSetup },
+          { label: watchLabel, onClick: onWatch },
+          { label: 'Back to HQ', onClick: leave },
+        ]
+      : [
+          { label: 'Play again', onClick: playAgain, primary: true, busy: isBusy(qp.state) },
+          ...(finished ? [{ label: 'Regroup', onClick: regroup, busy: regrouping }] : []),
+          { label: watchLabel, onClick: onWatch },
+          { label: 'Back to HQ', onClick: leave },
+        ];
 
-  const finished = hud.phase === 'finished';
+  // New commanders (fewer than 5 earlier operations on this device) get the opening build as a checklist.
+  const newcomer = history.filter((e) => e.id !== config.matchId).length < NEWCOMER_MATCHES;
   const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
   const reconnecting = !finished && hud.connection === 'connecting';
@@ -86,7 +165,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           ref={canvasRef}
           tabIndex={0}
           aria-label="Battlefield"
-          className={`absolute inset-0 block outline-none ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
+          className={`absolute inset-0 block touch-none outline-none ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
         {/* Top-left status strip */}
@@ -95,15 +174,26 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             Match {config.matchId} · T+{hud.elapsedSeconds}s
           </span>
           {hud.placing && (
-            <span className="text-amber-300">Placing structure — left-click to build, right-click / Esc to cancel</span>
+            <span className="normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest">
+              {touch ? 'Placing — tap to preview, tap the same spot again to build' : 'Placing structure — left-click to build, right-click / Esc to cancel'}
+            </span>
           )}
           {hud.cursorMode === 'repair' && (
-            <span className="text-emerald-300">Repair mode — click a damaged structure to start/stop repairs, right-click / Esc to exit</span>
+            <span className="text-emerald-300">
+              {touch ? 'Repair — tap a damaged structure' : 'Repair mode — click a damaged structure to start/stop repairs, right-click / Esc to exit'}
+            </span>
           )}
           {hud.cursorMode === 'sell' && (
-            <span className="text-amber-300">Sell mode — click a structure to sell it, right-click / Esc to exit</span>
+            <span className="text-amber-300">{touch ? 'Sell — tap a structure' : 'Sell mode — click a structure to sell it, right-click / Esc to exit'}</span>
+          )}
+          {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
+            <span className="max-w-[16rem] normal-case tracking-normal text-slate-300">
+              Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect
+            </span>
           )}
         </div>
+
+        {newcomer && !finished && !hud.localDefeated && <FieldOrders structures={hud.structures} />}
 
         <SupportPowers powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} />
         {hud.powerTargeting && (
@@ -134,14 +224,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         {connectionLost && !finished && (
-          <Overlay
+          <ResultsOverlay
             title="Connection lost"
-            tone="rose"
-            body={`The relay could not restore your seat before the grace period ended.${
-              hud.connectionError ? ` (${hud.connectionError})` : ''
-            }`}
-            action={exitLabel}
-            onAction={leave}
+            tone="loss"
+            body={`The relay could not restore your seat before the grace period ended.${hud.connectionError ? ` (${hud.connectionError})` : ''}`}
+            actions={[
+              { label: 'Play again', onClick: playAgain, primary: true, busy: isBusy(qp.state) },
+              { label: 'Back to HQ', onClick: leave },
+            ]}
           />
         )}
 
@@ -149,16 +239,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <button
             type="button"
             onClick={() => setDismissedResults(false)}
-            className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 rounded border border-amber-400/60 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 hover:bg-amber-500/15"
+            className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-sm border border-[#f2b544]/60 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-[#f2b544] hover:bg-[#f2b544]/15"
           >
             Show results
           </button>
         )}
 
         {finished && !dismissedResults && (
-          <Overlay
+          <ResultsOverlay
             title={hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'}
-            tone={hud.isWinner ? 'emerald' : 'rose'}
+            tone={hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral'}
             body={
               hud.isWinner
                 ? 'All enemy forces have been eliminated.'
@@ -166,110 +256,85 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   ? `${hud.winnerName} controls the battlefield.`
                   : 'No commander survived.'
             }
-            action={rematch ? 'Rematch' : exitLabel}
-            onAction={rematch ?? leave}
-            secondary="View battlefield"
-            onSecondary={() => setDismissedResults(true)}
-            tertiary={rematch ? exitLabel : undefined}
-            onTertiary={leave}
+            recordLine={recordLine}
+            roster={roster}
+            actions={endActions('View battlefield', () => setDismissedResults(true))}
           >
             {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} />}
-          </Overlay>
+          </ResultsOverlay>
         )}
 
         {showDefeat && (
-          <Overlay
+          <ResultsOverlay
             title="Defeat"
-            tone="rose"
-            body="Your forces have been destroyed. You can keep watching or leave the match."
-            action={rematch ? 'Rematch' : exitLabel}
-            onAction={rematch ?? leave}
-            tertiary={rematch ? exitLabel : undefined}
-            onTertiary={leave}
-            secondary="Keep watching"
-            onSecondary={() => setDismissedDefeat(true)}
+            tone="loss"
+            body="Your forces have been destroyed. Keep watching, or move on."
+            roster={roster}
+            actions={endActions('Keep watching', () => setDismissedDefeat(true))}
           >
             {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} />}
-          </Overlay>
+          </ResultsOverlay>
         )}
       </div>
 
+      {narrow && !finished && !showDefeat && !(connectionLost && !finished) && (
+        <>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-expanded={drawerOpen}
+            aria-controls="command-sidebar"
+            className="absolute bottom-4 right-3 z-20 flex min-h-[48px] flex-col items-end justify-center rounded-sm border border-[#f2b544]/60 bg-[#0d131a]/90 px-4 py-1.5 text-right shadow-lg"
+          >
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#f2b544]">Build &amp; command</span>
+            <span className="font-mono text-[11px] tabular-nums text-slate-300">
+              ${hud.credits.toLocaleString('en-US')} · {hud.lowPower ? 'low power' : 'power OK'}
+            </span>
+          </button>
+          {drawerOpen && (
+            <button
+              type="button"
+              aria-label="Close command sidebar"
+              tabIndex={-1}
+              onClick={() => setDrawerOpen(false)}
+              className="fixed inset-0 z-20 bg-black/40"
+            />
+          )}
+        </>
+      )}
+
       <Sidebar
+        drawer={narrow ? { open: drawerOpen, onClose: () => setDrawerOpen(false) } : null}
         hud={hud}
         minimapRef={minimapRef}
         onMinimapPoint={(x, y, w) => ctrl.minimapJump(x, y, w)}
-        onBuildStructure={(id) =>
+        onBuildStructure={(id) => {
           // Live controller state, not the 250 ms-throttled hud.placing (which can be stale).
-          ctrl.placingType === id ? ctrl.cancelPlacement() : ctrl.startPlacement(id)
-        }
+          if (ctrl.placingType === id) ctrl.cancelPlacement();
+          else {
+            ctrl.startPlacement(id);
+            // Phones: get the drawer out of the way so the player can see where to build.
+            if (ctrl.placingType === id) setDrawerOpen(false);
+          }
+        }}
         onBuildUnit={(id, producerId) => ctrl.queueUnit(id, producerId)}
         onDeploy={() => ctrl.deploySelected()}
         onUnload={() => ctrl.unloadSelected()}
-        onHome={() => ctrl.centerOnHome()}
+        onHome={() => {
+          ctrl.centerOnHome();
+          setDrawerOpen(false);
+        }}
         onLeave={leave}
         leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
         confirmLeave={!finished && !hud.localDefeated}
         leaveConsequence={
           isSkirmish ? 'Ends this skirmish.' : 'Forfeits your seat: you cannot rejoin a running online match.'
         }
-        onToolMode={(m) => ctrl.toggleCursorMode(m)}
+        onToolMode={(m) => {
+          ctrl.toggleCursorMode(m);
+          setDrawerOpen(false);
+        }}
       />
-    </div>
-  );
-}
-
-function Overlay(props: {
-  title: string;
-  body: string;
-  tone: 'rose' | 'emerald';
-  action: string;
-  onAction: () => void;
-  secondary?: string;
-  onSecondary?: () => void;
-  tertiary?: string;
-  onTertiary?: () => void;
-  /** Extra content (e.g. the post-match scoreboard); widens the card. */
-  children?: ReactNode;
-}) {
-  const accent = props.tone === 'emerald' ? 'text-emerald-300 border-emerald-400/50' : 'text-rose-300 border-rose-500/50';
-  return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 backdrop-blur-[2px]">
-      <div
-        className={`max-h-[90%] overflow-y-auto rounded-md border bg-slate-950/95 p-8 text-center shadow-2xl ${accent} ${
-          props.children ? 'w-[min(60rem,94%)]' : 'w-[min(28rem,90%)]'
-        }`}
-      >
-        <h2 className="font-mono text-4xl font-bold uppercase tracking-[0.3em]">{props.title}</h2>
-        <p className="mt-4 text-sm text-slate-300">{props.body}</p>
-        {props.children}
-        <div className="mt-6 flex justify-center gap-3">
-          <button
-            type="button"
-            onClick={props.onAction}
-            className="rounded border border-slate-500 bg-slate-800 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-100 hover:bg-slate-700"
-          >
-            {props.action}
-          </button>
-          {props.secondary && (
-            <button
-              type="button"
-              onClick={props.onSecondary}
-              className="rounded border border-slate-700 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-800"
-            >
-              {props.secondary}
-            </button>
-          )}
-          {props.tertiary && (
-            <button
-              type="button"
-              onClick={props.onTertiary}
-              className="rounded border border-slate-700 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-800"
-            >
-              {props.tertiary}
-            </button>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

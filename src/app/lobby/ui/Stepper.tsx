@@ -43,7 +43,7 @@ export default function Stepper({
     }
   };
   const btn =
-    'flex h-11 w-11 items-center justify-center rounded-md border border-[var(--line-strong)] bg-[var(--panel-raised)] text-lg text-[var(--text-strong)] hover:border-[var(--accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+    'flex h-11 w-11 items-center justify-center rounded-sm border border-[var(--line-strong)] bg-[var(--panel-raised)] text-lg text-[var(--text-strong)] hover:border-[var(--accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
   return (
     <div className="flex items-center gap-2">
       <button type="button" tabIndex={-1} aria-hidden className={btn} aria-disabled={disabled || value <= min} onClick={() => step(-1)}>
@@ -60,7 +60,7 @@ export default function Stepper({
         aria-describedby={describedBy}
         aria-disabled={disabled || undefined}
         onKeyDown={onKey}
-        className="flex h-11 min-w-12 items-center justify-center rounded-md border border-[var(--line)] bg-[var(--panel-solid)] px-2 font-mono text-lg tabular-nums text-[var(--text-strong)]"
+        className="flex h-11 min-w-12 items-center justify-center rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] px-2 font-mono text-lg tabular-nums text-[var(--text-strong)]"
       >
         {value}
       </div>

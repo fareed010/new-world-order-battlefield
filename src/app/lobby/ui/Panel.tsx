@@ -22,7 +22,7 @@ export default function Panel({
   return (
     <Tag
       aria-labelledby={labelledBy ?? (title && titleId ? titleId : undefined)}
-      className={`bf-ticks flex flex-col gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3 sm:p-4 ${className}`}
+      className={`bf-ticks flex flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-3 sm:p-4 ${className}`}
     >
       {(title || actions) && (
         <div className="flex min-h-6 flex-wrap items-center justify-between gap-2">

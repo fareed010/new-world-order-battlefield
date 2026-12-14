@@ -1,0 +1,126 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import type { LobbyPlayer, LobbyState } from '@/shared/types';
+import { useProfile } from '@/app/identity/useProfile';
+import { lobbyActions } from '../useLobbyActions';
+import { openInviteSheet } from './InviteSheet';
+
+const AUTO_AFTER_S = 45;
+const COUNTDOWN_S = 10;
+
+/** When the local seat started waiting in each briefing: survives a remount (someone joins, then leaves). */
+const waitingSince = new Map<string, number>();
+
+function clock(s: number) {
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Alone in a quick-play briefing (docs/player-flows.md 7.2, D7): a searching banner with "Deploy vs AI
+ * now" from second 0, "Invite a friend" and "Keep waiting". After 45 s (Settings: auto-deploy on) a
+ * 10 s countdown adds one AI opponent and readies up, so nobody waits forever. Rendered only while the
+ * local seat is alone; a human joining unmounts it, which cancels the countdown.
+ */
+export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbyState; self: LobbyPlayer; frozen: boolean }) {
+  const profile = useProfile();
+  const isHost = lobby.hostId === self.id;
+  const [elapsed, setElapsed] = useState(0);
+  const [keepWaiting, setKeepWaiting] = useState(false);
+  const deployedRef = useRef(false);
+  const [deployed, setDeployed] = useState(false);
+  useEffect(() => {
+    let start = waitingSince.get(lobby.matchId);
+    if (start === undefined) {
+      start = Date.now();
+      waitingSince.set(lobby.matchId, start);
+    }
+    // Back from company (someone joined, then left): never skip straight past the 10 s countdown.
+    start = Math.max(start, Date.now() - AUTO_AFTER_S * 1000);
+    waitingSince.set(lobby.matchId, start);
+    const tick = () => setElapsed(Math.floor((Date.now() - start) / 1000));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [lobby.matchId]);
+  const canDeploy = isHost && !!self.countryId && !frozen;
+  const auto = profile.prefs.autoDeployAlone && !keepWaiting && canDeploy;
+  const left = AUTO_AFTER_S + COUNTDOWN_S - elapsed;
+  const counting = auto && elapsed >= AUTO_AFTER_S;
+  const deploy = () => {
+    if (deployedRef.current || !canDeploy) return;
+    deployedRef.current = true;
+    setDeployed(true);
+    // If the relay refused (e.g. a rate limit), allow another try.
+    setTimeout(() => {
+      deployedRef.current = false;
+      setDeployed(false);
+    }, 6000);
+    lobbyActions.deployVsAI(lobby);
+  };
+  useEffect(() => {
+    if (counting && left <= 0) deploy();
+  });
+
+  return (
+    <section aria-labelledby="qp-title" className="bf-ticks flex flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="bf-pulse h-2 w-2 bg-[var(--accent)]" />
+        <h2 id="qp-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
+          Searching for commanders
+        </h2>
+        <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]" aria-hidden>
+          {clock(elapsed)}
+        </span>
+      </div>
+      <p className="text-sm text-[var(--text-muted)]">
+        This briefing is listed in Matches. Others pressing PLAY land here. You can also start now against the AI.
+      </p>
+      {counting && left > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-3 border border-[var(--cta)] px-3 py-2 text-sm text-[var(--text-strong)]">
+          <span className="font-mono tabular-nums">Deploying vs AI in {left} s</span>
+          <button
+            type="button"
+            onClick={() => setKeepWaiting(true)}
+            className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline"
+          >
+            Keep waiting
+          </button>
+        </div>
+      )}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button
+          type="button"
+          onClick={deploy}
+          disabled={!canDeploy || deployed}
+          aria-describedby={!self.countryId ? 'qp-nation-hint' : undefined}
+          className="min-h-[52px] flex-1 rounded-sm bg-[var(--cta)] px-4 font-mono text-[13px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-50"
+        >
+          {deployed ? 'Deploying…' : 'Deploy vs AI now'}
+        </button>
+        <button
+          type="button"
+          onClick={openInviteSheet}
+          className="min-h-[52px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-strong)] hover:border-[var(--accent)]"
+        >
+          Invite a friend
+        </button>
+        {!keepWaiting && auto && !counting && (
+          <button
+            type="button"
+            onClick={() => setKeepWaiting(true)}
+            className="min-h-[52px] px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+          >
+            Keep waiting
+          </button>
+        )}
+      </div>
+      {!self.countryId && (
+        <p id="qp-nation-hint" className="text-xs text-[var(--warn)]">
+          Choose a nation first.
+        </p>
+      )}
+      {keepWaiting && <p className="text-xs text-[var(--text-muted)]">Auto-deploy is off for this briefing. Deploy whenever you like.</p>}
+    </section>
+  );
+}
