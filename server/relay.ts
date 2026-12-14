@@ -255,7 +255,7 @@ type FieldKind = 'ids' | 'num' | 'str' | 'bool' | 'pos' | 'posOrNull' | 'role';
  * like the sim bounds them, and tile positions carry only x / y.
  */
 const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], 'SEAT_LEFT'>, Readonly<Record<string, FieldKind>>>> = {
-  MOVE: { unitIds: 'ids', target: 'pos', queue: 'bool' },
+  MOVE: { unitIds: 'ids', target: 'pos', queue: 'bool', attackMove: 'bool' },
   BUILD_UNIT: { producerId: 'num', unitTypeId: 'str', count: 'num' },
   BUILD_STRUCTURE: { structureTypeId: 'str', position: 'pos' },
   ATTACK: { unitIds: 'ids', targetId: 'num' },
@@ -450,6 +450,8 @@ export function createRelay(options: RelayOptions): Relay {
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
   const clients = new Set<Client>();
+  /** Live clients by their current id (a REJOIN re-keys the connection to the reclaimed seat). */
+  const clientsById = new Map<PlayerId, Client>();
   const rooms = new Map<string, Room>();
   /** Listed waiting rooms by listing id (docs/player-flows.md 4.3). */
   const listings = new Map<string, Room>();
@@ -840,8 +842,16 @@ export function createRelay(options: RelayOptions): Relay {
     const room = client.room;
     if (!room) return;
     const seat = room.seatRoles?.find((s) => s.id === client.id);
+    // A defeated nation's seat, or any seat once the match is over, has nothing to come back to:
+    // holding it would only stall the survivors' lockstep for the whole grace.
     const holdable =
-      graceMs > 0 && room.lobby.phase === 'in_game' && seat?.kind === 'human' && seat.active && !room.seatLeft.has(client.id);
+      graceMs > 0 &&
+      room.lobby.phase === 'in_game' &&
+      seat?.kind === 'human' &&
+      seat.active &&
+      !room.seatLeft.has(client.id) &&
+      !room.defeated.has(String(seat.nation)) &&
+      room.feed.finishedAt === null;
     if (!holdable) return leaveRoom(client);
     client.room = null;
     room.sockets.delete(client.id);
@@ -890,7 +900,9 @@ export function createRelay(options: RelayOptions): Relay {
       const p = room.lobby.players.find((pl) => pl.id === seatId);
       if (p) liveFeed.publish(feedView(room), { kind: 'player_left', actor: feedPlayer(p), target: null });
     }
-    if (room.sockets.size === 0) return destroyRoom(room);
+    // Seats still inside their reconnect grace keep the room alive (expireAway destroys it after
+    // the last one expires: that seatGone call reaches here with `away` empty).
+    if (room.sockets.size === 0 && room.away.size === 0) return destroyRoom(room);
     broadcastLobby(room);
     const leaver = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? leaverName;
     postChat(room, null, `${leaver} left`);
@@ -1837,7 +1849,9 @@ export function createRelay(options: RelayOptions): Relay {
 
     if (client.room) leaveRoom(client);
     room.away.delete(seat);
+    if (clientsById.get(client.id) === client) clientsById.delete(client.id);
     client.id = seat;
+    clientsById.set(seat, client);
     client.token = randomBytes(16).toString('hex');
     send(ws, { type: 'REJOINED', playerId: seat, reconnectToken: client.token, config: room.config, lobby: room.lobby, nextTick: room.nextTick });
     for (const m of missed) send(ws, m);
@@ -1860,8 +1874,7 @@ export function createRelay(options: RelayOptions): Relay {
   // -------------------------------------------------------------------------
 
   function clientById(id: PlayerId): Client | undefined {
-    for (const c of clients) if (c.id === id) return c;
-    return undefined;
+    return clientsById.get(id);
   }
 
   function connect(ws: RelaySocket, address?: string): RelayConnection {
@@ -1882,8 +1895,10 @@ export function createRelay(options: RelayOptions): Relay {
       closed: false,
     };
     clients.add(client);
+    clientsById.set(client.id, client);
     send(ws, { type: 'WELCOME', playerId: client.id, reconnectToken: client.token });
-    liveFeed.battlesChanged();
+    // No battlesChanged() here: a new connection changes no battle (online counts ride on the next
+    // real change), and a connect loop must not fan an O(rooms) FEED_BATTLES out to every viewer.
 
     return {
       // A REJOIN switches the connection to the reclaimed seat's id.
@@ -1921,6 +1936,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (client.closed) return;
     client.closed = true;
     clients.delete(client);
+    if (clientsById.get(client.id) === client) clientsById.delete(client.id);
     liveFeed.unsubscribe(client.ws);
     dropRoom(client);
   }

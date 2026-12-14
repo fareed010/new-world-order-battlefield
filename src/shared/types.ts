@@ -25,8 +25,11 @@ export const PROTOCOL_VERSION = 24;
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
  * SIM_CONTENT_HASH (src/shared/contentHash.ts), which also covers the config tables.
+ * Changes to AIController logic (src/engine/ai) need a bump too: online AI nations run inside the
+ * lockstep simulation on every client (M2.5), so AI behaviour is part of the simulation.
+ * 10: units trapped by a new footprint are placed outside it; attack-move; AI first-attack timing.
  */
-export const SIM_VERSION = 9;
+export const SIM_VERSION = 10;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -178,6 +181,8 @@ export interface MoveCommand extends CommandBase<'MOVE'> {
   target: TilePos;
   /** Append to existing waypoints instead of replacing (shift-click). */
   queue?: boolean;
+  /** Attack-move: armed units engage hostiles they meet on the way, then continue. */
+  attackMove?: boolean;
 }
 
 export interface BuildUnitCommand extends CommandBase<'BUILD_UNIT'> {

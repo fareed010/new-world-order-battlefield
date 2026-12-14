@@ -954,6 +954,8 @@ export class Simulation {
       if (pickup >= 0) {
         tr.order = 'move';
         tr.waypoints = [];
+        tr.attackMove = false;
+        tr.attackMoveGoal = null;
         this.setPath(tr, { x: pickup % W, y: Math.floor(pickup / W) });
       }
     }
@@ -962,6 +964,8 @@ export class Simulation {
       u.targetId = tr.id;
       u.autoTarget = false;
       u.waypoints = [];
+      u.attackMove = false;
+      u.attackMoveGoal = null;
       u.resumeHarvest = false;
       this.clearPath(u);
     }
@@ -1322,6 +1326,12 @@ export class Simulation {
       else h = hashInt(h, -1);
       h = hashInt(h, e.lastRepathTick);
       h = hashInt(h, e.resumeHarvest ? 1 : 0);
+      // Attack-move state, mixed in only when set so legacy states hash exactly as before.
+      if (e.attackMove) {
+        h = hashInt(h, 0x414d);
+        if (e.attackMoveGoal) h = hashInt(hashInt(h, e.attackMoveGoal.x), e.attackMoveGoal.y);
+        else h = hashInt(h, -1);
+      }
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
     }
@@ -1804,6 +1814,7 @@ export class Simulation {
     const units = this.ownUnits(player, cmd.unitIds, roles);
     if (!units.length) return;
     const target = { x: cmd.target.x, y: cmd.target.y };
+    const attackMove = cmd.attackMove === true;
     const navalCount = units.filter((u) => u.naval).length;
     const airCount = units.filter((u) => u.layer === 'air').length;
     const groundSlots = this.formationTiles(target, units.length - navalCount - airCount, 'ground');
@@ -1823,6 +1834,9 @@ export class Simulation {
       u.autoTarget = false;
       u.order = 'move';
       u.resumeHarvest = this.harvesterTypes.has(u.typeId);
+      // Attack-move: armed units engage what they meet on the way (tickMove), then walk on.
+      u.attackMove = attackMove && !u.resumeHarvest && !!this.getUnitDef(u)?.weapon;
+      u.attackMoveGoal = null;
       this.setPath(u, dest);
     }
   }
@@ -1955,6 +1969,8 @@ export class Simulation {
         u.targetId = target.id;
         u.autoTarget = false;
         u.waypoints = [];
+        u.attackMove = false;
+        u.attackMoveGoal = null;
         u.resumeHarvest = false;
         this.clearPath(u);
       }
@@ -1967,6 +1983,8 @@ export class Simulation {
       u.targetId = target.id;
       u.autoTarget = false;
       u.waypoints = [];
+      u.attackMove = false;
+      u.attackMoveGoal = null;
       u.resumeHarvest = false;
       this.clearPath(u);
     }
@@ -2262,6 +2280,8 @@ export class Simulation {
       harvestState: 'none',
       harvestTimer: 0,
       resumeHarvest: false,
+      attackMove: false,
+      attackMoveGoal: null,
     };
   }
 
@@ -2303,7 +2323,16 @@ export class Simulation {
         u.targetId = null;
         u.autoTarget = false;
       }
+      u.attackMove = false;
+      u.attackMoveGoal = null;
       this.setPath(u, free);
+      if (u.path.length === 0) {
+        // No walkable way out (e.g. the centre tile of a 3x3 footprint: every neighbour is now
+        // structure): place the unit directly on the free tile instead of leaving it inside.
+        u.x = u.prevX = free.x * S + HALF;
+        u.y = u.prevY = free.y * S + HALF;
+        this.clearPath(u);
+      }
     }
     if (complete) this.onStructureComplete(p, e);
     return e;
@@ -2603,6 +2632,18 @@ export class Simulation {
   }
 
   private tickMove(e: Entity, def: ResolvedUnit): void {
+    if (e.attackMove && def.weapon && (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0) {
+      const t = this.acquireTarget(e, def);
+      if (t) {
+        // Remember the leg being walked; tickAttack resumes it when the target is dropped.
+        e.attackMoveGoal = e.moveTarget ? { x: e.moveTarget.x, y: e.moveTarget.y } : null;
+        e.order = 'attack';
+        e.targetId = t.id;
+        e.autoTarget = true;
+        this.tickAttack(e, def);
+        return;
+      }
+    }
     if (!this.moveAlongPath(e, def.speed)) return;
     const next = e.waypoints.shift();
     if (next) {
@@ -2610,6 +2651,8 @@ export class Simulation {
       return;
     }
     this.clearPath(e);
+    e.attackMove = false;
+    e.attackMoveGoal = null;
     if (e.resumeHarvest) {
       e.resumeHarvest = false;
       e.order = 'harvest';
@@ -2619,8 +2662,9 @@ export class Simulation {
     }
   }
 
-  private tickIdle(e: Entity, def: ResolvedUnit): void {
-    if (!def.weapon || (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS !== 0) return;
+  /** Nearest hostile target within max(sight, weapon range), or null (the idle auto-acquire scan). */
+  private acquireTarget(e: Entity, def: ResolvedUnit): Entity | null {
+    if (!def.weapon) return null;
     const range = Math.max(def.sightTiles, def.weapon.rangeTiles) * S;
     let best: Entity | null = null;
     let bestD = 0;
@@ -2633,6 +2677,12 @@ export class Simulation {
         bestD = d;
       }
     }
+    return best;
+  }
+
+  private tickIdle(e: Entity, def: ResolvedUnit): void {
+    if (!def.weapon || (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS !== 0) return;
+    const best = this.acquireTarget(e, def);
     if (best) {
       e.order = 'attack';
       e.targetId = best.id;
@@ -2645,10 +2695,19 @@ export class Simulation {
     const w = def.weapon;
     const t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
     const drop = () => {
+      const resume = e.attackMove && e.autoTarget ? e.attackMoveGoal : null;
       e.order = 'idle';
       e.targetId = null;
       e.autoTarget = false;
       this.clearPath(e);
+      e.attackMoveGoal = null;
+      if (resume) {
+        // Attack-move: back on the way to the saved leg goal (and any queued waypoints).
+        e.order = 'move';
+        this.setPath(e, resume);
+      } else {
+        e.attackMove = false;
+      }
     };
     if (!w || !t || t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) {
       drop();

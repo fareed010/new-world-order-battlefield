@@ -49,7 +49,8 @@ interface SupportPowersProps {
 
 /**
  * Left-edge HUD column: country support powers plus the superweapon, each with a cooldown ring.
- * Purely presentational; data comes from the throttled HudSnapshot.
+ * Purely presentational; data comes from the throttled HudSnapshot. Only the President fires powers
+ * (role gating): for other seats every button stays visible, dimmed and locked, with "Held by ...".
  */
 export default function SupportPowers({ powers, targeting, onSelect }: SupportPowersProps) {
   if (powers.length === 0) return null;
@@ -58,8 +59,11 @@ export default function SupportPowers({ powers, targeting, onSelect }: SupportPo
       {powers.map((p) => {
         const pct = Math.max(0, Math.min(100, Math.round(p.progress * 100)));
         const aiming = targeting === p.id;
+        const held = !p.permitted;
         const accent = p.superweapon ? '#f43f5e' : '#2dd4bf';
-        const status = aiming
+        const status = held
+          ? 'Locked'
+          : aiming
           ? 'Aim'
           : p.ready
             ? 'Ready'
@@ -70,18 +74,20 @@ export default function SupportPowers({ powers, targeting, onSelect }: SupportPo
                 : `${p.secondsLeft}s`;
         const title = `${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}${
           p.online ? '' : `\nRequires: ${p.requires}`
-        }${p.ready ? '\nClick, then left-click a target. Right-click / Esc cancels.' : ''}`;
+        }${held ? `\n${p.heldBy ?? 'Not permitted'}` : p.ready ? '\nClick, then left-click a target. Right-click / Esc cancels.' : ''}`;
         return (
           <button
             key={p.id}
             type="button"
             title={title}
-            aria-label={`${p.name}: ${status}`}
-            disabled={!p.ready && !aiming}
+            aria-label={`${p.name}: ${held ? (p.heldBy ?? 'Locked') : status}`}
+            disabled={held || (!p.ready && !aiming)}
             data-sfx="none"
             onClick={() => onSelect(p.id)}
             className={`group relative flex h-14 w-14 flex-col items-center justify-center rounded-lg border bg-slate-950/85 font-mono shadow-lg transition ${
-              aiming
+              held
+                ? 'border-slate-800 opacity-50 grayscale'
+                : aiming
                 ? 'border-pink-400 ring-2 ring-pink-400/60'
                 : p.ready
                   ? 'animate-pulse border-teal-300/80 hover:bg-slate-800'
@@ -96,17 +102,23 @@ export default function SupportPowers({ powers, targeting, onSelect }: SupportPo
                 opacity: p.online ? 1 : 0.25,
               }}
             />
-            <PowerIcon power={p} active={p.ready || aiming} />
+            <PowerIcon power={p} active={!held && (p.ready || aiming)} />
+            {held && (
+              <svg viewBox="0 0 16 16" className="absolute right-1 top-1 h-3 w-3 text-amber-300" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor" fillOpacity="0.25" />
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" strokeLinecap="round" />
+              </svg>
+            )}
             <span
               className={`relative mt-1 text-[9px] uppercase tracking-wider ${
-                aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-500'
+                held ? 'text-slate-500' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-500'
               }`}
             >
               {status}
             </span>
             <span className="pointer-events-none absolute left-full top-1/2 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded border border-slate-700 bg-slate-950/95 px-2 py-1 text-left text-[10px] normal-case text-slate-300 group-hover:block">
               <span className={p.superweapon ? 'text-rose-300' : 'text-teal-300'}>{p.name}</span>
-              {p.online ? '' : ` · needs ${p.requires}`}
+              {held ? ` · ${p.heldBy ?? 'Locked'}` : p.online ? '' : ` · needs ${p.requires}`}
             </span>
           </button>
         );

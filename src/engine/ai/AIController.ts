@@ -14,6 +14,14 @@
  */
 
 import type { TilePos } from '@/shared/types';
+import {
+  AI_BASE_RADIUS_TILES,
+  AI_DIFFICULTIES,
+  AI_PLACEMENT_RADIUS_TILES,
+  AI_RETARGET_INTERVAL_THINKS,
+  type AIDifficulty,
+  type DifficultyProfile,
+} from '@/config/ai';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
 import { HASH_SEED, finalizeHash, hashInt } from '../math';
@@ -21,84 +29,11 @@ import { Mulberry32 } from '../prng';
 import type { Simulation } from '../Simulation';
 import { SUBTILES_PER_TILE as S, type Entity, type PlayerState } from '../types';
 
-export type AIDifficulty = 'easy' | 'normal' | 'hard';
+export { AI_DIFFICULTIES, type AIDifficulty } from '@/config/ai';
 
-interface DifficultyProfile {
-  thinkIntervalTicks: number;
-  /** Combat units gathered before the first attack wave; each wave adds waveGrowth. */
-  firstWave: number;
-  waveGrowth: number;
-  maxWave: number;
-  /** Extra harvesters per refinery beyond the free one. */
-  extraHarvestersPerRefinery: number;
-  usePowers: boolean;
-  /** Build order (structure ids by role-independent id; skipped if not in the tech tree). */
-  buildOrder: readonly string[];
-}
-
-export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
-  easy: {
-    thinkIntervalTicks: 40,
-    firstWave: 10,
-    waveGrowth: 2,
-    maxWave: 18,
-    extraHarvestersPerRefinery: 0,
-    usePowers: false,
-    buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'radar'],
-  },
-  normal: {
-    thinkIntervalTicks: 20,
-    firstWave: 7,
-    waveGrowth: 2,
-    maxWave: 24,
-    extraHarvestersPerRefinery: 1,
-    usePowers: true,
-    buildOrder: [
-      'power_plant',
-      'refinery',
-      'barracks',
-      'power_plant',
-      'war_factory',
-      'refinery',
-      'radar',
-      'power_plant',
-      'tech_center',
-      'power_plant',
-      'superweapon_site',
-    ],
-  },
-  hard: {
-    thinkIntervalTicks: 10,
-    firstWave: 6,
-    waveGrowth: 3,
-    maxWave: 32,
-    extraHarvestersPerRefinery: 1,
-    usePowers: true,
-    buildOrder: [
-      'power_plant',
-      'refinery',
-      'barracks',
-      'power_plant',
-      'war_factory',
-      'refinery',
-      'radar',
-      'power_plant',
-      'war_factory',
-      'airfield',
-      'tech_center',
-      'power_plant',
-      'power_plant',
-      'superweapon_site',
-    ],
-  },
-};
-
-/** Tiles around the yard that count as "the base" for defence. */
-const BASE_RADIUS_TILES = 16;
-/** Search radius (tiles from the yard) for structure placement. */
-const PLACEMENT_RADIUS_TILES = 18;
-/** Units already this close to their wave target re-acquire the nearest enemy instead. */
-const RETARGET_INTERVAL_THINKS = 3;
+const BASE_RADIUS_TILES = AI_BASE_RADIUS_TILES;
+const PLACEMENT_RADIUS_TILES = AI_PLACEMENT_RADIUS_TILES;
+const RETARGET_INTERVAL_THINKS = AI_RETARGET_INTERVAL_THINKS;
 /**
  * Seed mixer for a seat's join order within its nation (design (g)). Order 0 mixes in 0, so a
  * nation's single all-roles seat keeps the per-nation seed (and the golden hashes).
@@ -118,6 +53,8 @@ export class AIController {
   /** Units committed to the current attack wave. */
   private readonly attackers = new Set<number>();
   private thinks = 0;
+  /** Sim tick the last attack wave was launched (-1 = none yet). */
+  private lastWaveTick = -1;
   private ralliedIds = new Set<number>();
 
   /**
@@ -147,6 +84,7 @@ export class AIController {
   stateDigest(): number {
     let h = HASH_SEED;
     h = hashInt(hashInt(hashInt(h, this.rng.state), this.waveSize), this.thinks);
+    h = hashInt(h, this.lastWaveTick);
     const attackers = [...this.attackers].sort((a, b) => a - b);
     h = hashInt(h, attackers.length);
     for (const id of attackers) h = hashInt(h, id);
@@ -269,10 +207,21 @@ export class AIController {
       }
     }
     candidates.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+    // Own ground units standing on a spot would have to be pushed out: prefer spots without them.
+    const occupied = new Set<number>();
+    for (const u of st.entities) {
+      if (u.kind === 'unit' && u.ownerId === me.id && u.hp > 0 && u.layer !== 'air' && u.transportId === null) {
+        occupied.add(Math.floor(u.y / S) * st.width + Math.floor(u.x / S));
+      }
+    }
+    const hasUnits = (x: number, y: number) => {
+      for (let ty = y; ty < y + h; ty++) for (let tx = x; tx < x + w; tx++) if (occupied.has(ty * st.width + tx)) return true;
+      return false;
+    };
     let fallback: TilePos | null = null;
     for (const c of candidates) {
       if (!sim.canPlaceStructure(me.id, structureId, c)) continue;
-      if (this.laneClear(c.x, c.y, w, h)) return { x: c.x, y: c.y };
+      if (this.laneClear(c.x, c.y, w, h) && !hasUnits(c.x, c.y)) return { x: c.x, y: c.y };
       fallback ??= { x: c.x, y: c.y };
     }
     return fallback;
@@ -352,6 +301,7 @@ export class AIController {
           continue;
         }
       }
+      if (this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
       const combat = options.filter((b) => b.def.weapon && me.credits - reserve >= b.def.cost);
       if (!combat.length) continue;
       // Weighted toward pricier (stronger) units, deterministic via the AI's own PRNG.
@@ -408,13 +358,23 @@ export class AIController {
     return this.sim.isHostile(me.id, e.ownerId) && e.ownerId !== '' && e.hp > 0 && e.transportId === null && !this.sim.isTechStructure(e);
   }
 
-  private manageArmy(me: PlayerState, own: Entity[], yard: Entity | null, out: LocalCommand[]): void {
-    const sim = this.sim;
-    const army = own.filter((e) => {
+  /** Combat ground units the AI commands (no MCV, naval or transports). */
+  private armyOf(own: Entity[]): Entity[] {
+    return own.filter((e) => {
       if (e.kind !== 'unit' || e.typeId === MCV_UNIT_ID || e.naval) return false;
-      const d = sim.getUnitDef(e);
+      const d = this.sim.getUnitDef(e);
       return !!d?.weapon && !d.transportCapacity;
     });
+  }
+
+  /** Army units not committed to an attack wave. */
+  private homeArmy(own: Entity[]): Entity[] {
+    return this.armyOf(own).filter((u) => !this.attackers.has(u.id));
+  }
+
+  private manageArmy(me: PlayerState, own: Entity[], yard: Entity | null, out: LocalCommand[]): void {
+    const sim = this.sim;
+    const army = this.armyOf(own);
     const alive = new Set(army.map((e) => e.id));
     for (const id of [...this.attackers]) if (!alive.has(id)) this.attackers.delete(id);
     const enemies = sim.state.entities.filter((e) => this.isEnemy(me, e));
@@ -435,12 +395,15 @@ export class AIController {
 
     // Attack waves.
     const home = army.filter((u) => !this.attackers.has(u.id));
-    if (home.length >= this.waveSize) {
+    const waveReady =
+      sim.tick >= this.profile.firstAttackTick && (this.lastWaveTick < 0 || sim.tick - this.lastWaveTick >= this.profile.waveIntervalTicks);
+    if (waveReady && home.length >= this.waveSize) {
       const target = this.waveTarget(me, enemies);
       if (target) {
         const ids = home.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
         for (const id of ids) this.attackers.add(id);
         out.push({ type: 'ATTACK', unitIds: ids, targetId: target.id });
+        this.lastWaveTick = sim.tick;
         this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
       }
     }

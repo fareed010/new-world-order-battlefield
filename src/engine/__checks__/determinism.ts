@@ -21,6 +21,7 @@
  * - partners: grant value class, null-partner tree byte-identical, merge per partner, eligibility (partners.ts, backlog M2.9),
  * - tech rules: checkpoints not engineer-capturable, tech buildings not anchors, unreachable chase throttled (techRules.ts),
  * - client identity: localSeatId/localNationId split, seat-stamped skirmish commands (identity.ts, backlog M3.1),
+ * - movement: footprint push-out, attack-move, Easy AI first-attack timing (movement.ts, polish loop 5),
  * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
@@ -47,6 +48,7 @@ import { checkLocalAI } from './localAI';
 import { checkPartners } from './partners';
 import { checkTechRules } from './techRules';
 import { checkIdentity } from './identity';
+import { checkMovement } from './movement';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -301,5 +303,6 @@ checkLocalAI();
 checkPartners();
 checkTechRules();
 checkIdentity();
+checkMovement();
 checkGolden();
 console.log('PASS: determinism check');

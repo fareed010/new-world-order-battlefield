@@ -7,7 +7,7 @@
 import { WebSocketServer } from 'ws';
 import { PROTOCOL_VERSION, TICK_RATE_HZ } from '../src/shared/types';
 import { createRelay } from './relay';
-import { clientAddress } from './address';
+import { clientAddress, createConnectionLimiter } from './address';
 
 const PORT = Number(process.env.PORT ?? 8080);
 /**
@@ -29,6 +29,8 @@ const HEARTBEAT_MS = 5000;
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 
 const relay = createRelay({ minPlayers: MIN_PLAYERS });
+/** Per-address socket cap and new-connection rate (server/address.ts). */
+const limiter = createConnectionLimiter();
 const wss = new WebSocketServer({ port: PORT, maxPayload: MAX_PAYLOAD_BYTES });
 
 wss.on('error', (err) => {
@@ -38,7 +40,15 @@ wss.on('error', (err) => {
 wss.on('connection', (ws, req) => {
   // KICK bans key on this address. Proxy headers are trusted only where the deployment says so
   // (server/address.ts: fly-client-ip with FLY_APP_NAME, X-Forwarded-For with TRUST_PROXY=1).
-  const conn = relay.connect(ws, clientAddress(req));
+  const address = clientAddress(req);
+  if (!limiter.admit(address)) {
+    // Too many sockets (or new connections) from one address: refuse before the relay sees it.
+    ws.on('error', () => undefined);
+    ws.close(1008, 'Too many connections');
+    return;
+  }
+  ws.on('close', () => limiter.release(address));
+  const conn = relay.connect(ws, address);
 
   // Malformed frames (bad RSV bits, invalid UTF-8, oversized payload, ...) emit 'error' on the
   // socket; without a listener Node would crash the whole relay. ws closes the socket

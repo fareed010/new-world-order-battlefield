@@ -13,7 +13,7 @@ import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
-  { id: 'easy', label: 'Easy', hint: 'Slow decisions, small late waves, no support powers.' },
+  { id: 'easy', label: 'Easy', hint: 'Slow decisions, first attack after about 6 minutes, small waves, no support powers.' },
   { id: 'normal', label: 'Normal', hint: 'Full build order, steady waves, uses powers and superweapon.' },
   { id: 'hard', label: 'Hard', hint: 'Fast decisions, early growing waves, double factories.' },
 ];
@@ -25,7 +25,8 @@ function defaults() {
   return {
     countryId: last?.countryId ?? p.favouriteNation ?? loadHistory()[0]?.countryId ?? COUNTRY_IDS[0],
     mapId: last?.mapId ?? 'random',
-    opponents: (last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: 'normal' }]) as SkirmishOpponent[],
+    // A first-ever skirmish (no service record yet) starts against Easy.
+    opponents: (last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: loadHistory().length === 0 ? 'easy' : 'normal' }]) as SkirmishOpponent[],
   };
 }
 

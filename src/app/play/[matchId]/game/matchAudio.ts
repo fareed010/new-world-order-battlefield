@@ -54,6 +54,34 @@ interface SeenPlayer {
   leaveAtTick: number;
 }
 
+/** Visual alert kinds (the on-screen twin of the voice cues; display only). */
+export type AlertKind = 'base_attack' | 'harvester_attack' | 'low_power' | 'enemy_superweapon' | 'superweapon_ready' | 'alliance_proposal';
+export type AlertTone = 'danger' | 'warn' | 'info';
+
+export interface MatchAlert {
+  id: number;
+  kind: AlertKind;
+  text: string;
+  tone: AlertTone;
+  /** Tile the alert is about (null when it has no place, e.g. low power). */
+  tileX: number | null;
+  tileY: number | null;
+  /** performance.now() of the latest occurrence. */
+  atMs: number;
+}
+
+const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
+  base_attack: { text: 'Base under attack', tone: 'danger' },
+  harvester_attack: { text: 'Harvester under attack', tone: 'danger' },
+  low_power: { text: 'Low power', tone: 'warn' },
+  enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger' },
+  superweapon_ready: { text: 'Superweapon ready', tone: 'info' },
+  alliance_proposal: { text: 'Alliance proposal received', tone: 'info' },
+};
+/** A repeat of the same alert within this window refreshes the existing entry instead of adding one. */
+const ALERT_MERGE_MS = 6_000;
+const ALERT_BUFFER = 8;
+
 /** Base attacked within this window keeps the battle music on the tense track. */
 const INTENSITY_HOLD_MS = 30_000;
 /** Delay from a launch / shot to its impact sound. */
@@ -90,6 +118,9 @@ export class MatchAudio {
   private superweaponAtMs = -Infinity;
   private ended = false;
   private timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Ring buffer of recent alerts, oldest first (recorded even when sound is muted). */
+  private alertLog: MatchAlert[] = [];
+  private nextAlertId = 1;
 
   constructor(
     private readonly sim: Simulation,
@@ -100,6 +131,28 @@ export class MatchAudio {
 
   private get audio() {
     return getAudio();
+  }
+
+  /** Recent alerts, oldest first (read by the controller for the HUD ticker / minimap / Space). */
+  get alerts(): readonly MatchAlert[] {
+    return this.alertLog;
+  }
+
+  private alert(kind: AlertKind, subX: number | null, subY: number | null, nowMs: number): void {
+    const tileX = subX === null ? null : Math.floor(subX / SUBTILES_PER_TILE);
+    const tileY = subY === null ? null : Math.floor(subY / SUBTILES_PER_TILE);
+    const last = this.alertLog.findLast((a) => a.kind === kind);
+    if (last && nowMs - last.atMs < ALERT_MERGE_MS) {
+      last.atMs = nowMs;
+      if (tileX !== null) {
+        last.tileX = tileX;
+        last.tileY = tileY;
+      }
+      return;
+    }
+    const { text, tone } = ALERT_TEXT[kind];
+    this.alertLog.push({ id: this.nextAlertId++, kind, text, tone, tileX, tileY, atMs: nowMs });
+    if (this.alertLog.length > ALERT_BUFFER) this.alertLog.shift();
   }
 
   /** Match is on screen: preload the in-match set and start the battle music. */
@@ -141,6 +194,11 @@ export class MatchAudio {
 
   invalidAction(): void {
     this.audio.playUi('ui_error');
+  }
+
+  /** A queued unit was cancelled from the HUD. */
+  unitCancelled(): void {
+    this.audio.playUi('ui_click');
   }
 
   /** A unit was queued from the HUD (short of funds: the item waits). */
@@ -200,6 +258,9 @@ export class MatchAudio {
     const hp = new Map<number, number>();
     let ownStructureHit = false;
     let harvesterHit = false;
+    /** Where the latest hit landed (subtile centre), for the visual alert. */
+    let hitAt: { x: number; y: number } | null = null;
+    let harvesterAt: { x: number; y: number } | null = null;
     let repairing = false;
     const fx: Array<() => void> = [];
 
@@ -215,7 +276,10 @@ export class MatchAudio {
         if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.weapon(e));
         if (mine) {
           const before = this.hp.get(e.id);
-          if (before !== undefined && e.hp < before && e.cargoCapacity > 0) harvesterHit = true;
+          if (before !== undefined && e.hp < before && e.cargoCapacity > 0) {
+            harvesterHit = true;
+            harvesterAt = { x: e.x, y: e.y };
+          }
           const prevU = this.units.get(e.id);
           if (!first && prevU && prevU.harvestState !== 'unloading' && e.harvestState === 'unloading') {
             fx.push(() => audio.playSfxAt('harvester_unload', this.at(e.x, e.y)));
@@ -228,7 +292,10 @@ export class MatchAudio {
         if (mine) {
           if (e.repairing) repairing = true;
           const before = this.hp.get(e.id);
-          if (before !== undefined && e.hp < before) ownStructureHit = true;
+          if (before !== undefined && e.hp < before) {
+            ownStructureHit = true;
+            hitAt = { x: c.x, y: c.y };
+          }
           if (!first && !prevS && !e.complete) {
             fx.push(() => {
               audio.playSfxAt('construction_place', this.at(c.x, c.y));
@@ -248,7 +315,10 @@ export class MatchAudio {
           const owner = sim.findPlayer(e.ownerId);
           if (owner && owner.techTree.superweapon.requiresStructure === e.typeId) {
             this.announcedSites.add(e.id);
-            if (!first) fx.push(() => audio.say('enemy_superweapon_detected'));
+            if (!first) {
+              fx.push(() => audio.say('enemy_superweapon_detected'));
+              this.alert('enemy_superweapon', c.x, c.y, nowMs);
+            }
           }
         }
       }
@@ -314,7 +384,10 @@ export class MatchAudio {
         if (isSuper) {
           this.superweaponAtMs = nowMs;
           fx.push(() => audio.playSfx('superweapon_launch'));
-          if (!friendly) fx.push(() => audio.say('enemy_superweapon_detected'));
+          if (!friendly) {
+            fx.push(() => audio.say('enemy_superweapon_detected'));
+            this.alert('enemy_superweapon', sx, sy, nowMs);
+          }
           if (ev.kind === 'strike' || ev.kind === 'damage_over_time') {
             this.later(STRIKE_DELAY_MS * 2, () => audio.playSfxAt('explosion_large', this.at(sx, sy), 1.2));
           }
@@ -339,6 +412,7 @@ export class MatchAudio {
       if (me.credits > prevMe.credits) fx.push(() => audio.playSfx('money_tick'));
       if (me.radarOnline && !prevMe.radarOnline) fx.push(() => audio.playSfx('radar_online'));
       if (me.lowPower && !prevMe.lowPower) {
+        this.alert('low_power', null, null, nowMs);
         fx.push(() => {
           audio.playSfx('power_down');
           audio.say('low_power');
@@ -347,7 +421,10 @@ export class MatchAudio {
       if (me.unitsLost > prevMe.unitsLost) fx.push(() => audio.say('unit_lost'));
       if (me.structuresLost > prevMe.structuresLost) fx.push(() => audio.say('structure_lost'));
       if (me.unitsProduced > prevMe.unitsProduced) fx.push(() => audio.say('unit_ready'));
-      if (me.superweaponReady && !prevMe.superweaponReady) fx.push(() => audio.say('superweapon_ready'));
+      if (me.superweaponReady && !prevMe.superweaponReady) {
+        fx.push(() => audio.say('superweapon_ready'));
+        this.alert('superweapon_ready', null, null, nowMs);
+      }
       if (me.allianceId !== prevMe.allianceId) {
         const partners = st.players.some((p) => p.id !== me.id && p.allianceId === me.allianceId);
         if (partners) fx.push(() => audio.say('alliance_formed'));
@@ -372,6 +449,7 @@ export class MatchAudio {
         const v = pe[from * n + me.index];
         const before = this.proposals ? this.proposals[from * n + me.index] : 0;
         if (v > st.tick && v !== before) {
+          this.alert('alliance_proposal', null, null, nowMs);
           fx.push(() => {
             audio.playUi('ui_notify');
             audio.say('alliance_proposal');
@@ -398,12 +476,16 @@ export class MatchAudio {
     // Under attack.
     if (!first && ownStructureHit) {
       this.attackedAtMs = nowMs;
+      this.alert('base_attack', hitAt?.x ?? null, hitAt?.y ?? null, nowMs);
       fx.push(() => {
         audio.playSfx('alarm');
         audio.say('base_under_attack');
       });
     }
-    if (!first && harvesterHit) fx.push(() => audio.say('harvester_under_attack'));
+    if (!first && harvesterHit) {
+      this.alert('harvester_attack', harvesterAt?.x ?? null, harvesterAt?.y ?? null, nowMs);
+      fx.push(() => audio.say('harvester_under_attack'));
+    }
 
     // Repair loop while any own structure is repairing.
     if (repairing && !this.ended) audio.startLoop('repair', 'repair', 0.45);

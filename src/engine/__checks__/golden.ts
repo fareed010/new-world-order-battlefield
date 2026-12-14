@@ -10,6 +10,10 @@
  * appended, and ONCE in M1.5 when the 'derived' part was appended. GOLDEN_V1_FINGERPRINT pins the
  * M1.0 recording and GOLDEN_V2_FINGERPRINT the M1.3 one, so the check proves each regeneration left
  * every pre-existing part (core, players, zones, entities, ore; then diplomacy) byte-identical.
+ * Polish loop 5 (SIM_VERSION 10) re-recorded every part on purpose, for two real-behaviour fixes:
+ * units trapped inside a new 3x3 footprint are now placed outside it (an AI rifleman was trapped
+ * in a war factory around tick 1000 of random-3p), and the difficulty curve's AI first-attack
+ * timing (firstAttackTick / waveIntervalTicks). The fingerprints below pin that recording.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
@@ -28,12 +32,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the M1.0 golden.json (see partsFingerprint), computed before the M1.3 regeneration. */
-const GOLDEN_V1_FINGERPRINT = '6e1a4daf';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loop 5. */
+const GOLDEN_V1_FINGERPRINT = 'fafbc7c7';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the M1.3 golden.json's six parts, computed before the M1.5 regeneration. */
-const GOLDEN_V2_FINGERPRINT = 'eb8b9392';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loop 5. */
+const GOLDEN_V2_FINGERPRINT = '34058f8a';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {
@@ -161,5 +165,5 @@ export function checkGolden(): void {
   }
   const distinct = new Set(Object.values(data).map((s) => s[samples - 1]));
   if (distinct.size !== GOLDEN_CONFIGS.length * GOLDEN_SEEDS.length) fail('golden: runs are not distinct');
-  console.log(`golden: ${GOLDEN_CONFIGS.length * GOLDEN_SEEDS.length} runs x ${samples} samples match; M1.0 and M1.3 parts unchanged (${Date.now() - started} ms)`);
+  console.log(`golden: ${GOLDEN_CONFIGS.length * GOLDEN_SEEDS.length} runs x ${samples} samples match; pinned parts unchanged (${Date.now() - started} ms)`);
 }

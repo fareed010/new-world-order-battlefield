@@ -27,6 +27,8 @@ import {
 const RECENT_EVENTS = 40;
 /** Coalesce battle-list updates (joins, ready flags...) into one push per window. */
 const BATTLES_DEBOUNCE_MS = 500;
+/** Most battles one FEED_SNAPSHOT / FEED_BATTLES carries (the homepage shows 9). */
+export const MAX_FEED_BATTLES = 24;
 /** Finished matches stay listed this long after their room closes. */
 const FINISHED_VISIBLE_MS = 10 * 60_000;
 /** Bound on distinct pending report keys per room (a match produces a few hundred at most). */
@@ -324,14 +326,19 @@ export class LiveFeed {
     };
   }
 
+  /**
+   * Running and recently finished matches, at most MAX_FEED_BATTLES. Waiting rooms are left out:
+   * they are private unless listed (the lobby browser lists those) and only counted in
+   * stats().openLobbies, so a lobby's player names never reach the public feed.
+   */
   battles(): FeedBattle[] {
     const now = Date.now();
     for (let i = this.finished.length - 1; i >= 0; i--) if (this.finished[i].expiresAt <= now) this.finished.splice(i, 1);
     const order = { in_game: 0, lobby: 1, finished: 2 } as const;
-    const live = [...this.rooms()].map(toBattle);
-    return [...live, ...this.finished.map((f) => f.battle)].sort(
-      (a, b) => order[a.phase] - order[b.phase] || (a.startedAt ?? 0) - (b.startedAt ?? 0),
-    );
+    const live = [...this.rooms()].filter((r) => r.phase !== 'waiting').map(toBattle);
+    return [...live, ...this.finished.map((f) => f.battle)]
+      .sort((a, b) => order[a.phase] - order[b.phase] || (a.startedAt ?? 0) - (b.startedAt ?? 0))
+      .slice(0, MAX_FEED_BATTLES);
   }
 
   private rollDay(): void {

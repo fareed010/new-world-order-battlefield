@@ -42,10 +42,29 @@ import { slotColor } from './colors';
 import { FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
-import { MatchAudio } from './matchAudio';
+import { MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, updateBus } from '@/app/audio/settings';
 import { clampCamera, gridToScreen, gridToWorld, screenToTile, type Camera } from './iso';
+import {
+  POWER_DUTY,
+  RALLY_DUTY,
+  SELL_DUTY,
+  gateCommand,
+  heldBy,
+  mayCancelQueueItem,
+  mayCommandUnit,
+  mayPlaceStructure,
+  mayQueueUnit,
+  mayRepair,
+  nationSeats,
+  repairDuty,
+  roleTitles,
+  seatRoles,
+  unitDutyOf,
+} from './roleGate';
+import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
+import { structureDuty, unitDuty } from '@/config/roles';
 import {
   MARKER_LIFETIME_MS,
   isEntityVisibleTo,
@@ -78,6 +97,10 @@ export interface HudStructureButton {
   constructingCount: number;
   /** Completed, living structures of this type the local nation owns (drives the Field orders coach). */
   owned: number;
+  /** The local seat's roles allow placing it (structure duty). */
+  permitted: boolean;
+  /** When not permitted: "Held by <name> (<title>)". */
+  heldBy: string | null;
 }
 
 export interface HudUnitButton {
@@ -94,6 +117,12 @@ export interface HudUnitButton {
   /** 0..1 progress of the most advanced in-progress item of this type, or null. */
   progress: number | null;
   waitingForFunds: boolean;
+  /** The local seat's roles allow queuing it (unit duty). */
+  permitted: boolean;
+  /** When not permitted: "Held by <name> (<title>)". */
+  heldBy: string | null;
+  /** Queued items of this type the local seat may cancel (its own, or any with Premier / President). */
+  cancellable: number;
 }
 
 export interface HudUnitGroup {
@@ -143,9 +172,18 @@ export interface HudSnapshot {
     rankName: string | null;
     kills: number;
     canDeploy: boolean;
+    /** A selected idle MCV this seat may not deploy: "Held by ..." (dimmed Deploy button). */
+    deployHeldBy: string | null;
     /** Selected own transports carry passengers (Unload button). */
     canUnload: boolean;
+    /** Selected loaded transports this seat may not command: "Held by ..." (dimmed Unload button). */
+    unloadHeldBy: string | null;
+    /** Selected own units the seat may command. */
     ownUnits: number;
+    /** Selected own units held by another seat (selected for info only; lock icon on the canvas). */
+    lockedUnits: number;
+    /** Why they are locked ("Held by ..."), when any are. */
+    lockedHeldBy: string | null;
   };
   stalled: boolean;
   bufferedTicks: number;
@@ -161,12 +199,37 @@ export interface HudSnapshot {
   players: { id: PlayerId; name: string; color: string; defeated: boolean; countryName: string }[];
   /** Scoreboard once the match is over or the local player is defeated; null while playing. */
   matchStats: MatchStatsRow[] | null;
+  /** Visual alerts (newest first, at most HUD_ALERTS, each shown ALERT_VISIBLE_MS): the on-screen twin of the voice cues. */
+  alerts: { id: number; text: string; tone: AlertTone }[];
+  /** Attack-move armed (G): the next left-click orders an attack-move. */
+  attackMoveArmed: boolean;
+  /**
+   * The local seat (design (i)). Display strings only: role masks stay in the sim and are re-read on
+   * every HUD pass, never held in React state. `shared` = the nation has more than one seat.
+   */
+  seat: { name: string; titles: string[]; spectator: boolean; shared: boolean };
+  /** Every seat of the local nation (sim seat order), the local one included. */
+  teammates: { id: PlayerId; name: string; titles: string[]; active: boolean; isLocal: boolean }[];
+  /** Sidebar tool strip gating: null = usable, else "Held by ...". */
+  tools: { repair: string | null; sell: string | null };
+  /** Superweapon bar gating (President): null = usable, else "Held by ...". */
+  powersHeldBy: string | null;
+  /** Why the last action was refused (role gating), shown briefly; null when none. */
+  roleHint: string | null;
 }
 
 // ---------------------------------------------------------------------------
 
 /** Commands that order units around (answered with an acknowledgement blip). */
 const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD']);
+
+/** Alerts shown in the HUD ticker, and for how long each. */
+const HUD_ALERTS = 3;
+const ALERT_VISIBLE_MS = 6_000;
+/** Minimap ring at the latest attacked spot. */
+const ALERT_RING_MS = 3_000;
+/** Attack-move marker (red) vs a plain move (green). */
+const ATTACK_MOVE_COLOR = '#f87171';
 
 const EDGE_SCROLL_PX = 14;
 const PAN_SPEED = 900; // world px / s at zoom 1
@@ -214,6 +277,10 @@ export interface HudPower {
   /** 0..1 charge. */
   progress: number;
   secondsLeft: number;
+  /** The local seat may fire it (President). */
+  permitted: boolean;
+  /** When not permitted: "Held by <name> (President)". */
+  heldBy: string | null;
 }
 
 /** Sidebar tool modes: left-click own structures to repair / sell them. */
@@ -221,6 +288,9 @@ export type CursorMode = 'normal' | 'repair' | 'sell';
 
 /** Rally flag / marker color (matches the renderer's rally line). */
 const RALLY_COLOR = '#facc15';
+
+/** How long a role-gating refusal stays in the HUD. */
+const ROLE_HINT_MS = 3_000;
 
 /** Max gap between two presses of the same group key to count as a double-tap. */
 const GROUP_DOUBLE_TAP_MS = 350;
@@ -269,10 +339,14 @@ export class GameController {
   private minimapCanvas: HTMLCanvasElement | null = null;
   private mode: CursorMode = 'normal';
   private powerTarget: string | null = null;
+  /** G armed attack-move: the next left-click on the ground issues MOVE with attackMove. */
+  private attackMoveArmed = false;
   private lastGroupRecall: { group: number; atMs: number } | null = null;
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
   private markers: Marker[] = [];
+  /** Last role-gating refusal (HUD hint). */
+  private hint: { text: string; atMs: number } | null = null;
   /** Cosmetic sound cues derived from sim state (read-only; never feeds back into the sim). */
   private readonly audio: MatchAudio;
   /** Single-player skirmish (local host, no relay). */
@@ -325,6 +399,34 @@ export class GameController {
   }
 
   colorOf = (ownerId: PlayerId): string => this.colorByOwner.get(ownerId) ?? '#9ca3af';
+
+  // -------------------------------------------------------------------------
+  // Role gating (backlog M3.2). Roles are read live from sim.state.seats on every use.
+  // -------------------------------------------------------------------------
+
+  /** The roles the local seat holds right now. */
+  private get roles(): RoleMask {
+    return seatRoles(this.sim, this.localSeatId);
+  }
+
+  /** "Held by <name> (<title>)" for the roles in `mask`. */
+  private heldByText(mask: RoleMask): string {
+    return heldBy(this.sim, this.localSeatId, mask) ?? 'Not permitted';
+  }
+
+  /** Refuse an action on role grounds: a short HUD hint plus the invalid-action blip. */
+  private refuse(text: string): void {
+    this.hint = { text, atMs: performance.now() };
+    this.audio.invalidAction();
+  }
+
+  /** True when the local seat may command this unit (own, alive, its duty in the seat's roles). */
+  private canCommand(e: Entity): boolean {
+    return mayCommandUnit(this.sim, this.roles, this.localNationId, e);
+  }
+
+  /** Own unit selected for info only (another seat commands it): the renderer draws a lock icon. */
+  lockedOf = (e: Entity): boolean => e.kind === 'unit' && e.ownerId === this.localNationId && !this.canCommand(e);
 
   // -------------------------------------------------------------------------
   // Lifecycle
@@ -512,6 +614,7 @@ export class GameController {
       alpha: this.loop.renderAlpha,
       selection: this.selection,
       groupOf: this.groupOf,
+      lockedOf: this.lockedOf,
       colorOf: this.colorOf,
       placement: this.currentGhost(),
       toolHover: this.toolHover(),
@@ -536,6 +639,7 @@ export class GameController {
       this.powerTarget = null;
       return;
     }
+    if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
     if (!this.sim.isPowerReady(this.localNationId, powerId)) return;
     this.cancelPlacement();
     if (this.mode !== 'normal') this.exitCursorMode();
@@ -575,10 +679,10 @@ export class GameController {
     }
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return;
-    this.issue({ type: 'USE_POWER', powerId: id, target: { x: t.x, y: t.y } });
+    this.powerTarget = null;
+    if (!this.issue({ type: 'USE_POWER', powerId: id, target: { x: t.x, y: t.y } })) return;
     this.audio.powerFired();
     this.markers.push({ tx: t.x, ty: t.y, color: '#f472b6', bornMs: performance.now() });
-    this.powerTarget = null;
   }
 
   get cursorMode(): CursorMode {
@@ -587,6 +691,10 @@ export class GameController {
 
   /** Toggle a tool mode from the sidebar (clicking the active tool turns it off). */
   toggleCursorMode(m: Exclude<CursorMode, 'normal'>): void {
+    if (this.mode !== m) {
+      const need = m === 'sell' ? SELL_DUTY : ROLE_PREMIER | ROLE_MINING;
+      if ((this.roles & need) === 0) return this.refuse(this.heldByText(need));
+    }
     this.mode = this.mode === m ? 'normal' : m;
     if (this.mode !== 'normal') this.cancelPlacement();
     this.updateCursor();
@@ -603,10 +711,12 @@ export class GameController {
     const e = this.pick(this.mouse.x, this.mouse.y);
     if (!e || e.kind !== 'structure' || e.ownerId !== this.localNationId) return null;
     if (this.mode === 'repair') {
+      if (!mayRepair(this.sim, this.roles, e)) return { id: e.id, kind: 'repair', valid: false, label: this.heldByText(repairDuty(this.sim, e)) };
       const valid = e.complete && (e.repairing || e.hp < e.maxHp);
       const label = !e.complete ? 'Under construction' : e.repairing ? 'Stop repair' : valid ? 'Repair' : 'Full health';
       return { id: e.id, kind: 'repair', valid, label };
     }
+    if ((this.roles & SELL_DUTY) === 0) return { id: e.id, kind: 'sell', valid: false, label: this.heldByText(SELL_DUTY) };
     const value = this.sim.sellValue(e);
     return { id: e.id, kind: 'sell', valid: true, label: (e.complete ? 'Sell +$' : 'Cancel +$') + String(value) };
   }
@@ -624,10 +734,10 @@ export class GameController {
     const ty = Math.floor(e.y / SUBTILES_PER_TILE) + Math.floor(e.tileH / 2);
     if (this.mode === 'repair') {
       if (!e.complete || (!e.repairing && e.hp >= e.maxHp)) return;
-      this.issue({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing });
+      if (!this.issue({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing })) return;
       this.markers.push({ tx, ty, color: '#4ade80', bornMs: performance.now() });
     } else if (this.mode === 'sell') {
-      this.issue({ type: 'SELL', structureId: e.id });
+      if (!this.issue({ type: 'SELL', structureId: e.id })) return;
       this.selection.delete(e.id);
       this.markers.push({ tx, ty, color: '#fbbf24', bornMs: performance.now() });
     }
@@ -766,6 +876,11 @@ export class GameController {
         this.applyTool(p.x, p.y); // tool stays active until right-click / Esc / sidebar toggle
         return;
       }
+      if (this.attackMoveArmed) {
+        this.attackMoveArmed = false;
+        this.commandAt(p.x, p.y, ev.shiftKey, true);
+        return;
+      }
       this.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, active: false };
     } else if (ev.button === 2) {
       ev.preventDefault();
@@ -779,6 +894,10 @@ export class GameController {
       }
       if (this.mode !== 'normal') {
         this.exitCursorMode();
+        return;
+      }
+      if (this.attackMoveArmed) {
+        this.attackMoveArmed = false;
         return;
       }
       this.commandAt(p.x, p.y, ev.shiftKey);
@@ -933,7 +1052,8 @@ export class GameController {
       return;
     }
     if (k === 'escape') {
-      if (this.powerTarget) this.powerTarget = null;
+      if (this.attackMoveArmed) this.attackMoveArmed = false;
+      else if (this.powerTarget) this.powerTarget = null;
       else if (this.placement) this.cancelPlacement();
       else if (this.mode !== 'normal') this.exitCursorMode();
       else this.selection.clear();
@@ -946,16 +1066,33 @@ export class GameController {
       this.deploySelected();
     } else if (k === 'u') {
       this.unloadSelected();
+    } else if (k === 'g') {
+      // Attack-move: armed units engage what they meet on the way to the clicked spot.
+      this.attackMoveArmed = this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
+    } else if (k === ' ') {
+      // Jump to the latest alert that has a place (base / harvester under attack, enemy superweapon).
+      const a = this.latestPlacedAlert();
+      if (a) {
+        this.centerOnTile(a.tileX! + 0.5, a.tileY! + 0.5);
+        ev.preventDefault();
+      }
     }
   }
 
-  /** Selected own transports that carry passengers. */
-  private selectedLoadedTransports(): Entity[] {
+  /** Most recent alert with a location, or null. */
+  private latestPlacedAlert(): MatchAlert | null {
+    let best: MatchAlert | null = null;
+    for (const a of this.audio.alerts) if (a.tileX !== null && a.tileY !== null && (!best || a.atMs >= best.atMs)) best = a;
+    return best;
+  }
+
+  /** Selected own transports that carry passengers (that the local seat may command, or, with false, may not). */
+  private selectedLoadedTransports(commandable = true): Entity[] {
     const out: Entity[] = [];
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
       if (!e || e.ownerId !== this.localNationId || e.kind !== 'unit' || !this.sim.getUnitDef(e)?.transportCapacity) continue;
-      if (this.sim.passengersOf(e.id).length) out.push(e);
+      if (this.sim.passengersOf(e.id).length && this.canCommand(e) === commandable) out.push(e);
     }
     return out;
   }
@@ -963,7 +1100,11 @@ export class GameController {
   /** Unload all selected transports (passengers step onto the shore within 2 tiles). */
   unloadSelected(): void {
     const trs = this.selectedLoadedTransports();
-    if (!trs.length) return;
+    if (!trs.length) {
+      const locked = this.selectedLoadedTransports(false);
+      if (locked.length) this.refuse(this.heldByText(unitDutyOf(this.sim, locked[0])));
+      return;
+    }
     this.issue({ type: 'UNLOAD', transportIds: trs.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id) });
   }
 
@@ -971,13 +1112,17 @@ export class GameController {
   // Control groups
   // -------------------------------------------------------------------------
 
-  /** Living entities of a group the local player still owns; also prunes the stored group. */
+  /**
+   * Living entities of a group the local seat may still command; also prunes the stored group.
+   * Groups belong to this seat (one controller per seat) and hold only units it commands: a unit
+   * whose role moved to another seat (ASSIGN_ROLE, CLAIM_VACANT_ROLE) drops out.
+   */
   private liveGroup(n: number): Entity[] {
     const ids = this.groups.get(n) ?? [];
     const live: Entity[] = [];
     for (const id of ids) {
       const e = this.sim.getEntity(id);
-      if (e && e.hp > 0 && e.ownerId === this.localNationId) live.push(e);
+      if (e && e.hp > 0 && e.ownerId === this.localNationId && (e.kind !== 'unit' || this.canCommand(e))) live.push(e);
       else if (this.groupOfEntity.get(id) === n) this.groupOfEntity.delete(id);
     }
     if (live.length !== ids.length) this.groups.set(n, live.map((e) => e.id));
@@ -990,7 +1135,7 @@ export class GameController {
     const ids: EntityId[] = [];
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
-      if (!e || e.hp <= 0 || e.ownerId !== this.localNationId) continue;
+      if (!e || e.hp <= 0 || e.ownerId !== this.localNationId || (e.kind === 'unit' && !this.canCommand(e))) continue;
       const prev = this.groupOfEntity.get(id);
       if (prev !== undefined && prev !== n) {
         this.groups.set(prev, (this.groups.get(prev) ?? []).filter((x) => x !== id));
@@ -1033,7 +1178,7 @@ export class GameController {
     const e = this.pick(sx, sy);
     if (!additive) this.selection.clear();
     if (!e) return;
-    if (additive && e.ownerId === this.localNationId && e.kind === 'unit') {
+    if (additive && e.kind === 'unit' && this.canCommand(e)) {
       if (this.selection.has(e.id)) this.selection.delete(e.id);
       else this.selection.add(e.id);
       return;
@@ -1049,26 +1194,38 @@ export class GameController {
     const maxY = Math.max(y0, y1);
     const picked: EntityId[] = [];
     for (const e of this.sim.state.entities) {
-      if (e.kind !== 'unit' || e.ownerId !== this.localNationId || e.hp <= 0 || e.transportId !== null) continue;
+      // Only units the local seat may command (duty); others can still be clicked for info.
+      if (e.kind !== 'unit' || e.ownerId !== this.localNationId || e.hp <= 0 || e.transportId !== null || !this.canCommand(e)) continue;
       const s = this.unitScreenPos(e);
       if (s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY) picked.push(e.id);
     }
     if (!additive) this.selection.clear();
     else {
-      // Additive box only mixes with own units.
+      // Additive box only mixes with own units the seat may command.
       for (const id of this.selection) {
         const e = this.sim.getEntity(id);
-        if (!e || e.ownerId !== this.localNationId || e.kind !== 'unit') this.selection.delete(id);
+        if (!e || e.kind !== 'unit' || !this.canCommand(e)) this.selection.delete(id);
       }
     }
     for (const id of picked) this.selection.add(id);
   }
 
+  /** Selected own units the local seat may command (duty). */
   private selectedOwnUnits(): Entity[] {
     const out: Entity[] = [];
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
-      if (e && e.kind === 'unit' && e.ownerId === this.localNationId && e.hp > 0) out.push(e);
+      if (e && this.canCommand(e)) out.push(e);
+    }
+    return out;
+  }
+
+  /** Selected own units held by another seat (selected for info only). */
+  private selectedLockedUnits(): Entity[] {
+    const out: Entity[] = [];
+    for (const id of this.selection) {
+      const e = this.sim.getEntity(id);
+      if (e && e.hp > 0 && this.lockedOf(e)) out.push(e);
     }
     return out;
   }
@@ -1084,10 +1241,21 @@ export class GameController {
     return out;
   }
 
-  private issue(cmd: LocalCommand): void {
-    if (this.sim.state.phase !== 'running') return;
-    this.loop.issue(cmd);
+  /**
+   * Send a command. Pre-checks the seat's roles first (coarse mask and duty, see roleGate): a command
+   * the sim would drop on role grounds is not sent, and the HUD shows who holds the role instead.
+   * Returns true when the command was queued.
+   */
+  private issue(cmd: LocalCommand): boolean {
+    if (this.sim.state.phase !== 'running') return false;
+    const refusal = gateCommand(this.sim, this.localSeatId, this.localNationId, cmd);
+    if (refusal) {
+      this.refuse(refusal);
+      return false;
+    }
+    if (!this.loop.issue(cmd)) return false;
     if (UNIT_ORDER_COMMANDS.has(cmd.type)) this.audio.unitOrder();
+    return true;
   }
 
   /** Console report for a server-detected desync: every player's hash plus this client's section hashes. */
@@ -1127,10 +1295,17 @@ export class GameController {
     }
   }
 
-  private commandAt(sx: number, sy: number, queue: boolean): void {
+  private commandAt(sx: number, sy: number, queue: boolean, attackMove = false): void {
     const units = this.selectedOwnUnits();
-    const producers = this.selectedOwnProducers();
-    if (!units.length && !producers.length) return;
+    const allProducers = this.selectedOwnProducers();
+    // Rally points need Chief of Defence or Mining Command; without them producers are just selected.
+    const producers = (this.roles & RALLY_DUTY) !== 0 ? allProducers : [];
+    if (!units.length && !producers.length) {
+      const locked = this.selectedLockedUnits();
+      if (locked.length) this.refuse(this.heldByText(unitDutyOf(this.sim, locked[0])));
+      else if (allProducers.length) this.refuse(this.heldByText(RALLY_DUTY));
+      return;
+    }
     const target = this.pick(sx, sy);
 
     // Rally point: right-click sets it for selected production structures; right-clicking one of
@@ -1140,8 +1315,7 @@ export class GameController {
       const tile = screenToTile(this.cam, sx, sy);
       if (target && producers.some((p) => p.id === target.id)) {
         this.issue({ type: 'SET_RALLY', structureIds, target: null });
-      } else if (this.inMap(tile)) {
-        this.issue({ type: 'SET_RALLY', structureIds, target: { x: tile.x, y: tile.y } });
+      } else if (this.inMap(tile) && this.issue({ type: 'SET_RALLY', structureIds, target: { x: tile.x, y: tile.y } })) {
         this.markers.push({ tx: tile.x, ty: tile.y, color: RALLY_COLOR, bornMs: performance.now() });
       }
     }
@@ -1152,7 +1326,8 @@ export class GameController {
     const targetVisible = !!target && isEntityVisibleTo(this.sim, vis, this.localNationId, target);
     if (target && target.ownerId === this.localNationId && target.kind === 'unit' && this.sim.getUnitDef(target)?.transportCapacity) {
       const boarders = units.filter((u) => u.id !== target.id && !u.naval && u.layer !== 'air' && u.cargoCapacity === 0);
-      if (boarders.length) {
+      // Boarding needs command of the transport too (design (b)); otherwise the units just move there.
+      if (boarders.length && this.canCommand(target)) {
         this.issue({ type: 'LOAD', unitIds: boarders.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), transportId: target.id });
         const tx = Math.floor(target.x / SUBTILES_PER_TILE);
         const ty = Math.floor(target.y / SUBTILES_PER_TILE);
@@ -1179,7 +1354,7 @@ export class GameController {
       return;
     }
     if (target && targetVisible && target.ownerId !== this.localNationId) {
-      this.issue({ type: 'ATTACK', unitIds, targetId: target.id });
+      if (!this.issue({ type: 'ATTACK', unitIds, targetId: target.id })) return;
       const tx = Math.floor(target.x / SUBTILES_PER_TILE);
       const ty = Math.floor(target.y / SUBTILES_PER_TILE);
       this.markers.push({ tx, ty, color: '#f87171', bornMs: performance.now() });
@@ -1187,8 +1362,15 @@ export class GameController {
     }
     const tile = screenToTile(this.cam, sx, sy);
     if (!this.inMap(tile)) return;
-    this.issue({ type: 'MOVE', unitIds, target: { x: tile.x, y: tile.y }, ...(queue ? { queue: true } : {}) });
-    this.markers.push({ tx: tile.x, ty: tile.y, color: '#86efac', bornMs: performance.now() });
+    const sent = this.issue({
+      type: 'MOVE',
+      unitIds,
+      target: { x: tile.x, y: tile.y },
+      ...(queue ? { queue: true } : {}),
+      ...(attackMove ? { attackMove: true } : {}),
+    });
+    if (!sent) return;
+    this.markers.push({ tx: tile.x, ty: tile.y, color: attackMove ? ATTACK_MOVE_COLOR : '#86efac', bornMs: performance.now() });
   }
 
   // -------------------------------------------------------------------------
@@ -1199,6 +1381,7 @@ export class GameController {
     const me = this.sim.findPlayer(this.localNationId);
     const def = me?.techTree.structures[typeId];
     if (!me || !def || !def.buildable) return;
+    if (!mayPlaceStructure(this.roles, def)) return this.refuse(this.heldByText(structureDuty(def)));
     if (this.mode !== 'normal') this.exitCursorMode();
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h };
     this.ghostCache = null;
@@ -1245,7 +1428,10 @@ export class GameController {
       this.audio.invalidAction();
       return;
     }
-    this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: pl.typeId, position: { x: g.x, y: g.y } });
+    if (!this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: pl.typeId, position: { x: g.x, y: g.y } })) {
+      this.cancelPlacement(); // the seat lost the role while placing
+      return;
+    }
     this.markers.push({ tx: g.x, ty: g.y, color: '#facc15', bornMs: performance.now() });
     if (!keepPlacing) this.cancelPlacement();
   }
@@ -1255,6 +1441,7 @@ export class GameController {
     const me = this.sim.findPlayer(this.localNationId);
     const def = me?.techTree.units[unitTypeId];
     if (!me || !def) return;
+    if (!mayQueueUnit(this.roles, def)) return this.refuse(this.heldByText(unitDuty(def)));
     let producerId = suggestedProducer;
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
@@ -1264,8 +1451,45 @@ export class GameController {
       }
     }
     if (producerId === null) return;
-    this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: 1 });
+    if (!this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: 1 })) return;
     this.audio.unitQueued(me.credits < def.cost);
+  }
+
+  /**
+   * Dequeue one unit of this type (right-click on its HUD button): the last matching item of the
+   * selected own producer of that kind, else of the HUD's suggested producer (CANCEL_QUEUE_ITEM).
+   */
+  cancelUnit(unitTypeId: string, suggestedProducer: EntityId | null): void {
+    const me = this.sim.findPlayer(this.localNationId);
+    const def = me?.techTree.units[unitTypeId];
+    if (!me || !def) return;
+    const candidates: EntityId[] = [];
+    for (const id of this.selection) {
+      const e = this.sim.getEntity(id);
+      if (e && e.ownerId === me.id && e.kind === 'structure' && me.techTree.structures[e.typeId]?.productionQueue === def.producedBy) candidates.push(e.id);
+    }
+    if (suggestedProducer !== null) candidates.push(suggestedProducer);
+    let foreign = false;
+    for (const producerId of candidates) {
+      const p = this.sim.getEntity(producerId);
+      if (!p || p.ownerId !== me.id) continue;
+      // The last matching item this seat may cancel (its own, or any with Premier / President).
+      let index = -1;
+      for (let i = p.productionQueue.length - 1; i >= 0; i--) {
+        if (p.productionQueue[i] === unitTypeId && mayCancelQueueItem(this.sim, this.localSeatId, p, i)) {
+          index = i;
+          break;
+        }
+      }
+      if (index < 0) {
+        if (p.productionQueue.includes(unitTypeId)) foreign = true;
+        continue;
+      }
+      if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index })) this.audio.unitCancelled();
+      return;
+    }
+    if (foreign) this.refuse(`Queued by another seat · ${this.heldByText(ROLE_PREMIER | ROLE_PRESIDENT)}`);
+    else this.audio.invalidAction();
   }
 
   /** Deploy a selected idle MCV into the construction structure (3x3 around it). */
@@ -1275,6 +1499,12 @@ export class GameController {
     const yardId = me.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
     if (!yardId) return;
     const def = me.techTree.structures[yardId];
+    if (!mayPlaceStructure(this.roles, def) || !this.selectedOwnUnits().some((u) => u.typeId === MCV_UNIT_ID)) {
+      const lockedMcv = this.selectedLockedUnits().find((u) => u.typeId === MCV_UNIT_ID);
+      const need = lockedMcv ? unitDutyOf(this.sim, lockedMcv) : structureDuty(def);
+      if (lockedMcv || this.selectedOwnUnits().some((u) => u.typeId === MCV_UNIT_ID)) this.refuse(this.heldByText(need));
+      return;
+    }
     for (const u of this.selectedOwnUnits()) {
       if (u.typeId !== MCV_UNIT_ID) continue;
       const ux = Math.floor(u.x / SUBTILES_PER_TILE);
@@ -1312,6 +1542,7 @@ export class GameController {
     this.minimapCanvas = canvas;
     if (!this.sim.findPlayer(this.localNationId)?.radarOnline) {
       renderMinimapOffline(canvas, this.sim.state, window.devicePixelRatio || 1);
+      this.drawAlertRing(canvas);
       return;
     }
     const vis = this.sim.getVisibility(this.localNationId);
@@ -1326,6 +1557,33 @@ export class GameController {
       this.cam,
       window.devicePixelRatio || 1,
     );
+    this.drawAlertRing(canvas);
+  }
+
+  /** Pulsing red ring on the minimap at the latest attacked spot, for ALERT_RING_MS. Display only. */
+  private drawAlertRing(canvas: HTMLCanvasElement): void {
+    const a = this.latestPlacedAlert();
+    if (!a || (a.kind !== 'base_attack' && a.kind !== 'harvester_attack')) return;
+    const age = performance.now() - a.atMs;
+    if (age > ALERT_RING_MS) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const L = minimapLayout(this.sim.state, canvas.clientWidth || 256);
+    const gx = a.tileX! + 0.5;
+    const gy = a.tileY! + 0.5;
+    const s = L.k * dpr;
+    const mx = ((gx - gy) * 32 - L.minX) * s;
+    const my = (gx + gy) * 16 * s;
+    const phase = (age % 1000) / 1000;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.strokeStyle = `rgba(248,113,113,${(1 - phase) * 0.9 + 0.1})`;
+    ctx.lineWidth = 2 * dpr;
+    ctx.beginPath();
+    ctx.arc(mx, my, (4 + phase * 8) * dpr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** Centre the camera on a minimap point (CSS px inside a minimap of the given CSS width). */
@@ -1343,6 +1601,15 @@ export class GameController {
   // HUD snapshot (polled every 250 ms)
   // -------------------------------------------------------------------------
 
+  private hudAlerts(): HudSnapshot['alerts'] {
+    const now = performance.now();
+    return this.audio.alerts
+      .filter((a) => now - a.atMs <= ALERT_VISIBLE_MS)
+      .sort((a, b) => b.atMs - a.atMs)
+      .slice(0, HUD_ALERTS)
+      .map((a) => ({ id: a.id, text: a.text, tone: a.tone }));
+  }
+
   buildHudSnapshot(): HudSnapshot {
     const sim = this.sim;
     const st = sim.state;
@@ -1352,6 +1619,9 @@ export class GameController {
     const me = sim.findPlayer(this.localNationId);
     const nameOf = (id: PlayerId) =>
       id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
+    // Role gating: read live from sim.state.seats on this pass; only derived booleans/strings leave.
+    const roles = this.roles;
+    const gate = (permitted: boolean, mask: RoleMask) => ({ permitted, heldBy: permitted ? null : this.heldByText(mask) });
 
     const construction = me ? sim.getConstructionInfo(me.id) : [];
     const ownedByType = new Map<string, number>();
@@ -1380,6 +1650,7 @@ export class GameController {
             constructing: best,
             constructingCount: count,
             owned: ownedByType.get(def.id) ?? 0,
+            ...gate(mayPlaceStructure(roles, def), structureDuty(def)),
           };
         })
       : [];
@@ -1389,10 +1660,16 @@ export class GameController {
     if (me) {
       for (const { def, available, reason, producerId } of sim.getBuildableUnits(me.id)) {
         let queued = 0;
+        let cancellable = 0;
         let progress: number | null = null;
         let waitingForFunds = false;
         for (const q of queues) {
-          for (const u of q.queue) if (u === def.id) queued++;
+          const producer = sim.getEntity(q.producerId);
+          q.queue.forEach((u, i) => {
+            if (u !== def.id) return;
+            queued++;
+            if (producer && mayCancelQueueItem(sim, this.localSeatId, producer, i)) cancellable++;
+          });
           if (q.queue[0] === def.id) {
             const f = q.total > 0 ? q.progress / q.total : 0;
             progress = progress === null ? f : Math.max(progress, f);
@@ -1421,12 +1698,14 @@ export class GameController {
           queued,
           progress,
           waitingForFunds,
+          cancellable,
+          ...gate(mayQueueUnit(roles, def), unitDuty(def)),
         });
       }
     }
 
     const sel = [...this.selection].map((id) => sim.getEntity(id)).filter((e): e is Entity => !!e);
-    const own = sel.filter((e) => e.ownerId === this.localNationId && e.kind === 'unit');
+    const own = sel.filter((e) => this.canCommand(e));
     let label = '';
     let condition: HudSnapshot['selection']['condition'] = null;
     let hint: string | null = null;
@@ -1462,6 +1741,7 @@ export class GameController {
 
     const tickHz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
     const powers: HudPower[] = [];
+    const powerGate = gate((roles & POWER_DUTY) !== 0, POWER_DUTY);
     if (me) {
       const structName = (id: string) => me.techTree.structures[id]?.name ?? id;
       me.techTree.supportPowers.forEach((sp, i) => {
@@ -1477,6 +1757,7 @@ export class GameController {
           requires: structName(sp.requiresStructure),
           progress: sp.cooldownTicks > 0 ? 1 - left / sp.cooldownTicks : 1,
           secondsLeft: Math.ceil(left / tickHz),
+          ...powerGate,
         });
       });
       if (sw) {
@@ -1491,10 +1772,32 @@ export class GameController {
           requires: structName(sw.requiresStructure),
           progress: me.superweaponChargeTicks > 0 ? me.superweaponCharge / me.superweaponChargeTicks : 0,
           secondsLeft: Math.ceil(Math.max(0, me.superweaponChargeTicks - me.superweaponCharge) / tickHz),
+          ...powerGate,
         });
       }
     }
-    if (this.powerTarget && !this.sim.isPowerReady(this.localNationId, this.powerTarget)) this.powerTarget = null;
+    if (this.powerTarget && (!powerGate.permitted || !this.sim.isPowerReady(this.localNationId, this.powerTarget))) this.powerTarget = null;
+    // A tool mode or placement the seat lost the role for (ASSIGN_ROLE mid-aim) ends here.
+    if (this.mode === 'sell' && (roles & SELL_DUTY) === 0) this.exitCursorMode();
+    if (this.mode === 'repair' && (roles & (ROLE_PREMIER | ROLE_MINING)) === 0) this.exitCursorMode();
+    const placingDef = this.placement && me ? me.techTree.structures[this.placement.typeId] : undefined;
+    if (placingDef && !mayPlaceStructure(roles, placingDef)) this.cancelPlacement();
+
+    // Seat and teammates (display strings only; no role masks leave the controller).
+    const mySeats = nationSeats(sim, this.localSeatId);
+    const localSeat = sim.findSeat(this.localSeatId);
+    const teammates = mySeats.map((s) => ({
+      id: s.id,
+      name: s.name,
+      titles: roleTitles(s.roles),
+      active: s.active,
+      isLocal: s.id === this.localSeatId,
+    }));
+    const lockedUnits = this.selectedLockedUnits();
+    const lockedMcv = lockedUnits.find((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle');
+    const lockedTransports = this.selectedLoadedTransports(false);
+    const roleHint = this.hint && performance.now() - this.hint.atMs <= ROLE_HINT_MS ? this.hint.text : null;
+    if (!roleHint) this.hint = null;
 
     // Alliance victory: every nation in winnerMask won (winnerId is only the lowest-index winner).
     const winners = st.players.filter((p) => ((st.winnerMask >> p.index) & 1) === 1);
@@ -1524,6 +1827,21 @@ export class GameController {
       placing: this.placement?.typeId ?? null,
       cursorMode: this.mode,
       sfxMuted: this.soundMuted,
+      alerts: this.hudAlerts(),
+      attackMoveArmed: this.attackMoveArmed,
+      seat: {
+        name: localSeat?.name ?? me?.name ?? 'Spectator',
+        titles: roleTitles(roles),
+        spectator: roles === 0,
+        shared: mySeats.length > 1,
+      },
+      teammates,
+      tools: {
+        repair: (roles & (ROLE_PREMIER | ROLE_MINING)) !== 0 ? null : this.heldByText(ROLE_PREMIER | ROLE_MINING),
+        sell: (roles & SELL_DUTY) !== 0 ? null : this.heldByText(SELL_DUTY),
+      },
+      powersHeldBy: powerGate.heldBy,
+      roleHint,
       selection: {
         count: sel.length,
         label,
@@ -1533,17 +1851,27 @@ export class GameController {
         rankName,
         kills,
         canUnload: this.selectedLoadedTransports().length > 0,
+        unloadHeldBy: lockedTransports.length ? this.heldByText(unitDutyOf(sim, lockedTransports[0])) : null,
         canDeploy: own.some((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle'),
+        deployHeldBy: lockedMcv ? this.heldByText(unitDutyOf(sim, lockedMcv)) : null,
         ownUnits: own.length,
+        lockedUnits: lockedUnits.length,
+        lockedHeldBy: lockedUnits.length ? this.heldByText(unitDutyOf(sim, lockedUnits[0])) : null,
       },
       stalled: this.stallVisible,
       bufferedTicks: this.loop.bufferedTicks,
-      // The relay names seats; show their nations (the lobby UI offers one seat per nation for now, so a
-      // waiting co-seat of our own nation is filtered out here; revisit with the M3 role HUD).
-      waitingFor: (relaySnap.waiting?.waitingFor ?? [])
-        .map((id) => nationOfSeat(this.config, id))
-        .filter((id) => id !== this.localNationId)
-        .map(nameOf),
+      // The relay names seats: a co-seat of our own nation is shown by its seat name, other seats by
+      // their nation (each name once).
+      waitingFor: [
+        ...new Set(
+          (relaySnap.waiting?.waitingFor ?? [])
+            .filter((id) => id !== this.localSeatId)
+            .map((id) => {
+              const nation = nationOfSeat(this.config, id);
+              return nation === this.localNationId ? (sim.findSeat(id)?.name ?? nameOf(nation)) : nameOf(nation);
+            }),
+        ),
+      ],
       desyncTick: relaySnap.desyncTick,
       connection: relaySnap.status,
       connectionError: relaySnap.lastError?.message ?? null,

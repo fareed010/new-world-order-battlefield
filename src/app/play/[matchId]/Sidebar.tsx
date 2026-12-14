@@ -8,6 +8,26 @@ import { unitThumbKeys } from './game/sprites';
 import { useSpriteUrl } from './game/useSpriteUrl';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 
+/** Padlock glyph for controls another seat holds (role gating). */
+function LockGlyph({ className = 'h-3 w-3' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor" fillOpacity="0.25" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** "Held by <name> (<title>)" caption under a dimmed control. */
+function HeldBy({ text, className = '' }: { text: string; className?: string }) {
+  return (
+    <span className={`flex min-w-0 items-center gap-1 font-mono text-[10px] normal-case tracking-normal text-slate-400 ${className}`}>
+      <LockGlyph className="h-3 w-3 shrink-0 text-amber-300/80" />
+      <span className="truncate">{text}</span>
+    </span>
+  );
+}
+
 /**
  * Small sprite image (recoloured blob URL of a static SVG). Plain <img>: next/image cannot
  * optimise blob URLs, and these are tiny vector sprites. Renders `fallback` until loaded / if missing.
@@ -35,6 +55,8 @@ export interface SidebarProps {
   onMinimapPoint: (x: number, y: number, cssWidth: number) => void;
   onBuildStructure: (structureTypeId: string) => void;
   onBuildUnit: (unitTypeId: string, producerId: EntityId | null) => void;
+  /** Dequeue one queued unit of this type (right-click, or the corner cancel button). */
+  onCancelUnit: (unitTypeId: string, producerId: EntityId | null) => void;
   onDeploy: () => void;
   onUnload: () => void;
   onHome: () => void;
@@ -58,6 +80,7 @@ export default function Sidebar({
   onMinimapPoint,
   onBuildStructure,
   onBuildUnit,
+  onCancelUnit,
   onDeploy,
   onUnload,
   onHome,
@@ -106,6 +129,7 @@ export default function Sidebar({
           active={hud.cursorMode === 'repair'}
           tone="emerald"
           label="Repair"
+          heldBy={hud.tools.repair}
           title="Repair mode: click your damaged structures to start/stop repairs (costs credits). Right-click or Esc to exit."
           onClick={() => onToolMode('repair')}
           icon={
@@ -124,6 +148,7 @@ export default function Sidebar({
           active={hud.cursorMode === 'sell'}
           tone="amber"
           label="Sell"
+          heldBy={hud.tools.sell}
           title="Sell mode: click your structures to sell them (50% refund scaled by health; cancels foundations for a full refund). Right-click or Esc to exit."
           onClick={() => onToolMode('sell')}
           icon={
@@ -155,6 +180,34 @@ export default function Sidebar({
           Base
         </button>
       </div>
+
+      {/* Command staff: the local seat's roles and the nation's other seats (shared nations only). */}
+      {(hud.seat.shared || hud.seat.spectator) && (
+        <div className="space-y-1 border-b border-slate-700/80 px-3 py-1.5" aria-label="Command staff">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="mr-0.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">Your post</span>
+            {hud.seat.spectator ? (
+              <span className="rounded-sm border border-slate-700 px-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">Observer</span>
+            ) : (
+              hud.seat.titles.map((t) => (
+                <span key={t} className="rounded-sm border border-[#f2b544]/50 bg-[#f2b544]/10 px-1.5 font-mono text-[10px] uppercase tracking-wider text-[#f2b544]">
+                  {t}
+                </span>
+              ))
+            )}
+          </div>
+          <ul className="space-y-0.5">
+            {hud.teammates
+              .filter((t) => !t.isLocal)
+              .map((t) => (
+                <li key={t.id} className={`flex min-w-0 items-baseline gap-1.5 font-mono text-[10px] ${t.active ? 'text-slate-300' : 'text-slate-600 line-through'}`}>
+                  <span className="truncate">{t.name}</span>
+                  <span className="truncate text-slate-500">{t.titles.length ? t.titles.join(' · ') : 'Observer'}</span>
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
 
       {/* Funds + power */}
       <div className="space-y-2 border-b border-slate-700/80 px-3 py-2">
@@ -252,6 +305,7 @@ export default function Sidebar({
               style={{ width: `${hud.superweapon.built ? swPct : 0}%` }}
             />
           </div>
+          {hud.powersHeldBy && <HeldBy text={hud.powersHeldBy} className="mt-1" />}
         </div>
       )}
 
@@ -280,7 +334,13 @@ export default function Sidebar({
             </h3>
             <div className="grid grid-cols-2 gap-1.5">
               {g.units.map((u) => (
-                <UnitButton key={u.id} u={u} color={hud.playerColor} onClick={() => onBuildUnit(u.id, u.producerId)} />
+                <UnitButton
+                  key={u.id}
+                  u={u}
+                  color={hud.playerColor}
+                  onClick={() => onBuildUnit(u.id, u.producerId)}
+                  onCancel={() => onCancelUnit(u.id, u.producerId)}
+                />
               ))}
             </div>
           </section>
@@ -318,6 +378,16 @@ export default function Sidebar({
           )}
         </div>
         {hud.selection.hint && <p className="text-[11px] leading-snug text-sky-300/90">{hud.selection.hint}</p>}
+        {hud.selection.lockedUnits > 0 && hud.selection.lockedHeldBy && (
+          <p className="flex items-center gap-1 text-[11px] leading-snug text-slate-400">
+            <LockGlyph className="h-3 w-3 shrink-0 text-amber-300/80" />
+            <span>
+              {hud.selection.lockedUnits === 1 ? 'Selected for info only' : `${hud.selection.lockedUnits} units for info only`} · {hud.selection.lockedHeldBy}
+            </span>
+          </p>
+        )}
+        {!hud.selection.canUnload && hud.selection.unloadHeldBy && <DisabledAction label="Unload" heldBy={hud.selection.unloadHeldBy} />}
+        {!hud.selection.canDeploy && hud.selection.deployHeldBy && <DisabledAction label="Deploy MCV" heldBy={hud.selection.deployHeldBy} />}
         {hud.selection.canUnload && (
           <button
             type="button"
@@ -377,14 +447,45 @@ function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => 
   );
 }
 
+/** A selection action the local seat may not take: visible, dimmed, with who holds it. */
+function DisabledAction({ label, heldBy }: { label: string; heldBy: string }) {
+  return (
+    <button
+      type="button"
+      disabled
+      title={`${label}: ${heldBy}`}
+      className="flex w-full cursor-not-allowed flex-col items-center rounded border border-slate-700 bg-slate-900/60 py-1 font-mono text-xs uppercase tracking-widest text-slate-500 opacity-70"
+    >
+      <span>{label}</span>
+      <HeldBy text={heldBy} />
+    </button>
+  );
+}
+
 function ToolButton(props: {
   active: boolean;
   tone: 'emerald' | 'amber';
   label: string;
   title: string;
+  /** Another seat holds this tool: dimmed, disabled, "Held by ..." in the tooltip. */
+  heldBy?: string | null;
   icon: React.ReactNode;
   onClick: () => void;
 }) {
+  if (props.heldBy) {
+    return (
+      <button
+        type="button"
+        disabled
+        title={`${props.label}: ${props.heldBy}`}
+        aria-label={`${props.label} (${props.heldBy})`}
+        className="flex cursor-not-allowed items-center justify-center gap-1.5 rounded border border-slate-800 bg-slate-900/60 py-1 font-mono text-[11px] uppercase tracking-widest text-slate-500 opacity-60"
+      >
+        <LockGlyph className="h-3.5 w-3.5 text-amber-300/80" />
+        {props.label}
+      </button>
+    );
+  }
   const on =
     props.tone === 'emerald'
       ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 shadow-[0_0_8px_rgba(52,211,153,0.35)]'
@@ -432,18 +533,19 @@ function StructureButton({
     `${s.name} — $${s.cost}`,
     s.description,
     `Footprint ${s.footprint}, power ${s.power > 0 ? '+' : ''}${s.power}`,
-    s.reason ? `Unavailable: ${s.reason}` : active ? 'Click again to cancel placement' : 'Click, then place on the map',
+    s.heldBy ?? (s.reason ? `Unavailable: ${s.reason}` : active ? 'Click again to cancel placement' : 'Click, then place on the map'),
   ].join('\n');
+  const usable = s.available && s.permitted;
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={!s.available && !active}
+      disabled={!usable && !active}
       title={title}
       className={`group relative flex h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
         active
           ? 'border-amber-300 bg-amber-500/20'
-          : s.available
+          : usable
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
             : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-50'
       }`}
@@ -460,55 +562,75 @@ function StructureButton({
       </div>
       <div className="relative">
         <div className="truncate text-[11px] leading-tight text-slate-200">{s.name}</div>
-        <div className="font-mono text-[10px] text-amber-300/90">${s.cost}</div>
+        {s.heldBy ? <HeldBy text={s.heldBy} /> : <div className="font-mono text-[10px] text-amber-300/90">${s.cost}</div>}
       </div>
     </button>
   );
 }
 
-function UnitButton({ u, color, onClick }: { u: HudUnitButton; color: string; onClick: () => void }) {
+function UnitButton({ u, color, onClick, onCancel }: { u: HudUnitButton; color: string; onClick: () => void; onCancel: () => void }) {
   const title = [
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
-    u.reason ? `Unavailable: ${u.reason}` : 'Click to queue',
+    u.heldBy ?? (u.reason ? `Unavailable: ${u.reason}` : 'Click to queue · right-click to cancel one'),
     u.waitingForFunds ? 'Waiting for funds' : '',
   ]
     .filter(Boolean)
     .join('\n');
   // Allow queuing while short of funds (the item waits), but not without a producer / prerequisites.
-  const canQueue = u.available || (u.reason === 'Insufficient funds' && u.producerId !== null);
+  // Another seat's duty (role gating): dimmed with "Held by ...".
+  const canQueue = u.permitted && (u.available || (u.reason === 'Insufficient funds' && u.producerId !== null));
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      data-sfx="none"
-      disabled={!canQueue}
-      title={title}
-      className={`relative flex h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
-        canQueue
-          ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
-          : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-50'
-      } ${u.exclusive ? 'ring-1 ring-inset ring-amber-400/40' : ''}`}
-    >
-      {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
-      <SpriteImg keys={unitThumbKeys(u.id)} color={color} className={THUMB_CLASS} />
-      <div className="relative flex items-start justify-between gap-1">
-        <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(u.name)}</span>
-        <span className="flex gap-1">
-          {u.exclusive && <span className="font-mono text-[9px] text-amber-300">★</span>}
-          {u.queued > 0 && (
-            <span
-              className={`rounded px-1 font-mono text-[9px] font-bold text-black ${u.waitingForFunds ? 'bg-rose-400' : 'bg-sky-400'}`}
-            >
-              {u.queued}
-            </span>
-          )}
-        </span>
-      </div>
-      <div className="relative">
-        <div className="truncate text-[11px] leading-tight text-slate-200">{u.name}</div>
-        <div className="font-mono text-[10px] text-amber-300/90">${u.cost}</div>
-      </div>
-    </button>
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onClick}
+        onContextMenu={(e) => {
+          // Right-click dequeues one (as in C&C).
+          e.preventDefault();
+          if (u.cancellable > 0) onCancel();
+        }}
+        data-sfx="none"
+        disabled={!canQueue}
+        title={title}
+        className={`relative flex h-16 w-full flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
+          canQueue
+            ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
+            : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-50'
+        } ${u.exclusive ? 'ring-1 ring-inset ring-amber-400/40' : ''}`}
+      >
+        {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
+        <SpriteImg keys={unitThumbKeys(u.id)} color={color} className={THUMB_CLASS} />
+        <div className="relative flex items-start justify-between gap-1">
+          <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(u.name)}</span>
+          <span className="flex gap-1">
+            {u.exclusive && <span className="font-mono text-[9px] text-amber-300">★</span>}
+            {u.queued > 0 && (
+              <span
+                className={`rounded px-1 font-mono text-[9px] font-bold text-black ${u.waitingForFunds ? 'bg-rose-400' : 'bg-sky-400'}`}
+              >
+                {u.queued}
+              </span>
+            )}
+          </span>
+        </div>
+        <div className="relative">
+          <div className="truncate text-[11px] leading-tight text-slate-200">{u.name}</div>
+          {u.heldBy ? <HeldBy text={u.heldBy} /> : <div className="font-mono text-[10px] text-amber-300/90">${u.cost}</div>}
+        </div>
+      </button>
+      {u.cancellable > 0 && (
+        <button
+          type="button"
+          onClick={onCancel}
+          data-sfx="none"
+          aria-label={`Cancel one ${u.name}`}
+          title={`Cancel one ${u.name}`}
+          className="absolute bottom-0.5 right-0.5 flex h-6 w-6 items-center justify-center rounded-none border border-slate-500 bg-black/80 font-mono text-sm leading-none text-slate-200 hover:border-rose-400 hover:text-rose-200"
+        >
+          {'−'}
+        </button>
+      )}
+    </div>
   );
 }

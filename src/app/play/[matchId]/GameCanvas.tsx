@@ -83,8 +83,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // end writes 'abandoned' (a loss if already defeated); the real outcome replaces it if it comes.
   const outcome: MatchResult = finished ? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'draw') : hud.localDefeated ? 'loss' : 'abandoned';
   const history = useHistory();
-  const writeRecord = (result: MatchResult) => {
-    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS: hud.elapsedSeconds });
+  const writeRecord = (result: MatchResult, durationS: number = hud.elapsedSeconds) => {
+    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS });
     if (!e) return;
     if (result === 'abandoned') record(e);
     else upgradeAbandoned(e);
@@ -95,11 +95,48 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [finished]);
   useEffect(() => {
     if (finished) return;
-    const onHide = () => writeRecord(outcome);
+    const onHide = (ev: PageTransitionEvent) => {
+      writeRecord(outcome);
+      // Online: a deliberate tab close / reload leaves the room now, so the other seats never wait
+      // out this seat's reconnect grace (a reloaded page cannot reclaim the seat anyway).
+      if (!isSkirmish && !ev.persisted) {
+        const relay = getRelay();
+        if (relay.getSnapshot().match?.matchId === config.matchId) relay.leaveMatch();
+      }
+    };
     window.addEventListener('pagehide', onHide);
     return () => window.removeEventListener('pagehide', onHide);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed when the outcome changes
   }, [finished, outcome, hud.elapsedSeconds]);
+  // Online and still in the fight: reload / tab close / typed URL ask first (native "Leave site?"),
+  // since leaving forfeits the seat. Skirmish and finished or defeated matches stay unguarded.
+  const guardUnload = !isSkirmish && !finished && !hud.localDefeated;
+  useEffect(() => {
+    if (!guardUnload) return;
+    const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+      ev.preventDefault();
+      ev.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [guardUnload]);
+  // Any other unmount (browser Back inside the app, a Rematch that remounts with a new key...) writes
+  // the record too. release()'s dispose timer is queued before this one, so isDisposed is true only
+  // on a real unmount, never on a Strict Mode remount. record() dedupes by match id.
+  const latest = useRef({ outcome, elapsedSeconds: hud.elapsedSeconds, finished });
+  useEffect(() => {
+    latest.current = { outcome, elapsedSeconds: hud.elapsedSeconds, finished };
+  });
+  useEffect(
+    () => () => {
+      setTimeout(() => {
+        const l = latest.current;
+        if (ctrl.isDisposed && !l.finished) writeRecord(l.outcome, l.elapsedSeconds);
+      }, 0);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only; reads the latest values through the ref
+    [ctrl],
+  );
   // Online: the other commanders become Recent contacts (local only).
   const humans = isSkirmish ? [] : matchHumans(config, seatId);
   useEffect(() => {
@@ -114,6 +151,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   };
   const rematch = skirmishSetup
     ? () => {
+        if (!finished) writeRecord(outcome);
         router.replace(startSkirmish(skirmishSetup));
       }
     : undefined;
@@ -186,6 +224,31 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {hud.cursorMode === 'sell' && (
             <span className="text-amber-300">{touch ? 'Sell — tap a structure' : 'Sell mode — click a structure to sell it, right-click / Esc to exit'}</span>
           )}
+          {hud.attackMoveArmed && <span className="text-rose-300">Attack-move — left-click a destination, right-click / Esc to cancel</span>}
+          {/* Role gating: why the last action was refused (another seat of this nation holds the role). */}
+          {hud.roleHint && (
+            <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
+              {hud.roleHint}
+            </span>
+          )}
+          {/* Visual twin of the voice alerts (works with sound off). Space jumps to the latest attacked spot. */}
+          <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
+            {hud.alerts.map((a) => (
+              <span
+                key={a.id}
+                className={`rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
+                  a.tone === 'danger'
+                    ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
+                    : a.tone === 'warn'
+                      ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
+                      : 'border-sky-400/50 bg-slate-950/70 text-sky-200'
+                }`}
+              >
+                {a.text}
+                {!touch && a.tone === 'danger' ? <span className="ml-2 text-slate-400">Space: go there</span> : null}
+              </span>
+            ))}
+          </div>
           {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
             <span className="max-w-[16rem] normal-case tracking-normal text-slate-300">
               Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect
@@ -318,6 +381,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           }
         }}
         onBuildUnit={(id, producerId) => ctrl.queueUnit(id, producerId)}
+        onCancelUnit={(id, producerId) => ctrl.cancelUnit(id, producerId)}
         onDeploy={() => ctrl.deploySelected()}
         onUnload={() => ctrl.unloadSelected()}
         onHome={() => {

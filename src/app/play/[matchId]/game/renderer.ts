@@ -74,6 +74,8 @@ export interface RenderInput {
   selection: ReadonlySet<EntityId>;
   /** Control-group number of an entity (own entities only), for the badge. */
   groupOf?: (id: EntityId) => number | undefined;
+  /** Own unit the local seat may not command (role gating): a selected one gets a lock icon. */
+  lockedOf?: (e: Entity) => boolean;
   colorOf: (ownerId: PlayerId) => string;
   placement: PlacementGhost | null;
   toolHover?: ToolHover | null;
@@ -1042,6 +1044,7 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
   const { ctx } = inp;
   const z = inp.cam.zoom;
   if (selected) drawSelectionBox(ctx, box, z);
+  if (selected && inp.lockedOf?.(e)) drawLock(ctx, box.x - 1, box.y - 1, z);
   const group = e.ownerId === inp.localNationId ? inp.groupOf?.(e.id) : undefined;
   if (group !== undefined && z >= 0.6) {
     ctx.save();
@@ -1056,6 +1059,37 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
   }
   if (selected || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z);
   if (e.rank > 0) drawChevrons(ctx, box.x + box.w + 1, box.y - 4 * z, e.rank, z);
+}
+
+/**
+ * Padlock badge at the top-left corner of a selected own unit another seat commands (selected for
+ * info only; role gating, backlog M3.2).
+ */
+function drawLock(ctx: CanvasRenderingContext2D, x: number, y: number, z: number): void {
+  const s = Math.max(0.8, z);
+  const w = 7 * s;
+  const h = 5 * s;
+  const bx = x - w;
+  const by = y - h;
+  ctx.save();
+  ctx.lineWidth = 1.4 * s;
+  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+  ctx.fillStyle = '#fbbf24';
+  // Shackle
+  ctx.beginPath();
+  ctx.arc(bx + w / 2, by, w * 0.3, Math.PI, 0);
+  ctx.stroke();
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 1 * s;
+  ctx.stroke();
+  // Body
+  ctx.fillRect(bx, by, w, h);
+  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+  ctx.lineWidth = 1 * s;
+  ctx.strokeRect(bx, by, w, h);
+  ctx.fillStyle = 'rgba(0,0,0,0.8)';
+  ctx.fillRect(bx + w / 2 - 0.6 * s, by + h * 0.3, 1.2 * s, h * 0.4);
+  ctx.restore();
 }
 
 /** Veterancy badge: one silver chevron for Veteran, two gold ones for Elite (stacked, pointing up). */

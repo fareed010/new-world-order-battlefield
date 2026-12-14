@@ -148,7 +148,8 @@ export function offlineSkirmishUrl(profile: Profile = loadProfile()): string {
     playerName: profile.callSign,
     countryId,
     mapId: last?.mapId ?? 'random',
-    opponents: last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: 'normal' }],
+    // A first-ever skirmish (no service record yet) starts against Easy.
+    opponents: last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: loadHistory().length === 0 ? 'easy' : 'normal' }],
   };
   return startSkirmish(setup);
 }

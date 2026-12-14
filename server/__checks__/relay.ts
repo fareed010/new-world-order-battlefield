@@ -2292,6 +2292,48 @@ test('M2.8: a lone human against AI nations: the room survives a drop and the se
   eq(relay.roomCount, 0, 'nobody came back: the room is gone after the grace');
 }, PROD_ABUSE);
 
+test('polish 5: a defeated seat whose socket drops is not held (no 15 s stall for the survivors)', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const t = config.inputDelayTicks;
+  advance(cs, t, t + 1);
+  for (const x of cs) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  a.close(); // the beaten player closes the tab: no LEAVE_ROOM
+  b.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  c.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  eq(b.ticks().at(-1)?.tick, t + 2, 'tick t+2 flushes at once: the defeated seat is not waited on');
+  assert(
+    b.ticks().some((m) => m.commands.some((x) => x.type === 'SEAT_LEFT')),
+    'the defeated seat left (SEAT_LEFT) instead of being held',
+  );
+}, PROD_ABUSE);
+
+test('polish 5: a seat in its grace can still REJOIN after the last other seat left the room', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  const t = config.inputDelayTicks;
+  advance(cs, t, t + 1);
+  const seat = b.id;
+  b.close(); // held
+  clock.t += 1000;
+  a.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  a.send({ type: 'LEAVE_ROOM' });
+  eq(relay.roomCount, 1, 'the room survives while a seat is inside its grace');
+  clock.t += 1000;
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], t, t + 1));
+  eq([back.errors(), back.id, back.ofType('REJOINED').length], [[], seat, 1], 'REJOINED inside the grace');
+  eq(back.ticks().map((m) => m.tick), [t + 1], 'the missed TICK is resent');
+  back.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  eq(back.ticks().at(-1)?.tick, t + 2, 'lockstep goes on for the rejoined seat');
+  back.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.heartbeat();
+  eq(relay.roomCount, 0, 'destroyed once the last held seat expires');
+}, PROD_ABUSE);
+
 // ---------------------------------------------------------------------------
 // M2.9 partners (bonus mode)
 // ---------------------------------------------------------------------------
@@ -2921,6 +2963,26 @@ test('L14: no FEED_* message or MATCH_LIST in a create/list/join/start/finish ru
   const pub = watcher.ws.inbox.filter((m) => m.type.startsWith('FEED_') || m.type === 'MATCH_LIST');
   assert(pub.some((m) => m.type === 'FEED_EVENT' && m.event.kind === 'match_won'), 'the run finished in the feed');
   assertNoSecrets(pub, code, [host.id, guest.id, watcher.id], 'public messages');
+});
+
+test('polish 5: an unlisted lobby never appears in the public feed battle list (FEED_SNAPSHOT / FEED_BATTLES)', 2, (relay) => {
+  const host = new TestClient(relay);
+  create(host, 'PrivateName');
+  const guest = new TestClient(relay);
+  join(guest, host.lastLobby().matchId, 'OtherPrivate');
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const snap = watcher.ofType('FEED_SNAPSHOT')[0];
+  eq(snap.battles.length, 0, 'no lobby in the battle list (both FEED_SNAPSHOT and FEED_BATTLES use battles())');
+  eq(snap.stats.openLobbies, 1, 'the lobby is still counted');
+  assert(!JSON.stringify(watcher.ws.inbox).includes('PrivateName'), 'no lobby player name reaches the subscriber');
+  pick(host, 'usa');
+  pick(guest, 'germany');
+  host.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SET_READY', ready: true });
+  const late = new TestClient(relay);
+  late.send({ type: 'SUBSCRIBE_FEED' });
+  eq(late.ofType('FEED_SNAPSHOT')[0].battles.map((b) => b.phase), ['in_game'], 'a running match is listed');
 });
 
 const regroupRun = (relay: Relay, finish = true) => {

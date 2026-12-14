@@ -11,6 +11,8 @@
  * The per-blueprint duties (M1.8) are hashed with BASE_UNITS / BASE_STRUCTURES.
  * Country map data is hashed through its per-map digests (MAP_CONTENT_DIGESTS, kept in sync with
  * the JSON by test:determinism), and every exported engine constant (src/engine/constants.ts) as is.
+ * The AI tuning tables (src/config/ai.ts) are hashed as `aiTables`: online AI nations run inside the
+ * lockstep sim on every client (M2.5), so AI tuning is simulation content too.
  */
 
 import { SIM_VERSION } from './types';
@@ -24,6 +26,7 @@ import { DUTY_TABLES } from '@/config/roles';
 import { BLOCS, DOMESTIC_GRANT, NONALIGNED_PARTNERS } from '@/config/blocs';
 import { MAP_CONTENT_DIGESTS } from '@/config/maps/catalog';
 import * as ENGINE_CONSTANTS from '@/engine/constants';
+import { AI_BASE_RADIUS_TILES, AI_DIFFICULTIES, AI_PLACEMENT_RADIUS_TILES, AI_RETARGET_INTERVAL_THINKS } from '@/config/ai';
 
 /** Inputs of the content hash, by name (the names are part of the hashed text). */
 export interface ContentTables {
@@ -46,6 +49,8 @@ export interface ContentTables {
   mapDigests: unknown;
   /** Every exported engine constant (economy, radii, intervals, diplomacy timers...). */
   engineConstants: unknown;
+  /** AI tuning (src/config/ai.ts): difficulty profiles, base / placement radii, retarget interval. */
+  aiTables: unknown;
 }
 
 /** The live tables the current build simulates with. */
@@ -72,6 +77,12 @@ export function currentContentTables(): ContentTables {
     partnerGrants: { grants: PARTNER_GRANTS, domestic: DOMESTIC_GRANT, valueClass: PARTNER_GRANT_VALUE_CLASS },
     mapDigests: MAP_CONTENT_DIGESTS,
     engineConstants: { ...ENGINE_CONSTANTS },
+    aiTables: {
+      difficulties: AI_DIFFICULTIES,
+      baseRadiusTiles: AI_BASE_RADIUS_TILES,
+      placementRadiusTiles: AI_PLACEMENT_RADIUS_TILES,
+      retargetIntervalThinks: AI_RETARGET_INTERVAL_THINKS,
+    },
   };
 }
 

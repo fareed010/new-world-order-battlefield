@@ -59,7 +59,7 @@ export default function FieldOrders({ structures }: { structures: readonly HudSt
         })}
         {next === -1 && (
           <li className="text-[12px] font-semibold text-[#e6edf3]">
-            Select units (drag a box), then right-click an enemy to attack.
+            Select units (drag a box), then right-click an enemy to attack, or press G and click the ground to attack-move.
           </li>
         )}
       </ol>

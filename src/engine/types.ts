@@ -162,6 +162,10 @@ export interface Entity {
   harvestTimer: number;
   /** MOVE order on a harvester: resume automation on arrival. */
   resumeHarvest: boolean;
+  /** Attack-move (MOVE with attackMove): engage hostiles met on the way, then walk on. */
+  attackMove: boolean;
+  /** Leg goal to resume after an attack-move engagement (null = none). */
+  attackMoveGoal: TilePos | null;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */
