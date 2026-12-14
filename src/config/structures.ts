@@ -5,6 +5,7 @@
 
 import type { StructureTypeId, UnitTypeId } from '@/shared/types';
 import type { ProductionStructureId } from './units';
+import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 
 export type StructureRole = 'construction' | 'power' | 'production' | 'refinery' | 'support' | 'superweapon' | 'tech';
 
@@ -53,6 +54,11 @@ export interface StructureDefinition {
   placement?: 'water';
   /** Neutral tech building (role 'tech'): pre-placed on maps, captured by engineers, cannot be destroyed. */
   tech?: TechEffect;
+  /**
+   * Roles allowed to place this structure (src/shared/roles.ts bits; design (a), (c)).
+   * Absent = Premier only. Read through structureDuty() in src/config/roles.ts.
+   */
+  duty?: RoleMask;
 }
 
 const def = (s: StructureDefinition): StructureDefinition => s;
@@ -125,6 +131,7 @@ export const BASE_STRUCTURES = {
     sightTiles: 4,
     productionQueue: null,
     freeUnit: 'harvester',
+    duty: ROLE_MINING | ROLE_PREMIER,
   }),
   war_factory: def({
     id: 'war_factory',
@@ -195,6 +202,7 @@ export const BASE_STRUCTURES = {
     productionQueue: 'naval_yard',
     freeUnit: null,
     placement: 'water',
+    duty: ROLE_MINING | ROLE_PREMIER,
   }),
   tech_center: def({
     id: 'tech_center',
@@ -229,6 +237,7 @@ export const BASE_STRUCTURES = {
     sightTiles: 5,
     productionQueue: null,
     freeUnit: null,
+    duty: ROLE_PRESIDENT | ROLE_PREMIER,
   }),
   // -------------------------------------------------------------------------
   // Neutral tech buildings: placed by the map, never built. Captured by engineers.

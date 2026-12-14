@@ -8,6 +8,7 @@
  */
 
 import type { UnitTypeId } from '@/shared/types';
+import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, type RoleMask } from '@/shared/roles';
 
 /** Fixed-point resolution: one tile = 256 subtiles. Engine positions use subtiles. */
 export const SUBTILES_PER_TILE = 256;
@@ -61,6 +62,11 @@ export interface UnitDefinition {
   movement?: 'naval';
   /** Transports: how many infantry/vehicles fit inside (each takes one slot). */
   transportCapacity?: number;
+  /**
+   * Roles allowed to command / queue this unit (src/shared/roles.ts bits; design (a), (c)).
+   * Absent = Chief of Defence only. Read through unitDuty() in src/config/roles.ts.
+   */
+  duty?: RoleMask;
 }
 
 /** Hard cap on armor after all modifiers so no unit becomes invulnerable. */
@@ -124,6 +130,7 @@ export const BASE_UNITS = {
     sightTiles: 4,
     weapon: null,
     canCapture: true,
+    duty: ROLE_MINING | ROLE_MILITARY,
   }),
   recon_buggy: def({
     id: 'recon_buggy',
@@ -140,6 +147,7 @@ export const BASE_UNITS = {
     speed: 45,
     sightTiles: 8,
     weapon: { damage: 12, rangeTiles: 4, cooldownTicks: 11, targets: ['ground'], splashTiles: 0 },
+    duty: ROLE_MINING | ROLE_MILITARY,
   }),
   light_tank: def({
     id: 'light_tank',
@@ -204,6 +212,7 @@ export const BASE_UNITS = {
     speed: 18,
     sightTiles: 4,
     weapon: null,
+    duty: ROLE_MINING,
   }),
   mcv: def({
     id: 'mcv',
@@ -220,6 +229,7 @@ export const BASE_UNITS = {
     speed: 15,
     sightTiles: 4,
     weapon: null,
+    duty: ROLE_PREMIER,
   }),
   attack_helicopter: def({
     id: 'attack_helicopter',
@@ -291,6 +301,7 @@ export const BASE_UNITS = {
     weapon: null,
     movement: 'naval',
     transportCapacity: 5,
+    duty: ROLE_MINING | ROLE_MILITARY,
   }),
 } as const satisfies Record<string, UnitDefinition>;
 

@@ -8,7 +8,19 @@
  * - a sim with a different seed diverges,
  * - harvesters delivered ore (credits increased), units were produced,
  * - an MCV deploy (BUILD_STRUCTURE construction_yard) works,
- * - malformed commands are ignored without throwing.
+ * - malformed commands are ignored without throwing,
+ * - the hostility predicates reduce to id equality without alliances (hostility.ts, backlog M1.2),
+ * - starting alliances, the cap and the 'diplomacy' hash part (alliances.ts, backlog M1.3),
+ * - alliance effects: targeting, damage, fog, territory, checkpoints, victory, placement (allianceEffects.ts, backlog M1.4),
+ * - diplomacy commands and updateDiplomacy, in order and shuffled (diplomacy.ts, backlog M1.6),
+ * - seats: implicit/partial/invalid configs, SEAT_LEFT only from the relay (seats.ts, backlog M1.7),
+ * - roles and duties: effectiveRoles exhaustive, tables, fine rules, role-filter equivalence (roles.ts, backlog M1.8),
+ * - seat commands: sim == reduceRoles on random sequences, vacant-claim threshold, abandonment (seatCommands.ts, backlog M1.9),
+ * - production and economy guardrails: queue cancel/cap/priority, miningRally, SELL limits (guardrails.ts, backlog M1.10),
+ * - the 'derived' hash part: one-tile vis/territory flips, shuffled-run determinism (derived.ts, backlog M1.5),
+ * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5) is reproduced exactly.
+ *
+ * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
  */
 
 import { compareCommands, type GameCommand, type MatchConfig, type PlayerId, type TilePos } from '@/shared/types';
@@ -17,6 +29,22 @@ import { MCV_UNIT_ID } from '../constants';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { COUNTRY_MAP_IDS } from '@/config/maps';
 import { Terrain } from '../types';
+import { checkGolden, recordGolden } from './golden';
+import { checkContentHash } from './contentHash';
+import { checkHostility } from './hostility';
+import { checkAlliances } from './alliances';
+import { checkAllianceEffects } from './allianceEffects';
+import { checkDerived } from './derived';
+import { checkDiplomacy } from './diplomacy';
+import { checkSeats } from './seats';
+import { checkRoles } from './roles';
+import { checkSeatCommands } from './seatCommands';
+import { checkGuardrails } from './guardrails';
+
+if (process.argv.includes('--record-golden')) {
+  recordGolden();
+  process.exit(0);
+}
 
 const TICKS = 2000;
 
@@ -252,4 +280,15 @@ for (const mapId of COUNTRY_MAP_IDS) {
   assert(got > 0, `${mapId}: harvesters never delivered ore`);
   console.log(`map ${mapId}: 1800 ticks in sync, harvested ${got}`);
 }
+checkContentHash();
+checkHostility();
+checkAlliances();
+checkAllianceEffects();
+checkDerived();
+checkDiplomacy();
+checkSeats();
+checkRoles();
+checkSeatCommands();
+checkGuardrails();
+checkGolden();
 console.log('PASS: determinism check');

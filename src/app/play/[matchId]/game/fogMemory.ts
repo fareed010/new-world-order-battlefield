@@ -58,6 +58,7 @@ export class FogMemory {
         Object.freeze({
           ...e,
           productionQueue: [],
+          productionSeats: [],
           path: [],
           waypoints: [],
           moveTarget: null,

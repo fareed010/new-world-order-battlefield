@@ -9,7 +9,7 @@
  *   the footprint covers tiles [tileX, tileX + tileW) x [tileY, tileY + tileH).
  */
 
-import type { CountryId, EntityId, PlayerId, TilePos, UnitTypeId } from '@/shared/types';
+import type { BlocId, CountryId, DiplomacyMode, EntityId, PlayerId, SeatKind, TilePos, UnitTypeId } from '@/shared/types';
 import type { CountryTechTree } from '@/config/countries';
 import type { TargetLayer, UnitCategory } from '@/config/units';
 import { SUBTILES_PER_TILE } from '@/config/units';
@@ -98,12 +98,23 @@ export interface Entity {
   buildTimeTicks: number;
   /** FIFO of queued unit type ids; [0] is the item in progress. */
   productionQueue: UnitTypeId[];
+  /**
+   * ProductionItem.seatIndex (design (a)), parallel to productionQueue: the index into
+   * SimState.seats of the seat that queued each item (queue caps and cancel rights).
+   */
+  productionSeats: number[];
   /** Ticks of progress on productionQueue[0]. */
   productionProgress: number;
   /** Cost of productionQueue[0] has been paid and it is progressing. */
   productionActive: boolean;
   /** Production structures: tile newly produced units move to (null = stay at the exit). */
   rallyPoint: TilePos | null;
+  /**
+   * Production structures: Mining Command's rally (design (b) SET_RALLY), used by newly produced
+   * non-harvester MINING-duty units instead of rallyPoint (null = use rallyPoint). Harvesters
+   * ignore both. Hashed in the 'diplomacy' part only when set.
+   */
+  miningRally: TilePos | null;
   /** Structures: repair in progress (clears itself at full hp). */
   repairing: boolean;
   /** Units: moves on water only (naval). */
@@ -222,6 +233,46 @@ export interface PlayerState {
   /** Territory tiles currently owned, and the most ever owned at once. */
   territoryTiles: number;
   peakTerritoryTiles: number;
+  // --- alliances (design (a)/(d); hashed in the 'diplomacy' part unless noted) ---
+  /** Starting bloc from MatchConfig (null = none). From config, covered by the content hash: not hashed. */
+  blocId: BlocId | null;
+  /** Canonical alliance group id = the minimum nation index in the group (a solo nation: its own index). */
+  allianceId: number;
+  /** Tick the leave notice ends, or -1 when not leaving. */
+  leaveAtTick: number;
+  /** Tick the nation joined its current alliance (0 for starting groups and solo nations). */
+  joinedTick: number;
+  /** The nation may not join an alliance before this tick. */
+  rejoinCooldownUntil: number;
+  /** Tick every seat of the nation left, or -1. */
+  abandonedAtTick: number;
+  /** Tick of the nation's last SELL, or -1. */
+  lastSellTick: number;
+  /** Alliances joined / left during the match (stats; starting groups do not count). */
+  alliancesFormed: number;
+  alliancesLeft: number;
+}
+
+/**
+ * A seat (design (a)): one human socket or AI controller commanding a nation. Commands carry the
+ * seat id as playerId. Hashed in the 'diplomacy' part (see Simulation.stateHashParts).
+ */
+export interface SeatState {
+  id: PlayerId;
+  name: string;
+  /** Index into SimState.players of the nation this seat commands. */
+  nationIndex: number;
+  /** Role bitmask (src/shared/roles.ts). */
+  roles: number;
+  /** Join order within the nation (from config; implicit seats: 0). */
+  order: number;
+  /** False once the relay reported SEAT_LEFT; inactive seats' commands are dropped. */
+  active: boolean;
+  kind: SeatKind;
+  /** Tick of the last command the sim dispatched for this seat (0 at start). */
+  lastCommandTick: number;
+  /** Synthesised for a nation without a valid configured seat (id = nation id, all roles). */
+  implicit: boolean;
 }
 
 export type MatchPhase = 'running' | 'finished';
@@ -239,11 +290,23 @@ export interface SimState {
   readonly entities: readonly Entity[];
   /** Slot order. */
   readonly players: readonly PlayerState[];
+  /** Every seat (valid configured ones plus implicit ones), sorted by id (code-unit order). */
+  readonly seats: readonly SeatState[];
   /** Last simulated tick (-1 before the first step). */
   readonly tick: number;
   readonly phase: MatchPhase;
-  /** Set when phase === 'finished'; null on a draw. */
+  /** Set when phase === 'finished'; null on a draw. Derived from winnerMask: the lowest-index winner. */
   readonly winnerId: PlayerId | null;
+  /** Bit i set = nation index i won (0 while running or on a draw). At most 16 nations. */
+  readonly winnerMask: number;
+  /** Diplomacy mode from MatchConfig (invalid / absent = 'open'). */
+  readonly diplomacy: DiplomacyMode;
+  /** Largest alliance allowed: (n + 1) >> 1 for n nations. */
+  readonly maxAllianceSize: number;
+  /** Directed proposals, n*n indexed [from * n + to]: the tick the proposal expires (unusable from that tick on); 0 = none. */
+  readonly proposalExpiry: Int32Array;
+  /** Pair cooldowns, n*n indexed [a * n + b]: a may not propose to b before this tick. Decline and veto set both directions; cancel sets only canceller to target. */
+  readonly pairCooldownUntil: Int32Array;
 }
 
 // ---------------------------------------------------------------------------

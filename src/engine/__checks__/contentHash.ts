@@ -1,0 +1,82 @@
+/**
+ * Backlog M1.1 acceptance checks for SIM_CONTENT_HASH:
+ * - stable across two module loads (a fresh process computes the same value),
+ * - changing any unit stat changes it,
+ * - (golden unchanged is proven by checkGolden in determinism.ts).
+ */
+
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import {
+  SIM_CONTENT_HASH,
+  canonicalJson,
+  computeContentHash,
+  currentContentTables,
+  fnv1a32,
+} from '@/shared/contentHash';
+
+function fail(msg: string): never {
+  console.error(`FAIL: ${msg}`);
+  process.exit(1);
+}
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+export function checkContentHash(): void {
+  // FNV-1a reference vectors.
+  if (fnv1a32('') !== '811c9dc5') fail('fnv1a32("") is not the FNV-1a offset basis');
+  if (fnv1a32('a') !== 'e40c292c') fail('fnv1a32("a") does not match the reference vector');
+  if (!/^[0-9a-f]{8}$/.test(SIM_CONTENT_HASH)) fail(`SIM_CONTENT_HASH has a bad shape: ${SIM_CONTENT_HASH}`);
+
+  // Same tables in this process -> same hash; key order never matters.
+  if (computeContentHash(currentContentTables()) !== SIM_CONTENT_HASH) fail('recomputing the content hash gave a different value');
+  if (canonicalJson({ b: 1, a: [2, { d: 3, c: 4 }] }) !== canonicalJson({ a: [2, { c: 4, d: 3 }], b: 1 })) {
+    fail('canonicalJson depends on key insertion order');
+  }
+
+  // Stable across two module loads: a fresh process must compute the identical hash.
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(here, '../../..');
+  const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  const printer = path.join(here, 'printContentHash.ts');
+  const other = execFileSync(process.execPath, [tsx, printer], { cwd: root, encoding: 'utf8' }).trim();
+  if (other !== SIM_CONTENT_HASH) fail(`content hash differs between module loads: ${SIM_CONTENT_HASH} vs ${other}`);
+
+  // Changing any numeric unit stat (including weapon stats) changes the hash.
+  const base = currentContentTables();
+  const units = base.baseUnits as Record<string, Record<string, unknown>>;
+  let mutations = 0;
+  for (const unitId of Object.keys(units).sort()) {
+    const unit = units[unitId];
+    const statPaths: string[][] = [];
+    for (const k of Object.keys(unit).sort()) {
+      if (typeof unit[k] === 'number') statPaths.push([k]);
+    }
+    const weapon = unit.weapon as Record<string, unknown> | null | undefined;
+    if (weapon) for (const k of Object.keys(weapon).sort()) if (typeof weapon[k] === 'number') statPaths.push(['weapon', k]);
+    for (const p of statPaths) {
+      const tables = { ...base, baseUnits: clone(base.baseUnits) };
+      let obj = (tables.baseUnits as Record<string, Record<string, unknown>>)[unitId];
+      for (let i = 0; i < p.length - 1; i++) obj = obj[p[i]] as Record<string, unknown>;
+      obj[p[p.length - 1]] = (obj[p[p.length - 1]] as number) + 1;
+      if (computeContentHash(tables) === SIM_CONTENT_HASH) fail(`changing ${unitId}.${p.join('.')} did not change the content hash`);
+      mutations++;
+    }
+  }
+  if (mutations < 10) fail(`too few unit stats were mutated (${mutations})`);
+
+  // Other tables and SIM_VERSION are covered too.
+  const bumped = [
+    { ...base, simVersion: base.simVersion + 1 },
+    { ...base, countries: { ...(base.countries as object), extra: 1 } },
+    { ...base, baseStructures: { ...(base.baseStructures as object), extra: 1 } },
+    { ...base, unitLimits: { ...(base.unitLimits as object), maxArmor: 81 } },
+    { ...base, roleTables: { ...(base.roleTables as object), maxSeatsPerNation: 5 } },
+  ];
+  for (const t of bumped) if (computeContentHash(t) === SIM_CONTENT_HASH) fail('a table change did not change the content hash');
+
+  console.log(`contentHash: ${SIM_CONTENT_HASH} stable across loads; ${mutations} unit-stat mutations all change it`);
+}

@@ -54,8 +54,37 @@ export const TERRITORY_INTERVAL_TICKS = 10;
 
 /** ownerId of neutral (uncaptured) tech buildings. Never a valid player id. */
 export const NEUTRAL_OWNER_ID = '';
+/** Most nations in one match (SimState.winnerMask is a 16-bit nation mask). */
+export const MAX_NATIONS = 16;
 
 /** Units board / leave a transport within this many tiles of it (so it only needs to touch the shore). */
 export const TRANSPORT_REACH_TILES = 2;
 /** LOAD: an idle transport searches this far from the first boarder for a water pickup tile. */
 export const TRANSPORT_PICKUP_SEARCH_TILES = 12;
+
+// --- Diplomacy (design (b)); ticks at TICK_RATE_HZ = 20 ---
+/** A proposal made on tick t is live while tick < t + PROPOSAL_TTL (expiry == tick is unusable). */
+export const PROPOSAL_TTL = 1200;
+/** Ticks between LEAVE_ALLIANCE and the nation becoming solo (the betrayal window). */
+export const LEAVE_NOTICE = 600;
+/** A nation may not start leaving before joinedTick + MIN_MEMBERSHIP. */
+export const MIN_MEMBERSHIP = 1200;
+/** Pair cooldown after a decline or a veto. */
+export const DECLINE_COOLDOWN = 1200;
+/** Pair cooldown after the proposer cancels (anti-spam). */
+export const CANCEL_COOLDOWN = 200;
+/** A nation that left may not join any alliance for this long. */
+export const REJOIN_COOLDOWN = 3600;
+/** Most live outgoing proposals per nation. */
+export const MAX_OUTGOING = 2;
+/**
+ * A nation left with no active seat (every seat sent SEAT_LEFT) is defeated this many ticks later
+ * (abandonment, design (b) updateDiplomacy step 3).
+ */
+export const ABANDON_GRACE = 1200;
+
+// --- Production and economy guardrails (design (b) entity checks; backlog M1.10) ---
+/** A guarded nation (more than one seat) sells at most one structure per this many ticks. */
+export const SELL_INTERVAL = 20;
+/** In a guarded nation each seat may have at most this many items queued per producer. */
+export const MAX_QUEUED_PER_SEAT = 6;

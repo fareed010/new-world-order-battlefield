@@ -355,7 +355,7 @@ export class AIController {
     let best: TilePos | null = null;
     let bestD = Infinity;
     for (const p of this.sim.state.players) {
-      if (p.id === me.id || p.defeated) continue;
+      if (p.defeated || !this.sim.isHostile(me.id, p.id)) continue;
       const d = (p.spawn.x - me.spawn.x) ** 2 + (p.spawn.y - me.spawn.y) ** 2;
       if (d < bestD) {
         bestD = d;
@@ -370,7 +370,7 @@ export class AIController {
   // -------------------------------------------------------------------------
 
   private isEnemy(me: PlayerState, e: Entity): boolean {
-    return e.ownerId !== me.id && e.ownerId !== '' && e.hp > 0 && e.transportId === null && !this.sim.isTechStructure(e);
+    return this.sim.isHostile(me.id, e.ownerId) && e.ownerId !== '' && e.hp > 0 && e.transportId === null && !this.sim.isTechStructure(e);
   }
 
   private manageArmy(me: PlayerState, own: Entity[], yard: Entity | null, out: LocalCommand[]): void {

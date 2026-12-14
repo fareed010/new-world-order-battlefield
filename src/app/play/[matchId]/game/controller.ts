@@ -1379,7 +1379,8 @@ export class GameController {
     }
     if (this.powerTarget && !this.sim.isPowerReady(this.localPlayerId, this.powerTarget)) this.powerTarget = null;
 
-    const winner = st.winnerId;
+    // Alliance victory: every nation in winnerMask won (winnerId is only the lowest-index winner).
+    const winners = st.players.filter((p) => ((st.winnerMask >> p.index) & 1) === 1);
     return {
       elapsedSeconds: Math.max(0, Math.floor(st.tick / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
       credits: me?.credits ?? 0,
@@ -1424,8 +1425,8 @@ export class GameController {
       desyncTick: relaySnap.desyncTick,
       connection: relaySnap.status,
       phase: st.phase,
-      winnerName: winner ? nameOf(winner) : null,
-      isWinner: winner === this.localPlayerId,
+      winnerName: winners.length ? winners.map((p) => nameOf(p.id)).join(' & ') : null,
+      isWinner: winners.some((p) => p.id === this.localPlayerId),
       localDefeated: me?.defeated ?? false,
       players: st.players.map((p) => ({
         id: p.id,
@@ -1450,7 +1451,7 @@ export class GameController {
       color: slotColor(p.slot),
       countryName: p.techTree.country.name,
       isLocal: p.id === this.localPlayerId,
-      isWinner: st.winnerId === p.id,
+      isWinner: ((st.winnerMask >> p.index) & 1) === 1,
       defeated: p.defeated,
       unitsBuilt: p.unitsProduced,
       unitsLost: p.unitsLost,

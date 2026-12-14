@@ -12,7 +12,8 @@
  *
  * Tick order (step): apply commands -> structures (construction, production) ->
  * units (orders, harvesting, combat, movement) -> remove dead -> power ->
- * superweapon charge -> defeat/victory -> fog of war.
+ * superweapon charge -> defeat/victory -> fog of war. Diplomacy (proposal expiry, due leaves)
+ * runs right after the commands (updateDiplomacy).
  *
  * MCV deploy: the protocol has no DEPLOY command. A BUILD_STRUCTURE whose
  * structureTypeId resolves to the 'construction' role structure (construction_yard)
@@ -22,7 +23,13 @@
  */
 
 import type {
+  AssignRoleCommand,
   AttackCommand,
+  ClaimVacantRoleCommand,
+  CancelProposalCommand,
+  ProposeAllianceCommand,
+  RespondAllianceCommand,
+  VetoProposalCommand,
   LoadCommand,
   RepairCommand,
   SellCommand,
@@ -31,11 +38,14 @@ import type {
   SetRallyCommand,
   BuildStructureCommand,
   BuildUnitCommand,
+  CancelQueueItemCommand,
   EntityId,
   GameCommand,
+  DiplomacyMode,
   MatchConfig,
   MoveCommand,
   PlayerId,
+  SeatLeftCommand,
   TilePos,
   UnitTypeId,
 } from '@/shared/types';
@@ -49,18 +59,45 @@ import {
 } from '@/config/countries';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
-import { STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
+import { COMMAND_TYPES, DIPLOMACY_MODES, RELAY_COMMAND_TYPES, RELAY_SEAT_ID, STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
+import {
+  ALL_ROLES,
+  MAX_SEATS_PER_NATION,
+  ROLE_MILITARY,
+  ROLE_MINING,
+  ROLE_PREMIER,
+  ROLE_PRESIDENT,
+  commandAllowed,
+  effectiveRoles,
+  isRoleMask,
+  isRolePartition,
+  reduceRoles,
+  type RoleCommand,
+  type RoleMask,
+  type RoleSeat,
+} from '@/shared/roles';
+import { isMiningStructure, structureDuty, unitDuty } from '@/config/roles';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
+  CANCEL_COOLDOWN,
+  DECLINE_COOLDOWN,
+  LEAVE_NOTICE,
+  MAX_OUTGOING,
+  MIN_MEMBERSHIP,
+  PROPOSAL_TTL,
+  REJOIN_COOLDOWN,
+  ABANDON_GRACE,
   BUILD_RADIUS_TILES,
   CONSTRUCTION_YARD_BUILD_RADIUS_TILES,
   REPAIR_COST_PCT,
   REPAIR_HP_PERMILLE,
   REPAIR_INTERVAL_TICKS,
   SELL_REFUND_PCT,
+  SELL_INTERVAL,
+  MAX_QUEUED_PER_SEAT,
   CHASE_REPATH_TICKS,
   CREDITS_PER_ORE,
   FOG_UPDATE_INTERVAL_TICKS,
@@ -73,6 +110,7 @@ import {
   MAX_BUILD_COUNT,
   MAX_PRODUCTION_QUEUE,
   MAX_UNITS_PER_COMMAND,
+  MAX_NATIONS,
   MAX_WAYPOINTS,
   MCV_UNIT_ID,
   NEUTRAL_OWNER_ID,
@@ -99,6 +137,7 @@ import {
   type PlayerState,
   type PowerEvent,
   type PowerZone,
+  type SeatState,
   type SimState,
   type UnitOrder,
 } from './types';
@@ -120,6 +159,11 @@ const HARVEST_CODES: Record<HarvestState, number> = {
 
 const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+/** Command types a seat may issue (everything except the relay-only ones). Lookup only. */
+const SEAT_COMMAND_TYPES: ReadonlySet<string> = new Set(
+  COMMAND_TYPES.filter((t) => !(RELAY_COMMAND_TYPES as readonly string[]).includes(t)),
+);
+const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 interface MutableSimState {
   width: number;
@@ -129,9 +173,15 @@ interface MutableSimState {
   structureGrid: Int32Array;
   entities: Entity[];
   players: PlayerState[];
+  seats: SeatState[];
   tick: number;
   phase: MatchPhase;
   winnerId: PlayerId | null;
+  winnerMask: number;
+  diplomacy: DiplomacyMode;
+  maxAllianceSize: number;
+  proposalExpiry: Int32Array;
+  pairCooldownUntil: Int32Array;
 }
 
 export interface BuildableStructureInfo {
@@ -197,6 +247,16 @@ export class Simulation {
   private nextId = 1;
   private readonly byId = new Map<EntityId, Entity>();
   private readonly playersById = new Map<PlayerId, PlayerState>();
+  /** Lookup only (never iterated): hashed/ordered walks use st.seats (sorted by id). */
+  private readonly seatsById = new Map<PlayerId, SeatState>();
+  /** Lookup only: seat id -> index into st.seats (ProductionItem.seatIndex). */
+  private readonly seatIndexById = new Map<PlayerId, number>();
+  /**
+   * Seats per nation (index order), fixed at start. A nation with more than one seat is "guarded":
+   * the seat-arbitration rules of M1.10 (queue priority and per-seat cap, SELL rate limit and the
+   * last-yard rule) apply only there, so single-seat nations play exactly as before.
+   */
+  private nationSeatCount: Int32Array = new Int32Array(0);
   private readonly visibility = new Map<PlayerId, Uint8Array>();
   /** Territory owner per tile: 0 = nobody / contested, else player index + 1. */
   private territory: Uint8Array = new Uint8Array(0);
@@ -238,9 +298,15 @@ export class Simulation {
       structureGrid: new Int32Array(n),
       entities: [],
       players: [],
+      seats: [],
       tick: -1,
       phase: 'running',
       winnerId: null,
+      winnerMask: 0,
+      diplomacy: (DIPLOMACY_MODES as readonly unknown[]).includes(config.diplomacy) ? (config.diplomacy as DiplomacyMode) : 'open',
+      maxAllianceSize: 0,
+      proposalExpiry: new Int32Array(0),
+      pairCooldownUntil: new Int32Array(0),
     };
 
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -279,6 +345,15 @@ export class Simulation {
         territoryTiles: 0,
         peakTerritoryTiles: 0,
         unitsProduced: 0,
+        blocId: typeof p.blocId === 'string' && p.blocId.length > 0 ? p.blocId : null,
+        allianceId: index,
+        leaveAtTick: -1,
+        joinedTick: 0,
+        rejoinCooldownUntil: 0,
+        abandonedAtTick: -1,
+        lastSellTick: -1,
+        alliancesFormed: 0,
+        alliancesLeft: 0,
       };
       this.st.players.push(player);
       this.playersById.set(p.id, player);
@@ -289,6 +364,9 @@ export class Simulation {
       }
     });
     this.st.players.forEach((pl, i) => (pl.index = i));
+    if (this.st.players.length > MAX_NATIONS) throw new Error(`Simulation: at most ${MAX_NATIONS} nations (got ${this.st.players.length})`);
+    this.initAlliances();
+    this.initSeats(config.seats);
 
     // Pre-placed construction yard + starting units.
     for (const player of this.st.players) {
@@ -309,6 +387,435 @@ export class Simulation {
     this.updateTerritory();
     this.updatePower();
     this.updateFog();
+  }
+
+  // -------------------------------------------------------------------------
+  // Hostility (design (d)). O(1), deterministic: derived only from hashed nation state.
+  // Without starting blocs or diplomacy every nation is its own alliance, so these reduce to
+  // isAllied = (a === b), isHostile = (a !== b), sharesVision = (a === b): the free-for-all.
+  // -------------------------------------------------------------------------
+
+  /**
+   * Starting alliances (design (d)). 'blocs' and 'locked': nations in slot (= index) order join their
+   * bloc's group while it is below maxAllianceSize, otherwise they start solo. 'open': all solo.
+   * Group ids are canonical (minimum member index); no RNG draws.
+   */
+  private initAlliances(): void {
+    const st = this.st;
+    const n = st.players.length;
+    st.maxAllianceSize = (n + 1) >> 1;
+    st.proposalExpiry = new Int32Array(n * n);
+    st.pairCooldownUntil = new Int32Array(n * n);
+    for (const p of st.players) p.allianceId = p.index;
+    if (st.diplomacy === 'open') return;
+    for (const p of st.players) {
+      if (p.blocId === null) continue;
+      // Earlier nations of the same bloc (index order); the first one founded the bloc's group.
+      let group = -1;
+      let size = 0;
+      for (let j = 0; j < p.index; j++) {
+        const q = st.players[j];
+        if (q.blocId !== p.blocId) continue;
+        if (group < 0) group = q.allianceId;
+        if (q.allianceId === group) size++;
+      }
+      if (group >= 0 && size < st.maxAllianceSize) p.allianceId = group;
+    }
+    this.canonicalizeAlliances();
+  }
+
+  /**
+   * Seats (design (a)), validated identically on every client and independently of the order of
+   * MatchConfig.seats:
+   * - an entry is dropped unless it is an object with a string id that is not '', not
+   *   RELAY_SEAT_ID and not any nation's id; a known nationId; roles an integer in 0..ALL_ROLES;
+   *   order an integer >= 0; kind 'human' or 'ai' (a non-string name becomes the id);
+   * - every entry whose id occurs more than once in the list is dropped (all copies);
+   * - per nation, seats are ranked by (order, id); those past MAX_SEATS_PER_NATION are dropped;
+   * - if a nation's remaining roles are not a partition of ALL_ROLES, they are replaced by
+   *   effectiveRoles(the configured roles as claims, in rank order);
+   * - every nation left without a seat gets an implicit seat {id: nationId, roles: ALL_ROLES, order: 0}.
+   * With `seats` absent or empty every seat is implicit, which behaves (and hashes) exactly like
+   * the pre-seat engine.
+   */
+  private initSeats(raw: unknown): void {
+    const st = this.st;
+    const entries: unknown[] = Array.isArray(raw) ? raw : [];
+    const idCount = new Map<string, number>();
+    for (const e of entries) {
+      const id = e !== null && typeof e === 'object' ? (e as { id?: unknown }).id : undefined;
+      if (typeof id === 'string') idCount.set(id, (idCount.get(id) ?? 0) + 1);
+    }
+    const perNation: SeatState[][] = st.players.map(() => []);
+    for (const e of entries) {
+      if (e === null || typeof e !== 'object') continue;
+      const c = e as Record<string, unknown>;
+      const id = c.id;
+      if (typeof id !== 'string' || id === '' || id === RELAY_SEAT_ID || id === NEUTRAL_OWNER_ID) continue;
+      if (idCount.get(id) !== 1 || this.playersById.has(id)) continue;
+      const nation = typeof c.nationId === 'string' ? this.playersById.get(c.nationId) : undefined;
+      if (!nation || !isRoleMask(c.roles) || !isInt(c.order) || c.order < 0) continue;
+      if (c.kind !== 'human' && c.kind !== 'ai') continue;
+      perNation[nation.index].push({
+        id,
+        name: typeof c.name === 'string' ? c.name : id,
+        nationIndex: nation.index,
+        roles: c.roles,
+        order: c.order,
+        active: true,
+        kind: c.kind,
+        lastCommandTick: 0,
+        implicit: false,
+      });
+    }
+    const seats: SeatState[] = [];
+    for (const p of st.players) {
+      const list = perNation[p.index].sort((a, b) => a.order - b.order || byCodeUnits(a.id, b.id));
+      list.length = Math.min(list.length, MAX_SEATS_PER_NATION);
+      if (list.length === 0) {
+        list.push({
+          id: p.id,
+          name: p.name,
+          nationIndex: p.index,
+          roles: ALL_ROLES,
+          order: 0,
+          active: true,
+          kind: 'human',
+          lastCommandTick: 0,
+          implicit: true,
+        });
+      } else if (!isRolePartition(list.map((s) => s.roles))) {
+        const roles = effectiveRoles(list.map((s) => s.roles));
+        list.forEach((s, i) => (s.roles = roles[i]));
+      }
+      seats.push(...list);
+    }
+    seats.sort((a, b) => byCodeUnits(a.id, b.id));
+    st.seats = seats;
+    for (const s of seats) this.seatsById.set(s.id, s);
+    seats.forEach((s, i) => this.seatIndexById.set(s.id, i));
+    this.nationSeatCount = new Int32Array(st.players.length);
+    for (const s of seats) this.nationSeatCount[s.nationIndex]++;
+  }
+
+  /** Re-labels every group with its minimum member index (call after any membership change). */
+  private canonicalizeAlliances(): void {
+    const players = this.st.players;
+    const minOf = new Int32Array(players.length).fill(-1);
+    for (const p of players) if (minOf[p.allianceId] < 0) minOf[p.allianceId] = p.index;
+    for (const p of players) p.allianceId = minOf[p.allianceId];
+  }
+
+  /** Alliance group of a nation, or null for the neutral owner and unknown ids. */
+  private allianceOf(id: PlayerId): number | null {
+    const p = id === NEUTRAL_OWNER_ID ? undefined : this.playersById.get(id);
+    return p ? p.allianceId : null;
+  }
+
+  /** True while the nation is serving a leave notice (leaveAtTick >= 0; defeat resets it to -1). */
+  private isLeaving(id: PlayerId): boolean {
+    const p = id === NEUTRAL_OWNER_ID ? undefined : this.playersById.get(id);
+    return p !== undefined && p.leaveAtTick >= 0;
+  }
+
+  /** Same nation, or both non-neutral nations in the same alliance. */
+  isAllied(a: PlayerId, b: PlayerId): boolean {
+    if (a === b) return true;
+    if (a === NEUTRAL_OWNER_ID || b === NEUTRAL_OWNER_ID) return false;
+    const ga = this.allianceOf(a);
+    return ga !== null && ga === this.allianceOf(b);
+  }
+
+  /**
+   * May `a` attack `b`? Asymmetric betrayal rule: the remaining members may fire on a nation in its
+   * leave notice at once; the leaver may not fire on them until the notice ends.
+   */
+  isHostile(a: PlayerId, b: PlayerId): boolean {
+    return a !== b && (!this.isAllied(a, b) || (this.isLeaving(b) && !this.isLeaving(a)));
+  }
+
+  /** Does `b` see what `a`'s entities see? Same nation, or allied with neither leaving. */
+  sharesVision(a: PlayerId, b: PlayerId): boolean {
+    return a === b || (this.isAllied(a, b) && !this.isLeaving(a) && !this.isLeaving(b));
+  }
+
+  /** True when some pair of the given nations is hostile in either direction (a contested hold). */
+  private hasHostilePair(ids: readonly PlayerId[]): boolean {
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        if (this.isHostile(ids[i], ids[j]) || this.isHostile(ids[j], ids[i])) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Units of `ownerId` that do not block `placer`'s footprints and are pushed out like own units. */
+  private placementFriendly(placer: PlayerId, ownerId: PlayerId): boolean {
+    return placer === ownerId || (this.isAllied(placer, ownerId) && !this.isLeaving(ownerId));
+  }
+
+  // -------------------------------------------------------------------------
+  // Diplomacy (design (b)). Proposals are stored lead/solo -> solo/lead in proposalExpiry
+  // [from * n + to]; a proposal is live iff its expiry > tick. Group ids are canonical, so the lead
+  // of group g is players[g]. No RNG draws; every loop runs in nation index order.
+  // (PRES-only gating arrives with seats and roles in M1.7/M1.8: today every nation is its own
+  // implicit seat holding every role.)
+  // -------------------------------------------------------------------------
+
+  /** A known, non-neutral nation by id (any value), or null. */
+  private nationById(id: unknown): PlayerState | null {
+    if (typeof id !== 'string' || id === NEUTRAL_OWNER_ID) return null;
+    return this.playersById.get(id) ?? null;
+  }
+
+  private groupSize(g: number): number {
+    let n = 0;
+    for (const p of this.st.players) if (p.allianceId === g) n++;
+    return n;
+  }
+
+  /**
+   * The nation itself when solo, else the lead of its group: the lowest-index non-defeated member
+   * (a defeated member keeps its frozen membership, so allianceId stays the minimum index including
+   * it, but it can no longer speak for the group). If every member is defeated, the canonical id.
+   */
+  private leadOf(p: PlayerState): PlayerState {
+    for (const q of this.st.players) if (q.allianceId === p.allianceId && !q.defeated) return q;
+    return this.st.players[p.allianceId];
+  }
+
+  private proposalLive(from: PlayerState, to: PlayerState): boolean {
+    return this.st.proposalExpiry[from.index * this.st.players.length + to.index] > this.st.tick;
+  }
+
+  private clearProposal(from: PlayerState, to: PlayerState): void {
+    this.st.proposalExpiry[from.index * this.st.players.length + to.index] = 0;
+  }
+
+  /** Sets the (symmetric) pair cooldown to at least `until`. */
+  private setPairCooldown(a: PlayerState, b: PlayerState, until: number): void {
+    const n = this.st.players.length;
+    const t = this.st.pairCooldownUntil;
+    t[a.index * n + b.index] = Math.max(t[a.index * n + b.index], until);
+    t[b.index * n + a.index] = Math.max(t[b.index * n + a.index], until);
+  }
+
+  /**
+   * Every PROPOSE condition except the outgoing-proposal limit (design (b)), for a proposal between
+   * `a` and `b` in either direction:
+   * - both alive, different groups, neither leaving or in its rejoin cooldown, pair cooldown over;
+   * - at least one side solo, a grouped side is its group's lead (groups never merge; the design's
+   *   "exactly one side is solo" is read as "not both grouped", or two solo nations could never ally);
+   * - merged size <= maxAllianceSize;
+   * - no collusion: some non-defeated nation stays outside the merged group.
+   */
+  private pairAllowed(a: PlayerState, b: PlayerState): boolean {
+    const st = this.st;
+    const tick = st.tick;
+    if (a === b || a.defeated || b.defeated || a.allianceId === b.allianceId) return false;
+    if (a.leaveAtTick >= 0 || b.leaveAtTick >= 0) return false;
+    if (tick < a.rejoinCooldownUntil || tick < b.rejoinCooldownUntil) return false;
+    if (tick < st.pairCooldownUntil[a.index * st.players.length + b.index]) return false;
+    const sa = this.groupSize(a.allianceId);
+    const sb = this.groupSize(b.allianceId);
+    if (sa > 1 && sb > 1) return false;
+    if ((sa > 1 && a !== this.leadOf(a)) || (sb > 1 && b !== this.leadOf(b))) return false;
+    if (sa + sb > st.maxAllianceSize) return false;
+    for (const q of st.players) {
+      if (!q.defeated && q.allianceId !== a.allianceId && q.allianceId !== b.allianceId) return true;
+    }
+    return false;
+  }
+
+  /** Drops every live proposal that no longer satisfies pairAllowed (after any membership change). */
+  private sweepProposals(): void {
+    const st = this.st;
+    const n = st.players.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        const k = i * n + j;
+        if (st.proposalExpiry[k] === 0) continue;
+        if (st.proposalExpiry[k] <= st.tick || !this.pairAllowed(st.players[i], st.players[j])) st.proposalExpiry[k] = 0;
+      }
+    }
+  }
+
+  /**
+   * `from`'s proposal to `to` is accepted (pairAllowed already holds): the solo side joins the other
+   * side's group. Only newcomers get joinedTick = tick (both sides when two solo nations ally).
+   */
+  private acceptProposal(from: PlayerState, to: PlayerState): void {
+    const fromSolo = this.groupSize(from.allianceId) === 1;
+    const toSolo = this.groupSize(to.allianceId) === 1;
+    const solo = fromSolo ? from : to;
+    const group = solo === from ? to : from;
+    solo.allianceId = group.allianceId;
+    this.canonicalizeAlliances();
+    if (fromSolo) from.joinedTick = this.st.tick;
+    if (toSolo) to.joinedTick = this.st.tick;
+    this.clearProposal(from, to);
+    this.clearProposal(to, from);
+    from.alliancesFormed++;
+    to.alliancesFormed++;
+    this.sweepProposals();
+  }
+
+  /**
+   * The nation `id` names, redirected to its group's lead when it is in a group (proposals address
+   * leads; a frozen defeated member redirects to the surviving lead). Null for a defeated lead-less
+   * target (a defeated solo nation, or a group with no survivor).
+   */
+  private proposalTarget(id: unknown): PlayerState | null {
+    const t = this.nationById(id);
+    if (!t) return null;
+    const lead = this.leadOf(t);
+    return lead.defeated ? null : lead;
+  }
+
+  private cmdProposeAlliance(player: PlayerState, cmd: ProposeAllianceCommand): void {
+    if (this.st.diplomacy === 'locked') return;
+    const target = this.proposalTarget(cmd.to);
+    if (!target || !this.pairAllowed(player, target)) return;
+    if (this.proposalLive(target, player)) {
+      this.acceptProposal(target, player); // crossed propose = accept
+      return;
+    }
+    if (this.proposalLive(player, target)) return;
+    let outgoing = 0;
+    for (const q of this.st.players) if (this.proposalLive(player, q)) outgoing++;
+    if (outgoing >= MAX_OUTGOING) return;
+    this.st.proposalExpiry[player.index * this.st.players.length + target.index] = this.st.tick + PROPOSAL_TTL;
+  }
+
+  private cmdRespondAlliance(player: PlayerState, cmd: RespondAllianceCommand): void {
+    if (this.st.diplomacy === 'locked' || typeof cmd.accept !== 'boolean') return;
+    const from = this.nationById(cmd.from);
+    if (!from || from === player || from.defeated || !this.proposalLive(from, player)) return;
+    if (cmd.accept) {
+      if (this.pairAllowed(from, player)) this.acceptProposal(from, player);
+      return;
+    }
+    this.clearProposal(from, player);
+    this.setPairCooldown(from, player, this.st.tick + DECLINE_COOLDOWN);
+  }
+
+  private cmdCancelProposal(player: PlayerState, cmd: CancelProposalCommand): void {
+    if (this.st.diplomacy === 'locked') return;
+    const target = this.proposalTarget(cmd.to);
+    if (!target || target === player || !this.proposalLive(player, target)) return;
+    this.clearProposal(player, target);
+    // Directed (design (b): pairCooldownUntil[i,j]): only the canceller is held back; the target may propose.
+    const k = player.index * this.st.players.length + target.index;
+    this.st.pairCooldownUntil[k] = Math.max(this.st.pairCooldownUntil[k], this.st.tick + CANCEL_COOLDOWN);
+  }
+
+  private cmdVetoProposal(player: PlayerState, cmd: VetoProposalCommand): void {
+    if (this.st.diplomacy === 'locked' || this.groupSize(player.allianceId) < 2) return;
+    const lead = this.leadOf(player);
+    const other = this.proposalTarget(cmd.to);
+    if (!other || other.allianceId === lead.allianceId) return;
+    if (!this.proposalLive(lead, other) && !this.proposalLive(other, lead)) return;
+    this.clearProposal(lead, other);
+    this.clearProposal(other, lead);
+    this.setPairCooldown(lead, other, this.st.tick + DECLINE_COOLDOWN);
+  }
+
+  private cmdLeaveAlliance(player: PlayerState): void {
+    const st = this.st;
+    if (st.diplomacy === 'locked' || player.leaveAtTick >= 0) return;
+    if (this.groupSize(player.allianceId) < 2 || st.tick < player.joinedTick + MIN_MEMBERSHIP) return;
+    player.leaveAtTick = st.tick + LEAVE_NOTICE;
+    this.sweepProposals(); // a leaving lead's proposals die with the notice
+  }
+
+  /**
+   * Runs right after the commands of every tick:
+   * 1. drop proposals with expiry <= tick, involving defeated nations, or otherwise no longer valid;
+   * 2. apply due leaves in index order: the nation becomes solo with a rejoin cooldown, its group is
+   *    re-canonicalised and its proposals are cleared;
+   * 3. abandonment (index order): a non-defeated nation with no active seat gets
+   *    abandonedAtTick = tick (once); at tick >= abandonedAtTick + ABANDON_GRACE it is defeated
+   *    (see abandonNation).
+   * Defeat (updateVictory) resets leaveAtTick to -1, so a defeated leaver's membership is frozen.
+   */
+  private updateDiplomacy(): void {
+    const st = this.st;
+    const n = st.players.length;
+    this.sweepProposals();
+    let changed = false;
+    for (const p of st.players) {
+      if (p.defeated || p.leaveAtTick < 0 || st.tick < p.leaveAtTick) continue;
+      this.detachFromGroup(p);
+      p.leaveAtTick = -1;
+      p.rejoinCooldownUntil = st.tick + REJOIN_COOLDOWN;
+      p.alliancesLeft++;
+      for (let k = 0; k < n; k++) {
+        st.proposalExpiry[p.index * n + k] = 0;
+        st.proposalExpiry[k * n + p.index] = 0;
+      }
+      changed = true;
+    }
+    // Abandonment. Active seats are counted per nation index (seat order never matters here).
+    const activeSeats = new Int32Array(n);
+    for (const seat of st.seats) if (seat.active) activeSeats[seat.nationIndex]++;
+    for (const p of st.players) {
+      if (p.defeated) continue;
+      if (p.abandonedAtTick < 0) {
+        if (activeSeats[p.index] > 0) continue;
+        p.abandonedAtTick = st.tick;
+      }
+      if (st.tick >= p.abandonedAtTick + ABANDON_GRACE) {
+        this.abandonNation(p);
+        changed = true;
+      }
+    }
+    if (changed) this.sweepProposals();
+  }
+
+  /**
+   * Makes `p` solo: the rest of its group keeps one id (its lowest remaining member after
+   * canonicalisation) and every id is re-canonicalised.
+   */
+  private detachFromGroup(p: PlayerState): void {
+    const g = p.allianceId;
+    let newLead = -1;
+    for (const q of this.st.players) {
+      if (q === p || q.allianceId !== g) continue;
+      if (newLead < 0) newLead = q.index;
+      q.allianceId = newLead;
+    }
+    p.allianceId = p.index;
+    this.canonicalizeAlliances();
+  }
+
+  /** Defeat through the shared path (updateVictory uses it too): membership freezes at defeat. */
+  private defeatNation(p: PlayerState): void {
+    p.defeated = true;
+    p.leaveAtTick = -1;
+  }
+
+  /**
+   * Abandonment ends (design (b) step 3): the nation is defeated through the shared defeat path
+   * and leaves its alliance, so it is never part of a winnerMask (unlike a nation destroyed while
+   * allied, whose membership freezes). Its units are removed (removeDead, this tick) and its
+   * structures stay on the map as inert husks: queues (no refund) and repairs stop, and every system that
+   * acts for a nation already skips a defeated one. Its captured tech buildings return to neutral
+   * in updateVictory, as for any defeat. Proposals involving it are swept by the caller.
+   */
+  private abandonNation(p: PlayerState): void {
+    this.defeatNation(p);
+    this.detachFromGroup(p);
+    for (const e of this.st.entities) {
+      if (e.ownerId !== p.id || e.hp <= 0) continue;
+      if (e.kind === 'unit') {
+        e.hp = 0;
+        continue;
+      }
+      e.repairing = false;
+      e.productionQueue = [];
+      e.productionSeats = [];
+      e.productionActive = false;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -402,12 +909,13 @@ export class Simulation {
     );
   }
 
-  private cmdLoad(player: PlayerState, cmd: LoadCommand): void {
+  /** LOAD (design (b)): the seat must be allowed to command both the transport and each boarder. */
+  private cmdLoad(player: PlayerState, cmd: LoadCommand, roles: RoleMask): void {
     if (!isInt(cmd.transportId)) return;
     const tr = this.byId.get(cmd.transportId);
     if (!tr || tr.kind !== 'unit' || tr.ownerId !== player.id || tr.hp <= 0 || tr.transportId !== null) return;
-    if (!this.getUnitDef(tr)?.transportCapacity) return;
-    const boarders = this.ownUnits(player, cmd.unitIds).filter((u) => u.id !== tr.id && this.canBoard(u, this.getUnitDef(u)));
+    if (!this.getUnitDef(tr)?.transportCapacity || !this.mayCommandUnit(tr, roles)) return;
+    const boarders = this.ownUnits(player, cmd.unitIds, roles).filter((u) => u.id !== tr.id && this.canBoard(u, this.getUnitDef(u)));
     if (!boarders.length) return;
     // An idle transport sails to the water tile closest to the first boarder (the pickup point).
     if (tr.order === 'idle') {
@@ -462,8 +970,8 @@ export class Simulation {
   }
 
   /** Drop passengers onto free land tiles near the transport (within TRANSPORT_REACH_TILES). */
-  private cmdUnload(player: PlayerState, cmd: UnloadCommand): void {
-    for (const tr of this.ownUnits(player, cmd.transportIds)) {
+  private cmdUnload(player: PlayerState, cmd: UnloadCommand, roles: RoleMask): void {
+    for (const tr of this.ownUnits(player, cmd.transportIds, roles)) {
       const riders = this.passengersOf(tr.id);
       if (!riders.length) continue;
       const tx = Math.floor(tr.x / S);
@@ -484,7 +992,7 @@ export class Simulation {
   /** Engineer capture order: walk next to the tech building, then take it over (engineer is consumed). */
   private tickCapture(e: Entity, def: ResolvedUnit): void {
     const t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
-    if (!def.canCapture || !t || t.hp <= 0 || !this.isTechStructure(t) || t.ownerId === e.ownerId) {
+    if (!def.canCapture || !t || t.hp <= 0 || !this.isTechStructure(t) || !this.isHostile(e.ownerId, t.ownerId)) {
       e.order = 'idle';
       e.targetId = null;
       this.clearPath(e);
@@ -536,6 +1044,7 @@ export class Simulation {
           // Never throw on bad input. Validation happens before mutation, so this is a safety net.
         }
       }
+      this.updateDiplomacy();
     }
     this.updateStructures();
     this.updateRepairs();
@@ -560,9 +1069,12 @@ export class Simulation {
   // -------------------------------------------------------------------------
 
   /**
-   * Presence capture: if exactly one player's ground units stand within captureRadiusTiles of a
-   * checkpoint (and it is not theirs) their progress grows; with nobody around it decays; while
-   * contested it freezes. Full progress transfers ownership.
+   * Presence capture: ground units within captureRadiusTiles of a checkpoint are counted per nation.
+   * - Any hostile pair present: contested, progress freezes.
+   * - Nobody present, or every present nation allied with the current owner: the owner holds and
+   *   progress decays.
+   * - Otherwise (one nation, or one alliance not the owner's) the nation with the most units makes
+   *   progress; ties go to the lowest nation index. Full progress transfers ownership.
    */
   private updateCheckpoints(): void {
     const st = this.st;
@@ -574,24 +1086,28 @@ export class Simulation {
       const by = Math.floor(b.y / S);
       const r = fx.captureRadiusTiles;
       const present: PlayerId[] = [];
+      const count = new Int32Array(st.players.length);
       for (const u of st.entities) {
         if (u.kind !== 'unit' || u.hp <= 0 || u.layer === 'air' || u.naval || u.transportId !== null) continue;
-        if (present.includes(u.ownerId)) continue;
         const owner = this.playersById.get(u.ownerId);
         if (!owner || owner.defeated) continue;
         const ux = Math.floor(u.x / S);
         const uy = Math.floor(u.y / S);
         const gx = Math.max(0, bx - ux, ux - (bx + b.tileW - 1));
         const gy = Math.max(0, by - uy, uy - (by + b.tileH - 1));
-        if (Math.max(gx, gy) <= r) present.push(u.ownerId);
+        if (Math.max(gx, gy) > r) continue;
+        if (count[owner.index]++ === 0) present.push(u.ownerId);
       }
-      if (present.length > 1) continue; // contested: freeze
-      if (present.length === 0 || present[0] === b.ownerId) {
+      if (this.hasHostilePair(present)) continue; // contested: freeze
+      if (present.length === 0 || present.every((o) => this.isAllied(o, b.ownerId))) {
         b.captureProgress = Math.max(0, b.captureProgress - CHECKPOINT_INTERVAL_TICKS);
         if (b.captureProgress === 0) b.captureBy = null;
         continue;
       }
-      const who = present[0];
+      // Most units wins the progress; ties go to the lowest index (index order, strict >).
+      let best = -1;
+      for (let k = 0; k < count.length; k++) if (count[k] > 0 && (best < 0 || count[k] > count[best])) best = k;
+      const who = st.players[best].id;
       if (b.captureBy !== who) {
         b.captureBy = who;
         b.captureProgress = 0;
@@ -617,6 +1133,8 @@ export class Simulation {
     const best = this.territoryScratch;
     const next = new Uint8Array(W * H);
     best.fill(0x7fffffff);
+    const byCode: (PlayerState | undefined)[] = [];
+    for (const q of st.players) byCode[q.index + 1] = q;
     for (const e of st.entities) {
       if (e.kind !== 'structure' || e.hp <= 0 || !e.complete) continue;
       const p = this.playersById.get(e.ownerId);
@@ -643,8 +1161,10 @@ export class Simulation {
           if (d < best[i]) {
             best[i] = d;
             next[i] = owner;
-          } else if (d === best[i] && next[i] !== owner) {
-            next[i] = 0; // tie between players: border / no man's land
+          } else if (d === best[i] && next[i] !== owner && next[i] !== 0) {
+            // Tie: allies -> the lower index keeps it; hostile -> border / no man's land (0 stays 0).
+            const other = byCode[next[i]];
+            next[i] = other && this.isAllied(other.id, p.id) ? Math.min(next[i], owner) : 0;
           }
         }
       }
@@ -694,8 +1214,8 @@ export class Simulation {
   }
 
   /**
-   * Per-section uint32 hashes in STATE_HASH_PARTS order (core, players, zones, entities, ore),
-   * so a desync report can say which part of the state diverged.
+   * Per-section uint32 hashes in STATE_HASH_PARTS order (core, players, zones, entities, ore,
+   * diplomacy, derived), so a desync report can say which part of the state diverged.
    */
   stateHashParts(): number[] {
     const st = this.st;
@@ -775,7 +1295,79 @@ export class Simulation {
     h = HASH_SEED;
     const ore = st.ore;
     for (let i = 0; i < ore.length; i++) if (ore[i] !== 0) h = hashInt(hashInt(h, i), ore[i]);
-    return [core, players, zones, entities, finalizeHash(h)];
+    const oreHash = finalizeHash(h);
+    // 'diplomacy' (design (j)): alliance state per nation in index order, then the pair tables.
+    // blocId is per-match config (MatchConfig, not covered by SIM_CONTENT_HASH) that only seeds the
+    // starting groups, which allianceId hashes from tick 0. Core keeps the derived winner index.
+    h = HASH_SEED;
+    h = hashInt(hashInt(h, st.winnerMask), st.maxAllianceSize);
+    // Diplomacy mode, mixed in only when not 'open' so legacy matches hash exactly as before.
+    if (st.diplomacy !== 'open') h = hashInt(h, st.diplomacy === 'blocs' ? 11 : 12);
+    for (const p of st.players) {
+      h = hashInt(hashInt(hashInt(h, p.allianceId), p.leaveAtTick), p.joinedTick);
+      h = hashInt(hashInt(hashInt(h, p.rejoinCooldownUntil), p.abandonedAtTick), p.lastSellTick);
+      h = hashInt(hashInt(h, p.alliancesFormed), p.alliancesLeft);
+    }
+    for (let i = 0; i < st.proposalExpiry.length; i++) h = hashInt(h, st.proposalExpiry[i]);
+    for (let i = 0; i < st.pairCooldownUntil.length; i++) h = hashInt(h, st.pairCooldownUntil[i]);
+    // Seats in id order (design (j)). Appended only once any seat is explicit or inactive: with
+    // implicit seats only (one active all-roles seat per nation, id = nation id) nothing reads seat
+    // state but the active flag, so pre-seat configs keep hashing exactly as before (golden).
+    if (st.seats.some((seat) => !seat.implicit || !seat.active)) {
+      h = hashInt(h, st.seats.length);
+      for (const seat of st.seats) {
+        h = hashInt(hashInt(hashInt(h, this.strHash(seat.id)), seat.nationIndex), seat.roles);
+        h = hashInt(hashInt(h, seat.active ? 1 : 0), seat.lastCommandTick);
+        // order picks the SEAT_LEFT heir and kind gates ASSIGN_ROLE: config the sim reads.
+        h = hashInt(hashInt(h, seat.order), seat.kind === 'ai' ? 1 : 0);
+      }
+      // ProductionItem.seatIndex (design (j)), entities in id order. With implicit seats only every
+      // item's seat is its owner's single seat (fully determined by the entities part).
+      for (const e of st.entities) {
+        if (e.productionSeats.length === 0) continue;
+        h = hashInt(hashInt(h, e.id), e.productionSeats.length);
+        for (const si of e.productionSeats) h = hashInt(h, si);
+      }
+    }
+    // miningRally per producer (design (j)), entities in id order; only set ones are mixed in, so
+    // a match where Mining Command never set one hashes exactly as before.
+    for (const e of st.entities) {
+      if (e.miningRally) h = hashInt(hashInt(hashInt(hashInt(h, 7), e.id), e.miningRally.x), e.miningRally.y);
+    }
+    const diplomacy = finalizeHash(h);
+    return [core, players, zones, entities, oreHash, diplomacy, this.derivedHash()];
+  }
+
+  /**
+   * 'derived' part (design (j)): state the sim recomputes from entities (fog, territory) but also
+   * reads back (vision gates, placement, checkpoints), so a divergence there gets its own part.
+   * Per nation in index order: a digest of the indices of tiles with vis === 2 (explored-but-fogged
+   * tiles are not hashed); then the territory grid as (index, owner) for every owned tile.
+   * Typed arrays only, iterated by index; never the visibility Map's insertion order. It costs one
+   * pass over width*height per nation, so it is only computed with the other parts on hash ticks.
+   */
+  private derivedHash(): number {
+    const st = this.st;
+    let h = HASH_SEED;
+    h = hashInt(h, st.players.length);
+    for (const p of st.players) {
+      const vis = this.visibility.get(p.id);
+      let v = HASH_SEED;
+      let count = 0;
+      if (vis) {
+        for (let i = 0; i < vis.length; i++) {
+          if (vis[i] !== 2) continue;
+          v = hashInt(v, i);
+          count++;
+        }
+      }
+      h = hashInt(hashInt(hashInt(h, p.index), count), finalizeHash(v));
+    }
+    let t = HASH_SEED;
+    const terr = this.territory;
+    for (let i = 0; i < terr.length; i++) if (terr[i] !== 0) t = hashInt(hashInt(t, i), terr[i]);
+    h = hashInt(hashInt(h, terr.length), finalizeHash(t));
+    return finalizeHash(h);
   }
 
   /**
@@ -808,6 +1400,17 @@ export class Simulation {
 
   findPlayer(playerId: PlayerId): PlayerState | undefined {
     return this.playersById.get(playerId);
+  }
+
+  /** Seat by id (commands carry it as playerId), or undefined. */
+  findSeat(seatId: PlayerId): SeatState | undefined {
+    return this.seatsById.get(seatId);
+  }
+
+  /** Nation a seat commands, or undefined for unknown seats. */
+  nationOfSeat(seatId: PlayerId): PlayerState | undefined {
+    const seat = this.seatsById.get(seatId);
+    return seat ? this.st.players[seat.nationIndex] : undefined;
   }
 
   getEntity(id: EntityId): Entity | undefined {
@@ -913,7 +1516,7 @@ export class Simulation {
     const tiles = new Uint8Array(w * h);
     const enemyOn = new Set<number>();
     for (const e of st.entities) {
-      if (e.kind !== 'unit' || e.hp <= 0 || e.layer === 'air' || e.ownerId === p.id || e.transportId !== null) continue;
+      if (e.kind !== 'unit' || e.hp <= 0 || e.layer === 'air' || this.placementFriendly(p.id, e.ownerId) || e.transportId !== null) continue;
       if (unitBlocks && !unitBlocks(e)) continue;
       enemyOn.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
     }
@@ -1003,49 +1606,138 @@ export class Simulation {
   // Commands
   // =========================================================================
 
+  /**
+   * Design (b), in order:
+   * 0. From RELAY_SEAT_ID only SEAT_LEFT is accepted (even for a defeated nation); SEAT_LEFT from
+   *    anyone else is dropped.
+   * 1. The sender must be a known, active seat.
+   * 2. Its nation must not be defeated.
+   * 3. The seat must hold a role in COMMAND_ROLE_MASK[type] (coarse gate, design (c)).
+   * 4. lastCommandTick = tick, then dispatch for the seat's nation; the handlers apply the fine
+   *    per-entity duty rules with the seat's roles.
+   */
   private applyCommand(cmd: GameCommand): void {
     if (!cmd || typeof cmd !== 'object') return;
     const pid = (cmd as { playerId?: unknown }).playerId;
     if (typeof pid !== 'string') return;
-    const player = this.playersById.get(pid);
+    const type = (cmd as { type?: unknown }).type;
+    if (pid === RELAY_SEAT_ID) {
+      if (type === 'SEAT_LEFT') this.cmdSeatLeft(cmd as SeatLeftCommand);
+      return;
+    }
+    if (typeof type !== 'string' || !SEAT_COMMAND_TYPES.has(type)) return;
+    const seat = this.seatsById.get(pid);
+    if (!seat || !seat.active) return;
+    const player = this.st.players[seat.nationIndex];
     if (!player || player.defeated) return;
-    switch ((cmd as { type?: unknown }).type) {
+    const roles = seat.roles;
+    if (!commandAllowed(type, roles)) return;
+    seat.lastCommandTick = this.st.tick;
+    switch (type) {
       case 'MOVE':
-        this.cmdMove(player, cmd as MoveCommand);
+        this.cmdMove(player, cmd as MoveCommand, roles);
         return;
       case 'ATTACK':
-        this.cmdAttack(player, cmd as AttackCommand);
+        this.cmdAttack(player, cmd as AttackCommand, roles);
         return;
       case 'BUILD_UNIT':
-        this.cmdBuildUnit(player, cmd as BuildUnitCommand);
+        this.cmdBuildUnit(player, cmd as BuildUnitCommand, roles, this.seatIndexById.get(pid)!);
+        return;
+      case 'CANCEL_QUEUE_ITEM':
+        this.cmdCancelQueueItem(player, cmd as CancelQueueItemCommand, roles, this.seatIndexById.get(pid)!);
         return;
       case 'BUILD_STRUCTURE':
-        this.cmdBuildStructure(player, cmd as BuildStructureCommand);
+        this.cmdBuildStructure(player, cmd as BuildStructureCommand, roles);
         return;
       case 'SET_RALLY':
-        this.cmdSetRally(player, cmd as SetRallyCommand);
+        this.cmdSetRally(player, cmd as SetRallyCommand, roles);
         return;
       case 'REPAIR':
-        this.cmdRepair(player, cmd as RepairCommand);
+        this.cmdRepair(player, cmd as RepairCommand, roles);
         return;
       case 'SELL':
         this.cmdSell(player, cmd as SellCommand);
         return;
       case 'LOAD':
-        this.cmdLoad(player, cmd as LoadCommand);
+        this.cmdLoad(player, cmd as LoadCommand, roles);
         return;
       case 'UNLOAD':
-        this.cmdUnload(player, cmd as UnloadCommand);
+        this.cmdUnload(player, cmd as UnloadCommand, roles);
         return;
       case 'USE_POWER':
         this.cmdUsePower(player, cmd as UsePowerCommand);
+        return;
+      case 'PROPOSE_ALLIANCE':
+        this.cmdProposeAlliance(player, cmd as ProposeAllianceCommand);
+        return;
+      case 'RESPOND_ALLIANCE':
+        this.cmdRespondAlliance(player, cmd as RespondAllianceCommand);
+        return;
+      case 'CANCEL_PROPOSAL':
+        this.cmdCancelProposal(player, cmd as CancelProposalCommand);
+        return;
+      case 'VETO_PROPOSAL':
+        this.cmdVetoProposal(player, cmd as VetoProposalCommand);
+        return;
+      case 'LEAVE_ALLIANCE':
+        this.cmdLeaveAlliance(player);
+        return;
+      case 'ASSIGN_ROLE':
+      case 'CLAIM_VACANT_ROLE':
+        this.applyRoleCommand(cmd as AssignRoleCommand | ClaimVacantRoleCommand, player.defeated);
         return;
       default:
         return;
     }
   }
 
-  private ownUnits(player: PlayerState, ids: unknown): Entity[] {
+  /**
+   * Relay-only: the seat becomes inactive and its roles pass to the active seat of its nation with
+   * the lowest order; with none left they stay and abandonment starts (updateDiplomacy).
+   */
+  private cmdSeatLeft(cmd: SeatLeftCommand): void {
+    const id = (cmd as { seat?: unknown }).seat;
+    if (typeof id !== 'string') return;
+    const seat = this.seatsById.get(id);
+    if (!seat) return;
+    this.applyRoleCommand(cmd, this.st.players[seat.nationIndex].defeated);
+  }
+
+  /**
+   * ASSIGN_ROLE, CLAIM_VACANT_ROLE and SEAT_LEFT all go through the shared pure reducer (the relay
+   * mirror runs the same one), so the sim and the relay can never disagree on who holds a role.
+   * The reducer sees the seats in id order; only roles and the active flag are copied back.
+   */
+  private applyRoleCommand(cmd: AssignRoleCommand | ClaimVacantRoleCommand | SeatLeftCommand, nationDefeated: boolean): void {
+    const seats = this.st.seats;
+    const view: RoleSeat[] = seats.map((s) => ({
+      id: s.id,
+      nation: s.nationIndex,
+      roles: s.roles,
+      order: s.order,
+      active: s.active,
+      kind: s.kind,
+      lastCommandTick: s.lastCommandTick,
+    }));
+    const out = reduceRoles(view, cmd as RoleCommand, nationDefeated, this.st.tick);
+    if (!out.changed) return;
+    for (let i = 0; i < seats.length; i++) {
+      seats[i].roles = out.seats[i].roles;
+      seats[i].active = out.seats[i].active;
+    }
+  }
+
+  /** True when a seat holding `roles` may command this unit (its duty, design (b) entity checks). */
+  private mayCommandUnit(e: Entity, roles: RoleMask): boolean {
+    const def = this.getUnitDef(e);
+    return !!def && (unitDuty(def) & roles) !== 0;
+  }
+
+  /**
+   * The nation's live, unloaded units among `ids` (deduped, capped, sorted by id) that a seat
+   * holding `roles` may command (unit duty, design (b)).
+   */
+  private ownUnits(player: PlayerState, ids: unknown, roles: RoleMask): Entity[] {
     if (!Array.isArray(ids)) return [];
     const uniq: number[] = [];
     const seen = new Set<number>();
@@ -1059,7 +1751,7 @@ export class Simulation {
     const out: Entity[] = [];
     for (const id of uniq) {
       const e = this.byId.get(id);
-      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null) out.push(e);
+      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles)) out.push(e);
     }
     return out;
   }
@@ -1070,9 +1762,9 @@ export class Simulation {
     return isInt(x) && isInt(y) && x >= 0 && y >= 0 && x < this.st.width && y < this.st.height;
   }
 
-  private cmdMove(player: PlayerState, cmd: MoveCommand): void {
+  private cmdMove(player: PlayerState, cmd: MoveCommand, roles: RoleMask): void {
     if (!this.validTile(cmd.target)) return;
-    const units = this.ownUnits(player, cmd.unitIds);
+    const units = this.ownUnits(player, cmd.unitIds, roles);
     if (!units.length) return;
     const target = { x: cmd.target.x, y: cmd.target.y };
     const navalCount = units.filter((u) => u.naval).length;
@@ -1098,8 +1790,16 @@ export class Simulation {
     }
   }
 
-  /** Rally point for own production structures (under construction too). null target clears it. */
-  private cmdSetRally(player: PlayerState, cmd: SetRallyCommand): void {
+  /**
+   * Rally point for own production structures (under construction too). null target clears it.
+   * Design (b): MIL sets the producer rally; MINING sets miningRally (used by non-harvester
+   * MINING-duty units). A seat holding both sets one shared rally: the producer rally, with
+   * miningRally cleared so mining units fall back to it (implicit all-role seats: as before).
+   */
+  private cmdSetRally(player: PlayerState, cmd: SetRallyCommand, roles: RoleMask): void {
+    const mil = (roles & ROLE_MILITARY) !== 0;
+    const mining = (roles & ROLE_MINING) !== 0;
+    if (!mil && !mining) return;
     const target = cmd.target === null ? null : this.validTile(cmd.target) ? { x: cmd.target.x, y: cmd.target.y } : undefined;
     if (target === undefined || !Array.isArray(cmd.structureIds)) return;
     const seen = new Set<number>();
@@ -1110,11 +1810,17 @@ export class Simulation {
       const e = this.byId.get(id);
       if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0) continue;
       if (!player.techTree.structures[e.typeId]?.productionQueue) continue;
-      e.rallyPoint = target ? { x: target.x, y: target.y } : null;
+      if (mil) {
+        e.rallyPoint = target ? { x: target.x, y: target.y } : null;
+        if (mining) e.miningRally = null;
+      } else {
+        e.miningRally = target ? { x: target.x, y: target.y } : null;
+      }
     }
   }
 
-  private cmdRepair(player: PlayerState, cmd: RepairCommand): void {
+  /** REPAIR (design (b)): PREM on any own structure; MINING on mining-duty and captured tech structures. */
+  private cmdRepair(player: PlayerState, cmd: RepairCommand, roles: RoleMask): void {
     if (!Array.isArray(cmd.structureIds) || typeof cmd.enabled !== 'boolean') return;
     const seen = new Set<number>();
     for (const id of cmd.structureIds) {
@@ -1123,13 +1829,22 @@ export class Simulation {
       if (seen.size > MAX_UNITS_PER_COMMAND) break;
       const e = this.byId.get(id);
       if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0 || !e.complete) continue;
+      if (!this.mayRepair(player, e, roles)) continue;
       e.repairing = cmd.enabled && e.hp < e.maxHp;
     }
   }
 
+  private mayRepair(player: PlayerState, e: Entity, roles: RoleMask): boolean {
+    if ((roles & ROLE_PREMIER) !== 0) return true;
+    if ((roles & ROLE_MINING) === 0) return false;
+    if (this.isTechStructure(e)) return true;
+    const def = player.techTree.structures[e.typeId];
+    return !!def && isMiningStructure(def);
+  }
+
   /** What selling this own structure would refund right now (0 if not sellable). Pure query. */
   sellValue(e: Readonly<Entity>): number {
-    if (e.kind !== 'structure' || e.hp <= 0) return 0;
+    if (e.kind !== 'structure' || e.hp <= 0 || this.isTechStructure(e)) return 0;
     const p = this.playersById.get(e.ownerId);
     const def = p?.techTree.structures[e.typeId];
     if (!def) return 0;
@@ -1137,10 +1852,26 @@ export class Simulation {
     return Math.floor((applyPct(def.cost, SELL_REFUND_PCT) * e.hp) / Math.max(1, e.maxHp));
   }
 
+  /** More than one seat commands this nation: the seat-arbitration guardrails apply (M1.10). */
+  private isGuarded(player: PlayerState): boolean {
+    return this.nationSeatCount[player.index] > 1;
+  }
+
+  /**
+   * SELL (design (b)): in a guarded (multi-seat) nation at most one structure per SELL_INTERVAL
+   * ticks, and never the nation's last construction yard; single-seat nations sell as before.
+   * Captured tech buildings can never be sold (they only change hands). Invalid targets do not use
+   * up the interval.
+   */
   private cmdSell(player: PlayerState, cmd: SellCommand): void {
     if (!isInt(cmd.structureId)) return;
     const e = this.byId.get(cmd.structureId);
-    if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0) return;
+    if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0 || this.isTechStructure(e)) return;
+    if (this.isGuarded(player)) {
+      if (player.lastSellTick >= 0 && this.st.tick - player.lastSellTick < SELL_INTERVAL) return;
+      if (player.techTree.structures[e.typeId]?.role === 'construction' && this.countLiveRole(player, 'construction') <= 1) return;
+    }
+    player.lastSellTick = this.st.tick;
     player.credits += this.sellValue(e);
     e.repairing = false;
     e.hp = 0; // removed (footprint freed, paid production refunded) in removeDead at the end of this tick
@@ -1173,13 +1904,13 @@ export class Simulation {
     }
   }
 
-  private cmdAttack(player: PlayerState, cmd: AttackCommand): void {
+  private cmdAttack(player: PlayerState, cmd: AttackCommand, roles: RoleMask): void {
     if (!isInt(cmd.targetId)) return;
     const target = this.byId.get(cmd.targetId);
-    if (!target || target.hp <= 0 || target.ownerId === player.id || target.transportId !== null) return;
+    if (!target || target.hp <= 0 || !this.isHostile(player.id, target.ownerId) || target.transportId !== null) return;
     if (this.isTechStructure(target)) {
       // Only capture-capable units (engineers) react; tech buildings cannot be attacked.
-      for (const u of this.ownUnits(player, cmd.unitIds)) {
+      for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
         if (!this.getUnitDef(u)?.canCapture) continue;
         u.order = 'capture';
         u.targetId = target.id;
@@ -1190,7 +1921,7 @@ export class Simulation {
       }
       return;
     }
-    for (const u of this.ownUnits(player, cmd.unitIds)) {
+    for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
       const def = this.getUnitDef(u);
       if (!def || !def.weapon || !def.weapon.targets.includes(target.layer)) continue;
       u.order = 'attack';
@@ -1202,7 +1933,22 @@ export class Simulation {
     }
   }
 
-  private cmdBuildUnit(player: PlayerState, cmd: BuildUnitCommand): void {
+  /** Own live structures (complete or not) whose def has this role. */
+  private countLiveRole(p: PlayerState, role: ResolvedStructure['role']): number {
+    let n = 0;
+    for (const e of this.st.entities) {
+      if (e.kind === 'structure' && e.ownerId === p.id && e.hp > 0 && p.techTree.structures[e.typeId]?.role === role) n++;
+    }
+    return n;
+  }
+
+  /**
+   * BUILD_UNIT (design (b)): the seat must be allowed to command the unit (duty). In a guarded nation
+   * each seat may hold at most MAX_QUEUED_PER_SEAT items per producer (the excess of `count` is
+   * rejected), and non-MIL-duty units get priority insertion: right behind the active item and any
+   * priority items already waiting there, ahead of the remaining (military) queue.
+   */
+  private cmdBuildUnit(player: PlayerState, cmd: BuildUnitCommand, roles: RoleMask, seatIndex: number): void {
     if (!isInt(cmd.producerId) || typeof cmd.unitTypeId !== 'string') return;
     const count = cmd.count === undefined ? 1 : cmd.count;
     if (!isInt(count) || count < 1 || count > MAX_BUILD_COUNT) return;
@@ -1211,19 +1957,64 @@ export class Simulation {
     const sdef = player.techTree.structures[producer.typeId];
     if (!hasOwn(player.techTree.units, cmd.unitTypeId)) return;
     const udef = player.techTree.units[cmd.unitTypeId];
+    if ((unitDuty(udef) & roles) === 0) return; // only a seat that may command the unit queues it
     if (!sdef || !sdef.productionQueue || sdef.productionQueue !== udef.producedBy) return;
     if (this.missingPrereqs(player, udef.prerequisites).length) return;
-    const room = MAX_PRODUCTION_QUEUE - producer.productionQueue.length;
-    for (let k = 0; k < count && k < room; k++) producer.productionQueue.push(udef.id);
+    const queue = producer.productionQueue;
+    let room = MAX_PRODUCTION_QUEUE - queue.length;
+    let at = queue.length;
+    if (this.isGuarded(player)) {
+      let mine = 0;
+      for (const si of producer.productionSeats) if (si === seatIndex) mine++;
+      room = Math.min(room, MAX_QUEUED_PER_SEAT - mine);
+      if ((unitDuty(udef) & ROLE_MILITARY) === 0) {
+        at = producer.productionActive ? 1 : 0;
+        while (at < queue.length && this.isPriorityItem(player, queue[at])) at++;
+      }
+    }
+    const n = Math.max(0, Math.min(count, room));
+    for (let k = 0; k < n; k++) {
+      queue.splice(at + k, 0, udef.id);
+      producer.productionSeats.splice(at + k, 0, seatIndex);
+    }
   }
 
-  private cmdBuildStructure(player: PlayerState, cmd: BuildStructureCommand): void {
+  /** A queued unit type that gets priority insertion: its duty lacks MIL (harvester, MCV, ...). */
+  private isPriorityItem(p: PlayerState, unitTypeId: UnitTypeId): boolean {
+    if (!hasOwn(p.techTree.units, unitTypeId)) return false;
+    return (unitDuty(p.techTree.units[unitTypeId]) & ROLE_MILITARY) === 0;
+  }
+
+  /**
+   * CANCEL_QUEUE_ITEM (design (b)): the seat that queued the item, or a Premier / President, removes
+   * it. A paid item in progress (index 0 while active) is refunded in full, as when its producer is
+   * destroyed; the next item starts (and pays) in updateStructures as usual.
+   */
+  private cmdCancelQueueItem(player: PlayerState, cmd: CancelQueueItemCommand, roles: RoleMask, seatIndex: number): void {
+    if (!isInt(cmd.producerId) || !isInt(cmd.index)) return;
+    const producer = this.byId.get(cmd.producerId);
+    if (!producer || producer.kind !== 'structure' || producer.ownerId !== player.id || producer.hp <= 0) return;
+    const i = cmd.index;
+    if (i < 0 || i >= producer.productionQueue.length) return;
+    if (producer.productionSeats[i] !== seatIndex && (roles & (ROLE_PREMIER | ROLE_PRESIDENT)) === 0) return;
+    if (i === 0 && producer.productionActive) {
+      const id = producer.productionQueue[0];
+      if (hasOwn(player.techTree.units, id)) player.credits += player.techTree.units[id].cost;
+      producer.productionActive = false;
+      producer.productionProgress = 0;
+    }
+    producer.productionQueue.splice(i, 1);
+    producer.productionSeats.splice(i, 1);
+  }
+
+  private cmdBuildStructure(player: PlayerState, cmd: BuildStructureCommand, roles: RoleMask): void {
     if (typeof cmd.structureTypeId !== 'string' || !this.validTile(cmd.position)) return;
     if (!hasOwn(player.techTree.structures, cmd.structureTypeId)) return;
     const def = player.techTree.structures[cmd.structureTypeId];
     const { x, y } = cmd.position;
     if (def.role === 'construction') {
-      // MCV deploy (see file header).
+      // MCV deploy (see file header): Premier only (design (b)).
+      if ((roles & ROLE_PREMIER) === 0) return;
       const mcv = this.findDeployableMcv(player, def, x, y);
       if (!mcv) return;
       mcv.hp = 0; // removed at end of tick; ignored by every system meanwhile
@@ -1231,6 +2022,7 @@ export class Simulation {
       player.structuresBuilt++;
       return;
     }
+    if ((structureDuty(def) & roles) === 0) return; // structure duty (design (c))
     if (this.placementError(player, def, x, y) !== null) return;
     player.credits -= def.cost;
     this.placeStructure(player, def, x, y, def.buildTimeTicks <= 0);
@@ -1310,7 +2102,7 @@ export class Simulation {
       }
     }
     for (const e of st.entities) {
-      if (e.kind !== 'unit' || e.hp <= 0 || e.id === ignoreId || e.layer === 'air' || e.ownerId === p.id || e.transportId !== null) continue;
+      if (e.kind !== 'unit' || e.hp <= 0 || e.id === ignoreId || e.layer === 'air' || this.placementFriendly(p.id, e.ownerId) || e.transportId !== null) continue;
       if (unitBlocks && !unitBlocks(e)) continue;
       const tx = Math.floor(e.x / S);
       const ty = Math.floor(e.y / S);
@@ -1398,9 +2190,11 @@ export class Simulation {
       constructionProgress: 0,
       buildTimeTicks: 0,
       productionQueue: [],
+      productionSeats: [],
       productionProgress: 0,
       productionActive: false,
       rallyPoint: null,
+      miningRally: null,
       repairing: false,
       naval: false,
       transportId: null,
@@ -1451,9 +2245,9 @@ export class Simulation {
     this.addEntity(e);
     const W = this.st.width;
     for (let ty = y; ty < y + e.tileH; ty++) for (let tx = x; tx < x + e.tileW; tx++) this.st.structureGrid[ty * W + tx] = e.id;
-    // Push own ground units off the footprint.
+    // Push own (and allied, non-leaving) ground units off the footprint.
     for (const u of this.st.entities) {
-      if (u.kind !== 'unit' || u.hp <= 0 || u.layer === 'air' || u.ownerId !== p.id) continue;
+      if (u.kind !== 'unit' || u.hp <= 0 || u.layer === 'air' || !this.placementFriendly(p.id, u.ownerId)) continue;
       const tx = Math.floor(u.x / S);
       const ty = Math.floor(u.y / S);
       if (tx < x || tx >= x + e.tileW || ty < y || ty >= y + e.tileH) continue;
@@ -1574,6 +2368,7 @@ export class Simulation {
           if (owner && paid) owner.credits += paid.cost;
         }
         e.productionQueue = [];
+        e.productionSeats = [];
         e.productionActive = false;
         const x0 = Math.floor(e.x / S);
         const y0 = Math.floor(e.y / S);
@@ -1618,12 +2413,14 @@ export class Simulation {
       const udef = hasOwn(p.techTree.units, e.productionQueue[0]) ? p.techTree.units[e.productionQueue[0]] : undefined;
       if (!udef) {
         e.productionQueue.shift();
+        e.productionSeats.shift();
         continue;
       }
       if (this.missingPrereqs(p, udef.prerequisites).length) {
         // A prerequisite was lost after queueing: drop the item and refund it if already paid.
         if (e.productionActive) p.credits += udef.cost;
         e.productionQueue.shift();
+        e.productionSeats.shift();
         e.productionActive = false;
         e.productionProgress = 0;
         continue;
@@ -1637,13 +2434,16 @@ export class Simulation {
       if (this.canProgress(p)) e.productionProgress++;
       if (e.productionProgress >= udef.buildTimeTicks) {
         const unit = this.spawnUnitNear(p, udef, e);
-        // Harvesters keep their automation; everything else heads for the rally point.
-        if (e.rallyPoint && unit.order !== 'harvest') {
+        // Harvesters keep their automation (they ignore both rallies); non-harvester MINING-duty
+        // units head for Mining Command's rally when set, everything else for the producer rally.
+        const rally = e.miningRally && (unitDuty(udef) & ROLE_MINING) !== 0 ? e.miningRally : e.rallyPoint;
+        if (rally && unit.order !== 'harvest') {
           unit.order = 'move';
-          this.setPath(unit, { x: e.rallyPoint.x, y: e.rallyPoint.y });
+          this.setPath(unit, { x: rally.x, y: rally.y });
         }
         p.unitsProduced++;
         e.productionQueue.shift();
+        e.productionSeats.shift();
         e.productionActive = false;
         e.productionProgress = 0;
       }
@@ -1784,7 +2584,7 @@ export class Simulation {
     let best: Entity | null = null;
     let bestD = 0;
     for (const t of this.st.entities) {
-      if (t.hp <= 0 || t.ownerId === e.ownerId || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
+      if (t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
       const d = this.distSq(e, t);
       if (d > range * range) continue;
       if (!best || d < bestD) {
@@ -1809,7 +2609,7 @@ export class Simulation {
       e.autoTarget = false;
       this.clearPath(e);
     };
-    if (!w || !t || t.hp <= 0 || t.ownerId === e.ownerId || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) {
+    if (!w || !t || t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) {
       drop();
       return;
     }
@@ -1851,7 +2651,7 @@ export class Simulation {
       const c = this.centerOf(t);
       const rr = w.splashTiles * S;
       for (const o of this.st.entities) {
-        if (o === t || o.hp <= 0 || o.ownerId === e.ownerId || o.layer !== t.layer || o.transportId !== null) continue;
+        if (o === t || o.hp <= 0 || !this.isHostile(e.ownerId, o.ownerId) || o.layer !== t.layer || o.transportId !== null) continue;
         const oc = this.closestPoint(o, c.x, c.y);
         const dx = oc.x - c.x;
         const dy = oc.y - c.y;
@@ -1863,6 +2663,8 @@ export class Simulation {
   /** Apply armor-reduced damage; `source` (a firing unit) is credited with the kill if this one finishes t. */
   private damage(t: Entity, dmg: number, source: Entity | null = null, byPlayer: PlayerId | null = source?.ownerId ?? null): void {
     if (dmg <= 0 || this.isTechStructure(t)) return; // tech buildings can only change hands, never fall
+    // Defence in depth: another nation's damage never lands on a non-hostile (allied) target.
+    if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return;
     const wasAlive = t.hp > 0;
     t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
     if (!wasAlive || t.hp > 0) return;
@@ -2240,7 +3042,11 @@ export class Simulation {
     }
   }
 
-  /** Resolve a power effect at a tile. Returns false (nothing happens) for an invalid target. */
+  /**
+   * Resolve a power effect at a tile. Returns false (nothing happens) for an invalid target.
+   * Alliances (design (d)): strikes and damage zones (support powers and superweapon alike) never
+   * hurt allied nations (the damage() guard); the firer's own units are still hit, as before alliances.
+   */
   private applyPowerEffect(p: PlayerState, fx: PowerEffect & { id: string }, t: TilePos): boolean {
     const st = this.st;
     const W = st.width;
@@ -2256,6 +3062,7 @@ export class Simulation {
       case 'strike':
         for (const e of st.entities) {
           if (e.hp <= 0 || e.transportId !== null || !inRadius(e, fx.radiusTiles)) continue;
+          // Own units are hit as before alliances; damage() spares allied nations.
           this.damage(e, fx.damage, null, p.id);
         }
         break;
@@ -2314,7 +3121,8 @@ export class Simulation {
         const cp = this.closestPoint(e, cx, cy);
         const dx = cp.x - cx;
         const dy = cp.y - cy;
-        if (dx * dx + dy * dy <= rr * rr) this.damage(e, z.damagePerTick, null, z.ownerId);
+        if (dx * dx + dy * dy > rr * rr) continue;
+        this.damage(e, z.damagePerTick, null, z.ownerId); // damage() spares allied nations
       }
     }
     this.zones = this.zones.filter((z) => z.untilTick > st.tick);
@@ -2353,7 +3161,8 @@ export class Simulation {
       if (e.hp > 0 && !this.isTechStructure(e)) counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
     }
     for (const p of st.players) {
-      if (!p.defeated && !counts.get(p.id)) p.defeated = true;
+      // A nation defeated during its leave notice stays in the alliance: membership freezes.
+      if (!p.defeated && !counts.get(p.id)) this.defeatNation(p);
     }
     // Tech buildings of defeated players return to neutral, ready to be captured again.
     for (const e of st.entities) {
@@ -2365,10 +3174,21 @@ export class Simulation {
     }
     if (st.phase !== 'running' || st.players.length < 2) return;
     const alive = st.players.filter((p) => !p.defeated);
-    if (alive.length <= 1) {
+    // Victory by alliance: 0 alive = draw; every alive nation in one alliance = that alliance wins,
+    // defeated members included (their membership is frozen at defeat).
+    if (alive.length === 0 || alive.every((p) => p.allianceId === alive[0].allianceId)) {
       st.phase = 'finished';
-      st.winnerId = alive.length === 1 ? alive[0].id : null;
+      let mask = 0;
+      if (alive.length > 0) for (const p of st.players) if (p.allianceId === alive[0].allianceId) mask |= 1 << p.index;
+      st.winnerMask = mask;
+      st.winnerId = this.winnerFromMask(mask);
     }
+  }
+
+  /** The lowest-index nation in `mask`, or null for an empty mask (a draw). */
+  private winnerFromMask(mask: number): PlayerId | null {
+    for (const p of this.st.players) if (mask & (1 << p.index)) return p.id;
+    return null;
   }
 
   private updateFog(): void {
@@ -2382,8 +3202,12 @@ export class Simulation {
     }
     for (const z of this.zones) {
       if (z.kind !== 'reveal') continue;
-      const vis = this.visibility.get(z.ownerId);
-      if (!vis) continue;
+      const zoneTargets: Uint8Array[] = [];
+      for (const p of st.players) {
+        const v = this.visibility.get(p.id);
+        if (v && this.sharesVision(z.ownerId, p.id)) zoneTargets.push(v);
+      }
+      if (!zoneTargets.length) continue;
       const r = z.radiusTiles;
       for (let dy = -r; dy <= r; dy++) {
         const y = z.y + dy;
@@ -2391,14 +3215,25 @@ export class Simulation {
         for (let dx = -r; dx <= r; dx++) {
           const x = z.x + dx;
           if (x < 0 || x >= W || dx * dx + dy * dy > r * r + r) continue;
-          vis[y * W + x] = 2;
+          for (const vis of zoneTargets) vis[y * W + x] = 2;
         }
       }
     }
+    // Membership is recomputed on every call (no cached lists): an entity lights every nation that
+    // shares its owner's vision, in slot order.
+    let lastOwner: PlayerId | null = null;
+    let targets: Uint8Array[] = [];
     for (const e of st.entities) {
       if (e.hp <= 0 || e.transportId !== null) continue;
-      const vis = this.visibility.get(e.ownerId);
-      if (!vis) continue;
+      if (e.ownerId !== lastOwner) {
+        lastOwner = e.ownerId;
+        targets = [];
+        for (const p of st.players) {
+          const v = this.visibility.get(p.id);
+          if (v && this.sharesVision(e.ownerId, p.id)) targets.push(v);
+        }
+      }
+      if (!targets.length) continue;
       const c = this.centerOf(e);
       const cx = Math.floor(c.x / S);
       const cy = Math.floor(c.y / S);
@@ -2410,7 +3245,7 @@ export class Simulation {
         for (let dx = -r; dx <= r; dx++) {
           const x = cx + dx;
           if (x < 0 || x >= W || dx * dx + dy * dy > r2) continue;
-          vis[y * W + x] = 2;
+          for (const vis of targets) vis[y * W + x] = 2;
         }
       }
     }

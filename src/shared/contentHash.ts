@@ -1,0 +1,91 @@
+/**
+ * SIM_CONTENT_HASH: a 32-bit FNV-1a fingerprint of everything that defines the simulation's
+ * content (SIM_VERSION plus the config tables). Peers whose hashes differ would desync even
+ * with identical commands, so the relay and clients compare it before a match (backlog M2.1).
+ *
+ * Pure TS, no Node/DOM APIs. The JSON is canonical (object keys sorted), so the hash only
+ * depends on the data, never on property insertion order.
+ *
+ * Tables still to be added by later backlog steps when they exist: BLOCS and the partner grants.
+ * The per-blueprint duties (M1.8) are hashed with BASE_UNITS / BASE_STRUCTURES.
+ */
+
+import { SIM_VERSION } from './types';
+import { COUNTRIES } from '@/config/countries';
+import { BASE_UNITS, MAX_ARMOR, SUBTILES_PER_TILE } from '@/config/units';
+import { BASE_STRUCTURES, MAP_TECH_BUILDINGS } from '@/config/structures';
+import { SUPPORT_POWERS } from '@/config/supportPowers';
+import { VETERANCY_RANKS } from '@/config/veterancy';
+import { ALL_ROLES, COMMAND_ROLE_MASK, DEFAULT_ROLE_SPLITS, MAX_SEATS_PER_NATION, ROLE_ORDER, VACANT_ROLE_IDLE } from './roles';
+import { DUTY_TABLES } from '@/config/roles';
+
+/** Inputs of the content hash, by name (the names are part of the hashed text). */
+export interface ContentTables {
+  simVersion: number;
+  countries: unknown;
+  baseUnits: unknown;
+  /** Global unit constants the stat resolution / movement depend on. */
+  unitLimits: unknown;
+  baseStructures: unknown;
+  supportPowers: unknown;
+  veterancyRanks: unknown;
+  mapTechBuildings: unknown;
+  /** Role tables the sim reads (src/shared/roles.ts, src/config/roles.ts): seats, command masks, duties. */
+  roleTables: unknown;
+}
+
+/** The live tables the current build simulates with. */
+export function currentContentTables(): ContentTables {
+  return {
+    simVersion: SIM_VERSION,
+    countries: COUNTRIES,
+    baseUnits: BASE_UNITS,
+    unitLimits: { maxArmor: MAX_ARMOR, subtilesPerTile: SUBTILES_PER_TILE },
+    baseStructures: BASE_STRUCTURES,
+    supportPowers: SUPPORT_POWERS,
+    veterancyRanks: VETERANCY_RANKS,
+    mapTechBuildings: MAP_TECH_BUILDINGS,
+    roleTables: {
+      allRoles: ALL_ROLES,
+      roleOrder: ROLE_ORDER,
+      defaultSplits: DEFAULT_ROLE_SPLITS,
+      maxSeatsPerNation: MAX_SEATS_PER_NATION,
+      commandRoleMask: COMMAND_ROLE_MASK,
+      vacantRoleIdle: VACANT_ROLE_IDLE,
+      duties: DUTY_TABLES,
+    },
+  };
+}
+
+/** JSON with object keys sorted at every level (arrays keep their order). */
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    const s = JSON.stringify(value);
+    // undefined / functions have no JSON form; encode them as null like JSON does inside arrays.
+    return s === undefined ? 'null' : s;
+  }
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined && typeof obj[k] !== 'function')
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
+}
+
+/** 32-bit FNV-1a over the UTF-8 bytes of `text`, as 8 lowercase hex digits. */
+export function fnv1a32(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+export function computeContentHash(tables: ContentTables): string {
+  return fnv1a32(canonicalJson(tables));
+}
+
+/** Content fingerprint of this build; computed once at module load. */
+export const SIM_CONTENT_HASH: string = computeContentHash(currentContentTables());

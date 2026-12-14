@@ -18,7 +18,13 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 15;
+/**
+ * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
+ * would produce different results from the same config + commands. It is folded into
+ * SIM_CONTENT_HASH (src/shared/contentHash.ts), which also covers the config tables.
+ */
+export const SIM_VERSION = 9;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -26,8 +32,11 @@ export const TICK_RATE_HZ = 20;
 export const CHAT_MAX_LENGTH = 200;
 /** Every client hashes its simulation state on ticks that are multiples of this and acks it. */
 export const STATE_HASH_INTERVAL_TICKS = 100;
-/** Order of the per-section hashes in TickAckMsg.parts (lets a desync name what diverged). */
-export const STATE_HASH_PARTS = ['core', 'players', 'zones', 'entities', 'ore'] as const;
+/**
+ * Order of the per-section hashes in TickAckMsg.parts (lets a desync name what diverged).
+ * 'derived' (M1.5) covers visibility (vis === 2 per nation) and the territory grid.
+ */
+export const STATE_HASH_PARTS = ['core', 'players', 'zones', 'entities', 'ore', 'diplomacy', 'derived'] as const;
 export type StateHashPart = (typeof STATE_HASH_PARTS)[number];
 export const DEFAULT_INPUT_DELAY_TICKS = 3;
 /**
@@ -49,6 +58,14 @@ export type CountryId = string;
 export type UnitTypeId = string;
 /** Key into structure blueprints in /src/config/structures.ts. */
 export type StructureTypeId = string;
+/** Starting bloc id (data in src/config; opaque to the sim). */
+export type BlocId = string;
+/**
+ * 'open': everyone starts solo and alliances may change; 'blocs': nations start grouped by blocId
+ * and alliances may change; 'locked': nations start grouped by blocId and alliances never change.
+ */
+export const DIPLOMACY_MODES = ['open', 'blocs', 'locked'] as const;
+export type DiplomacyMode = (typeof DIPLOMACY_MODES)[number];
 /** Deterministic entity id allocated by the simulation (integer). */
 export type EntityId = number;
 /** Simulation tick (integer, starts at 0). */
@@ -64,12 +81,44 @@ export interface TilePos {
 // Deterministic game commands
 // ---------------------------------------------------------------------------
 
-export const COMMAND_TYPES = ['MOVE', 'BUILD_UNIT', 'BUILD_STRUCTURE', 'ATTACK', 'SET_RALLY', 'REPAIR', 'SELL', 'LOAD', 'UNLOAD', 'USE_POWER'] as const;
+export const COMMAND_TYPES = [
+  'MOVE',
+  'BUILD_UNIT',
+  'BUILD_STRUCTURE',
+  'ATTACK',
+  'SET_RALLY',
+  'REPAIR',
+  'SELL',
+  'LOAD',
+  'UNLOAD',
+  'USE_POWER',
+  'PROPOSE_ALLIANCE',
+  'RESPOND_ALLIANCE',
+  'CANCEL_PROPOSAL',
+  'VETO_PROPOSAL',
+  'LEAVE_ALLIANCE',
+  'ASSIGN_ROLE',
+  'CLAIM_VACANT_ROLE',
+  'CANCEL_QUEUE_ITEM',
+  'SEAT_LEFT',
+] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
+
+/**
+ * Sender id the relay uses for commands it injects itself (design (b) step 0). Never a seat or
+ * nation id: the sim rejects seats with this id, and accepts only RELAY_COMMAND_TYPES from it.
+ */
+export const RELAY_SEAT_ID = '#relay';
+/** Commands only the relay may issue (as RELAY_SEAT_ID). Relays reject them from clients. */
+export const RELAY_COMMAND_TYPES = ['SEAT_LEFT'] as const satisfies readonly CommandType[];
+export type RelayCommandType = (typeof RELAY_COMMAND_TYPES)[number];
 
 interface CommandBase<T extends CommandType> {
   type: T;
-  /** Issuing player. Server overwrites this with the socket's real id. */
+  /**
+   * Issuing SEAT id (design (a)); a nation id for implicit seats (configs without `seats`).
+   * Server overwrites this with the socket's real id; RELAY_SEAT_ID for relay-injected commands.
+   */
   playerId: PlayerId;
   /** Tick this command executes on. Server overwrites with the submission tick. */
   tick: Tick;
@@ -118,6 +167,16 @@ export interface RepairCommand extends CommandBase<'REPAIR'> {
   enabled: boolean;
 }
 
+/**
+ * Remove item `index` (0 = the item in progress) from the production queue of own structure
+ * `producerId`. Allowed to the seat that queued the item, or to the Premier / President. A paid
+ * item in progress is refunded in full; unpaid items cost nothing.
+ */
+export interface CancelQueueItemCommand extends CommandBase<'CANCEL_QUEUE_ITEM'> {
+  producerId: EntityId;
+  index: number;
+}
+
 /** Sell an own structure for a partial refund (cancel with full refund while under construction). */
 export interface SellCommand extends CommandBase<'SELL'> {
   structureId: EntityId;
@@ -140,6 +199,60 @@ export interface UsePowerCommand extends CommandBase<'USE_POWER'> {
   target: TilePos;
 }
 
+// --- Diplomacy (design (b)). Ignored in 'locked' matches. Targets are nation (player) ids. ---
+
+/**
+ * Propose an alliance to nation `to` (or, if `to` is in a group, to that group's lead). Exactly one
+ * side must be solo. A live proposal from the other side makes this an acceptance (crossed propose).
+ */
+export interface ProposeAllianceCommand extends CommandBase<'PROPOSE_ALLIANCE'> {
+  to: PlayerId;
+}
+
+/** Accept or decline the live proposal from nation `from` to the issuer. Declining sets a pair cooldown. */
+export interface RespondAllianceCommand extends CommandBase<'RESPOND_ALLIANCE'> {
+  from: PlayerId;
+  accept: boolean;
+}
+
+/** Withdraw the issuer's own live proposal to `to` (short pair cooldown). */
+export interface CancelProposalCommand extends CommandBase<'CANCEL_PROPOSAL'> {
+  to: PlayerId;
+}
+
+/** Any member of a group cancels a live proposal between its lead and `to` (either direction). */
+export interface VetoProposalCommand extends CommandBase<'VETO_PROPOSAL'> {
+  to: PlayerId;
+}
+
+/** Start the leave notice; the issuer becomes solo when it ends. */
+export type LeaveAllianceCommand = CommandBase<'LEAVE_ALLIANCE'>;
+
+/**
+ * President only (never from an AI seat): move the single role bit `role` to `seat`, an active seat
+ * of the issuer's nation (giving away PRES is allowed). Applied through reduceRoles (shared/roles.ts).
+ */
+export interface AssignRoleCommand extends CommandBase<'ASSIGN_ROLE'> {
+  seat: PlayerId;
+  role: number;
+}
+
+/**
+ * Any active seat of the nation: take the single role bit `role` when its holder is inactive or has
+ * issued no command for VACANT_ROLE_IDLE ticks. Applied through reduceRoles (shared/roles.ts).
+ */
+export interface ClaimVacantRoleCommand extends CommandBase<'CLAIM_VACANT_ROLE'> {
+  role: number;
+}
+
+/**
+ * Relay only (playerId === RELAY_SEAT_ID): seat `seat` left the match and becomes inactive. Applied
+ * even when its nation is defeated. Dropped from any other sender.
+ */
+export interface SeatLeftCommand extends CommandBase<'SEAT_LEFT'> {
+  seat: PlayerId;
+}
+
 export type GameCommand =
   | MoveCommand
   | BuildUnitCommand
@@ -150,7 +263,16 @@ export type GameCommand =
   | SellCommand
   | LoadCommand
   | UnloadCommand
-  | UsePowerCommand;
+  | UsePowerCommand
+  | ProposeAllianceCommand
+  | RespondAllianceCommand
+  | CancelProposalCommand
+  | VetoProposalCommand
+  | LeaveAllianceCommand
+  | AssignRoleCommand
+  | ClaimVacantRoleCommand
+  | CancelQueueItemCommand
+  | SeatLeftCommand;
 
 /** What a client submits: server fills in playerId and tick. */
 export type GameCommandInput = DistributiveOmit<GameCommand, 'playerId' | 'tick'>;
@@ -202,8 +324,36 @@ export interface MatchConfig {
   inputDelayTicks: number;
   /** Map id from src/config/maps/catalog.ts ('random' = procedural from matchSeed). */
   mapId: string;
-  /** Sorted by slot. */
-  players: Array<Pick<LobbyPlayer, 'id' | 'name' | 'slot'> & { countryId: CountryId }>;
+  /**
+   * Nations, sorted by slot. `blocId` is the nation's starting bloc (an opaque id; the sim never
+   * reads BLOCS): with diplomacy 'blocs' or 'locked', nations sharing a blocId start allied (up to
+   * the alliance size cap, in slot order). Absent, null or '' = no bloc (starts solo).
+   */
+  players: Array<Pick<LobbyPlayer, 'id' | 'name' | 'slot'> & { countryId: CountryId; blocId?: BlocId | null }>;
+  /** Diplomacy mode (default 'open': everyone starts solo, as in today's free-for-all; alliances may form). */
+  diplomacy?: DiplomacyMode;
+  /**
+   * Seats (design (a)): who may issue commands for which nation. Validated identically by every sim
+   * (invalid entries are dropped, see Simulation). Every nation left without a valid seat gets an
+   * implicit seat {id: nationId, roles: ALL_ROLES, order: 0}; absent = all implicit (today's behaviour).
+   */
+  seats?: MatchSeat[];
+}
+
+export type SeatKind = 'human' | 'ai';
+
+/** One human socket or AI controller commanding (part of) a nation. */
+export interface MatchSeat {
+  /** Unique across seats and nations; not '' and not RELAY_SEAT_ID. Commands carry it as playerId. */
+  id: PlayerId;
+  name: string;
+  /** The nation (MatchConfig.players[].id) this seat commands. */
+  nationId: PlayerId;
+  /** Role bitmask (src/shared/roles.ts), 0..ALL_ROLES. A nation's seats must partition ALL_ROLES. */
+  roles: number;
+  /** Join order within the nation (integer >= 0; ties broken by id). */
+  order: number;
+  kind: SeatKind;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,295 @@
+# Implementation backlog: superpowers, roles, alliances
+
+See design.md in this folder for the semantics behind each step.
+
+**Every step must:**
+- leave `npm run typecheck`, `npm run lint`, `npm run test:determinism` and `npm run build` passing
+- bump PROTOCOL_VERSION and/or SIM_CONTENT_HASH when it changes sim semantics, config content or the wire format
+- keep the homepage feed and post-match stats working
+
+"Golden" means the fixed-seed hash sequences recorded in M1.0. A step marked "golden unchanged" must reproduce them exactly.
+
+## M1: Engine (seats, roles, alliances, diplomacy)
+
+### M1.0 Golden baseline
+- **Goal:** prove that later no-behaviour-change steps really change nothing.
+- **Files:** src/engine/__checks__/determinism.ts
+- **Accept:** record the per-part hash sequences for 3 seeds × 2 configs at ticks 0..6000 step 100, and assert them on every run.
+
+### M1.1 SIM_CONTENT_HASH
+- **Goal:** clients and the relay can detect content mismatches.
+- **Files:** src/shared/types.ts (SIM_VERSION, FNV hash over config tables), src/shared/contentHash.ts (new)
+- **Accept:**
+  - The hash is stable across two module loads.
+  - Changing any unit stat changes it (unit test).
+  - Golden unchanged.
+
+### M1.2 Hostility abstraction
+- **Goal:** add `isAllied`/`isHostile`/`sharesVision` with everyone hostile (a pure refactor).
+- **Files:** Simulation.ts at the sites in design (d), plus AIController.ts:373.
+- **Accept:** golden unchanged.
+
+### M1.3 Alliance state and the 'diplomacy' hash part
+- **Goal:** nations carry allianceId and friends; starting groups come from `blocId` plus `diplomacy`; maxAllianceSize = (n+1)>>1; winnerMask.
+- **Files:** engine/types.ts, Simulation.ts (constructor, hash), shared/types.ts (MatchConfig.blocId/diplomacy, STATE_HASH_PARTS)
+- **Accept:**
+  - The golden run is regenerated ONCE here (the hash layout changed); entity, economy and other non-diplomacy parts are unchanged.
+  - New scenario: 4 nations / 2 blocs produce the expected group ids.
+
+### M1.4 Alliance effects
+- **Goal:** apply alliances to targeting, splash/damage/strikes/DoT (strikes hostile-only; superweapon everything except allies), fog merge (recomputed every call), territory ties, checkpoints per-nation count, placement (allies don't block, push-out), victory by alliance.
+- **Files:** Simulation.ts
+- **Accept:** the blocs scenario asserts:
+  - no ally auto-acquire
+  - zero ally damage from splash, strike and DoT
+  - the superweapon still damages own units
+  - merged fog
+  - the territory tie rule
+  - the checkpoint hold rule
+  - winnerMask equals the alliance, including defeated members
+  - an ally unit parked on a footprint does not block placement
+
+### M1.5 'derived' hash part
+- **Goal:** desyncs in visibility or territory get their own hash part.
+- **Files:** Simulation.ts
+- **Accept:** the part is present; it differs when one tile of vis is flipped in a test; deterministic across shuffled runs.
+
+### M1.6 Diplomacy commands and updateDiplomacy
+- **Goal:** PROPOSE/RESPOND/CANCEL/VETO/LEAVE, lead-only rules, the no-collusion rule, the cap, cooldowns, asymmetric betrayal hostility, defeat freezing membership.
+- **Files:** shared/types.ts (commands), engine/constants.ts, Simulation.ts
+- **Accept:** the scripted scenario covers:
+  - accept, crossed propose, decline cooldown, cancel cooldown
+  - veto by a non-lead
+  - `expiry == tick` is unusable
+  - the leave notice, during which the victim may fire and the leaver may not
+  - rejoin cooldown
+  - no-collusion refusal at N=5 with 2 defeated
+  - defeat during notice
+  - all of it run twice with shuffled submission order
+- Protocol bump.
+
+### M1.7 Seats (implicit and explicit)
+- **Goal:** `SeatState`, seat validation, implicit seats synthesised for any nation without a valid seat, `applyCommand` resolving by seat, and the `#relay` path first.
+- **Files:** engine/types.ts, Simulation.ts, shared/types.ts (MatchConfig.seats, RELAY_SEAT_ID)
+- **Accept:**
+  - Golden unchanged with no `seats`.
+  - A partial seats list leaves the remaining nations commandable.
+  - Invalid seats (duplicate id, '#relay', unknown nation, bad partition) are handled identically and deterministically.
+  - A SEAT_LEFT from a non-relay sender is dropped.
+- Protocol bump.
+
+### M1.8 Roles and duties
+- **Goal:** shared/roles.ts (masks, splits, effectiveRoles, maxClaimable, reduceRoles), config/roles.ts plus duty data, the coarse gate and the fine per-entity rules.
+- **Files:** src/shared/roles.ts, src/config/roles.ts, units.ts, structures.ts, Simulation.ts
+- **Accept:**
+  - Role-filter equivalence: a legitimate run and the same run plus forbidden junk give identical hash sequences.
+  - Unit tests: effectiveRoles always assigns every role exactly once, for 1-4 seats and any claims.
+  - Golden unchanged for ALL_ROLES seats.
+
+### M1.9 Seat commands
+- **Goal:** ASSIGN_ROLE (no AI issuer), CLAIM_VACANT_ROLE with `lastCommandTick`, SEAT_LEFT inheritance, abandonment (ABANDON_GRACE leads to defeat and husks).
+- **Files:** Simulation.ts, shared/roles.ts
+- **Accept:**
+  - The reducer's output equals the sim's for random sequences.
+  - Abandonment defeats the nation at the exact tick, and the nation drops out of winnerMask.
+  - A vacant claim fails before 3600 idle ticks and succeeds after.
+
+### M1.10 Production and economy guardrails
+- **Goal:**
+  - ProductionItem.seatIndex
+  - priority insertion for non-MIL items
+  - MAX_QUEUED_PER_SEAT
+  - CANCEL_QUEUE_ITEM
+  - SELL rate limit and last-yard rule
+  - miningRally
+- **Files:** Simulation.ts, constants.ts, shared/types.ts
+- **Accept:** the scenario asserts the queue order, the cap rejects, the cancel refund, a 64×SELL burst sells exactly one structure per 20 ticks, the last yard is unsellable, and harvesters ignore rallies. Golden unchanged for solo play without these commands (verify).
+
+## M2: Relay and lobby
+
+### M2.1 Content and version gate
+- **Goal:** CREATE/JOIN carry contentHash; START_MATCH config includes it; mismatches are refused.
+- **Files:** server/index.ts, src/lib/relayClient.ts, shared/types.ts
+- **Accept:** a test:relay case returns VERSION_MISMATCH for a mismatched client. Protocol bump.
+
+### M2.2 test:relay harness
+- **Goal:** add `npm run test:relay` (tsx, fake sockets).
+- **Files:** server/__checks__/relay.ts, package.json
+- **Accept:** the existing flows pass (create, join, ready, start, tick flush).
+
+### M2.3 Nations as join targets
+- **Goal:**
+  - SELECT_COUNTRY means "join a nation" (playable only)
+  - nation slots; nation ids `n-<country>`
+  - NATION_FULL, NO_SPAWN, NOT_ENOUGH_NATIONS
+  - remove uniqueCountries
+  - MAP_TOO_SMALL counts nations
+- **Files:** server/index.ts, shared/types.ts
+- **Accept:** test:relay covers join, switch and leave freeing a slot, NO_SPAWN, NOT_PLAYABLE, and a 2-nation start config.
+
+### M2.4 Blocs at start
+- **Goal:** `diplomacy` setting; blocId from BLOCS; cap preview in LobbyState; host REORDER_SLOTS.
+- **Files:** server/index.ts, src/config/blocs.ts
+- **Accept:** the start config has the right blocIds; the preview names the highest-slot excess member.
+
+### M2.5 Online AI nations (LocalAIDriver)
+- **Goal:**
+  - an `aiNations` setting
+  - AI seats in config (kind 'ai')
+  - a LocalAIDriver merging AI commands in the lockstep loop
+  - an 'ai' hash part
+  - AIController seat/nation resolution and seeding
+- **Files:** src/engine/ai/LocalAIDriver.ts (new), AIController.ts, LockstepLoop.ts, server/index.ts
+- **Accept:**
+  - Two in-process instances agree over 6000 ticks, including the 'ai' part.
+  - Golden is unchanged for skirmish.
+  - One human plus AI nations can start an online match.
+
+### M2.6 Multi-seat nations
+- **Goal:**
+  - several seats per nation (maxSeatsPerNation)
+  - CLAIM_ROLES with ROLE_TAKEN and ROLE_LIMIT
+  - effectiveRoles in LobbyState
+  - unready only the changed seats
+  - LOCK_NATION, KICK
+- **Files:** server/index.ts, shared/types.ts
+- **Accept:** test:relay covers claim conflicts, hoarding prevented, lock/kick, and roles partitioned at start. Protocol bump.
+
+### M2.7 Flush-time role mirror
+- **Goal:**
+  - stream-order filter with the coarse mask
+  - `#relay` SEAT_LEFT injection at nextTick (bucket created when missing)
+  - reduceRoles mirror
+  - FORBIDDEN_ROLE (rate-limited)
+  - payload shape and length checks
+  - defeated set from agreed feed events
+- **Files:** server/index.ts
+- **Accept:** test:relay shows:
+  - forbidden commands are dropped
+  - an heir's commands pass after SEAT_LEFT
+  - the mirror equals the sim's seats (run the sim in-test on the forwarded stream)
+  - a client-sent SEAT_LEFT is rejected
+
+### M2.8 Abuse controls
+- **Goal:**
+  - lobby token bucket (RATE_LIMITED)
+  - nation and direct-message chat channels
+  - map pings
+  - targeted DESYNC
+  - reconnect token within the disconnect grace
+- **Files:** server/index.ts, relayClient.ts
+- **Accept:** test:relay covers the rate limit, DM routing, DESYNC sent only to the outlier, and a reconnect inside the grace keeping the seat id.
+
+### M2.9 Partners (bonus mode)
+- **Goal:** partnerGrant data, DOMESTIC_GRANT, a tree merge keyed by partner, explicit `partnerId: id|'domestic'|null`, SELECT_PARTNER (President, eligibility, non-exclusive), partnerMode.
+- **Files:** countries.ts, blocs.ts, server/index.ts
+- **Accept:**
+  - A unit test asserts every grant is in the same value class.
+  - The null-partner tree is byte-identical to before.
+  - Golden unchanged.
+  - test:relay covers PARTNER_INELIGIBLE.
+
+## M3: Client HUD per role, diplomacy panel, allied rendering
+
+### M3.1 Seat/nation identity split
+- **Goal:** split into `localSeatId` and `localNationId` across the controller, renderer, minimap, FogMemory, LockstepLoop and SkirmishHost.
+- **Accept:**
+  - Typecheck passes.
+  - A manual skirmish behaves as before.
+  - No `ownerId === localPlayerId` remains (checked with grep).
+
+### M3.2 Role gating
+- **Goal:**
+  - HudSnapshot seat, teammates and permitted/heldBy
+  - dimmed controls with "Held by"
+  - issue() pre-check
+  - duty-filtered selection with a lock icon
+  - per-seat control groups
+  - SupportPowers disabled
+- **Accept:** a manual 2-browser test shows a Premier cannot queue a tank and a Mining seat cannot fire powers; there are no role values in React state (code review).
+
+### M3.3 Allied rendering
+- **Goal:** ally ring and pip, relation colour toggle, a leaving-ally countdown ring, ally structures on the minimap, hostile-only borders, right-clicking an ally issues MOVE.
+- **Accept:** a skirmish in blocs mode shows ally vision and borders correctly.
+
+### M3.4 DiplomacyPanel, toasts, TeammateList
+- **Goal:** Propose / Accept / Decline / Cancel / Veto / Leave with disabled reasons; "Suggest to President"; Assign / Claim vacant role; RoleBadges; SpendLog; queue cancel.
+- **Accept:** a manual scripted flow in skirmish against the AI policy shows the matching toasts.
+
+### M3.5 Lobby nation board
+- **Goal:**
+  - 5 bloc-grouped cards, a partner row, seat slots, role chips
+  - the light-role warning, a lock toggle, the partner picker
+  - bloc rationale rows of equal length, the cap preview, the balance warning
+  - host settings
+  - a roster grouped by nation
+- **Accept:** a manual 3-browser lobby test.
+
+### M3.6 Results and defeat overlay
+- **Goal:** "Allied victory" copy, "eliminated" marking, the "alliance fights on" overlay, MatchStats per nation with commanders, grouped by alliance.
+- **Accept:** a skirmish blocs win shows both allies as winners.
+
+## M4: Iran, allied nations, AI alliance awareness
+
+### M4.1 Playable list
+- **Goal:** add `playable`, PLAYABLE_COUNTRY_IDS and isPlayableCountryId; use the playable list in CountryBrowser and the skirmish picker; set the sim fallback to PLAYABLE[0].
+- **Accept:** golden unchanged (the configs use valid ids); the content hash changes.
+
+### M4.2 Iran
+- **Goal:**
+  - spec: passives, zagros_battery, Plateau Dust Front, support powers, starting units
+  - COUNTRY_FACTS.iran with `gdp: null` shown as "pending"
+  - sprite fallbacks
+- **Files:** countries.ts, countryFacts.ts, units/sprites
+- **Accept:**
+  - The determinism config with iran passes.
+  - Tree validation: no `replaces` collisions.
+  - The DoT budget equals 960.
+
+### M4.3 Tone rewording
+- **Goal:** rename "Mass Mobilization", "Hardened Conscripts" and "Disciplined Defence" (same numbers).
+- **Accept:** stat diffs are zero; grep shows the old names are gone.
+
+### M4.4 AI alliance awareness
+- **Goal:**
+  - isEnemy uses isHostile; enemySpawn skips non-hostile nations
+  - power targeting excludes allies
+  - the subsystem role mask is re-read on every think
+  - diplomacy policy with no RNG
+  - ally-assist scan
+- **Accept:** the AI-vs-AI blocs scenario never damages allies; with 'open' diplomacy, bloc mates ally by think 3; the hash is identical across runs.
+
+### M4.5 Skirmish modes
+- **Goal:**
+  - Open / Balanced blocs / Blocs / Locked
+  - an AI partner nation placed on the smaller side
+  - blocs mode greyed out on 4-spawn maps with 5 nations
+- **Files:** src/lib/skirmish.ts, skirmish UI
+- **Accept:** a manual check, plus a determinism scenario for balanced blocs.
+
+## M5: Homepage, feed, stats, docs
+
+### M5.1 Per-nation feed tally
+- **Goal:** count each nation's vote once only if all its connected seats agree; strict majority of nations; sanitizeReport (winnerIds sorted, unique, nation ids only).
+- **Files:** server/feed.ts, feedReporter.ts
+- **Accept:** test:relay shows 4 sybil seats on one nation cannot forge match_over, and a legitimate 2-nation result publishes.
+
+### M5.2 Feed schema
+- **Goal:** `winnerIds`/`winners` (winner = winners[0]), commanders per FeedPlayer, match_started listing nations, commandersInBattle counting seats.
+- **Accept:** the homepage renders old and new battles; a live match shows on the homepage.
+
+### M5.3 Homepage order and globe
+- **Goal:** set page.tsx ORDER to the 5 superpowers then the partners; add an IRN outline and capital pin to globe.json via scripts/buildGlobe.ts.
+- **Accept:** build passes; a visual check of the globe.
+
+### M5.4 Maps
+- **Goal:** regenerate the country maps with `--players 6`; add RUS/CHN/IRN maps, the catalog, index.ts and MAP_GLOBE_LOCATIONS; "Theatre:" labels; default random map for 5-nation rooms until done.
+- **Accept:** a 5-nation start on each new map spawns no two nations on one spawn (determinism scenario).
+
+### M5.5 Docs
+- **Goal:** update docs/country-facts.md (Iran row and section, rewording, bloc rationale with sources, GDP pending note) and the CLAUDE.md commands (test:relay).
+- **Accept:** a review of neutral tone (no politician names, no religion or ethnicity, no villain framing).
+
+### M5.6 Release checklist
+- **Goal:** deploy the relay (Fly/Railway) and Vercel together at each protocol bump.
+- **Accept:** user confirmation before any Vercel deploy.

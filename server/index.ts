@@ -32,6 +32,7 @@ import {
   STATE_HASH_PARTS,
   type StateHashPart,
   COMMAND_TYPES,
+  RELAY_COMMAND_TYPES,
   DEFAULT_INPUT_DELAY_TICKS,
   MAX_COMMANDS_PER_TICK,
   PROTOCOL_VERSION,
@@ -418,7 +419,13 @@ function publishAgreed(room: Room, e: ReportedEvent, roster: Map<PlayerId, Lobby
 function isCommandShape(c: unknown): boolean {
   if (typeof c !== 'object' || c === null) return false;
   const o = c as Record<string, unknown>;
-  return typeof o.type === 'string' && (COMMAND_TYPES as readonly string[]).includes(o.type) && Number.isInteger(o.seq);
+  // Relay-only commands (SEAT_LEFT) are never accepted from clients (the sim would drop them anyway).
+  return (
+    typeof o.type === 'string' &&
+    (COMMAND_TYPES as readonly string[]).includes(o.type) &&
+    !(RELAY_COMMAND_TYPES as readonly string[]).includes(o.type) &&
+    Number.isInteger(o.seq)
+  );
 }
 
 // ---------------------------------------------------------------------------

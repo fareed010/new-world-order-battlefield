@@ -1,0 +1,164 @@
+/**
+ * Golden baseline (backlog M1.0): fixed-seed per-part state hash sequences.
+ *
+ * Runs 3 seeds x 2 configs for ticks 0..GOLDEN_LAST_TICK, every player driven by an AIController
+ * (stamped, seq'd and sorted exactly like SkirmishHost / the relay), and records
+ * Simulation.stateHashParts() after every GOLDEN_STEP-th tick. `checkGolden()` asserts the recorded
+ * sequences in golden.json are reproduced exactly; later "golden unchanged" steps rely on this.
+ *
+ * History: recorded in M1.0 with 5 parts; regenerated ONCE in M1.3 when the 'diplomacy' part was
+ * appended, and ONCE in M1.5 when the 'derived' part was appended. GOLDEN_V1_FINGERPRINT pins the
+ * M1.0 recording and GOLDEN_V2_FINGERPRINT the M1.3 one, so the check proves each regeneration left
+ * every pre-existing part (core, players, zones, entities, ore; then diplomacy) byte-identical.
+ *
+ * Re-record (ONLY when a backlog step says the golden run is regenerated):
+ *   npx tsx src/engine/__checks__/determinism.ts --record-golden
+ */
+
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fnv1a32 } from '@/shared/contentHash';
+import { compareCommands, STATE_HASH_PARTS, type GameCommand, type MatchConfig, type PlayerId } from '@/shared/types';
+import { Simulation } from '../Simulation';
+import { AIController, type AIDifficulty } from '../ai/AIController';
+import golden from './golden.json';
+
+export const GOLDEN_LAST_TICK = 6000;
+export const GOLDEN_STEP = 100;
+export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
+/** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
+const GOLDEN_V1_PARTS = 5;
+/** fnv1a32 of the M1.0 golden.json (see partsFingerprint), computed before the M1.3 regeneration. */
+const GOLDEN_V1_FINGERPRINT = '6e1a4daf';
+/** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
+const GOLDEN_V2_PARTS = 6;
+/** fnv1a32 of the M1.3 golden.json's six parts, computed before the M1.5 regeneration. */
+const GOLDEN_V2_FINGERPRINT = 'eb8b9392';
+
+/** Digest of the first `parts` parts of every sample, runs in sorted key order. */
+function partsFingerprint(data: GoldenData, parts: number): string {
+  const keys = Object.keys(data).sort();
+  return fnv1a32(keys.map((k) => k + ':' + data[k].map((x) => x.split('.').slice(0, parts).join('.')).join(',')).join(';'));
+}
+
+interface GoldenConfig {
+  name: string;
+  config: Omit<MatchConfig, 'matchSeed'>;
+  difficulties: Record<PlayerId, AIDifficulty>;
+}
+
+export const GOLDEN_CONFIGS: readonly GoldenConfig[] = [
+  {
+    // Today's default: random map, 3 nations, everyone hostile.
+    name: 'random-3p',
+    config: {
+      matchId: 'GOLDEN-A',
+      tickRateHz: 20,
+      inputDelayTicks: 3,
+      mapId: 'random',
+      players: [
+        { id: 'p-alpha', name: 'Alpha', slot: 0, countryId: 'usa' },
+        { id: 'p-bravo', name: 'Bravo', slot: 1, countryId: 'germany' },
+        { id: 'p-charlie', name: 'Charlie', slot: 2, countryId: 'australia' },
+      ],
+    },
+    difficulties: { 'p-alpha': 'hard', 'p-bravo': 'normal', 'p-charlie': 'hard' },
+  },
+  {
+    // Country map, 4 nations, mixed difficulties.
+    name: 'deu-4p',
+    config: {
+      matchId: 'GOLDEN-B',
+      tickRateHz: 20,
+      inputDelayTicks: 3,
+      mapId: 'deu',
+      players: [
+        { id: 'p-delta', name: 'Delta', slot: 0, countryId: 'china' },
+        { id: 'p-echo', name: 'Echo', slot: 1, countryId: 'united_kingdom' },
+        { id: 'p-foxtrot', name: 'Foxtrot', slot: 2, countryId: 'japan' },
+        { id: 'p-golf', name: 'Golf', slot: 3, countryId: 'brazil' },
+      ],
+    },
+    difficulties: { 'p-delta': 'hard', 'p-echo': 'normal', 'p-foxtrot': 'easy', 'p-golf': 'hard' },
+  },
+];
+
+/** Per run key `${config}/${seed}`: one entry per sampled tick, parts as 8-digit hex joined by '.'. */
+export type GoldenData = Record<string, string[]>;
+
+const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0');
+
+export function goldenKey(cfg: GoldenConfig, seed: number): string {
+  return `${cfg.name}/${seed}`;
+}
+
+/** Runs one golden match and returns its sampled hash part sequence. */
+export function runGolden(cfg: GoldenConfig, seed: number): string[] {
+  const sim = new Simulation({ ...cfg.config, matchSeed: seed });
+  // Players in slot order so AI update order (and per-player seq) never depends on config order.
+  const ids = [...cfg.config.players].sort((x, y) => x.slot - y.slot).map((p) => p.id);
+  const bots = ids.map((id) => new AIController(sim, id, seed, cfg.difficulties[id] ?? 'normal'));
+  const seq: number[] = ids.map(() => 0);
+  const out: string[] = [];
+  let pending: GameCommand[] = [];
+  for (let t = 0; t <= GOLDEN_LAST_TICK; t++) {
+    sim.step(pending);
+    if (t % GOLDEN_STEP === 0) out.push(sim.stateHashParts().map(hex).join('.'));
+    // Like SkirmishHost: bots think on the state after tick t; orders execute on tick t + 1.
+    pending = [];
+    bots.forEach((bot, i) => {
+      for (const c of bot.update()) pending.push({ ...c, seq: seq[i]++, playerId: bot.playerId, tick: t + 1 } as GameCommand);
+    });
+    pending.sort(compareCommands);
+  }
+  return out;
+}
+
+function fail(msg: string): never {
+  console.error(`FAIL: ${msg}`);
+  process.exit(1);
+}
+
+export function recordGolden(): void {
+  const data: GoldenData = {};
+  for (const cfg of GOLDEN_CONFIGS) for (const seed of GOLDEN_SEEDS) data[goldenKey(cfg, seed)] = runGolden(cfg, seed);
+  const file = join(process.cwd(), 'src/engine/__checks__/golden.json');
+  writeFileSync(file, JSON.stringify(data, null, 1) + '\n');
+  console.log(`golden: recorded ${Object.keys(data).length} runs to ${file}`);
+}
+
+export function checkGolden(): void {
+  const data = golden as GoldenData;
+  const started = Date.now();
+  const samples = GOLDEN_LAST_TICK / GOLDEN_STEP + 1;
+  const keys = new Set(Object.keys(data));
+  for (const cfg of GOLDEN_CONFIGS) {
+    for (const seed of GOLDEN_SEEDS) {
+      const key = goldenKey(cfg, seed);
+      const want = data[key];
+      if (!want) fail(`golden: no recorded run for ${key} (re-record with --record-golden)`);
+      keys.delete(key);
+      if (want.length !== samples) fail(`golden: ${key} has ${want.length} samples, expected ${samples}`);
+      const got = runGolden(cfg, seed);
+      for (let i = 0; i < samples; i++) {
+        if (got[i] === want[i]) continue;
+        const g = got[i].split('.');
+        const w = want[i].split('.');
+        const names = STATE_HASH_PARTS.map((n, k) => (g[k] === w[k] ? null : `${n} ${w[k]} -> ${g[k]}`)).filter(Boolean);
+        if (g.length !== w.length) names.push(`part count ${w.length} -> ${g.length}`);
+        fail(`golden: ${key} diverged at tick ${i * GOLDEN_STEP}: ${names.join(', ')}`);
+      }
+    }
+  }
+  if (keys.size > 0) fail(`golden: unexpected recorded runs ${[...keys].sort().join(', ')}`);
+  const fp = partsFingerprint(data, GOLDEN_V1_PARTS);
+  if (fp !== GOLDEN_V1_FINGERPRINT) fail(`golden: the pre-diplomacy parts differ from the M1.0 recording (${fp} != ${GOLDEN_V1_FINGERPRINT})`);
+  const fp2 = partsFingerprint(data, GOLDEN_V2_PARTS);
+  if (fp2 !== GOLDEN_V2_FINGERPRINT) fail(`golden: the pre-derived parts differ from the M1.3 recording (${fp2} != ${GOLDEN_V2_FINGERPRINT})`);
+  for (const k of Object.keys(data)) {
+    for (const x of data[k]) if (x.split('.').length !== STATE_HASH_PARTS.length) fail(`golden: ${k} has a sample with the wrong part count`);
+  }
+  const distinct = new Set(Object.values(data).map((s) => s[samples - 1]));
+  if (distinct.size !== GOLDEN_CONFIGS.length * GOLDEN_SEEDS.length) fail('golden: runs are not distinct');
+  console.log(`golden: ${GOLDEN_CONFIGS.length * GOLDEN_SEEDS.length} runs x ${samples} samples match; M1.0 and M1.3 parts unchanged (${Date.now() - started} ms)`);
+}
