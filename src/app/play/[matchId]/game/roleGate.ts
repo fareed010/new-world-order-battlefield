@@ -172,7 +172,8 @@ export function requiredRoles(sim: Simulation, nationId: PlayerId, cmd: LocalCom
     }
     case 'MOVE':
     case 'ATTACK':
-    case 'LOAD': {
+    case 'LOAD':
+    case 'STOP': {
       let need = 0;
       for (const e of unitsOf(sim, cmd.unitIds)) need |= unitDutyOf(sim, e);
       return need || COMMAND_ROLE_MASK[cmd.type];
@@ -200,6 +201,7 @@ export function gateCommand(sim: Simulation, seatId: PlayerId, nationId: PlayerI
     case 'MOVE':
     case 'ATTACK':
     case 'LOAD':
+    case 'STOP':
     case 'UNLOAD': {
       const ids = cmd.type === 'UNLOAD' ? cmd.transportIds : cmd.unitIds;
       const units = unitsOf(sim, ids);

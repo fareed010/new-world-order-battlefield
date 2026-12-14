@@ -102,6 +102,7 @@ function checkTables(): void {
     ATTACK: MIL | MINE | PREM,
     LOAD: MIL | MINE | PREM,
     UNLOAD: MIL | MINE | PREM,
+    STOP: MIL | MINE | PREM,
     BUILD_UNIT: MIL | MINE | PREM,
     BUILD_STRUCTURE: PREM | MINE | PRES,
     REPAIR: PREM | MINE,
@@ -293,6 +294,7 @@ function junkFor(sim: Simulation, legit: Sent[], t: number): Sent[] {
       { type: 'LEAVE_ALLIANCE' },
       { type: 'LOAD', unitIds: units.map((u) => u.id), transportId: units[0]?.id ?? 0 },
       { type: 'UNLOAD', transportIds: units.map((u) => u.id) },
+      { type: 'STOP', unitIds: units.map((u) => u.id) },
     ];
     for (const s of seatsOf(sim, nationId)) {
       // Coarse-forbidden: never reaches dispatch, never counts as activity.
@@ -305,6 +307,7 @@ function junkFor(sim: Simulation, legit: Sent[], t: number): Sent[] {
         const tgt = sim.state.entities.find((e) => e.ownerId === enemy.id && e.hp > 0);
         if (tgt) out.push([s.id, { type: 'ATTACK', unitIds: foreign, targetId: tgt.id }]);
         out.push([s.id, { type: 'UNLOAD', transportIds: foreign }]);
+        out.push([s.id, { type: 'STOP', unitIds: foreign }]);
       }
       if (commandAllowed('BUILD_UNIT', s.roles)) {
         for (const uid of nation.techTree.unitIds) {

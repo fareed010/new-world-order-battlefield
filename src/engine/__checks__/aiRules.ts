@@ -16,6 +16,13 @@
  * - a Normal AI's first wave is firstWave units, not its whole home army (it sent 34-38);
  * - idle units do not auto-acquire a surrendered nation's inert husks;
  * - an unarmed unit under fire (an MCV shelled by artillery) alerts its idle own neighbours.
+ * Polish loop 18 (SIM_VERSION 23):
+ * - STOP drops move / attack orders and waypoints; the units hold where they stand;
+ * - idle artillery does not auto-acquire a target beyond its own sight on a tile its owner cannot
+ *   see (it shelled tanks from black fog), but does once a spotter sees it;
+ * - an armed victim that cannot hit its attacker (a light tank under a helicopter) alerts idle
+ *   neighbours that can (a rocket trooper);
+ * - an AI with refineries but no harvester and no money sells a spare structure and buys one.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -23,7 +30,7 @@ import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { Simulation } from '../Simulation';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { AIController } from '../ai/AIController';
-import { Terrain, type Entity, type PlayerState } from '../types';
+import { Terrain, isTerrainPassable, type Entity, type PlayerState } from '../types';
 import type { TilePos } from '@/shared/types';
 
 function fail(msg: string): never {
@@ -297,6 +304,162 @@ function checkUnarmedAlertsGuards(): void {
   if (!answered) fail(`idle tanks 2 tiles from a shelled MCV never answered the artillery (mcv hp ${mcv.hp}, artillery hp ${art.hp})`);
 }
 
+/** A blank battlefield (seed 9, usa vs usa, every starting unit removed) and a unit placer. */
+function blankField(): {
+  sim: Simulation;
+  step: (cmds?: Record<string, unknown>[]) => void;
+  put: (owner: string, type: string, x: number, y: number) => Entity;
+  open: (x: number, y: number) => boolean;
+} {
+  const cfg: MatchConfig = {
+    matchId: 'AIRULES-18',
+    matchSeed: 9,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    players: [
+      { id: 'a', name: 'A', slot: 0, countryId: 'usa' },
+      { id: 'b', name: 'B', slot: 1, countryId: 'usa' },
+    ],
+  };
+  const sim = new Simulation(cfg);
+  const priv = sim as unknown as SimPrivate;
+  let seq = 0;
+  const step = (cmds: Record<string, unknown>[] = []) => sim.step(cmds.map((c) => ({ ...c, tick: sim.tick + 1, seq: seq++ }) as unknown as GameCommand));
+  step();
+  for (const e of sim.state.entities) if (e.kind === 'unit') e.hp = 0;
+  step();
+  const st = sim.state;
+  const open = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < st.width && y < st.height && isTerrainPassable(st.tiles[y * st.width + x]) && st.structureGrid[y * st.width + x] === 0;
+  const put = (owner: string, type: string, x: number, y: number): Entity => {
+    const p = sim.getPlayer(owner);
+    const u = priv.spawnUnitNear(p, p.techTree.units[type] ?? fail(`no ${type} for ${owner}`), yardOf(sim, owner));
+    u.x = u.prevX = x * S + (S >> 1);
+    u.y = u.prevY = y * S + (S >> 1);
+    u.order = 'idle';
+    return u;
+  };
+  return { sim, step, put, open };
+}
+
+function checkStop(): void {
+  const { sim, step, put, open } = blankField();
+  let x0 = -1;
+  let y0 = -1;
+  for (let y = 12; y < sim.state.height - 12 && x0 < 0; y++)
+    for (let x = 12; x < sim.state.width - 12; x++) {
+      let ok = true;
+      for (let d = 0; d <= 10 && ok; d++) ok = open(x + d, y);
+      if (ok) {
+        x0 = x;
+        y0 = y;
+        break;
+      }
+    }
+  if (x0 < 0) fail('setup: no open row for STOP');
+  const tanks = [put('a', 'light_tank', x0, y0), put('a', 'light_tank', x0 + 1, y0)];
+  const ids = tanks.map((t) => t.id);
+  step([{ type: 'MOVE', playerId: 'a', unitIds: ids, target: { x: x0 + 10, y: y0 } }]);
+  step([{ type: 'MOVE', playerId: 'a', unitIds: ids, target: { x: x0 + 10, y: y0 + 1 }, queue: true }]);
+  for (let i = 0; i < 5; i++) step();
+  if (!tanks.every((t) => t.order === 'move')) fail('setup: the tanks are not moving');
+  step([{ type: 'STOP', playerId: 'b', unitIds: ids }]);
+  if (!tanks.every((t) => t.order === 'move')) fail("STOP from another nation stopped A's tanks");
+  step([{ type: 'STOP', playerId: 'a', unitIds: ids }]);
+  for (const t of tanks) {
+    if (t.order !== 'idle' || t.path.length || t.waypoints.length || t.targetId !== null || t.moveTarget !== null)
+      fail(`a stopped tank kept its order (order ${t.order}, path ${t.path.length}, waypoints ${t.waypoints.length})`);
+  }
+  const at = tanks.map((t) => [t.x, t.y]);
+  for (let i = 0; i < 40; i++) step();
+  if (tanks.some((t, i) => Math.abs(t.x - at[i][0]) > S || Math.abs(t.y - at[i][1]) > S)) fail('stopped tanks kept walking');
+}
+
+function checkNoFogFire(): void {
+  const { sim, step, put, open } = blankField();
+  const W = sim.state.width;
+  let ax = -1;
+  let ay = -1;
+  // Away from A's structures (the artillery would shell a visible base instead).
+  const farFromBases = (x: number, y: number) =>
+    sim.state.entities.every((e) => e.kind !== 'structure' || e.ownerId !== 'a' || (Math.floor(e.x / S) - x) ** 2 + (Math.floor(e.y / S) - y) ** 2 > 16 * 16);
+  for (let y = 12; y < sim.state.height - 12 && ax < 0; y++)
+    for (let x = 14; x < W - 2; x++) {
+      let ok = open(x, y) && farFromBases(x, y);
+      for (let d = 1; d <= 10 && ok; d++) ok = open(x - d, y);
+      if (ok) {
+        ax = x;
+        ay = y;
+        break;
+      }
+    }
+  if (ax < 0) fail('setup: no open row for the artillery');
+  const art = put('b', 'artillery', ax, ay);
+  const def = sim.getPlayer('b').techTree.units.artillery;
+  if (!def.weapon || def.weapon.rangeTiles <= def.sightTiles + 2) fail('setup: artillery does not outrange its sight');
+  const tank = put('a', 'light_tank', ax - 9, ay);
+  const hp0 = tank.hp;
+  for (let i = 0; i < 200; i++) step();
+  if (sim.getVisibility('b')[ay * W + ax - 9] === 2) fail('setup: B sees the tank without a spotter');
+  if (tank.hp !== hp0 || art.targetId === tank.id) fail(`idle artillery fired into fog at a tank it cannot see (hp ${hp0} -> ${tank.hp})`);
+  // A spotter next to the tank: now B sees it, and the artillery may fire.
+  put('b', 'rifleman', ax - 7, ay);
+  for (let i = 0; i < 200 && tank.hp === hp0; i++) step();
+  if (tank.hp === hp0) fail('idle artillery ignored a tank its spotter sees');
+}
+
+function checkArmedVictimAlerts(): void {
+  const { sim, step, put, open } = blankField();
+  let cx = -1;
+  let cy = -1;
+  for (let y = 12; y < sim.state.height - 12 && cx < 0; y++)
+    for (let x = 12; x < sim.state.width - 12; x++) {
+      let ok = true;
+      for (let d = -4; d <= 6 && ok; d++) ok = open(x + d, y);
+      if (ok) {
+        cx = x;
+        cy = y;
+        break;
+      }
+    }
+  if (cx < 0) fail('setup: no open row for the helicopter');
+  const tank = put('a', 'light_tank', cx, cy);
+  const trooper = put('a', 'rocket_trooper', cx - 3, cy);
+  const heli = put('b', 'attack_helicopter', cx + 5, cy);
+  if (sim.canEngage(tank, heli)) fail('setup: the light tank can hit the helicopter');
+  step([{ type: 'ATTACK', playerId: 'b', unitIds: [heli.id], targetId: tank.id }]);
+  let helped = false;
+  for (let i = 0; i < 300 && tank.hp > 0 && !helped; i++) {
+    step();
+    helped = trooper.targetId === heli.id;
+  }
+  if (!helped) fail(`an idle rocket trooper 3 tiles away never answered a helicopter killing its tank (tank hp ${tank.hp})`);
+}
+
+function checkCollapseSells(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  for (const id of ['power_plant', 'power_plant', 'barracks', 'refinery', 'war_factory', 'radar']) placeNear(sim, priv, b, id, yard);
+  sim.step([]);
+  const harvesterId = b.techTree.structures.refinery?.freeUnit ?? fail('setup: no harvester');
+  for (const e of sim.state.entities) if (e.ownerId === 'b' && e.typeId === harvesterId) e.hp = 0;
+  sim.step([]);
+  const cost = b.techTree.units[harvesterId].cost;
+  b.credits = Math.floor(cost / 3);
+  const typeOf = new Map(sim.state.entities.filter((e) => e.ownerId === 'b').map((e) => [e.id, e.typeId]));
+  const cmds = drive(sim, new AIController(sim, 'b', 'hard'), 1200);
+  const sells = cmds.filter((c) => c.type === 'SELL');
+  if (!sells.length) fail(`an AI with no harvester and ${Math.floor(cost / 3)} credits never sold anything`);
+  for (const c of sells) {
+    const typeId = c.type === 'SELL' ? (typeOf.get(c.structureId) ?? '') : '';
+    if (typeId === 'construction_yard' || typeId === 'refinery' || typeId === 'war_factory') fail(`the collapsed AI sold its ${typeId}`);
+  }
+  const rebuilt = sim.state.entities.some((e) => e.ownerId === 'b' && e.hp > 0 && (e.typeId === harvesterId || e.productionQueue.includes(harvesterId)));
+  if (!rebuilt) fail('the collapsed AI sold but never rebuilt a harvester');
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -308,5 +471,9 @@ export function checkAIRules(): void {
   const waves = checkNormalWaveSize();
   checkHuskNotAutoTargeted();
   checkUnarmedAlertsGuards();
-  console.log(`aiRules: Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  checkStop();
+  checkNoFogFire();
+  checkArmedVictimAlerts();
+  checkCollapseSells();
+  console.log(`aiRules: Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds, no fire into fog, armed victim alerts AA, collapsed AI sells for a harvester, unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

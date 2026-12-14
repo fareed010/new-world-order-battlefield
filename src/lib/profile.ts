@@ -8,6 +8,7 @@ import { isMapId } from '@/config/maps/catalog';
 import { isBaseUnitId } from '@/config/units';
 import { isAIDifficultyId, type AIDifficultyId, type CountryId } from '@/shared/types';
 import { generateCallSign, sanitizeCallSign } from './callSign';
+import { SKIRMISH_PARTNER_IDS, isSkirmishMode, type SkirmishMode } from './skirmish';
 import { isObject, localStore } from './localStore';
 
 export { generateCallSign, sanitizeCallSign } from './callSign';
@@ -34,6 +35,10 @@ export interface LastSkirmish {
   countryId: CountryId;
   mapId: string;
   ai: Array<{ countryId: CountryId | 'random'; difficulty: AIDifficultyId }>;
+  /** Alliance mode (backlog M4.5); absent = 'ffa'. */
+  mode?: SkirmishMode;
+  /** AI partner nations (backlog M4.5); absent = none. */
+  partners?: Array<{ countryId: CountryId | 'random'; difficulty: AIDifficultyId }>;
 }
 
 export interface ProfilePrefs {
@@ -100,7 +105,22 @@ function validSkirmish(raw: unknown): LastSkirmish | null {
     }))
     .filter((o): o is LastSkirmish['ai'][number] => o.countryId !== null)
     .slice(0, 7);
-  return ai.length ? { countryId, mapId: raw.mapId, ai } : null;
+  if (!ai.length) return null;
+  const partners = (Array.isArray(raw.partners) ? raw.partners : [])
+    .filter(isObject)
+    .map((o) => ({
+      countryId: o.countryId === 'random' || SKIRMISH_PARTNER_IDS.includes(o.countryId as string) ? (o.countryId as CountryId) : null,
+      difficulty: isAIDifficultyId(o.difficulty) ? o.difficulty : ('normal' as const),
+    }))
+    .filter((o): o is NonNullable<LastSkirmish['partners']>[number] => o.countryId !== null)
+    .slice(0, 7);
+  return {
+    countryId,
+    mapId: raw.mapId,
+    ai,
+    ...(isSkirmishMode(raw.mode) && raw.mode !== 'ffa' ? { mode: raw.mode } : {}),
+    ...(partners.length ? { partners } : {}),
+  };
 }
 
 function validate(raw: unknown): Profile | null {

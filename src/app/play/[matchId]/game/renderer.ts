@@ -53,6 +53,21 @@ export interface ToolHover {
   label: string;
 }
 
+/**
+ * What a left-click (Simple controls) or right-click under the cursor would order the selected units
+ * to do in normal mode: attack this entity, capture this tech building, or move to this tile.
+ */
+export interface OrderHover {
+  kind: 'attack' | 'capture' | 'move';
+  /** The target entity (attack / capture), or null (move). */
+  id: EntityId | null;
+  /** The ground tile (move), or null. */
+  tile: { x: number; y: number } | null;
+}
+
+const ORDER_HOVER_COLOR: Readonly<Record<OrderHover['kind'], string>> = { attack: '#f87171', capture: '#38bdf8', move: '#86efac' };
+const ORDER_HOVER_LABEL: Readonly<Record<OrderHover['kind'], string>> = { attack: 'Attack', capture: 'Capture', move: '' };
+
 export interface Marker {
   tx: number;
   ty: number;
@@ -111,6 +126,8 @@ export interface RenderInput {
   colorOf: (ownerId: PlayerId) => string;
   placement: PlacementGhost | null;
   toolHover?: ToolHover | null;
+  /** Normal mode: the order a click on the hovered target / tile would give (cursor feedback). */
+  orderHover?: OrderHover | null;
   powerGhost?: PowerGhost | null;
   dragRect: { x0: number; y0: number; x1: number; y1: number } | null;
   markers: readonly Marker[];
@@ -511,8 +528,8 @@ export interface ScreenBox {
   h: number;
 }
 
-/** Green corner-bracket bounding box around a selected entity. */
-function drawSelectionBox(ctx: CanvasRenderingContext2D, b: ScreenBox, z: number): void {
+/** Corner-bracket bounding box around a selected entity (green), or an order target (its colour). */
+function drawSelectionBox(ctx: CanvasRenderingContext2D, b: ScreenBox, z: number, color: string = SELECT_COLOR): void {
   const cx = Math.max(3, Math.min(b.w, b.h) * 0.3);
   const x0 = Math.round(b.x) + 0.5;
   const y0 = Math.round(b.y) + 0.5;
@@ -522,7 +539,7 @@ function drawSelectionBox(ctx: CanvasRenderingContext2D, b: ScreenBox, z: number
   ctx.lineWidth = Math.max(1, 1.5 * z);
   ctx.lineCap = 'square';
   // Dark under-stroke keeps the brackets readable on grass and ore.
-  for (const [style, extra] of [['rgba(0,0,0,0.55)', 1.5], [SELECT_COLOR, 0]] as const) {
+  for (const [style, extra] of [['rgba(0,0,0,0.55)', 1.5], [color, 0]] as const) {
     ctx.strokeStyle = style;
     ctx.lineWidth = Math.max(1, 1.5 * z) + extra;
     ctx.beginPath();
@@ -533,6 +550,25 @@ function drawSelectionBox(ctx: CanvasRenderingContext2D, b: ScreenBox, z: number
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** Short label above a hovered order target ("Attack", "Capture"), with a dark drop shadow. */
+function drawHoverLabel(ctx: CanvasRenderingContext2D, text: string, cx: number, bottom: number, color: string, z: number): void {
+  if (!text) return;
+  ctx.save();
+  ctx.font = `bold ${Math.max(10, Math.round(11 * z))}px ui-monospace, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillText(text, cx + 1, bottom + 1);
+  ctx.fillStyle = color;
+  ctx.fillText(text, cx, bottom);
+  ctx.restore();
+}
+
+/** The order hover for entity e, if the cursor is on it. */
+function orderHoverOf(inp: RenderInput, e: Entity): OrderHover | null {
+  return inp.orderHover && inp.orderHover.id === e.id ? inp.orderHover : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1081,7 +1117,10 @@ function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, 
   if (!item.dim) drawCaptureRing(inp, e, topCx, barTop - 16 * z);
   if (!item.dim) drawAllyPip(inp, e, box.x + 5 * z, box.y + 5 * z);
   const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
-  if (!item.dim && (selected || hover || e.hp < e.maxHp || e.repairing)) drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z);
+  const order = item.dim ? null : orderHoverOf(inp, e);
+  if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
+  if (!item.dim && (selected || hover || order || e.hp < e.maxHp || e.repairing)) drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z);
+  if (order && !hover) drawHoverLabel(ctx, ORDER_HOVER_LABEL[order.kind], topCx, barTop - 9 * z, ORDER_HOVER_COLOR[order.kind], z);
   if (e.repairing && !item.dim) drawRepairIcon(ctx, box.x + box.w - 6 * z, box.y + 6 * z, z, inp.nowMs);
   if (hover) {
     const color = !hover.valid ? '#f87171' : hover.kind === 'repair' ? '#4ade80' : '#fbbf24';
@@ -1281,7 +1320,10 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
     ctx.fillText(String(group), box.x + box.w + 1, box.y + box.h - 7 * z);
     ctx.restore();
   }
-  if (selected || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z);
+  const order = orderHoverOf(inp, e);
+  if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
+  if (selected || order || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z);
+  if (order) drawHoverLabel(ctx, ORDER_HOVER_LABEL[order.kind], sx, box.y - 9 * z, ORDER_HOVER_COLOR[order.kind], z);
   if (e.rank > 0) drawChevrons(ctx, box.x + box.w + 1, box.y - 4 * z, e.rank, z);
 }
 
@@ -1795,6 +1837,24 @@ function drawRallyPoints(inp: RenderInput): void {
 
 function drawMarkers(inp: RenderInput): void {
   const { ctx, cam } = inp;
+  // Simple controls: the faint tile a click would send the selected units to.
+  const mv = inp.orderHover?.kind === 'move' ? inp.orderHover.tile : null;
+  if (mv) {
+    const c = gridToScreen(cam, mv.x + 0.5, mv.y + 0.5);
+    const z = cam.zoom;
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = ORDER_HOVER_COLOR.move;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y - 14 * z);
+    ctx.lineTo(c.x + 28 * z, c.y);
+    ctx.lineTo(c.x, c.y + 14 * z);
+    ctx.lineTo(c.x - 28 * z, c.y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
   for (const m of inp.markers) {
     const age = (inp.nowMs - m.bornMs) / MARKER_LIFETIME_MS;
     if (age >= 1) continue;

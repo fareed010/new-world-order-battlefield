@@ -70,6 +70,8 @@ export interface SidebarProps {
   onUnavailable?: (reason: string) => void;
   onDeploy: () => void;
   onUnload: () => void;
+  /** Selected units hold position (STOP). */
+  onStop?: () => void;
   onHome: () => void;
   /** Open the Controls reference card. */
   onControls?: () => void;
@@ -113,6 +115,7 @@ export default function Sidebar({
   onUnavailable,
   onDeploy,
   onUnload,
+  onStop,
   onHome,
   onControls,
   onChat,
@@ -503,6 +506,16 @@ export default function Sidebar({
         )}
         {!hud.selection.canUnload && hud.selection.unloadHeldBy && <DisabledAction label="Unload" heldBy={hud.selection.unloadHeldBy} />}
         {!hud.selection.canDeploy && hud.selection.deployHeldBy && <DisabledAction label="Deploy MCV" heldBy={hud.selection.deployHeldBy} />}
+        {onStop && hud.selection.ownUnits > 0 && (
+          <button
+            type="button"
+            onClick={onStop}
+            className="w-full rounded border border-slate-500/70 bg-slate-500/15 py-1.5 font-mono text-xs uppercase tracking-widest text-slate-200 hover:bg-slate-500/25"
+            title="Selected units stop and hold position (X)"
+          >
+            Stop
+          </button>
+        )}
         {hud.selection.canUnload && (
           <button
             type="button"

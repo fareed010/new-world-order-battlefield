@@ -34,6 +34,7 @@ import type {
   RepairCommand,
   SellCommand,
   UnloadCommand,
+  StopCommand,
   UsePowerCommand,
   SetRallyCommand,
   BuildStructureCommand,
@@ -1843,6 +1844,9 @@ export class Simulation {
       case 'LOAD':
         this.cmdLoad(player, cmd as LoadCommand, roles);
         return;
+      case 'STOP':
+        this.cmdStop(player, cmd as StopCommand, roles);
+        return;
       case 'UNLOAD':
         this.cmdUnload(player, cmd as UnloadCommand, roles);
         return;
@@ -1986,6 +1990,25 @@ export class Simulation {
       u.attackMove = attackMove && !u.resumeHarvest && !!this.getUnitDef(u)?.weapon;
       u.attackMoveGoal = null;
       this.setPath(u, dest);
+    }
+  }
+
+  /**
+   * STOP (SIM_VERSION 23): the units drop every order (move, attack, chase, attack-move, waypoints)
+   * and hold where they stand; harvesters keep resumeHarvest. Same unit and role checks as MOVE.
+   */
+  private cmdStop(player: PlayerState, cmd: StopCommand, roles: RoleMask): void {
+    const units = this.ownUnits(player, cmd.unitIds, roles);
+    for (const u of units) {
+      u.waypoints = [];
+      u.targetId = null;
+      u.autoTarget = false;
+      u.attackMove = false;
+      u.attackMoveGoal = null;
+      u.order = 'idle';
+      // Called off: no leash-free chase of the last attacker either.
+      u.retaliateUntil = -1;
+      this.clearPath(u);
     }
   }
 
@@ -2975,11 +2998,18 @@ export class Simulation {
     return this.canWalkTo(unit as Entity, target as Entity);
   }
 
-  /** Nearest hostile target within max(sight, weapon range), or null (the idle auto-acquire scan). */
+  /**
+   * Nearest hostile target within max(sight, weapon range), or null (the idle auto-acquire scan).
+   * A target beyond the unit's own sight is taken only on a tile its owner sees right now (an ally or
+   * a recon unit spotting it; SIM_VERSION 23), so long-range units never fire into fog.
+   */
   private acquireTarget(e: Entity, def: ResolvedUnit): Entity | null {
     if (!def.weapon) return null;
     const range = Math.max(def.sightTiles, def.weapon.rangeTiles) * S;
     const reach = def.weapon.rangeTiles * S + HALF;
+    const sight = def.sightTiles * S + HALF;
+    const vis = this.visibility.get(e.ownerId);
+    const W = this.st.width;
     let best: Entity | null = null;
     let bestD = 0;
     for (const t of this.st.entities) {
@@ -2991,6 +3021,10 @@ export class Simulation {
       // Out of weapon reach and not walkable to (a ship, a unit across water): chasing it would only
       // pace the shoreline (and stall an attack-move), so it is not acquired.
       if (d > reach * reach && !this.canWalkTo(e, t)) continue;
+      if (d > sight * sight) {
+        const c = this.closestPoint(t, e.x, e.y);
+        if (!vis || vis[Math.floor(c.y / S) * W + Math.floor(c.x / S)] !== 2) continue;
+      }
       if (!best || d < bestD) {
         best = t;
         bestD = d;
@@ -3175,9 +3209,10 @@ export class Simulation {
     t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
     if (wasAlive && t.hp > 0) {
       // Still standing: an idle unit (and its idle neighbours) answers a hostile unit's fire.
-      // Neighbours also answer when t cannot shoot back itself (a shelled harvester, MCV, engineer).
+      // Neighbours also answer when t cannot shoot back itself (a shelled harvester, MCV, engineer, or
+      // an armed unit whose weapon cannot hit the attacker: a tank under a helicopter; SIM_VERSION 23).
       const answered = !!source && t.kind === 'unit' && this.retaliate(t, source);
-      if (source && t.kind === 'unit' && (answered || !this.getUnitDef(t)?.weapon)) {
+      if (source && t.kind === 'unit' && (answered || !this.canEngage(t, source))) {
         const rr = RETALIATE_GROUP_TILES * S;
         for (const o of this.st.entities) {
           if (o === t || o.kind !== 'unit' || o.ownerId !== t.ownerId || o.hp <= 0) continue;

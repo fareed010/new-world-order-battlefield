@@ -74,6 +74,8 @@ import {
   REPLAY_LOW_WATER_BYTES,
   REPLAY_STALL_MS_PER_TICK,
   SEND_BUFFER_CAP,
+  SOLO_TICK_HISTORY_BYTE_CAP,
+  TICK_LOG_FLOOR_BYTES,
   createRelay,
   type Relay,
   type RelayConnection,
@@ -3416,10 +3418,14 @@ test('polish 12: SUBMIT_COMMANDS is paced by the wall clock; the tick log is bou
   eq(stats.nextTick, d + 3, 'no wall time passed: the match stops at the clock (input delay + 2 slack ticks)');
   assert(a.errors().length > 0 && a.errors().every((c) => c === 'BAD_MESSAGE'), 'submissions past the lead window are refused');
   assert(a.ticks().at(-1)!.commands.length === MAX_COMMANDS_PER_TICK, 'the paced ticks carried their commands');
-  clock.t += 10_000; // 10 s = 200 ticks at 20 Hz
   a.drain();
-  paceTimers.run(); // the held ticks are now due
-  flood(relay.tickLogStats(config.matchId)!.nextTick);
+  // 10 s = 200 ticks at 20 Hz; the pace timer fires as each held tick falls due (polish 18: a
+  // single 10 s jump would be a blocked room, which no longer banks catch-up credit).
+  for (let step = 0; step < 200; step++) {
+    clock.t += 50;
+    paceTimers.run();
+    flood(relay.tickLogStats(config.matchId)!.nextTick);
+  }
   stats = relay.tickLogStats(config.matchId)!;
   eq(stats.nextTick, d + 200 + 3, '10 s later, 200 more ticks flow (the held ones included)');
   assert(stats.bytes <= 200_000, `the tick log stays under its byte cap (${stats.bytes})`);
@@ -3657,6 +3663,155 @@ test('polish 17: a seat that REJOINs after every stall drop but never submits le
   assert(leftAt <= 2 * STALL_MS + 5000, `the seat left only after ${leftAt} ms`);
   assert(rejoins >= 1, 'setup: the griefer did REJOIN');
 }, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
+
+// --- Polish loop 18 ---
+
+test('polish 18: a seat that full-replay REJOINs every cooldown without submitting leaves within 2 stall periods', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, griefer] = cs;
+  const seat = griefer.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, 999); // 1000 ticks played
+  host.send({ type: 'SUBMIT_COMMANDS', tick: 1000, commands: [] }); // the honest seat is waiting
+  let token = tokens[1];
+  let rejoins = 0;
+  let nextRejoin = clock.t;
+  const start = clock.t;
+  let leftAt = -1;
+  // The griefer never pongs or submits; every REPLAY_COOLDOWN_MS it opens a new socket and REJOINs
+  // from tick 0 with its newest token.
+  while (clock.t - start < 10 * 60_000 && leftAt < 0) {
+    clock.t += 1000;
+    relay.heartbeat();
+    host.conn.pong();
+    if (clock.t >= nextRejoin) {
+      nextRejoin = clock.t + REPLAY_COOLDOWN_MS;
+      const back = new TestClient(relay);
+      back.send(rejoinMsg(config, seat, token, -1, -1));
+      const ok = back.ofType('REJOINED')[0];
+      if (ok) {
+        token = ok.reconnectToken;
+        rejoins++;
+      }
+    }
+    if (host.ticks().some((m) => m.commands.some((c) => c.type === 'SEAT_LEFT' && (c as { seat?: string }).seat === seat))) leftAt = clock.t - start;
+  }
+  assert(rejoins >= 1, 'setup: the griefer did REJOIN');
+  assert(leftAt >= 0, `the REJOIN-looping seat never left (rejoins ${rejoins}, nextTick ${relay.tickLogStats(config.matchId)!.nextTick})`);
+  assert(leftAt <= 2 * STALL_MS + 5000, `the seat left only after ${leftAt} ms (rejoins ${rejoins})`);
+  assert(relay.tickLogStats(config.matchId)!.nextTick > 1000, 'the match moves on without the seat');
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
+
+test('polish 18: an honest reload that replays and then plays may reload again later', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, 999);
+  let token = tokens[1];
+  let current = guest;
+  for (let round = 0; round < 3; round++) {
+    current.close(); // the page reloads
+    const next = relay.tickLogStats(config.matchId)!.nextTick;
+    const back = new TestClient(relay);
+    current = back;
+    back.send(rejoinMsg(config, seat, token, -1, -1));
+    const ok = back.ofType('REJOINED')[0];
+    assert(ok, `reload ${round} rejoins (${back.errors().join(',')})`);
+    token = ok.reconnectToken;
+    const held = Math.max(next - 1, ok.heldThrough ?? next - 1);
+    for (let tick = next; tick < next + 50; tick++) {
+      if (tick > held) back.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+      host.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+    }
+    eq(back.errors(), [], `reload ${round} plays on`);
+    clock.t += REPLAY_COOLDOWN_MS + 1;
+  }
+  void host;
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
+
+test('polish 18: after a 15 s block, network-speed submissions advance at about 20 ticks per second', 2, (relay) => {
+  clock.t = 1_000_000;
+  paceTimers.reset();
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const d = config.inputDelayTicks;
+  const seen = cs.map(() => 0);
+  const lastSubmit = cs.map(() => 2 * d - 1);
+  // The answers to the input-delay ticks every seat got with START_MATCH.
+  for (const c of cs) for (let tick = d; tick < 2 * d; tick++) c.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+  /** One 15 ms round: due pace timers fire, and each live seat answers every TICK at once. */
+  const round = (live: boolean[]) => {
+    clock.t += 15;
+    paceTimers.run();
+    cs.forEach((c, i) => {
+      if (!live[i]) return;
+      const ticks = c.ticks();
+      for (; seen[i] < ticks.length; seen[i]++) {
+        const next = ticks[seen[i]].tick + d;
+        if (next > lastSubmit[i]) {
+          c.send({ type: 'SUBMIT_COMMANDS', tick: next, commands: [] });
+          lastSubmit[i] = next;
+        }
+      }
+    });
+  };
+  for (let i = 0; i < 667; i++) round([true, true]); // ~10 s of real-time play
+  // The guest stops for 15 s (a disconnect grace, a slow loader): the room is blocked.
+  for (let i = 0; i < 1000; i++) round([true, false]);
+  const before = relay.tickLogStats(config.matchId)!.nextTick;
+  for (let i = 0; i < 67; i++) round([true, true]); // ~1 s at network speed
+  const advanced = relay.tickLogStats(config.matchId)!.nextTick - before;
+  assert(advanced >= 15 && advanced <= 26, `1 s after the block the match advanced ${advanced} ticks (about 20 expected)`);
+  for (const c of cs) eq(c.errors(), [], 'no submission refused');
+}, { ...PROD_ABUSE, ...FAKE_TIMERS });
+
+/** A solo-vs-AI match (one human seat); returns the seat and its config. */
+function startSolo(relay: Relay): { host: TestClient; config: MatchConfig } {
+  const host = new TestClient(relay);
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  host.send({ type: 'SET_READY', ready: true });
+  const config = host.ofType('START_MATCH')[0].config;
+  host.drain();
+  return { host, config };
+}
+
+const bigFrame = () => {
+  const ids = Array.from({ length: 200 }, (_, k) => k + 1);
+  return Array.from({ length: MAX_COMMANDS_PER_TICK }, (_, i) => ({ type: 'MOVE', seq: i, unitIds: ids, target: { x: 4, y: 5 } }));
+};
+
+test('polish 18: two solo-vs-AI rooms flooding max-size frames stay under the relay-wide tick log budget', 1, (relay) => {
+  clock.t = 1_000_000;
+  const budget = 2 * 1024 * 1024;
+  const rooms = [startSolo(relay), startSolo(relay)];
+  const big = bigFrame();
+  const d = rooms[0].config.inputDelayTicks;
+  let peak = 0;
+  for (let tick = d; tick < d + 300; tick++) {
+    for (const { host } of rooms) host.send({ type: 'SUBMIT_COMMANDS', tick, commands: big });
+    const total = rooms.reduce((sum, r) => sum + relay.tickLogStats(r.config.matchId)!.bytes, 0);
+    peak = Math.max(peak, total);
+  }
+  for (const { host } of rooms) eq(host.errors(), [], 'the floods were accepted');
+  assert(peak <= budget, `the logs together stay under the budget (peak ${peak} > ${budget})`);
+  const stats = rooms.map((r) => relay.tickLogStats(r.config.matchId)!);
+  assert(stats.every((s) => s.nextTick === d + 300), 'both matches still run');
+  assert(stats.some((s) => s.bytes <= TICK_LOG_FLOOR_BYTES + 100_000), `a trimmed log keeps only about the floor (${stats.map((s) => s.bytes)})`);
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet, soloTickHistoryByteCap: 64 * 1024 * 1024, tickHistoryByteCap: 64 * 1024 * 1024, tickLogBudgetBytes: 2 * 1024 * 1024 });
+
+test('polish 18: a solo-vs-AI room keeps a much smaller tick log than a multi-human one', 1, (relay) => {
+  clock.t = 1_000_000;
+  const { host, config } = startSolo(relay);
+  const big = bigFrame();
+  const d = config.inputDelayTicks;
+  for (let tick = d; tick < d + 200; tick++) host.send({ type: 'SUBMIT_COMMANDS', tick, commands: big });
+  const stats = relay.tickLogStats(config.matchId)!;
+  assert(stats.bytes <= SOLO_TICK_HISTORY_BYTE_CAP, `solo log ${stats.bytes} <= ${SOLO_TICK_HISTORY_BYTE_CAP}`);
+  assert(stats.ticks < stats.nextTick, 'the oldest ticks were trimmed');
+}, { ...PROD_ABUSE, ...NO_PACING });
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

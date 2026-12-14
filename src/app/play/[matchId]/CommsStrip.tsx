@@ -45,6 +45,7 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
     if (open) inputRef.current?.focus({ preventScroll: true });
   }, [open]);
 
+  /** Sent or dismissed (Enter / Esc): the draft is done with. */
   const close = () => {
     setText('');
     onClose();
@@ -57,7 +58,7 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
         {shown.map((l) => (
           <li
             key={l.id}
-            className={`w-fit max-w-full truncate rounded-none bg-black/70 px-2 py-0.5 font-mono text-[11px] ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
+            className={`w-fit max-w-full whitespace-normal rounded-none bg-black/70 px-2 py-0.5 font-mono text-[11px] [overflow-wrap:anywhere] ${open ? '' : 'line-clamp-3'} ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
           >
             <span className="text-slate-500">[{channelLabel(l.channel)}]</span>{' '}
             {l.fromId === null ? l.text : (
@@ -81,7 +82,8 @@ export default function CommsStrip({ open, onClose }: { open: boolean; onClose: 
           }
           placeholder={squad ? 'Enter: nation · Shift+Enter: all · Esc: close' : 'Enter: all · Esc: close'}
           onChange={(e) => setText(e.target.value)}
-          onBlur={close}
+          // Focus moved away (a click on the minimap or sidebar): close, but keep the draft for next time.
+          onBlur={onClose}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.preventDefault();

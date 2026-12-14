@@ -105,6 +105,7 @@ import {
   type CompleteFx,
   type DeathFx,
   type Marker,
+  type OrderHover,
   type PlacementGhost,
   type PowerGhost,
   type ToolHover,
@@ -377,7 +378,7 @@ export interface HudSnapshot {
 // ---------------------------------------------------------------------------
 
 /** Commands that order units around (answered with an acknowledgement blip). */
-const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD']);
+const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD', 'STOP']);
 /** How often the enemy-remnant markers are recomputed. */
 const REMNANT_REFRESH_MS = 250;
 /** Alerts the minimap rings (the base or a harvester is being hit). */
@@ -483,6 +484,12 @@ export class GameController {
   private ctx: CanvasRenderingContext2D | null = null;
   private rafId: number | null = null;
   private hiddenTimer: ReturnType<typeof setInterval> | null = null;
+  /**
+   * Hidden tab replaying a reload's history: a MessageChannel re-arms the next catch-up slice at
+   * once (background timers are throttled to about 1 Hz; channel messages are not).
+   */
+  private hiddenPump: MessageChannel | null = null;
+  private hiddenPumpArmed = false;
   private resizeObs: ResizeObserver | null = null;
   private detachFns: Array<() => void> = [];
 
@@ -887,7 +894,7 @@ export class GameController {
     // holds early ticks too). The interval is only a backstop.
     const unsubscribe = getRelay().onMessage((msg) => {
       if (this.offline) return;
-      if (msg.type === 'TICK' && document.hidden && !this.disposed) this.loop.update(performance.now());
+      if (msg.type === 'TICK' && document.hidden && !this.disposed) this.advanceHidden(performance.now());
       if (msg.type === 'DESYNC') this.logDesync(msg);
     });
     this.detachFns.push(unsubscribe);
@@ -895,7 +902,7 @@ export class GameController {
     // LockstepLoop clamps the frame delta on resume), so the bots cannot play on unopposed.
     if (!this.offline) {
       this.hiddenTimer = setInterval(() => {
-        if (document.hidden) this.loop.update(performance.now());
+        if (document.hidden && !this.disposed) this.advanceHidden(performance.now());
       }, 200);
     }
 
@@ -907,6 +914,9 @@ export class GameController {
     this.rafId = null;
     if (this.hiddenTimer !== null) clearInterval(this.hiddenTimer);
     this.hiddenTimer = null;
+    this.hiddenPump?.port1.close();
+    this.hiddenPump = null;
+    this.hiddenPumpArmed = false;
     this.resizeObs?.disconnect();
     this.resizeObs = null;
     for (const fn of this.detachFns.splice(0)) fn();
@@ -993,6 +1003,37 @@ export class GameController {
     }
   }
 
+  /**
+   * The step driver while the tab is hidden (rAF stops): on TICK arrival and from the backstop
+   * interval. A reload's replay runs as fast as in frame() (catchingUp set, so no diplomacy toasts
+   * or reports for the replayed past) and re-arms itself until it has caught up; live play stays
+   * paced by the wall clock (loop.update).
+   */
+  private advanceHidden(now: number): void {
+    const target = this.replayTarget();
+    if (target < 0) {
+      this.loop.update(now);
+      return;
+    }
+    const before = this.sim.tick;
+    this.catchUpFrame(target);
+    if (this.replayTarget() < 0) {
+      this.finishCatchUp();
+      return;
+    }
+    // No progress: the rest of the history is still arriving, and its TICKs drive the next slice.
+    if (this.sim.tick === before || this.hiddenPumpArmed || typeof MessageChannel === 'undefined') return;
+    if (!this.hiddenPump) {
+      this.hiddenPump = new MessageChannel();
+      this.hiddenPump.port1.onmessage = () => {
+        this.hiddenPumpArmed = false;
+        if (!this.disposed && document.hidden) this.advanceHidden(performance.now());
+      };
+    }
+    this.hiddenPumpArmed = true;
+    this.hiddenPump.port2.postMessage(0);
+  }
+
   /** Caught up with the live match: re-baseline the presentation observers (no stale alerts or reports). */
   private finishCatchUp(): void {
     this.catchingUp = false;
@@ -1037,7 +1078,8 @@ export class GameController {
 
     const ctx = this.ctx;
     if (!ctx) return;
-    if (this.mode !== 'normal') this.updateCursor();
+    const orderHover = this.orderHover();
+    this.updateCursor(orderHover);
     renderFrame({
       ctx,
       dpr: this.dpr,
@@ -1053,6 +1095,7 @@ export class GameController {
       colorOf: this.colorOf,
       placement: this.currentGhost(),
       toolHover: this.toolHover(),
+      orderHover,
       powerGhost: this.powerGhost(),
       dragRect: this.drag?.active ? this.drag : null,
       markers: this.markers,
@@ -1200,10 +1243,39 @@ export class GameController {
     return { id: e.id, kind: 'sell', valid: true, label: (e.complete ? 'Sell +$' : 'Cancel +$') + String(value) };
   }
 
-  private updateCursor(): void {
+  /**
+   * Normal mode with own units selected: what a click on the hovered spot would order (right-click,
+   * or a left-click in Simple controls) — attack a hostile target, capture a tech building with an
+   * engineer, or (Simple controls) move to the ground tile. Null when a click would just select.
+   */
+  private orderHover(): OrderHover | null {
+    if (this.mode !== 'normal' || !this.mouse.inside || this.touchInput || this.drag?.active) return null;
+    if (this.placement || this.powerTarget || this.pingArmed || this.attackMoveArmed) return null;
+    const units = this.selectedOwnUnits();
+    if (!units.length) return null;
+    const e = this.pick(this.mouse.x, this.mouse.y);
+    if (!e) {
+      if (!this.simpleControls) return null;
+      const tile = screenToTile(this.cam, this.mouse.x, this.mouse.y);
+      return this.inMap(tile) ? { kind: 'move', id: null, tile: { x: tile.x, y: tile.y } } : null;
+    }
+    if (rightClickOrder(this.sim, this.localNationId, e.ownerId) !== 'ATTACK') return null;
+    // A remembered (fogged) building is not a target: the click moves there (commandAt).
+    if (!isEntityVisibleTo(this.sim, this.sim.getVisibility(this.localNationId), this.localNationId, e)) return null;
+    if (this.sim.isTechStructure(e)) {
+      const capture = this.sim.isEngineerCapturable(e) && units.some((u) => !!this.sim.getUnitDef(u)?.canCapture);
+      return capture ? { kind: 'capture', id: e.id, tile: null } : null;
+    }
+    const armed = units.some((u) => this.sim.getUnitDef(u)?.weapon?.targets.includes(e.layer));
+    return armed ? { kind: 'attack', id: e.id, tile: null } : null;
+  }
+
+  private updateCursor(order: OrderHover | null = null): void {
     if (!this.canvas) return;
-    const h = this.toolHover();
-    this.canvas.style.cursor = this.mode === 'normal' ? '' : h?.valid ? 'pointer' : 'not-allowed';
+    let cursor = '';
+    if (this.mode !== 'normal') cursor = this.toolHover()?.valid ? 'pointer' : 'not-allowed';
+    else if (order) cursor = order.kind === 'attack' ? 'crosshair' : order.kind === 'capture' ? 'pointer' : 'move';
+    if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
   }
 
   /**
@@ -1722,6 +1794,8 @@ export class GameController {
       this.deploySelected();
     } else if (k === 'u') {
       this.unloadSelected();
+    } else if (k === 'x') {
+      this.stopSelected();
     } else if (k === 'q') {
       this.selectArmy();
     } else if (k === 'p' || k === 'Pause') {
@@ -1806,6 +1880,19 @@ export class GameController {
       if (this.sim.passengersOf(e.id).length && this.canCommand(e) === commandable) out.push(e);
     }
     return out;
+  }
+
+  /** Selected units drop their orders and hold where they stand (X / the Stop button). */
+  stopSelected(): void {
+    const units = this.selectedOwnUnits().filter((e) => e.kind === 'unit' && e.hp > 0);
+    if (!units.length) {
+      const locked = this.selectedLockedUnits();
+      if (locked.length) this.refuse(this.heldByText(unitDutyOf(this.sim, locked[0])));
+      else this.notice('Select your units first, then X to stop');
+      return;
+    }
+    this.attackMoveArmed = false;
+    if (this.issue({ type: 'STOP', unitIds: units.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id) })) this.notice('Units holding');
   }
 
   /** Unload all selected transports (passengers step onto the shore within 2 tiles). */

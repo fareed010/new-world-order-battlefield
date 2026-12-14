@@ -166,6 +166,8 @@ export function offlineSkirmishUrl(profile: Profile = loadProfile()): string {
     mapId: last?.mapId ?? 'random',
     // A first-ever skirmish (no service record yet) starts against Easy.
     opponents: last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: loadHistory().length === 0 ? 'easy' : 'normal' }],
+    mode: last?.mode ?? 'ffa',
+    partners: last?.partners ?? [],
   };
   return startSkirmish(setup);
 }
@@ -177,6 +179,10 @@ export function startSkirmish(setup: SkirmishSetup): string {
       countryId: setup.countryId,
       mapId: setup.mapId,
       ai: setup.opponents.map((o) => ({ countryId: o.countryId, difficulty: o.difficulty === 'hard' || o.difficulty === 'easy' ? o.difficulty : 'normal' })),
+      ...(setup.mode && setup.mode !== 'ffa' ? { mode: setup.mode } : {}),
+      ...(setup.partners?.length
+        ? { partners: setup.partners.map((o) => ({ countryId: o.countryId, difficulty: o.difficulty === 'hard' || o.difficulty === 'easy' ? o.difficulty : 'normal' })) }
+        : {}),
     },
   });
   const s = createSkirmish(setup);

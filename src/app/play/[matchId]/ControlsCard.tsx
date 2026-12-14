@@ -16,6 +16,7 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
 export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Q', 'Select all combat units'],
   ['G', 'Attack-move'],
+  ['X', 'Stop: hold position'],
   ['Ctrl / Alt + 1-9', 'Assign group'],
   ['1-9', 'Select group (twice: centre)'],
   ['F', 'Deploy'],
@@ -43,6 +44,7 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Double-tap unit', 'Select its type on screen'],
   ['Hold, then drag', 'Box-select units'],
   ['ARMY button', 'Select all combat units'],
+  ['STOP button', 'Selected units hold position'],
   ['Tap ground / enemy', 'Move or attack'],
   ['Tap ground (factory selected)', 'Set its rally point'],
   ['Hold', 'Clear selection'],

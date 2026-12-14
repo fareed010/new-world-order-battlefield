@@ -25,8 +25,9 @@
  * - movement: footprint push-out, attack-move, Easy AI first-attack timing (movement.ts, polish loop 5),
  * - base defences: no friendly fire, a turret kills an approaching squad, no tower creep, AI builds 1-2 (defences.ts, backlog F1),
  * - AI alliance awareness: AI-vs-AI blocs never damage allies, 'open' bloc mates ally by think 3, proposal answers, ally assist, power targeting, role mask (aiAlliance.ts, backlog M4.4),
+ * - skirmish modes: ffa legacy config, random/partner sides, blocs greyed on 4-spawn maps, balanced levelling, preview == sim, a balanced-blocs SkirmishHost scenario (skirmishModes.ts, backlog M4.5),
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
- * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16 and backlog F1) is reproduced exactly.
+ * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
  */
@@ -59,6 +60,7 @@ import { checkAIRules } from './aiRules';
 import { checkAIAlliance } from './aiAlliance';
 import { checkTone } from './tone';
 import { checkDefences } from './defences';
+import { checkSkirmishModes } from './skirmishModes';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -320,5 +322,6 @@ checkAIRules();
 checkAIAlliance();
 checkTone();
 checkDefences();
+checkSkirmishModes();
 checkGolden();
 console.log('PASS: determinism check');

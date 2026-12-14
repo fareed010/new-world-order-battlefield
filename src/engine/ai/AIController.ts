@@ -1,7 +1,7 @@
 /**
  * Skirmish AI. Pure TypeScript, deterministic (own Mulberry32 seeded from the match seed and the
  * bot's slot; never Math.random), and strictly read-only toward the Simulation: it only *returns*
- * ordinary commands (BUILD_STRUCTURE, BUILD_UNIT, MOVE, ATTACK, SET_RALLY, REPAIR, USE_POWER), which
+ * ordinary commands (BUILD_STRUCTURE, BUILD_UNIT, MOVE, ATTACK, SET_RALLY, REPAIR, SELL, USE_POWER), which
  * the host submits through the same lockstep queue as a human player's. It never mutates state.
  *
  * Behaviour, re-evaluated every `thinkIntervalTicks`:
@@ -57,6 +57,11 @@ const SEAT_ORDER_SEED_K2 = 0x85ebca6b;
  * stuck (its target cannot be reached from where it stands): it is retargeted like an idle one.
  */
 const STUCK_ATTACK_TICKS = 200;
+/**
+ * Economic collapse (SIM_VERSION 23): with no harvester, none queued and not enough credits for one,
+ * the AI sells one spare structure at most this often until it can buy a harvester again.
+ */
+const COLLAPSE_SELL_INTERVAL_TICKS = 400;
 
 export class AIController {
   /** The seat this controller commands as (commands carry it as playerId). */
@@ -130,8 +135,9 @@ export class AIController {
     const own = sim.state.entities.filter((e) => e.ownerId === me.id && e.hp > 0 && e.transportId === null);
     const yard = own.find((e) => e.kind === 'structure' && me.techTree.structures[e.typeId]?.role === 'construction');
     if (roles & ROLE_PREMIER) {
-      if (yard) this.buildStructures(me, own, yard, out);
-      else this.deployMcv(me, own, out);
+      if (yard) {
+        if (!this.sellForHarvester(me, own, out)) this.buildStructures(me, own, yard, out);
+      } else this.deployMcv(me, own, out);
     }
     // Without a yard the base still has an anchor (its first live completed structure, else the
     // spawn tile), so factories keep producing (an MCV first, to rebuild the yard) and powers fire.
@@ -249,11 +255,88 @@ export class AIController {
     return null;
   }
 
+  /** The nation's harvester unit (its refinery's free unit) and its cost, or null. */
+  private harvesterOf(me: PlayerState): { id: string; cost: number; producedBy: string | null } | null {
+    const tree = me.techTree;
+    const id = tree.structureIds.map((s) => tree.structures[s]).find((d) => d.role === 'refinery')?.freeUnit ?? null;
+    const def = id ? tree.units[id] : undefined;
+    return id && def ? { id, cost: def.cost, producedBy: def.producedBy ?? null } : null;
+  }
+
+  /**
+   * True when the economy has collapsed: a refinery and the harvester's producer stand, but no
+   * harvester lives or is queued, and the credits cannot buy one.
+   */
+  private collapsed(me: PlayerState, own: Entity[]): boolean {
+    const h = this.harvesterOf(me);
+    if (!h || h.producedBy === null || me.credits >= h.cost) return false;
+    const tree = me.techTree;
+    if (!own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.role === 'refinery')) return false;
+    if (!own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.productionQueue === h.producedBy)) return false;
+    return !own.some((e) => (e.kind === 'unit' && e.typeId === h.id) || (e.kind === 'structure' && e.productionQueue.includes(h.id)));
+  }
+
+  /**
+   * Economic collapse (SIM_VERSION 23): sell the least essential structure that refunds the most,
+   * at most once per COLLAPSE_SELL_INTERVAL_TICKS, so a harvester can be bought again. Support
+   * structures first, then defences, then a power plant the base can spare, then a factory that
+   * cannot build the harvester; never the yard, a refinery or the harvester's factory. Only while the harvester's producer stands and nothing is
+   * under construction. Returns true when it sold.
+   */
+  private sellForHarvester(me: PlayerState, own: Entity[], out: LocalCommand[]): boolean {
+    const sim = this.sim;
+    if (!this.collapsed(me, own)) return false;
+    if (me.lastSellTick >= 0 && sim.tick - me.lastSellTick < COLLAPSE_SELL_INTERVAL_TICKS) return false;
+    const tree = me.techTree;
+    if (own.some((e) => e.kind === 'structure' && !e.complete)) return false;
+    const h = this.harvesterOf(me)!;
+    const margin = me.powerProduced - me.powerConsumed;
+    const tiers: ((e: Entity) => boolean)[] = [
+      (e) => tree.structures[e.typeId]?.role === 'support',
+      (e) => tree.structures[e.typeId]?.role === 'defense',
+      (e) => {
+        const def = tree.structures[e.typeId];
+        return def?.role === 'power' && margin - Math.max(0, def.power) >= 0;
+      },
+      // Last: a factory that cannot build the harvester (barracks, airfield, naval yard).
+      (e) => {
+        const def = tree.structures[e.typeId];
+        return def?.role === 'production' && !!def.productionQueue && def.productionQueue !== h.producedBy;
+      },
+    ];
+    for (const tier of tiers) {
+      let best: Entity | null = null;
+      let bestV = 0;
+      for (const e of own) {
+        if (e.kind !== 'structure' || !e.complete || sim.isTechStructure(e) || !tier(e)) continue;
+        const v = sim.sellValue(e);
+        if (v > bestV) {
+          best = e;
+          bestV = v;
+        }
+      }
+      if (best) {
+        out.push({ type: 'SELL', structureId: best.id });
+        return true;
+      }
+    }
+    return false;
+  }
+
   private buildStructures(me: PlayerState, own: Entity[], yard: Entity, out: LocalCommand[]): void {
     // One construction at a time keeps money flowing into units too.
     if (own.some((e) => e.kind === 'structure' && !e.complete)) return;
+    // Collapsed economy: the money goes to a harvester first (no rebuilding what was just sold).
+    if (this.collapsed(me, own)) return;
     const id = this.nextStructure(me, own);
     if (!id) return;
+    // A refinery but no live harvester: build only with a harvester's price to spare.
+    const h = this.harvesterOf(me);
+    if (h && !own.some((e) => e.kind === 'unit' && e.typeId === h.id)) {
+      const tree = me.techTree;
+      const refinery = own.some((e) => e.kind === 'structure' && e.complete && tree.structures[e.typeId]?.role === 'refinery');
+      if (refinery && me.credits < h.cost + (tree.structures[id]?.cost ?? 0)) return;
+    }
     const info = this.sim.getBuildableStructures(me.id).find((b) => b.def.id === id);
     if (!info?.available) return;
     const pos = this.findSpot(me, id, yard);
@@ -396,7 +479,10 @@ export class AIController {
     // a capped reserve let combat units eat every credit above it, so a structure dearer than the
     // cap (the 5000-credit superweapon site) was never affordable for a hard AI's many producers.
     const nextId = this.nextStructure(me, own);
-    const reserve = nextId ? (tree.structures[nextId]?.cost ?? 0) : 0;
+    let reserve = nextId ? (tree.structures[nextId]?.cost ?? 0) : 0;
+    // Short of harvesters (SIM_VERSION 23): keep one harvester's price too, so combat buys cannot
+    // starve the rebuild of the economy.
+    if (harvesterId && harvesters < refineries) reserve += tree.units[harvesterId]?.cost ?? 0;
     // Only units this seat's roles may queue (unit duty); every unit with all roles, as before.
     const buildable = this.sim.getBuildableUnits(me.id).filter((b) => (unitDuty(b.def) & roles) !== 0);
     const staging = this.stagingPoint(me, anchor);

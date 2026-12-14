@@ -166,6 +166,17 @@ export interface RelayOptions {
    */
   tickHistoryByteCap?: number;
   /**
+   * Byte bound of the tick log of a match with a single human seat (only that seat's own reload can
+   * ever read it). Defaults to SOLO_TICK_HISTORY_BYTE_CAP (never above tickHistoryByteCap).
+   */
+  soloTickHistoryByteCap?: number;
+  /**
+   * Relay-wide bound on the bytes of every match's tick log together. Past it, the largest log is
+   * trimmed down to TICK_LOG_FLOOR_BYTES (a reload REJOIN into that match then fails; a socket blip
+   * still rejoins). Defaults to TICK_LOG_BUDGET_BYTES.
+   */
+  tickLogBudgetBytes?: number;
+  /**
    * Hold fully submitted ticks until the wall-clock pace reaches them (see PACE_SLACK_TICKS). Default true; only offline
    * harnesses that drive whole matches synchronously turn it off.
    */
@@ -222,6 +233,15 @@ const TICK_HISTORY_TRIM = 1024;
  * MAX_COMMANDS_PER_TICK commands per seat), so the count cap alone does not bound memory.
  */
 export const TICK_HISTORY_BYTE_CAP = 16 * 1024 * 1024;
+/**
+ * Byte cap of the tick log of a match with one human seat (solo vs AI): about an hour of ordinary
+ * play, and far less than TICK_HISTORY_BYTE_CAP, so one client cannot pin 16 MB per room it starts.
+ */
+export const SOLO_TICK_HISTORY_BYTE_CAP = 4 * 1024 * 1024;
+/** Relay-wide budget for all tick logs together (see RelayOptions.tickLogBudgetBytes). */
+export const TICK_LOG_BUDGET_BYTES = 256 * 1024 * 1024;
+/** What a log trimmed for the relay-wide budget keeps: the newest ticks up to this many bytes. */
+export const TICK_LOG_FLOOR_BYTES = 512 * 1024;
 /**
  * A REJOIN whose gap is longer than this many ticks (a page reload replaying from tick 0, not a
  * socket blip inside the grace) is a "full replay": each seat gets at most one per
@@ -346,6 +366,7 @@ const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], 'SEAT_LEFT'>,
   ASSIGN_ROLE: { seat: 'str', role: 'role' },
   CLAIM_VACANT_ROLE: { role: 'role' },
   CANCEL_QUEUE_ITEM: { producerId: 'num', index: 'num', unitTypeId: 'str' },
+  STOP: { unitIds: 'ids' },
 };
 
 /** One field rebuilt per its kind, or undefined (the field is left out). */
@@ -514,12 +535,22 @@ interface Room {
   replays: Map<PlayerId, { ws: RelaySocket; sentThrough: Tick; timer: NodeJS.Timeout | null }>;
   /** Seat id -> relay clock of its last full replay (REPLAY_COOLDOWN_MS). */
   replayAt: Map<PlayerId, number>;
-  /** Relay clock (now()) when the match started: the wall-clock pace bound counts from it. */
+  /** Relay clock (now()) when the match started. */
   startedAtClock: number;
+  /**
+   * Relay clock the wall-clock pace bound counts from: the match start, carried forward whenever the
+   * room fell behind the pace (a block), so blocked time is not banked as burst credit.
+   */
+  paceAnchor: number;
   /** Relay clock (now()) of the last tick broadcast (or the match start): blocked on nextTick since. */
   blockedSince: number;
   /** Seat id -> relay clock until which a REJOINed seat is still replaying its gap (not stalled). */
   catchUpUntil: Map<PlayerId, number>;
+  /**
+   * Seats whose last full-replay REJOIN has not been followed by an accepted SUBMIT_COMMANDS. Another
+   * full replay from such a seat counts as a stall drop (a REJOIN loop that never plays).
+   */
+  replayIdle: Set<PlayerId>;
   /** When the room was made (relay clock), for the listing's age and "oldest first". */
   createdAt: number;
   /** Creation order (ties on createdAt). */
@@ -554,6 +585,10 @@ export function createRelay(options: RelayOptions): Relay {
     clear: (h: unknown) => clearTimeout(h as NodeJS.Timeout),
   };
   const tickHistoryByteCap = Math.max(1, Math.floor(options.tickHistoryByteCap ?? TICK_HISTORY_BYTE_CAP));
+  const soloTickHistoryByteCap = Math.min(tickHistoryByteCap, Math.max(1, Math.floor(options.soloTickHistoryByteCap ?? SOLO_TICK_HISTORY_BYTE_CAP)));
+  const tickLogBudgetBytes = Math.max(1, Math.floor(options.tickLogBudgetBytes ?? TICK_LOG_BUDGET_BYTES));
+  /** Sum of every room's tickLogBytes (the relay-wide budget). */
+  let totalTickLogBytes = 0;
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
   const clients = new Set<Client>();
@@ -927,6 +962,7 @@ export function createRelay(options: RelayOptions): Relay {
 
   function destroyRoom(room: Room) {
     if (room.waitingTimer) clearTimeout(room.waitingTimer);
+    clearTickLog(room);
     clearPaceTimer(room);
     unlist(room);
     rooms.delete(room.lobby.matchId);
@@ -1113,6 +1149,7 @@ export function createRelay(options: RelayOptions): Relay {
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     room.feed.startedAt = Date.now();
     room.startedAtClock = now();
+    room.paceAnchor = room.startedAtClock;
     room.blockedSince = room.startedAtClock;
     broadcastLobby(room);
     // Per seat: each START_MATCH carries that seat's own reconnect token (M2.8).
@@ -1148,7 +1185,7 @@ export function createRelay(options: RelayOptions): Relay {
   /** The newest tick that may be broadcast now: the wall-clock pace plus PACE_SLACK_TICKS. */
   function pacedBroadcastBound(room: Room): number {
     const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
-    const elapsed = Math.max(0, now() - room.startedAtClock);
+    const elapsed = Math.max(0, now() - room.paceAnchor);
     return delay + Math.floor((elapsed * TICK_RATE_HZ) / 1000) + PACE_SLACK_TICKS;
   }
 
@@ -1156,7 +1193,7 @@ export function createRelay(options: RelayOptions): Relay {
   function armPaceTimer(room: Room) {
     if (room.paceTimer !== null) return;
     const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
-    const dueAt = room.startedAtClock + Math.ceil(((room.nextTick - delay - PACE_SLACK_TICKS) * 1000) / TICK_RATE_HZ);
+    const dueAt = room.paceAnchor + Math.ceil(((room.nextTick - delay - PACE_SLACK_TICKS) * 1000) / TICK_RATE_HZ);
     room.paceTimer = timers.set(() => {
       room.paceTimer = null;
       if (rooms.get(room.lobby.matchId) !== room || room.lobby.phase !== 'in_game') return;
@@ -1183,6 +1220,11 @@ export function createRelay(options: RelayOptions): Relay {
       broadcastTick(room, { type: 'TICK', tick: room.nextTick, commands });
       room.nextTick += 1;
       advanced = true;
+      // A room that fell behind the pace (blocked on a seat, a slow loader) gets at most
+      // PACE_SLACK_TICKS of catch-up, not every tick it missed: carry the anchor forward.
+      const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
+      const minAnchor = now() - Math.floor(((room.nextTick - delay) * 1000) / TICK_RATE_HZ);
+      if (room.paceAnchor < minAnchor) room.paceAnchor = minAnchor;
     }
     if (advanced) {
       room.blockedSince = now();
@@ -1235,20 +1277,23 @@ export function createRelay(options: RelayOptions): Relay {
     if (room.feed.finishedAt === null || room.replays.size > 0 || room.away.size > 0) {
       room.tickLog.push({ tick: msg.tick, data });
       room.tickLogBytes += data.length;
+      totalTickLogBytes += data.length;
     }
     // Trim in batches (an O(n) splice per tick would be quadratic over a long match).
-    if (room.tickLog.length >= tickHistoryCap + tickHistoryTrim || room.tickLogBytes > tickHistoryByteCap) {
+    const byteCap = roomByteCap(room);
+    if (room.tickLog.length >= tickHistoryCap + tickHistoryTrim || room.tickLogBytes > byteCap) {
       let drop = Math.max(0, room.tickLog.length - tickHistoryCap);
       let bytes = room.tickLogBytes;
       for (let i = 0; i < drop; i++) bytes -= room.tickLog[i].data.length;
       // Past the byte cap: drop down to 3/4 of it, so the next trim is a batch away too.
-      if (bytes > tickHistoryByteCap) {
-        const target = Math.floor((tickHistoryByteCap * 3) / 4);
+      if (bytes > byteCap) {
+        const target = Math.floor((byteCap * 3) / 4);
         while (drop < room.tickLog.length - 1 && bytes > target) bytes -= room.tickLog[drop++].data.length;
       }
       room.tickLog.splice(0, drop);
-      room.tickLogBytes = bytes;
+      setTickLogBytes(room, bytes);
     }
+    if (totalTickLogBytes > tickLogBudgetBytes) enforceTickLogBudget();
     const stuck: RelaySocket[] = [];
     for (const [seat, ws] of [...room.sockets]) {
       if (room.replays.get(seat)?.ws === ws) {
@@ -1269,7 +1314,37 @@ export function createRelay(options: RelayOptions): Relay {
 
   function clearTickLog(room: Room) {
     room.tickLog = [];
-    room.tickLogBytes = 0;
+    setTickLogBytes(room, 0);
+  }
+
+  /** Set a room's tickLogBytes, keeping the relay-wide total in step. */
+  function setTickLogBytes(room: Room, bytes: number) {
+    totalTickLogBytes += bytes - room.tickLogBytes;
+    room.tickLogBytes = bytes;
+  }
+
+  /** A match with a single human seat keeps a much smaller log (only that seat's reload reads it). */
+  function roomByteCap(room: Room): number {
+    const humans = room.config?.seats?.filter((s) => s.kind === 'human').length ?? 2;
+    return humans <= 1 ? soloTickHistoryByteCap : tickHistoryByteCap;
+  }
+
+  /**
+   * Over the relay-wide budget: trim the largest logs down to TICK_LOG_FLOOR_BYTES (their newest
+   * ticks) until the total fits again, or every log is already at its floor.
+   */
+  function enforceTickLogBudget() {
+    while (totalTickLogBytes > tickLogBudgetBytes) {
+      let largest: Room | null = null;
+      for (const r of rooms.values()) if (r.tickLogBytes > TICK_LOG_FLOOR_BYTES && (!largest || r.tickLogBytes > largest.tickLogBytes)) largest = r;
+      if (!largest) return;
+      let bytes = largest.tickLogBytes;
+      let drop = 0;
+      while (drop < largest.tickLog.length - 1 && bytes > TICK_LOG_FLOOR_BYTES) bytes -= largest.tickLog[drop++].data.length;
+      log(`[relay] tick log budget: trimmed room=${largest.lobby.matchId} from ${largest.tickLogBytes} to ${bytes} bytes`);
+      largest.tickLog.splice(0, drop);
+      setTickLogBytes(largest, bytes);
+    }
   }
 
   /**
@@ -1624,8 +1699,10 @@ export function createRelay(options: RelayOptions): Relay {
       replays: new Map(),
       replayAt: new Map(),
       startedAtClock: 0,
+      paceAnchor: 0,
       blockedSince: 0,
       catchUpUntil: new Map(),
+      replayIdle: new Set(),
       createdAt: now(),
       serial: roomSerial++,
       listingId: null,
@@ -2107,6 +2184,9 @@ export function createRelay(options: RelayOptions): Relay {
         // Ahead of the wall clock is fine (a hidden tab steps on every TICK): flushTicks holds the
         // tick until it is due, so the match never runs faster than real time.
         room.stallDrops.delete(client.id);
+        // Playing again: a later REJOIN gets a fresh catch-up allowance.
+        room.catchUpUntil.delete(client.id);
+        room.replayIdle.delete(client.id);
 
         const problem =
           msg.commands.length > MAX_COMMANDS_PER_TICK
@@ -2219,6 +2299,25 @@ export function createRelay(options: RelayOptions): Relay {
     const lastReplay = room.replayAt.get(seat);
     if (fullReplay && lastReplay !== undefined && now() - lastReplay < REPLAY_COOLDOWN_MS)
       return fail(ws, 'RATE_LIMITED', 'Slow down: reconnecting again too soon');
+    // A full replay with no submission since the seat's previous one is a REJOIN loop that never
+    // plays (each would otherwise renew its catch-up allowance and freeze the match forever): it
+    // counts as a stall drop, and once the seat has one already it leaves instead of rejoining.
+    if (fullReplay && room.replayIdle.has(seat)) {
+      const drops = room.stallDrops.get(seat) ?? 0;
+      room.stallDrops.set(seat, drops + 1);
+      if (drops >= 1) {
+        log(`[relay] REJOIN room=${room.lobby.matchId} seat=${seat}: replayed again without submitting, seat left`);
+        if (live) {
+          closeClient(live);
+          live.ws.terminate();
+        }
+        if (rooms.get(room.lobby.matchId) === room && room.away.has(seat)) {
+          room.away.delete(seat);
+          seatGone(room, seat);
+        }
+        return refuse();
+      }
+    }
     if (live) {
       // A half-open old socket: the token proves the seat, so close it now (its seat enters the
       // grace) and take the seat over.
@@ -2261,16 +2360,16 @@ export function createRelay(options: RelayOptions): Relay {
     const prev = room.replays.get(seat);
     if (prev?.timer) clearTimeout(prev.timer);
     room.replays.set(seat, { ws, sentThrough: lastTick, timer: null });
-    // A real replay (a reload rebuilds the whole match) restarts the stall clock and gives the client
-    // time to replay its gap before it must submit again. A small gap gets only a short allowance and
-    // leaves the room's stall clock alone, so a REJOIN never restarts it for every frozen seat.
+    // A real replay (a reload rebuilds the whole match) gives the client time to replay its gap before
+    // it must submit again; a small gap gets only a short allowance.
     const gap = room.nextTick - (lastTick + 1);
-    if (gap > REPLAY_FREE_TICKS) {
-      room.blockedSince = now();
-      room.catchUpUntil.set(seat, now() + stallMs + gap * REPLAY_STALL_MS_PER_TICK);
-    } else {
-      room.catchUpUntil.set(seat, now() + REJOIN_SUBMIT_MS + gap * REPLAY_STALL_MS_PER_TICK);
-    }
+    // The room's stall clock is left alone (the seat itself is exempt while it catches up), and a
+    // seat that has not submitted since its previous REJOIN keeps the allowance it had: a REJOIN loop
+    // cannot keep renewing it.
+    const until = now() + (gap > REPLAY_FREE_TICKS ? stallMs : REJOIN_SUBMIT_MS) + gap * REPLAY_STALL_MS_PER_TICK;
+    const prevUntil = room.catchUpUntil.get(seat);
+    room.catchUpUntil.set(seat, prevUntil !== undefined ? Math.min(prevUntil, until) : until);
+    if (gap > REPLAY_FREE_TICKS) room.replayIdle.add(seat);
     pumpReplay(room, seat);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
     postChat(room, null, `${name} reconnected`);

@@ -1,12 +1,26 @@
 /**
  * Single-player skirmish sessions: a MatchConfig plus the AI seats, kept in sessionStorage so
  * /play/[matchId] can start the match locally (no relay server involved).
+ *
+ * Skirmish modes (backlog M4.5, design (g) "Skirmish"): 'ffa' is today's free-for-all (no diplomacy,
+ * no blocIds: the config is exactly the legacy one). The other modes copy the starting blocs from
+ * src/config/blocs.ts into MatchConfig.players[].blocId and set MatchConfig.diplomacy:
+ * - 'open': everyone starts solo; alliances may form (AIs propose to bloc mates from think 3);
+ * - 'balanced': starting blocs, sides levelled by dropping the excess bloc members (highest slot
+ *   first, never the player) to solo;
+ * - 'blocs': starting blocs as they are (the sim's alliance cap applies); 'locked': the same, and
+ *   alliances never change. Both are greyed out when the roster has more nations than the map has
+ *   spawns (5 nations on a 4-spawn map): dropping a nation to fit would silently change the sides.
+ * 'random' AI countries are drawn from the side with fewer nations (ties: the side facing the player),
+ * so random rosters make two sides; partner AI nations (the non-playable partner countries, played as
+ * whole AI nations) join whichever side has fewer nations (ties: the player's side, an AI ally).
  */
 
 import type { AIDifficulty, SkirmishBot } from '@/engine';
-import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
-import { TICK_RATE_HZ, type CountryId, type MatchConfig, type PlayerId } from '@/shared/types';
+import { TICK_RATE_HZ, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
 
 export const SKIRMISH_PREFIX = 'skirmish-';
 const STORAGE_PREFIX = 'rts:skirmish:';
@@ -20,11 +34,65 @@ export interface SkirmishOpponent {
   difficulty: AIDifficulty;
 }
 
+export const SKIRMISH_MODE_IDS = ['ffa', 'open', 'balanced', 'blocs', 'locked'] as const;
+export type SkirmishMode = (typeof SKIRMISH_MODE_IDS)[number];
+export function isSkirmishMode(v: unknown): v is SkirmishMode {
+  return (SKIRMISH_MODE_IDS as readonly unknown[]).includes(v);
+}
+
+/** Mode cards (setup screen), in display order. 'ffa' is the newcomer default. */
+export const SKIRMISH_MODES: ReadonlyArray<{ id: SkirmishMode; label: string; hint: string; diplomacy: DiplomacyMode | null }> = [
+  { id: 'ffa', label: 'Free-for-all', hint: 'Every nation for itself. No alliances. The classic skirmish.', diplomacy: null },
+  { id: 'open', label: 'Open diplomacy', hint: 'Everyone starts alone. Propose alliances in the match; AIs court their bloc mates.', diplomacy: 'open' },
+  { id: 'balanced', label: 'Balanced blocs', hint: 'Start in your bloc with even sides; extra bloc members start alone.', diplomacy: 'blocs' },
+  { id: 'blocs', label: 'Blocs', hint: 'Start in your bloc as it is (alliance cap applies). Alliances may change.', diplomacy: 'blocs' },
+  { id: 'locked', label: 'Locked blocs', hint: 'Start in your bloc; alliances can never change.', diplomacy: 'locked' },
+];
+
+/** Partner countries that can join a skirmish as whole AI nations (defined, not playable, design (e) Role 2). */
+export const SKIRMISH_PARTNER_IDS: readonly CountryId[] = [...BLOCS.flatMap((b) => b.partners), ...NONALIGNED_PARTNERS].filter(
+  (id, i, all) => all.indexOf(id) === i && isCountryId(id) && !isPlayableCountryId(id),
+);
+
 export interface SkirmishSetup {
   playerName: string;
   countryId: CountryId;
   mapId: string;
   opponents: SkirmishOpponent[];
+  /** Alliance mode (absent = 'ffa', today's free-for-all). */
+  mode?: SkirmishMode;
+  /** AI partner nations ('random' = a free partner country); ignored in 'ffa'. */
+  partners?: SkirmishOpponent[];
+}
+
+/** One nation of a planned skirmish, in slot order (the player is slot 0). */
+export interface SkirmishPlanNation {
+  id: PlayerId;
+  slot: number;
+  /** 'random' only in a preview (planSkirmish without a random source). */
+  countryId: CountryId | 'random';
+  kind: 'human' | 'ai' | 'partner';
+  difficulty: AIDifficulty | null;
+  /** Index into setup.opponents / setup.partners (-1 for the player). */
+  row: number;
+  /** The side (bloc) the nation belongs to, or null (none). Known even for 'random' rows. */
+  side: BlocId | null;
+  /** MatchConfig blocId: the side, or null in 'ffa' and when levelled to solo ('balanced'). */
+  blocId: BlocId | null;
+  /**
+   * How it starts relative to the player: 'self', 'ally' (same starting group, mirroring
+   * Simulation.initAlliances and its cap), 'solo' (has a side but starts unaligned), or 'enemy'.
+   */
+  start: 'self' | 'ally' | 'solo' | 'enemy';
+}
+
+export interface SkirmishPlan {
+  /** The mode actually played ('blocs'/'locked' fall back to 'balanced' when unavailable). */
+  mode: SkirmishMode;
+  diplomacy: DiplomacyMode | null;
+  nations: SkirmishPlanNation[];
+  /** Alliance size cap, (nations + 1) >> 1, as the sim computes it. */
+  cap: number;
 }
 
 export interface SkirmishSession {
@@ -45,29 +113,162 @@ function randomU32(): number {
   return a[0] >>> 0;
 }
 
+/** Spawns available to AI nations on the setup's map (at least 1). */
+export function skirmishAiSeats(mapId: string): number {
+  return Math.max(1, getMapCatalogEntry(mapId).maxPlayers - 1);
+}
+
+/**
+ * Why `mode` cannot be picked for this setup, or null. 'blocs' and 'locked' keep the roster's blocs
+ * exactly, so they need a spawn for every listed nation (design (g): blocs with 5 nations is greyed
+ * out on 4-spawn maps).
+ */
+export function skirmishModeBlockedReason(mode: SkirmishMode, setup: Pick<SkirmishSetup, 'mapId' | 'opponents' | 'partners'>): string | null {
+  if (mode !== 'blocs' && mode !== 'locked') return null;
+  const nations = 1 + setup.opponents.length + (setup.partners?.length ?? 0);
+  const spawns = getMapCatalogEntry(setup.mapId).maxPlayers;
+  return nations > spawns ? `${nations} nations, ${spawns} spawns on this map: pick a bigger map or remove an AI.` : null;
+}
+
+/** The mode a setup plays: unknown → 'ffa'; an unavailable 'blocs'/'locked' → 'balanced'. */
+export function effectiveSkirmishMode(setup: Pick<SkirmishSetup, 'mode' | 'mapId' | 'opponents' | 'partners'>): SkirmishMode {
+  const mode = isSkirmishMode(setup.mode) ? setup.mode : 'ffa';
+  return skirmishModeBlockedReason(mode, setup) ? 'balanced' : mode;
+}
+
+/** The sides, in BLOCS order: blocs with at least one playable superpower. */
+const SIDES: readonly BlocId[] = BLOCS.filter((b) => b.superpowers.some((c) => isPlayableCountryId(c))).map((b) => b.id);
+
+function pickFrom(pool: readonly CountryId[], taken: ReadonlySet<CountryId>, rand: () => number): CountryId {
+  const free = pool.filter((c) => !taken.has(c));
+  const from = free.length ? free : pool;
+  return from[rand() % from.length];
+}
+
+/**
+ * Plan a skirmish: slots, countries, sides, blocIds and how each nation starts relative to the
+ * player. With `rand` (a uint32 source) every 'random' row gets a country; without it 'random' rows
+ * stay 'random' (the setup screen's preview: sides never depend on the draws). The roster is clamped
+ * to the map's spawns, opponents first; partner nations are ignored in 'ffa'.
+ */
+export function planSkirmish(setup: SkirmishSetup, rand?: () => number): SkirmishPlan {
+  const mode = effectiveSkirmishMode(setup);
+  const diplomacy = SKIRMISH_MODES.find((m) => m.id === mode)!.diplomacy;
+  const seats = skirmishAiSeats(setup.mapId);
+  const opponents = setup.opponents.slice(0, seats);
+  const partners = mode === 'ffa' ? [] : (setup.partners ?? []).slice(0, seats - opponents.length);
+  const human: SkirmishPlanNation = {
+    id: HUMAN_PLAYER_ID,
+    slot: 0,
+    countryId: setup.countryId,
+    kind: 'human',
+    difficulty: null,
+    row: -1,
+    side: blocOf(setup.countryId),
+    blocId: null,
+    start: 'self',
+  };
+  const nations: SkirmishPlanNation[] = [human];
+  const taken = new Set<CountryId>([setup.countryId]);
+  const sideCount = (b: BlocId) => nations.filter((n) => n.side === b).length;
+  /** The side with fewest nations; ties prefer the player's side (`toPlayer`) or the other one. */
+  const smallerSide = (toPlayer: boolean): BlocId | null => {
+    if (SIDES.length === 0) return null;
+    const least = Math.min(...SIDES.map(sideCount));
+    const tied = SIDES.filter((b) => sideCount(b) === least);
+    return (toPlayer ? tied.find((b) => b === human.side) : tied.find((b) => b !== human.side)) ?? tied[0];
+  };
+
+  opponents.forEach((o, i) => {
+    let countryId: CountryId | 'random' = o.countryId;
+    let side: BlocId | null;
+    if (mode === 'ffa') {
+      // Legacy draw: 'random' never mirrors a nation already in the match while others are free.
+      side = null;
+      if (countryId === 'random' && rand) countryId = pickFrom(PLAYABLE_COUNTRY_IDS, taken, rand);
+    } else if (countryId === 'random') {
+      side = smallerSide(false);
+      const pool = PLAYABLE_COUNTRY_IDS.filter((c) => blocOf(c) === side);
+      if (rand) countryId = pickFrom(pool.length ? pool : PLAYABLE_COUNTRY_IDS, taken, rand);
+    } else {
+      side = blocOf(countryId);
+    }
+    if (countryId !== 'random') taken.add(countryId);
+    nations.push({ id: `ai-${i + 1}`, slot: i + 1, countryId, kind: 'ai', difficulty: o.difficulty, row: i, side, blocId: null, start: 'enemy' });
+  });
+  partners.forEach((o, i) => {
+    const side = smallerSide(true);
+    let countryId: CountryId | 'random' = o.countryId;
+    if (countryId === 'random' && rand) countryId = pickFrom(SKIRMISH_PARTNER_IDS, taken, rand);
+    if (countryId !== 'random') taken.add(countryId);
+    const slot = nations.length;
+    nations.push({ id: `ai-${slot}`, slot, countryId, kind: 'partner', difficulty: o.difficulty, row: i, side, blocId: null, start: 'enemy' });
+  });
+
+  if (mode !== 'ffa') for (const n of nations) n.blocId = n.side;
+  if (mode === 'balanced') {
+    // Level the sides: drop the highest-slot member (never the player) of the larger side to solo.
+    for (;;) {
+      const counts = SIDES.map((b) => nations.filter((n) => n.blocId === b).length);
+      const hi = counts.indexOf(Math.max(...counts));
+      if (counts[hi] - Math.min(...counts) <= 1) break;
+      let drop: SkirmishPlanNation | undefined;
+      for (const n of nations) if (n.blocId === SIDES[hi] && n.kind !== 'human') drop = n;
+      if (!drop) break;
+      drop.blocId = null;
+    }
+  }
+
+  // Starting groups exactly as Simulation.initAlliances: in slot order a nation joins its bloc's group
+  // while the group is below the cap ('open' and 'ffa': everyone solo).
+  const cap = (nations.length + 1) >> 1;
+  const group = nations.map((_, i) => i);
+  if (diplomacy === 'blocs' || diplomacy === 'locked') {
+    nations.forEach((n, i) => {
+      if (n.blocId === null) return;
+      const first = nations.findIndex((q) => q.blocId === n.blocId);
+      if (first === i) return;
+      const size = nations.slice(0, i).filter((q, j) => q.blocId === n.blocId && group[j] === group[first]).length;
+      if (size < cap) group[i] = group[first];
+    });
+  }
+  const blocStart = diplomacy === 'blocs' || diplomacy === 'locked';
+  for (let i = 1; i < nations.length; i++) {
+    const n = nations[i];
+    const founder = n.blocId === null ? -1 : nations.findIndex((q) => q.blocId === n.blocId);
+    if (group[i] === group[0]) n.start = 'ally';
+    else if (blocStart && n.side !== null && (founder < 0 || group[i] !== group[founder])) n.start = 'solo';
+    else n.start = 'enemy';
+  }
+  return { mode, diplomacy, nations, cap };
+}
+
+/** The MatchConfig players and bots of a fully drawn plan (every country resolved). */
+export function skirmishPlayers(setup: SkirmishSetup, plan: SkirmishPlan): { players: MatchConfig['players']; bots: SkirmishBot[] } {
+  const players: MatchConfig['players'] = [];
+  const bots: SkirmishBot[] = [];
+  for (const n of plan.nations) {
+    if (n.countryId === 'random') throw new Error('skirmishPlayers: the plan has undrawn countries');
+    const name =
+      n.kind === 'human' ? setup.playerName.trim() || 'Commander' : n.kind === 'ai' ? `AI ${n.slot} (${n.difficulty})` : `Partner AI ${n.slot} (${n.difficulty})`;
+    // 'ffa' keeps the legacy config byte for byte: no blocId key at all.
+    players.push(plan.diplomacy ? { id: n.id, name, slot: n.slot, countryId: n.countryId, blocId: n.blocId } : { id: n.id, name, slot: n.slot, countryId: n.countryId });
+    if (n.kind !== 'human') bots.push({ playerId: n.id, difficulty: n.difficulty! });
+  }
+  return { players, bots };
+}
+
 /** Build a skirmish session (seats clamped to the map's spawn count) and store it. */
 export function createSkirmish(setup: SkirmishSetup): SkirmishSession {
-  const seats = Math.max(1, getMapCatalogEntry(setup.mapId).maxPlayers - 1);
-  const opponents = setup.opponents.slice(0, seats);
+  const plan = planSkirmish(setup, randomU32);
   const matchId = `${SKIRMISH_PREFIX}${randomU32().toString(36)}`;
-  const players: MatchConfig['players'] = [
-    { id: HUMAN_PLAYER_ID, name: setup.playerName.trim() || 'Commander', slot: 0, countryId: setup.countryId },
-  ];
-  const bots: SkirmishBot[] = [];
-  opponents.forEach((o, i) => {
-    const id = `ai-${i + 1}`;
-    // 'random' never mirrors a nation already in the match (the player's own included) while others are free.
-    const taken = new Set(players.map((p) => p.countryId));
-    const free = PLAYABLE_COUNTRY_IDS.filter((c) => !taken.has(c));
-    const pool = free.length ? free : PLAYABLE_COUNTRY_IDS;
-    const countryId = o.countryId === 'random' ? pool[randomU32() % pool.length] : o.countryId;
-    players.push({ id, name: `AI ${i + 1} (${o.difficulty})`, slot: i + 1, countryId });
-    bots.push({ playerId: id, difficulty: o.difficulty });
-  });
+  const { players, bots } = skirmishPlayers(setup, plan);
+  const opponents = setup.opponents.slice(0, skirmishAiSeats(setup.mapId));
+  const partners = plan.nations.filter((n) => n.kind === 'partner').map((n) => setup.partners![n.row]);
   const session: SkirmishSession = {
     playerId: HUMAN_PLAYER_ID,
     bots,
-    setup: { ...setup, opponents },
+    setup: { ...setup, opponents, mode: plan.mode, partners },
     config: {
       matchId,
       matchSeed: randomU32(),
@@ -75,6 +276,7 @@ export function createSkirmish(setup: SkirmishSetup): SkirmishSession {
       inputDelayTicks: SKIRMISH_INPUT_DELAY_TICKS,
       mapId: setup.mapId,
       players,
+      ...(plan.diplomacy ? { diplomacy: plan.diplomacy } : {}),
     },
   };
   try {

@@ -197,6 +197,11 @@ for (let seats = 1; seats <= 4; seats++) {
   check(picks.size >= 2, `aiToDeploy varies the AI nation by room code (got ${[...picks].join(',')})`);
   check(aiToDeploy({ ...l, matchId: 'QWERT' })[0]?.countryId === aiToDeploy({ ...l, matchId: 'QWERT' })[0]?.countryId, 'aiToDeploy is stable for one room');
   check(nations?.text === 'Need at least 2 nations (1 now)', `nations text: ${nations?.text}`);
+  // Polish 18: the "All ready, but …" clause never changes a call sign's case.
+  check(nations?.clause === 'the match needs at least 2 nations (1 now)', `nations clause: ${nations?.clause}`);
+  const caps = lobby([player('me', { isHost: true }), player('VIPER-7', { countryId: 'usa', slot: 0, order: 0, connected: false, name: 'VIPER-7' })]);
+  const offline = startBlockers(caps, caps.players[0]).find((b) => b.id === 'offline-VIPER-7');
+  check(!!offline && (offline.clause ?? offline.text) === 'VIPER-7 is offline', `offline clause keeps the call sign: ${offline?.clause ?? offline?.text}`);
 
   const solo = lobby([player('a', { countryId: 'usa', slot: 0, order: 0, ready: true, isHost: true })]);
   const bl = startBlockers(solo, solo.players[0]);

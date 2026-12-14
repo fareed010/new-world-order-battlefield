@@ -9,6 +9,11 @@
  * Polish loop 16:
  * - in a paused skirmish, a power click keeps the aim and a placement click keeps the placement;
  * - Q, G, F, U and an empty control group say what to do instead of doing nothing.
+ * Polish loop 18:
+ * - X stops the selected units (STOP) and says so; with nothing selected it explains;
+ * - hovering a hostile unit with armed units selected shows an Attack order hover; Simple controls
+ *   show a Move tile over empty ground (plain controls: nothing, a click there selects);
+ * - a hidden tab replaying a reload's history runs the fast catch-up, not the paced update.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -243,6 +248,70 @@ async function main() {
   p.tap(ground.x, ground.y, false);
   check(!pp.pingArmed && c.selection.has(barracks.id) && p.markers.length === markersBefore, 'a tap with the ping armed pings once (no order) and disarms');
   pp.offline = true;
+
+  // --- Polish 18: STOP (X) ---
+  c.selection.clear();
+  p.hint = null;
+  key('x');
+  check(/^Select your units first/.test(hintText()), `X with nothing selected explains (hint: ${hintText()})`);
+  const armedId = me.techTree.unitIds.find((id) => me.techTree.units[id].weapon?.targets.includes('ground') && me.techTree.units[id].category !== 'aircraft' && me.techTree.units[id].movement !== 'naval');
+  check(!!armedId, 'setup: an armed ground unit type');
+  const mine = sp.spawnUnitNear(me, me.techTree.units[armedId!], yard);
+  c.selection.add(mine.id);
+  const queued = (p as unknown as { loop: { issue: (cmd: { type: string }) => boolean } }).loop;
+  const realIssue = queued.issue.bind(queued);
+  const sent: string[] = [];
+  queued.issue = (cmd) => {
+    sent.push(cmd.type);
+    return realIssue(cmd);
+  };
+  p.hint = null;
+  key('x');
+  queued.issue = realIssue;
+  check(sent.includes('STOP') && hintText() === 'Units holding', `X sends STOP and says so (sent ${sent.join(',')}, hint: ${hintText()})`);
+
+  // --- Polish 18: order hover (cursor feedback before a click) ---
+  const ph = p as unknown as { orderHover(): { kind: string; id: number | null } | null; unitScreenPos(e: Entity): { x: number; y: number } };
+  const foe = sp.spawnUnitNear(sim.getPlayer('ai'), sim.getPlayer('ai').techTree.units[armedId!] ?? me.techTree.units[armedId!], yard);
+  foe.x = foe.prevX = mine.x + 2 * S;
+  foe.y = foe.prevY = mine.y;
+  for (let i = 0; i < 12; i++) sim.step([]); // fog catches up with the new units
+  c.setSimpleControls(false);
+  (p as unknown as { touchInput: boolean }).touchInput = false; // a mouse, after the touch cases above
+  p.drag = null;
+  const foeAt = ph.unitScreenPos(foe);
+  p.mouse = { x: foeAt.x, y: foeAt.y - 4 * c.cam.zoom, inside: true };
+  const overFoe = ph.orderHover();
+  check(overFoe?.kind === 'attack' && overFoe.id === foe.id, `hovering a visible enemy with an armed unit selected shows Attack (${JSON.stringify(overFoe)})`);
+  c.selection.clear();
+  check(ph.orderHover() === null, 'nothing selected: no order hover');
+  c.selection.add(mine.id);
+  const open = groundNear(Math.floor(mine.x / S) - 3, Math.floor(mine.y / S) - 3);
+  p.mouse = { x: open.x, y: open.y, inside: true };
+  check(ph.orderHover() === null, 'plain controls: empty ground has no order hover (a click selects)');
+  c.setSimpleControls(true);
+  check(ph.orderHover()?.kind === 'move', 'Simple controls: empty ground shows the Move tile');
+  c.setSimpleControls(false);
+
+  // --- Polish 18: a hidden tab replays a reload's history with the fast catch-up ---
+  const hp = p as unknown as {
+    advanceHidden(now: number): void;
+    replayTarget(): number;
+    catchUpFrame(target: number): void;
+    loop: { update(now: number): void };
+  };
+  const calls: string[] = [];
+  const realUpdate = hp.loop.update.bind(hp.loop);
+  hp.loop.update = () => void calls.push('update');
+  hp.replayTarget = () => sim.tick + 500;
+  hp.catchUpFrame = (target: number) => void calls.push(`catchUp ${target - sim.tick}`);
+  hp.advanceHidden(0);
+  check(calls.join() === 'catchUp 500', `hidden + replaying: the catch-up runs, not the paced update (${calls.join()})`);
+  calls.length = 0;
+  hp.replayTarget = () => -1;
+  hp.advanceHidden(0);
+  check(calls.join() === 'update', `hidden + live: the paced update runs (${calls.join()})`);
+  hp.loop.update = realUpdate;
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);

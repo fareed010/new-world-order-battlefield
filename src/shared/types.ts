@@ -20,7 +20,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 25;
+export const PROTOCOL_VERSION = 26;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -65,8 +65,11 @@ export const PROTOCOL_VERSION = 25;
  * 22: AI alliance awareness (backlog M4.4): AI seats run their subsystems by their current role mask,
  *     answer and (in 'open' play) make alliance proposals without RNG, keep damaging support powers
  *     off clusters with allied entities, and defend allied construction yards near their own.
+ * 23: STOP command; idle auto-acquire beyond a unit's own sight needs the tile visible to its owner;
+ *     an armed unit that cannot hit its attacker (a tank shot by a helicopter) alerts idle neighbours;
+ *     an AI with no harvesters and no money sells a spare structure and reserves harvester money.
  */
-export const SIM_VERSION = 22;
+export const SIM_VERSION = 23;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -176,6 +179,7 @@ export const COMMAND_TYPES = [
   'ASSIGN_ROLE',
   'CLAIM_VACANT_ROLE',
   'CANCEL_QUEUE_ITEM',
+  'STOP',
   'SEAT_LEFT',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
@@ -281,6 +285,14 @@ export interface LoadCommand extends CommandBase<'LOAD'> {
   transportId: EntityId;
 }
 
+/**
+ * Units drop their current order (move, attack, chase, attack-move, waypoints) and hold where they
+ * stand (SIM_VERSION 23). Harvesters keep their harvest assignment.
+ */
+export interface StopCommand extends CommandBase<'STOP'> {
+  unitIds: EntityId[];
+}
+
 /** Transports drop all passengers onto land next to them (only when touching the shore). */
 export interface UnloadCommand extends CommandBase<'UNLOAD'> {
   transportIds: EntityId[];
@@ -371,6 +383,7 @@ export type GameCommand =
   | AssignRoleCommand
   | ClaimVacantRoleCommand
   | CancelQueueItemCommand
+  | StopCommand
   | SeatLeftCommand;
 
 /** What a client submits: server fills in playerId and tick. */

@@ -167,6 +167,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
   // A skirmish cannot resume after a reload (it restarts from 0:00), so a running one asks first too.
   const guardReload = !finished && !hud.localDefeated && (guardUnload || isSkirmish);
+  // The Leave dialog only exists while the Back guard is on. When the guard turns off (defeat, the
+  // finish, a lost connection) with the dialog up, the pending Back is dropped (adjusted during
+  // render), so no stale flag swallows Esc, keeps chat off or reopens the dialog on a reconnect.
+  if (backConfirm && !guardUnload) setBackConfirm(false);
+  const backConfirmShown = backConfirm && guardUnload;
   useEffect(() => {
     if (!guardReload) return;
     const onBeforeUnload = (ev: BeforeUnloadEvent) => {
@@ -207,7 +212,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [guardUnload, guardKey]);
   // Esc on the 'Leave match?' dialog means Stay (capture phase, before the battlefield's own Esc).
   useEffect(() => {
-    if (!backConfirm) return;
+    if (!backConfirmShown) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
       ev.preventDefault();
@@ -217,11 +222,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [backConfirm]);
+  }, [backConfirmShown]);
   // Esc closes the Diplomacy panel first (capture phase, before the battlefield's own Esc), unless the
   // Leave dialog is up (that one wins) or the key is meant for a text field (chat input).
   useEffect(() => {
-    if (!diplomacyOpen || backConfirm) return;
+    if (!diplomacyOpen || backConfirmShown) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
       const t = ev.target as HTMLElement | null;
@@ -233,11 +238,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [diplomacyOpen, backConfirm]);
+  }, [diplomacyOpen, backConfirmShown]);
   const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
   // Enter on the battlefield opens the in-match chat (online only). Not under the Defeat /
   // Connection-lost overlays or the Leave dialog: the input would sit hidden beneath them.
-  const commsOn = !isSkirmish && !finished && !showDefeat && !connectionLost && !backConfirm;
+  const commsOn = !isSkirmish && !finished && !showDefeat && !connectionLost && !backConfirmShown;
   useEffect(() => {
     if (!commsOn) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -631,6 +636,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     Army
                   </button>
                 )}
+                {!hud.localDefeated && hud.selection.ownUnits > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => ctrl.stopSelected()}
+                    aria-label="Selected units stop and hold position"
+                    className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/85 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
+                  >
+                    Stop
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => ctrl.centerOnHome()}
@@ -714,7 +729,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             }}
           />
         )}
-        {backConfirm && guardUnload && (
+        {backConfirmShown && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-3">
             <section
               role="alertdialog"
@@ -983,6 +998,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         onUnavailable={(why) => ctrl.explainUnavailable(why)}
         onDeploy={() => ctrl.deploySelected()}
         onUnload={() => ctrl.unloadSelected()}
+        onStop={() => ctrl.stopSelected()}
         onHome={() => {
           ctrl.centerOnHome();
           setDrawerOpen(false);

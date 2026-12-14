@@ -1,12 +1,22 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { use, useEffect, useState, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
 import { MAP_CATALOG, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
-import type { SkirmishOpponent } from '@/lib/skirmish';
+import { BLOCS } from '@/config/blocs';
+import {
+  SKIRMISH_MODES,
+  SKIRMISH_PARTNER_IDS,
+  effectiveSkirmishMode,
+  planSkirmish,
+  skirmishModeBlockedReason,
+  type SkirmishMode,
+  type SkirmishOpponent,
+  type SkirmishPlanNation,
+} from '@/lib/skirmish';
 import { loadProfile } from '@/lib/profile';
 import { loadHistory } from '@/lib/history';
 import { startSkirmish } from '@/lib/quickPlay';
@@ -28,7 +38,103 @@ function defaults() {
     mapId: last?.mapId ?? 'random',
     // A first-ever skirmish (no service record yet) starts against Easy.
     opponents: (last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: loadHistory().length === 0 ? 'easy' : 'normal' }]) as SkirmishOpponent[],
+    // Newcomers start in the plain free-for-all (backlog M4.5); a returning player keeps their mode.
+    mode: (last?.mode ?? 'ffa') as SkirmishMode,
+    partners: (last?.partners ?? []) as SkirmishOpponent[],
+    newcomer: loadHistory().length === 0,
   };
+}
+
+const blocName = (id: string | null) => BLOCS.find((b) => b.id === id)?.name ?? 'Unaligned';
+
+/** How an AI nation starts relative to the player (the plan preview), as a small badge. */
+function StartBadge({ n, mode, mySide }: { n: SkirmishPlanNation; mode: SkirmishMode; mySide: string | null }) {
+  if (mode === 'ffa') return null;
+  let label: string;
+  let tone: string;
+  if (n.start === 'ally') {
+    label = 'Ally';
+    tone = 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200';
+  } else if (mode === 'open' && n.side !== null && n.side === mySide) {
+    label = 'Bloc mate';
+    tone = 'border-sky-400/60 bg-sky-500/10 text-sky-200';
+  } else if (n.start === 'solo') {
+    label = 'Starts alone';
+    tone = 'border-slate-500/60 bg-slate-700/30 text-slate-300';
+  } else {
+    label = 'Enemy';
+    tone = 'border-rose-400/60 bg-rose-500/10 text-rose-200';
+  }
+  return (
+    <span
+      title={`${blocName(n.side)}${n.start === 'solo' ? ' (starts unaligned to keep sides even)' : ''}`}
+      className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${tone}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+interface AIRowProps {
+  label: string;
+  value: SkirmishOpponent;
+  choices: readonly string[];
+  randomLabel: string;
+  onChange: (patch: Partial<SkirmishOpponent>) => void;
+  onRemove?: () => void;
+  badge: ReactNode;
+  note?: string;
+}
+
+/** One AI nation row: country, difficulty, start badge, remove. */
+function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, note }: AIRowProps) {
+  return (
+    <li className="flex flex-wrap items-center gap-2 rounded-sm border border-slate-800 bg-slate-900/50 px-2 py-1.5">
+      <span className="w-16 font-mono text-[11px] uppercase text-slate-500">{label}</span>
+      <select
+        aria-label={`${label} country`}
+        value={value.countryId}
+        onChange={(ev) => onChange({ countryId: ev.target.value })}
+        className="rounded-sm border border-slate-700 bg-slate-950 px-1.5 py-0.5 pointer-coarse:min-h-10 text-xs text-slate-200"
+      >
+        <option value="random">{randomLabel}</option>
+        {choices.map((id) => (
+          <option key={id} value={id}>
+            {getCountry(id).name}
+          </option>
+        ))}
+      </select>
+      <div className="flex gap-1" role="radiogroup" aria-label={`${label} difficulty`}>
+        {DIFFICULTIES.map((d) => (
+          <button
+            key={d.id}
+            type="button"
+            role="radio"
+            aria-checked={value.difficulty === d.id}
+            title={d.hint}
+            onClick={() => onChange({ difficulty: d.id })}
+            className={`rounded-sm border px-1.5 py-0.5 pointer-coarse:min-h-10 pointer-coarse:min-w-12 pointer-coarse:px-2.5 font-mono text-[10px] uppercase tracking-wider ${
+              value.difficulty === d.id ? 'border-amber-400 bg-amber-500/15 text-amber-200' : 'border-slate-700 text-slate-400 hover:border-amber-400/60'
+            }`}
+          >
+            {d.label}
+          </button>
+        ))}
+      </div>
+      {badge}
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={`Remove ${label}`}
+          onClick={onRemove}
+          className="ml-auto font-mono text-xs text-rose-300/80 hover:text-rose-200 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+        >
+          ✕
+        </button>
+      )}
+      {note && <span className="w-full pl-[4.5rem] text-[11px] text-slate-500">{note}</span>}
+    </li>
+  );
 }
 
 /** Single-player setup: country, map and up to (map seats - 1) AI opponents. Runs fully offline. */
@@ -51,6 +157,8 @@ export default function SkirmishClient() {
   }
   const [mapId, setMapId] = useState<string>(initial.mapId);
   const [opponents, setOpponents] = useState<SkirmishOpponent[]>(initial.opponents);
+  const [mode, setMode] = useState<SkirmishMode>(initial.mode);
+  const [partners, setPartners] = useState<SkirmishOpponent[]>(initial.partners);
   const [starting, setStarting] = useState(false);
   // Cache Components keeps this route's state alive (hidden) after Start navigates away, so CHANGE SETUP
   // would come back to a stuck "Deploying…" button. Hiding the route runs effect cleanups: reset there.
@@ -59,13 +167,28 @@ export default function SkirmishClient() {
   const map = getMapCatalogEntry(mapId);
   const maxOpponents = Math.max(1, map.maxPlayers - 1);
   const shown = opponents.slice(0, maxOpponents);
+  // Partner nations play only in the alliance modes and share the AI spawns (opponents first).
+  const shownPartners = mode === 'ffa' ? [] : partners.slice(0, Math.max(0, maxOpponents - shown.length));
+  const aiCount = shown.length + shownPartners.length;
+  // Blocs / Locked need a spawn for every listed nation (the full roster, before clamping).
+  const roster = { mapId, opponents, partners: mode === 'ffa' ? [] : partners };
+  const playedMode = effectiveSkirmishMode({ ...roster, mode });
+  const plan = planSkirmish({ playerName: '', countryId, ...roster, mode });
+  const mySide = plan.nations[0].side;
+  const aiNation = (kind: 'ai' | 'partner', row: number) => plan.nations.find((n) => n.kind === kind && n.row === row);
+  const allies = plan.nations.filter((n) => n.start === 'ally').length;
+  const modeLabel = SKIRMISH_MODES.find((m) => m.id === playedMode)!.label;
 
   const updateOpponent = (i: number, patch: Partial<SkirmishOpponent>) =>
     setOpponents((list) => list.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  const updatePartner = (i: number, patch: Partial<SkirmishOpponent>) =>
+    setPartners((list) => list.map((o, j) => (j === i ? { ...o, ...patch } : o)));
 
   const start = () => {
     setStarting(true);
-    router.push(startSkirmish({ playerName: loadProfile().callSign, countryId, mapId, opponents: shown }));
+    router.push(
+      startSkirmish({ playerName: loadProfile().callSign, countryId, mapId, opponents: shown, mode: playedMode, partners: playedMode === 'ffa' ? [] : shownPartners }),
+    );
   };
 
   return (
@@ -107,6 +230,57 @@ export default function SkirmishClient() {
         </div>
       </section>
 
+      <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
+        <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Alliances</h2>
+        <div className="grid grid-cols-2 gap-2 sm:auto-cols-fr sm:grid-flow-col" role="radiogroup" aria-label="Alliance mode">
+          {SKIRMISH_MODES.map((m) => {
+            const blocked = skirmishModeBlockedReason(m.id, roster);
+            const active = m.id === mode;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={!!blocked}
+                title={blocked ?? m.hint}
+                onClick={() => setMode(m.id)}
+                className={`rounded-sm border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  active && !blocked ? 'border-teal-400 bg-teal-500/15' : 'border-slate-700 bg-slate-900/60 enabled:hover:border-teal-500/60'
+                }`}
+              >
+                <span className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-slate-100">
+                  {m.label}
+                  {m.id === 'ffa' && initial.newcomer && (
+                    <span className="rounded-sm bg-amber-500/20 px-1 font-mono text-[9px] uppercase tracking-wider text-amber-200">New? Start here</span>
+                  )}
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">{blocked ?? m.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+        {playedMode !== mode && (
+          <p className="mt-2 text-xs text-amber-300/90">
+            {SKIRMISH_MODES.find((m) => m.id === mode)!.label} needs a spawn for every nation on this map: playing Balanced blocs instead.
+          </p>
+        )}
+        {playedMode !== 'ffa' && (
+          <div className="mt-3 space-y-1 text-[11px] text-slate-400">
+            <p>
+              <span className="font-semibold text-slate-200">You start in: {blocName(mySide)}</span>
+              {playedMode === 'open'
+                ? ' · everyone starts alone; open the Diplomacy panel in the match to propose alliances.'
+                : ` · ${allies === 0 ? 'no starting allies' : `${allies} AI ${allies === 1 ? 'ally' : 'allies'}`}, alliance cap ${plan.cap}.`}
+            </p>
+            <p className="text-slate-500">
+              Starting alignment loosely based on present-day agreements; not a judgement.
+              {playedMode === 'locked' ? ' Alliances are locked for this match.' : ' Presidents can change alliances in the match.'}
+            </p>
+          </div>
+        )}
+      </section>
+
       <div className="grid gap-5 md:grid-cols-2">
         <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
           <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Battlefield</h2>
@@ -136,70 +310,67 @@ export default function SkirmishClient() {
         </section>
 
         <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">
-              Opponents ({shown.length}/{maxOpponents})
+              {playedMode === 'ffa' ? 'Opponents' : 'AI nations'} ({aiCount}/{maxOpponents})
             </h2>
-            <button
-              type="button"
-              disabled={shown.length >= maxOpponents}
-              onClick={() =>
-                // A new row copies the last row's difficulty (a newcomer on Easy stays on Easy).
-                setOpponents((l) => [...l.slice(0, maxOpponents), { countryId: 'random', difficulty: l.slice(0, maxOpponents).at(-1)?.difficulty ?? 'normal' }])
-              }
-              className="rounded-sm border border-teal-500/50 px-2 py-0.5 pointer-coarse:min-h-10 pointer-coarse:px-3 font-mono text-[10px] uppercase tracking-widest text-teal-200 enabled:hover:bg-teal-500/15 disabled:opacity-40"
-            >
-              + Add AI
-            </button>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                disabled={aiCount >= maxOpponents}
+                onClick={() =>
+                  // A new row copies the last row's difficulty (a newcomer on Easy stays on Easy).
+                  setOpponents((l) => [...l.slice(0, maxOpponents), { countryId: 'random', difficulty: l.slice(0, maxOpponents).at(-1)?.difficulty ?? 'normal' }])
+                }
+                className="rounded-sm border border-teal-500/50 px-2 py-0.5 pointer-coarse:min-h-10 pointer-coarse:px-3 font-mono text-[10px] uppercase tracking-widest text-teal-200 enabled:hover:bg-teal-500/15 disabled:opacity-40"
+              >
+                + Add AI
+              </button>
+              {playedMode !== 'ffa' && (
+                <button
+                  type="button"
+                  disabled={aiCount >= maxOpponents}
+                  title="A partner country played as a whole AI nation. It joins the side with fewer nations."
+                  onClick={() => setPartners((l) => [...l.slice(0, shownPartners.length), { countryId: 'random', difficulty: shown.at(-1)?.difficulty ?? 'normal' }])}
+                  className="rounded-sm border border-emerald-500/50 px-2 py-0.5 pointer-coarse:min-h-10 pointer-coarse:px-3 font-mono text-[10px] uppercase tracking-widest text-emerald-200 enabled:hover:bg-emerald-500/15 disabled:opacity-40"
+                >
+                  + Partner nation
+                </button>
+              )}
+            </div>
           </div>
           <ul className="space-y-2">
-            {shown.map((o, i) => (
-              <li key={i} className="flex flex-wrap items-center gap-2 rounded-sm border border-slate-800 bg-slate-900/50 px-2 py-1.5">
-                <span className="w-10 font-mono text-[11px] uppercase text-slate-500">AI {i + 1}</span>
-                <select
-                  aria-label={`AI ${i + 1} country`}
-                  value={o.countryId}
-                  onChange={(ev) => updateOpponent(i, { countryId: ev.target.value })}
-                  className="rounded-sm border border-slate-700 bg-slate-950 px-1.5 py-0.5 pointer-coarse:min-h-10 text-xs text-slate-200"
-                >
-                  <option value="random">Random country</option>
-                  {PLAYABLE_COUNTRY_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {getCountry(id).name}
-                    </option>
-                  ))}
-                </select>
-                <div className="flex gap-1" role="radiogroup" aria-label={`AI ${i + 1} difficulty`}>
-                  {DIFFICULTIES.map((d) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={o.difficulty === d.id}
-                      title={d.hint}
-                      onClick={() => updateOpponent(i, { difficulty: d.id })}
-                      className={`rounded-sm border px-1.5 py-0.5 pointer-coarse:min-h-10 pointer-coarse:min-w-12 pointer-coarse:px-2.5 font-mono text-[10px] uppercase tracking-wider ${
-                        o.difficulty === d.id
-                          ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                          : 'border-slate-700 text-slate-400 hover:border-amber-400/60'
-                      }`}
-                    >
-                      {d.label}
-                    </button>
-                  ))}
-                </div>
-                {shown.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`Remove AI ${i + 1}`}
-                    onClick={() => setOpponents((l) => l.filter((_, j) => j !== i))}
-                    className="ml-auto font-mono text-xs text-rose-300/80 hover:text-rose-200 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
-                  >
-                    ✕
-                  </button>
-                )}
-              </li>
-            ))}
+            {shown.map((o, i) => {
+              const n = aiNation('ai', i);
+              return (
+                <AIRow
+                  key={`ai-${i}`}
+                  label={`AI ${i + 1}`}
+                  value={o}
+                  choices={PLAYABLE_COUNTRY_IDS}
+                  randomLabel={playedMode === 'ffa' || !n?.side ? 'Random country' : `Random (${blocName(n.side)})`}
+                  onChange={(patch) => updateOpponent(i, patch)}
+                  onRemove={shown.length > 1 ? () => setOpponents((l) => l.filter((_, j) => j !== i)) : undefined}
+                  badge={n ? <StartBadge n={n} mode={playedMode} mySide={mySide} /> : null}
+                />
+              );
+            })}
+            {shownPartners.map((o, i) => {
+              const n = aiNation('partner', i);
+              return (
+                <AIRow
+                  key={`partner-${i}`}
+                  label={`Partner ${i + 1}`}
+                  value={o}
+                  choices={SKIRMISH_PARTNER_IDS}
+                  randomLabel="Random partner"
+                  onChange={(patch) => updatePartner(i, patch)}
+                  onRemove={() => setPartners((l) => l.filter((_, j) => j !== i))}
+                  badge={n ? <StartBadge n={n} mode={playedMode} mySide={mySide} /> : null}
+                  note={n ? `Joins ${blocName(n.side)} (the side with fewer nations).` : undefined}
+                />
+              );
+            })}
           </ul>
           <p className="mt-2 text-[11px] text-slate-500">
             AI commanders play every country from data, issue the same commands as players and know where your base is.
@@ -214,7 +385,7 @@ export default function SkirmishClient() {
           <span className="truncate font-semibold text-slate-100">{isCountryId(countryId) ? getCountry(countryId).name : 'Random'}</span>
           <span className="truncate text-xs sm:text-sm">
             <span className="hidden sm:inline"> · </span>
-            {shown.length} AI · {map.name}
+            {aiCount} AI · {modeLabel} · {map.name}
           </span>
         </p>
         <button

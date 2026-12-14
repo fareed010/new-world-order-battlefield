@@ -260,7 +260,8 @@ See design.md in this folder for the semantics behind each step.
   - ally-assist scan
 - **Accept:** the AI-vs-AI blocs scenario never damages allies; with 'open' diplomacy, bloc mates ally by think 3; the hash is identical across runs.
 
-### M4.5 Skirmish modes
+### M4.5 Skirmish modes (done, no SIM_VERSION change)
+- **Done:** src/lib/skirmish.ts `planSkirmish` (modes ffa / open / balanced / blocs / locked; 'ffa', the newcomer default, builds the legacy config byte for byte; 'random' AIs fill the smaller side; partner AI nations join the smaller side, ties to the player's side; blocs/locked greyed out when nations > spawns and played as balanced), profile lastSkirmish keeps mode + partners, SkirmishClient "Alliances" cards, "+ Partner nation", Ally / Enemy / Bloc mate / Starts alone badges. Check: src/engine/__checks__/skirmishModes.ts (preview == sim starting alliances, balanced-blocs SkirmishHost scenario run twice). Golden unchanged.
 - **Goal:**
   - Open / Balanced blocs / Blocs / Locked
   - an AI partner nation placed on the smaller side
