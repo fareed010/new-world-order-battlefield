@@ -1122,7 +1122,12 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** Turn an agreed client report into a public feed event (names come from the roster, not the report). */
-  function publishAgreed(room: Room, e: ReportedEvent, roster: Map<PlayerId, MatchConfig['players'][number]>) {
+  /**
+   * Publish an agreed report. In-match moments are rate limited per room; `votingNations` below 2
+   * (a solo human, possibly with AI nations, decides alone) keeps them out of the daily razed stat.
+   */
+  function publishAgreed(room: Room, e: ReportedEvent, roster: Map<PlayerId, MatchConfig['players'][number]>, votingNations: number) {
+    const moment = { rateLimited: true, countRazed: votingNations >= 2, now: now() };
     const who = (id: PlayerId | null) => {
       const p = id === null ? undefined : roster.get(id);
       return p ? feedPlayer(p) : null;
@@ -1130,13 +1135,17 @@ export function createRelay(options: RelayOptions): Relay {
     const view = feedView(room);
     switch (e.kind) {
       case 'structure_destroyed':
-        return liveFeed.publish(view, { kind: e.kind, actor: who(e.byId), target: who(e.ownerId), structureType: e.structureType });
+        liveFeed.publish(view, { kind: e.kind, actor: who(e.byId), target: who(e.ownerId), structureType: e.structureType }, moment);
+        return;
       case 'structure_captured':
-        return liveFeed.publish(view, { kind: e.kind, actor: who(e.byId), target: null, structureType: e.structureType });
+        liveFeed.publish(view, { kind: e.kind, actor: who(e.byId), target: null, structureType: e.structureType }, moment);
+        return;
       case 'superweapon_fired':
-        return liveFeed.publish(view, { kind: e.kind, actor: who(e.playerId), target: null });
+        liveFeed.publish(view, { kind: e.kind, actor: who(e.playerId), target: null }, moment);
+        return;
       case 'player_defeated':
-        return liveFeed.publish(view, { kind: e.kind, actor: null, target: who(e.playerId) });
+        liveFeed.publish(view, { kind: e.kind, actor: null, target: who(e.playerId) });
+        return;
       case 'match_over': {
         if (room.feed.finishedAt !== null) return;
         room.feed.finishedAt = Date.now();
@@ -1529,6 +1538,7 @@ export function createRelay(options: RelayOptions): Relay {
             .filter((p) => p.connected)
             .map((p) => [p.id, p.countryId === null ? `seat:${p.id}` : nationIdOf(p.countryId)] as const),
         );
+        const votingNations = new Set(connected.values()).size;
         for (const raw of msg.events.slice(0, MAX_REPORTED_EVENTS)) {
           const report = sanitizeReport(raw, rosterIds);
           if (!report) continue;
@@ -1537,7 +1547,7 @@ export function createRelay(options: RelayOptions): Relay {
           // The role mirror's defeated flag comes from agreed reports only (design (h)): a strict
           // majority of nations, so no single nation's seats can mark another nation defeated.
           if (agreed.kind === 'player_defeated') room.defeated.add(agreed.playerId);
-          publishAgreed(room, agreed, roster);
+          publishAgreed(room, agreed, roster, votingNations);
         }
         return;
       }

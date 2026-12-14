@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MatchConfig, PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
+import { createSkirmish, type SkirmishSetup } from '@/lib/skirmish';
 import { getGameController, type HudSnapshot } from './game/controller';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
@@ -17,19 +18,22 @@ const HUD_INTERVAL_MS = 250;
 
 export interface GameCanvasProps {
   config: MatchConfig;
-  playerId: PlayerId;
+  /** This client's seat (online: the relay connection id; skirmish: the human's implicit seat). */
+  seatId: PlayerId;
   /** Single-player skirmish: AI seats run locally and no relay is used. */
   bots?: SkirmishBot[];
+  /** Skirmish only: the setup the match was built from, for a rematch with the same settings. */
+  skirmishSetup?: SkirmishSetup;
 }
 
 /**
  * Canvas + sidebar for a running match. Loaded with next/dynamic({ ssr: false }) from PlayClient.
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
-export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) {
+export default function GameCanvas({ config, seatId, bots, skirmishSetup }: GameCanvasProps) {
   const router = useRouter();
   // Same instance across Strict Mode double-invocation (module-level cache).
-  const [ctrl] = useState(() => getGameController(config, playerId, bots));
+  const [ctrl] = useState(() => getGameController(config, seatId, bots));
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
@@ -54,14 +58,25 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
     };
   }, [ctrl]);
 
+  // A skirmish returns to its setup page (the online lobby would try to reach the relay).
+  const isSkirmish = !!bots;
+  const exitHref = isSkirmish ? '/skirmish' : '/lobby';
+  const exitLabel = isSkirmish ? 'New skirmish' : 'Return to lobby';
   const leave = () => {
-    // Unmount releases the controller, which sends LEAVE_ROOM (socket stays open).
-    router.push('/lobby');
+    // Unmount releases the controller, which sends LEAVE_ROOM online (socket stays open).
+    router.push(exitHref);
   };
+  const rematch = skirmishSetup
+    ? () => {
+        const s = createSkirmish(skirmishSetup);
+        router.replace(`/play/${encodeURIComponent(s.config.matchId)}`);
+      }
+    : undefined;
 
   const finished = hud.phase === 'finished';
   const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle';
+  const reconnecting = !finished && hud.connection === 'connecting';
   const waiting = !finished && (hud.waitingFor.length > 0 || hud.stalled);
 
   return (
@@ -97,7 +112,16 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
           </div>
         )}
 
-        {waiting && !connectionLost && (
+        {reconnecting && (
+          <div
+            role="status"
+            className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg"
+          >
+            Connection dropped — reconnecting…
+          </div>
+        )}
+
+        {waiting && !connectionLost && !reconnecting && (
           <div className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg">
             {hud.waitingFor.length > 0 ? `Waiting for ${hud.waitingFor.join(', ')}…` : 'Waiting for server…'}
           </div>
@@ -113,8 +137,10 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
           <Overlay
             title="Connection lost"
             tone="rose"
-            body="The link to the relay server dropped. Rejoining a running match is not supported."
-            action="Return to lobby"
+            body={`The relay could not restore your seat before the grace period ended.${
+              hud.connectionError ? ` (${hud.connectionError})` : ''
+            }`}
+            action={exitLabel}
             onAction={leave}
           />
         )}
@@ -140,10 +166,12 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
                   ? `${hud.winnerName} controls the battlefield.`
                   : 'No commander survived.'
             }
-            action="Return to lobby"
-            onAction={leave}
+            action={rematch ? 'Rematch' : exitLabel}
+            onAction={rematch ?? leave}
             secondary="View battlefield"
             onSecondary={() => setDismissedResults(true)}
+            tertiary={rematch ? exitLabel : undefined}
+            onTertiary={leave}
           >
             {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} />}
           </Overlay>
@@ -154,8 +182,10 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
             title="Defeat"
             tone="rose"
             body="Your forces have been destroyed. You can keep watching or leave the match."
-            action="Return to lobby"
-            onAction={leave}
+            action={rematch ? 'Rematch' : exitLabel}
+            onAction={rematch ?? leave}
+            tertiary={rematch ? exitLabel : undefined}
+            onTertiary={leave}
             secondary="Keep watching"
             onSecondary={() => setDismissedDefeat(true)}
           >
@@ -177,6 +207,11 @@ export default function GameCanvas({ config, playerId, bots }: GameCanvasProps) 
         onUnload={() => ctrl.unloadSelected()}
         onHome={() => ctrl.centerOnHome()}
         onLeave={leave}
+        leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+        confirmLeave={!finished && !hud.localDefeated}
+        leaveConsequence={
+          isSkirmish ? 'Ends this skirmish.' : 'Forfeits your seat: you cannot rejoin a running online match.'
+        }
         onToggleSound={() => {
           ctrl.toggleSound();
           setHud(ctrl.buildHudSnapshot());
@@ -195,6 +230,8 @@ function Overlay(props: {
   onAction: () => void;
   secondary?: string;
   onSecondary?: () => void;
+  tertiary?: string;
+  onTertiary?: () => void;
   /** Extra content (e.g. the post-match scoreboard); widens the card. */
   children?: ReactNode;
 }) {
@@ -224,6 +261,15 @@ function Overlay(props: {
               className="rounded border border-slate-700 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-800"
             >
               {props.secondary}
+            </button>
+          )}
+          {props.tertiary && (
+            <button
+              type="button"
+              onClick={props.onTertiary}
+              className="rounded border border-slate-700 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-800"
+            >
+              {props.tertiary}
             </button>
           )}
         </div>

@@ -72,6 +72,7 @@ import {
   type RelayOptions,
 } from '../relay';
 import { SOCKET_OPEN, type RelaySocket } from '../socket';
+import { FEED_EVENT_BURST, FEED_EVENTS_PER_S, MAX_PUBLISHED_KEYS, newRoomFeed, tallyReport } from '../feed';
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -2558,6 +2559,57 @@ test('M2 review: a seat in its disconnect grace does not block desync checks', 3
     console.error = quietErr;
   }
 }, PROD_ABUSE);
+
+// --- Polish loop 1 ---
+
+test('polish: 1 human + AI nations cannot flood the public feed (rate limit, no razed stat)', 2, (relay) => {
+  clock.t = 1_000_000;
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const host = new TestClient(relay);
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'russia', difficulty: 'easy' }] });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  host.send({ type: 'SET_READY', ready: true });
+  assert(host.ofType('START_MATCH').length === 1, 'a solo human with one AI nation starts');
+  watcher.drain();
+  const structureType = Object.keys(BASE_STRUCTURES)[0];
+  let id = 1;
+  const flood = () =>
+    host.send({
+      type: 'REPORT_EVENT',
+      events: Array.from({ length: 64 }, () => ({ kind: 'structure_destroyed', entityId: id++, ownerId: 'n-russia', structureType, byId: 'n-usa' })),
+    });
+  flood();
+  const first = watcher.ofType('FEED_EVENT');
+  eq(first.length, FEED_EVENT_BURST, 'one 64-event message publishes at most the burst');
+  eq(first.at(-1)?.stats.structuresRazedToday, 0, 'a room with one voting nation does not count razed structures');
+  watcher.drain();
+  clock.t += 1000;
+  flood();
+  eq(watcher.ofType('FEED_EVENT').length, FEED_EVENTS_PER_S, 'one second later only the refill is published');
+  // Terminal events are not rate limited (bounded by the roster).
+  watcher.drain();
+  host.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-russia' }] });
+  eq(watcher.ofType('FEED_EVENT').map((m) => m.event.kind), ['player_defeated'], 'player_defeated still publishes');
+}, PROD_ABUSE);
+
+test('polish: published feed keys are bounded per room', 2, () => {
+  const feed = newRoomFeed('x');
+  const connected = new Map([['s', 'n-usa']]);
+  for (let i = 1; i <= MAX_PUBLISHED_KEYS + 50; i++) {
+    tallyReport(feed, 's', { kind: 'structure_destroyed', entityId: i, ownerId: 'n-usa', structureType: 'power_plant', byId: null }, connected);
+  }
+  eq(feed.published.size, MAX_PUBLISHED_KEYS, 'oldest keys evicted');
+  eq(feed.reports.size, 0, 'nothing left pending');
+});
+
+test('polish: a repeated SUBSCRIBE_FEED from the same socket sends no second snapshot', 2, (relay) => {
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  eq(watcher.ofType('FEED_SNAPSHOT').length, 1, 'one snapshot');
+});
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

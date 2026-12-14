@@ -15,6 +15,7 @@ import {
   currentContentTables,
   fnv1a32,
 } from '@/shared/contentHash';
+import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, getMapDefinition } from '@/config/maps';
 
 function fail(msg: string): never {
   console.error(`FAIL: ${msg}`);
@@ -78,6 +79,26 @@ export function checkContentHash(): void {
     { ...base, blocs: { ...(base.blocs as object), nonalignedPartners: [] } },
   ];
   for (const t of bumped) if (computeContentHash(t) === SIM_CONTENT_HASH) fail('a table change did not change the content hash');
+
+  // Map data: each stored digest matches the live JSON (a regenerated map without its digest fails
+  // here), and changing one tile changes the digest and so the content hash.
+  for (const id of COUNTRY_MAP_IDS) {
+    const live = fnv1a32(canonicalJson(getMapDefinition(id)));
+    if (live !== MAP_CONTENT_DIGESTS[id]) fail(`MAP_CONTENT_DIGESTS.${id} is stale: '${MAP_CONTENT_DIGESTS[id]}', map data is '${live}'`);
+  }
+  const gbr = clone(getMapDefinition('gbr'));
+  const row = gbr.rows[1];
+  gbr.rows[1] = (row[0] === 'W' ? 'L' : 'W') + row.slice(1);
+  const tileDigest = fnv1a32(canonicalJson(gbr));
+  if (tileDigest === MAP_CONTENT_DIGESTS.gbr) fail('changing one map tile did not change the map digest');
+  if (computeContentHash({ ...base, mapDigests: { ...MAP_CONTENT_DIGESTS, gbr: tileDigest } }) === SIM_CONTENT_HASH) {
+    fail('changing one map tile did not change the content hash');
+  }
+  const constants = base.engineConstants as Record<string, unknown>;
+  if (typeof constants.HARVESTER_CAPACITY !== 'number') fail('engine constants are not in the content tables');
+  if (computeContentHash({ ...base, engineConstants: { ...constants, HARVESTER_CAPACITY: (constants.HARVESTER_CAPACITY as number) + 1 } }) === SIM_CONTENT_HASH) {
+    fail('changing an engine constant did not change the content hash');
+  }
 
   console.log(`contentHash: ${SIM_CONTENT_HASH} stable across loads; ${mutations} unit-stat mutations all change it`);
 }

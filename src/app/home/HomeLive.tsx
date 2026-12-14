@@ -166,10 +166,14 @@ export function HomeLive() {
             </h2>
             <span className="text-xs text-slate-400">Events from online matches being played right now</span>
           </div>
+          {/* Announce only the newest event, and only when it changes (not the ticking timestamps). */}
+          <p aria-live="polite" className="sr-only">
+            {snap.events[0] ? `${describe(snap.events[0]).lead} ${describe(snap.events[0]).rest} on ${mapName(snap.events[0].mapId)} map` : ''}
+          </p>
           {snap.events.length === 0 ? (
             <EmptyState status={snap.status} what="No battle news yet. Start a match and it shows up here." />
           ) : (
-            <ol aria-live="polite" className="flex flex-col gap-2">
+            <ol className="flex flex-col gap-2">
               {snap.events.slice(0, 8).map((e, i) => {
                 const d = describe(e);
                 return (
@@ -179,7 +183,10 @@ export function HomeLive() {
                       i === 0 ? 'border-[#5B4A22] bg-[#F2B544]/10' : 'border-[#1F2A36] bg-[#0D131A]/70'
                     }`}
                   >
-                    <span className="w-12 shrink-0 font-mono text-xs text-slate-400">{ago(now - e.at)}</span>
+                    {/* The relative time ticks every second: keep it out of the accessibility tree. */}
+                    <span aria-hidden="true" className="w-12 shrink-0 font-mono text-xs text-slate-400">
+                      {ago(now - e.at)}
+                    </span>
                     <span className="h-2.5 w-2.5 shrink-0 rotate-45" style={{ background: d.color }} />
                     <span className="min-w-0 flex-1 text-sm leading-snug text-slate-200">
                       <strong className="font-semibold text-slate-50">{d.lead}</strong> {d.rest}

@@ -66,7 +66,7 @@ export interface RenderInput {
   dpr: number;
   cam: Camera;
   sim: Simulation;
-  localPlayerId: PlayerId;
+  localNationId: PlayerId;
   vis: Uint8Array;
   /** Last-seen enemy structures; the only source for enemy structures outside current vision. */
   memory: FogMemory;
@@ -417,12 +417,12 @@ function drawCaptureRing(inp: RenderInput, e: Entity, cx: number, cy: number): v
 
 /** Whether the local player currently sees a live entity (own entities always). */
 function entityVisible(inp: RenderInput, e: Entity): boolean {
-  return isEntityVisibleTo(inp.sim, inp.vis, inp.localPlayerId, e);
+  return isEntityVisibleTo(inp.sim, inp.vis, inp.localNationId, e);
 }
 
-export function isEntityVisibleTo(sim: Simulation, vis: Uint8Array, localPlayerId: PlayerId, e: Readonly<Entity>): boolean {
+export function isEntityVisibleTo(sim: Simulation, vis: Uint8Array, localNationId: PlayerId, e: Readonly<Entity>): boolean {
   if (e.transportId !== null) return false; // riding inside a transport: not on the map
-  if (e.ownerId === localPlayerId) return true;
+  if (e.ownerId === localNationId) return true;
   const st = sim.state;
   if (e.kind === 'unit') {
     const tx = Math.floor(e.x / SUBTILES_PER_TILE);
@@ -597,14 +597,14 @@ function drawPowerZones(inp: RenderInput): void {
   const tick = sim.state.tick;
   for (const z of sim.getPowerZones()) {
     // Recon circles are only shown to their owner; damage zones to anyone who sees the spot.
-    if (z.kind === 'reveal' && z.ownerId !== inp.localPlayerId) continue;
+    if (z.kind === 'reveal' && z.ownerId !== inp.localNationId) continue;
     if (z.kind === 'damage_over_time' && inp.vis[z.y * sim.state.width + z.x] !== Visibility.Visible) continue;
     const pulse = z.kind === 'damage_over_time' ? 0.55 + 0.35 * Math.sin(inp.nowMs / 120) : 0.8;
     drawPowerCircle(inp, z.x, z.y, z.radiusTiles, powerColor(z.kind), z.kind === 'reveal', pulse);
   }
   for (const ev of sim.getPowerEvents(tick - 20)) {
-    if (ev.kind === 'reveal' && ev.ownerId !== inp.localPlayerId) continue;
-    if (ev.ownerId !== inp.localPlayerId && inp.vis[ev.y * sim.state.width + ev.x] !== Visibility.Visible) continue;
+    if (ev.kind === 'reveal' && ev.ownerId !== inp.localNationId) continue;
+    if (ev.ownerId !== inp.localNationId && inp.vis[ev.y * sim.state.width + ev.x] !== Visibility.Visible) continue;
     const age = (tick - ev.tick + inp.alpha) / 20;
     drawPowerCircle(inp, ev.x, ev.y, ev.radiusTiles * (0.6 + 0.6 * age), powerColor(ev.kind), false, Math.max(0, 1 - age));
   }
@@ -1042,7 +1042,7 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
   const { ctx } = inp;
   const z = inp.cam.zoom;
   if (selected) drawSelectionBox(ctx, box, z);
-  const group = e.ownerId === inp.localPlayerId ? inp.groupOf?.(e.id) : undefined;
+  const group = e.ownerId === inp.localNationId ? inp.groupOf?.(e.id) : undefined;
   if (group !== undefined && z >= 0.6) {
     ctx.save();
     ctx.font = `bold ${Math.max(9, Math.round(9 * z))}px ui-monospace, monospace`;
@@ -1153,12 +1153,12 @@ function drawOrderLines(inp: RenderInput): void {
   ctx.lineWidth = 1;
   for (const id of inp.selection) {
     const e = sim.getEntity(id);
-    if (!e || e.kind !== 'unit' || e.ownerId !== inp.localPlayerId) continue;
+    if (!e || e.kind !== 'unit' || e.ownerId !== inp.localNationId) continue;
     const p = lerpPosition(e, inp.alpha);
     let prev = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
     if (e.order === 'attack' && e.targetId !== null && !e.autoTarget) {
       const t = sim.getEntity(e.targetId);
-      if (t && isEntityVisibleTo(sim, inp.vis, inp.localPlayerId, t)) {
+      if (t && isEntityVisibleTo(sim, inp.vis, inp.localNationId, t)) {
         const tc =
           t.kind === 'structure'
             ? gridToScreen(cam, t.x / SUBTILES_PER_TILE + t.tileW / 2, t.y / SUBTILES_PER_TILE + t.tileH / 2)
@@ -1280,7 +1280,7 @@ function drawRallyPoints(inp: RenderInput): void {
   const z = cam.zoom;
   for (const id of inp.selection) {
     const e = sim.getEntity(id);
-    if (!e || e.kind !== 'structure' || e.ownerId !== inp.localPlayerId || !e.rallyPoint) continue;
+    if (!e || e.kind !== 'structure' || e.ownerId !== inp.localNationId || !e.rallyPoint) continue;
     const from = gridToScreen(cam, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
     const to = gridToScreen(cam, e.rallyPoint.x + 0.5, e.rallyPoint.y + 0.5);
     if (frameView && !screenBoxInView(frameView, from.x, from.y, to.x, to.y, 20 * z)) continue;
@@ -1561,7 +1561,7 @@ export function renderMinimap(
   canvas: HTMLCanvasElement,
   sim: Simulation,
   vis: Uint8Array,
-  localPlayerId: PlayerId,
+  localNationId: PlayerId,
   memory: FogMemory,
   colorOf: (ownerId: PlayerId) => string,
   cam: Camera,
@@ -1650,11 +1650,11 @@ export function renderMinimap(
     const tx = Math.floor(e.x / SUBTILES_PER_TILE);
     const ty = Math.floor(e.y / SUBTILES_PER_TILE);
     if (e.kind === 'structure') {
-      if (e.ownerId !== localPlayerId) continue; // enemy structures: drawn from memory below
+      if (e.ownerId !== localNationId) continue; // enemy structures: drawn from memory below
       ctx.fillStyle = colorOf(e.ownerId);
       ctx.fillRect(tx, ty, e.tileW, e.tileH);
     } else {
-      if (!isEntityVisibleTo(sim, vis, localPlayerId, e)) continue;
+      if (!isEntityVisibleTo(sim, vis, localNationId, e)) continue;
       // Collected and drawn as round screen-space dots on top of structures (below).
       unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId) });
     }

@@ -56,7 +56,8 @@ export function Globe({ battles }: { battles: readonly FeedBattle[] }) {
     const onMove = (e: PointerEvent) => {
       if (!drag) return;
       rot[0] = drag[2] + (e.clientX - drag[0]) * 0.35;
-      rot[1] = Math.max(-60, Math.min(60, drag[3] - (e.clientY - drag[1]) * 0.35));
+      // Touch: horizontal spin only (vertical swipes scroll the page via touch-action: pan-y).
+      if (e.pointerType !== 'touch') rot[1] = Math.max(-60, Math.min(60, drag[3] - (e.clientY - drag[1]) * 0.35));
     };
     const onUp = () => {
       drag = null;
@@ -95,7 +96,7 @@ export function Globe({ battles }: { battles: readonly FeedBattle[] }) {
       ref={canvasRef}
       role="img"
       aria-label={label}
-      className="aspect-square w-full max-w-[620px] cursor-grab touch-none active:cursor-grabbing"
+      className="aspect-square w-full max-w-[620px] cursor-grab touch-pan-y active:cursor-grabbing"
     />
   );
 }

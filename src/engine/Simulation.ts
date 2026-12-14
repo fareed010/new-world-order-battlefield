@@ -853,6 +853,15 @@ export class Simulation {
     return e.kind === 'structure' && this.techDef(e.typeId) !== undefined;
   }
 
+  /**
+   * True for tech buildings an engineer can take over. Territory buildings (border checkpoints)
+   * are only held with ground units (updateCheckpoints), never captured by an engineer.
+   */
+  isEngineerCapturable(e: Readonly<Entity>): boolean {
+    const d = e.kind === 'structure' ? this.techDef(e.typeId) : undefined;
+    return d !== undefined && d.tech?.kind !== 'territory';
+  }
+
   private placeNeutralTechBuildings(): void {
     const req = (id: string) => {
       const d = this.techDef(id);
@@ -1012,7 +1021,7 @@ export class Simulation {
   /** Engineer capture order: walk next to the tech building, then take it over (engineer is consumed). */
   private tickCapture(e: Entity, def: ResolvedUnit): void {
     const t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
-    if (!def.canCapture || !t || t.hp <= 0 || !this.isTechStructure(t) || !this.isHostile(e.ownerId, t.ownerId)) {
+    if (!def.canCapture || !t || t.hp <= 0 || !this.isEngineerCapturable(t) || !this.isHostile(e.ownerId, t.ownerId)) {
       e.order = 'idle';
       e.targetId = null;
       this.clearPath(e);
@@ -1034,7 +1043,11 @@ export class Simulation {
     const W = this.st.width;
     const c = this.centerOf(t);
     const tTile = Math.floor(c.y / S) * W + Math.floor(c.x / S);
-    if (e.pathIndex >= e.path.length || tTile !== e.pathGoal) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    // Same goal with an exhausted path means the building is unreachable from here: re-path only
+    // on the chase interval instead of running A* every tick.
+    if (tTile !== e.pathGoal || (e.pathIndex >= e.path.length && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS)) {
+      this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    }
     this.moveAlongPath(e, def.speed);
   }
 
@@ -1573,7 +1586,7 @@ export class Simulation {
     const p = this.playersById.get(playerId);
     if (!p) return zone;
     for (const e of st.entities) {
-      if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete) continue;
+      if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete || this.isTechStructure(e)) continue;
       const r = this.buildRadiusOf(p, e);
       const ex = Math.floor(e.x / S);
       const ey = Math.floor(e.y / S);
@@ -1933,7 +1946,9 @@ export class Simulation {
     const target = this.byId.get(cmd.targetId);
     if (!target || target.hp <= 0 || !this.isHostile(player.id, target.ownerId) || target.transportId !== null) return;
     if (this.isTechStructure(target)) {
-      // Only capture-capable units (engineers) react; tech buildings cannot be attacked.
+      // Only capture-capable units (engineers) react; tech buildings cannot be attacked, and
+      // territory buildings (checkpoints) are held with ground units, not captured.
+      if (!this.isEngineerCapturable(target)) return;
       for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
         if (!this.getUnitDef(u)?.canCapture) continue;
         u.order = 'capture';
@@ -2155,6 +2170,8 @@ export class Simulation {
     // cannot creep tick by tick).
     for (const e of this.st.entities) {
       if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete) continue;
+      // Captured tech buildings are not anchors (checkpoints extend building via territory below).
+      if (this.isTechStructure(e)) continue;
       const ex = Math.floor(e.x / S);
       const ey = Math.floor(e.y / S);
       const gx = Math.max(0, ex - (x + w - 1), x - (ex + e.tileW - 1));
@@ -2658,7 +2675,17 @@ export class Simulation {
     const c = this.centerOf(t);
     const tTile = Math.floor(c.y / S) * W + Math.floor(c.x / S);
     const exhausted = e.pathIndex >= e.path.length;
-    if (exhausted || (tTile !== e.pathGoal && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS)) {
+    const sameGoal = tTile === e.pathGoal;
+    if (exhausted && sameGoal) {
+      // Walked to the end of a path to the target's tile and still out of range: the target is
+      // unreachable (findPath returned a partial path). An auto-acquired target is dropped; an
+      // ordered one keeps the order but re-paths only on the chase interval, not every tick.
+      if (e.autoTarget) {
+        drop();
+        return;
+      }
+      if (this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    } else if (exhausted || (!sameGoal && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS)) {
       this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
     }
     this.moveAlongPath(e, def.speed);

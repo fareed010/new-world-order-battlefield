@@ -62,7 +62,11 @@ export class LockstepLoop {
   constructor(
     readonly sim: Simulation,
     private readonly transport: LockstepTransport,
-    readonly localPlayerId: PlayerId,
+    /**
+     * This client's seat. The relay (or SkirmishHost) stamps it on every submitted command as
+     * playerId; it is never the nation id unless the nation has a single implicit seat.
+     */
+    readonly localSeatId: PlayerId,
   ) {
     const hz = sim.config.tickRateHz > 0 ? sim.config.tickRateHz : 20;
     this.stepMs = 1000 / hz;

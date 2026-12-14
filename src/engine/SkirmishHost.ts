@@ -26,7 +26,8 @@ export class SkirmishHost implements LockstepTransport {
 
   constructor(
     private readonly sim: Simulation,
-    private readonly humanId: PlayerId,
+    /** The human's seat id (skirmish has implicit seats, so it equals the human's nation id). */
+    private readonly humanSeatId: PlayerId,
     bots: readonly SkirmishBot[],
   ) {
     this.bots = bots.map((b) => new AIController(sim, b.playerId, b.difficulty));
@@ -38,7 +39,7 @@ export class SkirmishHost implements LockstepTransport {
   }
 
   submit(tick: number, commands: GameCommandInput[]): void {
-    const all: GameCommand[] = commands.map((c) => ({ ...c, playerId: this.humanId, tick }) as GameCommand);
+    const all: GameCommand[] = commands.map((c) => ({ ...c, playerId: this.humanSeatId, tick }) as GameCommand);
     for (const bot of this.bots) {
       for (const c of bot.update()) {
         const seq = this.botSeq.get(bot.playerId) ?? 0;

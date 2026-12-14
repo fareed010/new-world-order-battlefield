@@ -46,15 +46,12 @@ export default function PlayClient() {
     const s = loadSkirmish(matchId);
     if (!s) {
       return (
-        <Screen title="Skirmish ended" tone="amber">
+        <Screen title="Skirmish ended" tone="amber" backHref="/skirmish" backLabel="New skirmish">
           <p>This skirmish is no longer available in this tab. Start a new one from the skirmish setup.</p>
-          <Link href="/skirmish" className="mt-3 inline-block font-mono text-xs uppercase tracking-widest text-teal-300 hover:text-teal-200">
-            New skirmish →
-          </Link>
         </Screen>
       );
     }
-    return <GameCanvas key={s.config.matchId} config={s.config} playerId={s.playerId} bots={s.bots} />;
+    return <GameCanvas key={s.config.matchId} config={s.config} seatId={s.playerId} bots={s.bots} skirmishSetup={s.setup} />;
   }
   const live = snap.match;
   const playerId = snap.playerId;
@@ -64,8 +61,9 @@ export default function PlayClient() {
     return (
       <Screen title="Connection lost" tone="rose">
         <p>
-          There is no live connection to match <b className="font-mono text-slate-100">{matchId || '—'}</b>. This happens
-          after a page reload or when the relay link drops; rejoining a running match is not supported.
+          There is no live connection to match <b className="font-mono text-slate-100">{matchId || '—'}</b>. A dropped link
+          reconnects on its own while the match page stays open, but after a page reload (or once the grace period has
+          passed) the seat cannot be restored.
         </p>
         {stored && (
           <div className="mt-4 rounded border border-slate-700 bg-slate-900/70 p-3 text-left font-mono text-xs text-slate-400">
@@ -92,7 +90,8 @@ export default function PlayClient() {
     );
   }
 
-  // Online, the connection is a seat; the game runs from its nation's point of view.
+  // Online, the connection is a seat (it sends commands as that seat); the game runs from its
+  // nation's point of view. The controller derives the nation from the seat itself.
   const nationId = nationOfSeat(live, playerId);
   if (!live.players.some((p) => p.id === nationId)) {
     return (
@@ -102,10 +101,22 @@ export default function PlayClient() {
     );
   }
 
-  return <GameCanvas key={`${live.matchId}:${live.matchSeed}:${nationId}`} config={live} playerId={nationId} />;
+  return <GameCanvas key={`${live.matchId}:${live.matchSeed}:${playerId}`} config={live} seatId={playerId} />;
 }
 
-function Screen({ title, tone, children }: { title: string; tone: 'rose' | 'amber'; children: ReactNode }) {
+function Screen({
+  title,
+  tone,
+  children,
+  backHref = '/lobby',
+  backLabel = 'Return to lobby',
+}: {
+  title: string;
+  tone: 'rose' | 'amber';
+  children: ReactNode;
+  backHref?: string;
+  backLabel?: string;
+}) {
   return (
     <div className="flex h-full items-center justify-center p-6">
       <div
@@ -120,10 +131,10 @@ function Screen({ title, tone, children }: { title: string; tone: 'rose' | 'ambe
         </h1>
         <div className="mt-4">{children}</div>
         <Link
-          href="/lobby"
+          href={backHref}
           className="mt-6 inline-block rounded border border-slate-500 bg-slate-800 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-100 hover:bg-slate-700"
         >
-          Return to lobby
+          {backLabel}
         </Link>
       </div>
     </div>

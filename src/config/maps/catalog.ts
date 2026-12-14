@@ -33,6 +33,21 @@ export const MAP_CATALOG: readonly MapCatalogEntry[] = Object.freeze([
 
 export const DEFAULT_MAP_ID: MapId = RANDOM_MAP_ID;
 
+/**
+ * Content digest of each country map's JSON: fnv1a32(canonicalJson(definition)) from
+ * src/shared/contentHash.ts. Hashed into SIM_CONTENT_HASH so two builds with different map data
+ * never pass the content gate, without shipping tile data to the lobby / relay bundles.
+ * `npm run map:generate` rewrites the entry it regenerates; test:determinism fails on a stale one.
+ */
+export const MAP_CONTENT_DIGESTS: Readonly<Record<CountryMapId, string>> = Object.freeze({
+  aus: '6290d38a',
+  jpn: 'b0165162',
+  deu: 'aa25a4e3',
+  usa: '6090e338',
+  gbr: '94dc1fbc',
+  bra: 'b07a2f20',
+});
+
 export function isMapId(v: unknown): v is MapId {
   return typeof v === 'string' && MAP_CATALOG.some((m) => m.id === v);
 }

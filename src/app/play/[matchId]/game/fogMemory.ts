@@ -19,7 +19,7 @@ export class FogMemory {
   private readonly seen = new Map<EntityId, RememberedStructure>();
   private lastTick = -2;
 
-  constructor(private readonly localPlayerId: PlayerId) {}
+  constructor(private readonly localNationId: PlayerId) {}
 
   /** Refresh from the current sim + visibility. Cheap no-op if the sim tick has not changed. */
   update(sim: Simulation, vis: Uint8Array): void {
@@ -49,7 +49,7 @@ export class FogMemory {
 
     // Snapshot every enemy structure that is currently visible.
     for (const e of st.entities) {
-      if (e.kind !== 'structure' || e.hp <= 0 || e.ownerId === this.localPlayerId) continue;
+      if (e.kind !== 'structure' || e.hp <= 0 || e.ownerId === this.localNationId) continue;
       const tx = Math.floor(e.x / SUBTILES_PER_TILE);
       const ty = Math.floor(e.y / SUBTILES_PER_TILE);
       if (!anyVisible(tx, ty, e.tileW, e.tileH)) continue;

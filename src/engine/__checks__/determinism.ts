@@ -19,6 +19,8 @@
  * - production and economy guardrails: queue cancel/cap/priority, miningRally, SELL limits (guardrails.ts, backlog M1.10),
  * - the 'derived' hash part: one-tile vis/territory flips, shuffled-run determinism (derived.ts, backlog M1.5),
  * - partners: grant value class, null-partner tree byte-identical, merge per partner, eligibility (partners.ts, backlog M2.9),
+ * - tech rules: checkpoints not engineer-capturable, tech buildings not anchors, unreachable chase throttled (techRules.ts),
+ * - client identity: localSeatId/localNationId split, seat-stamped skirmish commands (identity.ts, backlog M3.1),
  * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
@@ -43,6 +45,8 @@ import { checkSeatCommands } from './seatCommands';
 import { checkGuardrails } from './guardrails';
 import { checkLocalAI } from './localAI';
 import { checkPartners } from './partners';
+import { checkTechRules } from './techRules';
+import { checkIdentity } from './identity';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -295,5 +299,7 @@ checkSeatCommands();
 checkGuardrails();
 checkLocalAI();
 checkPartners();
+checkTechRules();
+checkIdentity();
 checkGolden();
 console.log('PASS: determinism check');

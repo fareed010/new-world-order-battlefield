@@ -6,7 +6,12 @@
  * throttled HudSnapshot (buildHudSnapshot, polled every 250 ms by the HUD) and calls the
  * small command API below (startPlacement, queueUnit, deploySelected, ...).
  *
- * Lifecycle: one controller per (matchId, playerId), cached at module level so React
+ * Identity: `localSeatId` is this client's seat (the id the relay stamps on its commands; the
+ * LockstepLoop, SkirmishHost and the controller cache key use it). `localNationId` is the nation
+ * that seat commands: every ownership check, fog, the minimap, FogMemory and RenderInput use it.
+ * Without explicit seats (skirmish, legacy rooms) both are the same id.
+ *
+ * Lifecycle: one controller per (matchId, seat), cached at module level so React
  * Strict Mode's mount/unmount/mount in development does not create a second Simulation
  * (which would lose already-drained ticks). retain()/release() reference-count mounts;
  * when the last mount is released and nothing re-mounts within a macrotask, the
@@ -143,6 +148,8 @@ export interface HudSnapshot {
   waitingFor: string[];
   desyncTick: number | null;
   connection: RelayStatus;
+  /** Last relay error message (e.g. a failed REJOIN), for the connection-lost overlay. */
+  connectionError: string | null;
   phase: 'running' | 'finished';
   winnerName: string | null;
   isWinner: boolean;
@@ -232,7 +239,10 @@ export class GameController {
   readonly sim: Simulation;
   readonly loop: LockstepLoop;
   readonly config: MatchConfig;
-  readonly localPlayerId: PlayerId;
+  /** This client's seat: the sender id on its commands. */
+  readonly localSeatId: PlayerId;
+  /** The nation the local seat commands: the owner id of its entities, fog and score. */
+  readonly localNationId: PlayerId;
 
   readonly cam: Camera = { x: 0, y: 0, zoom: 1, viewW: 800, viewH: 600 };
   private dpr = 1;
@@ -281,22 +291,23 @@ export class GameController {
   private disposed = false;
   private readonly colorByOwner = new Map<PlayerId, string>();
 
-  constructor(config: MatchConfig, localPlayerId: PlayerId, bots?: readonly SkirmishBot[]) {
+  constructor(config: MatchConfig, localSeatId: PlayerId, bots?: readonly SkirmishBot[]) {
     this.config = config;
-    this.localPlayerId = localPlayerId;
+    this.localSeatId = localSeatId;
+    this.localNationId = nationOfSeat(config, localSeatId);
     this.sim = new Simulation(config);
     this.offline = !!bots;
     const relay = getRelay();
     // Skirmish: an in-process host plays the relay's role and runs the AI seats.
     const transport: LockstepTransport = bots
-      ? new SkirmishHost(this.sim, localPlayerId, bots)
+      ? new SkirmishHost(this.sim, localSeatId, bots)
       : {
           drainTicks: () => relay.drainTicks(),
           submit: (tick, commands) => relay.send({ type: 'SUBMIT_COMMANDS', tick, commands }),
           ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
         };
-    this.loop = new LockstepLoop(this.sim, transport, localPlayerId);
-    this.memory = new FogMemory(localPlayerId);
+    this.loop = new LockstepLoop(this.sim, transport, localSeatId);
+    this.memory = new FogMemory(this.localNationId);
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
     this.centerOnHome();
   }
@@ -364,9 +375,13 @@ export class GameController {
       if (msg.type === 'DESYNC') this.logDesync(msg);
     });
     this.detachFns.push(unsubscribe);
-    this.hiddenTimer = setInterval(() => {
-      if (document.hidden) this.loop.stepAvailable();
-    }, 200);
+    // A skirmish has no peers waiting on it: it simply pauses while the tab is hidden (rAF stops and
+    // LockstepLoop clamps the frame delta on resume), so the bots cannot play on unopposed.
+    if (!this.offline) {
+      this.hiddenTimer = setInterval(() => {
+        if (document.hidden) this.loop.stepAvailable();
+      }, 200);
+    }
 
     return () => this.detach();
   }
@@ -453,7 +468,7 @@ export class GameController {
     this.updateAudio();
     this.reportFeedEvents();
     this.panCamera(dt);
-    const vis = this.sim.getVisibility(this.localPlayerId);
+    const vis = this.sim.getVisibility(this.localNationId);
     this.memory.update(this.sim, vis);
     this.pruneSelection();
     if (this.markers.length && now - this.markers[0].bornMs > MARKER_LIFETIME_MS) {
@@ -468,7 +483,7 @@ export class GameController {
       dpr: this.dpr,
       cam: this.cam,
       sim: this.sim,
-      localPlayerId: this.localPlayerId,
+      localNationId: this.localNationId,
       vis,
       memory: this.memory,
       alpha: this.loop.renderAlpha,
@@ -498,14 +513,14 @@ export class GameController {
       this.powerTarget = null;
       return;
     }
-    if (!this.sim.isPowerReady(this.localPlayerId, powerId)) return;
+    if (!this.sim.isPowerReady(this.localNationId, powerId)) return;
     this.cancelPlacement();
     if (this.mode !== 'normal') this.exitCursorMode();
     this.powerTarget = powerId;
   }
 
   private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
-    const me = this.sim.findPlayer(this.localPlayerId);
+    const me = this.sim.findPlayer(this.localNationId);
     if (!me) return null;
     if (me.techTree.superweapon.id === powerId) return me.techTree.superweapon;
     return me.techTree.supportPowers.find((sp) => sp.id === powerId) ?? null;
@@ -521,7 +536,7 @@ export class GameController {
     if (def.kind === 'spawn') {
       const st = this.sim.state;
       const i = t.y * st.width + t.x;
-      valid = this.sim.getVisibility(this.localPlayerId)[i] === 2 && isTerrainPassable(st.tiles[i]) && st.structureGrid[i] === 0;
+      valid = this.sim.getVisibility(this.localNationId)[i] === 2 && isTerrainPassable(st.tiles[i]) && st.structureGrid[i] === 0;
     }
     return { x: t.x, y: t.y, radiusTiles: def.radiusTiles, kind: def.kind, valid };
   }
@@ -558,7 +573,7 @@ export class GameController {
   private toolHover(): ToolHover | null {
     if (this.mode === 'normal' || !this.mouse.inside) return null;
     const e = this.pick(this.mouse.x, this.mouse.y);
-    if (!e || e.kind !== 'structure' || e.ownerId !== this.localPlayerId) return null;
+    if (!e || e.kind !== 'structure' || e.ownerId !== this.localNationId) return null;
     if (this.mode === 'repair') {
       const valid = e.complete && (e.repairing || e.hp < e.maxHp);
       const label = !e.complete ? 'Under construction' : e.repairing ? 'Stop repair' : valid ? 'Repair' : 'Full health';
@@ -576,7 +591,7 @@ export class GameController {
 
   private applyTool(sx: number, sy: number): void {
     const e = this.pick(sx, sy);
-    if (!e || e.kind !== 'structure' || e.ownerId !== this.localPlayerId) return;
+    if (!e || e.kind !== 'structure' || e.ownerId !== this.localNationId) return;
     const tx = Math.floor(e.x / SUBTILES_PER_TILE) + Math.floor(e.tileW / 2);
     const ty = Math.floor(e.y / SUBTILES_PER_TILE) + Math.floor(e.tileH / 2);
     if (this.mode === 'repair') {
@@ -617,10 +632,10 @@ export class GameController {
 
   /** Drop dead entities and enemy entities the local player can no longer see. */
   private pruneSelection(): void {
-    const vis = this.sim.getVisibility(this.localPlayerId);
+    const vis = this.sim.getVisibility(this.localNationId);
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
-      if (!e || e.hp <= 0 || !isEntityVisibleTo(this.sim, vis, this.localPlayerId, e)) this.selection.delete(id);
+      if (!e || e.hp <= 0 || !isEntityVisibleTo(this.sim, vis, this.localNationId, e)) this.selection.delete(id);
     }
   }
 
@@ -633,7 +648,7 @@ export class GameController {
 
   /** Centre on the construction yard if any, else the spawn. */
   centerOnHome(): void {
-    const me = this.sim.findPlayer(this.localPlayerId);
+    const me = this.sim.findPlayer(this.localNationId);
     if (!me) return this.centerOnTile(this.sim.state.width / 2, this.sim.state.height / 2);
     for (const e of this.sim.state.entities) {
       if (e.ownerId === me.id && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction') {
@@ -665,13 +680,13 @@ export class GameController {
 
   /** Entity under the cursor that the local player can see (units first, then structures). */
   private pick(sx: number, sy: number): Entity | null {
-    const vis = this.sim.getVisibility(this.localPlayerId);
+    const vis = this.sim.getVisibility(this.localNationId);
     const radius = 12 * this.cam.zoom;
     let best: Entity | null = null;
     let bestD = radius * radius;
     for (const e of this.sim.state.entities) {
       if (e.kind !== 'unit' || e.hp <= 0) continue;
-      if (!isEntityVisibleTo(this.sim, vis, this.localPlayerId, e)) continue;
+      if (!isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
       // Hit = inside the drawn sprite's box (or near the old centre point); nearest box centre wins.
       const p = lerpPosition(e, this.loop.renderAlpha);
       const g = gridToScreen(this.cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
@@ -695,7 +710,7 @@ export class GameController {
     const s = this.sim.getEntity(sid);
     if (!s) return null;
     // Fogged enemy structures are only remembered images: not selectable, no live state.
-    if (!isEntityVisibleTo(this.sim, vis, this.localPlayerId, s)) return null;
+    if (!isEntityVisibleTo(this.sim, vis, this.localNationId, s)) return null;
     return s;
   }
 
@@ -816,7 +831,7 @@ export class GameController {
     const out: Entity[] = [];
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
-      if (!e || e.ownerId !== this.localPlayerId || e.kind !== 'unit' || !this.sim.getUnitDef(e)?.transportCapacity) continue;
+      if (!e || e.ownerId !== this.localNationId || e.kind !== 'unit' || !this.sim.getUnitDef(e)?.transportCapacity) continue;
       if (this.sim.passengersOf(e.id).length) out.push(e);
     }
     return out;
@@ -839,7 +854,7 @@ export class GameController {
     const live: Entity[] = [];
     for (const id of ids) {
       const e = this.sim.getEntity(id);
-      if (e && e.hp > 0 && e.ownerId === this.localPlayerId) live.push(e);
+      if (e && e.hp > 0 && e.ownerId === this.localNationId) live.push(e);
       else if (this.groupOfEntity.get(id) === n) this.groupOfEntity.delete(id);
     }
     if (live.length !== ids.length) this.groups.set(n, live.map((e) => e.id));
@@ -852,7 +867,7 @@ export class GameController {
     const ids: EntityId[] = [];
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
-      if (!e || e.hp <= 0 || e.ownerId !== this.localPlayerId) continue;
+      if (!e || e.hp <= 0 || e.ownerId !== this.localNationId) continue;
       const prev = this.groupOfEntity.get(id);
       if (prev !== undefined && prev !== n) {
         this.groups.set(prev, (this.groups.get(prev) ?? []).filter((x) => x !== id));
@@ -895,7 +910,7 @@ export class GameController {
     const e = this.pick(sx, sy);
     if (!additive) this.selection.clear();
     if (!e) return;
-    if (additive && e.ownerId === this.localPlayerId && e.kind === 'unit') {
+    if (additive && e.ownerId === this.localNationId && e.kind === 'unit') {
       if (this.selection.has(e.id)) this.selection.delete(e.id);
       else this.selection.add(e.id);
       return;
@@ -911,7 +926,7 @@ export class GameController {
     const maxY = Math.max(y0, y1);
     const picked: EntityId[] = [];
     for (const e of this.sim.state.entities) {
-      if (e.kind !== 'unit' || e.ownerId !== this.localPlayerId || e.hp <= 0 || e.transportId !== null) continue;
+      if (e.kind !== 'unit' || e.ownerId !== this.localNationId || e.hp <= 0 || e.transportId !== null) continue;
       const s = this.unitScreenPos(e);
       if (s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY) picked.push(e.id);
     }
@@ -920,7 +935,7 @@ export class GameController {
       // Additive box only mixes with own units.
       for (const id of this.selection) {
         const e = this.sim.getEntity(id);
-        if (!e || e.ownerId !== this.localPlayerId || e.kind !== 'unit') this.selection.delete(id);
+        if (!e || e.ownerId !== this.localNationId || e.kind !== 'unit') this.selection.delete(id);
       }
     }
     for (const id of picked) this.selection.add(id);
@@ -930,7 +945,7 @@ export class GameController {
     const out: Entity[] = [];
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
-      if (e && e.kind === 'unit' && e.ownerId === this.localPlayerId && e.hp > 0) out.push(e);
+      if (e && e.kind === 'unit' && e.ownerId === this.localNationId && e.hp > 0) out.push(e);
     }
     return out;
   }
@@ -940,7 +955,7 @@ export class GameController {
     const out: Entity[] = [];
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
-      if (!e || e.kind !== 'structure' || e.ownerId !== this.localPlayerId || e.hp <= 0) continue;
+      if (!e || e.kind !== 'structure' || e.ownerId !== this.localNationId || e.hp <= 0) continue;
       if (this.sim.getStructureDef(e)?.productionQueue) out.push(e);
     }
     return out;
@@ -963,7 +978,7 @@ export class GameController {
     console.error(
       `[desync] tick ${msg.tick}: diverged=[${msg.divergedParts.join(',') || 'unknown'}] ` +
         Object.entries(msg.checksums)
-          .map(([id, h]) => `${name(id)}${nationOfSeat(this.config, id) === this.localPlayerId ? ' (you)' : ''}=${hex(h)}`)
+          .map(([id, h]) => `${name(id)}${id === this.localSeatId ? ' (you)' : ''}=${hex(h)}`)
           .join(' ') +
         ` | local sections: ${parts}`,
     );
@@ -987,7 +1002,7 @@ export class GameController {
     if (st.tick === this.audioTick) return;
     const first = this.audioTick < 0;
     this.audioTick = st.tick;
-    const me = this.sim.findPlayer(this.localPlayerId);
+    const me = this.sim.findPlayer(this.localNationId);
     if (!me || me.defeated) return;
 
     let completed = false;
@@ -1046,9 +1061,9 @@ export class GameController {
     if (!units.length) return;
 
     const unitIds = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
-    const vis = this.sim.getVisibility(this.localPlayerId);
-    const targetVisible = !!target && isEntityVisibleTo(this.sim, vis, this.localPlayerId, target);
-    if (target && target.ownerId === this.localPlayerId && target.kind === 'unit' && this.sim.getUnitDef(target)?.transportCapacity) {
+    const vis = this.sim.getVisibility(this.localNationId);
+    const targetVisible = !!target && isEntityVisibleTo(this.sim, vis, this.localNationId, target);
+    if (target && target.ownerId === this.localNationId && target.kind === 'unit' && this.sim.getUnitDef(target)?.transportCapacity) {
       const boarders = units.filter((u) => u.id !== target.id && !u.naval && u.layer !== 'air' && u.cargoCapacity === 0);
       if (boarders.length) {
         this.issue({ type: 'LOAD', unitIds: boarders.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), transportId: target.id });
@@ -1058,10 +1073,12 @@ export class GameController {
         return;
       }
     }
-    if (target && targetVisible && this.sim.isTechStructure(target) && target.ownerId !== this.localPlayerId) {
-      // Tech building: engineers capture it, everyone else just escorts to it.
-      const capturers = units.filter((u) => this.sim.getUnitDef(u)?.canCapture);
-      const others = units.filter((u) => !this.sim.getUnitDef(u)?.canCapture);
+    if (target && targetVisible && this.sim.isTechStructure(target) && target.ownerId !== this.localNationId) {
+      // Tech building: engineers capture it, everyone else just escorts to it. Territory buildings
+      // (border checkpoints) are held by standing on them, so every unit just moves there.
+      const capturable = this.sim.isEngineerCapturable(target);
+      const capturers = capturable ? units.filter((u) => this.sim.getUnitDef(u)?.canCapture) : [];
+      const others = capturable ? units.filter((u) => !this.sim.getUnitDef(u)?.canCapture) : units;
       const tx = Math.floor(target.x / SUBTILES_PER_TILE);
       const ty = Math.floor(target.y / SUBTILES_PER_TILE);
       if (capturers.length) {
@@ -1074,7 +1091,7 @@ export class GameController {
       this.markers.push({ tx, ty, color: capturers.length ? '#38bdf8' : '#86efac', bornMs: performance.now() });
       return;
     }
-    if (target && targetVisible && target.ownerId !== this.localPlayerId) {
+    if (target && targetVisible && target.ownerId !== this.localNationId) {
       this.issue({ type: 'ATTACK', unitIds, targetId: target.id });
       const tx = Math.floor(target.x / SUBTILES_PER_TILE);
       const ty = Math.floor(target.y / SUBTILES_PER_TILE);
@@ -1092,7 +1109,7 @@ export class GameController {
   // -------------------------------------------------------------------------
 
   startPlacement(typeId: string): void {
-    const me = this.sim.findPlayer(this.localPlayerId);
+    const me = this.sim.findPlayer(this.localNationId);
     const def = me?.techTree.structures[typeId];
     if (!me || !def || !def.buildable) return;
     if (this.mode !== 'normal') this.exitCursorMode();
@@ -1120,13 +1137,13 @@ export class GameController {
     if (c && c.x === x && c.y === y && c.tick === tick && c.typeId === pl.typeId) return c;
     // Only enemy units the player can see may mark the ghost as blocked (no fog leak). If a
     // hidden unit is in the way, the simulation rejects the BUILD_STRUCTURE as usual.
-    const vis = this.sim.getVisibility(this.localPlayerId);
-    const preview = this.sim.getPlacementPreview(this.localPlayerId, pl.typeId, { x, y }, (u) =>
-      isEntityVisibleTo(this.sim, vis, this.localPlayerId, u),
+    const vis = this.sim.getVisibility(this.localNationId);
+    const preview = this.sim.getPlacementPreview(this.localNationId, pl.typeId, { x, y }, (u) =>
+      isEntityVisibleTo(this.sim, vis, this.localNationId, u),
     );
     if (!preview) return null;
     // The build zone only changes when structures complete or die: reuse it within a tick.
-    const zone = c && c.tick === tick ? c.zone : this.sim.getBuildZone(this.localPlayerId);
+    const zone = c && c.tick === tick ? c.zone : this.sim.getBuildZone(this.localNationId);
     this.ghostCache = { x, y, w: pl.w, h: pl.h, ok: preview.ok, reason: preview.reason, tiles: preview.tiles, zone, tick, typeId: pl.typeId };
     return this.ghostCache;
   }
@@ -1142,7 +1159,7 @@ export class GameController {
 
   /** Queue a unit. Prefers a selected own producer of the right type, else the HUD's suggestion. */
   queueUnit(unitTypeId: string, suggestedProducer: EntityId | null): void {
-    const me = this.sim.findPlayer(this.localPlayerId);
+    const me = this.sim.findPlayer(this.localNationId);
     const def = me?.techTree.units[unitTypeId];
     if (!me || !def) return;
     let producerId = suggestedProducer;
@@ -1159,7 +1176,7 @@ export class GameController {
 
   /** Deploy a selected idle MCV into the construction structure (3x3 around it). */
   deploySelected(): void {
-    const me = this.sim.findPlayer(this.localPlayerId);
+    const me = this.sim.findPlayer(this.localNationId);
     if (!me) return;
     const yardId = me.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
     if (!yardId) return;
@@ -1188,7 +1205,7 @@ export class GameController {
 
   /** 'online' when the sim says so; otherwise why not (for the HUD message). */
   radarStatus(): RadarStatus {
-    const me = this.sim.findPlayer(this.localPlayerId);
+    const me = this.sim.findPlayer(this.localNationId);
     if (!me) return 'no_radar';
     if (me.radarOnline) return 'online';
     const hasRadar = this.sim.state.entities.some(
@@ -1199,17 +1216,17 @@ export class GameController {
 
   drawMinimap(canvas: HTMLCanvasElement): void {
     this.minimapCanvas = canvas;
-    if (!this.sim.findPlayer(this.localPlayerId)?.radarOnline) {
+    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) {
       renderMinimapOffline(canvas, this.sim.state, window.devicePixelRatio || 1);
       return;
     }
-    const vis = this.sim.getVisibility(this.localPlayerId);
+    const vis = this.sim.getVisibility(this.localNationId);
     this.memory.update(this.sim, vis);
     renderMinimap(
       canvas,
       this.sim,
       vis,
-      this.localPlayerId,
+      this.localNationId,
       this.memory,
       this.colorOf,
       this.cam,
@@ -1219,7 +1236,7 @@ export class GameController {
 
   /** Centre the camera on a minimap point (CSS px inside a minimap of the given CSS width). */
   minimapJump(mx: number, my: number, cssW: number): void {
-    if (!this.sim.findPlayer(this.localPlayerId)?.radarOnline) return; // radar offline: no minimap navigation
+    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) return; // radar offline: no minimap navigation
     const L = minimapLayout(this.sim.state, cssW);
     this.cam.x = mx / L.k + L.minX;
     this.cam.y = my / L.k;
@@ -1236,9 +1253,9 @@ export class GameController {
     const sim = this.sim;
     const st = sim.state;
     const relaySnap = this.offline
-      ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus }
+      ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus, lastError: null }
       : getRelay().getSnapshot();
-    const me = sim.findPlayer(this.localPlayerId);
+    const me = sim.findPlayer(this.localNationId);
     const nameOf = (id: PlayerId) =>
       id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
 
@@ -1310,7 +1327,7 @@ export class GameController {
     }
 
     const sel = [...this.selection].map((id) => sim.getEntity(id)).filter((e): e is Entity => !!e);
-    const own = sel.filter((e) => e.ownerId === this.localPlayerId && e.kind === 'unit');
+    const own = sel.filter((e) => e.ownerId === this.localNationId && e.kind === 'unit');
     let label = '';
     let condition: HudSnapshot['selection']['condition'] = null;
     let hint: string | null = null;
@@ -1329,7 +1346,7 @@ export class GameController {
       if (sim.isTechStructure(e)) hint = def?.description ?? null;
       const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
       if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · right-click it with land units to board, U to unload at the shore`;
-      const owner = e.ownerId === this.localPlayerId ? '' : ` (${nameOf(e.ownerId)})`;
+      const owner = e.ownerId === this.localNationId ? '' : ` (${nameOf(e.ownerId)})`;
       label = `${def?.name ?? e.typeId}${owner}`;
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
       condition = frac > 0.6 ? 'healthy' : frac > 0.3 ? 'damaged' : 'critical';
@@ -1378,7 +1395,7 @@ export class GameController {
         });
       }
     }
-    if (this.powerTarget && !this.sim.isPowerReady(this.localPlayerId, this.powerTarget)) this.powerTarget = null;
+    if (this.powerTarget && !this.sim.isPowerReady(this.localNationId, this.powerTarget)) this.powerTarget = null;
 
     // Alliance victory: every nation in winnerMask won (winnerId is only the lowest-index winner).
     const winners = st.players.filter((p) => ((st.winnerMask >> p.index) & 1) === 1);
@@ -1426,13 +1443,14 @@ export class GameController {
       // waiting co-seat of our own nation is filtered out here; revisit with the M3 role HUD).
       waitingFor: (relaySnap.waiting?.waitingFor ?? [])
         .map((id) => nationOfSeat(this.config, id))
-        .filter((id) => id !== this.localPlayerId)
+        .filter((id) => id !== this.localNationId)
         .map(nameOf),
       desyncTick: relaySnap.desyncTick,
       connection: relaySnap.status,
+      connectionError: relaySnap.lastError?.message ?? null,
       phase: st.phase,
       winnerName: winners.length ? winners.map((p) => nameOf(p.id)).join(' & ') : null,
-      isWinner: winners.some((p) => p.id === this.localPlayerId),
+      isWinner: winners.some((p) => p.id === this.localNationId),
       localDefeated: me?.defeated ?? false,
       players: st.players.map((p) => ({
         id: p.id,
@@ -1456,7 +1474,7 @@ export class GameController {
       name: p.name,
       color: slotColor(p.slot),
       countryName: p.techTree.country.name,
-      isLocal: p.id === this.localPlayerId,
+      isLocal: p.id === this.localNationId,
       isWinner: ((st.winnerMask >> p.index) & 1) === 1,
       defeated: p.defeated,
       unitsBuilt: p.unitsProduced,
@@ -1482,12 +1500,12 @@ function normKey(key: string): string {
 
 let current: GameController | null = null;
 
-/** Get or create the controller for this match + player. Disposes a controller for another match. */
-export function getGameController(config: MatchConfig, playerId: PlayerId, bots?: readonly SkirmishBot[]): GameController {
-  if (current && !current.isDisposed && current.config.matchId === config.matchId && current.localPlayerId === playerId) {
+/** Get or create the controller for this match + seat. Disposes a controller for another match or seat. */
+export function getGameController(config: MatchConfig, seatId: PlayerId, bots?: readonly SkirmishBot[]): GameController {
+  if (current && !current.isDisposed && current.config.matchId === config.matchId && current.localSeatId === seatId) {
     return current;
   }
   current?.dispose();
-  current = new GameController(config, playerId, bots);
+  current = new GameController(config, seatId, bots);
   return current;
 }

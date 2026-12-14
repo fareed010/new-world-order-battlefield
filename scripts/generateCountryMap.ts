@@ -38,6 +38,7 @@ import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import { MAP_TILE_CHARS, type MapDefinition, type MapOreField, type MapSpawn } from '../src/config/maps/types';
 import { validateMapDefinition } from '../src/config/maps/validate';
+import { canonicalJson, fnv1a32 } from '../src/shared/contentHash';
 
 const require = createRequire(import.meta.url);
 countries.registerLocale(require('i18n-iso-countries/langs/en.json'));
@@ -865,6 +866,15 @@ function main() {
   const out = opts.out ?? path.join(process.cwd(), 'src', 'config', 'maps', `${map.id}.json`);
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(map, null, 2) + '\n');
+  // Keep the map's content digest (part of SIM_CONTENT_HASH) in step with the data just written.
+  if (!opts.out) {
+    const catalog = path.join(process.cwd(), 'src', 'config', 'maps', 'catalog.ts');
+    const digest = fnv1a32(canonicalJson(JSON.parse(JSON.stringify(map))));
+    const src = readFileSync(catalog, 'utf8');
+    const entry = new RegExp(`^(\\s*${map.id}: ')[0-9a-f]{8}(',)$`, 'm');
+    if (entry.test(src)) writeFileSync(catalog, src.replace(entry, `$1${digest}$2`));
+    else console.warn(`note: add ${map.id}: '${digest}' to MAP_CONTENT_DIGESTS in ${path.relative(process.cwd(), catalog)}`);
+  }
 
   const count = (c: string) => map.rows.reduce((n, r) => n + r.split(c).length - 1, 0);
   console.log(preview(map));

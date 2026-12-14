@@ -9,6 +9,8 @@
  * The partner grants (M2.9: PARTNER_GRANTS, DOMESTIC_GRANT and the value class) are hashed as their own table.
  * BLOCS (M2.4) is hashed because the relay derives starting groups (MatchConfig blocIds) from it.
  * The per-blueprint duties (M1.8) are hashed with BASE_UNITS / BASE_STRUCTURES.
+ * Country map data is hashed through its per-map digests (MAP_CONTENT_DIGESTS, kept in sync with
+ * the JSON by test:determinism), and every exported engine constant (src/engine/constants.ts) as is.
  */
 
 import { SIM_VERSION } from './types';
@@ -20,6 +22,8 @@ import { VETERANCY_RANKS } from '@/config/veterancy';
 import { ALL_ROLES, COMMAND_ROLE_MASK, DEFAULT_ROLE_SPLITS, MAX_SEATS_PER_NATION, ROLE_ORDER, VACANT_ROLE_IDLE } from './roles';
 import { DUTY_TABLES } from '@/config/roles';
 import { BLOCS, DOMESTIC_GRANT, NONALIGNED_PARTNERS } from '@/config/blocs';
+import { MAP_CONTENT_DIGESTS } from '@/config/maps/catalog';
+import * as ENGINE_CONSTANTS from '@/engine/constants';
 
 /** Inputs of the content hash, by name (the names are part of the hashed text). */
 export interface ContentTables {
@@ -38,6 +42,10 @@ export interface ContentTables {
   blocs: unknown;
   /** Partner grants (M2.9): what each partner value merges into a nation's tech tree. */
   partnerGrants: unknown;
+  /** Country map data, one digest per map (src/config/maps/catalog.ts MAP_CONTENT_DIGESTS). */
+  mapDigests: unknown;
+  /** Every exported engine constant (economy, radii, intervals, diplomacy timers...). */
+  engineConstants: unknown;
 }
 
 /** The live tables the current build simulates with. */
@@ -62,6 +70,8 @@ export function currentContentTables(): ContentTables {
     },
     blocs: { blocs: BLOCS, nonalignedPartners: NONALIGNED_PARTNERS },
     partnerGrants: { grants: PARTNER_GRANTS, domestic: DOMESTIC_GRANT, valueClass: PARTNER_GRANT_VALUE_CLASS },
+    mapDigests: MAP_CONTENT_DIGESTS,
+    engineConstants: { ...ENGINE_CONSTANTS },
   };
 }
 

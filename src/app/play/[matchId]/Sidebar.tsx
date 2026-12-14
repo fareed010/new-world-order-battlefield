@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import type { EntityId } from '@/shared/types';
 import { initials } from './game/colors';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
@@ -38,6 +38,12 @@ export interface SidebarProps {
   onUnload: () => void;
   onHome: () => void;
   onLeave: () => void;
+  /** Accessible name of the Leave button (e.g. 'Leave match'). */
+  leaveLabel?: string;
+  /** Require a second click within a few seconds before leaving (a running match). */
+  confirmLeave?: boolean;
+  /** What leaving does, shown in the tooltip and the confirm state. */
+  leaveConsequence?: string;
   /** Toggle sound effects (M). */
   onToggleSound: () => void;
   /** Toggle the repair / sell tool (clicking the active tool turns it off). */
@@ -55,6 +61,9 @@ export default function Sidebar({
   onUnload,
   onHome,
   onLeave,
+  leaveLabel = 'Leave match',
+  confirmLeave = false,
+  leaveConsequence,
   onToggleSound,
   onToolMode,
 }: SidebarProps) {
@@ -321,16 +330,40 @@ export default function Sidebar({
           >
             Sound {hud.sfxMuted ? 'off' : 'on'}
           </button>
-          <button
-            type="button"
-            onClick={onLeave}
-            className="rounded border border-rose-500/40 px-2 py-0.5 font-mono text-[10px] uppercase text-rose-300 hover:bg-rose-500/15"
-          >
-            Leave
-          </button>
+          <LeaveButton onLeave={onLeave} label={leaveLabel} confirm={confirmLeave} consequence={leaveConsequence} />
         </div>
       </div>
     </aside>
+  );
+}
+
+/** How long the armed 'Confirm leave?' state lasts before it disarms itself. */
+const LEAVE_CONFIRM_MS = 3000;
+
+/** Two-step Leave: the first click arms it, a second click within LEAVE_CONFIRM_MS leaves. */
+function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => void; label: string; confirm: boolean; consequence?: string }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const id = setTimeout(() => setArmed(false), LEAVE_CONFIRM_MS);
+    return () => clearTimeout(id);
+  }, [armed]);
+  const isArmed = armed && confirm;
+  const description = consequence ? `${label}. ${consequence}` : label;
+  return (
+    <button
+      type="button"
+      onClick={() => (confirm && !armed ? setArmed(true) : onLeave())}
+      aria-label={isArmed ? `Confirm: ${description}` : description}
+      title={isArmed ? 'Click again to leave' : description}
+      className={`rounded border px-2 py-0.5 font-mono text-[10px] uppercase ${
+        isArmed
+          ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
+          : 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'
+      }`}
+    >
+      {isArmed ? 'Confirm leave?' : 'Leave'}
+    </button>
   );
 }
 

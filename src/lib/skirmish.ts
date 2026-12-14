@@ -31,6 +31,8 @@ export interface SkirmishSession {
   config: MatchConfig;
   playerId: PlayerId;
   bots: SkirmishBot[];
+  /** The setup this session was built from (for a rematch with the same settings). */
+  setup?: SkirmishSetup;
 }
 
 export function isSkirmishMatchId(matchId: string): boolean {
@@ -61,6 +63,7 @@ export function createSkirmish(setup: SkirmishSetup): SkirmishSession {
   const session: SkirmishSession = {
     playerId: HUMAN_PLAYER_ID,
     bots,
+    setup: { ...setup, opponents },
     config: {
       matchId,
       matchSeed: randomU32(),

@@ -31,6 +31,11 @@ const BATTLES_DEBOUNCE_MS = 500;
 const FINISHED_VISIBLE_MS = 10 * 60_000;
 /** Bound on distinct pending report keys per room (a match produces a few hundred at most). */
 const MAX_PENDING_KEYS = 4000;
+/** Published keys remembered per room for dedup (oldest evicted beyond this; a match makes a few hundred). */
+export const MAX_PUBLISHED_KEYS = 2000;
+/** Per-room token bucket for reported in-match moments on the public feed: sustained rate and burst. */
+export const FEED_EVENTS_PER_S = 5;
+export const FEED_EVENT_BURST = 10;
 /** Ignore entity ids / counters outside this range. */
 const MAX_ID = 2 ** 31 - 1;
 
@@ -46,10 +51,32 @@ export interface RoomFeed {
   readonly published: Set<string>;
   /** Pending keys each reporter opened (its share of MAX_PENDING_KEYS). */
   readonly opened: Map<PlayerId, number>;
+  /** Token bucket for rate-limited feed events (FEED_EVENTS_PER_S, FEED_EVENT_BURST). */
+  tokens: number;
+  tokensAt: number;
 }
 
 export function newRoomFeed(id: string): RoomFeed {
-  return { id, startedAt: null, finishedAt: null, winner: null, reports: new Map(), published: new Set(), opened: new Map() };
+  return {
+    id,
+    startedAt: null,
+    finishedAt: null,
+    winner: null,
+    reports: new Map(),
+    published: new Set(),
+    opened: new Map(),
+    tokens: FEED_EVENT_BURST,
+    tokensAt: 0,
+  };
+}
+
+/** Spend one of the room's feed tokens (refilled at FEED_EVENTS_PER_S up to FEED_EVENT_BURST). */
+export function takeFeedToken(feed: RoomFeed, now = Date.now()): boolean {
+  feed.tokens = Math.min(FEED_EVENT_BURST, feed.tokens + (Math.max(0, now - feed.tokensAt) * FEED_EVENTS_PER_S) / 1000);
+  feed.tokensAt = now;
+  if (feed.tokens < 1) return false;
+  feed.tokens -= 1;
+  return true;
 }
 
 /** What the feed needs to know about a room (kept separate from the relay's Room type). */
@@ -166,6 +193,13 @@ export function tallyReport(
   if (!winner) return null;
   closeKey(feed, key, !UNCAPPED_KINDS.has(event.kind));
   feed.published.add(key);
+  // Bounded dedup memory: forget the oldest published keys (Sets iterate in insertion order).
+  if (feed.published.size > MAX_PUBLISHED_KEYS) {
+    for (const old of feed.published) {
+      feed.published.delete(old);
+      if (feed.published.size <= MAX_PUBLISHED_KEYS) break;
+    }
+  }
   return JSON.parse(winner) as ReportedEvent;
 }
 
@@ -208,6 +242,8 @@ export class LiveFeed {
   }
 
   subscribe(ws: RelaySocket): void {
+    // Already subscribed: no second snapshot (each one walks every room and costs a multi-KB reply).
+    if (this.subscribers.has(ws)) return;
     this.subscribers.add(ws);
     this.send(ws, { type: 'FEED_SNAPSHOT', serverTime: Date.now(), stats: this.stats(), battles: this.battles(), events: this.recent });
   }
@@ -220,9 +256,19 @@ export class LiveFeed {
     return this.subscribers.has(ws);
   }
 
-  /** Publish a moment. `room` supplies battle id and map. */
-  publish(room: FeedRoomView, e: Omit<FeedEvent, 'id' | 'at' | 'battleId' | 'mapId'>): void {
-    if (e.kind === 'structure_destroyed') {
+  /**
+   * Publish a moment. `room` supplies battle id and map. With `rateLimited`, the room's token bucket
+   * must have a token or the event is dropped (reported in-match moments); `countRazed: false` keeps a
+   * destroyed structure out of the daily stat (rooms with fewer than two voting nations).
+   * Returns whether the event was published.
+   */
+  publish(
+    room: FeedRoomView,
+    e: Omit<FeedEvent, 'id' | 'at' | 'battleId' | 'mapId'>,
+    opts: { rateLimited?: boolean; countRazed?: boolean; now?: number } = {},
+  ): boolean {
+    if (opts.rateLimited && !takeFeedToken(room.feed, opts.now)) return false;
+    if (e.kind === 'structure_destroyed' && opts.countRazed !== false) {
       this.rollDay();
       this.razed++;
     }
@@ -230,6 +276,7 @@ export class LiveFeed {
     this.recent.push(event);
     if (this.recent.length > RECENT_EVENTS) this.recent.splice(0, this.recent.length - RECENT_EVENTS);
     this.broadcast({ type: 'FEED_EVENT', event, stats: this.stats() });
+    return true;
   }
 
   /** A room was created / changed / started / finished: push the battle list soon. */
