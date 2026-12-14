@@ -6,10 +6,15 @@
  * TICK received after START_MATCH is buffered until the game drains it, so no tick is
  * lost while the play page and engine are mounting.
  *
+ * If the socket drops during a match, the client reconnects and sends REJOIN with the seat's reconnect
+ * token (M2.8); inside the relay's disconnect grace it gets its seat back, the relay resends the missed
+ * TICKs and lockstep resumes. Meanwhile the status is 'connecting'.
+ *
  * React usage: useSyncExternalStore(relay.subscribe, relay.getSnapshot, relay.getServerSnapshot)
  */
 import {
   PROTOCOL_VERSION,
+  type ChatChannel,
   type ChatMessage,
   type ClientMessage,
   type ErrorMsg,
@@ -65,6 +70,9 @@ const EMPTY: RelaySnapshot = {
 /** How often the client measures its round trip to the relay. */
 const PING_INTERVAL_MS = 2000;
 const MAX_CHAT_LINES = 100;
+/** REJOIN attempts after a mid-match drop, this far apart (the relay holds the seat ~15 s). */
+const RESUME_ATTEMPTS = 6;
+const RESUME_DELAY_MS = 2000;
 
 class RelayClient {
   private ws: WebSocket | null = null;
@@ -74,6 +82,15 @@ class RelayClient {
   private tickBuffer: TickMsg[] = [];
   private openWaiters: Array<() => void> = [];
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private url: string = RELAY_URL;
+  /** This seat's REJOIN secret (WELCOME / START_MATCH / REJOINED). */
+  private reconnectToken: string | null = null;
+  /** Highest TICK received and highest tick submitted in the current match (for REJOIN). */
+  private lastTickSeen = -1;
+  private lastSubmitTick = -1;
+  /** Reconnecting after a mid-match drop: attempts left (0 = not resuming). */
+  private resumeLeft = 0;
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null;
 
   // --- store API (arrow fns so they can be passed unbound to useSyncExternalStore) ---
 
@@ -99,19 +116,40 @@ class RelayClient {
     const ready = new Promise<void>((resolve) => this.openWaiters.push(resolve));
     if (this.ws && this.snapshot.status === 'connecting') return ready;
 
+    this.stopResume();
     this.tickBuffer = [];
+    this.reconnectToken = null;
+    this.url = url;
     this.update({ ...EMPTY, status: 'connecting' });
-    const ws = new WebSocket(url);
+    this.openSocket();
+    return ready;
+  }
+
+  private openSocket() {
+    const ws = new WebSocket(this.url);
     this.ws = ws;
 
     ws.onopen = () => {
-      this.update({ status: 'open' });
+      if (this.resumeLeft === 0) this.update({ status: 'open' });
       this.startPing();
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.stopPing();
+      // Mid-match drop: try to reclaim the seat while the relay holds it.
+      if (this.snapshot.match && this.reconnectToken && this.snapshot.playerId) {
+        if (this.resumeLeft === 0) this.resumeLeft = RESUME_ATTEMPTS;
+        if (--this.resumeLeft > 0) {
+          this.update({ status: 'connecting', pingMs: null });
+          this.resumeTimer = setTimeout(() => {
+            this.resumeTimer = null;
+            this.openSocket();
+          }, RESUME_DELAY_MS);
+          return;
+        }
+        this.resumeLeft = 0;
+      }
       this.update({ status: 'closed', pingMs: null });
     };
     ws.onerror = () => {
@@ -126,10 +164,17 @@ class RelayClient {
       }
       this.handle(msg);
     };
-    return ready;
+  }
+
+  private stopResume() {
+    this.resumeLeft = 0;
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
   }
 
   disconnect() {
+    this.stopResume();
+    this.reconnectToken = null;
     const ws = this.ws;
     this.ws = null;
     this.stopPing();
@@ -139,6 +184,8 @@ class RelayClient {
   }
 
   send(msg: ClientMessage) {
+    // Counted even when the socket is down: on REJOIN the relay treats lost submissions as empty.
+    if (msg.type === 'SUBMIT_COMMANDS') this.lastSubmitTick = Math.max(this.lastSubmitTick, msg.tick);
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
@@ -167,9 +214,15 @@ class RelayClient {
     this.update({ lobby: null, chat: [] });
   }
 
-  sendChat(text: string) {
+  /** Chat on a channel (M2.8): 'all' (default), 'nation', or `{to: countryId}` (a direct message). */
+  sendChat(text: string, channel?: ChatChannel) {
     const t = text.trim();
-    if (t) this.send({ type: 'CHAT', text: t });
+    if (t) this.send(channel === undefined ? { type: 'CHAT', text: t } : { type: 'CHAT', text: t, channel });
+  }
+
+  /** In game: a render-only map ping at tile (x, y) (M2.8); default channel 'nation'. */
+  sendMapPing(x: number, y: number, channel?: ChatChannel) {
+    this.send({ type: 'MAP_PING', x: Math.round(x), y: Math.round(y), ...(channel === undefined ? {} : { channel }) });
   }
 
   private startPing() {
@@ -191,6 +244,7 @@ class RelayClient {
    */
   leaveMatch() {
     this.send({ type: 'LEAVE_ROOM' });
+    this.stopResume();
     this.tickBuffer = [];
     this.update({ lobby: null, match: null, waiting: null, desyncTick: null, chat: [] });
   }
@@ -213,7 +267,28 @@ class RelayClient {
   private handle(msg: ServerMessage) {
     switch (msg.type) {
       case 'WELCOME':
+        if (this.resumeLeft > 0 && this.snapshot.match && this.reconnectToken && this.snapshot.playerId) {
+          // A fresh connection after a mid-match drop: reclaim the seat instead of taking the new id.
+          this.send({
+            type: 'REJOIN',
+            protocolVersion: PROTOCOL_VERSION,
+            contentHash: SIM_CONTENT_HASH,
+            matchId: this.snapshot.match.matchId,
+            seat: this.snapshot.playerId,
+            token: this.reconnectToken,
+            lastTick: this.lastTickSeen,
+            submittedThrough: this.lastSubmitTick,
+          });
+          return;
+        }
+        this.reconnectToken = msg.reconnectToken ?? null;
         this.update({ playerId: msg.playerId });
+        for (const w of this.openWaiters.splice(0)) w();
+        break;
+      case 'REJOINED':
+        this.stopResume();
+        this.reconnectToken = msg.reconnectToken;
+        this.update({ status: 'open', playerId: msg.playerId, lobby: msg.lobby, waiting: null });
         for (const w of this.openWaiters.splice(0)) w();
         break;
       case 'LOBBY_STATE':
@@ -246,6 +321,9 @@ class RelayClient {
           return;
         }
         this.tickBuffer = [];
+        this.lastTickSeen = -1;
+        this.lastSubmitTick = -1;
+        if (msg.reconnectToken) this.reconnectToken = msg.reconnectToken;
         this.update({ match: msg.config, waiting: null, desyncTick: null });
         saveMatchSession({
           matchId: msg.config.matchId,
@@ -256,6 +334,8 @@ class RelayClient {
         break;
       }
       case 'TICK':
+        if (msg.tick <= this.lastTickSeen) break; // never twice (a REJOIN resends from lastTickSeen + 1)
+        this.lastTickSeen = msg.tick;
         this.tickBuffer.push(msg);
         if (this.snapshot.waiting) this.update({ waiting: null });
         break;
@@ -267,6 +347,15 @@ class RelayClient {
         if (this.snapshot.desyncTick === null) this.update({ desyncTick: msg.tick });
         break;
       case 'ERROR':
+        // The seat is no longer held (grace over), or the REJOIN was refused for another reason
+        // (e.g. the relay was redeployed with a new protocol): the match is lost for this client.
+        if (msg.code === 'REJOIN_FAILED' || this.resumeLeft > 0) {
+          this.stopResume();
+          this.reconnectToken = null;
+          this.update({ status: 'closed', lastError: msg });
+          this.ws?.close();
+          break;
+        }
         // Kicked by the host (M2.6): the relay already removed this seat from the room.
         if (msg.code === 'KICKED' && this.snapshot.lobby?.phase === 'waiting') {
           this.update({ lobby: null, chat: [], lastError: msg });

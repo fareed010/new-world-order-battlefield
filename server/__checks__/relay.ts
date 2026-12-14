@@ -21,7 +21,9 @@
  * accepted as is by the sim); plus the flush-time role mirror (M2.7: role-forbidden commands dropped
  * with a rate-limited FORBIDDEN_ROLE, payload shape checks, client SEAT_LEFT rejected, the `#relay`
  * SEAT_LEFT injected for a leaver and its heir's commands passing, the defeated flag from agreed
- * reports, and the mirror equal to the seats of a sim run on the forwarded stream).
+ * reports, and the mirror equal to the seats of a sim run on the forwarded stream); plus abuse controls
+ * (M2.8: the lobby token bucket, nation / direct-message chat routing, map pings, DESYNC sent only to
+ * the outlier, and a reconnect inside the disconnect grace keeping the seat id).
  */
 import { Simulation } from '../../src/engine/Simulation';
 import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
@@ -38,6 +40,7 @@ import {
 } from '../../src/shared/roles';
 import {
   DEFAULT_INPUT_DELAY_TICKS,
+  MAP_PING_MAX_COORD,
   MAX_COMMANDS_PER_TICK,
   PROTOCOL_VERSION,
   STATE_HASH_INTERVAL_TICKS,
@@ -54,7 +57,15 @@ import {
   type TickMsg,
 } from '../../src/shared/types';
 import { SIM_CONTENT_HASH, computeContentHash, currentContentTables, matchesContentHash } from '../../src/shared/contentHash';
-import { createRelay, type Relay, type RelayConnection, type RelayOptions } from '../relay';
+import {
+  DISCONNECT_GRACE_MS,
+  LOBBY_BUCKET_CAPACITY,
+  LOBBY_BUCKET_WINDOW_MS,
+  createRelay,
+  type Relay,
+  type RelayConnection,
+  type RelayOptions,
+} from '../relay';
 import { SOCKET_OPEN, type RelaySocket } from '../socket';
 
 // ---------------------------------------------------------------------------
@@ -135,8 +146,15 @@ function eq<T>(actual: T, expected: T, msg: string): void {
   if (a !== e) throw new Error(`${msg}: expected ${e}, got ${a}`);
 }
 
+/**
+ * Cases before M2.8 run without the M2.8 abuse controls that would change their flows: no disconnect
+ * grace (a dropped socket leaves at once, as before) and no lobby token bucket (they send many lobby
+ * mutations back to back). The M2.8 cases pass the production values explicitly (PROD_ABUSE).
+ */
+const LEGACY_ABUSE: Partial<RelayOptions> = { disconnectGraceMs: 0, lobbyRateLimit: { capacity: 1e9, windowMs: 1 } };
+
 function test(name: string, minPlayers: number, body: (relay: Relay) => void, opts: Partial<RelayOptions> = {}): void {
-  const relay = createRelay({ minPlayers, ...opts });
+  const relay = createRelay({ minPlayers, ...LEGACY_ABUSE, ...opts });
   try {
     body(relay);
     passed++;
@@ -1815,6 +1833,455 @@ test('M2.7: the mirror equals the sim\'s seats (sim run on the forwarded stream)
   const boundary = Math.floor(END / STATE_HASH_INTERVAL_TICKS) * STATE_HASH_INTERVAL_TICKS;
   eq(sim.getStateHash(boundary), rawSim.getStateHash(boundary), 'the filter only dropped what the sim drops itself');
 }, quiet);
+
+
+// ---------------------------------------------------------------------------
+// M2.8 abuse controls
+// ---------------------------------------------------------------------------
+
+/** A settable clock for the M2.8 cases (rate limits and the disconnect grace). */
+const clock = { t: 1_000_000 };
+const PROD_ABUSE: Partial<RelayOptions> = {
+  now: () => clock.t,
+  disconnectGraceMs: DISCONNECT_GRACE_MS,
+  lobbyRateLimit: { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS },
+};
+
+/**
+ * One seat per entry joins that entry's country (entries may repeat: multi-seat nations); everyone
+ * readies and the match starts. Returns the seats, their WELCOME tokens and the start config.
+ */
+function startNations(relay: Relay, countries: string[]): { cs: TestClient[]; tokens: string[]; config: MatchConfig } {
+  const cs = countries.map(() => new TestClient(relay));
+  const tokens = cs.map((c) => c.ofType('WELCOME')[0].reconnectToken);
+  create(cs[0], 'S0', { maxPlayers: 8 });
+  const code = cs[0].lastLobby().matchId;
+  cs.slice(1).forEach((c, i) => join(c, code, `S${i + 1}`));
+  cs.forEach((c, i) => c.send({ type: 'SELECT_COUNTRY', countryId: countries[i] }));
+  for (const c of cs) c.send({ type: 'SET_READY', ready: true });
+  const starts = cs.map((c) => c.ofType('START_MATCH'));
+  assert(starts.every((s) => s.length === 1), 'everyone got one START_MATCH');
+  const config = starts[0][0].config;
+  for (const c of cs) c.drain();
+  return { cs, tokens, config };
+}
+
+/** Every seat submits empty commands for ticks from..to (inclusive). */
+function advance(cs: TestClient[], from: number, to: number): void {
+  for (let tick = from; tick <= to; tick++) for (const c of cs) c.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+}
+
+test('M2.8: lobby token bucket: 10 lobby mutations per 5 s per client, then RATE_LIMITED; refills', 2, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay);
+  const b = new TestClient(relay);
+  create(a); // 1
+  const code = a.lastLobby().matchId;
+  join(b, code);
+  for (let i = 0; i < 9; i++) a.send({ type: 'SELECT_COUNTRY', countryId: i % 2 === 0 ? 'usa' : 'germany' }); // 2..10
+  eq(a.errors(), [], 'ten mutations pass');
+  eq(a.lastLobby().players[0].countryId, 'usa', 'the tenth took effect');
+  a.drain();
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'china' });
+  eq(a.errors(), ['RATE_LIMITED'], 'the eleventh is rate limited');
+  eq(a.ofType('LOBBY_STATE').length, 0, 'and changes nothing');
+  a.send({ type: 'CHAT', text: 'chat is not a lobby mutation' });
+  a.send({ type: 'PING', clientTime: 1 });
+  eq(a.errors(), ['RATE_LIMITED'], 'chat and PING spend no lobby token');
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  eq(b.errors(), [], 'the bucket is per client');
+  a.drain();
+  clock.t += LOBBY_BUCKET_WINDOW_MS / LOBBY_BUCKET_CAPACITY; // one token back
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'china' });
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'japan' });
+  eq(a.errors(), ['RATE_LIMITED'], 'one refilled token: one more mutation');
+  eq(a.lastLobby().players[0].countryId, 'china', 'the refilled mutation took effect');
+  a.drain();
+  clock.t += LOBBY_BUCKET_WINDOW_MS * 10;
+  for (let i = 0; i < LOBBY_BUCKET_CAPACITY; i++) a.send({ type: 'SET_READY', ready: false });
+  a.send({ type: 'SET_READY', ready: false });
+  eq(a.errors(), ['RATE_LIMITED'], 'the bucket never holds more than its capacity');
+  a.send({ type: 'LEAVE_ROOM' });
+  eq(relay.roomCount, 1, 'LEAVE_ROOM always works');
+  eq(b.lastLobby().players.map((p) => p.id), [b.id], 'a left');
+}, PROD_ABUSE);
+
+test("M2.8: chat channels: 'nation' to the sender's nation, {to} to both nations, history keeps 'all' only", 2, (relay) => {
+  clock.t = 1_000_000;
+  const [a, b, c, d] = [0, 1, 2, 3].map(() => new TestClient(relay));
+  create(a, 'A', { maxPlayers: 8 });
+  const code = a.lastLobby().matchId;
+  join(b, code, 'B');
+  join(c, code, 'C');
+  join(d, code, 'D');
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  c.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  d.send({ type: 'SELECT_COUNTRY', countryId: 'china' });
+  const all = [a, b, c, d];
+  for (const x of all) x.drain();
+  const got = (x: TestClient) => x.ofType('CHAT_MESSAGE').map((m) => [m.text, m.channel ?? 'all']);
+
+  a.send({ type: 'CHAT', text: 'team', channel: 'nation' });
+  eq([got(a), got(b), got(c), got(d)], [[['team', 'nation']], [['team', 'nation']], [], []], "'nation' reaches only the nation's seats");
+  for (const x of all) x.drain();
+
+  c.send({ type: 'CHAT', text: 'deal?', channel: { to: 'usa' } });
+  const dm = [['deal?', { to: 'usa' }]];
+  eq([got(a), got(b), got(c), got(d)], [dm, dm, dm, []], '{to} reaches the target nation and the sender\'s own, nobody else');
+  eq(a.ofType('CHAT_MESSAGE')[0].fromId, c.id, 'the DM names its sender');
+  for (const x of all) x.drain();
+
+  d.send({ type: 'CHAT', text: 'hello all' });
+  d.send({ type: 'CHAT', text: 'hello all again', channel: 'all' });
+  eq(all.map((x) => got(x).length), [2, 2, 2, 2], "'all' (and no channel) reaches everyone");
+  for (const x of all) x.drain();
+
+  // Errors: a seat without a nation, an unknown or absent target nation, a malformed channel.
+  const e = new TestClient(relay);
+  join(e, code, 'E');
+  const history = e.ofType('CHAT_MESSAGE').map((m) => m.text);
+  assert(history.includes('hello all') && history.includes('hello all again'), "the history replays 'all' lines");
+  assert(!history.includes('team') && !history.includes('deal?'), 'nation and direct lines are not replayed');
+  e.drain();
+  e.send({ type: 'CHAT', text: 'x', channel: 'nation' });
+  e.send({ type: 'CHAT', text: 'x', channel: { to: 'usa' } });
+  a.send({ type: 'CHAT', text: 'x', channel: { to: 'japan' } }); // a country nobody joined
+  a.send({ type: 'CHAT', text: 'x', channel: { to: 'atlantis' } });
+  a.send({ type: 'CHAT', text: 'x', channel: 42 });
+  a.send({ type: 'CHAT', text: 'x', channel: { to: 7 } });
+  eq([...e.errors(), ...a.errors()], Array(6).fill('BAD_MESSAGE'), 'bad channels are refused');
+  eq(all.map((x) => x.ofType('CHAT_MESSAGE').filter((m) => m.text === 'x').length), [0, 0, 0, 0], 'and deliver nothing');
+}, PROD_ABUSE);
+
+test('M2.8: chat channels in game; {to} an AI nation reaches only the sender\'s nation; DM shares the chat rate limit', 2, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay);
+  const b = new TestClient(relay);
+  create(a, 'A', { aiNations: [{ countryId: 'china', difficulty: 'easy' }] });
+  join(b, a.lastLobby().matchId, 'B');
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  a.send({ type: 'SET_READY', ready: true });
+  b.send({ type: 'SET_READY', ready: true });
+  assert(a.ofType('START_MATCH').length === 1, 'started');
+  a.drain();
+  b.drain();
+  a.send({ type: 'CHAT', text: 'to the AI', channel: { to: 'china' } });
+  eq([a.ofType('CHAT_MESSAGE').length, b.ofType('CHAT_MESSAGE').length], [1, 0], 'an AI nation is a valid target; only humans receive');
+  for (let i = 0; i < 5; i++) a.send({ type: 'CHAT', text: `dm ${i}`, channel: { to: 'germany' } });
+  eq(a.errors(), ['RATE_LIMITED'], 'nation, direct and room lines share the per-client chat limit');
+  eq(b.ofType('CHAT_MESSAGE').length, 4, 'four DMs fit beside the first line');
+}, PROD_ABUSE);
+
+test("M2.8: map pings: in game only, default 'nation', channels like chat, bounded, rate limited, never in a TICK", 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, config } = startNations(relay, ['usa', 'usa', 'germany']);
+  const [a, b, c] = cs;
+  a.send({ type: 'MAP_PING', x: 10, y: 20 });
+  const pa = a.ofType('MAP_PING');
+  eq(pa.map((p) => [p.fromId, p.name, p.x, p.y, p.channel]), [[a.id, 'S0', 10, 20, 'nation']], "default channel 'nation'");
+  eq([b.ofType('MAP_PING').length, c.ofType('MAP_PING').length], [1, 0], 'the nation mate sees it, the other nation does not');
+  c.send({ type: 'MAP_PING', x: 1, y: 2, channel: 'all' });
+  eq(cs.map((x) => x.ofType('MAP_PING').length), [2, 2, 1], "'all' reaches everyone");
+  c.send({ type: 'MAP_PING', x: 3, y: 4, channel: { to: 'usa' } });
+  eq(cs.map((x) => x.ofType('MAP_PING').length), [3, 3, 2], '{to} reaches both nations');
+  for (const x of cs) x.drain();
+  a.send({ type: 'MAP_PING', x: -1, y: 0 });
+  a.send({ type: 'MAP_PING', x: 1.5, y: 0 });
+  a.send({ type: 'MAP_PING', x: 0, y: MAP_PING_MAX_COORD + 1 });
+  a.send({ type: 'MAP_PING', x: '3', y: 0 });
+  a.send({ type: 'MAP_PING', x: 0, y: 0, channel: { to: 'japan' } });
+  eq(a.errors(), Array(5).fill('BAD_MESSAGE'), 'out of range, non-integer and bad channels refused');
+  a.drain();
+  for (let i = 0; i < 4; i++) a.send({ type: 'MAP_PING', x: i, y: i }); // with a's first ping: 5 in the window
+  a.send({ type: 'MAP_PING', x: 9, y: 9 });
+  eq(a.errors(), ['RATE_LIMITED'], 'the sixth ping in 5 s is rate limited');
+  clock.t += 5000;
+  a.drain();
+  a.send({ type: 'MAP_PING', x: 9, y: 9 });
+  eq(a.errors(), [], 'the window slides');
+  // Pings never enter the lockstep stream.
+  const t = config.inputDelayTicks;
+  advance(cs, t, t + 2);
+  for (const x of cs) eq(x.ticks().flatMap((m) => m.commands), [], 'no ping in any TICK');
+  // Lobby: WRONG_PHASE.
+  const lone = new TestClient(relay);
+  create(lone);
+  lone.send({ type: 'MAP_PING', x: 1, y: 1 });
+  eq(lone.errors(), ['WRONG_PHASE'], 'no pings in the lobby');
+}, PROD_ABUSE);
+
+/** Advance three+ seats to the first hash boundary and ack it with the given checksums. */
+function ackBoundary(cs: TestClient[], config: MatchConfig, checksums: number[]): number {
+  const b = STATE_HASH_INTERVAL_TICKS;
+  advance(cs, config.inputDelayTicks, b);
+  cs.forEach((c, i) => c.send({ type: 'TICK_ACK', tick: b, checksum: checksums[i] }));
+  return b;
+}
+
+test('M2.8: DESYNC goes only to the seat that disagrees with the majority of nations', 3, (relay) => {
+  const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const quietErr = console.error;
+  console.error = () => {};
+  try {
+    const b = ackBoundary(cs, config, [7, 7, 9]);
+    eq(cs.map((c) => c.ofType('DESYNC').length), [0, 0, 1], 'only the outlier hears DESYNC');
+    const ds = cs[2].ofType('DESYNC')[0];
+    eq(ds.tick, b, 'at the boundary');
+    eq(ds.checksums, { [cs[0].id]: 7, [cs[1].id]: 7, [cs[2].id]: 9 }, 'with every checksum');
+  } finally {
+    console.error = quietErr;
+  }
+});
+
+test('M2.8: DESYNC votes per nation: a split nation does not vote; no strict majority -> everyone', 3, (relay) => {
+  const quietErr = console.error;
+  console.error = () => {};
+  try {
+    // usa (2 seats split), germany, china: germany and china agree -> 2 of 3 nations -> majority.
+    {
+      const { cs, config } = startNations(relay, ['usa', 'usa', 'germany', 'china']);
+      ackBoundary(cs, config, [5, 6, 5, 5]);
+      eq(cs.map((c) => c.ofType('DESYNC').length), [0, 1, 0, 0], 'only the seat off the majority (the split nation\'s outlier)');
+    }
+    // usa split, germany 2, china 3: one vote each -> no strict majority -> broadcast.
+    {
+      const { cs, config } = startNations(relay, ['usa', 'usa', 'germany', 'china']);
+      ackBoundary(cs, config, [1, 2, 2, 3]);
+      eq(cs.map((c) => c.ofType('DESYNC').length), [1, 1, 1, 1], 'no majority: everyone hears it');
+    }
+    // A 2-seat nation that agrees counts once: usa (2 seats) says 1, germany and china say 2 -> 2 of 3.
+    {
+      const { cs, config } = startNations(relay, ['usa', 'usa', 'germany', 'china']);
+      ackBoundary(cs, config, [1, 1, 2, 2]);
+      eq(cs.map((c) => c.ofType('DESYNC').length), [1, 1, 0, 0], 'nations vote, not seats: both usa seats are the outliers');
+    }
+  } finally {
+    console.error = quietErr;
+  }
+});
+
+test('M2.8: reconnect tokens: WELCOME and START_MATCH carry the seat\'s own token, never shown to others', 2, (relay) => {
+  const a = new TestClient(relay);
+  const b = new TestClient(relay);
+  const ta = a.ofType('WELCOME')[0].reconnectToken;
+  const tb = b.ofType('WELCOME')[0].reconnectToken;
+  assert(typeof ta === 'string' && ta.length >= 32 && ta !== tb, 'distinct, unguessable tokens');
+  create(a);
+  join(b, a.lastLobby().matchId);
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  a.send({ type: 'SET_READY', ready: true });
+  b.send({ type: 'SET_READY', ready: true });
+  eq([a.ofType('START_MATCH')[0].reconnectToken, b.ofType('START_MATCH')[0].reconnectToken], [ta, tb], 'per-seat START_MATCH');
+  const seen = (x: TestClient, token: string) => x.ws.inbox.filter((m) => m.type !== 'WELCOME' && m.type !== 'START_MATCH').some((m) => JSON.stringify(m).includes(token));
+  assert(!seen(a, ta) && !seen(a, tb) && !seen(b, ta) && !seen(b, tb), 'no token in any other message');
+  assert(!JSON.stringify(a.ofType('START_MATCH')).includes(tb), "a never sees b's token");
+}, PROD_ABUSE);
+
+test('M2.8: a reconnect inside the grace keeps the seat id; missed ticks are resent; lockstep resumes', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const t = config.inputDelayTicks;
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [move(1)] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  eq(guest.ticks().map((m) => m.tick), [t], 'guest received tick t');
+  guest.close(); // the socket drops (no LEAVE_ROOM); guest "sends" t+2 while offline (lost)
+  assert(host.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && m.text === 'S1 lost connection'), 'notice');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  eq(host.ticks().map((m) => m.tick), [t, t + 1], 'tick t+1 (guest submitted it) flushes; t+2 waits on the held seat');
+  eq(host.ticks()[1].commands.map((c) => c.playerId), [seat], "the guest's command is in t+1");
+  clock.t += DISCONNECT_GRACE_MS - 1;
+  relay.heartbeat();
+  eq(host.ticks().length, 2, 'still held inside the grace');
+  eq(relay.mirrorSeats(config.matchId)!.find((s) => s.id === seat)!.active, true, 'no SEAT_LEFT');
+
+  const back = new TestClient(relay);
+  const rejoin = (x: TestClient, extra: Record<string, unknown> = {}) =>
+    x.send({
+      type: 'REJOIN',
+      protocolVersion: PROTOCOL_VERSION,
+      contentHash: SIM_CONTENT_HASH,
+      matchId: config.matchId,
+      seat,
+      token: tokens[1],
+      lastTick: t,
+      submittedThrough: t + 2,
+      ...extra,
+    });
+  rejoin(back, { token: 'wrong' });
+  rejoin(back, { seat: host.id }); // the guest's token does not open the host's seat
+  eq(back.errors(), ['REJOIN_FAILED', 'REJOIN_FAILED'], 'wrong token or a seat not held: refused');
+  back.drain();
+  rejoin(back);
+  eq(back.errors(), [], 'accepted');
+  eq(back.id, seat, 'the connection is the old seat again');
+  const rj = back.ofType('REJOINED');
+  eq(rj.map((m) => [m.playerId, m.config.matchId, m.nextTick]), [[seat, config.matchId, t + 2]], 'REJOINED');
+  assert(rj[0].reconnectToken !== tokens[1], 'the token is rotated');
+  eq(back.ticks().map((m) => m.tick), [t + 1, t + 2], 'missed tick t+1 resent, then t+2 (lost submission counted empty) flushed');
+  eq(host.ticks().map((m) => m.tick), [t, t + 1, t + 2], 'the host resumes too');
+  assert(host.ofType('CHAT_MESSAGE').some((m) => m.text === 'S1 reconnected'), 'reconnect notice');
+  // Lockstep continues under the same seat id.
+  back.send({ type: 'SUBMIT_COMMANDS', tick: t + 3, commands: [move(2)] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 3, commands: [] });
+  const last = host.ticks().at(-1)!;
+  eq([last.tick, last.commands.map((c) => c.playerId)], [t + 3, [seat]], "the rejoined seat's commands carry its old id");
+  eq(rj[0].lobby.players.map((p) => p.connected), [true, true], 'still connected in the roster');
+  for (const s of relay.mirrorSeats(config.matchId)!) assert(s.active, 'every seat active');
+  for (const m of [...host.ticks(), ...back.ticks()]) assert(!m.commands.some((c) => c.type === 'SEAT_LEFT'), 'no SEAT_LEFT');
+  // The old token is spent: after another drop only the new one works.
+  back.close();
+  const again = new TestClient(relay);
+  rejoin(again, { lastTick: t + 3, submittedThrough: t + 3 });
+  eq(again.errors(), ['REJOIN_FAILED'], 'the rotated-out token is refused');
+  again.drain();
+  rejoin(again, { lastTick: t + 3, submittedThrough: t + 3, token: rj[0].reconnectToken });
+  eq([again.errors(), again.id], [[], seat], 'the new token reclaims the seat');
+}, PROD_ABUSE);
+
+test('M2.8: a seat of the room cannot REJOIN as another of its seats (the room is not torn down)', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const hostId = host.id;
+  const t = config.inputDelayTicks;
+  guest.close();
+  const msg = {
+    type: 'REJOIN',
+    protocolVersion: PROTOCOL_VERSION,
+    contentHash: SIM_CONTENT_HASH,
+    matchId: config.matchId,
+    seat,
+    token: tokens[1],
+    lastTick: t - 1,
+    submittedThrough: t - 1,
+  };
+  host.drain();
+  host.send(msg);
+  eq([host.errors(), host.id], [['REJOIN_FAILED'], hostId], 'refused; the host keeps its own seat');
+  eq(relay.mirrorSeats(config.matchId)!.map((s) => s.active), [true, true], 'nobody left');
+  const back = new TestClient(relay);
+  back.send(msg);
+  eq([back.errors(), back.id], [[], seat], 'the real owner still reclaims the seat');
+  back.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  eq(host.ticks().at(-1)!.tick, t, 'lockstep continues');
+}, PROD_ABUSE);
+
+test('M2.8: after the grace the seat leaves (SEAT_LEFT) and REJOIN fails; LEAVE_ROOM leaves at once', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const t = config.inputDelayTicks;
+  // c leaves on purpose: no grace.
+  c.send({ type: 'LEAVE_ROOM' });
+  a.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  b.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  eq(a.ticks().map((m) => [m.tick, m.commands.map((x) => x.type)]), [[t, ['SEAT_LEFT']]], 'LEAVE_ROOM: SEAT_LEFT at once');
+  // b's socket drops: held, then the grace runs out.
+  const seat = b.id;
+  b.close();
+  a.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [] });
+  eq(a.ticks().length, 1, 'waiting on the held seat');
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.heartbeat();
+  const ticks = a.ticks();
+  eq(ticks.map((m) => m.tick), [t, t + 1], 'the grace ran out: no longer waited on');
+  eq(ticks[1].commands.map((x) => [x.type, (x as { seat?: string }).seat]), [['SEAT_LEFT', seat]], 'SEAT_LEFT for b');
+  eq(a.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'b shown disconnected');
+  const late = new TestClient(relay);
+  late.send({
+    type: 'REJOIN',
+    protocolVersion: PROTOCOL_VERSION,
+    contentHash: SIM_CONTENT_HASH,
+    matchId: config.matchId,
+    seat,
+    token: tokens[1],
+    lastTick: t,
+    submittedThrough: t,
+  });
+  eq(late.errors(), ['REJOIN_FAILED'], 'too late to rejoin');
+  assert(late.id !== seat, 'the connection keeps its own id');
+}, PROD_ABUSE);
+
+test('M2.8: a REJOIN only counts the grace from the drop: expiry is enforced even before a heartbeat', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const seat = cs[1].id;
+  cs[1].close();
+  clock.t += DISCONNECT_GRACE_MS;
+  const late = new TestClient(relay);
+  late.send({
+    type: 'REJOIN',
+    protocolVersion: PROTOCOL_VERSION,
+    contentHash: SIM_CONTENT_HASH,
+    matchId: config.matchId,
+    seat,
+    token: tokens[1],
+    lastTick: config.inputDelayTicks - 1,
+    submittedThrough: -1,
+  });
+  eq(late.errors(), ['REJOIN_FAILED'], 'refused');
+  eq(cs[0].lastLobby().players.find((p) => p.id === seat)!.connected, false, 'and the seat left');
+}, PROD_ABUSE);
+
+const rejoinMsg = (config: MatchConfig, seat: string, token: string, lastTick: number, submittedThrough: number) => ({
+  type: 'REJOIN',
+  protocolVersion: PROTOCOL_VERSION,
+  contentHash: SIM_CONTENT_HASH,
+  matchId: config.matchId,
+  seat,
+  token,
+  lastTick,
+  submittedThrough,
+});
+
+test('M2.8: a REJOIN over a half-open old socket terminates it and takes the seat over', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const last = config.inputDelayTicks - 1;
+  const thief = new TestClient(relay);
+  thief.send(rejoinMsg(config, seat, tokens[0], last, last)); // someone else's token
+  eq(thief.errors(), ['REJOIN_FAILED'], 'a wrong token never touches a live seat');
+  eq(guest.ws.readyState, SOCKET_OPEN, 'the live socket is untouched');
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], last, last));
+  eq(guest.ws.readyState, SOCKET_CLOSED, 'the old socket is terminated');
+  eq([back.errors(), back.id, back.ofType('REJOINED').length], [[], seat, 1], 'the new connection has the seat');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: last + 1, commands: [] });
+  back.send({ type: 'SUBMIT_COMMANDS', tick: last + 1, commands: [] });
+  eq(host.ticks().map((m) => m.tick), [last + 1], 'lockstep goes on');
+  eq(guest.ticks().length, 0, 'the old socket gets nothing more');
+}, PROD_ABUSE);
+
+test('M2.8: a lone human against AI nations: the room survives a drop and the seat is reclaimed', 1, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay);
+  const token = a.ofType('WELCOME')[0].reconnectToken;
+  create(a, 'A', { aiNations: [{ countryId: 'china', difficulty: 'easy' }] });
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  a.send({ type: 'SET_READY', ready: true });
+  const config = a.ofType('START_MATCH')[0].config;
+  const seat = a.id;
+  a.close();
+  eq(relay.roomCount, 1, 'held during the grace');
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, token, config.inputDelayTicks - 1, config.inputDelayTicks - 1));
+  eq([back.errors(), back.id], [[], seat], 'reclaimed');
+  back.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.heartbeat();
+  eq(relay.roomCount, 0, 'nobody came back: the room is gone after the grace');
+}, PROD_ABUSE);
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

@@ -14,11 +14,13 @@
  * 3. Right after simulating tick N, the client sends exactly one SUBMIT_COMMANDS for
  *    tick N + inputDelayTicks (an empty `commands` array is valid and required).
  * 4. The server broadcasts TICK N once every *connected* player has submitted for N.
- *    Disconnected players are no longer waited on.
+ *    Disconnected players are no longer waited on. A seat whose socket dropped mid-match is still
+ *    waited on for a short disconnect grace (M2.8): a REJOIN with its reconnect token inside the grace
+ *    resumes lockstep under the same seat id; after it the relay injects SEAT_LEFT.
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -594,10 +596,53 @@ export interface PingMsg {
   rttMs?: number;
 }
 
+/**
+ * Chat channel (M2.8). 'all' (the default): everyone in the room. 'nation': the seats of the sender's
+ * nation. `{to}`: a direct message to every seat of nation `to` (a countryId), plus the sender's own
+ * nation's seats (used for diplomacy). 'nation' and `{to}` need the sender to be in a nation.
+ */
+export type ChatChannel = 'all' | 'nation' | { to: CountryId };
+
 /** Room chat line (trimmed to CHAT_MAX_LENGTH, rate limited by the server). */
 export interface ChatSendMsg {
   type: 'CHAT';
   text: string;
+  /** Absent = 'all'. */
+  channel?: ChatChannel;
+}
+
+/** Largest map ping coordinate (tiles) the relay accepts. */
+export const MAP_PING_MAX_COORD = 4096;
+
+/**
+ * In game only (M2.8): a map ping ("Directive") at tile (x, y), integers in 0..MAP_PING_MAX_COORD.
+ * Render-only: the relay forwards it like chat (same channels, default 'nation') and it never enters
+ * the sim. Rate limited like chat.
+ */
+export interface MapPingSendMsg {
+  type: 'MAP_PING';
+  x: number;
+  y: number;
+  channel?: ChatChannel;
+}
+
+/**
+ * Reclaim a seat after the socket dropped mid-match (M2.8), sent on a fresh connection (after its
+ * WELCOME). `seat` and `token` come from the dropped connection's WELCOME / START_MATCH / REJOINED.
+ * Accepted only while the relay still holds the seat (the disconnect grace, before SEAT_LEFT).
+ * `lastTick`: the highest TICK the client received (-1 = none); the relay resends the later ones.
+ * `submittedThrough`: the highest tick the client sent SUBMIT_COMMANDS for (lost ones count as empty).
+ * Errors: REJOIN_FAILED (unknown room or seat, bad token, grace over, ticks no longer held).
+ */
+export interface RejoinMsg {
+  type: 'REJOIN';
+  protocolVersion: number;
+  contentHash: string;
+  matchId: string;
+  seat: PlayerId;
+  token: string;
+  lastTick: Tick;
+  submittedThrough: Tick;
 }
 
 // ---------------------------------------------------------------------------
@@ -663,6 +708,8 @@ export type ClientMessage =
   | TickAckMsg
   | PingMsg
   | ChatSendMsg
+  | MapPingSendMsg
+  | RejoinMsg
   | ReportEventMsg
   | SubscribeFeedMsg;
 
@@ -673,6 +720,8 @@ export type ClientMessage =
 export interface WelcomeMsg {
   type: 'WELCOME';
   playerId: PlayerId;
+  /** Secret for REJOIN (M2.8): reclaims this seat if the socket drops mid-match. Never shown to others. */
+  reconnectToken: string;
 }
 
 export interface LobbyStateMsg {
@@ -683,6 +732,22 @@ export interface LobbyStateMsg {
 export interface StartMatchMsg {
   type: 'START_MATCH';
   config: MatchConfig;
+  /** This seat's reconnect token (M2.8; sent per seat, so each socket only sees its own). */
+  reconnectToken?: string;
+}
+
+/**
+ * REJOIN accepted (M2.8): this connection is seat `playerId` again. The relay then resends every TICK
+ * after the REJOIN's lastTick and lockstep resumes. `reconnectToken` replaces the old token.
+ */
+export interface RejoinedMsg {
+  type: 'REJOINED';
+  playerId: PlayerId;
+  reconnectToken: string;
+  config: MatchConfig;
+  lobby: LobbyState;
+  /** The next tick the relay will broadcast. */
+  nextTick: Tick;
 }
 
 /**
@@ -702,6 +767,11 @@ export interface WaitingMsg {
   waitingFor: PlayerId[];
 }
 
+/**
+ * A state-hash mismatch. When a strict majority of the voting nations agree on a checksum (a nation
+ * votes only if all its connected seats report the same one), only the seats that differ from it get
+ * this message (M2.8); without such a majority it goes to everyone.
+ */
 export interface DesyncMsg {
   type: 'DESYNC';
   tick: Tick;
@@ -745,7 +815,10 @@ export type ErrorCode =
    * it (COMMAND_ROLE_MASK). Rate-limited per seat; the sim would have dropped it too.
    */
   | 'FORBIDDEN_ROLE'
-  | 'RATE_LIMITED';
+  /** Too many chat lines, map pings or lobby mutations (10 per 5 s per client, M2.8). */
+  | 'RATE_LIMITED'
+  /** REJOIN refused: the seat is no longer held (grace over / SEAT_LEFT injected) or the token is wrong. */
+  | 'REJOIN_FAILED';
 
 export interface ErrorMsg {
   type: 'ERROR';
@@ -767,6 +840,19 @@ export interface ChatMessage {
   fromId: PlayerId | null;
   name: string;
   text: string;
+  serverTime: number;
+  /** Absent = 'all' (M2.8). Only 'all' lines are kept in the room's history. */
+  channel?: ChatChannel;
+}
+
+/** A forwarded map ping (M2.8; render-only). */
+export interface MapPingMessage {
+  type: 'MAP_PING';
+  fromId: PlayerId;
+  name: string;
+  x: number;
+  y: number;
+  channel: ChatChannel;
   serverTime: number;
 }
 
@@ -859,6 +945,8 @@ export type ServerMessage =
   | ErrorMsg
   | PongMsg
   | ChatMessage
+  | MapPingMessage
+  | RejoinedMsg
   | FeedSnapshotMsg
   | FeedEventMsg
   | FeedBattlesMsg;

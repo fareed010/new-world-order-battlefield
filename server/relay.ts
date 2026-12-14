@@ -24,6 +24,12 @@
  *     applying ASSIGN_ROLE / CLAIM_VACANT_ROLE / SEAT_LEFT to its copy of the seats with the sim's
  *     own reducer (reduceRoles). A seat that leaves mid-match gets a `#relay` SEAT_LEFT at the next
  *     tick, so its roles pass to an heir on every client at the same tick.
+ *  6. Abuse controls (M2.8): a per-client token bucket on lobby mutations (RATE_LIMITED); chat on
+ *     'all' / 'nation' / direct `{to}` channels and render-only map pings; DESYNC sent only to the
+ *     seats that disagree with a majority of nations; and a disconnect grace: a seat whose socket
+ *     drops mid-match is still waited on for `disconnectGraceMs`, and a REJOIN with its reconnect
+ *     token inside the grace takes the seat id back (resending missed ticks) so lockstep resumes.
+ *     After the grace the seat leaves as before (`#relay` SEAT_LEFT).
  *
  * The server never simulates the game; it only orders and relays player intent. The one exception
  * the design allows is the role mirror above: seats' roles and active flags, nothing else.
@@ -94,6 +100,9 @@ import {
   type RoomSettings,
   type ServerMessage,
   type Tick,
+  type TickMsg,
+  type ChatChannel,
+  MAP_PING_MAX_COORD,
 } from '../src/shared/types';
 
 export interface RelayOptions {
@@ -106,7 +115,37 @@ export interface RelayOptions {
   isPlayable?: (countryId: CountryId) => boolean;
   /** Diagnostic log lines (FORBIDDEN_ROLE drops). Defaults to console.warn; tests collect them. */
   log?: (line: string) => void;
+  /** Clock (ms) for rate limits and the disconnect grace. Defaults to Date.now; tests use a fake. */
+  now?: () => number;
+  /**
+   * How long a seat whose socket dropped mid-match is held for REJOIN (M2.8). 0 = no grace (the seat
+   * leaves at once). Defaults to DISCONNECT_GRACE_MS. Expiry is checked on every heartbeat().
+   */
+  disconnectGraceMs?: number;
+  /** Lobby mutation token bucket (M2.8). Defaults to LOBBY_BUCKET_CAPACITY per LOBBY_BUCKET_WINDOW_MS. */
+  lobbyRateLimit?: { capacity: number; windowMs: number };
 }
+
+/** Lobby mutations a client may send per LOBBY_BUCKET_WINDOW_MS (design (h): 10 per 5 s). */
+export const LOBBY_BUCKET_CAPACITY = 10;
+export const LOBBY_BUCKET_WINDOW_MS = 5000;
+/** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT. */
+export const DISCONNECT_GRACE_MS = 15_000;
+/** Messages that spend a lobby token (LEAVE_ROOM never does: leaving always works). */
+const LOBBY_MUTATIONS: ReadonlySet<string> = new Set([
+  'CREATE_ROOM',
+  'JOIN_ROOM',
+  'REJOIN',
+  'UPDATE_SETTINGS',
+  'SELECT_COUNTRY',
+  'CLAIM_ROLES',
+  'LOCK_NATION',
+  'KICK',
+  'REORDER_SLOTS',
+  'SET_READY',
+]);
+/** Broadcast TICKs kept per room so a rejoining seat can catch up (bounds the gap a REJOIN may cover). */
+const TICK_HISTORY = 256;
 
 /** One accepted connection; the transport forwards its socket events here. */
 export interface RelayConnection {
@@ -191,6 +230,21 @@ interface Client {
   alive: boolean;
   /** Times (ms) of recent chat lines, for rate limiting. */
   chatTimes: number[];
+  /** Times (ms) of recent map pings, for rate limiting. */
+  pingTimes: number[];
+  /** Lobby mutation token bucket (M2.8): tokens left and when they were last refilled. */
+  lobbyTokens: number;
+  lobbyTokensAt: number;
+  /** Secret for REJOIN (M2.8). */
+  token: string;
+  /** The connection's close has been handled (by the transport, or by a REJOIN taking its seat). */
+  closed: boolean;
+}
+
+/** A seat whose socket dropped mid-match, held for REJOIN until `since + grace`. */
+interface AwaySeat {
+  since: number;
+  token: string;
 }
 
 interface Room {
@@ -229,6 +283,10 @@ interface Room {
   relaySeq: number;
   /** Seat id -> time (ms) of its last FORBIDDEN_ROLE notice. */
   forbiddenAt: Map<PlayerId, number>;
+  /** Seats in their disconnect grace (M2.8): still waited on, reclaimable with REJOIN. */
+  away: Map<PlayerId, AwaySeat>;
+  /** The last TICK_HISTORY broadcast ticks, oldest first (resent on REJOIN). */
+  tickLog: TickMsg[];
 }
 
 interface AckRecord {
@@ -241,6 +299,9 @@ export function createRelay(options: RelayOptions): Relay {
   const MIN_NATIONS = options.minPlayers;
   const isPlayable = options.isPlayable ?? isPlayableCountryId;
   const log = options.log ?? ((line: string) => console.warn(line));
+  const now = options.now ?? (() => Date.now());
+  const graceMs = Math.max(0, options.disconnectGraceMs ?? DISCONNECT_GRACE_MS);
+  const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const clients = new Set<Client>();
   const rooms = new Map<string, Room>();
 
@@ -501,12 +562,82 @@ export function createRelay(options: RelayOptions): Relay {
       .slice(0, CHAT_MAX_LENGTH);
   }
 
-  /** Append to the room's chat history and broadcast. fromId null = system notice. */
-  function postChat(room: Room, fromId: PlayerId | null, text: string, name = '') {
-    const msg: ChatMessage = { type: 'CHAT_MESSAGE', id: room.nextChatId++, fromId, name, text, serverTime: Date.now() };
-    room.chat.push(msg);
-    if (room.chat.length > CHAT_HISTORY) room.chat.splice(0, room.chat.length - CHAT_HISTORY);
-    broadcast(room, msg);
+  /**
+   * Post a chat line. fromId null = system notice. Without `to` (channel 'all') it joins the room's
+   * history and goes to everyone; otherwise it goes only to the seats in `to` (not kept in history).
+   */
+  function postChat(room: Room, fromId: PlayerId | null, text: string, name = '', channel?: ChatChannel, to?: readonly PlayerId[]) {
+    const msg: ChatMessage = { type: 'CHAT_MESSAGE', id: room.nextChatId++, fromId, name, text, serverTime: now() };
+    if (!to) {
+      room.chat.push(msg);
+      if (room.chat.length > CHAT_HISTORY) room.chat.splice(0, room.chat.length - CHAT_HISTORY);
+      return broadcast(room, msg);
+    }
+    msg.channel = channel;
+    sendTo(room, to, msg);
+  }
+
+  /** Send to the given seats of a room (those with an open socket), once each. */
+  function sendTo(room: Room, ids: readonly PlayerId[], msg: ServerMessage) {
+    const data = JSON.stringify(msg);
+    for (const id of new Set(ids)) {
+      const ws = room.sockets.get(id);
+      if (ws && ws.readyState === SOCKET_OPEN) ws.send(data);
+    }
+  }
+
+  /**
+   * Resolve a chat / map ping channel (M2.8; design (h)): 'all' (null recipients = everyone),
+   * 'nation' (the seats of the sender's nation) or `{to}` (the seats of nation `to` plus the sender's
+   * own nation). Returns an error message for a malformed channel, a sender without a nation, or a
+   * target that is not a nation of this room.
+   */
+  function resolveChannel(
+    room: Room,
+    me: LobbyPlayer,
+    raw: unknown,
+    fallback: 'all' | 'nation',
+  ): { channel: ChatChannel; to: PlayerId[] | null } | string {
+    const channel = raw === undefined ? fallback : raw;
+    if (channel === 'all') return { channel: 'all', to: null };
+    const own = me.countryId;
+    const seatsOf = (countries: CountryId[]) =>
+      room.lobby.players.filter((p) => p.countryId !== null && countries.includes(p.countryId)).map((p) => p.id);
+    if (channel === 'nation') {
+      if (own === null) return 'Join a nation first';
+      return { channel: 'nation', to: seatsOf([own]) };
+    }
+    if (typeof channel === 'object' && channel !== null && typeof (channel as { to?: unknown }).to === 'string') {
+      const target = (channel as { to: string }).to;
+      if (own === null) return 'Join a nation first';
+      const isNation =
+        isCountryId(target) &&
+        (room.lobby.players.some((p) => p.countryId === target) ||
+          aiNationOf(room, target) !== undefined ||
+          (room.config?.players.some((n) => n.countryId === target) ?? false));
+      if (!isNation) return `No nation ${target.slice(0, MAX_PAYLOAD_STRING)} in this room`;
+      return { channel: { to: target }, to: seatsOf([own, target]) };
+    }
+    return "channel must be 'all', 'nation' or {to: countryId}";
+  }
+
+  /** Sliding-window limiter shared by chat and map pings: true when one more fits. */
+  function withinRate(times: number[], at: number): boolean {
+    while (times.length > 0 && at - times[0] >= CHAT_WINDOW_MS) times.shift();
+    if (times.length >= CHAT_MAX_PER_WINDOW) return false;
+    times.push(at);
+    return true;
+  }
+
+  /** Lobby token bucket (M2.8): refills continuously to `capacity` per `windowMs`. */
+  function takeLobbyToken(client: Client): boolean {
+    const at = now();
+    const refill = ((at - client.lobbyTokensAt) * bucket.capacity) / bucket.windowMs;
+    client.lobbyTokens = Math.min(bucket.capacity, client.lobbyTokens + Math.max(0, refill));
+    client.lobbyTokensAt = at;
+    if (client.lobbyTokens < 1) return false;
+    client.lobbyTokens -= 1;
+    return true;
   }
 
   function destroyRoom(room: Room) {
@@ -518,20 +649,57 @@ export function createRelay(options: RelayOptions): Relay {
   function leaveRoom(client: Client) {
     const room = client.room;
     if (!room) return;
-    const leaverName = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
     client.room = null;
     room.sockets.delete(client.id);
+    seatGone(room, client.id);
+  }
+
+  /**
+   * The socket of a seat in a running match dropped (not LEAVE_ROOM). With a disconnect grace the seat
+   * is held (M2.8): it stays connected for lockstep, so the room waits on it, and a REJOIN with its
+   * token inside the grace takes it back. Otherwise, or in the lobby, it leaves as before.
+   */
+  function dropRoom(client: Client) {
+    const room = client.room;
+    if (!room) return;
+    const seat = room.seatRoles?.find((s) => s.id === client.id);
+    const holdable =
+      graceMs > 0 && room.lobby.phase === 'in_game' && seat?.kind === 'human' && seat.active && !room.seatLeft.has(client.id);
+    if (!holdable) return leaveRoom(client);
+    client.room = null;
+    room.sockets.delete(client.id);
+    // Even the last socket's seat is held (e.g. one human against AI nations); if nobody comes back,
+    // the grace expiry leaves the seat and destroys the room.
+    room.away.set(client.id, { since: now(), token: client.token });
+    const name = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
+    postChat(room, null, `${name} lost connection`);
+  }
+
+  /** Seats whose disconnect grace ran out leave (heartbeat; also checked before a REJOIN). */
+  function expireAway(room: Room) {
+    for (const [id, away] of [...room.away]) {
+      if (now() - away.since < graceMs) continue;
+      room.away.delete(id);
+      if (!rooms.has(room.lobby.matchId)) return;
+      seatGone(room, id);
+    }
+  }
+
+  /** A seat left its room (its socket is already removed from room.sockets). */
+  function seatGone(room: Room, seatId: PlayerId) {
+    room.away.delete(seatId);
+    const leaverName = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? 'A player';
 
     if (room.lobby.phase === 'in_game') {
       // Keep the player in the roster (their units stay in the sim) but stop waiting on them.
-      const p = room.lobby.players.find((pl) => pl.id === client.id);
+      const p = room.lobby.players.find((pl) => pl.id === seatId);
       if (p) p.connected = false;
     } else {
-      room.lobby.players = room.lobby.players.filter((pl) => pl.id !== client.id);
-      room.nationJoinSeq.delete(client.id);
+      room.lobby.players = room.lobby.players.filter((pl) => pl.id !== seatId);
+      room.nationJoinSeq.delete(seatId);
     }
 
-    if (room.lobby.hostId === client.id) {
+    if (room.lobby.hostId === seatId) {
       const nextHost = room.lobby.players.find((p) => p.connected);
       if (nextHost) {
         room.lobby.hostId = nextHost.id;
@@ -540,17 +708,17 @@ export function createRelay(options: RelayOptions): Relay {
     }
 
     if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null) {
-      const p = room.lobby.players.find((pl) => pl.id === client.id);
+      const p = room.lobby.players.find((pl) => pl.id === seatId);
       if (p) liveFeed.publish(feedView(room), { kind: 'player_left', actor: feedPlayer(p), target: null });
     }
     if (room.sockets.size === 0) return destroyRoom(room);
     broadcastLobby(room);
-    const leaver = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? leaverName;
+    const leaver = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? leaverName;
     postChat(room, null, `${leaver} left`);
 
     if (room.lobby.phase === 'waiting') maybeStartMatch(room);
     else if (room.lobby.phase === 'in_game') {
-      injectSeatLeft(room, client.id);
+      injectSeatLeft(room, seatId);
       // Pending ack comparisons may now be complete (or only waiting on the leaver).
       for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
       flushTicks(room);
@@ -623,7 +791,10 @@ export function createRelay(options: RelayOptions): Relay {
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     room.feed.startedAt = Date.now();
     broadcastLobby(room);
-    broadcast(room, { type: 'START_MATCH', config: room.config });
+    // Per seat: each START_MATCH carries that seat's own reconnect token (M2.8).
+    for (const [id, ws] of room.sockets) {
+      send(ws, { type: 'START_MATCH', config: room.config, reconnectToken: clientById(id)?.token });
+    }
     liveFeed.publish(feedView(room), {
       kind: 'match_started',
       actor: null,
@@ -632,9 +803,7 @@ export function createRelay(options: RelayOptions): Relay {
     });
 
     // Pre-fill the input-delay window with empty ticks so the clients can start simulating.
-    for (let t = 0; t < room.config.inputDelayTicks; t++) {
-      broadcast(room, { type: 'TICK', tick: t, commands: [] });
-    }
+    for (let t = 0; t < room.config.inputDelayTicks; t++) broadcastTick(room, { type: 'TICK', tick: t, commands: [] });
     room.nextTick = room.config.inputDelayTicks;
     armWaitingNotice(room);
   }
@@ -658,11 +827,18 @@ export function createRelay(options: RelayOptions): Relay {
       const sorted = subs ? [...subs.values()].flat().sort(compareCommands) : [];
       const commands = filterTick(room, room.nextTick, sorted);
       room.submissions.delete(room.nextTick);
-      broadcast(room, { type: 'TICK', tick: room.nextTick, commands });
+      broadcastTick(room, { type: 'TICK', tick: room.nextTick, commands });
       room.nextTick += 1;
       advanced = true;
     }
     if (advanced) armWaitingNotice(room);
+  }
+
+  /** Broadcast a TICK and keep it in the room's recent history (resent to a rejoining seat). */
+  function broadcastTick(room: Room, msg: TickMsg) {
+    room.tickLog.push(msg);
+    if (room.tickLog.length > TICK_HISTORY) room.tickLog.splice(0, room.tickLog.length - TICK_HISTORY);
+    broadcast(room, msg);
   }
 
   /**
@@ -783,7 +959,33 @@ export function createRelay(options: RelayOptions): Relay {
           ` diverged=[${divergedParts.join(',') || 'unknown'}] ${detail}`,
       );
     }
-    broadcast(room, { type: 'DESYNC', tick, checksums, divergedParts });
+    const msg: ServerMessage = { type: 'DESYNC', tick, checksums, divergedParts };
+    const majority = majorityChecksum(room, live, checksums);
+    if (majority === null) return broadcast(room, msg);
+    // Targeted (M2.8): only the seats that disagree with the majority of nations hear of it.
+    sendTo(room, live.filter((id) => checksums[id] !== majority), msg);
+  }
+
+  /**
+   * The checksum a strict majority of nations agree on, or null (design (h) DESYNC). Each nation with
+   * a connected seat counts; it votes only if all its connected seats reported the same checksum.
+   */
+  function majorityChecksum(room: Room, live: PlayerId[], checksums: Record<PlayerId, number>): number | null {
+    const byNation = new Map<string, Set<number>>();
+    for (const id of live) {
+      const nation = room.lobby.players.find((p) => p.id === id)?.countryId ?? `seat:${id}`;
+      const set = byNation.get(nation) ?? new Set<number>();
+      set.add(checksums[id]);
+      byNation.set(nation, set);
+    }
+    const votes = new Map<number, number>();
+    for (const set of byNation.values()) {
+      if (set.size !== 1) continue;
+      const [c] = set;
+      votes.set(c, (votes.get(c) ?? 0) + 1);
+    }
+    for (const [c, n] of votes) if (n * 2 > byNation.size) return c;
+    return null;
   }
 
   /** Turn an agreed client report into a public feed event (names come from the roster, not the report). */
@@ -850,6 +1052,8 @@ export function createRelay(options: RelayOptions): Relay {
 
   function handle(client: Client, msg: ClientMessage) {
     const { ws } = client;
+    if (LOBBY_MUTATIONS.has(msg.type) && !takeLobbyToken(client))
+      return fail(ws, 'RATE_LIMITED', 'Slow down: too many lobby actions');
 
     switch (msg.type) {
       case 'PING': {
@@ -900,6 +1104,8 @@ export function createRelay(options: RelayOptions): Relay {
           seatLeft: new Set(),
           relaySeq: 0,
           forbiddenAt: new Map(),
+          away: new Map(),
+          tickLog: [],
         };
         rooms.set(matchId, room);
         addPlayer(room, client, sanitizeName(msg.name));
@@ -928,6 +1134,9 @@ export function createRelay(options: RelayOptions): Relay {
       case 'LEAVE_ROOM':
         return leaveRoom(client);
 
+      case 'REJOIN':
+        return rejoin(client, msg);
+
       case 'SUBSCRIBE_FEED':
         return liveFeed.subscribe(ws);
     }
@@ -940,11 +1149,23 @@ export function createRelay(options: RelayOptions): Relay {
       case 'CHAT': {
         const text = sanitizeChat(msg.text);
         if (!text) return;
-        const now = Date.now();
-        client.chatTimes = client.chatTimes.filter((t) => now - t < CHAT_WINDOW_MS);
-        if (client.chatTimes.length >= CHAT_MAX_PER_WINDOW) return fail(ws, 'RATE_LIMITED', 'Slow down: too many chat messages');
-        client.chatTimes.push(now);
-        return postChat(room, me.id, text, me.name);
+        const route = resolveChannel(room, me, msg.channel, 'all');
+        if (typeof route === 'string') return fail(ws, 'BAD_MESSAGE', route);
+        if (!withinRate(client.chatTimes, now())) return fail(ws, 'RATE_LIMITED', 'Slow down: too many chat messages');
+        return route.to === null ? postChat(room, me.id, text, me.name) : postChat(room, me.id, text, me.name, route.channel, route.to);
+      }
+
+      case 'MAP_PING': {
+        // Render-only (design (c)): forwarded like chat, never part of a TICK.
+        if (room.lobby.phase !== 'in_game') return fail(ws, 'WRONG_PHASE', 'Map pings are for running matches');
+        const { x, y } = msg;
+        const inRange = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAP_PING_MAX_COORD;
+        if (!inRange(x) || !inRange(y)) return fail(ws, 'BAD_MESSAGE', `MAP_PING needs integer x, y in 0..${MAP_PING_MAX_COORD}`);
+        const route = resolveChannel(room, me, msg.channel, 'nation');
+        if (typeof route === 'string') return fail(ws, 'BAD_MESSAGE', route);
+        if (!withinRate(client.pingTimes, now())) return fail(ws, 'RATE_LIMITED', 'Slow down: too many map pings');
+        const ping: ServerMessage = { type: 'MAP_PING', fromId: me.id, name: me.name, x, y, channel: route.channel, serverTime: now() };
+        return route.to === null ? broadcast(room, ping) : sendTo(room, route.to, ping);
       }
 
       case 'UPDATE_SETTINGS': {
@@ -1179,6 +1400,62 @@ export function createRelay(options: RelayOptions): Relay {
     }
   }
 
+  /**
+   * REJOIN (M2.8, design (h) Rejoin): a fresh connection reclaims a seat held in its disconnect grace.
+   * On success the connection takes the seat's id, gets REJOINED (new token, config, lobby) and every
+   * TICK after `lastTick`, ticks the seat believes it submitted but the relay never got count as empty
+   * submissions, and lockstep resumes.
+   */
+  function rejoin(client: Client, msg: Extract<ClientMessage, { type: 'REJOIN' }>) {
+    const { ws } = client;
+    if (msg.protocolVersion !== PROTOCOL_VERSION) return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
+    if (!matchesContentHash(msg.contentHash)) return failContent(ws);
+    const refuse = () => fail(ws, 'REJOIN_FAILED', 'Your seat is no longer held; leaving forfeits your roles');
+    const room = rooms.get(String(msg.matchId ?? '').trim().toUpperCase());
+    if (!room || room.lobby.phase !== 'in_game' || !room.config) return refuse();
+    expireAway(room);
+    if (!rooms.has(room.lobby.matchId)) return refuse();
+    const seat = typeof msg.seat === 'string' ? msg.seat : '';
+    // A seat of this room cannot take over another seat of it (leaving its own seat could even
+    // destroy the room under the REJOIN).
+    if (client.room === room) return refuse();
+    // A half-open old socket (the relay has not noticed the drop yet): the token proves the seat, so
+    // close the old connection now (its seat enters the grace) and take the seat over.
+    const old = clientById(seat);
+    if (old && old !== client && old.room === room && typeof msg.token === 'string' && msg.token === old.token) {
+      closeClient(old);
+      old.ws.terminate();
+    }
+    const away = room.away.get(seat);
+    if (!away || typeof msg.token !== 'string' || msg.token !== away.token) return refuse();
+    const lastTick = msg.lastTick;
+    const submitted = msg.submittedThrough;
+    if (!Number.isInteger(lastTick) || lastTick < -1 || lastTick >= room.nextTick) return fail(ws, 'BAD_MESSAGE', 'REJOIN needs lastTick in -1..nextTick-1');
+    if (!Number.isInteger(submitted) || submitted < -1) return fail(ws, 'BAD_MESSAGE', 'REJOIN needs an integer submittedThrough');
+    const missed = room.tickLog.filter((m) => m.tick > lastTick);
+    const expected = room.nextTick - (lastTick + 1);
+    if (missed.length !== expected) return refuse(); // the gap is older than the tick history
+
+    if (client.room) leaveRoom(client);
+    room.away.delete(seat);
+    client.id = seat;
+    client.token = randomBytes(16).toString('hex');
+    send(ws, { type: 'REJOINED', playerId: seat, reconnectToken: client.token, config: room.config, lobby: room.lobby, nextTick: room.nextTick });
+    for (const m of missed) send(ws, m);
+    room.sockets.set(seat, ws);
+    client.room = room;
+    // Submissions lost with the old socket: empty, so the tick can flush.
+    const through = Math.min(submitted, room.nextTick + MAX_LEAD_TICKS);
+    for (let t = room.nextTick; t <= through; t++) {
+      const subs = room.submissions.get(t) ?? new Map<PlayerId, GameCommand[]>();
+      if (!subs.has(seat)) subs.set(seat, []);
+      room.submissions.set(t, subs);
+    }
+    const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
+    postChat(room, null, `${name} reconnected`);
+    flushTicks(room);
+  }
+
   // -------------------------------------------------------------------------
   // Transport-facing API
   // -------------------------------------------------------------------------
@@ -1189,16 +1466,29 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function connect(ws: RelaySocket): RelayConnection {
-    const client: Client = { id: randomUUID(), ws, room: null, alive: true, chatTimes: [] };
+    const client: Client = {
+      id: randomUUID(),
+      ws,
+      room: null,
+      alive: true,
+      chatTimes: [],
+      pingTimes: [],
+      lobbyTokens: bucket.capacity,
+      lobbyTokensAt: now(),
+      token: randomBytes(16).toString('hex'),
+      closed: false,
+    };
     clients.add(client);
-    send(ws, { type: 'WELCOME', playerId: client.id });
+    send(ws, { type: 'WELCOME', playerId: client.id, reconnectToken: client.token });
     liveFeed.battlesChanged();
-    let closed = false;
 
     return {
-      playerId: client.id,
+      // A REJOIN switches the connection to the reclaimed seat's id.
+      get playerId() {
+        return client.id;
+      },
       message(data: string) {
-        if (closed) return;
+        if (client.closed) return;
         let msg: ClientMessage;
         try {
           msg = JSON.parse(data);
@@ -1218,18 +1508,24 @@ export function createRelay(options: RelayOptions): Relay {
         client.alive = true;
       },
       close() {
-        if (closed) return;
-        closed = true;
-        clients.delete(client);
-        liveFeed.unsubscribe(ws);
-        leaveRoom(client);
+        closeClient(client);
       },
     };
+  }
+
+  /** The connection is gone: forget it; a seat in a running match enters its disconnect grace. */
+  function closeClient(client: Client) {
+    if (client.closed) return;
+    client.closed = true;
+    clients.delete(client);
+    liveFeed.unsubscribe(client.ws);
+    dropRoom(client);
   }
 
   // A half-open peer (sleeping laptop, dropped Wi-Fi) never fires 'close', and lockstep
   // would wait on it forever. terminate() fires 'close' -> leaveRoom -> the player is no longer waited on.
   function heartbeat() {
+    for (const room of [...rooms.values()]) expireAway(room);
     for (const c of clients) {
       if (!c.alive) {
         c.ws.terminate();
