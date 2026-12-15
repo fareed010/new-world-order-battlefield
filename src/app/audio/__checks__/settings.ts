@@ -114,6 +114,17 @@ async function main() {
     assert.equal(muteKeyClaimed(), false);
   });
 
+  await check("letterKey: Latin letters as printed, non-Latin layouts by physical key (polish 38)", async () => {
+    const { letterKey } = await import("../muteKey");
+    assert.equal(letterKey({ key: "M", code: "KeyM" }), "m");
+    assert.equal(letterKey({ key: "q", code: "KeyA" }), "q"); // AZERTY: the printed letter
+    assert.equal(letterKey({ key: "ь", code: "KeyM" }), "m"); // Russian layout: the physical key
+    assert.equal(letterKey({ key: "ф", code: "KeyA" }), "a");
+    assert.equal(letterKey({ key: " ", code: "Space" }), null);
+    assert.equal(letterKey({ key: "Escape", code: "Escape" }), null);
+    assert.equal(letterKey({ key: "?", code: "Slash" }), null);
+  });
+
   console.log(`audio settings: ${passed} passed`);
 }
 

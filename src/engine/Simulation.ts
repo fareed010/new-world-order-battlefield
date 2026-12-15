@@ -1361,8 +1361,10 @@ export class Simulation {
       for (let k = 0; k < count.length; k++) if (count[k] > 0 && (best < 0 || count[k] > count[best])) best = k;
       const who = st.players[best].id;
       if (b.captureBy !== who) {
+        // SIM_VERSION 47: allies taking it together keep the progress when the majority passes between
+        // them (reinforcements, losses); only a non-allied new majority starts over.
+        if (b.captureBy === null || !this.isAllied(b.captureBy, who)) b.captureProgress = 0;
         b.captureBy = who;
-        b.captureProgress = 0;
       }
       b.captureProgress += CHECKPOINT_INTERVAL_TICKS;
       if (b.captureProgress >= fx.captureTicks) {
@@ -2144,7 +2146,10 @@ export class Simulation {
         const tx = Math.floor(u.x / S);
         const ty = Math.floor(u.y / S);
         if (this.st.structureGrid[ty * W + tx] !== 0) {
-          const free = this.findFreeTileAround(tx, ty, 1, 1, u.naval ? 'water' : 'ground', 12);
+          // SIM_VERSION 47: stay in the unit's own ground / water region (never across a river).
+          const domain = u.naval ? 'water' : 'ground';
+          const own = this.sameRegion(ty * W + tx, domain);
+          const free = (own && this.findFreeTileAround(tx, ty, 1, 1, domain, 12, undefined, own)) || this.findFreeTileAround(tx, ty, 1, 1, domain, 12);
           if (free) {
             u.x = u.prevX = free.x * S + HALF;
             u.y = u.prevY = free.y * S + HALF;
@@ -2814,7 +2819,11 @@ export class Simulation {
       const ty = Math.floor(u.y / S);
       if (tx < x || tx >= x + e.tileW || ty < y || ty >= y + e.tileH) continue;
       // Each unit leaves into its own movement domain (ships to water, everything else to land).
-      const free = this.findFreeTileAround(x, y, e.tileW, e.tileH, u.naval ? 'water' : 'ground', 12, reserved);
+      // SIM_VERSION 47: the free tile is in the unit's own region (a river beside the footprint no longer
+      // teleports it to the far bank); any region only when its own has no tile at all.
+      const domain = u.naval ? 'water' : 'ground';
+      const own = this.sameRegion(ty * W + tx, domain);
+      const free = (own && this.findFreeTileAround(x, y, e.tileW, e.tileH, domain, 12, reserved, own)) || this.findFreeTileAround(x, y, e.tileW, e.tileH, domain, 12, reserved);
       if (!free) continue;
       reserved.add(free.y * W + free.x);
       if (u.order === 'attack' || u.order === 'capture' || u.order === 'board') {
@@ -2869,7 +2878,10 @@ export class Simulation {
     const ntx = Math.floor(near.x / S);
     const nty = Math.floor(near.y / S);
     const domain = air ? 'any' : naval ? 'water' : 'ground';
+    // SIM_VERSION 47: the fallback also stays in the producer's region (as findExitTile's `home`).
+    const own = ntx >= 0 && nty >= 0 && ntx < this.st.width && nty < this.st.height ? this.sameRegion(nty * this.st.width + ntx, domain) : null;
     const tile = this.findExitTile(ntx, nty, near.tileW, near.tileH, domain) ??
+      (own && this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, domain, 12, undefined, own)) ??
       this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, domain) ?? {
       x: clampInt(ntx + near.tileW, 0, this.st.width - 1),
       y: clampInt(nty + near.tileH, 0, this.st.height - 1),
@@ -2943,6 +2955,17 @@ export class Simulation {
       if (best) return best;
     }
     return hidden;
+  }
+
+  /**
+   * A findFreeTileAround filter for tiles in the same ground (or water) region as tile `i`; null when
+   * `i` is in none (or the domain is 'any').
+   */
+  private sameRegion(i: number, domain: 'ground' | 'water' | 'any'): ((j: number) => boolean) | null {
+    if (domain === 'any') return null;
+    const comp = domain === 'water' ? this.waterComp : this.groundComp;
+    const c = comp[i];
+    return c >= 0 ? (j: number) => comp[j] === c : null;
   }
 
   /**

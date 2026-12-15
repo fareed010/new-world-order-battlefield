@@ -9,7 +9,7 @@ import { askSeatLiveElsewhere, getRelay, loadMatchSession, loadRejoin, navigatio
 import { joinAndSeat } from '@/lib/quickPlay';
 import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
-import { nationOfSeat } from '@/shared/types';
+import { DISCONNECT_GRACE_MS, PARKED_HOLD_MS, nationOfSeat } from '@/shared/types';
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 import SkirmishEnded from './SkirmishEnded';
@@ -24,6 +24,13 @@ function LoadingBattlefield() {
 
 // Canvas + engine bundle: browser-only and code-split from the route (Next 16: ssr:false
 // must be used from a Client Component).
+/**
+ * How long a dropped seat can still come back (the relay's grace plus its parked hold), in player words
+ * (polish loop 38: the copy still promised the old 15 s window after the hold grew to a minute).
+ */
+const RESUME_S = Math.round((DISCONNECT_GRACE_MS + PARKED_HOLD_MS) / 1000);
+const RESUME_WINDOW = RESUME_S >= 55 && RESUME_S <= 65 ? 'about a minute' : `${RESUME_S} seconds`;
+
 const GameCanvas = dynamic(() => import('./GameCanvas'), { ssr: false, loading: LoadingBattlefield });
 
 function safeDecode(s: string): string {
@@ -191,8 +198,8 @@ export default function PlayClient() {
               {seatLink ? (
                 <p>
                   Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> was played in another tab, and only
-                  that tab can take its seat back. If that tab froze or closed for more than 15 seconds, your seat was released and
-                  the battle went on without you; it may be over by now. Start a new battle, or ask your squad for their invite link
+                  that tab can take its seat back. If that tab froze or closed for too long, your seat was released and the battle
+                  went on without you; it may be over by now. Start a new battle, or ask your squad for their invite link
                   or room code to regroup.
                 </p>
               ) : (
@@ -225,13 +232,13 @@ export default function PlayClient() {
             </>
           ) : refused ? (
             <>
-              You were away from match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> longer than the 15-second
-              reconnect window, so your seat was released and the battle went on without you.
+              You were away from match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> too long, so the battle went on
+              without you.
             </>
           ) : (
             <>
               There is no live connection to match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b>. A dropped link or
-              a page reload reconnects on its own within 15 seconds; after that the seat is released.
+              a page reload reconnects on its own for up to {RESUME_WINDOW} while the battle goes on; after that the seat is released.
             </>
           )}
         </p>
@@ -277,7 +284,7 @@ function RestoreSeat({ matchId }: { matchId: string }) {
         <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-teal-300/70">Re-establishing uplink</div>
         <h1 className="mt-2 font-mono text-xl font-bold uppercase tracking-[0.2em] text-slate-100">Reconnecting to your battle…</h1>
         <p className="mt-3 text-sm text-slate-400">
-          Your seat in <b className="font-mono text-slate-200">{matchId}</b> is held for 15 seconds. Hang tight, commander.
+          Your seat in <b className="font-mono text-slate-200">{matchId}</b> is held while the battle goes on (up to {RESUME_WINDOW}). Hang tight, commander.
         </p>
         <div className="mx-auto mt-5 h-1 w-40 overflow-hidden rounded-sm bg-slate-800">
           <div className="h-full w-1/3 animate-pulse bg-teal-400/80" />

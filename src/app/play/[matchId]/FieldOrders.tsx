@@ -25,6 +25,9 @@ interface OrdersState {
 }
 
 /** The opening, in order. Structure ids are base structure ids from src/config/structures.ts. */
+/** The army step while the War Factory is still going up (its tanks are the army the step asks for). */
+export const FACTORY_WAIT_HINT = 'Tanks roll out once your War Factory is built.';
+
 const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: OrdersState) => boolean; structure?: string }> = [
   { key: 'power_plant', structure: 'power_plant', text: 'Build a Power Plant', why: 'Everything else needs power.', done: (s) => s.owned('power_plant') > 0 },
   { key: 'refinery', structure: 'refinery', text: 'Build an Ore Refinery', why: 'Its harvester brings in funds.', done: (s) => s.owned('refinery') > 0 },
@@ -212,7 +215,12 @@ export default function FieldOrders({
   const cheapest = (list: readonly HudUnitButton[]) =>
     list.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null);
   const lineUnit = (list: readonly HudUnitButton[]) => cheapest(list.filter((u) => u.warhead === 'cannon'));
-  const trainUnit = (next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce ? (lineUnit(factoryUnits) ?? cheapest(factoryUnits) ?? cheapest(units)) : null;
+  // Polish loop 38: while the War Factory is still going up its units are not available yet, and the
+  // Barracks fallback offered 'TRAIN 5 RIFLEMEN' (an infantry army that ticked the step off and lost to
+  // tanks). Wait for the factory instead; the Barracks fallback stays for a nation with no factory at all.
+  const factoryPick = lineUnit(factoryUnits) ?? cheapest(factoryUnits);
+  const awaitFactory = !factoryPick && building('war_factory');
+  const trainUnit = (next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce ? (factoryPick ?? (awaitFactory ? null : cheapest(units))) : null;
   // The army step's Train queues what the step still needs (counting combat units already queued),
   // up to 5 per tap (the sim's MAX_BUILD_COUNT; the controller trims it to the queue room).
   const queuedArmy = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued : n), 0);
@@ -269,6 +277,7 @@ export default function FieldOrders({
     // Playtest 5: a refinery placed on the far side of the base sent its harvester on a long detour.
     if (s.structure === 'refinery') return `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} between your base and the nearest ore field (short harvester trips).`;
     if (s.structure) return `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} near your base.`;
+    if (s.key === 'army' && awaitFactory) return `${FACTORY_WAIT_HINT} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
     if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
     if (s.key === 'radar' && radar === 'low_power') return 'Radar is built but unpowered: build a Power Plant.';
     // Playtest 6 phone: the minimap is only in the drawer, so 'switch on the minimap' found nothing on screen.
@@ -302,6 +311,7 @@ export default function FieldOrders({
   // Playtest 7 (phone): while a step's prerequisite is still going up (the orders move on during
   // construction), the step had no BUILD button and no word why. A disabled chip names what it waits for.
   const waitFor = (i: number) => {
+    if (STEPS[i].key === 'army' && awaitFactory && !trainUnit) return 'War Factory';
     const id = stepStructure(i);
     const b = id ? structures.find((x) => x.id === id) : undefined;
     return !noYard && b && b.permitted && !b.available && b.reason?.startsWith('Requires ') ? b.reason.replace(/^Requires /, '') : null;

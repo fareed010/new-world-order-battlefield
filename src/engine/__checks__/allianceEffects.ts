@@ -301,6 +301,20 @@ function checkCheckpoints(): void {
     const { sim, cp } = scenario((_s, _cp, around) => (around(0, 1), around(2, 2)), 50);
     if (cp.ownerId !== id(sim, 2)) fail(`checkpoint: allied pair did not capture (owner ${cp.ownerId})`);
   }
+  // Polish loop 38 (SIM_VERSION 47): the majority passing between allies keeps the progress.
+  {
+    let before = -1;
+    const { sim, cp } = scenario((s, _cp, around) => {
+      around(0, 1);
+      around(2, 2);
+      internals(s).updateCheckpoints();
+      internals(s).updateCheckpoints();
+      before = _cp.captureProgress;
+      around(0, 2); // nation 0 now leads 3 to 2
+    }, 1);
+    if (cp.captureBy !== id(sim, 0) || before <= 0 || cp.captureProgress <= before)
+      fail(`checkpoint: an allied majority flip reset the progress (${before} -> ${cp.captureProgress}, by ${cp.captureBy})`);
+  }
   // A hostile pair contests: frozen.
   {
     const { cp } = scenario((_s, _cp, around) => (around(0, 3), around(1, 1)), 50);

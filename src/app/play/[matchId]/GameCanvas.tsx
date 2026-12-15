@@ -183,6 +183,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     return () => window.removeEventListener('pagehide', onHide);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed when the outcome changes
   }, [finished, outcome, hud.elapsedSeconds]);
+  // Polish loop 38: a refused chat line or ping mid-match is one-shot news (relayClient no longer keeps
+  // it as lastError): say so here, or the dropped line gives no feedback at all.
+  useEffect(() => {
+    if (isSkirmish) return;
+    return getRelay().onMessage((msg) => {
+      if (msg.type !== 'ERROR' || getRelay().getSnapshot().match?.matchId !== config.matchId) return;
+      if (msg.code === 'RATE_LIMITED') showToast({ key: 'match-rate-limited', title: 'Slow down', body: 'Chat and pings are limited.', tone: 'info' });
+      else if (msg.code === 'BAD_MESSAGE' || msg.code === 'FORBIDDEN_ROLE') showToast({ key: 'match-refused', title: 'Not sent', body: msg.message, tone: 'info' });
+    });
+  }, [isSkirmish, config.matchId]);
   // Online and still in the fight: in-app Back asks first (see guardBack), since leaving forfeits the
   // seat. Finished or defeated matches stay unguarded, and so does a lost connection (the seat is
   // already gone).
@@ -465,7 +475,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ...setup,
     opponents: setup.opponents.map((o, i) => (isEnemyRow(i) ? { ...o, difficulty: stepDifficulty(o.difficulty, by) } : o)),
   });
-  const easierSetup = skirmishSetup && lost && enemyRows.some((o) => o.difficulty !== 'easy') ? stepRows(skirmishSetup, -1) : null;
+  // Polish loop 38: fallen but the alliance fights on ('Nation fallen'): the battle may still end in a
+  // shared victory, so watching comes first and no 'easier AI' rematch is offered yet.
+  const allianceAlive = !finished && !!hud.defeatCopy?.eliminated;
+  const easierSetup = skirmishSetup && lost && !allianceAlive && enemyRows.some((o) => o.difficulty !== 'easy') ? stepRows(skirmishSetup, -1) : null;
   const harderSetup = skirmishSetup && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? stepRows(skirmishSetup, 1) : null;
   const DIFF_LABEL = AI_DIFFICULTY_LABEL;
   const uniformDifficulty = (opps: ReadonlyArray<{ difficulty: keyof typeof DIFF_LABEL }>) =>
@@ -535,7 +548,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     : null;
   const roster = humans.map((h) => ({ name: h.name, country: isCountryId(h.countryId) ? getCountry(h.countryId).name : '' }));
   const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
-    isSkirmish
+    allianceAlive
+      ? [
+          { label: watchLabel, onClick: onWatch, primary: true },
+          ...(isSkirmish
+            ? [...(rematch ? [{ label: 'Rematch', onClick: rematch }] : []), { label: 'Change setup', onClick: changeSetup }]
+            : [{ label: 'Play again', onClick: playAgain, busy: isBusy(qp.state) }]),
+          { label: 'Leave (counts as defeat)', onClick: leave },
+        ]
+      : isSkirmish
       ? [
           ...(rematchHarder
             ? [{ label: nextLabel ? `Next challenge: ${nextLabel} AI` : 'Next challenge: harder AI', onClick: rematchHarder, primary: true }]
@@ -1287,6 +1308,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             body={hud.defeatCopy?.body ?? 'Your forces have been destroyed. Keep watching, or move on.'}
             roster={roster}
             actions={endActions('Keep watching', keepWatching)}
+            lead={
+              allianceAlive && (
+                <p className="mt-2 text-sm font-semibold text-[#2dd4bf]">Stay to share the win if your allies hold. Leaving now counts as a defeat.</p>
+              )
+            }
           >
             {hud.matchStats && (
               <MatchStats rows={hud.matchStats} durationSeconds={defeatAt ?? hud.elapsedSeconds} label="Fell at" grouped={hud.statsGrouped} />

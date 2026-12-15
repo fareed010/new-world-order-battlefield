@@ -79,7 +79,7 @@ import { HARVESTER_IDLE_TICKS, MatchAudio, type AlertTone, type MatchAlert } fro
 import { anyArrived, followFocus, gatherPoint, gatherReady } from './armyMarch';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
-import { claimMuteKey } from '@/app/audio/muteKey';
+import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, gridToScreen, gridToWorld, homeCameraY, screenToTile, type Camera } from './iso';
 import {
@@ -546,15 +546,22 @@ const GROUP_DOUBLE_TAP_MS = 350;
 /** Two clicks / taps on the same unit within this window select every unit of its type on screen. */
 const SELECT_DOUBLE_CLICK_MS = 300;
 
+/** Relay error codes that concern the seat's link (the connection-lost card reads only these). */
+const CONNECTION_ERROR_CODES: ReadonlySet<string> = new Set(['REJOIN_FAILED', 'SEAT_IN_USE', 'PROTOCOL_MISMATCH', 'VERSION_MISMATCH', 'KICKED']);
+/**
+ * Camera pan keys by physical position (ev.code; polish loop 38): WASD is where it is on QWERTY on
+ * every layout (AZERTY's ZQSD, Cyrillic), and a layout or Shift change between keydown and keyup
+ * cannot leave a key stuck in `keys`.
+ */
 const PAN_KEYS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
-  a: [-1, 0],
-  d: [1, 0],
-  w: [0, -1],
-  s: [0, 1],
+  KeyA: [-1, 0],
+  KeyD: [1, 0],
+  KeyW: [0, -1],
+  KeyS: [0, 1],
 };
 
 interface Placement {
@@ -1048,7 +1055,7 @@ export class GameController {
     // The controller answers M while attached; AudioBinder steps aside (src/app/audio/muteKey.ts).
     this.detachFns.push(claimMuteKey());
     onWin('keyup', (ev) => {
-      this.keys.delete(normKey(ev.key));
+      this.keys.delete(ev.code);
       this.mouse.shift = ev.shiftKey;
     });
     onWin('blur', () => {
@@ -2217,7 +2224,7 @@ export class GameController {
     // A focused field keeps its keys. A non-text input (the audio panel's volume sliders) still lets
     // M toggle mute, as on every other screen (playtest 5); arrows etc. stay with the slider.
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) {
-      if (isTextEntry(t as HTMLInputElement) || normKey(ev.key) !== 'm' || ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat) return;
+      if (isTextEntry(t as HTMLInputElement) || letterKey(ev) !== 'm' || ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat) return;
       this.toggleSound();
       ev.preventDefault();
       return;
@@ -2227,7 +2234,7 @@ export class GameController {
     // Key auto-repeat: only the held pan keys act on it. A held M / P / C / ? would flip its toggle
     // on and off, and a held group digit would alternate select and centre (a repeat reads as a
     // double-tap). The keys this handler owns still swallow their repeats (no page scroll / F1 help).
-    if (ev.repeat && !PAN_KEYS[normKey(ev.key)]) {
+    if (ev.repeat && !PAN_KEYS[ev.code]) {
       const owned = /^(?:Digit|Numpad)[1-9]$/.test(ev.code) || [' ', '?', 'F1', 'Pause'].includes(ev.key);
       if (owned && !ev.metaKey) ev.preventDefault();
       return;
@@ -2243,10 +2250,11 @@ export class GameController {
       return;
     }
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    const k = normKey(ev.key);
+    // Letter hotkeys: the printed Latin letter, or the physical key on non-Latin layouts (letterKey).
+    const k = letterKey(ev) ?? normKey(ev.key);
     this.mouse.shift = ev.shiftKey;
-    if (PAN_KEYS[k]) {
-      this.keys.add(k);
+    if (PAN_KEYS[ev.code]) {
+      this.keys.add(ev.code);
       ev.preventDefault();
       return;
     }
@@ -2454,21 +2462,36 @@ export class GameController {
 
   /** Ctrl+N: group N becomes the current selection's own entities. An entity belongs to one group at a time. */
   private assignGroup(n: number): void {
-    for (const id of this.groups.get(n) ?? []) if (this.groupOfEntity.get(id) === n) this.groupOfEntity.delete(id);
+    // Polish loop 38: collect first. Nothing assignable selected keeps the group (a stray Ctrl+N wiped
+    // it silently) and says how; an assignment says what it made.
     const ids: EntityId[] = [];
+    let structures = 0;
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
       if (!e || e.hp <= 0 || e.ownerId !== this.localNationId || (e.kind === 'unit' && !this.canCommand(e))) continue;
+      ids.push(id);
+      if (e.kind === 'structure') structures++;
+    }
+    if (!ids.length) {
+      this.notice(`Select your units first, then Ctrl+${n} to make group ${n}`);
+      return;
+    }
+    for (const id of this.groups.get(n) ?? []) if (this.groupOfEntity.get(id) === n) this.groupOfEntity.delete(id);
+    for (const id of ids) {
       const prev = this.groupOfEntity.get(id);
       if (prev !== undefined && prev !== n) {
         this.groups.set(prev, (this.groups.get(prev) ?? []).filter((x) => x !== id));
       }
       this.groupOfEntity.set(id, n);
-      ids.push(id);
     }
-    if (ids.length) this.groups.set(n, ids);
-    else this.groups.delete(n);
+    this.groups.set(n, ids);
     this.lastGroupRecall = null;
+    const units = ids.length - structures;
+    const parts = [
+      ...(units ? [`${units} ${units === 1 ? 'unit' : 'units'}`] : []),
+      ...(structures ? [`${structures} ${structures === 1 ? 'building' : 'buildings'}`] : []),
+    ];
+    this.notice(`Group ${n}: ${parts.join(', ')} (press ${n} to select)`);
   }
 
   /** N: select group N. Pressing N again quickly (double-tap) centres the camera on it. */
@@ -3516,6 +3539,9 @@ export class GameController {
     const relaySnap = this.offline
       ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus, lastError: null, endedAway: null as string | null }
       : getRelay().getSnapshot();
+    // Only errors about the link itself shape the connection-lost card (polish loop 38: a stale chat
+    // RATE_LIMITED hid Reconnect and claimed the battle went on without this player).
+    const connectionErr = relaySnap.lastError && CONNECTION_ERROR_CODES.has(relaySnap.lastError.code) ? relaySnap.lastError : null;
     // Online: once the local sim has finished, a dropped link only needs a plain reconnect (no REJOIN).
     if (!this.offline && st.phase === 'finished' && !this.finishReported) {
       this.finishReported = true;
@@ -3945,11 +3971,11 @@ export class GameController {
           : null,
       desyncTick: relaySnap.desyncTick,
       connection: relaySnap.status,
-      connectionError: relaySnap.lastError?.message ?? null,
-      connectionErrorCode: relaySnap.lastError?.code ?? null,
+      connectionError: connectionErr?.message ?? null,
+      connectionErrorCode: connectionErr?.code ?? null,
       connectionEndedAway: relaySnap.endedAway === this.config.matchId,
       connectionCanReconnect:
-        !this.offline && relaySnap.status === 'closed' && !relaySnap.lastError && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
+        !this.offline && relaySnap.status === 'closed' && !connectionErr && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
       catchUp: this.catchUpProgress(),
       phase: st.phase,
       winnerName,

@@ -19,3 +19,17 @@ export function claimMuteKey(): () => void {
 export function muteKeyClaimed(): boolean {
   return claims > 0;
 }
+
+/**
+ * The letter a hotkey press stands for (lower case), else null. The printed Latin letter when there is
+ * one (QWERTZ / AZERTY keep their labels), else the physical key (ev.code KeyA..KeyZ), so Cyrillic and
+ * other non-Latin layouts still reach every letter hotkey (polish loop 38).
+ */
+export function letterKey(ev: { key: string; code: string }): string | null {
+  if (ev.key.length === 1 && /^[a-z]$/i.test(ev.key)) return ev.key.toLowerCase();
+  if (ev.key.length === 1 && ev.key.toLowerCase() !== ev.key.toUpperCase()) {
+    const m = /^Key([A-Z])$/.exec(ev.code);
+    if (m) return m[1].toLowerCase();
+  }
+  return null;
+}

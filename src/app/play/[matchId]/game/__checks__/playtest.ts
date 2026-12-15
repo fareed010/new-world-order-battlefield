@@ -10,10 +10,12 @@ import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
 import { waitingNotice } from '../waitingNotice';
 import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady } from '../armyMarch';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import FieldOrders from '../../FieldOrders';
-import type { HudStructureButton } from '../controller';
+import FieldOrders, { FACTORY_WAIT_HINT } from '../../FieldOrders';
+import type { HudStructureButton, HudUnitButton } from '../controller';
 import { REBUILD_ARMY_TEXT, attackWipedText, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, withArticle } from '../hudText';
 
 let failures = 0;
@@ -296,6 +298,36 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!/Build a second Power Plant<\/span><span class="sr-only"> \(under construction\)/.test(start), 'field orders: the first plant does not tick the second-plant step as under way');
 }
 
+// --- Polish 38: the army step waits for the War Factory (no Barracks fallback while it goes up) ---
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const unit = (id: string, name: string, warhead: string, available: boolean, cost: number): HudUnitButton => ({
+    id, name, description: '', matchup: 'x', warhead, harvester: false, cost, available, producerId: null, exclusive: false,
+    queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+  });
+  const rifle = unit('rifleman', 'Rifleman', 'small_arms', true, 100);
+  const tank = (ok: boolean) => unit('light_tank', 'Light Tank', 'cannon', ok, 600);
+  const base = [
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 1 }),
+    btn('refinery', { owned: 1 }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+  ];
+  const render = (wf: HudStructureButton, tankOk: boolean) =>
+    renderToStaticMarkup(createElement(FieldOrders, { structures: [...base, wf], armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, units: [rifle], factoryUnits: [tank(tankOk)] }));
+  const going = render(btn('war_factory', { constructingCount: 1, constructing: 0.2 }), false);
+  check(!/Riflemen/.test(going), 'field orders: no TRAIN RIFLEMEN while the War Factory goes up');
+  check(/After War Factory/.test(going) && going.includes(FACTORY_WAIT_HINT), 'field orders: the army step waits for the War Factory and says why');
+  const built = render(btn('war_factory', { owned: 1 }), true);
+  check(/Train 5 Light Tanks/.test(built), 'field orders: tanks once the War Factory stands');
+  const none = render(btn('war_factory'), false);
+  check(/Train 5 Riflemen/.test(none) || !/After War Factory/.test(none), 'field orders: no factory going up keeps the Barracks fallback');
+}
+
 // --- Playtest 7: Field Orders power, stalled harvester; the one-tap ATTACK marches together -----
 {
   const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
@@ -356,6 +388,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!!f && f.x > 59 && f.x < 62, `follow: centres on the lead group (${JSON.stringify(f)})`);
   const fire = followFocus([{ x: 60, y: 10, firing: false }, { x: 20, y: 10, firing: true }], { x: 70, y: 10 }, 8);
   check(!!fire && fire.x === 20, 'follow: a fight comes first');
+}
+
+// --- Polish 38: the play page's reconnect copy follows the resume window (grace + parked hold) ---
+{
+  const src = readFileSync(join(__dirname, '..', '..', 'PlayClient.tsx'), 'utf8');
+  check(!/15[- ]second/.test(src), 'play page: no fixed 15-second reconnect window in the copy');
+  check(/DISCONNECT_GRACE_MS \+ PARKED_HOLD_MS/.test(src), 'play page: the resume window comes from the shared constants');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

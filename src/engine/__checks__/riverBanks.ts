@@ -14,6 +14,7 @@
 
 import type { GameCommand, MatchConfig, TilePos } from '@/shared/types';
 import { Simulation } from '../Simulation';
+import { computeComponents } from '../pathfinding';
 import { SUBTILES_PER_TILE as S, Terrain, isTerrainBuildable, isTerrainPassable, type Entity, type PlayerState } from '../types';
 
 function fail(msg: string): never {
@@ -265,7 +266,52 @@ function checkRiverOrders(mapId: string): string {
   return `${mapId} river orders (${out.join(', ')})`;
 }
 
+/**
+ * Polish loop 38 (SIM_VERSION 47): a 1-wide river along the west edge of a new 2x2 footprint, every
+ * near-bank ring-1 tile taken by an idle unit, and a unit with an ATTACK order on the footprint: the
+ * push-out keeps it on its own bank (it was placed on the far bank, cut off for good without a ford).
+ */
+function checkPushOut(): string {
+  const sim = make('random');
+  const sp = sim as unknown as SimPriv;
+  const st = sim.state;
+  const W = st.width;
+  const pa = sim.getPlayer('n-0');
+  const yard = st.entities.find((e) => e.kind === 'structure' && e.ownerId === 'n-0')!;
+  const enemy = st.entities.find((e) => e.kind === 'structure' && e.ownerId === 'n-1')!;
+  const def = pa.techTree.structures.power_plant;
+  const fx = Math.floor(yard.x / S) + yard.tileW + 3;
+  const fy = Math.floor(yard.y / S);
+  const rx = fx - 1;
+  for (let y = 0; y < st.height; y++)
+    for (let x = Math.max(0, fx - 6); x < Math.min(W, fx + 10); x++) {
+      const i = y * W + x;
+      if (st.structureGrid[i] === 0) st.tiles[i] = x === rx ? Terrain.River : Terrain.Grass;
+    }
+  sp.groundComp = computeComponents(W, st.height, (i) => isTerrainPassable(st.tiles[i]));
+  const inf = pa.techTree.units[pa.techTree.unitIds.find((id) => pa.techTree.units[id].category === 'infantry' && pa.techTree.units[id].weapon)!];
+  const put = (x: number, y: number) => {
+    const u = sp.spawnUnitNear(pa, inf, yard);
+    u.x = u.prevX = x * S + (S >> 1);
+    u.y = u.prevY = y * S + (S >> 1);
+    return u;
+  };
+  for (let y = fy - 1; y <= fy + def.footprint.h; y++)
+    for (let x = fx - 1; x <= fx + def.footprint.w; x++) {
+      const ring = x === fx - 1 || x === fx + def.footprint.w || y === fy - 1 || y === fy + def.footprint.h;
+      if (ring && x !== rx) put(x, y);
+    }
+  const atk = put(fx, fy);
+  atk.order = 'attack';
+  atk.targetId = enemy.id;
+  const home = sp.groundComp[fy * W + fx];
+  sp.placeStructure(pa, def, fx, fy, true);
+  const at = Math.floor(atk.y / S) * W + Math.floor(atk.x / S);
+  if (sp.groundComp[at] !== home) fail(`push-out put the attacker across the river (${at % W},${Math.floor(at / W)})`);
+  return 'push-out stays on its bank';
+}
+
 export function checkRiverBanks(): void {
-  const out = [checkFormation('gbr'), checkFormation('chn'), checkRefinery('rus'), checkRefinery('deu'), checkRiverOrders('gbr'), checkRiverOrders('deu')];
+  const out = [checkFormation('gbr'), checkFormation('chn'), checkRefinery('rus'), checkRefinery('deu'), checkRiverOrders('gbr'), checkRiverOrders('deu'), checkPushOut()];
   console.log(`riverBanks: ${out.join(', ')} ok`);
 }

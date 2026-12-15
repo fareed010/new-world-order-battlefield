@@ -746,6 +746,20 @@ async function main() {
     assert(a.getSnapshot().status === 'open' && !a.canReconnectMatch(), `open (status ${a.getSnapshot().status})`);
   });
 
+  await test('polish 38: a mid-match chat RATE_LIMITED is one-shot and a later drop still offers Reconnect', async () => {
+    const { a, seen } = await startMatch({ resumeBudgetMs: 60 });
+    for (let i = 0; i < 30; i++) a.sendChat(`spam ${i}`, 'all');
+    await settle(40);
+    assert(seen.a.some((m) => m.type === 'ERROR' && m.code === 'RATE_LIMITED'), 'the relay rate-limited the chat');
+    assert(a.getSnapshot().lastError === null, `RATE_LIMITED is not kept as lastError (${a.getSnapshot().lastError?.code})`);
+    net.up = false;
+    socketOf(a).server!.terminate();
+    await settle(200);
+    const lost = a.getSnapshot();
+    assert(lost.status === 'closed' && lost.lastError === null, `gave up quietly (status ${lost.status}, error ${lost.lastError?.code})`);
+    assert(a.canReconnectMatch(), 'Reconnect is still offered');
+  });
+
   await test('keepUplink: a hub page reconnects within seconds once the relay is back, without flickering to connecting (playtest 5)', async () => {
     net.up = false;
     const c = client({ uplinkRetryMinMs: 10, uplinkRetryMaxMs: 20 });

@@ -329,6 +329,11 @@ export const REPLAY_COOLDOWN_MS = 10_000;
  */
 export const MAX_FULL_REPLAYS_PER_SEAT = 6;
 /**
+ * A REJOIN past REPLAY_FREE_TICKS is a full replay only when it is a page reload (lastTick -1) or its
+ * replayed frames exceed this many bytes (polish loop 38): a parked seat's short catch-up stays free.
+ */
+export const FULL_REPLAY_BYTES = 1024 * 1024;
+/**
  * Stall allowance per replayed tick for a seat that just REJOINed: the client rebuilds its sim by
  * stepping the whole gap in small slices per frame before it can submit again, and only PINGs in
  * the meantime (checkStall counts submissions only).
@@ -1669,6 +1674,13 @@ export function createRelay(options: RelayOptions): Relay {
     setTickLogBytes(room, 0);
   }
 
+  /** Bytes of the logged TICK frames after `lastTick` (what a REJOIN from there replays). */
+  function replayBytesAfter(room: Room, lastTick: number): number {
+    let bytes = 0;
+    for (let i = room.tickLog.length - 1; i >= 0 && room.tickLog[i].tick > lastTick; i--) bytes += room.tickLog[i].data.length;
+    return bytes;
+  }
+
   /** Set a room's tickLogBytes, keeping the relay-wide total in step. */
   function setTickLogBytes(room: Room, bytes: number) {
     totalTickLogBytes += bytes - room.tickLogBytes;
@@ -1686,11 +1698,22 @@ export function createRelay(options: RelayOptions): Relay {
    * ticks) until the total fits again, or every log is already at its floor. A log down to its newest
    * tick cannot shrink further (even when that one tick is over the floor), so it is skipped: picking
    * it again would drop nothing and loop forever.
+   * Polish loop 38: rooms whose human seats all share one known address (solo vs AI, or one address
+   * holding every seat) are trimmed first, so one address flooding its own rooms cannot push the
+   * logs of real multi-address matches down to the floor (their reloads would fail to rejoin).
    */
   function enforceTickLogBudget() {
     while (totalTickLogBytes > tickLogBudgetBytes) {
       let largest: Room | null = null;
-      for (const r of rooms.values()) if (r.tickLogBytes > TICK_LOG_FLOOR_BYTES && r.tickLog.length > 1 && (!largest || r.tickLogBytes > largest.tickLogBytes)) largest = r;
+      let largestShared = false;
+      for (const r of rooms.values()) {
+        if (r.tickLogBytes <= TICK_LOG_FLOOR_BYTES || r.tickLog.length <= 1) continue;
+        const shared = knownAddresses(r, r.seatAddress.keys()) >= 2;
+        if (!largest || (largestShared && !shared) || (largestShared === shared && r.tickLogBytes > largest.tickLogBytes)) {
+          largest = r;
+          largestShared = shared;
+        }
+      }
       if (!largest) return;
       let bytes = largest.tickLogBytes;
       let drop = 0;
@@ -2976,7 +2999,10 @@ export function createRelay(options: RelayOptions): Relay {
     if (!Number.isInteger(lastTick) || lastTick < -1 || lastTick >= room.nextTick) return fail(ws, 'BAD_MESSAGE', 'REJOIN needs lastTick in -1..nextTick-1');
     if (!Number.isInteger(submitted) || submitted < -1) return fail(ws, 'BAD_MESSAGE', 'REJOIN needs an integer submittedThrough');
     if (!gapHeld()) return refuse(); // the gap is older than the tick history
-    const fullReplay = room.nextTick - (lastTick + 1) > REPLAY_FREE_TICKS;
+    // Polish loop 38: only the expensive kind counts against the budget (a page reload, or a long gap
+    // of busy ticks). A parked seat back after 20-60 s replays a few hundred KB at most, and counting
+    // those refused the 7th return of a seat that played between every drop.
+    const fullReplay = lastTick === -1 || (room.nextTick - (lastTick + 1) > REPLAY_FREE_TICKS && replayBytesAfter(room, lastTick) > FULL_REPLAY_BYTES);
     const lastReplay = room.replayAt.get(seat);
     const replays = room.replayCount.get(seat) ?? 0;
     if (fullReplay && replays >= MAX_FULL_REPLAYS_PER_SEAT) {
@@ -3069,7 +3095,7 @@ export function createRelay(options: RelayOptions): Relay {
     const until = now() + (gap > REPLAY_FREE_TICKS ? stallMs : REJOIN_SUBMIT_MS) + gap * REPLAY_STALL_MS_PER_TICK;
     const prevUntil = room.catchUpUntil.get(seat);
     room.catchUpUntil.set(seat, prevUntil !== undefined ? Math.min(prevUntil, until) : until);
-    if (gap > REPLAY_FREE_TICKS) room.replayIdle.add(seat);
+    if (fullReplay) room.replayIdle.add(seat);
     pumpReplay(room, seat);
     if (wasParked) broadcastLobby(room);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';

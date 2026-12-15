@@ -161,8 +161,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     Missile Emplacements outranging its acquire scan were never fired back at), then resumes its leg.
  * 46: (polish loop 37) an MCV deploy obeys the 'Would wall in your base' pocket rule; a Paratrooper
  *     Drop lands its squad only on ground connected on foot to the aim tile (the first trooper on it).
+ * 47: (polish loop 38) push-out, STOP-on-footprint and spawn fallbacks keep a unit in its own ground /
+ *     water region (never across a river); allies taking a checkpoint together keep its capture progress
+ *     when the majority passes between them.
  */
-export const SIM_VERSION = 46;
+export const SIM_VERSION = 47;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

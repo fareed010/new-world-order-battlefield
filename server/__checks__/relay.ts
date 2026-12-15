@@ -4255,6 +4255,41 @@ test('polish 18: two solo-vs-AI rooms flooding max-size frames stay under the re
   assert(stats.some((s) => s.bytes <= TICK_LOG_FLOOR_BYTES + 100_000), `a trimmed log keeps only about the floor (${stats.map((s) => s.bytes)})`);
 }, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING, ...quiet, soloTickHistoryByteCap: 64 * 1024 * 1024, tickHistoryByteCap: 64 * 1024 * 1024, tickLogBudgetBytes: 2 * 1024 * 1024 });
 
+test('polish 38: solo rooms flooding from one address are trimmed before a two-address match', 1, (relay) => {
+  clock.t = 1_000_000;
+  const solo = () => {
+    const host = new TestClient(relay, '9.9.9.9');
+    create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+    host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+    host.send({ type: 'SET_READY', ready: true });
+    const config = host.ofType('START_MATCH')[0].config;
+    return { host, config };
+  };
+  const a = new TestClient(relay, '1.1.1.1');
+  const b = new TestClient(relay, '2.2.2.2');
+  create(a, 'A', { mapId: 'random' });
+  join(b, a.lastLobby().matchId, 'B');
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  a.send({ type: 'SET_READY', ready: true });
+  b.send({ type: 'SET_READY', ready: true });
+  const shared = a.ofType('START_MATCH')[0].config;
+  const big = bigFrame();
+  let tick = shared.inputDelayTicks;
+  while (relay.tickLogStats(shared.matchId)!.bytes < 1024 * 1024) {
+    a.send({ type: 'SUBMIT_COMMANDS', tick, commands: big });
+    b.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+    tick++;
+  }
+  const sharedBytes = relay.tickLogStats(shared.matchId)!.bytes;
+  const floods = [solo(), solo(), solo()];
+  const d = floods[0].config.inputDelayTicks;
+  for (let t = d; t < d + 300; t++) for (const { host } of floods) host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: big });
+  eq(relay.tickLogStats(shared.matchId)!.bytes, sharedBytes, 'the two-address match keeps its whole log');
+  const soloBytes = floods.map((f) => relay.tickLogStats(f.config.matchId)!.bytes);
+  assert(soloBytes.some((n) => n <= TICK_LOG_FLOOR_BYTES + 100_000), `the solo floods were trimmed (${soloBytes})`);
+}, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING, ...quiet, soloTickHistoryByteCap: 64 * 1024 * 1024, tickHistoryByteCap: 64 * 1024 * 1024, tickLogBudgetBytes: 3 * 1024 * 1024 });
+
 test('polish 18: a solo-vs-AI room keeps a much smaller tick log than a multi-human one', 1, (relay) => {
   clock.t = 1_000_000;
   const { host, config } = startSolo(relay);
@@ -4754,6 +4789,41 @@ test('polish 27: a seat looping full-history REJOINs with a far-ahead submission
   }
   assert(refused, `the loop was never refused (${served} full replays served)`);
   eq(served, MAX_FULL_REPLAYS_PER_SEAT, 'exactly the budget of full replays was served');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 38: a seat parked again and again (playing in between) is welcomed back every time', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const seat = b.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 4);
+  let lastSeen = d + 4;
+  let token = tokens[1];
+  let back = b;
+  for (let round = 1; round <= MAX_FULL_REPLAYS_PER_SEAT + 2; round++) {
+    back.close();
+    // The others play ~25 s (500 ticks) while the seat is away: the grace runs out and it is parked.
+    advance([a, c], lastSeen + 1, lastSeen + 1);
+    clock.t += DISCONNECT_GRACE_MS;
+    a.conn.pong();
+    c.conn.pong();
+    relay.sweep();
+    advance([a, c], lastSeen + 2, lastSeen + 500);
+    eq(relay.tickLogStats(config.matchId)!.nextTick, lastSeen + 501, `round ${round}: the match played on`);
+    clock.t += 20_000;
+    a.conn.pong();
+    c.conn.pong();
+    back = new TestClient(relay);
+    back.send(rejoinMsg(config, seat, token, lastSeen, lastSeen));
+    const ok = back.ofType('REJOINED')[0];
+    assert(ok, `round ${round}: REJOINED (errors ${JSON.stringify(back.errors())})`);
+    token = ok.reconnectToken;
+    // Back in the fight: it catches up and plays on with the others.
+    advance([a, back, c], ok.nextTick, ok.nextTick + 2);
+    lastSeen = ok.nextTick + 2;
+    clock.t += 11_000;
+  }
 }, { ...PROD_ABUSE, ...NO_PACING });
 
 // --- Playtest 6 ---

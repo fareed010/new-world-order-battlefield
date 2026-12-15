@@ -188,6 +188,8 @@ const UPLINK_RETRY_MAX_MS = 8000;
 const REGROUP_TIMEOUT_MS = 5000;
 /** While a REJOIN is in flight only these errors mean the seat is lost (others are ordinary errors). */
 const REJOIN_FATAL: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['REJOIN_FAILED', 'PROTOCOL_MISMATCH', 'VERSION_MISMATCH', 'BAD_MESSAGE']);
+/** Errors that still land in lastError during a running match (they end or move the seat); others are one-shot. */
+const MATCH_STICKY_ERRORS: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['REJOIN_FAILED', 'PROTOCOL_MISMATCH', 'VERSION_MISMATCH', 'SEAT_IN_USE', 'KICKED']);
 /** Whether this page load may reclaim a stored seat on its own: a reload or Back/Forward, not a duplicated or new tab. */
 export function navigationAllowsRestore(): boolean {
   try {
@@ -1419,6 +1421,11 @@ export class RelayClient {
         if (msg.code === 'KICKED') clearLastRoom();
         if (msg.code === 'KICKED' && this.snapshot.lobby?.phase === 'waiting') {
           this.update({ lobby: null, chat: [], pings: [], lastError: msg });
+        } else if (this.snapshot.match && !this.matchFinished && !MATCH_STICKY_ERRORS.has(msg.code)) {
+          // Polish loop 38: a refused chat line or ping mid-match (RATE_LIMITED, 'Diplomacy is off', a
+          // role refusal) is one-shot news for the play page (it listens via onMessage). Kept as lastError
+          // it was never shown, and a later dropped link read it as fatal: no Reconnect, wrong copy.
+          break;
         } else {
           this.update({ lastError: msg });
         }

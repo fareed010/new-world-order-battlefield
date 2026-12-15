@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { getAudio } from './engine';
 import { toggleMasterMute } from './settings';
 import { isTextEntry } from './textEntry';
-import { muteKeyClaimed } from './muteKey';
+import { letterKey, muteKeyClaimed } from './muteKey';
 import { showToast } from '@/app/toasts/toastStore';
 import { getProfileSnapshot } from '@/lib/profile';
 
@@ -67,7 +67,7 @@ export default function AudioBinder() {
     // typing in a field never toggles.
     const onKey = (e: KeyboardEvent) => {
       audio.unlock();
-      if (e.key !== 'm' && e.key !== 'M') return;
+      if (letterKey(e) !== 'm') return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
       // Only while a match controller is mounted (it has its own M); a /play page without one
       // (Not your battle, Skirmish ended) still toggles here.
