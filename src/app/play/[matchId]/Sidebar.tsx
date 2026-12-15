@@ -169,7 +169,7 @@ export default function Sidebar({
     return onMinimapPoint(ev.clientX - r.left, ev.clientY - r.top, r.width, ev.shiftKey) === true;
   };
 
-  const compactRadar = drawer !== null && hud.radar !== 'online';
+  const compactRadar = drawer !== null && !hud.minimapOpen;
   return (
     <aside
       id="command-sidebar"
@@ -317,7 +317,7 @@ export default function Sidebar({
               <span className={hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}>Radar offline</span>
               <span className="truncate text-slate-500">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
             </div>
-          ) : hud.radar !== 'online' && (
+          ) : !hud.minimapOpen && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center font-mono uppercase">
               <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}`}>
                 Radar offline
@@ -329,7 +329,7 @@ export default function Sidebar({
           )}
           <canvas
             ref={minimapRef}
-            className={`${compactRadar ? 'hidden' : 'block'} w-full ${hud.radar === 'online' ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+            className={`${compactRadar ? 'hidden' : 'block'} w-full ${hud.minimapOpen ? 'cursor-pointer' : 'cursor-not-allowed'}`}
             style={{ aspectRatio: '2 / 1' }}
             aria-label="Minimap"
             onContextMenu={(ev) => ev.preventDefault()}
@@ -360,7 +360,7 @@ export default function Sidebar({
               const jumped = dragging.current;
               dragging.current = false;
               // Phone drawer: the camera just moved behind it, so get out of the way to show where.
-              if (jumped && drawer?.open && hud.radar === 'online') drawer.onClose();
+              if (jumped && drawer?.open && hud.minimapOpen) drawer.onClose();
             }}
             onPointerCancel={() => (dragging.current = false)}
           />

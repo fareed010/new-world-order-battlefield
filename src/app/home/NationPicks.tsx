@@ -16,7 +16,7 @@ const HOME_PICKS = HOME_NATION_ORDER.filter(isPlayableCountryId);
 export default function NationPicks() {
   useEffect(() => () => setGlobeFocus(null), []);
   return (
-    <nav aria-labelledby="pick-nation-title" className="flex flex-col gap-2">
+    <nav aria-labelledby="pick-nation-title" className="@container flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="pick-nation-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.2em] text-slate-300">
           Or pick your nation
@@ -25,7 +25,9 @@ export default function NationPicks() {
           Compare nations ↓
         </a>
       </div>
-      <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3" onMouseLeave={() => setGlobeFocus(null)}>
+      {/* Columns follow the launcher column's width, not the viewport (polish loop 33: at 768 px the
+          column shrinks beside the globe and three columns cut 'United Kingdom' to 'United S…'). */}
+      <div className="grid grid-cols-2 gap-2 @min-[30rem]:grid-cols-3" onMouseLeave={() => setGlobeFocus(null)}>
         {HOME_PICKS.map((id) => {
           const c = getCountry(id);
           return (
@@ -39,7 +41,7 @@ export default function NationPicks() {
               className="flex min-h-[44px] items-center gap-2 rounded-sm border border-[#1F2A36] bg-[#0D131A]/85 px-3 text-[13px] font-semibold text-slate-100 transition-colors hover:border-[var(--accent)] focus-visible:border-[var(--accent)]"
             >
               <span aria-hidden className="h-2.5 w-2.5 shrink-0 rotate-45" style={{ background: c.color }} />
-              <span className="truncate">{c.name}</span>
+              <span className="line-clamp-2 min-w-0 leading-tight">{c.name}</span>
             </Link>
           );
         })}

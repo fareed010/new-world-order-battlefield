@@ -529,7 +529,8 @@ async function main() {
     assert(snap.regroupOffer?.code === code, `the released seat gets b's regroup offer (got ${JSON.stringify(snap.regroupOffer)})`);
     const r = await a2.regroup().catch((f: RegroupFailure) => { throw new Error(`a2 regroup: ${f.code} ${f.message}`); });
     assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's briefing (got ${JSON.stringify(r)})`);
-  }, { now: () => now });
+    // No parking (polish loop 33: a parked seat still votes, so b alone could not end the battle).
+  }, { now: () => now, parkedHoldMs: 0 });
 
   await test('polish loop 32: restoreSeat on an already-open idle socket keeps its id when the battle ended away', async (relay) => {
     const { a, b } = await startMatch();
@@ -559,7 +560,8 @@ async function main() {
     assert(socketOf(a2) === sock, 'Regroup did not open a second socket');
     snap = a2.getSnapshot();
     assert(snap.playerId === ownId, 'id unchanged after Regroup');
-  }, { now: () => now });
+    // No parking (polish loop 33: a parked seat still votes, so b alone could not end the battle).
+  }, { now: () => now, parkedHoldMs: 0 });
 
   await test('a deliberate leave and the end of the match forget the stored seat', async () => {
     const { a, b } = await startMatch();

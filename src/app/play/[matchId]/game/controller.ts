@@ -204,6 +204,11 @@ export interface HudSnapshot {
   lowPower: boolean;
   /** Minimap state: needs a completed radar structure and enough power. */
   radar: RadarStatus;
+  /**
+   * The minimap shows and takes clicks (minimapOpen): radar online, or the whole map once the match
+   * is over or for a defeated observer (polish loop 33: the sidebar said "Radar offline" over it).
+   */
+  minimapOpen: boolean;
   playerName: string;
   playerColor: string;
   countryName: string;
@@ -1798,9 +1803,10 @@ export class GameController {
         this.attackMoveArmed = false;
         return;
       }
-      // Simple controls: left-click gives orders, so a right-click on empty ground deselects (with a
-      // factory selected it sets the rally point, as everywhere else).
-      if (this.simpleControls && !this.pick(p.x, p.y) && this.selectedOwnProducers().length === 0) {
+      // Simple controls: left-click gives orders, so a plain right-click on empty ground deselects
+      // (with a factory selected it sets the rally point, as everywhere else). Shift + right-click
+      // still queues a waypoint, as the Controls card says (polish loop 33).
+      if (this.simpleControls && !ev.shiftKey && !this.pick(p.x, p.y) && this.selectedOwnProducers().length === 0) {
         this.selection.clear();
         return;
       }
@@ -3559,6 +3565,7 @@ export class GameController {
       powerPending: me ? this.pendingPower(me) : 0,
       lowPower: me?.lowPower ?? false,
       radar: this.radarStatus(),
+      minimapOpen: this.minimapOpen(),
       // A shared nation's name lists its commanders ("Ana & Ben"); drop the ones who left.
       playerName: me ? (teammates.length > 1 && teammates.some((t) => t.active) ? teammates.filter((t) => t.active).map((t) => t.name).join(' & ') : me.name) : 'Spectator',
       playerColor: me ? slotColor(me.slot) : '#9ca3af',

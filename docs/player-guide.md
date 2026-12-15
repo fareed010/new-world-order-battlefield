@@ -224,6 +224,7 @@ With Simple controls on (units or a factory selected):
 | Click ground | Attack-move (units fight on the way) |
 | Click enemy | Attack it |
 | Click ground (factory selected) | Set its rally point |
+| Shift + click ground | Queue waypoints |
 | Right-click ground | Deselect |
 
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the

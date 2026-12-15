@@ -622,15 +622,42 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary placement="overlay">
-        {/* Left HUD column: status strip and alerts, then Field orders, then support powers at the bottom.
-            One flow container, so the pieces push each other down instead of stacking. */}
+        {/* Left HUD column: the clock, then Field orders, then status chips and alerts, then support powers
+            at the bottom. One flow container, so the pieces push each other down instead of stacking.
+            Field orders sit above every chip that comes and goes (polish loop 33: a 'Structure online'
+            alert or the placing chip moved its BUILD button under the cursor). */}
         <div className="pointer-events-none absolute bottom-3 left-3 top-3 flex flex-col items-start gap-2">
+          {/* Every status line sits on a plate: bare text is unreadable over grass and beach terrain. */}
+          <span className={`${HUD_CHIP} font-mono text-[11px] uppercase tracking-widest text-slate-300`}>
+            {isSkirmish || isSkirmishMatchId(config.matchId) ? 'Skirmish' : `Op ${config.matchId}`} · {formatClock(hud.elapsedSeconds)}
+            {hud.speedPct !== 100 && <span className={hud.speedPct > 100 ? 'text-amber-300' : 'text-sky-300'}> · {hud.speedPct / 100}x</span>}
+          </span>
+
+          {newcomer && !finished && !hud.localDefeated && (
+            <FieldOrders
+              structures={hud.structures}
+              units={hud.unitGroups.flatMap((g) => g.units)}
+              factoryUnits={hud.unitGroups.filter((g) => g.producerType === 'war_factory').flatMap((g) => g.units)}
+              armyCount={hud.armyCount}
+              harvesters={hud.harvesters}
+              radar={hud.radar}
+              enemyDirection={hud.enemyDirection}
+              enemyRemnantsOnly={hud.enemyRemnantsOnly}
+              touch={touch}
+              minimapInDrawer={narrow}
+              simple={simple}
+              lowPower={hud.lowPower}
+              mcv={hud.mcv}
+              onBuild={buildStructure}
+              onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
+              onAttack={() => ctrl.attackWithArmy()}
+              onDeployMcv={() => ctrl.deployMcvNow()}
+              onNextStructure={setOrdersNext}
+              onPointerUp={refocusBattlefield}
+            />
+          )}
+
           <div className="flex flex-col items-start gap-1 font-mono text-[11px] uppercase tracking-widest text-slate-300">
-            {/* Every status line sits on a plate: bare text is unreadable over grass and beach terrain. */}
-            <span className={HUD_CHIP}>
-              {isSkirmish || isSkirmishMatchId(config.matchId) ? 'Skirmish' : `Op ${config.matchId}`} · {formatClock(hud.elapsedSeconds)}
-              {hud.speedPct !== 100 && <span className={hud.speedPct > 100 ? 'text-amber-300' : 'text-sky-300'}> · {hud.speedPct / 100}x</span>}
-            </span>
             {hud.placing && (
               <span className={`${HUD_CHIP} normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest`}>
                 {touch ? 'Placing — tap to preview, tap the same spot again to build' : 'Placing structure — left-click to build, right-click / Esc to cancel'}
@@ -758,30 +785,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 </span>
               )}
           </div>
-
-          {newcomer && !finished && !hud.localDefeated && (
-            <FieldOrders
-              structures={hud.structures}
-              units={hud.unitGroups.flatMap((g) => g.units)}
-              factoryUnits={hud.unitGroups.filter((g) => g.producerType === 'war_factory').flatMap((g) => g.units)}
-              armyCount={hud.armyCount}
-              harvesters={hud.harvesters}
-              radar={hud.radar}
-              enemyDirection={hud.enemyDirection}
-              enemyRemnantsOnly={hud.enemyRemnantsOnly}
-              touch={touch}
-              minimapInDrawer={narrow}
-              simple={simple}
-              lowPower={hud.lowPower}
-              mcv={hud.mcv}
-              onBuild={buildStructure}
-              onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
-              onAttack={() => ctrl.attackWithArmy()}
-              onDeployMcv={() => ctrl.deployMcvNow()}
-              onNextStructure={setOrdersNext}
-              onPointerUp={refocusBattlefield}
-            />
-          )}
 
           <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
             {/* The one-tap ATTACK's army (playtest 6): the camera follows it; this chip stops or resumes that. */}

@@ -1485,7 +1485,11 @@ export function createRelay(options: RelayOptions): Relay {
     let advanced = false;
     for (;;) {
       const subs = room.submissions.get(room.nextTick);
-      const waiting = connectedIds(room).filter((id) => !subs?.has(id));
+      const ids = connectedIds(room);
+      // Unpaced (offline harness) room with no active seat left, only watchers: nothing bounds the
+      // loop, so stop instead of broadcasting empty ticks forever.
+      if (!tickPacing && ids.length === 0) break;
+      const waiting = ids.filter((id) => !subs?.has(id));
       if (waiting.length > 0) break;
       // Submitted but ahead of the wall clock: held, and flushed by a timer when it is due.
       if (tickPacing && room.config && room.nextTick > pacedBroadcastBound(room)) {
@@ -1556,6 +1560,10 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function stopWaiting(room: Room, client: Client, name: string, tick: unknown) {
     if (room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null || tick !== room.nextTick) return;
+    // Only a seat the lockstep waits on may release others (polish loop 33: a defeated watcher could
+    // STOP_WAITING the last active human out of the match after a 10 s hiccup).
+    const me = room.lobby.players.find((p) => p.id === client.id);
+    if (!me?.connected || room.seatLeft.has(client.id) || room.away.has(client.id)) return;
     if (now() - room.blockedSince < STOP_WAITING_AFTER_MS) return;
     const subs = room.submissions.get(room.nextTick);
     const t = now();
@@ -1865,12 +1873,14 @@ export function createRelay(options: RelayOptions): Relay {
    * Feed voters (design (h)): connected seats, grouped by nation. A seat inside its disconnect grace
    * still votes (it may come back and report; otherwise one player could decide alone whenever the
    * other side's link blips); once it leaves (grace expiry, LEAVE_ROOM), seatGone re-decides the
-   * pending reports without it.
+   * pending reports without it. A parked seat (parkSeat) still votes too (polish loop 33: its
+   * connected flag drops, and one client could then report match_over / player_defeated alone for a
+   * sleeping opponent); its reports wait until it comes back or seatGone releases it.
    */
   function feedVoters(room: Room): Map<PlayerId, string> {
     return new Map(
       room.lobby.players
-        .filter((p) => p.connected)
+        .filter((p) => p.connected || room.away.get(p.id)?.parkedAt !== undefined)
         .map((p) => [p.id, p.countryId === null ? `seat:${p.id}` : nationIdOf(p.countryId)] as const),
     );
   }

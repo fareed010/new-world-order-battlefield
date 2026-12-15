@@ -9,6 +9,10 @@ import { deriveStats, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
 import { waitingNotice } from '../waitingNotice';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import FieldOrders from '../../FieldOrders';
+import type { HudStructureButton } from '../controller';
 import { armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, stackAlerts, withArticle } from '../hudText';
 
 let failures = 0;
@@ -227,6 +231,41 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Support-power tiles: the needed building fits the tile.
   check(requiresTileLabel('Superweapon Site') === 'SW Site' && requiresTileLabel('Radar Dome') === 'Radar' && requiresTileLabel('Airfield') === 'Airfield', 'power tile: short building names');
   check(requiresTileLabel('Construction Yard').length <= 8 && requiresTileLabel('Superweapon Site').length <= 8, 'power tile: no label over 8 characters');
+}
+
+// --- Polish 33: Field Orders follow parallel construction --------------------------------------
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const render = (structures: HudStructureButton[]) =>
+    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {} }));
+  const html = render([
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 1 }),
+    btn('refinery', { constructing: 0.3, constructingCount: 1 }),
+    btn('barracks'),
+    btn('gun_turret', { available: false, reason: 'Requires Barracks' }),
+    btn('war_factory', { available: false, reason: 'Requires Ore Refinery, Barracks' }),
+    btn('radar', { available: false, reason: 'Requires Ore Refinery' }),
+  ]);
+  check(/Build a Barracks<\/span><span class="sr-only"> \(next\)/.test(html), 'field orders: with the Refinery going up, the Barracks is the current order');
+  check(/Build<span class="sr-only"> Build a Barracks<\/span>/.test(html), 'field orders: and it offers BUILD Barracks at once');
+  check(/Build an Ore Refinery<\/span><span class="sr-only"> \(under construction\)/.test(html), 'field orders: the Refinery shows as under construction');
+  // Every open structure step up to the army step going up: the army step is the order.
+  const all = render([
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 1 }),
+    btn('refinery', { owned: 1 }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { constructingCount: 1, constructing: 0.5 }),
+    btn('war_factory', { constructingCount: 1, constructing: 0.1 }),
+  ]);
+  check(/Train 5 combat units<\/span><span class="sr-only"> \(next\)/.test(all), 'field orders: with the turret and factory going up, training is the order');
+  // The first plant going up is not the second-plant step too.
+  const start = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { constructingCount: 1, constructing: 0.2 }), btn('refinery', { available: false, reason: 'Requires Power Plant' })]);
+  check(!/Build a second Power Plant<\/span><span class="sr-only"> \(under construction\)/.test(start), 'field orders: the first plant does not tick the second-plant step as under way');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

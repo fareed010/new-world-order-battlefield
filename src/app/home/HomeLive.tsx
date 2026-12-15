@@ -1,13 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getCountry, isPlayableCountryId } from '@/config/countries';
 import { HOME_NATION_ORDER } from '@/config/countryFacts';
 import { BLOCS } from '@/config/blocs';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { getFeed, type FeedSnapshot } from '@/lib/feedClient';
-import type { FeedBattle, FeedNationTally, FeedPlayer } from '@/shared/types';
+import type { FeedBattle, FeedEventKind, FeedNationTally, FeedPlayer } from '@/shared/types';
 import { NEUTRAL, battleLine, blocTotals, commanderCount, commanderLabel, describe, nationOf, sideName, winnersOf } from './feedFormat';
 
 /** The playable superpowers in homepage order (backlog M5.3). */
@@ -37,6 +37,46 @@ function useNow(offsetMs: number): number {
   return now;
 }
 
+/** Feed kinds worth interrupting a screen-reader user for (rare and high-signal). */
+const ANNOUNCED_KINDS: ReadonlySet<FeedEventKind> = new Set<FeedEventKind>(['match_won', 'match_drawn', 'superweapon_fired']);
+/** At most one live-region announcement per this many ms. */
+const ANNOUNCE_EVERY_MS = 30_000;
+
+/**
+ * The feed's polite live region (polish loop 33): it announced every structure destroyed in every
+ * match worldwide, and the whole snapshot on connect. Now only rare kinds, never the snapshot that
+ * arrives when the feed goes live, and at most one per ANNOUNCE_EVERY_MS. Writes the region's text
+ * directly (no React state per event).
+ */
+function useFeedAnnouncer(snap: FeedSnapshot) {
+  const region = useRef<HTMLParagraphElement>(null);
+  const seen = useRef<{ live: boolean; lastId: number; lastAt: number }>({ live: false, lastId: -1, lastAt: -Infinity });
+  useEffect(() => {
+    const st = seen.current;
+    const newest = snap.events[0]?.id ?? -1;
+    if (snap.status !== 'live') {
+      st.live = false;
+      return;
+    }
+    if (!st.live) {
+      // The first value after going live is the snapshot of past events: baseline, not news.
+      st.live = true;
+      st.lastId = newest;
+      return;
+    }
+    const fresh = snap.events.filter((e) => e.id > st.lastId);
+    if (fresh.length === 0) return;
+    st.lastId = Math.max(st.lastId, newest);
+    const pick = fresh.find((e) => ANNOUNCED_KINDS.has(e.kind));
+    const t = Date.now();
+    if (!pick || t - st.lastAt < ANNOUNCE_EVERY_MS || !region.current) return;
+    st.lastAt = t;
+    const d = describe(pick);
+    region.current.textContent = `${d.lead} ${d.rest} on ${mapName(pick.mapId)} map`;
+  }, [snap.status, snap.events]);
+  return region;
+}
+
 /** The live feed store (shared by the home ticker, the globe backdrop and /matches Live battles). */
 export function useFeed(): FeedSnapshot {
   const feed = getFeed();
@@ -54,6 +94,7 @@ export function HomeLive() {
   const inProgress = snap.battles.filter((b) => b.phase === 'in_game');
   const fronts = new Set(inProgress.map((b) => b.mapId)).size;
   const open = stats?.openLobbies ?? 0;
+  const announcer = useFeedAnnouncer(snap);
 
   return (
     <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-3 rounded-sm bg-[rgba(8,12,16,0.82)] p-3 backdrop-blur-sm">
@@ -63,10 +104,8 @@ export function HomeLive() {
         </h2>
         <LiveBadge status={snap.status} battles={stats?.battlesInProgress ?? 0} fronts={fronts} />
       </div>
-      {/* Announce only the newest event, and only when it changes (not the ticking timestamps). */}
-      <p aria-live="polite" className="sr-only">
-        {snap.events[0] ? `${describe(snap.events[0]).lead} ${describe(snap.events[0]).rest} on ${mapName(snap.events[0].mapId)} map` : ''}
-      </p>
+      {/* Announces only rare news (a win, a draw, a superweapon), at most every 30 s: see useFeedAnnouncer. */}
+      <p ref={announcer} aria-live="polite" className="sr-only" />
       {snap.events.length === 0 ? (
         <EmptyState status={snap.status} what="No battle news yet. PLAY and your battle shows up here." />
       ) : (

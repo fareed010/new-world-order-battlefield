@@ -2127,6 +2127,21 @@ export class Simulation {
       u.retaliateUntil = -1;
       u.holdPosition = true;
       this.clearPath(u);
+      // SIM_VERSION 41: STOP during placeStructure's push-out walk (the unit still stands on the new
+      // footprint) finishes the push-out first, as placeStructure's own no-way-out fallback does;
+      // holding there left the unit inside the building for good.
+      if (u.layer !== 'air' && u.transportId === null) {
+        const W = this.st.width;
+        const tx = Math.floor(u.x / S);
+        const ty = Math.floor(u.y / S);
+        if (this.st.structureGrid[ty * W + tx] !== 0) {
+          const free = this.findFreeTileAround(tx, ty, 1, 1, u.naval ? 'water' : 'ground', 12);
+          if (free) {
+            u.x = u.prevX = free.x * S + HALF;
+            u.y = u.prevY = free.y * S + HALF;
+          }
+        }
+      }
     }
   }
 

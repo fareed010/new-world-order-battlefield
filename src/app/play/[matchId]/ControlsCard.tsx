@@ -43,6 +43,7 @@ export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Click ground', 'Attack-move (units fight on the way)'],
   ['Click enemy', 'Attack it'],
   ['Click ground (factory selected)', 'Set its rally point'],
+  ['Shift + click ground', 'Queue waypoints'],
   ['Right-click ground', 'Deselect'],
 ];
 /**

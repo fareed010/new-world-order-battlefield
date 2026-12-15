@@ -59,7 +59,8 @@ const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: O
 /**
  * Field orders (new commanders only): a small checklist of the opening, ticked from the HUD's
  * owned-structure counts, army size and radar state, then where the enemy is and how to attack.
- * Phones get the current step as one compact line. Hidden once dismissed. No game state of its own.
+ * Phones get the current step as one compact line. Hide folds it into an 'Orders' chip that brings it
+ * back. No game state of its own.
  */
 export default function FieldOrders({
   structures,
@@ -128,7 +129,20 @@ export default function FieldOrders({
     if (s.done(state)) ticked.add(s.key);
     return ticked.has(s.key);
   });
-  const next = done.indexOf(false);
+  /** The structure a step asks for (the radar step: the Radar itself until one stands). */
+  const stepStructure = (i: number) => STEPS[i].structure ?? (STEPS[i].key === 'radar' && owned('radar') === 0 ? 'radar' : undefined);
+  /** An open step whose structure is going up: it shows as under way, not as the current order. */
+  const underway = STEPS.map((_, i) => {
+    const id = stepStructure(i);
+    // The second Power Plant step is not under way while the first plant is (one site, one step).
+    return !done[i] && id !== undefined && building(id) && !STEPS.some((_t, j) => j < i && !done[j] && stepStructure(j) === id);
+  });
+  // Construction runs in parallel (polish loop 33: the orders waited for each building to finish, about
+  // 20 s of idle opening): the current order is the first open step not already under way; when every
+  // open step is going up, the first of them (its hint says so).
+  const firstOpen = done.indexOf(false);
+  const firstFree = done.findIndex((ok, i) => !ok && !underway[i]);
+  const next = firstFree === -1 ? firstOpen : firstFree;
   const expanded = expandedPref ?? next === -1;
   // No Construction Yard (sold or lost): nothing can be built until the MCV deploys.
   const noYard = structures.length > 0 && structures.every((s) => s.reason === 'Requires Construction Yard');
@@ -137,8 +151,6 @@ export default function FieldOrders({
     const b = id ? structures.find((x) => x.id === id) : undefined;
     return b && b.available && b.permitted && !building(b.id) ? b.id : null;
   };
-  /** The structure a step asks for (the radar step: the Radar itself until one stands). */
-  const stepStructure = (i: number) => STEPS[i].structure ?? (STEPS[i].key === 'radar' && owned('radar') === 0 ? 'radar' : undefined);
   const stepBuild = (i: number) => (noYard ? null : buildable(stepStructure(i)));
   // After the checklist: the next build goal (Tech Center, Superweapon Site, a second Refinery).
   const lateGoal = next === -1 ? nextLateGoal(owned, (id) => structures.some((x) => x.id === id)) : null;
@@ -170,7 +182,25 @@ export default function FieldOrders({
     onNextStructure?.(shownBuild);
   }, [onNextStructure, shownBuild]);
   useEffect(() => () => onNextStructure?.(null), [onNextStructure]);
-  if (hidden || structures.length === 0) return null;
+  if (structures.length === 0) return null;
+  if (hidden) {
+    // Polish loop 33: hiding is undoable (one mis-tap lost the newcomer's guide for the whole match).
+    // Urgent advice (low power, no harvester, no yard) tints the chip so it is still one tap away.
+    const urgent = noYard || noHarvester || lowPower;
+    return (
+      <button
+        type="button"
+        onClick={() => setHidden(false)}
+        onPointerUp={onPointerUp}
+        aria-label={urgent ? 'Show field orders (urgent advice)' : 'Show field orders'}
+        className={`pointer-events-auto w-fit rounded-none border bg-black/75 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] min-h-[24px] pointer-coarse:min-h-10 ${
+          urgent ? 'border-[#f2b544]/70 text-[#f2b544] motion-safe:animate-pulse' : 'border-slate-700/70 text-[#2dd4bf] hover:text-[#e6edf3]'
+        }`}
+      >
+        Orders ›
+      </button>
+    );
+  }
   const attack = attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly);
   const yardOrder = noYardOrder(mcv, owned('war_factory') > 0 && owned('tech_center') > 0, touch);
   const deploy = yardOrder.long;
@@ -181,6 +211,8 @@ export default function FieldOrders({
     // Shared nation: another seat holds the building role, so this seat cannot pick it.
     const btn = s.structure ? structures.find((x) => x.id === s.structure) : undefined;
     if (btn && !btn.permitted) return `${btn.heldBy ?? 'Another seat builds this'}: it ticks off when they build it.`;
+    // Its prerequisite is still going up (the order moved on while it builds): say what it waits for.
+    if (btn && !btn.available && btn.reason?.startsWith('Requires ') && !noYard) return `${s.why} ${btn.reason}: it unlocks once that is built.`;
     // The step's own BUILD button arms placement directly (playtest 5: the text sent players to the sidebar).
     const pick = stepBuild(i) && onBuild ? 'Press BUILD' : 'Pick it in the sidebar';
     if (s.structure === 'gun_turret') return `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} on the side facing the enemy.`;
@@ -326,17 +358,19 @@ export default function FieldOrders({
           {STEPS.map((s, i) => {
             const ok = done[i];
             const current = i === next;
+            const going = underway[i] && !current;
             return (
               <li key={s.key} className={`flex gap-2 text-[12px] leading-snug ${current && !ok ? 'text-[#e6edf3]' : 'text-[#7b8a99]'}`}>
                 <span
                   aria-hidden
-                  className={`mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center border text-[9px] ${ok ? 'border-[#2dd4bf] text-[#2dd4bf]' : current ? 'border-[#f2b544]' : 'border-[#2a3846]'}`}
+                  className={`mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center border text-[9px] ${ok ? 'border-[#2dd4bf] text-[#2dd4bf]' : current ? 'border-[#f2b544]' : going ? 'border-[#2dd4bf]/60 text-[#2dd4bf]' : 'border-[#2a3846]'}`}
                 >
-                  {ok ? '✓' : ''}
+                  {ok ? '✓' : going ? <span className="motion-safe:animate-pulse">…</span> : ''}
                 </span>
                 <span>
-                  <span className={ok ? 'line-through decoration-[#2a3846]' : current ? 'font-semibold' : ''}>{s.text}</span>
-                  <span className="sr-only">{ok ? ' (done)' : current ? ' (next)' : ''}</span>
+                  <span className={ok ? 'line-through decoration-[#2a3846]' : current ? 'font-semibold' : going ? 'text-[#b8c4cf]' : ''}>{s.text}</span>
+                  <span className="sr-only">{ok ? ' (done)' : current ? ' (next)' : going ? ' (under construction)' : ''}</span>
+                  {going && <span className="block text-[11px] text-[#7b8a99]">Under construction…</span>}
                   {current && <span className="block text-[11px] text-[#7b8a99]">{hint(i)}</span>}
                   {current && !noYard && (stepBuild(i) || (s.key === 'army' && trainUnit)) && (
                     <span className="mt-1 block">{actionButton(stepBuild(i), s.text, true)}</span>

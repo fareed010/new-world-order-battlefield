@@ -134,8 +134,10 @@ export const PROTOCOL_VERSION = 28;
  *     badly hit yard or refinery with no crew still gets one; Medium AI: no wave-size army cap, an
  *     army cap that grows 16 -> 40 (+4 every 2 min after the first attack), and a $3000+ bank buys
  *     the dearest combat unit on offer.
+ * 41: (polish loop 33) STOP on a unit still standing on a new structure's footprint (its push-out
+ *     walk not finished) moves it to the nearest free tile first instead of holding it inside.
  */
-export const SIM_VERSION = 40;
+export const SIM_VERSION = 41;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

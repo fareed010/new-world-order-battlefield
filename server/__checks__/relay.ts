@@ -3772,9 +3772,15 @@ test('polish 8: a pending match_over is decided when the other voter leaves (gra
   eq(a.errors(), ['WRONG_PHASE'], 'still undecided while b is held');
   a.drain();
   clock.t += DISCONNECT_GRACE_MS + 1000;
-  relay.heartbeat();
+  relay.sweep();
   a.send({ type: 'REGROUP' });
-  eq(a.errors(), [], 'decided once b expired: regroup works');
+  // Polish loop 33: a parked seat still votes, so its grace running out decides nothing yet.
+  eq(a.errors(), ['WRONG_PHASE'], 'still undecided while b is parked');
+  a.drain();
+  clock.t += PARKED_HOLD_MS;
+  relay.sweep();
+  a.send({ type: 'REGROUP' });
+  eq(a.errors(), [], 'decided once b left: regroup works');
   eq(a.lastLobby().phase, 'waiting', 'regrouped');
 }, PROD_ABUSE);
 
@@ -4948,6 +4954,79 @@ test('polish 31: room-code guessing is bounded per address, not per socket', 2, 
   eq(late.errors(), ['RATE_LIMITED', 'RATE_LIMITED', 'RATE_LIMITED'], 'a hit spends nothing once refilled');
   eq(late.lastLobby().players.length, 3, 'seated after the refill');
 }, PROD_ABUSE);
+
+// --- Polish loop 33: parked voters, STOP_WAITING from a watcher ---
+
+test('polish 33: a parked seat still votes: one side alone cannot end the match for it', 2, (relay) => {
+  clock.t = 1_000_000;
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['1.1.1.1', '2.2.2.2']);
+  const tokens = cs.map((c) => c.ofType('WELCOME')[0].reconnectToken);
+  pick(cs[0], 'usa');
+  pick(cs[1], 'germany');
+  const config = readyAll(cs);
+  const [a, b] = cs;
+  const seat = b.id;
+  const before = feedTally(relay);
+  b.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep();
+  eq(a.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'setup: b is parked');
+  a.send({ type: 'REPORT_EVENT', events: [
+    { kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] },
+    { kind: 'player_defeated', playerId: 'n-germany' },
+  ] });
+  relay.sweep();
+  const back = new TestClient(relay, '2.2.2.2');
+  back.send(rejoinMsg(config, seat, tokens[1], config.inputDelayTicks - 1, -1));
+  eq(back.errors(), [], 'the parked seat can still rejoin (the battle did not end on one word)');
+  eq(back.ofType('REJOINED').length, 1, 'REJOINED');
+  eq(feedTally(relay), before, 'the forged win is not tallied');
+}, { ...PROD_ABUSE, ...NO_PACING, tallyMinMatchTicks: 0 });
+
+test('polish 33: a defeated watcher cannot STOP_WAITING the last active human out of the match', 2, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay);
+  const b = new TestClient(relay);
+  const tokenB = b.ofType('WELCOME')[0].reconnectToken;
+  create(a, 'A', { maxPlayers: 4, aiNations: [{ countryId: 'japan', difficulty: 'easy' }] });
+  join(b, a.lastLobby().matchId, 'B');
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  for (const c of [a, b]) c.send({ type: 'SET_READY', ready: true });
+  const config = a.ofType('START_MATCH')[0].config;
+  const seat = b.id;
+  const d = config.inputDelayTicks;
+  for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-germany' }] });
+  b.close();
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokenB, d - 1, d - 1));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'setup: b is back as a watcher');
+  a.drain();
+  // a goes quiet (a background tab, a slow frame) past STOP_WAITING_AFTER_MS.
+  clock.t += STOP_WAITING_AFTER_MS + 1000;
+  back.send({ type: 'STOP_WAITING', tick: d });
+  eq(a.ws.readyState, SOCKET_OPEN, 'the active human is not released by a watcher');
+  assert(!a.ofType('CHAT_MESSAGE').some((m) => /chose to continue without/.test(m.text)), 'no "chose to continue" line');
+  a.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [] });
+  eq(a.errors(), [], 'a keeps playing');
+}, PROD_ABUSE);
+
+test('polish 33: an unpaced room whose only socket is a watcher does not busy-loop on flush', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  const d = config.inputDelayTicks;
+  for (const c of cs) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-germany' }] });
+  b.close();
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, b.id, tokens[1], d - 1, d - 1));
+  eq(back.ofType('REJOINED').length, 1, 'setup: b is back as a watcher');
+  a.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep();
+  back.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [] });
+  assert(back.ticks().length < 1000, 'no runaway flush');
+}, { ...PROD_ABUSE, ...NO_PACING });
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

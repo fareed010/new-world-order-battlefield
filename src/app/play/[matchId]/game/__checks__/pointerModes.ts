@@ -549,6 +549,21 @@ async function main() {
   c.setSimpleControls(false);
   check(scSent.some((m) => m.type === 'MOVE' && m.attackMove === true), `Simple controls: a ground click attack-moves an armed army (sent ${JSON.stringify(scSent)})`);
 
+  // --- Polish 33: Simple controls: Shift + right-click on the ground queues a waypoint (keeps the selection) ---
+  c.setSimpleControls(true);
+  c.selection.clear();
+  c.selection.add(mine.id);
+  const shSent: { type: string; queue?: boolean }[] = [];
+  queued.issue = (cmd) => {
+    shSent.push(cmd as { type: string; queue?: boolean });
+    return realIssue(cmd);
+  };
+  p.onMouseDown({ button: 2, clientX: scGround.x, clientY: scGround.y, shiftKey: true, altKey: false, preventDefault() {} });
+  queued.issue = realIssue;
+  c.setSimpleControls(false);
+  check(c.selection.has(mine.id), 'Simple controls: Shift + right-click on the ground keeps the selection');
+  check(shSent.some((m) => m.type === 'MOVE' && m.queue === true), `Simple controls: Shift + right-click queues a MOVE (sent ${JSON.stringify(shSent)})`);
+
   // --- Playtest 6: confirming the sale of the last Construction Yard clears its prompt and ends sell mode ---
   {
     const yards = sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'structure' && e.hp > 0 && sim.getStructureDef(e)?.role === 'construction');

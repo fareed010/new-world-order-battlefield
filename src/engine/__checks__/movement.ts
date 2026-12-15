@@ -120,6 +120,32 @@ function checkFootprintPushOut(): void {
   if (now.x === from.x && now.y === from.y) fail('the pushed-out unit cannot move afterwards');
 }
 
+/** Polish loop 33 (SIM_VERSION 41): STOP during the push-out walk no longer leaves the unit inside. */
+function checkStopDuringPushOut(): void {
+  const { sim, step, ents } = make();
+  const a = sim.getPlayer('A');
+  const rifle = ents.find((e) => e.ownerId === 'A' && e.typeId === 'rifleman');
+  if (!rifle) fail('no rifleman for A');
+  const spot = openStrip(sim, a.spawn.x, a.spawn.y, 5);
+  put(rifle, spot.x + 2, spot.y + 1);
+  rifle.order = 'idle';
+  const def = a.techTree.structures['war_factory'];
+  if (!def) fail('no war_factory');
+  const place = (sim as unknown as { placeStructure: (...args: unknown[]) => Entity }).placeStructure.bind(sim);
+  // The rifleman stands on the footprint's edge: it gets a walk out, not a teleport.
+  place(a, def, spot.x, spot.y, true);
+  const W = sim.state.width;
+  const inside = () => {
+    const t = tileOf(rifle);
+    return sim.state.structureGrid[t.y * W + t.x] !== 0;
+  };
+  if (!inside() || (rifle.order as string) !== 'move') fail('setup: the rifleman should be walking out of the new footprint');
+  step([{ type: 'STOP', playerId: 'A', unitIds: [rifle.id] }]);
+  for (let i = 0; i < 100; i++) step();
+  if (inside()) fail('STOP during the push-out walk left the unit inside the structure');
+  if (!rifle.holdPosition) fail('STOP during the push-out walk should still hold the unit');
+}
+
 function checkPushOutKeepsMove(): void {
   const { sim, step, ents } = make();
   const a = sim.getPlayer('A');
@@ -631,6 +657,7 @@ function checkPassengerKills(): void {
 export function checkMovement(): void {
   checkSpawnExit();
   checkFootprintPushOut();
+  checkStopDuringPushOut();
   checkPushOutKeepsMove();
   checkHarvesterSkipsBoxedRefinery();
   checkAttackMove();
@@ -647,6 +674,6 @@ export function checkMovement(): void {
   checkHoldSurvivesSkippedOrder();
   checkPassengerKills();
   console.log(
-    'movement: spawn exit in front, footprint push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate (for themselves and a shelled structure), STOP only pauses harvesters, a skipped order keeps a STOP hold, sunk passengers count as kills ok',
+    'movement: spawn exit in front, footprint push-out, STOP during push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate (for themselves and a shelled structure), STOP only pauses harvesters, a skipped order keeps a STOP hold, sunk passengers count as kills ok',
   );
 }
