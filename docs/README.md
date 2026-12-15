@@ -15,6 +15,7 @@ relative links resolve.
 | Document | Status | Contents |
 |---|---|---|
 | [developer-guide.md](developer-guide.md) | Current | Architecture, determinism rules, versioning (SIM_VERSION, content hash, protocol, feed schema), the checks, common changes, relay environment. |
+| [release-checklist.md](release-checklist.md) | Current procedure | Pre-release checks (`npm run preflight`), versions and golden, relay deploy configuration, environment variables, deploy order, content and audio checks, browser smoke tests, the last release record. |
 | [superpowers-design.md](superpowers-design.md) | Current design | Nations, seats, roles, alliances and diplomacy: data model, commands, permissions, alliance semantics, Iran and partners, blocs, AI, relay, HUD, hashing. |
 | [superpowers-backlog.md](superpowers-backlog.md) | Plan with progress | The implementation steps M1-M5 and the playtest fun gaps (F), with acceptance criteria and what was done. |
 | [feed-schema.md](feed-schema.md) | Current contract | The public live feed (FEED_SNAPSHOT, FEED_EVENT, FEED_BATTLES): versions, negotiation, compatibility, privacy, field tables. |

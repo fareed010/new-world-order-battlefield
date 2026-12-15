@@ -177,11 +177,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
   // A skirmish cannot resume after a reload (it restarts from 0:00), so a running one asks first too.
   const guardReload = !finished && !hud.localDefeated && (guardUnload || isSkirmish);
+  // In-app Back asks first whenever a reload would (polish loop 26): a running skirmish too, which a
+  // stray Alt+Left or mouse back button used to end at once with no way to resume it.
+  const guardBack = guardReload;
   // The Leave dialog only exists while the Back guard is on. When the guard turns off (defeat, the
   // finish, a lost connection) with the dialog up, the pending Back is dropped (adjusted during
   // render), so no stale flag swallows Esc, keeps chat off or reopens the dialog on a reconnect.
-  if (backConfirm && !guardUnload) setBackConfirm(false);
-  const backConfirmShown = backConfirm && guardUnload;
+  if (backConfirm && !guardBack) setBackConfirm(false);
+  const backConfirmShown = backConfirm && guardBack;
   useEffect(() => {
     if (!guardReload) return;
     const onBeforeUnload = (ev: BeforeUnloadEvent) => {
@@ -197,7 +200,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const guardKey = `rts-back-guard:${config.matchId}`;
   const guardsLive = useRef(0);
   useEffect(() => {
-    if (!guardUnload) return;
+    if (!guardBack) return;
     guardsLive.current++;
     const isSentinel = (state: unknown) => !!state && (state as Record<string, unknown>)[guardKey] === true;
     if (!isSentinel(window.history.state)) {
@@ -219,7 +222,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         if (live.current === 0 && isSentinel(window.history.state)) window.history.back();
       }, 0);
     };
-  }, [guardUnload, guardKey]);
+  }, [guardBack, guardKey]);
   // The 'Leave match?' dialog is modal for the keyboard (capture phase, before the battlefield's own
   // keys): Esc means Stay, Tab cycles its two buttons, and every other key stays inside it (Enter /
   // Space still press the focused button). Battlefield hotkeys (V sell, R repair, G attack-move, Q,
@@ -339,6 +342,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       setTimeout(() => {
         const l = latest.current;
         if (ctrl.isDisposed && !l.finished) writeRecord(l.outcome, l.elapsedSeconds);
+        // A skirmish left by any route (browser Back included) is over: drop its stored setup, so a
+        // later visit to its URL shows "Skirmish ended" instead of silently restarting it from 0:00.
+        if (ctrl.isDisposed && isSkirmish) clearSkirmish(config.matchId);
       }, 0);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only; reads the latest values through the ref
@@ -743,6 +749,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               units={hud.unitGroups.flatMap((g) => g.units)}
               factoryUnits={hud.unitGroups.filter((g) => g.producerType === 'war_factory').flatMap((g) => g.units)}
               armyCount={hud.armyCount}
+              harvesters={hud.harvesters}
               radar={hud.radar}
               enemyDirection={hud.enemyDirection}
               enemyRemnantsOnly={hud.enemyRemnantsOnly}
@@ -901,10 +908,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               className="w-[min(26rem,100%)] rounded-sm border border-l-2 border-[#1f2a36] border-l-[#f87171] bg-[#0d131a]/95 p-5 shadow-md shadow-black/40"
             >
               <h2 id="back-confirm-title" className="font-mono text-lg font-bold uppercase tracking-[0.2em] text-[#f87171]">
-                Leave match?
+                {isSkirmish ? 'Leave skirmish?' : 'Leave match?'}
               </h2>
               <p id="back-confirm-body" className="mt-2 text-sm text-[#c4ced8]">
-                Forfeits your seat: you cannot rejoin a running online match.
+                {isSkirmish ? 'Ends this skirmish: it cannot be resumed.' : 'Forfeits your seat: you cannot rejoin a running online match.'}
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button
@@ -916,7 +923,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   }}
                   className="rounded-sm border border-[#f2b544] bg-[#f2b544] px-4 py-2 font-mono text-xs font-semibold uppercase tracking-widest text-black hover:bg-[#f5c76b]"
                 >
-                  Stay in match
+                  {isSkirmish ? 'Stay in skirmish' : 'Stay in match'}
                 </button>
                 <button
                   type="button"
@@ -926,7 +933,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   }}
                   className="rounded-sm border border-rose-500/60 px-4 py-2 font-mono text-xs uppercase tracking-widest text-rose-200 hover:bg-rose-500/15"
                 >
-                  Leave match
+                  {isSkirmish ? 'Leave skirmish' : 'Leave match'}
                 </button>
               </div>
             </section>

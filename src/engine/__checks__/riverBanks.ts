@@ -4,6 +4,12 @@
  *   formation slot on the far bank (those units walked round through the ford);
  * - a full harvester returning with a refinery just across such a river and one on its own bank
  *   picks the one nearer on foot, not the one nearer in a straight line.
+ * Polish loop 26 (SIM_VERSION 35), at a 1-wide river tile whose banks meet only at a distant ford:
+ * - a group MOVE aimed at the river tile itself keeps every slot on the group's own (east) bank
+ *   (the anchor came from scan order, i.e. always the west bank);
+ * - a rifleman on the east bank boarding a hovercraft in the river boards within a few seconds,
+ *   never walking round to the west bank;
+ * - UNLOAD of four riders there lands them all on one bank (they alternated between the banks).
  */
 
 import type { GameCommand, MatchConfig, TilePos } from '@/shared/types';
@@ -159,7 +165,107 @@ function checkRefinery(mapId: string): string {
   fail(`${mapId}: no river refinery scenario`);
 }
 
+/** A vertical 1-wide river tile whose banks are > 20 steps apart on foot, with land x+1..x+5 east. */
+function riverScene(sim: Simulation): { x: number; y: number; walkWest: Int32Array } | null {
+  const st = sim.state;
+  const W = st.width;
+  const sp = sim as unknown as SimPriv;
+  const land = (i: number) => isTerrainPassable(st.tiles[i]) && !st.structureGrid[i];
+  for (let y = 6; y < st.height - 6; y++)
+    for (let x = 6; x < W - 8; x++) {
+      const i = y * W + x;
+      if (st.tiles[i] !== Terrain.River || st.tiles[i - W] !== Terrain.River || st.tiles[i + W] !== Terrain.River) continue;
+      if (!land(i - 1) || ![1, 2, 3, 4, 5].every((k) => land(i + k)) || sp.groundComp[i - 1] !== sp.groundComp[i + 1]) continue;
+      const walkWest = walk(sim, i - 1);
+      if (walkWest[i + 1] > 20) return { x, y, walkWest };
+    }
+  return null;
+}
+
+function bank(sc: { x: number; y: number; walkWest: Int32Array }, sim: Simulation, tx: number, ty: number): 'W' | 'E' {
+  return sc.walkWest[ty * sim.state.width + tx] <= 12 ? 'W' : 'E';
+}
+
+function checkRiverOrders(mapId: string): string {
+  const out: string[] = [];
+  // MOVE aimed at the river tile from the east bank.
+  {
+    const sim = make(mapId);
+    const sp = sim as unknown as SimPriv;
+    const sc = riverScene(sim);
+    if (!sc) fail(`${mapId}: no 1-wide river with a distant ford and land to the east`);
+    const p = sim.getPlayer('n-0');
+    const tankId = p.techTree.unitIds.find((id) => {
+      const u = p.techTree.units[id];
+      return u.category === 'vehicle' && !!u.weapon && u.movement !== 'naval';
+    })!;
+    const units = [3, 4, 5].map((k) => {
+      const u = sp.spawnUnitNear(p, p.techTree.units[tankId], { x: sc.x * S, y: sc.y * S, tileW: 1, tileH: 1 });
+      u.x = u.prevX = (sc.x + k) * S + (S >> 1);
+      u.y = u.prevY = sc.y * S + (S >> 1);
+      u.order = 'idle';
+      u.path = [];
+      return u;
+    });
+    sim.step([{ type: 'MOVE', playerId: 'n-0', seq: 0, tick: sim.tick + 1, unitIds: units.map((u) => u.id), target: { x: sc.x, y: sc.y } } as GameCommand]);
+    const west = units.filter((u) => !u.moveTarget || bank(sc, sim, u.moveTarget.x, u.moveTarget.y) === 'W');
+    if (west.length) fail(`${mapId}: MOVE onto the river sent ${west.length} of 3 east-bank tanks to the west bank (${JSON.stringify(units.map((u) => u.moveTarget))})`);
+    out.push('move');
+  }
+  // LOAD into a hovercraft in the river from the east bank.
+  {
+    const sim = make(mapId);
+    const sp = sim as unknown as SimPriv;
+    const sc = riverScene(sim)!;
+    const p = sim.getPlayer('n-0');
+    const tr = sp.spawnUnitNear(p, p.techTree.units.hover_transport, { x: sc.x * S, y: sc.y * S, tileW: 1, tileH: 1 });
+    tr.x = tr.prevX = sc.x * S + (S >> 1);
+    tr.y = tr.prevY = sc.y * S + (S >> 1);
+    tr.order = 'idle';
+    tr.path = [];
+    const u = sp.spawnUnitNear(p, p.techTree.units.rifleman, { x: sc.x * S, y: sc.y * S, tileW: 1, tileH: 1 });
+    u.x = u.prevX = (sc.x + 5) * S + (S >> 1);
+    u.y = u.prevY = sc.y * S + (S >> 1);
+    u.order = 'idle';
+    u.path = [];
+    sim.step([{ type: 'LOAD', playerId: 'n-0', seq: 1, tick: sim.tick + 1, transportId: tr.id, unitIds: [u.id] } as GameCommand]);
+    let t = 0;
+    for (; t < 200 && u.transportId === null; t++) {
+      sim.step([]);
+      if (u.transportId === null && bank(sc, sim, Math.floor(u.x / S), Math.floor(u.y / S)) === 'W') fail(`${mapId}: the boarder walked round to the west bank`);
+    }
+    if (u.transportId !== tr.id) fail(`${mapId}: the rifleman had not boarded after 200 ticks`);
+    out.push(`board in ${t} ticks`);
+  }
+  // UNLOAD four riders there.
+  {
+    const sim = make(mapId);
+    const sp = sim as unknown as SimPriv;
+    const sc = riverScene(sim)!;
+    const p = sim.getPlayer('n-0');
+    const tr = sp.spawnUnitNear(p, p.techTree.units.hover_transport, { x: sc.x * S, y: sc.y * S, tileW: 1, tileH: 1 });
+    tr.x = tr.prevX = sc.x * S + (S >> 1);
+    tr.y = tr.prevY = sc.y * S + (S >> 1);
+    tr.order = 'idle';
+    tr.path = [];
+    const riders = [0, 1, 2, 3].map(() => {
+      const r = sp.spawnUnitNear(p, p.techTree.units.rifleman, { x: sc.x * S, y: sc.y * S, tileW: 1, tileH: 1 });
+      r.transportId = tr.id;
+      r.x = r.prevX = tr.x;
+      r.y = r.prevY = tr.y;
+      r.order = 'idle';
+      return r;
+    });
+    sim.step([{ type: 'UNLOAD', playerId: 'n-0', seq: 2, tick: sim.tick + 1, transportIds: [tr.id] } as GameCommand]);
+    if (riders.some((r) => r.transportId !== null)) fail(`${mapId}: not every rider unloaded`);
+    const banks = riders.map((r) => bank(sc, sim, Math.floor(r.x / S), Math.floor(r.y / S))).join('');
+    if (new Set(banks).size !== 1) fail(`${mapId}: UNLOAD split the riders across the river (${banks})`);
+    out.push(`unload ${banks}`);
+  }
+  return `${mapId} river orders (${out.join(', ')})`;
+}
+
 export function checkRiverBanks(): void {
-  const out = [checkFormation('gbr'), checkFormation('chn'), checkRefinery('rus'), checkRefinery('deu')];
+  const out = [checkFormation('gbr'), checkFormation('chn'), checkRefinery('rus'), checkRefinery('deu'), checkRiverOrders('gbr'), checkRiverOrders('deu')];
   console.log(`riverBanks: ${out.join(', ')} ok`);
 }

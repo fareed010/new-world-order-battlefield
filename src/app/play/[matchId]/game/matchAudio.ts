@@ -57,6 +57,8 @@ interface SeenUnit {
   air: boolean;
   audible: boolean;
   harvestState: string;
+  /** Carries ore (cargoCapacity > 0): its loss gets the 'harvester_lost' line. */
+  harvester: boolean;
 }
 
 interface SeenPlayer {
@@ -86,6 +88,7 @@ export type AlertKind =
   | 'unit_ready'
   | 'production_stalled'
   | 'unit_lost'
+  | 'harvester_lost'
   | 'structure_lost'
   | 'ally_attack'
   | 'ally_defeated'
@@ -119,6 +122,8 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   unit_ready: { text: 'Unit ready', tone: 'info' },
   production_stalled: { text: 'Production waiting for funds', tone: 'warn' },
   unit_lost: { text: 'Unit lost', tone: 'danger' },
+  // Polish loop 26: a newcomer's only harvester died and funds froze with no word why.
+  harvester_lost: { text: 'Harvester lost', tone: 'danger' },
   structure_lost: { text: 'Structure lost', tone: 'danger' },
   // Playtest 5: a Hard partner AI lost its whole base with no word to the player.
   ally_attack: { text: 'Ally base under attack', tone: 'warn' },
@@ -383,7 +388,7 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, x: e.x, y: e.y, air, audible, harvestState: e.harvestState });
+        units.set(e.id, { ownerId: e.ownerId, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0 });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y });
@@ -507,7 +512,13 @@ export class MatchAudio {
         unitBudget.set(u.ownerId, left - 1);
         const ent = sim.getEntity(id);
         const boarded = !!ent && ent.transportId !== null;
-        if (me && u.ownerId === me.id && !boarded) this.alert('unit_lost', u.x, u.y, nowMs);
+        if (me && u.ownerId === me.id && !boarded) {
+          if (u.harvester) {
+            // The last one (none left, aboard or not): income has stopped until a new one is trained.
+            const left = sim.state.entities.some((e) => e.kind === 'unit' && e.ownerId === me.id && e.hp > 0 && e.cargoCapacity > 0);
+            this.alert('harvester_lost', u.x, u.y, nowMs, left ? undefined : 'Harvester lost: income stopped');
+          } else this.alert('unit_lost', u.x, u.y, nowMs);
+        }
         if (u.audible && !boarded) {
           this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air);
           fx.push(() => audio.playSfxAt('explosion_small', this.at(u.x, u.y, u.air)));

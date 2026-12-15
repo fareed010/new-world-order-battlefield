@@ -20,7 +20,7 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -107,8 +107,12 @@ export const PROTOCOL_VERSION = 26;
  *     target inside its 8-tile box (BFS order, then ring, y, x), so a river or lake beside the target
  *     no longer sends units round through a distant ford; a returning harvester with two or more
  *     refineries picks the one nearest on foot (BFS), not the nearest in a straight line.
+ * 35: (polish loop 26) a MOVE aimed at an impassable tile (a narrow river) anchors its formation on
+ *     the bank nearest on foot to the group's lead unit, not the west / north bank by scan order; a
+ *     boarder heads for the land tile within reach of its transport nearest on foot; UNLOAD lands the
+ *     whole load on the first rider's bank; the superweapon cannot fire in the tick its site is sold.
  */
-export const SIM_VERSION = 34;
+export const SIM_VERSION = 35;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -912,6 +916,12 @@ export interface RegroupMsg {
   matchId?: string;
   seat?: PlayerId;
   token?: string;
+  /**
+   * With matchId / seat / token (protocol 27): do not regroup, only register this roomless connection
+   * for the squad's REGROUP_OFFER (sent at once when a squadmate already regrouped). Sent by the
+   * plain reconnect after a post-finish drop; never answered with an error.
+   */
+  watch?: true;
 }
 
 export type ClientMessage =

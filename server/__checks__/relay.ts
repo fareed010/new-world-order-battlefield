@@ -4329,5 +4329,109 @@ test('M5.2: an alliance victory: winners (winner first), winner = winners[0]; v1
   for (const c of [v1, v2, late]) for (const m of feedMsgs(c)) eq(feedMessageProblem(m), null, `${m.type} valid`);
 });
 
+// --- Polish loop 26 ---
+
+test('polish 26: a seat that dropped on the results screen still regroups after the last squadmate regrouped', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  for (const c of cs) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  const seat = b.id;
+  b.close(); // dropped after the finish: not held
+  const back = new TestClient(relay); // the plain reconnect, roomless
+  back.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[1], watch: true });
+  eq([back.errors(), back.ofType('REGROUP_OFFER').length], [[], 0], 'a watch is not answered before anyone regrouped');
+  a.send({ type: 'REGROUP' }); // the last connected seat leaves: the finished room is destroyed
+  const code = a.lastLobby().matchId;
+  eq(back.ofType('REGROUP_OFFER').map((o) => [o.code, o.name]), [[code, 'S0']], 'the watching seat gets the squad offer');
+  back.drain();
+  back.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[1] });
+  eq([back.errors(), back.ofType('REGROUP_OFFER').map((o) => o.code)], [[], [code]], 'its token REGROUP is offered the squad room');
+  const stranger = new TestClient(relay);
+  stranger.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[0] });
+  eq(stranger.errors(), ['NOT_IN_ROOM'], 'a wrong token is refused');
+  const later = new TestClient(relay);
+  later.send(rejoinMsg(config, seat, tokens[1], 0, 0));
+  eq(
+    [later.ofType('ERROR').map((e) => e.matchEnded ?? false), later.ofType('REGROUP_OFFER').map((o) => o.code)],
+    [[true], [code]],
+    'a REJOIN after the room is gone hears the battle ended and gets the offer',
+  );
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 26: a solo seat against AI whose socket dropped after the finish can still regroup', 1, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay);
+  const token = a.ofType('WELCOME')[0].reconnectToken;
+  create(a, 'A', { aiNations: [{ countryId: 'china', difficulty: 'easy' }] });
+  pick(a, 'usa');
+  a.send({ type: 'SET_READY', ready: true });
+  const config = a.ofType('START_MATCH')[0].config;
+  a.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  const seat = a.id;
+  a.close();
+  eq(relay.roomCount, 0, 'the room is gone with its only socket');
+  const back = new TestClient(relay);
+  back.send({ type: 'REGROUP', matchId: config.matchId, seat, token });
+  eq(back.errors(), [], 'regroup from the stub');
+  const lobby = back.lastLobby();
+  eq([lobby.phase, lobby.settings.aiNations?.map((n) => n.countryId)], ['waiting', ['china']], 'a fresh briefing with the saved settings');
+  clock.t += 11 * 60_000;
+  relay.sweep();
+  const late = new TestClient(relay);
+  late.send({ type: 'REGROUP', matchId: config.matchId, seat, token });
+  eq(late.errors(), ['NOT_IN_ROOM'], 'the stub expires');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 26: two sockets from one address cannot flood the feed or the razed stat', 2, (relay) => {
+  clock.t = 1_000_000;
+  const watcher = new TestClient(relay, '9.9.9.9');
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['5.5.5.5', '5.5.5.5']);
+  pick(cs[0], 'usa');
+  pick(cs[1], 'russia');
+  readyAll(cs);
+  watcher.drain();
+  let id = 1;
+  for (let s = 0; s < 60; s++) {
+    const events = Array.from({ length: 5 }, () => ({ kind: 'structure_destroyed', entityId: id++, ownerId: 'n-russia', structureType: 'power_plant', byId: 'n-usa' }));
+    for (const c of cs) c.send({ type: 'REPORT_EVENT', events });
+    clock.t += 1000;
+  }
+  const got = watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'structure_destroyed');
+  const cap = LIFECYCLE_FEED_PER_ADDRESS.capacity + Math.ceil(60_000 / LIFECYCLE_FEED_PER_ADDRESS.refillMs);
+  assert(got.length <= cap, `at most ${cap} of 300 fabricated kills published, got ${got.length}`);
+  eq(Math.max(0, ...watcher.ofType('FEED_EVENT').map((m) => m.stats.structuresRazedToday)), 0, 'no razed structures counted');
+  // Control: the same flood from two addresses is a real two-player vote and counts.
+  const two = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['6.6.6.1', '6.6.6.2']);
+  pick(two[0], 'usa');
+  pick(two[1], 'russia');
+  readyAll(two);
+  for (const c of two) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'structure_destroyed', entityId: 1, ownerId: 'n-russia', structureType: 'power_plant', byId: 'n-usa' }] });
+  assert((watcher.ofType('FEED_EVENT').at(-1)?.stats.structuresRazedToday ?? 0) >= 1, 'two addresses still count');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 26: a defeated seat watching the match reconnects as a watcher after a blip', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 1);
+  for (const x of cs) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-china' }] });
+  const lastSeen = c.ticks().at(-1)!.tick;
+  const seat = c.id;
+  c.close();
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[2], lastSeen, lastSeen + 1));
+  eq([back.errors(), back.id, back.ofType('REJOINED').length], [[], seat, 1], 'REJOINED as a watcher');
+  a.send({ type: 'SUBMIT_COMMANDS', tick: d + 2, commands: [] });
+  b.send({ type: 'SUBMIT_COMMANDS', tick: d + 2, commands: [] });
+  eq(a.ticks().at(-1)?.tick, d + 2, 'the survivors are not waited on the watcher');
+  assert(back.ticks().some((m) => m.tick === d + 2), 'the watcher sees the live ticks');
+  const thief = new TestClient(relay);
+  thief.send(rejoinMsg(config, seat, tokens[0], lastSeen, lastSeen));
+  eq(thief.errors(), ['REJOIN_FAILED'], 'a wrong token is refused');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

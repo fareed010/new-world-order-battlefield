@@ -91,18 +91,24 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
               : p.secondsLeft >= 60
                 ? `${Math.floor(p.secondsLeft / 60)}:${String(p.secondsLeft % 60).padStart(2, '0')}`
                 : `${p.secondsLeft}s`;
-        const title = `${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}${
-          p.online ? '' : `\nRequires: ${p.requires}`
-        }${held ? `\n${p.heldBy ?? 'Not permitted'}` : p.ready ? '\nClick, then left-click a target. Right-click / Esc cancels.' : ''}`;
+        const heldText = p.heldBy ?? 'Only your President can fire support powers';
         return (
           <button
             key={p.id}
             type="button"
-            title={title}
             aria-label={`${p.name}: ${held ? (p.heldBy ?? 'Locked') : !p.online ? `needs ${p.requires}` : status}`}
-            disabled={held || (!p.ready && !aiming && (p.online || !onExplain))}
+            // Polish loop 26: a held (role-locked) tile is not natively disabled, like the sidebar's locked
+            // tiles: a tap on touch (no hover) answers with the reason instead of doing nothing.
+            aria-disabled={held || undefined}
+            disabled={!held && !p.ready && !aiming && (p.online || !onExplain)}
             data-sfx="none"
-            onClick={() => (!p.online && !held && !p.ready ? onExplain?.(`${p.name}: build ${withArticle(p.requires)} first`) : onSelect(p.id))}
+            onClick={() =>
+              held
+                ? onExplain?.(`${p.name}: ${heldText}`)
+                : !p.online && !p.ready
+                  ? onExplain?.(`${p.name}: build ${withArticle(p.requires)} first`)
+                  : onSelect(p.id)
+            }
             className={`group relative flex ${compact ? 'h-14 w-[3.6rem] bg-slate-950/70' : 'h-14 w-14 bg-slate-950/85'} flex-col items-center justify-center rounded-lg border font-mono shadow-lg transition ${
               held
                 ? 'border-slate-800 opacity-50 grayscale'
@@ -112,7 +118,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
                   ? // A static highlight; the pulse runs three times when the power becomes ready (not for minutes), and never with reduced motion.
                     'border-teal-300 ring-1 ring-teal-300/50 shadow-[0_0_8px_rgba(45,212,191,0.4)] motion-safe:animate-[pulse_1s_ease-in-out_3] hover:bg-slate-800'
                   : 'border-slate-700 opacity-80'
-            } disabled:cursor-not-allowed`}
+            } disabled:cursor-not-allowed aria-disabled:cursor-not-allowed`}
           >
             <span
               aria-hidden
@@ -149,9 +155,15 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
               )}
               <span className="truncate">{status}</span>
             </span>
-            <span className="pointer-events-none absolute left-full top-1/2 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded border border-slate-700 bg-slate-950/95 px-2 py-1 text-left text-[10px] normal-case text-slate-300 group-hover:block">
-              <span className={p.superweapon ? 'text-rose-300' : 'text-teal-300'}>{p.name}</span>
-              {held ? ` · ${p.heldBy ?? 'Locked'}` : p.online ? '' : ` · needs ${p.requires}`}
+            {/* The one hover tooltip (no native title on top of it): name, status, then the description. */}
+            <span className="pointer-events-none absolute left-full top-1/2 ml-2 hidden w-56 -translate-y-1/2 rounded border border-slate-700 bg-slate-950/95 px-2 py-1 text-left text-[10px] normal-case text-slate-300 group-hover:block">
+              <span className={p.superweapon ? 'text-rose-300' : 'text-teal-300'}>
+                {p.name}
+                {p.superweapon ? ' (superweapon)' : ''}
+              </span>
+              {held ? ` · ${heldText}` : p.online ? '' : ` · needs ${p.requires}`}
+              <span className="mt-0.5 block text-slate-400">{p.description}</span>
+              {!held && p.ready && <span className="mt-0.5 block text-slate-400">Click, then left-click a target. Right-click / Esc cancels.</span>}
             </span>
           </button>
         );

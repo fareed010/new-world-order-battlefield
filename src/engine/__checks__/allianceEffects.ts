@@ -204,6 +204,9 @@ function checkStrikesAndDot(): void {
     const p0 = nation(sim, 0);
     if (p0.techTree.superweapon.kind !== kind) fail(`${country} is not a ${kind} superweapon`);
     const { tile, own, ally, foe } = strikeScene(sim);
+    // The site must stand (isPowerReady re-checks it since polish loop 26): place one well away.
+    const site = findClearing(sim, 8, 12, [tile]);
+    internals(sim).placeStructure(p0, p0.techTree.structures[p0.techTree.superweapon.requiresStructure], site.x + 2, site.y + 2, true);
     p0.superweaponReady = true;
     p0.superweaponCharge = p0.superweaponChargeTicks;
     sim.step([cmd(sim, { type: 'USE_POWER', playerId: p0.id, powerId: p0.techTree.superweapon.id, target: tile })]);

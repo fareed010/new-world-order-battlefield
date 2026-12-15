@@ -4,7 +4,8 @@
  * - an own structure finishing gives "<Name> online" and a completion ring for the renderer;
  * - a produced unit gives "<Name> ready"; several at once merge into "<n> units ready";
  * - production waiting for funds gives a warning line;
- * - a lost unit / structure gives a danger line with a tile (Space jumps there);
+ * - a lost unit / structure gives a danger line with a tile (Space jumps there); losing the last
+ *   harvester says income stopped (polish 26);
  * - two visible hostile combat units near the base give 'Enemy forces approaching' (polish 13),
  *   once per throttle window; an own combat unit taking fire gives 'Units under attack'.
  * - playtest 5: an allied nation's structure hit gives 'Ally <Nation> under attack' (throttled), and
@@ -84,6 +85,22 @@ if (unit) {
   step();
   const lost = audio.alerts.find((a) => a.kind === 'unit_lost');
   check(lost && lost.tone === 'danger' && lost.tileX !== null, 'unit lost line with a tile');
+}
+
+// The last harvester is lost (polish 26): its own line says income stopped, with a tile.
+{
+  // The nation starts without a refinery: hand it a harvester first (seen for a frame).
+  const spawn = (sim as unknown as { spawnUnitNear: (p: unknown, def: unknown, near: unknown) => { hp: number } }).spawnUnitNear;
+  const base = sim.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'structure' && e.hp > 0);
+  if (base) spawn.call(sim, me, me.techTree.units.harvester, base);
+  step();
+  const hv = sim.state.entities.filter((e) => e.ownerId === 'n-a' && e.kind === 'unit' && e.hp > 0 && e.cargoCapacity > 0);
+  check(hv.length > 0, 'the nation has a harvester');
+  for (const h of hv) h.hp = 0;
+  me.unitsLost += hv.length;
+  step();
+  const lost = audio.alerts.find((a) => a.kind === 'harvester_lost');
+  check(lost && lost.tone === 'danger' && lost.tileX !== null && lost.text === 'Harvester lost: income stopped', `harvester lost line (${texts().join(' | ')})`);
 }
 
 // Early warning (polish 13): two hostile combat units close on the base, before anything is hit.

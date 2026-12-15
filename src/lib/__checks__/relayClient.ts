@@ -274,6 +274,27 @@ async function main() {
     assert(b.getSnapshot().regroupOffer?.code === snap2.lobby.matchId, "the squadmate is offered a's briefing");
   });
 
+  await test('polish 26: a post-finish drop still gets the squad offer after the last squadmate regrouped', async () => {
+    const { a, b } = await startMatch();
+    const winnerId = a.getSnapshot().match!.players[0].id;
+    for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId }] } as unknown as ClientMessage);
+    await settle();
+    a.markFinished(a.getSnapshot().match!.matchId);
+    socketOf(a).server!.terminate();
+    await settle(80);
+    assert(a.getSnapshot().status === 'open', 'reconnected plainly');
+    assert(socketOf(a).sent.some((m) => m.type === 'REGROUP' && (m as { watch?: boolean }).watch === true), 'the plain reconnect proves its seat (REGROUP watch)');
+    assert(a.getSnapshot().lastError === null && a.getSnapshot().regroupOffer === null, 'the watch raises no error and no offer yet');
+    // b is the last connected seat: its regroup destroys the finished room.
+    const moved = await b.regroup(500).catch((f: RegroupFailure) => f);
+    assert(!('code' in moved) && moved.kind === 'moved', `b moves (got ${JSON.stringify(moved)})`);
+    await settle();
+    const code = b.getSnapshot().lobby?.matchId;
+    assert(code !== undefined && a.getSnapshot().regroupOffer?.code === code, `a is offered b's briefing (got ${JSON.stringify(a.getSnapshot().regroupOffer)})`);
+    const result = await a.regroup(500).catch((f: RegroupFailure) => f);
+    assert('kind' in result && result.kind === 'offer' && result.code === code, `a's own Regroup lands on b's briefing (got ${JSON.stringify(result)})`);
+  });
+
   await test('regroup before the relay confirms the result rejects with WRONG_PHASE', async () => {
     const { a } = await startMatch();
     let code: string | null = null;

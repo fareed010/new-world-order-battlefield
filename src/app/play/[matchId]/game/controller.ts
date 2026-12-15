@@ -158,6 +158,10 @@ export interface HudUnitButton {
   description: string;
   /** Warhead matchup line ("Strong vs vehicles, weak vs infantry"); null when unarmed. */
   matchup: string | null;
+  /** The weapon's warhead id ('cannon' marks a main battle line unit for Field orders); null when unarmed. */
+  warhead: string | null;
+  /** A refinery's free unit (the harvester): Field orders' "replace your harvester" Train. */
+  harvester: boolean;
   cost: number;
   available: boolean;
   reason?: string;
@@ -378,6 +382,11 @@ export interface HudSnapshot {
    * excluded and losses not subtracted: Field orders' "train units" step (never un-ticks).
    */
   armyCount: number;
+  /**
+   * The local nation's living harvesters (units of a refinery's free-unit type, aboard or not): Field
+   * orders warns when a refinery stands with none (income has stopped).
+   */
+  harvesters: number;
   /** The local nation's MCV: on the field (or aboard), queued in a factory, or none (Field orders' no-yard advice). */
   mcv: 'field' | 'queued' | 'none';
   /**
@@ -2208,6 +2217,22 @@ export class GameController {
     return this.trainedArmy.size;
   }
 
+  /** Unit types a refinery of `p` hands out free (data-driven: structures' freeUnit). */
+  private harvesterTypeIds(p: { techTree: { structures: Record<string, { role?: string; freeUnit: string | null }> } }): Set<string> {
+    const out = new Set<string>();
+    for (const sd of Object.values(p.techTree.structures)) if (sd.role === 'refinery' && sd.freeUnit) out.add(sd.freeUnit);
+    return out;
+  }
+
+  private harvesterCount(): number {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return 0;
+    const types = this.harvesterTypeIds(me);
+    let n = 0;
+    for (const e of this.sim.state.entities) if (e.kind === 'unit' && e.ownerId === me.id && e.hp > 0 && types.has(e.typeId)) n++;
+    return n;
+  }
+
   private isCombatUnit(e: Entity): boolean {
     return e.kind === 'unit' && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon;
   }
@@ -3087,6 +3112,8 @@ export class GameController {
           name: def.name,
           description: def.description,
           matchup: def.weapon ? (WARHEAD_MATCHUP[def.weapon.warhead] ?? null) : null,
+          warhead: def.weapon ? def.weapon.warhead : null,
+          harvester: this.harvesterTypeIds(me).has(def.id),
           cost: def.cost,
           available: available && !outReason,
           reason: outReason ?? reason,
@@ -3314,6 +3341,7 @@ export class GameController {
       controlsOpen: this.controlsOpen,
       controlsDocked: this.controlsDocked,
       armyCount: this.trainedArmyCount(),
+      harvesters: this.harvesterCount(),
       mcv: this.mcvStatus(),
       ...(() => {
         const d = this.enemyDirection();

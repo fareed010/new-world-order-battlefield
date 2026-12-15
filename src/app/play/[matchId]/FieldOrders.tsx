@@ -8,6 +8,10 @@ import { attackOrderText, noYardOrder } from './game/hudText';
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
 
+/** Shown ahead of every step while a refinery stands with no harvester (income has stopped). */
+const NO_HARVESTER_TRAIN = 'No harvester: train one at the War Factory';
+const NO_HARVESTER_FACTORY = 'No harvester: build a War Factory to replace it';
+
 /** Units to train before the attack step. */
 const ARMY_GOAL = 5;
 
@@ -60,6 +64,7 @@ const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: O
 export default function FieldOrders({
   structures,
   armyCount,
+  harvesters = 1,
   radar,
   enemyDirection,
   enemyRemnantsOnly = false,
@@ -75,10 +80,12 @@ export default function FieldOrders({
   onPointerUp,
 }: {
   structures: readonly HudStructureButton[];
-  /** Every unit build button (all producers): the army step's one-tap Train picks the cheapest combat unit. */
+  /** Every unit build button (all producers): the army step's one-tap Train falls back to the cheapest combat unit. */
   units?: readonly HudUnitButton[];
-  /** The War Factory's unit buttons: the army step's Train prefers them (tanks over riflemen). */
+  /** The War Factory's unit buttons: the army step's Train prefers its cheapest cannon unit (a battle tank). */
   factoryUnits?: readonly HudUnitButton[];
+  /** The nation's living harvesters: none with a refinery standing means income has stopped. */
+  harvesters?: number;
   /** One-tap Build for the current step's structure (starts placement). */
   onBuild?: (structureId: string) => void;
   /** One-tap Train for the army step. */
@@ -126,12 +133,20 @@ export default function FieldOrders({
   const stepBuild = (i: number) => (noYard ? null : buildable(stepStructure(i)));
   // The order on screen: on low power the Power Plant comes first (the phone line says so too).
   const shownBuild = hidden || noYard ? null : lowPower ? buildable('power_plant') : next === -1 ? null : stepBuild(next);
-  // Army step: the cheapest combat unit that can be queued now.
+  // Army step: a combat unit that can be queued now.
   // Playtest 5: always the cheapest meant five riflemen even with a War Factory up (they lost to a few
-  // tanks). Once a War Factory stands, its cheapest combat vehicle is picked first ("Tanks win battles").
+  // tanks). Polish loop 26: the War Factory's cheapest armed unit is the Recon Buggy, a scout that small
+  // arms make weak against armour, so its cheapest main-line unit (cannon warhead: a battle tank, or a
+  // country's unique tank) comes first ("Tanks win battles"), then its cheapest armed unit, then any.
   const cheapest = (list: readonly HudUnitButton[]) =>
     list.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null);
-  const trainUnit = next >= 0 && STEPS[next].key === 'army' ? (cheapest(factoryUnits) ?? cheapest(units)) : null;
+  const lineUnit = (list: readonly HudUnitButton[]) => cheapest(list.filter((u) => u.warhead === 'cannon'));
+  const trainUnit = next >= 0 && STEPS[next].key === 'army' ? (lineUnit(factoryUnits) ?? cheapest(factoryUnits) ?? cheapest(units)) : null;
+  // A refinery with no harvester earns nothing (its free harvester comes once): say so and offer one.
+  const noHarvester = owned('refinery') > 0 && harvesters === 0;
+  const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
+  const harvesterUnit = harvesterButton && harvesterButton.available && harvesterButton.permitted ? harvesterButton : null;
+  const harvesterText = harvesterButton && owned('war_factory') > 0 ? NO_HARVESTER_TRAIN : NO_HARVESTER_FACTORY;
   useEffect(() => {
     onNextStructure?.(shownBuild);
   }, [onNextStructure, shownBuild]);
@@ -169,11 +184,22 @@ export default function FieldOrders({
         Train<span className="sr-only"> {trainUnit.name}</span>
       </button>
     ) : null;
-  const shownText = noYard ? yardOrder.short : lowPower ? POWER_LOW : next === -1 ? attack : STEPS[next].text;
+  const harvesterAction =
+    harvesterUnit && onTrain ? (
+      <button
+        type="button"
+        onClick={() => onTrain(harvesterUnit.id, harvesterUnit.producerId)}
+        className={actionClass}
+        title={`Train a ${harvesterUnit.name} ($${harvesterUnit.cost})`}
+      >
+        Train<span className="sr-only"> {harvesterUnit.name}</span>
+      </button>
+    ) : null;
+  const shownText = noYard ? yardOrder.short : noHarvester ? harvesterText : lowPower ? POWER_LOW : next === -1 ? attack : STEPS[next].text;
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
   // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
-  const phoneProgress = !noYard && !lowPower && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL}` : '';
-  const phoneHint = noYard || lowPower || next === -1 ? null : hint(next);
+  const phoneProgress = !noYard && !noHarvester && !lowPower && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL}` : '';
+  const phoneHint = noYard || noHarvester || lowPower || next === -1 ? null : hint(next);
   const hideButton = (
     <button
       type="button"
@@ -203,7 +229,7 @@ export default function FieldOrders({
           {phoneProgress && <span className="font-mono text-[#2dd4bf]">{phoneProgress}</span>}
           {expanded && phoneHint && <span className="block text-[11px] text-[#7b8a99]">{phoneHint}</span>}
         </button>
-        {!noYard && actionButton(shownBuild, shownText, !lowPower)}
+        {!noYard && (noHarvester ? harvesterAction : actionButton(shownBuild, shownText, !lowPower))}
         {hideButton}
       </section>
       <section
@@ -217,6 +243,13 @@ export default function FieldOrders({
           </h2>
           {hideButton}
         </div>
+        {noHarvester && (
+          <p role="status" className="mt-1.5 border-l-2 border-[#f87171] pl-2 text-[12px] font-semibold leading-snug text-[#f87171]">
+            {harvesterText}
+            <span className="block text-[11px] font-normal text-[#7b8a99]">Your refinery earns nothing without one: funds stay frozen until a harvester is back.</span>
+            {harvesterAction && <span className="mt-1 block">{harvesterAction}</span>}
+          </p>
+        )}
         {lowPower && !noYard && (
           <p role="status" className="mt-1.5 border-l-2 border-[#f2b544] pl-2 text-[12px] font-semibold leading-snug text-[#f2b544]">
             {POWER_LOW}

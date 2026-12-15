@@ -30,11 +30,13 @@ all.
 | `npm run build` | Production build (runs `sprites:manifest` first through `prebuild`). |
 | `npm run start` | Serve the production build. |
 | `npm run server` | Start the standalone WebSocket relay (`tsx watch server/index.ts`). |
+| `npm run relay:start` | Start the relay without watch mode (`tsx server/index.ts`): the command a relay host runs. |
 | `npm run typecheck` | `tsc --noEmit` across the app and the server. |
 | `npm run lint` | ESLint. |
 | `npm run test:determinism` | Engine checks: the golden fixed-seed hashes, every map, alliances, diplomacy, roles, AI, remnants and more. |
 | `npm run test:relay` | Relay checks with fake sockets, the lobby model, feed schema, homepage, audio, HUD checks and the docs check. |
 | `npm run docs:check` | The docs check alone: docs match the code, links resolve, tone rules hold. |
+| `npm run preflight` | Release preflight: the release rules, then typecheck, lint, test:determinism, test:relay and build in one command (`-- --static`, `-- --skip-build`, `-- --bail`, `-- --production`); see [docs/release-checklist.md](docs/release-checklist.md). |
 | `npm run map:generate` | Generate a country map (see `src/config/maps/index.ts` for the commands used). |
 | `npm run globe:build` | Rebuild `public/geo/globe.json` for the homepage globe (`-- --check` verifies it). |
 | `npm run sprites:manifest` | Rebuild the sprite manifest. |
@@ -65,4 +67,6 @@ Before finishing any change, run `npm run typecheck`, `npm run lint`, `npm run t
 ## Deploying
 
 The app deploys to Vercel; the relay (`server/`) deploys separately (Fly.io or Railway). At every protocol bump
-deploy both together. Vercel deploys need the project owner's confirmation.
+deploy both together. Vercel deploys need the project owner's confirmation. Before a release, run
+`npm run preflight` and follow [docs/release-checklist.md](docs/release-checklist.md) (relay configuration,
+environment, deploy order, browser smoke tests).

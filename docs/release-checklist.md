@@ -1,0 +1,145 @@
+# Release checklist
+
+What to check before each release of Frontline Command, and in which order to deploy. The app (Next.js) deploys
+to Vercel; the relay (`server/`) deploys separately to Fly.io or Railway. Nothing in this repo deploys on its
+own: every deploy is a deliberate step by the project owner, and **Vercel deploys need the project owner's
+confirmation**.
+
+`npm run preflight` runs every automated part of this list in one command (section 1). The rest (sections 2-6)
+is manual.
+
+## 1. Automated preflight
+
+```sh
+npm run preflight                  # release rules, then typecheck, lint, determinism, relay, build
+npm run preflight -- --static      # release rules only (seconds)
+npm run preflight -- --skip-build  # everything but the build
+npm run preflight -- --bail        # stop at the first failing check
+NEXT_PUBLIC_RELAY_URL=wss://relay.example.com npm run preflight -- --production
+```
+
+It exits 0 only when nothing failed. `scripts/preflight.ts` runs, in order:
+
+| Step | Fails when |
+|---|---|
+| Release rules (`scripts/releaseChecks.ts`) | Audio does not start muted; the current `SIM_VERSION` has no line in its history comment; `relay:start` is missing or runs in watch mode; this file lacks a check command or the release record below; a version is lower than the last release; with `--production`, the environment is wrong (section 4). |
+| `npm run typecheck` | `tsc` errors in the app or the server. |
+| `npm run lint` | ESLint errors. |
+| `npm run test:determinism` | The golden baseline, a map, or an engine scenario check (alliances, roles, AI, tone, remnants, …) fails. |
+| `npm run test:relay` | A relay, lobby, feed, homepage, audio or HUD check fails, this preflight's own check (`scripts/__checks__/release.ts`) fails, or the docs check (`npm run docs:check`: docs match the code, links resolve, tone rules) fails. |
+| `npm run build` | The production build fails. |
+
+Warnings do not fail the run but must be read: `coupled-deploy` means the protocol or the content hash changed
+since the last release, so the relay and Vercel must deploy together (section 5).
+
+## 2. Versions and golden
+
+- [ ] Every change to the wire format bumped `PROTOCOL_VERSION`; every change to simulation rules bumped
+      `SIM_VERSION` with a history line above it (`src/shared/types.ts`). See the
+      [developer guide](developer-guide.md#3-versioning).
+- [ ] `SIM_CONTENT_HASH` changed only for intended config or rule changes
+      (`npx tsx src/engine/__checks__/printContentHash.ts` prints it). Clients with different hashes cannot
+      share a room (`VERSION_MISMATCH`).
+- [ ] The golden baseline (`src/engine/__checks__/golden.json`) passes unchanged, or was re-recorded on purpose
+      with a history note in `golden.ts` saying why. Legacy free-for-all and skirmish must play exactly as before.
+- [ ] A new public feed field bumped `FEED_SCHEMA_VERSION` and updated [feed-schema.md](feed-schema.md); old
+      homepages still render against the new relay.
+- [ ] The release record (section 7) is compared with the current values: preflight prints both.
+
+## 3. Relay deploy configuration (Fly.io or Railway)
+
+The relay keeps rooms in memory, so it runs as **one instance**. A deploy restarts it and ends every live room;
+release at a quiet hour.
+
+- [ ] Node 20 or newer. Install with dev dependencies (`npm ci`): the relay runs through `tsx`.
+- [ ] Start command `npm run relay:start` (`tsx server/index.ts`; never `npm run server`, which watches files).
+- [ ] The platform's `PORT` is passed through; the public endpoint is TLS (`wss://`) and allows WebSocket upgrades.
+- [ ] Health check is a TCP check on `PORT`: plain HTTP requests get `426 Upgrade Required` by design.
+- [ ] Idle timeouts at the proxy are longer than the 5 s heartbeat (the relay pings every 5 s).
+- [ ] Exactly one instance; no autoscaling beyond one and no regional replicas.
+- [ ] Client addresses: on Fly.io `FLY_APP_NAME` is set by the platform and the relay trusts `fly-client-ip`;
+      do not set `TRUST_PROXY` there. On Railway or behind your own proxy set `TRUST_PROXY=1` only if that proxy
+      appends `X-Forwarded-For`.
+
+## 4. Environment variables
+
+| Variable | Where | Release value |
+|---|---|---|
+| `NEXT_PUBLIC_RELAY_URL` | Vercel (build time) | The relay's public `wss://` URL. Not localhost, not `ws://`. |
+| `NEXT_PUBLIC_SITE_URL` | Vercel (build time) | The canonical `https://` origin, or unset to use the Vercel production URL. |
+| `PORT` | relay | Set by the platform. |
+| `MIN_PLAYERS` | relay | Unset (2) or at least 2. `1` is for solo testing only. |
+| `TRUST_PROXY` | relay | Section 3. |
+
+`NEXT_PUBLIC_*` values are baked in at build time: changing one needs a new Vercel build. Run
+`npm run preflight -- --production` with the values the deploy will use to check them. No secrets are needed
+anywhere; never put personal data in an environment variable.
+
+## 5. Deploy order
+
+When preflight warns `coupled-deploy` (protocol or content hash changed):
+
+1. Deploy the relay first and confirm it starts (its log prints the protocol version).
+2. Deploy the app to Vercel (with the project owner's confirmation) right after: until it is live, old clients
+   are refused (`PROTOCOL_MISMATCH` or `VERSION_MISMATCH`) rather than desyncing, which is the intended failure.
+3. Run the online smoke test (section 6) against production.
+4. Update the release record (section 7).
+
+Otherwise the app or the relay may deploy alone.
+
+## 6. Manual checks
+
+### Content review and tone
+
+- [ ] `npm run docs:check` passes (also part of `npm run test:relay`): no real politician names, no religion or
+      ethnicity terms, no villain framing in the docs or player-facing config text.
+- [ ] New player-facing strings (nations, partners, blocs, powers, tips, toasts) read as neutral background, with
+      generic titles; see the tone rules in [country-facts.md](country-facts.md).
+- [ ] New country facts carry a source; unknown figures stay "pending".
+- [ ] New audio or sprite assets are generated for this project or licensed, and listed in
+      [audio.md](audio.md) where they are audio.
+
+### Audio defaults
+
+- [ ] In a fresh browser profile (no saved settings) the game starts muted: the speaker button shows muted, no
+      sound plays on the homepage, lobby or in a match until the player turns it on (speaker button or `M`).
+- [ ] After unmuting, the setting survives a reload; music, effects, voice and interface buses keep their levels.
+
+### Browser smoke tests
+
+Run against a production build (`npm run build && npm run start` plus `npm run relay:start`, or a preview
+deployment). Clear the site's storage first.
+
+Desktop (a Chromium browser and Firefox or Safari):
+
+- [ ] Homepage loads: globe, nation cards, live feed (or an offline state when the relay is down), no console errors.
+- [ ] Skirmish: start a match against AI, build, train, attack, win or surrender; the results screen shows.
+- [ ] The daily operation starts a match in one click.
+- [ ] Settings and profile pages open; audio settings change and persist.
+
+Phone (a real phone or device emulation, portrait and landscape):
+
+- [ ] The tab bar, the globe band and the nation picks fit; every target is easy to tap.
+- [ ] A skirmish is playable with touch: select, move, build, use a support power.
+- [ ] Text does not overflow the HUD; the controls card is readable.
+
+Online (two browsers or devices against the release relay):
+
+- [ ] Create a room, join it by invite link or code, pick nations, ready up and start.
+- [ ] Both clients stay in sync for several minutes of play (no desync banner).
+- [ ] Close one tab mid-match and reopen it within the disconnect grace: the seat rejoins.
+- [ ] Quick play matches two players; the match appears on the homepage feed and in `/matches`.
+- [ ] An outdated client (previous release, after a protocol bump) is refused with a version message.
+
+## 7. Last release record
+
+The versions of the last release. Preflight compares the code with this table; after a release, set it to
+the values preflight printed. Recorded 2026-12-15 as the starting baseline when this checklist was written (no
+deploy was made then).
+
+| Value | Released |
+|---|---|
+| `PROTOCOL_VERSION` | 27 |
+| `SIM_VERSION` | 35 |
+| `SIM_CONTENT_HASH` | `5c3ceece` |
+| `FEED_SCHEMA_VERSION` | 2 |

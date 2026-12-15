@@ -74,13 +74,18 @@ Run all five before finishing a change:
 | `npm run typecheck` | `tsc --noEmit` for the app and for `server/` (its own tsconfig). |
 | `npm run lint` | ESLint (Next.js config). |
 | `npm run test:determinism` | `src/engine/__checks__/determinism.ts`: the golden baseline, every map, and the engine scenario checks next to it (alliances, diplomacy, seats, roles, guardrails, online AI, partners, Iran, tone, defences, skirmish modes, maps, remnants, …). |
-| `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, and the docs check (`scripts/checkDocs.ts`). |
+| `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). |
 | `npm run build` | `next build` (runs `sprites:manifest` first). |
 
 `npm run docs:check` runs the docs check alone. It fails when a document drifts from the code: a nation, mode,
 difficulty, map, role, key or timing missing from the player guide; a trait missing from the fact sheet; an npm
 script missing from the README; a broken relative link; or wording that breaks the tone rules (real politicians'
 names, religion or ethnicity, villain framing).
+
+`npm run preflight` runs the release rules (`scripts/releaseChecks.ts`: audio starts muted, a history line for
+the current `SIM_VERSION`, a non-watch `relay:start`, the release record in
+[release-checklist.md](release-checklist.md)) and then all five checks, and prints a summary with each exit code.
+Before a release, follow that checklist.
 
 ## 5. Common changes
 
@@ -99,7 +104,9 @@ names, religion or ethnicity, villain framing).
 
 ## 6. Running the relay
 
-`npm run server` starts the relay with `tsx watch` on `PORT` (default 8080). Environment variables:
+`npm run server` starts the relay with `tsx watch` on `PORT` (default 8080); `npm run relay:start` runs it
+without watch mode, as a relay host should (deploy settings: [release-checklist.md](release-checklist.md)).
+Environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|

@@ -360,6 +360,12 @@ const PING_REBROADCAST_DELTA_MS = 5;
 const PING_REPORT_MIN_MS = 1500;
 /** FORBIDDEN_ROLE: at most one notice (and log line) per seat per this many ms. */
 const FORBIDDEN_NOTICE_MS = 1000;
+/**
+ * How long a finished room's regroup stub outlives the room (polish loop 26): a seat whose socket
+ * dropped on the results screen can still REGROUP (or get the squad's offer) after the last connected
+ * squadmate left or regrouped, which destroys the room.
+ */
+const FINISHED_STUB_MS = 10 * 60_000;
 /** Longest string a command payload field may carry (ids, type ids, power ids). */
 const MAX_PAYLOAD_STRING = 64;
 /** Per command type: the payload fields that must be strings of at most MAX_PAYLOAD_STRING chars. */
@@ -520,6 +526,22 @@ function tokenMatches(held: SeatTokens | undefined, token: string | null): boole
   return !!held && token !== null && (token === held.token || (held.prevToken !== undefined && token === held.prevToken));
 }
 
+/**
+ * What REGROUP needs of a finished room once the room itself is gone (destroyRoom keeps one when the
+ * match had finished and some seat can still prove itself with a finishedSeats token).
+ */
+interface FinishedStub {
+  finishedSeats: Map<PlayerId, SeatTokens>;
+  /** The squad's regroup room, once someone regrouped. */
+  regroupCode: string | null;
+  settings: RoomSettings;
+  /** Seat id -> player name (the offer's host name when the sender's own seat opens the room). */
+  names: Map<PlayerId, string>;
+  /** Roomless connections that proved a seat (REGROUP watch, REJOIN matchEnded): they get the offer. */
+  watchers: Map<PlayerId, Client>;
+  expiresAt: number;
+}
+
 interface Room {
   lobby: LobbyState;
   sockets: Map<PlayerId, RelaySocket>;
@@ -583,6 +605,12 @@ interface Room {
    * token} re-attaches them for regroup once the match is over.
    */
   finishedSeats: Map<PlayerId, SeatTokens>;
+  /**
+   * Human seats of a running match whose socket dropped when they could not be held (their nation was
+   * defeated, or the seat had already left and was only watching) -> their REJOIN token: a REJOIN
+   * with it reattaches the connection as a watcher (in room.sockets, never waited on; polish loop 26).
+   */
+  watchSeats: Map<PlayerId, SeatTokens>;
   /**
    * Roomless connections of seats released while away whose REJOIN was answered "the battle ended"
    * (seat id -> its connection): they get this room's REGROUP_OFFER like the seats still connected.
@@ -666,6 +694,8 @@ export function createRelay(options: RelayOptions): Relay {
   /** Live clients by their current id (a REJOIN re-keys the connection to the reclaimed seat). */
   const clientsById = new Map<PlayerId, Client>();
   const rooms = new Map<string, Room>();
+  /** Finished rooms that are gone, by match id, while a seat may still regroup from them (FINISHED_STUB_MS). */
+  const finishedStubs = new Map<string, FinishedStub>();
   /** Listed waiting rooms by listing id (docs/player-flows.md 4.3). */
   const listings = new Map<string, Room>();
   let roomSerial = 0;
@@ -1059,6 +1089,16 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function destroyRoom(room: Room) {
+    if (room.lobby.phase === 'in_game' && room.feed.finishedAt !== null && room.finishedSeats.size > 0) {
+      finishedStubs.set(room.lobby.matchId, {
+        finishedSeats: room.finishedSeats,
+        regroupCode: room.regroupCode,
+        settings: room.lobby.settings,
+        names: new Map(room.lobby.players.map((p) => [p.id, p.name] as const)),
+        watchers: room.awayWatchers,
+        expiresAt: now() + FINISHED_STUB_MS,
+      });
+    }
     if (room.waitingTimer) clearTimeout(room.waitingTimer);
     clearTickLog(room);
     clearPaceTimer(room);
@@ -1099,6 +1139,11 @@ export function createRelay(options: RelayOptions): Relay {
       // After the match: remember the seat so its reconnected socket can still REGROUP the squad.
       if (room.lobby.phase === 'in_game' && room.feed.finishedAt !== null && seat?.kind === 'human') {
         room.finishedSeats.set(client.id, { token: client.token, prevToken: client.prevToken });
+      }
+      // A defeated (or already released) seat watching the rest of the match: a REJOIN may bring the
+      // view back after a blip, as a watcher the lockstep never waits on.
+      if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null && seat?.kind === 'human' && (room.seatLeft.has(client.id) || room.defeated.has(String(seat.nation)))) {
+        room.watchSeats.set(client.id, { token: client.token, prevToken: client.prevToken });
       }
       return leaveRoom(client);
     }
@@ -1157,7 +1202,8 @@ export function createRelay(options: RelayOptions): Relay {
       }
     }
 
-    if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null) {
+    // Once per seat: a watcher (see watchSeats) leaving again is not news.
+    if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null && !room.seatLeft.has(seatId)) {
       const p = room.lobby.players.find((pl) => pl.id === seatId);
       if (p && takeLifecycleToken(room.seatAddress.get(seatId))) {
         liveFeed.publish(feedView(room), { kind: 'player_left', actor: feedPlayer(p), target: null });
@@ -1688,7 +1734,8 @@ export function createRelay(options: RelayOptions): Relay {
   /** Turn an agreed client report into a public feed event (names come from the roster, not the report). */
   /**
    * Publish an agreed report. In-match moments are rate limited per room; fewer than 2 voting nations
-   * (a solo human, possibly with AI nations, decides alone) keeps them out of the daily razed stat.
+   * or fewer than 2 known voting addresses (a solo human, possibly with AI nations, or one host on
+   * both sides) keeps them out of the daily razed stat and behind the lifecycle tokens.
    * `voters`: the voting seats and their nations (feedVoters).
    */
   function publishAgreed(room: Room, e: ReportedEvent, voters: ReadonlyMap<PlayerId, string>) {
@@ -1696,14 +1743,19 @@ export function createRelay(options: RelayOptions): Relay {
     const roster = new Map(room.config.players.map((n) => [n.id, n]));
     const nations = nationFeedPlayers(room.config);
     const votingNations = new Set(voters.values()).size;
-    // One voting nation decides alone (a solo human, possibly with AI nations): its moments also spend
-    // the host address's and the relay-wide lifecycle tokens, so throwaway solo rooms cannot flood
-    // the public feed with made-up events (the room's own bucket is per room).
+    // Distinct known client addresses of the voting seats (polish loop 26): two sockets from one
+    // address joining two nations agree with themselves, so they are a solo room too.
+    const votingAddresses = knownAddresses(room, voters.keys());
+    const multi = votingNations >= 2 && votingAddresses >= 2;
+    // One voting nation or one address decides alone (a solo human, possibly with AI nations, or one
+    // host playing both sides): its moments also spend the host address's and the relay-wide
+    // lifecycle tokens and never count razed structures, so throwaway rooms cannot flood the public
+    // feed with made-up events (the room's own bucket is per room).
     const moment = {
       rateLimited: true,
-      countRazed: votingNations >= 2,
+      countRazed: multi,
       now: now(),
-      gate: votingNations >= 2 ? undefined : () => takeLifecycleToken(hostAddress(room)),
+      gate: multi ? undefined : () => takeLifecycleToken(hostAddress(room)),
     };
     const who = (id: PlayerId | null) => (id === null ? null : nations.get(id) ?? null);
     const view = feedView(room);
@@ -1755,20 +1807,29 @@ export function createRelay(options: RelayOptions): Relay {
    * minimum length; a seat still present or in its grace counts) are at least two nations on at
    * least two known client addresses. An unknown address never stands in for a second player.
    */
+  /** How many distinct known client addresses the given seats have (room.seatAddress; unknown never counts). */
+  function knownAddresses(room: Room, seats: Iterable<PlayerId>): number {
+    const addresses = new Set<string>();
+    for (const id of seats) {
+      const address = room.seatAddress.get(id);
+      if (address !== undefined) addresses.add(address);
+    }
+    return addresses.size;
+  }
+
   function tallyCounts(room: Room): boolean {
     if (room.nextTick < tallyMinMatchTicks || !room.seatRoles) return false;
     const stayed = Math.floor(tallyMinMatchTicks / 2);
     const nations = new Set<string>();
-    const addresses = new Set<string>();
+    const played: PlayerId[] = [];
     for (const seat of room.seatRoles) {
       if (seat.kind !== 'human' || !room.seatAddress.has(seat.id)) continue;
       const leftAt = room.seatLeftAtTick.get(seat.id);
       if (leftAt !== undefined && leftAt < stayed) continue;
       nations.add(String(seat.nation));
-      const address = room.seatAddress.get(seat.id);
-      if (address !== undefined) addresses.add(address);
+      played.push(seat.id);
     }
-    return nations.size >= 2 && addresses.size >= 2;
+    return nations.size >= 2 && knownAddresses(room, played) >= 2;
   }
 
   function isCommandShape(c: unknown): boolean {
@@ -1852,6 +1913,7 @@ export function createRelay(options: RelayOptions): Relay {
       forbiddenAt: new Map(),
       away: new Map(),
       finishedSeats: new Map(),
+      watchSeats: new Map(),
       awayWatchers: new Map(),
       tickLog: [],
       tickLogBytes: 0,
@@ -2008,13 +2070,75 @@ export function createRelay(options: RelayOptions): Relay {
    * end (its client reconnected plainly) proves the seat with its old token and regroups from there.
    */
   function regroupFinishedSeat(client: Client, msg: Extract<ClientMessage, { type: 'REGROUP' }>) {
-    const room = typeof msg.matchId === 'string' ? rooms.get(msg.matchId) : undefined;
+    const matchId = typeof msg.matchId === 'string' ? msg.matchId : '';
+    const room = rooms.get(matchId);
+    const stub = room ? undefined : liveStub(matchId);
     const seat = typeof msg.seat === 'string' ? msg.seat : null;
     const token = typeof msg.token === 'string' ? msg.token : null;
-    if (!room || seat === null || !tokenMatches(room.finishedSeats.get(seat), token)) {
+    const seats = room ? room.finishedSeats : stub?.finishedSeats;
+    const proven = seat !== null && tokenMatches(seats?.get(seat), token) && (stub !== undefined || (room !== undefined && room.feed.finishedAt !== null));
+    if (msg.watch === true) {
+      // Only registers the roomless connection for the squad's offer (sent now if there is one); never answered otherwise.
+      if (!proven) return;
+      (room ? room.awayWatchers : stub!.watchers).set(seat, client);
+      const code = room ? room.regroupCode : stub!.regroupCode;
+      const existing = code === null ? undefined : rooms.get(code);
+      if (existing && existing.lobby.phase === 'waiting') {
+        send(client.ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? 'Commander' });
+      }
+      return;
+    }
+    if (seat === null || !tokenMatches(seats?.get(seat), token)) {
       return fail(client.ws, 'NOT_IN_ROOM', 'Create or join a room first');
     }
-    return regroup(client, room, seat);
+    if (stub) return regroupFromStub(client, stub, seat);
+    return regroup(client, room!, seat);
+  }
+
+  /** The finished stub for `matchId` unless it has expired (then it is dropped). */
+  function liveStub(matchId: string): FinishedStub | undefined {
+    const stub = finishedStubs.get(matchId);
+    if (stub && now() >= stub.expiresAt) {
+      finishedStubs.delete(matchId);
+      return undefined;
+    }
+    return stub;
+  }
+
+  /** A fresh private briefing with a finished match's settings, opened by `client`. */
+  function openRegroupRoom(client: Client, name: string, settings: RoomSettings): Room {
+    // The squad's briefing is private (a quick-play match's settings say listed + quickPlay, which would
+    // hand its seats to the next QUICK_PLAY stranger); the host can still list it from the lobby.
+    const fresh = newRoom(
+      client,
+      name,
+      createSettings({ ...settings, aiNations: settings.aiNations, listed: false }, { ...settings, listed: false, quickPlay: false }),
+    );
+    broadcastLobby(fresh);
+    return fresh;
+  }
+
+  /** REGROUP_OFFER to the roomless watchers of a finished match (not `client`, not ones that moved on). */
+  function offerWatchers(watchers: Map<PlayerId, Client>, client: Client, code: string, name: string) {
+    for (const [seat, w] of watchers) {
+      if (w === client || w.closed || w.room !== null) {
+        watchers.delete(seat);
+        continue;
+      }
+      send(w.ws, { type: 'REGROUP_OFFER', code, name });
+    }
+  }
+
+  /** REGROUP from a seat of a finished room that is gone: its squad's room if still waiting, else a fresh one. */
+  function regroupFromStub(client: Client, stub: FinishedStub, seatId: PlayerId) {
+    const name = stub.names.get(seatId) ?? 'Commander';
+    const existing = stub.regroupCode === null ? undefined : rooms.get(stub.regroupCode);
+    if (existing && existing.lobby.phase === 'waiting') {
+      return send(client.ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? name });
+    }
+    const fresh = openRegroupRoom(client, name, stub.settings);
+    stub.regroupCode = fresh.lobby.matchId;
+    offerWatchers(stub.watchers, client, fresh.lobby.matchId, name);
   }
 
   function regroup(client: Client, room: Room, seatId: PlayerId = client.id) {
@@ -2026,28 +2150,15 @@ export function createRelay(options: RelayOptions): Relay {
       return send(client.ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? name });
     }
     const others = [...room.sockets.keys()].filter((id) => id !== client.id);
-    // The squad's briefing is private (a quick-play match's settings say listed + quickPlay, which would
-    // hand its seats to the next QUICK_PLAY stranger); the host can still list it from the lobby.
-    const fresh = newRoom(
-      client,
-      name,
-      createSettings(
-        { ...room.lobby.settings, aiNations: room.lobby.settings.aiNations, listed: false },
-        { ...room.lobby.settings, listed: false, quickPlay: false },
-      ),
-    );
+    // Leaving may destroy the finished room (the sender was its last socket): its stub then takes the code.
+    const fresh = openRegroupRoom(client, name, room.lobby.settings);
     room.regroupCode = fresh.lobby.matchId;
-    broadcastLobby(fresh);
+    const stub = finishedStubs.get(room.lobby.matchId);
+    if (stub) stub.regroupCode = fresh.lobby.matchId;
     // Still-connected human seats of the finished match (the sender moved to the new room).
     sendTo(room, others, { type: 'REGROUP_OFFER', code: fresh.lobby.matchId, name });
-    // Seats released while away that are back online (roomless, see awayWatchers).
-    for (const [seat, w] of room.awayWatchers) {
-      if (w === client || w.closed || w.room !== null) {
-        room.awayWatchers.delete(seat);
-        continue;
-      }
-      send(w.ws, { type: 'REGROUP_OFFER', code: fresh.lobby.matchId, name });
-    }
+    // Roomless seats that proved themselves (released while away, or dropped after the finish).
+    offerWatchers(room.awayWatchers, client, fresh.lobby.matchId, name);
   }
 
   function handle(client: Client, msg: ClientMessage) {
@@ -2152,6 +2263,7 @@ export function createRelay(options: RelayOptions): Relay {
 
       case 'REGROUP':
         if (!client.room) return regroupFinishedSeat(client, msg);
+        if (msg.watch === true) return; // a watch only ever comes from a roomless connection
         break;
     }
 
@@ -2472,7 +2584,22 @@ export function createRelay(options: RelayOptions): Relay {
     if (msg.protocolVersion !== PROTOCOL_VERSION) return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
     if (!matchesContentHash(msg.contentHash)) return failContent(ws);
     const refuse = () => fail(ws, 'REJOIN_FAILED', 'You were away too long, so the battle went on without you');
-    const room = rooms.get(String(msg.matchId ?? '').trim().toUpperCase());
+    const matchId = String(msg.matchId ?? '').trim().toUpperCase();
+    const room = rooms.get(matchId);
+    const stub = room ? undefined : liveStub(matchId);
+    if (stub) {
+      // The finished room is gone (its last connected seat left or regrouped): the seat's token still
+      // proves it, so answer as the matchEnded branch below does and keep the connection for the offer.
+      const seat = typeof msg.seat === 'string' ? msg.seat : '';
+      if (!tokenMatches(stub.finishedSeats.get(seat), typeof msg.token === 'string' ? msg.token : null)) return refuse();
+      send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'The battle ended while you were away', matchEnded: true });
+      if (client.room === null) stub.watchers.set(seat, client);
+      const existing = stub.regroupCode === null ? undefined : rooms.get(stub.regroupCode);
+      if (existing && existing.lobby.phase === 'waiting') {
+        send(ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? 'Commander' });
+      }
+      return;
+    }
     if (!room || room.lobby.phase !== 'in_game' || !room.config) return refuse();
     expireAway(room);
     if (!rooms.has(room.lobby.matchId)) return refuse();
@@ -2498,12 +2625,16 @@ export function createRelay(options: RelayOptions): Relay {
     // heartbeat round is taken over; a healthy one keeps the seat (SEAT_IN_USE, the caller may retry).
     const old = clientById(seat);
     const live = old && old !== client && old.room === room && !old.closed ? old : null;
+    // A defeated seat watching the rest of the match that lost its socket (watchSeats): it comes back
+    // as a watcher. Its lobby entry stays connected: false, so lockstep, acks and feed votes never wait
+    // on it, and its submissions are dropped (inactive seat).
+    const watcherToken = () => !room.away.has(seat) && tokenMatches(room.watchSeats.get(seat), token);
     if (live) {
       if (!tokenMatches(live, token)) return refuse();
       if (live.alive) return fail(ws, 'SEAT_IN_USE', 'This seat is still connected');
     } else {
       const away = room.away.get(seat);
-      if (!tokenMatches(away, token)) return refuse();
+      if (!tokenMatches(away, token) && !watcherToken()) return refuse();
     }
     // Validate everything before touching the old connection: a refused REJOIN never costs a seat.
     const lastTick = msg.lastTick;
@@ -2541,12 +2672,13 @@ export function createRelay(options: RelayOptions): Relay {
       closeClient(live);
       live.ws.terminate();
       const away = room.away.get(seat);
-      if (!rooms.has(room.lobby.matchId) || !tokenMatches(away, token) || !gapHeld()) return refuse();
+      if (!rooms.has(room.lobby.matchId) || !(tokenMatches(away, token) || watcherToken()) || !gapHeld()) return refuse();
     }
     if (fullReplay) room.replayAt.set(seat, now());
 
     if (client.room) leaveRoom(client);
     room.away.delete(seat);
+    room.watchSeats.delete(seat); // a later drop records the new token
     if (clientsById.get(client.id) === client) clientsById.delete(client.id);
     client.id = seat;
     clientsById.set(seat, client);
@@ -2694,6 +2826,7 @@ export function createRelay(options: RelayOptions): Relay {
 
   /** Disconnect-grace expiry and stall checks (also run by heartbeat()). */
   function sweep() {
+    for (const id of [...finishedStubs.keys()]) liveStub(id);
     for (const room of [...rooms.values()]) expireAway(room);
     for (const room of [...rooms.values()]) checkStall(room);
   }

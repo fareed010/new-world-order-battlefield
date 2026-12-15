@@ -711,7 +711,8 @@ export class RelayClient {
       if (msg.type !== 'MAP_PING') this.heldLockstep.push(msg);
       return;
     }
-    if (this.snapshot.match && ROOM_MOVES.has(msg.type)) this.leavingMatch = true;
+    // A REGROUP watch moves nothing (it only registers for the squad's offer).
+    if (this.snapshot.match && ROOM_MOVES.has(msg.type) && !(msg.type === 'REGROUP' && msg.watch)) this.leavingMatch = true;
     if (open) this.ws!.send(JSON.stringify(msg));
   }
 
@@ -954,6 +955,12 @@ export class RelayClient {
           if (this.snapshot.match) {
             this.freshPlayerId = msg.playerId;
             this.update({ status: 'open' });
+            // Prove the finished seat so a squadmate's regroup still reaches this roomless connection
+            // (the relay answers only with REGROUP_OFFER, now or when someone regroups; polish loop 26).
+            const fs = this.finishedSeat;
+            if (fs && !fs.ended && fs.matchId === this.snapshot.match.matchId) {
+              this.send({ type: 'REGROUP', matchId: fs.matchId, seat: fs.seat, token: fs.token, watch: true });
+            }
           } else {
             this.update({ status: 'open', playerId: msg.playerId });
           }

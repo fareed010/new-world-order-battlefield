@@ -1134,13 +1134,59 @@ export class Simulation {
     }
     const W = this.st.width;
     const tTile = Math.floor(tr.y / S) * W + Math.floor(tr.x / S);
-    // Head for the transport (findPath retargets its water tile to the closest reachable land) and
-    // wait at the shore, re-pathing on the chase interval while it is on its way.
+    // Head for a land tile within boarding reach of the transport, nearest on foot (SIM_VERSION 35:
+    // aiming at the water tile let findPath retarget it to the west / north bank by scan order, so a
+    // boarder on the other bank of a narrow river walked round through a ford), and wait at the
+    // shore, re-pathing on the chase interval while the transport is on its way.
     const exhausted = e.pathIndex >= e.path.length;
-    if ((exhausted || tTile !== e.pathGoal) && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS) {
-      this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    const goalOk = e.pathGoal >= 0 && this.boardSpotInReach(tr, e.pathGoal);
+    if ((exhausted || !goalOk) && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS) {
+      const spot = this.boardSpot(e, tr);
+      this.setPath(e, spot === -1 ? { x: tTile % W, y: Math.floor(tTile / W) } : { x: spot % W, y: Math.floor(spot / W) });
     }
     this.moveAlongPath(e, def.speed);
+  }
+
+  /** The centre of tile i is within boarding reach of the transport (the tickBoard test). */
+  private boardSpotInReach(tr: Entity, i: number): boolean {
+    const W = this.st.width;
+    const dx = (i % W) * S + HALF - tr.x;
+    const dy = Math.floor(i / W) * S + HALF - tr.y;
+    const reach = TRANSPORT_REACH_TILES * S;
+    return dx * dx + dy * dy <= reach * reach;
+  }
+
+  /**
+   * The passable tile within boarding reach of the transport nearest the boarder on foot (BFS steps;
+   * unreached last), then nearest the transport, then scan order; -1 when there is none.
+   */
+  private boardSpot(e: Entity, tr: Entity): number {
+    const st = this.st;
+    const W = st.width;
+    const tx = Math.floor(tr.x / S);
+    const ty = Math.floor(tr.y / S);
+    const R = TRANSPORT_REACH_TILES;
+    const cands: number[] = [];
+    for (let y = ty - R; y <= ty + R; y++) {
+      if (y < 0 || y >= st.height) continue;
+      for (let x = tx - R; x <= tx + R; x++) {
+        if (x < 0 || x >= W) continue;
+        const i = y * W + x;
+        if (this.passable(i) && this.boardSpotInReach(tr, i)) cands.push(i);
+      }
+    }
+    if (cands.length <= 1) return cands.length ? cands[0] : -1;
+    this.walkDistances(Math.floor(e.y / S) * W + Math.floor(e.x / S));
+    const stamp = this.bfsStamp;
+    const walk = (i: number) => (this.bfsSeen[i] === stamp ? this.bfsDist[i] : 0x7fffffff);
+    const near = (i: number) => ((i % W) - tx) * ((i % W) - tx) + (Math.floor(i / W) - ty) * (Math.floor(i / W) - ty);
+    let best = cands[0];
+    for (let k = 1; k < cands.length; k++) {
+      const c = cands[k];
+      const dw = walk(c) - walk(best);
+      if (dw < 0 || (dw === 0 && near(c) < near(best))) best = c;
+    }
+    return best;
   }
 
   /** Drop passengers onto free land tiles near the transport (within TRANSPORT_REACH_TILES). */
@@ -1150,9 +1196,23 @@ export class Simulation {
       if (!riders.length) continue;
       const tx = Math.floor(tr.x / S);
       const ty = Math.floor(tr.y / S);
+      // SIM_VERSION 35: the whole load lands on the first rider's bank. Later riders take only tiles
+      // a short walk from the first one's (a transport touching both banks of a narrow river
+      // alternated riders between them); the plain scan is the fallback when that bank has no tile.
+      let sameBank: ((i: number) => boolean) | undefined;
       for (const u of riders) {
-        const spot = this.findFreeTileAround(tx, ty, 1, 1, 'ground', TRANSPORT_REACH_TILES);
+        const spot =
+          (sameBank && this.findFreeTileAround(tx, ty, 1, 1, 'ground', TRANSPORT_REACH_TILES, undefined, sameBank)) ||
+          this.findFreeTileAround(tx, ty, 1, 1, 'ground', TRANSPORT_REACH_TILES);
         if (!spot) break; // not at the shore (or shore crowded): the rest stay aboard
+        if (!sameBank) {
+          this.walkDistances(spot.y * this.st.width + spot.x);
+          const stamp = this.bfsStamp;
+          const seen = this.bfsSeen.slice();
+          const dist = this.bfsDist.slice();
+          const limit = 2 * TRANSPORT_REACH_TILES + 1; // any two same-bank tiles in reach: <= 2R steps in the open
+          sameBank = (i) => seen[i] === stamp && dist[i] <= limit;
+        }
         u.transportId = null;
         u.x = u.prevX = spot.x * S + HALF;
         u.y = u.prevY = spot.y * S + HALF;
@@ -1987,7 +2047,19 @@ export class Simulation {
     const attackMove = cmd.attackMove === true;
     const navalCount = units.filter((u) => u.naval).length;
     const airCount = units.filter((u) => u.layer === 'air').length;
-    const groundSlots = this.formationTiles(target, units.length - navalCount - airCount, 'ground');
+    // The ground unit nearest the target picks the bank when the target itself is impassable.
+    let lead: Entity | null = null;
+    let leadD = 0;
+    for (const u of units) {
+      if (u.naval || u.layer === 'air') continue;
+      const d = (Math.floor(u.x / S) - target.x) ** 2 + (Math.floor(u.y / S) - target.y) ** 2;
+      if (!lead || d < leadD) {
+        lead = u;
+        leadD = d;
+      }
+    }
+    const leadTile = lead ? Math.floor(lead.y / S) * this.st.width + Math.floor(lead.x / S) : -1;
+    const groundSlots = this.formationTiles(target, units.length - navalCount - airCount, 'ground', leadTile);
     const navalSlots = this.formationTiles(target, navalCount, 'water');
     const airSlots = this.formationTiles(target, airCount, 'any');
     let gi = 0;
@@ -2718,6 +2790,7 @@ export class Simulation {
     domain: 'ground' | 'water' | 'any',
     maxRing = 12,
     reserved?: ReadonlySet<number>,
+    accept?: (i: number) => boolean,
   ): TilePos | null {
     const st = this.st;
     const occupied = new Set<number>(reserved);
@@ -2736,6 +2809,7 @@ export class Simulation {
           if (st.structureGrid[i] !== 0) continue;
           if (domain === 'ground' && !isTerrainPassable(st.tiles[i])) continue;
           if (domain === 'water' && !isTerrainNavigable(st.tiles[i])) continue;
+          if (accept && !accept(i)) continue;
           if (!occupied.has(i)) return { x, y };
           if (!fallback) fallback = { x, y };
         }
@@ -3750,6 +3824,44 @@ export class Simulation {
   // --- formation -----------------------------------------------------------
 
   /**
+   * Like pathfinder.nearestPassable (ground), but among the passable tiles of the first non-empty
+   * Chebyshev ring around `goal` it takes the one fewest BFS steps from `from` (unreached last), then
+   * nearest the goal, then scan order (SIM_VERSION 35). A 1-wide river tile has both banks in ring 1;
+   * scan order alone always chose the west / north bank, sending units on the east bank round a ford.
+   */
+  private nearestPassableOnFoot(goal: number, from: number, maxRadius: number): number {
+    const st = this.st;
+    const W = st.width;
+    const gx = goal % W;
+    const gy = Math.floor(goal / W);
+    for (let d = 1; d <= maxRadius; d++) {
+      const cands: number[] = [];
+      for (let y = gy - d; y <= gy + d; y++) {
+        if (y < 0 || y >= st.height) continue;
+        const edgeRow = y === gy - d || y === gy + d;
+        for (let x = gx - d; x <= gx + d; x += edgeRow ? 1 : 2 * d) {
+          if (x < 0 || x >= W) continue;
+          if (this.passable(y * W + x)) cands.push(y * W + x);
+        }
+      }
+      if (!cands.length) continue;
+      if (cands.length === 1) return cands[0];
+      this.walkDistances(from);
+      const stamp = this.bfsStamp;
+      const walk = (i: number) => (this.bfsSeen[i] === stamp ? this.bfsDist[i] : 0x7fffffff);
+      const near = (i: number) => ((i % W) - gx) ** 2 + (Math.floor(i / W) - gy) ** 2;
+      let best = cands[0];
+      for (let k = 1; k < cands.length; k++) {
+        const c = cands[k];
+        const dw = walk(c) - walk(best);
+        if (dw < 0 || (dw === 0 && near(c) < near(best))) best = c;
+      }
+      return best;
+    }
+    return -1;
+  }
+
+  /**
    * n distinct destination tiles around target (deterministic order). Air ('any'): the spiral out
    * from target, ring by ring (then y, then x). Ground / water (SIM_VERSION 34): only tiles connected
    * to the anchor (target, or its nearest tile of the domain) inside the Chebyshev-8 box, found by an
@@ -3757,7 +3869,7 @@ export class Simulation {
    * the old spiral; a river or lake next to the target no longer puts slots on its far bank (units
    * given those slots walked round through a distant ford). Fewer tiles than n: the anchor repeats.
    */
-  private formationTiles(target: TilePos, n: number, domain: 'ground' | 'water' | 'any'): TilePos[] {
+  private formationTiles(target: TilePos, n: number, domain: 'ground' | 'water' | 'any', from = -1): TilePos[] {
     const st = this.st;
     const out: TilePos[] = [];
     if (n <= 0) return out;
@@ -3779,7 +3891,8 @@ export class Simulation {
     const H = st.height;
     const pass = domain === 'water' ? this.passableWater : this.passable;
     const ti = target.y * W + target.x;
-    const found = this.pathfinder.nearestPassable(ti, pass, FORMATION_RADIUS);
+    const found =
+      domain === 'ground' && from >= 0 && !pass(ti) ? this.nearestPassableOnFoot(ti, from, FORMATION_RADIUS) : this.pathfinder.nearestPassable(ti, pass, FORMATION_RADIUS);
     const anchor = found === -1 ? ti : found;
     const inBox = (x: number, y: number) => Math.max(Math.abs(x - target.x), Math.abs(y - target.y)) <= FORMATION_RADIUS;
     this.bfsStamp = (this.bfsStamp + 1) >>> 0;
@@ -3877,7 +3990,11 @@ export class Simulation {
   isPowerReady(playerId: PlayerId, powerId: string): boolean {
     const p = this.playersById.get(playerId);
     if (!p || p.defeated) return false;
-    if (powerId === p.techTree.superweapon.id) return p.superweaponReady;
+    // Re-check the site: a SELL earlier in this tick's command list zeroes its hp
+    // before superweaponReady is recomputed at the end of the tick.
+    if (powerId === p.techTree.superweapon.id) {
+      return p.superweaponReady && this.hasCompletedStructure(p, p.techTree.superweapon.requiresStructure);
+    }
     const i = p.techTree.supportPowers.findIndex((sp) => sp.id === powerId);
     if (i < 0) return false;
     return p.powerCooldowns[i] === 0 && this.hasCompletedStructure(p, p.techTree.supportPowers[i].requiresStructure);

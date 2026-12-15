@@ -29,6 +29,8 @@
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
  * - theatre maps: catalog == data, reachability, fairness, naval access, 5-nation starts on distinct spawns on RUS/CHN/IRN (maps.ts, backlog M5.4),
  * - river banks: no formation slot across a river, harvesters keep to the refinery nearer on foot (riverBanks.ts, polish loop 25),
+ *   MOVE onto / LOAD / UNLOAD at a narrow river keep to the group's bank (riverBanks.ts, polish loop 26),
+ * - sell-and-fire: a superweapon cannot fire in the tick its site is sold (sellFire.ts, polish loop 26),
  * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
@@ -66,6 +68,7 @@ import { checkSkirmishModes } from './skirmishModes';
 import { checkMaps } from './maps';
 import { checkRemnants } from './remnants';
 import { checkRiverBanks } from './riverBanks';
+import { checkSellFire } from './sellFire';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -332,5 +335,6 @@ checkSkirmishModes();
 checkMaps();
 checkRemnants();
 checkRiverBanks();
+checkSellFire();
 checkGolden();
 console.log('PASS: determinism check');

@@ -469,7 +469,7 @@ Every step:
 - bumps PROTOCOL_VERSION or SIM_CONTENT_HASH whenever sim semantics, config content or the wire format change
 - passes typecheck, lint, test:determinism and build
 
-Vercel deploys need the user's confirmation.
+Vercel deploys need the user's confirmation. Releases follow docs/release-checklist.md (`npm run preflight`).
 
 ## (k2) Base defences (backlog F1)
 
