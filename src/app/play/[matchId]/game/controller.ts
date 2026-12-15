@@ -71,7 +71,7 @@ import {
 } from './diplomacy';
 import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, type ClaimableRole, type RoleKey, type SpendEntry, type TeammateRow } from './staff';
 import { slotColor } from './colors';
-import { FeedReporter } from './feedReporter';
+import { CatchUpFeed, FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
@@ -641,6 +641,8 @@ export class GameController {
   private readonly memory: FogMemory;
   /** Notable moments for the homepage live feed (online matches only). */
   private readonly feedReporter = new FeedReporter();
+  /** Roster-bounded reports seen while replaying history: sent once caught up (polish loop 37). */
+  private readonly catchUpFeed = new CatchUpFeed();
 
   /**
    * `moved`: a real mousemove has reported the pointer position since it entered the canvas. Chromium
@@ -848,7 +850,8 @@ export class GameController {
     if (!this.catchingUp) for (const ev of events) for (const fn of this.dipListeners) fn(ev);
     // Replayed history: the old page reported these moments, but the feed keys count superweapon
     // fires and captures, so the reporter's counters must follow every replayed tick (output dropped).
-    else if (!this.offline) this.feedReporter.observe(this.sim.state);
+    // Polish loop 37: match_over / player_defeated are kept (a parked seat never reported them).
+    else if (!this.offline) this.catchUpFeed.replayed(this.feedReporter.observe(this.sim.state));
     const spent = spendEntries(this.sim, commands, this.localNationId, this.spendSeq);
     if (spent.length) {
       this.spendSeq += spent.length;
@@ -1217,7 +1220,15 @@ export class GameController {
   /** Caught up with the live match: re-baseline the presentation observers (no stale alerts or reports). */
   private finishCatchUp(): void {
     this.catchingUp = false;
-    this.feedReporter.observe(this.sim.state); // events from the replayed past were reported by the old page
+    // The replayed past's in-match moments were reported by the old page. Its match_over and
+    // player_defeated are sent again (polish loop 37): a seat parked while they happened never
+    // reported them, and its nation's vote waits on it once it is back. The relay dedups repeats.
+    if (!this.offline) {
+      this.catchUpFeed.replayed(this.feedReporter.observe(this.sim.state));
+      const final = this.catchUpFeed.drain();
+      const relay = getRelay();
+      for (let i = 0; i < final.length; i += MAX_REPORTED_EVENTS) relay.send({ type: 'REPORT_EVENT', events: final.slice(i, i + MAX_REPORTED_EVENTS) });
+    } else this.feedReporter.observe(this.sim.state);
     this.audio.resync();
     this.centerOnHome();
     this.uiListener?.();
@@ -1253,7 +1264,16 @@ export class GameController {
     if (!this.speedNoticed && this.sim.state.tick > 0) {
       this.speedNoticed = true;
       if (this.offline && this.loop.speedPct !== 100)
-        this.notice(`Game speed ${this.loop.speedPct / 100}x (your last pick): ${this.touchInput || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ? 'change it in BUILD & COMMAND' : 'press [ to slow down'}`);
+        // Polish loop 37: the key hint follows the speed (a 0.75x pick was told to press [ to slow down).
+        this.notice(
+          `Game speed ${this.loop.speedPct / 100}x (your last pick): ${
+            this.touchInput || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+              ? 'change it in BUILD & COMMAND'
+              : this.loop.speedPct > 100
+                ? 'press [ to slow down'
+                : 'press ] to speed up'
+          }`,
+        );
     }
     this.followArmy(dt);
     const vis = this.viewVisibility();
@@ -2327,9 +2347,15 @@ export class GameController {
   stepSpeed(dir: -1 | 1): void {
     const i = SKIRMISH_SPEEDS_PCT.indexOf(this.loop.speedPct as (typeof SKIRMISH_SPEEDS_PCT)[number]);
     const next = SKIRMISH_SPEEDS_PCT[Math.max(0, Math.min(SKIRMISH_SPEEDS_PCT.length - 1, (i < 0 ? 1 : i) + dir))];
-    if (next === this.loop.speedPct) return;
+    // Polish loop 37: the notice uses the HUD's 'x' units, and the limits say so instead of nothing.
+    const lo = SKIRMISH_SPEEDS_PCT[0] / 100;
+    const hi = SKIRMISH_SPEEDS_PCT[SKIRMISH_SPEEDS_PCT.length - 1] / 100;
+    if (next === this.loop.speedPct) {
+      this.notice(dir < 0 ? `Slowest speed (${lo}x)` : `Fastest speed (${hi}x)`);
+      return;
+    }
     this.setSpeed(next);
-    this.notice(`Game speed ${next}%`);
+    this.notice(`Game speed ${next / 100}x`);
   }
 
   /** Open / close (default: flip) the Controls reference card. */

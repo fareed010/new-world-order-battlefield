@@ -1908,13 +1908,20 @@ export function createRelay(options: RelayOptions): Relay {
    * other side's link blips); once it leaves (grace expiry, LEAVE_ROOM), seatGone re-decides the
    * pending reports without it. A parked seat (parkSeat) still votes too (polish loop 33: its
    * connected flag drops, and one client could then report match_over / player_defeated alone for a
-   * sleeping opponent); its reports wait until it comes back or seatGone releases it.
+   * sleeping opponent); its reports wait until it comes back or seatGone releases it. Only while no
+   * seat of its nation is connected, though (polish loop 37): a connected squadmate votes for it.
    */
   function feedVoters(room: Room): Map<PlayerId, string> {
+    const nationOf = (p: (typeof room.lobby.players)[number]) => (p.countryId === null ? `seat:${p.id}` : nationIdOf(p.countryId));
+    // A parked seat counts only while its nation has no connected seat (polish loop 37): it cannot
+    // report, so counting it beside a connected squadmate kept its nation from ever voting, and
+    // match_over could not be agreed until the parked hold ran out. A parked nation with nobody
+    // connected still counts (polish 33: a lone report must not let the other side win).
+    const live = new Set(room.lobby.players.filter((p) => p.connected).map(nationOf));
     return new Map(
       room.lobby.players
-        .filter((p) => p.connected || room.away.get(p.id)?.parkedAt !== undefined)
-        .map((p) => [p.id, p.countryId === null ? `seat:${p.id}` : nationIdOf(p.countryId)] as const),
+        .filter((p) => p.connected || (room.away.get(p.id)?.parkedAt !== undefined && !live.has(nationOf(p))))
+        .map((p) => [p.id, nationOf(p)] as const),
     );
   }
 

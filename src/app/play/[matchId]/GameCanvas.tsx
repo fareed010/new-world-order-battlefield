@@ -21,7 +21,7 @@ import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
 import { waitingNotice } from './game/waitingNotice';
-import { connectionLostCopy, desyncCopy } from './game/hudText';
+import { connectionLostCopy, desyncCopy, spaceAlertTarget } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import HudErrorBoundary from './HudErrorBoundary';
@@ -291,6 +291,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     return () => window.removeEventListener('keydown', onKey, true);
   }, [diplomacyOpen, backConfirmShown]);
   const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
+  // 'Keep watching' on the Defeat card (its button and Esc share it).
+  const keepWatching = () => {
+    setDismissedDefeat(true);
+    // Playtest 7: the camera stayed on the empty, fogged ex-base while the ally fought on.
+    ctrl.watchFront();
+  };
   // Enter on the battlefield opens the in-match chat (online only). Not under the Defeat /
   // Connection-lost overlays or the Leave dialog: the input would sit hidden beneath them.
   const commsOn = !isSkirmish && !finished && !showDefeat && !connectionLost && !backConfirmShown;
@@ -328,13 +334,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (showDefeat) setDismissedDefeat(true);
+      // The same as the Keep watching button (polish loop 37: Esc left the view on the fogged ex-base).
+      if (showDefeat) keepWatching();
       else setDismissedResults(true);
       canvasRef.current?.focus({ preventScroll: true });
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [showDefeat, resultsShown, backConfirmShown]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keepWatching only reads ctrl (per mount)
+  }, [showDefeat, resultsShown, backConfirmShown, ctrl]);
   // No diplomacy in this match (free-for-all): B says so instead of doing nothing (playtest 5).
   const diplomacyOffKey = !hud.diplomacy && !finished && !showDefeat && !connectionLost && !backConfirmShown && !hud.seat.spectator;
   useEffect(() => {
@@ -358,15 +366,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Any other unmount (browser Back inside the app, a Rematch that remounts with a new key...) writes
   // the record too. release()'s dispose timer is queued before this one, so isDisposed is true only
   // on a real unmount, never on a Strict Mode remount. record() dedupes by match id.
-  const latest = useRef({ outcome, elapsedSeconds: hud.elapsedSeconds, finished });
+  // Polish loop 37: this page does not own the match's record when another tab holds the seat
+  // (SEAT_IN_USE) or the battle ended while away (Regroup / the result owns it): leaving writes no
+  // 'abandoned' then.
+  const recordElsewhere = !isSkirmish && (hud.connectionEndedAway || hud.connectionErrorCode === 'SEAT_IN_USE');
+  const latest = useRef({ outcome, elapsedSeconds: hud.elapsedSeconds, finished, recordElsewhere });
   useEffect(() => {
-    latest.current = { outcome, elapsedSeconds: hud.elapsedSeconds, finished };
+    latest.current = { outcome, elapsedSeconds: hud.elapsedSeconds, finished, recordElsewhere };
   });
   useEffect(
     () => () => {
       setTimeout(() => {
         const l = latest.current;
-        if (ctrl.isDisposed && !l.finished) writeRecord(l.outcome, l.elapsedSeconds);
+        if (ctrl.isDisposed && !l.finished && !l.recordElsewhere) writeRecord(l.outcome, l.elapsedSeconds);
         // A skirmish left by any route (browser Back included) is over: drop its stored setup, so a
         // later visit to its URL shows "Skirmish ended" instead of silently restarting it from 0:00.
         if (ctrl.isDisposed && isSkirmish) clearSkirmish(config.matchId);
@@ -394,9 +406,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     else router.push(href);
   };
   const leave = () => {
-    if (!finished) writeRecord(outcome);
+    // Polish loop 37: Back to HQ from the Connection-lost / Battle-over card is no forfeit. Another tab
+    // still plays the seat (SEAT_IN_USE) or the battle ended while away: neither writes 'abandoned'.
+    if (!finished && !recordElsewhere) writeRecord(outcome);
+    if (!finished && !isSkirmish && !hud.seat.spectator && hud.connectionEndedAway)
+      showToast({ key: 'left-match', title: `You left ${config.matchId}`, body: 'The battle ended while you were away.', tone: 'info' });
     // Playtest 7: a forfeit dropped the player on HQ with nothing said. Say what leaving meant.
-    if (!finished && !isSkirmish && !hud.seat.spectator)
+    else if (!finished && !isSkirmish && !hud.seat.spectator && !connectionLost)
       showToast({
         key: 'left-match',
         title: `You left ${config.matchId}`,
@@ -410,6 +426,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // The drawer covers the battlefield's left HUD column: it repeats the latest refusal hint and the
   // newest alert in its own flow, under the tool strip (a fixed overlay hid REPAIR, playtest 5), so
   // tapping a locked tile (or a finished build) visibly answers.
+  // The chip Space jumps to (the controller's Space key uses the same pick): only it says 'or Space'.
+  const spaceAlertId = spaceAlertTarget(hud.alerts)?.id;
   const drawerNotice =
     hud.roleHint || hud.alerts.length > 0 ? (
       <div role="status" className="flex flex-col items-stretch gap-1 border-b border-slate-700/80 bg-black/40 px-2 py-1.5 font-mono text-[11px] normal-case tracking-normal">
@@ -778,6 +796,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {/* Visual twin of the voice alerts (works with sound off). Space jumps to the latest attacked spot. */}
             <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
               {/* Phones: at most two chips (playtest 7: the stack covered a quarter of the screen). */}
+              {/* Only the chip Space goes to says so (polish loop 37: every placed chip promised Space). */}
               {(touch ? hud.alerts.slice(0, 2) : hud.alerts).map((a) => {
                 const cls = `rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
                   a.tone === 'danger'
@@ -798,7 +817,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                       className={`${cls} pointer-events-auto text-left hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''}`}
                     >
                       {a.text}
-                      <span className="text-slate-400">{touch ? ' · Tap: go there' : ' · Click or Space: go there'}</span>
+                      <span className="text-slate-400">{touch ? ' · Tap: go there' : a.id === spaceAlertId ? ' · Click or Space: go there' : ' · Click: go there'}</span>
                     </button>
                   );
                 }
@@ -1267,11 +1286,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             tone={hud.defeatCopy?.tone ?? 'loss'}
             body={hud.defeatCopy?.body ?? 'Your forces have been destroyed. Keep watching, or move on.'}
             roster={roster}
-            actions={endActions('Keep watching', () => {
-              setDismissedDefeat(true);
-              // Playtest 7: the camera stayed on the empty, fogged ex-base while the ally fought on.
-              ctrl.watchFront();
-            })}
+            actions={endActions('Keep watching', keepWatching)}
           >
             {hud.matchStats && (
               <MatchStats rows={hud.matchStats} durationSeconds={defeatAt ?? hud.elapsedSeconds} label="Fell at" grouped={hud.statsGrouped} />

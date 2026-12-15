@@ -159,8 +159,10 @@ export const PARKED_HOLD_MS = 45_000;
  *     another human-led nation no longer spends its ally surplus past its army caps.
  * 45: (polish loop 36) a unit on an attack-move leg answers fire like an idle unit (artillery and
  *     Missile Emplacements outranging its acquire scan were never fired back at), then resumes its leg.
+ * 46: (polish loop 37) an MCV deploy obeys the 'Would wall in your base' pocket rule; a Paratrooper
+ *     Drop lands its squad only on ground connected on foot to the aim tile (the first trooper on it).
  */
-export const SIM_VERSION = 45;
+export const SIM_VERSION = 46;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

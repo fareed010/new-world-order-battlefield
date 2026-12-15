@@ -3,7 +3,7 @@
 import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
-import { REBUILD_ARMY_TEXT, REBUILD_ARMY_WHY, armyTrainCount, attackOrderText, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
+import { ATTACK_READY_UNITS, REBUILD_ARMY_TEXT, REBUILD_ARMY_WHY, armyTrainCount, attackOrderText, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
@@ -164,6 +164,15 @@ export default function FieldOrders({
   const next = firstFree === -1 ? firstOpen : firstFree;
   // Opening done but the army is gone (playtest 7: the ATTACK order stayed up after a wipe): rebuild first.
   const rebuild = next === -1 && armyCount === 0;
+  // Polish loop 37: ATTACK launched with any army (even one unit) though the wipe lesson says 10+.
+  // Below ATTACK_READY_UNITS it stays clickable but amber, offers Train, and asks for a second tap.
+  const smallForce = next === -1 && !rebuild && armyCount < ATTACK_READY_UNITS;
+  const [confirmAttack, setConfirmAttack] = useState(false);
+  useEffect(() => {
+    if (!confirmAttack) return;
+    const t = setTimeout(() => setConfirmAttack(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmAttack]);
   // Playtest 7 (phone): one tap left every later step expanded, up to 7 lines over the map. A new
   // order starts as one line again.
   const stepKey = `${next}:${rebuild}`;
@@ -203,12 +212,12 @@ export default function FieldOrders({
   const cheapest = (list: readonly HudUnitButton[]) =>
     list.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null);
   const lineUnit = (list: readonly HudUnitButton[]) => cheapest(list.filter((u) => u.warhead === 'cannon'));
-  const trainUnit = (next >= 0 && STEPS[next].key === 'army') || rebuild ? (lineUnit(factoryUnits) ?? cheapest(factoryUnits) ?? cheapest(units)) : null;
+  const trainUnit = (next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce ? (lineUnit(factoryUnits) ?? cheapest(factoryUnits) ?? cheapest(units)) : null;
   // The army step's Train queues what the step still needs (counting combat units already queued),
   // up to 5 per tap (the sim's MAX_BUILD_COUNT; the controller trims it to the queue room).
   const queuedArmy = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued : n), 0);
   // 0 once the queue covers the step: the button turns into a disabled "Training… n queued".
-  const trainCount = armyTrainCount(ARMY_GOAL, armyCount, queuedArmy);
+  const trainCount = armyTrainCount(smallForce ? ATTACK_READY_UNITS : ARMY_GOAL, armyCount, queuedArmy);
   // A refinery with no harvester earns nothing (its free harvester comes once): say so and offer one.
   const noHarvester = owned('refinery') > 0 && harvesters === 0;
   const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
@@ -340,10 +349,29 @@ export default function FieldOrders({
     ) : null;
   // The final order's one tap (polish loop 28): newcomers finished the checklist and stalled at a
   // paragraph that asked for Q, G and a click somewhere off-screen.
+  const smallForceHint = `Small force: train up to ${ATTACK_READY_UNITS} for a strong push`;
+  const amberClass =
+    'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-10';
   const attackAction = rebuild ? (
     actionButton(null, REBUILD_ARMY_TEXT, true)
   ) : next === -1 && onAttack ? (
-      armyCount > 0 ? (
+      armyCount > 0 && smallForce ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (!confirmAttack) {
+              setConfirmAttack(true);
+              return;
+            }
+            setConfirmAttack(false);
+            onAttack();
+          }}
+          className={amberClass}
+          title={smallForceHint}
+        >
+          {confirmAttack ? `Attack with only ${armyCount}? Tap again` : `Attack (${armyCount}/${ATTACK_READY_UNITS})`}
+        </button>
+      ) : armyCount > 0 ? (
         <button type="button" onClick={onAttack} className={attackClass} title="Send your whole army: it attack-moves there and fights on the way">
           Attack
         </button>
@@ -359,7 +387,7 @@ export default function FieldOrders({
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
   // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
   const phoneProgress = !noYard && !noHarvester && !stalled && !lowPower && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL}` : '';
-  const phoneHint = noYard ? deploy : stalled ? stalledHint : noHarvester || lowPower ? null : rebuild ? REBUILD_ARMY_WHY : next === -1 ? (lateGoal ? `Next goal: ${lateGoal.text}. ${latePowerFirst ? 'Build a Power Plant first: it needs more power than you have spare.' : lateGoal.why}` : null) : hint(next);
+  const phoneHint = noYard ? deploy : stalled ? stalledHint : noHarvester || lowPower ? null : rebuild ? REBUILD_ARMY_WHY : smallForce ? `${smallForceHint}.` : next === -1 ? (lateGoal ? `Next goal: ${lateGoal.text}. ${latePowerFirst ? 'Build a Power Plant first: it needs more power than you have spare.' : lateGoal.why}` : null) : hint(next);
   const hideButton = (
     <button
       type="button"
@@ -471,7 +499,13 @@ export default function FieldOrders({
             <li className="text-[12px] font-semibold text-[#e6edf3]">
               {attack}
               {rebuild && <span className="block text-[11px] font-normal text-[#7b8a99]">{REBUILD_ARMY_WHY}</span>}
-              {attackAction && <span className="mt-1 block">{attackAction}</span>}
+              {smallForce && <span className="block text-[11px] font-normal text-[#f2b544]">{smallForceHint}.</span>}
+              {attackAction && (
+                <span className="mt-1 flex flex-wrap gap-1.5">
+                  {smallForce && actionButton(null, 'combat units', true)}
+                  {attackAction}
+                </span>
+              )}
             </li>
           )}
           {next === -1 && lateGoal && !noYard && (

@@ -1805,7 +1805,7 @@ export class Simulation {
     let reason: string | null;
     if (p.defeated || st.phase !== 'running') reason = 'Match is over';
     else if (def.role === 'construction') {
-      reason = this.findDeployableMcv(p, def, pos.x, pos.y, unitBlocks) ? null : 'Needs an idle MCV inside the footprint';
+      reason = this.mcvDeployReason(p, def, pos.x, pos.y, unitBlocks);
     } else reason = this.placementError(p, def, pos.x, pos.y, unitBlocks);
     return { ok: reason === null, reason, w, h, tiles };
   }
@@ -2695,7 +2695,28 @@ export class Simulation {
       }
     }
     if (!mcv) return null;
-    return this.footprintError(p, x, y, w, h, mcv.id, unitBlocks) === null ? mcv : null;
+    if (this.footprintError(p, x, y, w, h, mcv.id, unitBlocks) !== null) return null;
+    // SIM_VERSION 46 (polish loop 37): a deploy obeys the same pocket rule as placementError (a
+    // relocated MCV unpacking into the last gap of a frame sealed units inside it).
+    if (def.placement !== 'water' && this.sealsPocket(x, y, w, h)) return null;
+    return mcv;
+  }
+
+  /** Why an MCV cannot deploy on (x, y): null when it can (findDeployableMcv finds one). UI text only. */
+  private mcvDeployReason(p: PlayerState, def: ResolvedStructure, x: number, y: number, unitBlocks?: (unit: Readonly<Entity>) => boolean): string | null {
+    if (this.findDeployableMcv(p, def, x, y, unitBlocks)) return null;
+    const w = def.footprint.w;
+    const h = def.footprint.h;
+    for (const e of this.st.entities) {
+      if (e.kind !== 'unit' || e.ownerId !== p.id || e.hp <= 0 || e.typeId !== MCV_UNIT_ID || e.order !== 'idle') continue;
+      const tx = Math.floor(e.x / S);
+      const ty = Math.floor(e.y / S);
+      if (tx >= x && tx < x + w && ty >= y && ty < y + h) {
+        if (this.footprintError(p, x, y, w, h, e.id, unitBlocks) === null) return 'Would wall in your base: leave a gap';
+        break;
+      }
+    }
+    return 'Needs an idle MCV inside the footprint';
   }
 
   // =========================================================================
@@ -4246,11 +4267,23 @@ export class Simulation {
         const vis = this.visibility.get(p.id);
         const i = t.y * W + t.x;
         if (!vis || vis[i] !== 2 || !this.passable(i)) return false;
+        // SIM_VERSION 46 (polish loop 37): troopers land only on ground a short walk from the aim tile
+        // (the ring scan put some across a river or on a one-tile islet with no way off), the first
+        // one on the aim tile itself when it is free. Same idea as cmdUnload's sameBank.
+        const ring = Math.max(1, fx.radiusTiles + 2);
+        this.walkDistances(i);
+        const stamp = this.bfsStamp;
+        const seen = this.bfsSeen.slice();
+        const dist = this.bfsDist.slice();
+        const limit = 2 * ring + 1;
+        const sameGround = (j: number) => seen[j] === stamp && dist[j] <= limit;
+        let aimFree = !st.entities.some((e) => e.kind === 'unit' && e.hp > 0 && e.transportId === null && Math.floor(e.y / S) * W + Math.floor(e.x / S) === i);
         for (const su of fx.units) {
           const ud = hasOwn(p.techTree.units, su.unitTypeId) ? p.techTree.units[su.unitTypeId] : undefined;
           if (!ud) continue;
           for (let k = 0; k < su.count; k++) {
-            const spot = this.findFreeTileAround(t.x, t.y, 1, 1, 'ground', Math.max(1, fx.radiusTiles + 2)) ?? t;
+            const spot = aimFree ? t : (this.findFreeTileAround(t.x, t.y, 1, 1, 'ground', ring, undefined, sameGround) ?? t);
+            aimFree = false;
             const u = this.spawnUnitNear(p, ud, { x: spot.x * S, y: spot.y * S, tileW: 1, tileH: 1 } as Entity);
             u.x = u.prevX = spot.x * S + HALF;
             u.y = u.prevY = spot.y * S + HALF;

@@ -27,14 +27,20 @@ export function attackOrderText(enemyDirection: string | null, touch: boolean, s
   } Gather first and go in together. Destroy every enemy building and MCV to win.`;
 }
 
+/**
+ * Trained combat units for a strong push (polish loop 37): the one-tap ATTACK stays amber and asks
+ * for a second tap below this, so the guided path teaches the wipe lesson before the wipe.
+ */
+export const ATTACK_READY_UNITS = 10;
+
 /** The one-tap ATTACK's whole force died (playtest 7: a big wipe with no word and no lesson). */
 export function attackWipedText(): string {
-  return 'Your attack force was destroyed: rebuild with more tanks and gather 10+ units before the next push';
+  return `Your attack force was destroyed: rebuild with more tanks and gather ${ATTACK_READY_UNITS}+ units before the next push`;
 }
 
 /** Field orders once the army is gone after the opening: rebuild before the next push. */
 export const REBUILD_ARMY_TEXT = 'Army lost: train a new force';
-export const REBUILD_ARMY_WHY = 'Mix tanks with infantry and gather 10+ units before you attack again.';
+export const REBUILD_ARMY_WHY = `Mix tanks with infantry and gather ${ATTACK_READY_UNITS}+ units before you attack again.`;
 
 /**
  * Field orders without a Construction Yard: the next real step (playtest 4 batch 2: "Deploy your MCV"

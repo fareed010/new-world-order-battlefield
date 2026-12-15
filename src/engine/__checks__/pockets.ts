@@ -6,6 +6,8 @@
  * - A structure that would seal a small pocket is refused, with a reason the ghost shows.
  * - The same building elsewhere (no pocket) is fine, and a frame left open on another side is fine.
  * - A BUILD_STRUCTURE command for the sealing spot spends nothing and places nothing.
+ * - An MCV deploy obeys the same rule (polish loop 37, SIM_VERSION 46): a Construction Yard over the
+ *   gap is refused with the same reason, and its BUILD_STRUCTURE leaves the MCV where it is.
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
@@ -77,5 +79,24 @@ export function checkPockets(): void {
   const count = st.entities.length;
   step([{ type: 'BUILD_STRUCTURE', playerId: me.id, structureTypeId: 'power_plant', position: { x: ox + 6, y: oy + 4 } }]);
   if (me.credits !== before || st.entities.length !== count || st.structureGrid[(oy + 4) * W + ox + 6] !== 0) fail('the sealing BUILD_STRUCTURE was carried out');
-  console.log('pockets: the last gap around a pocket cannot be built over');
+  // An idle MCV unpacking a Construction Yard (3x3) over the gap seals the hole the same way.
+  const mcv = st.entities.find((e) => e.ownerId === me.id && e.kind === 'unit' && e.typeId === 'mcv' && e.hp > 0) ?? fail('no MCV');
+  const S = 256;
+  mcv.x = mcv.prevX = (ox + 9) * S + S / 2;
+  mcv.y = mcv.prevY = (oy + 5) * S + S / 2;
+  mcv.order = 'idle';
+  mcv.path = [];
+  const yardAt = { x: ox + 8, y: oy + 4 };
+  if (sim.canPlaceStructure(me.id, 'construction_yard', yardAt)) fail('an MCV may deploy over the last gap');
+  const yardPreview = sim.getPlacementPreview(me.id, 'construction_yard', yardAt) ?? fail('no yard preview');
+  if (yardPreview.ok || yardPreview.reason !== 'Would wall in your base: leave a gap') fail(`the sealing deploy is not refused with the pocket reason (${JSON.stringify(yardPreview.reason)})`);
+  step([{ type: 'BUILD_STRUCTURE', playerId: me.id, structureTypeId: 'construction_yard', position: yardAt }]);
+  step();
+  if (mcv.hp <= 0 || st.structureGrid[yardAt.y * W + yardAt.x] !== 0) fail('the sealing MCV deploy was carried out');
+  // One column further east the deploy leaves a lane open and is allowed.
+  mcv.x = mcv.prevX = (ox + 10) * S + S / 2;
+  mcv.order = 'idle';
+  mcv.path = [];
+  if (!sim.canPlaceStructure(me.id, 'construction_yard', { x: ox + 9, y: oy + 4 })) fail('an MCV deploy next to the gap is refused');
+  console.log('pockets: the last gap around a pocket cannot be built over (nor deployed over)');
 }

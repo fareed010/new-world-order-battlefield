@@ -5069,6 +5069,54 @@ test('polish 33: a parked seat still votes: one side alone cannot end the match 
   eq(feedTally(relay), before, 'the forged win is not tallied');
 }, { ...PROD_ABUSE, ...NO_PACING, tallyMinMatchTicks: 0 });
 
+test('polish 37: a parked seat does not stop its own nation voting when a squadmate is connected', 2, (relay) => {
+  clock.t = 1_000_000;
+  const cs = room(relay, 3, { mapId: 'random', maxPlayers: 4 }, ['1.1.1.1', '2.2.2.2', '3.3.3.3']);
+  pick(cs[0], 'usa');
+  pick(cs[1], 'usa');
+  pick(cs[2], 'germany');
+  readyAll(cs);
+  const [a1, a2, b] = cs;
+  a2.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep();
+  eq(a1.lastLobby().players.find((p) => p.id === a2.id)!.connected, false, 'setup: a2 is parked');
+  const ev = { type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-germany', winnerIds: ['n-germany'] }] } as const;
+  a1.send(ev);
+  b.send(ev);
+  b.drain();
+  b.send({ type: 'REGROUP' });
+  eq(b.errors(), [], 'both nations agreed: the match is over and Regroup works');
+  eq(b.lastLobby().phase, 'waiting', 'regrouped');
+}, { ...PROD_ABUSE, ...NO_PACING, tallyMinMatchTicks: 0 });
+
+test('polish 37: a parked loser that reload-rejoins and reports the past match_over lets the match end', 2, (relay) => {
+  clock.t = 1_000_000;
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['1.1.1.1', '2.2.2.2']);
+  const tokens = cs.map((c) => c.ofType('WELCOME')[0].reconnectToken);
+  pick(cs[0], 'usa');
+  pick(cs[1], 'germany');
+  const config = readyAll(cs);
+  const [a, b] = cs;
+  const seat = b.id;
+  b.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep();
+  const ev = { type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] }] } as const;
+  a.send(ev);
+  const back = new TestClient(relay, '2.2.2.2');
+  back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq(back.ofType('REJOINED').length, 1, 'setup: the parked seat rejoined by reloading');
+  a.drain();
+  a.send({ type: 'REGROUP' });
+  eq(a.errors(), ['WRONG_PHASE'], 'undecided until the rejoined seat reports');
+  a.drain();
+  // The reloaded page's catch-up reports the replayed match_over (controller finishCatchUp, polish 37).
+  back.send(ev);
+  a.send({ type: 'REGROUP' });
+  eq(a.errors(), [], 'decided once the rejoined seat reported its catch-up: Regroup works');
+}, { ...PROD_ABUSE, ...NO_PACING, tallyMinMatchTicks: 0 });
+
 test('polish 33: a defeated watcher cannot STOP_WAITING the last active human out of the match', 2, (relay) => {
   clock.t = 1_000_000;
   const a = new TestClient(relay);

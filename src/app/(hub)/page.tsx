@@ -72,14 +72,13 @@ export default function Home() {
                   ) : (
                     // Playtest 7: 'In development' read as unfinished, yet these nations fight in every
                     // skirmish with a partner (Random partner draws from them). Say what they are.
-                    <span
-                      title="Fights beside you as an AI partner nation in skirmish (+ Partner nation). Not yet a nation you command."
-                      className="ml-auto rounded-sm border border-slate-600 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400"
-                    >
+                    <span className="ml-auto rounded-sm border border-slate-600 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
                       AI partner
                     </span>
                   )}
                 </div>
+                {/* Visible, not only in a title tooltip (polish loop 37: touch and keyboard never saw it). */}
+                {!playable && <p className="text-[11px] leading-snug text-slate-400">Fights beside you as an AI partner in skirmish (+ Partner nation). Not yet a nation you command.</p>}
                 <dl className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-xs">
                   <Fact label="Capital" value={f.capital} />
                   <Fact label="Population" value={f.population} mono />

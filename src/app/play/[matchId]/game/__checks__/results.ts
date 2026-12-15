@@ -13,7 +13,7 @@
  */
 import { ABANDON_GRACE, Simulation } from '@/engine';
 import { RELAY_SEAT_ID, type GameCommand, type MatchConfig } from '@/shared/types';
-import { FeedReporter } from '../feedReporter';
+import { CatchUpFeed, FeedReporter } from '../feedReporter';
 import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, lossReason, matchStatsRows, shownCommanders, winnerNames } from '../results';
 
 let failures = 0;
@@ -130,6 +130,22 @@ const country = (sim: Simulation, id: string) => sim.state.players.find((p) => p
   for (const n of [B, C, D]) ffa.destroy(n);
   const over2 = r2.observe(ffa.sim.state).find((e) => e.kind === 'match_over');
   check(over2?.kind === 'match_over' && JSON.stringify(over2.winnerIds) === JSON.stringify([A]), 'feed: a free-for-all win names one nation');
+}
+
+// --- Reload rejoin: the replay's match_over / player_defeated are sent once caught up (polish 37) ----
+{
+  const { sim, destroy } = makeSim(false);
+  const reporter = new FeedReporter();
+  const feed = new CatchUpFeed();
+  feed.replayed(reporter.observe(sim.state));
+  for (const n of [B, C, D]) destroy(n);
+  const seen = reporter.observe(sim.state);
+  feed.replayed(seen);
+  const kept = feed.drain();
+  check(kept.some((e) => e.kind === 'match_over'), `catch-up: the replayed match_over is kept (${JSON.stringify(kept)})`);
+  check(kept.filter((e) => e.kind === 'player_defeated').length === seen.filter((e) => e.kind === 'player_defeated').length, 'catch-up: every replayed player_defeated is kept');
+  check(kept.every((e) => e.kind === 'match_over' || e.kind === 'player_defeated'), 'catch-up: in-match moments (structures, superweapons) are dropped');
+  check(feed.drain().length === 0, 'catch-up: drained once');
 }
 
 // --- Blocs: a solo winner among alliances is labelled unaligned --------------------------------------

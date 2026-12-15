@@ -116,3 +116,25 @@ export class FeedReporter {
     return out;
   }
 }
+
+/**
+ * Replayed history (reload rejoin, polish loop 37): the in-match moments were reported by the old
+ * page, but a seat that was parked while the match ended or a nation fell never saw those ticks, and
+ * the relay still counts it as a voter once it is back. The roster-bounded reports (match_over,
+ * player_defeated) seen during the replay are kept and sent once caught up; the relay dedups them.
+ */
+export class CatchUpFeed {
+  private kept: ReportedEvent[] = [];
+
+  /** Events the reporter returned for a replayed tick: the capped in-match moments are dropped. */
+  replayed(events: readonly ReportedEvent[]): void {
+    for (const e of events) if (e.kind === 'match_over' || e.kind === 'player_defeated') this.kept.push(e);
+  }
+
+  /** The kept reports, once (the list empties). */
+  drain(): ReportedEvent[] {
+    const out = this.kept;
+    this.kept = [];
+    return out;
+  }
+}
