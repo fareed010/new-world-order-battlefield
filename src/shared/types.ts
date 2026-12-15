@@ -164,8 +164,11 @@ export const PARKED_HOLD_MS = 45_000;
  * 47: (polish loop 38) push-out, STOP-on-footprint and spawn fallbacks keep a unit in its own ground /
  *     water region (never across a river); allies taking a checkpoint together keep its capture progress
  *     when the majority passes between them.
+ * 48: (polish loop 39) a defeated alliance member keeps its frozen membership but fills no slot:
+ *     PROPOSE / accept and the size cap count only living members (a survivor may take a new ally;
+ *     the newcomer joins the survivor's group), and the AI's solo test counts only living members.
  */
-export const SIM_VERSION = 47;
+export const SIM_VERSION = 48;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -827,6 +830,12 @@ export interface StopWaitingMsg {
 
 /** How long a match must be held on one tick before a player may continue without the waited-on seats. */
 export const STOP_WAITING_AFTER_MS = 10_000;
+/**
+ * How long a match must be held on a seat still replaying a REJOIN (a page reload) before the others
+ * may continue without it (polish loop 39). It keeps its socket and rejoins the lockstep once it has
+ * caught up and submits a tick not yet broadcast.
+ */
+export const CATCH_UP_STOP_WAITING_AFTER_MS = 30_000;
 
 export interface TickAckMsg {
   type: 'TICK_ACK';

@@ -627,6 +627,17 @@ export class Simulation {
   }
 
   /**
+   * Non-defeated members of group g. A defeated member keeps its frozen membership (it shares the
+   * group's win) but fills no alliance slot: proposals and the size cap count only the living
+   * (polish loop 39: a survivor whose ally died could never ally again).
+   */
+  private liveGroupSize(g: number): number {
+    let n = 0;
+    for (const p of this.st.players) if (p.allianceId === g && !p.defeated) n++;
+    return n;
+  }
+
+  /**
    * The nation itself when solo, else the lead of its group: the lowest-index non-defeated member
    * (a defeated member keeps its frozen membership, so allianceId stays the minimum index including
    * it, but it can no longer speak for the group). If every member is defeated, the canonical id.
@@ -668,8 +679,8 @@ export class Simulation {
     if (a.leaveAtTick >= 0 || b.leaveAtTick >= 0) return false;
     if (tick < a.rejoinCooldownUntil || tick < b.rejoinCooldownUntil) return false;
     if (tick < st.pairCooldownUntil[a.index * st.players.length + b.index]) return false;
-    const sa = this.groupSize(a.allianceId);
-    const sb = this.groupSize(b.allianceId);
+    const sa = this.liveGroupSize(a.allianceId);
+    const sb = this.liveGroupSize(b.allianceId);
     if (sa > 1 && sb > 1) return false;
     if ((sa > 1 && a !== this.leadOf(a)) || (sb > 1 && b !== this.leadOf(b))) return false;
     if (sa + sb > st.maxAllianceSize) return false;
@@ -697,9 +708,12 @@ export class Simulation {
    * side's group. Only newcomers get joinedTick = tick (both sides when two solo nations ally).
    */
   private acceptProposal(from: PlayerState, to: PlayerState): void {
-    const fromSolo = this.groupSize(from.allianceId) === 1;
-    const toSolo = this.groupSize(to.allianceId) === 1;
-    const solo = fromSolo ? from : to;
+    // Solo by live members (a defeated member's membership stays frozen; only the living nation moves).
+    const fromSolo = this.liveGroupSize(from.allianceId) === 1;
+    const toSolo = this.liveGroupSize(to.allianceId) === 1;
+    // Two living solos: the one with no frozen defeated partners moves, so a survivor keeps its fallen
+    // ally's membership (and its share of the win) when it takes a new partner.
+    const solo = fromSolo && !(toSolo && this.groupSize(from.allianceId) > 1 && this.groupSize(to.allianceId) === 1) ? from : to;
     const group = solo === from ? to : from;
     solo.allianceId = group.allianceId;
     this.canonicalizeAlliances();
@@ -797,8 +811,8 @@ export class Simulation {
     if (a.leaveAtTick >= 0 || b.leaveAtTick >= 0) return 'leaving';
     if (tick < a.rejoinCooldownUntil || tick < b.rejoinCooldownUntil) return 'rejoin_cooldown';
     if (tick < st.pairCooldownUntil[a.index * st.players.length + b.index]) return 'pair_cooldown';
-    const sa = this.groupSize(a.allianceId);
-    const sb = this.groupSize(b.allianceId);
+    const sa = this.liveGroupSize(a.allianceId);
+    const sb = this.liveGroupSize(b.allianceId);
     if (sa > 1 && sb > 1) return 'both_grouped';
     if ((sa > 1 && a !== this.leadOf(a)) || (sb > 1 && b !== this.leadOf(b))) return 'not_lead';
     if (sa + sb > st.maxAllianceSize) return 'cap';

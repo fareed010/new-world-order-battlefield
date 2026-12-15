@@ -89,6 +89,7 @@ import {
   type ChatMessage,
   STATE_HASH_INTERVAL_TICKS,
   STOP_WAITING_AFTER_MS,
+  CATCH_UP_STOP_WAITING_AFTER_MS,
   STATE_HASH_PARTS,
   type StateHashPart,
   COMMAND_TYPES,
@@ -706,6 +707,13 @@ interface Room {
   heldSince: number;
   /** Seat id -> relay clock until which a REJOINed seat is still replaying its gap (not stalled). */
   catchUpUntil: Map<PlayerId, number>;
+  /**
+   * Seats still replaying a REJOIN that the others chose to continue without (STOP_WAITING after
+   * CATCH_UP_STOP_WAITING_AFTER_MS; polish loop 39). Not waited on (lobby connected: false) but their
+   * socket stays: submissions for ticks already broadcast are dropped silently, and the first one for
+   * a tick not yet broadcast makes the seat connected (waited on) again.
+   */
+  resuming: Set<PlayerId>;
   /**
    * Seats whose last full-replay REJOIN has not been followed by an accepted SUBMIT_COMMANDS. Another
    * full replay from such a seat counts as a stall drop (a REJOIN loop that never plays).
@@ -1341,6 +1349,7 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function seatGone(room: Room, seatId: PlayerId, surrender = false) {
     room.away.delete(seatId);
+    room.resuming.delete(seatId);
     const leaverName = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? 'A player';
 
     if (room.lobby.phase === 'in_game') {
@@ -1591,6 +1600,23 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /**
+   * A resuming seat (see Room.resuming) submitted `tick`, not yet broadcast: it has caught up. Empty
+   * submissions fill the ticks before it, and the lockstep waits on it again.
+   */
+  function resumeSeat(room: Room, id: PlayerId, tick: number) {
+    room.resuming.delete(id);
+    for (let t = room.nextTick; t < tick; t++) {
+      const subs = room.submissions.get(t) ?? new Map<PlayerId, GameCommand[]>();
+      if (!subs.has(id)) subs.set(id, []);
+      room.submissions.set(t, subs);
+    }
+    const entry = room.lobby.players.find((p) => p.id === id);
+    if (entry) entry.connected = true;
+    broadcastLobby(room);
+    postChat(room, null, `${entry?.name ?? 'A player'} caught up and is back in the battle`);
+  }
+
+  /**
    * STOP_WAITING (playtest 6: a frozen opponent held the battle for up to 45 s with nothing to do):
    * once the room has been blocked on `tick` for STOP_WAITING_AFTER_MS, release the waited-on seats
    * that are silent or inside their reconnect grace, as if their grace had run out (expireAway parks
@@ -1605,10 +1631,27 @@ export function createRelay(options: RelayOptions): Relay {
     if (now() - room.heldSince < STOP_WAITING_AFTER_MS) return;
     const subs = room.submissions.get(room.nextTick);
     const t = now();
-    const waited = connectedIds(room).filter((id) => id !== client.id && !subs?.has(id) && !((room.catchUpUntil.get(id) ?? 0) > t));
-    if (!waited.length) return;
-    const names = waited.map((id) => room.lobby.players.find((p) => p.id === id)?.name ?? 'a player');
+    const silent = (id: PlayerId) => id !== client.id && !subs?.has(id);
+    const isCatching = (id: PlayerId) => !room.away.has(id) && room.sockets.has(id) && (room.catchUpUntil.get(id) ?? 0) > t;
+    const waited = connectedIds(room).filter((id) => silent(id) && !isCatching(id));
+    // Polish loop 39: a seat replaying a long match (a page reload on a slow device) held everyone for
+    // its whole allowance (minutes). After CATCH_UP_STOP_WAITING_AFTER_MS the others may go on without
+    // it; it keeps its socket and replay, and rejoins the lockstep once it submits a live tick.
+    const catching =
+      now() - room.heldSince >= CATCH_UP_STOP_WAITING_AFTER_MS ? connectedIds(room).filter((id) => silent(id) && isCatching(id)) : [];
+    if (!waited.length && !catching.length) return;
+    const names = [...waited, ...catching].map((id) => room.lobby.players.find((p) => p.id === id)?.name ?? 'a player');
     postChat(room, null, `${name} chose to continue without ${names.join(', ')}`);
+    for (const id of catching) {
+      const entry = room.lobby.players.find((p) => p.id === id);
+      if (entry) entry.connected = false;
+      room.resuming.add(id);
+      log(`[relay] STOP_WAITING room=${room.lobby.matchId} seat=${id} tick=${room.nextTick}: still catching up, continuing without it`);
+    }
+    if (catching.length) {
+      broadcastLobby(room);
+      for (const tk of [...room.acks.keys()]) evaluateAcks(room, tk);
+    }
     for (const id of waited) {
       if (!room.away.has(id)) {
         const other = clientsById.get(id);
@@ -1943,7 +1986,7 @@ export function createRelay(options: RelayOptions): Relay {
     const live = new Set(room.lobby.players.filter((p) => p.connected).map(nationOf));
     return new Map(
       room.lobby.players
-        .filter((p) => p.connected || (room.away.get(p.id)?.parkedAt !== undefined && !live.has(nationOf(p))))
+        .filter((p) => p.connected || ((room.away.get(p.id)?.parkedAt !== undefined || room.resuming.has(p.id)) && !live.has(nationOf(p))))
         .map((p) => [p.id, nationOf(p)] as const),
     );
   }
@@ -2171,6 +2214,7 @@ export function createRelay(options: RelayOptions): Relay {
       blockedSince: 0,
       heldSince: 0,
       catchUpUntil: new Map(),
+      resuming: new Set(),
       replayIdle: new Set(),
       createdAt: now(),
       serial: roomSerial++,
@@ -2819,8 +2863,11 @@ export function createRelay(options: RelayOptions): Relay {
         const tick = msg.tick;
         if (!Number.isInteger(tick) || !Array.isArray(msg.commands))
           return fail(ws, 'BAD_MESSAGE', 'SUBMIT_COMMANDS needs integer tick and commands[]');
+        // Still replaying after the others went on without it: the past it replays is moot.
+        if (tick < room.nextTick && room.resuming.has(client.id)) return;
         if (tick < room.nextTick) return fail(ws, 'BAD_MESSAGE', `Tick ${tick} already broadcast`);
         if (tick > room.nextTick + MAX_LEAD_TICKS) return fail(ws, 'BAD_MESSAGE', `Tick ${tick} too far ahead`);
+        if (room.resuming.has(client.id)) resumeSeat(room, client.id, tick);
         const subs = room.submissions.get(tick) ?? new Map<PlayerId, GameCommand[]>();
         if (subs.has(client.id)) return fail(ws, 'BAD_MESSAGE', `Already submitted tick ${tick}`);
 

@@ -252,8 +252,13 @@ export interface DiplomacyEvent {
   tone: 'ok' | 'info' | 'warning' | 'error';
   /** The other nation concerned (proposer for proposal_in, target for proposal_group, ...). */
   nationId?: PlayerId;
-  /** Proposals: seconds until the offer lapses (its toast stays up that long, or until answered). */
+  /**
+   * Proposals: seconds until the offer lapses (its toast stays up that long, or until answered). Game
+   * seconds from diplomacyEvents; the controller emits them as wall seconds (skirmish speed).
+   */
   expiresInS?: number;
+  /** A paused skirmish: the offer's clock is stopped, so its toast stays up without counting down. */
+  frozen?: boolean;
   /** Toast keys this event settles (a proposal answered by forming the alliance). */
   clears?: string[];
 }

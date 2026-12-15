@@ -3,6 +3,7 @@
 import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
+import { useArmyKey } from './useArmyKey';
 import { ATTACK_READY_UNITS, REBUILD_ARMY_TEXT, REBUILD_ARMY_WHY, armyTrainCount, attackOrderText, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
@@ -140,6 +141,7 @@ export default function FieldOrders({
   mcv?: 'field' | 'queued' | 'none';
 }) {
   const [hidden, setHidden] = useState(false);
+  const armyKey = useArmyKey();
   /** Phones: tap the order line to show it whole / collapse it (null = default: one line). */
   const [expandedPref, setExpanded] = useState<boolean | null>(null);
   // A finished step stays finished (losing the Power Plant later must not un-tick the opening).
@@ -255,7 +257,7 @@ export default function FieldOrders({
       </button>
     );
   }
-  const attack = rebuild ? REBUILD_ARMY_TEXT : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack);
+  const attack = rebuild ? REBUILD_ARMY_TEXT : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey);
   const yardOrder = noYardOrder(mcv, owned('war_factory') > 0 && owned('tech_center') > 0, touch);
   const deploy = yardOrder.long;
   const hint = (i: number) => {

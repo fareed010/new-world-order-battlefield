@@ -2,6 +2,7 @@
 
 import type { PlayerId } from '@/shared/types';
 import type { HudSnapshot } from './game/controller';
+import { useArmedConfirm } from './useArmedConfirm';
 
 export type SuggestAction = 'propose' | 'accept' | 'decline' | 'cancel' | 'veto' | 'leave';
 
@@ -30,6 +31,9 @@ const btn =
 const primary = `${btn} border-[#2dd4bf] text-[#2dd4bf] hover:bg-[rgba(45,212,191,0.08)] disabled:hover:bg-transparent`;
 const neutral = `${btn} border-[#2a3846] text-[#94a3b8] hover:text-[#f8fafc] disabled:hover:text-[#94a3b8]`;
 const danger = `${btn} border-rose-500/60 text-rose-200 hover:bg-rose-500/15 disabled:hover:bg-transparent`;
+/** The armed 'Confirm leave alliance?' state (a second click within it serves the notice). */
+const LEAVE_CONFIRM_S = 5;
+const dangerArmed = `${btn} border-rose-400 bg-rose-600 text-white hover:bg-rose-500`;
 const suggest = `${btn} border-dashed border-[#f2b544]/60 text-[#f2b544] hover:bg-[#f2b544]/10`;
 
 /**
@@ -44,6 +48,8 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
   const act = (run: () => void, action: SuggestAction, id?: PlayerId) => (d.canAct ? run : () => onSuggest(action, id));
   const actClass = (cls: string) => (d.canAct ? cls : suggest);
   const showActions = d.canAct || d.canSuggest;
+  // Leaving is irreversible (allies may fire at once): two steps like the sidebar's Leave, Esc disarms.
+  const leaveConfirm = useArmedConfirm(LEAVE_CONFIRM_S, d.canAct && d.leave.available && d.leave.leavingInS === null);
   return (
     <section
       aria-labelledby="diplomacy-title"
@@ -84,12 +90,22 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                className={actClass(danger)}
+                className={d.canAct && leaveConfirm.armed ? dangerArmed : actClass(danger)}
                 disabled={d.canAct && !d.leave.available}
-                onClick={act(onLeave, 'leave')}
-                title={d.canAct ? 'Serve a leave notice: your allies may fire on you at once; you may not fire on them until it ends' : 'Suggest leaving to your President'}
+                onClick={act(() => {
+                  if (!leaveConfirm.armed) return leaveConfirm.arm();
+                  leaveConfirm.disarm();
+                  onLeave();
+                }, 'leave')}
+                title={
+                  d.canAct
+                    ? leaveConfirm.armed
+                      ? 'Click again to serve the leave notice (Esc cancels)'
+                      : 'Serve a leave notice: your allies may fire on you at once; you may not fire on them until it ends'
+                    : 'Suggest leaving to your President'
+                }
               >
-                {d.canAct ? 'Leave alliance' : 'Suggest leaving'}
+                {d.canAct ? (leaveConfirm.armed ? `Confirm leave alliance? ${leaveConfirm.left}` : 'Leave alliance') : 'Suggest leaving'}
               </button>
               {d.canAct && d.leave.reason && <span className="font-mono text-[10px] text-slate-500">{d.leave.reason}</span>}
             </div>

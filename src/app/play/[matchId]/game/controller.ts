@@ -51,6 +51,7 @@ import {
   MAX_REPORTED_EVENTS,
   STATE_HASH_PARTS,
   STOP_WAITING_AFTER_MS,
+  CATCH_UP_STOP_WAITING_AFTER_MS,
   nationOfSeat,
   type DesyncMsg,
   type DiplomacyMode,
@@ -637,6 +638,8 @@ export class GameController {
   /** Diplomacy / staff state after the last simulated tick (toast diff baseline). */
   private dipPrev: DiplomacySnapshot;
   private readonly dipListeners = new Set<(ev: DiplomacyEvent) => void>();
+  /** Live offer toasts by key with the sim tick they lapse at (re-emitted on pause / resume / speed). */
+  private readonly liveOffers = new Map<string, { ev: DiplomacyEvent; lapseTick: number }>();
   /** SpendLog (presentation only), newest first. */
   private spendLog: SpendEntry[] = [];
   private spendSeq = 1;
@@ -854,7 +857,7 @@ export class GameController {
     const events = diplomacyEvents(this.dipPrev, next, commands, this.localNationId, this.localSeatId);
     this.dipPrev = next;
     // Replayed history (reload rejoin): no toasts for proposals long since answered.
-    if (!this.catchingUp) for (const ev of events) for (const fn of this.dipListeners) fn(ev);
+    if (!this.catchingUp) for (const ev of events) this.emitDiplomacy(ev);
     // Replayed history: the old page reported these moments, but the feed keys count superweapon
     // fires and captures, so the reporter's counters must follow every replayed tick (output dropped).
     // Polish loop 37: match_over / player_defeated are kept (a parked seat never reported them).
@@ -872,6 +875,41 @@ export class GameController {
     const done = Math.max(0, this.sim.tick + 1);
     const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
     return { percent: Math.min(99, Math.floor((done * 100) / (target + 1))), secondsLeft: Math.ceil((target - this.sim.tick) / hz) };
+  }
+
+  /**
+   * Hands a diplomacy event to the toasts with its offer time in wall seconds (polish loop 39: at 2x
+   * a 60 s offer lapsed after 30 s while its toast still counted; paused, the toast ran out and took
+   * Accept with it while the offer still stood). Offers are remembered until their key is settled.
+   */
+  private emitDiplomacy(ev: DiplomacyEvent): void {
+    for (const key of ev.clears ?? []) this.liveOffers.delete(key);
+    // Answerable offers only: their toast lasts as long as the offer (a sent proposal's is brief).
+    if (ev.expiresInS !== undefined && (ev.kind === 'proposal_in' || ev.kind === 'proposal_group')) {
+      const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+      this.liveOffers.set(ev.key, { ev, lapseTick: this.sim.tick + ev.expiresInS * hz });
+    } else this.liveOffers.delete(ev.key);
+    this.sendDiplomacy(ev, ev.expiresInS);
+  }
+
+  private sendDiplomacy(ev: DiplomacyEvent, gameS: number | undefined): void {
+    const out: DiplomacyEvent =
+      gameS === undefined
+        ? ev
+        : this.pausedNow
+          ? { ...ev, expiresInS: gameS, frozen: true }
+          : { ...ev, expiresInS: (gameS * 100) / (this.offline ? this.loop.speedPct : 100) };
+    for (const fn of this.dipListeners) fn(out);
+  }
+
+  /** Pause, resume or a speed change: the open offer toasts get their wall-clock time again. */
+  private reemitOffers(): void {
+    const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    for (const [key, o] of [...this.liveOffers]) {
+      const left = Math.ceil((o.lapseTick - this.sim.tick) / hz);
+      if (left <= 0) this.liveOffers.delete(key);
+      else this.sendDiplomacy(o.ev, left);
+    }
   }
 
   /** Subscribe to diplomacy / staff events (DiplomacyToasts). Returns unsubscribe. */
@@ -2241,8 +2279,22 @@ export class GameController {
     }
     // Control groups. Use ev.code so Shift / keyboard layout don't change the digit.
     // Ctrl+N assigns; Alt+N is an alias because some browsers reserve Ctrl+1..9 for tab switching.
+    // AltGr (German / French / Nordic layouts) prints [ ] { } on digit keys and arrives as Ctrl+Alt
+    // (Windows) or Alt (Mac Option): the printed symbol wins, so it is a speed key, not a group
+    // assignment (polish loop 39). A real Ctrl+N / Alt+N gives a digit or a control character.
+    const altGr =
+      !!ev.getModifierState?.('AltGraph') || (ev.ctrlKey && ev.altKey && ev.key.length === 1 && !/\d/.test(ev.key));
+    const printedBracket = ev.key === '[' || ev.key === ']';
+    const physicalBracket = (ev.code === 'BracketLeft' || ev.code === 'BracketRight') && !ev.ctrlKey && !ev.metaKey && !ev.altKey;
+    if (!ev.metaKey && (printedBracket || physicalBracket)) {
+      const dir: -1 | 1 = (printedBracket ? ev.key === '[' : ev.code === 'BracketLeft') ? -1 : 1;
+      if (this.offline) this.stepSpeed(dir);
+      else this.notice('Online matches always run at normal speed');
+      ev.preventDefault();
+      return;
+    }
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(ev.code)?.[1];
-    if (digit && !ev.metaKey) {
+    if (digit && !ev.metaKey && !altGr) {
       const n = Number(digit);
       if (ev.ctrlKey || ev.altKey) this.assignGroup(n);
       else this.recallGroup(n, ev.timeStamp);
@@ -2288,16 +2340,14 @@ export class GameController {
       this.toggleCursorMode('repair');
     } else if (k === 'v') {
       this.toggleCursorMode('sell');
-    } else if (k === 'q') {
+    } else if (k === 'q' || ev.code === 'KeyQ') {
+      // Also by physical position: on AZERTY the printed Q is KeyA (pan left), and KeyQ (printed A)
+      // is free on every layout (polish loop 39).
       this.selectArmy();
     } else if (k === 'p' || k === 'Pause') {
       if (this.canPause) this.togglePause();
       else if (this.offline) return;
       else this.notice('Online matches cannot be paused');
-      ev.preventDefault();
-    } else if (k === '[' || k === ']') {
-      if (this.offline) this.stepSpeed(k === '[' ? -1 : 1);
-      else this.notice('Online matches always run at normal speed');
       ev.preventDefault();
     } else if (k === 'g') {
       // Attack-move: armed units engage what they meet on the way to the clicked spot.
@@ -2338,6 +2388,7 @@ export class GameController {
     this.paused = paused;
     // Resume from a fresh frame clock, so the time spent paused is not replayed as a burst.
     if (!paused) this.loop.resetPacing();
+    this.reemitOffers();
     this.uiListener?.();
   }
 
@@ -2348,6 +2399,7 @@ export class GameController {
     const now = this.loop.setSpeedPct(pct);
     if (now === before) return;
     saveProfile({ prefs: { skirmishSpeedPct: now } });
+    this.reemitOffers();
     this.uiListener?.();
   }
 
@@ -3964,9 +4016,10 @@ export class GameController {
       waitingElapsedS,
       waitingCatchingUp,
       stopWaitingTick:
-        !this.offline && waitingFor.length > 0 && waitingMsg && this.waitingSeen && !waitingCatchingUp &&
+        !this.offline && waitingFor.length > 0 && waitingMsg && this.waitingSeen &&
         typeof waitingMsg.blockedMs === 'number' &&
-        waitingMsg.blockedMs + (performance.now() - this.waitingSeen.atMs) >= STOP_WAITING_AFTER_MS
+        // A seat replaying a reload gets longer (polish loop 39: a slow device held everyone for minutes).
+        waitingMsg.blockedMs + (performance.now() - this.waitingSeen.atMs) >= (waitingCatchingUp ? CATCH_UP_STOP_WAITING_AFTER_MS : STOP_WAITING_AFTER_MS)
           ? waitingMsg.tick
           : null,
       desyncTick: relaySnap.desyncTick,

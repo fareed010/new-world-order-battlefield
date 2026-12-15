@@ -588,6 +588,78 @@ async function main() {
     check(c.cursorMode === 'normal', 'last yard: sell mode ends once it is sold');
   }
 
+  // --- Polish 39: AZERTY select-army by position; AltGr brackets change speed, not a group ---
+  {
+    const kp = p as unknown as { keys: Set<string>; offline: boolean; groups: Map<number, number[]>; loop: { speedPct: number; setSpeedPct(n: number): number } };
+    kp.offline = true;
+    c.togglePause(false);
+    const soldier = sp.spawnUnitNear(me, me.techTree.units[armedId!], yard);
+    const ev = (key: string, code: string, mods: { ctrlKey?: boolean; altKey?: boolean; altGr?: boolean } = {}) => ({
+      key,
+      code,
+      target: null,
+      shiftKey: false,
+      metaKey: false,
+      ctrlKey: !!mods.ctrlKey,
+      altKey: !!mods.altKey,
+      getModifierState: (m: string) => m === 'AltGraph' && !!mods.altGr,
+      preventDefault() {},
+    });
+    c.selection.clear();
+    kp.keys.clear();
+    p.onKeyDown(ev('a', 'KeyQ'));
+    check(c.selection.has(soldier.id), 'AZERTY: physical KeyQ (prints a) selects the army');
+    check(kp.keys.size === 0, 'AZERTY: physical KeyQ does not pan');
+    c.selection.clear();
+    p.onKeyDown(ev('q', 'KeyA'));
+    check(kp.keys.has('KeyA') && c.selection.size === 0, 'AZERTY: printed Q on physical KeyA pans (not select-army)');
+    kp.keys.clear();
+    c.selection.add(soldier.id);
+    p.onKeyDown(ev('8', 'Digit8', { ctrlKey: true }));
+    const g8 = [...(kp.groups.get(8) ?? [])];
+    check(g8.includes(soldier.id), 'setup: Ctrl+8 assigns group 8');
+    c.selection.clear();
+    kp.loop.setSpeedPct(100);
+    // Windows German: AltGr+8 = '[' (Ctrl+Alt); Mac German: Option+5 = '[' (Alt); AltGraph modifier state.
+    p.onKeyDown(ev('[', 'Digit8', { ctrlKey: true, altKey: true }));
+    check(kp.loop.speedPct === 75, `AltGr+8 '[' slows the game (speed ${kp.loop.speedPct})`);
+    check(JSON.stringify(kp.groups.get(8) ?? []) === JSON.stringify(g8), "AltGr+8 '[' leaves group 8 alone");
+    p.onKeyDown(ev(']', 'Digit9', { ctrlKey: true, altKey: true, altGr: true }));
+    check(kp.loop.speedPct === 100, `AltGr+9 ']' speeds the game up (speed ${kp.loop.speedPct})`);
+    check(!kp.groups.has(9), "AltGr+9 ']' assigns no group 9");
+    p.onKeyDown(ev('[', 'Digit5', { altKey: true }));
+    check(kp.loop.speedPct === 75 && !kp.groups.has(5), `Mac Option+5 '[' slows the game, no group 5 (speed ${kp.loop.speedPct})`);
+    p.onKeyDown(ev('§', 'Digit6', { ctrlKey: true, altKey: true, altGr: true }));
+    check(!kp.groups.has(6), 'another AltGr symbol on a digit assigns no group');
+    kp.loop.setSpeedPct(100);
+    p.onKeyDown(ev(']', 'BracketRight'));
+    check(kp.loop.speedPct === 150, `US: ] speeds the game up (speed ${kp.loop.speedPct})`);
+    kp.loop.setSpeedPct(100);
+  }
+
+  // --- Polish 39: diplomacy offer toasts count in wall seconds (skirmish speed) and freeze while paused ---
+  {
+    type DipEv = { kind: string; key: string; title: string; tone: 'info'; expiresInS?: number; frozen?: boolean };
+    const dp = p as unknown as { emitDiplomacy(ev: DipEv): void; loop: { setSpeedPct(n: number): number } };
+    const got: DipEv[] = [];
+    const off = c.onDiplomacyEvent((ev) => got.push(ev as DipEv));
+    c.togglePause(false);
+    dp.loop.setSpeedPct(200);
+    dp.emitDiplomacy({ kind: 'proposal_in', key: 'dip-p-x', title: 'X proposes an alliance', tone: 'info', expiresInS: 60 });
+    check(got.at(-1)?.expiresInS === 30 && !got.at(-1)?.frozen, `at 2x a 60 s offer shows 30 wall seconds (got ${got.at(-1)?.expiresInS})`);
+    c.togglePause(true);
+    check(got.at(-1)?.key === 'dip-p-x' && got.at(-1)?.frozen === true && got.at(-1)?.expiresInS === 60, `pausing freezes the offer toast (got ${JSON.stringify(got.at(-1))})`);
+    c.togglePause(false);
+    check(got.at(-1)?.frozen !== true && got.at(-1)?.expiresInS === 30, `resuming restarts its countdown in wall seconds (got ${JSON.stringify(got.at(-1))})`);
+    dp.emitDiplomacy({ kind: 'proposal_lapsed', key: 'dip-p-x', title: 'Lapsed', tone: 'info' });
+    const n = got.length;
+    c.togglePause(true);
+    c.togglePause(false);
+    check(got.length === n, 'a settled offer is not re-shown on pause / resume');
+    dp.loop.setSpeedPct(100);
+    off();
+  }
+
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
 }

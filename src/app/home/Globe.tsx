@@ -32,6 +32,31 @@ const NATIONS = COUNTRY_IDS.map((id) => ({
 }));
 /** How fast the globe turns toward a focused nation (fraction of the gap closed per second). */
 const FOCUS_RATE = 3.2;
+/** Backing-store pixel ratio cap: a dimmed backdrop gains nothing from 2-3x (polish loop 39). */
+const MAX_DPR = 1.5;
+
+/**
+ * Geography and the view, kept for the page's life (polish loop 39): the hidden Home route's effects
+ * re-run on every return, which refetched and reparsed the 123 KB globe.json (a frame with no land)
+ * and snapped the spin back to its start.
+ */
+let geoPromise: Promise<GlobeData> | null = null;
+let geoData: GlobeData | null = null;
+function loadGeo(): Promise<GlobeData> {
+  geoPromise ??= fetch('/geo/globe.json')
+    .then((r) => {
+      if (!r.ok) throw new Error(`globe.json ${r.status}`);
+      return r.json() as Promise<GlobeData>;
+    })
+    .then((g) => (geoData = g))
+    .catch((err: unknown) => {
+      geoPromise = null; // the next mount retries
+      throw err;
+    });
+  return geoPromise;
+}
+/** The globe's rotation [lon, lat] in degrees (one Globe at a time: the Home backdrop). */
+const ROT = [-20, -22];
 
 /** Spinning orthographic globe: the nations, live battles and arcs from each side's home. */
 export function Globe({
@@ -62,16 +87,16 @@ export function Globe({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    let geo: GlobeData | null = null;
+    let geo: GlobeData | null = geoData;
     let cancelled = false;
-    fetch('/geo/globe.json')
-      .then((r) => r.json() as Promise<GlobeData>)
-      .then((g) => {
-        if (!cancelled) geo = g;
-      })
-      .catch(() => {});
+    if (!geo)
+      loadGeo()
+        .then((g) => {
+          if (!cancelled) geo = g;
+        })
+        .catch(() => {});
 
-    const rot = [-20, -22];
+    const rot = ROT;
     let drag: [number, number, number, number] | null = null;
     let last = performance.now();
     let lastDraw = -Infinity;
@@ -188,7 +213,7 @@ function meanLat(r: Ring): number {
 }
 
 function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles: readonly FeedBattle[], t: number, focus: string | null) {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
   const size = c.clientWidth || 620;
   const px = Math.round(size * dpr);
   if (c.width !== px) {

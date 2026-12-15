@@ -237,7 +237,10 @@ export class AIController {
     for (let k = 0; k < n; k++) {
       const q = players[k];
       if (q === me || q.defeated || q.blocId !== me.blocId || !sim.isHostile(me.id, q.id)) continue;
-      if (sim.allianceMembers(q.id).length !== 1) continue;
+      // Solo by live members: a defeated ally keeps its frozen membership but fills no slot (polish loop 39).
+      let liveMembers = 0;
+      for (const id of sim.allianceMembers(q.id)) if (!sim.getPlayer(id).defeated) liveMembers++;
+      if (liveMembers !== 1) continue;
       if (sim.proposalBlock(me.id, q.id) !== null) continue;
       const strength = nationStrength(sim, q.id);
       const rank = (k + (rot % n)) % n;

@@ -1,5 +1,7 @@
 'use client';
 
+import { useArmyKey } from './useArmyKey';
+
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Click', 'Select unit or building'],
@@ -125,7 +127,10 @@ export default function ControlsCard({
   onSimpleChange?: (on: boolean) => void;
   onClose: () => void;
 }) {
-  const keys = KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B'));
+  // The select-army key by what the keyboard prints (AZERTY: A; polish loop 39).
+  const armyKey = useArmyKey();
+  const relabel = (rows: ReadonlyArray<readonly [string, string]>) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
+  const keys = relabel(KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
   const mouse = mouseRows(simple);
   // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
   // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.
@@ -138,7 +143,7 @@ export default function ControlsCard({
     ['Click', 'Select'],
     ['Drag', 'Box-select'],
     simple ? ['Click ground', 'Attack-move'] : ['Right-click', 'Move or attack'],
-    ['Q', 'Select all combat units'],
+    [armyKey, 'Select all combat units'],
     ['H', 'Centre on base'],
     ['? / F1', 'All controls'],
   ];

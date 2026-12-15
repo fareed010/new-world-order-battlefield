@@ -11,11 +11,19 @@ export function withArticle(name: string): string {
  * (desktop) clicks the ground, classic controls arm attack-move (G) first. `remnants`: every enemy
  * left has lost its base (it surrenders soon), so the order points at its last units instead.
  */
-export function attackOrderText(enemyDirection: string | null, touch: boolean, simple: boolean, remnants = false, oneTap = false): string {
+export function attackOrderText(
+  enemyDirection: string | null,
+  touch: boolean,
+  simple: boolean,
+  remnants = false,
+  oneTap = false,
+  /** The printed label of the select-army key (AZERTY: 'A'; polish loop 39). */
+  armyKey = 'Q',
+): string {
   // Playtest 7 (phone): next to the ATTACK button the manual steps read as a contradiction and took 7 lines.
   if (oneTap && !remnants)
     return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press ATTACK. Your army gathers first, then goes in together.`;
-  const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
+  const select = touch ? 'tap ARMY to select your army' : `select your army (${armyKey})`;
   const send = touch ? 'then tap there' : simple ? 'then click there (they fight on the way)' : 'press G, then click there (attack-move: they fight on the way)';
   if (remnants) {
     const where = enemyDirection === null ? '' : enemyDirection === 'near your base' ? ' are near your base' : ` are to the ${enemyDirection}`;

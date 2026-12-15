@@ -44,9 +44,11 @@ export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => voi
         ...(actions.length ? { actions } : {}),
         // An offer to answer stays up as long as it lasts (a newer toast with its key, e.g.
         // "declined" or "expired", replaces it; "Alliance formed" clears it).
-        ...(actions.length && ev.expiresInS ? { durationMs: diplomacyToastMs(ev.expiresInS) } : {}),
+        // expiresInS is wall seconds (the controller scales it by the skirmish speed); a paused
+        // skirmish freezes it: the toast stays up until resume re-emits it with a fresh countdown.
+        ...(ev.frozen && ev.expiresInS ? { durationMs: 0 } : actions.length && ev.expiresInS ? { durationMs: diplomacyToastMs(ev.expiresInS) } : {}),
         // Offers count down live (the Diplomacy panel shows the same seconds).
-        ...(ev.expiresInS && (ev.kind === 'proposal_in' || ev.kind === 'proposal_out') ? { endsAt: Date.now() + ev.expiresInS * 1000 } : {}),
+        ...(!ev.frozen && ev.expiresInS && (ev.kind === 'proposal_in' || ev.kind === 'proposal_out') ? { endsAt: Date.now() + ev.expiresInS * 1000 } : {}),
       });
       if (actions.length) shown.add(toastId);
     });

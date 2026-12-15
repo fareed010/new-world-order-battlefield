@@ -13,26 +13,31 @@ const COUNTDOWN_S = 10;
 /**
  * When the local seat started waiting in each briefing: survives a remount (someone joins, then leaves)
  * and, through sessionStorage, a page reload (playtest 7: the timer read 0:02 again after a reload).
+ * `keptWaiting`: briefings where the player chose Keep waiting (polish loop 39: the choice was lost on
+ * the same remount, and auto-deploy fired 10 s after a passer-by left).
  */
 const waitingSince = new Map<string, number>();
+const keptWaiting = new Set<string>();
 const WAITING_KEY = 'rts.qpWaitingSince';
 
-function storedSince(matchId: string): number | undefined {
+function storedEntry(matchId: string): { at?: number; keep: boolean } {
   try {
     const v = (JSON.parse(sessionStorage.getItem(WAITING_KEY) ?? '{}') as Record<string, unknown>)[matchId];
-    return typeof v === 'number' && Number.isFinite(v) && v <= Date.now() ? v : undefined;
+    const raw = typeof v === 'object' && v !== null ? (v as { at?: unknown; keep?: unknown }) : { at: v };
+    const at = typeof raw.at === 'number' && Number.isFinite(raw.at) && raw.at <= Date.now() ? raw.at : undefined;
+    return { at, keep: raw.keep === true };
   } catch {
-    return undefined;
+    return { keep: false };
   }
 }
 
-function storeSince(matchId: string, at: number) {
+function storeEntry(matchId: string, at: number) {
   waitingSince.set(matchId, at);
   try {
     // One briefing at a time: older entries are dropped.
-    sessionStorage.setItem(WAITING_KEY, JSON.stringify({ [matchId]: at }));
+    sessionStorage.setItem(WAITING_KEY, JSON.stringify({ [matchId]: { at, keep: keptWaiting.has(matchId) } }));
   } catch {
-    /* storage off: the in-memory map still covers a remount */
+    /* storage off: the in-memory map and set still cover a remount */
   }
 }
 
@@ -51,14 +56,22 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
   const profile = useProfile();
   const isHost = lobby.hostId === self.id;
   const [elapsed, setElapsed] = useState(0);
-  const [keepWaiting, setKeepWaiting] = useState(false);
+  const [keepWaiting, setKeepWaitingState] = useState(() => keptWaiting.has(lobby.matchId) || storedEntry(lobby.matchId).keep);
+  const setKeepWaiting = () => {
+    keptWaiting.add(lobby.matchId);
+    const at = waitingSince.get(lobby.matchId) ?? storedEntry(lobby.matchId).at;
+    if (at !== undefined) storeEntry(lobby.matchId, at);
+    setKeepWaitingState(true);
+  };
   const deployedRef = useRef(false);
   const [deployed, setDeployed] = useState(false);
   useEffect(() => {
-    let start = waitingSince.get(lobby.matchId) ?? storedSince(lobby.matchId) ?? Date.now();
+    const stored = storedEntry(lobby.matchId);
+    if (stored.keep) keptWaiting.add(lobby.matchId);
+    let start = waitingSince.get(lobby.matchId) ?? stored.at ?? Date.now();
     // Back from company (someone joined, then left): never skip straight past the 10 s countdown.
     start = Math.max(start, Date.now() - AUTO_AFTER_S * 1000);
-    storeSince(lobby.matchId, start);
+    storeEntry(lobby.matchId, start);
     const tick = () => setElapsed(Math.floor((Date.now() - start) / 1000));
     tick();
     const id = setInterval(tick, 1000);
@@ -106,7 +119,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <span className="font-mono tabular-nums">Deploying vs AI in {left} s</span>
           <button
             type="button"
-            onClick={() => setKeepWaiting(true)}
+            onClick={setKeepWaiting}
             className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline"
           >
             Keep waiting
@@ -133,7 +146,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
         {!keepWaiting && auto && !counting && (
           <button
             type="button"
-            onClick={() => setKeepWaiting(true)}
+            onClick={setKeepWaiting}
             className="min-h-[52px] px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
           >
             Keep waiting

@@ -57,6 +57,7 @@ import {
   STATE_HASH_INTERVAL_TICKS,
   STATE_HASH_PARTS,
   STOP_WAITING_AFTER_MS,
+  CATCH_UP_STOP_WAITING_AFTER_MS,
   SIM_HASH_PART_COUNT,
   RELAY_SEAT_ID,
   compareCommands,
@@ -2605,6 +2606,55 @@ test('polish 16: a reload REJOIN 14 s after the drop is not dropped as a stall w
   eq(back.ws.readyState, SOCKET_OPEN, 'still connected inside its catch-up allowance');
   beat(2000);
   assert(back.ws.readyState !== SOCKET_OPEN, 'a seat that never submits after its catch-up allowance is still dropped');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 39: a seat replaying a reload can be continued without after CATCH_UP_STOP_WAITING_AFTER_MS; it rejoins the lockstep once caught up', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const gap = 2000;
+  advance(cs, config.inputDelayTicks, gap - 1);
+  guest.close(); // the page reloads (a slow device: its replay outlasts the allowance)
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap, commands: [] });
+  let back: TestClient | null = null;
+  const beat = (ms: number) => {
+    clock.t += ms;
+    relay.heartbeat();
+    host.conn.pong();
+    if (back && back.ws.readyState === SOCKET_OPEN) back.conn.pong();
+  };
+  beat(5000);
+  back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq([back.errors(), back.id], [[], seat], 'setup: the reload reclaims its seat');
+  beat(STOP_WAITING_AFTER_MS);
+  host.send({ type: 'STOP_WAITING', tick: gap });
+  eq(host.ticks().at(-1)!.tick, gap - 1, 'a catching-up seat is not released after only STOP_WAITING_AFTER_MS');
+  beat(CATCH_UP_STOP_WAITING_AFTER_MS - STOP_WAITING_AFTER_MS - 5000);
+  host.send({ type: 'STOP_WAITING', tick: gap });
+  eq(host.errors(), [], 'no error');
+  eq(host.ticks().at(-1)!.tick, gap, 'after CATCH_UP_STOP_WAITING_AFTER_MS the battle goes on');
+  eq(host.ticks().at(-1)!.commands.map((x) => x.type), [], 'no SEAT_LEFT: the seat is only not waited on');
+  eq(back.ws.readyState, SOCKET_OPEN, 'the catching-up seat keeps its socket and replay');
+  eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'shown as not connected while it catches up');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap + 1, commands: [] });
+  eq(host.ticks().at(-1)!.tick, gap + 1, 'not waited on while it catches up');
+  // Its replayed past: ticks already broadcast are dropped silently.
+  back.send({ type: 'SUBMIT_COMMANDS', tick: gap - 10, commands: [] });
+  back.send({ type: 'SUBMIT_COMMANDS', tick: gap + 1, commands: [] });
+  eq(back.errors(), [], 'replayed submissions for broadcast ticks are silent');
+  // Caught up: a submission for a tick not yet broadcast puts it back in the lockstep.
+  back.send({ type: 'SUBMIT_COMMANDS', tick: gap + 4, commands: [] });
+  eq(back.errors(), [], 'its live submission is accepted');
+  eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, true, 'connected again once caught up');
+  for (let t = gap + 2; t <= gap + 4; t++) host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  eq(host.ticks().at(-1)!.tick, gap + 4, 'ticks before its first live submission flush (filled empty)');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap + 5, commands: [] });
+  eq(host.ticks().at(-1)!.tick, gap + 4, 'waited on again');
+  back.send({ type: 'SUBMIT_COMMANDS', tick: gap + 5, commands: [] });
+  eq(host.ticks().at(-1)!.tick, gap + 5, 'and the lockstep runs with it');
+  assert(host.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && /caught up/.test(m.text)), 'everyone is told it is back');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
 test('polish 16: a seat inside its grace can REJOIN after the others agreed match_over, and see the end', 3, (relay) => {

@@ -596,7 +596,9 @@ function defeatedLead(): Scenario {
         cmds: [[2, respond(1, true)]],
         expect: (sim) => {
           expectGroups(sim, '0,0,0,3,4', 'joined the group of a defeated lead');
-          eq('E(3,1) swept by the cap', E(sim, 3, 1), 0);
+          // Polish loop 39: the defeated n0 fills no slot (2 living of cap 3), so n3's offer stays live.
+          eq('E(3,1) not swept: a fallen member fills no slot', E(sim, 3, 1), 20 + PROPOSAL_TTL);
+          eq('proposalBlock(4,1) at the living cap', sim.proposalBlock(id(4), id(1)), null);
         },
       },
     },
@@ -662,8 +664,41 @@ function leaverNoVeto(): Scenario {
   };
 }
 
+/**
+ * Open, 4 nations (cap 2; polish loop 39): an ally destroyed mid-match keeps its frozen membership
+ * but fills no slot, so its survivor may take a new partner (it was refused 'cap' and left 1 vs 2).
+ * The newcomer joins the survivor's group, so the fallen member stays with it.
+ */
+function survivorReallies(): Scenario {
+  return {
+    name: 'survivor-reallies',
+    nations: 4,
+    diplomacy: 'open',
+    events: {
+      5: { cmds: [[0, propose(1)]] },
+      10: { cmds: [[1, respond(0, true)]], expect: (sim) => expectGroups(sim, '0,0,2,3', 'allied') },
+      20: { poke: kill(1), expect: (sim) => eq('n1 defeated', P(sim, 1).defeated, true) },
+      21: {
+        cmds: [[0, propose(2)]],
+        expect: (sim) => {
+          eq('proposalBlock(0,3) with a fallen ally', sim.proposalBlock(id(0), id(3)), null);
+          eq('E(0,2)', E(sim, 0, 2), 21 + PROPOSAL_TTL);
+        },
+      },
+      22: {
+        cmds: [[2, respond(0, true)]],
+        expect: (sim) => {
+          expectGroups(sim, '0,0,0,3', 'the survivor found a new ally (the fallen member stays)');
+          eq('proposalBlock(3,0) at the cap', sim.proposalBlock(id(3), id(0)), 'cap');
+          eq('proposalBlock(3,2) at the cap', sim.proposalBlock(id(3), id(2)), 'cap');
+        },
+      },
+    },
+  };
+}
+
 export function checkDiplomacy(): void {
-  const scenarios = [proposals(), noGroupMerge(), leaving(), noCollusion(), defeatDuringNotice(), leavingAllyNoSharedWin(), defeatedLead(), locked(), leaverNoVeto()];
+  const scenarios = [proposals(), noGroupMerge(), leaving(), noCollusion(), defeatDuringNotice(), leavingAllyNoSharedWin(), defeatedLead(), locked(), leaverNoVeto(), survivorReallies()];
   for (const s of scenarios) runTwice(s);
   console.log(`diplomacy: ${scenarios.map((s) => s.name).join(', ')} ok (each in order and shuffled)`);
 }

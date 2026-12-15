@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { useRef, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { EntityId } from '@/shared/types';
 import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
@@ -12,6 +12,7 @@ import type { RoleKey } from './game/staff';
 import SpendLog from './SpendLog';
 import TeammateList from './TeammateList';
 import { useMedia } from './useMedia';
+import { useArmedConfirm } from './useArmedConfirm';
 
 /** Padlock glyph for controls another seat holds (role gating). */
 function LockGlyph({ className = 'h-3 w-3' }: { className?: string }) {
@@ -342,7 +343,7 @@ export default function Sidebar({
           )}
           <canvas
             ref={minimapRef}
-            className={`${compactRadar ? 'hidden' : 'block'} w-full ${hud.minimapOpen ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+            className={`${compactRadar ? 'hidden' : 'block'} w-full touch-none ${hud.minimapOpen ? 'cursor-pointer' : 'cursor-not-allowed'}`}
             style={{ aspectRatio: '2 / 1' }}
             aria-label="Minimap"
             onContextMenu={(ev) => ev.preventDefault()}
@@ -720,34 +721,13 @@ const LEAVE_CONFIRM_S = 5;
 
 /** Two-step Leave: the first click arms it (with a visible countdown), a second click within LEAVE_CONFIRM_S leaves. */
 function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => void; label: string; confirm: boolean; consequence?: string }) {
-  // Seconds left while armed; 0 = not armed.
-  const [left, setLeft] = useState(0);
-  const armed = left > 0;
-  useEffect(() => {
-    if (!armed) return;
-    const id = setTimeout(() => setLeft((n) => Math.max(0, n - 1)), 1000);
-    return () => clearTimeout(id);
-  }, [armed, left]);
-  const setArmed = (on: boolean) => setLeft(on ? LEAVE_CONFIRM_S : 0);
-  const isArmed = armed && confirm;
-  // Esc cancels a pending leave, as it closes every other prompt (playtest 6), before the battlefield's
-  // own Esc (capture phase) so it does not also clear the selection.
-  useEffect(() => {
-    if (!isArmed) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      setLeft(0);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [isArmed]);
+  // Esc cancels a pending leave, as it closes every other prompt (playtest 6).
+  const { armed: isArmed, left, arm } = useArmedConfirm(LEAVE_CONFIRM_S, confirm);
   const description = consequence ? `${label}. ${consequence}` : label;
   return (
     <button
       type="button"
-      onClick={() => (confirm && !armed ? setArmed(true) : onLeave())}
+      onClick={() => (confirm && !isArmed ? arm() : onLeave())}
       aria-label={isArmed ? `Confirm: ${description}` : description}
       title={isArmed ? 'Click again to leave' : description}
       className={`min-h-[32px] shrink-0 whitespace-nowrap rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
