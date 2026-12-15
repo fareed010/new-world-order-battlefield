@@ -5028,5 +5028,57 @@ test('polish 33: an unpaced room whose only socket is a watcher does not busy-lo
   assert(back.ticks().length < 1000, 'no runaway flush');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+// --- Polish loop 34: the room-code miss gate never blocks a seat its token proves ---
+
+/** Spend an address's whole room-code miss bucket from fresh sockets (a co-located guesser). */
+function spendMisses(relay: Relay, address: string, code: string) {
+  const wrong = code === 'ZZZZZ' ? 'YYYYY' : 'ZZZZZ';
+  for (let i = 0; i < LOOKUP_MISS_PER_ADDRESS.capacity + 2; i++) {
+    const probe = new TestClient(relay, address);
+    join(probe, wrong, 'Probe');
+    probe.close();
+  }
+}
+
+test('polish 34: an in-match REJOIN with a valid token is not RATE_LIMITED by its address spending room-code misses', 2, (relay) => {
+  clock.t = 1_000_000;
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['1.1.1.1', '2.2.2.2']);
+  const tokens = cs.map((c) => c.ofType('WELCOME')[0].reconnectToken);
+  pick(cs[0], 'usa');
+  pick(cs[1], 'germany');
+  const config = readyAll(cs);
+  const [, b] = cs;
+  const seat = b.id;
+  const startToken = b.ofType('START_MATCH')[0].reconnectToken ?? tokens[1];
+  spendMisses(relay, '2.2.2.2', config.matchId);
+  const blocked = new TestClient(relay, '2.2.2.2');
+  join(blocked, config.matchId, 'Guess');
+  eq(blocked.errors(), ['RATE_LIMITED'], 'setup: the address is out of misses');
+  b.close();
+  const forged = new TestClient(relay, '2.2.2.2');
+  forged.send(rejoinMsg(config, seat, 'not-the-token', config.inputDelayTicks - 1, -1));
+  eq(forged.errors(), ['RATE_LIMITED'], 'a REJOIN without a valid token is still gated');
+  const back = new TestClient(relay, '2.2.2.2');
+  back.send(rejoinMsg(config, seat, startToken, config.inputDelayTicks - 1, -1));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'the seat with its token is REJOINED');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 34: a lobby REJOIN with a valid token gets WELCOME although its address spent its misses', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay, '1.1.1.1');
+  create(host, 'Host');
+  const code = host.lastLobby().matchId;
+  const guest = new TestClient(relay, '2.2.2.2');
+  const token = guest.ofType('WELCOME')[0].reconnectToken!;
+  join(guest, code, 'Guest');
+  const seat = guest.id;
+  spendMisses(relay, '2.2.2.2', code);
+  guest.close();
+  const back = new TestClient(relay, '2.2.2.2');
+  back.send(lobbyRejoin(code, seat, token));
+  eq([back.errors(), back.id], [[], seat], 'the seat is back');
+  eq(back.ofType('WELCOME').some((m) => m.playerId === seat), true, 'WELCOME for the seat');
+}, PROD_ABUSE);
+
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

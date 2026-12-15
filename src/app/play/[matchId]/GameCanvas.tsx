@@ -8,7 +8,7 @@ import { clearSkirmish, isSkirmishMatchId, pinSkirmishCountries, skirmishDiploma
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
-import { record, upgradeAbandoned, deriveStats, NEWCOMER_MATCHES, type MatchResult } from '@/lib/history';
+import { record, upgradeAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, type MatchResult } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
 import { touchRecent } from '@/lib/contacts';
 import { getCountry, isCountryId } from '@/config/countries';
@@ -18,6 +18,7 @@ import FieldOrders from './FieldOrders';
 import ControlsCard from './ControlsCard';
 import { controlsSeen } from '@/lib/controlsSeen';
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
+import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
 import { waitingNotice } from './game/waitingNotice';
 import { connectionLostCopy, desyncCopy } from './game/hudText';
@@ -54,6 +55,10 @@ export interface GameCanvasProps {
  */
 /** Seconds into a match before a newcomer's one-time Controls card opens. */
 const CONTROLS_AUTO_OPEN_S = 5;
+/** The auto-opened (docked) Controls card closes itself after this long on screen... */
+const CONTROLS_DOCKED_MAX_S = 45;
+/** ...or once an order has been given, but not before it has been up this long. */
+const CONTROLS_DOCKED_MIN_S = 8;
 
 /** Backing plate for the left HUD column's status lines (same look as the alert chips). */
 const HUD_CHIP = 'w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
@@ -86,7 +91,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   else if (!hud.localDefeated && defeatAt !== null) setDefeatAt(null);
   const [regrouping, setRegrouping] = useState(false);
   // Phones: the command sidebar is a drawer, so the battlefield gets the whole screen.
-  const narrow = useMedia('(max-width: 639px)');
+  // Landscape phones (short viewports) get the Build & Command drawer too: the desktop sidebar
+  // had no room left for a build list there.
+  const narrow = useMedia('(max-width: 639px), (max-height: 520px)');
   const touch = useMedia('(pointer: coarse)');
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
@@ -100,6 +107,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useDiplomacyToasts(ctrl, openDiplomacy);
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
   const simpleChoice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
+  const ordersChoice = useSyncExternalStore(fieldOrders.subscribe, fieldOrders.get, () => fieldOrders.initial);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -516,8 +524,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           { label: 'Back to HQ', onClick: leave },
         ];
 
-  // New commanders (fewer than 5 earlier operations on this device) get the opening build as a checklist.
-  const newcomer = history.filter((e) => e.id !== config.matchId).length < NEWCOMER_MATCHES;
+  // New commanders (fewer than 5 earlier *finished* operations on this device) get newcomer help.
+  // Abandoned tries (a quick quit, a reload) do not count (polish loop 34), as in lib/history.
+  const newcomer = finishedCount(history.filter((e) => e.id !== config.matchId)) < NEWCOMER_MATCHES;
+  /** Field orders (the opening build as a checklist): the Settings switch, or the newcomer default. */
+  const showOrders = fieldOrdersOn(ordersChoice, newcomer);
   /** Sidebar tile or Field orders Build: start placing (a second click on the same tile cancels it). */
   const buildStructure = (id: string) => {
     // Live controller state, not the 250 ms-throttled hud.placing (which can be stale).
@@ -585,6 +596,23 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     controlsSeen.set(true);
     ctrl.toggleControls(true, true);
   }, [autoControls, ctrl]);
+  // The docked card closes itself once it has done its job (polish loop 34: it stayed over the
+  // battlefield for minutes, a third tutorial layer beside Field orders and the hint chip): after the
+  // first order (given at least a few seconds after it opened) or ~45 s on screen. A full card opened
+  // with ? / F1 is not docked and stays until closed.
+  const dockedAt = useRef<number | null>(null);
+  const controlsDocked = hud.controlsDocked;
+  const elapsedS = hud.elapsedSeconds;
+  const orderGiven = hud.orderGiven;
+  useEffect(() => {
+    if (!controlsDocked) {
+      dockedAt.current = null;
+      return;
+    }
+    if (dockedAt.current === null) dockedAt.current = elapsedS;
+    const shown = elapsedS - dockedAt.current;
+    if (shown >= CONTROLS_DOCKED_MAX_S || (orderGiven && shown >= CONTROLS_DOCKED_MIN_S)) ctrl.toggleControls(false);
+  }, [controlsDocked, elapsedS, orderGiven, ctrl]);
   const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway);
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
@@ -633,7 +661,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {hud.speedPct !== 100 && <span className={hud.speedPct > 100 ? 'text-amber-300' : 'text-sky-300'}> · {hud.speedPct / 100}x</span>}
           </span>
 
-          {newcomer && !finished && !hud.localDefeated && (
+          {showOrders && !finished && !hud.localDefeated && (
             <FieldOrders
               structures={hud.structures}
               units={hud.unitGroups.flatMap((g) => g.units)}
@@ -1231,7 +1259,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         onTogglePause={isSkirmish ? () => ctrl.togglePause() : undefined}
         onSetSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
         onBuildStructure={buildStructure}
-        nextStructureId={newcomer && !finished && !hud.localDefeated ? ordersNext : null}
+        nextStructureId={showOrders && !finished && !hud.localDefeated ? ordersNext : null}
         onBuildUnit={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
         onCancelUnit={(id, producerId) => ctrl.cancelUnit(id, producerId)}
         onUnavailable={(why) => ctrl.explainUnavailable(why)}
@@ -1257,7 +1285,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         }
         onAssignRole={(id, role) => ctrl.assignRole(id, role)}
         onClaimRole={(role) => ctrl.claimVacantRole(role)}
-        onCancelQueueItem={(id, index) => ctrl.cancelQueueItem(id, index)}
+        onCancelQueueItem={(id, index, unitTypeId) => ctrl.cancelQueueItem(id, index, unitTypeId)}
         onDiplomacy={() => {
           setDiplomacyOpen((o) => !o);
           setDrawerOpen(false);

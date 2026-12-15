@@ -11,6 +11,7 @@ import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import type { RoleKey } from './game/staff';
 import SpendLog from './SpendLog';
 import TeammateList from './TeammateList';
+import { useMedia } from './useMedia';
 
 /** Padlock glyph for controls another seat holds (role gating). */
 function LockGlyph({ className = 'h-3 w-3' }: { className?: string }) {
@@ -115,7 +116,7 @@ export interface SidebarProps {
   /** Take a vacant role (TeammateList). */
   onClaimRole?: (role: RoleKey) => void;
   /** Cancel one queued item (queue list). */
-  onCancelQueueItem?: (producerId: EntityId, index: number) => void;
+  onCancelQueueItem?: (producerId: EntityId, index: number, unitTypeId: string) => void;
   /** Open / close the DiplomacyPanel (shown when the match has diplomacy). */
   onDiplomacy?: () => void;
   diplomacyOpen?: boolean;
@@ -169,13 +170,17 @@ export default function Sidebar({
     return onMinimapPoint(ev.clientX - r.left, ev.clientY - r.top, r.width, ev.shiftKey) === true;
   };
 
-  const compactRadar = drawer !== null && !hud.minimapOpen;
+  // Without radar the minimap is a one-line strip everywhere (polish loop 34): a full 2:1 black
+  // 'Radar offline' canvas squeezed the build list to nothing on short desktop screens.
+  const compactRadar = !hud.minimapOpen;
+  /** Tall screens can afford the superweapon's 'Offline' bar before its site exists. */
+  const tall = useMedia('(min-height: 820px)');
   return (
     <aside
       id="command-sidebar"
       aria-label="Command sidebar"
       inert={drawer !== null && !drawer.open}
-      className={`flex w-[300px] shrink-0 flex-col border-l-2 ${
+      className={`flex w-[300px] shrink-0 flex-col overflow-y-auto border-l-2 [scrollbar-width:thin] ${
         drawer ? `fixed inset-y-0 right-0 z-30 max-w-[88vw] transition-transform duration-200 motion-reduce:transition-none ${drawer.open ? 'translate-x-0' : 'translate-x-full'}` : ''
       } border-slate-700 bg-gradient-to-b from-slate-900 via-[#0d1218] to-slate-950 shadow-[inset_2px_0_0_rgba(255,255,255,0.04)]`}
     >
@@ -272,7 +277,7 @@ export default function Sidebar({
       {(hud.seat.shared || hud.seat.spectator) && (
         <TeammateList hud={hud} onAssign={(id, role) => onAssignRole?.(id, role)} onClaim={(role) => onClaimRole?.(role)} />
       )}
-      {hud.seat.shared && <SpendLog hud={hud} onCancel={(id, index) => onCancelQueueItem?.(id, index)} />}
+      {hud.seat.shared && <SpendLog hud={hud} onCancel={(id, index, unitTypeId) => onCancelQueueItem?.(id, index, unitTypeId)} />}
 
       {/* Funds + power */}
       <div className="space-y-2 border-b border-slate-700/80 px-3 py-2">
@@ -309,7 +314,7 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Minimap (phone drawer without radar: a one-line strip, so the build list gets the room) */}
+      {/* Minimap (without radar: a one-line strip, so the build list gets the room) */}
       <div className="border-b border-slate-700/80 p-2">
         <div className={`relative rounded-sm bg-black ring-1 ring-slate-700 ${compactRadar ? 'px-2 py-1.5' : 'p-1'}`}>
           {compactRadar ? (
@@ -440,8 +445,8 @@ export default function Sidebar({
         </ul>
       </div>
 
-      {/* Superweapon (phone drawer: only once its site is built) */}
-      {hud.superweapon.name && (!drawer || hud.superweapon.built) && (
+      {/* Superweapon (phone drawer and short screens: only once its site is built) */}
+      {hud.superweapon.name && (hud.superweapon.built || (!drawer && tall)) && (
         <div className="border-b border-slate-700/80 px-3 py-2">
           <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
             <span className="text-slate-400">{hud.superweapon.name}</span>
@@ -460,7 +465,9 @@ export default function Sidebar({
       )}
 
       {/* Build lists */}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 py-2 [scrollbar-width:thin]">
+      {/* A floor of about two tile rows; on very short screens the aside itself scrolls so the
+          footer (Sound / Leave / Pause) stays reachable. */}
+      <div className="min-h-[8.5rem] flex-1 space-y-3 overflow-y-auto px-2 py-2 [scrollbar-width:thin]">
         <section>
           <h3 className="mb-1 px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">Structures</h3>
           <div className="grid grid-cols-2 gap-1.5">

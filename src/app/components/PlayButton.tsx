@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
 import { cancelQuickPlay, isBusy, quickPlay, quickPlayStore } from '@/lib/quickPlay';
 import { roomList } from '@/lib/roomList';
+import { getProfileSnapshot } from '@/lib/profile';
 
 const LABEL = {
   idle: 'PLAY',
@@ -25,6 +26,11 @@ const noop = () => () => {};
 
 const typing = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+
+/** Focus is inside a dialog, or a dialog / popover / sheet is open on screen (rendered, not hidden). */
+const dialogOpen = (target: EventTarget | null) =>
+  (target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"], dialog') !== null) ||
+  Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')).some((el) => el.getClientRects().length > 0);
 
 /**
  * The one PLAY button (docs/player-flows.md 7.1): quick play into the best open briefing, or an offline
@@ -52,6 +58,9 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
       // Key repeat (polish loop 27): holding P clicked the now-busy button and cancelled the search.
       if (e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
       if (e.key === 'p' || e.key === 'P') {
+        // WCAG 2.1.4: single-key shortcuts can be switched off in Settings; and P never fires behind
+        // an open dialog, popover or sheet (polish loop 34).
+        if (!getProfileSnapshot().prefs.letterShortcuts || dialogOpen(e.target)) return;
         e.preventDefault();
         // P only starts a search; Esc or a click cancels it.
         if (isBusy(quickPlayStore.getSnapshot().state)) return;

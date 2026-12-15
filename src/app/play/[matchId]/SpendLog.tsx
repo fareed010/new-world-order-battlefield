@@ -13,7 +13,7 @@ export default function SpendLog({
   onCancel,
 }: {
   hud: HudSnapshot;
-  onCancel: (producerId: EntityId, index: number) => void;
+  onCancel: (producerId: EntityId, index: number, unitTypeId: string) => void;
 }) {
   const queued = hud.queues.filter((q) => q.items.length > 0);
   if (!hud.spendLog.length && !queued.length) return null;
@@ -40,7 +40,7 @@ export default function SpendLog({
                       <button
                         type="button"
                         disabled={!it.cancellable}
-                        onClick={() => onCancel(q.producerId, it.index)}
+                        onClick={() => onCancel(q.producerId, it.index, it.unitTypeId)}
                         aria-label={`Cancel ${it.name}`}
                         title={it.cancellable ? 'Cancel (refunds what was paid)' : 'Queued by another seat: Premier or President can cancel it'}
                         className="leading-none text-slate-400 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:text-slate-400"

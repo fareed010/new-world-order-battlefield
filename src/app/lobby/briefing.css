@@ -38,9 +38,14 @@
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-.briefing :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* In the base layer (polish loop 34) so Tailwind utilities can override it: unlayered, it beat
+   `outline-none` / `focus:outline-none` (a second ring inside ring-styled cards, a full-page frame on
+   main#content after the Skip link). globals.css (loaded first) declares the layer order. */
+@layer base {
+  .briefing :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 /* Controls flush with a clipping (overflow-hidden) card: draw the ring inside so it is not cut off. */
 .briefing .bf-inset-focus:focus-visible {

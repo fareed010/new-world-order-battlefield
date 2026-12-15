@@ -136,8 +136,13 @@ export const PROTOCOL_VERSION = 28;
  *     the dearest combat unit on offer.
  * 41: (polish loop 33) STOP on a unit still standing on a new structure's footprint (its push-out
  *     walk not finished) moves it to the nearest free tile first instead of holding it inside.
+ * 42: (polish loop 34) AI: Easy builds no combat unit with a weapon range above 6 tiles (no
+ *     artillery outranging the newcomer's Gun Turret); a collapsed AI also sells its superweapon site
+ *     (after support structures) and a spare refinery (keeping the one nearest the yard) to pay for a
+ *     harvester; an AI without a construction yard, short only of funds for an MCV, sells its most
+ *     valuable spare structure (never the MCV's producer or prerequisites) to buy one.
  */
-export const SIM_VERSION = 41;
+export const SIM_VERSION = 42;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

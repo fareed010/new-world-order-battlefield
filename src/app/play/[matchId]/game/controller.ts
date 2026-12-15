@@ -919,13 +919,23 @@ export class GameController {
     return this.issue({ type: 'CLAIM_VACANT_ROLE', role: ROLE_KEY_BITS[key] });
   }
 
-  /** Cancel item `index` of a producer's queue (queue list ✕); resolved by unit type when it runs. */
-  cancelQueueItem(producerId: EntityId, index: number): void {
+  /**
+   * Cancel item `index` (of type `unitTypeId`, as the player clicked it) of a producer's queue
+   * (queue list ✕). `index` comes from a HUD snapshot up to 250 ms old, so the clicked type is
+   * what counts (polish loop 34: the live queue[index] could be another type); the engine
+   * resolves it by type again when the command runs.
+   */
+  cancelQueueItem(producerId: EntityId, index: number, unitTypeId: string): void {
     const p = this.sim.getEntity(producerId);
     if (!p || p.ownerId !== this.localNationId) return;
-    const unitTypeId = p.productionQueue[index];
-    if (unitTypeId === undefined) return;
-    if (!mayCancelQueueItem(this.sim, this.localSeatId, p, index)) {
+    const q = p.productionQueue;
+    if (!q.includes(unitTypeId)) return; // already finished or cancelled
+    const may = (k: number) => q[k] === unitTypeId && mayCancelQueueItem(this.sim, this.localSeatId, p, k);
+    // The clicked slot if it still holds that type, else (the queue moved) the last item of that
+    // type this seat may cancel, as the engine resolves it.
+    let ok = may(index);
+    for (let k = q.length - 1; !ok && k >= 0; k--) ok = may(k);
+    if (!ok) {
       this.refuse(`Queued by another seat · ${this.heldByText(ROLE_PREMIER | ROLE_PRESIDENT)}`);
       return;
     }
@@ -3430,7 +3440,26 @@ export class GameController {
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
       condition = frac > 0.6 ? 'healthy' : frac > 0.3 ? 'damaged' : 'critical';
     } else if (sel.length > 1) {
-      label = `${sel.length} units selected`;
+      // A group: what is in it (top 3 types by count, then name: a stable UI order) and its overall
+      // condition (polish loop 34: '4 units selected' hid a stray harvester and a worn-down army).
+      const group = own.length > 0 ? own : sel;
+      const counts = new Map<string, number>();
+      let hp = 0;
+      let maxHp = 0;
+      for (const e of group) {
+        const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
+        const name = def?.name ?? e.typeId;
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+        hp += Math.max(0, e.hp);
+        maxHp += e.maxHp;
+      }
+      const ranked = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      const shown = ranked.slice(0, 3);
+      const more = ranked.slice(3).reduce((n, [, c]) => n + c, 0);
+      label = shown.map(([name, c]) => `${c} ${name}`).join(' · ') + (more > 0 ? ` · +${more} more` : '');
+      if (group.length < sel.length) label += ` · +${sel.length - group.length} other`;
+      const frac = maxHp > 0 ? hp / maxHp : 0;
+      condition = frac > 0.6 ? 'healthy' : frac > 0.3 ? 'damaged' : 'critical';
     }
 
     const country = me?.techTree.country;

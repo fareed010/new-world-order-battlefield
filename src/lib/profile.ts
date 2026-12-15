@@ -47,6 +47,11 @@ export interface ProfilePrefs {
   reducedMotion: 'system' | 'on' | 'off';
   /** Last single-player skirmish game speed, percent of real time (75 / 100 / 150 / 200). */
   skirmishSpeedPct: number;
+  /**
+   * Single-key shortcuts outside a match (P = Play on Home, M = sound). WCAG 2.1.4: a way to turn
+   * character-key shortcuts off. Default on (the existing behaviour).
+   */
+  letterShortcuts: boolean;
 }
 
 export interface Profile {
@@ -59,7 +64,7 @@ export interface Profile {
   createdAt: number;
 }
 
-const DEFAULT_PREFS: ProfilePrefs = { autoReadyQuickPlay: true, autoDeployAlone: true, reducedMotion: 'system', skirmishSpeedPct: 100 };
+const DEFAULT_PREFS: ProfilePrefs = { autoReadyQuickPlay: true, autoDeployAlone: true, reducedMotion: 'system', skirmishSpeedPct: 100, letterShortcuts: true };
 const SPEEDS_PCT: readonly number[] = [75, 100, 150, 200];
 
 function legacyName(): string {
@@ -142,6 +147,7 @@ function validate(raw: unknown): Profile | null {
       autoDeployAlone: typeof p.autoDeployAlone === 'boolean' ? p.autoDeployAlone : DEFAULT_PREFS.autoDeployAlone,
       reducedMotion: p.reducedMotion === 'on' || p.reducedMotion === 'off' ? p.reducedMotion : 'system',
       skirmishSpeedPct: SPEEDS_PCT.includes(p.skirmishSpeedPct as number) ? (p.skirmishSpeedPct as number) : DEFAULT_PREFS.skirmishSpeedPct,
+      letterShortcuts: typeof p.letterShortcuts === 'boolean' ? p.letterShortcuts : DEFAULT_PREFS.letterShortcuts,
     },
     createdAt: Number.isFinite(raw.createdAt) ? (raw.createdAt as number) : 0,
   };

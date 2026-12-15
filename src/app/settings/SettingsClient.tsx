@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { use, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
 import { resetProfile, saveProfile, PROFILE_KEY } from '@/lib/profile';
-import { clearHistory, HISTORY_KEY, NEWCOMER_MATCHES } from '@/lib/history';
+import { clearHistory, finishedCount, HISTORY_KEY, NEWCOMER_MATCHES } from '@/lib/history';
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
+import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
 import AudioMixer from '@/app/audio/AudioMixer';
 import CallSignInput from '@/app/identity/CallSignInput';
@@ -17,11 +18,29 @@ import Switch from '@/app/lobby/ui/Switch';
 import { showToast } from '@/app/toasts/toastStore';
 import { Column, KEYS, TOUCH, mouseRows } from '@/app/play/[matchId]/ControlsCard';
 
+/** Newcomer: fewer than NEWCOMER_MATCHES *finished* operations (abandoned tries do not count), as in-match. */
+function useNewcomer(): boolean {
+  return finishedCount(useHistory()) < NEWCOMER_MATCHES;
+}
+
 /** Desktop "Simple controls" (left-click the ground or an enemy to give orders); newcomers start with it on. */
 function useSimpleControlsOn(): boolean {
   const choice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
-  const newcomer = useHistory().length < NEWCOMER_MATCHES;
-  return simpleControlsOn(choice, newcomer);
+  return simpleControlsOn(choice, useNewcomer());
+}
+
+/** In-match Field orders (the opening build checklist); newcomers start with it on. */
+function FieldOrdersSwitch() {
+  const choice = useSyncExternalStore(fieldOrders.subscribe, fieldOrders.get, () => fieldOrders.initial);
+  const on = fieldOrdersOn(choice, useNewcomer());
+  return (
+    <Switch
+      id="pref-field-orders"
+      checked={on}
+      onChange={(v) => fieldOrders.set(v)}
+      label="Show field orders (the opening build checklist in battle)"
+    />
+  );
 }
 
 /**
@@ -128,6 +147,13 @@ export default function SettingsClient() {
           label="Auto-deploy vs AI when alone (55 s)"
         />
         <SimpleControlsSwitch />
+        <FieldOrdersSwitch />
+        <Switch
+          id="pref-letter-shortcuts"
+          checked={profile.prefs.letterShortcuts}
+          onChange={(v) => saveProfile({ prefs: { letterShortcuts: v } })}
+          label="Single-key shortcuts outside battle (P to play, M for sound)"
+        />
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-[var(--text-strong)]">Reduced motion</span>
           <Segmented<'system' | 'on' | 'off'>

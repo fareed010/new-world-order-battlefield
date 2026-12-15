@@ -45,6 +45,12 @@ export interface DifficultyProfile {
    * as defence (polish loop 17: Normal's "first wave of 7" was really the whole 35-unit army).
    */
   waveTakesAll: boolean;
+  /**
+   * Longest weapon range (tiles) of a combat unit the AI builds; 0 = no limit. Polish loop 34: Easy
+   * fielded Artillery / Volna batteries (range 10-11, splash) that outranged the Gun Turret (range 6)
+   * Field Orders teach a newcomer to build.
+   */
+  maxUnitRangeTiles: number;
   /** Extra harvesters per refinery beyond the free one. */
   extraHarvestersPerRefinery: number;
   usePowers: boolean;
@@ -71,6 +77,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxArmyCeiling: 0,
     surplusBuysBest: false,
     waveTakesAll: false,
+    maxUnitRangeTiles: 6,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
     // One Gun Turret, last (backlog F1: fewer defences on Easy, so a newcomer's raids still land).
@@ -95,6 +102,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxArmyCeiling: 40,
     surplusBuysBest: true,
     waveTakesAll: false,
+    maxUnitRangeTiles: 0,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
     buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'gun_turret', 'refinery', 'radar', 'gun_turret'],
@@ -112,6 +120,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxArmyCeiling: 0,
     surplusBuysBest: false,
     waveTakesAll: false,
+    maxUnitRangeTiles: 0,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
     buildOrder: [
@@ -143,6 +152,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxArmyCeiling: 0,
     surplusBuysBest: false,
     waveTakesAll: true,
+    maxUnitRangeTiles: 0,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
     buildOrder: [

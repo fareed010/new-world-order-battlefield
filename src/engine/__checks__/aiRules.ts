@@ -35,6 +35,10 @@
  *   structure, half its price is released for combat units;
  * - a hostile unit shelling an AI structure from beyond the base radius draws the home army;
  * - a wave wiped to the last unit shrinks the next wave (it only grew, so a crippled AI turtled).
+ * Polish loop 34 (SIM_VERSION 42):
+ * - Easy builds no combat unit outranging the Gun Turret;
+ * - a collapsed AI sells its superweapon site (or a spare refinery) for a harvester;
+ * - an AI without a yard sells a spare structure to afford the MCV that rebuilds it.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -733,6 +737,95 @@ function checkCollapseLostProducer(): void {
   if (!harvesting(two.sim, two.harvesterId)) fail('an AI that lost its refineries never got a harvester back');
 }
 
+/**
+ * Polish loop 34 (SIM_VERSION 42): Easy builds no combat unit that outranges the Gun Turret
+ * (maxUnitRangeTiles): Russia's Volna battery (range 10, splash) and Artillery were its likeliest picks.
+ */
+function checkEasyRange(): string {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  for (const id of ['power_plant', 'power_plant', 'power_plant', 'barracks', 'refinery', 'war_factory', 'radar', 'tech_center']) placeNear(sim, priv, b, id, yard);
+  sim.step([]);
+  const limit = AI_DIFFICULTIES.easy.maxUnitRangeTiles;
+  if (limit <= 0) fail('setup: Easy has no unit range limit');
+  const long = b.techTree.unitIds.filter((id) => (b.techTree.units[id].weapon?.rangeTiles ?? 0) > limit);
+  if (!long.includes('volna_battery')) fail(`setup: Russia's Volna battery should outrange ${limit} tiles (${long.join(', ')})`);
+  const built: string[] = [];
+  for (let round = 0; round < 6; round++) {
+    b.credits = 20000;
+    const cmds = drive(sim, new AIController(sim, 'b', 'easy'), 400);
+    for (const c of cmds) if (c.type === 'BUILD_UNIT') built.push(c.unitTypeId);
+    // Free the army cap so production keeps rolling.
+    for (const e of sim.state.entities) if (e.ownerId === 'b' && e.kind === 'unit' && e.typeId !== 'mcv' && e.typeId !== b.techTree.structures.refinery?.freeUnit) e.hp = 0;
+    sim.step([]);
+  }
+  const combat = built.filter((id) => b.techTree.units[id]?.weapon);
+  if (combat.length < 8) fail(`setup: Easy built only ${combat.length} combat units`);
+  const over = combat.filter((id) => long.includes(id));
+  if (over.length) fail(`Easy built ${over.length} unit(s) outranging its ${limit}-tile limit: ${[...new Set(over)].join(', ')}`);
+  // Normal is unchanged: no range limit.
+  if (AI_DIFFICULTIES.normal.maxUnitRangeTiles !== 0 || AI_DIFFICULTIES.hard.maxUnitRangeTiles !== 0) fail('Normal / Hard got a unit range limit');
+  return `Easy builds no unit beyond ${limit} tiles (${combat.length} combat units)`;
+}
+
+/**
+ * Polish loop 34 (SIM_VERSION 42): a collapsed AI whose only spares are its superweapon site and a
+ * second refinery (power too tight to drop a plant, radar / turrets / barracks already sold) sold
+ * nothing and froze for good. It must sell (the site first) and buy a harvester.
+ */
+function checkCollapseSellsSuperweapon(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  for (const id of ['power_plant', 'power_plant', 'power_plant', 'war_factory', 'refinery', 'refinery', 'superweapon_site']) placeNear(sim, priv, b, id, yard);
+  sim.step([]);
+  const harvesterId = b.techTree.structures.refinery?.freeUnit ?? fail('setup: no harvester');
+  for (const e of sim.state.entities) if (e.ownerId === 'b' && (e.typeId === harvesterId || (e.kind === 'unit' && e.typeId !== 'mcv'))) e.hp = 0;
+  sim.step([]);
+  const margin = b.powerProduced - b.powerConsumed;
+  const plant = b.techTree.structures.power_plant.power;
+  if (margin < 0 || margin - plant >= 0) fail(`setup: power should be tight (margin ${margin}, plant ${plant})`);
+  const cost = b.techTree.units[harvesterId].cost;
+  b.credits = cost - 568;
+  const typeOf = new Map(sim.state.entities.filter((e) => e.ownerId === 'b').map((e) => [e.id, e.typeId]));
+  const cmds = drive(sim, new AIController(sim, 'b', 'normal'), 1200);
+  const sells = cmds.filter((c) => c.type === 'SELL').map((c) => (c.type === 'SELL' ? typeOf.get(c.structureId) : ''));
+  if (!sells.length) fail('a collapsed AI with a superweapon site and two refineries never sold anything');
+  if (sells[0] !== 'superweapon_site') fail(`the collapsed AI sold its ${sells[0]} before the superweapon site`);
+  if (sells.includes('construction_yard') || sells.includes('war_factory')) fail(`the collapsed AI sold ${sells.join(', ')}`);
+  const sellAt = cmds.findIndex((c) => c.type === 'SELL');
+  const buyAt = cmds.findIndex((c) => c.type === 'BUILD_UNIT' && c.unitTypeId === harvesterId);
+  if (buyAt < sellAt) fail('the collapsed AI sold its superweapon site but never queued a harvester');
+  if (!sim.state.entities.some((e) => e.ownerId === 'b' && e.hp > 0 && e.typeId === 'refinery')) fail('the collapsed AI sold every refinery');
+}
+
+/**
+ * Polish loop 34 (SIM_VERSION 42): an AI with no construction yard and too few credits for an MCV
+ * never sold anything (the selling code only ran with a yard), so the remnant sat idle until razed.
+ * With its war factory and tech centre standing, it must sell its superweapon site and queue an MCV.
+ */
+function checkNoYardSellsForMcv(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  for (const id of ['power_plant', 'power_plant', 'power_plant', 'war_factory', 'tech_center', 'superweapon_site']) placeNear(sim, priv, b, id, yard);
+  yard.hp = 0;
+  for (const e of sim.state.entities) if (e.ownerId === 'b' && e.kind === 'unit') e.hp = 0;
+  sim.step([]);
+  const mcvCost = b.techTree.units.mcv.cost;
+  b.credits = mcvCost - 1873;
+  const typeOf = new Map(sim.state.entities.filter((e) => e.ownerId === 'b').map((e) => [e.id, e.typeId]));
+  const cmds = drive(sim, new AIController(sim, 'b', 'normal'), 1200);
+  const sellAt = cmds.findIndex((c) => c.type === 'SELL');
+  const mcvAt = cmds.findIndex((c) => c.type === 'BUILD_UNIT' && c.unitTypeId === 'mcv');
+  if (sellAt < 0) fail('an AI with no yard and too few credits for an MCV never sold anything');
+  if (mcvAt < sellAt) fail('the yardless AI sold but never queued an MCV');
+  // Sales up to the MCV order (later ones belong to the rebuilt base's own economy).
+  const sells = cmds.slice(0, mcvAt).filter((c) => c.type === 'SELL').map((c) => (c.type === 'SELL' ? typeOf.get(c.structureId) : ''));
+  if (sells.join() !== 'superweapon_site') fail(`the yardless AI sold ${sells.join(', ')} for its MCV (expected the superweapon site alone)`);
+}
+
 /** Easy army cap and the human ally's surplus spending (playtest 4 batch 2). */
 function checkEasyCapsAndAllySurplus(): string {
   const run = (humans: ReadonlySet<string> | undefined): number => {
@@ -1029,7 +1122,10 @@ export function checkAIRules(): void {
   checkCollapseSells();
   checkCollapseUnpaidHarvester();
   checkCollapseLostProducer();
+  checkCollapseSellsSuperweapon();
+  checkNoYardSellsForMcv();
+  const easyRange = checkEasyRange();
   const easy = checkEasyCapsAndAllySurplus();
   const spread = checkSpreadsStack();
-  console.log(`aiRules: ${easy}, ${medium}, idle units drop a target whose nation surrendered, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, ${easyRange}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

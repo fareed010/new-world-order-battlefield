@@ -2854,9 +2854,27 @@ export function createRelay(options: RelayOptions): Relay {
     if (!matchesContentHash(msg.contentHash)) return failContent(ws);
     const refuse = () => fail(ws, 'REJOIN_FAILED', 'You were away too long, so the battle went on without you');
     const matchId = String(msg.matchId ?? '').trim().toUpperCase();
-    if (lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
     const room = rooms.get(matchId);
     const stub = room ? undefined : liveStub(matchId);
+    // The room-code miss gate (keyed by address, so shared by a household, school or LAN) only
+    // applies when the token does not prove a seat (polish loop 34): a co-located guesser must not
+    // be able to keep a real player out of their own seat. Without a valid token the answer is the
+    // same for a known and an unknown room, so letting proven seats through leaks nothing.
+    const provenSeat = (() => {
+      const seat = typeof msg.seat === 'string' ? msg.seat : '';
+      const token = typeof msg.token === 'string' ? msg.token : null;
+      if (token === null || seat === '') return false;
+      if (stub) return tokenMatches(stub.finishedSeats.get(seat), token);
+      if (!room) return false;
+      const live = clientById(seat);
+      return (
+        tokenMatches(room.away.get(seat), token) ||
+        tokenMatches(room.watchSeats.get(seat), token) ||
+        tokenMatches(room.finishedSeats.get(seat), token) ||
+        (!!live && live.room === room && !live.closed && tokenMatches(live, token))
+      );
+    })();
+    if (!provenSeat && lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
     if (!room && !stub) spendLookupMiss(client);
     if (stub) {
       // The finished room is gone (its last connected seat left or regrouped): the seat's token still

@@ -6,6 +6,7 @@ import { toggleMasterMute } from './settings';
 import { isTextEntry } from './textEntry';
 import { muteKeyClaimed } from './muteKey';
 import { showToast } from '@/app/toasts/toastStore';
+import { getProfileSnapshot } from '@/lib/profile';
 
 /** Elements that make a UI sound when hovered / pressed. */
 const INTERACTIVE =
@@ -71,6 +72,8 @@ export default function AudioBinder() {
       // Only while a match controller is mounted (it has its own M); a /play page without one
       // (Not your battle, Skirmish ended) still toggles here.
       if (muteKeyClaimed()) return;
+      // WCAG 2.1.4: single-key shortcuts can be switched off in Settings (polish loop 34).
+      if (!getProfileSnapshot().prefs.letterShortcuts) return;
       const t = e.target as HTMLElement | null;
       if (t && isTextEntry(t)) return;
       const muted = toggleMasterMute();

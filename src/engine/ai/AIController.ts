@@ -164,8 +164,8 @@ export class AIController {
     const yard = own.find((e) => e.kind === 'structure' && me.techTree.structures[e.typeId]?.role === 'construction');
     if (roles & ROLE_PREMIER) {
       if (yard) {
-        if (!this.sellForHarvester(me, own, out)) this.buildStructures(me, own, yard, out);
-      } else this.deployMcv(me, own, out);
+        if (!this.sellForHarvester(me, own, yard, out)) this.buildStructures(me, own, yard, out);
+      } else if (!this.sellForMcv(me, own, out)) this.deployMcv(me, own, out);
     }
     // Without a yard the base still has an anchor (its first live completed structure, else the
     // spawn tile), so factories keep producing (an MCV first, to rebuild the yard) and powers fire.
@@ -334,31 +334,91 @@ export class AIController {
   /**
    * Economic collapse (SIM_VERSION 23): sell the least essential structure that refunds the most,
    * at most once per COLLAPSE_SELL_INTERVAL_TICKS, so a harvester can be bought again. Support
-   * structures first, then defences, then a power plant the base can spare, then a factory that
-   * cannot build the harvester; never the yard, a refinery or the harvester's factory. Only while
-   * nothing is under construction. Returns true when it sold.
+   * structures first, then the superweapon site (SIM_VERSION 42: the biggest refund, and its power
+   * draw freed can make a plant sellable), then defences, then a power plant the base can spare,
+   * then a spare refinery (SIM_VERSION 42; the one nearest the yard is kept), then a factory that
+   * cannot build the harvester; never the yard, the last refinery or the harvester's factory. Only
+   * while nothing is under construction. Returns true when it sold.
    */
-  private sellForHarvester(me: PlayerState, own: Entity[], out: LocalCommand[]): boolean {
-    const sim = this.sim;
+  private sellForHarvester(me: PlayerState, own: Entity[], yard: Entity, out: LocalCommand[]): boolean {
     if (!this.collapsed(me, own)) return false;
-    if (me.lastSellTick >= 0 && sim.tick - me.lastSellTick < COLLAPSE_SELL_INTERVAL_TICKS) return false;
-    const tree = me.techTree;
     if (own.some((e) => e.kind === 'structure' && !e.complete)) return false;
+    const tree = me.techTree;
     const h = this.harvesterOf(me)!;
-    const margin = me.powerProduced - me.powerConsumed;
-    const tiers: ((e: Entity) => boolean)[] = [
-      (e) => tree.structures[e.typeId]?.role === 'support',
-      (e) => tree.structures[e.typeId]?.role === 'defense',
-      (e) => {
-        const def = tree.structures[e.typeId];
-        return def?.role === 'power' && margin - Math.max(0, def.power) >= 0;
-      },
+    const role = (e: Entity) => tree.structures[e.typeId]?.role;
+    // The refinery to keep: nearest the yard (squared tile distance, then id).
+    const refineries = own.filter((e) => e.kind === 'structure' && e.complete && role(e) === 'refinery');
+    const yc = this.centerOf(yard);
+    let keep: Entity | null = null;
+    let keepD = 0;
+    for (const r of refineries) {
+      const c = this.centerOf(r);
+      const d = (c.x - yc.x) * (c.x - yc.x) + (c.y - yc.y) * (c.y - yc.y);
+      if (!keep || d < keepD) {
+        keep = r;
+        keepD = d;
+      }
+    }
+    return this.sellOne(me, own, out, [
+      (e) => role(e) === 'support',
+      (e) => role(e) === 'superweapon',
+      (e) => role(e) === 'defense',
+      this.sparePower(me),
+      (e) => role(e) === 'refinery' && refineries.length > 1 && e !== keep,
       // Last: a factory that cannot build the harvester (barracks, airfield, naval yard).
       (e) => {
         const def = tree.structures[e.typeId];
         return def?.role === 'production' && !!def.productionQueue && def.productionQueue !== h.producedBy;
       },
-    ];
+    ]);
+  }
+
+  /**
+   * No construction yard (SIM_VERSION 42): with no MCV alive or queued, its producer standing and
+   * every other prerequisite met, but too few credits for it, sell the most valuable structure that
+   * is not the MCV's producer (superweapon, support, defence, spare power, other factories), at most
+   * once per COLLAPSE_SELL_INTERVAL_TICKS, so the MCV that rebuilds the base can be bought. The
+   * selling code was unreachable without a yard, so such a remnant sat idle until razed.
+   */
+  private sellForMcv(me: PlayerState, own: Entity[], out: LocalCommand[]): boolean {
+    const tree = me.techTree;
+    if (!Object.hasOwn(tree.units, MCV_UNIT_ID)) return false;
+    const mcv = tree.units[MCV_UNIT_ID];
+    if (me.credits >= mcv.cost) return false;
+    if (own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)))) return false;
+    // Only funds stand in the way (a missing prerequisite cannot be rebuilt without a yard).
+    const info = this.sim.getBuildableUnits(me.id).find((b) => b.def.id === MCV_UNIT_ID);
+    if (!info || info.available || info.reason !== 'Insufficient funds') return false;
+    const prereqs = new Set(mcv.prerequisites);
+    const role = (e: Entity) => tree.structures[e.typeId]?.role;
+    // Keep the MCV's producer and its prerequisites (selling them would block the MCV again).
+    const spare = (e: Entity) => !prereqs.has(e.typeId) && tree.structures[e.typeId]?.productionQueue !== mcv.producedBy;
+    return this.sellOne(me, own, out, [
+      (e) => spare(e) && role(e) === 'superweapon',
+      (e) => spare(e) && role(e) === 'support',
+      (e) => spare(e) && role(e) === 'defense',
+      (e) => spare(e) && this.sparePower(me)(e),
+      (e) => spare(e) && role(e) === 'production',
+    ]);
+  }
+
+  /** A power plant the base can do without (its output is not needed by the current draw). */
+  private sparePower(me: PlayerState): (e: Entity) => boolean {
+    const margin = me.powerProduced - me.powerConsumed;
+    return (e) => {
+      const def = me.techTree.structures[e.typeId];
+      return def?.role === 'power' && margin - Math.max(0, def.power) >= 0;
+    };
+  }
+
+  /**
+   * Sell the completed structure (no tech building) with the highest sell value in the first tier
+   * that has one (ties: the earliest in entity order), unless a sale was made less than
+   * COLLAPSE_SELL_INTERVAL_TICKS ago. Returns true when it sold.
+   */
+  private sellOne(me: PlayerState, own: Entity[], out: LocalCommand[], tiers: ((e: Entity) => boolean)[]): boolean {
+    const sim = this.sim;
+    if (me.lastSellTick >= 0 && sim.tick - me.lastSellTick < COLLAPSE_SELL_INTERVAL_TICKS) return false;
     for (const tier of tiers) {
       let best: Entity | null = null;
       let bestV = 0;
@@ -590,6 +650,7 @@ export class AIController {
       maxArmy = Math.min(this.profile.maxArmyCeiling, maxArmy + steps * this.profile.maxArmyGrowth);
     }
     const buyBest = this.profile.surplusBuysBest && me.credits >= AI_ALLY_SURPLUS_CREDITS;
+    const maxRange = this.profile.maxUnitRangeTiles;
     let wantMcv =
       rebuildYard &&
       !own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)));
@@ -628,7 +689,10 @@ export class AIController {
       }
       if (!surplus && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
       if (!surplus && maxArmy > 0 && this.armyOf(own).length >= maxArmy) continue;
-      const combat = options.filter((b) => b.def.weapon && spendable >= b.def.cost);
+      // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
+      const combat = options.filter(
+        (b) => b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || b.def.weapon.rangeTiles <= maxRange),
+      );
       if (!combat.length) continue;
       if (buyBest) {
         // A banked surplus buys the dearest unit on offer (SIM_VERSION 40, Medium); ties by id.
