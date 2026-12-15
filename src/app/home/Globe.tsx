@@ -77,6 +77,10 @@ export function Globe({
     let lastDraw = -Infinity;
     let raf = 0;
     let onScreen = true;
+    /** Reduced motion (polish loop 36): what the last still frame showed; redraw only when it changes. */
+    let stillKey = '';
+    let stillGeo: GlobeData | null = null;
+    let stillBattles: readonly FeedBattle[] | null = null;
 
     const onDown = (e: PointerEvent) => {
       drag = [e.clientX, e.clientY, rot[0], rot[1]];
@@ -114,6 +118,15 @@ export function Globe({
         rot[0] += angleDelta(rot[0], -target.capital[0] - shift) * k;
         rot[1] += (Math.max(-60, Math.min(60, -target.capital[1])) - rot[1]) * k;
       } else if (!drag && !still) rot[0] += SPIN_DEG_PER_S * dt;
+      if (still) {
+        // A still frame: nothing moves, so draw only when the geography loads, the battles or the
+        // focus change, the globe is dragged, or the canvas is resized.
+        const key = `${rot[0].toFixed(2)},${rot[1].toFixed(2)},${focus ?? ''},${canvas.clientWidth}x${canvas.clientHeight}`;
+        if (key === stillKey && geo === stillGeo && battlesRef.current === stillBattles) return;
+        stillKey = key;
+        stillGeo = geo;
+        stillBattles = battlesRef.current;
+      } else stillKey = '';
       draw(canvas, geo, rot, battlesRef.current, still ? 0 : now / 1000, focus);
     };
     raf = requestAnimationFrame(frame);

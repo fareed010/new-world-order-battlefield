@@ -74,6 +74,7 @@ import {
   DISCONNECT_GRACE_MS,
   LIFECYCLE_FEED_PER_ADDRESS,
   LOOKUP_MISS_PER_ADDRESS,
+  LOOKUP_MISS_PER_BLOCK,
   STALL_MS,
   PARKED_HOLD_MS,
   LOBBY_BUCKET_CAPACITY,
@@ -4990,6 +4991,55 @@ test('polish 31: room-code guessing is bounded per address, not per socket', 2, 
   eq(late.errors(), ['RATE_LIMITED', 'RATE_LIMITED', 'RATE_LIMITED'], 'a hit spends nothing once refilled');
   eq(late.lastLobby().players.length, 3, 'seated after the refill');
 }, PROD_ABUSE);
+
+// --- Polish loop 36: room-code guessing from one IPv6 /48, and relay-wide ---
+
+test('polish 36: room-code guessing is bounded per IPv6 /48, not only per /64', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay, '198.51.100.7');
+  create(host, 'Host');
+  const code = host.lastLobby().matchId;
+  const wrong = code === 'ZZZZZ' ? 'YYYYY' : 'ZZZZZ';
+  // Every probe from a fresh /64 inside one /48: the /64 buckets alone would allow 20 each.
+  let notFound = 0;
+  let limited = 0;
+  for (let i = 0; i < 200; i++) {
+    const probe = new TestClient(relay, `2001:db8:77:${i.toString(16)}::1`);
+    join(probe, wrong, 'Probe');
+    const errs = probe.errors();
+    if (errs.includes('ROOM_NOT_FOUND')) notFound++;
+    if (errs.includes('RATE_LIMITED')) limited++;
+    probe.close();
+  }
+  eq(notFound, LOOKUP_MISS_PER_BLOCK.capacity, 'one /48 gets its own miss budget, not 65536 x 20');
+  eq(limited, 200 - LOOKUP_MISS_PER_BLOCK.capacity, 'the rest are rate limited');
+  const sameBlock = new TestClient(relay, '2001:db8:77:ffff::1');
+  join(sameBlock, code, 'Late');
+  eq(sameBlock.errors(), ['RATE_LIMITED'], 'even the real code is refused from that /48');
+  const other = new TestClient(relay, '2001:db8:78:1::1');
+  join(other, code, 'Friend');
+  eq(other.errors(), [], 'another /48 still joins');
+}, PROD_ABUSE);
+
+test('polish 36: a relay-wide miss bucket refuses unproven lookups from any address once spent', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay, '198.51.100.7');
+  create(host, 'Host');
+  const code = host.lastLobby().matchId;
+  const wrong = code === 'ZZZZZ' ? 'YYYYY' : 'ZZZZZ';
+  for (let i = 0; i < 5; i++) {
+    const probe = new TestClient(relay, `203.0.113.${i + 1}`);
+    join(probe, wrong, 'Probe');
+    eq(probe.errors(), ['ROOM_NOT_FOUND'], `miss ${i + 1} answered`);
+    probe.close();
+  }
+  const fresh = new TestClient(relay, '192.0.2.200');
+  join(fresh, code, 'Fresh');
+  eq(fresh.errors(), ['RATE_LIMITED'], 'the relay-wide bucket is spent');
+  clock.t += 1_000;
+  join(fresh, code, 'Fresh');
+  eq(fresh.lastLobby().players.length, 2, 'seated once it refills');
+}, { ...PROD_ABUSE, lookupMissGlobalLimit: { capacity: 5, refillMs: 500 } });
 
 // --- Polish loop 33: parked voters, STOP_WAITING from a watcher ---
 

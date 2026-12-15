@@ -23,6 +23,14 @@
  */
 
 export const PROTOCOL_VERSION = 28;
+
+/** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
+export const DISCONNECT_GRACE_MS = 15_000;
+/**
+ * Default parked hold: after the grace, a seat may still REJOIN this long while the match goes on.
+ * The client keeps redialling a dropped match for DISCONNECT_GRACE_MS + PARKED_HOLD_MS.
+ */
+export const PARKED_HOLD_MS = 45_000;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -149,8 +157,10 @@ export const PROTOCOL_VERSION = 28;
  *     human ally's fight away from home.
  * 44: (playtest 7 fix batch 4) AI: a capped (Easy / Medium) AI allied with a human but at war with
  *     another human-led nation no longer spends its ally surplus past its army caps.
+ * 45: (polish loop 36) a unit on an attack-move leg answers fire like an idle unit (artillery and
+ *     Missile Emplacements outranging its acquire scan were never fired back at), then resumes its leg.
  */
-export const SIM_VERSION = 44;
+export const SIM_VERSION = 45;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

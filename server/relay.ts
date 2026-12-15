@@ -49,7 +49,7 @@
  */
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { SOCKET_OPEN, type RelaySocket } from './socket';
-import { addressKey } from './address';
+import { addressBlockKey, addressKey } from './address';
 import { MAX_UNITS_PER_COMMAND } from '../src/engine/constants';
 import { COUNTRY_IDS, isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
 import { blocOf, isPartnerEligible } from '../src/config/blocs';
@@ -84,6 +84,8 @@ import {
 } from './feed';
 import {
   CHAT_MAX_LENGTH,
+  DISCONNECT_GRACE_MS,
+  PARKED_HOLD_MS,
   type ChatMessage,
   STATE_HASH_INTERVAL_TICKS,
   STOP_WAITING_AFTER_MS,
@@ -177,6 +179,10 @@ export interface RelayOptions {
   lifecycleFeedLimit?: { perAddress: { capacity: number; refillMs: number }; global: { capacity: number; refillMs: number } };
   /** Room-code lookup misses per client address (capacity, ms per refilled token). Defaults to LOOKUP_MISS_PER_ADDRESS. */
   lookupMissLimit?: { capacity: number; refillMs: number };
+  /** The same per IPv6 /48 (addressBlockKey). Defaults to LOOKUP_MISS_PER_BLOCK. */
+  lookupMissBlockLimit?: { capacity: number; refillMs: number };
+  /** The same relay-wide. Defaults to LOOKUP_MISS_GLOBAL. */
+  lookupMissGlobalLimit?: { capacity: number; refillMs: number };
   /**
    * Broadcast TICKs kept per running match for REJOIN (oldest dropped beyond it). A page reload
    * rebuilds the sim from tick 0, so this bounds the match length a reload can still rejoin.
@@ -234,12 +240,10 @@ export const TALLY_MIN_MATCH_TICKS = 3 * 60 * TICK_RATE_HZ;
 /** Lobby mutations a client may send per LOBBY_BUCKET_WINDOW_MS (design (h): 10 per 5 s). */
 export const LOBBY_BUCKET_CAPACITY = 10;
 export const LOBBY_BUCKET_WINDOW_MS = 5000;
-/** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT. */
-export const DISCONNECT_GRACE_MS = 15_000;
+/** Disconnect grace and parked hold live in src/shared/types (the client's resume budget uses them too). */
+export { DISCONNECT_GRACE_MS, PARKED_HOLD_MS };
 /** Default stall timeout: a match blocked this long on one tick drops the seats it waits on. */
 export const STALL_MS = 30_000;
-/** Default parked hold: after the grace, a seat may still REJOIN this long while the match goes on. */
-export const PARKED_HOLD_MS = 45_000;
 /** LIST_MATCHES: a burst of LIST_BUCKET_CAPACITY, then one per LIST_REFILL_MS (its own bucket). */
 export const LIST_BUCKET_CAPACITY = 3;
 export const LIST_REFILL_MS = 2000;
@@ -259,6 +263,13 @@ export const LIFECYCLE_FEED_GLOBAL = { capacity: 20, refillMs: 250 };
  * lookups (hit or miss alike, so the answer tells nothing) are answered RATE_LIMITED.
  */
 export const LOOKUP_MISS_PER_ADDRESS = { capacity: 20, refillMs: 3_000 };
+/**
+ * Polish loop 36: the per-address key is an IPv6 /64, and one /48 holds 65536 of them. A /48 also
+ * spends from its own bucket (4x the /64 budget), and every miss spends from a relay-wide one (a
+ * burst of 200, then 200 per second): past either, unproven lookups are answered RATE_LIMITED.
+ */
+export const LOOKUP_MISS_PER_BLOCK = { capacity: 80, refillMs: 750 };
+export const LOOKUP_MISS_GLOBAL = { capacity: 200, refillMs: 5 };
 /** Players a QUICK_PLAY room admits. */
 export const QUICK_PLAY_MAX_PLAYERS = 4;
 /** Messages that spend a lobby token (LEAVE_ROOM never does: leaving always works). */
@@ -778,29 +789,43 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   const missLimit = options.lookupMissLimit ?? LOOKUP_MISS_PER_ADDRESS;
-  /** Room-code lookup-miss buckets by client address (by connection when the address is unknown). */
-  const missBuckets = new Map<string, { tokens: number; at: number }>();
-  function missBucket(client: Client): { tokens: number; at: number } {
+  const missBlockLimit = options.lookupMissBlockLimit ?? LOOKUP_MISS_PER_BLOCK;
+  const missGlobalLimit = options.lookupMissGlobalLimit ?? LOOKUP_MISS_GLOBAL;
+  type MissBucket = { tokens: number; at: number; cfg: { capacity: number; refillMs: number } };
+  /**
+   * Room-code lookup-miss buckets: by client address (by connection when the address is unknown), by
+   * IPv6 /48 ('…::/48' keys) and one relay-wide ('' key). Full ones are pruned by heartbeat().
+   */
+  const missBuckets = new Map<string, MissBucket>();
+  function missLevel(key: string, cfg: { capacity: number; refillMs: number }): MissBucket {
     const t = now();
-    const key = client.address ?? `client:${client.id}`;
-    const b = missBuckets.get(key) ?? { tokens: missLimit.capacity, at: t };
-    b.tokens = Math.min(missLimit.capacity, b.tokens + Math.max(0, t - b.at) / Math.max(1, missLimit.refillMs));
+    const b = missBuckets.get(key) ?? { tokens: cfg.capacity, at: t, cfg };
+    b.tokens = Math.min(cfg.capacity, b.tokens + Math.max(0, t - b.at) / Math.max(1, cfg.refillMs));
     b.at = t;
     missBuckets.set(key, b);
     return b;
   }
-  /** true when this address spent its lookup misses: refuse the lookup before it reveals anything. */
-  function lookupBlocked(client: Client): boolean {
-    return missBucket(client).tokens < 1;
+  /** The buckets a lookup by this client spends from (its address, its /48, relay-wide). */
+  function missBucketsOf(client: Client): MissBucket[] {
+    const out = [missLevel('', missGlobalLimit), missLevel(client.address ?? `client:${client.id}`, missLimit)];
+    const block = addressBlockKey(client.address);
+    if (block !== undefined) out.push(missLevel(block, missBlockLimit));
+    return out;
   }
-  /** A lookup missed (no such room): spend one token. */
+  /** true when this address (or its /48, or the relay) spent its lookup misses: refuse before it reveals anything. */
+  function lookupBlocked(client: Client): boolean {
+    return missBucketsOf(client).some((b) => b.tokens < 1);
+  }
+  /** A lookup missed (no such room): spend one token from each bucket. */
   function spendLookupMiss(client: Client): void {
+    for (const b of missBucketsOf(client)) b.tokens -= 1;
+  }
+  /** Full miss buckets carry no state: drop them so the map stays small (heartbeat, not every miss). */
+  function pruneMissBuckets(): void {
     const t = now();
-    // Full buckets carry no state: drop them so the map stays small.
     for (const [key, b] of missBuckets) {
-      if (b.tokens + Math.max(0, t - b.at) / Math.max(1, missLimit.refillMs) >= missLimit.capacity) missBuckets.delete(key);
+      if (b.tokens + Math.max(0, t - b.at) / Math.max(1, b.cfg.refillMs) >= b.cfg.capacity) missBuckets.delete(key);
     }
-    missBucket(client).tokens -= 1;
   }
   const LOOKUP_RATE_LIMITED = 'Slow down: too many unknown room codes';
 
@@ -3178,6 +3203,7 @@ export function createRelay(options: RelayOptions): Relay {
   // the disconnect grace (then leaves), otherwise it leaves at once.
   function heartbeat() {
     liveFeed.onlineTick();
+    pruneMissBuckets();
     sweep();
     for (const c of clients) {
       // A peer that does not read (its send buffer only grows) is dropped like a silent one.

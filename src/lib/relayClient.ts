@@ -20,7 +20,9 @@
  * React usage: useSyncExternalStore(relay.subscribe, relay.getSnapshot, relay.getServerSnapshot)
  */
 import {
+  DISCONNECT_GRACE_MS,
   MAX_REPORTED_EVENTS,
+  PARKED_HOLD_MS,
   PROTOCOL_VERSION,
   type ChatChannel,
   type ChatMessage,
@@ -153,9 +155,20 @@ const PING_INTERVAL_MS = 2000;
  */
 const DEAD_LINK_MS = 6500;
 const MAX_CHAT_LINES = 100;
-/** REJOIN attempts after a mid-match drop, this far apart (the relay holds the seat ~15 s). */
+/**
+ * REJOIN attempts after a page-reload restore or a post-finish drop, this far apart. A mid-match drop
+ * is time-based instead (RESUME_BUDGET_MS): resumeLeft then only marks the resume as running.
+ */
 const RESUME_ATTEMPTS = 6;
 const RESUME_DELAY_MS = 2000;
+/**
+ * A mid-match drop keeps redialling (2 s, then 4 s, then every RESUME_MAX_DELAY_FACTOR x 2 s) for as long
+ * as the relay may still hold the seat: the disconnect grace plus the parked hold (polish loop 36: it
+ * gave up after 5 instant failures, about 10 s, while the relay held the seat for 60 s). Only
+ * REJOIN_FAILED or a fatal code ends it sooner.
+ */
+const RESUME_BUDGET_MS = DISCONNECT_GRACE_MS + PARKED_HOLD_MS;
+const RESUME_MAX_DELAY_FACTOR = 2.5;
 /**
  * A reconnect socket still CONNECTING after this long (an unanswered SYN after a network switch;
  * the browser's own connect timeout is tens of seconds) is dropped and the next attempt starts, so
@@ -217,6 +230,12 @@ export class RelayClient {
   /** Reconnecting after a mid-match drop: attempts left (0 = not resuming). */
   private resumeLeft = 0;
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A time-based (mid-match) resume: clock() deadline, 0 = count-based. */
+  private resumeUntil = 0;
+  /** Failed sockets in the current time-based resume (for the backoff). */
+  private resumeTries = 0;
+  /** The 'online' / 'visibilitychange' listeners of a time-based resume are installed. */
+  private resumeListening = false;
   /**
    * 'rejoin': reclaim the held seat of a running match. 'plain': the local match has finished, so the
    * relay no longer holds the seat; just get a fresh connection (for Regroup / Play again).
@@ -296,9 +315,25 @@ export class RelayClient {
   private uplinkOff: (() => void) | null = null;
   private readonly uplinkRetryMinMs: number;
   private readonly uplinkRetryMaxMs: number;
+  private readonly resumeBudgetMs: number;
+  private readonly clock: () => number;
 
-  constructor(opts: { resumeDelayMs?: number; pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number; uplinkRetryMinMs?: number; uplinkRetryMaxMs?: number } = {}) {
+  constructor(
+    opts: {
+      resumeDelayMs?: number;
+      pingIntervalMs?: number;
+      deadLinkMs?: number;
+      connectTimeoutMs?: number;
+      uplinkRetryMinMs?: number;
+      uplinkRetryMaxMs?: number;
+      resumeBudgetMs?: number;
+      /** Wall clock for the resume budget (tests). */
+      now?: () => number;
+    } = {},
+  ) {
     this.resumeDelayMs = opts.resumeDelayMs ?? RESUME_DELAY_MS;
+    this.resumeBudgetMs = opts.resumeBudgetMs ?? RESUME_BUDGET_MS;
+    this.clock = opts.now ?? (() => Date.now());
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
     this.pingIntervalMs = opts.pingIntervalMs ?? PING_INTERVAL_MS;
     this.deadLinkMs = opts.deadLinkMs ?? DEAD_LINK_MS;
@@ -514,14 +549,22 @@ export class RelayClient {
         this.finishedSeat = { ...this.resumeSeat, token: this.reconnectToken };
       }
       this.resumeLeft = RESUME_ATTEMPTS;
+      if (this.resumeMode === 'rejoin') this.startTimedResume();
     }
     if (this.resumeLeft > 0) {
-      if (--this.resumeLeft > 0) {
+      const timed = this.resumeUntil > 0;
+      const left = timed ? this.resumeUntil - this.clock() : 0;
+      if (timed ? left > 0 : --this.resumeLeft > 0) {
         this.update({ status: 'connecting', pingMs: null });
+        let delay = this.resumeDelayMs;
+        if (timed) {
+          delay = Math.min(this.resumeDelayMs * 2 ** this.resumeTries, this.resumeDelayMs * RESUME_MAX_DELAY_FACTOR, left);
+          this.resumeTries++;
+        }
         this.resumeTimer = setTimeout(() => {
           this.resumeTimer = null;
           this.openSocket();
-        }, this.resumeDelayMs);
+        }, delay);
         return;
       }
       this.stopResume();
@@ -580,9 +623,63 @@ export class RelayClient {
     return id && this.holdsLiveSeat(id) ? id : null;
   }
 
+  /** Start a time-based resume: redial until the relay's hold is over; going online redials at once. */
+  private startTimedResume() {
+    this.resumeUntil = this.clock() + this.resumeBudgetMs;
+    this.resumeTries = 0;
+    if (this.resumeListening) return;
+    this.resumeListening = true;
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('online', this.resumeNow);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', this.resumeNow);
+  }
+
+  private stopResumeListening() {
+    if (!this.resumeListening) return;
+    this.resumeListening = false;
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('online', this.resumeNow);
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') document.removeEventListener('visibilitychange', this.resumeNow);
+  }
+
+  /** The network came back (or the tab became visible) while waiting to redial: redial now. */
+  private resumeNow = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (this.resumeLeft === 0 || this.ws || this.resumeTimer === null) return;
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
+    this.resumeTries = 0;
+    this.openSocket();
+  };
+
+  /**
+   * The mid-match resume ran out of time (status 'closed', match still on screen, no error) but the
+   * seat's secret is still here: try again (the connection-lost card's Reconnect). Returns false when
+   * there is nothing to reclaim.
+   */
+  reconnectMatch(): boolean {
+    const match = this.snapshot.match;
+    if (!match || !this.snapshot.playerId || !this.reconnectToken || this.matchFinished) return false;
+    if (this.ws || this.resumeLeft > 0 || this.resumeTimer !== null) return false;
+    this.resumeMode = 'rejoin';
+    this.resumeSeat = { matchId: match.matchId, seat: this.snapshot.playerId };
+    this.resumeLeft = RESUME_ATTEMPTS;
+    this.startTimedResume();
+    this.update({ status: 'connecting', lastError: null, pingMs: null });
+    this.openSocket();
+    return true;
+  }
+
+  /** Whether reconnectMatch() can try again (the card offers Reconnect). */
+  canReconnectMatch(): boolean {
+    const match = this.snapshot.match;
+    return !!match && !!this.snapshot.playerId && !!this.reconnectToken && !this.matchFinished && !this.ws && this.resumeLeft === 0 && this.resumeTimer === null;
+  }
+
   private stopResume() {
     this.askedOtherTabs = false;
     this.resumeLeft = 0;
+    this.resumeUntil = 0;
+    this.resumeTries = 0;
+    this.stopResumeListening();
     if (this.resumeTimer) clearTimeout(this.resumeTimer);
     this.resumeTimer = null;
     this.resumeSeat = null;

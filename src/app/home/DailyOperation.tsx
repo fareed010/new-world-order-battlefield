@@ -100,8 +100,12 @@ function OperationBody({
       </div>
       <div
         className="grid grid-cols-[1fr_auto_1fr] items-center gap-2"
-        onMouseEnter={() => setGlobeFocus(op.countryId)}
-        onMouseLeave={() => setGlobeFocus(null)}
+        // A real mouse only (polish loop 36): a tap on a tablet sent an emulated mouseenter with no
+        // mouseleave until the next tap elsewhere, and the faded live panels looked broken meanwhile.
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'mouse') setGlobeFocus(op.countryId);
+        }}
+        onPointerLeave={() => setGlobeFocus(null)}
       >
         <NationBadge name={me.name} color={me.color} caption="You" />
         <span aria-hidden className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--text-dim)]">

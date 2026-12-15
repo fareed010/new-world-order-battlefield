@@ -101,7 +101,8 @@ export function hasSquadmates(match: Pick<MatchConfig, 'seats'> | null, me: Play
 export function connectionLostCopy(
   code: string | null,
   endedAway = false,
-): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' } {
+  canReconnect = false,
+): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' | 'reconnect' } {
   // Released while away, and the battle then ended (playtest 5: "went on without you" was wrong, and
   // the player had no way back to the squad): 'regroup' offers Regroup next to Play again.
   if (endedAway) return { title: 'Battle over', body: 'The battle ended while you were away. Regroup to rejoin your squad in a new briefing.', action: 'regroup' };
@@ -114,6 +115,15 @@ export function connectionLostCopy(
     case 'VERSION_MISMATCH':
       return { title: 'Game updated', body: 'A new version of the game is out. Reload the page to keep playing.', action: 'reload' };
     default:
+      // Polish loop 36: the automatic retries ran out but nothing said the battle is lost (no
+      // REJOIN_FAILED) and this tab still holds its way back in: offer Reconnect, not "went on without you".
+      if (code === null && canReconnect) {
+        return {
+          title: 'Connection lost',
+          body: 'Your link to the battle dropped and has not come back yet. Check your connection, then reconnect to carry on.',
+          action: 'reconnect',
+        };
+      }
       return {
         title: 'Connection lost',
         body: 'Your link to the battle dropped and could not be restored in time. The battle went on without you.',
@@ -193,6 +203,15 @@ export function noArmyText(where: string, armySeen: boolean): string {
 export function stackAlerts<T extends { tone: string; placed: boolean }>(alerts: readonly T[]): T[] {
   const tappable = (a: T) => a.placed && a.tone !== 'info';
   return [...alerts.filter(tappable), ...alerts.filter((a) => !tappable(a))];
+}
+
+/**
+ * The alert Space jumps to (polish loop 36): the HUD's first tappable chip, the one that reads
+ * 'Click or Space: go there'. It used to be the newest placed alert in the whole log, which could be
+ * one mergeCombatAlerts had hidden (Space went to the units' fight under a 'Base under attack' chip).
+ */
+export function spaceAlertTarget<T extends { tone: string; placed: boolean }>(chips: readonly T[]): T | null {
+  return chips.find((a) => a.placed && a.tone !== 'info') ?? null;
 }
 
 /** Combat alerts, most urgent first: one chip stands for all of them (see mergeCombatAlerts). */

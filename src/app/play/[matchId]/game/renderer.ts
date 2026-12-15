@@ -106,6 +106,8 @@ export interface CompleteFx {
   bornMs: number;
 }
 export const COMPLETE_FX_MS = 1100;
+/** An own unit just ranked up: gold chevrons rise over it and fade (client-only). */
+export const PROMOTE_FX_MS = 600;
 /** Lifetime of a DeathFx entry (the controller prunes after this). */
 export const deathFxLifetime = (f: DeathFx): number =>
   f.size === 'large' ? SCORCH_MS : DEATH_BLAST_MS;
@@ -139,6 +141,8 @@ export interface RenderInput {
   hitFlash?: ReadonlyMap<EntityId, number>;
   /** Own structures that just completed (construction-complete ring). */
   completeFx?: readonly CompleteFx[];
+  /** Own unit id -> when it was promoted (performance.now ms): the rising chevron burst. */
+  promoteFx?: ReadonlyMap<EntityId, number>;
   nowMs: number;
 }
 
@@ -1833,6 +1837,47 @@ function drawCompleteFx(inp: RenderInput): void {
   ctx.restore();
 }
 
+/** Promotion (polish loop 36): three gold chevrons rise over the unit and fade. */
+function drawPromoteFx(inp: RenderInput): void {
+  const list = inp.promoteFx;
+  if (!list?.size) return;
+  const { ctx, cam, sim } = inp;
+  const z = cam.zoom;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (const [id, at] of list) {
+    const age = inp.nowMs - at;
+    if (age < 0 || age >= PROMOTE_FX_MS) continue;
+    const e = sim.getEntity(id);
+    if (!e || e.hp <= 0 || e.transportId !== null || !entityVisible(inp, e)) continue;
+    const t = age / PROMOTE_FX_MS;
+    const lp = lerpPosition(e, inp.alpha);
+    const p = gridToScreen(cam, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE);
+    if (e.layer === 'air') p.y -= AIR_OFFSET * z;
+    const s = Math.max(0.8, z);
+    const w = 10 * s;
+    const h = 5 * s;
+    const baseY = p.y - (18 + 22 * t) * z;
+    if (frameView && !screenBoxInView(frameView, p.x - w, baseY - 3 * h, p.x + w, baseY + h, 4)) continue;
+    ctx.globalAlpha = t < 0.2 ? t / 0.2 : 1 - (t - 0.2) / 0.8;
+    for (let i = 0; i < 3; i++) {
+      const cy = baseY - i * (h + 2 * s);
+      ctx.beginPath();
+      ctx.moveTo(p.x - w / 2, cy + h);
+      ctx.lineTo(p.x, cy);
+      ctx.lineTo(p.x + w / 2, cy + h);
+      ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+      ctx.lineWidth = 3.6 * s;
+      ctx.stroke();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2 * s;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /** A short white flash on visible entities that just lost hp. */
 function drawHitFlash(inp: RenderInput): void {
   const flashes = inp.hitFlash;
@@ -2250,6 +2295,7 @@ export function renderFrame(inp: RenderInput): void {
   drawHitFlash(inp);
   drawDeathFx(inp);
   drawCompleteFx(inp);
+  drawPromoteFx(inp);
 
   drawPowerZones(inp);
   if (inp.placement) drawPlacement(inp, inp.placement, range);

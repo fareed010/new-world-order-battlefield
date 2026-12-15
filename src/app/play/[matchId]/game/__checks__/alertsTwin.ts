@@ -10,6 +10,8 @@
  *   once per throttle window; an own combat unit taking fire gives 'Units under attack'.
  * - playtest 5: an allied nation's structure hit gives 'Ally <Nation> under attack' (throttled), and
  *   its defeat 'Ally <Nation> defeated' with a place; an enemy's defeat an info line.
+ * - polish loop 36: an own unit ranking up gives '<Name> promoted to <Rank>' at the unit and a
+ *   promotion burst for the renderer; an enemy's promotion says nothing.
  */
 import { SUBTILES_PER_TILE, Simulation } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
@@ -203,6 +205,32 @@ if (unit) {
   check(idle.length === 1 && idle[0].tone === 'warn' && idle[0].tileX !== null, `idle harvester line with a tile (${a3.alerts.map((a) => a.text).join(' | ')})`);
   stall(HARVESTER_IDLE_TICKS * 2);
   check(a3.alerts.filter((a) => a.kind === 'harvester_idle').length === 1, 'said once per stall');
+}
+
+// Polish loop 36: promotions are announced (own units only).
+{
+  const s4 = new Simulation({ ...config, matchId: 'ALERTS4' });
+  const promoted: number[] = [];
+  const a4 = new MatchAudio(s4, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }), {
+    destroyed: () => undefined,
+    hit: () => undefined,
+    promoted: (id) => void promoted.push(id),
+  });
+  s4.step([]);
+  a4.update();
+  const mine = s4.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'unit' && e.hp > 0 && e.transportId === null)!;
+  const theirs = s4.state.entities.find((e) => e.ownerId === 'n-b' && e.kind === 'unit' && e.hp > 0 && e.transportId === null)!;
+  mine.rank = 1;
+  theirs.rank = 1;
+  s4.step([]);
+  a4.update();
+  const name = s4.getUnitDef(mine)?.name;
+  const line = a4.alerts.find((a) => a.kind === 'unit_promoted');
+  check(line && line.text === `${name} promoted to Veteran` && line.tone === 'info' && line.tileX !== null, `promotion line with a place (${a4.alerts.map((a) => a.text).join(' | ')})`);
+  check(promoted.length === 1 && promoted[0] === mine.id, `promotion burst for the own unit only (${promoted.join(',')})`);
+  s4.step([]);
+  a4.update();
+  check(a4.alerts.filter((a) => a.kind === 'unit_promoted').length === 1, 'said once per promotion');
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

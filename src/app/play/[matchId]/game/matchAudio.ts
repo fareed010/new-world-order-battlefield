@@ -19,6 +19,7 @@ import {
 } from '@/engine';
 import type { PlayerId } from '@/shared/types';
 import { getCountry } from '@/config/countries';
+import { VETERANCY_RANKS } from '@/config/veterancy';
 import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
 import type { SfxId } from '@/app/audio/catalog';
 
@@ -36,6 +37,8 @@ export interface MatchFxSink {
   hit(id: number): void;
   /** An own structure finished construction at subtile (x, y) (centre) with this footprint. */
   completed?(x: number, y: number, tileW: number, tileH: number): void;
+  /** An own unit ranked up (veterancy): a short gold chevron burst over it. */
+  promoted?(id: number): void;
 }
 
 interface SeenStructure {
@@ -52,6 +55,8 @@ interface SeenStructure {
 
 interface SeenUnit {
   ownerId: PlayerId;
+  /** Veterancy rank (a rise on an own unit is a promotion). */
+  rank: number;
   x: number;
   y: number;
   air: boolean;
@@ -86,6 +91,7 @@ export type AlertKind =
   | 'alliance_proposal'
   | 'structure_online'
   | 'unit_ready'
+  | 'unit_promoted'
   | 'production_stalled'
   | 'unit_lost'
   | 'harvester_lost'
@@ -121,6 +127,8 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   alliance_proposal: { text: 'Alliance proposal received', tone: 'info' },
   structure_online: { text: 'Structure online', tone: 'info' },
   unit_ready: { text: 'Unit ready', tone: 'info' },
+  // Polish loop 36: promotions (+damage, +hp, self-repair) went by unnoticed.
+  unit_promoted: { text: 'Unit promoted', tone: 'info' },
   production_stalled: { text: 'Production waiting for funds', tone: 'warn' },
   unit_lost: { text: 'Unit lost', tone: 'danger' },
   // Polish loop 26: a newcomer's only harvester died and funds froze with no word why.
@@ -398,7 +406,7 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0 });
+        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0 });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y });
@@ -427,6 +435,13 @@ export class MatchAudio {
           const prevU = this.units.get(e.id);
           if (!first && prevU && prevU.harvestState !== 'unloading' && e.harvestState === 'unloading') {
             fx.push(() => audio.playSfxAt('harvester_unload', this.at(e.x, e.y)));
+          }
+          if (!first && prevU && prevU.ownerId === e.ownerId && e.rank > prevU.rank) {
+            const rankName = VETERANCY_RANKS[e.rank]?.name;
+            const name = sim.getUnitDef(e)?.name ?? 'Unit';
+            this.alert('unit_promoted', e.x, e.y, nowMs, rankName ? `${name} promoted to ${rankName}` : undefined);
+            this.fxSink?.promoted?.(e.id);
+            fx.push(() => audio.playUi('ui_notify'));
           }
         }
       } else {

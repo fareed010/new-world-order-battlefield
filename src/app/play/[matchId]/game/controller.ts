@@ -45,7 +45,7 @@ import {
   type LockstepTransport,
 } from '@/engine';
 import { defeatCopy, finishedCopy, matchStatsRows, type MatchStatsRow, type ResultsCopy } from './results';
-import { getRelay, PING_TTL_MS, type MapPingEntry, type RelayStatus } from '@/lib/relayClient';
+import { getRelay, loadRejoin, PING_TTL_MS, type MapPingEntry, type RelayStatus } from '@/lib/relayClient';
 import { loadProfile, saveProfile } from '@/lib/profile';
 import {
   MAX_REPORTED_EVENTS,
@@ -101,9 +101,10 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
-import { attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, stackAlerts } from './hudText';
+import { attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, spaceAlertTarget, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
+  PROMOTE_FX_MS,
   HIT_FLASH_MS,
   MARKER_LIFETIME_MS,
   deathFxLifetime,
@@ -291,6 +292,8 @@ export interface HudSnapshot {
   connectionErrorCode: string | null;
   /** This seat was released while away and the battle has since ended (offer Regroup on the connection-lost card). */
   connectionEndedAway: boolean;
+  /** The automatic resume ran out of time but the seat's secret is kept: the card offers Reconnect. */
+  connectionCanReconnect: boolean;
   /**
    * After a page reload the sim is rebuilt from tick 0 and fast-forwards through the relay's history:
    * progress (0..100) and how much match time is still to replay; null when playing live.
@@ -666,6 +669,8 @@ export class GameController {
   /** Enemy remnants (no structures left), recomputed at most every REMNANT_REFRESH_MS. */
   private remnantCache: { atMs: number; tick: number; nations: HudSnapshot['remnants']; units: { x: number; y: number; air: boolean }[] } | null = null;
   private hitFlash = new Map<EntityId, number>();
+  /** Own units just promoted -> when (the rising chevron burst; presentation only). */
+  private promoteFx = new Map<EntityId, number>();
   private drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null = null;
   /** Middle-button drag pan: the last pointer position (camera moves with the pointer). */
   private panDrag: { x: number; y: number } | null = null;
@@ -727,6 +732,7 @@ export class GameController {
         destroyed: (x, y, size, tileW, tileH, air) => this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: performance.now() }),
         hit: (id) => this.hitFlash.set(id, performance.now()),
         completed: (x, y, tileW, tileH) => this.completeFx.push({ x, y, tileW, tileH, bornMs: performance.now() }),
+        promoted: (id) => this.promoteFx.set(id, performance.now()),
       },
     );
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
@@ -1256,6 +1262,7 @@ export class GameController {
     if (this.deathFx.length) this.deathFx = this.deathFx.filter((f) => now - f.bornMs < deathFxLifetime(f));
     if (this.completeFx.length) this.completeFx = this.completeFx.filter((f) => now - f.bornMs < COMPLETE_FX_MS);
     for (const [id, at] of this.hitFlash) if (now - at >= HIT_FLASH_MS) this.hitFlash.delete(id);
+    for (const [id, at] of this.promoteFx) if (now - at >= PROMOTE_FX_MS) this.promoteFx.delete(id);
     if (this.markers.length && now - this.markers[0].bornMs > MARKER_LIFETIME_MS) {
       this.markers = this.markers.filter((m) => now - m.bornMs < MARKER_LIFETIME_MS);
     }
@@ -1286,6 +1293,7 @@ export class GameController {
       deathFx: this.deathFx,
       completeFx: this.completeFx,
       hitFlash: this.hitFlash,
+      promoteFx: this.promoteFx,
       nowMs: now,
     });
     this.drawRemnants(ctx, now);
@@ -2270,9 +2278,12 @@ export class GameController {
       else this.notice('Select combat units first, then G to attack-move');
       this.attackMoveArmed = armed;
     } else if (k === ' ') {
-      // Jump to the latest alert that has a place (base / harvester under attack, enemy superweapon).
-      const a = this.latestPlacedAlert();
-      if (a) this.centerOnTile(a.tileX! + 0.5, a.tileY! + 0.5);
+      // Jump to the alert the HUD's first 'Click or Space: go there' chip names (the same spot a click
+      // on it goes to); with no chip on screen (faded), the latest alert that has a place.
+      const chip = spaceAlertTarget(this.hudAlerts());
+      const a = chip ? null : this.latestPlacedAlert();
+      if (chip) this.jumpToAlert(chip.id);
+      else if (a) this.centerOnTile(a.tileX! + 0.5, a.tileY! + 0.5);
       else this.notice('No alerts yet (Space jumps to the latest one)');
       ev.preventDefault();
     }
@@ -3911,6 +3922,8 @@ export class GameController {
       connectionError: relaySnap.lastError?.message ?? null,
       connectionErrorCode: relaySnap.lastError?.code ?? null,
       connectionEndedAway: relaySnap.endedAway === this.config.matchId,
+      connectionCanReconnect:
+        !this.offline && relaySnap.status === 'closed' && !relaySnap.lastError && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
       catchUp: this.catchUpProgress(),
       phase: st.phase,
       winnerName,

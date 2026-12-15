@@ -27,7 +27,7 @@ export default function NationPicks() {
       </div>
       {/* Columns follow the launcher column's width, not the viewport (polish loop 33: at 768 px the
           column shrinks beside the globe and three columns cut 'United Kingdom' to 'United S…'). */}
-      <div className="grid grid-cols-2 gap-2 @min-[30rem]:grid-cols-3" onMouseLeave={() => setGlobeFocus(null)}>
+      <div className="grid grid-cols-2 gap-2 @min-[30rem]:grid-cols-3" onPointerLeave={() => setGlobeFocus(null)}>
         {HOME_PICKS.map((id) => {
           const c = getCountry(id);
           return (
@@ -35,7 +35,10 @@ export default function NationPicks() {
               key={id}
               href={`/skirmish?country=${id}`}
               aria-label={`Play ${c.name} in a skirmish`}
-              onMouseEnter={() => setGlobeFocus(id)}
+              // A real mouse only (polish loop 36): touch sends no leave until the next tap elsewhere.
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setGlobeFocus(id);
+              }}
               onFocus={() => setGlobeFocus(id)}
               onBlur={() => setGlobeFocus(null)}
               className="flex min-h-[44px] items-center gap-2 rounded-sm border border-[#1F2A36] bg-[#0D131A]/85 px-3 text-[13px] font-semibold text-slate-100 transition-colors hover:border-[var(--accent)] focus-visible:border-[var(--accent)]"

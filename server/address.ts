@@ -66,6 +66,19 @@ export function addressKey(address: string | undefined): string | undefined {
   return `${hextets.slice(0, 4).map((h) => h.toString(16)).join(':')}::/64`;
 }
 
+/**
+ * The coarser key next to addressKey for IPv6 (polish loop 36): its /48 ('2001:db8:1::/48'). A free
+ * tunnel-broker /48 (or an ISP /56) holds 65536 (or 256) /64s, so the /64 limits alone multiplied by
+ * that many. The connection limiter and the room-code miss bucket also spend from this key, with a
+ * budget a few times the /64 one. KICK bans stay on the /64. Undefined for IPv4 (and unknown / junk),
+ * which addressKey already keys on the whole address. Accepts a raw address or an addressKey.
+ */
+export function addressBlockKey(address: string | undefined): string | undefined {
+  const key = addressKey(address);
+  if (key === undefined || !key.endsWith('::/64')) return undefined;
+  return `${key.slice(0, -5).split(':').slice(0, 3).join(':')}::/48`;
+}
+
 /** Eight 16-bit groups of an IPv6 address (an embedded dotted IPv4 tail allowed); null when malformed. */
 function expandIPv6(a: string): number[] | null {
   let s = a;
@@ -101,7 +114,18 @@ export interface ConnectionLimits {
   /** New connections one address may open per `windowMs` (token bucket). */
   connectsPerWindow: number;
   windowMs: number;
+  /** Open sockets one IPv6 /48 (addressBlockKey) may hold at once. Defaults to 4x maxOpenPerAddress. */
+  maxOpenPerBlock?: number;
+  /** New connections one IPv6 /48 may open per `windowMs`. Defaults to 4x connectsPerWindow. */
+  connectsPerBlockWindow?: number;
+  /** Open sockets relay-wide (any address, unknown included). Defaults to MAX_OPEN_SOCKETS. */
+  maxOpenTotal?: number;
 }
+
+/** Relay-wide socket cap (polish loop 36): many /64s must not exhaust file descriptors. */
+export const MAX_OPEN_SOCKETS = 20_000;
+/** An IPv6 /48 gets this many times the per-address budget. */
+export const BLOCK_BUDGET_FACTOR = 4;
 
 /**
  * Headroom (polish loop 27): a homepage tab holds 2 sockets (lobby uplink + live feed) and a match tab
@@ -120,42 +144,63 @@ export const DEFAULT_CONNECTION_LIMITS: ConnectionLimits = { maxOpenPerAddress: 
 export function createConnectionLimiter(limits: ConnectionLimits = DEFAULT_CONNECTION_LIMITS, now: () => number = Date.now) {
   const open = new Map<string, number>();
   const buckets = new Map<string, { tokens: number; at: number }>();
-  const refill = (address: string) => {
+  const maxOpenPerBlock = limits.maxOpenPerBlock ?? limits.maxOpenPerAddress * BLOCK_BUDGET_FACTOR;
+  const connectsPerBlock = limits.connectsPerBlockWindow ?? limits.connectsPerWindow * BLOCK_BUDGET_FACTOR;
+  const maxOpenTotal = limits.maxOpenTotal ?? MAX_OPEN_SOCKETS;
+  let openTotal = 0;
+  // /64 keys and /48 keys never collide (their suffixes differ), so one pair of maps holds both.
+  const capacityOf = (key: string) => (key.endsWith('::/48') ? connectsPerBlock : limits.connectsPerWindow);
+  const refill = (key: string) => {
     const t = now();
-    const b = buckets.get(address) ?? { tokens: limits.connectsPerWindow, at: t };
-    const gained = ((t - b.at) * limits.connectsPerWindow) / limits.windowMs;
-    b.tokens = Math.min(limits.connectsPerWindow, b.tokens + gained);
+    const cap = capacityOf(key);
+    const b = buckets.get(key) ?? { tokens: cap, at: t };
+    const gained = ((t - b.at) * cap) / limits.windowMs;
+    b.tokens = Math.min(cap, b.tokens + gained);
     b.at = t;
-    buckets.set(address, b);
+    buckets.set(key, b);
     return b;
   };
-  // One key per address (addressKey: IPv4-mapped IPv6 as plain IPv4, other IPv6 by its /64).
-  const keyOf = addressKey;
+  // One key per address (addressKey: IPv4-mapped IPv6 as plain IPv4, other IPv6 by its /64), plus
+  // the IPv6 /48 (addressBlockKey) a request must also pass.
+  const keysOf = (raw: string | undefined): string[] => {
+    const address = addressKey(raw);
+    if (address === undefined) return [];
+    const block = addressBlockKey(address);
+    return block === undefined ? [address] : [address, block];
+  };
+  const openCap = (key: string) => (key.endsWith('::/48') ? maxOpenPerBlock : limits.maxOpenPerAddress);
+  const unopen = (key: string) => {
+    const n = (open.get(key) ?? 0) - 1;
+    if (n > 0) open.set(key, n);
+    else open.delete(key);
+    // Forget full buckets so the map stays bounded by active addresses.
+    const b = buckets.get(key);
+    if (n <= 0 && b && refill(key).tokens >= capacityOf(key)) buckets.delete(key);
+  };
   return {
     /** True (and the socket is counted) when `address` may open another connection. */
     admit(raw: string | undefined): boolean {
-      const address = keyOf(raw);
-      if (address === undefined) return true;
-      if ((open.get(address) ?? 0) >= limits.maxOpenPerAddress) return false;
-      const b = refill(address);
-      if (b.tokens < 1) return false;
-      b.tokens -= 1;
-      open.set(address, (open.get(address) ?? 0) + 1);
+      if (openTotal >= maxOpenTotal) return false;
+      const keys = keysOf(raw);
+      if (keys.some((k) => (open.get(k) ?? 0) >= openCap(k))) return false;
+      const bs = keys.map(refill);
+      if (bs.some((b) => b.tokens < 1)) return false;
+      for (const b of bs) b.tokens -= 1;
+      for (const k of keys) open.set(k, (open.get(k) ?? 0) + 1);
+      openTotal++;
       return true;
     },
     /** An admitted socket closed. */
     release(raw: string | undefined): void {
-      const address = keyOf(raw);
-      if (address === undefined) return;
-      const n = (open.get(address) ?? 0) - 1;
-      if (n > 0) open.set(address, n);
-      else open.delete(address);
-      // Forget full buckets so the map stays bounded by active addresses.
-      const b = buckets.get(address);
-      if (n <= 0 && b && refill(address).tokens >= limits.connectsPerWindow) buckets.delete(address);
+      if (openTotal > 0) openTotal--;
+      for (const k of keysOf(raw)) unopen(k);
+    },
+    /** Open sockets relay-wide (checks only). */
+    openTotal(): number {
+      return openTotal;
     },
     openCount(raw: string): number {
-      return open.get(keyOf(raw) ?? '') ?? 0;
+      return open.get(addressKey(raw) ?? '') ?? 0;
     },
     /**
      * Forget buckets of addresses with no open socket that would have refilled by now. release()

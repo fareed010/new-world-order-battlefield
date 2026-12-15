@@ -1,23 +1,22 @@
 'use client';
 
 import { useSyncExternalStore, type ReactNode } from 'react';
-import { useReducedMotion } from '@/app/shell/useReducedMotion';
 import { getGlobeFocus, subscribeGlobeFocus } from './globeFocus';
 
 /**
  * The homepage's right-hand live panels. While a nation pick is hovered or focused (the globe turns
  * to it), they fade back so the globe, its capital pin and battle rings are clearly visible
  * (playtest 5: at 1440x900 the panels covered about 75% of the globe). Wide screens only: on phones
- * the globe is its own band above the launcher. With reduced motion there is no globe behind them
- * (HomeBackdrop shows a static plate), so they stay put.
+ * the globe is its own band above the launcher. With reduced motion the globe is still there (a
+ * still frame that jumps to the nation), so they fade too, without a transition. Only where the
+ * device can hover (polish loop 36): a tablet tap left them faded until the next tap elsewhere.
  */
 export default function GlobeStage({ children, className = '' }: { children: ReactNode; className?: string }) {
-  const still = useReducedMotion();
-  const focused = useSyncExternalStore(subscribeGlobeFocus, getGlobeFocus, () => null) !== null && !still;
+  const focused = useSyncExternalStore(subscribeGlobeFocus, getGlobeFocus, () => null) !== null;
   return (
     <div
       data-globe-focused={focused || undefined}
-      className={`${className} md:transition-opacity md:duration-300 motion-reduce:transition-none ${focused ? 'md:opacity-[0.06]' : ''}`}
+      className={`${className} md:transition-opacity md:duration-300 motion-reduce:transition-none ${focused ? '[@media(hover:hover)]:md:opacity-[0.06]' : ''}`}
     >
       {children}
     </div>

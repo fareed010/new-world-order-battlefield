@@ -13,6 +13,9 @@
  * - a page reload (a brand-new RelayClient in the same tab) reclaims the stored seat with restoreSeat():
  *   the whole tick history comes back, held submissions / old acks are not resent, lockstep resumes;
  *   a refused or expired restore falls back cleanly; a deliberate leave / the finish forget the seat.
+ * - polish 36: a mid-match resume is time-based: offline for 20 s (the relay parks the seat), then the
+ *   network returns and the seat is REJOINED; going online redials at once; a resume that runs out of
+ *   time keeps the seat's secret and reconnectMatch() still reclaims it.
  */
 import { type ClientMessage, type ServerMessage } from '@/shared/types';
 import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
@@ -107,6 +110,10 @@ const store = new Map<string, string>();
 const g = globalThis as unknown as Record<string, unknown>;
 g.WebSocket = FakeBrowserSocket;
 g.window = globalThis;
+// window 'online' events (polish 36): the resume redials at once when the network comes back.
+const windowEvents = new EventTarget();
+g.addEventListener = windowEvents.addEventListener.bind(windowEvents);
+g.removeEventListener = windowEvents.removeEventListener.bind(windowEvents);
 g.sessionStorage = {
   getItem: (k: string) => store.get(k) ?? null,
   setItem: (k: string, v: string) => void store.set(k, v),
@@ -141,7 +148,9 @@ async function test(name: string, body: (relay: Relay) => Promise<void>, opts: P
 }
 
 const live: RelayClient[] = [];
-function client(opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number; uplinkRetryMinMs?: number; uplinkRetryMaxMs?: number } = {}): RelayClient {
+function client(
+  opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number; uplinkRetryMinMs?: number; uplinkRetryMaxMs?: number; resumeBudgetMs?: number; now?: () => number } = {},
+): RelayClient {
   const c = new RelayClient({ resumeDelayMs: 5, ...opts });
   live.push(c);
   return c;
@@ -149,7 +158,7 @@ function client(opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTim
 
 /** Two clients in one room, both ready: returns them after START_MATCH. */
 async function startMatch(
-  opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number } = {},
+  opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number; resumeBudgetMs?: number; now?: () => number } = {},
 ): Promise<{ a: RelayClient; b: RelayClient; seen: { a: ServerMessage[]; b: ServerMessage[] } }> {
   const a = client(opts);
   const b = client(opts);
@@ -680,6 +689,62 @@ async function main() {
       assert(Math.abs(Date.now() - line.receivedAt) < 2000, `receivedAt is local time (off by ${Date.now() - line.receivedAt} ms)`);
     }, { now: () => Date.now() + skew });
   }
+
+  {
+    let clock = 5_000_000;
+    await test('polish 36: offline for 20 s mid-match, then the network returns: the seat is REJOINED', async (relay) => {
+      const { a, seen } = await startMatch({ now: () => clock });
+      const seat = a.getSnapshot().playerId;
+      const before = sockets.length;
+      net.up = false;
+      socketOf(a).server!.terminate();
+      // 20 s offline in 2 s steps: every dial fails at once (the old client gave up after 5, ~10 s).
+      for (let i = 0; i < 10; i++) {
+        clock += 2000;
+        relay.sweep(); // past the 15 s grace the relay parks the seat while b plays on
+        await settle(20);
+      }
+      const tried = sockets.length - before;
+      assert(tried > 6, `kept redialling while offline (${tried} sockets)`);
+      assert(a.getSnapshot().status === 'connecting' && a.getSnapshot().match, `still resuming after 20 s (status ${a.getSnapshot().status})`);
+      net.up = true;
+      await settle(100);
+      assert(seen.a.some((m) => m.type === 'REJOINED'), 'REJOINED once the network returned');
+      const snap = a.getSnapshot();
+      assert(snap.status === 'open' && snap.playerId === seat && snap.match && !snap.lastError, `seat kept (status ${snap.status}, error ${snap.lastError?.code})`);
+    }, { now: () => clock, stallMs: 0 });
+  }
+
+  await test("polish 36: going online redials at once instead of waiting out the backoff", async () => {
+    const { a, seen } = await startMatch();
+    (a as unknown as { resumeDelayMs: number }).resumeDelayMs = 60_000;
+    net.up = false;
+    socketOf(a).server!.terminate();
+    await settle(20);
+    assert(a.getSnapshot().status === 'connecting', 'resuming, waiting out the backoff');
+    net.up = true;
+    windowEvents.dispatchEvent(new Event('online'));
+    await settle(60);
+    assert(seen.a.some((m) => m.type === 'REJOINED'), 'REJOINED right after the online event');
+    assert(a.getSnapshot().status === 'open', `open (status ${a.getSnapshot().status})`);
+  });
+
+  await test('polish 36: a resume that ran out of time keeps the seat and Reconnect reclaims it', async () => {
+    const { a, seen } = await startMatch({ resumeBudgetMs: 60 });
+    const matchId = a.getSnapshot().match!.matchId;
+    net.up = false;
+    socketOf(a).server!.terminate();
+    await settle(200);
+    const lost = a.getSnapshot();
+    assert(lost.status === 'closed' && lost.match && lost.lastError === null, `gave up quietly (status ${lost.status}, error ${lost.lastError?.code})`);
+    assert(loadRejoin(matchId) !== null, 'the stored seat is kept');
+    assert(a.canReconnectMatch(), 'Reconnect is offered');
+    net.up = true;
+    assert(a.reconnectMatch(), 'reconnect started');
+    await settle(80);
+    assert(seen.a.some((m) => m.type === 'REJOINED'), 'REJOINED after Reconnect');
+    assert(a.getSnapshot().status === 'open' && !a.canReconnectMatch(), `open (status ${a.getSnapshot().status})`);
+  });
 
   await test('keepUplink: a hub page reconnects within seconds once the relay is back, without flickering to connecting (playtest 5)', async () => {
     net.up = false;

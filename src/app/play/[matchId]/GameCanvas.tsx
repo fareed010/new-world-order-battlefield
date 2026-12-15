@@ -626,7 +626,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const shown = elapsedS - dockedAt.current;
     if (shown >= CONTROLS_DOCKED_MAX_S || (orderGiven && shown >= CONTROLS_DOCKED_MIN_S)) ctrl.toggleControls(false);
   }, [controlsDocked, elapsedS, orderGiven, ctrl]);
-  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway);
+  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect);
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
   const waiting = !finished && !isSkirmish && (hud.waitingFor.length > 0 || hud.stalled);
@@ -1176,6 +1176,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     { label: 'Reload', onClick: () => window.location.reload(), primary: true },
                     { label: 'Back to HQ', onClick: leave },
                   ]
+                : lostCopy.action === 'reconnect'
+                  ? [
+                      { label: 'Reconnect', onClick: () => void getRelay().reconnectMatch(), primary: true },
+                      { label: 'Back to HQ', onClick: leave },
+                    ]
                 : lostCopy.action === 'none'
                   ? [{ label: 'Back to HQ', onClick: leave, primary: true }]
                   : lostCopy.action === 'regroup'

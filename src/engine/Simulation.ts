@@ -3612,7 +3612,10 @@ export class Simulation {
         // that is no threat (a power plant, a harvester) is dropped for the armed attacker.
         if (this.distSq(u, cur) <= r * r && this.threatens(cur, u.layer)) return false;
       }
-    } else if (u.order !== 'idle') {
+    } else if (u.order !== 'idle' && !(u.order === 'move' && u.attackMove)) {
+      // SIM_VERSION 45: a unit on an attack-move leg answers too (an attacker that outranges its
+      // acquire scan, such as artillery or a Missile Emplacement, was never fired back at). A plain
+      // MOVE (force move) still walks on.
       return false;
     }
     if (!this.canEngage(u, src)) return false;
@@ -3620,6 +3623,10 @@ export class Simulation {
     if (u.holdPosition) {
       const r = w.rangeTiles * S + HALF;
       if (this.distSq(u, src) > r * r) return false;
+    }
+    if (u.order === 'move') {
+      // Remember the leg being walked; tickAttack's drop() resumes it (and queued waypoints).
+      u.attackMoveGoal = u.moveTarget ? { x: u.moveTarget.x, y: u.moveTarget.y } : null;
     }
     u.order = 'attack';
     u.targetId = src.id;

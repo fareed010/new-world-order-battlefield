@@ -536,11 +536,25 @@ export default function Sidebar({
           const collapsed = g.producerCount === 0 && g.units.every((u) => u.queued === 0 && !u.heldBy);
           const producer = hud.structures.find((s) => s.id === g.producerType);
           const lock = producer && !producer.available && producer.reason?.startsWith('Requires ') ? producer.reason : null;
+          // Polish loop 36: a factory with nothing queued while the money for a unit sits in the bank
+          // says so (the queue ran dry after Field orders and nothing on screen told the newcomer).
+          const buildable = g.units.filter((u) => u.permitted && !u.heldBy && u.producerId !== null && (u.available || u.reason === 'Insufficient funds'));
+          const cheapest = buildable.reduce((m, u) => Math.min(m, u.cost), Number.POSITIVE_INFINITY);
+          const idle = g.producerCount > 0 && g.units.reduce((n, u) => n + u.queued, 0) === 0 && hud.credits >= cheapest;
           return (
             <section key={g.producerType}>
-              <h3 className="mb-1 flex justify-between px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">
+              <h3 className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">
                 <span>{g.producerName}</span>
-                <span className="tracking-normal">{g.producerCount > 0 ? `×${g.producerCount}` : 'none'}</span>
+                {idle ? (
+                  <span
+                    title="Nothing in production: queue units"
+                    className="rounded-sm border border-amber-300/60 bg-amber-500/15 px-1 tracking-[0.15em] text-amber-200 motion-safe:animate-pulse"
+                  >
+                    Idle
+                  </span>
+                ) : (
+                  <span className="tracking-normal">{g.producerCount > 0 ? `×${g.producerCount}` : 'none'}</span>
+                )}
               </h3>
               {collapsed ? (
                 <details className="group rounded-sm border border-slate-800 bg-slate-900/60">
@@ -881,7 +895,9 @@ function StructureButton({
             ? 'border-[#2dd4bf] bg-[#0f3a3a] hover:bg-[#145050]'
             : usable
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
-            : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-60 grayscale'
+            : // Polish loop 36: grey only the picture. A filter on the tile greyed its red reason and red
+              // 'Insufficient funds' price too, so a tile short of money looked like one locked by tech.
+              'cursor-not-allowed border-slate-800 bg-slate-900/60'
       }${ring}`}
     >
       {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
@@ -891,7 +907,7 @@ function StructureButton({
         // playtest 7: their tiles showed 'GT' / 'ME' initials beside illustrated ones).
         keys={[`structures/${s.id}`, `cards/${s.id}`]}
         color={color}
-        className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}
+        className={`${reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}${locked ? ' opacity-50 grayscale' : ''}`}
         fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(s.name)}</span>}
       />
       <div className="relative flex items-start justify-between gap-1">
@@ -910,7 +926,7 @@ function StructureButton({
         )}
       </div>
       <div className="relative">
-        <div className="truncate text-[11px] leading-tight text-slate-200">{s.name}</div>
+        <div className={`truncate text-[11px] leading-tight ${locked ? 'text-slate-400' : 'text-slate-200'}`}>{s.name}</div>
         {s.heldBy ? (
           <HeldBy text={s.heldBy} />
         ) : reasonShown && s.reason ? (
@@ -945,19 +961,23 @@ function UnitButton({
   onCancel: () => void;
   onUnavailable: (reason: string) => void;
 }) {
+  // Allow queuing while short of funds (the item waits), but not without a producer / prerequisites.
+  // Another seat's duty (role gating): dimmed with "Held by ...".
+  const canQueue = u.permitted && (u.available || (u.reason === 'Insufficient funds' && u.producerId !== null));
+  const reasonShown = !u.heldBy && !canQueue && !!u.reason && u.reason !== 'Insufficient funds';
+  // Polish loop 36: short of funds shows before the click (a rose price, as on structure tiles); the
+  // unit still queues and waits for the money.
+  const short = u.reason === 'Insufficient funds' && !u.heldBy;
   const title = [
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
     u.matchup ?? '',
     u.heldBy ?? (u.reason ? `Unavailable: ${u.reason}` : 'Click to queue · Shift + click: queue 5 · right-click to cancel one'),
     u.waitingForFunds ? 'Waiting for funds' : '',
+    short && canQueue && !u.waitingForFunds ? 'Not enough funds yet: it will wait in the queue' : '',
   ]
     .filter(Boolean)
     .join('\n');
-  // Allow queuing while short of funds (the item waits), but not without a producer / prerequisites.
-  // Another seat's duty (role gating): dimmed with "Held by ...".
-  const canQueue = u.permitted && (u.available || (u.reason === 'Insufficient funds' && u.producerId !== null));
-  const reasonShown = !u.heldBy && !canQueue && !!u.reason && u.reason !== 'Insufficient funds';
   return (
     <div className="relative">
       <button
@@ -974,14 +994,14 @@ function UnitButton({
         className={`relative flex h-16 w-full flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
           canQueue
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
-            : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-60 grayscale'
+            : 'cursor-not-allowed border-slate-800 bg-slate-900/60'
         } ${u.exclusive ? 'ring-1 ring-inset ring-amber-400/40' : ''}`}
       >
         {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
         <SpriteImg
           keys={unitThumbKeys(u.id)}
           color={color}
-          className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}
+          className={`${reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}${canQueue ? '' : ' opacity-50 grayscale'}`}
           fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(u.name)}</span>}
         />
         <div className="relative flex items-start justify-between gap-1">
@@ -998,13 +1018,16 @@ function UnitButton({
           </span>
         </div>
         <div className={`relative ${u.cancellable > 0 ? 'pr-6' : ''}`}>
-          <div className="truncate text-[11px] leading-tight text-slate-200">{u.name}</div>
+          <div className={`truncate text-[11px] leading-tight ${canQueue ? 'text-slate-200' : 'text-slate-400'}`}>{u.name}</div>
           {u.heldBy ? (
             <HeldBy text={u.heldBy} />
           ) : reasonShown && u.reason ? (
             <TileReason reason={u.reason} />
           ) : (
-            <div className="font-mono text-[10px] text-amber-300/90">${u.cost}</div>
+            <div className={`truncate font-mono text-[10px] ${short ? 'text-rose-300' : 'text-amber-300/90'}`}>
+              ${u.cost}
+              {short && canQueue && <span className="font-sans text-[9px] text-rose-300/80"> · waits for funds</span>}
+            </div>
           )}
         </div>
       </button>

@@ -2,7 +2,7 @@
  * KICK address trust checks (docs/player-flows.md 4.2, cases K1-K6; K7, the end-to-end KICK case,
  * lives in relay.ts). Part of `npm run test:relay`.
  */
-import { DEFAULT_CONNECTION_LIMITS, addressKey, clientAddress, createConnectionLimiter, type AddressRequest } from '../address';
+import { DEFAULT_CONNECTION_LIMITS, addressBlockKey, addressKey, clientAddress, createConnectionLimiter, type AddressRequest } from '../address';
 
 let failures = 0;
 let passed = 0;
@@ -102,6 +102,38 @@ check('K6c: trusted but empty headers -> socket address', clientAddress(req({ 'f
   }
   check('H1: 20 players x 3 sockets on one address are all admitted', admitted, 60);
   check('H2: the open cap still bounds one address', DEFAULT_CONNECTION_LIMITS.maxOpenPerAddress <= 64, true);
+}
+
+// IPv6 /48 (polish loop 36): rotating the /64 inside one /48 must not multiply the limits by 65536.
+{
+  check('P1: the /48 key of an IPv6 address', addressBlockKey('2001:DB8:1:2::abcd'), '2001:db8:1::/48');
+  check('P1b: the /48 key of a /64 key', addressBlockKey(addressKey('2001:db8:1:2::abcd')), '2001:db8:1::/48');
+  check('P1c: IPv4 has no /48 key', addressBlockKey('203.0.113.9'), undefined);
+  check('P1d: IPv4-mapped IPv6 has no /48 key', addressBlockKey('::ffff:203.0.113.9'), undefined);
+  let t = 0;
+  const lim = createConnectionLimiter({ maxOpenPerAddress: 4, connectsPerWindow: 1000, windowMs: 60_000, maxOpenPerBlock: 16, connectsPerBlockWindow: 1000 }, () => t);
+  let admitted = 0;
+  for (let i = 0; i < 4096; i++) if (lim.admit(`2001:db8:1:${i.toString(16)}::1`)) admitted++;
+  check('P2: one /48 shares a capped number of open sockets across its /64s', admitted, 16);
+  check('P2b: another /48 is not affected', lim.admit('2001:db8:2:1::1'), true);
+  const rate = createConnectionLimiter({ maxOpenPerAddress: 64, connectsPerWindow: 30, windowMs: 60_000 }, () => t);
+  let connects = 0;
+  for (let i = 0; i < 4096; i++) {
+    const a = `2001:db8:9:${i.toString(16)}::1`;
+    if (rate.admit(a)) {
+      connects++;
+      rate.release(a);
+    }
+  }
+  check('P3: new connections per /48 are bounded (4x the /64 bucket by default)', connects, 120);
+  const total = createConnectionLimiter({ maxOpenPerAddress: 64, connectsPerWindow: 1000, windowMs: 60_000, maxOpenTotal: 10 }, () => t);
+  let n = 0;
+  for (let i = 0; i < 50; i++) if (total.admit(`198.18.1.${i}`)) n++;
+  check('P4: a relay-wide cap bounds open sockets from many addresses', n, 10);
+  check('P4b: unknown addresses count toward the relay-wide cap', total.admit(undefined), false);
+  total.release('198.18.1.0');
+  check('P4c: a closed socket frees a relay-wide slot', total.admit('198.18.1.0'), true);
+  t += 1;
 }
 
 console.log(`address checks: ${passed} passed, ${failures} failed`);

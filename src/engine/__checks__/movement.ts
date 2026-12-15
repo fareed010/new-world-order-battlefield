@@ -28,13 +28,16 @@
  * Polish loop 21 (SIM_VERSION 28):
  * - idle units beside a structure shelled from beyond their sight answer the gun;
  * - STOP pauses a harvester instead of parking it for good.
+ * Polish loop 36 (SIM_VERSION 45):
+ * - a tank attack-moving past a Missile Emplacement that outranges its acquire scan answers it,
+ *   destroys it and walks on to its goal; a plain MOVE still walks past without firing.
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { AI_DIFFICULTIES } from '@/config/ai';
-import { isTerrainNavigable, isTerrainPassable, type Entity } from '../types';
+import { Terrain, isTerrainNavigable, isTerrainPassable, type Entity } from '../types';
 import { SUBTILES_PER_TILE } from '@/config/units';
 
 const S = SUBTILES_PER_TILE;
@@ -654,6 +657,59 @@ function checkPassengerKills(): void {
   if (ship.kills !== 3) fail(`the ship earned ${ship.kills} veterancy kills, not 3`);
 }
 
+/**
+ * Polish loop 36 (SIM_VERSION 45): a unit on an attack-move leg answers an attacker beyond its acquire
+ * scan (a Missile Emplacement outranges a Light Tank's sight), then resumes the leg.
+ */
+function attackMoveRetaliationRun(attackMove: boolean): { fired: boolean; empDead: boolean; arrived: boolean; tankHp: number } {
+  const config: MatchConfig = {
+    matchId: 'AMR',
+    matchSeed: 5,
+    tickRateHz: 20,
+    inputDelayTicks: 1,
+    mapId: 'random',
+    players: [
+      { id: 'A', name: 'A', slot: 0, countryId: 'usa' },
+      { id: 'B', name: 'B', slot: 1, countryId: 'russia' },
+    ],
+  };
+  const sim = new Simulation(config);
+  const st = sim.state;
+  for (let i = 0; i < st.tiles.length; i++) if (st.structureGrid[i] === 0) { st.tiles[i] = Terrain.Grass; st.ore[i] = 0; }
+  for (const e of st.entities) if (e.kind === 'unit') e.hp = 0;
+  let seq = 0;
+  const step = (cmds: Record<string, unknown>[] = []) =>
+    sim.step(cmds.map((c) => ({ ...c, tick: sim.tick + 1, seq: seq++ }) as unknown as GameCommand));
+  step();
+  const b = sim.getPlayer('B');
+  const empDef = b.techTree.structures['missile_emplacement'] ?? fail('setup: B has no missile_emplacement');
+  const tank = spawnFor(sim, 'A', 'light_tank', 20, 30);
+  const tankDef = sim.getUnitDef(tank)!;
+  const place = (sim as unknown as { placeStructure: (...args: unknown[]) => Entity }).placeStructure.bind(sim);
+  const emp = place(b, empDef, 30, 22, true);
+  const empRange = sim.getStructureDef(emp)?.weapon?.rangeTiles ?? fail('setup: the emplacement is unarmed');
+  if (empRange <= Math.max(tankDef.sightTiles, tankDef.weapon!.rangeTiles)) fail('setup: the emplacement does not outrange the tank scan');
+  emp.hp = 60; // one tank can finish it, so the leg can resume
+  const goal = { x: 44, y: 30 };
+  step([{ type: 'MOVE', playerId: 'A', unitIds: [tank.id], target: goal, ...(attackMove ? { attackMove: true } : {}) }]);
+  let fired = false;
+  for (let i = 0; i < 900 && tank.hp > 0; i++) {
+    step();
+    if (tank.lastFireTargetId === emp.id) fired = true;
+  }
+  const t = tileOf(tank);
+  return { fired, empDead: emp.hp <= 0 || !st.entities.includes(emp), arrived: t.x === goal.x && t.y === goal.y && tank.order === 'idle', tankHp: tank.hp };
+}
+
+function checkAttackMoveRetaliation(): void {
+  const plain = attackMoveRetaliationRun(false);
+  if (plain.fired) fail('a plain MOVE answered an emplacement on the way');
+  const am = attackMoveRetaliationRun(true);
+  if (!am.fired) fail('an attack-moving tank never fired back at an outranging Missile Emplacement');
+  if (!am.empDead) fail('an attack-moving tank answering a Missile Emplacement did not destroy it');
+  if (am.tankHp <= 0 || !am.arrived) fail('an attack-moving tank did not walk on to its goal after answering an emplacement');
+}
+
 export function checkMovement(): void {
   checkSpawnExit();
   checkFootprintPushOut();
@@ -673,7 +729,8 @@ export function checkMovement(): void {
   checkStopHarvester();
   checkHoldSurvivesSkippedOrder();
   checkPassengerKills();
+  checkAttackMoveRetaliation();
   console.log(
-    'movement: spawn exit in front, footprint push-out, STOP during push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate (for themselves and a shelled structure), STOP only pauses harvesters, a skipped order keeps a STOP hold, sunk passengers count as kills ok',
+    'movement: spawn exit in front, footprint push-out, STOP during push-out, push-out keeps MOVE, harvester skips walled-in refinery, attack-move, Easy AI first-attack timing, long naval paths, naval yard push-out, queue during attack-move, attack-move past ships, AI skips unreachable targets, warheads, idle units retaliate (for themselves and a shelled structure), STOP only pauses harvesters, a skipped order keeps a STOP hold, sunk passengers count as kills, attack-movers answer outranging fire ok',
   );
 }

@@ -14,7 +14,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders from '../../FieldOrders';
 import type { HudStructureButton } from '../controller';
-import { REBUILD_ARMY_TEXT, attackWipedText, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, stackAlerts, withArticle } from '../hudText';
+import { REBUILD_ARMY_TEXT, attackWipedText, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -199,6 +199,13 @@ check(connectionLostCopy('REJOIN_FAILED').body.includes('away too long'), 'conne
 check(connectionLostCopy('VERSION_MISMATCH').action === 'reload' && connectionLostCopy('PROTOCOL_MISMATCH').action === 'reload', 'connection lost: a new version offers Reload');
 check(connectionLostCopy('SEAT_IN_USE').action === 'none', 'connection lost: another tab offers no Play again');
 check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_FAILED').action === 'play', 'connection lost: otherwise Play again');
+// Polish loop 36: the automatic retries ran out with the way back in still kept: offer Reconnect.
+{
+  const r = connectionLostCopy(null, false, true);
+  check(r.action === 'reconnect' && !/went on without you/.test(r.body), 'connection lost: a resume that ran out of time offers Reconnect');
+  check(!/relay|grace|roles|seat/i.test(`${r.title} ${r.body}`), 'connection lost (reconnect): no jargon');
+  check(connectionLostCopy('REJOIN_FAILED', false, true).action === 'play', 'connection lost: REJOIN_FAILED never offers Reconnect');
+}
 // Playtest 5: released while away and the battle then ended: say so and offer Regroup.
 {
   const e = connectionLostCopy('REJOIN_FAILED', true);
@@ -229,6 +236,18 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     { id: 4, kind: 'base_attack' },
   ]);
   check(combat.map((x) => x.id).join() === '3,4', `alerts: combat alerts merge into the most urgent (${combat.map((x) => x.id).join()})`);
+  // Polish loop 36: Space follows the chip that says 'Click or Space: go there', not the newest alert
+  // in the log (base attacked at t=0, units hit at t=1: the chip is the base, so Space goes there too).
+  {
+    const log = [
+      { id: 10, kind: 'base_attack', tone: 'danger', placed: true, atMs: 0 },
+      { id: 11, kind: 'units_attack', tone: 'warn', placed: true, atMs: 1 },
+      { id: 12, kind: 'unit_ready', tone: 'info', placed: true, atMs: 2 },
+    ];
+    const chips = stackAlerts(mergeCombatAlerts(log).sort((x, y) => y.atMs - x.atMs));
+    check(spaceAlertTarget(chips)?.id === 10, `alerts: Space goes to the shown 'Base under attack' chip (got ${spaceAlertTarget(chips)?.id})`);
+    check(spaceAlertTarget([{ id: 1, tone: 'info', placed: true }]) === null, 'alerts: no tappable chip, Space falls back');
+  }
   const withoutToast = stackAlerts(a.filter((x) => x.id !== 3));
   check(withoutToast.findIndex((x) => x.id === 2) === stackAlerts(a).findIndex((x) => x.id === 2), 'alerts: a toast expiring does not move the tappable chip');
   // No army: 'yet' only before there ever was one.
