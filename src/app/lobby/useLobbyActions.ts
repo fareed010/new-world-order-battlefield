@@ -80,6 +80,10 @@ let appliedTimer: ReturnType<typeof setTimeout> | null = null;
 let chatTimer: ReturnType<typeof setTimeout> | null = null;
 let queued: Partial<RoomSettings> | null = null;
 let relinkAttempts = 0;
+/** The dropped connection's seat token (never in React state): a relink first takes the seat back with it. */
+let heldToken: string | null = null;
+/** The relink's REJOIN of the held seat is in flight (a refusal falls back to JOIN_ROOM). */
+let seatRejoin = false;
 let lastChatText = '';
 let rejectSeq = 0;
 
@@ -118,6 +122,8 @@ function endRelink(keepLobby = false) {
   if (relinkLongTimer) clearTimeout(relinkLongTimer);
   relinkTimer = relinkLongTimer = null;
   relinkAttempts = 0;
+  heldToken = null;
+  seatRejoin = false;
   set({ relink: 'none', relinkLong: false, ...(keepLobby ? {} : { heldLobby: null }) });
 }
 
@@ -133,6 +139,7 @@ function onRelayChange() {
   if (state.relink === 'none') {
     if (snap.status === 'closed' && snap.lobby && snap.lobby.phase === 'waiting' && !snap.match) {
       // The link dropped while in a lobby: keep the room on screen and try to get back in.
+      heldToken = getRelay().seatToken();
       set({ relink: 'reconnecting', relinkLong: false, heldLobby: snap.lobby, heldPlayerId: snap.playerId });
       relinkLongTimer = setTimeout(() => set({ relinkLong: true }), 15_000);
       scheduleReconnect();
@@ -157,6 +164,13 @@ function onRelayChange() {
       return;
     }
     set({ relink: 'rejoining' });
+    // The relay holds a dropped briefing seat for a short grace: take it back (same seat, nation and
+    // host rights) before joining as a new seat (polish loop 28).
+    if (heldToken && state.heldPlayerId && code === state.heldLobby?.matchId) {
+      seatRejoin = true;
+      getRelay().rejoinLobby(code, state.heldPlayerId, heldToken);
+      return;
+    }
     getRelay().joinRoom(code, name);
   }
 }
@@ -164,15 +178,28 @@ function onRelayChange() {
 function onMessage(msg: ServerMessage) {
   if (msg.type === 'LOBBY_STATE') {
     if (state.relink === 'rejoining') {
+      const sameSeat = seatRejoin;
       endRelink(true);
-      showToast({
-        title: 'Link restored',
-        body: `You rejoined ${msg.lobby.matchId} as a new seat. Choose your nation again.`,
-        tone: 'ok',
-      });
+      showToast(
+        sameSeat
+          ? { title: 'Link restored', body: `You are back in ${msg.lobby.matchId}.`, tone: 'ok' }
+          : { title: 'Link restored', body: `You rejoined ${msg.lobby.matchId} as a new seat. Choose your nation again.`, tone: 'ok' },
+      );
     }
     settle(true);
   } else if (msg.type === 'ERROR') {
+    if (state.relink === 'rejoining' && seatRejoin && msg.code !== 'VERSION_MISMATCH' && msg.code !== 'PROTOCOL_MISMATCH') {
+      // The seat's grace ran out (or the room is gone): join as a new seat, as before.
+      seatRejoin = false;
+      heldToken = null;
+      const code = loadLastRoom() ?? state.heldLobby?.matchId ?? null;
+      const name = loadProfile().callSign;
+      getRelay().clearError();
+      if (code && name) {
+        getRelay().joinRoom(code, name);
+        return;
+      }
+    }
     if (state.relink === 'rejoining') {
       const lostCode = state.heldLobby?.matchId ?? null;
       endRelink();

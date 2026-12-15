@@ -3,7 +3,8 @@
 import { use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { describePassive, getCountry, getCountryTechTree, isCountryId, isPlayableCountryId } from '@/config/countries';
+import type { CountryId } from '@/shared/types';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { MAP_CATALOG, RANDOM_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
@@ -25,12 +26,13 @@ import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 import MapThumb from '@/app/components/MapThumb';
 import { useRovingRadio } from '@/app/lobby/ui/useRovingRadio';
+import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
-  { id: 'easy', label: 'Easy', hint: 'Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers.' },
-  { id: 'medium', label: 'Medium', hint: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. With partners, waves take turns between you and them.' },
-  { id: 'normal', label: 'Normal', hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
-  { id: 'hard', label: 'Hard', hint: 'First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon.' },
+  { id: 'easy', label: AI_DIFFICULTY_LABEL.easy, hint: 'Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers.' },
+  { id: 'medium', label: AI_DIFFICULTY_LABEL.medium, hint: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. With partners, waves take turns between you and them.' },
+  { id: 'normal', label: AI_DIFFICULTY_LABEL.normal, hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
+  { id: 'hard', label: AI_DIFFICULTY_LABEL.hard, hint: 'First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon.' },
 ];
 
 /** The level's help for an AI that starts on the player's side (playtest 5: a partner ally read as an attacker). */
@@ -291,11 +293,12 @@ export default function SkirmishClient() {
                   <span className="h-2.5 w-2.5 rotate-45" style={{ background: c.color }} />
                   {c.name}
                 </span>
-                <span className="mt-0.5 block text-[11px] leading-snug text-slate-400 sm:truncate">{c.passiveName}</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-slate-400 line-clamp-2">{c.passiveName}</span>
               </button>
             );
           })}
         </div>
+        <NationSummary countryId={countryId} />
       </section>
 
       <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
@@ -488,6 +491,34 @@ export default function SkirmishClient() {
           {starting ? 'Deploying…' : 'Start skirmish'}
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * What the chosen nation brings (polish loop 28): its passives with their effects, exclusive units
+ * and superweapon. The tiles only fit the passive names, so solo players never saw what a nation does.
+ */
+function NationSummary({ countryId }: { countryId: CountryId }) {
+  if (!isCountryId(countryId)) return null;
+  const country = getCountry(countryId);
+  const tree = getCountryTechTree(countryId);
+  const exclusives = tree.unitIds.map((u) => tree.units[u]).filter((u) => u.exclusive);
+  return (
+    <div className="mt-3 grid gap-x-4 gap-y-1.5 border-t border-slate-800 pt-3 text-[12px] leading-snug text-slate-300 sm:grid-cols-2">
+      {country.passives.map((p) => (
+        <p key={p.name}>
+          <span className="font-semibold text-slate-100">{p.name}:</span> {describePassive(p).join(' · ') || p.description}
+        </p>
+      ))}
+      {exclusives.length > 0 && (
+        <p>
+          <span className="font-semibold text-slate-100">Exclusive units:</span> {exclusives.map((u) => u.name).join(', ')}
+        </p>
+      )}
+      <p>
+        <span className="font-semibold text-slate-100">Superweapon:</span> {tree.superweapon.name}
+      </p>
     </div>
   );
 }

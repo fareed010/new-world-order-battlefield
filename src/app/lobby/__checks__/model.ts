@@ -307,8 +307,8 @@ for (let seats = 1; seats <= 4; seats++) {
   check(DIPLOMACY_LABELS.off === 'Free-for-all' && DIPLOMACY_LABELS.blocs === 'Starting blocs' && DIPLOMACY_LABELS.locked === 'Locked blocs', 'room labels match Create briefing');
   const sk = (id: string) => SKIRMISH_MODES.find((m) => m.id === id)?.label;
   check(sk('ffa') === DIPLOMACY_LABELS.off && sk('open') === DIPLOMACY_LABELS.open && sk('blocs') === DIPLOMACY_LABELS.blocs && sk('locked') === DIPLOMACY_LABELS.locked, 'Skirmish uses the same mode names');
-  check(aiDisplayName(1, 'easy') === 'Bastion · Easy AI' && aiDisplayName(2, 'hard', true) === 'Ironside · Hard partner AI', `AI call signs (${aiDisplayName(1, 'easy')})`);
-  check(aiDisplayName(9, 'normal') === 'Bastion 2 · Normal AI' && !/\(/.test(aiDisplayName(3, 'easy')), 'AI call signs stay unique and bracket-free');
+  check(aiDisplayName(1, 'easy') === 'Bastion · Recruit AI' && aiDisplayName(2, 'hard', true) === 'Ironside · Ruthless partner AI', `AI call signs (${aiDisplayName(1, 'easy')})`);
+  check(aiDisplayName(9, 'normal') === 'Bastion 2 · Seasoned AI' && !/\(/.test(aiDisplayName(3, 'easy')), 'AI call signs stay unique and bracket-free');
 }
 
 // --- polish loop 23: online Deploy vs AI and skirmish share one difficulty curve (no Easy -> Normal cliff) ---

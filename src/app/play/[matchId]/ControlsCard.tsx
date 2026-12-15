@@ -11,6 +11,7 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click (factory selected)', 'Set its rally point'],
   ['Right-click minimap', 'Send selected units there (needs radar)'],
   ['Shift + click', 'Keep placing structures'],
+  ['Shift + click unit', 'Queue 5 of it'],
   ['Two-finger scroll / middle-drag', 'Move the map'],
   ['Pinch / mouse wheel', 'Zoom'],
 ];

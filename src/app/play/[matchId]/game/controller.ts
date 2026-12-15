@@ -20,13 +20,14 @@
  */
 
 import { WARHEAD_MATCHUP } from '@/config/units';
-import type { ResolvedStructure } from '@/config/countries';
+import { describePassive, type ResolvedStructure } from '@/config/countries';
 import {
   Terrain,
   SkirmishHost,
   type SkirmishBot,
   ABANDON_GRACE,
   LockstepLoop,
+  MAX_BUILD_COUNT,
   MAX_QUEUED_PER_SEAT,
   MAX_UNITS_PER_COMMAND,
   MCV_UNIT_ID,
@@ -204,6 +205,8 @@ export interface HudSnapshot {
   countryName: string;
   countryColor: string;
   passiveName: string;
+  /** Every passive with its effects, one per line ("Air Dominance: Aircraft cost -15%"), for the header tooltip. */
+  passiveDetail: string;
   superweapon: { name: string; charge: number; total: number; ready: boolean; built: boolean };
   /** Left HUD: support powers then the superweapon. */
   powers: HudPower[];
@@ -2022,19 +2025,22 @@ export class GameController {
     };
   }
 
-  /** Most recent alert with a location, or null. */
-  /** Latest danger alert with a place (Space jumps there); `kinds` narrows it further. */
-  /** Centre the camera on an alert's spot (touch: tapping an alert, the twin of Space). */
+  /** Centre the camera on an alert's spot (clicking / tapping an alert, the twin of Space). */
   jumpToAlert(id: number): void {
     const a = this.audio.alerts.find((x) => x.id === id);
     if (!a || a.tileX === null || a.tileY === null) return;
     this.centerOnTile(a.tileX + 0.5, a.tileY + 0.5);
   }
 
+  /**
+   * Latest alert with a place that is not plain info (Space jumps there); `kinds` narrows it further.
+   * Warn alerts count too (polish loop 28): 'Units under attack' and 'Ally base under attack' have a
+   * spot, and the alert chips already offer them as 'go there'.
+   */
   private latestPlacedAlert(kinds?: ReadonlySet<string>): MatchAlert | null {
     let best: MatchAlert | null = null;
     for (const a of this.audio.alerts) {
-      if (a.tone !== 'danger' || a.tileX === null || a.tileY === null || (kinds && !kinds.has(a.kind))) continue;
+      if (a.tone === 'info' || a.tileX === null || a.tileY === null || (kinds && !kinds.has(a.kind))) continue;
       if (!best || a.atMs >= best.atMs) best = a;
     }
     return best;
@@ -2258,6 +2264,37 @@ export class GameController {
     }
     this.selection.clear();
     for (const e of army) this.selection.add(e.id);
+  }
+
+  /**
+   * Field orders' ATTACK (the final order's one tap): select every combat unit and attack-move them
+   * to the target the order names (the nearest enemy HQ start, or the nearest enemy remnant), then
+   * look at the army. Goes through the normal command path: formation slots, the attack-move marker
+   * and the order blip as for G + click.
+   */
+  attackWithArmy(): void {
+    const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
+    if (!army.length) return this.selectArmy(); // says where to build some
+    const { tile } = this.enemyDirection();
+    if (!tile || !this.inMap(tile)) return this.notice('No enemy to attack');
+    this.disarmPointer('attackMove');
+    this.attackMoveArmed = false;
+    this.selectArmy();
+    const units = this.selectedOwnUnits();
+    if (!units.length) return;
+    const sent = this.issue({ type: 'MOVE', unitIds: units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), target: { x: tile.x, y: tile.y }, attackMove: true });
+    if (!sent) return;
+    this.markers.push({ tx: tile.x, ty: tile.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    let sx = 0;
+    let sy = 0;
+    for (const e of units) {
+      const c = entityCenter(e);
+      sx += c.x;
+      sy += c.y;
+    }
+    this.centerOnTile(sx / units.length / SUBTILES_PER_TILE, sy / units.length / SUBTILES_PER_TILE);
+    this.notice(`Attacking with ${units.length} unit${units.length === 1 ? '' : 's'}`);
+    this.uiListener?.();
   }
 
   /** "Barracks / War Factory": the nation's buildable structures that produce armed ground units. */
@@ -2558,8 +2595,11 @@ export class GameController {
     if (!keepPlacing) this.cancelPlacement();
   }
 
-  /** Queue a unit. Prefers a selected own producer of the right type, else the HUD's suggestion. */
-  queueUnit(unitTypeId: string, suggestedProducer: EntityId | null): void {
+  /**
+   * Queue `count` units (Shift-click: 5, MAX_BUILD_COUNT). Prefers a selected own producer of the
+   * right type, else the HUD's suggestion. The count is trimmed to the queue room left.
+   */
+  queueUnit(unitTypeId: string, suggestedProducer: EntityId | null, count = 1): void {
     const me = this.sim.findPlayer(this.localNationId);
     const def = me?.techTree.units[unitTypeId];
     if (!me || !def) return;
@@ -2576,8 +2616,12 @@ export class GameController {
     // A full queue drops the click in the sim without a word: refuse it here, no confirm cue (polish loop 27).
     const space = this.sim.queueRoomFor(this.localSeatId, producerId);
     if (space.room <= 0) return this.refuse(space.cap === 'seat' ? `Queue full: ${MAX_QUEUED_PER_SEAT} per commander` : 'Queue full');
-    if (!this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: 1 })) return;
+    const want = Math.max(1, Math.min(MAX_BUILD_COUNT, Math.floor(count)));
+    const n = Math.min(want, space.room);
+    if (!this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: n })) return;
     this.audio.unitQueued(me.credits < def.cost);
+    if (n < want) this.notice(`Queued ${n} (queue full)`);
+    else if (n > 1) this.notice(`Queued ${n} ${def.name}`);
   }
 
   /**
@@ -2739,9 +2783,9 @@ export class GameController {
    * the nearest of their last units instead (playtest 5: "Enemy HQ is to the south" stayed up while
    * the stragglers razed the player's base); `remnants` says which.
    */
-  private enemyDirection(): { dir: string | null; remnants: boolean } {
+  private enemyDirection(): { dir: string | null; remnants: boolean; tile: TilePos | null } {
     const me = this.sim.findPlayer(this.localNationId);
-    if (!me) return { dir: null, remnants: false };
+    if (!me) return { dir: null, remnants: false, tile: null };
     const based = new Set<PlayerId>();
     for (const p of this.sim.state.players) if (!p.defeated && p.baseLostAtTick < 0) based.add(p.id);
     let targets: TilePos[] = this.enemyStarts();
@@ -2755,19 +2799,23 @@ export class GameController {
         targets = units.map((u) => ({ x: Math.floor(u.x / SUBTILES_PER_TILE), y: Math.floor(u.y / SUBTILES_PER_TILE) }));
       }
     }
-    let best: { dx: number; dy: number; d: number } | null = null;
+    let best: { dx: number; dy: number; d: number; t: TilePos } | null = null;
     for (const t of targets) {
       const gx = t.x - me.spawn.x;
       const gy = t.y - me.spawn.y;
       const dx = gx - gy; // screen x (per gridToWorld: (gx - gy) * 32)
       const dy = (gx + gy) / 2; // screen y ((gx + gy) * 16), same scale as dx
       const d = dx * dx + dy * dy;
-      if (d > 0 && (!best || d < best.d)) best = { dx, dy, d };
+      if (d > 0 && (!best || d < best.d)) best = { dx, dy, d, t };
     }
-    if (!best) return { dir: remnants ? 'near your base' : null, remnants };
+    if (!best) {
+      // Remnants on top of our own start: send the army there.
+      const here = remnants && targets.length ? targets[0] : null;
+      return { dir: remnants ? 'near your base' : null, remnants, tile: here };
+    }
     const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
     const octant = Math.round(Math.atan2(best.dy, best.dx) / (Math.PI / 4));
-    return { dir: names[(octant + 8) % 8], remnants };
+    return { dir: names[(octant + 8) % 8], remnants, tile: { x: best.t.x, y: best.t.y } };
   }
 
   /** Pulsing red ring on the minimap at the latest attacked spot, for ALERT_RING_MS; map pings in amber. Display only. */
@@ -3301,6 +3349,7 @@ export class GameController {
       countryName: country?.name ?? '',
       countryColor: country?.color ?? '#9ca3af',
       passiveName: country?.passiveName ?? '',
+      passiveDetail: country ? country.passives.map((p) => `${p.name}: ${describePassive(p).join(', ') || p.description}`).join('\n') : '',
       superweapon: {
         name: sw?.name ?? '',
         charge: me?.superweaponCharge ?? 0,

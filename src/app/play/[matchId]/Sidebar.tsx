@@ -79,7 +79,8 @@ export interface SidebarProps {
   onBuildStructure: (structureTypeId: string) => void;
   /** Field orders (newcomers): the structure the current order asks for; its tile gets a pulsing ring while usable. */
   nextStructureId?: string | null;
-  onBuildUnit: (unitTypeId: string, producerId: EntityId | null) => void;
+  /** `count`: 1 per click, 5 with Shift (MAX_BUILD_COUNT; the controller trims it to the queue room). */
+  onBuildUnit: (unitTypeId: string, producerId: EntityId | null, count: number) => void;
   /** Dequeue one queued unit of this type (right-click, or the corner cancel button). */
   onCancelUnit: (unitTypeId: string, producerId: EntityId | null) => void;
   /** A locked build tile was clicked / tapped: say why (tooltips never show on touch). */
@@ -229,7 +230,11 @@ export default function Sidebar({
         <span className="h-3 w-3 rounded-sm ring-1 ring-black" style={{ background: hud.playerColor }} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-slate-100">{hud.playerName}</div>
-          <div className="truncate font-mono text-[10px] uppercase tracking-widest" style={{ color: hud.countryColor }}>
+          <div
+            className="truncate font-mono text-[10px] uppercase tracking-widest"
+            style={{ color: hud.countryColor }}
+            title={hud.passiveDetail ? `${hud.countryName}\n${hud.passiveDetail}` : undefined}
+          >
             {hud.countryName}
             {hud.passiveName && <span className="text-slate-500"> · {hud.passiveName}</span>}
           </div>
@@ -476,7 +481,7 @@ export default function Sidebar({
                   key={u.id}
                   u={u}
                   color={hud.playerColor}
-                  onClick={() => onBuildUnit(u.id, u.producerId)}
+                  onClick={(count) => onBuildUnit(u.id, u.producerId, count)}
                   onUnavailable={(why) => onUnavailable?.(why)}
                   onCancel={() => onCancelUnit(u.id, u.producerId)}
                 />
@@ -807,7 +812,7 @@ function UnitButton({
 }: {
   u: HudUnitButton;
   color: string;
-  onClick: () => void;
+  onClick: (count: number) => void;
   onCancel: () => void;
   onUnavailable: (reason: string) => void;
 }) {
@@ -815,7 +820,7 @@ function UnitButton({
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
     u.matchup ?? '',
-    u.heldBy ?? (u.reason ? `Unavailable: ${u.reason}` : 'Click to queue · right-click to cancel one'),
+    u.heldBy ?? (u.reason ? `Unavailable: ${u.reason}` : 'Click to queue · Shift + click: queue 5 · right-click to cancel one'),
     u.waitingForFunds ? 'Waiting for funds' : '',
   ]
     .filter(Boolean)
@@ -828,7 +833,7 @@ function UnitButton({
     <div className="relative">
       <button
         type="button"
-        onClick={canQueue ? onClick : () => onUnavailable(lockText(u.heldBy, u.reason) ?? 'Unavailable')}
+        onClick={canQueue ? (e) => onClick(e.shiftKey ? 5 : 1) : () => onUnavailable(lockText(u.heldBy, u.reason) ?? 'Unavailable')}
         onContextMenu={(e) => {
           // Right-click dequeues one (as in C&C).
           e.preventDefault();

@@ -21,6 +21,7 @@
  *   use no villain framing. Lines that state the tone rule itself are exempt.
  */
 
+import { aiDifficultyLabel } from '@/config/aiLabels';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -127,7 +128,7 @@ function checkPlayerGuide(): void {
   for (const p of Object.values(SUPPORT_POWERS)) need(doc, t, p.name, 'support power');
   for (const b of BLOCS) need(doc, t, b.name, 'starting bloc');
   for (const m of SKIRMISH_MODES) needRow(doc, t, m.label, [m.hint], 'alliance modes table (label and hint as in the skirmish setup)');
-  for (const id of Object.keys(AI_DIFFICULTIES)) needRow(doc, t, id[0].toUpperCase() + id.slice(1), [], 'AI difficulties table');
+  for (const id of Object.keys(AI_DIFFICULTIES)) needRow(doc, t, aiDifficultyLabel(id), [], 'AI difficulties table (labels as in the game)');
   for (const m of MAP_CATALOG) {
     const first = m.id === 'random' ? `${m.name} (random)` : m.name;
     needRow(doc, t, first, [`${m.size}×${m.size}`, `| ${m.maxPlayers} |`], 'maps table');

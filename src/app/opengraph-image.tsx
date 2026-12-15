@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
+import { PLAYABLE_COUNT_WORD, PLAYABLE_NATIONS_NOUN } from '@/lib/playableCount';
 
-export const alt = 'Frontline Command: five nations, one world at war.';
+export const alt = `Frontline Command: ${PLAYABLE_COUNT_WORD.toLowerCase()} ${PLAYABLE_NATIONS_NOUN}, one world at war.`;
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -26,13 +27,13 @@ export default function OpengraphImage() {
             height: 120,
             display: 'flex',
             transform: 'rotate(45deg)',
-            border: '10px solid #f59e0b',
-            background: 'rgba(245, 158, 11, 0.15)',
+            border: '10px solid #f2b544',
+            background: 'rgba(242, 181, 68, 0.15)',
             marginBottom: 64,
           }}
         />
         <div style={{ display: 'flex', fontSize: 92, fontWeight: 800, letterSpacing: 8, color: '#f8fafc' }}>FRONTLINE COMMAND</div>
-        <div style={{ display: 'flex', marginTop: 24, fontSize: 40, letterSpacing: 4, color: '#fbbf24' }}>Five nations. One world at war.</div>
+        <div style={{ display: 'flex', marginTop: 24, fontSize: 40, letterSpacing: 4, color: '#f2b544' }}>{`${PLAYABLE_COUNT_WORD} ${PLAYABLE_NATIONS_NOUN}. One world at war.`}</div>
       </div>
     ),
     size,

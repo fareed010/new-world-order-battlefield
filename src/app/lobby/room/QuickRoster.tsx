@@ -5,6 +5,7 @@ import type { LobbyState, PlayerId } from '@/shared/types';
 import NationEmblem from '@/app/components/NationEmblem';
 import Insignia from '@/app/identity/Insignia';
 import { useProfile } from '@/app/identity/useProfile';
+import { aiDifficultyLabel } from '@/config/aiLabels';
 
 /** The compact roster of a quick-play / one-seat briefing: insignia, call sign, nation, READY. */
 export default function QuickRoster({ lobby, playerId }: { lobby: LobbyState; playerId: PlayerId | null }) {
@@ -50,7 +51,7 @@ export default function QuickRoster({ lobby, playerId }: { lobby: LobbyState; pl
             <span className="flex h-8 w-8 items-center justify-center border border-[var(--line-strong)] font-mono text-[10px] text-[var(--ai)]">AI</span>
             <p className="flex flex-1 items-center gap-1.5 text-sm text-[var(--text)]">
               <NationEmblem color={getCountry(n.countryId).color} size={16} />
-              {getCountry(n.countryId).name} <span className="font-mono text-[10px] uppercase text-[var(--text-dim)]">{n.difficulty}</span>
+              {getCountry(n.countryId).name} <span className="font-mono text-[10px] uppercase text-[var(--text-dim)]">{aiDifficultyLabel(n.difficulty)}</span>
             </p>
           </li>
         ))}

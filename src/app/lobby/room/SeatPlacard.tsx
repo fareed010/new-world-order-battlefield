@@ -6,6 +6,7 @@ import type { SeatVM } from '../model';
 import Badge from '../ui/Badge';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import RoleChip from './RoleChip';
+import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
 const STATUS = {
   ready: { glyph: '✓', word: 'READY', tone: 'ok' },
@@ -54,7 +55,7 @@ export default function SeatPlacard({
           ◆
         </span>
         <span className="flex-1 text-sm font-semibold text-[var(--text-strong)]">AI commander</span>
-        <Badge tone="ai">{aiDifficulty ?? 'Normal'}</Badge>
+        <Badge tone="ai">{aiDifficulty ?? AI_DIFFICULTY_LABEL.normal}</Badge>
       </li>
     );
 

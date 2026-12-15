@@ -33,13 +33,7 @@ import RoleClaimer from './RoleClaimer';
 import NationLockSwitch from './NationLockSwitch';
 import PartnerPicker from './PartnerPicker';
 import NationIntel from './NationIntel';
-
-const DIFFICULTY: Record<string, string> = {
-  easy: 'Easy',
-  medium: 'Medium',
-  normal: 'Normal',
-  hard: 'Hard',
-};
+import { aiDifficultyLabel } from '@/config/aiLabels';
 
 function statusTag(n: NationVM) {
   if (n.isMine)
@@ -51,7 +45,7 @@ function statusTag(n: NationVM) {
   if (n.ai)
     return (
       <Badge tone="ai" glyph="◆">
-        AI · {DIFFICULTY[n.ai.difficulty]}
+        AI · {aiDifficultyLabel(n.ai.difficulty)}
       </Badge>
     );
   if (n.locked)
@@ -315,7 +309,7 @@ export default function NationCard({
                     hostId={lobby.hostId}
                     canKick={isHost && s.kind === 'filled' && !s.isMe}
                     onKick={(id) => lobbyActions.kick(id)}
-                    aiDifficulty={n.ai ? DIFFICULTY[n.ai.difficulty] : undefined}
+                    aiDifficulty={n.ai ? aiDifficultyLabel(n.ai.difficulty) : undefined}
                   />
                 ))}
               </ul>

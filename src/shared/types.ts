@@ -115,8 +115,12 @@ export const PROTOCOL_VERSION = 27;
  *     for the same structure only half its price is reserved (a Hard AI under fire queued no army for
  *     10+ min); hostile units that hit an AI structure in the last 100 ticks count as base intruders
  *     however far out they stand; a wave wiped to the last unit shrinks the next by 2 x waveGrowth.
+ * 37: (polish loop 28) AI: below the reserve it also calls off running repairs (they drained every
+ *     credit under steady fire, so no unit price was met), and repairs at most 2 structures at once;
+ *     attack waves and wave retargets are attack-moves to the target, not an explicit ATTACK (a wave
+ *     never answered the defenders' fire and died shooting one building).
  */
-export const SIM_VERSION = 36;
+export const SIM_VERSION = 37;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

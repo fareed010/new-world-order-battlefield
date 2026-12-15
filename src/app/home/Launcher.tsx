@@ -10,10 +10,10 @@ import QuickModes from './QuickModes';
 import OpenMatchesStrip from './OpenMatchesStrip';
 import SquadStrip from './SquadStrip';
 import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
+import { PLAYABLE_COUNT_WORD } from '@/lib/playableCount';
 
-const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
 /** The heading counts the nations a player can pick today, so it stays true as more become playable. */
-const PLAYABLE_COUNT = NUMBER_WORDS[PLAYABLE_COUNTRY_IDS.length] ?? String(PLAYABLE_COUNTRY_IDS.length);
+const PLAYABLE_COUNT = PLAYABLE_COUNT_WORD;
 
 /** The launcher column (docs/player-flows.md 6.1): PLAY first, then everything else. */
 export default function Launcher() {

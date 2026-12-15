@@ -228,7 +228,7 @@ function checkEasyFirstAttack(): void {
     sim.step(pending);
     pending = [];
     for (const c of bot.update()) {
-      if (c.type === 'ATTACK') fail(`Easy AI attacked a passive player at tick ${t}, before firstAttackTick ${limit}`);
+      if (c.type === 'ATTACK' || (c.type === 'MOVE' && c.attackMove)) fail(`Easy AI attacked a passive player at tick ${t}, before firstAttackTick ${limit}`);
       pending.push({ ...c, seq: seq++, playerId: 'E', tick: t + 1 } as GameCommand);
     }
   }

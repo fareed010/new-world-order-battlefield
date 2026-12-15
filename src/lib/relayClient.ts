@@ -219,6 +219,8 @@ export class RelayClient {
   private resumeSeat: { matchId: string; seat: PlayerId } | null = null;
   /** REJOIN sent on the current socket, answer (REJOINED / ERROR) not yet received. */
   private rejoinPending = false;
+  /** A waiting-briefing REJOIN (rejoinLobby) awaits its answer: a refusal is not a lost match. */
+  private lobbyRejoinPending = false;
   /** This resume already asked the other tabs whether one of them plays the seat (SEAT_IN_USE). */
   private askedOtherTabs = false;
   /** leaveMatch() during a resume: finish the REJOIN, then LEAVE_ROOM so the relay frees the seat now. */
@@ -768,6 +770,29 @@ export class RelayClient {
     });
   }
 
+  /** This connection's seat token (WELCOME / REJOINED): a lobby relink presents it with rejoinLobby. */
+  seatToken(): string | null {
+    return this.reconnectToken;
+  }
+
+  /**
+   * Take a waiting-briefing seat back after a link blip (polish loop 28): the relay holds it for its
+   * grace and answers WELCOME with the seat id plus the lobby, or REJOIN_FAILED (then join as new).
+   */
+  rejoinLobby(matchId: string, seat: PlayerId, token: string) {
+    this.lobbyRejoinPending = true;
+    this.send({
+      type: 'REJOIN',
+      protocolVersion: PROTOCOL_VERSION,
+      contentHash: SIM_CONTENT_HASH,
+      matchId: matchId.trim().toUpperCase(),
+      seat,
+      token,
+      lastTick: -1,
+      submittedThrough: -1,
+    });
+  }
+
   joinRoom(matchId: string, name: string) {
     this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: matchId.trim().toUpperCase(), name });
   }
@@ -967,6 +992,7 @@ export class RelayClient {
           for (const w of this.openWaiters.splice(0)) w();
           break;
         }
+        this.lobbyRejoinPending = false;
         this.reconnectToken = msg.reconnectToken ?? null;
         // 'open' here too: onopen skips it while resuming, and a leaveMatch() before WELCOME ends the resume.
         this.update({ status: 'open', playerId: msg.playerId });
@@ -1118,6 +1144,12 @@ export class RelayClient {
         // A refused room move (e.g. REGROUP before the result is confirmed) leaves the socket in the match:
         // the lockstep traffic held meanwhile goes out now, or the relay would wait on it for good.
         this.releaseHeldLockstep();
+        // A refused briefing REJOIN: this connection stays up and the lobby relink joins as a new seat.
+        if (this.lobbyRejoinPending) {
+          this.lobbyRejoinPending = false;
+          this.update({ lastError: msg });
+          break;
+        }
         // The seat's old connection still answers the relay (a duplicated tab, or a half-open socket
         // the relay has not caught yet): not fatal. Retry on this socket; a real half-open one fails
         // the relay's heartbeat within seconds.

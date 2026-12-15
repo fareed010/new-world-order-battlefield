@@ -116,12 +116,14 @@ spawns, and play as Balanced blocs.
 
 ## 5. AI difficulties
 
+From easiest to hardest: Recruit, Regular, Seasoned, Ruthless.
+
 | Level | How it plays |
 |---|---|
-| Easy | Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers. Keeps a small army and builds one Gun Turret. |
-| Medium | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. |
-| Normal | First attack around 4 minutes, waves grow each minute, uses powers and superweapon. |
-| Hard | First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon. |
+| Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers. Keeps a small army and builds one Gun Turret. |
+| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. |
+| Seasoned | First attack around 4 minutes, waves grow each minute, uses powers and superweapon. |
+| Ruthless | First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon. |
 
 An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
 
@@ -204,6 +206,7 @@ an enemy give orders, and a right-click on the ground deselects. The tables belo
 | Right-click (factory selected) | Set its rally point |
 | Right-click minimap | Send selected units there (needs radar) |
 | Shift + click | Keep placing structures |
+| Shift + click unit | Queue 5 of it |
 | Two-finger scroll / middle-drag | Move the map |
 | Pinch / mouse wheel | Zoom |
 

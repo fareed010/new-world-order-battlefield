@@ -76,6 +76,7 @@ export default function FieldOrders({
   factoryUnits = [],
   onBuild,
   onTrain,
+  onAttack,
   onNextStructure,
   onPointerUp,
 }: {
@@ -88,8 +89,10 @@ export default function FieldOrders({
   harvesters?: number;
   /** One-tap Build for the current step's structure (starts placement). */
   onBuild?: (structureId: string) => void;
-  /** One-tap Train for the army step. */
-  onTrain?: (unitTypeId: string, producerId: EntityId | null) => void;
+  /** One-tap Train for the army step (`count` units: what the step still needs, up to 5). */
+  onTrain?: (unitTypeId: string, producerId: EntityId | null, count: number) => void;
+  /** One-tap ATTACK for the final order: the whole army attack-moves to the enemy it names. */
+  onAttack?: () => void;
   /** The structure the current order asks for while it can be built now (the sidebar highlights it), else null. */
   onNextStructure?: (structureId: string | null) => void;
   /** Pointer released on the panel: the play page hands focus back to the battlefield (Space / Enter never re-fire Build / Train). */
@@ -142,6 +145,10 @@ export default function FieldOrders({
     list.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null);
   const lineUnit = (list: readonly HudUnitButton[]) => cheapest(list.filter((u) => u.warhead === 'cannon'));
   const trainUnit = next >= 0 && STEPS[next].key === 'army' ? (lineUnit(factoryUnits) ?? cheapest(factoryUnits) ?? cheapest(units)) : null;
+  // The army step's Train queues what the step still needs (counting combat units already queued),
+  // up to 5 per tap (the sim's MAX_BUILD_COUNT; the controller trims it to the queue room).
+  const queuedArmy = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued : n), 0);
+  const trainCount = Math.max(1, Math.min(5, ARMY_GOAL - armyCount - queuedArmy));
   // A refinery with no harvester earns nothing (its free harvester comes once): say so and offer one.
   const noHarvester = owned('refinery') > 0 && harvesters === 0;
   const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
@@ -174,26 +181,48 @@ export default function FieldOrders({
   };
   const actionClass =
     'shrink-0 rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2dd4bf] hover:bg-[#2dd4bf]/25 min-h-[24px] pointer-coarse:min-h-10';
+  const attackClass =
+    'shrink-0 rounded-sm border border-[#f87171]/70 bg-[#f87171]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f87171] hover:bg-[#f87171]/25 min-h-[24px] pointer-coarse:min-h-10';
   const actionButton = (build: string | null, label: string, allowTrain: boolean) =>
     build && onBuild ? (
       <button type="button" onClick={() => onBuild(build)} className={actionClass}>
         Build<span className="sr-only"> {label}</span>
       </button>
     ) : trainUnit && onTrain && allowTrain ? (
-      <button type="button" onClick={() => onTrain(trainUnit.id, trainUnit.producerId)} className={actionClass} title={`Train a ${trainUnit.name} ($${trainUnit.cost})`}>
-        Train<span className="sr-only"> {trainUnit.name}</span>
+      <button
+        type="button"
+        onClick={() => onTrain(trainUnit.id, trainUnit.producerId, trainCount)}
+        className={actionClass}
+        title={trainCount > 1 ? `Train ${trainCount} ${trainUnit.name} ($${trainUnit.cost} each)` : `Train a ${trainUnit.name} ($${trainUnit.cost})`}
+      >
+        Train{trainCount > 1 ? ` ×${trainCount}` : ''}
+        <span className="sr-only"> {trainUnit.name}</span>
       </button>
     ) : null;
   const harvesterAction =
     harvesterUnit && onTrain ? (
       <button
         type="button"
-        onClick={() => onTrain(harvesterUnit.id, harvesterUnit.producerId)}
+        onClick={() => onTrain(harvesterUnit.id, harvesterUnit.producerId, 1)}
         className={actionClass}
         title={`Train a ${harvesterUnit.name} ($${harvesterUnit.cost})`}
       >
         Train<span className="sr-only"> {harvesterUnit.name}</span>
       </button>
+    ) : null;
+  // The final order's one tap (polish loop 28): newcomers finished the checklist and stalled at a
+  // paragraph that asked for Q, G and a click somewhere off-screen.
+  const attackAction =
+    next === -1 && onAttack ? (
+      armyCount > 0 ? (
+        <button type="button" onClick={onAttack} className={attackClass} title="Send your whole army: it attack-moves there and fights on the way">
+          Attack
+        </button>
+      ) : (
+        <button type="button" disabled className={`${attackClass} cursor-not-allowed opacity-50`} title="Train units first">
+          Train units first
+        </button>
+      )
     ) : null;
   const shownText = noYard ? yardOrder.short : noHarvester ? harvesterText : lowPower ? POWER_LOW : next === -1 ? attack : STEPS[next].text;
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
@@ -229,7 +258,7 @@ export default function FieldOrders({
           {phoneProgress && <span className="font-mono text-[#2dd4bf]">{phoneProgress}</span>}
           {expanded && phoneHint && <span className="block text-[11px] text-[#7b8a99]">{phoneHint}</span>}
         </button>
-        {!noYard && (noHarvester ? harvesterAction : actionButton(shownBuild, shownText, !lowPower))}
+        {!noYard && (noHarvester ? harvesterAction : next === -1 && !lowPower && attackAction ? attackAction : actionButton(shownBuild, shownText, !lowPower))}
         {hideButton}
       </section>
       <section
@@ -279,7 +308,12 @@ export default function FieldOrders({
               </li>
             );
           })}
-          {next === -1 && <li className="text-[12px] font-semibold text-[#e6edf3]">{attack}</li>}
+          {next === -1 && (
+            <li className="text-[12px] font-semibold text-[#e6edf3]">
+              {attack}
+              {attackAction && <span className="mt-1 block">{attackAction}</span>}
+            </li>
+          )}
         </ol>
       </section>
     </>

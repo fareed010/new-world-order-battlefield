@@ -1158,8 +1158,8 @@ test('M2.5: one human plus AI nations starts an online match; AI nations fill fr
     config.players,
     [
       { id: 'n-usa', name: 'Host', slot: 0, countryId: 'usa' },
-      { id: 'n-russia', name: 'Bastion · Hard AI', slot: 1, countryId: 'russia', control: 'ai', aiDifficulty: 'hard' },
-      { id: 'n-china', name: 'Ironside · Easy AI', slot: 2, countryId: 'china', control: 'ai', aiDifficulty: 'easy' },
+      { id: 'n-russia', name: 'Bastion · Ruthless AI', slot: 1, countryId: 'russia', control: 'ai', aiDifficulty: 'hard' },
+      { id: 'n-china', name: 'Ironside · Recruit AI', slot: 2, countryId: 'china', control: 'ai', aiDifficulty: 'easy' },
     ],
     'nations by slot',
   );
@@ -1167,8 +1167,8 @@ test('M2.5: one human plus AI nations starts an online match; AI nations fill fr
     config.seats,
     [
       { id: host.id, name: 'Host', nationId: 'n-usa', roles: ALL_ROLES, order: 0, kind: 'human' },
-      { id: 'ai-russia', name: 'Bastion · Hard AI', nationId: 'n-russia', roles: ALL_ROLES, order: 0, kind: 'ai' },
-      { id: 'ai-china', name: 'Ironside · Easy AI', nationId: 'n-china', roles: ALL_ROLES, order: 0, kind: 'ai' },
+      { id: 'ai-russia', name: 'Bastion · Ruthless AI', nationId: 'n-russia', roles: ALL_ROLES, order: 0, kind: 'ai' },
+      { id: 'ai-china', name: 'Ironside · Recruit AI', nationId: 'n-china', roles: ALL_ROLES, order: 0, kind: 'ai' },
     ],
     'AI seats in the config',
   );
@@ -2580,6 +2580,97 @@ test('playtest 5: a seat released mid-match whose battle then ended is told so a
   late.send(rejoinMsg(config, seat, tokens[2], lastSeen, lastSeen));
   eq(late.ofType('REGROUP_OFFER').map((o) => o.code), [code], 'a later return is offered the open regroup at once');
 }, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 28: a defeated seat that dropped mid-match is told the battle ended and can regroup after it', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const seat = a.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 9);
+  const lastSeen = a.ticks().at(-1)!.tick;
+  for (const x of cs) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  a.close(); // the beaten player's phone locks while it watches the end: a watcher seat, not held
+  advance([b, c], d + 10, d + 11);
+  for (const x of [b, c]) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[1].id }] });
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[0], lastSeen, lastSeen));
+  eq(back.ofType('ERROR').map((e) => [e.code, e.matchEnded ?? false]), [['REJOIN_FAILED', true]], 'told the battle ended (not "away too long")');
+  b.send({ type: 'REGROUP' });
+  const code = b.lastLobby().matchId;
+  eq(back.ofType('REGROUP_OFFER').map((o) => o.code), [code], "a squadmate's regroup reaches the returned watcher");
+  const fresh = new TestClient(relay);
+  fresh.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[0] });
+  eq([fresh.errors(), fresh.ofType('REGROUP_OFFER').map((o) => o.code)], [[], [code]], 'REGROUP with the seat token is accepted');
+  const stranger = new TestClient(relay);
+  stranger.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[1] });
+  eq(stranger.errors(), ['NOT_IN_ROOM'], 'a wrong token is still refused');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+const lobbyRejoin = (matchId: string, seat: string, token: string) => ({
+  type: 'REJOIN',
+  protocolVersion: PROTOCOL_VERSION,
+  contentHash: SIM_CONTENT_HASH,
+  matchId,
+  seat,
+  token,
+  lastTick: -1,
+  submittedThrough: -1,
+});
+
+test('polish 28: a lone host whose link blips in the briefing keeps the room, its code, its nation and host rights', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay);
+  const token = host.ofType('WELCOME')[0].reconnectToken;
+  create(host, 'Host');
+  const code = host.lastLobby().matchId;
+  pick(host, 'usa');
+  const seat = host.id;
+  host.close();
+  eq(relay.roomCount, 1, 'the room survives the drop');
+  clock.t += 3000;
+  relay.heartbeat();
+  const friend = new TestClient(relay);
+  join(friend, code, 'Friend');
+  eq(friend.errors(), [], 'the invite code still works during the blip');
+  const lobby = friend.lastLobby();
+  eq(lobby.players.map((p) => [p.name, p.connected, p.isHost]), [['Host', false, true], ['Friend', true, false]], 'the host is shown away, still host');
+  pick(friend, 'germany');
+  friend.send({ type: 'SET_READY', ready: true });
+  const back = new TestClient(relay);
+  back.send(lobbyRejoin(code, seat, 'wrong-token'));
+  eq(back.errors(), ['REJOIN_FAILED'], 'a wrong token is refused');
+  back.drain();
+  back.send(lobbyRejoin(code, seat, token));
+  eq([back.errors(), back.id], [[], seat], 'the seat is back under its old id');
+  const after = back.lastLobby();
+  eq(after.players.map((p) => [p.id === seat, p.connected, p.isHost, p.countryId]), [[true, true, true, 'usa'], [false, true, false, 'germany']], 'nation and host rights kept');
+  host.send({ type: 'SET_READY', ready: true }); // the old socket is gone: nothing happens
+  back.send({ type: 'SET_READY', ready: true });
+  eq(back.ofType('START_MATCH').length, 1, 'the returned host starts the match');
+}, PROD_ABUSE);
+
+test('polish 28: an away seat holds the start; once its grace runs out it leaves the briefing', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay);
+  create(host, 'Host');
+  const code = host.lastLobby().matchId;
+  const guest = new TestClient(relay);
+  join(guest, code, 'Guest');
+  pick(host, 'usa');
+  pick(guest, 'germany');
+  guest.send({ type: 'SET_READY', ready: true });
+  guest.close();
+  host.send({ type: 'SET_READY', ready: true });
+  eq(host.ofType('START_MATCH').length, 0, 'no start while a seat is away');
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.heartbeat();
+  eq(host.lastLobby().players.map((p) => p.name), ['Host'], 'the away seat left after its grace');
+  host.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.heartbeat();
+  eq(relay.roomCount, 0, 'an empty briefing is gone after the last grace');
+}, PROD_ABUSE);
 
 test('M2.8: a REJOIN over a half-open old socket terminates it and takes the seat over', 2, (relay) => {
   clock.t = 1_000_000;

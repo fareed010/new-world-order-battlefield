@@ -30,6 +30,7 @@ import CommsStrip from './CommsStrip';
 import DiplomacyPanel from './DiplomacyPanel';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
+import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
 /**
  * HUD refresh period. The HUD snapshot is the only game data held in React state, and it
@@ -414,7 +415,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   });
   const easierSetup = skirmishSetup && lost && enemyRows.some((o) => o.difficulty !== 'easy') ? stepRows(skirmishSetup, -1) : null;
   const harderSetup = skirmishSetup && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? stepRows(skirmishSetup, 1) : null;
-  const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', normal: 'Normal', hard: 'Hard' } as const;
+  const DIFF_LABEL = AI_DIFFICULTY_LABEL;
   const uniformDifficulty = (opps: ReadonlyArray<{ difficulty: keyof typeof DIFF_LABEL }>) =>
     opps.length > 0 && opps.every((o) => o.difficulty === opps[0].difficulty) ? DIFF_LABEL[opps[0].difficulty] : null;
   const enemiesOf = (setup: SkirmishSetup) => setup.opponents.filter((_, i) => isEnemyRow(i));
@@ -489,7 +490,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             : []),
           ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder }] : []),
           ...(rematchEasier && easierSetup
-            ? [{ label: enemiesOf(easierSetup).every((o) => o.difficulty === 'easy') ? 'Rematch on Easy' : 'Rematch, easier AI', onClick: rematchEasier }]
+            ? [{ label: enemiesOf(easierSetup).every((o) => o.difficulty === 'easy') ? `Rematch on ${AI_DIFFICULTY_LABEL.easy}` : 'Rematch, easier AI', onClick: rematchEasier }]
             : []),
           { label: 'Change setup', onClick: changeSetup },
           { label: watchLabel, onClick: onWatch },
@@ -532,10 +533,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           : hud.paused
             ? 'Paused · Battle'
             : 'Battle · Frontline Command';
+  // The last title this page wrote. On leaving, the title is put back only while it is still ours:
+  // with cacheComponents the route is hidden (Activity), not unmounted, and the cleanup runs after the
+  // next route already set its own title ('Battle' used to stick on HQ / skirmish / lobby).
+  const writtenTitle = useRef<string | null>(null);
   useEffect(() => {
     const original = document.title;
     return () => {
-      document.title = original;
+      if (writtenTitle.current !== null && document.title === writtenTitle.current) document.title = original;
+      writtenTitle.current = null;
     };
   }, []);
   // A danger alert seen while the tab is hidden (or on screen when it was hidden) stays in the title
@@ -548,6 +554,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       else if (dangerAlert) stickyAlert.current = dangerAlert;
       const title = !dangerAlert && stickyAlert.current ? `(!) ${stickyAlert.current} · Battle` : tabTitle;
       if (document.title !== title) document.title = title;
+      writtenTitle.current = title;
     };
     apply();
     document.addEventListener('visibilitychange', apply);
@@ -705,24 +712,25 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                       ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
                       : 'border-sky-400/50 bg-slate-950/70 text-sky-200'
                 }`;
-                // Touch has no Space key: an alert with a place is a button that jumps the camera there.
-                if (touch && a.placed && a.tone !== 'info') {
+                // An alert with a place is a button that jumps the camera there (touch has no Space key;
+                // desktop chips were inert spans in the pointer-events-none column).
+                if (a.placed && a.tone !== 'info') {
                   return (
                     <button
                       key={a.id}
                       type="button"
                       onClick={() => ctrl.jumpToAlert(a.id)}
-                      className={`${cls} pointer-events-auto min-h-10 text-left active:brightness-125`}
+                      onPointerUp={refocusBattlefield}
+                      className={`${cls} pointer-events-auto text-left hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''}`}
                     >
                       {a.text}
-                      <span className="text-slate-400"> · Tap: go there</span>
+                      <span className="text-slate-400">{touch ? ' · Tap: go there' : ' · Click or Space: go there'}</span>
                     </button>
                   );
                 }
                 return (
                   <span key={a.id} className={cls}>
                     {a.text}
-                    {!touch && a.tone === 'danger' ? <span className="text-slate-400"> · Space: go there</span> : null}
                   </span>
                 );
               })}
@@ -758,7 +766,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               lowPower={hud.lowPower}
               mcv={hud.mcv}
               onBuild={buildStructure}
-              onTrain={(id, producerId) => ctrl.queueUnit(id, producerId)}
+              onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
+              onAttack={() => ctrl.attackWithArmy()}
               onNextStructure={setOrdersNext}
               onPointerUp={refocusBattlefield}
             />
@@ -1166,7 +1175,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         onTogglePause={isSkirmish ? () => ctrl.togglePause() : undefined}
         onBuildStructure={buildStructure}
         nextStructureId={newcomer && !finished && !hud.localDefeated ? ordersNext : null}
-        onBuildUnit={(id, producerId) => ctrl.queueUnit(id, producerId)}
+        onBuildUnit={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
         onCancelUnit={(id, producerId) => ctrl.cancelUnit(id, producerId)}
         onUnavailable={(why) => ctrl.explainUnavailable(why)}
         onDeploy={() => ctrl.deploySelected()}

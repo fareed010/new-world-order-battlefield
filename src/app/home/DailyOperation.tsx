@@ -4,12 +4,11 @@ import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { getCountry } from '@/config/countries';
+import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 import { useHistory, useProfile } from '@/app/identity/useProfile';
 import { startSkirmish } from '@/lib/quickPlay';
 import { SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, operationLine, operationMapName, utcDay } from './operations';
 import { setGlobeFocus } from './globeFocus';
-
-const DIFFICULTY_LABEL = { easy: 'Easy', medium: 'Medium', normal: 'Normal', hard: 'Hard' } as const;
 
 /** Today's UTC day number on the client (null on the server and first render: no hydration mismatch). */
 const subscribeDay = (notify: () => void) => {
@@ -95,7 +94,7 @@ function OperationBody({
           </span>
         ) : (
           <span className="rounded-sm border border-[var(--line)] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-muted)]">
-            AI {DIFFICULTY_LABEL[op.difficulty]}
+            AI {AI_DIFFICULTY_LABEL[op.difficulty]}
           </span>
         )}
       </div>

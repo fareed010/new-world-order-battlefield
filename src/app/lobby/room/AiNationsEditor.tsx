@@ -7,8 +7,9 @@ import { AI_DIFFICULTY_IDS, type AIDifficultyId, type AINationSetting, type Coun
 import { countryName } from '../model';
 import Button from '../ui/Button';
 import Segmented from '../ui/Segmented';
+import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
-const DIFF_OPTIONS = AI_DIFFICULTY_IDS.map((d) => ({ value: d, label: d[0].toUpperCase() + d.slice(1) }));
+const DIFF_OPTIONS = AI_DIFFICULTY_IDS.map((d) => ({ value: d, label: AI_DIFFICULTY_LABEL[d] }));
 
 /** Host: AI nations with difficulty; add / remove. */
 export default function AiNationsEditor({

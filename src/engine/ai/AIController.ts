@@ -71,6 +71,8 @@ const COLLAPSE_SELL_INTERVAL_TICKS = 400;
 const RESERVE_RELAX_TICKS = 2400;
 /** A hostile unit that hit one of our structures this recently counts as a base intruder (SIM_VERSION 36). */
 const SHELLING_MEMORY_TICKS = 100;
+/** Most structures an AI repairs at once (SIM_VERSION 37). */
+const AI_MAX_REPAIRS = 2;
 
 export class AIController {
   /** The seat this controller commands as (commands carry it as playerId). */
@@ -508,12 +510,30 @@ export class AIController {
 
   /** PREM repairs any structure; a MINING-only seat its mining-duty structures (design (b) REPAIR). */
   private repair(me: PlayerState, own: Entity[], roles: RoleMask, out: LocalCommand[]): void {
-    // Repairs spend only above the build-order reserve (SIM_VERSION 36): under steady fire they used
-    // to eat every credit below it, so the reserve was never reached and no army was queued.
-    if (me.credits - this.reserve(me, own).reserve < 300) return;
-    const ids = own
-      .filter((e) => e.kind === 'structure' && e.complete && !e.repairing && e.hp * 10 < e.maxHp * 7)
-      .filter((e) => (roles & ROLE_PREMIER) !== 0 || (!!me.techTree.structures[e.typeId] && isMiningStructure(me.techTree.structures[e.typeId])))
+    const tree = me.techTree;
+    const mayRepair = (e: Entity) => (roles & ROLE_PREMIER) !== 0 || (!!tree.structures[e.typeId] && isMiningStructure(tree.structures[e.typeId]));
+    const structures = own.filter((e) => e.kind === 'structure' && e.complete && mayRepair(e));
+    // Repairs spend only above the build-order reserve (SIM_VERSION 36). Below it, running repairs
+    // are called off too (SIM_VERSION 37): an order stays on until full hp, so under steady fire
+    // every repairing building took credits in small steps forever and no unit price was ever met.
+    // Only a badly hit construction yard or refinery keeps its crew.
+    if (me.credits - this.reserve(me, own).reserve < 300) {
+      const vital = (e: Entity) => {
+        const role = tree.structures[e.typeId]?.role;
+        return (role === 'construction' || role === 'refinery') && e.hp * 10 < e.maxHp * 4;
+      };
+      const stop = structures.filter((e) => e.repairing && !vital(e)).map((e) => e.id);
+      if (stop.length) out.push({ type: 'REPAIR', structureIds: stop, enabled: false });
+      return;
+    }
+    // At most AI_MAX_REPAIRS crews at once (SIM_VERSION 37), worst hp share first, so the AI cannot
+    // commit its whole income to repairs again.
+    const room = AI_MAX_REPAIRS - structures.filter((e) => e.repairing).length;
+    if (room <= 0) return;
+    const ids = structures
+      .filter((e) => !e.repairing && e.hp * 10 < e.maxHp * 7)
+      .sort((a, b) => a.hp * b.maxHp - b.hp * a.maxHp || a.id - b.id)
+      .slice(0, room)
       .map((e) => e.id);
     if (ids.length) out.push({ type: 'REPAIR', structureIds: ids, enabled: true });
   }
@@ -766,7 +786,9 @@ export class AIController {
       if (target) {
         const ids = wave.map((u) => u.id);
         for (const id of ids) this.attackers.add(id);
-        out.push({ type: 'ATTACK', unitIds: ids, targetId: target.id });
+        // Attack-move toward the target (SIM_VERSION 37): an explicit ATTACK on one building never
+        // answered fire, so a wave walked into the defenders and died shooting the building.
+        out.push({ type: 'MOVE', unitIds: ids, target: this.centerOf(target), attackMove: true });
         this.lastWaveTick = sim.tick;
         this.wavesSent++;
         this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
@@ -776,7 +798,7 @@ export class AIController {
     // target they cannot reach or engage (not their current target again).
     if (this.thinks % RETARGET_INTERVAL_THINKS === 0) {
       const idle = army.filter((u) => this.attackers.has(u.id) && (u.order === 'idle' || this.isStuckAttacking(u)));
-      this.attackNearestEach(idle, enemies, out, true);
+      this.attackNearestEach(idle, enemies, out, true, true);
     }
   }
 
@@ -840,8 +862,10 @@ export class AIController {
   /**
    * Group units by their nearest engageable target and issue one ATTACK per target. With
    * `skipCurrent`, a unit already on an 'attack' order never picks its current target again.
+   * With `attackMove` (wave retargets, SIM_VERSION 37) the order is an attack-move to the target's
+   * tile, so the units fight what they meet on the way instead of ignoring it.
    */
-  private attackNearestEach(units: Entity[], targets: Entity[], out: LocalCommand[], skipCurrent = false): void {
+  private attackNearestEach(units: Entity[], targets: Entity[], out: LocalCommand[], skipCurrent = false, attackMove = false): void {
     if (!units.length || !targets.length) return;
     const groups = new Map<number, number[]>();
     for (const u of units) {
@@ -863,7 +887,10 @@ export class AIController {
       groups.set(best.id, list);
     }
     for (const [targetId, ids] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
-      out.push({ type: 'ATTACK', unitIds: ids.slice(0, MAX_UNITS_PER_COMMAND), targetId });
+      const unitIds = ids.slice(0, MAX_UNITS_PER_COMMAND);
+      const t = attackMove ? this.sim.getEntity(targetId) : undefined;
+      if (t) out.push({ type: 'MOVE', unitIds, target: this.centerOf(t), attackMove: true });
+      else out.push({ type: 'ATTACK', unitIds, targetId });
     }
   }
 

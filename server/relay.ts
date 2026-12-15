@@ -1138,6 +1138,19 @@ export function createRelay(options: RelayOptions): Relay {
   function dropRoom(client: Client) {
     const room = client.room;
     if (!room) return;
+    // A waiting briefing holds the seat for the grace too (polish loop 28): a Wi-Fi or mobile blip
+    // used to remove it at once, which destroyed a lone host's room and its invite code (or cost the
+    // host its rights and nation). The lobby entry stays (connected: false; the match cannot start
+    // until it is back), a REJOIN with the seat's token takes it back, expireAway removes it after.
+    const lobbyEntry = room.lobby.phase === 'waiting' ? room.lobby.players.find((p) => p.id === client.id) : undefined;
+    if (graceMs > 0 && lobbyEntry) {
+      client.room = null;
+      room.sockets.delete(client.id);
+      room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken });
+      lobbyEntry.connected = false;
+      broadcastLobby(room);
+      return;
+    }
     const seat = room.seatRoles?.find((s) => s.id === client.id);
     // A defeated nation's seat, or any seat once the match is over, has nothing to come back to:
     // holding it would only stall the survivors' lockstep for the whole grace.
@@ -1251,7 +1264,8 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function maybeStartMatch(room: Room, readier?: Client) {
     const players = room.lobby.players;
-    if (players.length === 0 || !players.every((p) => p.ready && p.countryId)) return;
+    // A seat inside its waiting-room grace (connected: false) holds the start until it is back or gone.
+    if (players.length === 0 || !players.every((p) => p.ready && p.countryId && p.connected)) return;
     const nations = matchNations(room); // AI nations count toward MIN_NATIONS
     if (nations.length < MIN_NATIONS) {
       // Quick play: a lone commander readies up on arrival and waits for company; that is expected,
@@ -1789,6 +1803,11 @@ export function createRelay(options: RelayOptions): Relay {
       case 'match_over': {
         if (room.feed.finishedAt !== null) return;
         room.feed.finishedAt = Date.now();
+        // Watchers that lost their socket mid-match (a defeated seat whose phone locked) are finished
+        // seats now: their token proves them for REJOIN (matchEnded) and REGROUP like any other seat's
+        // (polish loop 28: they got the plain REJOIN_FAILED and REGROUP answered NOT_IN_ROOM).
+        for (const [id, tokens] of room.watchSeats) if (!room.finishedSeats.has(id)) room.finishedSeats.set(id, tokens);
+        room.watchSeats.clear();
         // No new seat is held once the match is finished: drop its tick history, unless a replay in
         // flight reads it or a seat still inside its grace may REJOIN (and see the end).
         if (room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
@@ -2458,6 +2477,12 @@ export function createRelay(options: RelayOptions): Relay {
       case 'KICK': {
         if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can remove seats');
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        // A seat inside its waiting-room grace has no connection: it is removed now and may not come back.
+        if (typeof msg.seat === 'string' && msg.seat !== client.id && room.away.has(msg.seat)) {
+          room.kicked.add(msg.seat);
+          room.away.delete(msg.seat);
+          return seatGone(room, msg.seat);
+        }
         const target = typeof msg.seat === 'string' && msg.seat !== client.id ? clientById(msg.seat) : undefined;
         if (!target || target.room !== room) return fail(ws, 'BAD_MESSAGE', 'KICK needs another seat of this room');
         room.kicked.add(target.id);
@@ -2617,6 +2642,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
       return;
     }
+    if (room && room.lobby.phase === 'waiting') return rejoinLobby(client, room, msg, refuse);
     if (!room || room.lobby.phase !== 'in_game' || !room.config) return refuse();
     expireAway(room);
     if (!rooms.has(room.lobby.matchId)) return refuse();
@@ -2752,6 +2778,49 @@ export function createRelay(options: RelayOptions): Relay {
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
     postChat(room, null, `${name} reconnected`);
     flushTicks(room);
+  }
+
+  /**
+   * REJOIN into a waiting briefing (polish loop 28): the seat dropped and is inside its grace
+   * (room.away). No ticks to replay: the connection takes the seat's id again (WELCOME with the seat
+   * id and a fresh token), gets the lobby and its chat, and everyone sees it connected again.
+   */
+  function rejoinLobby(client: Client, room: Room, msg: Extract<ClientMessage, { type: 'REJOIN' }>, refuse: () => void) {
+    const { ws } = client;
+    expireAway(room);
+    if (rooms.get(room.lobby.matchId) !== room || room.lobby.phase !== 'waiting') return refuse();
+    const seat = typeof msg.seat === 'string' ? msg.seat : '';
+    const token = typeof msg.token === 'string' ? msg.token : null;
+    if (client.room === room) return refuse();
+    // A half-open old socket the relay has not noticed yet: the token proves the seat, so close it
+    // (its seat enters the grace) and take the seat over. A healthy one keeps it.
+    const old = clientById(seat);
+    const live = old && old !== client && old.room === room && !old.closed ? old : null;
+    if (live) {
+      if (!tokenMatches(live, token)) return refuse();
+      if (live.alive) return fail(ws, 'SEAT_IN_USE', 'This seat is still connected');
+      closeClient(live);
+      live.ws.terminate();
+      if (rooms.get(room.lobby.matchId) !== room) return refuse();
+    }
+    const entry = room.lobby.players.find((p) => p.id === seat);
+    if (!entry || room.kicked.has(seat) || !tokenMatches(room.away.get(seat), token)) return refuse();
+    if (client.room) leaveRoom(client);
+    if (rooms.get(room.lobby.matchId) !== room) return refuse();
+    room.away.delete(seat);
+    if (clientsById.get(client.id) === client) clientsById.delete(client.id);
+    client.id = seat;
+    clientsById.set(seat, client);
+    client.token = randomBytes(16).toString('hex');
+    client.prevToken = token ?? undefined;
+    entry.connected = true;
+    room.sockets.set(seat, ws);
+    client.room = room;
+    send(ws, { type: 'WELCOME', playerId: seat, reconnectToken: client.token });
+    broadcastLobby(room);
+    for (const c of room.chat) send(ws, c);
+    postChat(room, null, `${entry.name} reconnected`);
+    maybeStartMatch(room);
   }
 
   // -------------------------------------------------------------------------

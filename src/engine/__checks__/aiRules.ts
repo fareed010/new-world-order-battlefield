@@ -51,6 +51,21 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
+/** An AI offensive order: an explicit ATTACK, or (waves, SIM_VERSION 37) an attack-move. */
+function isOffensive(c: GameCommand): boolean {
+  return c.type === 'ATTACK' || (c.type === 'MOVE' && c.attackMove === true);
+}
+
+/** What an offensive order aims at: the ATTACK target, or the structure / unit on an attack-move's tile. */
+function offensiveTarget(sim: Simulation, c: GameCommand): Entity | undefined {
+  if (c.type === 'ATTACK') return sim.getEntity(c.targetId);
+  if (c.type !== 'MOVE') return undefined;
+  const st = sim.state;
+  const id = st.structureGrid[c.target.y * st.width + c.target.x];
+  if (id) return sim.getEntity(id);
+  return st.entities.find((e) => e.hp > 0 && Math.floor(e.x / S) === c.target.x && Math.floor(e.y / S) === c.target.y);
+}
+
 /** Private Simulation helpers the scenarios use to set up a position directly. */
 type SimPrivate = {
   footprintError: (p: PlayerState, x: number, y: number, w: number, h: number, ignoreId: number) => string | null;
@@ -120,7 +135,7 @@ function checkUnengageableIntruder(): void {
   if (sim.canEngage(tank, heli)) fail('setup: a light tank can engage a helicopter');
   priv.st.tick = 6000; // past every first-attack tick
   const cmds = drive(sim, new AIController(sim, 'b', 'normal'), 600);
-  if (!cmds.some((c) => c.type === 'ATTACK')) fail('a helicopter the army cannot hit, parked in the base, froze the AI waves');
+  if (!cmds.some(isOffensive)) fail('a helicopter the army cannot hit, parked in the base, froze the AI waves');
 }
 
 function checkNoYard(): void {
@@ -249,8 +264,8 @@ function checkIgnoresDefeatedHusks(): void {
     const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
     if (sim.tick + 1 === 100) cmds.push({ type: 'SEAT_LEFT', seat: 'c', surrender: true, playerId: '#relay', seq: 0, tick: 100 } as GameCommand);
     for (const c of cmds) {
-      if (c.type !== 'ATTACK') continue;
-      const e = sim.getEntity(c.targetId);
+      if (!isOffensive(c)) continue;
+      const e = offensiveTarget(sim, c);
       if (e?.ownerId === 'c') fail(`tick ${sim.tick + 1}: the AI attacked a surrendered nation's ${e.typeId} while nation a is alive`);
       waves++;
     }
@@ -280,7 +295,7 @@ function checkNormalWaveSize(): string {
     let first: number | null = null;
     for (let t = 0; t < 6000 && first === null; t++) {
       const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
-      for (const c of cmds) if (c.type === 'ATTACK' && first === null) first = c.unitIds.length;
+      for (const c of cmds) if (isOffensive(c) && first === null && 'unitIds' in c) first = c.unitIds.length;
       sim.step(cmds.sort(compareCommands));
     }
     if (first === null) fail(`seed ${seed}: the Normal AI sent no wave by tick 6000`);
@@ -785,6 +800,81 @@ function checkWaveShrinks(): void {
   if (priv2.waveSize !== p.firstWave) fail(`a wiped wave shrank the next below firstWave (${priv2.waveSize})`);
 }
 
+/**
+ * Polish loop 28 (SIM_VERSION 37): a shelled hard AI with its build order done calls off running
+ * repairs below the reserve and still buys combat units from its income. Before, every repairing
+ * structure kept taking credits in small steps under steady fire, so no unit price was ever met.
+ */
+function checkShelledAIBuildsArmy(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const placed: Entity[] = [yard];
+  for (const id of AI_DIFFICULTIES.hard.buildOrder) placed.push(placeNear(sim, priv, b, id, yard));
+  const harvester = b.techTree.units[b.techTree.structures.refinery?.freeUnit ?? ''] ?? fail('setup: no harvester');
+  for (let k = 0; k < 6; k++) priv.spawnUnitNear(b, harvester, yard);
+  for (const e of placed) {
+    e.hp = e.maxHp >> 1;
+    e.repairing = true; // every structure already has a crew, as after a long fight
+  }
+  b.credits = 0;
+  const known = new Set(sim.state.entities.map((e) => e.id));
+  const ai = new AIController(sim, 'b', 'hard');
+  let army = 0; // credits' worth of combat units built
+  let maxRepairing = 0;
+  for (let t = 0; t < 3000; t++) {
+    b.credits += 3; // steady income, and the only income: the harvesters deliver nothing
+    for (const e of sim.state.entities) if (e.ownerId === 'b' && e.typeId === harvester.id) e.cargo = 0;
+    for (const e of placed) if (e.hp > 0) e.hp = Math.min(e.hp, e.maxHp >> 1); // steady fire
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    sim.step(cmds.sort(compareCommands));
+    if (t > 200) maxRepairing = Math.max(maxRepairing, placed.filter((e) => e.repairing).length);
+    for (const e of sim.state.entities) {
+      if (known.has(e.id)) continue;
+      known.add(e.id);
+      const def = e.ownerId === 'b' && e.kind === 'unit' ? b.techTree.units[e.typeId] : undefined;
+      if (def?.weapon) army += def.cost;
+    }
+  }
+  if (army < 3000) fail(`a shelled hard AI with 9000 credits of income (no other) built only ${army} credits of combat units in 3000 ticks`);
+  if (maxRepairing > 2) fail(`the AI kept ${maxRepairing} structures repairing at once (cap 2)`);
+}
+
+/**
+ * Polish loop 28 (SIM_VERSION 37): an AI wave attack-moves to its target, so it fights the defenders
+ * it meets. Before, an explicit ATTACK on one building never answered fire: 8 light tanks against a
+ * yard guarded by 5 died to a man without killing one defender.
+ */
+function checkWaveFightsDefenders(): string {
+  const { sim, priv } = make('russia');
+  const a = sim.getPlayer('a');
+  const b = sim.getPlayer('b');
+  const yardA = yardOf(sim, 'a');
+  const yardB = yardOf(sim, 'b');
+  for (const e of sim.state.entities) if (e.kind === 'unit' && e.ownerId !== '' && e.hp > 0) e.hp = 0; // only the tanks below fight
+  const tank = (p: PlayerState) => p.techTree.units.light_tank ?? fail('setup: no light tank');
+  const wave: Entity[] = [];
+  for (let k = 0; k < 8; k++) wave.push(priv.spawnUnitNear(b, tank(b), yardB));
+  const guards: Entity[] = [];
+  for (let k = 0; k < 5; k++) guards.push(priv.spawnUnitNear(a, tank(a), yardA));
+  b.credits = 0;
+  priv.st.tick = 6000; // past every first-attack tick
+  const ai = new AIController(sim, 'b', 'hard');
+  (ai as unknown as { waveSize: number }).waveSize = 8;
+  let launched = false;
+  for (let t = 0; t < 4000 && guards.some((g) => g.hp > 0) && wave.some((w) => w.hp > 0); t++) {
+    b.credits = 0; // no reinforcements
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    if (cmds.some((c) => isOffensive(c) && 'unitIds' in c && c.unitIds.length === 8)) launched = true;
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (!launched) fail('the AI sent no 8-tank wave');
+  const guardsDead = guards.filter((g) => g.hp <= 0).length;
+  const waveAlive = wave.filter((w) => w.hp > 0).length;
+  if (guardsDead < 4) fail(`an 8-tank wave against 5 guards killed only ${guardsDead} (${waveAlive} of the wave alive)`);
+  return `wave 8 vs 5 guards: ${guardsDead} guards killed, ${waveAlive} tanks left`;
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -796,6 +886,8 @@ export function checkAIRules(): void {
   checkRepairKeepsReserve();
   checkAnswersShelling();
   checkWaveShrinks();
+  checkShelledAIBuildsArmy();
+  const waveFight = checkWaveFightsDefenders();
   checkIgnoresDefeatedHusks();
   const waves = checkNormalWaveSize();
   checkHuskNotAutoTargeted();
@@ -807,5 +899,5 @@ export function checkAIRules(): void {
   checkCollapseUnpaidHarvester();
   checkCollapseLostProducer();
   const easy = checkEasyCapsAndAllySurplus();
-  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, ${waveFight}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

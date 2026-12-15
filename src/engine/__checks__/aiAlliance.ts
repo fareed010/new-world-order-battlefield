@@ -102,8 +102,9 @@ function runBlocs(seed: number): { hashes: number[]; hostileHits: number } {
   const bots = BLOC_NATIONS.map((n, i) => new AIController(sim, n.id, diffs[i]));
   const hashes: number[] = [];
   const check = (bot: AIController, c: GameCommand) => {
-    if (c.type === 'ATTACK') {
-      const t = sim.getEntity(c.targetId);
+    if (c.type === 'ATTACK' || (c.type === 'MOVE' && c.attackMove)) {
+      // Waves are attack-moves (SIM_VERSION 37): the structure on the target tile is the target.
+      const t = c.type === 'ATTACK' ? sim.getEntity(c.targetId) : sim.getEntity(sim.state.structureGrid[c.target.y * sim.state.width + c.target.x]);
       if (t && t.ownerId !== bot.nationId && sim.isAllied(bot.nationId, t.ownerId) && !sim.isHostile(bot.nationId, t.ownerId)) {
         fail(`blocs seed ${seed}: ${bot.nationId} ordered an attack on its ally ${t.ownerId} at tick ${sim.tick}`);
       }
