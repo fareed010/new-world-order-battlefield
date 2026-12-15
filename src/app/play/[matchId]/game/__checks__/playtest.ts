@@ -117,7 +117,7 @@ function check(cond: unknown, msg: string) {
   check(withArticle('Radar Dome') === 'a Radar Dome', 'article: a Radar Dome');
   check(withArticle('Ore Refinery') === 'an Ore Refinery', 'article: an Ore Refinery');
   const simple = attackOrderText('south', false, true);
-  check(simple.startsWith('Enemy HQ is to the south: select your army (Q), then click there.'), `field orders: Simple controls just click (${simple})`);
+  check(simple.startsWith('Enemy HQ is to the south: select your army (Q), then click there (they fight on the way).'), `field orders: Simple controls just click (${simple})`);
   check(!simple.includes('press G'), 'field orders: no G with Simple controls');
   check(attackOrderText('south', false, false).includes('press G, then click there'), 'field orders: classic controls keep G');
   // Playtest 5: once every enemy base is gone the final order points at the stragglers, not the old HQ.

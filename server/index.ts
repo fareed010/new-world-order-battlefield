@@ -4,7 +4,8 @@
  *
  * The server never simulates the game; it only orders and relays player intent.
  */
-import { WebSocketServer } from 'ws';
+import { createServer } from 'node:http';
+import { WebSocketServer, type WebSocket } from 'ws';
 import { PROTOCOL_VERSION, TICK_RATE_HZ } from '../src/shared/types';
 import { createRelay } from './relay';
 import { clientAddress, createConnectionLimiter } from './address';
@@ -33,23 +34,38 @@ const MAX_PAYLOAD_BYTES = 64 * 1024;
 const relay = createRelay({ minPlayers: MIN_PLAYERS });
 /** Per-address socket cap and new-connection rate (server/address.ts). */
 const limiter = createConnectionLimiter();
-const wss = new WebSocketServer({ port: PORT, maxPayload: MAX_PAYLOAD_BYTES });
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
+/** Plain HTTP gets 426 (as ws's own server did); WebSocket upgrades are admitted below. */
+const server = createServer((_req, res) => {
+  res.writeHead(426, { 'Content-Type': 'text/plain' });
+  res.end('Upgrade Required');
+});
 
+server.on('error', (err) => {
+  console.error('[relay] server error', err);
+});
 wss.on('error', (err) => {
   console.error('[relay] server error', err);
 });
 
-wss.on('connection', (ws, req) => {
+server.on('upgrade', (req, socket, head) => {
+  socket.on('error', () => undefined);
   // KICK bans key on this address. Proxy headers are trusted only where the deployment says so
   // (server/address.ts: fly-client-ip with FLY_APP_NAME, X-Forwarded-For with TRUST_PROXY=1).
   const address = clientAddress(req);
   if (!limiter.admit(address)) {
-    // Too many sockets (or new connections) from one address: refuse before the relay sees it.
-    ws.on('error', () => undefined);
-    ws.close(1008, 'Too many connections');
+    // Too many sockets (or new connections) from one address: refuse before the upgrade, so a
+    // refused connection never lingers as a WebSocket waiting out a close handshake (uncounted).
+    socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    socket.destroy();
     return;
   }
-  ws.on('close', () => limiter.release(address));
+  // Released when the TCP socket closes, also when the handshake itself fails (no 'connection').
+  socket.once('close', () => limiter.release(address));
+  wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, address));
+});
+
+function onConnection(ws: WebSocket, address: string | undefined) {
   const conn = relay.connect(ws, address);
 
   // Malformed frames (bad RSV bits, invalid UTF-8, oversized payload, ...) emit 'error' on the
@@ -62,7 +78,7 @@ wss.on('connection', (ws, req) => {
   ws.on('pong', () => conn.pong());
   ws.on('message', (data) => conn.message(data.toString()));
   ws.on('close', () => conn.close());
-});
+}
 
 const heartbeat = setInterval(() => {
   relay.heartbeat();
@@ -71,10 +87,11 @@ const heartbeat = setInterval(() => {
 // Grace and stall deadlines are checked every second (the heartbeat alone let them run up to 5 s late:
 // "dropped in 0s" then several seconds of "Dropping them…").
 const seatSweep = setInterval(() => relay.sweep(), SEAT_SWEEP_MS);
-wss.on('close', () => {
+server.on('close', () => {
   clearInterval(heartbeat);
   clearInterval(seatSweep);
   relay.dispose();
 });
+server.listen(PORT);
 
 console.log(`[relay] listening on ws://localhost:${PORT} (protocol v${PROTOCOL_VERSION}, ${TICK_RATE_HZ} Hz)`);

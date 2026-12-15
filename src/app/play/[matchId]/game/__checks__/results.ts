@@ -14,7 +14,7 @@
 import { ABANDON_GRACE, Simulation } from '@/engine';
 import { RELAY_SEAT_ID, type GameCommand, type MatchConfig } from '@/shared/types';
 import { FeedReporter } from '../feedReporter';
-import { allianceFightsOn, defeatCopy, finishedCopy, groupMatchStats, matchStatsRows, shownCommanders, winnerNames } from '../results';
+import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, matchStatsRows, shownCommanders, winnerNames } from '../results';
 
 let failures = 0;
 let passed = 0;
@@ -217,6 +217,19 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   for (const e of sim2.state.entities) if (e.ownerId === C && e.typeId !== 'mcv') e.hp = 0;
   step2(2);
   check(!sim2.state.players[2].defeated, 'key entities: an MCV alone keeps the nation alive');
+}
+
+// --- Polish 25: a column tied across every nation highlights nothing ------------------------------------
+{
+  const row = (id: string, unitsKilled: number, unitsLost: number, harvested: number) =>
+    ({ id, unitsKilled, unitsLost, harvested }) as unknown as Parameters<typeof bestColumnValues>[0][number];
+  const rows = [row('a', 0, 3, 0), row('b', 0, 1, 0), row('c', 0, 1, 500)];
+  const best = bestColumnValues(rows, ['unitsKilled', 'unitsLost', 'harvested'] as const, (k) => k === 'unitsLost');
+  check(Number.isNaN(best.get('unitsKilled')), 'scoreboard: all-zero kills highlight nobody');
+  check(best.get('unitsLost') === 1, 'scoreboard: fewest losses still highlighted');
+  check(best.get('harvested') === 500, 'scoreboard: the top harvester highlighted');
+  const tied = bestColumnValues([row('a', 2, 2, 0), row('b', 2, 2, 0)], ['unitsKilled', 'unitsLost'] as const, (k) => k === 'unitsLost');
+  check(Number.isNaN(tied.get('unitsKilled')) && Number.isNaN(tied.get('unitsLost')), 'scoreboard: a full tie highlights nobody');
 }
 
 console.log(`results: ${passed} passed, ${failures} failed`);

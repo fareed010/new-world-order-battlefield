@@ -419,6 +419,24 @@ async function main() {
   press('v');
   check(c.cursorMode === 'normal', 'V again turns the sell tool off');
 
+  // --- Polish 25: a Simple-controls ground click sends an armed army as an attack-move ---
+  if (c.cursorMode !== 'normal') c.toggleCursorMode(c.cursorMode as 'repair' | 'sell');
+  c.setSimpleControls(true);
+  p.attackMoveArmed = false;
+  c.selection.clear();
+  c.selection.add(mine.id);
+  const scSent: { type: string; attackMove?: boolean }[] = [];
+  queued.issue = (cmd) => {
+    scSent.push(cmd as { type: string; attackMove?: boolean });
+    return realIssue(cmd);
+  };
+  const scGround = groundNear(Math.floor(mine.x / S) + 5, Math.floor(mine.y / S) + 5);
+  p.onMouseDown({ button: 0, clientX: scGround.x, clientY: scGround.y, shiftKey: false, altKey: false, preventDefault() {} });
+  p.onMouseUp({ button: 0, clientX: scGround.x, clientY: scGround.y, shiftKey: false });
+  queued.issue = realIssue;
+  c.setSimpleControls(false);
+  check(scSent.some((m) => m.type === 'MOVE' && m.attackMove === true), `Simple controls: a ground click attack-moves an armed army (sent ${JSON.stringify(scSent)})`);
+
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
 }

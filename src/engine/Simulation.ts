@@ -298,6 +298,8 @@ export class Simulation {
   private readonly bfsSeen: Uint32Array;
   private bfsStamp = 0;
   private readonly bfsQueue: Int32Array;
+  /** BFS steps from the start, valid where bfsSeen holds the current stamp (refineriesByDistance). */
+  private readonly bfsDist: Int32Array;
 
   constructor(config: MatchConfig) {
     this.config = config;
@@ -314,6 +316,7 @@ export class Simulation {
     this.pathMaxExpansions = Math.max(PATH_MAX_EXPANSIONS, n);
     this.bfsSeen = new Uint32Array(n);
     this.bfsQueue = new Int32Array(n);
+    this.bfsDist = new Int32Array(n);
 
     this.st = {
       width: map.width,
@@ -3600,9 +3603,12 @@ export class Simulation {
   }
 
   /**
-   * The owner's complete refineries, nearest first (squared centre distance, ties by entity order),
-   * leaving out those with no ring tile the harvester could stand on: passable now (no structure)
-   * and in the harvester's static ground component (cheap, like canWalkTo).
+   * The owner's complete refineries, nearest first, leaving out those with no ring tile the harvester
+   * could stand on: passable now (no structure) and in the harvester's static ground component
+   * (cheap, like canWalkTo). SIM_VERSION 34: with two or more, "nearest" is walking distance (BFS
+   * steps from the harvester to the refinery's nearest ring tile; unreached last), then squared centre
+   * distance, then entity order. Straight-line distance alone sent harvesters across a river (one
+   * component through a distant ford) to a refinery much further away on foot.
    */
   private refineriesByDistance(e: Entity): Entity[] {
     const p = this.playersById.get(e.ownerId);
@@ -3615,9 +3621,71 @@ export class Simulation {
       const c = this.centerOf(s);
       found.push({ s, d: (c.x - e.x) * (c.x - e.x) + (c.y - e.y) * (c.y - e.y) });
     }
-    // Stable sort: entities are in id order, so equal distances keep it.
-    found.sort((a, b) => a.d - b.d);
-    return found.map((f) => f.s);
+    if (found.length < 2) return found.map((f) => f.s);
+    this.walkDistances(Math.floor(e.y / S) * this.st.width + Math.floor(e.x / S));
+    const walk = found.map((f) => this.ringWalkDistance(f.s));
+    const order = found.map((_, k) => k);
+    // Ties keep entity (id) order: found is in entity order and k breaks the last tie.
+    order.sort((a, b) => walk[a] - walk[b] || found[a].d - found[b].d || a - b);
+    return order.map((k) => found[k].s);
+  }
+
+  /** BFS (8-dir, no corner cutting, passable tiles) from `start` filling bfsSeen / bfsDist. */
+  private walkDistances(start: number): void {
+    const st = this.st;
+    const W = st.width;
+    const H = st.height;
+    this.bfsStamp = (this.bfsStamp + 1) >>> 0;
+    if (this.bfsStamp === 0) {
+      this.bfsSeen.fill(0);
+      this.bfsStamp = 1;
+    }
+    const stamp = this.bfsStamp;
+    const q = this.bfsQueue;
+    const dist = this.bfsDist;
+    let head = 0;
+    let tail = 0;
+    q[tail++] = start;
+    this.bfsSeen[start] = stamp;
+    dist[start] = 0;
+    while (head < tail) {
+      const cur = q[head++];
+      const cx = cur % W;
+      const cy = Math.floor(cur / W);
+      for (let d = 0; d < 8; d++) {
+        const dx = BFS_DX[d];
+        const dy = BFS_DY[d];
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (this.bfsSeen[ni] === stamp || !this.passable(ni)) continue;
+        if (dx !== 0 && dy !== 0 && (!this.passable(cy * W + nx) || !this.passable(ny * W + cx))) continue;
+        this.bfsSeen[ni] = stamp;
+        dist[ni] = dist[cur] + 1;
+        q[tail++] = ni;
+      }
+    }
+  }
+
+  /** Fewest BFS steps (walkDistances) to a ring tile of `ref`; unreached: a large sentinel. */
+  private ringWalkDistance(ref: Entity): number {
+    const st = this.st;
+    const W = st.width;
+    const stamp = this.bfsStamp;
+    const rx = Math.floor(ref.x / S);
+    const ry = Math.floor(ref.y / S);
+    let best = 0x7fffffff;
+    for (let y = ry - 1; y <= ry + ref.tileH; y++) {
+      if (y < 0 || y >= st.height) continue;
+      for (let x = rx - 1; x <= rx + ref.tileW; x++) {
+        if (x < 0 || x >= W) continue;
+        if (y !== ry - 1 && y !== ry + ref.tileH && x !== rx - 1 && x !== rx + ref.tileW) continue;
+        const i = y * W + x;
+        if (this.bfsSeen[i] === stamp && this.bfsDist[i] < best) best = this.bfsDist[i];
+      }
+    }
+    return best;
   }
 
   /** Some ring tile around `ref` is passable now and in e's ground component (unknown start: true). */
@@ -3681,24 +3749,79 @@ export class Simulation {
 
   // --- formation -----------------------------------------------------------
 
-  /** n distinct destination tiles spiralling out from target (deterministic order). */
+  /**
+   * n distinct destination tiles around target (deterministic order). Air ('any'): the spiral out
+   * from target, ring by ring (then y, then x). Ground / water (SIM_VERSION 34): only tiles connected
+   * to the anchor (target, or its nearest tile of the domain) inside the Chebyshev-8 box, found by an
+   * 8-dir BFS with no corner cutting, ordered by BFS steps, then ring, y, x. In open ground that is
+   * the old spiral; a river or lake next to the target no longer puts slots on its far bank (units
+   * given those slots walked round through a distant ford). Fewer tiles than n: the anchor repeats.
+   */
   private formationTiles(target: TilePos, n: number, domain: 'ground' | 'water' | 'any'): TilePos[] {
     const st = this.st;
     const out: TilePos[] = [];
     if (n <= 0) return out;
-    for (let d = 0; d <= 8 && out.length < n; d++) {
-      for (let y = target.y - d; y <= target.y + d && out.length < n; y++) {
-        if (y < 0 || y >= st.height) continue;
-        for (let x = target.x - d; x <= target.x + d && out.length < n; x++) {
-          if (x < 0 || x >= st.width) continue;
-          if (Math.max(Math.abs(x - target.x), Math.abs(y - target.y)) !== d) continue;
-          if (domain === 'ground' && !this.passable(y * st.width + x)) continue;
-          if (domain === 'water' && !this.passableWater(y * st.width + x)) continue;
-          out.push({ x, y });
+    if (domain === 'any') {
+      for (let d = 0; d <= FORMATION_RADIUS && out.length < n; d++) {
+        for (let y = target.y - d; y <= target.y + d && out.length < n; y++) {
+          if (y < 0 || y >= st.height) continue;
+          for (let x = target.x - d; x <= target.x + d && out.length < n; x++) {
+            if (x < 0 || x >= st.width) continue;
+            if (Math.max(Math.abs(x - target.x), Math.abs(y - target.y)) !== d) continue;
+            out.push({ x, y });
+          }
         }
       }
+      while (out.length < n) out.push({ x: target.x, y: target.y });
+      return out;
     }
-    while (out.length < n) out.push({ x: target.x, y: target.y });
+    const W = st.width;
+    const H = st.height;
+    const pass = domain === 'water' ? this.passableWater : this.passable;
+    const ti = target.y * W + target.x;
+    const found = this.pathfinder.nearestPassable(ti, pass, FORMATION_RADIUS);
+    const anchor = found === -1 ? ti : found;
+    const inBox = (x: number, y: number) => Math.max(Math.abs(x - target.x), Math.abs(y - target.y)) <= FORMATION_RADIUS;
+    this.bfsStamp = (this.bfsStamp + 1) >>> 0;
+    if (this.bfsStamp === 0) {
+      this.bfsSeen.fill(0);
+      this.bfsStamp = 1;
+    }
+    const stamp = this.bfsStamp;
+    const q = this.bfsQueue;
+    const tiles: { i: number; steps: number; ring: number }[] = [];
+    // BFS level by level (steps), so each tile records its walking distance from the anchor.
+    let head = 0;
+    let tail = 0;
+    q[tail++] = anchor;
+    this.bfsSeen[anchor] = stamp;
+    let levelEnd = tail;
+    let steps = 0;
+    while (head < tail) {
+      const cur = q[head++];
+      const cx = cur % W;
+      const cy = Math.floor(cur / W);
+      if (pass(cur)) tiles.push({ i: cur, steps, ring: Math.max(Math.abs(cx - target.x), Math.abs(cy - target.y)) });
+      for (let d = 0; d < 8; d++) {
+        const dx = BFS_DX[d];
+        const dy = BFS_DY[d];
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H || !inBox(nx, ny)) continue;
+        const ni = ny * W + nx;
+        if (this.bfsSeen[ni] === stamp || !pass(ni)) continue;
+        if (dx !== 0 && dy !== 0 && (!pass(cy * W + nx) || !pass(ny * W + cx))) continue;
+        this.bfsSeen[ni] = stamp;
+        q[tail++] = ni;
+      }
+      if (head === levelEnd) {
+        levelEnd = tail;
+        steps++;
+      }
+    }
+    tiles.sort((a, b) => a.steps - b.steps || a.ring - b.ring || a.i - b.i);
+    for (let k = 0; k < tiles.length && out.length < n; k++) out.push({ x: tiles[k].i % W, y: Math.floor(tiles[k].i / W) });
+    while (out.length < n) out.push({ x: anchor % W, y: Math.floor(anchor / W) });
     return out;
   }
 
@@ -4036,6 +4159,8 @@ export class Simulation {
   }
 }
 
+/** Formation slots stay within this Chebyshev distance of a MOVE target. */
+const FORMATION_RADIUS = 8;
 const BFS_DX = [1, 0, -1, 0, 1, -1, -1, 1];
 const BFS_DY = [0, 1, 0, -1, 1, 1, -1, -1];
 

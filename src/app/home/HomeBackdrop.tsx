@@ -14,8 +14,9 @@ export default function HomeBackdrop() {
   const snap = useFeed();
   // Settings > Reduced motion (or the OS when set to System); static on the server and first render.
   const still = useReducedMotion();
-  // Hovering a nation pick turns the globe to it; brighten the dimmed plate meanwhile.
-  const focused = useSyncExternalStore(subscribeGlobeFocus, getGlobeFocus, () => null) !== null;
+  // Hovering a nation pick turns the globe to it; brighten the dimmed plate meanwhile (not the static
+  // reduced-motion plate: there is no globe to show).
+  const focused = useSyncExternalStore(subscribeGlobeFocus, getGlobeFocus, () => null) !== null && !still;
   return (
     <div aria-hidden className={`pointer-events-none h-[200px] overflow-hidden opacity-60 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-[62%] md:transition-opacity md:duration-300 ${focused ? 'md:opacity-100' : 'md:opacity-40'}`}>
       {still ? (

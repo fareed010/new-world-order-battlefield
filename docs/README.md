@@ -1,0 +1,33 @@
+# Documentation index
+
+Every document in this folder, what it is for, and whether it describes the game as it is or a plan.
+`npm run docs:check` (also part of `npm run test:relay`) checks that every file here is listed below and that
+relative links resolve.
+
+## For players
+
+| Document | Status | Contents |
+|---|---|---|
+| [player-guide.md](player-guide.md) | Current | How to start a match, the five nations and partners, roles, diplomacy and alliance modes, AI difficulties, maps, winning and the remnant surrender rule, sound defaults, controls. |
+
+## For developers
+
+| Document | Status | Contents |
+|---|---|---|
+| [developer-guide.md](developer-guide.md) | Current | Architecture, determinism rules, versioning (SIM_VERSION, content hash, protocol, feed schema), the checks, common changes, relay environment. |
+| [superpowers-design.md](superpowers-design.md) | Current design | Nations, seats, roles, alliances and diplomacy: data model, commands, permissions, alliance semantics, Iran and partners, blocs, AI, relay, HUD, hashing. |
+| [superpowers-backlog.md](superpowers-backlog.md) | Plan with progress | The implementation steps M1-M5 and the playtest fun gaps (F), with acceptance criteria and what was done. |
+| [feed-schema.md](feed-schema.md) | Current contract | The public live feed (FEED_SNAPSHOT, FEED_EVENT, FEED_BATTLES): versions, negotiation, compatibility, privacy, field tables. |
+| [country-facts.md](country-facts.md) | Current reference | Sourced real-world facts behind each nation, the bloc rationale with sources, the Iran GDP "pending" note, the tone rules. |
+| [audio.md](audio.md) | Current reference | How the audio assets were generated, defaults and background play, how to regenerate an asset. |
+| [audio-manifest.json](audio-manifest.json) | Planning spec | Triggers, priorities and integration notes behind the audio assets (the runtime index is `public/audio/manifest.json`). |
+| [player-flows.md](player-flows.md) | Implementation spec (done) | Routes, quick play, invites, profile, settings, results and their relay changes. |
+| [lobby-redesign.md](lobby-redesign.md) | Implementation spec (done) | The "Briefing Room" lobby: components, view model, layout, accessibility. |
+| [claude-design-prompt-pack.md](claude-design-prompt-pack.md) | Design brief (historical) | Visual design prompts for each screen and the art direction the UI follows. Written when eight nations were playable; game facts there are out of date (use the player guide). |
+
+## Elsewhere in the repo
+
+- [README.md](../README.md): quick start, commands and environment variables.
+- [CHANGELOG.md](../CHANGELOG.md) and [BACKLOG.md](../BACKLOG.md): the early feature log (phases 1-4).
+- The history of simulation changes is the `SIM_VERSION` comment in `src/shared/types.ts`; the golden baseline's
+  history is in `src/engine/__checks__/golden.ts`.

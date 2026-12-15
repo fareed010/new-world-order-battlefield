@@ -110,4 +110,5 @@ SFX 28 x 8.33 = ~233; voice 20 lines = 258.5; music 675 + 562.5 + 562.5 + 90 + 9
 ## Defaults and background play
 
 - Sound starts **muted** (master bus). A saved choice in `fc:audio:v1` wins; M toggles master on every screen (the match handles its own M with a HUD notice), and the speaker button reads "Sound off" while muted.
+- Bus defaults (`DEFAULT_SETTINGS` in `src/app/audio/settings.ts`): Master 80% (muted), Music 50%, Effects 80%, Voice 90%, Interface 60%. A legacy in-match mute choice (`rts:sfx-muted` = `0`) is honoured once as "sound on". Settings follow other tabs through the `storage` event.
 - The engine suspends the AudioContext when the tab is hidden **or** the window loses focus (another app or window in front). "Play in background" in the mixer (`fc:audio:background`, default off) keeps a visible but unfocused window audible; a hidden tab is always suspended.

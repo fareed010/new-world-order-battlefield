@@ -491,6 +491,12 @@ interface Client {
   listTokensAt: number;
   /** Secret for REJOIN (M2.8). */
   token: string;
+  /**
+   * The token this seat's last REJOIN presented: still valid, because the rotated `token` reaches the
+   * client only inside REJOINED and that frame may be lost (the socket drops again before it is read).
+   * Replaced by the next REJOIN's token, so a client that proved it has the new one spends the old one.
+   */
+  prevToken?: string;
   /** The connection's close has been handled (by the transport, or by a REJOIN taking its seat). */
   closed: boolean;
 }
@@ -499,6 +505,19 @@ interface Client {
 interface AwaySeat {
   since: number;
   token: string;
+  /** Client.prevToken at the drop: also accepted (a lost REJOINED never costs the seat). */
+  prevToken?: string;
+}
+
+/** A finished seat's tokens (current and, after a REJOIN, the one it presented). */
+interface SeatTokens {
+  token: string;
+  prevToken?: string;
+}
+
+/** Whether `token` proves a seat holding `held` (its current token, or the one its last REJOIN used). */
+function tokenMatches(held: SeatTokens | undefined, token: string | null): boolean {
+  return !!held && token !== null && (token === held.token || (held.prevToken !== undefined && token === held.prevToken));
 }
 
 interface Room {
@@ -563,7 +582,7 @@ interface Room {
    * (seat id -> its REJOIN token): their fresh connection is in no room, so REGROUP {matchId, seat,
    * token} re-attaches them for regroup once the match is over.
    */
-  finishedSeats: Map<PlayerId, string>;
+  finishedSeats: Map<PlayerId, SeatTokens>;
   /**
    * Roomless connections of seats released while away whose REJOIN was answered "the battle ended"
    * (seat id -> its connection): they get this room's REGROUP_OFFER like the seats still connected.
@@ -1079,7 +1098,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (!holdable) {
       // After the match: remember the seat so its reconnected socket can still REGROUP the squad.
       if (room.lobby.phase === 'in_game' && room.feed.finishedAt !== null && seat?.kind === 'human') {
-        room.finishedSeats.set(client.id, client.token);
+        room.finishedSeats.set(client.id, { token: client.token, prevToken: client.prevToken });
       }
       return leaveRoom(client);
     }
@@ -1087,7 +1106,7 @@ export function createRelay(options: RelayOptions): Relay {
     room.sockets.delete(client.id);
     // Even the last socket's seat is held (e.g. one human against AI nations); if nobody comes back,
     // the grace expiry leaves the seat and destroys the room.
-    room.away.set(client.id, { since: now(), token: client.token });
+    room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken });
     const name = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
     postChat(room, null, `${name} lost connection`);
     // Pending ack comparisons may have been waiting only on this seat.
@@ -1104,7 +1123,7 @@ export function createRelay(options: RelayOptions): Relay {
         // Its fresh connection can still REGROUP the squad with the seat's token once the match is over,
         // also when the grace ran out mid-match and the battle then ended without it (playtest 5: a seat
         // dropped for being away had no way back to its squad).
-        room.finishedSeats.set(id, away.token);
+        room.finishedSeats.set(id, { token: away.token, prevToken: away.prevToken });
         if (room.feed.finishedAt !== null && room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
       }
       seatGone(room, id);
@@ -1419,17 +1438,20 @@ export function createRelay(options: RelayOptions): Relay {
 
   /**
    * Over the relay-wide budget: trim the largest logs down to TICK_LOG_FLOOR_BYTES (their newest
-   * ticks) until the total fits again, or every log is already at its floor.
+   * ticks) until the total fits again, or every log is already at its floor. A log down to its newest
+   * tick cannot shrink further (even when that one tick is over the floor), so it is skipped: picking
+   * it again would drop nothing and loop forever.
    */
   function enforceTickLogBudget() {
     while (totalTickLogBytes > tickLogBudgetBytes) {
       let largest: Room | null = null;
-      for (const r of rooms.values()) if (r.tickLogBytes > TICK_LOG_FLOOR_BYTES && (!largest || r.tickLogBytes > largest.tickLogBytes)) largest = r;
+      for (const r of rooms.values()) if (r.tickLogBytes > TICK_LOG_FLOOR_BYTES && r.tickLog.length > 1 && (!largest || r.tickLogBytes > largest.tickLogBytes)) largest = r;
       if (!largest) return;
       let bytes = largest.tickLogBytes;
       let drop = 0;
       while (drop < largest.tickLog.length - 1 && bytes > TICK_LOG_FLOOR_BYTES) bytes -= largest.tickLog[drop++].data.length;
       log(`[relay] tick log budget: trimmed room=${largest.lobby.matchId} from ${largest.tickLogBytes} to ${bytes} bytes`);
+      if (drop === 0) return; // no progress possible (defensive: never spin)
       largest.tickLog.splice(0, drop);
       setTickLogBytes(largest, bytes);
     }
@@ -1989,7 +2011,7 @@ export function createRelay(options: RelayOptions): Relay {
     const room = typeof msg.matchId === 'string' ? rooms.get(msg.matchId) : undefined;
     const seat = typeof msg.seat === 'string' ? msg.seat : null;
     const token = typeof msg.token === 'string' ? msg.token : null;
-    if (!room || seat === null || token === null || room.finishedSeats.get(seat) !== token) {
+    if (!room || seat === null || !tokenMatches(room.finishedSeats.get(seat), token)) {
       return fail(client.ws, 'NOT_IN_ROOM', 'Create or join a room first');
     }
     return regroup(client, room, seat);
@@ -2461,7 +2483,7 @@ export function createRelay(options: RelayOptions): Relay {
     const token = typeof msg.token === 'string' ? msg.token : null;
     // The seat's grace ran out and the battle has since ended: say so, so the client offers Regroup
     // (REGROUP with this seat and token) instead of only "the battle went on without you".
-    if (room.feed.finishedAt !== null && token !== null && !room.away.has(seat) && room.finishedSeats.get(seat) === token) {
+    if (room.feed.finishedAt !== null && !room.away.has(seat) && tokenMatches(room.finishedSeats.get(seat), token)) {
       send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'The battle ended while you were away', matchEnded: true });
       // A squadmate's regroup reaches this connection too, now or later (it stays roomless meanwhile).
       if (client.room === null) room.awayWatchers.set(seat, client);
@@ -2477,11 +2499,11 @@ export function createRelay(options: RelayOptions): Relay {
     const old = clientById(seat);
     const live = old && old !== client && old.room === room && !old.closed ? old : null;
     if (live) {
-      if (token === null || token !== live.token) return refuse();
+      if (!tokenMatches(live, token)) return refuse();
       if (live.alive) return fail(ws, 'SEAT_IN_USE', 'This seat is still connected');
     } else {
       const away = room.away.get(seat);
-      if (!away || token === null || token !== away.token) return refuse();
+      if (!tokenMatches(away, token)) return refuse();
     }
     // Validate everything before touching the old connection: a refused REJOIN never costs a seat.
     const lastTick = msg.lastTick;
@@ -2519,7 +2541,7 @@ export function createRelay(options: RelayOptions): Relay {
       closeClient(live);
       live.ws.terminate();
       const away = room.away.get(seat);
-      if (!rooms.has(room.lobby.matchId) || !away || away.token !== token || !gapHeld()) return refuse();
+      if (!rooms.has(room.lobby.matchId) || !tokenMatches(away, token) || !gapHeld()) return refuse();
     }
     if (fullReplay) room.replayAt.set(seat, now());
 
@@ -2530,6 +2552,9 @@ export function createRelay(options: RelayOptions): Relay {
     clientsById.set(seat, client);
     if (room.seatAddress.has(seat)) room.seatAddress.set(seat, client.address);
     client.token = randomBytes(16).toString('hex');
+    // The new token reaches the client only inside REJOINED: keep the one it presented valid until a
+    // later REJOIN proves it has the new one (a lost REJOINED must not cost the seat).
+    client.prevToken = token ?? undefined;
     // Submissions lost with the old socket: empty, so the tick can flush.
     const through = Math.min(submitted, room.nextTick + MAX_LEAD_TICKS);
     for (let t = room.nextTick; t <= through; t++) {

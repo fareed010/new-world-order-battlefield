@@ -1,0 +1,211 @@
+# Frontline Command: player guide
+
+Frontline Command is a real-time strategy game in the browser. You build a base, mine ore, train an army and
+defeat the other nations, alone, with friends sharing one nation, or in alliances. This guide describes the game
+as it plays today. Numbers come from the game's data (`src/config`, `src/engine/constants.ts`), and
+`npm run test:relay` checks that this guide still matches them (`scripts/checkDocs.ts`).
+
+## 1. Getting into a match
+
+- **PLAY** (home page or `/play`): quick play. It finds an open briefing (a lobby) or starts one, picks a
+  nation for you and takes you to the room. If the relay cannot be reached it offers **PLAY vs AI (offline)**.
+- **Skirmish vs AI** (`/skirmish`): an offline match against computer nations. Nothing goes over the network.
+  The setup remembers your last skirmish.
+- **Daily operation** (home page): a one-click skirmish that changes every UTC day: a superpower against an AI
+  superpower from the other starting bloc. Win once with each of the five superpowers to complete the
+  "Campaign of five".
+- **Create briefing / Join with code** (`/play`): a private room. Share the invite link (`/join/CODE`); the
+  host can list the room publicly on `/matches`.
+- In a room, every commander picks a nation and presses READY. The match starts when everyone is ready and
+  enough nations have joined (AI nations count).
+- Reloading the page or losing the connection is not fatal: you can rejoin your seat for about 15 s
+  ("Reconnecting to your battle…"). Choosing **Leave** in a match surrenders your seat.
+
+## 2. Nations
+
+Five superpowers are playable. Each has two passive traits, one unique unit, one superweapon and two
+support powers. Traits rest on geography, economy and industry only (background in
+[country-facts.md](country-facts.md)).
+
+| Nation | Traits | Unique unit | Superweapon | Support powers |
+|---|---|---|---|---|
+| United States | Air Dominance (aircraft cost -10%, damage +15%); Rapid Construction (structures build 10% faster) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
+| China | Manufacturing Scale (infantry cost -15%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -5%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
+| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1) | Highland Ranger (long-range marksman) | Tempest Salvo (cruise-missile strike on a wide zone) | Recon Drone, Paratrooper Drop |
+| Russia | Winter Hardened (infantry HP +10%, vehicle armour +5); Heavy Industry (power +25%, structure cost -10%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
+| Iran | Energy Reserves (power +15%, ore yield +10%); Steel and Vehicle Industry (vehicle cost -8%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Recon Drone, Emergency Repair |
+
+**Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
+- **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the
+  lobby. Engineering Partnership (Germany, vehicle HP +8%), Robotics Partnership (Japan, vehicle speed +8%) and
+  Resource Partnership (Australia, ore yield +8%) are open to the Atlantic–Pacific bloc; Riverine Logistics
+  (Brazil, naval cost -10% and speed +10%) and Domestic Supply Chains (structure cost -5%, the default) are open
+  to everyone. Several nations may pick the same partner.
+- **Partner nation** (skirmish alliance modes): "+ Partner nation" adds one of them as a whole AI nation with
+  its own traits. It joins the side with fewer nations.
+
+**Support powers** need a structure and recharge on a timer: Recon Drone (Radar Dome; reveals a wide area for
+20 s), Airstrike (Airfield; a bomber run hits a small area hard), Paratrooper Drop (Radar Dome; a rifle squad
+onto ground you can see), Emergency Repair (Construction Yard; restores 40% health in an area).
+**Superweapons** need a Superweapon Site and charge for 5 min (Northern Bombardment: 6 min 15 s). Strikes and damage fields hit everything in
+the area except your allies, including your own units.
+
+**Base defences.** The Gun Turret (after the Barracks) and the Missile Emplacement (after the Radar Dome) shoot
+hostile units in range. They do not extend your build zone or your territory.
+
+## 3. Roles: sharing one nation
+
+Up to four commanders can share a nation (the host sets "Seats per nation", 1-4). They share one base, one
+treasury and one army, and split four roles:
+
+| Role | Commands |
+|---|---|
+| President | Support powers and the superweapon, diplomacy, assigning roles, the partner pick; can also build the Superweapon Site |
+| Premier | Construction (every structure), the MCV, repair and sell |
+| Mining Command | Harvesters; engineers, transports and recon buggies (shared with the Chief of Defence); refineries and naval yards; the mining rally point; repairs mining structures and captured tech buildings |
+| Chief of Defence | Combat units and their rally points |
+
+- Default split by seat count: 1 seat holds all four; 2 seats: President + Chief of Defence / Premier + Mining
+  Command; 3 seats: President + Mining Command / Premier / Chief of Defence; 4 seats: one role each.
+- In the lobby you can claim roles; unclaimed roles go to the seat with the fewest. While others in your nation
+  have claimed nothing, you may claim at most your share (4 divided by the seats in the nation, rounded up). "Mining
+  Command alone is a light role."
+- Controls you cannot use stay visible but dimmed, with "Held by <name> (<role>)".
+- In the match the President can **Assign role** to a teammate. Any teammate can **Claim vacant role** when its
+  holder has left or has given no order for 3 min.
+- When a commander leaves, their roles pass to the next teammate. A nation with nobody left is defeated
+  1 min later (at once if every remaining manned nation is already allied, or when the last commander
+  deliberately leaves).
+
+## 4. Diplomacy and alliances
+
+Alliances exist only in the alliance modes (online setting "Alliances", skirmish "Alliances" cards). Open the
+diplomacy panel with **B**. Only the President acts; others see the panel and can "Suggest to President".
+
+- **Allies** share vision, never shoot each other, do not block each other's building spots, and win together.
+  Credits, power, tech and superweapons stay separate. Right-clicking an ally moves alongside it.
+- **Propose** an alliance to a nation; it stays open for 1 min. **Accept** or **Decline** incoming offers.
+  Two crossed proposals count as an accept. You can have at most 2 offers out at once.
+- **Cancel** your own offer (10 s cooldown before you can offer the same nation again). A decline, or a
+  **Veto** by any member of either alliance, blocks the pair for 1 min.
+- Alliances grow one nation at a time (two alliances never merge), up to half the nations, rounded up
+  (2 of 3 or 4, 3 of 5). At least one nation must always stay outside any alliance, so a match is never won by
+  signing a treaty.
+- **Leave** an alliance after at least 1 min in it. You leave after a 30 s notice. During the notice shared
+  vision ends, your former allies may already fire on you, and you may not fire on them until the notice ends.
+  After leaving you cannot join any alliance for 3 min.
+- **Starting blocs.** Atlantic–Pacific Partnership: United States, United Kingdom (partners Germany, Japan,
+  Australia). Eurasian Partnership: Russia, China, Iran. Brazil is non-aligned. This is "Starting alignment
+  loosely based on present-day agreements; not a judgement." When a bloc has more nations than the alliance
+  size allows, its highest-slot members start alone (the host can reorder slots).
+- AI Presidents accept offers from their own bloc when the rules allow, never leave or veto, and in Open
+  diplomacy propose to a bloc mate, one nation at a time.
+
+### Alliance modes
+
+| Skirmish mode | Online setting | What happens |
+|---|---|---|
+| Free-for-all | Free-for-all | Every nation for itself. No alliances. The classic skirmish. The default. |
+| Open diplomacy | Open diplomacy | Everyone starts alone. Propose alliances in the match; AIs court their bloc mates. |
+| Balanced blocs | (skirmish only) | Start in your bloc with even sides; extra bloc members start alone. |
+| Starting blocs | Starting blocs | Start allied with your real-world bloc, even if the sides are uneven. Alliances can change. |
+| Locked blocs | Locked blocs | Start in your bloc; alliances can never change. |
+
+In skirmish, Starting blocs and Locked blocs are greyed out when there are more nations than the map has
+spawns, and play as Balanced blocs.
+
+## 5. AI difficulties
+
+| Level | How it plays |
+|---|---|
+| Easy | Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers. Keeps a small army and builds one Gun Turret. |
+| Medium | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. |
+| Normal | First attack around 4 minutes, waves grow each minute, uses powers and superweapon. |
+| Hard | First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon. |
+
+An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
+
+## 6. Maps
+
+The host (or your skirmish setup) picks the theatre. A map needs one spawn per nation, AI nations included.
+
+| Map | Size | Spawns | Character |
+|---|---|---|---|
+| Procedural Theatre (random) | 64×64 | 8 | Rocks, ponds and central ore; new every match. |
+| Australia | 128×128 | 4 | Vast outback, long coastlines, ore far apart. |
+| Japan | 128×128 | 4 | Narrow island chain, tight fronts and beaches. |
+| Germany | 128×128 | 4 | Compact heartland split by river fords. |
+| United States | 128×128 | 4 | Contiguous states, wide east–west front. |
+| United Kingdom | 128×128 | 4 | Great Britain north to south, coastal fights. |
+| Brazil | 128×128 | 4 | Huge interior, rivers and highland passes. |
+| Russia | 160×160 | 6 | Long east–west steppe belt, northern coasts and river lines. |
+| China | 128×128 | 6 | Broad plateau west, river plains and a long eastern coast. |
+| Iran | 128×128 | 6 | Rugged plateau ringed by ranges, gulf coast to the south. |
+
+A five-nation match needs Russia, China, Iran or the Procedural Theatre. Every map has neutral tech buildings
+(Oil Derrick, Field Hospital, Radar Tower) that engineers capture, and Border Checkpoints that widen your
+territory while your ground units hold them.
+
+## 7. Winning and losing
+
+- A nation is defeated when it has no structures, no armed units and no MCV left.
+- **Remnant surrender:** when a nation loses its last structure, a clock starts. With no MCV it surrenders
+  45 s later, and its remaining units are removed. With an MCV left it has 2 min to deploy it (deploying
+  stops the clock). Regaining any structure in time resets the clock. You never have to hunt the last
+  stragglers for minutes; the HUD tells you when only remnants are left.
+- The match ends when every nation still alive is in one alliance. Every member of that alliance wins,
+  including members who were defeated earlier ("Allied victory"). A defeated member sees "Your nation has
+  fallen. Your alliance fights on." while the match continues.
+- If nobody is left, the match is a draw.
+
+## 8. Sound
+
+- Sound starts **muted**. Turn it on with the speaker button or **M** (in a match too). Your choice is saved.
+- The mixer (speaker button or `/settings`) has Master, Music, Effects, Voice and Interface volumes. Defaults:
+  master 80%, music 50%, effects 80%, voice 90%, interface 60%.
+- Sound pauses when the tab is hidden or the window loses focus. "Play in background" (off by default) keeps an
+  unfocused but visible window audible.
+
+## 9. Controls
+
+Press **?** or **F1** in a match for this card. Touch devices get their own gestures. On desktop the setting
+"Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click on the ground or
+an enemy give orders, and a right-click on the ground deselects. The tables below are the classic controls.
+
+| Key | Action |
+|---|---|
+| Q | Select all combat units |
+| G | Attack-move |
+| X | Stop: hold position |
+| Ctrl / Alt + 1-9 | Assign group |
+| 1-9 | Select group (twice: centre) |
+| F | Deploy |
+| U | Unload transport |
+| R | Repair mode |
+| V | Sell mode |
+| B | Diplomacy (alliance modes) |
+| H | Centre on base |
+| Space | Jump to latest alert |
+| WASD / arrows | Pan the map |
+| P | Pause (skirmish) |
+| M | Mute sound |
+| C | Own / ally / enemy colours |
+| Esc | Cancel |
+| ? / F1 | This card |
+
+| Mouse | Action |
+|---|---|
+| Click | Select unit or building |
+| Drag | Box-select (combat units first) |
+| Double-click unit | Select its type on screen |
+| Right-click | Move or attack |
+| Right-click ally | Move alongside it |
+| Shift + right-click | Queue waypoints |
+| Right-click (factory selected) | Set its rally point |
+| Right-click minimap | Send selected units there (needs radar) |
+| Shift + click | Keep placing structures |
+| Two-finger scroll / middle-drag | Move the map |
+| Pinch / mouse wheel | Zoom |
+
+Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
+map for your side).

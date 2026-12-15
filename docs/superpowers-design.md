@@ -257,7 +257,7 @@ Where they apply:
   - The rule is neutral and stated in the lobby: when a bloc exceeds the cap, its highest-slot members start solo. The host can reorder slots.
   - 'open': everyone starts solo.
 - **Victory**:
-  - The defeat rule is unchanged, plus abandonment.
+  - The defeat rule is unchanged (no own structure, armed unit or MCV), plus abandonment, plus remnant surrender (playtest 5, SIM_VERSION 31/33): a nation that loses its last structure surrenders REMNANT_SURRENDER_TICKS (900, 45 s) later, or MCV_SURRENDER_TICKS (2400, 2 min) later while it still has an MCV; deploying or regaining a structure stops the clock.
   - The check runs while running, when there were at least 2 nations at the start.
   - 0 alive: draw.
   - All alive nations share an allianceId: winnerMask = every nation with that allianceId, including defeated members, whose membership is frozen.
@@ -338,8 +338,8 @@ Where they apply:
   - Vacant-role AI controllers are created only when the sim applies SEAT_LEFT, never from lobby or relay timing.
 - **Skirmish**:
   - The human picks from PLAYABLE nations.
-  - Diplomacy options: Open (default), Balanced blocs (sides are levelled by dropping the excess bloc member to solo), Blocs and Locked.
-  - Blocs with 5 nations is greyed out on 4-spawn maps.
+  - Modes (`src/lib/skirmish.ts`, as built in M4.5): Free-for-all (`ffa`, the default; builds the legacy config byte for byte), Open, Balanced blocs (sides are levelled by dropping the excess bloc member to solo), Blocs and Locked.
+  - Blocs and Locked are greyed out when there are more nations than the map has spawns, and play as Balanced blocs.
 
 ## (h) Relay / lobby
 
@@ -409,7 +409,7 @@ Where they apply:
   - Each card shows seat slots, role chips (claim/auto) with "Mining Command alone is a light role", a partner picker for the President, and a lock toggle.
   - Bloc rationale rows, a cap preview ("Cap 2: highest-slot bloc member starts unaligned") and a balance warning when seat counts differ by more than 1.
   - Host settings: Diplomacy, Seats per nation, Partners, AI nations.
-  - Country maps are labelled "Theatre: Germany" and so on. 5-superpower rooms default to the random map until the RUS/CHN/IRN maps exist.
+  - Country maps are labelled "Theatre: Germany" and so on (the procedural map "Field: …"). 5-nation rooms need a 6-spawn theatre (Russia, China, Iran, added in M5.4) or the procedural map.
 
 ## (j) State hash and determinism
 

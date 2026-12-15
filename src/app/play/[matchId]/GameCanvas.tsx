@@ -24,6 +24,7 @@ import { waitingNotice } from './game/waitingNotice';
 import { connectionLostCopy, desyncCopy } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
+import HudErrorBoundary from './HudErrorBoundary';
 import SupportPowers from './SupportPowers';
 import CommsStrip from './CommsStrip';
 import DiplomacyPanel from './DiplomacyPanel';
@@ -219,15 +220,28 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       }, 0);
     };
   }, [guardUnload, guardKey]);
-  // Esc on the 'Leave match?' dialog means Stay (capture phase, before the battlefield's own Esc).
+  // The 'Leave match?' dialog is modal for the keyboard (capture phase, before the battlefield's own
+  // keys): Esc means Stay, Tab cycles its two buttons, and every other key stays inside it (Enter /
+  // Space still press the focused button). Battlefield hotkeys (V sell, R repair, G attack-move, Q,
+  // digits...) used to arm modes or give orders behind it.
+  const backDialogRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!backConfirmShown) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
       ev.stopPropagation();
-      setBackConfirm(false);
-      canvasRef.current?.focus({ preventScroll: true });
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        setBackConfirm(false);
+        canvasRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (ev.key !== 'Tab') return;
+      const buttons = [...(backDialogRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+      if (!buttons.length) return;
+      ev.preventDefault();
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = at === -1 ? 0 : (at + (ev.shiftKey ? buttons.length - 1 : 1)) % buttons.length;
+      buttons[next].focus();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -262,7 +276,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     if (!commsOn) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Enter' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if (ev.key !== 'Enter' || ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       ev.preventDefault();
@@ -298,7 +312,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     if (!diplomacyKeyOn && !diplomacyOffKey) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key.toLowerCase() !== 'b' || ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if (ev.key.toLowerCase() !== 'b' || ev.isComposing || ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       ev.preventDefault();
@@ -587,6 +601,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           className={`absolute inset-0 block touch-none outline-none ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
+        {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
+        <HudErrorBoundary placement="overlay">
         {/* Left HUD column: status strip and alerts, then Field orders, then support powers at the bottom.
             One flow container, so the pieces push each other down instead of stacking. */}
         <div className="pointer-events-none absolute bottom-3 left-3 top-3 flex flex-col items-start gap-2">
@@ -877,6 +893,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {backConfirmShown && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-3">
             <section
+              ref={backDialogRef}
               role="alertdialog"
               aria-modal="true"
               aria-labelledby="back-confirm-title"
@@ -1097,6 +1114,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
           </ResultsOverlay>
         )}
+        </HudErrorBoundary>
       </div>
 
       {drawerAllowed && (
@@ -1128,9 +1146,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       {/* Seat lost: the battle goes on without this player, so the build panel is greyed out and inert. */}
       <div
         className={connectionLost && !finished ? 'contents [&>*]:opacity-40 [&>*]:grayscale' : 'contents'}
-        inert={connectionLost && !finished}
+        inert={(connectionLost && !finished) || backConfirmShown}
         onPointerUp={refocusBattlefield}
       >
+      <HudErrorBoundary placement="sidebar">
       <Sidebar
         drawer={narrow ? { open: drawerOpen && drawerAllowed, onClose: () => setDrawerOpen(false), notice: drawerNotice } : null}
         hud={hud}
@@ -1183,6 +1202,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         }}
         onMinimapPing={isSkirmish ? undefined : (x, y, w) => ctrl.minimapPing(x, y, w)}
       />
+      </HudErrorBoundary>
       </div>
     </div>
   );

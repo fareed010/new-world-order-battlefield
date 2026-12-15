@@ -1,24 +1,47 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Frontline Command
 
-## Getting Started
+A browser real-time strategy game with deterministic lockstep multiplayer. Pick one of five superpowers (United
+States, China, United Kingdom, Russia, Iran), share a nation with up to three friends in separate roles, form
+and break alliances, or play a skirmish against the AI offline.
 
-First, run the development server:
+- **Players:** [docs/player-guide.md](docs/player-guide.md)
+- **Developers:** [docs/developer-guide.md](docs/developer-guide.md)
+- **All documents:** [docs/README.md](docs/README.md)
+
+## Quick start
+
+Requires Node.js 20 or later.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run server   # terminal 1: the WebSocket relay on ws://localhost:8080
+npm run dev      # terminal 2: the Next.js app on http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000 and press PLAY. To test an online match alone, start the relay with
+`MIN_PLAYERS=1 npm run server`, or add an AI nation in the room. Skirmish vs AI (`/skirmish`) needs no relay at
+all.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Commands
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the Next.js app (development). |
+| `npm run build` | Production build (runs `sprites:manifest` first through `prebuild`). |
+| `npm run start` | Serve the production build. |
+| `npm run server` | Start the standalone WebSocket relay (`tsx watch server/index.ts`). |
+| `npm run typecheck` | `tsc --noEmit` across the app and the server. |
+| `npm run lint` | ESLint. |
+| `npm run test:determinism` | Engine checks: the golden fixed-seed hashes, every map, alliances, diplomacy, roles, AI, remnants and more. |
+| `npm run test:relay` | Relay checks with fake sockets, the lobby model, feed schema, homepage, audio, HUD checks and the docs check. |
+| `npm run docs:check` | The docs check alone: docs match the code, links resolve, tone rules hold. |
+| `npm run map:generate` | Generate a country map (see `src/config/maps/index.ts` for the commands used). |
+| `npm run globe:build` | Rebuild `public/geo/globe.json` for the homepage globe (`-- --check` verifies it). |
+| `npm run sprites:manifest` | Rebuild the sprite manifest. |
+| `npm run prebuild` | Runs automatically before `build`. |
+
+Before finishing any change, run `npm run typecheck`, `npm run lint`, `npm run test:determinism`,
+`npm run test:relay` and `npm run build`.
 
 ## Environment variables
 
@@ -27,19 +50,19 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 | `NEXT_PUBLIC_RELAY_URL` | frontend | `ws://localhost:8080` | WebSocket URL of the relay server (`/server`). |
 | `NEXT_PUBLIC_SITE_URL` | frontend | Vercel production URL, else the deployment URL, else `http://localhost:3000` | Public site origin used for absolute link-preview (Open Graph / Twitter image) URLs. Set it to the canonical domain. |
 | `PORT` | relay | `8080` | Port the relay listens on. |
-| `MIN_PLAYERS` | relay | `2` | Nations needed to start a match (1 for solo testing). |
+| `MIN_PLAYERS` | relay | `2` | Nations needed to start a match, AI nations included (1 for solo testing). |
+| `TRUST_PROXY` | relay | unset | `1` trusts the last `X-Forwarded-For` hop; set it only behind your own proxy. |
 
-## Learn More
+## Project rules
 
-To learn more about Next.js, take a look at the following resources:
+- `src/engine` is pure TypeScript: no React or Next.js imports, no `Math.random()` (seeded PRNG only), integer
+  math and deterministic iteration order.
+- React never holds unit positions, health or tick counters; it renders the lobby and a throttled HUD.
+- Country data lives in `src/config`; the simulation never branches on a country name.
+- Clients send commands, never coordinates. Bump `PROTOCOL_VERSION` for wire changes and `SIM_VERSION` for
+  simulation changes (see the developer guide).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Deploying
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The app deploys to Vercel; the relay (`server/`) deploys separately (Fly.io or Railway). At every protocol bump
+deploy both together. Vercel deploys need the project owner's confirmation.

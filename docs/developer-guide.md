@@ -1,0 +1,112 @@
+# Frontline Command: developer guide
+
+How the code is organised, the rules that keep lockstep multiplayer in sync, and what to run before you finish
+a change. Start with the [README](../README.md) for setup; the [docs index](README.md) lists every document.
+
+## 1. Architecture
+
+| Path | What lives there | Rules |
+|---|---|---|
+| `src/engine` | The deterministic simulation (`Simulation.ts`), pathfinding, the lockstep loop, the skirmish host and the AI (`ai/AIController.ts`, `ai/LocalAIDriver.ts`) | Pure TypeScript: never imports `react` or `next`. |
+| `src/config` | Data: countries, partner grants, blocs, units, structures, support powers, roles and duties, AI tables, veterancy, maps | Country stats and traits live only here. The simulation never branches on a country name. |
+| `src/shared` | Wire types and constants shared by the client and the relay (`types.ts`), roles (`roles.ts`), the content hash, the feed schema | Imported by both `src` and `server`. |
+| `server` | The standalone WebSocket relay (`relay.ts`, started by `index.ts`), the public feed (`feed.ts`) | Never imports `react` or `next`. Deployed separately from Vercel (Fly.io or Railway). |
+| `src/app` | Next.js pages: home, `/play`, `/matches`, `/profile`, `/settings`, `/skirmish`, `/lobby`, `/join/[code]`, the game at `/play/[matchId]` | React holds lobby and HUD state only, refreshed on a throttled pass (250 ms). The canvas game is loaded with `ssr: false`. |
+| `src/lib` | Framework-free client helpers: relay client, feed client, profile, history, skirmish planning (`skirmish.ts`) | |
+
+**Networking model: deterministic lockstep.** Clients send commands (`MOVE`, `BUILD_STRUCTURE`,
+`PROPOSE_ALLIANCE`, …) stamped with a tick; the relay orders them (`compareCommands`) and broadcasts each tick's
+batch; every client steps the same simulation. No unit positions ever cross the wire. Every 100 ticks each
+client hashes its state in parts (`STATE_HASH_PARTS`: core, players, zones, entities, ore, diplomacy, derived,
+and ai when there are online AI seats) and acks it; the relay names the parts that diverged and sends `DESYNC`
+to the outlier.
+
+**Determinism rules** for anything under `src/engine` (and config the engine reads):
+- no `Math.random()`: use the seeded PRNG (Mulberry32) from the match seed;
+- integer or fixed-point math for anything that is simulated or hashed; no float physics;
+- deterministic iteration order: arrays and index order, never `Map`/`Set` iteration in hashed paths;
+- no wall-clock time; everything is measured in ticks (`TICK_RATE_HZ` = 20).
+
+## 2. Nations, seats, roles and alliances (engine model)
+
+The full design is [superpowers-design.md](superpowers-design.md); the step-by-step record is
+[superpowers-backlog.md](superpowers-backlog.md). In short:
+- A **nation** (`PlayerState`) owns entities, credits, power and fog. `MatchConfig.players` lists nations
+  (online ids `n-<country>`; skirmish keeps `human` and `ai-N`).
+- A **seat** is one human socket or one AI controller. `MatchConfig.seats` is optional; a nation without a valid
+  seat gets an implicit all-roles seat, so legacy configs hash exactly as before.
+- **Roles** (`src/shared/roles.ts`): President 1, Premier 2, Mining Command 4, Chief of Defence 8.
+  `COMMAND_ROLE_MASK` is the coarse gate (relay and sim); unit and structure duties (`src/config/roles.ts`)
+  are the fine per-entity rule.
+- **Alliances**: `allianceId` per nation; `isAllied`, `isHostile` (asymmetric during a leave notice) and
+  `sharesVision` on `Simulation`. Diplomacy constants live in `src/engine/constants.ts`.
+- **Victory**: a nation is defeated when it has no structure, armed unit or MCV. Remnant surrender
+  (SIM_VERSION 31/33): a nation without structures surrenders `REMNANT_SURRENDER_TICKS` (900 ticks, 45 s) after
+  losing its last one, or `MCV_SURRENDER_TICKS` (2400, 2 min) while it still has an MCV; deploying stops the
+  clock. The match ends when every live nation shares one alliance; `winnerMask` includes defeated members.
+- **Skirmish modes** (`src/lib/skirmish.ts`, `planSkirmish`): `ffa` (the default, builds the legacy config byte
+  for byte), `open`, `balanced`, `blocs`, `locked`. Online rooms use `RoomSettings.diplomacy`: `off` (default),
+  `open`, `blocs`, `locked`.
+- **AI**: `src/config/ai.ts` holds four difficulty profiles, `easy`, `medium`, `normal` and `hard`. The AI issues
+  ordinary commands through the same queue; online AI nations run on every client (LocalAIDriver) and are
+  hashed in the `ai` part.
+
+## 3. Versioning
+
+| Constant | File | Bump when |
+|---|---|---|
+| `SIM_VERSION` | `src/shared/types.ts` | Simulation semantics change. Add a line to the history comment above it. |
+| `SIM_CONTENT_HASH` | `src/shared/contentHash.ts` | Automatic: an FNV hash over `SIM_VERSION` and the config tables. Peers with different hashes cannot share a room (`VERSION_MISMATCH`). |
+| `PROTOCOL_VERSION` | `src/shared/types.ts` | The wire format between client and relay changes. Relay and Vercel must deploy together. |
+| `FEED_SCHEMA_VERSION` | `src/shared/types.ts` | The public feed gains a field. Additive only; see [feed-schema.md](feed-schema.md). |
+
+**Golden baseline.** `src/engine/__checks__/golden.json` holds fixed-seed per-part hash sequences (3 seeds × 2
+configs, ticks 0..6000). `npm run test:determinism` asserts them on every run. Legacy free-for-all and skirmish
+must reproduce them exactly. Re-record (`npx tsx src/engine/__checks__/determinism.ts --record-golden`) only for
+a deliberate behaviour change, and add a history note to `golden.ts` saying why.
+
+## 4. Checks
+
+Run all five before finishing a change:
+
+| Command | What it covers |
+|---|---|
+| `npm run typecheck` | `tsc --noEmit` for the app and for `server/` (its own tsconfig). |
+| `npm run lint` | ESLint (Next.js config). |
+| `npm run test:determinism` | `src/engine/__checks__/determinism.ts`: the golden baseline, every map, and the engine scenario checks next to it (alliances, diplomacy, seats, roles, guardrails, online AI, partners, Iran, tone, defences, skirmish modes, maps, remnants, …). |
+| `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, and the docs check (`scripts/checkDocs.ts`). |
+| `npm run build` | `next build` (runs `sprites:manifest` first). |
+
+`npm run docs:check` runs the docs check alone. It fails when a document drifts from the code: a nation, mode,
+difficulty, map, role, key or timing missing from the player guide; a trait missing from the fact sheet; an npm
+script missing from the README; a broken relative link; or wording that breaks the tone rules (real politicians'
+names, religion or ethnicity, villain framing).
+
+## 5. Common changes
+
+- **A country trait or unit:** edit `src/config/countries.ts`. The content hash changes by itself. Update
+  [country-facts.md](country-facts.md) and the nations table in [player-guide.md](player-guide.md); the docs
+  check tells you what is missing. If stats move, re-record `STATS_FINGERPRINT` in
+  `src/engine/__checks__/tone.ts` with a note.
+- **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
+  `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
+  reachability and fairness.
+- **The homepage globe:** `npm run globe:build` rebuilds `public/geo/globe.json` (`-- --check` verifies it).
+- **Sprites:** `npm run sprites:manifest` rebuilds the sprite manifest (also run by `prebuild`).
+- **Audio:** assets and prompts are documented in [audio.md](audio.md); defaults live in
+  `src/app/audio/settings.ts`.
+- **Wire changes:** bump `PROTOCOL_VERSION`, add a `test:relay` case, and deploy the relay and Vercel together.
+
+## 6. Running the relay
+
+`npm run server` starts the relay with `tsx watch` on `PORT` (default 8080). Environment variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8080` | Listening port. |
+| `MIN_PLAYERS` | `2` | Nations needed to start a match (AI nations count); `1` for solo testing. |
+| `TRUST_PROXY` | unset | `1` trusts the last `X-Forwarded-For` hop (only behind your own proxy). |
+| `FLY_APP_NAME` | set by Fly.io | Trusts `fly-client-ip` (Fly's proxy overwrites it). |
+
+The relay keys KICK bans and the public listing's per-host cap on the client address (`server/address.ts`).
+It never sends room codes, seat ids, tokens or addresses to the public feed.

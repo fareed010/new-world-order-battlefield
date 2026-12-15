@@ -163,6 +163,29 @@ export function matchStatsRows(
  * Rows grouped by final alliance: winners first, then by alliance id; rows keep index order. With
  * `grouped` false (legacy free-for-all) a single headerless group keeps the old flat table.
  */
+/**
+ * The value to highlight per scoreboard column (MatchStats), or NaN for none: lower is better for
+ * the `lowerBetter` columns, higher for the rest. A column where every nation has the same value
+ * (all zeros after a short match) has no leader, nor does a higher-is-better column whose best is 0,
+ * so it highlights nothing (every cell was amber before).
+ */
+export function bestColumnValues<K extends keyof MatchStatsRow>(
+  rows: readonly MatchStatsRow[],
+  keys: readonly K[],
+  lowerBetter: (key: K) => boolean,
+): Map<K, number> {
+  const best = new Map<K, number>();
+  for (const key of keys) {
+    const values = rows.map((r) => Number(r[key]));
+    const low = lowerBetter(key);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const allSame = values.length < 2 || values.every((v) => v === values[0]);
+    best.set(key, allSame || (!low && max === 0) ? NaN : low ? min : max);
+  }
+  return best;
+}
+
 export function groupMatchStats(rows: readonly MatchStatsRow[], grouped: boolean): MatchStatsGroup[] {
   if (!grouped) return [{ allianceId: -1, label: null, isWinner: rows.some((r) => r.isWinner), rows: [...rows] }];
   const byId = new Map<number, MatchStatsRow[]>();

@@ -2284,14 +2284,39 @@ test('M2.8: a reconnect inside the grace keeps the seat id; missed ticks are res
   eq(rj[0].lobby.players.map((p) => p.connected), [true, true], 'still connected in the roster');
   for (const s of relay.mirrorSeats(config.matchId)!) assert(s.active, 'every seat active');
   for (const m of [...host.ticks(), ...back.ticks()]) assert(!m.commands.some((c) => c.type === 'SEAT_LEFT'), 'no SEAT_LEFT');
-  // The old token is spent: after another drop only the new one works.
+  // Once a later REJOIN proves the client has the new token, the old one is spent.
   back.close();
   const again = new TestClient(relay);
-  rejoin(again, { lastTick: t + 3, submittedThrough: t + 3 });
-  eq(again.errors(), ['REJOIN_FAILED'], 'the rotated-out token is refused');
-  again.drain();
   rejoin(again, { lastTick: t + 3, submittedThrough: t + 3, token: rj[0].reconnectToken });
   eq([again.errors(), again.id], [[], seat], 'the new token reclaims the seat');
+  const t2 = again.ofType('REJOINED')[0].reconnectToken;
+  again.close();
+  const third = new TestClient(relay);
+  rejoin(third, { lastTick: t + 3, submittedThrough: t + 3 });
+  eq(third.errors(), ['REJOIN_FAILED'], 'the rotated-out token is refused');
+  third.drain();
+  rejoin(third, { lastTick: t + 3, submittedThrough: t + 3, token: t2 });
+  eq([third.errors(), third.id], [[], seat], 'the newest token works');
+}, PROD_ABUSE);
+
+test('polish 25: a REJOINED lost with its socket does not cost the seat (the presented token stays valid)', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const t = config.inputDelayTicks;
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  guest.close();
+  const rejoin = (x: TestClient, token: string) =>
+    x.send({ type: 'REJOIN', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: config.matchId, seat, token, lastTick: t, submittedThrough: t });
+  const first = new TestClient(relay);
+  rejoin(first, tokens[1]);
+  eq([first.errors(), first.ofType('REJOINED').length], [[], 1], 'REJOINED (a new token issued)');
+  first.close(); // dropped before the client read REJOINED: it still only knows the old token
+  const second = new TestClient(relay);
+  rejoin(second, tokens[1]);
+  eq([second.errors(), second.id, second.ofType('REJOINED').length], [[], seat, 1], 'the old token still reclaims the seat');
 }, PROD_ABUSE);
 
 test('M2.8: a seat of the room cannot REJOIN as another of its seats (the room is not torn down)', 2, (relay) => {
@@ -3912,6 +3937,28 @@ test('polish 18: after a 15 s block, network-speed submissions advance at about 
   assert(advanced >= 15 && advanced <= 26, `1 s after the block the match advanced ${advanced} ticks (about 20 expected)`);
   for (const c of cs) eq(c.errors(), [], 'no submission refused');
 }, { ...PROD_ABUSE, ...FAKE_TIMERS });
+
+let budgetTrims = 0;
+test('polish 25: a log down to one tick over the floor does not hang the budget trim', 2, (relay) => {
+  clock.t = 1_000_000;
+  budgetTrims = 0;
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const ids = Array.from({ length: 256 }, (_, i) => 1e15 + i);
+  const big = Array.from({ length: MAX_COMMANDS_PER_TICK }, (_, i) => ({ type: 'MOVE', seq: i, unitIds: ids, target: { x: 1, y: 1 } }));
+  const t = config.inputDelayTicks;
+  for (const c of cs) c.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: big });
+  const stats = relay.tickLogStats(config.matchId)!;
+  assert(stats.bytes > TICK_LOG_FLOOR_BYTES, `one tick is over the floor (${stats.bytes})`);
+  eq(stats.nextTick, t + 1, 'the tick flushed and the submit returned');
+  assert(budgetTrims < 10, `the trim stopped (${budgetTrims} trims)`);
+}, {
+  ...PROD_ABUSE,
+  ...NO_PACING,
+  tickLogBudgetBytes: 1,
+  log: (line: string) => {
+    if (line.includes('tick log budget') && ++budgetTrims > 50) throw new Error('enforceTickLogBudget loops');
+  },
+});
 
 /** A solo-vs-AI match (one human seat); returns the seat and its config. */
 function startSolo(relay: Relay): { host: TestClient; config: MatchConfig } {

@@ -1677,7 +1677,7 @@ export class GameController {
     const d = this.drag;
     this.drag = null;
     if (d.active) this.boxSelect(d.x0, d.y0, d.x1, d.y1, ev.shiftKey);
-    else if (this.simpleClickOrders(d.x0, d.y0)) this.commandAt(d.x0, d.y0, ev.shiftKey);
+    else if (this.simpleClickOrders(d.x0, d.y0)) this.commandAt(d.x0, d.y0, ev.shiftKey, this.armedSelection());
     else if (!this.doubleClickSelect(d.x0, d.y0)) this.clickSelect(d.x0, d.y0, ev.shiftKey);
   }
 
@@ -1874,15 +1874,16 @@ export class GameController {
     const target = this.pick(sx, sy);
     if (target && target.ownerId === this.localNationId && this.doubleClickSelect(sx, sy)) return;
     if (target && target.ownerId === this.localNationId) this.clickSelect(sx, sy, false);
-    else if (this.selectedOwnUnits().length > 0 || this.selectedOwnProducers().length > 0) this.commandAt(sx, sy, false, this.touchAttackMove());
+    else if (this.selectedOwnUnits().length > 0 || this.selectedOwnProducers().length > 0) this.commandAt(sx, sy, false, this.armedSelection());
     else this.clickSelect(sx, sy, false);
   }
 
   /**
-   * Touch has no G key: a ground tap sends an armed selection as an attack-move (units fight what they
-   * meet on the way). A plain move into an enemy base let an army be shot apart without firing back.
+   * Touch has no G key, and Simple controls coach a plain click: a ground tap / Simple click sends an
+   * armed selection as an attack-move (units fight what they meet on the way). A plain move into an
+   * enemy base let an army be shot apart without firing back.
    */
-  private touchAttackMove(): boolean {
+  private armedSelection(): boolean {
     return this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
   }
 

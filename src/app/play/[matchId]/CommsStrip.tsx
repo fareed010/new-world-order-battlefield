@@ -141,6 +141,9 @@ export default function CommsStrip({
             // Focus moved away (a click on the minimap or sidebar): close, but keep the draft for next time.
             onBlur={onClose}
             onKeyDown={(e) => {
+              // An IME composition (Japanese, Chinese, Korean...) owns Enter / Esc / Tab until it ends:
+              // Enter confirms the candidate there, it must not send the unconverted text.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === 'Escape') {
                 e.preventDefault();
                 close();

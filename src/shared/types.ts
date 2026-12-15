@@ -103,8 +103,12 @@ export const PROTOCOL_VERSION = 26;
  *     surrender timer (baseLostAtTick) starts when the last own structure falls and runs
  *     MCV_SURRENDER_TICKS (2 min) while an MCV is left (deploying it stops the clock), else
  *     REMNANT_SURRENDER_TICKS (45 s).
+ * 34: (polish loop 25) river banks: group MOVE formation slots are only tiles connected to the
+ *     target inside its 8-tile box (BFS order, then ring, y, x), so a river or lake beside the target
+ *     no longer sends units round through a distant ford; a returning harvester with two or more
+ *     refineries picks the one nearest on foot (BFS), not the nearest in a straight line.
  */
-export const SIM_VERSION = 33;
+export const SIM_VERSION = 34;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

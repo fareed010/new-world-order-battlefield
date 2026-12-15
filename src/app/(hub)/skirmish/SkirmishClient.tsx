@@ -24,6 +24,7 @@ import { defaultSkirmishDifficulty, loadHistory } from '@/lib/history';
 import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 import MapThumb from '@/app/components/MapThumb';
+import { useRovingRadio } from '@/app/lobby/ui/useRovingRadio';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
   { id: 'easy', label: 'Easy', hint: 'Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers.' },
@@ -102,6 +103,11 @@ interface AIRowProps {
 
 /** One AI nation row: country, difficulty, start badge, remove. */
 function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, note, ally }: AIRowProps) {
+  const difficultyRadio = useRovingRadio(
+    DIFFICULTIES.map((d) => d.id),
+    value.difficulty,
+    (difficulty) => onChange({ difficulty }),
+  );
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-sm border border-slate-800 bg-slate-900/50 px-2 py-1.5">
       <span className="w-16 font-mono text-[11px] uppercase text-slate-500">{label}</span>
@@ -119,11 +125,12 @@ function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, 
         ))}
       </select>
       <div className="flex gap-1" role="radiogroup" aria-label={`${label} difficulty`}>
-        {DIFFICULTIES.map((d) => (
+        {DIFFICULTIES.map((d, i) => (
           <button
             key={d.id}
             type="button"
             role="radio"
+            {...difficultyRadio(i)}
             aria-checked={value.difficulty === d.id}
             title={d.hint}
             onClick={() => onChange({ difficulty: d.id })}
@@ -230,6 +237,27 @@ export default function SkirmishClient() {
     router.push(url);
   };
 
+  const selectMap = (id: string) => {
+    setMapId(id);
+    // Drop the rows the new map has no spawn for, so none stay hidden behind it.
+    const fit = fitSkirmishRoster(id, opponents, partners);
+    setOpponents(fit.opponents);
+    setPartners(fit.partners);
+  };
+  // Arrow keys move and select within each tile group; each group is one Tab stop (like Segmented).
+  const countryRadio = useRovingRadio<string>(PLAYABLE_NATION_ORDER, countryId, setCountryId);
+  const modeRadio = useRovingRadio(
+    SKIRMISH_MODES.map((m) => m.id),
+    mode,
+    setMode,
+    (id) => !!skirmishModeBlockedReason(id, roster),
+  );
+  const mapRadio = useRovingRadio(
+    MAP_CATALOG.map((m) => m.id),
+    mapId,
+    selectMap,
+  );
+
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5 px-4 py-6">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-teal-500/20 pb-4">
@@ -244,7 +272,7 @@ export default function SkirmishClient() {
         <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Your country</h2>
         {/* The playable list (backlog M4.1): one row on wider screens however many nations are playable. */}
         <div className="grid grid-cols-2 gap-2 sm:auto-cols-fr sm:grid-flow-col" role="radiogroup" aria-label="Country">
-          {PLAYABLE_NATION_ORDER.map((id) => {
+          {PLAYABLE_NATION_ORDER.map((id, i) => {
             const c = getCountry(id);
             const active = id === countryId;
             return (
@@ -252,6 +280,7 @@ export default function SkirmishClient() {
                 key={id}
                 type="button"
                 role="radio"
+                {...countryRadio(i)}
                 aria-checked={active}
                 onClick={() => setCountryId(id)}
                 className={`rounded-sm border px-3 py-2 text-left transition ${
@@ -272,7 +301,7 @@ export default function SkirmishClient() {
       <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
         <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Alliances</h2>
         <div className="grid grid-cols-2 gap-2 sm:auto-cols-fr sm:grid-flow-col" role="radiogroup" aria-label="Alliance mode">
-          {SKIRMISH_MODES.map((m) => {
+          {SKIRMISH_MODES.map((m, i) => {
             const blocked = skirmishModeBlockedReason(m.id, roster);
             const active = m.id === mode;
             return (
@@ -280,6 +309,7 @@ export default function SkirmishClient() {
                 key={m.id}
                 type="button"
                 role="radio"
+                {...modeRadio(i)}
                 aria-checked={active}
                 disabled={!!blocked}
                 title={blocked ?? m.hint}
@@ -329,19 +359,14 @@ export default function SkirmishClient() {
         <section className="rounded-sm border border-slate-700/80 bg-slate-950/70 p-4">
           <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Battlefield</h2>
           <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Map">
-            {MAP_CATALOG.map((m) => (
+            {MAP_CATALOG.map((m, i) => (
               <button
                 key={m.id}
                 type="button"
                 role="radio"
+                {...mapRadio(i)}
                 aria-checked={m.id === mapId}
-                onClick={() => {
-                  setMapId(m.id);
-                  // Drop the rows the new map has no spawn for, so none stay hidden behind it.
-                  const fit = fitSkirmishRoster(m.id, opponents, partners);
-                  setOpponents(fit.opponents);
-                  setPartners(fit.partners);
-                }}
+                onClick={() => selectMap(m.id)}
                 title={m.blurb}
                 className={`flex min-w-0 items-center gap-2 rounded-sm border p-1.5 text-left transition ${
                   m.id === mapId

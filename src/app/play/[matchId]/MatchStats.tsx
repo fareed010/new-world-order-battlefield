@@ -1,6 +1,6 @@
 'use client';
 
-import { groupMatchStats, shownCommanders, type MatchStatsRow } from './game/results';
+import { bestColumnValues, groupMatchStats, shownCommanders, type MatchStatsRow } from './game/results';
 
 const COLUMNS: { key: keyof MatchStatsRow; label: string; title: string }[] = [
   { key: 'unitsBuilt', label: 'Units built', title: 'Units produced (starting forces excluded)' },
@@ -37,12 +37,12 @@ export default function MatchStats({
   grouped?: boolean;
 }) {
   const groups = groupMatchStats(rows, grouped);
-  const best = new Map<keyof MatchStatsRow, number>();
-  for (const c of COLUMNS) {
-    // Lower is better for losses; higher for everything else.
-    const values = rows.map((r) => Number(r[c.key]));
-    best.set(c.key, c.key === 'unitsLost' || c.key === 'structuresLost' ? Math.min(...values) : Math.max(...values));
-  }
+  // Lower is better for losses; higher for everything else. Ties across every nation highlight nothing.
+  const best = bestColumnValues(
+    rows,
+    COLUMNS.map((c) => c.key),
+    (k) => k === 'unitsLost' || k === 'structuresLost',
+  );
   const mm = Math.floor(durationSeconds / 60);
   const ss = String(durationSeconds % 60).padStart(2, '0');
   return (
@@ -104,7 +104,7 @@ export default function MatchStats({
                       )}
                     </td>
                     {COLUMNS.map((c) => {
-                      const top = rows.length > 1 && Number(r[c.key]) === best.get(c.key);
+                      const top = Number(r[c.key]) === best.get(c.key);
                       return (
                         <td key={c.key} className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${top ? 'text-amber-200' : 'text-slate-300'}`}>
                           {formatCell(r, c.key)}

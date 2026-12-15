@@ -13,7 +13,7 @@ export function withArticle(name: string): string {
  */
 export function attackOrderText(enemyDirection: string | null, touch: boolean, simple: boolean, remnants = false): string {
   const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
-  const send = touch ? 'then tap there' : simple ? 'then click there' : 'press G, then click there (attack-move: they fight on the way)';
+  const send = touch ? 'then tap there' : simple ? 'then click there (they fight on the way)' : 'press G, then click there (attack-move: they fight on the way)';
   if (remnants) {
     const where = enemyDirection === null ? '' : enemyDirection === 'near your base' ? ' are near your base' : ` are to the ${enemyDirection}`;
     return `Enemy base destroyed. Their last units${where || ' are marked in red'}: ${select}, ${send}, or defend until they surrender.`;

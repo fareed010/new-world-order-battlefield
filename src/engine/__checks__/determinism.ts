@@ -28,7 +28,8 @@
  * - skirmish modes: ffa legacy config, random/partner sides, blocs greyed on 4-spawn maps, balanced levelling, preview == sim, a balanced-blocs SkirmishHost scenario (skirmishModes.ts, backlog M4.5),
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
  * - theatre maps: catalog == data, reachability, fairness, naval access, 5-nation starts on distinct spawns on RUS/CHN/IRN (maps.ts, backlog M5.4),
- * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21 and backlog F1) is reproduced exactly.
+ * - river banks: no formation slot across a river, harvesters keep to the refinery nearer on foot (riverBanks.ts, polish loop 25),
+ * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
  */
@@ -64,6 +65,7 @@ import { checkDefences } from './defences';
 import { checkSkirmishModes } from './skirmishModes';
 import { checkMaps } from './maps';
 import { checkRemnants } from './remnants';
+import { checkRiverBanks } from './riverBanks';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -329,5 +331,6 @@ checkDefences();
 checkSkirmishModes();
 checkMaps();
 checkRemnants();
+checkRiverBanks();
 checkGolden();
 console.log('PASS: determinism check');
