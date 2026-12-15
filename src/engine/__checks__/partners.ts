@@ -53,7 +53,9 @@ function eq(label: string, got: unknown, want: unknown): void {
 // doubled, plus a render-only fieldStyle on each; no other unit or structure stat moved.
 // Re-recorded in playtest 4 batch 3 (SIM_VERSION 26): the MCV is light-armoured (armour 30 heavy ->
 // 15 light); no other unit or structure stat moved.
-const PRE_PARTNER_TREES_FINGERPRINT = '05f53c2a';
+// Re-recorded in playtest 5 batch 2 (SIM_VERSION 32): display colour only (United Kingdom, Russia and
+// Iran, so the five playable nations no longer share blue / teal shades); no stat moved.
+const PRE_PARTNER_TREES_FINGERPRINT = 'c32a2f42';
 /** Countries defined after the fingerprint was recorded (their trees are checked in their own step). */
 const ADDED_AFTER_RECORDING: ReadonlySet<string> = new Set(['iran']);
 

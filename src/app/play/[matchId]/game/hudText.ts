@@ -8,15 +8,20 @@ export function withArticle(name: string): string {
 
 /**
  * Field orders' final step: how to send the army at the enemy HQ. Touch taps, Simple controls
- * (desktop) clicks the ground, classic controls arm attack-move (G) first.
+ * (desktop) clicks the ground, classic controls arm attack-move (G) first. `remnants`: every enemy
+ * left has lost its base (it surrenders soon), so the order points at its last units instead.
  */
-export function attackOrderText(enemyDirection: string | null, touch: boolean, simple: boolean): string {
+export function attackOrderText(enemyDirection: string | null, touch: boolean, simple: boolean, remnants = false): string {
   const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
   const send = touch ? 'then tap there' : simple ? 'then click there' : 'press G, then click there (attack-move: they fight on the way)';
+  if (remnants) {
+    const where = enemyDirection === null ? '' : enemyDirection === 'near your base' ? ' are near your base' : ` are to the ${enemyDirection}`;
+    return `Enemy base destroyed. Their last units${where || ' are marked in red'}: ${select}, ${send}, or defend until they surrender.`;
+  }
   // Playtest 4 batch 2: a 14-unit push sent across the map arrived tanks-first and was beaten piecemeal.
   return `${
     enemyDirection ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.` : `Find the enemy: ${select}, ${send}.`
-  } Gather first and go in together. Destroy every enemy building and armed unit to win.`;
+  } Gather first and go in together. Destroy every enemy building and MCV to win.`;
 }
 
 /**
@@ -64,11 +69,18 @@ export function hasSquadmates(match: Pick<MatchConfig, 'seats'> | null, me: Play
 
 /**
  * The connection-lost card's title, line and main action, in player words (playtest 3: no "relay",
- * "grace period" or "roles"). `code` is the relay's last error code, if any. `action`: 'reload' when
+ * "grace period" or "roles"). `code` is the relay's last error code, if any; `endedAway`: the seat was
+ * released while away and the match has since ended. `action`: 'regroup' offers Regroup, 'reload' when
  * only a page reload helps (a new version: Play again would fail the same way), 'none' when the
  * battle goes on in another tab (Play again would start a second match here), 'play' otherwise.
  */
-export function connectionLostCopy(code: string | null): { title: string; body: string; action: 'play' | 'reload' | 'none' } {
+export function connectionLostCopy(
+  code: string | null,
+  endedAway = false,
+): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' } {
+  // Released while away, and the battle then ended (playtest 5: "went on without you" was wrong, and
+  // the player had no way back to the squad): 'regroup' offers Regroup next to Play again.
+  if (endedAway) return { title: 'Battle over', body: 'The battle ended while you were away. Regroup to rejoin your squad in a new briefing.', action: 'regroup' };
   switch (code) {
     case 'REJOIN_FAILED':
       return { title: 'Connection lost', body: 'You were away too long, so the battle went on without you.', action: 'play' };

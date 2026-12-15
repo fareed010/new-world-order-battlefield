@@ -266,7 +266,7 @@ Where they apply:
 ## (e) Iran and the former nations
 
 **Iran** (id `iran`, playable, defaultBloc 'eurasian')
-- Tagline: "High plateau between two seas; energy and heavy industry". Colour #14b8a6.
+- Tagline: "High plateau between two seas; energy and heavy industry". Colour #84cc16 (lime; was teal #14b8a6, too close to the UI accent).
 - Passive 1, "Energy Reserves": powerOutputPct 115, harvestYieldPct 110 (EIA: 3rd-largest proved oil reserves, 2nd-largest gas reserves).
 - Passive 2, "Steel and Vehicle Industry": vehicle cost 92% (worldsteel 2024: 31.0 Mt, 10th worldwide; automotive is the largest non-hydrocarbon industry).
 - Unique unit (default) `zagros_battery`, "Zagros Rocket Battery":

@@ -100,6 +100,7 @@ export default function ControlsCard({
   comms = false,
   docked = false,
   pause = false,
+  diplomacy = true,
   simple = false,
   onSimpleChange,
   onClose,
@@ -110,13 +111,15 @@ export default function ControlsCard({
   docked?: boolean;
   /** The match can be paused (skirmish): list the P key (touch: the PAUSE button). */
   pause?: boolean;
+  /** The match has diplomacy (alliance modes): list the B key. Off in a free-for-all (playtest 5: B did nothing). */
+  diplomacy?: boolean;
   /** Simple controls are on (desktop): left-click gives orders. */
   simple?: boolean;
   /** Desktop: flip the Simple controls setting (a toggle on the card). */
   onSimpleChange?: (on: boolean) => void;
   onClose: () => void;
 }) {
-  const keys = pause ? KEYS : KEYS.filter(([k]) => k !== 'P');
+  const keys = KEYS.filter(([k]) => (pause || k !== 'P') && (diplomacy || k !== 'B'));
   const mouse = mouseRows(simple);
   // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
   // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.

@@ -3,14 +3,19 @@
  * Pure functions, no React: the same UTC day gives every player the same operation.
  *
  *   operation:  you play one of the five superpowers against an AI rival from another starting bloc
- *               (any other superpower when the blocs leave none), on a random map, at a difficulty
- *               that rotates Medium / Normal / Hard. Codenames are neutral weather and terrain words.
+ *               (any other superpower when the blocs leave none), on the player nation's own theatre
+ *               map (playtest 5: every op was on the 64x64 Procedural Theatre), at a difficulty
+ *               that rotates Medium / Normal / Hard, capped by the player's own record (playtest 5:
+ *               a first-ever one-click op was Hard): a first match is Easy, a newcomer's at most
+ *               Medium (the defaultVsAiDifficulty curve). Codenames are neutral weather and terrain words.
  *   completed:  a local history win, that UTC day, as that nation, with the rival among the opponents.
  *   campaign:   which superpowers this device has won a match with (local history only).
  */
 import { getCountry, isPlayableCountryId } from '@/config/countries';
 import { blocOf } from '@/config/blocs';
 import { HOME_NATION_ORDER } from '@/config/countryFacts';
+import { defaultVsAiDifficulty, type HistoryEntry } from '@/lib/history';
+import { RANDOM_MAP_ID, getMapCatalogEntry, isMapId, type MapId } from '@/config/maps/catalog';
 import type { CountryId } from '@/shared/types';
 
 export const DAY_MS = 86_400_000;
@@ -35,8 +40,9 @@ const CODENAMES = [
   'Desert Compass',
 ] as const;
 
-export type OperationDifficulty = 'medium' | 'normal' | 'hard';
+export type OperationDifficulty = 'easy' | 'medium' | 'normal' | 'hard';
 const DIFFICULTIES: readonly OperationDifficulty[] = ['medium', 'normal', 'hard'];
+const LEVEL: Record<OperationDifficulty, number> = { easy: 0, medium: 1, normal: 2, hard: 3 };
 
 export interface DailyOperation {
   /** Days since 1970-01-01 UTC. */
@@ -45,14 +51,40 @@ export interface DailyOperation {
   countryId: CountryId;
   rivalId: CountryId;
   difficulty: OperationDifficulty;
+  /** The battlefield: the player nation's own theatre (procedural only for a nation without one). */
+  mapId: MapId;
+}
+
+/** Each superpower's own theatre map (catalog ids). */
+const THEATRE_OF: Readonly<Record<string, string>> = {
+  usa: 'usa',
+  united_kingdom: 'gbr',
+  russia: 'rus',
+  china: 'chn',
+  iran: 'irn',
+};
+
+/** The theatre map an operation for `countryId` is fought on. */
+export function operationMapId(countryId: CountryId): MapId {
+  const id = THEATRE_OF[countryId];
+  return isMapId(id) ? id : RANDOM_MAP_ID;
+}
+
+/** Display name of an operation's battlefield. */
+export function operationMapName(op: DailyOperation): string {
+  return getMapCatalogEntry(op.mapId).name;
 }
 
 export function utcDay(ms: number): number {
   return Math.floor(ms / DAY_MS);
 }
 
-/** The operation for a UTC day number. */
-export function dailyOperation(day: number): DailyOperation {
+/**
+ * The operation for a UTC day number. With the player's history (newest first) the day's difficulty
+ * is capped by their record: Easy for a first match, at most Medium for a newcomer (no cap once
+ * defaultVsAiDifficulty reaches Normal, so experienced players still meet Hard days).
+ */
+export function dailyOperation(day: number, history?: readonly HistoryEntry[]): DailyOperation {
   const n = SUPERPOWERS.length;
   const d = ((day % 9999) + 9999) % 9999; // non-negative, whatever the clock says
   const countryId = SUPERPOWERS[d % n];
@@ -65,8 +97,16 @@ export function dailyOperation(day: number): DailyOperation {
     codename: CODENAMES[d % CODENAMES.length],
     countryId,
     rivalId: pool[Math.floor(d / n) % pool.length],
-    difficulty: DIFFICULTIES[d % DIFFICULTIES.length],
+    difficulty: capDifficulty(DIFFICULTIES[d % DIFFICULTIES.length], history),
+    mapId: operationMapId(countryId),
   };
+}
+
+function capDifficulty(day: OperationDifficulty, history: readonly HistoryEntry[] | undefined): OperationDifficulty {
+  if (!history) return day;
+  const cap = defaultVsAiDifficulty(history);
+  if (cap === 'normal') return day;
+  return LEVEL[day] > LEVEL[cap] ? cap : day;
 }
 
 interface WinLike {
@@ -91,5 +131,5 @@ export function campaignWins(history: readonly WinLike[]): CountryId[] {
 
 /** One line for the briefing: the operation as a sentence. */
 export function operationLine(op: DailyOperation): string {
-  return `Lead ${getCountry(op.countryId).name} against an AI ${getCountry(op.rivalId).name}.`;
+  return `Lead ${getCountry(op.countryId).name} against an AI ${getCountry(op.rivalId).name} on the ${operationMapName(op)} map.`;
 }

@@ -62,11 +62,13 @@ export default function FieldOrders({
   armyCount,
   radar,
   enemyDirection,
+  enemyRemnantsOnly = false,
   touch,
   simple = false,
   lowPower = false,
   mcv = 'field',
   units = [],
+  factoryUnits = [],
   onBuild,
   onTrain,
   onNextStructure,
@@ -75,6 +77,8 @@ export default function FieldOrders({
   structures: readonly HudStructureButton[];
   /** Every unit build button (all producers): the army step's one-tap Train picks the cheapest combat unit. */
   units?: readonly HudUnitButton[];
+  /** The War Factory's unit buttons: the army step's Train prefers them (tanks over riflemen). */
+  factoryUnits?: readonly HudUnitButton[];
   /** One-tap Build for the current step's structure (starts placement). */
   onBuild?: (structureId: string) => void;
   /** One-tap Train for the army step. */
@@ -88,6 +92,8 @@ export default function FieldOrders({
   /** Power use above output: production runs at half speed, defences fire at half rate and the radar is off. */
   lowPower?: boolean;
   enemyDirection: string | null;
+  /** Every enemy left has lost its base: the final order points at its last units. */
+  enemyRemnantsOnly?: boolean;
   touch: boolean;
   /** Simple controls (desktop): a left-click on the ground already sends the selected units. */
   simple?: boolean;
@@ -121,16 +127,17 @@ export default function FieldOrders({
   // The order on screen: on low power the Power Plant comes first (the phone line says so too).
   const shownBuild = hidden || noYard ? null : lowPower ? buildable('power_plant') : next === -1 ? null : stepBuild(next);
   // Army step: the cheapest combat unit that can be queued now.
-  const trainUnit =
-    next >= 0 && STEPS[next].key === 'army'
-      ? units.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null)
-      : null;
+  // Playtest 5: always the cheapest meant five riflemen even with a War Factory up (they lost to a few
+  // tanks). Once a War Factory stands, its cheapest combat vehicle is picked first ("Tanks win battles").
+  const cheapest = (list: readonly HudUnitButton[]) =>
+    list.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null);
+  const trainUnit = next >= 0 && STEPS[next].key === 'army' ? (cheapest(factoryUnits) ?? cheapest(units)) : null;
   useEffect(() => {
     onNextStructure?.(shownBuild);
   }, [onNextStructure, shownBuild]);
   useEffect(() => () => onNextStructure?.(null), [onNextStructure]);
   if (hidden || structures.length === 0) return null;
-  const attack = attackOrderText(enemyDirection, touch, simple);
+  const attack = attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly);
   const yardOrder = noYardOrder(mcv, owned('war_factory') > 0 && owned('tech_center') > 0, touch);
   const deploy = yardOrder.long;
   const hint = (i: number) => {
@@ -140,8 +147,12 @@ export default function FieldOrders({
     // Shared nation: another seat holds the building role, so this seat cannot pick it.
     const btn = s.structure ? structures.find((x) => x.id === s.structure) : undefined;
     if (btn && !btn.permitted) return `${btn.heldBy ?? 'Another seat builds this'}: it ticks off when they build it.`;
-    if (s.structure === 'gun_turret') return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} on the side facing the enemy.`;
-    if (s.structure) return `${s.why} Pick it in the sidebar, then ${touch ? 'tap' : 'click'} near your base.`;
+    // The step's own BUILD button arms placement directly (playtest 5: the text sent players to the sidebar).
+    const pick = stepBuild(i) && onBuild ? 'Press BUILD' : 'Pick it in the sidebar';
+    if (s.structure === 'gun_turret') return `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} on the side facing the enemy.`;
+    // Playtest 5: a refinery placed on the far side of the base sent its harvester on a long detour.
+    if (s.structure === 'refinery') return `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} between your base and the nearest ore field (short harvester trips).`;
+    if (s.structure) return `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} near your base.`;
     if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
     if (s.key === 'radar' && radar === 'low_power') return 'Radar is built but unpowered: build a Power Plant.';
     return s.why;
@@ -159,6 +170,10 @@ export default function FieldOrders({
       </button>
     ) : null;
   const shownText = noYard ? yardOrder.short : lowPower ? POWER_LOW : next === -1 ? attack : STEPS[next].text;
+  // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
+  // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
+  const phoneProgress = !noYard && !lowPower && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL}` : '';
+  const phoneHint = noYard || lowPower || next === -1 ? null : hint(next);
   const hideButton = (
     <button
       type="button"
@@ -177,7 +192,7 @@ export default function FieldOrders({
         className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden"
       >
         <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
-        {/* Tap the line to read it whole (the final attack order does not fit one phone line). */}
+        {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line). */}
         <button
           type="button"
           aria-expanded={expanded}
@@ -185,6 +200,8 @@ export default function FieldOrders({
           className={`min-w-0 flex-1 text-left pointer-coarse:min-h-10 ${expanded ? 'whitespace-normal' : 'truncate'}`}
         >
           {shownText}
+          {phoneProgress && <span className="font-mono text-[#2dd4bf]">{phoneProgress}</span>}
+          {expanded && phoneHint && <span className="block text-[11px] text-[#7b8a99]">{phoneHint}</span>}
         </button>
         {!noYard && actionButton(shownBuild, shownText, !lowPower)}
         {hideButton}

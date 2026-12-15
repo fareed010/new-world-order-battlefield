@@ -11,6 +11,8 @@ import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
 import { getCountry, isCountryId } from '@/config/countries';
 import { nationOfSeat } from '@/shared/types';
+import HubFrame from '@/app/shell/HubFrame';
+import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 
 function LoadingBattlefield() {
   return (
@@ -167,18 +169,35 @@ export default function PlayClient() {
     // Never seated here (a friend's pasted /play link, a stale bookmark): nothing will reconnect.
     if (!stored && !loadRejoin(matchId) && !snap.lastError) {
       return (
-        <Screen title="Not your battle" tone="amber" backHref="/lobby" backLabel="Join with code">
-          <p>
-            Match <b className="font-mono text-slate-100">{matchId || '—'}</b> is not running in this tab. To join friends, ask for their
-            invite link or room code; running battles cannot be joined.
-          </p>
-          <Link
-            href="/matches"
-            className="mt-4 inline-block font-mono text-xs uppercase tracking-widest text-amber-200 underline-offset-4 hover:underline"
-          >
-            Open Matches
-          </Link>
-        </Screen>
+        // The hub shell around it (playtest 5): PLAY and Back to HQ are one click, like the 404 page.
+        <div className="h-full overflow-y-auto">
+          <HubFrame>
+            <ErrorCard
+              kicker="Battle not found here"
+              title="Not your battle"
+              tone="warn"
+              actions={
+                <>
+                  <Link href="/play" className={errorBtn.primary}>
+                    Play
+                  </Link>
+                  <Link href="/play#join" className={errorBtn.outline}>
+                    Enter a code
+                  </Link>
+                  <HqLink />
+                </>
+              }
+            >
+              <p>
+                Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is not running in this tab. To join
+                friends, ask for their invite link or room code; running battles cannot be joined.
+              </p>
+              <Link href="/matches" className="mt-3 inline-block font-mono text-xs uppercase tracking-widest text-[var(--accent)] underline-offset-4 hover:underline">
+                Open matches
+              </Link>
+            </ErrorCard>
+          </HubFrame>
+        </div>
       );
     }
     const refused = snap.lastError?.code === 'REJOIN_FAILED';

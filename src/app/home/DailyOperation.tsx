@@ -6,10 +6,10 @@ import { useRouter } from 'next/navigation';
 import { getCountry } from '@/config/countries';
 import { useHistory, useProfile } from '@/app/identity/useProfile';
 import { startSkirmish } from '@/lib/quickPlay';
-import { SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, operationLine, utcDay } from './operations';
+import { SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, operationLine, operationMapName, utcDay } from './operations';
 import { setGlobeFocus } from './globeFocus';
 
-const DIFFICULTY_LABEL = { medium: 'Medium', normal: 'Normal', hard: 'Hard' } as const;
+const DIFFICULTY_LABEL = { easy: 'Easy', medium: 'Medium', normal: 'Normal', hard: 'Hard' } as const;
 
 /** Today's UTC day number on the client (null on the server and first render: no hydration mismatch). */
 const subscribeDay = (notify: () => void) => {
@@ -32,7 +32,7 @@ export default function DailyOperation() {
   // cacheComponents keeps this route mounted but hidden after the push to /play: the cleanup runs
   // when it is hidden, so the button is live again on the way back to HQ (as in SkirmishClient).
   useEffect(() => () => setLaunching(false), []);
-  const op = day === null ? null : dailyOperation(day);
+  const op = day === null ? null : dailyOperation(day, history);
   const won = campaignWins(history);
   const done = op !== null && operationCompleted(op, history);
 
@@ -43,9 +43,11 @@ export default function DailyOperation() {
       startSkirmish({
         playerName: profile.callSign,
         countryId: op.countryId,
-        mapId: 'random',
+        mapId: op.mapId,
         opponents: [{ countryId: op.rivalId, difficulty: op.difficulty }],
         mode: 'ffa',
+        // A one-off challenge: never the player's saved setup (PLAY vs AI, Quick skirmish, /skirmish).
+        oneOff: true,
       }),
     );
   };
@@ -109,6 +111,10 @@ function OperationBody({
         <NationBadge name={rival.name} color={rival.color} caption="AI rival" alignEnd />
       </div>
       <p className="sr-only">{operationLine(op)}</p>
+      <p className="flex items-baseline gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-dim)]">
+        <span>Theatre</span>
+        <span className="text-[11px] font-semibold text-[var(--text)]">{operationMapName(op)}</span>
+      </p>
       <p className="text-xs leading-relaxed text-[var(--text-muted)]">
         <span className="font-semibold text-[var(--text)]">Your edge: {edge.name}.</span> {edge.description}
         {unique ? ` Field the ${unique}.` : ''}
@@ -172,6 +178,10 @@ function Campaign({ won }: { won: readonly string[] }) {
       <span className={`ml-auto font-mono text-[11px] tabular-nums ${all ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
         {all ? 'All five won' : `${won.length}/${SUPERPOWERS.length} won`}
       </span>
+      {/* Visible, not only in title tooltips (touch never shows those, playtest 5). */}
+      <p className="w-full text-[11px] leading-snug text-[var(--text-muted)]">
+        {all ? 'You have won with every superpower.' : 'Win a match with each superpower to light its diamond.'}
+      </p>
     </div>
   );
 }

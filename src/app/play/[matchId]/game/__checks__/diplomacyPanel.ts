@@ -313,6 +313,40 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(ev.some((e) => e.kind === 'role_gained' && e.title === 'You are now President, Chief of Defence' && e.body === 'Inherited from a departed seat.'), 'heir gains roles');
 }
 
+// --- 2c. A proposal that lapses because the other side allied elsewhere says so (playtest 5) -------
+{
+  const [X, A, B] = ['n-x', 'n-a', 'n-b'];
+  const config: MatchConfig = {
+    matchId: 'LAPSE',
+    matchSeed: 77,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    diplomacy: 'open',
+    players: [
+      { id: X, name: 'Bastion', slot: 0, countryId: 'russia' },
+      { id: A, name: 'FALCON-61', slot: 1, countryId: 'iran' },
+      { id: B, name: 'VIPER-12', slot: 2, countryId: 'china' },
+    ],
+  };
+  const { sim, step, idle, views, drain } = harness(config, [[B, B]]);
+  idle(2);
+  step([
+    [X, { type: 'PROPOSE_ALLIANCE', to: A }],
+    [X, { type: 'PROPOSE_ALLIANCE', to: B }],
+  ]);
+  check(sim.proposalTicksLeft(X, B) > 0 && sim.proposalTicksLeft(X, A) > 0, 'lapse: both proposals live');
+  drain(views[0]);
+  step([[A, { type: 'RESPOND_ALLIANCE', from: X, accept: true }]]);
+  const ev = drain(views[0]);
+  const lapsed = ev.find((e) => e.kind === 'lapsed');
+  check(sim.isAllied(X, A), 'lapse: X allied with A');
+  check(
+    lapsed?.body === `Bastion allied with FALCON-61; alliances hold at most ${sim.state.maxAllianceSize} nations. Open Diplomacy to see who you can still approach.`,
+    `lapse: plain reason: ${lapsed?.body}`,
+  );
+}
+
 // --- 3. proposalBlock agrees with the sim ---------------------------------------------------------
 {
   const ids = ['n-1', 'n-2', 'n-3', 'n-4'];

@@ -93,8 +93,18 @@ export const PROTOCOL_VERSION = 26;
  * 30: (polish loop 23) AI production holds its credit reserve across every factory queuing in one
  *     think: each queued unit spends from one running amount, so several idle factories no longer
  *     eat the money saved for the next structure.
+ * 31: (playtest 5) remnant surrender: a nation with no own structure and no MCV left surrenders
+ *     REMNANT_SURRENDER_TICKS (45 s) later (PlayerState.baseLostAtTick), so razing a base ends the
+ *     war quickly instead of a minutes-long hunt for stragglers.
+ * 32: (playtest 5 batch 2) an AI President proposes an alliance to one nation at a time: no new
+ *     PROPOSE_ALLIANCE while one of its own offers is still live (it offered every eligible human in
+ *     turn, so in a 3-nation game the first to click ACCEPT shut the other human out).
+ * 33: (playtest 5 batch 3) an MCV no longer keeps a nation with no structures alive forever: the
+ *     surrender timer (baseLostAtTick) starts when the last own structure falls and runs
+ *     MCV_SURRENDER_TICKS (2 min) while an MCV is left (deploying it stops the clock), else
+ *     REMNANT_SURRENDER_TICKS (45 s).
  */
-export const SIM_VERSION = 30;
+export const SIM_VERSION = 33;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -1065,6 +1075,11 @@ export interface ErrorMsg {
   type: 'ERROR';
   code: ErrorCode;
   message: string;
+  /**
+   * REJOIN_FAILED only: the seat was released while away and the match has since ended. The seat's
+   * token still proves it for REGROUP {matchId, seat, token}, so the client offers Regroup.
+   */
+  matchEnded?: true;
 }
 
 export interface PongMsg {

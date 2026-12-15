@@ -141,7 +141,7 @@ async function test(name: string, body: (relay: Relay) => Promise<void>, opts: P
 }
 
 const live: RelayClient[] = [];
-function client(opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number } = {}): RelayClient {
+function client(opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number; uplinkRetryMinMs?: number; uplinkRetryMaxMs?: number } = {}): RelayClient {
   const c = new RelayClient({ resumeDelayMs: 5, ...opts });
   live.push(c);
   return c;
@@ -457,6 +457,31 @@ async function main() {
     assert(a2.restoreSeat(matchId) === false, 'nothing left to restore');
   }, { now: () => now });
 
+  await test('playtest 5: a seat released while away whose battle then ended stays online for the squad regroup', async (relay) => {
+    const { a, b } = await startMatch();
+    const matchId = a.getSnapshot().match!.matchId;
+    reload(a);
+    await settle();
+    now += DISCONNECT_GRACE_MS + 1;
+    relay.heartbeat();
+    b.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: b.getSnapshot().match!.players[1].id }] } as ClientMessage);
+    await settle();
+    const a2 = client();
+    assert(a2.restoreSeat(matchId), 'restore attempted');
+    await settle(80);
+    let snap = a2.getSnapshot();
+    assert(snap.lastError?.code === 'REJOIN_FAILED' && snap.lastError.matchEnded === true, `told the battle ended (got ${JSON.stringify(snap.lastError)})`);
+    assert(snap.endedAway === matchId && snap.status === 'open' && snap.playerId, `stays online (status ${snap.status}, endedAway ${snap.endedAway})`);
+    const offered = await b.regroup().catch((f: RegroupFailure) => { throw new Error(`b regroup: ${f.code} ${f.message}`); });
+    assert(offered.kind === 'moved', 'b opens the regroup briefing');
+    const code = b.getSnapshot().lobby!.matchId;
+    await settle();
+    snap = a2.getSnapshot();
+    assert(snap.regroupOffer?.code === code, `the released seat gets b's regroup offer (got ${JSON.stringify(snap.regroupOffer)})`);
+    const r = await a2.regroup().catch((f: RegroupFailure) => { throw new Error(`a2 regroup: ${f.code} ${f.message}`); });
+    assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's briefing (got ${JSON.stringify(r)})`);
+  }, { now: () => now });
+
   await test('a deliberate leave and the end of the match forget the stored seat', async () => {
     const { a, b } = await startMatch();
     const ma = a.getSnapshot().match!.matchId;
@@ -574,6 +599,33 @@ async function main() {
       assert(Math.abs(Date.now() - line.receivedAt) < 2000, `receivedAt is local time (off by ${Date.now() - line.receivedAt} ms)`);
     }, { now: () => Date.now() + skew });
   }
+
+  await test('keepUplink: a hub page reconnects within seconds once the relay is back, without flickering to connecting (playtest 5)', async () => {
+    net.up = false;
+    const c = client({ uplinkRetryMinMs: 10, uplinkRetryMaxMs: 20 });
+    void c.connect();
+    await settle();
+    assert(c.getSnapshot().status === 'closed', 'offline while the relay is down');
+    const statuses: string[] = [];
+    c.subscribe(() => statuses.push(c.getSnapshot().status));
+    const release = c.keepUplink();
+    await settle(80);
+    assert(c.getSnapshot().status === 'closed', 'still offline');
+    assert(!statuses.includes('connecting'), `failed probes left the snapshot alone (${statuses.join(',')})`);
+    const probes = sockets.length;
+    assert(probes >= 3, `probed while down (${probes} sockets)`);
+    net.up = true;
+    await settle(80);
+    assert(c.getSnapshot().status === 'open' && c.getSnapshot().playerId, `reconnected (status ${c.getSnapshot().status})`);
+    release();
+    // Released: a later drop is not redialled by the uplink keeper.
+    net.up = false;
+    socketOf(c).server!.terminate();
+    await settle(30);
+    const after = sockets.length;
+    await settle(60);
+    assert(sockets.length === after && c.getSnapshot().status === 'closed', 'no probes after release');
+  });
 
   for (const c of live) c.disconnect();
   if (failures) {

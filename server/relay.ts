@@ -559,10 +559,16 @@ interface Room {
   /** Seats in their disconnect grace (M2.8): still waited on, reclaimable with REJOIN. */
   away: Map<PlayerId, AwaySeat>;
   /**
-   * Human seats whose socket dropped after the match finished (seat id -> its REJOIN token): their
-   * fresh connection is in no room, so REGROUP {matchId, seat, token} re-attaches them for regroup.
+   * Human seats whose socket dropped after the match finished, or whose disconnect grace ran out
+   * (seat id -> its REJOIN token): their fresh connection is in no room, so REGROUP {matchId, seat,
+   * token} re-attaches them for regroup once the match is over.
    */
   finishedSeats: Map<PlayerId, string>;
+  /**
+   * Roomless connections of seats released while away whose REJOIN was answered "the battle ended"
+   * (seat id -> its connection): they get this room's REGROUP_OFFER like the seats still connected.
+   */
+  awayWatchers: Map<PlayerId, Client>;
   /**
    * Broadcast ticks of the match, oldest first, with their serialized frame (resent as is on
    * REJOIN); at most tickHistoryCap ticks and about tickHistoryByteCap bytes.
@@ -1094,10 +1100,12 @@ export function createRelay(options: RelayOptions): Relay {
       if (now() - away.since < graceMs) continue;
       room.away.delete(id);
       if (!rooms.has(room.lobby.matchId)) return;
-      if (room.lobby.phase === 'in_game' && room.feed.finishedAt !== null) {
-        // Expired after the finish: its fresh connection can still REGROUP with the seat's token.
+      if (room.lobby.phase === 'in_game') {
+        // Its fresh connection can still REGROUP the squad with the seat's token once the match is over,
+        // also when the grace ran out mid-match and the battle then ended without it (playtest 5: a seat
+        // dropped for being away had no way back to its squad).
         room.finishedSeats.set(id, away.token);
-        if (room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
+        if (room.feed.finishedAt !== null && room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
       }
       seatGone(room, id);
     }
@@ -1822,6 +1830,7 @@ export function createRelay(options: RelayOptions): Relay {
       forbiddenAt: new Map(),
       away: new Map(),
       finishedSeats: new Map(),
+      awayWatchers: new Map(),
       tickLog: [],
       tickLogBytes: 0,
       replays: new Map(),
@@ -2009,6 +2018,14 @@ export function createRelay(options: RelayOptions): Relay {
     broadcastLobby(fresh);
     // Still-connected human seats of the finished match (the sender moved to the new room).
     sendTo(room, others, { type: 'REGROUP_OFFER', code: fresh.lobby.matchId, name });
+    // Seats released while away that are back online (roomless, see awayWatchers).
+    for (const [seat, w] of room.awayWatchers) {
+      if (w === client || w.closed || w.room !== null) {
+        room.awayWatchers.delete(seat);
+        continue;
+      }
+      send(w.ws, { type: 'REGROUP_OFFER', code: fresh.lobby.matchId, name });
+    }
   }
 
   function handle(client: Client, msg: ClientMessage) {
@@ -2442,6 +2459,18 @@ export function createRelay(options: RelayOptions): Relay {
     // destroy the room under the REJOIN).
     if (client.room === room) return refuse();
     const token = typeof msg.token === 'string' ? msg.token : null;
+    // The seat's grace ran out and the battle has since ended: say so, so the client offers Regroup
+    // (REGROUP with this seat and token) instead of only "the battle went on without you".
+    if (room.feed.finishedAt !== null && token !== null && !room.away.has(seat) && room.finishedSeats.get(seat) === token) {
+      send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'The battle ended while you were away', matchEnded: true });
+      // A squadmate's regroup reaches this connection too, now or later (it stays roomless meanwhile).
+      if (client.room === null) room.awayWatchers.set(seat, client);
+      const existing = room.regroupCode === null ? undefined : rooms.get(room.regroupCode);
+      if (existing && existing.lobby.phase === 'waiting') {
+        send(ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? 'Commander' });
+      }
+      return;
+    }
     // The seat may still have a live connection: a half-open socket the relay has not noticed yet, or
     // a healthy one (a duplicated tab copies the rejoin token). Only one that missed the current
     // heartbeat round is taken over; a healthy one keeps the seat (SEAT_IN_USE, the caller may retry).

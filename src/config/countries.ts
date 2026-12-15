@@ -449,7 +449,7 @@ export const COUNTRIES = {
     playable: true,
     name: 'United Kingdom',
     tagline: 'Rule the waves, see everything first.',
-    color: '#6366f1',
+    color: '#a855f7',
     passives: [
       {
         name: 'Naval Tradition',
@@ -629,7 +629,7 @@ export const COUNTRIES = {
     playable: true,
     name: 'Russia',
     tagline: 'Heavy industry and endless winters.',
-    color: '#0ea5e9',
+    color: '#eab308',
     passives: [
       {
         name: 'Winter Hardened',
@@ -688,7 +688,7 @@ export const COUNTRIES = {
     playable: true,
     name: 'Iran',
     tagline: 'High plateau between two seas; energy and heavy industry.',
-    color: '#14b8a6',
+    color: '#84cc16',
     passives: [
       {
         name: 'Energy Reserves',

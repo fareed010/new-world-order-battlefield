@@ -9,6 +9,12 @@ import { offlineSkirmishUrl } from '@/lib/quickPlay';
 import { SKIRMISH_MODES } from '@/lib/skirmish';
 import { useProfile } from '@/app/identity/useProfile';
 
+/** "China theatre": a map named after a nation must not read as a second nation ("China vs 1 AI · China", playtest 5). */
+function theatreName(mapId: string): string {
+  const name = getMapCatalogEntry(mapId).name;
+  return /theatre$/i.test(name) ? name : `${name} theatre`;
+}
+
 /**
  * Pick up where you left off (docs/player-flows.md 6.1), in priority order: a running match on this tab
  * ("Rejoin battle"), a waiting briefing ("Back to briefing CODE"), else the last skirmish ("Rematch").
@@ -23,7 +29,7 @@ export default function ContinueCard() {
     const m = snap.match;
     line = {
       kicker: 'Battle in progress',
-      title: `${getMapCatalogEntry(m.mapId).name} · ${m.players.length} nations`,
+      title: `${theatreName(m.mapId)} · ${m.players.length} nations`,
       action: 'Rejoin battle',
       go: () => router.push(`/play/${encodeURIComponent(m.matchId)}?player=${encodeURIComponent(snap.playerId!)}&seed=${m.matchSeed}`),
     };
@@ -40,7 +46,7 @@ export default function ContinueCard() {
       title: [
         `${getCountry(s.countryId).name} vs ${s.ai.length} AI${partners ? ` + ${partners} partner AI` : ''}`,
         mode,
-        getMapCatalogEntry(s.mapId).name,
+        theatreName(s.mapId),
       ]
         .filter(Boolean)
         .join(' · '),

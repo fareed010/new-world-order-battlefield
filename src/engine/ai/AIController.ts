@@ -198,7 +198,10 @@ export class AIController {
       }
     }
     if (accepted || sim.state.diplomacy !== 'open' || me.blocId === null || this.thinks < AI_PROPOSE_FROM_THINK) return;
-    // 'open' play: propose to the lowest-index hostile, solo bloc mate the rules allow.
+    // 'open' play: propose to the lowest-index hostile, solo bloc mate the rules allow, one nation
+    // at a time (SIM_VERSION 32): while any of our offers is live we wait for its answer or expiry,
+    // so two humans never race to accept the same AI and the slower one is not shut out.
+    for (const q of sim.state.players) if (q !== me && sim.proposalTicksLeft(me.id, q.id) > 0) return;
     for (const q of sim.state.players) {
       if (q === me || q.defeated || q.blocId !== me.blocId || !sim.isHostile(me.id, q.id)) continue;
       if (sim.allianceMembers(q.id).length !== 1) continue;

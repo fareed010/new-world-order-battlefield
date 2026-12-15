@@ -15,6 +15,23 @@ import RemovedScreen from '@/app/lobby/screens/RemovedScreen';
 import RelayDownScreen from '@/app/lobby/screens/RelayDownScreen';
 import Panel from '@/app/lobby/ui/Panel';
 
+const FAILURE_LINK =
+  'flex min-h-[44px] items-center justify-center border border-[var(--line)] font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text)] hover:border-[var(--accent)]';
+
+/** Under PLAY on every invite-failure card: retype the code, or browse the open briefings. */
+function FailureLinks() {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <Link href="/play#join" className={FAILURE_LINK}>
+        Enter a code
+      </Link>
+      <Link href="/matches" className={FAILURE_LINK}>
+        Browse matches
+      </Link>
+    </div>
+  );
+}
+
 type Phase = 'countdown' | 'first' | 'joining' | { error: ErrorCode | 'TIMEOUT' | 'OFFLINE' };
 
 const AUTO_JOIN_MS = 1500;
@@ -69,14 +86,7 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
         </h1>
         <p className="text-sm text-[var(--text-muted)]">Room codes are 5 characters. Ask for a new link, or press PLAY to find or start a briefing.</p>
         <PlayButton />
-        <div className="grid grid-cols-2 gap-2">
-          <Link href="/play#join" className="flex min-h-[44px] items-center justify-center border border-[var(--line)] font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text)] hover:border-[var(--accent)]">
-            Enter a code
-          </Link>
-          <Link href="/matches" className="flex min-h-[44px] items-center justify-center border border-[var(--line)] font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text)] hover:border-[var(--accent)]">
-            Browse matches
-          </Link>
-        </div>
+        <FailureLinks />
       </Panel>,
     );
 
@@ -102,9 +112,8 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
           {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}PLAY finds or starts a briefing for you instead.
         </p>
         <PlayButton />
-        <Link href="/matches" className="flex min-h-[44px] items-center justify-center font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
-          Browse matches
-        </Link>
+        {/* Same pair as the broken-link card: a mistyped code is the likely cause (playtest 5). */}
+        <FailureLinks />
       </Panel>,
     );
   }

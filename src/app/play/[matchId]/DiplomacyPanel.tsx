@@ -15,6 +15,8 @@ export interface DiplomacyPanelProps {
   onLeave: () => void;
   onSuggest: (action: SuggestAction, nationId?: PlayerId) => void;
   onClose: () => void;
+  /** Overrides the mode line (a skirmish names the mode picked at setup, e.g. 'Balanced blocs'). */
+  modeLabel?: string;
 }
 
 const MODE_LABEL: Record<NonNullable<HudSnapshot['diplomacy']>['mode'], string> = {
@@ -36,7 +38,7 @@ const suggest = `${btn} border-dashed border-[#f2b544]/60 text-[#f2b544] hover:b
  * disabled, with the reason beside it. Seats without the President's role see the same panel; their
  * buttons are replaced by "Suggest to President" (online) and a "Held by" line. Pure presentation.
  */
-export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRespond, onCancel, onVeto, onLeave, onSuggest, onClose }: DiplomacyPanelProps) {
+export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRespond, onCancel, onVeto, onLeave, onSuggest, onClose, modeLabel }: DiplomacyPanelProps) {
   const locked = d.mode === 'locked';
   /** President: run it; others: suggest it (online) or nothing. */
   const act = (run: () => void, action: SuggestAction, id?: PlayerId) => (d.canAct ? run : () => onSuggest(action, id));
@@ -52,7 +54,7 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
           <h2 id="diplomacy-title" className="font-mono text-[12px] font-bold uppercase tracking-[0.2em] text-[#7dd3fc]">
             Diplomacy
           </h2>
-          <p className="font-mono text-[10px] uppercase tracking-widest text-slate-500">{MODE_LABEL[d.mode]}</p>
+          <p className="font-mono text-[10px] uppercase tracking-widest text-slate-500">{modeLabel ?? MODE_LABEL[d.mode]}</p>
         </div>
         <button
           type="button"

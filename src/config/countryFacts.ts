@@ -6,7 +6,7 @@
  * Sources (see docs/country-facts.md): World Bank WDI population 2024, IMF World Economic
  * Outlook Oct 2024 (nominal GDP 2024), CIA World Factbook land area.
  */
-import type { PlayableCountryId } from './countries';
+import { PLAYABLE_COUNTRY_IDS, isPlayableCountryId, type PlayableCountryId } from './countries';
 
 export interface CountryFacts {
   /** ISO 3166-1 alpha-3, matches public/geo/globe.json. */
@@ -136,6 +136,16 @@ export const HOME_NATION_ORDER = [
   'brazil',
   'australia',
 ] as const satisfies readonly PlayableCountryId[];
+
+/**
+ * Playable nations in display order: HOME_NATION_ORDER's playable entries, then any playable nation
+ * it does not list yet. Every nation picker (home chips, skirmish, profile) uses this one order.
+ * Display only: the lobby and the simulation keep PLAYABLE_COUNTRY_IDS (alphabetical).
+ */
+export const PLAYABLE_NATION_ORDER: readonly PlayableCountryId[] = [
+  ...HOME_NATION_ORDER.filter(isPlayableCountryId),
+  ...PLAYABLE_COUNTRY_IDS.filter((id) => !(HOME_NATION_ORDER as readonly string[]).includes(id)),
+];
 
 /** Display text for a GDP figure: the value, or "pending" while it is not yet sourced. */
 export function formatGdp(gdp: string | null): string {

@@ -2524,6 +2524,37 @@ test('polish 16: a seat whose grace expires after the finish can still REGROUP f
   eq(fresh.lastLobby().phase, 'waiting', 'into a fresh briefing');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+test('playtest 5: a seat released mid-match whose battle then ended is told so and offered the squad regroup', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const seat = c.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 9);
+  const lastSeen = c.ticks().at(-1)!.tick;
+  c.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.heartbeat(); // the grace runs out while the battle is still on
+  for (const x of [a, b]) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[2], lastSeen, lastSeen));
+  const err = back.ofType('ERROR');
+  eq(err.map((e) => [e.code, e.matchEnded ?? false, e.message]), [['REJOIN_FAILED', true, 'The battle ended while you were away']], 'told the battle ended');
+  const stranger = new TestClient(relay);
+  stranger.send(rejoinMsg(config, seat, tokens[0], lastSeen, lastSeen));
+  eq(stranger.ofType('ERROR').map((e) => e.matchEnded ?? false), [false], 'a wrong token learns nothing');
+  a.send({ type: 'REGROUP' });
+  const code = a.lastLobby().matchId;
+  eq(back.ofType('REGROUP_OFFER').map((o) => [o.code, o.name]), [[code, 'S0']], 'the released seat is offered the regroup too');
+  eq(stranger.ofType('REGROUP_OFFER').length, 0, 'the stranger is not');
+  back.drain();
+  back.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[2] });
+  eq([back.errors(), back.ofType('REGROUP_OFFER').map((o) => o.code)], [[], [code]], 'and can follow it with its seat token');
+  const late = new TestClient(relay);
+  late.send(rejoinMsg(config, seat, tokens[2], lastSeen, lastSeen));
+  eq(late.ofType('REGROUP_OFFER').map((o) => o.code), [code], 'a later return is offered the open regroup at once');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
 test('M2.8: a REJOIN over a half-open old socket terminates it and takes the seat over', 2, (relay) => {
   clock.t = 1_000_000;
   const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);

@@ -10,11 +10,13 @@
  *     from another starting bloc, every superpower played within five days; completion needs that
  *     day's win with that nation against that rival; the Campaign of five counts wins only.
  *   - blocTotals sums only the bloc's own superpowers.
+ *   - The playable nations' colours sit at least 30 degrees of hue apart and away from the teal UI
+ *     accent (playtest 5: US, UK, Russia and Iran were four shades of blue / teal).
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { COUNTRY_IDS, isPlayableCountryId, PLAYABLE_COUNTRY_IDS } from '@/config/countries';
-import { COUNTRY_FACTS, HOME_NATION_ORDER } from '@/config/countryFacts';
+import { COUNTRY_IDS, getCountry, isPlayableCountryId, PLAYABLE_COUNTRY_IDS } from '@/config/countries';
+import { COUNTRY_FACTS, HOME_NATION_ORDER, PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { BLOCS, blocOf } from '@/config/blocs';
 import { buildGlobe } from '../../../../scripts/buildGlobe';
 import { DAY_MS, SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, utcDay } from '../operations';
@@ -45,6 +47,21 @@ check('home order: every country once, the five superpowers first', () => {
   HOME_NATION_ORDER.forEach((id, i) => assert(isPlayableCountryId(id) === i < n, `${id} at ${i}: playable ones must come first`));
   assert(HOME_NATION_ORDER.slice(0, n).includes('iran'), 'Iran among the first five');
   for (const b of BLOCS) for (const id of b.superpowers) assert(isPlayableCountryId(id), `bloc superpower ${id} playable`);
+});
+
+check('nation pickers share one order (playtest 5): PLAYABLE_NATION_ORDER = home order, playable only', () => {
+  const home = HOME_NATION_ORDER.filter(isPlayableCountryId);
+  assert(PLAYABLE_NATION_ORDER.length === PLAYABLE_COUNTRY_IDS.length, 'every playable nation once');
+  assert(home.every((id, i) => PLAYABLE_NATION_ORDER[i] === id), `order ${PLAYABLE_NATION_ORDER.join(',')}`);
+  const read = (f: string) => readFileSync(path.join(__dirname, '../../..', f), 'utf8');
+  for (const f of ['app/(hub)/skirmish/SkirmishClient.tsx', 'app/profile/ProfileClient.tsx']) {
+    assert(!/PLAYABLE_COUNTRY_IDS\.map/.test(read(f)), `${f} lists nations alphabetically`);
+  }
+});
+
+check('nation cards: an unsourced GDP keeps its grid slot so the facts line up (playtest 5)', () => {
+  const page = readFileSync(path.join(__dirname, '../../(hub)/page.tsx'), 'utf8');
+  assert(/label="Land"[^\n]*gdp === null \? 'col-start-2'/.test(page), 'without a GDP cell, Land must stay in the second column');
 });
 
 check('globe.json is the buildGlobe output', () => {
@@ -84,6 +101,7 @@ check('daily operation: deterministic, superpower vs another-bloc superpower', (
     assert(JSON.stringify(a) === JSON.stringify(b), 'same day, same operation');
     assert(SUPERPOWERS.includes(a.countryId) && SUPERPOWERS.includes(a.rivalId), 'superpowers only');
     assert(a.countryId !== a.rivalId, 'rival differs');
+    assert(a.mapId !== 'random', `${a.countryId}: the daily op is fought on its own theatre, not the procedural map`);
     assert(blocOf(a.countryId) === null || blocOf(a.countryId) !== blocOf(a.rivalId), `${a.countryId} vs ${a.rivalId}: rival from another bloc`);
     if (d < start + 5) played.add(a.countryId);
   }
@@ -105,6 +123,23 @@ check('daily operation: completion and the Campaign of five', () => {
   assert(wins.length === 1 && wins[0] === op.countryId, 'one nation won');
 });
 
+check('daily operation: difficulty capped by the service record (playtest 5)', () => {
+  const start = utcDay(Date.UTC(2026, 0, 1));
+  const entry = (result: 'win' | 'loss') =>
+    ({ id: 'x', at: 0, mode: 'skirmish', mapId: 'm', countryId: 'usa', result, durationS: 60, opponents: [], squad: [] }) as never;
+  const vet = Array.from({ length: 6 }, () => entry('win'));
+  let hardDays = 0;
+  for (let d = start; d < start + 9; d++) {
+    assert(dailyOperation(d, []).difficulty === 'easy', 'a first-ever player gets Easy');
+    assert(['easy', 'medium'].includes(dailyOperation(d, [entry('win')]).difficulty), 'a newcomer gets at most Medium');
+    const v = dailyOperation(d, vet);
+    assert(v.difficulty === dailyOperation(d).difficulty, 'a veteran keeps the day rotation');
+    if (v.difficulty === 'hard') hardDays++;
+    assert(dailyOperation(d, []).codename === v.codename && dailyOperation(d, []).rivalId === v.rivalId, 'same op for everyone');
+  }
+  assert(hardDays > 0, 'veterans still meet Hard days');
+});
+
 check('bloc totals: only the bloc superpowers count', () => {
   const t = blocTotals(
     [
@@ -116,6 +151,28 @@ check('bloc totals: only the bloc superpowers count', () => {
   );
   assert(t.wins === 3 && t.battles === 4 && t.commanders === 4, JSON.stringify(t));
   assert(blocTotals(undefined, BLOCS[1].superpowers).wins === 0, 'no data');
+});
+
+check('nation colours: playable nations distinct at a glance, none in the accent teal', () => {
+  const hue = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b);
+    const d = max - Math.min(r, g, b);
+    if (d === 0) return 0;
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  const gap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+  const ACCENT_HUE = hue('#2dd4bf');
+  for (const a of PLAYABLE_COUNTRY_IDS) {
+    const ha = hue(getCountry(a).color);
+    assert(gap(ha, ACCENT_HUE) >= 30, `${a} ${getCountry(a).color} is too close to the accent teal`);
+    for (const b of PLAYABLE_COUNTRY_IDS) {
+      if (a >= b) continue;
+      const hb = hue(getCountry(b).color);
+      assert(gap(ha, hb) >= 30, `${a} ${getCountry(a).color} and ${b} ${getCountry(b).color} are too alike`);
+    }
+  }
 });
 
 console.log(`home globe checks: ${passed} passed, ${failures} failed`);

@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { getAudio } from './engine';
 import { toggleMasterMute } from './settings';
 import { isTextEntry } from './textEntry';
+import { showToast } from '@/app/toasts/toastStore';
 
 /** Elements that make a UI sound when hovered / pressed. */
 const INTERACTIVE =
@@ -69,7 +70,10 @@ export default function AudioBinder() {
       if (window.location.pathname.startsWith('/play/')) return;
       const t = e.target as HTMLElement | null;
       if (t && isTextEntry(t)) return;
-      toggleMasterMute();
+      const muted = toggleMasterMute();
+      // Visible (and announced: the toast stack is a polite live region) like the match's HUD notice;
+      // the header's speaker glyph alone was easy to miss (playtest 5). Unmuting also plays the notify cue.
+      showToast({ title: muted ? 'Sound off (M)' : 'Sound on (M)', tone: 'info', key: 'sound-toggle', durationMs: 2000 });
     };
 
     window.addEventListener('pointerdown', onPointerDown, true);

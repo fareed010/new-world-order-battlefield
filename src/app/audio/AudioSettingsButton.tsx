@@ -33,6 +33,8 @@ export default function AudioSettingsButton({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
+  /** Opened with a mouse / touch click (not Enter / Space on the focused button). */
+  const byPointer = useRef(false);
   const allMuted = s.master.muted || s.master.volume === 0;
 
   useEffect(() => {
@@ -55,7 +57,13 @@ export default function AudioSettingsButton({
 
   const close = (refocus: boolean) => {
     setOpen(false);
-    if (refocus) triggerRef.current?.focus();
+    if (!refocus) return;
+    // Keyboard users get the button back. After a pointer open, Escape drops focus instead
+    // (playtest 5: focus left on the button made the match's Space "go to alert" reopen the panel).
+    if (byPointer.current) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && root.current?.contains(active)) active.blur();
+    } else triggerRef.current?.focus();
   };
 
   const pos =
@@ -94,8 +102,9 @@ export default function AudioSettingsButton({
         aria-controls={panelId}
         aria-label={`Audio settings${allMuted ? ' (muted)' : ''}`}
         title={allMuted ? 'Sound is off: open to turn it on (M toggles)' : 'Audio settings (M toggles sound)'}
-        onClick={() => {
+        onClick={(e) => {
           getAudio().unlock();
+          byPointer.current = e.detail > 0;
           setOpen((o) => !o);
         }}
         className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger}`}

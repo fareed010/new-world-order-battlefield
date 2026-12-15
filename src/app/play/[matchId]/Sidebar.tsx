@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { EntityId } from '@/shared/types';
 import { initials } from './game/colors';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
@@ -105,7 +105,7 @@ export interface SidebarProps {
   /** Toggle the repair / sell tool (clicking the active tool turns it off). */
   onToolMode: (mode: 'repair' | 'sell') => void;
   /** Phones: the sidebar is a drawer over the battlefield. `drawer` is null on wider screens. */
-  drawer?: { open: boolean; onClose: () => void } | null;
+  drawer?: { open: boolean; onClose: () => void; notice?: ReactNode } | null;
   /** President: hand a role to a teammate (TeammateList). */
   onAssignRole?: (seatId: string, role: RoleKey) => void;
   /** Take a vacant role (TeammateList). */
@@ -221,6 +221,8 @@ export default function Sidebar({
           }
         />
       </div>
+      {/* Phone drawer: the latest alert / refusal, in the flow under the tools so it never covers them (playtest 5). */}
+      {drawer?.open && drawer.notice}
 
       {/* Header: commander + country */}
       <div className="flex items-center gap-2 border-b border-slate-700/80 px-3 py-2">
@@ -529,7 +531,7 @@ export default function Sidebar({
           <button
             type="button"
             onClick={onStop}
-            className="w-full rounded border border-slate-500/70 bg-slate-500/15 py-1.5 font-mono text-xs uppercase tracking-widest text-slate-200 hover:bg-slate-500/25"
+            className="w-full rounded border border-slate-500/70 bg-slate-500/15 py-1.5 pointer-coarse:min-h-10 font-mono text-xs uppercase tracking-widest text-slate-200 hover:bg-slate-500/25"
             title="Selected units stop and hold position (X)"
           >
             Stop
@@ -539,7 +541,7 @@ export default function Sidebar({
           <button
             type="button"
             onClick={onUnload}
-            className="w-full rounded border border-sky-400/60 bg-sky-500/15 py-1.5 font-mono text-xs uppercase tracking-widest text-sky-200 hover:bg-sky-500/25"
+            className="w-full rounded border border-sky-400/60 bg-sky-500/15 py-1.5 pointer-coarse:min-h-10 font-mono text-xs uppercase tracking-widest text-sky-200 hover:bg-sky-500/25"
             title="Unload passengers onto the shore within 2 tiles (U)"
           >
             Unload
@@ -549,7 +551,7 @@ export default function Sidebar({
           <button
             type="button"
             onClick={onDeploy}
-            className="w-full rounded border border-amber-400/60 bg-amber-500/15 py-1.5 font-mono text-xs uppercase tracking-widest text-amber-200 hover:bg-amber-500/25"
+            className="w-full rounded border border-amber-400/60 bg-amber-500/15 py-1.5 pointer-coarse:min-h-10 font-mono text-xs uppercase tracking-widest text-amber-200 hover:bg-amber-500/25"
             title="Deploy the selected MCV into a Construction Yard (F)"
           >
             Deploy MCV
@@ -728,7 +730,9 @@ function StructureButton({
   const usable = s.available && s.permitted;
   const locked = !usable && !active;
   const why = lockText(s.heldBy, s.reason);
-  const ring = suggested && usable && !active ? ' ring-2 ring-[#2dd4bf] motion-safe:animate-pulse' : '';
+  // The next Field Orders step: a steady teal ring, glow and tint. Not animate-pulse, which faded the
+  // whole tile and caught it looking like a locked one half the time (playtest 5).
+  const ring = suggested && usable && !active ? ' ring-2 ring-[#2dd4bf] shadow-[0_0_14px_rgba(45,212,191,0.55)]' : '';
   const reasonShown = !s.heldBy && locked && !!s.reason && s.reason !== 'Insufficient funds';
   return (
     <button
@@ -740,7 +744,9 @@ function StructureButton({
       className={`group relative flex h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
         active
           ? 'border-amber-300 bg-amber-500/20'
-          : usable
+          : usable && ring
+            ? 'border-[#2dd4bf] bg-[#0f3a3a] hover:bg-[#145050]'
+            : usable
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
             : 'cursor-not-allowed border-slate-800 bg-slate-900/60 opacity-60 grayscale'
       }${ring}`}
@@ -869,7 +875,7 @@ function UnitButton({
           data-sfx="none"
           aria-label={`Cancel one ${u.name}`}
           title={`Cancel one ${u.name}`}
-          className="absolute bottom-0.5 right-0.5 flex h-6 w-6 pointer-coarse:h-9 pointer-coarse:w-9 items-center justify-center rounded-none border border-slate-500 bg-black/80 font-mono text-sm leading-none text-slate-200 hover:border-rose-400 hover:text-rose-200"
+          className="absolute bottom-0.5 right-0.5 flex h-6 w-6 pointer-coarse:h-10 pointer-coarse:w-10 items-center justify-center rounded-none border border-slate-500 bg-black/80 font-mono text-sm leading-none text-slate-200 hover:border-rose-400 hover:text-rose-200"
         >
           {'−'}
         </button>

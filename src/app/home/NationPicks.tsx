@@ -25,7 +25,7 @@ export default function NationPicks() {
           Compare nations ↓
         </a>
       </div>
-      <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:flex sm:flex-wrap" onMouseLeave={() => setGlobeFocus(null)}>
+      <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3" onMouseLeave={() => setGlobeFocus(null)}>
         {HOME_PICKS.map((id) => {
           const c = getCountry(id);
           return (

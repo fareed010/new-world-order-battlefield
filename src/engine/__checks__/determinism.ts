@@ -63,6 +63,7 @@ import { checkTone } from './tone';
 import { checkDefences } from './defences';
 import { checkSkirmishModes } from './skirmishModes';
 import { checkMaps } from './maps';
+import { checkRemnants } from './remnants';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -327,5 +328,6 @@ checkTone();
 checkDefences();
 checkSkirmishModes();
 checkMaps();
+checkRemnants();
 checkGolden();
 console.log('PASS: determinism check');

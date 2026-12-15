@@ -174,6 +174,12 @@ export function offlineSkirmishUrl(profile: Profile = loadProfile()): string {
 
 /** Store the setup as lastSkirmish and build the session; returns /play/<id>. */
 export function startSkirmish(setup: SkirmishSetup): string {
+  if (!setup.oneOff) saveSetup(setup);
+  const s = createSkirmish(setup);
+  return `/play/${encodeURIComponent(s.config.matchId)}`;
+}
+
+function saveSetup(setup: SkirmishSetup): void {
   saveProfile({
     lastSkirmish: {
       countryId: setup.countryId,
@@ -185,8 +191,6 @@ export function startSkirmish(setup: SkirmishSetup): string {
         : {}),
     },
   });
-  const s = createSkirmish(setup);
-  return `/play/${encodeURIComponent(s.config.matchId)}`;
 }
 
 /** 7.1: the PLAY action. `navigate` is the router push. */

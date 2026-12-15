@@ -92,6 +92,18 @@ export const MAX_OUTGOING = 2;
  * (abandonment, design (b) updateDiplomacy step 3).
  */
 export const ABANDON_GRACE = 1200;
+/**
+ * A nation with no own structure and no MCV left (it can never build again) surrenders this many
+ * ticks later (45 s): its last units are removed, so the winner never hunts stragglers for minutes
+ * while they raze the winner's base (playtest 5). Any structure or MCV regained in time resets it.
+ */
+export const REMNANT_SURRENDER_TICKS = 900;
+/**
+ * A nation whose only way back is an MCV (no own structure left) surrenders this many ticks (2 min)
+ * after losing its last structure unless it deploys (SIM_VERSION 33). Playtest 5: an idle MCV kept a
+ * lost 1v1 open for 7+ minutes while the winner hunted it without radar.
+ */
+export const MCV_SURRENDER_TICKS = 2400;
 
 // --- Production and economy guardrails (design (b) entity checks; backlog M1.10) ---
 /** A guarded nation (more than one seat) sells at most one structure per this many ticks. */

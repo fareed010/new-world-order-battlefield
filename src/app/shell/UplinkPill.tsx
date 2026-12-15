@@ -19,6 +19,8 @@ export default function UplinkPill({ dotOnly = false, labelFrom }: { dotOnly?: b
     // lost' in a match, then Back to HQ), or PLAY would read offline and start a skirmish meanwhile.
     const st = r.getSnapshot().status;
     if (st === 'idle' || st === 'closed') void r.connect();
+    // And keep redialling while the relay is down, so the header recovers within seconds of it coming back.
+    return r.keepUplink();
   }, []);
   const ping = snap.status === 'open' && snap.pingMs !== null ? snap.pingMs : null;
   const s =

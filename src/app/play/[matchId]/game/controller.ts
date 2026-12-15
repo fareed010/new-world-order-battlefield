@@ -72,6 +72,7 @@ import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
+import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, gridToScreen, gridToWorld, homeCameraY, screenToTile, type Camera } from './iso';
 import {
   POWER_DUTY,
@@ -236,6 +237,8 @@ export interface HudSnapshot {
     lockedUnits: number;
     /** Why they are locked ("Held by ..."), when any are. */
     lockedHeldBy: string | null;
+    /** One own factory selected and this seat may set its rally point (touch shows a battlefield hint). */
+    canRally: boolean;
   };
   stalled: boolean;
   bufferedTicks: number;
@@ -259,6 +262,8 @@ export interface HudSnapshot {
   connectionError: string | null;
   /** Its code (e.g. REJOIN_FAILED), so the overlay can say it in plain words (connectionLostCopy). */
   connectionErrorCode: string | null;
+  /** This seat was released while away and the battle has since ended (offer Regroup on the connection-lost card). */
+  connectionEndedAway: boolean;
   /**
    * After a page reload the sim is rebuilt from tick 0 and fast-forwards through the relay's history:
    * progress (0..100) and how much match time is still to replay; null when playing live.
@@ -308,7 +313,8 @@ export interface HudSnapshot {
    * Enemy nations with no buildings left, only units: how many (their units are marked on the map
    * through fog, so the last ones can be found). Display only.
    */
-  remnants: { id: PlayerId; units: number }[];
+  /** Nations with no structure or MCV left (enemies, and the local nation itself): units and seconds to surrender. */
+  remnants: { id: PlayerId; units: number; surrenderInS: number; self: boolean; hasMcv: boolean }[];
   /** The local player has given a unit an order this match (the "how to order" hint hides after it). */
   orderGiven: boolean;
   /** Pausing is possible (a running single-player skirmish). */
@@ -379,12 +385,16 @@ export interface HudSnapshot {
    * still in the match, or null. Start locations are in every client's config (display only).
    */
   enemyDirection: string | null;
+  /** Every enemy left has lost its base: enemyDirection points at their last units. */
+  enemyRemnantsOnly: boolean;
 }
 
 // ---------------------------------------------------------------------------
 
 /** Commands that order units around (answered with an acknowledgement blip). */
 const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD', 'STOP']);
+/** Mouse events this soon after a touch are the browser's emulation of that touch: ignored. */
+const GHOST_MOUSE_MS = 800;
 /** How often the enemy-remnant markers are recomputed. */
 const REMNANT_REFRESH_MS = 250;
 /** Alerts the minimap rings (the base or a harvester is being hit). */
@@ -572,6 +582,8 @@ export class GameController {
   private pinch: { dist: number; zoom: number } | null = null;
   /** The last input was a touch: no edge scrolling from a stale "pointer" position. */
   private touchInput = false;
+  /** performance.now() of the last touchstart / touchend anywhere (ghost-mouse guard). */
+  private lastTouchMs = -Infinity;
   /** Controls reference card (UI flag only). */
   private controlsOpen = false;
   private controlsDocked = false;
@@ -582,7 +594,7 @@ export class GameController {
   /** Own structures that just finished building (a short ring; presentation only). */
   private completeFx: CompleteFx[] = [];
   /** Enemy remnants (no structures left), recomputed at most every REMNANT_REFRESH_MS. */
-  private remnantCache: { atMs: number; tick: number; nations: { id: PlayerId; units: number }[]; units: { x: number; y: number; air: boolean }[] } | null = null;
+  private remnantCache: { atMs: number; tick: number; nations: HudSnapshot['remnants']; units: { x: number; y: number; air: boolean }[] } | null = null;
   private hitFlash = new Map<EntityId, number>();
   private drag: { x0: number; y0: number; x1: number; y1: number; active: boolean } | null = null;
   /** Middle-button drag pan: the last pointer position (camera moves with the pointer). */
@@ -887,11 +899,20 @@ export class GameController {
       this.detachFns.push(() => window.removeEventListener(type, fn as EventListener));
     };
 
-    on(canvas, 'mousedown', (ev) => this.onMouseDown(ev));
+    // Compatibility mouse events a browser fires after a touch elsewhere (e.g. a minimap tap in the
+    // phone drawer that closes on touchend, so the emulated click lands on the battlefield) are
+    // ghosts: they cleared the selection with a desktop hint (playtest 5).
+    onWin('touchstart', () => (this.lastTouchMs = performance.now()));
+    onWin('touchend', () => (this.lastTouchMs = performance.now()));
+    const ghost = () => performance.now() - this.lastTouchMs < GHOST_MOUSE_MS;
+    on(canvas, 'mousedown', (ev) => {
+      if (!ghost()) this.onMouseDown(ev);
+    });
     // Browsers only allow audio after a gesture; any click/key in the match unlocks it.
     onWin('pointerdown', () => getAudio().unlock());
     this.audio.start();
     on(canvas, 'mouseenter', (ev) => {
+      if (ghost()) return;
       const p = this.canvasPoint(ev);
       this.mouse.x = p.x;
       this.mouse.y = p.y;
@@ -921,7 +942,9 @@ export class GameController {
       this.drag = null;
     });
     onWin('mousemove', (ev) => this.onMouseMove(ev));
-    onWin('mouseup', (ev) => this.onMouseUp(ev));
+    onWin('mouseup', (ev) => {
+      if (!ghost()) this.onMouseUp(ev);
+    });
     onWin('keydown', (ev) => this.onKeyDown(ev));
     onWin('keyup', (ev) => {
       this.keys.delete(normKey(ev.key));
@@ -1865,7 +1888,14 @@ export class GameController {
 
   private onKeyDown(ev: KeyboardEvent): void {
     const t = ev.target as HTMLElement | null;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    // A focused field keeps its keys. A non-text input (the audio panel's volume sliders) still lets
+    // M toggle mute, as on every other screen (playtest 5); arrows etc. stay with the slider.
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) {
+      if (isTextEntry(t as HTMLInputElement) || normKey(ev.key) !== 'm' || ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat) return;
+      this.toggleSound();
+      ev.preventDefault();
+      return;
+    }
     // Space / Enter on a focused HUD control activate that control (keyboard users); never also a hotkey.
     if (t && (t.tagName === 'BUTTON' || t.tagName === 'SELECT') && (ev.key === ' ' || ev.key === 'Enter')) return;
     // Key auto-repeat: only the held pan keys act on it. A held M / P / C / ? would flip its toggle
@@ -2673,12 +2703,30 @@ export class GameController {
     ctx.restore();
   }
 
-  /** Screen compass direction from the local start to the nearest enemy start (iso: north is up on screen). */
-  private enemyDirection(): string | null {
+  /**
+   * Screen compass direction from the local start to the nearest enemy start (iso: north is up on
+   * screen). Once every enemy left has lost its base (it surrenders soon), the direction points at
+   * the nearest of their last units instead (playtest 5: "Enemy HQ is to the south" stayed up while
+   * the stragglers razed the player's base); `remnants` says which.
+   */
+  private enemyDirection(): { dir: string | null; remnants: boolean } {
     const me = this.sim.findPlayer(this.localNationId);
-    if (!me) return null;
+    if (!me) return { dir: null, remnants: false };
+    const based = new Set<PlayerId>();
+    for (const p of this.sim.state.players) if (!p.defeated && p.baseLostAtTick < 0) based.add(p.id);
+    let targets: TilePos[] = this.enemyStarts();
+    const hq = this.sim.state.players.filter((p) => p.id !== this.localNationId && based.has(p.id) && relationOf(this.sim, this.localNationId, p.id) === 'enemy');
+    let remnants = false;
+    if (hq.length > 0) targets = hq.map((p) => p.spawn);
+    else {
+      const units = this.remnants(performance.now()).units;
+      if (units.length > 0) {
+        remnants = true;
+        targets = units.map((u) => ({ x: Math.floor(u.x / SUBTILES_PER_TILE), y: Math.floor(u.y / SUBTILES_PER_TILE) }));
+      }
+    }
     let best: { dx: number; dy: number; d: number } | null = null;
-    for (const t of this.enemyStarts()) {
+    for (const t of targets) {
       const gx = t.x - me.spawn.x;
       const gy = t.y - me.spawn.y;
       const dx = gx - gy; // screen x (per gridToWorld: (gx - gy) * 32)
@@ -2686,10 +2734,10 @@ export class GameController {
       const d = dx * dx + dy * dy;
       if (d > 0 && (!best || d < best.d)) best = { dx, dy, d };
     }
-    if (!best) return null;
+    if (!best) return { dir: remnants ? 'near your base' : null, remnants };
     const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
     const octant = Math.round(Math.atan2(best.dy, best.dx) / (Math.PI / 4));
-    return names[(octant + 8) % 8];
+    return { dir: names[(octant + 8) % 8], remnants };
   }
 
   /** Pulsing red ring on the minimap at the latest attacked spot, for ALERT_RING_MS; map pings in amber. Display only. */
@@ -2725,8 +2773,9 @@ export class GameController {
   }
 
   /**
-   * Enemy nations that have lost every (non-tech) structure but still have units: the match is not
-   * won until those units are gone, so they are marked through fog (client-only; the sim is unchanged).
+   * Nations that have lost every own structure (Simulation baseLostAtTick: they surrender at
+   * Simulation.surrenderAt, later while an MCV is left). Enemy remnant units are marked through fog (client-only); the
+   * local nation's own countdown is listed too, so the player knows the clock is running.
    */
   private remnants(now: number): NonNullable<GameController['remnantCache']> {
     const st = this.sim.state;
@@ -2735,24 +2784,27 @@ export class GameController {
     const out: NonNullable<GameController['remnantCache']> = { atMs: now, tick: st.tick, nations: [], units: [] };
     this.remnantCache = out;
     if (st.phase !== 'running') return out;
-    const built = new Set<PlayerId>();
-    for (const e of st.entities) if (e.hp > 0 && e.kind === 'structure' && !this.sim.isTechStructure(e)) built.add(e.ownerId);
-    const hunted = new Map<PlayerId, number>();
+    const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    const hunted = new Map<PlayerId, { id: PlayerId; units: number; surrenderInS: number; self: boolean; hasMcv: boolean }>();
     for (const p of st.players) {
-      if (p.defeated || p.id === this.localNationId || built.has(p.id)) continue;
-      if (relationOf(this.sim, this.localNationId, p.id) !== 'enemy') continue;
-      hunted.set(p.id, 0);
+      if (p.defeated || p.baseLostAtTick < 0) continue;
+      const self = p.id === this.localNationId;
+      if (!self && relationOf(this.sim, this.localNationId, p.id) !== 'enemy') continue;
+      // An MCV left: the longer deploy-or-surrender clock (Simulation.surrenderAt, SIM_VERSION 33).
+      const at = this.sim.surrenderAt(p);
+      const surrenderInS = Math.max(0, Math.ceil((at.tick - st.tick) / hz));
+      hunted.set(p.id, { id: p.id, units: 0, surrenderInS, self, hasMcv: at.hasMcv });
     }
     if (!hunted.size) return out;
     for (const e of st.entities) {
-      // Only the units that keep the nation alive (armed units, MCVs: Simulation.isKeyEntity).
+      // Only the units that keep the nation alive (armed units: Simulation.isKeyEntity).
       if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null || !this.sim.isKeyEntity(e)) continue;
       const n = hunted.get(e.ownerId);
       if (n === undefined) continue;
-      hunted.set(e.ownerId, n + 1);
-      out.units.push({ x: e.x, y: e.y, air: e.layer === 'air' });
+      n.units++;
+      if (!n.self) out.units.push({ x: e.x, y: e.y, air: e.layer === 'air' });
     }
-    for (const [id, units] of hunted) if (units > 0) out.nations.push({ id, units });
+    for (const n of hunted.values()) if (n.units > 0) out.nations.push(n);
     return out;
   }
 
@@ -2916,7 +2968,7 @@ export class GameController {
     const sim = this.sim;
     const st = sim.state;
     const relaySnap = this.offline
-      ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus, lastError: null }
+      ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus, lastError: null, endedAway: null as string | null }
       : getRelay().getSnapshot();
     // Online: once the local sim has finished, a dropped link only needs a plain reconnect (no REJOIN).
     if (!this.offline && st.phase === 'finished' && !this.finishReported) {
@@ -2956,7 +3008,11 @@ export class GameController {
     const waitingElapsedS = this.stallVisible && this.stalledSinceMs !== null ? Math.floor((performance.now() - this.stalledSinceMs) / 1000) : null;
     // Role gating: read live from sim.state.seats on this pass; only derived booleans/strings leave.
     const roles = this.roles;
-    const gate = (permitted: boolean, mask: RoleMask) => ({ permitted, heldBy: permitted ? null : this.heldByText(mask) });
+    // Once the match is over or this nation is defeated, no seat holds anything: the tiles take the
+    // plain locked look with their reason (playtest 5: a defeated player's tiles kept the bright
+    // "held by" style with hotkey initials, as if they could still be used).
+    const outOfPlay = st.phase !== 'running' || !!me?.defeated;
+    const gate = (permitted: boolean, mask: RoleMask) => ({ permitted, heldBy: permitted || outOfPlay ? null : this.heldByText(mask) });
 
     const construction = me ? sim.getConstructionInfo(me.id) : [];
     const ownedByType = new Map<string, number>();
@@ -2965,6 +3021,7 @@ export class GameController {
         if (e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0) ownedByType.set(e.typeId, (ownedByType.get(e.typeId) ?? 0) + 1);
     // After the result nothing can be built (the world keeps running behind the results card).
     const over = st.phase === 'finished';
+    const outReason = over ? 'Match over' : me?.defeated ? 'Defeated' : null;
     const structures: HudStructureButton[] = me
       ? sim.getBuildableStructures(me.id).map(({ def, available, reason }) => {
           let best: number | null = null;
@@ -2980,8 +3037,8 @@ export class GameController {
             name: def.name,
             description: def.description,
             cost: def.cost,
-            available: available && !over,
-            reason: over ? 'Match over' : reason,
+            available: available && !outReason,
+            reason: outReason ?? reason,
             footprint: `${def.footprint.w}x${def.footprint.h}`,
             power: def.power,
             defence: defenceLine(def),
@@ -3030,8 +3087,8 @@ export class GameController {
           description: def.description,
           matchup: def.weapon ? (WARHEAD_MATCHUP[def.weapon.warhead] ?? null) : null,
           cost: def.cost,
-          available: available && !over,
-          reason: over ? 'Match over' : reason,
+          available: available && !outReason,
+          reason: outReason ?? reason,
           producerId,
           exclusive: def.exclusive,
           queued,
@@ -3051,6 +3108,7 @@ export class GameController {
     let rank = 0;
     let rankName: string | null = null;
     let kills = 0;
+    let canRally = false;
     if (sel.length === 1) {
       const e = sel[0];
       if (e.kind === 'unit') {
@@ -3065,7 +3123,8 @@ export class GameController {
         const line = defenceLine(sim.getStructureDef(e));
         if (line) hint = `${line} · fires on its own${e.ownerId === this.localNationId && me?.lowPower ? ' · LOW POWER: half rate' : ''}`;
       }
-      if (e.kind === 'structure' && e.ownerId === this.localNationId && e.complete && sim.getStructureDef(e)?.productionQueue && (roles & RALLY_DUTY) !== 0)
+      canRally = e.kind === 'structure' && e.ownerId === this.localNationId && e.complete && !!sim.getStructureDef(e)?.productionQueue && (roles & RALLY_DUTY) !== 0;
+      if (canRally)
         hint = this.touchInput || this.simpleControls
           ? 'Click/tap the ground to set a rally point · queue units in the sidebar'
           : 'Right-click the ground to set a rally point · queue units in the sidebar';
@@ -3255,7 +3314,10 @@ export class GameController {
       controlsDocked: this.controlsDocked,
       armyCount: this.trainedArmyCount(),
       mcv: this.mcvStatus(),
-      enemyDirection: this.enemyDirection(),
+      ...(() => {
+        const d = this.enemyDirection();
+        return { enemyDirection: d.dir, enemyRemnantsOnly: d.remnants };
+      })(),
       selection: {
         count: sel.length,
         label,
@@ -3271,6 +3333,7 @@ export class GameController {
         ownUnits: own.length,
         lockedUnits: lockedUnits.length,
         lockedHeldBy: lockedUnits.length ? this.heldByText(unitDutyOf(sim, lockedUnits[0])) : null,
+        canRally,
       },
       stalled: this.stallVisible,
       bufferedTicks: this.loop.bufferedTicks,
@@ -3284,6 +3347,7 @@ export class GameController {
       connection: relaySnap.status,
       connectionError: relaySnap.lastError?.message ?? null,
       connectionErrorCode: relaySnap.lastError?.code ?? null,
+      connectionEndedAway: relaySnap.endedAway === this.config.matchId,
       catchUp: this.catchUpProgress(),
       phase: st.phase,
       winnerName,

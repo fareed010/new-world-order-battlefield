@@ -68,7 +68,7 @@ PALETTE (define named tokens with hex values, on-colour text pairs and contrast 
   - Use them wherever a player colour appears: lobby rows, chat names, legend, scoreboard, minimap and territory borders.
   - Show a deuteranopia/protanopia/tritanopia simulation strip of the 8 slots.
 - 8 NATION COLOURS. These are separate from slot colours:
-  Australia #f59e0b, Brazil #22c55e, China #ef4444, Germany #a3a3a3, Japan #ec4899, Russia #0ea5e9, United Kingdom #6366f1, United States #3b82f6.
+  Australia #f59e0b, Brazil #22c55e, China #ef4444, Germany #a3a3a3, Japan #ec4899, Russia #eab308, United Kingdom #a855f7, United States #3b82f6.
   Problem: the lobby rows, lobby chat and skirmish cards use nation colour, while the game uses slot colour, so players never see their real team colour before the match. Define a rule, for example: nation colour appears only on the nation emblem and nation name, and slot colour plus its glyph appears wherever a player is identified.
 - Fix these known collisions and propose alternatives:
   - selection green #4ade80 vs slot green #22c55e (and grass)
@@ -177,8 +177,8 @@ ELEMENTS (real content)
   China #ef4444 "Manufacturing scale and standard-issue gear."
   Germany #a3a3a3 "Engineered armor that refuses to fall."
   Japan #ec4899 "Advanced robotics and earthquake-ready engineering."
-  Russia #0ea5e9 "Heavy industry and endless winters."
-  United Kingdom #6366f1 "Rule the waves, see everything first." (longest name)
+  Russia #eab308 "Heavy industry and endless winters."
+  United Kingdom #a855f7 "Rule the waves, see everything first." (longest name)
   United States #3b82f6 "Rule the skies, strike from orbit."
   An expanded preview may add the 2 passive names (e.g. "Resource Boom · Outback Haulers") and the superweapon name (e.g. "Orbital Lance"). Previews are display only: nations are locked in the lobby or skirmish setup.
 - Hero art: an original abstract key visual, such as an isometric terrain diamond, a radar sweep and territory borders in slot colours. Today there is no art and no logo.

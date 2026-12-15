@@ -272,6 +272,12 @@ export interface PlayerState {
   abandonedAtTick: number;
   /** Tick of the nation's last SELL, or -1. */
   lastSellTick: number;
+  /**
+   * Tick the nation lost its last own structure, or -1 while it has one. It surrenders
+   * REMNANT_SURRENDER_TICKS later (SIM_VERSION 31), or MCV_SURRENDER_TICKS later while it still has an
+   * MCV and does not deploy it (SIM_VERSION 33). Hashed in 'players' once set.
+   */
+  baseLostAtTick: number;
   /** Alliances joined / left during the match (stats; starting groups do not count). */
   alliancesFormed: number;
   alliancesLeft: number;

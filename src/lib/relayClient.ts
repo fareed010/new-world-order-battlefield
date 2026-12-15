@@ -65,6 +65,11 @@ export interface RelaySnapshot {
   restoring: string | null;
   /** The match this client deliberately left last (leaveMatch), so its URL says so instead of "Connection lost". */
   leftMatchId: string | null;
+  /**
+   * The match whose seat was released while this client was away and that has since ended (REJOIN_FAILED
+   * with matchEnded): the play page shows "The battle ended while you were away" with Regroup. Else null.
+   */
+  endedAway: string | null;
 }
 
 /**
@@ -130,6 +135,7 @@ const EMPTY: RelaySnapshot = {
   regroupOffer: null,
   restoring: null,
   leftMatchId: null,
+  endedAway: null,
 };
 
 /** How often the client measures its round trip to the relay. */
@@ -151,6 +157,13 @@ const RESUME_DELAY_MS = 2000;
 const CONNECT_TIMEOUT_MS = 4000;
 /** REPORT_EVENT messages kept while the link is down (oldest dropped beyond this). */
 const MAX_PENDING_REPORTS = 4 * MAX_REPORTED_EVENTS;
+/**
+ * keepUplink (hub pages): while the relay is unreachable, probe it this often, doubling from MIN to
+ * MAX, so the header leaves "Offline" within seconds of the relay coming back (playtest 5: the only
+ * redial was the open-match poll, backing off to 20-60 s).
+ */
+const UPLINK_RETRY_MIN_MS = 2000;
+const UPLINK_RETRY_MAX_MS = 8000;
 /** Regroup gives up waiting for the relay's answer after this long. */
 const REGROUP_TIMEOUT_MS = 5000;
 /** While a REJOIN is in flight only these errors mean the seat is lost (others are ordinary errors). */
@@ -236,7 +249,9 @@ export class RelayClient {
    * (the plain reconnect's WELCOME token replaces reconnectToken): REGROUP sends it so the relay can
    * re-attach this roomless connection to the finished match.
    */
-  private finishedSeat: { matchId: string; seat: PlayerId; token: string } | null = null;
+  private finishedSeat: { matchId: string; seat: PlayerId; token: string; ended?: true; offer?: { code: string; name: string } } | null = null;
+  /** WELCOME of the connection a REJOIN went out on (its id and token, adopted if the battle ended meanwhile). */
+  private rejoinWelcome: { id: PlayerId; token: string | null } | null = null;
   /**
    * REPORT_EVENT messages sent while the socket was down or resuming: the game reports each moment
    * once, so they are resent after REJOINED (capped; dropped when the match is left or replaced).
@@ -262,11 +277,125 @@ export class RelayClient {
   private skipSubmitThrough = -1;
   private skipAckBefore = 0;
 
-  constructor(opts: { resumeDelayMs?: number; pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number } = {}) {
+  /** keepUplink(): holders, the next probe, the probe socket in flight and the current back-off. */
+  private uplinkHolds = 0;
+  private uplinkTimer: ReturnType<typeof setTimeout> | null = null;
+  private uplinkProbe: WebSocket | null = null;
+  private uplinkDelayMs = UPLINK_RETRY_MIN_MS;
+  private uplinkOff: (() => void) | null = null;
+  private readonly uplinkRetryMinMs: number;
+  private readonly uplinkRetryMaxMs: number;
+
+  constructor(opts: { resumeDelayMs?: number; pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number; uplinkRetryMinMs?: number; uplinkRetryMaxMs?: number } = {}) {
     this.resumeDelayMs = opts.resumeDelayMs ?? RESUME_DELAY_MS;
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
     this.pingIntervalMs = opts.pingIntervalMs ?? PING_INTERVAL_MS;
     this.deadLinkMs = opts.deadLinkMs ?? DEAD_LINK_MS;
+    this.uplinkRetryMinMs = opts.uplinkRetryMinMs ?? UPLINK_RETRY_MIN_MS;
+    this.uplinkRetryMaxMs = opts.uplinkRetryMaxMs ?? UPLINK_RETRY_MAX_MS;
+    this.uplinkDelayMs = this.uplinkRetryMinMs;
+  }
+
+  // --- keep the uplink (hub pages) ---
+
+  /**
+   * A hub screen wants a live relay link. While it is closed (and not resuming a match), probe the
+   * relay with a throwaway socket every 2 s, backing off to 8 s, and connect() once a probe opens. The
+   * probe leaves the snapshot alone, so "Offline" and PLAY vs AI do not flicker to "Linking" on every
+   * failed attempt. Going online / becoming visible probes at once; a hidden tab does not probe.
+   * Ref-counted: returns the release.
+   */
+  keepUplink(): () => void {
+    if (++this.uplinkHolds === 1) {
+      this.uplinkOff = this.subscribe(() => this.scheduleUplink());
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('online', this.uplinkNow);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.uplinkNow);
+      this.scheduleUplink();
+    }
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      if (--this.uplinkHolds > 0) return;
+      this.uplinkOff?.();
+      this.uplinkOff = null;
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('online', this.uplinkNow);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.uplinkNow);
+      this.stopUplinkProbe();
+    };
+  }
+
+  private uplinkDown(): boolean {
+    return this.uplinkHolds > 0 && this.snapshot.status === 'closed' && !this.snapshot.match && this.resumeLeft === 0 && !this.ws;
+  }
+
+  private uplinkNow = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    this.uplinkDelayMs = this.uplinkRetryMinMs;
+    if (this.uplinkTimer) clearTimeout(this.uplinkTimer);
+    this.uplinkTimer = null;
+    this.scheduleUplink(0);
+  };
+
+  private stopUplinkProbe() {
+    if (this.uplinkTimer) clearTimeout(this.uplinkTimer);
+    this.uplinkTimer = null;
+    const probe = this.uplinkProbe;
+    this.uplinkProbe = null;
+    if (probe) {
+      probe.onopen = probe.onclose = probe.onerror = probe.onmessage = null;
+      try {
+        probe.close();
+      } catch {
+        /* already closing */
+      }
+    }
+    this.uplinkDelayMs = this.uplinkRetryMinMs;
+  }
+
+  private scheduleUplink(delayMs: number = this.uplinkDelayMs) {
+    if (!this.uplinkDown()) {
+      if (this.uplinkTimer || this.uplinkProbe) this.stopUplinkProbe();
+      return;
+    }
+    if (this.uplinkTimer || this.uplinkProbe) return;
+    this.uplinkTimer = setTimeout(() => {
+      this.uplinkTimer = null;
+      if (!this.uplinkDown()) return;
+      // Hidden tab: wait for visibilitychange (uplinkNow) instead of dialling in the background.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      this.probeUplink();
+    }, delayMs);
+  }
+
+  private probeUplink() {
+    let probe: WebSocket;
+    try {
+      probe = new WebSocket(this.url);
+    } catch {
+      return;
+    }
+    this.uplinkProbe = probe;
+    probe.onopen = () => {
+      if (this.uplinkProbe !== probe) return;
+      this.stopUplinkProbe();
+      probe.onopen = probe.onclose = probe.onerror = probe.onmessage = null;
+      try {
+        probe.close();
+      } catch {
+        /* already closing */
+      }
+      if (this.uplinkDown()) void this.connect();
+    };
+    probe.onerror = () => {
+      /* onclose follows */
+    };
+    probe.onclose = () => {
+      if (this.uplinkProbe !== probe) return;
+      this.uplinkProbe = null;
+      this.uplinkDelayMs = Math.min(this.uplinkRetryMaxMs, this.uplinkDelayMs * 2);
+      this.scheduleUplink();
+    };
   }
 
   // --- store API (arrow fns so they can be passed unbound to useSyncExternalStore) ---
@@ -495,10 +624,10 @@ export class RelayClient {
     const ws = this.ws;
     if (ws && ws.readyState === WebSocket.OPEN && this.snapshot.status === 'open' && this.snapshot.playerId) {
       // An idle connection is already up (another component connected first): REJOIN on it.
-      this.update({ restoring: matchId, lastError: null, lobby: null, chat: [], pings: [] });
+      this.update({ restoring: matchId, lastError: null, lobby: null, chat: [], pings: [], endedAway: null });
       this.sendRejoin();
     } else {
-      this.update({ restoring: matchId, lastError: null, status: 'connecting' });
+      this.update({ restoring: matchId, lastError: null, status: 'connecting', endedAway: null });
       // Not connected yet: open the socket; one still connecting REJOINs on its WELCOME.
       if (!ws) this.openSocket();
     }
@@ -534,7 +663,7 @@ export class RelayClient {
     this.freshPlayerId = null;
     this.finishedSeat = null;
     this.matchFinished = false;
-    return id ? { playerId: id } : {};
+    return id ? { playerId: id, endedAway: null } : { endedAway: null };
   }
 
   disconnect() {
@@ -574,6 +703,8 @@ export class RelayClient {
     // briefing while the old play page still steps a few frames): the relay would answer WRONG_PHASE
     // in the new room ("Briefing closed" toast).
     if (!this.snapshot.match && IN_MATCH_ONLY.has(msg.type)) return;
+    // The seat was released while away (the battle ended): this connection plays no part in it.
+    if (this.finishedSeat?.ended && IN_MATCH_ONLY.has(msg.type)) return;
     if (this.leavingMatch && IN_MATCH_ONLY.has(msg.type)) {
       // Held until the move is confirmed (dropped) or refused (sent): see heldLockstep. Pings are
       // cosmetic and simply dropped.
@@ -668,6 +799,8 @@ export class RelayClient {
    */
   async regroup(timeoutMs = REGROUP_TIMEOUT_MS): Promise<RegroupResult> {
     if (!(await this.ensureConnected())) throw { code: 'OFFLINE', message: 'No connection to the relay' } satisfies RegroupFailure;
+    const kept = this.finishedSeat?.ended ? this.finishedSeat.offer : undefined;
+    if (kept) return { kind: 'offer', code: kept.code, name: kept.name };
     return new Promise<RegroupResult>((resolve, reject) => {
       this.regroupPending = true;
       const done = () => {
@@ -696,7 +829,9 @@ export class RelayClient {
         reject({ code: 'TIMEOUT', message: 'The relay did not answer' } satisfies RegroupFailure);
       }, timeoutMs);
       // A roomless post-finish connection proves its old seat so the relay can regroup from there.
-      const fs = this.freshPlayerId !== null && this.snapshot.match?.matchId === this.finishedSeat?.matchId ? this.finishedSeat : null;
+      // A seat released while away (finishedSeat.ended) proves itself the same way from its fresh connection.
+      const fs =
+        this.finishedSeat?.ended || (this.freshPlayerId !== null && this.snapshot.match?.matchId === this.finishedSeat?.matchId) ? this.finishedSeat : null;
       this.send(fs ? { type: 'REGROUP', matchId: fs.matchId, seat: fs.seat, token: fs.token } : { type: 'REGROUP' });
     });
   }
@@ -806,6 +941,7 @@ export class RelayClient {
         if (this.resumeLeft > 0 && this.resumeMode === 'rejoin' && this.resumeSeat && this.reconnectToken) {
           // A fresh connection after a mid-match drop (or a page reload): reclaim the seat instead of
           // taking the new id.
+          this.rejoinWelcome = { id: msg.playerId, token: msg.reconnectToken ?? null };
           this.sendRejoin();
           return;
         }
@@ -945,7 +1081,7 @@ export class RelayClient {
         this.lastSubmitTick = -1;
         this.resetReplay();
         if (msg.reconnectToken) this.reconnectToken = msg.reconnectToken;
-        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [], restoring: null });
+        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [], restoring: null, endedAway: null });
         if (this.reconnectToken && this.snapshot.playerId) {
           saveRejoin({ matchId: msg.config.matchId, seat: this.snapshot.playerId, token: this.reconnectToken, savedAt: Date.now() });
         }
@@ -1019,6 +1155,24 @@ export class RelayClient {
         // (e.g. the relay was redeployed with a new protocol): the match is lost for this client. Other
         // errors during a resume (e.g. NOT_IN_ROOM for a stray message) are ordinary errors.
         if (msg.code === 'REJOIN_FAILED' || (this.rejoinPending && REJOIN_FATAL.has(msg.code))) {
+          // Released while away and the battle has since ended: keep the seat's proof, so Regroup on the
+          // connection-lost card can still bring this player back to the squad (playtest 5).
+          if (msg.code === 'REJOIN_FAILED' && msg.matchEnded && this.resumeSeat && this.reconnectToken && this.ws) {
+            // This connection stays up (roomless, like a post-finish plain reconnect): the relay sends it
+            // a squadmate's REGROUP_OFFER, and Regroup proves the seat from it.
+            const matchId = this.resumeSeat.matchId;
+            this.finishedSeat = { ...this.resumeSeat, token: this.reconnectToken, ended: true };
+            this.stopResume();
+            this.pendingReports = [];
+            clearRejoin();
+            this.matchFinished = true;
+            this.freshPlayerId = this.rejoinWelcome?.id ?? null;
+            this.reconnectToken = this.rejoinWelcome?.token ?? null;
+            this.rejoinWelcome = null;
+            this.update({ status: 'open', lastError: msg, restoring: null, endedAway: matchId, ...(this.snapshot.match ? {} : { playerId: this.freshPlayerId }) });
+            if (!this.snapshot.match) this.freshPlayerId = null;
+            break;
+          }
           this.stopResume();
           this.pendingReports = [];
           this.reconnectToken = null;
@@ -1041,6 +1195,9 @@ export class RelayClient {
       case 'REGROUP_OFFER':
         // The answer to this client's own REGROUP is handled by regroup()'s caller, not offered as a toast.
         if (!this.regroupPending) this.update({ regroupOffer: { code: msg.code, name: msg.name } });
+        // A seat released while away keeps its squad's offer: the finished room may be gone (the last
+        // squadmate moved on) by the time the player presses Regroup.
+        if (this.finishedSeat?.ended) this.finishedSeat.offer = { code: msg.code, name: msg.name };
         break;
       case 'PONG': {
         const rtt = performance.now() - Number(msg.clientTime);

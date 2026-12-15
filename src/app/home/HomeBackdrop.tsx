@@ -17,7 +17,7 @@ export default function HomeBackdrop() {
   // Hovering a nation pick turns the globe to it; brighten the dimmed plate meanwhile.
   const focused = useSyncExternalStore(subscribeGlobeFocus, getGlobeFocus, () => null) !== null;
   return (
-    <div aria-hidden className={`pointer-events-none h-[200px] overflow-hidden opacity-60 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-[62%] md:transition-opacity md:duration-300 ${focused ? 'md:opacity-80' : 'md:opacity-40'}`}>
+    <div aria-hidden className={`pointer-events-none h-[200px] overflow-hidden opacity-60 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-[62%] md:transition-opacity md:duration-300 ${focused ? 'md:opacity-100' : 'md:opacity-40'}`}>
       {still ? (
         <div className="h-full w-full bg-[radial-gradient(circle_at_60%_45%,rgba(45,212,191,0.12),transparent_60%)]" />
       ) : (

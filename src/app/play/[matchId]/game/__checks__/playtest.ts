@@ -65,6 +65,9 @@ function check(cond: unknown, msg: string) {
   check(s.winRate === 1 && s.currentStreak === 1 && s.bestStreak === 1, 'stats: an abandoned skirmish does not break the streak');
   const o = deriveStats([entry('d', 'online', 'abandoned'), entry('e', 'online', 'win')]);
   check(o.matches === 2 && o.losses === 1 && o.currentStreak === 0, 'stats: an abandoned online match is still a forfeit');
+  // Playtest 5 batch 4: win rate equals Wins / Matches (a draw is a match, not silently excluded).
+  const d = deriveStats([entry('f', 'skirmish', 'win'), entry('g', 'online', 'loss'), entry('h', 'skirmish', 'win'), entry('i', 'online', 'draw'), entry('j', 'skirmish', 'abandoned')]);
+  check(d.matches === 4 && d.wins === 2 && d.winRate === 0.5, 'stats: win rate is wins / matches, draws included');
   // Playtest 4 batch 2: a partner AI ally is recorded as an ally, not an opponent.
   const rec = buildHistoryEntry(
     {
@@ -117,6 +120,10 @@ function check(cond: unknown, msg: string) {
   check(simple.startsWith('Enemy HQ is to the south: select your army (Q), then click there.'), `field orders: Simple controls just click (${simple})`);
   check(!simple.includes('press G'), 'field orders: no G with Simple controls');
   check(attackOrderText('south', false, false).includes('press G, then click there'), 'field orders: classic controls keep G');
+  // Playtest 5: once every enemy base is gone the final order points at the stragglers, not the old HQ.
+  const rem = attackOrderText('north-west', true, false, true);
+  check(!rem.includes('HQ') && rem.includes('last units are to the north-west') && rem.includes('tap ARMY'), `field orders: remnants (${rem})`);
+  check(attackOrderText('near your base', false, true, true).includes('near your base'), 'field orders: remnants at home');
   const ids = [
     { id: 'airfield', cost: 1500, name: 'Airfield' },
     { id: 'barracks', cost: 500, name: 'Barracks' },
@@ -170,6 +177,12 @@ check(connectionLostCopy('REJOIN_FAILED').body.includes('away too long'), 'conne
 check(connectionLostCopy('VERSION_MISMATCH').action === 'reload' && connectionLostCopy('PROTOCOL_MISMATCH').action === 'reload', 'connection lost: a new version offers Reload');
 check(connectionLostCopy('SEAT_IN_USE').action === 'none', 'connection lost: another tab offers no Play again');
 check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_FAILED').action === 'play', 'connection lost: otherwise Play again');
+// Playtest 5: released while away and the battle then ended: say so and offer Regroup.
+{
+  const e = connectionLostCopy('REJOIN_FAILED', true);
+  check(e.action === 'regroup' && /ended while you were away/.test(e.body) && !/went on without you/.test(e.body), 'connection lost: a battle that ended while away offers Regroup');
+  check(!/relay|grace|roles|seat/i.test(`${e.title} ${e.body}`), 'connection lost (ended away): no jargon');
+}
 {
   const d = desyncCopy();
   check(!/tick|simulation|desync|relay/i.test(`${d.title} ${d.detail}`), `desync banner: no jargon in "${d.title}: ${d.detail}"`);

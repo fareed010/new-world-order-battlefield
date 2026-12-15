@@ -3,7 +3,8 @@
 import { use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { MAP_CATALOG, RANDOM_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
 import { BLOCS } from '@/config/blocs';
@@ -26,10 +27,18 @@ import MapThumb from '@/app/components/MapThumb';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
   { id: 'easy', label: 'Easy', hint: 'Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers.' },
-  { id: 'medium', label: 'Medium', hint: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers.' },
+  { id: 'medium', label: 'Medium', hint: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. With partners, waves take turns between you and them.' },
   { id: 'normal', label: 'Normal', hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
   { id: 'hard', label: 'Hard', hint: 'First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon.' },
 ];
+
+/** The level's help for an AI that starts on the player's side (playtest 5: a partner ally read as an attacker). */
+const ALLY_HINTS: Record<AIDifficulty, string> = {
+  easy: 'Your ally: builds slowly, keeps a small army, no support powers. Helps defend allied bases near its own.',
+  medium: 'Your ally: steady build, sends waves at your enemies every 2 minutes, no support powers.',
+  normal: 'Your ally: sends growing waves at your enemies from about 4 minutes, uses powers and superweapon.',
+  hard: 'Your ally: attacks your enemies from about 2½ minutes, double factories, uses powers and superweapon.',
+};
 
 /** Profile defaults (docs/player-flows.md 7.5): the last skirmish, else the favourite / last-played nation. */
 function defaults() {
@@ -37,7 +46,7 @@ function defaults() {
   const last = p.lastSkirmish;
   return {
     // Only playable nations (backlog M4.1); a stored pick of a country that is no longer playable falls through.
-    countryId: [last?.countryId, p.favouriteNation, loadHistory()[0]?.countryId].find(isPlayableCountryId) ?? PLAYABLE_COUNTRY_IDS[0],
+    countryId: [last?.countryId, p.favouriteNation, loadHistory()[0]?.countryId].find(isPlayableCountryId) ?? PLAYABLE_NATION_ORDER[0],
     mapId: last?.mapId ?? 'random',
     // A first-ever skirmish (no service record yet) starts against Easy, a newcomer's against Medium.
     opponents: (last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: defaultSkirmishDifficulty(loadHistory()) }]) as SkirmishOpponent[],
@@ -87,10 +96,12 @@ interface AIRowProps {
   onRemove?: () => void;
   badge: ReactNode;
   note?: string;
+  /** Starts allied with the player: the level's help describes ally behaviour. */
+  ally?: boolean;
 }
 
 /** One AI nation row: country, difficulty, start badge, remove. */
-function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, note }: AIRowProps) {
+function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, note, ally }: AIRowProps) {
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-sm border border-slate-800 bg-slate-900/50 px-2 py-1.5">
       <span className="w-16 font-mono text-[11px] uppercase text-slate-500">{label}</span>
@@ -136,7 +147,7 @@ function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, 
         </button>
       )}
       {/* The selected level's help, inline (a title tooltip never shows on touch). */}
-      <span className="w-full pl-[4.5rem] text-[11px] text-slate-500">{DIFFICULTIES.find((d) => d.id === value.difficulty)?.hint}</span>
+      <span className="w-full pl-[4.5rem] text-[11px] text-slate-500">{ally ? ALLY_HINTS[value.difficulty] : DIFFICULTIES.find((d) => d.id === value.difficulty)?.hint}</span>
       {note && <span className="w-full pl-[4.5rem] text-[11px] text-slate-500">{note}</span>}
     </li>
   );
@@ -201,6 +212,9 @@ export default function SkirmishClient() {
   const mySide = plan.nations[0].side;
   const aiNation = (kind: 'ai' | 'partner', row: number) => plan.nations.find((n) => n.kind === kind && n.row === row);
   const allies = plan.nations.filter((n) => n.start === 'ally').length;
+  // Balanced blocs levels the sides as far as the roster allows; say so when it cannot (2 vs 1).
+  const foes = plan.nations.filter((n) => n.start === 'enemy').length;
+  const unevenSides = playedMode === 'balanced' && foes > 0 && 1 + allies !== foes ? `${1 + allies} vs ${foes}` : null;
   const modeLabel = SKIRMISH_MODES.find((m) => m.id === playedMode)!.label;
 
   const updateOpponent = (i: number, patch: Partial<SkirmishOpponent>) =>
@@ -230,7 +244,7 @@ export default function SkirmishClient() {
         <h2 className="mb-3 font-mono text-[11px] uppercase tracking-[0.3em] text-teal-300/80">Your country</h2>
         {/* The playable list (backlog M4.1): one row on wider screens however many nations are playable. */}
         <div className="grid grid-cols-2 gap-2 sm:auto-cols-fr sm:grid-flow-col" role="radiogroup" aria-label="Country">
-          {PLAYABLE_COUNTRY_IDS.map((id) => {
+          {PLAYABLE_NATION_ORDER.map((id) => {
             const c = getCountry(id);
             const active = id === countryId;
             return (
@@ -298,6 +312,11 @@ export default function SkirmishClient() {
                 ? ' · everyone starts alone; open the Diplomacy panel in the match to propose alliances.'
                 : ` · ${allies === 0 ? 'no starting allies' : `${allies} AI ${allies === 1 ? 'ally' : 'allies'}`}, alliance cap ${plan.cap}.`}
             </p>
+            {unevenSides && (
+              <p className="text-amber-300/90">
+                Sides are {unevenSides}: this roster cannot split evenly. Add or remove an AI nation for even sides.
+              </p>
+            )}
             <p className="text-slate-500">
               Starting alignment loosely based on present-day agreements; not a judgement.
               {playedMode === 'locked' ? ' Alliances are locked for this match.' : ' Presidents can change alliances in the match.'}
@@ -324,18 +343,19 @@ export default function SkirmishClient() {
                   setPartners(fit.partners);
                 }}
                 title={m.blurb}
-                className={`flex items-center gap-2 rounded-sm border p-1.5 text-left transition ${
+                className={`flex min-w-0 items-center gap-2 rounded-sm border p-1.5 text-left transition ${
                   m.id === mapId
                     ? 'border-teal-400 bg-teal-500/20 text-teal-100'
                     : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:border-teal-500/60'
                 }`}
               >
                 <MapThumb mapId={m.id} compact className="h-11 w-11 shrink-0 rounded-sm border border-slate-800" />
-                <span className="flex min-w-0 flex-col items-start">
+                <span className="flex min-w-0 flex-1 flex-col items-start">
                   <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-slate-500">
                     {m.id === RANDOM_MAP_ID ? 'Field' : 'Theatre'}
                   </span>
-                  <span className="truncate text-sm font-semibold">{m.name}</span>
+                  {/* Wraps onto a second line on narrow phones rather than spilling past the tile (playtest 5). */}
+                  <span className="max-w-full text-sm font-semibold leading-tight [overflow-wrap:anywhere]">{m.name}</span>
                   <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">
                     {m.size}×{m.size} · {m.maxPlayers}p
                   </span>
@@ -390,11 +410,12 @@ export default function SkirmishClient() {
                   key={`ai-${i}`}
                   label={`AI ${i + 1}`}
                   value={o}
-                  choices={PLAYABLE_COUNTRY_IDS}
+                  choices={PLAYABLE_NATION_ORDER}
                   randomLabel={playedMode === 'ffa' || !n?.side ? 'Random country' : `Random (${blocName(n.side)})`}
                   onChange={(patch) => updateOpponent(i, patch)}
                   onRemove={shown.length > 1 ? () => setOpponents((l) => l.filter((_, j) => j !== i)) : undefined}
                   badge={n ? <StartBadge n={n} mode={playedMode} mySide={mySide} /> : null}
+                  ally={n?.start === 'ally'}
                 />
               );
             })}
@@ -410,6 +431,7 @@ export default function SkirmishClient() {
                   onChange={(patch) => updatePartner(i, patch)}
                   onRemove={() => setPartners((l) => l.filter((_, j) => j !== i))}
                   badge={n ? <StartBadge n={n} mode={playedMode} mySide={mySide} /> : null}
+                  ally={n?.start === 'ally'}
                   note={n ? `Joins ${blocName(n.side)} (the side with fewer nations).` : undefined}
                 />
               );

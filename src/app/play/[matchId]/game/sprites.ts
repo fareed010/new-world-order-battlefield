@@ -215,6 +215,19 @@ export function getSprite(key: string, color: string | null = null, variant: Spr
 }
 
 /**
+ * True while `key`'s art is still on its way: the manifest is loading, or the manifest lists the sprite
+ * but this (colour, variant) is not rasterized yet. The renderer then draws nothing rather than its
+ * flat placeholder geometry (playtest 5: red "CY" / "PP" boxes flashed on every reload). A sprite
+ * that is missing or failed to decode is not pending: the placeholder stays as the fallback.
+ */
+export function spritePending(key: string | null, color: string | null = null, variant: SpriteVariant = 'normal'): boolean {
+  ensureManifest();
+  if (manifestState === 'idle' || manifestState === 'loading') return typeof document !== 'undefined';
+  if (!key || !manifest?.[key]) return false;
+  return sprites.get(`${key}|${normHex(color) ?? ''}|${variant}`) === undefined;
+}
+
+/**
  * Object URL of the recoloured SVG for React <img> use, or null while loading / missing.
  * URLs are cached per (key, colour) for the page's lifetime (a few dozen small blobs).
  */

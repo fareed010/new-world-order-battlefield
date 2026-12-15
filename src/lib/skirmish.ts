@@ -64,6 +64,11 @@ export interface SkirmishSetup {
   mode?: SkirmishMode;
   /** AI partner nations ('random' = a free partner country); ignored in 'ffa'. */
   partners?: SkirmishOpponent[];
+  /**
+   * A one-off challenge (the homepage Daily Operation): never stored as the player's last setup, so
+   * it does not become the default for PLAY vs AI, Quick skirmish or the skirmish screen.
+   */
+  oneOff?: boolean;
 }
 
 /** One nation of a planned skirmish, in slot order (the player is slot 0). */
@@ -146,6 +151,14 @@ export function skirmishModeBlockedReason(mode: SkirmishMode, setup: Pick<Skirmi
 export function effectiveSkirmishMode(setup: Pick<SkirmishSetup, 'mode' | 'mapId' | 'opponents' | 'partners'>): SkirmishMode {
   const mode = isSkirmishMode(setup.mode) ? setup.mode : 'ffa';
   return skirmishModeBlockedReason(mode, setup) ? 'balanced' : mode;
+}
+
+/**
+ * The Diplomacy panel's mode line for a skirmish, when the sim's diplomacy mode alone would name the
+ * wrong one: 'balanced' plays as diplomacy 'blocs' (playtest 5: the panel said "Starting blocs").
+ */
+export function skirmishDiplomacyLabel(setup: Pick<SkirmishSetup, 'mode' | 'mapId' | 'opponents' | 'partners'>): string | undefined {
+  return effectiveSkirmishMode(setup) === 'balanced' ? 'Balanced blocs · alignment may change' : undefined;
 }
 
 /** The sides, in BLOCS order: blocs with at least one playable superpower. */

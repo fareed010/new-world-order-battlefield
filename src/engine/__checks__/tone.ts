@@ -25,8 +25,9 @@ import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
  * (partners.ts pins the trees the same way). Re-recorded in playtest 4 (SIM_VERSION 24): every
  * damage-over-time superweapon's damagePerTick about doubled, plus a render-only fieldStyle.
  * Re-recorded in playtest 4 batch 3 (SIM_VERSION 26): the MCV is light-armoured (armour 15).
+ * Re-recorded in playtest 5 batch 2 (SIM_VERSION 32): display colour only (UK, Russia, Iran).
  */
-const STATS_FINGERPRINT = '34f70fad';
+const STATS_FINGERPRINT = 'd34ecb9b';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 

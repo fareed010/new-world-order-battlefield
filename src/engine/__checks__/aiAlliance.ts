@@ -179,6 +179,30 @@ function checkOpenAllyByThink3(): void {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 2b. One offer at a time (playtest 5, SIM_VERSION 32): with two silent human bloc mates the AI
+// never has two live proposals, so the humans cannot race to accept and shut each other out.
+// ---------------------------------------------------------------------------------------------
+
+function checkOneProposalAtATime(): void {
+  const nations: Nation[] = [
+    { id: 'ai', countryId: 'russia', blocId: 'eurasian' },
+    { id: 'h1', countryId: 'china', blocId: 'eurasian' },
+    { id: 'h2', countryId: 'iran', blocId: 'eurasian' },
+  ];
+  const sim = new Simulation(config(23, 'open', nations));
+  const bot = new AIController(sim, 'ai', 'normal');
+  let proposals = 0;
+  for (let t = 0; t < 3000; t++) {
+    stepBots(sim, [bot], [], (_b, c) => {
+      if (c.type === 'PROPOSE_ALLIANCE') proposals++;
+    });
+    const live = ['h1', 'h2'].filter((h) => sim.proposalTicksLeft('ai', h) > 0).length;
+    if (live > 1) fail(`one offer: the AI had ${live} live proposals at tick ${sim.tick}`);
+  }
+  if (proposals === 0) fail('one offer: the AI never proposed to a human bloc mate');
+}
+
+// ---------------------------------------------------------------------------------------------
 // 3. Answers to proposals; 'locked' and free-for-all send nothing.
 // ---------------------------------------------------------------------------------------------
 
@@ -372,11 +396,12 @@ function checkRoleMask(): void {
 export function checkAIAlliance(): void {
   checkResponses();
   checkOpenAllyByThink3();
+  checkOneProposalAtATime();
   checkAllyAssist();
   checkPowerSkipsAllies();
   checkRoleMask();
   checkBlocs();
-  console.log('aiAlliance: no ally damage in AI-vs-AI blocs, open bloc mates ally by think 3, answers, ally assist, power targeting, role mask OK');
+  console.log('aiAlliance: no ally damage in AI-vs-AI blocs, open bloc mates ally by think 3, one AI offer at a time, answers, ally assist, power targeting, role mask OK');
 }
 
 if (process.argv[1]?.endsWith('aiAlliance.ts')) checkAIAlliance();

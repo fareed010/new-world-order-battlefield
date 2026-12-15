@@ -20,7 +20,18 @@ const POWER_ICON: Record<string, string> = {
   emergency_repair: 'emergency_repair',
 };
 
-function PowerIcon({ power, active }: { power: HudPower; active: boolean }) {
+/** Tile caption on touch (no hover there): a support power's short name, a superweapon's first word. */
+const POWER_SHORT: Record<string, string> = {
+  airstrike: 'Airstrike',
+  recon_drone: 'Recon',
+  paratrooper_drop: 'Paradrop',
+  emergency_repair: 'Repair',
+};
+export function powerShortName(p: Pick<HudPower, 'id' | 'name'>): string {
+  return POWER_SHORT[p.id] ?? p.name.split(' ')[0];
+}
+
+function PowerIcon({ power, active, small = false }: { power: HudPower; active: boolean; small?: boolean }) {
   const name = power.superweapon ? 'superweapon' : POWER_ICON[power.id];
   const url = useSpriteUrl(name ? `icons/${name}` : []);
   if (!url) {
@@ -37,7 +48,7 @@ function PowerIcon({ power, active }: { power: HudPower; active: boolean }) {
       alt=""
       aria-hidden
       draggable={false}
-      className={`relative h-7 w-9 object-contain ${active ? '' : 'opacity-60 grayscale'}`}
+      className={`relative ${small ? 'h-5 w-7' : 'h-7 w-9'} object-contain ${active ? '' : 'opacity-60 grayscale'}`}
     />
   );
 }
@@ -73,7 +84,10 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
           : p.ready
             ? 'Ready'
             : !p.online
-              ? p.requires
+              ? // Touch tiles are narrow: the building's first word ("Radar", "Superweapon") stays readable.
+                compact
+                ? p.requires.split(' ')[0]
+                : p.requires
               : p.secondsLeft >= 60
                 ? `${Math.floor(p.secondsLeft / 60)}:${String(p.secondsLeft % 60).padStart(2, '0')}`
                 : `${p.secondsLeft}s`;
@@ -89,7 +103,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
             disabled={held || (!p.ready && !aiming && (p.online || !onExplain))}
             data-sfx="none"
             onClick={() => (!p.online && !held && !p.ready ? onExplain?.(`${p.name}: build ${withArticle(p.requires)} first`) : onSelect(p.id))}
-            className={`group relative flex ${compact ? 'h-12 w-12 bg-slate-950/70' : 'h-14 w-14 bg-slate-950/85'} flex-col items-center justify-center rounded-lg border font-mono shadow-lg transition ${
+            className={`group relative flex ${compact ? 'h-14 w-[3.6rem] bg-slate-950/70' : 'h-14 w-14 bg-slate-950/85'} flex-col items-center justify-center rounded-lg border font-mono shadow-lg transition ${
               held
                 ? 'border-slate-800 opacity-50 grayscale'
                 : aiming
@@ -108,7 +122,13 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
                 opacity: p.online ? 1 : 0.25,
               }}
             />
-            <PowerIcon power={p} active={!held && (p.ready || aiming)} />
+            <PowerIcon power={p} active={!held && (p.ready || aiming)} small={compact} />
+            {/* Touch has no hover tooltip: name the power on the tile (playtest 5). */}
+            {compact && (
+              <span className={`relative max-w-full truncate px-0.5 text-[9px] font-semibold uppercase leading-tight ${p.superweapon ? 'text-rose-200' : 'text-slate-100'}`}>
+                {powerShortName(p)}
+              </span>
+            )}
             {held && (
               <svg viewBox="0 0 16 16" className="absolute right-1 top-1 h-3 w-3 text-amber-300" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                 <rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor" fillOpacity="0.25" />
@@ -116,7 +136,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
               </svg>
             )}
             <span
-              className={`relative mt-1 flex max-w-full items-center gap-0.5 px-0.5 text-[9px] uppercase tracking-wider ${
+              className={`relative ${compact ? 'mt-0.5 text-[8px] tracking-tighter' : 'mt-1 text-[9px] tracking-wider'} flex max-w-full items-center gap-0.5 px-0.5 uppercase ${
                 held ? 'text-slate-500' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-400'
               }`}
             >

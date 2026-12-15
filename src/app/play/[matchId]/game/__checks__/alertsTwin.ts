@@ -7,6 +7,8 @@
  * - a lost unit / structure gives a danger line with a tile (Space jumps there);
  * - two visible hostile combat units near the base give 'Enemy forces approaching' (polish 13),
  *   once per throttle window; an own combat unit taking fire gives 'Units under attack'.
+ * - playtest 5: an allied nation's structure hit gives 'Ally <Nation> under attack' (throttled), and
+ *   its defeat 'Ally <Nation> defeated' with a place; an enemy's defeat an info line.
  */
 import { SUBTILES_PER_TILE, Simulation } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
@@ -115,6 +117,48 @@ if (unit) {
     const hit = audio.alerts.find((a) => a.kind === 'units_attack');
     check(hit && hit.tone === 'warn' && hit.tileX !== null, `units under attack line (${texts().join(' | ')})`);
   }
+}
+
+// Allies (playtest 5): a partner's base under attack, then its defeat, are announced.
+{
+  const ac: MatchConfig = {
+    matchId: 'ALERTS-ALLY',
+    matchSeed: 77,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    diplomacy: 'blocs',
+    players: [
+      { id: 'n-a', name: 'Alpha', slot: 0, countryId: 'usa', blocId: 'west' },
+      { id: 'n-p', name: 'Partner', slot: 1, countryId: 'united_kingdom', blocId: 'west' },
+      { id: 'n-e', name: 'Enemy', slot: 2, countryId: 'russia', blocId: 'east' },
+    ],
+  };
+  const s2 = new Simulation(ac);
+  const a2 = new MatchAudio(s2, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }));
+  const step2 = (n = 1) => {
+    for (let i = 0; i < n; i++) {
+      s2.step([]);
+      a2.update();
+    }
+  };
+  step2(3);
+  const partner = s2.state.players.find((p) => p.id === 'n-p')!;
+  check(partner.allianceId === s2.state.players[0].allianceId, 'setup: partner allied');
+  const pStructs = s2.state.entities.filter((e) => e.ownerId === 'n-p' && e.kind === 'structure');
+  s2.step([]);
+  pStructs[0].hp -= 5;
+  a2.update();
+  const hit = a2.alerts.find((a) => a.kind === 'ally_attack');
+  check(hit && hit.text === 'Ally United Kingdom under attack' && hit.tileX !== null, `ally under attack line (${a2.alerts.map((a) => a.text).join(' | ')})`);
+  s2.step([]);
+  pStructs[0].hp -= 5;
+  a2.update();
+  check(a2.alerts.filter((a) => a.kind === 'ally_attack').length === 1 && a2.alerts.find((a) => a.kind === 'ally_attack')!.count === 1, 'ally attack throttled');
+  for (const e of s2.state.entities) if (e.ownerId === 'n-p') e.hp = 0;
+  step2(2);
+  const fell = a2.alerts.find((a) => a.kind === 'ally_defeated');
+  check(partner.defeated && fell && fell.text === 'Ally United Kingdom defeated' && fell.tone === 'danger' && fell.tileX !== null, `ally defeated line (${a2.alerts.map((a) => a.text).join(' | ')})`);
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

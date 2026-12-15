@@ -18,6 +18,7 @@ import {
   type Simulation,
 } from '@/engine';
 import type { PlayerId } from '@/shared/types';
+import { getCountry } from '@/config/countries';
 import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
 import type { SfxId } from '@/app/audio/catalog';
 
@@ -85,7 +86,10 @@ export type AlertKind =
   | 'unit_ready'
   | 'production_stalled'
   | 'unit_lost'
-  | 'structure_lost';
+  | 'structure_lost'
+  | 'ally_attack'
+  | 'ally_defeated'
+  | 'enemy_defeated';
 export type AlertTone = 'danger' | 'warn' | 'info';
 
 export interface MatchAlert {
@@ -116,6 +120,10 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   production_stalled: { text: 'Production waiting for funds', tone: 'warn' },
   unit_lost: { text: 'Unit lost', tone: 'danger' },
   structure_lost: { text: 'Structure lost', tone: 'danger' },
+  // Playtest 5: a Hard partner AI lost its whole base with no word to the player.
+  ally_attack: { text: 'Ally base under attack', tone: 'warn' },
+  ally_defeated: { text: 'Ally defeated', tone: 'danger' },
+  enemy_defeated: { text: 'Enemy defeated', tone: 'info' },
 };
 /**
  * Text of a merged alert: one occurrence keeps its own text (e.g. "Rifleman ready"), several become
@@ -136,6 +144,8 @@ const THREAT_RADIUS_TILES = 10;
 const THREAT_MIN_UNITS = 2;
 /** 'enemy_sighted' at most once per this window. */
 const SIGHTED_THROTTLE_MS = 30_000;
+/** 'ally_attack' at most once per this window per ally. */
+const ALLY_ATTACK_THROTTLE_MS = 45_000;
 /** 'units_attack' only when no own (non-harvester) unit was hit for this long before. */
 const UNITS_HIT_QUIET_MS = 10_000;
 
@@ -177,6 +187,8 @@ export class MatchAudio {
   /** Visible hostile combat units near the base last update, and when 'enemy_sighted' last fired. */
   private threatCount = 0;
   private sightedAtMs = -Infinity;
+  /** Last 'ally_attack' per allied nation (throttle). */
+  private allyAttackAtMs = new Map<PlayerId, number>();
   /** Last time an own non-harvester unit lost hp. */
   private unitHitAtMs = -Infinity;
   private superweaponAtMs = -Infinity;
@@ -358,6 +370,8 @@ export class MatchAudio {
     const hostiles: { x: number; y: number }[] = [];
     const ownStructures: { x: number; y: number }[] = [];
     let defenceFiredAt: { x: number; y: number } | null = null;
+    /** An allied nation's structure took damage this tick (the first seen per ally). */
+    const allyHit = new Map<PlayerId, { x: number; y: number }>();
     let repairing = false;
     const fx: Array<() => void> = [];
 
@@ -397,6 +411,10 @@ export class MatchAudio {
         if (audible) this.trackHit(e, seenHp, first);
         // Base defences (backlog F1) fire like units.
         if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.defenceWeapon(e, c));
+        if (!mine && me && e.ownerId !== NEUTRAL_OWNER_ID && allied(e.ownerId) && !allyHit.has(e.ownerId)) {
+          const before = this.hp.get(e.id);
+          if (before !== undefined && e.hp < before) allyHit.set(e.ownerId, { x: c.x, y: c.y });
+        }
         if (mine) {
           ownStructures.push({ x: c.x, y: c.y });
           // An own defence opened fire: the threat is real now, even if it came into view one unit at a time.
@@ -439,7 +457,7 @@ export class MatchAudio {
           }
         }
       }
-      if (mine) hp.set(e.id, e.hp);
+      if (mine || (e.kind === 'structure' && me && e.ownerId !== NEUTRAL_OWNER_ID && allied(e.ownerId))) hp.set(e.id, e.hp);
     }
 
     // --- destroyed / sold -------------------------------------------------
@@ -579,6 +597,17 @@ export class MatchAudio {
         const prev = this.players.get(p.id);
         if (!prev) continue;
         if (p.leaveAtTick >= 0 && prev.leaveAtTick < 0 && prev.allianceId === me.allianceId) fx.push(() => audio.say('ally_leaving'));
+        // Playtest 5: an ally's base fell with no word. Warn while it is hit, and say when it falls.
+        const name = getCountry(p.countryId)?.name || p.name;
+        if (p.defeated && !prev.defeated && !me.defeated) {
+          if (prev.allianceId === me.allianceId) this.alert('ally_defeated', p.spawn.x * SUBTILES_PER_TILE, p.spawn.y * SUBTILES_PER_TILE, nowMs, `Ally ${name} defeated`);
+          else this.alert('enemy_defeated', null, null, nowMs, `${name} defeated`);
+        }
+        const hitAtAlly = allyHit.get(p.id);
+        if (hitAtAlly && !p.defeated && nowMs - (this.allyAttackAtMs.get(p.id) ?? -Infinity) >= ALLY_ATTACK_THROTTLE_MS) {
+          this.allyAttackAtMs.set(p.id, nowMs);
+          this.alert('ally_attack', hitAtAlly.x, hitAtAlly.y, nowMs, `Ally ${name} under attack`);
+        }
         if (p.superweaponReady === false && prev.superweaponReady && !allied(p.id)) {
           // Hostile superweapon spent (fired): the PowerEvent path above also covers it when it resolves.
           this.superweaponAtMs = nowMs;

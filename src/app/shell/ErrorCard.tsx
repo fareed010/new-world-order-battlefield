@@ -47,6 +47,4 @@ export function HqLink({ primary = false }: { primary?: boolean }) {
 }
 
 /** A render error, or a stale code chunk after a redeploy (Reload fetches fresh chunks). */
-export function isChunkError(error: unknown): boolean {
-  return error instanceof Error && (error.name === 'ChunkLoadError' || /loading chunk/i.test(error.message));
-}
+export { isChunkError } from './chunkError';

@@ -96,6 +96,8 @@ import {
   PROPOSAL_TTL,
   REJOIN_COOLDOWN,
   ABANDON_GRACE,
+  REMNANT_SURRENDER_TICKS,
+  MCV_SURRENDER_TICKS,
   BUILD_RADIUS_TILES,
   CONSTRUCTION_YARD_BUILD_RADIUS_TILES,
   REPAIR_COST_PCT,
@@ -378,6 +380,7 @@ export class Simulation {
         rejoinCooldownUntil: 0,
         abandonedAtTick: -1,
         lastSellTick: -1,
+        baseLostAtTick: -1,
         alliancesFormed: 0,
         alliancesLeft: 0,
       };
@@ -1415,6 +1418,8 @@ export class Simulation {
       h = hashInt(hashInt(hashInt(h, p.unitsLost), p.structuresLost), p.unitsKilled);
       h = hashInt(hashInt(hashInt(h, p.structuresKilled), p.structuresBuilt), p.territoryTiles);
       h = hashInt(h, p.peakTerritoryTiles);
+      // Only once set (SIM_VERSION 31): runs where no nation loses its base hash as before.
+      if (p.baseLostAtTick >= 0) h = hashInt(hashInt(h, 0x6261), p.baseLostAtTick);
     }
     const players = finalizeHash(h);
     h = HASH_SEED;
@@ -3889,13 +3894,27 @@ export class Simulation {
     // Key entities keep a nation alive (SIM_VERSION 17): its own structures (not captured tech
     // buildings), armed units and MCVs. A lone harvester, engineer or unarmed transport does not, so
     // the winner never has to hunt a straggler across the map; it is removed with the defeat.
+    // Remnants (SIM_VERSION 31): a nation with no own structure surrenders after losing the last one
+    // (baseLostAtTick): REMNANT_SURRENDER_TICKS later with no MCV (it can never build again), or
+    // MCV_SURRENDER_TICKS later while an MCV is left, unless it deploys (SIM_VERSION 33: an idle MCV
+    // kept a lost match open forever).
     const counts = new Map<PlayerId, number>();
+    const based = new Set<PlayerId>();
+    const mobile = new Set<PlayerId>();
     for (const e of st.entities) {
-      if (e.hp > 0 && this.isKeyEntity(e)) counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
+      if (e.hp <= 0 || !this.isKeyEntity(e)) continue;
+      counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
+      if (e.kind === 'structure') based.add(e.ownerId);
+      else if (e.typeId === MCV_UNIT_ID) mobile.add(e.ownerId);
     }
     for (const p of st.players) {
+      if (p.defeated) continue;
+      if (based.has(p.id)) p.baseLostAtTick = -1;
+      else if (p.baseLostAtTick < 0) p.baseLostAtTick = st.tick;
+      const grace = mobile.has(p.id) ? MCV_SURRENDER_TICKS : REMNANT_SURRENDER_TICKS;
+      const surrendered = p.baseLostAtTick >= 0 && st.tick >= p.baseLostAtTick + grace;
       // A nation defeated during its leave notice stays in the alliance: membership freezes.
-      if (p.defeated || counts.get(p.id)) continue;
+      if (counts.get(p.id) && !surrendered) continue;
       this.defeatNation(p);
       for (const e of st.entities) if (e.ownerId === p.id && e.kind === 'unit' && e.hp > 0) e.hp = 0;
     }
@@ -3921,6 +3940,16 @@ export class Simulation {
       st.winnerMask = mask;
       st.winnerId = this.winnerFromMask(mask);
     }
+  }
+
+  /**
+   * The tick a nation with no own structure surrenders at (updateVictory), or -1 while it has one.
+   * `hasMcv`: whether one of its MCVs is still alive (the longer MCV_SURRENDER_TICKS grace).
+   */
+  surrenderAt(p: Readonly<PlayerState>): { tick: number; hasMcv: boolean } {
+    if (p.defeated || p.baseLostAtTick < 0) return { tick: -1, hasMcv: false };
+    const hasMcv = this.st.entities.some((e) => e.ownerId === p.id && e.hp > 0 && e.kind === 'unit' && e.typeId === MCV_UNIT_ID);
+    return { tick: p.baseLostAtTick + (hasMcv ? MCV_SURRENDER_TICKS : REMNANT_SURRENDER_TICKS), hasMcv };
   }
 
   /** True for an entity that keeps its nation in the match (updateVictory): see the rule there. */

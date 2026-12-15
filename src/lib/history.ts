@@ -123,7 +123,7 @@ export interface ServiceStats {
   matches: number;
   wins: number;
   losses: number;
-  /** 0..1; 0 with no decided matches. */
+  /** 0..1: wins / matches (draws count as matches, so this always agrees with the Matches and Wins shown beside it); 0 with no matches. */
   winRate: number;
   favouriteNation: CountryId | null;
   currentStreak: number;
@@ -172,7 +172,7 @@ export function deriveStats(all: readonly HistoryEntry[]): ServiceStats {
     matches: entries.length,
     wins,
     losses,
-    winRate: wins + losses === 0 ? 0 : wins / (wins + losses),
+    winRate: entries.length === 0 ? 0 : wins / entries.length,
     favouriteNation,
     currentStreak,
     bestStreak,

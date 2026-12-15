@@ -72,6 +72,21 @@ body {
   outline: 2px solid #2dd4bf;
   outline-offset: 2px;
 }
+/* Phones: a 40 px tall hit area and a bigger thumb (playtest 5: 14 px sliders were hard to grab). */
+@media (pointer: coarse) {
+  .fc-range {
+    height: 40px;
+  }
+  .fc-range::-webkit-slider-thumb {
+    width: 18px;
+    height: 24px;
+    margin-top: -11px;
+  }
+  .fc-range::-moz-range-thumb {
+    width: 18px;
+    height: 24px;
+  }
+}
 .fc-range[data-muted='true'] {
   opacity: 0.4;
 }

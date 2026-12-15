@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { use, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { PLAYABLE_COUNTRY_IDS, getCountry } from '@/config/countries';
+import { getCountry } from '@/config/countries';
+import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { saveProfile } from '@/lib/profile';
 import { countsForStats, deriveStats, type HistoryEntry } from '@/lib/history';
@@ -148,7 +149,7 @@ export default function ProfileClient() {
                 className="min-h-[40px] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-2 text-sm text-[var(--text-strong)]"
               >
                 <option value="">From history</option>
-                {PLAYABLE_COUNTRY_IDS.map((c) => (
+                {PLAYABLE_NATION_ORDER.map((c) => (
                   <option key={c} value={c}>
                     {getCountry(c).name}
                   </option>
@@ -176,7 +177,8 @@ export default function ProfileClient() {
             </thead>
             <tbody className="divide-y divide-[var(--line)]">
               {history.slice(0, 20).map((e) => (
-                <tr key={e.id} className="max-md:grid max-md:grid-cols-[auto_1fr_auto] max-md:gap-x-3 max-md:py-2">
+                // Phone: result · nation · time / mode · Map: name / opponents, in fixed columns so rows line up.
+                <tr key={e.id} className="max-md:grid max-md:grid-cols-[6.5rem_minmax(0,1fr)_auto] max-md:gap-x-3 max-md:py-2">
                   <td className={`py-2 font-mono text-[11px] font-semibold tracking-[0.14em] ${RESULT[e.result].cls}`}>
                     {e.result === 'win' && e.allies?.length ? 'ALLIED WIN' : RESULT[e.result].label}
                   </td>
@@ -186,10 +188,13 @@ export default function ProfileClient() {
                       {getCountry(e.countryId).name}
                     </span>
                   </td>
-                  <td className="py-2 text-[var(--text-muted)] max-md:text-right">{getMapCatalogEntry(e.mapId).name}</td>
-                  <td className="py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-muted)]">{e.mode === 'online' ? 'Online' : 'Skirmish'}</td>
-                  <td className="py-2 font-mono tabular-nums text-[var(--text-muted)]">{duration(e.durationS)}</td>
-                  <td className="truncate py-2 text-[var(--text-muted)] max-md:col-span-3">
+                  <td className="py-2 text-[var(--text-muted)] max-md:col-span-2 max-md:col-start-2 max-md:row-start-2">
+                    <span className="md:hidden">Map: </span>
+                    {getMapCatalogEntry(e.mapId).name}
+                  </td>
+                  <td className="py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-muted)] max-md:col-start-1 max-md:row-start-2">{e.mode === 'online' ? 'Online' : 'Skirmish'}</td>
+                  <td className="py-2 font-mono tabular-nums text-[var(--text-muted)] max-md:col-start-3 max-md:row-start-1 max-md:text-right">{duration(e.durationS)}</td>
+                  <td className="truncate py-2 text-[var(--text-muted)] max-md:col-span-3 max-md:row-start-3">
                     {e.opponents.map((o) => (o.ai ? `AI (${getCountry(o.countryId).name})` : o.name)).join(', ') || '–'}
                     {e.allies?.length ? (
                       <span className="text-[var(--text-dim)]">

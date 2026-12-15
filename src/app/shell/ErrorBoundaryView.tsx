@@ -16,12 +16,21 @@ export default function ErrorBoundaryView({ error, retry }: { error: unknown; re
       tone="err"
       actions={
         <>
-          <button type="button" onClick={() => retry()} className={errorBtn.primary}>
-            Try again
-          </button>
-          <button type="button" onClick={() => window.location.reload()} className={errorBtn.outline}>
-            Reload
-          </button>
+          {/* A missing chunk stays missing on a re-render: Try again would only show this card again. */}
+          {chunk ? (
+            <button type="button" onClick={() => window.location.reload()} className={errorBtn.primary}>
+              Reload
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={() => retry()} className={errorBtn.primary}>
+                Try again
+              </button>
+              <button type="button" onClick={() => window.location.reload()} className={errorBtn.outline}>
+                Reload
+              </button>
+            </>
+          )}
           <HqLink />
         </>
       }

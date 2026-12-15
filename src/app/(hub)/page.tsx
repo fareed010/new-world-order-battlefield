@@ -6,6 +6,7 @@ import HomeBackdrop from '../home/HomeBackdrop';
 import Launcher from '../home/Launcher';
 import NationPicks from '../home/NationPicks';
 import DailyOperation from '../home/DailyOperation';
+import GlobeStage from '../home/GlobeStage';
 import MenuMusic from '../audio/MenuMusic';
 
 export default function Home() {
@@ -28,12 +29,13 @@ export default function Home() {
             {/* The lower half (M5.3): today's one-click operation and the Campaign of five. */}
             <DailyOperation />
           </div>
-          <div className="flex w-full max-w-[460px] flex-col gap-4 md:mt-24">
+          {/* Fades back while a nation pick turns the globe, so the globe is the picture (playtest 5). */}
+          <GlobeStage className="flex w-full max-w-[460px] flex-col gap-4 md:mt-24">
             <FrontStats />
             <NationTally />
             <HomeLive />
             <BlocRivalry />
-          </div>
+          </GlobeStage>
         </div>
       </section>
 
@@ -76,9 +78,10 @@ export default function Home() {
                 <dl className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-xs">
                   <Fact label="Capital" value={f.capital} />
                   <Fact label="Population" value={f.population} mono />
-                  {/* Not yet sourced (Iran): leave the row out rather than show "pending" (playtest 3). */}
-                  {f.gdp !== null && <Fact label="GDP" value={formatGdp(f.gdp)} mono />}
-                  <Fact label="Land" value={f.landArea} mono />
+                  {/* Not yet sourced (Iran): no "pending" text (playtest 3), but keep the GDP slot so Land
+                      stays in the same column as on every other card (playtest 5). */}
+                  {f.gdp !== null ? <Fact label="GDP" value={formatGdp(f.gdp)} mono /> : null}
+                  <Fact label="Land" value={f.landArea} mono className={f.gdp === null ? 'col-start-2' : undefined} />
                 </dl>
                 <p className="text-xs leading-relaxed text-slate-300">{f.terrain}</p>
                 <div className="mt-auto flex flex-col gap-1.5 border-t border-[#1F2A36] pt-2">
@@ -119,9 +122,9 @@ export default function Home() {
   );
 }
 
-function Fact({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Fact({ label, value, mono, className }: { label: string; value: string; mono?: boolean; className?: string }) {
   return (
-    <div>
+    <div className={className}>
       <dt className="text-slate-400">{label}</dt>
       <dd className={mono ? 'font-mono text-slate-100' : 'text-slate-100'}>{value}</dd>
     </div>

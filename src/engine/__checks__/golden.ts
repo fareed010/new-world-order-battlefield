@@ -124,6 +124,20 @@
  * random-3p/123456789 first diverges at tick 2400, random-3p/20261214 at 2600, random-3p/987654321
  * at 3200, deu-4p/20261214 at 3800, deu-4p/123456789 at 5100 and deu-4p/987654321 at 5300.
  *
+ * Playtest 5 fix batch 1 (SIM_VERSION 31) did NOT re-record: a nation with no own structure and no
+ * MCV left surrenders REMNANT_SURRENDER_TICKS later (PlayerState.baseLostAtTick, hashed in 'players'
+ * only once set). No golden nation loses its whole base within GOLDEN_LAST_TICK, so every part stays
+ * byte-identical (checked, not re-recorded).
+ *
+ * Playtest 5 fix batch 2 (SIM_VERSION 32) did NOT re-record: an AI President in 'open' diplomacy
+ * sends no new PROPOSE_ALLIANCE while one of its offers is still live. Golden runs use the default
+ * diplomacy and never propose, so every part stays byte-identical (checked, not re-recorded).
+ *
+ * Playtest 5 fix batch 3 (SIM_VERSION 33) did NOT re-record: an MCV no longer keeps a nation with no
+ * own structure alive forever; its surrender timer starts with the last structure and runs
+ * MCV_SURRENDER_TICKS while an MCV is left. No golden nation loses every structure within
+ * GOLDEN_LAST_TICK, so every part stays byte-identical (checked, not re-recorded).
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */

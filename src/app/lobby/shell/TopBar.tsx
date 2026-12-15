@@ -41,10 +41,11 @@ export default function TopBar({
             setHq(true);
           }}
           aria-label={room ? 'HQ (leaves this briefing)' : 'HQ'}
-          className="flex min-h-[44px] min-w-[44px] items-center gap-2 font-bold tracking-[0.1em] text-[var(--text-strong)]"
+          className="flex min-h-[44px] min-w-[44px] items-center gap-2 whitespace-nowrap font-mono text-[13px] font-bold tracking-[0.1em] text-[var(--text-strong)] min-[400px]:tracking-[0.2em]"
         >
-          <span aria-hidden className="inline-block h-3 w-3 rotate-45 bg-[var(--cta)]" />
-          <span className="text-[13px] sm:text-[15px]">
+          {/* The hub's wordmark (AppNav): outlined diamond, mono type, so every header carries one brand mark. */}
+          <span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--cta)]" />
+          <span>
             {/* Full wordmark on phones too (it fits beside the uplink and audio); a room bar needs the space. */}
             <span className={room ? 'sr-only sm:not-sr-only' : 'whitespace-nowrap'}>FRONTLINE COMMAND</span>
           </span>

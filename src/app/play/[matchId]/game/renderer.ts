@@ -21,7 +21,7 @@ import type { FogMemory } from './fogMemory';
 import { ALLY_RING_COLOR, LEAVING_RING_COLOR, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, territoryFriendship } from './relations';
 import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
-import { firstSprite, getSprite, manifestReady, spriteMeta, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
+import { firstSprite, getSprite, manifestReady, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
 
 export interface PlacementGhost {
   x: number;
@@ -911,6 +911,8 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   const key = structureKey(e.typeId);
   const meta = spriteMeta(key);
   const spr = meta ? getSprite(key, color, item.dim ? 'grey' : 'normal') : null;
+  // Art still loading (first frames after a load or reload): draw nothing until it is ready, never the placeholder box.
+  if (!spr && spritePending(key, color, item.dim ? 'grey' : 'normal')) return;
   const defence = !spr && inp.sim.getStructureDef(e)?.role === 'defense';
   if (spr) {
     drawStructureSprite(inp, item, spr, pT, pR, pB, pL, progress);
@@ -1349,6 +1351,8 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   drawAllyRing(inp, e, g.x, g.y);
   const art = unitArt(e.typeId, e.facing);
   const spr = art ? getSprite(art.key, color) : null;
+  // Art still loading: draw nothing yet rather than the placeholder dot (playtest 5, reload flash).
+  if (!spr && (art ? spritePending(art.key, color) : !manifestReady())) return;
   if (art && spr) {
     // Sprite anchored at the ground point (air sprites already include the shadow + lifted aircraft).
     drawUnitSprite(ctx, spr, art.mirror, g.x, g.y, z);

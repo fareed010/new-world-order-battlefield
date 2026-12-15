@@ -210,6 +210,8 @@ export interface DiplomacySnapshot {
   /** Copy of proposalExpiry ([from * n + to]). */
   expiry: Int32Array;
   seats: SeatSnap[];
+  /** Largest alliance the match allows (0 = no diplomacy). */
+  maxAllianceSize: number;
 }
 
 export function takeDiplomacySnapshot(sim: Simulation): DiplomacySnapshot {
@@ -219,6 +221,7 @@ export function takeDiplomacySnapshot(sim: Simulation): DiplomacySnapshot {
     nations: st.players.map((p) => ({ id: p.id, name: p.name, allianceId: p.allianceId, leaveAtTick: p.leaveAtTick, defeated: p.defeated })),
     expiry: Int32Array.from(st.proposalExpiry),
     seats: st.seats.map((s) => ({ id: s.id, name: s.name, nationIndex: s.nationIndex, roles: s.roles, active: s.active })),
+    maxAllianceSize: st.maxAllianceSize,
   };
 }
 
@@ -265,6 +268,28 @@ function leadIdx(s: DiplomacySnapshot, i: number): number {
   const g = s.nations[i].allianceId;
   const alive = s.nations.findIndex((q) => q.allianceId === g && !q.defeated);
   return alive >= 0 ? alive : g;
+}
+
+/**
+ * Plain reason a proposal between the local nation `L` and `other` vanished without an answer
+ * (playtest 5: "Conditions changed…" left the player guessing). The usual case: `other` allied with
+ * a third nation that tick, filling its alliance.
+ */
+function lapsedReason(prev: DiplomacySnapshot, next: DiplomacySnapshot, other: number, L: number): string {
+  const nm = (i: number) => next.nations[i].name;
+  const together = (s: DiplomacySnapshot, a: number, b: number) => s.nations[a].allianceId === s.nations[b].allianceId;
+  if (next.nations[other].defeated) return `${nm(other)} has fallen.`;
+  for (let x = 0; x < next.nations.length; x++) {
+    if (x === other || x === L || together(next, x, L)) continue;
+    if (!together(prev, x, other) && together(next, x, other)) {
+      const size = next.nations.filter((q, i) => !q.defeated && together(next, i, other)).length;
+      const cap = next.maxAllianceSize > 0 && size >= next.maxAllianceSize ? `; alliances hold at most ${next.maxAllianceSize} nations` : '';
+      return `${nm(other)} allied with ${nm(x)}${cap}. Open Diplomacy to see who you can still approach.`;
+    }
+  }
+  if (next.nations[other].leaveAtTick >= 0 && prev.nations[other].leaveAtTick < 0) return `${nm(other)} is leaving its alliance.`;
+  if (next.nations[L].leaveAtTick >= 0 && prev.nations[L].leaveAtTick < 0) return 'Your nation is leaving its alliance.';
+  return 'Conditions changed: a nation fell, left or an alliance filled up.';
 }
 
 /**
@@ -383,7 +408,7 @@ export function diplomacyEvents(
                 kind: 'lapsed',
                 key: `dip-p-${otherId}`,
                 title: `Proposal with ${name(other)} lapsed`,
-                body: 'Conditions changed: a nation fell, left or an alliance filled up.',
+                body: lapsedReason(prev, next, other, L),
                 tone: 'info',
                 nationId: otherId,
               };

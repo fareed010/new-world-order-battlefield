@@ -50,7 +50,7 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
           <button
             type="button"
             onClick={resetAudioSettings}
-            className="min-h-[28px] px-1 font-mono text-[11px] uppercase tracking-[0.14em] text-[#94a3b8] hover:text-[#f8fafc]"
+            className="min-h-[28px] px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 font-mono text-[11px] uppercase tracking-[0.14em] text-[#94a3b8] hover:text-[#f8fafc]"
           >
             Reset
           </button>
@@ -70,7 +70,7 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
                 aria-label={`Mute ${LABELS[id].name}`}
                 title={b.muted ? `Unmute ${LABELS[id].name}` : `Mute ${LABELS[id].name}`}
                 onClick={() => updateBus(id, { muted: !b.muted })}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border transition-colors duration-150 ${
+                className={`flex h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 shrink-0 items-center justify-center rounded-sm border transition-colors duration-150 ${
                   off ? 'border-[#f2b544] text-[#f2b544]' : 'border-[#2a3846] text-[#94a3b8] hover:border-[#2dd4bf] hover:text-[#f8fafc]'
                 }`}
               >
