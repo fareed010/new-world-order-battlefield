@@ -1,0 +1,81 @@
+/**
+ * Placement never closes the last gap around a pocket (playtest 7, SIM_VERSION 43): following Field
+ * Orders built a ring of structures around a 4x4 patch next to the yard, and the harvester, the MCV
+ * and the starting infantry sat walled in for 4 minutes with funds frozen.
+ *
+ * - A structure that would seal a small pocket is refused, with a reason the ghost shows.
+ * - The same building elsewhere (no pocket) is fine, and a frame left open on another side is fine.
+ * - A BUILD_STRUCTURE command for the sealing spot spends nothing and places nothing.
+ */
+
+import type { GameCommand, MatchConfig } from '@/shared/types';
+import type { ResolvedStructure } from '@/config/countries';
+import { Simulation } from '../Simulation';
+import { isTerrainBuildable, isTerrainPassable, type Entity, type PlayerState } from '../types';
+
+function fail(msg: string): never {
+  console.error(`FAIL: pockets: ${msg}`);
+  process.exit(1);
+}
+
+interface SimPrivate {
+  placeStructure(p: PlayerState, def: ResolvedStructure, x: number, y: number, complete: boolean): Entity;
+}
+
+export function checkPockets(): void {
+  const config: MatchConfig = {
+    matchId: 'POCKETS',
+    matchSeed: 777,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    players: [
+      { id: 'n-0', name: 'N0', slot: 0, countryId: 'iran' },
+      { id: 'n-1', name: 'N1', slot: 1, countryId: 'usa' },
+    ],
+  };
+  const sim = new Simulation(config);
+  let seq = 0;
+  const step = (cmds: Record<string, unknown>[] = []) =>
+    sim.step(cmds.map((c) => ({ ...c, tick: sim.tick + 1, seq: seq++ }) as unknown as GameCommand));
+  step();
+  const st = sim.state;
+  const W = st.width;
+  const me = sim.getPlayer('n-0');
+  me.credits = 100_000;
+  const open = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < W && y < st.height && isTerrainBuildable(st.tiles[y * W + x]) && isTerrainPassable(st.tiles[y * W + x]) && st.structureGrid[y * W + x] === 0;
+  // A 14x14 open square near the spawn (a margin of open ground around the 10x10 frame).
+  let spot: { x: number; y: number } | null = null;
+  for (let r = 4; r < 40 && !spot; r++)
+    for (let y = me.spawn.y - r; y <= me.spawn.y + r && !spot; y++)
+      for (let x = me.spawn.x - r; x <= me.spawn.x + r && !spot; x++) {
+        let ok = true;
+        for (let dy = 0; dy < 14 && ok; dy++) for (let dx = 0; dx < 14 && ok; dx++) ok = open(x + dx, y + dy);
+        if (ok) spot = { x, y };
+      }
+  if (!spot) fail('no open square near the spawn');
+  const ox = spot.x + 2;
+  const oy = spot.y + 2;
+  const plant = me.techTree.structures.power_plant;
+  const sim_ = sim as unknown as SimPrivate;
+  // A frame of 2x2 plants around a 2x2 hole at (+4, +4), open on its east side at (+6, +4).
+  for (const [dx, dy] of [[2, 2], [4, 2], [6, 2], [2, 4], [2, 6], [4, 6], [6, 6]]) sim_.placeStructure(me, plant, ox + dx, oy + dy, true);
+  const preview = (x: number, y: number) => sim.getPlacementPreview(me.id, 'power_plant', { x, y }) ?? fail('no preview');
+  const seal = preview(ox + 6, oy + 4);
+  if (seal.ok || seal.reason !== 'Would wall in your base: leave a gap') fail(`the sealing spot is not refused (${JSON.stringify(seal.reason)})`);
+  if (sim.canPlaceStructure(me.id, 'power_plant', { x: ox + 6, y: oy + 4 })) fail('canPlaceStructure allows the sealing spot');
+  // Right against the gap (+8, +4) would seal the hole and the gap together; one column further
+  // east leaves a lane open.
+  if (preview(ox + 8, oy + 4).ok) fail('a building that seals the hole and its gap together is allowed');
+  const beside = preview(ox + 9, oy + 4);
+  if (!beside.ok) fail(`a building next to the gap is refused (${beside.reason})`);
+  const outside = preview(ox + 8, oy + 8);
+  if (!outside.ok) fail(`a building clear of the frame is refused (${outside.reason})`);
+  // The command for the sealing spot spends nothing and places nothing.
+  const before = me.credits;
+  const count = st.entities.length;
+  step([{ type: 'BUILD_STRUCTURE', playerId: me.id, structureTypeId: 'power_plant', position: { x: ox + 6, y: oy + 4 } }]);
+  if (me.credits !== before || st.entities.length !== count || st.structureGrid[(oy + 4) * W + ox + 6] !== 0) fail('the sealing BUILD_STRUCTURE was carried out');
+  console.log('pockets: the last gap around a pocket cannot be built over');
+}

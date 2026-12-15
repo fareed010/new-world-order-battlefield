@@ -70,6 +70,23 @@ async function main() {
     assert.equal(b.getAudioSettings().master.muted, true);
   });
 
+  await check("one tap turns sound on (playtest 7: phones had to find Master in the mixer)", async () => {
+    store.clear();
+    const s = await fresh();
+    assert.equal(s.getAudioSettings().master.muted, true, "default stays muted");
+    s.turnSoundOn();
+    assert.equal(s.getAudioSettings().master.muted, false);
+    assert.equal(s.getAudioSettings().master.volume, s.DEFAULT_SETTINGS.master.volume);
+    s.updateBus("master", { volume: 0, muted: true });
+    s.turnSoundOn();
+    assert.ok(s.getAudioSettings().master.volume > 0, "a master dragged to 0 comes back audible");
+    s.updateBus("master", { volume: 0.3, muted: true });
+    s.turnSoundOn();
+    assert.equal(s.getAudioSettings().master.volume, 0.3, "a chosen level is kept");
+    const b = await fresh();
+    assert.equal(b.getAudioSettings().master.muted, false, "saved");
+  });
+
   await check("M still toggles on sliders / switches but never in a text field", async () => {
     const { isTextEntry } = await import("../textEntry");
     for (const type of ["range", "checkbox", "radio", "button", "submit", "color", "file"]) {

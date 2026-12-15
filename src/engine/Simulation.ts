@@ -303,6 +303,13 @@ export class Simulation {
   private readonly bfsQueue: Int32Array;
   /** BFS steps from the start, valid where bfsSeen holds the current stamp (refineriesByDistance). */
   private readonly bfsDist: Int32Array;
+  /**
+   * Own scratch for the placement pocket check (sealsPocket): placement previews run it from the UI
+   * on one client only, so it never touches the BFS scratch the simulation itself uses.
+   */
+  private readonly pocketSeen: Uint32Array;
+  private pocketStamp = 0;
+  private readonly pocketQueue: Int32Array;
 
   constructor(config: MatchConfig) {
     this.config = config;
@@ -320,6 +327,8 @@ export class Simulation {
     this.bfsSeen = new Uint32Array(n);
     this.bfsQueue = new Int32Array(n);
     this.bfsDist = new Int32Array(n);
+    this.pocketSeen = new Uint32Array(n);
+    this.pocketQueue = new Int32Array(n);
 
     this.st = {
       width: map.width,
@@ -2548,6 +2557,9 @@ export class Simulation {
     const h = def.footprint.h;
     const fe = this.footprintError(p, x, y, w, h, -1, unitBlocks, def.placement === 'water');
     if (fe) return fe;
+    // SIM_VERSION 43 (playtest 7): never close the last gap around a pocket of ground (a harvester,
+    // the MCV and infantry sat walled in for 4 minutes with funds frozen and nothing on screen).
+    if (def.placement !== 'water' && this.sealsPocket(x, y, w, h)) return 'Would wall in your base: leave a gap';
     // Proximity: gap between footprints within the anchor's radius for some own COMPLETED structure
     // (Construction Yards reach further; foundations under construction are not anchors, so a base
     // cannot creep tick by tick).
@@ -2567,6 +2579,84 @@ export class Simulation {
     // Say which line the player crossed (playtest 6: "Too far from base" inside the drawn outline,
     // which merges with an ally's ground). The reason text is UI only; the sim only tests for null.
     return this.placementOutsideReason(p, x, y, w, h);
+  }
+
+  /**
+   * Whether a structure on (x, y, w, h) would cut a small pocket of ground off from the rest of its
+   * landmass (SIM_VERSION 43). The passable tiles of the ring around the footprint form runs; one run
+   * cannot be split by the footprint. With several, a capped flood fill (8-dir, no corner cutting,
+   * the footprint blocked) from each run must reach every other run of the same landmass, or hit
+   * POCKET_TILES first (a big region: open ground, not a pocket). Pockets that were already closed
+   * before the placement do not count against it.
+   */
+  private sealsPocket(x: number, y: number, w: number, h: number): boolean {
+    const st = this.st;
+    const W = st.width;
+    const H = st.height;
+    // The ring, clockwise from the top-left corner; off-map tiles are closed (-1).
+    const ring: number[] = [];
+    const at = (tx: number, ty: number) => ring.push(tx >= 0 && ty >= 0 && tx < W && ty < H ? ty * W + tx : -1);
+    for (let tx = x - 1; tx <= x + w; tx++) at(tx, y - 1);
+    for (let ty = y; ty < y + h; ty++) at(x + w, ty);
+    for (let tx = x + w; tx >= x - 1; tx--) at(tx, y + h);
+    for (let ty = y + h - 1; ty >= y; ty--) at(x - 1, ty);
+    const open = ring.map((i) => i >= 0 && this.passable(i));
+    // Runs of open ring tiles (cyclic); one tile of each run starts its flood fill.
+    const starts: number[] = [];
+    const n = ring.length;
+    for (let k = 0; k < n; k++) if (open[k] && !open[(k + n - 1) % n]) starts.push(ring[k]);
+    if (starts.length <= 1) return false;
+    const inFoot = (i: number) => {
+      const tx = i % W;
+      const ty = (i - tx) / W;
+      return tx >= x && tx < x + w && ty >= y && ty < y + h;
+    };
+    // Flood fill from `from` with or without the footprint blocked: true when it reaches every
+    // target, or POCKET_TILES tiles.
+    const reachesAll = (from: number, targets: number[], blockFoot: boolean): boolean => {
+      if (targets.length === 0) return true;
+      this.pocketStamp = (this.pocketStamp + 1) >>> 0;
+      if (this.pocketStamp === 0) {
+        this.pocketSeen.fill(0);
+        this.pocketStamp = 1;
+      }
+      const stamp = this.pocketStamp;
+      const seen = this.pocketSeen;
+      const q = this.pocketQueue;
+      const ok = (i: number) => this.passable(i) && !(blockFoot && inFoot(i));
+      let head = 0;
+      let tail = 0;
+      q[tail++] = from;
+      seen[from] = stamp;
+      let left = targets.length;
+      for (const t of targets) if (t === from) left--;
+      while (head < tail) {
+        if (left <= 0 || tail >= POCKET_TILES) return true;
+        const cur = q[head++];
+        const cx = cur % W;
+        const cy = (cur - cx) / W;
+        for (let d = 0; d < 8; d++) {
+          const nx = cx + BFS_DX[d];
+          const ny = cy + BFS_DY[d];
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const ni = ny * W + nx;
+          if (seen[ni] === stamp || !ok(ni)) continue;
+          if (BFS_DX[d] !== 0 && BFS_DY[d] !== 0 && (!ok(cy * W + nx) || !ok(ny * W + cx))) continue;
+          seen[ni] = stamp;
+          q[tail++] = ni;
+          if (targets.includes(ni)) left--;
+        }
+      }
+      return left <= 0 || tail >= POCKET_TILES;
+    };
+    for (const a of starts) {
+      const others = starts.filter((b) => b !== a && this.groundComp[b] === this.groundComp[a]);
+      if (others.length === 0) continue;
+      if (reachesAll(a, others, true)) continue;
+      // Cut off now: a new pocket only if the footprint's ground did connect it before.
+      if (reachesAll(a, others, false)) return true;
+    }
+    return false;
   }
 
   private placementOutsideReason(p: PlayerState, x: number, y: number, w: number, h: number): string {
@@ -4369,6 +4459,11 @@ export class Simulation {
 
 /** Formation slots stay within this Chebyshev distance of a MOVE target. */
 const FORMATION_RADIUS = 8;
+/**
+ * A region a new structure may cut off: below this many tiles it is a pocket (refused, SIM_VERSION 43),
+ * above it open ground.
+ */
+const POCKET_TILES = 400;
 const BFS_DX = [1, 0, -1, 0, 1, -1, -1, 1];
 const BFS_DY = [0, 1, 0, -1, 1, 1, -1, -1];
 

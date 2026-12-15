@@ -76,6 +76,8 @@ export interface SidebarProps {
   onMinimapPing?: (x: number, y: number, cssWidth: number) => void;
   /** Right-click on the minimap: order the selected units there (Shift queues). */
   onMinimapCommand?: (x: number, y: number, cssWidth: number, shift: boolean) => void;
+  /** Defeated observer: centre on the fighting (an ally's front or base). */
+  onWatchFront?: () => void;
   /** Skirmish: pause / resume (shown when hud.canPause). */
   onTogglePause?: () => void;
   /** Skirmish only: set the game speed (percent of real time). */
@@ -154,7 +156,13 @@ export default function Sidebar({
   onCancelQueueItem,
   onDiplomacy,
   diplomacyOpen = false,
+  onWatchFront,
 }: SidebarProps) {
+  // A defeated nation watches on (playtest 7): no funds, power or build lists it can no longer use.
+  const observer = hud.localDefeated;
+  // Phone drawer (playtest 7: the build list got 1.5-2.5 rows): the build list comes right after
+  // funds at its full height and the drawer itself scrolls; radar, nations and the footer follow it.
+  const after = drawer ? 'order-2' : '';
   const dragging = useRef(false);
 
   const powerMax = Math.max(hud.powerProduced, hud.powerConsumed, 1);
@@ -195,7 +203,7 @@ export default function Sidebar({
         </button>
       )}
       {/* Tool strip: repair wrench + sell */}
-      <div className="grid grid-cols-2 gap-1 border-b border-slate-700/80 bg-black/30 p-1.5" role="toolbar" aria-label="Structure tools">
+      <div className={`grid grid-cols-2 gap-1 border-b border-slate-700/80 bg-black/30 p-1.5 ${observer ? 'hidden' : ''}`} role="toolbar" aria-label="Structure tools">
         <ToolButton
           active={hud.cursorMode === 'repair'}
           tone="emerald"
@@ -280,7 +288,7 @@ export default function Sidebar({
       {hud.seat.shared && <SpendLog hud={hud} onCancel={(id, index, unitTypeId) => onCancelQueueItem?.(id, index, unitTypeId)} />}
 
       {/* Funds + power */}
-      <div className="space-y-2 border-b border-slate-700/80 px-3 py-2">
+      <div className={`space-y-2 border-b border-slate-700/80 px-3 py-2 ${observer ? 'hidden' : ''}`}>
         <div className="flex items-baseline justify-between">
           <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">
             <SpriteImg keys="icons/credits" className="h-5 w-6 object-contain" />
@@ -302,7 +310,7 @@ export default function Sidebar({
             </span>
           </div>
           <div
-            className="relative mt-1 h-2.5 overflow-hidden rounded-sm bg-slate-800 ring-1 ring-black"
+            className={`relative mt-1 h-2.5 overflow-hidden rounded-sm bg-slate-800 ring-1 ring-black ${drawer ? 'hidden' : ''}`}
             title={`Produced ${hud.powerProduced}, consumed ${hud.powerConsumed}${hud.lowPower ? ' — low power: production and construction at half speed, defences fire at half rate, radar offline' : ''}`}
           >
             <div
@@ -315,7 +323,7 @@ export default function Sidebar({
       </div>
 
       {/* Minimap (without radar: a one-line strip, so the build list gets the room) */}
-      <div className="border-b border-slate-700/80 p-2">
+      <div className={`border-b border-slate-700/80 p-2 ${after}`}>
         <div className={`relative rounded-sm bg-black ring-1 ring-slate-700 ${compactRadar ? 'px-2 py-1.5' : 'p-1'}`}>
           {compactRadar ? (
             <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
@@ -372,7 +380,11 @@ export default function Sidebar({
         </div>
         {/* Faction legend: the minimap dot color of each player; allies carry a pip (backlog M3.3). */}
         <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] uppercase tracking-widest text-slate-500">
-          <span>Nations</span>
+          {/* Playtest 7: China was red on Home and blue here. The dots are seat (team) colours, picked
+              per lobby slot so two seats never share one: say so where they are read. */}
+          <span title="Dots show team colours for this battle (by lobby slot), not the nation colours used on Home and in menus.">
+            Nations<span className="normal-case tracking-normal text-slate-600"> · team colours</span>
+          </span>
           {hud.diplomacy && onDiplomacy && (
             <button
               type="button"
@@ -447,7 +459,7 @@ export default function Sidebar({
 
       {/* Superweapon (phone drawer and short screens: only once its site is built) */}
       {hud.superweapon.name && (hud.superweapon.built || (!drawer && tall)) && (
-        <div className="border-b border-slate-700/80 px-3 py-2">
+        <div className={`border-b border-slate-700/80 px-3 py-2 ${after}`}>
           <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
             <span className="text-slate-400">{hud.superweapon.name}</span>
             <span className={hud.superweapon.ready ? 'motion-safe:animate-pulse text-rose-300' : 'text-slate-400'}>
@@ -464,10 +476,27 @@ export default function Sidebar({
         </div>
       )}
 
+      {observer && (
+        <div className={`flex-1 space-y-2 px-3 py-3 text-[12px] leading-snug text-slate-300 ${drawer ? 'order-1' : ''}`}>
+          <h3 className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#f87171]">Observing</h3>
+          <p>Your nation has fallen. Watch the rest of the battle: {drawer ? 'tap' : 'click'} the minimap to look around.</p>
+          {onWatchFront && (
+            <button
+              type="button"
+              onClick={onWatchFront}
+              className="min-h-[32px] w-full rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2dd4bf] hover:bg-[#2dd4bf]/25 pointer-coarse:min-h-10"
+            >
+              Go to the fighting
+            </button>
+          )}
+        </div>
+      )}
       {/* Build lists */}
       {/* A floor of about two tile rows; on very short screens the aside itself scrolls so the
           footer (Sound / Leave / Pause) stays reachable. */}
-      <div className="min-h-[8.5rem] flex-1 space-y-3 overflow-y-auto px-2 py-2 [scrollbar-width:thin]">
+      <div
+        className={`space-y-3 px-2 py-2 ${drawer ? 'order-1 shrink-0' : 'min-h-[8.5rem] flex-1 overflow-y-auto [scrollbar-width:thin]'} ${observer ? 'hidden' : ''}`}
+      >
         <section>
           <h3 className="mb-1 px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">Structures</h3>
           <div className="grid grid-cols-2 gap-1.5">
@@ -518,7 +547,7 @@ export default function Sidebar({
                   <summary className="flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-[11px] leading-snug text-slate-400 hover:text-slate-200 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
                     <LockGlyph className="h-3 w-3 shrink-0 text-slate-500" />
                     <span className="min-w-0 flex-1">
-                      Build a {g.producerName} to unlock {g.units.length} unit{g.units.length === 1 ? '' : 's'}
+                      Build {/^[aeiou]/i.test(g.producerName) ? 'an' : 'a'} {g.producerName} to unlock {g.units.length} unit{g.units.length === 1 ? '' : 's'}
                       {lock && <span className="text-slate-500"> · needs {shortReason(lock)}</span>}
                     </span>
                     <span aria-hidden className="font-mono text-[10px] text-slate-500 group-open:rotate-90">›</span>
@@ -534,13 +563,14 @@ export default function Sidebar({
       </div>
 
       {/* Selection + footer */}
-      <div className="space-y-2 border-t border-slate-700/80 px-3 py-2">
-        <div className="min-h-[1.25rem] truncate font-mono text-[11px] text-slate-300">
-          {hud.selection.label || <span className="text-slate-600">No selection</span>}
+      <div className={`space-y-2 border-t border-slate-700/80 px-3 py-2 ${after}`}>
+        {/* Wraps (playtest 7): a truncated line hid the condition behind a long mixed-army label. */}
+        <div className="flex min-h-[1.25rem] flex-wrap items-baseline gap-x-2 break-words font-mono text-[11px] leading-snug text-slate-300">
+          <span className="min-w-0">{hud.selection.label || <span className="text-slate-600">No selection</span>}</span>
           {hud.selection.rankName && (
             <span
               title={`${hud.selection.kills} kill${hud.selection.kills === 1 ? '' : 's'}`}
-              className={`ml-2 uppercase tracking-widest ${
+              className={`whitespace-nowrap uppercase tracking-widest ${
                 hud.selection.rank >= 2 ? 'text-yellow-300' : hud.selection.rank === 1 ? 'text-slate-100' : 'text-slate-500'
               }`}
             >
@@ -551,7 +581,7 @@ export default function Sidebar({
           )}
           {hud.selection.condition && (
             <span
-              className={`ml-2 uppercase tracking-widest ${
+              className={`whitespace-nowrap uppercase tracking-widest ${
                 hud.selection.condition === 'healthy'
                   ? 'text-emerald-400'
                   : hud.selection.condition === 'damaged'
@@ -857,7 +887,9 @@ function StructureButton({
       {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
       {/* The initials are only a no-art fallback (polish loop 31: they shouted over the real sprite). */}
       <SpriteImg
-        keys={`structures/${s.id}`}
+        // cards/: tile-only art for structures drawn in canvas in the world (the base defences,
+        // playtest 7: their tiles showed 'GT' / 'ME' initials beside illustrated ones).
+        keys={[`structures/${s.id}`, `cards/${s.id}`]}
         color={color}
         className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}
         fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(s.name)}</span>}

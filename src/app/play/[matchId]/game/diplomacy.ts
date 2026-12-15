@@ -272,6 +272,24 @@ function leadIdx(s: DiplomacySnapshot, i: number): number {
 }
 
 /**
+ * Whether the local nation `L` can still form or grow an alliance with anyone: some other living
+ * nation outside its alliance whose alliance and ours together fit the cap (playtest 7: with two
+ * humans and one AI, the guest was told to 'see who you can still approach' when nobody was left).
+ */
+function canStillApproach(s: DiplomacySnapshot, L: number): boolean {
+  const size = (i: number) => s.nations.filter((q) => !q.defeated && q.allianceId === s.nations[i].allianceId).length;
+  const mine = size(L);
+  return s.nations.some(
+    (q, x) => x !== L && !q.defeated && q.allianceId !== s.nations[L].allianceId && mine + size(x) <= s.maxAllianceSize,
+  );
+}
+
+/** The closing line of an 'alliance formed elsewhere' notice, as seen from `L`. */
+function approachLine(s: DiplomacySnapshot, L: number): string {
+  return canStillApproach(s, L) ? 'Open Diplomacy to see who you can still approach.' : 'No nation is left to ally with: dig in and fight on alone.';
+}
+
+/**
  * Plain reason a proposal between the local nation `L` and `other` vanished without an answer
  * (playtest 5: "Conditions changed…" left the player guessing). The usual case: `other` allied with
  * a third nation that tick, filling its alliance.
@@ -295,7 +313,7 @@ function lapsedReason(prev: DiplomacySnapshot, next: DiplomacySnapshot, other: n
     if (!together(prev, x, other) && together(next, x, other)) {
       const size = next.nations.filter((q, i) => !q.defeated && together(next, i, other)).length;
       const cap = next.maxAllianceSize > 0 && size >= next.maxAllianceSize ? `; alliances hold at most ${next.maxAllianceSize} nations` : '';
-      return `${nm(other)} allied with ${nm(x)}${cap}. Open Diplomacy to see who you can still approach.`;
+      return `${nm(other)} allied with ${nm(x)}${cap}. ${approachLine(next, L)}`;
     }
   }
   if (next.nations[other].leaveAtTick >= 0 && prev.nations[other].leaveAtTick < 0) return `${nm(other)} is leaving its alliance.`;
@@ -370,7 +388,7 @@ export function diplomacyEvents(
       kind: 'others_allied',
       key: `dip-others-${next.nations[members[0]].id}`,
       title: `${list} formed an alliance`,
-      body: 'They share vision and fight side by side. Open Diplomacy to see who you can still approach.',
+      body: `They share vision and fight side by side. ${approachLine(next, L)}`,
       tone: 'warning',
       nationId: next.nations[members[0]].id,
     });

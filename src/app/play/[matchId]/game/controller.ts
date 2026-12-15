@@ -36,6 +36,7 @@ import {
   SUBTILES_PER_TILE,
   Simulation,
   entityCenter,
+  isTerrainNavigable,
   isTerrainPassable,
   lerpPosition,
   type Entity,
@@ -74,7 +75,8 @@ import { FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
-import { MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
+import { HARVESTER_IDLE_TICKS, MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
+import { anyArrived, followFocus, gatherPoint, gatherReady } from './armyMarch';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey } from '@/app/audio/muteKey';
@@ -99,7 +101,7 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
-import { byBuildOrder, byProducerOrder, byUnitCost, noArmyText, pluralUnit, stackAlerts } from './hudText';
+import { attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   HIT_FLASH_MS,
@@ -412,6 +414,12 @@ export interface HudSnapshot {
    * orders warns when a refinery stands with none (income has stopped).
    */
   harvesters: number;
+  /**
+   * Own harvesters that have found no ore they can reach for HARVESTER_IDLE_TICKS (empty, harvest
+   * order, seek / waiting): walled in or the ore in reach is used up. Field orders keeps a warning up
+   * while any is stalled (playtest 7: the one-shot alert vanished and funds froze for 4 minutes).
+   */
+  harvestersStalled: number;
   /** The local nation's MCV: on the field (or aboard), queued in a factory, or none (Field orders' no-yard advice). */
   mcv: 'field' | 'queued' | 'none';
   /**
@@ -441,6 +449,8 @@ const ALERT_VISIBLE_MS = 6_000;
 const ALERT_RING_MS = 3_000;
 /** Attack-move marker (red) vs a plain move (green). */
 const ATTACK_MOVE_COLOR = '#f87171';
+/** The follow camera centres on the units within this many tiles of the army's front. */
+const FOLLOW_CLUSTER_TILES = 8;
 /** Classic controls: shown when a left-click on empty ground drops a unit selection. */
 export const DESELECT_NUDGE = 'Selection cleared · right-click the ground to move (or turn on Simple controls in ?)';
 const DESELECT_NUDGE_LIMIT = 3;
@@ -521,6 +531,8 @@ const SPEND_LOG_MAX = 8;
 
 /** How long a role-gating refusal stays in the HUD. */
 const ROLE_HINT_MS = 3_000;
+/** A wiped one-tap attack's lesson stays longer than a passing hint (playtest 7 re-run: 3 s in the middle of a fight was easy to miss). */
+const ATTACK_WIPED_HINT_MS = 9_000;
 /** Second click on the last Construction Yard in sell mode must come within this window. */
 const SELL_YARD_CONFIRM_MS = 3_000;
 /** The sell tool's first click on the last Construction Yard (a second click within SELL_YARD_CONFIRM_MS sells it). */
@@ -590,6 +602,15 @@ export class GameController {
    */
   private attackGroup: EntityId[] = [];
   private following = false;
+  /**
+   * A one-tap ATTACK still gathering short of the enemy (playtest 7: tanks raced ahead and the army
+   * died piecemeal): its units, the real target, the gather point, and when the first unit arrived.
+   */
+  private march: { ids: EntityId[]; target: TilePos; gather: TilePos; firstArrivalS: number | null; startS: number } | null = null;
+  /** The target of the last one-tap ATTACK (the follow camera watches the units nearest it). */
+  private attackTarget: TilePos | null = null;
+  /** Set while the march itself issues its orders (a player's own order drops its units from it). */
+  private marchIssuing = false;
   private followCam: { x: number; y: number } | null = null;
   /** A Deploy order for a moving MCV: STOP went out, deploySelected runs once it is idle (afterStep). */
   private pendingDeployId: EntityId | null = null;
@@ -602,7 +623,7 @@ export class GameController {
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
   private markers: Marker[] = [];
   /** Last role-gating refusal (HUD hint). */
-  private hint: { text: string; atMs: number } | null = null;
+  private hint: { text: string; atMs: number; ms?: number } | null = null;
   /** Diplomacy / staff state after the last simulated tick (toast diff baseline). */
   private dipPrev: DiplomacySnapshot;
   private readonly dipListeners = new Set<(ev: DiplomacyEvent) => void>();
@@ -1219,6 +1240,15 @@ export class GameController {
       this.reportFeedEvents();
     }
     this.panCamera(dt);
+    this.advanceMarch();
+    this.noticeAttackWiped();
+    // Playtest 7: a skirmish silently started at the last speed picked (2x after a fast win), so a
+    // newcomer's Next Challenge opened rushed. Say it once when the clock starts.
+    if (!this.speedNoticed && this.sim.state.tick > 0) {
+      this.speedNoticed = true;
+      if (this.offline && this.loop.speedPct !== 100)
+        this.notice(`Game speed ${this.loop.speedPct / 100}x (your last pick): ${this.touchInput || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ? 'change it in BUILD & COMMAND' : 'press [ to slow down'}`);
+    }
     this.followArmy(dt);
     const vis = this.viewVisibility();
     this.memory.update(this.sim, vis);
@@ -1276,10 +1306,57 @@ export class GameController {
     return !this.sim.state.players.some((p) => p.id !== me.id && !p.defeated && this.sim.sharesVision(p.id, me.id));
   }
 
-  /** The minimap works: radar online, or the whole map is revealed (match over, defeated observer). */
+  /**
+   * The minimap works: radar online, the match is over, or the nation is defeated (an observer: the
+   * whole map when alone, else its allies' vision only). Playtest 7: 'Keep watching' while an ally
+   * fought on showed 'Radar offline · Build a Radar Dome' to a nation that can no longer build.
+   */
   private minimapOpen(): boolean {
-    if (this.sim.state.phase === 'finished' || this.observerReveal()) return true;
-    return !!this.sim.findPlayer(this.localNationId)?.radarOnline;
+    if (this.sim.state.phase === 'finished') return true;
+    const me = this.sim.findPlayer(this.localNationId);
+    return !!me && (me.defeated || me.radarOnline);
+  }
+
+  /**
+   * Defeated observer ('Keep watching'): centre on the fighting it can see (a visible unit or defence
+   * that fired in the last 10 s, the one nearest the allies' units first), else an ally's base, else
+   * anything an ally owns. False when there is nothing to show. Display only.
+   */
+  watchFront(): boolean {
+    const st = this.sim.state;
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return false;
+    const vis = this.viewVisibility();
+    const W = st.width;
+    const allies = st.players.filter((p) => p.id !== me.id && !p.defeated && this.sim.sharesVision(p.id, me.id)).map((p) => p.id);
+    const allied = new Set(allies);
+    const seen = (e: Entity) => {
+      const tx = Math.floor(e.x / SUBTILES_PER_TILE);
+      const ty = Math.floor(e.y / SUBTILES_PER_TILE);
+      return tx >= 0 && ty >= 0 && tx < W && ty < st.height && vis[ty * W + tx] === 2;
+    };
+    const recent = st.tick - 10 * this.sim.config.tickRateHz;
+    let best: Entity | null = null;
+    for (const e of st.entities) {
+      if (e.hp <= 0 || e.lastFireTick < recent || e.lastFireTick <= 0 || !seen(e)) continue;
+      // Prefer the allies' own fights, then the latest shot.
+      if (!best || (allied.has(e.ownerId) && !allied.has(best.ownerId)) || (allied.has(e.ownerId) === allied.has(best.ownerId) && e.lastFireTick > best.lastFireTick)) best = e;
+    }
+    if (!best) {
+      for (const e of st.entities) {
+        if (e.hp <= 0 || !allied.has(e.ownerId)) continue;
+        if (e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction') {
+          best = e;
+          break;
+        }
+        best ??= e;
+      }
+    }
+    if (!best) return false;
+    const w = best.kind === 'structure' ? best.tileW / 2 : 0;
+    const h = best.kind === 'structure' ? best.tileH / 2 : 0;
+    this.centerOnTile(best.x / SUBTILES_PER_TILE + w, best.y / SUBTILES_PER_TILE + h);
+    return true;
   }
 
   /**
@@ -1437,7 +1514,12 @@ export class GameController {
     }
     if ((this.roles & SELL_DUTY) === 0) return { id: e.id, kind: 'sell', valid: false, label: this.heldByText(SELL_DUTY) };
     const value = this.sim.sellValue(e);
-    return { id: e.id, kind: 'sell', valid: true, label: (e.complete ? 'Sell +$' : 'Cancel +$') + String(value) };
+    // Playtest 7: selling a power plant near the limit dropped the base into LOW POWER unannounced.
+    const def = this.sim.getStructureDef(e);
+    const me = this.sim.findPlayer(this.localNationId);
+    const dropsPower = !!me && !!def && e.complete && def.power > 0 && me.powerProduced - def.power < me.powerConsumed;
+    const low = dropsPower ? (me.lowPower ? ' · power stays LOW' : ' · power goes LOW') : '';
+    return { id: e.id, kind: 'sell', valid: true, label: (e.complete ? 'Sell +$' : 'Cancel +$') + String(value) + low };
   }
 
   /**
@@ -1607,6 +1689,46 @@ export class GameController {
     this.uiListener?.();
   }
 
+  /** A gathering one-tap ATTACK goes in once the army has gathered (see march). */
+  private advanceMarch(): void {
+    const m = this.march;
+    if (!m || this.catchingUp || this.pausedNow || this.sim.state.phase !== 'running') return;
+    const live: Entity[] = [];
+    for (const id of m.ids) {
+      const e = this.sim.getEntity(id);
+      if (e && e.hp > 0 && e.ownerId === this.localNationId && e.transportId === null) live.push(e);
+    }
+    if (!live.length) {
+      this.march = null;
+      return;
+    }
+    const nowS = this.sim.state.tick / this.config.tickRateHz;
+    const pts = live.map((e) => ({ x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE, idle: e.order === 'idle' }));
+    if (m.firstArrivalS === null && anyArrived(pts, m.gather)) m.firstArrivalS = nowS;
+    if (!gatherReady(pts, m.gather, m.firstArrivalS, nowS, m.startS)) return;
+    this.march = null;
+    this.marchIssuing = true;
+    const sent = this.issue({ type: 'MOVE', unitIds: live.map((e) => e.id), target: m.target, attackMove: true });
+    this.marchIssuing = false;
+    if (!sent) return;
+    this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    this.notice(`Army gathered: ${live.length} unit${live.length === 1 ? '' : 's'} attacking together`);
+  }
+
+  /**
+   * The one-tap ATTACK's whole force is dead (playtest 7: the camera just stopped in the fog and the
+   * orders still said ATTACK): say so once, with the lesson. Boarded units are alive, not lost.
+   */
+  private noticeAttackWiped(): void {
+    if (!this.attackGroup.length || this.finishTick !== null) return;
+    if (this.attackGroup.some((id) => (this.sim.getEntity(id)?.hp ?? 0) > 0)) return;
+    this.attackGroup = [];
+    this.march = null;
+    this.following = false;
+    this.followCam = null;
+    this.notice(attackWipedText(), ATTACK_WIPED_HINT_MS);
+  }
+
   /** Ease the camera after the followed army's centre (see attackGroup). */
   private followArmy(dtMs: number): void {
     if (!this.following) return;
@@ -1625,17 +1747,22 @@ export class GameController {
       this.uiListener?.();
       return;
     }
-    let sx = 0;
-    let sy = 0;
-    for (const e of live) {
+    // The front, not the whole army's centre (playtest 7: empty ground between the lead tanks and the
+    // trailing infantry): the units that fired lately, else the one nearest the target, and the units
+    // around it.
+    const recent = this.sim.state.tick - 3 * this.config.tickRateHz;
+    const pts = live.map((e) => {
       const c = entityCenter(e);
-      sx += c.x;
-      sy += c.y;
-    }
-    const w = gridToWorld(sx / live.length / SUBTILES_PER_TILE, sy / live.length / SUBTILES_PER_TILE);
+      return { x: c.x / SUBTILES_PER_TILE, y: c.y / SUBTILES_PER_TILE, firing: e.lastFireTick > 0 && e.lastFireTick >= recent };
+    });
+    const f = followFocus(pts, this.march?.gather ?? this.attackTarget, FOLLOW_CLUSTER_TILES);
+    if (!f) return;
+    const w = gridToWorld(f.x, f.y);
+    // Phones: the top HUD stack covers the upper part of the view, so the front sits a little low.
+    const lift = this.cam.viewW < 640 ? (this.cam.viewH * 0.08) / this.cam.zoom : 0;
     const k = this.followCam === null ? 1 : Math.min(1, dtMs / 350);
     this.cam.x += (w.x - this.cam.x) * k;
-    this.cam.y += (w.y - this.cam.y) * k;
+    this.cam.y += (w.y - lift - this.cam.y) * k;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
     this.followCam = { x: this.cam.x, y: this.cam.y };
   }
@@ -2416,6 +2543,43 @@ export class GameController {
     return out;
   }
 
+  /** Since which tick each own harvester has been stalled (see HudState.harvestersStalled). */
+  private readonly harvesterStallSince = new Map<EntityId, number>();
+
+  private stalledHarvesters(): number {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return 0;
+    const tick = this.sim.state.tick;
+    let n = 0;
+    const alive = new Set<EntityId>();
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'unit' || e.ownerId !== me.id || e.hp <= 0 || !(e.cargoCapacity > 0)) continue;
+      alive.add(e.id);
+      if (e.order === 'harvest' && e.cargo === 0 && (e.harvestState === 'waiting' || e.harvestState === 'seek')) {
+        const since = this.harvesterStallSince.get(e.id);
+        if (since === undefined) this.harvesterStallSince.set(e.id, tick);
+        else if (tick - since >= HARVESTER_IDLE_TICKS) n++;
+      } else this.harvesterStallSince.delete(e.id);
+    }
+    for (const id of this.harvesterStallSince.keys()) if (!alive.has(id)) this.harvesterStallSince.delete(id);
+    return n;
+  }
+
+  /** Centre the camera on the first stalled harvester (Field orders' 'Show' on its warning). */
+  showStalledHarvester(): void {
+    const tick = this.sim.state.tick;
+    for (const [id, since] of this.harvesterStallSince) {
+      if (tick - since < HARVESTER_IDLE_TICKS) continue;
+      const e = this.sim.state.entities.find((x) => x.id === id);
+      if (e) return this.centerOnTile(e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE);
+    }
+  }
+
+  /** Sell mode on (Field orders' one-tap fix for a walled-in harvester). */
+  armSell(): void {
+    if (this.mode !== 'sell') this.toggleCursorMode('sell');
+  }
+
   private harvesterCount(): number {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return 0;
@@ -2438,6 +2602,9 @@ export class GameController {
     }
     return out;
   }
+
+  /** The start-of-match speed notice was given (see update). */
+  private speedNoticed = false;
 
   /** This seat has commanded combat units at some point (the 'no army' hint then says it is gone, not 'yet'). */
   private armySeen = false;
@@ -2470,16 +2637,32 @@ export class GameController {
     this.selectArmy();
     const units = this.selectedOwnUnits();
     if (!units.length) return;
-    const sent = this.issue({ type: 'MOVE', unitIds: units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), target: { x: tile.x, y: tile.y }, attackMove: true });
+    const ids = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
+    // Playtest 7: gather short of the enemy first, then go in together (the order text promises it).
+    let cx = 0;
+    let cy = 0;
+    for (const u of units) {
+      cx += u.x / SUBTILES_PER_TILE;
+      cy += u.y / SUBTILES_PER_TILE;
+    }
+    const gather = gatherPoint({ x: cx / units.length, y: cy / units.length }, tile);
+    const first = gather && this.inMap(gather) ? gather : null;
+    this.marchIssuing = true;
+    const sent = this.issue({ type: 'MOVE', unitIds: ids, target: first ?? { x: tile.x, y: tile.y }, attackMove: true });
+    this.marchIssuing = false;
     if (!sent) return;
-    this.markers.push({ tx: tile.x, ty: tile.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    this.march = first ? { ids, target: { x: tile.x, y: tile.y }, gather: first, firstArrivalS: null, startS: this.sim.state.tick / this.config.tickRateHz } : null;
+    this.attackTarget = { x: tile.x, y: tile.y };
+    const mark = first ?? tile;
+    this.markers.push({ tx: mark.x, ty: mark.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     // The camera rides along with the army (playtest 6: the whole battle, and the win, went unseen on
     // phones); any camera move hands control back, and the HUD chip follows again.
     this.attackGroup = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
     this.following = false;
     this.toggleFollowArmy(true);
     this.followArmy(0);
-    this.notice(`Attacking with ${units.length} unit${units.length === 1 ? '' : 's'}: the camera follows them`);
+    const n = `${units.length} unit${units.length === 1 ? '' : 's'}`;
+    this.notice(first ? `Gathering ${n} short of the enemy, then attacking together: the camera follows them` : `Attacking with ${n}: the camera follows them`);
     this.uiListener?.();
   }
 
@@ -2540,6 +2723,25 @@ export class GameController {
     return out;
   }
 
+  /**
+   * Why `tile` cannot be a rally point for these producers, or null: land factories need ground their
+   * units can stand on, a Naval Yard open water (aircraft fly anywhere).
+   */
+  private rallyGroundError(producers: readonly Entity[], tile: TilePos): string | null {
+    const t = this.sim.state.tiles[tile.y * this.sim.state.width + tile.x];
+    let land = false;
+    let water = false;
+    for (const p of producers) {
+      const def = this.sim.getStructureDef(p);
+      if (!def?.productionQueue) continue;
+      if (def.placement === 'water') water = true;
+      else if (def.productionQueue !== 'airfield') land = true;
+    }
+    if (land && !isTerrainPassable(t)) return 'Rally point must be on open ground your units can reach';
+    if (water && !land && !isTerrainNavigable(t)) return 'A Naval Yard rally point must be on open water';
+    return null;
+  }
+
   /** Selected own production structures (barracks, war factory, airfield) for rally points. */
   private selectedOwnProducers(): Entity[] {
     const out: Entity[] = [];
@@ -2571,6 +2773,12 @@ export class GameController {
       return false;
     }
     if (!this.loop.issue(cmd)) return false;
+    // A player's own order to marching units takes them out of the march (it never overrides it).
+    if (this.march && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
+      const taken = new Set<EntityId>(cmd.unitIds as EntityId[]);
+      this.march.ids = this.march.ids.filter((id) => !taken.has(id));
+      if (!this.march.ids.length) this.march = null;
+    }
     if (UNIT_ORDER_COMMANDS.has(cmd.type)) {
       this.audio.unitOrder();
       this.orderGiven = true;
@@ -2607,8 +2815,8 @@ export class GameController {
   }
 
   /** A short HUD line for a hotkey that has no other visible effect (no refusal cue). */
-  private notice(text: string): void {
-    this.hint = { text, atMs: performance.now() };
+  private notice(text: string, ms?: number): void {
+    this.hint = { text, atMs: performance.now(), ms };
     this.uiListener?.();
   }
 
@@ -2640,8 +2848,12 @@ export class GameController {
     if (producers.length) {
       const structureIds = producers.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id);
       const tile = screenToTile(this.cam, sx, sy);
+      // Playtest 7: a rally flag tapped into the sea parked new infantry on the beach for the match.
+      const ground = this.inMap(tile) ? this.rallyGroundError(producers, tile) : null;
       if (target && producers.some((p) => p.id === target.id)) {
         this.issue({ type: 'SET_RALLY', structureIds, target: null });
+      } else if (ground) {
+        this.refuse(ground);
       } else if (this.inMap(tile) && this.issue({ type: 'SET_RALLY', structureIds, target: { x: tile.x, y: tile.y } })) {
         this.markers.push({ tx: tile.x, ty: tile.y, color: RALLY_COLOR, bornMs: performance.now() });
       }
@@ -3253,8 +3465,7 @@ export class GameController {
     const rank = (t: AlertTone) => (t === 'danger' ? 0 : t === 'warn' ? 1 : 2);
     // Danger first when the ticker is full (a burst of "unit ready" never hides "Base under attack"),
     // then newest first.
-    const list = this.audio.alerts
-      .filter((a) => now - a.atMs <= ALERT_VISIBLE_MS)
+    const list = mergeCombatAlerts(this.audio.alerts.filter((a) => now - a.atMs <= ALERT_VISIBLE_MS))
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
       .sort((a, b) => b.atMs - a.atMs)
@@ -3456,7 +3667,7 @@ export class GameController {
       const ranked = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
       const shown = ranked.slice(0, 3);
       const more = ranked.slice(3).reduce((n, [, c]) => n + c, 0);
-      label = shown.map(([name, c]) => `${c} ${name}`).join(' · ') + (more > 0 ? ` · +${more} more` : '');
+      label = shown.map(([name, c]) => `${c} ${pluralUnit(name, c)}`).join(' · ') + (more > 0 ? ` · +${more} more` : '');
       if (group.length < sel.length) label += ` · +${sel.length - group.length} other`;
       const frac = maxHp > 0 ? hp / maxHp : 0;
       condition = frac > 0.6 ? 'healthy' : frac > 0.3 ? 'damaged' : 'critical';
@@ -3580,7 +3791,7 @@ export class GameController {
     const lockedUnits = this.selectedLockedUnits();
     const lockedMcv = lockedUnits.find((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle');
     const lockedTransports = this.selectedLoadedTransports(false);
-    const roleHint = this.hint && performance.now() - this.hint.atMs <= ROLE_HINT_MS ? this.hint.text : null;
+    const roleHint = this.hint && performance.now() - this.hint.atMs <= (this.hint.ms ?? ROLE_HINT_MS) ? this.hint.text : null;
     if (!roleHint) this.hint = null;
 
     // Alliance victory: every nation in winnerMask won (winnerId is only the lowest-index winner).
@@ -3656,6 +3867,7 @@ export class GameController {
       controlsDocked: this.controlsDocked,
       armyCount: this.trainedArmyCount(),
       harvesters: this.harvesterCount(),
+      harvestersStalled: this.stalledHarvesters(),
       mcv: this.mcvStatus(),
       ...(() => {
         const d = this.enemyDirection();

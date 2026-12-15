@@ -6,6 +6,7 @@ import { COUNTRY_FACTS, MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import type { FeedBattle } from '@/shared/types';
 import { angleDelta, getGlobeFocus } from './globeFocus';
+import { clipRing, limbSweep, type ClippedRing } from './globeClip';
 
 type Ring = Array<[number, number]>;
 interface GlobeData {
@@ -160,9 +161,6 @@ export function Globe({
   );
 }
 
-/** Projected ring scratch (x, y pairs), reused across rings and frames. */
-let scratch = new Float64Array(0);
-let scratchLen = 0;
 /** Mean latitude per land ring (fixed data: computed once). */
 const latCache = new WeakMap<Ring, number>();
 function meanLat(r: Ring): number {
@@ -211,28 +209,38 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     }
     return [cx + x * k, cy - y * k, cosc];
   };
-  /** Projects a ring once into the scratch buffer; true when any point faces the viewer. */
+  /** Clips a ring to the visible hemisphere (see globeClip); true when any point faces the viewer. */
+  let clipped: ClippedRing = { points: [], invert: false };
   const projectRing = (pts: Ring): boolean => {
-    if (scratch.length < pts.length * 2) scratch = new Float64Array(pts.length * 2);
-    let any = false;
-    for (let i = 0; i < pts.length; i++) {
-      const q = proj(pts[i][0], pts[i][1]);
-      scratch[i * 2] = q[0];
-      scratch[i * 2 + 1] = q[1];
-      if (q[2] > 0) any = true;
-    }
-    scratchLen = pts.length;
-    return any;
+    clipped = clipRing(pts, l0, p0);
+    return clipped.points.length > 0;
   };
-  /** Path of the ring last projected by projectRing. */
+  /**
+   * Path of the ring last clipped by projectRing: back-side runs follow the limb as arcs. Fill it with
+   * ringFillRule() (a ring enclosing the far side adds the whole disc to fill the right side).
+   */
   const ringPath = () => {
+    const pts = clipped.points;
     ctx.beginPath();
-    for (let i = 0; i < scratchLen; i++) {
-      if (i) ctx.lineTo(scratch[i * 2], scratch[i * 2 + 1]);
-      else ctx.moveTo(scratch[i * 2], scratch[i * 2 + 1]);
+    for (let i = 0; i <= pts.length; i++) {
+      const q = pts[i % pts.length];
+      const prev = i ? pts[i - 1] : null;
+      if (!prev) ctx.moveTo(cx + q.x * R, cy - q.y * R);
+      else if (prev.limb && q.limb) {
+        // Screen y points down, so limb angles and sweeps are mirrored.
+        const a = -Math.atan2(prev.y, prev.x);
+        const d = -limbSweep(prev, q);
+        ctx.arc(cx, cy, R, a, a + d, d < 0);
+      } else ctx.lineTo(cx + q.x * R, cy - q.y * R);
     }
     ctx.closePath();
+    if (clipped.invert) {
+      ctx.moveTo(cx + R, cy);
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.closePath();
+    }
   };
+  const ringFillRule = (): CanvasFillRule => (clipped.invert ? 'evenodd' : 'nonzero');
   const polyline = (pts: Iterable<[number, number, number]>) => {
     ctx.beginPath();
     let on = false;
@@ -288,13 +296,13 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
       // Ice sheets (Antarctica, Greenland, Arctic islands) pale; every other landmass vegetated olive.
       ctx.fillStyle = lat < -58 ? '#DCE3E6' : lat > 66 ? '#B9C3C0' : '#55683F';
       ringPath();
-      ctx.fill();
+      ctx.fill(ringFillRule());
     }
     ctx.fillStyle = '#123A55';
     for (const r of g.lakes ?? []) {
       if (!projectRing(r)) continue;
       ringPath();
-      ctx.fill();
+      ctx.fill(ringFillRule());
     }
     ctx.strokeStyle = 'rgba(20,30,24,0.45)';
     ctx.lineWidth = 0.6;
@@ -305,7 +313,7 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
         ringPath();
         ctx.globalAlpha = 0.38;
         ctx.fillStyle = n.color;
-        ctx.fill();
+        ctx.fill(ringFillRule());
         ctx.globalAlpha = 1;
         ctx.strokeStyle = n.color;
         ctx.lineWidth = 1.4;

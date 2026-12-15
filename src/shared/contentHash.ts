@@ -31,6 +31,9 @@ import {
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
   AI_DIFFICULTIES,
+  AI_PARTNER_HOME_GUARD,
+  AI_PARTNER_JOIN_INTERVAL_TICKS,
+  AI_PARTNER_JOIN_MIN_UNITS,
   AI_PLACEMENT_RADIUS_TILES,
   AI_PROPOSE_FROM_THINK,
   AI_RETARGET_INTERVAL_THINKS,
@@ -93,6 +96,9 @@ export function currentContentTables(): ContentTables {
       defenceOffsetTiles: AI_DEFENCE_OFFSET_TILES,
       allyAssistRadiusTiles: AI_ALLY_ASSIST_RADIUS_TILES,
       proposeFromThink: AI_PROPOSE_FROM_THINK,
+      partnerHomeGuard: AI_PARTNER_HOME_GUARD,
+      partnerJoinIntervalTicks: AI_PARTNER_JOIN_INTERVAL_TICKS,
+      partnerJoinMinUnits: AI_PARTNER_JOIN_MIN_UNITS,
     },
   };
 }

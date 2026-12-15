@@ -11,7 +11,7 @@
 import { PLAYABLE_COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
 import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type RoomSettings, type ServerMessage } from '@/shared/types';
 import { showToast } from '@/app/toasts/toastStore';
-import { getRelay } from './relayClient';
+import { askLiveMatchElsewhere, getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
 import { defaultSkirmishDifficulty, loadHistory, type HistoryEntry } from './history';
 import { createSkirmish, type SkirmishSetup } from './skirmish';
@@ -205,9 +205,27 @@ function saveSetup(setup: SkirmishSetup): void {
 }
 
 /** 7.1: the PLAY action. `navigate` is the router push. */
-export async function quickPlay(navigate: (url: string) => void): Promise<void> {
+export async function quickPlay(navigate: (url: string) => void, opts: { force?: boolean } = {}): Promise<void> {
   if (isBusy(snap.state) || Date.now() < snap.coolUntil) return;
   const my = ++run;
+  // Playtest 7: a duplicated match tab hosted a public quick match as the commander who was mid-battle
+  // in the original tab (a stranger would have joined a commander who is not there). Ask first.
+  if (!opts.force) {
+    set({ state: 'connecting' });
+    const live = await askLiveMatchElsewhere();
+    if (my !== run) return;
+    if (live) {
+      set({ state: 'idle' });
+      showToast({
+        title: 'You are in a battle in another tab',
+        body: `Match ${live} is still live in another tab or window. Finish or leave it there before starting a new one.`,
+        tone: 'warning',
+        key: 'quick-play-live-elsewhere',
+        actions: [{ label: 'Play here anyway', onClick: () => void quickPlay(navigate, { force: true }) }],
+      });
+      return;
+    }
+  }
   const relay = getRelay();
   const profile = loadProfile();
   const connected = relay.getSnapshot().status === 'open' && !!relay.getSnapshot().playerId;

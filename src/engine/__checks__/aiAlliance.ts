@@ -18,7 +18,7 @@ import { compareCommands, type GameCommand, type MatchConfig, type PlayerId } fr
 import { ALL_ROLES, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { unitDuty } from '@/config/roles';
-import { AI_ALLY_ASSIST_RADIUS_TILES, AI_BASE_RADIUS_TILES, AI_PROPOSE_FROM_THINK } from '@/config/ai';
+import { AI_ALLY_ASSIST_RADIUS_TILES, AI_BASE_RADIUS_TILES, AI_PARTNER_HOME_GUARD, AI_PROPOSE_FROM_THINK } from '@/config/ai';
 import { Simulation } from '../Simulation';
 import { AIController, aiDiplomacyStance, type AIDifficulty } from '../ai/AIController';
 import type { Entity, PlayerState } from '../types';
@@ -203,6 +203,37 @@ function checkOneProposalAtATime(): void {
   if (proposals === 0) fail('one offer: the AI never proposed to a human bloc mate');
 }
 
+/**
+ * Playtest 7 (SIM_VERSION 43): the AI's first offer goes to the weakest human bloc mate, ties in a
+ * seed-rotated order, never always the lowest index (the host got every offer and the guest was left
+ * 1 vs 2). Equal humans: over a few seeds both get the first offer. A weakened human gets it.
+ */
+function checkProposalTarget(): void {
+  const nations: Nation[] = [
+    { id: 'ai', countryId: 'russia', blocId: 'eurasian' },
+    { id: 'h1', countryId: 'china', blocId: 'eurasian' },
+    { id: 'h2', countryId: 'china', blocId: 'eurasian' },
+  ];
+  const firstOffer = (seed: number, weaken?: string): string => {
+    const sim = new Simulation(config(seed, 'open', nations));
+    if (weaken) for (const e of sim.state.entities as Entity[]) if (e.ownerId === weaken && e.kind === 'unit') e.hp = 0;
+    const bot = new AIController(sim, 'ai', 'normal');
+    let to: string | null = null;
+    for (let t = 0; t < 2000 && !to; t++) {
+      stepBots(sim, [bot], [], (_b, c) => {
+        if (c.type === 'PROPOSE_ALLIANCE' && !to) to = (c as { to: string }).to;
+      });
+    }
+    return to ?? fail(`proposal target: no offer (seed ${seed})`);
+  };
+  const targets = new Set([1, 2, 3, 4, 5, 6].map((seed) => firstOffer(seed)));
+  if (targets.size !== 2) fail(`proposal target: equal humans, but every seed offered to ${[...targets].join(', ')}`);
+  for (const seed of [1, 2]) {
+    if (firstOffer(seed, 'h1') !== 'h1') fail(`proposal target: the weakened h1 did not get the offer (seed ${seed})`);
+    if (firstOffer(seed, 'h2') !== 'h2') fail(`proposal target: the weakened h2 did not get the offer (seed ${seed})`);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // 3. Answers to proposals; 'locked' and free-for-all send nothing.
 // ---------------------------------------------------------------------------------------------
@@ -317,6 +348,55 @@ function checkAllyAssist(): void {
   if (assistRun(undefined)) fail('assist: the AI defended a non-allied yard');
 }
 
+/**
+ * Playtest 7 (SIM_VERSION 43): a partner AI (allied with a human) sends its spare army, all but
+ * AI_PARTNER_HOME_GUARD units, to its human ally's fight away from home; a non-partner does not.
+ */
+function partnerJoins(humans: ReadonlySet<string> | undefined): { sent: number; to: { x: number; y: number } | null; front: { x: number; y: number } } {
+  const sim = new Simulation(config(31, 'blocs', ALLY_NATIONS));
+  const a = sim.getPlayer('a'); // the partner AI
+  const b = sim.getPlayer('b'); // the human ally
+  const yardA = yardOf(sim, 'a');
+  const tank = a.techTree.units.light_tank ?? fail('no light tank');
+  for (let i = 0; i < 12; i++) priv(sim).spawnUnitNear(a, tank, yardA);
+  // The human's unit fights far from its own spawn, at c's yard.
+  const yardC = yardOf(sim, 'c');
+  const fighter = priv(sim).spawnUnitNear(b, b.techTree.units.light_tank ?? fail('no tank for b'), yardC);
+  const front = { x: Math.floor(fighter.x / S), y: Math.floor(fighter.y / S) };
+  const bot = new AIController(sim, 'a', 'easy', humans);
+  const armyIds = new Set(sim.state.entities.filter((e) => e.ownerId === 'a' && e.kind === 'unit').map((e) => e.id));
+  let sent = 0;
+  let to: { x: number; y: number } | null = null;
+  for (let t = 0; t < 200 && !to; t++) {
+    fighter.lastFireTick = sim.tick;
+    fighter.lastFireTargetId = yardC.id;
+    stepBots(sim, [bot], [], (_b, c) => {
+      if (c.type !== 'MOVE' || !(c as { attackMove?: boolean }).attackMove) return;
+      const ids = (c as { unitIds: number[] }).unitIds.filter((id) => armyIds.has(id));
+      if (ids.length >= 3) {
+        sent = ids.length;
+        to = (c as unknown as { target: { x: number; y: number } }).target;
+      }
+    });
+  }
+  return { sent, to, front };
+}
+
+function checkPartnerJoinsFight(): void {
+  const run = partnerJoins(new Set(['b']));
+  if (!run.to) fail('partner: the partner AI never joined its human ally\'s fight');
+  if (run.to.x !== run.front.x || run.to.y !== run.front.y) fail(`partner: sent to ${JSON.stringify(run.to)}, not the fight at ${JSON.stringify(run.front)}`);
+  const army = 12 + sim0StartArmy();
+  if (run.sent < army - AI_PARTNER_HOME_GUARD - 2 || run.sent > army - AI_PARTNER_HOME_GUARD) fail(`partner: sent ${run.sent} of about ${army}, guard ${AI_PARTNER_HOME_GUARD}`);
+  if (partnerJoins(undefined).to) fail('partner: an AI with no human ally joined a fight');
+}
+
+/** Combat units nation 'a' starts with (the starting army is part of the partner's spare units). */
+function sim0StartArmy(): number {
+  const sim = new Simulation(config(31, 'blocs', ALLY_NATIONS));
+  return sim.state.entities.filter((e) => e.ownerId === 'a' && e.kind === 'unit' && e.cargoCapacity === 0 && e.typeId !== 'mcv' && !!sim.getUnitDef(e)?.weapon).length;
+}
+
 function checkPowerSkipsAllies(): void {
   for (const withAllies of [true, false]) {
     const sim = new Simulation(config(21, 'blocs', ALLY_NATIONS));
@@ -400,11 +480,13 @@ export function checkAIAlliance(): void {
   checkResponses();
   checkOpenAllyByThink3();
   checkOneProposalAtATime();
+  checkProposalTarget();
   checkAllyAssist();
+  checkPartnerJoinsFight();
   checkPowerSkipsAllies();
   checkRoleMask();
   checkBlocs();
-  console.log('aiAlliance: no ally damage in AI-vs-AI blocs, open bloc mates ally by think 3, one AI offer at a time, answers, ally assist, power targeting, role mask OK');
+  console.log('aiAlliance: no ally damage in AI-vs-AI blocs, open bloc mates ally by think 3, one AI offer at a time (to the weakest), answers, ally assist, partner joins its human ally in a fight, power targeting, role mask OK');
 }
 
 if (process.argv[1]?.endsWith('aiAlliance.ts')) checkAIAlliance();

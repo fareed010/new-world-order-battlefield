@@ -196,6 +196,18 @@
  * AI also sells its superweapon site / a spare refinery; a yardless AI sells for an MCV) leave every
  * run byte-identical (checked with the Easy limit off): no golden run reaches either state.
  *
+ * Playtest 7 fix batch 1 (SIM_VERSION 43) did NOT re-record: placement now refuses a structure that
+ * would close the last gap around a pocket of ground, an AI's first 'open' alliance offer goes to the
+ * weakest eligible nation (ties seed-rotated), and a partner AI allied with a human sends its spare
+ * army to that human's fights. Every golden run stays byte-identical (checked): no golden AI places a
+ * pocket-sealing structure within 6000 ticks, the golden configs use no 'open' diplomacy (so no AI
+ * offers) and no human nations (so no partner AI).
+ *
+ * Playtest 7 fix batch 4 (SIM_VERSION 44) did NOT re-record: a capped (Easy / Medium) AI allied with
+ * a human and hostile to another human-led nation keeps its army caps (no ally surplus spending).
+ * Every golden run stays byte-identical: the golden configs have no human nations, so the rule
+ * never applies.
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */

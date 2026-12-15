@@ -141,8 +141,16 @@ export const PROTOCOL_VERSION = 28;
  *     (after support structures) and a spare refinery (keeping the one nearest the yard) to pay for a
  *     harvester; an AI without a construction yard, short only of funds for an MCV, sells its most
  *     valuable spare structure (never the MCV's producer or prerequisites) to buy one.
+ * 43: (playtest 7 fix batch 1) a structure may not close the last gap around a small pocket of
+ *     ground (placementError 'Would wall in your base'; a harvester, the MCV and infantry sat walled
+ *     in); AI: in 'open' diplomacy the first offer goes to the weakest eligible nation, ties in a
+ *     match-seed rotated order (not always the lowest index, the host); a partner AI (allied with a
+ *     human) keeps a 4-unit home guard, its waves take the rest, and it sends spare units to its
+ *     human ally's fight away from home.
+ * 44: (playtest 7 fix batch 4) AI: a capped (Easy / Medium) AI allied with a human but at war with
+ *     another human-led nation no longer spends its ally surplus past its army caps.
  */
-export const SIM_VERSION = 42;
+export const SIM_VERSION = 44;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

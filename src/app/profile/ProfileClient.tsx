@@ -148,7 +148,8 @@ export default function ProfileClient() {
                 onChange={(e) => saveProfile({ favouriteNation: e.target.value || null })}
                 className="min-h-[40px] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-2 text-sm text-[var(--text-strong)]"
               >
-                <option value="">From history</option>
+                {/* Playtest 7: 'From history' next to 'No service record yet' read as a contradiction. */}
+                <option value="">Auto (most played)</option>
                 {PLAYABLE_NATION_ORDER.map((c) => (
                   <option key={c} value={c}>
                     {getCountry(c).name}

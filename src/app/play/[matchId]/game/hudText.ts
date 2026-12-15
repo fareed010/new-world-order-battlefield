@@ -11,7 +11,10 @@ export function withArticle(name: string): string {
  * (desktop) clicks the ground, classic controls arm attack-move (G) first. `remnants`: every enemy
  * left has lost its base (it surrenders soon), so the order points at its last units instead.
  */
-export function attackOrderText(enemyDirection: string | null, touch: boolean, simple: boolean, remnants = false): string {
+export function attackOrderText(enemyDirection: string | null, touch: boolean, simple: boolean, remnants = false, oneTap = false): string {
+  // Playtest 7 (phone): next to the ATTACK button the manual steps read as a contradiction and took 7 lines.
+  if (oneTap && !remnants)
+    return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press ATTACK. Your army gathers first, then goes in together.`;
   const select = touch ? 'tap ARMY to select your army' : 'select your army (Q)';
   const send = touch ? 'then tap there' : simple ? 'then click there (they fight on the way)' : 'press G, then click there (attack-move: they fight on the way)';
   if (remnants) {
@@ -23,6 +26,15 @@ export function attackOrderText(enemyDirection: string | null, touch: boolean, s
     enemyDirection ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.` : `Find the enemy: ${select}, ${send}.`
   } Gather first and go in together. Destroy every enemy building and MCV to win.`;
 }
+
+/** The one-tap ATTACK's whole force died (playtest 7: a big wipe with no word and no lesson). */
+export function attackWipedText(): string {
+  return 'Your attack force was destroyed: rebuild with more tanks and gather 10+ units before the next push';
+}
+
+/** Field orders once the army is gone after the opening: rebuild before the next push. */
+export const REBUILD_ARMY_TEXT = 'Army lost: train a new force';
+export const REBUILD_ARMY_WHY = 'Mix tanks with infantry and gather 10+ units before you attack again.';
 
 /**
  * Field orders without a Construction Yard: the next real step (playtest 4 batch 2: "Deploy your MCV"
@@ -181,6 +193,23 @@ export function noArmyText(where: string, armySeen: boolean): string {
 export function stackAlerts<T extends { tone: string; placed: boolean }>(alerts: readonly T[]): T[] {
   const tappable = (a: T) => a.placed && a.tone !== 'info';
   return [...alerts.filter(tappable), ...alerts.filter((a) => !tappable(a))];
+}
+
+/** Combat alerts, most urgent first: one chip stands for all of them (see mergeCombatAlerts). */
+const COMBAT_ALERT_KINDS: readonly string[] = ['base_attack', 'harvester_attack', 'units_attack', 'enemy_sighted'];
+
+/**
+ * Playtest 7 (phone): 'Units under attack', 'Base under attack' and 'Enemy forces approaching' stacked
+ * at once over a quarter of the screen for one probe. Keeps only the most urgent combat alert among
+ * those shown (it still jumps to its own spot); every other alert passes through in order.
+ */
+export function mergeCombatAlerts<T extends { kind: string }>(alerts: readonly T[]): T[] {
+  let best: T | null = null;
+  for (const a of alerts) {
+    const r = COMBAT_ALERT_KINDS.indexOf(a.kind);
+    if (r >= 0 && (best === null || r < COMBAT_ALERT_KINDS.indexOf(best.kind))) best = a;
+  }
+  return alerts.filter((a) => a === best || !COMBAT_ALERT_KINDS.includes(a.kind));
 }
 
 /** Short building names that fit a 56 px support-power tile (the full name is in its tooltip / label). */

@@ -682,6 +682,12 @@ interface Room {
   paceAnchor: number;
   /** Relay clock (now()) of the last tick broadcast (or the match start): blocked on nextTick since. */
   blockedSince: number;
+  /**
+   * Relay clock of the last tick broadcast (or the match start), never restarted by the stall timer
+   * (checkStall restarts blockedSince). Gates STOP_WAITING and is WAITING.blockedMs: playtest 7, the
+   * "Continue without them" offer vanished for 10 s after the relay stall-dropped the frozen seat.
+   */
+  heldSince: number;
   /** Seat id -> relay clock until which a REJOINed seat is still replaying its gap (not stalled). */
   catchUpUntil: Map<PlayerId, number>;
   /**
@@ -1428,6 +1434,7 @@ export function createRelay(options: RelayOptions): Relay {
     room.startedAtClock = now();
     room.paceAnchor = room.startedAtClock;
     room.blockedSince = room.startedAtClock;
+    room.heldSince = room.startedAtClock;
     broadcastLobby(room);
     // Per seat: each START_MATCH carries that seat's own reconnect token (M2.8).
     for (const [id, ws] of room.sockets) {
@@ -1511,6 +1518,7 @@ export function createRelay(options: RelayOptions): Relay {
     }
     if (advanced) {
       room.blockedSince = now();
+      room.heldSince = room.blockedSince;
       armWaitingNotice(room);
     }
   }
@@ -1564,7 +1572,7 @@ export function createRelay(options: RelayOptions): Relay {
     // STOP_WAITING the last active human out of the match after a 10 s hiccup).
     const me = room.lobby.players.find((p) => p.id === client.id);
     if (!me?.connected || room.seatLeft.has(client.id) || room.away.has(client.id)) return;
-    if (now() - room.blockedSince < STOP_WAITING_AFTER_MS) return;
+    if (now() - room.heldSince < STOP_WAITING_AFTER_MS) return;
     const subs = room.submissions.get(room.nextTick);
     const t = now();
     const waited = connectedIds(room).filter((id) => id !== client.id && !subs?.has(id) && !((room.catchUpUntil.get(id) ?? 0) > t));
@@ -1788,8 +1796,8 @@ export function createRelay(options: RelayOptions): Relay {
       const away = waitingFor
         .filter((id) => room.away.has(id))
         .map((id) => ({ id, graceMsLeft: Math.max(0, room.away.get(id)!.since + graceMs - now()) }));
-      const blockedMs = Math.max(0, now() - room.blockedSince);
-      const stall = stallMs > 0 && room.feed.finishedAt === null ? { stallMsLeft: Math.max(0, stallMs - blockedMs) } : {};
+      const blockedMs = Math.max(0, now() - room.heldSince);
+      const stall = stallMs > 0 && room.feed.finishedAt === null ? { stallMsLeft: Math.max(0, stallMs - Math.max(0, now() - room.blockedSince)) } : {};
       // Reconnected seats still replaying their gap (REJOIN allowance): shown as "catching up", not
       // as frozen (playtest 6: the banner said "Not responding" right under "X reconnected").
       const t = now();
@@ -2106,6 +2114,7 @@ export function createRelay(options: RelayOptions): Relay {
       startedAtClock: 0,
       paceAnchor: 0,
       blockedSince: 0,
+      heldSince: 0,
       catchUpUntil: new Map(),
       replayIdle: new Set(),
       createdAt: now(),
@@ -2457,11 +2466,13 @@ export function createRelay(options: RelayOptions): Relay {
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
         const name = sanitizeName(msg.name);
         // A seat this connection held before a page reload (playtest 6): hand it back while the room
-        // still holds it, instead of seating a second copy next to the offline ghost.
+        // still holds it, instead of seating a second copy next to the offline ghost. Only a quick-play
+        // room: a private (Play with friends / custom) room the player walked away from is not what PLAY
+        // promises (playtest 7: PLAY put the player back in an empty invite-only room nobody can find).
         const held = msg.held;
         if (held && typeof held === 'object' && typeof held.matchId === 'string' && typeof held.seat === 'string' && typeof held.token === 'string') {
           const heldRoom = rooms.get(held.matchId.trim().toUpperCase());
-          if (heldRoom && heldRoom !== client.room && heldRoom.lobby.phase === 'waiting') {
+          if (heldRoom && heldRoom !== client.room && heldRoom.lobby.phase === 'waiting' && heldRoom.lobby.settings.quickPlay) {
             expireAway(heldRoom);
             if (rooms.get(heldRoom.lobby.matchId) === heldRoom && !heldRoom.kicked.has(held.seat) && tokenMatches(heldRoom.away.get(held.seat), held.token)) {
               const rejoinMsg = {

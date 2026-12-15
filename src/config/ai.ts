@@ -200,7 +200,18 @@ export const AI_RETARGET_INTERVAL_THINKS = 3;
  */
 export const AI_ALLY_ASSIST_RADIUS_TILES = 24;
 /**
- * In 'open' diplomacy an AI President proposes to its lowest-index hostile solo bloc mate from this
- * think on (no RNG: the policy is a pure function of the hashed sim state and the think count).
+ * In 'open' diplomacy an AI President proposes to its weakest hostile solo bloc mate (ties in a
+ * match-seed rotated order, SIM_VERSION 43) from this think on (no RNG: the policy is a pure function
+ * of the hashed sim state and the think count).
  */
 export const AI_PROPOSE_FROM_THINK = 3;
+/**
+ * A partner AI (allied with a human-led nation, SIM_VERSION 43; playtest 7: an Easy partner sat on
+ * 60+ idle units all match while the player's attacks died alone) keeps this many combat units at
+ * home; its waves take every other home unit, and they join a human ally's fight away from its base.
+ */
+export const AI_PARTNER_HOME_GUARD = 4;
+/** A partner AI sends spare home units to a human ally's fight at most this often (ticks)... */
+export const AI_PARTNER_JOIN_INTERVAL_TICKS = TICK_RATE_HZ * 20;
+/** ...and only with at least this many spare units. */
+export const AI_PARTNER_JOIN_MIN_UNITS = 3;

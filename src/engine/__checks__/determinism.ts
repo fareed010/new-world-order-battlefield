@@ -24,6 +24,7 @@
  * - client identity: localSeatId/localNationId split, seat-stamped skirmish commands (identity.ts, backlog M3.1),
  * - movement: footprint push-out, attack-move, Easy AI first-attack timing (movement.ts, polish loop 5),
  * - base defences: no friendly fire, a turret kills an approaching squad, no tower creep, AI builds 1-2 (defences.ts, backlog F1),
+ * - placement never seals a pocket of ground (pockets.ts, playtest 7),
  * - AI alliance awareness: AI-vs-AI blocs never damage allies, 'open' bloc mates ally by think 3, proposal answers, ally assist, power targeting, role mask (aiAlliance.ts, backlog M4.4),
  * - skirmish modes: ffa legacy config, random/partner sides, blocs greyed on 4-spawn maps, balanced levelling, preview == sim, a balanced-blocs SkirmishHost scenario (skirmishModes.ts, backlog M4.5),
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
@@ -66,6 +67,7 @@ import { checkAIRules } from './aiRules';
 import { checkAIAlliance } from './aiAlliance';
 import { checkTone } from './tone';
 import { checkDefences } from './defences';
+import { checkPockets } from './pockets';
 import { checkSkirmishModes } from './skirmishModes';
 import { checkMaps } from './maps';
 import { checkRemnants } from './remnants';
@@ -334,6 +336,7 @@ checkAIRules();
 checkAIAlliance();
 checkTone();
 checkDefences();
+checkPockets();
 checkSkirmishModes();
 checkMaps();
 checkRemnants();

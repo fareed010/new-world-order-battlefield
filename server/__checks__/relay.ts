@@ -2796,6 +2796,21 @@ test('playtest 6: QUICK_PLAY after a reload takes the held seat back; it never s
   assert(stranger.lastLobby().matchId !== code, 'strangers do not join an all-offline room');
 }, PROD_ABUSE);
 
+test('playtest 7: QUICK_PLAY never hands back a held seat in a private room the player walked away from', 2, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay);
+  const token = a.ofType('WELCOME')[0].reconnectToken!;
+  create(a, 'QUASAR-39'); // Play with friends: a private, unlisted room
+  const code = a.lastLobby().matchId;
+  const seat = a.id;
+  a.close(); // the player navigated away: the seat is held for the grace
+  const back = new TestClient(relay);
+  back.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'QUASAR-39', held: { matchId: code, seat, token } });
+  eq(back.errors(), [], 'no error');
+  assert(back.lastLobby().matchId !== code, 'PLAY matchmakes instead of returning to the private room');
+  assert(back.lastLobby().settings.quickPlay && back.lastLobby().settings.listed, 'a public quick-play room');
+}, PROD_ABUSE);
+
 test('M2.8: a REJOIN over a half-open old socket terminates it and takes the seat over', 2, (relay) => {
   clock.t = 1_000_000;
   const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
@@ -4778,6 +4793,27 @@ test('playtest 6: a stall-dropped seat that comes back after the grace is parked
   back.send({ type: 'SUBMIT_COMMANDS', tick: d + 7, commands: [] });
   eq(a.ticks().at(-1)!.tick, d + 7, 'and resumes once it submits');
   assert(!a.ticks().some((m) => m.commands.some((x) => x.type === 'SEAT_LEFT')), 'it never left');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('playtest 7: STOP_WAITING still works right after the stall timeout drops the frozen seat (its grace)', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const seat = b.id;
+  const d = config.inputDelayTicks;
+  for (const x of [a, c]) x.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [] }); // b is frozen
+  clock.t += STALL_MS;
+  relay.sweep();
+  assert(b.ws.readyState !== SOCKET_OPEN, 'the stall timeout dropped the frozen seat (now in its grace)');
+  // The stall timer restarted, but the room has been held on this tick for STALL_MS: the offer stays.
+  clock.t += 1000;
+  a.send({ type: 'STOP_WAITING', tick: d });
+  eq(a.errors(), [], 'no error');
+  eq(a.ticks().at(-1)?.tick, d, 'the battle goes on at once (no wait for the rest of the grace)');
+  assert(a.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && /chose to continue without/.test(m.text)), 'everyone is told');
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq(back.errors(), [], 'the released seat can still be reclaimed');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
 test('playtest 6: STOP_WAITING after STOP_WAITING_AFTER_MS releases a frozen seat at once (parked: it can still rejoin)', 3, (relay) => {

@@ -116,6 +116,16 @@ export function toggleMasterMute(): boolean {
   return muted;
 }
 
+/**
+ * One tap from the speaker button while sound is off (playtest 7: a phone player had to open the
+ * mixer and find the small Master toggle): unmute master, and restore an audible level when it was
+ * dragged to 0.
+ */
+export function turnSoundOn(): void {
+  const m = getAudioSettings().master;
+  updateBus('master', { muted: false, ...(m.volume === 0 ? { volume: DEFAULT_SETTINGS.master.volume } : {}) });
+}
+
 export function getPlayInBackground(): boolean {
   load();
   return background;

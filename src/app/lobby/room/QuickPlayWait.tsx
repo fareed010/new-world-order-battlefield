@@ -10,8 +10,31 @@ import { getRelay } from '@/lib/relayClient';
 const AUTO_AFTER_S = 45;
 const COUNTDOWN_S = 10;
 
-/** When the local seat started waiting in each briefing: survives a remount (someone joins, then leaves). */
+/**
+ * When the local seat started waiting in each briefing: survives a remount (someone joins, then leaves)
+ * and, through sessionStorage, a page reload (playtest 7: the timer read 0:02 again after a reload).
+ */
 const waitingSince = new Map<string, number>();
+const WAITING_KEY = 'rts.qpWaitingSince';
+
+function storedSince(matchId: string): number | undefined {
+  try {
+    const v = (JSON.parse(sessionStorage.getItem(WAITING_KEY) ?? '{}') as Record<string, unknown>)[matchId];
+    return typeof v === 'number' && Number.isFinite(v) && v <= Date.now() ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function storeSince(matchId: string, at: number) {
+  waitingSince.set(matchId, at);
+  try {
+    // One briefing at a time: older entries are dropped.
+    sessionStorage.setItem(WAITING_KEY, JSON.stringify({ [matchId]: at }));
+  } catch {
+    /* storage off: the in-memory map still covers a remount */
+  }
+}
 
 function clock(s: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -32,14 +55,10 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
   const deployedRef = useRef(false);
   const [deployed, setDeployed] = useState(false);
   useEffect(() => {
-    let start = waitingSince.get(lobby.matchId);
-    if (start === undefined) {
-      start = Date.now();
-      waitingSince.set(lobby.matchId, start);
-    }
+    let start = waitingSince.get(lobby.matchId) ?? storedSince(lobby.matchId) ?? Date.now();
     // Back from company (someone joined, then left): never skip straight past the 10 s countdown.
     start = Math.max(start, Date.now() - AUTO_AFTER_S * 1000);
-    waitingSince.set(lobby.matchId, start);
+    storeSince(lobby.matchId, start);
     const tick = () => setElapsed(Math.floor((Date.now() - start) / 1000));
     tick();
     const id = setInterval(tick, 1000);

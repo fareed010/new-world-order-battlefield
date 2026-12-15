@@ -1,14 +1,19 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { getProfileSnapshot, getServerProfile, subscribeProfile } from '@/lib/profile';
+import { showToast } from '@/app/toasts/toastStore';
 import { getAudio } from './engine';
 import AudioMixer, { SpeakerIcon } from './AudioMixer';
+import { muteKeyClaimed } from './muteKey';
+import { turnSoundOn } from './settings';
 import { useAudioSettings } from './useAudioSettings';
 
 /**
  * Compact audio settings: a squared speaker button that opens the comms mix (AudioMixer: a slider and
  * mute toggle per bus) in a squared, hairline-framed panel (docs/player-flows.md 9.3). Settings
- * persist in localStorage.
+ * persist in localStorage. While sound is off (the default) one tap turns it on instead (playtest 7:
+ * phone players had to open the mixer and find the small Master toggle); the next tap opens the mix.
  *
  * `placement` picks where the popover opens relative to the button; `variant` matches the host chrome.
  */
@@ -36,6 +41,8 @@ export default function AudioSettingsButton({
   /** Opened with a mouse / touch click (not Enter / Space on the focused button). */
   const byPointer = useRef(false);
   const allMuted = s.master.muted || s.master.volume === 0;
+  // M works outside a match only with single-key shortcuts on (a mounted match always takes M).
+  const letterShortcuts = useSyncExternalStore(subscribeProfile, () => getProfileSnapshot().prefs.letterShortcuts, () => getServerProfile().prefs.letterShortcuts);
 
   useEffect(() => {
     if (!open) return;
@@ -97,23 +104,28 @@ export default function AudioSettingsButton({
       <button
         ref={triggerRef}
         type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={panelId}
-        aria-label={`Audio settings${allMuted ? ' (muted)' : ''}`}
-        title={allMuted ? 'Sound is off: open to turn it on (M toggles)' : 'Audio settings (M toggles sound)'}
+        aria-haspopup={allMuted && !open ? undefined : 'dialog'}
+        aria-expanded={allMuted && !open ? undefined : open}
+        aria-controls={allMuted && !open ? undefined : panelId}
+        aria-label={allMuted && !open ? 'Sound is off: turn sound on' : 'Audio settings'}
+        title={allMuted && !open ? 'Sound is off: click to turn it on' : 'Audio settings'}
         onClick={(e) => {
           getAudio().unlock();
           byPointer.current = e.detail > 0;
+          if (allMuted && !open) {
+            turnSoundOn();
+            showToast({ title: 'Sound on', body: 'Tap the speaker again for volume and mute.', tone: 'info', key: 'sound-toggle', durationMs: 2500 });
+            return;
+          }
           setOpen((o) => !o);
         }}
         className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger}`}
       >
         <SpeakerIcon muted={allMuted} className={variant === 'hud' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
         {variant === 'hud' ? (
-          <span>{allMuted ? 'Sound off' : 'Sound'}</span>
+          <span>{allMuted ? 'Sound off' : 'Sound on'}</span>
         ) : (
-          <span className={(allMuted ? mutedLabelClassName : undefined) ?? labelClassName ?? (allMuted ? 'hidden sm:inline' : 'hidden md:inline')}>{allMuted ? 'Sound off' : 'Sound'}</span>
+          <span className={(allMuted ? mutedLabelClassName : undefined) ?? labelClassName ?? (allMuted ? 'hidden sm:inline' : 'hidden md:inline')}>{allMuted ? 'Sound off' : 'Sound on'}</span>
         )}
       </button>
       {open && (
@@ -125,7 +137,7 @@ export default function AudioSettingsButton({
           className={`bf-ticks absolute z-50 w-72 rounded-sm border border-[#1f2a36] bg-[#0d131a] shadow-md shadow-black/40 ${pos}`}
         >
           <AudioMixer idPrefix={panelId} />
-          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">Sound starts off. Unmute Master to hear it<span className="pointer-coarse:hidden"> (or press M)</span>. Saved on this device.</p>
+          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">Sound starts off. Unmute Master to hear it{(letterShortcuts || muteKeyClaimed()) && <span className="pointer-coarse:hidden"> (or press M)</span>}. Saved on this device.</p>
         </div>
       )}
     </div>

@@ -81,6 +81,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [skirmishEnded, setSkirmishEnded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
+  /** Phones after the match ('View battlefield'): the drawer, home of the minimap, is closed for good. */
+  const obsMinimapRef = useRef<HTMLCanvasElement>(null);
+  const obsDragging = useRef(false);
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
   const [dismissedDefeat, setDismissedDefeat] = useState(false);
   const [dismissedResults, setDismissedResults] = useState(false);
@@ -127,6 +130,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const refresh = () => {
       setHud(ctrl.buildHudSnapshot());
       if (minimapRef.current) ctrl.drawMinimap(minimapRef.current);
+      // Drawn last, so the controller's minimap redraw on a jump goes to this one while it is shown.
+      if (obsMinimapRef.current) ctrl.drawMinimap(obsMinimapRef.current);
     };
     refresh();
     const id = setInterval(refresh, HUD_INTERVAL_MS);
@@ -390,6 +395,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   };
   const leave = () => {
     if (!finished) writeRecord(outcome);
+    // Playtest 7: a forfeit dropped the player on HQ with nothing said. Say what leaving meant.
+    if (!finished && !isSkirmish && !hud.seat.spectator)
+      showToast({
+        key: 'left-match',
+        title: `You left ${config.matchId}`,
+        body: hud.localDefeated ? 'Your nation had already fallen: recorded as a defeat.' : 'You forfeited a running battle: it counts as a defeat.',
+        tone: 'info',
+      });
     endSkirmish();
     // Unmount releases the controller, which sends LEAVE_ROOM online (socket stays open).
     navigateAway(exitHref);
@@ -668,6 +681,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               factoryUnits={hud.unitGroups.filter((g) => g.producerType === 'war_factory').flatMap((g) => g.units)}
               armyCount={hud.armyCount}
               harvesters={hud.harvesters}
+              harvestersStalled={hud.harvestersStalled}
+              onShowHarvester={() => ctrl.showStalledHarvester()}
+              onSell={() => ctrl.armSell()}
               radar={hud.radar}
               enemyDirection={hud.enemyDirection}
               enemyRemnantsOnly={hud.enemyRemnantsOnly}
@@ -675,6 +691,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               minimapInDrawer={narrow}
               simple={simple}
               lowPower={hud.lowPower}
+              powerSpare={hud.powerProduced - hud.powerConsumed + hud.powerPending}
               mcv={hud.mcv}
               onBuild={buildStructure}
               onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
@@ -760,7 +777,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               })}
             {/* Visual twin of the voice alerts (works with sound off). Space jumps to the latest attacked spot. */}
             <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
-              {hud.alerts.map((a) => {
+              {/* Phones: at most two chips (playtest 7: the stack covered a quarter of the screen). */}
+              {(touch ? hud.alerts.slice(0, 2) : hud.alerts).map((a) => {
                 const cls = `rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
                   a.tone === 'danger'
                     ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
@@ -842,10 +860,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 type="button"
                 onClick={() => ctrl.clearSelection()}
                 aria-label={`${hud.selection.count} selected. Clear selection`}
-                className="pointer-events-auto flex min-h-10 items-center gap-2 rounded-sm border border-emerald-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-emerald-200 active:bg-emerald-950"
+                className="pointer-events-auto flex min-h-10 max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-emerald-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-emerald-200 active:bg-emerald-950"
               >
-                {hud.selection.count === 1 ? hud.selection.label || '1 selected' : `${hud.selection.count} selected`}
-                <span aria-hidden className="text-slate-400">✕</span>
+                {/* Playtest 7: '6 SELECTED' hid what the group is and how worn it is (the drawer had it). */}
+                <span className="min-w-0 truncate normal-case tracking-normal">{hud.selection.label || `${hud.selection.count} selected`}</span>
+                {hud.selection.condition && (
+                  <span
+                    className={`shrink-0 ${
+                      hud.selection.condition === 'healthy' ? 'text-emerald-400' : hud.selection.condition === 'damaged' ? 'text-amber-300' : 'text-rose-400'
+                    }`}
+                  >
+                    {hud.selection.condition}
+                  </span>
+                )}
+                <span aria-hidden className="shrink-0 text-slate-400">✕</span>
               </button>
             )}
             {/* Touch: the rally hint lived only in the closed drawer (playtest 5). */}
@@ -1164,6 +1192,33 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           />
         )}
 
+        {finished && dismissedResults && narrow && (
+          // Playtest 7 (phone): the observer view had no minimap (it lives in the closed drawer), so the
+          // 128x128 map could only be dragged around. Tap or drag on it to look anywhere.
+          <canvas
+            ref={(el) => {
+              obsMinimapRef.current = el;
+              if (el) ctrl.drawMinimap(el);
+            }}
+            aria-label="Minimap: tap to look there"
+            className="absolute bottom-20 left-3 z-10 block w-[min(46vw,240px)] touch-none rounded-sm bg-black ring-1 ring-slate-600"
+            style={{ aspectRatio: '2 / 1' }}
+            onPointerDown={(ev) => {
+              const r = ev.currentTarget.getBoundingClientRect();
+              ctrl.minimapJump(ev.clientX - r.left, ev.clientY - r.top, r.width);
+              obsDragging.current = true;
+              ev.currentTarget.setPointerCapture(ev.pointerId);
+            }}
+            onPointerMove={(ev) => {
+              if (!obsDragging.current) return;
+              const r = ev.currentTarget.getBoundingClientRect();
+              ctrl.minimapJump(ev.clientX - r.left, ev.clientY - r.top, r.width);
+            }}
+            onPointerUp={() => (obsDragging.current = false)}
+            onPointerCancel={() => (obsDragging.current = false)}
+          />
+        )}
+
         {finished && dismissedResults && (
           <button
             type="button"
@@ -1207,7 +1262,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             tone={hud.defeatCopy?.tone ?? 'loss'}
             body={hud.defeatCopy?.body ?? 'Your forces have been destroyed. Keep watching, or move on.'}
             roster={roster}
-            actions={endActions('Keep watching', () => setDismissedDefeat(true))}
+            actions={endActions('Keep watching', () => {
+              setDismissedDefeat(true);
+              // Playtest 7: the camera stayed on the empty, fogged ex-base while the ally fought on.
+              ctrl.watchFront();
+            })}
           >
             {hud.matchStats && (
               <MatchStats rows={hud.matchStats} durationSeconds={defeatAt ?? hud.elapsedSeconds} label="Fell at" grouped={hud.statsGrouped} />
@@ -1268,6 +1327,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         onStop={() => ctrl.stopSelected()}
         onHome={() => {
           ctrl.centerOnHome();
+          setDrawerOpen(false);
+        }}
+        onWatchFront={() => {
+          ctrl.watchFront();
           setDrawerOpen(false);
         }}
         onControls={() => {

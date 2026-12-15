@@ -574,6 +574,12 @@ export class RelayClient {
     return this.snapshot.match?.matchId === matchId && !this.matchFinished && this.resumeLeft === 0 && this.snapshot.status === 'open';
   }
 
+  /** The match this tab is playing right now, if any (answers another tab's askLiveMatchElsewhere). */
+  liveMatchId(): string | null {
+    const id = this.snapshot.match?.matchId;
+    return id && this.holdsLiveSeat(id) ? id : null;
+  }
+
   private stopResume() {
     this.askedOtherTabs = false;
     this.resumeLeft = 0;
@@ -1489,7 +1495,13 @@ function answerSeatQueries(client: RelayClient) {
   if (!ch) return;
   ch.onmessage = (e: MessageEvent) => {
     const d = e.data as { type?: unknown; matchId?: unknown; tab?: unknown } | null;
-    if (d?.type !== 'who' || typeof d.matchId !== 'string' || d.tab === TAB_ID) return;
+    if (d?.tab === TAB_ID) return;
+    if (d?.type === 'who-any') {
+      const live = client.liveMatchId();
+      if (live) ch.postMessage({ type: 'here', matchId: live, to: d.tab });
+      return;
+    }
+    if (d?.type !== 'who' || typeof d.matchId !== 'string') return;
     if (client.holdsLiveSeat(d.matchId)) ch.postMessage({ type: 'here', matchId: d.matchId, to: d.tab });
   };
 }
@@ -1513,6 +1525,27 @@ export function askSeatLiveElsewhere(matchId: string, timeoutMs = 400): Promise<
   });
 }
 
+/**
+ * The match another tab of this browser is playing right now, or null (answers within timeoutMs).
+ * Playtest 7: a duplicated match tab started a public quick match as the commander who was mid-battle.
+ */
+export function askLiveMatchElsewhere(timeoutMs = 250): Promise<string | null> {
+  const ch = openSeatChannel();
+  if (!ch) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const done = (v: string | null) => {
+      clearTimeout(timer);
+      ch.close();
+      resolve(v);
+    };
+    const timer = setTimeout(() => done(null), timeoutMs);
+    ch.onmessage = (e: MessageEvent) => {
+      const d = e.data as { type?: unknown; matchId?: unknown; to?: unknown } | null;
+      if (d?.type === 'here' && typeof d.matchId === 'string' && d.to === TAB_ID) done(d.matchId);
+    };
+    ch.postMessage({ type: 'who-any', tab: TAB_ID });
+  });
+}
 
 /** SSR-safe store bindings: useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot). */
 export const relayStore = {

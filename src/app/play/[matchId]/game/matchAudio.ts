@@ -375,6 +375,9 @@ export class MatchAudio {
     let harvesterHit = false;
     /** Where the latest hit landed (subtile centre), for the visual alert. */
     let hitAt: { x: number; y: number } | null = null;
+    /** Playtest 7: the 5000-credit superweapon site was lost behind a generic "Base under attack". */
+    let superSiteHit: string | null = null;
+    let superSiteAt: { x: number; y: number } | null = null;
     let harvesterAt: { x: number; y: number } | null = null;
     let ownUnitHit = false;
     let unitHitAt: { x: number; y: number } | null = null;
@@ -449,6 +452,10 @@ export class MatchAudio {
           if (before !== undefined && e.hp < before) {
             ownStructureHit = true;
             hitAt = { x: c.x, y: c.y };
+            if (me && me.techTree.superweapon.requiresStructure === e.typeId) {
+              superSiteHit = `${sim.getStructureDef(e)?.name ?? 'Superweapon site'} under attack`;
+              superSiteAt = hitAt;
+            }
           }
           if (!first && !prevS && !e.complete) {
             fx.push(() => {
@@ -679,7 +686,9 @@ export class MatchAudio {
     // Under attack.
     if (!first && ownStructureHit) {
       this.attackedAtMs = nowMs;
-      this.alert('base_attack', hitAt?.x ?? null, hitAt?.y ?? null, nowMs);
+      // The superweapon site is named (and the alert points at it) so Space jumps to it in time.
+      const at = superSiteAt ?? hitAt;
+      this.alert('base_attack', at?.x ?? null, at?.y ?? null, nowMs, superSiteHit ?? undefined);
       fx.push(() => {
         audio.playSfx('alarm');
         audio.say('base_under_attack');

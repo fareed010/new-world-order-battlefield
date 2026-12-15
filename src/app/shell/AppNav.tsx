@@ -40,8 +40,8 @@ function Wordmark({ collapse = false }: { collapse?: boolean }) {
  *
  * Every header item stays on one line; the right cluster sheds text as the bar narrows so it never
  * runs into the tabs: the call sign shows from 2xl, the uplink word / latency from xl, the "Sound
- * off" label from xl only on pages without the nav PLAY button (Home, Play), and below lg the
- * wordmark shortens and the tabs give up their centring.
+ * off" label from xl on every page ("Sound on" only on pages without the nav PLAY button: Home,
+ * Play), and below lg the wordmark shortens and the tabs give up their centring.
  */
 export default function AppNav() {
   const pathname = usePathname() ?? '/';
@@ -71,7 +71,9 @@ export default function AppNav() {
           <NavPlayButton />
           <UplinkPill labelFrom="xl" />
           <IdentityChip />
-          <AudioSettingsButton labelClassName={roomy ? 'hidden xl:inline' : 'hidden'} />
+          {/* "Sound off" shows from xl on every page (playtest 7: Matches / Profile / Settings had a bare
+              speaker while Home said SOUND OFF, and sound starts muted); "Sound on" only where roomy. */}
+          <AudioSettingsButton labelClassName={roomy ? 'hidden xl:inline' : 'hidden'} mutedLabelClassName="hidden xl:inline" />
         </div>
       </div>
       {/* Tight gaps: the strip must fit at 375 px with OFFLINE and SOUND OFF both spelled out (playtest 6). */}

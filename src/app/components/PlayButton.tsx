@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
 import { cancelQuickPlay, isBusy, quickPlay, quickPlayStore } from '@/lib/quickPlay';
 import { roomList } from '@/lib/roomList';
-import { getProfileSnapshot } from '@/lib/profile';
+import { getProfileSnapshot, getServerProfile, subscribeProfile } from '@/lib/profile';
 
 const LABEL = {
   idle: 'PLAY',
@@ -42,6 +42,10 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const open = useListCount(variant === 'hero');
+  // Advertise P only while the key works (playtest 7: with single-key shortcuts off in Settings the
+  // sub-line still said 'press P' and aria-keyshortcuts was still set).
+  const letterShortcuts = useSyncExternalStore(subscribeProfile, () => getProfileSnapshot().prefs.letterShortcuts, () => getServerProfile().prefs.letterShortcuts);
+  const hintP = shortcut && letterShortcuts;
   const ref = useRef<HTMLButtonElement>(null);
   const busy = isBusy(qp.state);
   const offline = relay.status === 'closed' && !busy;
@@ -105,7 +109,7 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
       ref={ref}
       type="button"
       onClick={act}
-      aria-keyshortcuts={shortcut ? 'P' : undefined}
+      aria-keyshortcuts={hintP ? 'P' : undefined}
       aria-busy={busy || undefined}
       aria-describedby="play-sub"
       className={`bf-ticks relative flex min-h-[72px] w-full flex-col items-center justify-center gap-0.5 rounded-sm bg-[var(--cta)] px-4 py-2.5 text-[var(--on-cta)] sm:px-6 transition-colors duration-150 hover:bg-[var(--cta-hover)] ${className}`}
@@ -113,7 +117,7 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
       <span className="whitespace-nowrap font-mono text-[18px] font-bold uppercase tracking-[0.12em] sm:text-[20px] sm:tracking-[0.18em]">{label}</span>
       <span id="play-sub" className="font-mono text-[11px] uppercase tracking-[0.14em] opacity-75">
         {sub}
-        {shortcut && !busy && <span className="max-md:hidden"> · press P</span>}
+        {hintP && !busy && <span className="max-md:hidden"> · press P</span>}
       </span>
       {busy && <span aria-hidden className="bf-pulse absolute inset-x-0 bottom-0 h-px bg-[var(--on-cta)]" />}
     </button>

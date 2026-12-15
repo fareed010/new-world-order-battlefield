@@ -9,11 +9,12 @@ import { deriveStats, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
 import { waitingNotice } from '../waitingNotice';
+import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady } from '../armyMarch';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders from '../../FieldOrders';
 import type { HudStructureButton } from '../controller';
-import { armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, stackAlerts, withArticle } from '../hudText';
+import { REBUILD_ARMY_TEXT, attackWipedText, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, stackAlerts, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -220,6 +221,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     { id: 0, tone: 'warn', placed: true },
   ];
   check(stackAlerts(a).map((x) => x.id).join() === '2,0,3,1', 'alerts: tappable chips first, each group in order');
+  // Playtest 7 batch 2: one combat chip for a probe, the most urgent one (phones stacked three).
+  const combat = mergeCombatAlerts([
+    { id: 1, kind: 'units_attack' },
+    { id: 2, kind: 'enemy_sighted' },
+    { id: 3, kind: 'unit_ready' },
+    { id: 4, kind: 'base_attack' },
+  ]);
+  check(combat.map((x) => x.id).join() === '3,4', `alerts: combat alerts merge into the most urgent (${combat.map((x) => x.id).join()})`);
   const withoutToast = stackAlerts(a.filter((x) => x.id !== 3));
   check(withoutToast.findIndex((x) => x.id === 2) === stackAlerts(a).findIndex((x) => x.id === 2), 'alerts: a toast expiring does not move the tappable chip');
   // No army: 'yet' only before there ever was one.
@@ -266,6 +275,68 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // The first plant going up is not the second-plant step too.
   const start = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { constructingCount: 1, constructing: 0.2 }), btn('refinery', { available: false, reason: 'Requires Power Plant' })]);
   check(!/Build a second Power Plant<\/span><span class="sr-only"> \(under construction\)/.test(start), 'field orders: the first plant does not tick the second-plant step as under way');
+}
+
+// --- Playtest 7: Field Orders power, stalled harvester; the one-tap ATTACK marches together -----
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const done = [
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 2, power: 100, name: 'Power Plant' }),
+    btn('refinery', { owned: 1 }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+    btn('war_factory', { owned: 1 }),
+    btn('radar', { owned: 1 }),
+  ];
+  const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, ...over }));
+  // The low-power alert carries its own BUILD (desktop list), like the yard and harvester alerts.
+  const low = render(done, { lowPower: true, powerSpare: -5 });
+  check(/Power low: build a Power Plant[\s\S]*Build<span class="sr-only"> Power Plant<\/span>/.test(low), 'field orders: Power low has a BUILD Power Plant button');
+  // The next goal (Tech Center, -100) with too little spare power asks for a Power Plant first.
+  const tech = btn('tech_center', { power: -100, name: 'Tech Center' });
+  const short = render([...done, tech], { powerSpare: 30 });
+  check(/Build a Power Plant first: a Tech Center uses 100 power and you have 30 spare/.test(short), 'field orders: the Tech Center goal asks for power first');
+  check(/Build<span class="sr-only"> Power Plant<\/span>/.test(short), 'field orders: and its BUILD places a Power Plant');
+  const enough = render([...done, tech], { powerSpare: 150 });
+  check(!/Power Plant first/.test(enough) && /Build<span class="sr-only"> Build a Tech Center<\/span>/.test(enough), 'field orders: with spare power the Tech Center is built');
+  // A stalled harvester keeps a warning up with Show / Sell.
+  const stalled = render(done, { harvesters: 1, harvestersStalled: 1, onShowHarvester: () => {}, onSell: () => {} });
+  check(/Harvester idle: no ore it can reach/.test(stalled) && />Show</.test(stalled) && /Sell<span class="sr-only"> a building in the way/.test(stalled), 'field orders: a stalled harvester warns with Show and Sell');
+  check(!/Harvester idle/.test(render(done, { harvesters: 1, harvestersStalled: 0 })), 'field orders: no stall warning while harvesting');
+  // Playtest 7 batch 2: next to the ATTACK button the order says what the button does.
+  const oneTap = render(done, { onAttack: () => {} });
+  check(/press ATTACK/.test(oneTap) && !/select your army \(Q\)/.test(oneTap), 'field orders: with ATTACK the text matches the one tap');
+  check(/select your army \(Q\)/.test(render(done)), 'field orders: without ATTACK the manual steps stay');
+  // The whole army gone after the opening (a ticked army step, so not testable in one static render):
+  // FieldOrders shows REBUILD_ARMY_TEXT with a Train button; the controller says the force was lost.
+  check(REBUILD_ARMY_TEXT.length > 0, 'field orders: a rebuild order exists');
+  check(/destroyed/.test(attackWipedText()), 'attack force wiped: a notice says so');
+  // Phones: the order starts as one line (the final order was 7 lines tall by default).
+  const phone = render(done, { touch: true, onAttack: () => {} });
+  check(/aria-expanded="false"/.test(phone) && !/Next goal:/.test(phone.split('aria-labelledby')[0]), 'field orders: phone order starts collapsed');
+}
+{
+  // Gather short of the enemy, then go in together.
+  const g = gatherPoint({ x: 10, y: 10 }, { x: 70, y: 10 });
+  check(!!g && g.x === 70 - GATHER_STANDOFF_TILES && g.y === 10, `march: gathers ${GATHER_STANDOFF_TILES} tiles short (${JSON.stringify(g)})`);
+  check(gatherPoint({ x: 60, y: 10 }, { x: 70, y: 10 }) === null, 'march: already close, no gather');
+  const at = (x: number, idle = false) => ({ x, y: 10, idle });
+  check(!gatherReady([at(54), at(30), at(20), at(25)], { x: 54, y: 10 }, null, 0), 'march: one tank arrived alone does not go in');
+  check(gatherReady([at(54), at(53), at(52), at(25)], { x: 54, y: 10 }, 5, 6), 'march: three of four arrived go in');
+  check(gatherReady([at(54), at(30), at(20), at(25)], { x: 54, y: 10 }, 0, GATHER_WAIT_S), 'march: stragglers are not waited for forever');
+  check(gatherReady([at(30, true), at(20, true)], { x: 54, y: 10 }, null, 0), 'march: an army that cannot get closer goes in');
+  check(!gatherReady([at(30, true), at(20, true)], { x: 54, y: 10 }, null, 10, 10), 'march: units still idle on the order frame (MOVE not applied yet) do not skip the gather');
+  check(gatherReady([at(30, true), at(20, true)], { x: 54, y: 10 }, null, 10 + GATHER_IDLE_GRACE_S, 10), 'march: idle after the grace means it cannot get closer');
+  // The follow camera watches the front, not the empty middle.
+  const f = followFocus([{ x: 60, y: 10, firing: false }, { x: 61, y: 11, firing: false }, { x: 20, y: 10, firing: false }, { x: 22, y: 10, firing: false }], { x: 70, y: 10 }, 8);
+  check(!!f && f.x > 59 && f.x < 62, `follow: centres on the lead group (${JSON.stringify(f)})`);
+  const fire = followFocus([{ x: 60, y: 10, firing: false }, { x: 20, y: 10, firing: true }], { x: 70, y: 10 }, 8);
+  check(!!fire && fire.x === 20, 'follow: a fight comes first');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

@@ -28,6 +28,9 @@ import {
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
   AI_DIFFICULTIES,
+  AI_PARTNER_HOME_GUARD,
+  AI_PARTNER_JOIN_INTERVAL_TICKS,
+  AI_PARTNER_JOIN_MIN_UNITS,
   AI_PLACEMENT_RADIUS_TILES,
   AI_PROPOSE_FROM_THINK,
   AI_RETARGET_INTERVAL_THINKS,
@@ -94,6 +97,8 @@ export class AIController {
   private lastWaveTick = -1;
   /** Attack waves launched so far (SIM_VERSION 24): waves take turns between the hostile nations. */
   private wavesSent = 0;
+  /** Sim tick a partner AI last sent spare units to a human ally's fight (-1 = never; SIM_VERSION 43). */
+  private lastJoinTick = -1;
   private ralliedIds = new Set<number>();
   /** Structure the build-order reserve currently saves for, and the tick saving began (SIM_VERSION 36). */
   private savingFor: string | null = null;
@@ -136,6 +141,7 @@ export class AIController {
     h = hashInt(h, this.lastWaveTick);
     h = hashInt(h, this.wavesSent);
     h = hashInt(h, this.savingSince);
+    h = hashInt(h, this.lastJoinTick);
     const attackers = [...this.attackers].sort((a, b) => a - b);
     h = hashInt(h, attackers.length);
     for (const id of attackers) h = hashInt(h, id);
@@ -215,17 +221,33 @@ export class AIController {
       }
     }
     if (accepted || sim.state.diplomacy !== 'open' || me.blocId === null || this.thinks < AI_PROPOSE_FROM_THINK) return;
-    // 'open' play: propose to the lowest-index hostile, solo bloc mate the rules allow, one nation
-    // at a time (SIM_VERSION 32): while any of our offers is live we wait for its answer or expiry,
-    // so two humans never race to accept the same AI and the slower one is not shut out.
+    // 'open' play: propose to a hostile, solo bloc mate the rules allow, one nation at a time
+    // (SIM_VERSION 32): while any of our offers is live we wait for its answer or expiry, so two
+    // humans never race to accept the same AI and the slower one is not shut out.
+    // SIM_VERSION 43 (playtest 7): the weakest such nation (the AI sides with the underdog), ties in
+    // an order rotated by the match seed. Before, the lowest index always won: the host got every
+    // offer and a guest was left 1 vs 2 in every match.
     for (const q of sim.state.players) if (q !== me && sim.proposalTicksLeft(me.id, q.id) > 0) return;
-    for (const q of sim.state.players) {
+    const players = sim.state.players;
+    const n = players.length;
+    const rot = sim.config.matchSeed >>> 0;
+    let pick: PlayerState | null = null;
+    let pickS = 0;
+    let pickRank = 0;
+    for (let k = 0; k < n; k++) {
+      const q = players[k];
       if (q === me || q.defeated || q.blocId !== me.blocId || !sim.isHostile(me.id, q.id)) continue;
       if (sim.allianceMembers(q.id).length !== 1) continue;
       if (sim.proposalBlock(me.id, q.id) !== null) continue;
-      out.push({ type: 'PROPOSE_ALLIANCE', to: q.id });
-      return;
+      const strength = nationStrength(sim, q.id);
+      const rank = (k + (rot % n)) % n;
+      if (!pick || strength < pickS || (strength === pickS && rank < pickRank)) {
+        pick = q;
+        pickS = strength;
+        pickRank = rank;
+      }
     }
+    if (pick) out.push({ type: 'PROPOSE_ALLIANCE', to: pick.id });
   }
 
   // -------------------------------------------------------------------------
@@ -641,7 +663,14 @@ export class AIController {
     const staging = this.stagingPoint(me, anchor);
     // A human's ally with its build order done and money piling up spends it on an army (playtest 4
     // batch 2: an Easy partner hoarded $23,475 behind the Easy army caps).
-    const surplus = !nextId && me.credits >= AI_ALLY_SURPLUS_CREDITS && this.alliedWithHuman(me);
+    // Not for a capped (Easy / Medium) AI while a human-led nation is its enemy (SIM_VERSION 44;
+    // playtest 7: a Recruit AI allied with one human in open diplomacy built 37 units in 8 minutes
+    // and raided the other, idle human): its caps keep it gentle toward that newcomer.
+    const surplus =
+      !nextId &&
+      me.credits >= AI_ALLY_SURPLUS_CREDITS &&
+      this.alliedWithHuman(me) &&
+      !(this.profile.maxArmy > 0 && this.hostileToHuman(me));
     // An army cap that grows over the game (SIM_VERSION 40, Medium): +maxArmyGrowth every 2 minutes
     // past the first attack tick, up to maxArmyCeiling.
     let maxArmy = this.profile.maxArmy;
@@ -759,6 +788,13 @@ export class AIController {
     const humans = this.humanNations;
     if (!humans?.size) return false;
     return this.sim.state.players.some((p) => !p.defeated && humans.has(p.id) && isFriendlyOther(this.sim, me.id, p.id));
+  }
+
+  /** A human-led nation (not defeated) is hostile to this AI's nation (SIM_VERSION 44). */
+  private hostileToHuman(me: PlayerState): boolean {
+    const humans = this.humanNations;
+    if (!humans?.size) return false;
+    return this.sim.state.players.some((p) => !p.defeated && p.id !== me.id && humans.has(p.id) && this.sim.isHostile(me.id, p.id));
   }
 
   /** A gathering point a few tiles from the base anchor (the yard's centre) toward the nearest enemy. */
@@ -938,8 +974,12 @@ export class AIController {
     const waveReady =
       !defending &&
       sim.tick >= this.profile.firstAttackTick && (this.lastWaveTick < 0 || sim.tick - this.lastWaveTick >= this.profile.waveIntervalTicks);
+    // A partner AI (SIM_VERSION 43) sends everything but a small home guard: its surplus army
+    // otherwise piled up at home while waves of 3-6 trickled out.
+    const partner = this.alliedWithHuman(me);
     if (waveReady && home.length >= this.waveSize) {
-      const wave = home.slice(0, this.profile.waveTakesAll ? MAX_UNITS_PER_COMMAND : Math.min(this.waveSize, MAX_UNITS_PER_COMMAND));
+      const take = this.profile.waveTakesAll ? MAX_UNITS_PER_COMMAND : partner ? Math.max(this.waveSize, home.length - AI_PARTNER_HOME_GUARD) : this.waveSize;
+      const wave = home.slice(0, Math.min(take, MAX_UNITS_PER_COMMAND));
       const target = this.waveTarget(me, enemies, wave);
       if (target) {
         const ids = wave.map((u) => u.id);
@@ -952,6 +992,21 @@ export class AIController {
         this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
       }
     }
+    // A partner AI joins its human ally's fight away from the ally's base (SIM_VERSION 43; playtest 7:
+    // the player's pushes died alone while 60 partner units idled at home).
+    if (!defending && partner && (this.lastJoinTick < 0 || sim.tick - this.lastJoinTick >= AI_PARTNER_JOIN_INTERVAL_TICKS)) {
+      const spare = army.filter((u) => !this.attackers.has(u.id));
+      if (spare.length - AI_PARTNER_HOME_GUARD >= AI_PARTNER_JOIN_MIN_UNITS) {
+        const front = this.humanAllyFront(me);
+        if (front) {
+          const join = spare.slice(0, Math.min(spare.length - AI_PARTNER_HOME_GUARD, MAX_UNITS_PER_COMMAND));
+          const ids = join.map((u) => u.id);
+          for (const id of ids) this.attackers.add(id);
+          out.push({ type: 'MOVE', unitIds: ids, target: front, attackMove: true });
+          this.lastJoinTick = sim.tick;
+        }
+      }
+    }
     if (!defending) this.spreadIdle(own, army.filter((u) => !this.attackers.has(u.id)), out);
     // Attackers that finished their target pick the nearest enemy; so do attackers stuck on a
     // target they cannot reach or engage (not their current target again).
@@ -959,6 +1014,34 @@ export class AIController {
       const idle = army.filter((u) => this.attackers.has(u.id) && (u.order === 'idle' || this.isStuckAttacking(u)));
       this.attackNearestEach(idle, enemies, out, true, true);
     }
+  }
+
+  /**
+   * Where a human ally is fighting away from home (SIM_VERSION 43): the tile of its unit that fired
+   * most recently (last 10 s, ties by lowest id) at a nation hostile to us, at least
+   * BASE_RADIUS_TILES from that ally's spawn. Null when no human ally is fighting out there.
+   */
+  private humanAllyFront(me: PlayerState): TilePos | null {
+    const sim = this.sim;
+    const humans = this.humanNations;
+    if (!humans?.size) return null;
+    const recent = sim.tick - TICK_RATE_HZ * 10;
+    const r = BASE_RADIUS_TILES * S;
+    let best: Entity | null = null;
+    for (const e of sim.state.entities) {
+      if (e.kind !== 'unit' || e.hp <= 0 || e.transportId !== null || e.lastFireTick < recent || e.lastFireTargetId === null) continue;
+      if (!humans.has(e.ownerId) || !isFriendlyOther(sim, me.id, e.ownerId)) continue;
+      const owner = sim.findPlayer(e.ownerId);
+      if (!owner || owner.defeated) continue;
+      const dx = e.x - (owner.spawn.x * S + (S >> 1));
+      const dy = e.y - (owner.spawn.y * S + (S >> 1));
+      if (dx * dx + dy * dy <= r * r) continue;
+      // A target already destroyed still marks a fight; a live one must be hostile to us too.
+      const t = sim.getEntity(e.lastFireTargetId);
+      if (t && (t.ownerId === NEUTRAL_OWNER_ID || !sim.isHostile(me.id, t.ownerId))) continue;
+      if (!best || e.lastFireTick > best.lastFireTick || (e.lastFireTick === best.lastFireTick && e.id < best.id)) best = e;
+    }
+    return best ? { x: Math.floor(best.x / S), y: Math.floor(best.y / S) } : null;
   }
 
   /**

@@ -195,7 +195,10 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
       {(phase === 'countdown' || phase === 'joining') && (
         <button
           type="button"
-          onClick={() => (phase === 'joining' ? cancelJoin() : setPhase('first'))}
+          // Cancel during the countdown runs the first visit's code check (playtest 7): it opens the
+          // link (the header said LINKING… forever on a socket never asked for) and reports a closed
+          // or full briefing before the Join briefing card.
+          onClick={() => (phase === 'joining' ? cancelJoin() : setPhase('checking'))}
           className="min-h-[44px] px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
         >
           Cancel

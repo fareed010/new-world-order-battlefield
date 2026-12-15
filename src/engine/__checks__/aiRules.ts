@@ -864,6 +864,10 @@ function checkEasyCapsAndAllySurplus(): string {
   if (capped) fail(`an Easy AI with ${AI_DIFFICULTIES.easy.maxArmy} combat units still queued ${capped} more`);
   const hostileHuman = run(new Set(['c']));
   if (hostileHuman) fail(`an Easy AI next to a hostile human spent its surplus on ${hostileHuman} units`);
+  // Playtest 7 (SIM_VERSION 44): allied with one human and at war with another (open diplomacy), a
+  // capped Easy AI keeps its caps, so the hostile newcomer does not face a 37-unit Recruit army.
+  const allyAndFoe = run(new Set(['a', 'c']));
+  if (allyAndFoe) fail(`an Easy AI allied with one human and hostile to another spent its surplus on ${allyAndFoe} units`);
   const ally = run(new Set(['a']));
   if (!ally) fail("a human's Easy ally with 20000 credits and its build order done bought no units");
   return `Easy capped at ${AI_DIFFICULTIES.easy.maxArmy}, human's ally spent surplus on ${ally} units`;

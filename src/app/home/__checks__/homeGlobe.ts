@@ -12,6 +12,9 @@
  *   - blocTotals sums only the bloc's own superpowers.
  *   - The playable nations' colours sit at least 30 degrees of hue apart and away from the teal UI
  *     accent (playtest 5: US, UK, Russia and Iran were four shades of blue / teal).
+ *   - Globe clipping (globeClip): no land fill over open sea when a landmass runs behind the horizon
+ *     (playtest 7: an olive wedge over the Indian Ocean with Iran focused), nor when a ring encloses
+ *     the far side of the globe (the Americas seen from over China filled the whole disc).
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,6 +24,7 @@ import { BLOCS, blocOf } from '@/config/blocs';
 import { buildGlobe } from '../../../../scripts/buildGlobe';
 import { DAY_MS, SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, utcDay } from '../operations';
 import { blocTotals } from '../feedFormat';
+import { clipRing, limbSweep, type ClipPoint } from '../globeClip';
 
 let failures = 0;
 let passed = 0;
@@ -36,6 +40,9 @@ function check(name: string, body: () => void): void {
 }
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
+}
+function eq<T>(got: T, want: T, msg: string): void {
+  if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${msg}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
 }
 
 check('home order: every country once, the five superpowers first', () => {
@@ -179,6 +186,68 @@ check('nation colours: playable nations distinct at a glance, none in the accent
       assert(gap(ha, hb) >= 30, `${a} ${getCountry(a).color} and ${b} ${getCountry(b).color} are too alike`);
     }
   }
+});
+
+check('globe clipping: no land drawn over open sea at the horizon or around the far side', () => {
+  const globe = JSON.parse(readFileSync(path.join(process.cwd(), 'public/geo/globe.json'), 'utf8')) as { land: Array<Array<[number, number]>> };
+  const D = Math.PI / 180;
+  // The clipped outline as a plain polygon on the unit disc (limb runs subdivided into short arcs).
+  const outline = (c: ClipPoint[]) => {
+    const o: Array<[number, number]> = [];
+    for (let i = 0; i < c.length; i++) {
+      const q = c[i];
+      const prev = c[(i + c.length - 1) % c.length];
+      if (prev.limb && q.limb) {
+        const a = Math.atan2(prev.y, prev.x);
+        const d = limbSweep(prev, q);
+        const k = Math.ceil(Math.abs(d) / 0.02);
+        for (let s = 1; s < k; s++) o.push([Math.cos(a + (d * s) / k), Math.sin(a + (d * s) / k)]);
+      }
+      o.push([q.x, q.y]);
+    }
+    return o;
+  };
+  const inside = (p: Array<[number, number]>, x: number, y: number) => {
+    let c = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      const [xi, yi] = p[i];
+      const [xj, yj] = p[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  // Samples the disc; counts samples drawn as land whose lon/lat lies inside an open-sea box.
+  const landOverSea = (lon0: number, lat0: number, box: [number, number, number, number]) => {
+    const l0 = lon0 * D;
+    const p0 = lat0 * D;
+    const rings = globe.land
+      .map((r) => clipRing(r, l0, p0))
+      .filter((c) => c.points.length)
+      .map((c) => ({ p: outline(c.points), invert: c.invert }));
+    let bad = 0;
+    let seen = 0;
+    for (let sx = -0.99; sx <= 0.99; sx += 0.015) {
+      for (let sy = -0.99; sy <= 0.99; sy += 0.015) {
+        const r2 = sx * sx + sy * sy;
+        if (r2 >= 1) continue;
+        const z = Math.sqrt(1 - r2);
+        const lat = Math.asin(z * Math.sin(p0) + sy * Math.cos(p0)) / D;
+        const lon = ((((l0 + Math.atan2(sx, z * Math.cos(p0) - sy * Math.sin(p0))) / D) % 360) + 540) % 360 - 180;
+        if (lon < box[0] || lon > box[1] || lat < box[2] || lat > box[3]) continue;
+        seen++;
+        if (rings.some((r) => inside(r.p, sx, sy) !== r.invert)) bad++;
+      }
+    }
+    assert(seen > 100, `the sea box is on screen (${seen} samples)`);
+    return bad;
+  };
+  const indianOcean: [number, number, number, number] = [55, 95, -40, 0];
+  const northPacific: [number, number, number, number] = [155, 179, 12, 40];
+  // Iran focused on a wide screen (capital 55 deg left of centre, HomeBackdrop focusShiftDeg).
+  eq(landOverSea(51.4 + 55, 35.7, indianOcean), 0, 'Iran focus: Indian Ocean stays sea');
+  eq(landOverSea(51.4, 35.7, indianOcean), 0, 'Iran centred: Indian Ocean stays sea');
+  // China centred (phones): the Americas enclose the point behind the globe.
+  eq(landOverSea(116.4, 39.9, northPacific), 0, 'China centred: North Pacific stays sea');
 });
 
 console.log(`home globe checks: ${passed} passed, ${failures} failed`);

@@ -346,7 +346,8 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   const lapsed = ev.find((e) => e.kind === 'lapsed');
   check(sim.isAllied(X, A), 'lapse: X allied with A');
   check(
-    lapsed?.body === `Bastion allied with FALCON-61; alliances hold at most ${sim.state.maxAllianceSize} nations. Open Diplomacy to see who you can still approach.`,
+    // Playtest 7: VIPER-12 cannot join a full alliance and nobody else is left, so no 'still approach'.
+    lapsed?.body === `Bastion allied with FALCON-61; alliances hold at most ${sim.state.maxAllianceSize} nations. No nation is left to ally with: dig in and fight on alone.`,
     `lapse: plain reason: ${lapsed?.body}`,
   );
 }
