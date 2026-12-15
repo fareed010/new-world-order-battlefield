@@ -196,6 +196,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Space | Jump to latest alert |
 | WASD / arrows | Pan the map |
 | P | Pause (skirmish) |
+| [ / ] | Game speed (skirmish) |
 | M | Mute sound |
 | C | Own / ally / enemy colours |
 | Esc | Cancel |

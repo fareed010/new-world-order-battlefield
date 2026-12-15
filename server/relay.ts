@@ -101,6 +101,9 @@ import {
   hashPartCount,
   isAIDifficultyId,
   MAX_COMMANDS_PER_TICK,
+  MAX_COMMAND_BYTES_PER_TICK,
+  MAX_COMMAND_IDS_PER_TICK,
+  commandIdCount,
   PROTOCOL_VERSION,
   RELAY_SEAT_ID,
   TICK_RATE_HZ,
@@ -172,6 +175,8 @@ export interface RelayOptions {
    * relay-wide (capacity, ms per refilled token). Defaults to LIFECYCLE_FEED_PER_ADDRESS / _GLOBAL.
    */
   lifecycleFeedLimit?: { perAddress: { capacity: number; refillMs: number }; global: { capacity: number; refillMs: number } };
+  /** Room-code lookup misses per client address (capacity, ms per refilled token). Defaults to LOOKUP_MISS_PER_ADDRESS. */
+  lookupMissLimit?: { capacity: number; refillMs: number };
   /**
    * Broadcast TICKs kept per running match for REJOIN (oldest dropped beyond it). A page reload
    * rebuilds the sim from tick 0, so this bounds the match length a reload can still rejoin.
@@ -199,6 +204,12 @@ export interface RelayOptions {
    * harnesses that drive whole matches synchronously turn it off.
    */
   tickPacing?: boolean;
+  /**
+   * Per-seat budget of one SUBMIT_COMMANDS (total id-list entries, serialized bytes). Defaults to
+   * MAX_COMMAND_IDS_PER_TICK / MAX_COMMAND_BYTES_PER_TICK; only tick-log tests that flood max-size
+   * frames on purpose lift it.
+   */
+  submitBudget?: { ids: number; bytes: number };
   /**
    * Timer used to resume a paced-out flush (the next tick's due time). Defaults to setTimeout /
    * clearTimeout; tests that drive a fake clock pass their own.
@@ -241,6 +252,13 @@ export const MAX_LISTED_MATCHES = 24;
  */
 export const LIFECYCLE_FEED_PER_ADDRESS = { capacity: 4, refillMs: 15_000 };
 export const LIFECYCLE_FEED_GLOBAL = { capacity: 20, refillMs: 250 };
+/**
+ * Room-code lookups that miss (JOIN_ROOM / CHECK_CODE ROOM_NOT_FOUND, a REJOIN to an unknown match)
+ * per client address (polish loop 31): a burst of 20, then one per 3 s. Per-connection buckets did
+ * not bound guessing, since one address may hold 64 sockets. While an address's bucket is empty its
+ * lookups (hit or miss alike, so the answer tells nothing) are answered RATE_LIMITED.
+ */
+export const LOOKUP_MISS_PER_ADDRESS = { capacity: 20, refillMs: 3_000 };
 /** Players a QUICK_PLAY room admits. */
 export const QUICK_PLAY_MAX_PLAYERS = 4;
 /** Messages that spend a lobby token (LEAVE_ROOM never does: leaving always works). */
@@ -701,6 +719,7 @@ export function createRelay(options: RelayOptions): Relay {
   const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
   const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
   const tickPacing = options.tickPacing ?? true;
+  const submitBudget = options.submitBudget ?? { ids: MAX_COMMAND_IDS_PER_TICK, bytes: MAX_COMMAND_BYTES_PER_TICK };
   const tallyMinMatchTicks = Math.max(0, Math.floor(options.tallyMinMatchTicks ?? TALLY_MIN_MATCH_TICKS));
   const timers = options.timers ?? {
     set: (fn: () => void, ms: number) => setTimeout(fn, ms),
@@ -751,6 +770,33 @@ export function createRelay(options: RelayOptions): Relay {
     if (own) own.tokens -= 1;
     return true;
   }
+
+  const missLimit = options.lookupMissLimit ?? LOOKUP_MISS_PER_ADDRESS;
+  /** Room-code lookup-miss buckets by client address (by connection when the address is unknown). */
+  const missBuckets = new Map<string, { tokens: number; at: number }>();
+  function missBucket(client: Client): { tokens: number; at: number } {
+    const t = now();
+    const key = client.address ?? `client:${client.id}`;
+    const b = missBuckets.get(key) ?? { tokens: missLimit.capacity, at: t };
+    b.tokens = Math.min(missLimit.capacity, b.tokens + Math.max(0, t - b.at) / Math.max(1, missLimit.refillMs));
+    b.at = t;
+    missBuckets.set(key, b);
+    return b;
+  }
+  /** true when this address spent its lookup misses: refuse the lookup before it reveals anything. */
+  function lookupBlocked(client: Client): boolean {
+    return missBucket(client).tokens < 1;
+  }
+  /** A lookup missed (no such room): spend one token. */
+  function spendLookupMiss(client: Client): void {
+    const t = now();
+    // Full buckets carry no state: drop them so the map stays small.
+    for (const [key, b] of missBuckets) {
+      if (b.tokens + Math.max(0, t - b.at) / Math.max(1, missLimit.refillMs) >= missLimit.capacity) missBuckets.delete(key);
+    }
+    missBucket(client).tokens -= 1;
+  }
+  const LOOKUP_RATE_LIMITED = 'Slow down: too many unknown room codes';
 
   function feedView(room: Room): FeedRoomView {
     return {
@@ -2328,8 +2374,12 @@ export function createRelay(options: RelayOptions): Relay {
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
         const code = String(msg.matchId ?? '').trim().toUpperCase();
+        if (lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
         const room = rooms.get(code);
-        if (!room) return fail(ws, 'ROOM_NOT_FOUND', `No room ${code}`);
+        if (!room) {
+          spendLookupMiss(client);
+          return fail(ws, 'ROOM_NOT_FOUND', `No room ${code}`);
+        }
         if (client.room === room) return broadcastLobby(room);
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
         if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
@@ -2355,7 +2405,9 @@ export function createRelay(options: RelayOptions): Relay {
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
         if (!takeListToken(client)) return fail(ws, 'RATE_LIMITED', 'Slow down: too many lookups');
         const code = String(msg.code ?? '').trim().toUpperCase().slice(0, 16);
+        if (lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
         const room = rooms.get(code);
+        if (!room) spendLookupMiss(client);
         const status: CodeStatus = !room
           ? 'ROOM_NOT_FOUND'
           : client.room === room
@@ -2698,20 +2750,21 @@ export function createRelay(options: RelayOptions): Relay {
         room.catchUpUntil.delete(client.id);
         room.replayIdle.delete(client.id);
 
+        // Record an empty submission so this tick can still be broadcast (otherwise every
+        // player would wait on it forever), then report the dropped commands.
+        const submitEmpty = (problem: string) => {
+          subs.set(client.id, []);
+          room.submissions.set(tick, subs);
+          fail(ws, 'BAD_MESSAGE', `${problem}; tick ${tick} submitted empty`);
+          return flushTicks(room);
+        };
         const problem =
           msg.commands.length > MAX_COMMANDS_PER_TICK
             ? 'Too many commands'
             : !msg.commands.every(isCommandShape)
               ? 'Malformed command'
               : null;
-        if (problem) {
-          // Record an empty submission so this tick can still be broadcast (otherwise every
-          // player would wait on it forever), then report the dropped commands.
-          subs.set(client.id, []);
-          room.submissions.set(tick, subs);
-          fail(ws, 'BAD_MESSAGE', `${problem}; tick ${tick} submitted empty`);
-          return flushTicks(room);
-        }
+        if (problem) return submitEmpty(problem);
 
         // Diplomacy 'off' (today's free-for-all): no alliances, whatever the client sends.
         let commands = msg.commands as GameCommandInput[];
@@ -2720,9 +2773,14 @@ export function createRelay(options: RelayOptions): Relay {
           if (kept.length !== commands.length) fail(ws, 'BAD_MESSAGE', 'Diplomacy is off in this room; diplomacy commands dropped');
           commands = kept;
         }
+        const cleaned = commands.map(cleanCommand);
+        // Per-seat budget (polish loop 31): every peer receives these bytes at 20 Hz, so the ids
+        // and serialized size of one seat's tick are bounded, not only the command count.
+        if (cleaned.reduce((n, c) => n + commandIdCount(c), 0) > submitBudget.ids) return submitEmpty('Too many unit ids');
+        if (JSON.stringify(cleaned).length > submitBudget.bytes) return submitEmpty('Commands too large');
         subs.set(
           client.id,
-          commands.map((c) => ({ ...cleanCommand(c), playerId: client.id, tick }) as GameCommand),
+          cleaned.map((c) => ({ ...c, playerId: client.id, tick }) as GameCommand),
         );
         room.submissions.set(tick, subs);
         return flushTicks(room);
@@ -2781,8 +2839,10 @@ export function createRelay(options: RelayOptions): Relay {
     if (!matchesContentHash(msg.contentHash)) return failContent(ws);
     const refuse = () => fail(ws, 'REJOIN_FAILED', 'You were away too long, so the battle went on without you');
     const matchId = String(msg.matchId ?? '').trim().toUpperCase();
+    if (lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
     const room = rooms.get(matchId);
     const stub = room ? undefined : liveStub(matchId);
+    if (!room && !stub) spendLookupMiss(client);
     if (stub) {
       // The finished room is gone (its last connected seat left or regrouped): the seat's token still
       // proves it, so answer as the matchEnded branch below does and keep the connection for the offer.

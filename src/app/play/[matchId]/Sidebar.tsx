@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { EntityId } from '@/shared/types';
+import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
 import { unitThumbKeys } from './game/sprites';
@@ -76,6 +77,8 @@ export interface SidebarProps {
   onMinimapCommand?: (x: number, y: number, cssWidth: number, shift: boolean) => void;
   /** Skirmish: pause / resume (shown when hud.canPause). */
   onTogglePause?: () => void;
+  /** Skirmish only: set the game speed (percent of real time). */
+  onSetSpeed?: (pct: number) => void;
   onBuildStructure: (structureTypeId: string) => void;
   /** Field orders (newcomers): the structure the current order asks for; its tile gets a pulsing ring while usable. */
   nextStructureId?: string | null;
@@ -126,6 +129,7 @@ export default function Sidebar({
   onMinimapPing,
   onMinimapCommand,
   onTogglePause,
+  onSetSpeed,
   onBuildStructure,
   nextStructureId = null,
   onBuildUnit,
@@ -475,12 +479,8 @@ export default function Sidebar({
           </div>
         </section>
 
-        {hud.unitGroups.map((g) => (
-          <section key={g.producerType}>
-            <h3 className="mb-1 flex justify-between px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">
-              <span>{g.producerName}</span>
-              <span className="tracking-normal">{g.producerCount > 0 ? `×${g.producerCount}` : 'none'}</span>
-            </h3>
+        {hud.unitGroups.map((g) => {
+          const grid = (
             <div className="grid grid-cols-2 gap-1.5">
               {g.units.map((u) => (
                 <UnitButton
@@ -493,8 +493,37 @@ export default function Sidebar({
                 />
               ))}
             </div>
-          </section>
-        ))}
+          );
+          // No factory yet (polish loop 31): one compact row instead of a greyed tile per unit, which
+          // pushed the tiles a player can act on off-screen. The tiles stay one click away. Shared-nation
+          // seats (heldBy) and anything already queued keep the full grid.
+          const collapsed = g.producerCount === 0 && g.units.every((u) => u.queued === 0 && !u.heldBy);
+          const producer = hud.structures.find((s) => s.id === g.producerType);
+          const lock = producer && !producer.available && producer.reason?.startsWith('Requires ') ? producer.reason : null;
+          return (
+            <section key={g.producerType}>
+              <h3 className="mb-1 flex justify-between px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">
+                <span>{g.producerName}</span>
+                <span className="tracking-normal">{g.producerCount > 0 ? `×${g.producerCount}` : 'none'}</span>
+              </h3>
+              {collapsed ? (
+                <details className="group rounded-sm border border-slate-800 bg-slate-900/60">
+                  <summary className="flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-[11px] leading-snug text-slate-400 hover:text-slate-200 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
+                    <LockGlyph className="h-3 w-3 shrink-0 text-slate-500" />
+                    <span className="min-w-0 flex-1">
+                      Build a {g.producerName} to unlock {g.units.length} unit{g.units.length === 1 ? '' : 's'}
+                      {lock && <span className="text-slate-500"> · needs {shortReason(lock)}</span>}
+                    </span>
+                    <span aria-hidden className="font-mono text-[10px] text-slate-500 group-open:rotate-90">›</span>
+                  </summary>
+                  <div className="p-1.5 pt-0">{grid}</div>
+                </details>
+              ) : (
+                grid
+              )}
+            </section>
+          );
+        })}
       </div>
 
       {/* Selection + footer */}
@@ -580,13 +609,31 @@ export default function Sidebar({
               Chat
             </button>
           )}
+          {onSetSpeed && hud.canPause && (
+            <div role="group" aria-label="Game speed ([ slower, ] faster)" className="ml-auto flex overflow-hidden rounded border border-slate-600">
+              {SPEEDS_PCT.map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={() => onSetSpeed(pct)}
+                  aria-pressed={hud.speedPct === pct}
+                  title={`Game speed ${pct}% ([ / ])`}
+                  className={`min-h-[32px] px-1.5 py-0.5 font-mono text-[10px] sm:min-h-0 pointer-coarse:min-h-10 ${
+                    hud.speedPct === pct ? 'bg-sky-500/25 text-sky-100' : 'text-slate-400 hover:bg-slate-700/60'
+                  }`}
+                >
+                  {pct / 100}x
+                </button>
+              ))}
+            </div>
+          )}
           {onTogglePause && hud.canPause && (
             <button
               type="button"
               onClick={onTogglePause}
               aria-pressed={hud.paused}
               title={hud.paused ? 'Resume the skirmish (P)' : 'Pause the skirmish (P)'}
-              className={`ml-auto mr-2 min-h-[32px] rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
+              className={`${onSetSpeed ? 'ml-1' : 'ml-auto'} mr-2 min-h-[32px] rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
                 hud.paused ? 'border-amber-400 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35' : 'border-slate-600 text-slate-300 hover:bg-slate-700/60'
               }`}
             >
@@ -720,6 +767,9 @@ const THUMB_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-11 w-16 ob
  * A locked tile's thumbnail (polish loop 27): small and pinned to the top corner, so the two-line
  * lock reason below it is not drawn over the greyed sprite.
  */
+/** A build tile's initials, drawn only when its sprite is missing (SpriteImg fallback). */
+const INITIALS_FALLBACK_CLASS =
+  'pointer-events-none absolute left-1.5 top-1.5 font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]';
 const THUMB_SMALL_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-5 w-9 object-contain object-right-top drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]';
 
 /** Why a build tile is locked, short enough for the tile ("Requires Power Plant"); null when usable. */
@@ -781,12 +831,16 @@ function StructureButton({
       }${ring}`}
     >
       {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
-      <SpriteImg keys={`structures/${s.id}`} color={color} className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS} />
+      {/* The initials are only a no-art fallback (polish loop 31: they shouted over the real sprite). */}
+      <SpriteImg
+        keys={`structures/${s.id}`}
+        color={color}
+        className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}
+        fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(s.name)}</span>}
+      />
       <div className="relative flex items-start justify-between gap-1">
-        {/* Locked tiles drop the initials so their two-line reason fits. */}
-        {!reasonShown && (
-          <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(s.name)}</span>
-        )}
+        {/* A locked tile's two-line reason replaces its price line: the price moves up here, dimmed. */}
+        {reasonShown ? <span className="font-mono text-[10px] leading-none text-slate-500">${s.cost}</span> : <span />}
         {s.defence && s.constructingCount === 0 && (
           // Base defence: fires on its own (the range is in the tooltip).
           <span className="rounded-sm border border-amber-300/40 bg-black/50 px-1 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-amber-200/90">
@@ -868,13 +922,14 @@ function UnitButton({
         } ${u.exclusive ? 'ring-1 ring-inset ring-amber-400/40' : ''}`}
       >
         {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
-        <SpriteImg keys={unitThumbKeys(u.id)} color={color} className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS} />
+        <SpriteImg
+          keys={unitThumbKeys(u.id)}
+          color={color}
+          className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}
+          fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(u.name)}</span>}
+        />
         <div className="relative flex items-start justify-between gap-1">
-          {!reasonShown ? (
-            <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(u.name)}</span>
-          ) : (
-            <span />
-          )}
+          {reasonShown ? <span className="font-mono text-[10px] leading-none text-slate-500">${u.cost}</span> : <span />}
           <span className="flex gap-1">
             {u.exclusive && <span className="font-mono text-[9px] text-amber-300">★</span>}
             {u.queued > 0 && (

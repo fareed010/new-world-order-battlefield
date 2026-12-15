@@ -19,6 +19,10 @@
  * - classic controls: a left-click on empty ground that drops a unit selection says how to move.
  * Playtest 4 batch 3:
  * - a minimap click (left or right) with the radar offline explains instead of doing nothing.
+ * Polish loop 31:
+ * - a defeated nation with no vision-sharing ally, and a finished match, get the whole map and a
+ *   working minimap (no Radar Dome advice); revealed enemy units can be picked;
+ * - unit groups: Barracks, then War Factory; units cheapest first.
  * Polish loop 21:
  * - a trackpad two-finger scroll pans (it zoomed); a pinch and a mouse wheel notch zoom;
  * - a middle-button drag pans the map;
@@ -430,7 +434,46 @@ async function main() {
   c.minimapCommand(100, 50, 200, false);
   queued.issue = realIssue;
   check(offSent.length === 0 && /Radar Dome|Radar offline/.test(hintText()), `radar offline: a minimap right-click explains, no order (hint: ${hintText()})`);
+
+  // --- Polish loop 31: a defeated nation watching alone, and a finished match, get the whole map ---
+  {
+    const view = () => (p as unknown as { viewVisibility(): Uint8Array }).viewVisibility();
+    check(view().some((v) => v !== 2), 'running, not defeated: own vision only');
+    me.defeated = true;
+    p.hint = null;
+    check(c.minimapJump(10, 10, 200) === false, 'defeated in a free-for-all: a minimap click pans (no radar needed)');
+    check(!/Radar Dome|Radar offline/.test(hintText()), `defeated: no Radar Dome advice (hint: ${hintText()})`);
+    check(view().every((v) => v === 2), 'defeated in a free-for-all: the whole map is revealed');
+    me.defeated = false;
+    check(view().some((v) => v !== 2), 'back to own vision once not defeated');
+    const phase = sim.state.phase;
+    (sim.state as { phase: string }).phase = 'finished';
+    p.hint = null;
+    check(c.minimapJump(10, 10, 200) === false && !/Radar Dome/.test(hintText()), `finished: a minimap click pans, radar or not (hint: ${hintText()})`);
+    // A unit in tiles the player never saw can be picked once the map is revealed.
+    const foe = sim.state.entities.find((e) => e.ownerId === 'ai' && e.kind === 'unit' && e.hp > 0);
+    if (foe) {
+      c.centerOnTile(foe.x / S, foe.y / S);
+      const s2 = gridToScreen(c.cam, foe.x / S, foe.y / S);
+      check(p.pick(s2.x, s2.y - 4 * c.cam.zoom)?.id === foe.id, 'finished: a revealed enemy unit can be clicked');
+      (sim.state as { phase: string }).phase = phase;
+      check(p.pick(s2.x, s2.y - 4 * c.cam.zoom)?.id !== foe.id, 'running: the same fogged enemy unit cannot be clicked');
+    }
+    (sim.state as { phase: string }).phase = phase;
+  }
   me.radarOnline = true;
+
+  // --- Polish loop 31: unit groups list the Barracks first, then the War Factory; cheapest units first ---
+  {
+    g.addEventListener ??= () => {}; // the HUD snapshot reads the audio settings (window listeners)
+    const groups = c.buildHudSnapshot().unitGroups;
+    const order = groups.map((g) => g.producerType);
+    check(order[0] === 'barracks' && order[1] === 'war_factory', `unit groups: Barracks, then War Factory (got ${order.join(', ')})`);
+    for (const g of groups) {
+      const costs = g.units.map((u) => u.cost);
+      check(costs.every((v, i) => i === 0 || costs[i - 1] <= v), `unit group ${g.producerType}: cheapest first (${costs.join(', ')})`);
+    }
+  }
 
   // --- Playtest 4 batch 2: classic left-click on empty ground explains the deselect ---
   c.setSimpleControls(false);

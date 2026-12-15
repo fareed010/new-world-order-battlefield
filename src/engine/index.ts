@@ -7,7 +7,7 @@ export {
   type PlacementPreview,
   type ProductionQueueInfo,
 } from './Simulation';
-export { LockstepLoop, ACK_INTERVAL_TICKS, type LockstepTransport, type LocalCommand } from './LockstepLoop';
+export { LockstepLoop, ACK_INTERVAL_TICKS, SKIRMISH_SPEEDS_PCT, type LockstepTransport, type LocalCommand } from './LockstepLoop';
 export * from './types';
 export * from './constants';
 export { Mulberry32 } from './prng';

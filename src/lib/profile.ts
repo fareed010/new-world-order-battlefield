@@ -45,6 +45,8 @@ export interface ProfilePrefs {
   autoReadyQuickPlay: boolean;
   autoDeployAlone: boolean;
   reducedMotion: 'system' | 'on' | 'off';
+  /** Last single-player skirmish game speed, percent of real time (75 / 100 / 150 / 200). */
+  skirmishSpeedPct: number;
 }
 
 export interface Profile {
@@ -57,7 +59,8 @@ export interface Profile {
   createdAt: number;
 }
 
-const DEFAULT_PREFS: ProfilePrefs = { autoReadyQuickPlay: true, autoDeployAlone: true, reducedMotion: 'system' };
+const DEFAULT_PREFS: ProfilePrefs = { autoReadyQuickPlay: true, autoDeployAlone: true, reducedMotion: 'system', skirmishSpeedPct: 100 };
+const SPEEDS_PCT: readonly number[] = [75, 100, 150, 200];
 
 function legacyName(): string {
   try {
@@ -138,6 +141,7 @@ function validate(raw: unknown): Profile | null {
       autoReadyQuickPlay: typeof p.autoReadyQuickPlay === 'boolean' ? p.autoReadyQuickPlay : DEFAULT_PREFS.autoReadyQuickPlay,
       autoDeployAlone: typeof p.autoDeployAlone === 'boolean' ? p.autoDeployAlone : DEFAULT_PREFS.autoDeployAlone,
       reducedMotion: p.reducedMotion === 'on' || p.reducedMotion === 'off' ? p.reducedMotion : 'system',
+      skirmishSpeedPct: SPEEDS_PCT.includes(p.skirmishSpeedPct as number) ? (p.skirmishSpeedPct as number) : DEFAULT_PREFS.skirmishSpeedPct,
     },
     createdAt: Number.isFinite(raw.createdAt) ? (raw.createdAt as number) : 0,
   };

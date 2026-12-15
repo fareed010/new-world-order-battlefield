@@ -629,6 +629,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {/* Every status line sits on a plate: bare text is unreadable over grass and beach terrain. */}
             <span className={HUD_CHIP}>
               {isSkirmish || isSkirmishMatchId(config.matchId) ? 'Skirmish' : `Op ${config.matchId}`} · {formatClock(hud.elapsedSeconds)}
+              {hud.speedPct !== 100 && <span className={hud.speedPct > 100 ? 'text-amber-300' : 'text-sky-300'}> · {hud.speedPct / 100}x</span>}
             </span>
             {hud.placing && (
               <span className={`${HUD_CHIP} normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest`}>
@@ -1225,6 +1226,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         onMinimapPoint={(x, y, w, shift) => ctrl.minimapJump(x, y, w, shift)}
         onMinimapCommand={(x, y, w, shift) => ctrl.minimapCommand(x, y, w, shift)}
         onTogglePause={isSkirmish ? () => ctrl.togglePause() : undefined}
+        onSetSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
         onBuildStructure={buildStructure}
         nextStructureId={newcomer && !finished && !hud.localDefeated ? ordersNext : null}
         onBuildUnit={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}

@@ -58,6 +58,18 @@ export function byBuildOrder(a: { id: string; cost: number; name: string }, b: {
 }
 
 /**
+ * Sidebar order of the unit groups (polish loop 31): the producers in BUILD_ORDER (Barracks, then
+ * War Factory, as Field orders asks for them), then the rest by the producer's cost. `id` is the
+ * producer structure type, `cost` / `name` its blueprint's.
+ */
+export const byProducerOrder = byBuildOrder;
+
+/** Unit tiles inside a group: cheapest first (Rifleman, Light Tank), then by name; the MCV ends up last. */
+export function byUnitCost(a: { cost: number; name: string }, b: { cost: number; name: string }): number {
+  return a.cost - b.cost || a.name.localeCompare(b.name);
+}
+
+/**
  * True when another human seat shares this seat's nation (co-op). Without one, a 'nation' message
  * would reach nobody but the sender, so plain Enter goes to everyone instead.
  */

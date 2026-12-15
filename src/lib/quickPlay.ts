@@ -311,11 +311,20 @@ export function cancelQuickPlay() {
 export async function joinAndSeat(
   target: { listingId: string } | { code: string },
   navigate: (url: string) => void,
-  opts: { toastErrors?: boolean } = {},
+  opts: {
+    toastErrors?: boolean;
+    /**
+     * False once the caller gave up (the page was left mid-join, or Cancel): a join that still lands
+     * is undone (LEAVE_ROOM) instead of seating the player and navigating them away from where they are.
+     */
+    stillWanted?: () => boolean;
+  } = {},
 ): Promise<ErrorCode | 'TIMEOUT' | 'OFFLINE' | null> {
   const relay = getRelay();
+  const wanted = opts.stillWanted ?? (() => true);
   const ok = await relay.ensureConnected(4000);
   if (!ok) return 'OFFLINE';
+  if (!wanted()) return null;
   const name = loadProfile().callSign;
   const outcome = awaitJoin();
   if ('listingId' in target) relay.joinListed(target.listingId, name);
@@ -327,7 +336,14 @@ export async function joinAndSeat(
     else if (relay.getSnapshot().lastError) relay.clearError();
     return r.error;
   }
+  const undo = () => {
+    // Only the room this join entered (the player may have moved on to another one meanwhile).
+    if (relay.getSnapshot().lobby?.matchId === r.lobby.matchId) relay.leaveRoom();
+    return null;
+  };
+  if (!wanted()) return undo();
   await seat(r.lobby, false);
+  if (!wanted()) return undo();
   navigate('/lobby');
   return null;
 }

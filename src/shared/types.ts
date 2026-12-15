@@ -162,6 +162,26 @@ export const DEFAULT_INPUT_DELAY_TICKS = 3;
  * their pending commands across ticks.
  */
 export const MAX_COMMANDS_PER_TICK = 64;
+/**
+ * Per-seat budget of one SUBMIT_COMMANDS besides the command count (polish loop 31): the total
+ * length of all id lists (unitIds / structureIds / transportIds) and the serialized size
+ * (JSON.stringify of the command list) of the commands. Without it one seat could fill every
+ * peer's downlink with 64 KiB TICK frames at 20 Hz. The relay treats an over-budget submission
+ * like a malformed one (the tick is recorded empty); clients split pending commands so they never
+ * go over (LockstepLoop).
+ */
+export const MAX_COMMAND_IDS_PER_TICK = 512;
+export const MAX_COMMAND_BYTES_PER_TICK = 8 * 1024;
+/** Total id-list entries of one command (what MAX_COMMAND_IDS_PER_TICK counts). */
+export function commandIdCount(c: object): number {
+  const r = c as Record<string, unknown>;
+  let n = 0;
+  for (const k of ['unitIds', 'structureIds', 'transportIds']) {
+    const v = r[k];
+    if (Array.isArray(v)) n += v.length;
+  }
+  return n;
+}
 
 // ---------------------------------------------------------------------------
 // Primitive identifiers

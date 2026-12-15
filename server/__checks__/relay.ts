@@ -50,6 +50,9 @@ import {
   FEED_SCHEMA_VERSION,
   MAP_PING_MAX_COORD,
   MAX_COMMANDS_PER_TICK,
+  MAX_COMMAND_BYTES_PER_TICK,
+  MAX_COMMAND_IDS_PER_TICK,
+  commandIdCount,
   PROTOCOL_VERSION,
   STATE_HASH_INTERVAL_TICKS,
   STATE_HASH_PARTS,
@@ -70,6 +73,7 @@ import { SIM_CONTENT_HASH, computeContentHash, currentContentTables, matchesCont
 import {
   DISCONNECT_GRACE_MS,
   LIFECYCLE_FEED_PER_ADDRESS,
+  LOOKUP_MISS_PER_ADDRESS,
   STALL_MS,
   PARKED_HOLD_MS,
   LOBBY_BUCKET_CAPACITY,
@@ -608,6 +612,58 @@ test('tick submit rejects: past, duplicate, too far ahead, bad shape, wrong phas
   guest.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: flood });
   eq(guest.errors(), ['BAD_MESSAGE'], 'flood rejected');
   eq(guest.ticks().map((m) => [m.tick, m.commands.length]), [[t + 2, 0]], 'flood tick flushed empty');
+});
+
+test('per-seat submit budget: an id / byte flood is dropped, a split one passes (polish loop 31)', 2, (relay) => {
+  const { host, guest, config } = startTwo(relay);
+  const t = config.inputDelayTicks;
+  const bigMove = (seq: number, base: number) =>
+    move(seq, { unitIds: Array.from({ length: 256 }, (_, i) => 100_000 + base + i) });
+  // 35 MOVEs of 256 six-digit ids (~65 KB): within the 64-command cap, far past the id budget.
+  const flood = Array.from({ length: 35 }, (_, i) => bigMove(i + 1, i * 256));
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: flood });
+  eq(guest.errors(), ['BAD_MESSAGE'], 'id flood rejected');
+  const ticks = host.ticks();
+  eq(ticks.map((m) => [m.tick, m.commands.length]), [[t, 0]], 'id flood tick flushed empty');
+  assert(JSON.stringify(ticks[0]).length < MAX_COMMAND_BYTES_PER_TICK, 'broadcast TICK stays under the byte cap');
+  // Byte budget alone: many id-free commands with long strings.
+  guest.drain();
+  host.drain();
+  const longStr = 'x'.repeat(200);
+  const wordy = Array.from({ length: MAX_COMMANDS_PER_TICK }, (_, i) => ({ type: 'BUILD_UNIT', seq: i, producerId: 1, unitTypeId: longStr, count: 1 }));
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: [] });
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t + 1, commands: wordy });
+  eq(guest.errors(), ['BAD_MESSAGE'], 'byte flood rejected');
+  eq(host.ticks().map((m) => [m.tick, m.commands.length]), [[t + 1, 0]], 'byte flood tick flushed empty');
+  // A real client's LockstepLoop splits the same orders so every submission fits the budget.
+  guest.drain();
+  host.drain();
+  const sent: { tick: number; commands: object[] }[] = [];
+  const sim = new Simulation(config);
+  const fed: TickMsg[] = Array.from({ length: 40 }, (_, i) => ({ type: 'TICK', tick: i, commands: [] }));
+  const loop = new LockstepLoop(sim, {
+    drainTicks: () => fed.splice(0),
+    submit: (tick, commands) => sent.push({ tick, commands }),
+    ack: () => {},
+  }, guest.id);
+  for (let i = 0; i < 35; i++) {
+    const { seq: _seq, ...c } = bigMove(0, i * 256) as Record<string, unknown>;
+    void _seq;
+    loop.issue(c as never);
+  }
+  loop.stepAvailable(40);
+  const total = sent.reduce((n, s) => n + s.commands.length, 0);
+  eq(total, 35, 'every order eventually submitted');
+  for (const s of sent) {
+    assert(s.commands.reduce((n: number, c) => n + commandIdCount(c), 0) <= MAX_COMMAND_IDS_PER_TICK, 'client submission within id budget');
+    assert(JSON.stringify(s.commands).length <= MAX_COMMAND_BYTES_PER_TICK, 'client submission within byte budget');
+  }
+  const first = sent.find((s) => s.commands.length > 0)!;
+  host.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  guest.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: first.commands });
+  eq(guest.errors(), [], 'a split submission is accepted');
+  eq(host.ticks().map((m) => [m.tick, m.commands.length]), [[t + 2, first.commands.length]], 'split submission forwarded');
 });
 
 test('disconnect mid-match: player kept as disconnected, no longer waited on', 2, (relay) => {
@@ -1963,6 +2019,8 @@ const paceTimers = (() => {
   };
 })();
 const FAKE_TIMERS: Partial<RelayOptions> = { timers: paceTimers.opts };
+/** Tick-log cases that flood max-size frames on purpose: no per-seat submit budget (polish loop 31). */
+const UNBUDGETED: Partial<RelayOptions> = { submitBudget: { ids: Infinity, bytes: Infinity } };
 
 /** A settable clock for the M2.8 cases (rate limits and the disconnect grace). */
 const clock = { t: 1_000_000 };
@@ -3764,7 +3822,7 @@ test('polish 12: SUBMIT_COMMANDS is paced by the wall clock; the tick log is bou
   const back = new TestClient(relay);
   back.send(rejoinMsg(config, b.id, tokens[1], -1, -1));
   eq([back.errors(), back.ofType('REJOINED').length], [['REJOIN_FAILED'], 0], 'no REJOINED for a trimmed history');
-}, { ...PROD_ABUSE, ...FAKE_TIMERS, tickHistoryByteCap: 200_000 });
+}, { ...PROD_ABUSE, ...UNBUDGETED, ...FAKE_TIMERS, tickHistoryByteCap: 200_000 });
 
 test('polish 12: a REJOIN against a seat whose socket is alive is refused (SEAT_IN_USE); the seat keeps its socket', 2, (relay) => {
   clock.t = 1_000_000;
@@ -3879,7 +3937,7 @@ test('polish 15: a REJOIN replay is paced by bufferedAmount and stays in order; 
   ws.bufferedAmount = SEND_BUFFER_CAP + 1;
   relay.heartbeat();
   eq(ws.readyState, SOCKET_CLOSED, 'terminated');
-}, { ...PROD_ABUSE, ...NO_PACING });
+}, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING });
 
 test('polish 15: after the agreed match_over the tick log is dropped and stays empty', 2, (relay) => {
   clock.t = 1_000_000;
@@ -4111,6 +4169,7 @@ test('polish 25: a log down to one tick over the floor does not hang the budget 
   assert(budgetTrims < 10, `the trim stopped (${budgetTrims} trims)`);
 }, {
   ...PROD_ABUSE,
+  ...UNBUDGETED,
   ...NO_PACING,
   tickLogBudgetBytes: 1,
   log: (line: string) => {
@@ -4151,7 +4210,7 @@ test('polish 18: two solo-vs-AI rooms flooding max-size frames stay under the re
   const stats = rooms.map((r) => relay.tickLogStats(r.config.matchId)!);
   assert(stats.every((s) => s.nextTick === d + 300), 'both matches still run');
   assert(stats.some((s) => s.bytes <= TICK_LOG_FLOOR_BYTES + 100_000), `a trimmed log keeps only about the floor (${stats.map((s) => s.bytes)})`);
-}, { ...PROD_ABUSE, ...NO_PACING, ...quiet, soloTickHistoryByteCap: 64 * 1024 * 1024, tickHistoryByteCap: 64 * 1024 * 1024, tickLogBudgetBytes: 2 * 1024 * 1024 });
+}, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING, ...quiet, soloTickHistoryByteCap: 64 * 1024 * 1024, tickHistoryByteCap: 64 * 1024 * 1024, tickLogBudgetBytes: 2 * 1024 * 1024 });
 
 test('polish 18: a solo-vs-AI room keeps a much smaller tick log than a multi-human one', 1, (relay) => {
   clock.t = 1_000_000;
@@ -4162,7 +4221,7 @@ test('polish 18: a solo-vs-AI room keeps a much smaller tick log than a multi-hu
   const stats = relay.tickLogStats(config.matchId)!;
   assert(stats.bytes <= SOLO_TICK_HISTORY_BYTE_CAP, `solo log ${stats.bytes} <= ${SOLO_TICK_HISTORY_BYTE_CAP}`);
   assert(stats.ticks < stats.nextTick, 'the oldest ticks were trimmed');
-}, { ...PROD_ABUSE, ...NO_PACING });
+}, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING });
 
 
 // --- M5.1: per-nation feed tally ---
@@ -4834,6 +4893,39 @@ test('polish 30: the host leaving while every other seat is in its grace hands t
   eq([lobby.hostId, lobby.players.map((p) => p.isHost)], [seat, [true]], 'the returning seat is host');
   back.send({ type: 'UPDATE_SETTINGS', settings: { mapId: 'random' } });
   eq(back.errors(), [], 'and may change the settings');
+}, PROD_ABUSE);
+
+test('polish 31: room-code guessing is bounded per address, not per socket', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay, '198.51.100.7');
+  create(host, 'Host');
+  const code = host.lastLobby().matchId;
+  const wrong = code === 'ZZZZZ' ? 'YYYYY' : 'ZZZZZ';
+  // Fresh sockets from one address: every miss spends from the same bucket.
+  const misses: string[] = [];
+  for (let i = 0; i < LOOKUP_MISS_PER_ADDRESS.capacity; i++) {
+    const probe = new TestClient(relay, '203.0.113.9');
+    if (i % 3 === 0) probe.send({ type: 'CHECK_CODE', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, code: wrong });
+    else join(probe, wrong, 'Probe');
+    misses.push(...probe.errors(), ...probe.ofType('CODE_STATUS').map((m) => m.status));
+    probe.close();
+  }
+  eq(misses.every((e) => e === 'ROOM_NOT_FOUND'), true, 'the first misses answer ROOM_NOT_FOUND');
+  // Spent: even the real code is refused, so the answer tells nothing.
+  const late = new TestClient(relay, '203.0.113.9');
+  join(late, code, 'Late');
+  late.send({ type: 'CHECK_CODE', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, code });
+  late.send({ type: 'REJOIN', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: wrong, seat: 'x', token: 'y', lastTick: -1, submittedThrough: -1 });
+  eq(late.errors(), ['RATE_LIMITED', 'RATE_LIMITED', 'RATE_LIMITED'], 'an address out of misses is rate limited');
+  // Another address is unaffected and joins.
+  const friend = new TestClient(relay, '192.0.2.44');
+  join(friend, code, 'Friend');
+  eq(friend.errors(), [], 'another address still joins');
+  // The bucket refills: a real player who mistyped can try again a little later.
+  clock.t += LOOKUP_MISS_PER_ADDRESS.refillMs;
+  join(late, code, 'Late');
+  eq(late.errors(), ['RATE_LIMITED', 'RATE_LIMITED', 'RATE_LIMITED'], 'a hit spends nothing once refilled');
+  eq(late.lastLobby().players.length, 3, 'seated after the refill');
 }, PROD_ABUSE);
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);

@@ -27,6 +27,7 @@ import {
   type SkirmishBot,
   ABANDON_GRACE,
   LockstepLoop,
+  SKIRMISH_SPEEDS_PCT,
   MAX_BUILD_COUNT,
   MAX_QUEUED_PER_SEAT,
   MAX_UNITS_PER_COMMAND,
@@ -44,6 +45,7 @@ import {
 } from '@/engine';
 import { defeatCopy, finishedCopy, matchStatsRows, type MatchStatsRow, type ResultsCopy } from './results';
 import { getRelay, PING_TTL_MS, type MapPingEntry, type RelayStatus } from '@/lib/relayClient';
+import { loadProfile, saveProfile } from '@/lib/profile';
 import {
   MAX_REPORTED_EVENTS,
   STATE_HASH_PARTS,
@@ -97,7 +99,7 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
-import { byBuildOrder, noArmyText, pluralUnit, stackAlerts } from './hudText';
+import { byBuildOrder, byProducerOrder, byUnitCost, noArmyText, pluralUnit, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   HIT_FLASH_MS,
@@ -327,6 +329,8 @@ export interface HudSnapshot {
   armyFollow: 'following' | 'idle' | null;
   /** Skirmish paused (P / Pause, or the sidebar button): the simulation does not step. */
   paused: boolean;
+  /** Game speed in percent of real time: always 100 online; a skirmish picks 75 / 100 / 150 / 200 ([ / ]). */
+  speedPct: number;
   /** Simple controls: a left-click on the ground or an enemy orders the selected units. */
   simpleControls: boolean;
   /**
@@ -679,6 +683,8 @@ export class GameController {
           ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
         };
     this.loop = new LockstepLoop(this.sim, transport, localSeatId);
+    // A skirmish starts at the last speed the player picked (online stays at 100: setSpeedPct ignores it).
+    if (this.offline) this.loop.setSpeedPct(loadProfile().prefs.skirmishSpeedPct);
     this.dipPrev = takeDiplomacySnapshot(this.sim);
     this.loop.onStepped = (_tick, commands) => this.afterStep(commands);
     this.memory = new FogMemory(this.localNationId);
@@ -1244,13 +1250,31 @@ export class GameController {
   private revealedVis: Uint8Array | null = null;
 
   /**
+   * A defeated nation with no living ally sharing vision watches the rest of the match with the
+   * whole map revealed (polish loop 31: 'Keep watching' after a free-for-all defeat showed a blind,
+   * frozen map). A defeated nation whose allies fight on keeps their vision only, so nothing extra
+   * reaches its team. Display only.
+   */
+  private observerReveal(): boolean {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me?.defeated) return false;
+    return !this.sim.state.players.some((p) => p.id !== me.id && !p.defeated && this.sim.sharesVision(p.id, me.id));
+  }
+
+  /** The minimap works: radar online, or the whole map is revealed (match over, defeated observer). */
+  private minimapOpen(): boolean {
+    if (this.sim.state.phase === 'finished' || this.observerReveal()) return true;
+    return !!this.sim.findPlayer(this.localNationId)?.radarOnline;
+  }
+
+  /**
    * What the battlefield and minimap draw: the nation's own vision while the match runs, the whole map
    * once it is over (playtest 6: VIEW BATTLEFIELD after a defeat showed only fogged grass). Display only:
    * order checks keep reading the sim's real visibility.
    */
   private viewVisibility(): Uint8Array {
     const st = this.sim.state;
-    if (st.phase !== 'finished') return this.sim.getVisibility(this.localNationId);
+    if (st.phase !== 'finished' && !this.observerReveal()) return this.sim.getVisibility(this.localNationId);
     if (!this.revealedVis || this.revealedVis.length !== st.width * st.height) this.revealedVis = new Uint8Array(st.width * st.height).fill(2);
     return this.revealedVis;
   }
@@ -1603,7 +1627,8 @@ export class GameController {
 
   /** Drop dead entities and enemy entities the local player can no longer see. */
   private pruneSelection(): void {
-    const vis = this.sim.getVisibility(this.localNationId);
+    // What the player is shown (the whole map once the match is over): the same array while it runs.
+    const vis = this.viewVisibility();
     for (const id of this.selection) {
       const e = this.sim.getEntity(id);
       if (!e || e.hp <= 0 || !isEntityVisibleTo(this.sim, vis, this.localNationId, e)) this.selection.delete(id);
@@ -1659,7 +1684,7 @@ export class GameController {
 
   /** Entity under the cursor that the local player can see (units first, then structures). */
   private pick(sx: number, sy: number): Entity | null {
-    const vis = this.sim.getVisibility(this.localNationId);
+    const vis = this.viewVisibility();
     const radius = 12 * this.cam.zoom;
     let best: Entity | null = null;
     let bestD = radius * radius;
@@ -2091,6 +2116,10 @@ export class GameController {
       else if (this.offline) return;
       else this.notice('Online matches cannot be paused');
       ev.preventDefault();
+    } else if (k === '[' || k === ']') {
+      if (this.offline) this.stepSpeed(k === '[' ? -1 : 1);
+      else this.notice('Online matches always run at normal speed');
+      ev.preventDefault();
     } else if (k === 'g') {
       // Attack-move: armed units engage what they meet on the way to the clicked spot.
       const armed = this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
@@ -2128,6 +2157,25 @@ export class GameController {
     // Resume from a fresh frame clock, so the time spent paused is not replayed as a burst.
     if (!paused) this.loop.resetPacing();
     this.uiListener?.();
+  }
+
+  /** Game speed of a single-player skirmish (75 / 100 / 150 / 200 %); online matches always run at 100. */
+  setSpeed(pct: number): void {
+    if (!this.offline || this.disposed) return;
+    const before = this.loop.speedPct;
+    const now = this.loop.setSpeedPct(pct);
+    if (now === before) return;
+    saveProfile({ prefs: { skirmishSpeedPct: now } });
+    this.uiListener?.();
+  }
+
+  /** One step slower (-1) or faster (+1) through SKIRMISH_SPEEDS_PCT (the [ and ] keys). */
+  stepSpeed(dir: -1 | 1): void {
+    const i = SKIRMISH_SPEEDS_PCT.indexOf(this.loop.speedPct as (typeof SKIRMISH_SPEEDS_PCT)[number]);
+    const next = SKIRMISH_SPEEDS_PCT[Math.max(0, Math.min(SKIRMISH_SPEEDS_PCT.length - 1, (i < 0 ? 1 : i) + dir))];
+    if (next === this.loop.speedPct) return;
+    this.setSpeed(next);
+    this.notice(`Game speed ${next}%`);
   }
 
   /** Open / close (default: flip) the Controls reference card. */
@@ -2862,8 +2910,9 @@ export class GameController {
 
   drawMinimap(canvas: HTMLCanvasElement): void {
     this.minimapCanvas = canvas;
-    // Once the match is over the whole map shows (viewVisibility), radar or not.
-    if (this.sim.state.phase !== 'finished' && !this.sim.findPlayer(this.localNationId)?.radarOnline) {
+    // Once the match is over (or a defeated nation watches on alone) the whole map shows
+    // (viewVisibility), radar or not.
+    if (!this.minimapOpen()) {
       renderMinimapOffline(canvas, this.sim.state, window.devicePixelRatio || 1);
       this.drawEnemyStarts(canvas);
       this.drawMinimapRemnants(canvas);
@@ -3116,7 +3165,7 @@ export class GameController {
    * attack-move is used, and Simple controls / touch attack-move an armed selection as on the ground). Radar offline: no order, but a hint says why (as for minimap navigation).
    */
   minimapCommand(mx: number, my: number, cssW: number, shift: boolean): void {
-    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) return this.radarOfflineRefusal();
+    if (!this.minimapOpen()) return this.radarOfflineRefusal();
     const units = this.selectedOwnUnits();
     if (!units.length) {
       const locked = this.selectedLockedUnits();
@@ -3161,7 +3210,7 @@ export class GameController {
    */
   minimapJump(mx: number, my: number, cssW: number, shift = false): boolean {
     // Radar offline: no minimap navigation. Say why, and return true so no camera drag starts.
-    if (!this.sim.findPlayer(this.localNationId)?.radarOnline) {
+    if (!this.minimapOpen()) {
       this.radarOfflineRefusal();
       return true;
     }
@@ -3527,7 +3576,14 @@ export class GameController {
       powers,
       powerTargeting: this.powerTarget,
       structures,
-      unitGroups: [...groups.values()],
+      // Barracks first, then War Factory, then the rest by producer cost; cheapest units first in each.
+      unitGroups: [...groups.values()]
+        .map((g) => ({ g, key: { id: g.producerType, cost: me?.techTree.structures[g.producerType]?.cost ?? 0, name: g.producerName } }))
+        .sort((a, b) => byProducerOrder(a.key, b.key))
+        .map(({ g }) => {
+          g.units.sort(byUnitCost);
+          return g;
+        }),
       placing: this.placement?.typeId ?? null,
       cursorMode: this.mode,
       sfxMuted: this.soundMuted,
@@ -3536,6 +3592,7 @@ export class GameController {
       pingArmed: this.pingArmed,
       armyFollow: this.armyFollowState(),
       paused: this.paused && this.canPause,
+      speedPct: this.offline ? this.loop.speedPct : 100,
       simpleControls: this.simpleControls,
       remnants: this.remnants(performance.now()).nations,
       orderGiven: this.orderGiven,

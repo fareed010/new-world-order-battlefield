@@ -14,7 +14,8 @@
  * - an ally serving its leave notice when the last enemy falls is no shared win (the match goes on);
  * - a defeated lead hands the lead to the lowest-index surviving member (proposals redirect to it,
  *   it may propose and accept), while allianceId stays the canonical minimum index;
- * - 'locked' ignores every diplomacy command.
+ * - 'locked' ignores every diplomacy command;
+ * - a member serving its leave notice has no veto (polish loop 31).
  */
 
 import { compareCommands, type DiplomacyMode, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -627,8 +628,42 @@ function locked(): Scenario {
   };
 }
 
+/**
+ * Open, 6 nations (polish loop 31): a member serving its leave notice cannot veto its old group's
+ * proposals (it cannot be pulled into anything), and the panel offers it no Veto.
+ */
+function leaverNoVeto(): Scenario {
+  const T = 10 + MIN_MEMBERSHIP;
+  return {
+    name: 'leaver-no-veto',
+    nations: 6,
+    diplomacy: 'open',
+    events: {
+      5: { cmds: [[0, propose(1)]] },
+      10: { cmds: [[1, respond(0, true)]], expect: (sim) => expectGroups(sim, '0,0,2,3,4,5', 'allied') },
+      [T]: { cmds: [[1, leave]], expect: (sim) => eq('leaveAtTick', P(sim, 1).leaveAtTick, T + LEAVE_NOTICE) },
+      [T + 1]: {
+        cmds: [[0, propose(2)]],
+        expect: (sim) => {
+          eq('E(0,2)', E(sim, 0, 2), T + 1 + PROPOSAL_TTL);
+          eq('vetoableWith(leaver)', sim.vetoableWith(id(1)).join(','), '');
+        },
+      },
+      [T + 2]: {
+        cmds: [[1, veto(2)]],
+        expect: (sim) => {
+          eq("E(0,2) after the leaver's veto", E(sim, 0, 2), T + 1 + PROPOSAL_TTL);
+          eq("C(0,2) after the leaver's veto", C(sim, 0, 2), 0);
+          eq("C(2,0) after the leaver's veto", C(sim, 2, 0), 0);
+        },
+      },
+      [T + 3]: { cmds: [[2, respond(0, true)]], expect: (sim) => expectGroups(sim, '0,0,0,3,4,5', 'the lead found a new ally') },
+    },
+  };
+}
+
 export function checkDiplomacy(): void {
-  const scenarios = [proposals(), noGroupMerge(), leaving(), noCollusion(), defeatDuringNotice(), leavingAllyNoSharedWin(), defeatedLead(), locked()];
+  const scenarios = [proposals(), noGroupMerge(), leaving(), noCollusion(), defeatDuringNotice(), leavingAllyNoSharedWin(), defeatedLead(), locked(), leaverNoVeto()];
   for (const s of scenarios) runTwice(s);
   console.log(`diplomacy: ${scenarios.map((s) => s.name).join(', ')} ok (each in order and shuffled)`);
 }

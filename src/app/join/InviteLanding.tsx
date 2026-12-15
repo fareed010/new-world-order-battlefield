@@ -51,25 +51,50 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
   const valid = ROOM_CODE_RE.test(code);
   const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'countdown' : 'checking'));
   const started = useRef(false);
+  /**
+   * The join in flight is still wanted: false once this page is left (unmounted or hidden) or the
+   * player pressed Cancel. A join that lands after that is undone instead of seating the player and
+   * pulling them back to /lobby (polish loop 31). Each attempt has its own token.
+   */
+  const live = useRef(false);
+  const attempt = useRef(0);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  const run = async (n: number) => {
+    const wanted = () => live.current && attempt.current === n;
+    const err = await joinAndSeat({ code }, (url) => router.replace(url), { toastErrors: false, stillWanted: wanted });
+    started.current = false;
+    return wanted() ? err : null;
+  };
 
   const join = async () => {
     if (started.current) return;
     started.current = true;
     setPhase('joining');
-    const err = await joinAndSeat({ code }, (url) => router.replace(url), { toastErrors: false });
-    if (err) {
-      started.current = false;
-      setPhase({ error: err });
-    }
+    const err = await run(++attempt.current);
+    if (err) setPhase({ error: err });
   };
 
   /** Retry from the relay-down card: stays on that card (its own "Retrying…" feedback) until it works. */
   const retryJoin = async () => {
     if (started.current) return;
     started.current = true;
-    const err = await joinAndSeat({ code }, (url) => router.replace(url), { toastErrors: false });
-    started.current = false;
+    const err = await run(++attempt.current);
     if (err) setPhase({ error: err });
+  };
+
+  /**
+   * Stop a join in flight: it is undone if it still lands, and the player gets the Join briefing card
+   * (a new join waits until the cancelled one has finished: `started` stays set until then).
+   */
+  const cancelJoin = () => {
+    attempt.current++;
+    setPhase('first');
   };
 
   useEffect(() => {
@@ -167,10 +192,10 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
         {phase === 'checking' ? `Checking briefing ${code}…` : `Joining briefing ${code}…`}
       </p>
       {phase !== 'checking' && <p className="text-xs text-[var(--text-muted)]">as {profile.callSign}</p>}
-      {phase === 'countdown' && (
+      {(phase === 'countdown' || phase === 'joining') && (
         <button
           type="button"
-          onClick={() => setPhase('first')}
+          onClick={() => (phase === 'joining' ? cancelJoin() : setPhase('first'))}
           className="min-h-[44px] px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
         >
           Cancel

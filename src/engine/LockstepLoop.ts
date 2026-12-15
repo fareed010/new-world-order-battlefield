@@ -8,7 +8,8 @@
  * - Tick N is simulated only after TICK N has been received.
  * - Right after simulating tick N exactly one submission for N + inputDelayTicks is sent
  *   (empty allowed). Local commands issued since the previous submission go into it.
- * - At most MAX_COMMANDS_PER_TICK commands go into one submission; the rest stay pending
+ * - At most MAX_COMMANDS_PER_TICK commands, MAX_COMMAND_IDS_PER_TICK ids and
+ *   MAX_COMMAND_BYTES_PER_TICK serialized bytes go into one submission; the rest stay pending
  *   for the following ticks (the server rejects larger submissions).
  * - A TICK_ACK {tick, checksum, parts} is sent every STATE_HASH_INTERVAL_TICKS ticks (hash recorded by the sim).
  *
@@ -22,11 +23,15 @@
  */
 
 import {
+  MAX_COMMAND_BYTES_PER_TICK,
+  MAX_COMMAND_IDS_PER_TICK,
   MAX_COMMANDS_PER_TICK,
+  commandIdCount,
   STATE_HASH_INTERVAL_TICKS,
   type DistributiveOmit, type GameCommand, type GameCommandInput, type PlayerId, type TickMsg } from '@/shared/types';
 import type { Simulation } from './Simulation';
 import { LocalAIDriver } from './ai/LocalAIDriver';
+import { SkirmishHost } from './SkirmishHost';
 
 export interface LockstepTransport {
   /** Remove and return all TICK messages received since the last call. */
@@ -45,6 +50,8 @@ const CATCH_UP_THRESHOLD = 3;
 const MAX_STEPS_PER_UPDATE = 10;
 /** Clamp for a single frame delta (tab switch etc.). */
 const MAX_FRAME_MS = 250;
+/** Game speeds a single-player skirmish may run at (percent of real time; polish loop 31). */
+export const SKIRMISH_SPEEDS_PCT = [75, 100, 150, 200] as const;
 /** Cap on locally queued, not yet submitted commands (extra input during a long stall is dropped). */
 export const MAX_PENDING_COMMANDS = MAX_COMMANDS_PER_TICK * 4;
 
@@ -61,6 +68,12 @@ export class LockstepLoop {
   private lastNow: number | null = null;
   private _stalled = false;
   private readonly stepMs: number;
+  /**
+   * Real-time pacing in percent (100 = TICK_RATE_HZ). Only a local SkirmishHost match may change
+   * it: online peers all run at the relay's pace. Presentation pacing only: the ticks, their
+   * commands and so the state hashes are the same at any speed.
+   */
+  private _speedPct = 100;
   /** Runs the match's AI seats locally (null without AI seats: skirmish, human-only rooms). */
   readonly ai: LocalAIDriver | null;
   /**
@@ -153,10 +166,27 @@ export class LockstepLoop {
     sim.step(ran);
     this.ai?.afterStep(next.tick);
     this.onStepped?.(next.tick, ran);
-    const commands = this.pending.splice(0, MAX_COMMANDS_PER_TICK);
+    const commands = this.pending.splice(0, this.submissionSize());
     this.transport.submit(next.tick + sim.config.inputDelayTicks, commands);
     const rec = sim.getStateHash(next.tick);
     if (rec) this.transport.ack(rec.tick, rec.hash, rec.parts);
+  }
+
+  /**
+   * How many pending commands fit one submission: at most MAX_COMMANDS_PER_TICK, and within the
+   * relay's per-tick id and byte budget (always at least one, so the queue cannot jam).
+   */
+  private submissionSize(): number {
+    const max = Math.min(this.pending.length, MAX_COMMANDS_PER_TICK);
+    let ids = 0;
+    let bytes = 2; // the enclosing []
+    for (let i = 0; i < max; i++) {
+      const c = this.pending[i];
+      ids += commandIdCount(c);
+      bytes += JSON.stringify(c).length + (i > 0 ? 1 : 0);
+      if (i > 0 && (ids > MAX_COMMAND_IDS_PER_TICK || bytes > MAX_COMMAND_BYTES_PER_TICK)) return i;
+    }
+    return max;
   }
 
   /**
@@ -194,6 +224,16 @@ export class LockstepLoop {
     this.lastNow = null;
   }
 
+  get speedPct(): number {
+    return this._speedPct;
+  }
+
+  /** Set the skirmish game speed (one of SKIRMISH_SPEEDS_PCT); ignored online. Returns the speed in effect. */
+  setSpeedPct(pct: number): number {
+    if (this.transport instanceof SkirmishHost && (SKIRMISH_SPEEDS_PCT as readonly number[]).includes(pct)) this._speedPct = pct;
+    return this._speedPct;
+  }
+
   /** Call once per animation frame. */
   update(nowMs: number): void {
     const sim = this.sim;
@@ -202,7 +242,7 @@ export class LockstepLoop {
     if (this.lastNow === null) this.lastNow = nowMs;
     const dt = Math.min(Math.max(nowMs - this.lastNow, 0), MAX_FRAME_MS);
     this.lastNow = nowMs;
-    this.accumulator += dt;
+    this.accumulator += (dt * this._speedPct) / 100;
 
     let steps = 0;
     while (steps < MAX_STEPS_PER_UPDATE) {

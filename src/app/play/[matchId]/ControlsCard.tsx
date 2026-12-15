@@ -31,6 +31,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Space', 'Jump to latest alert'],
   ['WASD / arrows', 'Pan the map'],
   ['P', 'Pause (skirmish)'],
+  ['[ / ]', 'Game speed (skirmish)'],
   ['M', 'Mute sound'],
   ['C', 'Own / ally / enemy colours'],
   ['Esc', 'Cancel'],
@@ -123,7 +124,7 @@ export default function ControlsCard({
   onSimpleChange?: (on: boolean) => void;
   onClose: () => void;
 }) {
-  const keys = KEYS.filter(([k]) => (pause || k !== 'P') && (diplomacy || k !== 'B'));
+  const keys = KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B'));
   const mouse = mouseRows(simple);
   // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
   // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.

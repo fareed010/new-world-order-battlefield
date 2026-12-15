@@ -139,10 +139,47 @@ function checkSkirmishSlowFrames(): void {
   if (sim.tick - ticks > 10) fail(`pacing: one update stepped ${sim.tick - ticks} ticks (cap 10)`);
 }
 
+/**
+ * Polish loop 31: skirmish game speed. 200% steps twice the ticks over the same wall time (pacing
+ * only: the ticks come from the same SkirmishHost), and an online transport ignores the speed.
+ */
+function checkSkirmishSpeed(): void {
+  const config: MatchConfig = {
+    matchId: 'SPEED',
+    matchSeed: 7,
+    tickRateHz: 20,
+    inputDelayTicks: 1,
+    mapId: 'random',
+    players: [
+      { id: 'human', name: 'Human', slot: 0, countryId: 'usa' },
+      { id: 'cpu', name: 'CPU', slot: 1, countryId: 'germany' },
+    ],
+  };
+  const run = (pct: number, ms: number) => {
+    const sim = new Simulation(config);
+    const loop = new LockstepLoop(sim, new SkirmishHost(sim, 'human', [{ playerId: 'cpu', difficulty: 'easy' }]), 'human');
+    if (loop.setSpeedPct(pct) !== pct) fail(`speed: a skirmish refused ${pct}%`);
+    let now = 1000;
+    loop.update(now);
+    for (let t = 0; t < ms; t += 16) loop.update((now += 16));
+    return sim;
+  };
+  const normal = run(100, 2000);
+  const fast = run(200, 2000);
+  if (Math.abs(normal.tick - 40) > 2) fail(`speed: 100% ran ${normal.tick} ticks in 2 s`);
+  if (Math.abs(fast.tick - 80) > 3) fail(`speed: 200% ran ${fast.tick} ticks in 2 s`);
+  // Online: the speed stays 100.
+  const sim = new Simulation(config);
+  const online = new LockstepLoop(sim, { drainTicks: () => [], submit: () => {}, ack: () => {} }, 'human');
+  if (online.setSpeedPct(200) !== 100) fail('speed: an online loop accepted a speed change');
+  if (new LockstepLoop(sim, new SkirmishHost(sim, 'human', []), 'human').setSpeedPct(120) !== 100) fail('speed: an off-list speed was accepted');
+}
+
 export function checkIdentity(): void {
   checkNoLegacyIdentity();
   checkNationOfSeat();
   checkSkirmishStamping();
   checkSkirmishSlowFrames();
+  checkSkirmishSpeed();
   console.log('identity: localSeatId/localNationId split, seat stamping in skirmish');
 }

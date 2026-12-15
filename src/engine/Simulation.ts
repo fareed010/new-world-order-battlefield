@@ -753,7 +753,8 @@ export class Simulation {
   }
 
   private cmdVetoProposal(player: PlayerState, cmd: VetoProposalCommand): void {
-    if (this.st.diplomacy === 'locked' || this.groupSize(player.allianceId) < 2) return;
+    // A member serving its leave notice cannot be pulled into anything, so it has no veto (polish loop 31).
+    if (this.st.diplomacy === 'locked' || this.groupSize(player.allianceId) < 2 || player.leaveAtTick >= 0) return;
     const lead = this.leadOf(player);
     const other = this.proposalTarget(cmd.to);
     if (!other || other.allianceId === lead.allianceId) return;
@@ -856,7 +857,7 @@ export class Simulation {
   /** Nations with a live proposal to or from `id`'s lead that a member of `id`'s group may veto. */
   vetoableWith(id: PlayerId): PlayerId[] {
     const p = this.nationById(id);
-    if (!p || this.st.diplomacy === 'locked' || p.defeated || this.groupSize(p.allianceId) < 2) return [];
+    if (!p || this.st.diplomacy === 'locked' || p.defeated || p.leaveAtTick >= 0 || this.groupSize(p.allianceId) < 2) return [];
     const lead = this.leadOf(p);
     const out: PlayerId[] = [];
     for (const q of this.st.players) {
