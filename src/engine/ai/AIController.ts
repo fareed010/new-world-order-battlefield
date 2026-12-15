@@ -822,9 +822,24 @@ export class AIController {
             (e.lastFireTargetId !== null && ownStructureIds.has(e.lastFireTargetId) && sim.tick - e.lastFireTick <= SHELLING_MEMORY_TICKS)) &&
           army.some((u) => sim.canEngage(u, e)),
       );
+      // SIM_VERSION 39: defenders attack-move to the intruder (an explicit ATTACK had no leash, so one
+      // fast unit driving in and back out pulled the whole home army across the map), and home units
+      // that chased a non-intruder out of the base are sent back to the yard.
+      const inBase = (e: Entity) => centres.some((c) => (e.x - c.x) ** 2 + (e.y - c.y) ** 2 <= r * r);
+      const intruderIds = new Set(intruders.map((e) => e.id));
+      const recall: number[] = [];
+      for (const u of army) {
+        if (this.attackers.has(u.id) || u.order !== 'attack' || u.targetId === null || intruderIds.has(u.targetId) || inBase(u)) continue;
+        const t = sim.getEntity(u.targetId);
+        if (t && !inBase(t)) recall.push(u.id);
+      }
+      if (recall.length) {
+        const c = centres[0];
+        out.push({ type: 'MOVE', unitIds: recall.slice(0, MAX_UNITS_PER_COMMAND), target: { x: Math.floor(c.x / S), y: Math.floor(c.y / S) } });
+      }
       if (intruders.length) {
         const defenders = army.filter((u) => !this.attackers.has(u.id) && (u.order === 'idle' || u.order === 'move'));
-        this.attackNearestEach(defenders, intruders, out);
+        this.attackNearestEach(defenders, intruders, out, false, true);
         defending = true;
       }
     }

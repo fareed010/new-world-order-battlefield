@@ -534,6 +534,8 @@ interface AwaySeat {
   prevToken?: string;
   /** Set once the grace ran out and the seat was parked (no longer waited on, still reclaimable). */
   parkedAt?: number;
+  /** The dropped socket's client address: a KICK of the away seat bans it (polish loop 30). */
+  address?: string;
 }
 
 /** A finished seat's tokens (current and, after a REJOIN, the one it presented). */
@@ -1161,7 +1163,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (graceMs > 0 && lobbyEntry) {
       client.room = null;
       room.sockets.delete(client.id);
-      room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken });
+      room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken, address: client.address });
       lobbyEntry.connected = false;
       broadcastLobby(room);
       return;
@@ -1193,7 +1195,7 @@ export function createRelay(options: RelayOptions): Relay {
     room.sockets.delete(client.id);
     // Even the last socket's seat is held (e.g. one human against AI nations); if nobody comes back,
     // the grace expiry leaves the seat and destroys the room.
-    room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken });
+    room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken, address: client.address });
     const name = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
     postChat(room, null, `${name} lost connection`);
     // Pending ack comparisons may have been waiting only on this seat.
@@ -1270,7 +1272,9 @@ export function createRelay(options: RelayOptions): Relay {
     }
 
     if (room.lobby.hostId === seatId) {
-      const nextHost = room.lobby.players.find((p) => p.connected);
+      // Every other seat in its reconnect grace (polish loop 30): the first remaining seat still takes
+      // the host, or the room was left with a hostId nobody holds (NOT_HOST for everyone, for good).
+      const nextHost = room.lobby.players.find((p) => p.connected) ?? room.lobby.players.find((p) => p.id !== seatId);
       if (nextHost) {
         room.lobby.hostId = nextHost.id;
         for (const p of room.lobby.players) p.isHost = p.id === nextHost.id;
@@ -1870,6 +1874,10 @@ export function createRelay(options: RelayOptions): Relay {
       now: now(),
       gate: multi ? undefined : () => takeLifecycleToken(hostAddress(room)),
     };
+    // Lifecycle lines (a defeat, the win / draw) of a solo room spend the same tokens (polish loop 30:
+    // a solo room's instant match_over published a forged match_won under a free-text call sign, and
+    // 30 throwaway rooms filled the recent list). The room's state (finishedAt, winners) still updates.
+    const lifecycle = { gate: multi ? undefined : () => takeLifecycleToken(hostAddress(room)) };
     const who = (id: PlayerId | null) => (id === null ? null : nations.get(id) ?? null);
     const view = feedView(room);
     switch (e.kind) {
@@ -1883,7 +1891,7 @@ export function createRelay(options: RelayOptions): Relay {
         liveFeed.publish(view, { kind: e.kind, actor: who(e.playerId), target: null }, moment);
         return;
       case 'player_defeated':
-        liveFeed.publish(view, { kind: e.kind, actor: null, target: who(e.playerId) });
+        liveFeed.publish(view, { kind: e.kind, actor: null, target: who(e.playerId) }, lifecycle);
         return;
       case 'match_over': {
         if (room.feed.finishedAt !== null) return;
@@ -1913,6 +1921,7 @@ export function createRelay(options: RelayOptions): Relay {
           room.feed.winner
             ? { kind: 'match_won', actor: room.feed.winner, target: null, winners: room.feed.winners }
             : { kind: 'match_drawn', actor: null, target: null },
+          lifecycle,
         );
         return liveFeed.battlesChanged();
       }
@@ -2616,6 +2625,11 @@ export function createRelay(options: RelayOptions): Relay {
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
         // A seat inside its waiting-room grace has no connection: it is removed now and may not come back.
         if (typeof msg.seat === 'string' && msg.seat !== client.id && room.away.has(msg.seat)) {
+          // Its address is banned too (polish loop 30: the reloaded tab's JOIN_ROOM on a new id got
+          // in), with the same shared-address exception as an online seat.
+          const address = room.away.get(msg.seat)!.address;
+          const shared = address !== undefined && [...room.sockets.keys()].some((id) => clientById(id)?.address === address);
+          if (address !== undefined && !shared) room.kickedAddresses.add(address);
           room.kicked.add(msg.seat);
           room.away.delete(msg.seat);
           return seatGone(room, msg.seat);
@@ -2932,6 +2946,13 @@ export function createRelay(options: RelayOptions): Relay {
    * (room.away). No ticks to replay: the connection takes the seat's id again (WELCOME with the seat
    * id and a fresh token), gets the lobby and its chat, and everyone sees it connected again.
    */
+  /** A returning seat takes the host when the room's hostId names no seat of the roster any more. */
+  function claimOrphanedHost(room: Room, seat: PlayerId) {
+    if (room.lobby.players.some((p) => p.id === room.lobby.hostId)) return;
+    room.lobby.hostId = seat;
+    for (const p of room.lobby.players) p.isHost = p.id === seat;
+  }
+
   function rejoinLobby(client: Client, room: Room, msg: Extract<ClientMessage, { type: 'REJOIN' }>, refuse: () => void) {
     const { ws } = client;
     expireAway(room);
@@ -2963,6 +2984,7 @@ export function createRelay(options: RelayOptions): Relay {
     entry.connected = true;
     room.sockets.set(seat, ws);
     client.room = room;
+    claimOrphanedHost(room, seat);
     send(ws, { type: 'WELCOME', playerId: seat, reconnectToken: client.token });
     broadcastLobby(room);
     for (const c of room.chat) send(ws, c);

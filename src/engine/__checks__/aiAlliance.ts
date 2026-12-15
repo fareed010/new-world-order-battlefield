@@ -305,6 +305,8 @@ function assistRun(diplomacy: MatchConfig['diplomacy']): boolean {
     // Before the first attack wave: only base defence can send the army out.
     stepBots(sim, [ai], [], (_b, cmd) => {
       if (cmd.type === 'ATTACK' && ids.has(cmd.targetId)) assisted = true;
+      // Defenders attack-move to the intruder's tile (SIM_VERSION 39).
+      if (cmd.type === 'MOVE' && cmd.attackMove && intruders.some((u) => Math.floor(u.x / S) === cmd.target.x && Math.floor(u.y / S) === cmd.target.y)) assisted = true;
     });
   }
   return assisted;

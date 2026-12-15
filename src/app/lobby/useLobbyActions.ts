@@ -294,38 +294,62 @@ function flushSettings() {
   getRelay().send({ type: 'UPDATE_SETTINGS', settings: patch });
 }
 
+/**
+ * A debounced host edit still waiting goes out now (polish loop 30): SET_READY (or any other room
+ * action) sent first reached the relay before it, so the match could launch with the old settings
+ * the sheet no longer showed.
+ */
+function flushPendingSettings() {
+  if (settingsTimer) flushSettings();
+}
+
+/** Leaving the room: a debounced edit is dropped, never sent later into whatever room comes next. */
+function dropPendingSettings() {
+  if (settingsTimer) clearTimeout(settingsTimer);
+  settingsTimer = null;
+  queued = null;
+}
+
 export const lobbyActions = {
   create(name: string, settings?: Partial<RoomSettings>) {
+    dropPendingSettings();
     begin('create');
     getRelay().createRoom(name, settings);
   },
   join(code: string, name: string) {
+    dropPendingSettings();
     begin('join', code);
     getRelay().joinRoom(code, name);
   },
   leaveRoom() {
+    dropPendingSettings();
     begin('leaveRoom', undefined, false);
     endRelink();
     getRelay().leaveRoom();
     set({ heldLobby: null, draft: null });
   },
   selectCountry(id: CountryId | null) {
+    flushPendingSettings();
     begin('selectCountry', id ?? undefined);
     getRelay().send({ type: 'SELECT_COUNTRY', countryId: id });
   },
   claimRoles(mask: number) {
+    flushPendingSettings();
     begin('claimRoles');
     getRelay().send({ type: 'CLAIM_ROLES', roles: mask });
   },
   lockNation(locked: boolean) {
+    flushPendingSettings();
     begin('lock');
     getRelay().send({ type: 'LOCK_NATION', locked });
   },
   selectPartner(p: PartnerId | null) {
+    flushPendingSettings();
     begin('partner');
     getRelay().send({ type: 'SELECT_PARTNER', partnerId: p });
   },
   setReady(ready: boolean) {
+    flushPendingSettings();
     begin('ready');
     getRelay().send({ type: 'SET_READY', ready });
   },
@@ -339,6 +363,7 @@ export const lobbyActions = {
     else flushSettings();
   },
   reorder(order: CountryId[]) {
+    flushPendingSettings();
     begin('reorder', 'reorder');
     getRelay().send({ type: 'REORDER_SLOTS', order });
   },
@@ -347,6 +372,7 @@ export const lobbyActions = {
    * AI change unreadies everyone, so SET_READY follows it; the relay starts once all are ready.
    */
   deployVsAI(lobby: LobbyState) {
+    flushPendingSettings();
     begin('settings', 'ai');
     // The same curve as skirmish: Easy first, Medium while a newcomer or before a first win, then Normal.
     const difficulty = defaultVsAiDifficulty(loadHistory());
@@ -355,10 +381,12 @@ export const lobbyActions = {
   },
   /** Host: list the room in Matches or make it invite-only (D5). */
   setListed(listed: boolean) {
+    flushPendingSettings();
     begin('settings', 'listed');
     getRelay().setListed(listed);
   },
   kick(seat: PlayerId) {
+    flushPendingSettings();
     begin('kick', seat);
     getRelay().send({ type: 'KICK', seat });
   },

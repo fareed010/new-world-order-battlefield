@@ -1088,6 +1088,12 @@ export class RelayClient {
           break;
         }
         saveRejoin({ matchId: msg.config.matchId, seat: msg.playerId, token: msg.reconnectToken, savedAt: Date.now() });
+        // Ticks below nextTick are broadcast already and the relay holds this seat's submissions
+        // through heldThrough: the replayed past is not submitted or acked again (polish loop 30: a
+        // parked seat's resume re-submitted every replayed tick, hundreds of 'already broadcast'
+        // errors, and opened ack entries that never complete). A reload resets these below.
+        this.skipSubmitThrough = Math.max(this.skipSubmitThrough, msg.nextTick - 1, msg.heldThrough ?? msg.nextTick - 1);
+        this.skipAckBefore = Math.max(this.skipAckBefore, msg.nextTick);
         if (restoring) {
           // Page reload: the relay resends every tick from 0 (lastTick -1). The play page rebuilds the
           // sim from this config and replays them; the past's submissions and acks are not resent.

@@ -480,6 +480,32 @@ async function main() {
     assert(a2.restoreSeat(matchId) === false, 'nothing left to restore');
   }, { now: () => now, stallMs: 0 }); // b's idle test client is not stall-dropped during the hold
 
+  await test('polish 30: a parked seat\'s resume does not re-submit the replayed past', async (relay) => {
+    const { a, b, seen } = await startMatch();
+    const d = a.getSnapshot().match!.inputDelayTicks;
+    await play([a, b], d, d + 5);
+    a.drainTicks();
+    (a as unknown as { resumeDelayMs: number }).resumeDelayMs = 200; // reconnect only after the hold
+    socketOf(a).server!.terminate();
+    now += DISCONNECT_GRACE_MS + 1;
+    relay.sweep(); // a is parked: b plays on alone
+    for (let t = d + 6; t <= d + 150; t++) b.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+    await settle(300);
+    const rejoined = seen.a.find((m) => m.type === 'REJOINED');
+    assert(rejoined && rejoined.type === 'REJOINED', 'REJOINED received');
+    const replayed = a.drainTicks().map((m) => m.tick);
+    assert(replayed.length > 100, `the room's progress is replayed (got ${replayed.length} ticks)`);
+    const ws = socketOf(a);
+    const before = ws.sent.length;
+    // The LockstepLoop steps each replayed tick and submits tick + delay.
+    for (const t of replayed) a.send({ type: 'SUBMIT_COMMANDS', tick: t + d, commands: [] });
+    await settle();
+    const stale = ws.sent.slice(before).filter((m) => m.type === 'SUBMIT_COMMANDS' && m.tick < rejoined.nextTick);
+    assert(stale.length === 0, `no submission below nextTick ${rejoined.nextTick} was sent (sent ${stale.length})`);
+    const errors = seen.a.filter((m) => m.type === 'ERROR');
+    assert(errors.length === 0, `no relay error (got ${errors.length}: ${errors[0] && 'message' in errors[0] ? errors[0].message : ''})`);
+  }, { now: () => now, stallMs: 0, tickPacing: false });
+
   await test('playtest 5: a seat released while away whose battle then ended stays online for the squad regroup', async (relay) => {
     const { a, b } = await startMatch();
     const matchId = a.getSnapshot().match!.matchId;

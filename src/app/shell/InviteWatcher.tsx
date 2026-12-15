@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { REJOIN_OFFER_MS, getRelay, loadRejoin, navigationAllowsRestore, relayStore } from '@/lib/relayClient';
-import { showToast } from '@/app/toasts/toastStore';
+import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { lobbyActions } from '@/app/lobby/useLobbyActions';
 
 /**
@@ -18,10 +18,13 @@ import { lobbyActions } from '@/app/lobby/useLobbyActions';
  * And (polish loop 27): a briefing this tab is seated in that deploys while the player is on another
  * page (the hidden /lobby route runs no effects) follows the match to /play; on another play page (a
  * skirmish) a sticky "Go to battle" toast offers it instead. Lockstep waits on this seat otherwise.
+ * That toast goes away (polish loop 30) once the tab is on that battle's page or no longer holds
+ * that match (stall-dropped, finished, left), so it never sends the player to a dead battle later.
  */
 export default function InviteWatcher() {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const router = useRouter();
+  const pathname = usePathname();
   useEffect(() => {
     const stored = loadRejoin();
     // Only after a reload / Back (a duplicated tab copies the seat but must not take it over).
@@ -39,6 +42,7 @@ export default function InviteWatcher() {
   }, [router]);
   // The match this tab already knew of (at mount, or followed since): only a new one is followed.
   const knownMatch = useRef<string | null | undefined>(undefined);
+  const deployedToast = useRef<{ id: number; matchId: string } | null>(null);
   useEffect(() => {
     const m = snap.match;
     if (knownMatch.current === undefined) {
@@ -53,11 +57,12 @@ export default function InviteWatcher() {
     if (path.startsWith('/lobby') || path === target) return; // LobbyClient / the play page handle it
     const qs = new URLSearchParams({ player: snap.playerId, seed: String(m.matchSeed) });
     const go = () => {
+      if (getRelay().getSnapshot().match?.matchId !== m.matchId) return; // that battle is gone
       lobbyActions.markRedirected(m.matchId);
       router.push(`${target}?${qs.toString()}`);
     };
     if (!path.startsWith('/play/')) return go();
-    showToast({
+    const id = showToast({
       key: `deployed-${m.matchId}`,
       title: 'Your briefing deployed',
       body: 'The other commanders are waiting for you.',
@@ -65,7 +70,17 @@ export default function InviteWatcher() {
       durationMs: 0,
       actions: [{ label: 'Go to battle', onClick: go }],
     });
+    deployedToast.current = { id, matchId: m.matchId };
   }, [snap.match, snap.lobby?.phase, snap.playerId, router]);
+  // The sticky "Go to battle" toast: gone once that battle's page is open or the match is not ours.
+  const currentMatch = snap.match?.matchId ?? null;
+  useEffect(() => {
+    const t = deployedToast.current;
+    if (!t) return;
+    if (currentMatch === t.matchId && !pathname.startsWith(`/play/${encodeURIComponent(t.matchId)}`)) return;
+    dismissToast(t.id);
+    deployedToast.current = null;
+  }, [currentMatch, pathname]);
   const seen = useRef<{ room: string; names: Map<string, string> } | null>(null);
   useEffect(() => {
     const lobby = snap.lobby && snap.lobby.phase === 'waiting' ? snap.lobby : null;

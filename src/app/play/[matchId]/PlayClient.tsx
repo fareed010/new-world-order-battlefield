@@ -9,7 +9,6 @@ import { askSeatLiveElsewhere, getRelay, loadMatchSession, loadRejoin, navigatio
 import { joinAndSeat } from '@/lib/quickPlay';
 import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
-import { getCountry, isCountryId } from '@/config/countries';
 import { nationOfSeat } from '@/shared/types';
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
@@ -139,9 +138,9 @@ export default function PlayClient() {
     if (otherTabLive === 'asking' && !snap.lastError) return <LoadingBattlefield />;
     if (otherTabLive === true && !snap.restoring) {
       return (
-        <Screen title="Playing in another tab" tone="amber" backHref="/" backLabel="Back to HQ">
+        <Screen kicker="Seat in use" title="Playing in another tab" tone="warn">
           <p>
-            Match <b className="font-mono text-slate-100">{matchId || '—'}</b> is live in another tab or window of this browser.
+            Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
             Switch to that tab to keep playing; you can close this one (it leaves your seat alone).
           </p>
         </Screen>
@@ -154,9 +153,9 @@ export default function PlayClient() {
     }
     if (snap.leftMatchId === matchId && !snap.lastError) {
       return (
-        <Screen title="You left this match" tone="amber" backHref="/" backLabel="Back to HQ">
+        <Screen kicker="Seat released" title="You left this match" tone="warn">
           <p>
-            You left match <b className="font-mono text-slate-100">{matchId || '—'}</b>. Your seat was released; start or join a new
+            You left match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b>. Your seat was released; start or join a new
             battle from HQ.
           </p>
         </Screen>
@@ -213,46 +212,37 @@ export default function PlayClient() {
     const refused = snap.lastError?.code === 'REJOIN_FAILED';
     const elsewhere = snap.lastError?.code === 'SEAT_IN_USE';
     return (
-      <Screen title={refused ? 'Seat released' : elsewhere ? 'Playing in another tab' : 'Connection lost'} tone="rose" backHref="/" backLabel="Back to HQ">
+      <Screen
+        kicker={elsewhere ? 'Seat in use' : 'Uplink lost'}
+        title={refused ? 'Seat released' : elsewhere ? 'Playing in another tab' : 'Connection lost'}
+        tone={elsewhere ? 'warn' : 'err'}
+      >
         <p>
           {elsewhere ? (
             <>
-              Your seat in match <b className="font-mono text-slate-100">{matchId || '—'}</b> is still connected in another tab
+              Your seat in match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
               or window. Carry on there.
             </>
           ) : refused ? (
             <>
-              You were away from match <b className="font-mono text-slate-100">{matchId || '—'}</b> longer than the 15-second
+              You were away from match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> longer than the 15-second
               reconnect window, so your seat was released and the battle went on without you.
             </>
           ) : (
             <>
-              There is no live connection to match <b className="font-mono text-slate-100">{matchId || '—'}</b>. A dropped link or
+              There is no live connection to match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b>. A dropped link or
               a page reload reconnects on its own within 15 seconds; after that the seat is released.
             </>
           )}
         </p>
-        {stored && (
-          <div className="mt-4 rounded-sm border border-slate-700 bg-slate-900/70 p-3 text-left font-mono text-xs text-slate-400">
-            <div>Seed {stored.matchSeed}</div>
-            <ul className="mt-1 space-y-0.5">
-              {stored.config.players.map((p) => (
-                <li key={p.id}>
-                  Slot {p.slot + 1}: {p.name} — {isCountryId(p.countryId) ? getCountry(p.countryId).name : p.countryId}
-                  {p.id === nationOfSeat(stored.config, stored.playerId) ? ' (you)' : ''}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </Screen>
     );
   }
 
   if (seedHint !== null && Number(seedHint) !== live.matchSeed) {
     return (
-      <Screen title="Match mismatch" tone="amber">
-        <p>The link&apos;s seed does not match the running match. Return to the lobby and use the link it gives you.</p>
+      <Screen kicker="Link out of date" title="Match mismatch" tone="warn">
+        <p>The link&apos;s seed does not match the running match. Go back to HQ and open the battle from your briefing.</p>
       </Screen>
     );
   }
@@ -262,7 +252,7 @@ export default function PlayClient() {
   const nationId = nationOfSeat(live, playerId);
   if (!live.players.some((p) => p.id === nationId)) {
     return (
-      <Screen title="Not in this match" tone="amber">
+      <Screen kicker="Battle not found here" title="Not in this match" tone="warn">
         <p>This connection is not one of the players in match {live.matchId}.</p>
       </Screen>
     );
@@ -312,39 +302,30 @@ function LoadingBriefing() {
   );
 }
 
-function Screen({
-  title,
-  tone,
-  children,
-  backHref = '/',
-  backLabel = 'Back to HQ',
-}: {
-  title: string;
-  tone: 'rose' | 'amber';
-  children: ReactNode;
-  backHref?: string;
-  backLabel?: string;
-}) {
+/** A dead-end screen in the hub shell (nav, PLAY one click away), like 'Not your battle'. */
+function Screen({ kicker, title, tone, children }: { kicker: string; title: string; tone: 'err' | 'warn'; children: ReactNode }) {
   return (
-    <div className="flex h-full items-center justify-center p-6">
-      <div
-        className={`w-[min(32rem,100%)] rounded-sm border bg-[#0d131a]/95 p-8 text-center text-sm text-slate-300 shadow-2xl ${
-          tone === 'rose' ? 'border-rose-500/50' : 'border-amber-400/50'
-        }`}
-      >
-        <h1
-          className={`text-balance font-mono text-2xl font-bold uppercase tracking-[0.3em] ${tone === 'rose' ? 'text-rose-300' : 'text-amber-300'}`}
+    <div className="h-full overflow-y-auto">
+      <HubFrame>
+        <ErrorCard
+          kicker={kicker}
+          title={title}
+          tone={tone}
+          actions={
+            <>
+              <Link href="/play" className={errorBtn.primary}>
+                Play
+              </Link>
+              <Link href="/play#join" className={errorBtn.outline}>
+                Enter a code
+              </Link>
+              <HqLink />
+            </>
+          }
         >
-          {title}
-        </h1>
-        <div className="mt-4">{children}</div>
-        <Link
-          href={backHref}
-          className="mt-6 inline-block rounded-sm border border-slate-500 bg-slate-800 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-100 hover:bg-slate-700"
-        >
-          {backLabel}
-        </Link>
-      </div>
+          {children}
+        </ErrorCard>
+      </HubFrame>
     </div>
   );
 }

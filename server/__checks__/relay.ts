@@ -4767,5 +4767,74 @@ test('playtest 6: a quick-play joiner does not get the join/leave history of ear
   eq(texts, ['anyone?', 'VALOR-50 joined'], 'only real chat, then its own arrival');
 }, PROD_ABUSE);
 
+// --- Polish loop 30: solo lifecycle lines, away-seat KICK ban, orphaned host ---
+
+test('polish 30: solo rooms with an instant match_over cannot flood the feed with forged wins', 1, (relay) => {
+  clock.t = 1_000_000;
+  const watcher = new TestClient(relay);
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  for (let i = 0; i < 30; i++) {
+    const c = new TestClient(relay, '1.2.3.4');
+    create(c, `FAKE NEWS ${i}`, { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+    pick(c, 'usa');
+    c.send({ type: 'SET_READY', ready: true });
+    const config = c.ofType('START_MATCH')[0].config;
+    const me = config.players.find((n) => n.control !== 'ai')!.id;
+    const ai = config.players.find((n) => n.control === 'ai')!.id;
+    c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: ai }, { kind: 'match_over', winnerId: me, winnerIds: [me] }] });
+    c.close();
+    clock.t += 1000;
+    relay.sweep();
+  }
+  const kinds = watcher.ofType('FEED_EVENT').map((m) => m.event.kind);
+  const cap = LIFECYCLE_FEED_PER_ADDRESS.capacity + Math.ceil(30_000 / LIFECYCLE_FEED_PER_ADDRESS.refillMs);
+  assert(kinds.length <= cap, `at most ${cap} feed events from one address in 30 s, got ${kinds.length} (${kinds.filter((k) => k === 'match_won').length} match_won)`);
+}, { ...PROD_ABUSE, tallyMinMatchTicks: 0 });
+
+test('polish 30: KICK of a briefing seat in its reconnect grace bans its address too', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay, '10.0.0.1');
+  create(host);
+  const code = host.lastLobby().matchId;
+  const guest = new TestClient(relay, '10.0.0.2');
+  join(guest, code);
+  const seat = guest.id;
+  guest.close(); // held in its grace
+  host.send({ type: 'KICK', seat });
+  eq(host.errors(), [], 'the away seat is kicked');
+  eq(host.lastLobby().players.map((p) => p.name), ['Host'], 'and removed');
+  const again = new TestClient(relay, '10.0.0.2');
+  join(again, code, 'Reloaded');
+  eq(again.errors(), ['KICKED'], 'a reload from the same address is refused');
+  // The household exception: an away seat sharing the host's address bans nobody.
+  const mate = new TestClient(relay, '10.0.0.1');
+  join(mate, code, 'Mate');
+  mate.close();
+  host.send({ type: 'KICK', seat: mate.id });
+  const other = new TestClient(relay, '10.0.0.1');
+  join(other, code, 'Sibling');
+  eq(other.errors(), [], 'the shared address is not banned');
+}, PROD_ABUSE);
+
+test('polish 30: the host leaving while every other seat is in its grace hands the host to a returning seat', 2, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay);
+  create(host, 'Host');
+  const code = host.lastLobby().matchId;
+  const guest = new TestClient(relay);
+  const token = guest.ofType('WELCOME')[0].reconnectToken!;
+  join(guest, code, 'Guest');
+  const seat = guest.id;
+  guest.close();
+  host.send({ type: 'LEAVE_ROOM' });
+  const back = new TestClient(relay);
+  back.send(lobbyRejoin(code, seat, token));
+  eq([back.errors(), back.id], [[], seat], 'the seat is back');
+  const lobby = back.lastLobby();
+  eq([lobby.hostId, lobby.players.map((p) => p.isHost)], [seat, [true]], 'the returning seat is host');
+  back.send({ type: 'UPDATE_SETTINGS', settings: { mapId: 'random' } });
+  eq(back.errors(), [], 'and may change the settings');
+}, PROD_ABUSE);
+
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

@@ -745,7 +745,14 @@ function checkAnswersShelling(): void {
   arty.prevY = arty.y;
   if ((arty.x - cx) ** 2 + (arty.y - cy) ** 2 <= (AI_BASE_RADIUS_TILES * S) ** 2) fail('setup: artillery inside the base radius');
   const ai = new AIController(sim, 'b', 'hard');
-  const sees = (cmds: GameCommand[]) => cmds.some((c) => c.type === 'ATTACK' && c.targetId === arty.id);
+  // Defenders attack-move to the intruder's tile (SIM_VERSION 39), or ATTACK it.
+  const artyTile = () => ({ x: Math.floor(arty.x / S), y: Math.floor(arty.y / S) });
+  const sees = (cmds: GameCommand[]) =>
+    cmds.some(
+      (c) =>
+        (c.type === 'ATTACK' && c.targetId === arty.id) ||
+        (c.type === 'MOVE' && c.attackMove === true && c.target.x === artyTile().x && c.target.y === artyTile().y),
+    );
   // Not shelling: not an intruder.
   arty.order = 'idle';
   arty.lastFireTargetId = null;

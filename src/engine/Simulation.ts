@@ -252,6 +252,9 @@ export interface StateHashRecord {
   parts: number[];
 }
 
+/** ringWalkDistance for a refinery whose ring the BFS never reached. */
+const UNREACHED_WALK = 0x7fffffff;
+
 export class Simulation {
   readonly config: MatchConfig;
   private readonly st: MutableSimState;
@@ -3294,7 +3297,7 @@ export class Simulation {
   /**
    * Every completed, live defence (a structure whose def has a weapon) of a nation still in the
    * match keeps a target and fires on it: the current target while it stays hostile, hittable and in
-   * range, else (on its AUTO_ACQUIRE slot) the nearest hostile unit in range, ties to the lowest id
+   * range, else (on its AUTO_ACQUIRE slot) the nearest hostile unit in range (armed units first, SIM_VERSION 39), ties to the lowest id
    * (entities are in id order). Only units are targeted, never structures. Range is measured from
    * the footprint point nearest the target to the target's centre (as units measure range to a
    * structure), in integer subtiles. Low power: the cooldown runs
@@ -3327,23 +3330,33 @@ export class Simulation {
       const valid = (t: Entity | undefined): t is Entity =>
         !!t && t.kind === 'unit' && t.hp > 0 && t.transportId === null && this.isHostile(e.ownerId, t.ownerId) && w.targets.includes(t.layer) && inRange(t);
       let t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
-      if (!valid(t)) {
+      const slot = (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0;
+      // SIM_VERSION 39: armed units in range come before unarmed ones (a harvester driving past no
+      // longer shields the tanks shelling the defence). An unarmed target is re-checked on its slot.
+      const retarget = valid(t) && slot && !this.threatens(t, e.layer);
+      if (!valid(t) || retarget) {
         // Lost its target (killed, left range): pick the next one at once, else scan on its slot.
         const hadTarget = e.targetId !== null;
+        const keep = retarget ? t : undefined;
         t = undefined;
         e.targetId = null;
         e.autoTarget = false;
-        if (hadTarget || (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0) {
+        if (hadTarget || slot) {
           let bestD = 0;
+          let bestArmed = false;
           for (let k = 0; k < list.length; k++) {
             const o = list[k];
             if (!valid(o)) continue;
             const d = reachSq(o);
-            if (!t || d < bestD) {
+            const armed = this.threatens(o, e.layer);
+            if (!t || (armed && !bestArmed) || (armed === bestArmed && d < bestD)) {
               t = o;
               bestD = d;
+              bestArmed = armed;
             }
           }
+          // No armed unit in range: stay on the unarmed target it already had.
+          if (keep && !bestArmed) t = keep;
           if (t) {
             e.targetId = t.id;
             e.autoTarget = true;
@@ -3483,7 +3496,9 @@ export class Simulation {
       const cur = u.targetId !== null ? this.byId.get(u.targetId) : undefined;
       if (cur && cur.hp > 0) {
         const r = w.rangeTiles * S + HALF;
-        if (this.distSq(u, cur) <= r * r) return false; // busy shooting something it can hit
+        // Busy shooting something it can hit, and that can hit back. SIM_VERSION 39: an auto target
+        // that is no threat (a power plant, a harvester) is dropped for the armed attacker.
+        if (this.distSq(u, cur) <= r * r && this.threatens(cur, u.layer)) return false;
       }
     } else if (u.order !== 'idle') {
       return false;
@@ -3499,6 +3514,12 @@ export class Simulation {
     u.autoTarget = true;
     u.retaliateUntil = this.st.tick + RETALIATE_TICKS;
     return true;
+  }
+
+  /** Does t carry a weapon that can hit the given layer (an armed unit or an armed defence)? */
+  private threatens(t: Entity, layer: Entity['layer']): boolean {
+    const w = t.kind === 'unit' ? this.getUnitDef(t)?.weapon : this.getStructureDef(t)?.weapon;
+    return !!w && w.targets.includes(layer);
   }
 
   /** Count a kill and promote: max hp (and current hp by the same amount) follow the new rank. */
@@ -3603,10 +3624,13 @@ export class Simulation {
           e.harvestTimer = HARVEST_RETRY_TICKS;
           return;
         }
-        let ref = refs.find((r) => this.setPathToRefinery(e, r));
+        // refineriesByDistance left walkDistances from the harvester in bfsSeen / bfsDist: a refinery
+        // with no ring tile reached by the BFS is skipped without an A* run (a walled-off refinery
+        // made every retry flood the region with one doomed search per ring tile).
+        let ref = refs.find((r) => this.ringWalkDistance(r) !== UNREACHED_WALK && this.setPathToRefinery(e, r));
         if (!ref) {
           ref = refs[0];
-          if (refs.length > 1) this.setPathToRefinery(e, ref);
+          this.setPathToRefinery(e, ref);
         }
         e.targetId = ref.id;
         e.harvestState = 'to_refinery';
@@ -3662,7 +3686,8 @@ export class Simulation {
    * Path to a passable tile on the ring directly around the refinery footprint (so the
    * harvester ends adjacent and can unload). Candidates are tried nearest-first (squared
    * distance from the harvester, ties by ring scan order); the first one A* actually reaches
-   * wins. If none is reachable, the nearest candidate's partial path is used.
+   * wins (tiles walkDistances did not reach are skipped: the caller runs it first). If none is
+   * reachable, the nearest candidate's partial path is used.
    */
   private setPathToRefinery(e: Entity, ref: Entity): boolean {
     const st = this.st;
@@ -3694,7 +3719,11 @@ export class Simulation {
       return false;
     }
     cands.sort((a, b) => a.d - b.d || a.order - b.order);
+    const stamp = this.bfsStamp;
     for (const c of cands) {
+      // BFS and A* share the 8-dir no-corner-cut rule and A* may expand the whole map, so a tile the
+      // BFS did not reach is one A* cannot reach either: skip the search.
+      if (this.bfsSeen[c.y * W + c.x] !== stamp) continue;
       this.setPath(e, c);
       const goal = c.y * W + c.x;
       if (e.path.length ? e.path[e.path.length - 1] === goal : here === goal) return true;
@@ -3733,8 +3762,10 @@ export class Simulation {
       const c = this.centerOf(s);
       found.push({ s, d: (c.x - e.x) * (c.x - e.x) + (c.y - e.y) * (c.y - e.y) });
     }
-    if (found.length < 2) return found.map((f) => f.s);
+    if (!found.length) return [];
+    // Always run: setPathToRefinery reads the BFS to skip ring tiles it cannot reach.
     this.walkDistances(Math.floor(e.y / S) * this.st.width + Math.floor(e.x / S));
+    if (found.length < 2) return [found[0].s];
     const walk = found.map((f) => this.ringWalkDistance(f.s));
     const order = found.map((_, k) => k);
     // Ties keep entity (id) order: found is in entity order and k breaks the last tie.
@@ -3787,7 +3818,7 @@ export class Simulation {
     const stamp = this.bfsStamp;
     const rx = Math.floor(ref.x / S);
     const ry = Math.floor(ref.y / S);
-    let best = 0x7fffffff;
+    let best = UNREACHED_WALK;
     for (let y = ry - 1; y <= ry + ref.tileH; y++) {
       if (y < 0 || y >= st.height) continue;
       for (let x = rx - 1; x <= rx + ref.tileW; x++) {

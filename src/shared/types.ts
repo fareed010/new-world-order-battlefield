@@ -124,8 +124,12 @@ export const PROTOCOL_VERSION = 28;
  * 38: (playtest 6 fix batch 1) AI: the staging / rally point moves to the nearest open tile when it
  *     falls on a structure (a partner's rally sat inside its own war factory), and idle home units
  *     stacked on one tile spread to free tiles nearby (41 partner units sat on one tile).
+ * 39: (polish loop 30) a unit on an auto target that cannot hit back (a structure with no weapon,
+ *     an unarmed unit) drops it for the armed attacker shooting it; defences prefer armed units in
+ *     range over unarmed ones; AI base defenders attack-move to intruders, and home units chasing a
+ *     non-intruder out of the base are recalled to the yard.
  */
-export const SIM_VERSION = 38;
+export const SIM_VERSION = 39;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

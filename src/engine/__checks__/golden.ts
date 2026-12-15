@@ -170,6 +170,15 @@
  * all three deu-4p runs first diverge at tick 1200, random-3p/987654321 at 1300. The staging change
  * alone moves the deu-4p runs from tick 1500 and leaves the random-3p runs unchanged (checked).
  *
+ * Polish loop 30 (SIM_VERSION 39) re-recorded every part on purpose, reason: auto targets answer
+ * armed attackers. A unit on an auto target that cannot hit back (a structure with no weapon, an
+ * unarmed unit) now drops it for the armed unit shooting it (attack-move waves died shooting a power
+ * plant while the turrets and tanks killed them), defences prefer armed units in range over unarmed
+ * ones, and AI base defenders attack-move to intruders (with the auto-target leash) and are recalled
+ * when they chase a non-intruder out of the base. random-3p/20261214 first diverges at tick 3200,
+ * random-3p/987654321 at 3300, random-3p/123456789 at 3500 and the three deu-4p runs at 3900. The
+ * walled-refinery A* skip in the same loop leaves every run unchanged (checked on its own).
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -187,12 +196,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28 and playtest 6. */
-const GOLDEN_V1_FINGERPRINT = 'bf8feca9';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6 and polish loop 30. */
+const GOLDEN_V1_FINGERPRINT = '4c3dfdd9';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28 and playtest 6. */
-const GOLDEN_V2_FINGERPRINT = '1d5133ca';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6 and polish loop 30. */
+const GOLDEN_V2_FINGERPRINT = 'ced3a2ef';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {
