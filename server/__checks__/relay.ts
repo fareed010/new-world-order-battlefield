@@ -72,6 +72,7 @@ import {
   STALL_MS,
   LOBBY_BUCKET_CAPACITY,
   LOBBY_BUCKET_WINDOW_MS,
+  MAX_FULL_REPLAYS_PER_SEAT,
   MAX_LISTED_MATCHES,
   QUICK_PLAY_MAX_PLAYERS,
   REPLAY_COOLDOWN_MS,
@@ -4431,6 +4432,69 @@ test('polish 26: a defeated seat watching the match reconnects as a watcher afte
   const thief = new TestClient(relay);
   thief.send(rejoinMsg(config, seat, tokens[0], lastSeen, lastSeen));
   eq(thief.errors(), ['REJOIN_FAILED'], 'a wrong token is refused');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+// --- Polish loop 27 ---
+
+test('polish 27: PONG echoes only a finite numeric clientTime', 2, (relay) => {
+  const c = new TestClient(relay);
+  c.drain();
+  c.send({ type: 'PING', clientTime: 'x'.repeat(60_000) });
+  c.send({ type: 'PING', clientTime: { nested: [1, 2, 3] } });
+  c.send({ type: 'PING', clientTime: 42.5 });
+  eq(c.ofType('PONG').map((m) => m.clientTime), [0, 0, 42.5], 'non-numbers echo as 0');
+});
+
+test('polish 27: nothing is queued past SEND_BUFFER_CAP; the next frame terminates the socket', 2, (relay) => {
+  class StuckSocket extends FakeSocket {
+    bufferedAmount = 0;
+    override send(data: string): void {
+      this.bufferedAmount += data.length;
+      super.send(data);
+    }
+  }
+  const ws = new StuckSocket();
+  const conn = relay.connect(ws);
+  ws.conn = conn;
+  conn.message(JSON.stringify({ type: 'PING', clientTime: 1 }));
+  eq(ws.inbox.filter((m) => m.type === 'PONG').length, 1, 'a reading peer gets its PONG');
+  ws.bufferedAmount = SEND_BUFFER_CAP + 1;
+  const before = ws.inbox.length;
+  conn.message(JSON.stringify({ type: 'PING', clientTime: 2 }));
+  eq([ws.inbox.length - before, ws.readyState], [0, SOCKET_CLOSED], 'no PONG queued; the socket is terminated');
+});
+
+test('polish 27: a seat looping full-history REJOINs with a far-ahead submission runs out of replays', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, griefer] = cs;
+  const seat = griefer.id;
+  advance(cs, config.inputDelayTicks, REPLAY_FREE_TICKS + 200);
+  griefer.close();
+  let token = tokens[1];
+  let served = 0;
+  let refused = false;
+  for (let k = 0; k < MAX_FULL_REPLAYS_PER_SEAT + 3 && !refused; k++) {
+    const back = new TestClient(relay);
+    const next = relay.tickLogStats(config.matchId)!.nextTick;
+    back.send(rejoinMsg(config, seat, token, -1, next + 59));
+    const ok = back.ofType('REJOINED')[0];
+    if (!ok) {
+      eq([served, back.errors()], [MAX_FULL_REPLAYS_PER_SEAT, ['REJOIN_FAILED']], 'past the budget the REJOIN is refused');
+      refused = true;
+      break;
+    }
+    served++;
+    token = ok.reconnectToken;
+    // One far-ahead tick clears replayIdle; the relay is not waiting on it.
+    back.send({ type: 'SUBMIT_COMMANDS', tick: next + 60, commands: [] });
+    for (let t = next; t <= next + 60; t++) host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] }); // the match plays on
+    back.close();
+    clock.t += REPLAY_COOLDOWN_MS + 1;
+    host.conn.pong();
+  }
+  assert(refused, `the loop was never refused (${served} full replays served)`);
+  eq(served, MAX_FULL_REPLAYS_PER_SEAT, 'exactly the budget of full replays was served');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);

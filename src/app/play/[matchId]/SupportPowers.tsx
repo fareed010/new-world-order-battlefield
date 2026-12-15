@@ -84,10 +84,9 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
           : p.ready
             ? 'Ready'
             : !p.online
-              ? // Touch tiles are narrow: the building's first word ("Radar", "Superweapon") stays readable.
-                compact
-                ? p.requires.split(' ')[0]
-                : p.requires
+              ? // Tiles are narrow: the building's first word ("Radar", "Superweapon") stays readable (the
+                // full name is in the tooltip and the aria-label; polish loop 27 desktop read "AIRFI…").
+                p.requires.split(' ')[0]
               : p.secondsLeft >= 60
                 ? `${Math.floor(p.secondsLeft / 60)}:${String(p.secondsLeft % 60).padStart(2, '0')}`
                 : `${p.secondsLeft}s`;
@@ -128,13 +127,12 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
                 opacity: p.online ? 1 : 0.25,
               }}
             />
-            <PowerIcon power={p} active={!held && (p.ready || aiming)} small={compact} />
-            {/* Touch has no hover tooltip: name the power on the tile (playtest 5). */}
-            {compact && (
-              <span className={`relative max-w-full truncate px-0.5 text-[9px] font-semibold uppercase leading-tight ${p.superweapon ? 'text-rose-200' : 'text-slate-100'}`}>
-                {powerShortName(p)}
-              </span>
-            )}
+            {/* The small icon on desktop too: the 56 px tile also holds the name and the status line. */}
+            <PowerIcon power={p} active={!held && (p.ready || aiming)} small />
+            {/* Name the power on the tile (playtest 5 touch; polish loop 27 desktop too). */}
+            <span className={`relative max-w-full truncate px-0.5 text-[9px] font-semibold uppercase leading-tight ${p.superweapon ? 'text-rose-200' : 'text-slate-100'}`}>
+              {powerShortName(p)}
+            </span>
             {held && (
               <svg viewBox="0 0 16 16" className="absolute right-1 top-1 h-3 w-3 text-amber-300" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                 <rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor" fillOpacity="0.25" />
@@ -142,7 +140,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
               </svg>
             )}
             <span
-              className={`relative ${compact ? 'mt-0.5 text-[8px] tracking-tighter' : 'mt-1 text-[9px] tracking-wider'} flex max-w-full items-center gap-0.5 px-0.5 uppercase ${
+              className={`relative ${compact ? 'mt-0.5 text-[8px] tracking-tighter' : 'mt-0.5 text-[8px] leading-tight'} flex max-w-full items-center gap-0.5 px-0.5 uppercase ${
                 held ? 'text-slate-500' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-400'
               }`}
             >
@@ -156,7 +154,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
               <span className="truncate">{status}</span>
             </span>
             {/* The one hover tooltip (no native title on top of it): name, status, then the description. */}
-            <span className="pointer-events-none absolute left-full top-1/2 ml-2 hidden w-56 -translate-y-1/2 rounded border border-slate-700 bg-slate-950/95 px-2 py-1 text-left text-[10px] normal-case text-slate-300 group-hover:block">
+            <span className="pointer-events-none absolute left-full top-1/2 ml-2 hidden w-56 -translate-y-1/2 rounded border border-slate-700 bg-slate-950/95 px-2 py-1 text-left text-[10px] normal-case text-slate-300 group-hover:block group-focus-visible:block">
               <span className={p.superweapon ? 'text-rose-300' : 'text-teal-300'}>
                 {p.name}
                 {p.superweapon ? ' (superweapon)' : ''}

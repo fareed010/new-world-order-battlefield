@@ -15,13 +15,14 @@
  * - a captured tech building can never be sold (sellValue 0, SELL ignored), by any nation;
  * - two runs of the scenario hash identically;
  * - once a co-op partner leaves (SEAT_LEFT), the lone remaining seat is no longer guarded: no
- *   per-seat queue cap and several sells per tick (polish loop 13).
+ *   per-seat queue cap and several sells per tick (polish loop 13);
+ * - Simulation.queueRoomFor (the HUD's read of the same caps) agrees (polish loop 27).
  */
 
 import { compareCommands, RELAY_SEAT_ID, STATE_HASH_PARTS, type GameCommand, type MatchConfig, type MatchSeat, type TilePos } from '@/shared/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
 import { Simulation } from '../Simulation';
-import { MAX_QUEUED_PER_SEAT, SELL_INTERVAL } from '../constants';
+import { MAX_PRODUCTION_QUEUE, MAX_QUEUED_PER_SEAT, SELL_INTERVAL } from '../constants';
 import type { Entity } from '../types';
 import { SUBTILES_PER_TILE } from '@/config/units';
 
@@ -134,6 +135,9 @@ function runScenario(): number[] {
   eq('MIL is capped at MAX_QUEUED_PER_SEAT items', barracks.productionSeats.filter((s) => s === MIL).length, MAX_QUEUED_PER_SEAT);
   step([['a-mil', { type: 'BUILD_UNIT', producerId: barracks.id, unitTypeId: 'rifleman' }]]);
   eq('a further item from MIL is rejected', barracks.productionQueue.length, MAX_QUEUED_PER_SEAT);
+  // The HUD's read of the same cap (polish loop 27: a 7th click played the confirm cue).
+  eq('queueRoomFor: MIL has no room, the seat cap binds', sim.queueRoomFor('a-mil', barracks.id), { room: 0, cap: 'seat' });
+  eq('queueRoomFor: MINING still has its own room', sim.queueRoomFor('a-mine', barracks.id), { room: MAX_QUEUED_PER_SEAT, cap: 'seat' });
   step([['a-mine', { type: 'BUILD_UNIT', producerId: barracks.id, unitTypeId: 'engineer', count: 3 }]]);
   eq('the cap is per seat: MINING still queues (engineers are MIL duty too: appended)', [barracks.productionQueue.slice(6), barracks.productionSeats.slice(6)], [['engineer', 'engineer', 'engineer'], [MINE, MINE, MINE]]);
   eq('the queue keeps the seat of every item', barracks.productionSeats.length, barracks.productionQueue.length);
@@ -405,6 +409,7 @@ function checkPartnerLeft(): void {
     ['a-1', { type: 'BUILD_UNIT', producerId: barracks.id, unitTypeId: 'rifleman', count: 5 }],
   ]);
   eq('partner-left: the lone seat is not capped at MAX_QUEUED_PER_SEAT', barracks.productionQueue.length, 10);
+  eq('partner-left: queueRoomFor counts only the whole queue', sim.queueRoomFor('a-1', barracks.id), { room: MAX_PRODUCTION_QUEUE - 10, cap: 'queue' });
   const before = own((e) => e.kind === 'structure').length;
   step([
     ['a-1', { type: 'SELL', structureId: own((e) => e.typeId === 'power_plant')[0].id }],

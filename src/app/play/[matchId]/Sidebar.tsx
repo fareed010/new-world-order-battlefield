@@ -27,7 +27,7 @@ const shortReason = (r: string) => r.replace(/^Requires /, '');
 /** A locked tile's reason: lock glyph plus up to two lines (a single truncated line cut most reasons). */
 function TileReason({ reason }: { reason: string }) {
   return (
-    <div className="flex items-center gap-1 font-mono text-[10px] text-rose-300/90">
+    <div className="flex items-center gap-1 font-mono text-[10px] text-rose-300/90 [text-shadow:0_1px_2px_#000]">
       <LockGlyph className="h-2.5 w-2.5 shrink-0" />
       <span className="line-clamp-2 leading-tight">{shortReason(reason)}</span>
     </div>
@@ -692,6 +692,11 @@ function ProgressFill({ frac, tone }: { frac: number; tone: 'amber' | 'sky' }) {
 
 /** Build-tile thumbnail behind the label text. */
 const THUMB_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-11 w-16 object-contain object-right-top drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]';
+/**
+ * A locked tile's thumbnail (polish loop 27): small and pinned to the top corner, so the two-line
+ * lock reason below it is not drawn over the greyed sprite.
+ */
+const THUMB_SMALL_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-5 w-9 object-contain object-right-top drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]';
 
 /** Why a build tile is locked, short enough for the tile ("Requires Power Plant"); null when usable. */
 function lockText(heldBy: string | null | undefined, reason: string | null | undefined): string | null {
@@ -752,7 +757,7 @@ function StructureButton({
       }${ring}`}
     >
       {s.constructing !== null && <ProgressFill frac={s.constructing} tone="amber" />}
-      <SpriteImg keys={`structures/${s.id}`} color={color} className={THUMB_CLASS} />
+      <SpriteImg keys={`structures/${s.id}`} color={color} className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS} />
       <div className="relative flex items-start justify-between gap-1">
         {/* Locked tiles drop the initials so their two-line reason fits. */}
         {!reasonShown && (
@@ -839,7 +844,7 @@ function UnitButton({
         } ${u.exclusive ? 'ring-1 ring-inset ring-amber-400/40' : ''}`}
       >
         {u.progress !== null && <ProgressFill frac={u.progress} tone="sky" />}
-        <SpriteImg keys={unitThumbKeys(u.id)} color={color} className={THUMB_CLASS} />
+        <SpriteImg keys={unitThumbKeys(u.id)} color={color} className={reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS} />
         <div className="relative flex items-start justify-between gap-1">
           {!reasonShown ? (
             <span className="font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]">{initials(u.name)}</span>

@@ -30,13 +30,18 @@
  * Polish loop 23 (SIM_VERSION 30):
  * - several idle factories queuing in one think keep the reserve: their combat buys together stay
  *   within the credits above the next structure's price.
+ * Polish loop 27 (SIM_VERSION 36):
+ * - REPAIR spends only above the build-order reserve; after RESERVE_RELAX_TICKS saving for the same
+ *   structure, half its price is released for combat units;
+ * - a hostile unit shelling an AI structure from beyond the base radius draws the home army;
+ * - a wave wiped to the last unit shrinks the next wave (it only grew, so a crippled AI turtled).
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { FOG_UPDATE_INTERVAL_TICKS } from '../constants';
 import { Simulation } from '../Simulation';
-import { AI_DIFFICULTIES } from '@/config/ai';
+import { AI_BASE_RADIUS_TILES, AI_DIFFICULTIES } from '@/config/ai';
 import { AIController } from '../ai/AIController';
 import { Terrain, isTerrainPassable, type Entity, type PlayerState } from '../types';
 import type { TilePos } from '@/shared/types';
@@ -665,6 +670,121 @@ function checkEasyCapsAndAllySurplus(): string {
   return `Easy capped at ${AI_DIFFICULTIES.easy.maxArmy}, human's ally spent surplus on ${ally} units`;
 }
 
+/**
+ * Polish loop 27 (SIM_VERSION 36): a hard AI saving for its superweapon site does not REPAIR below
+ * the reserve, and after two minutes of saving it releases half the price for combat units.
+ */
+function checkRepairKeepsReserve(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
+  let factory: Entity | null = null;
+  for (const id of hardOrder.slice(0, hardOrder.indexOf('superweapon_site'))) {
+    const e = placeNear(sim, priv, b, id, yard);
+    if (id === 'war_factory') factory = e;
+  }
+  if (!factory) fail('setup: no war factory');
+  const harvester = b.techTree.units[b.techTree.structures.refinery?.freeUnit ?? ''] ?? fail('setup: no harvester');
+  for (let k = 0; k < 6; k++) priv.spawnUnitNear(b, harvester, yard);
+  const site = b.techTree.structures.superweapon_site ?? fail('setup: no superweapon_site');
+  const ai = new AIController(sim, 'b', 'hard');
+  let repairs = 0;
+  let combatAt = -1;
+  const start = sim.tick;
+  for (let t = 0; t < 3000 && combatAt < 0; t++) {
+    b.credits = site.cost - 1; // saving, never enough for the site
+    factory.hp = Math.min(factory.hp, factory.maxHp >> 1); // under steady fire
+    factory.repairing = false;
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    for (const c of cmds) {
+      if (c.type === 'REPAIR' && sim.tick - start < 2000) repairs++; // the relaxed (half) reserve may allow it later
+      if (c.type === 'BUILD_UNIT' && b.techTree.units[c.unitTypeId]?.weapon && combatAt < 0) combatAt = sim.tick - start;
+    }
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (repairs) fail(`with ${site.cost - 1} credits saved for the superweapon site the hard AI issued ${repairs} REPAIR orders`);
+  if (combatAt < 0) fail('a hard AI saving for its superweapon site for 3000 ticks never queued a combat unit');
+  if (combatAt < 2000) fail(`the hard AI released its superweapon savings after only ${combatAt} ticks`);
+}
+
+/**
+ * Polish loop 27 (SIM_VERSION 36): artillery shelling the AI's base from beyond AI_BASE_RADIUS_TILES
+ * (it hit the outer war factory from 18 tiles while the army sat idle) draws the home army.
+ */
+function checkAnswersShelling(): void {
+  const { sim, priv } = make('russia');
+  const a = sim.getPlayer('a');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  for (let k = 0; k < 4; k++) priv.spawnUnitNear(b, b.techTree.units.light_tank ?? fail('setup: no light tank'), yard);
+  const arty = priv.spawnUnitNear(a, a.techTree.units.artillery ?? fail('setup: no artillery'), yard);
+  const cx = yard.x + ((yard.tileW * S) >> 1);
+  const cy = yard.y + ((yard.tileH * S) >> 1);
+  const st = sim.state;
+  // A spot 18 tiles from the yard centre, inside the map.
+  const dir = cx / S > st.width / 2 ? -1 : 1;
+  arty.x = cx + dir * 18 * S;
+  arty.y = cy;
+  arty.prevX = arty.x;
+  arty.prevY = arty.y;
+  if ((arty.x - cx) ** 2 + (arty.y - cy) ** 2 <= (AI_BASE_RADIUS_TILES * S) ** 2) fail('setup: artillery inside the base radius');
+  const ai = new AIController(sim, 'b', 'hard');
+  const sees = (cmds: GameCommand[]) => cmds.some((c) => c.type === 'ATTACK' && c.targetId === arty.id);
+  // Not shelling: not an intruder.
+  arty.order = 'idle';
+  arty.lastFireTargetId = null;
+  const quiet: GameCommand[] = [];
+  for (let t = 0; t < 40; t++) {
+    arty.x = cx + dir * 18 * S;
+    arty.y = cy;
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    quiet.push(...cmds);
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (sees(quiet)) fail('the AI attacked an idle unit outside its base radius');
+  const loud: GameCommand[] = [];
+  for (let t = 0; t < 40; t++) {
+    arty.x = cx + dir * 18 * S;
+    arty.y = cy;
+    arty.lastFireTick = sim.tick;
+    arty.lastFireTargetId = yard.id;
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    loud.push(...cmds);
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (!sees(loud)) fail('artillery shelling the yard from 18 tiles out drew no defenders');
+}
+
+/** Polish loop 27 (SIM_VERSION 36): a wave wiped to the last unit shrinks the next one. */
+function checkWaveShrinks(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const ai = new AIController(sim, 'b', 'normal');
+  const priv2 = ai as unknown as { attackers: Set<number>; waveSize: number };
+  const p = AI_DIFFICULTIES.normal;
+  priv2.waveSize = p.firstWave + 4 * p.waveGrowth;
+  const doomed: Entity[] = [];
+  for (let k = 0; k < 3; k++) {
+    const u = priv.spawnUnitNear(b, b.techTree.units.light_tank ?? fail('setup: no light tank'), yard);
+    priv2.attackers.add(u.id);
+    doomed.push(u);
+  }
+  drive(sim, ai, 40);
+  if (priv2.waveSize !== p.firstWave + 4 * p.waveGrowth) fail('the wave size changed while the wave lived');
+  for (const u of doomed) u.hp = 0;
+  drive(sim, ai, 40);
+  if (priv2.waveSize !== p.firstWave + 2 * p.waveGrowth) fail(`a wiped wave left the next at ${priv2.waveSize} (want ${p.firstWave + 2 * p.waveGrowth})`);
+  priv2.waveSize = p.firstWave + 1;
+  const u = priv.spawnUnitNear(b, b.techTree.units.light_tank!, yard);
+  priv2.attackers.add(u.id);
+  drive(sim, ai, 40);
+  u.hp = 0;
+  drive(sim, ai, 40);
+  if (priv2.waveSize !== p.firstWave) fail(`a wiped wave shrank the next below firstWave (${priv2.waveSize})`);
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -673,6 +793,9 @@ export function checkAIRules(): void {
   checkSpawnPowerOffRock();
   checkSavesForSuperweapon();
   checkReserveAcrossProducers();
+  checkRepairKeepsReserve();
+  checkAnswersShelling();
+  checkWaveShrinks();
   checkIgnoresDefeatedHusks();
   const waves = checkNormalWaveSize();
   checkHuskNotAutoTargeted();
@@ -684,5 +807,5 @@ export function checkAIRules(): void {
   checkCollapseUnpaidHarvester();
   checkCollapseLostProducer();
   const easy = checkEasyCapsAndAllySurplus();
-  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories), ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

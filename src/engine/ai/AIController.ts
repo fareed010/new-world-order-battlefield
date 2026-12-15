@@ -63,6 +63,14 @@ const STUCK_ATTACK_TICKS = 200;
  * the AI sells one spare structure at most this often until it can buy a harvester again.
  */
 const COLLAPSE_SELL_INTERVAL_TICKS = 400;
+/**
+ * Build-order savings (SIM_VERSION 36): after saving this long for the same structure, only half of
+ * its price is held back from combat units and repairs. A Hard AI under steady fire spent everything
+ * on REPAIR below a 5000-credit reserve and queued no army for 10+ minutes (polish loop 27).
+ */
+const RESERVE_RELAX_TICKS = 2400;
+/** A hostile unit that hit one of our structures this recently counts as a base intruder (SIM_VERSION 36). */
+const SHELLING_MEMORY_TICKS = 100;
 
 export class AIController {
   /** The seat this controller commands as (commands carry it as playerId). */
@@ -82,6 +90,9 @@ export class AIController {
   /** Attack waves launched so far (SIM_VERSION 24): waves take turns between the hostile nations. */
   private wavesSent = 0;
   private ralliedIds = new Set<number>();
+  /** Structure the build-order reserve currently saves for, and the tick saving began (SIM_VERSION 36). */
+  private savingFor: string | null = null;
+  private savingSince = -1;
   /**
    * Nations led by a human (skirmish: every nation no AIController drives; online: nations with a
    * human seat). Unknown (undefined, as in the golden runs and checks) = none: the ally surplus rule
@@ -119,6 +130,7 @@ export class AIController {
     h = hashInt(hashInt(hashInt(h, this.rng.state), this.waveSize), this.thinks);
     h = hashInt(h, this.lastWaveTick);
     h = hashInt(h, this.wavesSent);
+    h = hashInt(h, this.savingSince);
     const attackers = [...this.attackers].sort((a, b) => a - b);
     h = hashInt(h, attackers.length);
     for (const id of attackers) h = hashInt(h, id);
@@ -496,7 +508,9 @@ export class AIController {
 
   /** PREM repairs any structure; a MINING-only seat its mining-duty structures (design (b) REPAIR). */
   private repair(me: PlayerState, own: Entity[], roles: RoleMask, out: LocalCommand[]): void {
-    if (me.credits < 300) return;
+    // Repairs spend only above the build-order reserve (SIM_VERSION 36): under steady fire they used
+    // to eat every credit below it, so the reserve was never reached and no army was queued.
+    if (me.credits - this.reserve(me, own).reserve < 300) return;
     const ids = own
       .filter((e) => e.kind === 'structure' && e.complete && !e.repairing && e.hp * 10 < e.maxHp * 7)
       .filter((e) => (roles & ROLE_PREMIER) !== 0 || (!!me.techTree.structures[e.typeId] && isMiningStructure(me.techTree.structures[e.typeId])))
@@ -526,14 +540,7 @@ export class AIController {
     // Credits not yet committed to a harvester queued in this think (two factories never share them).
     let budget = me.credits;
     const wantHarvesters = refineries * (1 + this.profile.extraHarvestersPerRefinery);
-    // Keep the next structure's full price while the build order is unfinished (SIM_VERSION 18):
-    // a capped reserve let combat units eat every credit above it, so a structure dearer than the
-    // cap (the 5000-credit superweapon site) was never affordable for a hard AI's many producers.
-    const nextId = this.nextStructure(me, own);
-    let reserve = nextId ? (tree.structures[nextId]?.cost ?? 0) : 0;
-    // Short of harvesters (SIM_VERSION 23): keep one harvester's price too, so combat buys cannot
-    // starve the rebuild of the economy.
-    if (harvesterId && harvesters < refineries) reserve += tree.units[harvesterId]?.cost ?? 0;
+    const { nextId, reserve } = this.reserve(me, own);
     // Credits above the reserve not yet committed in this think (SIM_VERSION 30): every unit queued
     // below spends from it, so several idle factories together cannot eat the reserve.
     let spendable = me.credits - reserve;
@@ -598,6 +605,41 @@ export class AIController {
       out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: pick.def.id });
       spendable -= pick.def.cost;
     }
+  }
+
+  /**
+   * Credits held back from combat units and repairs, and the structure they are saved for.
+   * Keep the next structure's full price while the build order is unfinished (SIM_VERSION 18): a
+   * capped reserve let combat units eat every credit above it, so a structure dearer than the cap
+   * (the 5000-credit superweapon site) was never affordable for a hard AI's many producers. After
+   * RESERVE_RELAX_TICKS saving for the same structure only half is kept (SIM_VERSION 36), so a base
+   * whose income cannot reach the full price still builds an army.
+   * Short of harvesters (SIM_VERSION 23): keep one harvester's price too, so combat buys cannot
+   * starve the rebuild of the economy.
+   */
+  private reserve(me: PlayerState, own: Entity[]): { nextId: string | null; reserve: number } {
+    const tree = me.techTree;
+    const nextId = this.nextStructure(me, own);
+    if (nextId !== this.savingFor) {
+      this.savingFor = nextId;
+      this.savingSince = nextId ? this.sim.tick : -1;
+    }
+    let reserve = nextId ? (tree.structures[nextId]?.cost ?? 0) : 0;
+    if (nextId && this.sim.tick - this.savingSince > RESERVE_RELAX_TICKS) reserve >>= 1;
+    const harvesterId = tree.structureIds.map((id) => tree.structures[id]).find((d) => d.role === 'refinery')?.freeUnit ?? null;
+    if (harvesterId) {
+      let refineries = 0;
+      let harvesters = 0;
+      for (const e of own) {
+        if (e.kind === 'unit' && e.typeId === harvesterId) harvesters++;
+        else if (e.kind === 'structure') {
+          if (tree.structures[e.typeId]?.role === 'refinery' && e.complete) refineries++;
+          for (const q of e.productionQueue) if (q === harvesterId) harvesters++;
+        }
+      }
+      if (harvesters < refineries) reserve += tree.units[harvesterId]?.cost ?? 0;
+    }
+    return { nextId, reserve };
   }
 
   /** True when a live human-led nation (see humanNations) is allied with and not hostile to `me`. */
@@ -674,7 +716,13 @@ export class AIController {
     const sim = this.sim;
     const army = this.armyOf(own);
     const alive = new Set(army.map((e) => e.id));
+    const hadAttackers = this.attackers.size;
     for (const id of [...this.attackers]) if (!alive.has(id)) this.attackers.delete(id);
+    // A wave wiped out to the last unit (SIM_VERSION 36): the next one is smaller, so a crippled AI
+    // keeps attacking instead of waiting for an army it can no longer afford.
+    if (hadAttackers > 0 && this.attackers.size === 0) {
+      this.waveSize = Math.max(this.profile.firstWave, this.waveSize - 2 * this.profile.waveGrowth);
+    }
     const enemies = sim.state.entities.filter((e) => this.isEnemy(me, e));
     if (!enemies.length || !army.length) return;
 
@@ -689,10 +737,15 @@ export class AIController {
         x: y.x + ((y.tileW * S) >> 1),
         y: y.y + ((y.tileH * S) >> 1),
       }));
+      // Units shelling one of our structures from beyond the radius count too (SIM_VERSION 36):
+      // artillery at 17+ tiles hit the outer buildings indefinitely while the army sat idle.
+      const ownStructureIds = new Set<number>();
+      for (const e of own) if (e.kind === 'structure') ownStructureIds.add(e.id);
       const intruders = enemies.filter(
         (e) =>
           e.kind === 'unit' &&
-          centres.some((c) => (e.x - c.x) ** 2 + (e.y - c.y) ** 2 <= r * r) &&
+          (centres.some((c) => (e.x - c.x) ** 2 + (e.y - c.y) ** 2 <= r * r) ||
+            (e.lastFireTargetId !== null && ownStructureIds.has(e.lastFireTargetId) && sim.tick - e.lastFireTick <= SHELLING_MEMORY_TICKS)) &&
           army.some((u) => sim.canEngage(u, e)),
       );
       if (intruders.length) {

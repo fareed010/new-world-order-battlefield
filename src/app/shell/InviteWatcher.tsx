@@ -4,6 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { REJOIN_OFFER_MS, getRelay, loadRejoin, navigationAllowsRestore, relayStore } from '@/lib/relayClient';
 import { showToast } from '@/app/toasts/toastStore';
+import { lobbyActions } from '@/app/lobby/useLobbyActions';
 
 /**
  * "<name> joined your briefing" / "<name> left" toasts while this tab sits in a waiting room
@@ -13,6 +14,10 @@ import { showToast } from '@/app/toasts/toastStore';
  * Also, once per page load: a reload that landed outside the play page while this tab still holds a
  * running match's seat (sessionStorage, within the relay's grace) offers "Rejoin" (the play page
  * itself reconnects on its own).
+ *
+ * And (polish loop 27): a briefing this tab is seated in that deploys while the player is on another
+ * page (the hidden /lobby route runs no effects) follows the match to /play; on another play page (a
+ * skirmish) a sticky "Go to battle" toast offers it instead. Lockstep waits on this seat otherwise.
  */
 export default function InviteWatcher() {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
@@ -32,6 +37,35 @@ export default function InviteWatcher() {
       actions: [{ label: 'Rejoin', onClick: () => router.push(`/play/${encodeURIComponent(stored.matchId)}`) }],
     });
   }, [router]);
+  // The match this tab already knew of (at mount, or followed since): only a new one is followed.
+  const knownMatch = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const m = snap.match;
+    if (knownMatch.current === undefined) {
+      knownMatch.current = m?.matchId ?? null;
+      return;
+    }
+    if (!m || m.matchId === knownMatch.current) return;
+    knownMatch.current = m.matchId;
+    if (snap.lobby?.phase !== 'in_game' || !snap.playerId) return;
+    const target = `/play/${encodeURIComponent(m.matchId)}`;
+    const path = location.pathname;
+    if (path.startsWith('/lobby') || path === target) return; // LobbyClient / the play page handle it
+    const qs = new URLSearchParams({ player: snap.playerId, seed: String(m.matchSeed) });
+    const go = () => {
+      lobbyActions.markRedirected(m.matchId);
+      router.push(`${target}?${qs.toString()}`);
+    };
+    if (!path.startsWith('/play/')) return go();
+    showToast({
+      key: `deployed-${m.matchId}`,
+      title: 'Your briefing deployed',
+      body: 'The other commanders are waiting for you.',
+      tone: 'info',
+      durationMs: 0,
+      actions: [{ label: 'Go to battle', onClick: go }],
+    });
+  }, [snap.match, snap.lobby?.phase, snap.playerId, router]);
   const seen = useRef<{ room: string; names: Map<string, string> } | null>(null);
   useEffect(() => {
     const lobby = snap.lobby && snap.lobby.phase === 'waiting' ? snap.lobby : null;

@@ -49,9 +49,12 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
   useEffect(() => {
     if (!shortcut) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      // Key repeat (polish loop 27): holding P clicked the now-busy button and cancelled the search.
+      if (e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
       if (e.key === 'p' || e.key === 'P') {
         e.preventDefault();
+        // P only starts a search; Esc or a click cancels it.
+        if (isBusy(quickPlayStore.getSnapshot().state)) return;
         ref.current?.focus();
         ref.current?.click();
       } else if (e.key === 'Escape' && isBusy(quickPlayStore.getSnapshot().state)) cancelQuickPlay();

@@ -103,7 +103,13 @@ export interface ConnectionLimits {
   windowMs: number;
 }
 
-export const DEFAULT_CONNECTION_LIMITS: ConnectionLimits = { maxOpenPerAddress: 12, connectsPerWindow: 30, windowMs: 60_000 };
+/**
+ * Headroom (polish loop 27): a homepage tab holds 2 sockets (lobby uplink + live feed) and a match tab
+ * one more, so 12 shut out a household, LAN party or carrier-NAT address from its 7th player. 64 open
+ * sockets fit about 20 players on one address with a match tab each; the 30 connects/min bucket and
+ * the per-connection lobby, listing, chat and replay limits still bound abuse.
+ */
+export const DEFAULT_CONNECTION_LIMITS: ConnectionLimits = { maxOpenPerAddress: 64, connectsPerWindow: 30, windowMs: 60_000 };
 
 /**
  * Per-address socket cap plus a token bucket on new connections. Every per-client limit in the

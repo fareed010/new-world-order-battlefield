@@ -27,6 +27,7 @@ import {
   type SkirmishBot,
   ABANDON_GRACE,
   LockstepLoop,
+  MAX_QUEUED_PER_SEAT,
   MAX_UNITS_PER_COMMAND,
   MCV_UNIT_ID,
   NEUTRAL_OWNER_ID,
@@ -2572,6 +2573,9 @@ export class GameController {
       }
     }
     if (producerId === null) return;
+    // A full queue drops the click in the sim without a word: refuse it here, no confirm cue (polish loop 27).
+    const space = this.sim.queueRoomFor(this.localSeatId, producerId);
+    if (space.room <= 0) return this.refuse(space.cap === 'seat' ? `Queue full: ${MAX_QUEUED_PER_SEAT} per commander` : 'Queue full');
     if (!this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: 1 })) return;
     this.audio.unitQueued(me.credits < def.cost);
   }

@@ -2,7 +2,7 @@
  * KICK address trust checks (docs/player-flows.md 4.2, cases K1-K6; K7, the end-to-end KICK case,
  * lives in relay.ts). Part of `npm run test:relay`.
  */
-import { addressKey, clientAddress, createConnectionLimiter, type AddressRequest } from '../address';
+import { DEFAULT_CONNECTION_LIMITS, addressKey, clientAddress, createConnectionLimiter, type AddressRequest } from '../address';
 
 let failures = 0;
 let passed = 0;
@@ -88,6 +88,20 @@ check('K6c: trusted but empty headers -> socket address', clientAddress(req({ 'f
   lim.release('198.18.0.1');
   lim.sweep();
   check('B4: everything closed -> no buckets, no open sockets', lim.bucketCount() + lim.openCount('198.18.0.1'), 0);
+}
+
+// Household headroom (polish loop 27): 20 players behind one address, each with a homepage tab (uplink
+// + feed sockets) and a match tab, all connect within the default limits once the bucket refills.
+{
+  let t = 0;
+  const lim = createConnectionLimiter(DEFAULT_CONNECTION_LIMITS, () => t);
+  let admitted = 0;
+  for (let i = 0; i < 20 * 3; i++) {
+    if (lim.admit('203.0.113.50')) admitted++;
+    t += 2_000; // players arrive over two minutes
+  }
+  check('H1: 20 players x 3 sockets on one address are all admitted', admitted, 60);
+  check('H2: the open cap still bounds one address', DEFAULT_CONNECTION_LIMITS.maxOpenPerAddress <= 64, true);
 }
 
 console.log(`address checks: ${passed} passed, ${failures} failed`);

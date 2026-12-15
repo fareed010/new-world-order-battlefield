@@ -281,6 +281,13 @@ export const REPLAY_FREE_TICKS = 400;
 export const REJOIN_SUBMIT_MS = 5000;
 export const REPLAY_COOLDOWN_MS = 10_000;
 /**
+ * Full replays one seat may take per match (polish loop 27): a seat that submitted one far-ahead
+ * tick between REJOINs cleared replayIdle every time, so only the cooldown bounded a loop of up to
+ * 16 MB replays. Past the budget a full-replay REJOIN is answered REJOIN_FAILED (short-gap
+ * REJOINs, a socket blip inside the grace, stay free).
+ */
+export const MAX_FULL_REPLAYS_PER_SEAT = 6;
+/**
  * Stall allowance per replayed tick for a seat that just REJOINed: the client rebuilds its sim by
  * stepping the whole gap in small slices per frame before it can submit again, and only PINGs in
  * the meantime (checkStall counts submissions only).
@@ -630,6 +637,8 @@ interface Room {
   replays: Map<PlayerId, { ws: RelaySocket; sentThrough: Tick; timer: NodeJS.Timeout | null }>;
   /** Seat id -> relay clock of its last full replay (REPLAY_COOLDOWN_MS). */
   replayAt: Map<PlayerId, number>;
+  /** Seat id -> full replays it has taken this match (MAX_FULL_REPLAYS_PER_SEAT). */
+  replayCount: Map<PlayerId, number>;
   /** Relay clock (now()) when the match started. */
   startedAtClock: number;
   /**
@@ -746,13 +755,18 @@ export function createRelay(options: RelayOptions): Relay {
   // I/O helpers
   // ---------------------------------------------------------------------------
 
+  /**
+   * Backpressure (polish loop 27): nothing more is queued to a socket whose unsent bytes exceed
+   * SEND_BUFFER_CAP (a peer that never reads); its next frame or the heartbeat terminates it. Not
+   * terminated here: send() runs mid-handler, and terminate() may close the seat synchronously.
+   */
   function send(ws: RelaySocket, msg: ServerMessage) {
-    if (ws.readyState === SOCKET_OPEN) ws.send(JSON.stringify(msg));
+    if (ws.readyState === SOCKET_OPEN && unsent(ws) <= SEND_BUFFER_CAP) ws.send(JSON.stringify(msg));
   }
 
   function broadcast(room: Room, msg: ServerMessage) {
     const data = JSON.stringify(msg);
-    for (const ws of room.sockets.values()) if (ws.readyState === SOCKET_OPEN) ws.send(data);
+    for (const ws of room.sockets.values()) if (ws.readyState === SOCKET_OPEN && unsent(ws) <= SEND_BUFFER_CAP) ws.send(data);
   }
 
   function fail(ws: RelaySocket, code: ErrorCode, message: string) {
@@ -1919,6 +1933,7 @@ export function createRelay(options: RelayOptions): Relay {
       tickLogBytes: 0,
       replays: new Map(),
       replayAt: new Map(),
+      replayCount: new Map(),
       startedAtClock: 0,
       paceAnchor: 0,
       blockedSince: 0,
@@ -2168,7 +2183,9 @@ export function createRelay(options: RelayOptions): Relay {
 
     switch (msg.type) {
       case 'PING': {
-        send(ws, { type: 'PONG', clientTime: msg.clientTime, serverTime: now() });
+        // Echo only a finite number (polish loop 27): a 64 KiB string came back in every PONG.
+        const ct: unknown = msg.clientTime;
+        send(ws, { type: 'PONG', clientTime: typeof ct === 'number' && Number.isFinite(ct) ? ct : 0, serverTime: now() });
         const rtt = Number(msg.rttMs);
         const me = client.room?.lobby.players.find((p) => p.id === client.id);
         if (!me || !Number.isFinite(rtt) || rtt < 0 || rtt > MAX_REPORTED_PING_MS) return;
@@ -2645,6 +2662,11 @@ export function createRelay(options: RelayOptions): Relay {
     if (!gapHeld()) return refuse(); // the gap is older than the tick history
     const fullReplay = room.nextTick - (lastTick + 1) > REPLAY_FREE_TICKS;
     const lastReplay = room.replayAt.get(seat);
+    const replays = room.replayCount.get(seat) ?? 0;
+    if (fullReplay && replays >= MAX_FULL_REPLAYS_PER_SEAT) {
+      log(`[relay] REJOIN room=${room.lobby.matchId} seat=${seat}: full replay budget spent`);
+      return refuse();
+    }
     if (fullReplay && lastReplay !== undefined && now() - lastReplay < REPLAY_COOLDOWN_MS)
       return fail(ws, 'RATE_LIMITED', 'Slow down: reconnecting again too soon');
     // A full replay with no submission since the seat's previous one is a REJOIN loop that never
@@ -2674,7 +2696,10 @@ export function createRelay(options: RelayOptions): Relay {
       const away = room.away.get(seat);
       if (!rooms.has(room.lobby.matchId) || !(tokenMatches(away, token) || watcherToken()) || !gapHeld()) return refuse();
     }
-    if (fullReplay) room.replayAt.set(seat, now());
+    if (fullReplay) {
+      room.replayAt.set(seat, now());
+      room.replayCount.set(seat, replays + 1);
+    }
 
     if (client.room) leaveRoom(client);
     room.away.delete(seat);
@@ -2767,6 +2792,9 @@ export function createRelay(options: RelayOptions): Relay {
       },
       message(data: string) {
         if (client.closed) return;
+        // A peer that sends but never reads (its send buffer is past the cap) is dropped before its
+        // frame is handled (polish loop 27: a PING flood queued megabytes of PONGs).
+        if (unsent(ws) > SEND_BUFFER_CAP) return ws.terminate();
         // Any frame proves the peer is there (as a pong does).
         client.alive = true;
         let msg: ClientMessage;

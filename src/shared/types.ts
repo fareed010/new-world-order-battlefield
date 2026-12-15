@@ -111,8 +111,12 @@ export const PROTOCOL_VERSION = 27;
  *     the bank nearest on foot to the group's lead unit, not the west / north bank by scan order; a
  *     boarder heads for the land tile within reach of its transport nearest on foot; UNLOAD lands the
  *     whole load on the first rider's bank; the superweapon cannot fire in the tick its site is sold.
+ * 36: (polish loop 27) AI: REPAIR spends only above the build-order reserve, and after 2 min saving
+ *     for the same structure only half its price is reserved (a Hard AI under fire queued no army for
+ *     10+ min); hostile units that hit an AI structure in the last 100 ticks count as base intruders
+ *     however far out they stand; a wave wiped to the last unit shrinks the next by 2 x waveGrowth.
  */
-export const SIM_VERSION = 35;
+export const SIM_VERSION = 36;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

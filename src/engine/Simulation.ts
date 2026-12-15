@@ -2347,6 +2347,26 @@ export class Simulation {
     }
   }
 
+  /**
+   * Read-only, for the HUD: how many more items seat `seatId` may add to `producerId`'s queue, and
+   * which cap binds ('queue': MAX_PRODUCTION_QUEUE, 'seat': MAX_QUEUED_PER_SEAT in a guarded
+   * nation), mirroring cmdBuildUnit (which drops the excess without a word).
+   */
+  queueRoomFor(seatId: PlayerId, producerId: EntityId): { room: number; cap: 'queue' | 'seat' } {
+    const producer = this.byId.get(producerId);
+    const player = this.nationOfSeat(seatId) ?? this.playersById.get(seatId);
+    if (!producer || !player) return { room: 0, cap: 'queue' };
+    const room = MAX_PRODUCTION_QUEUE - producer.productionQueue.length;
+    const seatIndex = this.seatIndexById.get(seatId);
+    if (seatIndex !== undefined && this.isGuarded(player)) {
+      let mine = 0;
+      for (const si of producer.productionSeats) if (si === seatIndex) mine++;
+      const seatRoom = MAX_QUEUED_PER_SEAT - mine;
+      if (seatRoom < room) return { room: Math.max(0, seatRoom), cap: 'seat' };
+    }
+    return { room: Math.max(0, room), cap: 'queue' };
+  }
+
   /** A queued unit type that gets priority insertion: its duty lacks MIL (harvester, MCV, ...). */
   private isPriorityItem(p: PlayerState, unitTypeId: UnitTypeId): boolean {
     if (!hasOwn(p.techTree.units, unitTypeId)) return false;

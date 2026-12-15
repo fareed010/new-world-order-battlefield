@@ -172,8 +172,19 @@ export function offlineSkirmishUrl(profile: Profile = loadProfile()): string {
   return startSkirmish(setup);
 }
 
-/** Store the setup as lastSkirmish and build the session; returns /play/<id>. */
+/**
+ * Store the setup as lastSkirmish and build the session; returns /play/<id>. Leaves a waiting online
+ * briefing first (polish loop 27): the seat (often readied by quick play) stayed listed, and when the
+ * room started the online match stalled on this tab while it ran the skirmish.
+ */
 export function startSkirmish(setup: SkirmishSetup): string {
+  if (isBusy(snap.state)) cancelQuickPlay();
+  const relay = getRelay();
+  const lobby = relay.getSnapshot().lobby;
+  if (lobby?.phase === 'waiting') {
+    relay.leaveRoom();
+    showToast({ title: `Left briefing ${lobby.matchId} to start a skirmish`, tone: 'info' });
+  }
   if (!setup.oneOff) saveSetup(setup);
   const s = createSkirmish(setup);
   return `/play/${encodeURIComponent(s.config.matchId)}`;
