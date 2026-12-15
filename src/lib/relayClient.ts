@@ -626,14 +626,19 @@ export class RelayClient {
     this.freshPlayerId = null;
     this.finishedSeat = null;
     this.resetReplay();
+    const ws = this.ws;
+    const idleOpen = !!ws && ws.readyState === WebSocket.OPEN && this.snapshot.status === 'open' && !!this.snapshot.playerId;
+    // The REJOIN goes out on an idle open connection with no new WELCOME: remember that connection's
+    // own id and token now, so a 'battle ended' answer adopts them (polish loop 32: it adopted null or
+    // a dead earlier socket's id, and Regroup then opened a second socket). Else WELCOME sets it.
+    this.rejoinWelcome = idleOpen ? { id: this.snapshot.playerId!, token: this.reconnectToken } : null;
     this.reconnectToken = stored.token;
     this.lastTickSeen = -1;
     this.lastSubmitTick = -1;
     this.resumeMode = 'rejoin';
     this.resumeSeat = { matchId: stored.matchId, seat: stored.seat };
     this.resumeLeft = RESUME_ATTEMPTS;
-    const ws = this.ws;
-    if (ws && ws.readyState === WebSocket.OPEN && this.snapshot.status === 'open' && this.snapshot.playerId) {
+    if (idleOpen) {
       // An idle connection is already up (another component connected first): REJOIN on it.
       this.update({ restoring: matchId, lastError: null, lobby: null, chat: [], pings: [], endedAway: null });
       this.sendRejoin();
@@ -1075,6 +1080,7 @@ export class RelayClient {
         const restoring = !this.leaveAfterRejoin && !this.snapshot.match && this.snapshot.restoring === msg.config.matchId;
         const leaving = this.leaveAfterRejoin || (!this.snapshot.match && !restoring);
         this.stopResume();
+        this.rejoinWelcome = null; // the seat is back: no stale connection identity to adopt later
         this.reconnectToken = msg.reconnectToken;
         if (leaving) {
           // The player left (leaveMatch) while the REJOIN was in flight: give the seat up again and

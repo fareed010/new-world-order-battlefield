@@ -29,6 +29,18 @@ export interface DifficultyProfile {
    */
   maxArmy: number;
   /**
+   * maxArmy grows by this many units for every 2 minutes past firstAttackTick, up to maxArmyCeiling
+   * (0 = fixed cap). Polish loop 32: Medium's flat 16-unit cap (plus capArmyAtWave) left it banking
+   * $20-35k with ~10 units, a cliff below Normal's 50-90-unit army.
+   */
+  maxArmyGrowth: number;
+  maxArmyCeiling: number;
+  /**
+   * With at least AI_ALLY_SURPLUS_CREDITS banked, buy the dearest available combat unit instead of
+   * the cost-weighted roll, so a surplus buys quality (polish loop 32, Medium).
+   */
+  surplusBuysBest: boolean;
+  /**
    * A wave sends the whole army at home (all-in) instead of only waveSize units; the rest stay home
    * as defence (polish loop 17: Normal's "first wave of 7" was really the whole 35-unit army).
    */
@@ -55,6 +67,9 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveIntervalTicks: (MINUTE * 5) / 2,
     capArmyAtWave: true,
     maxArmy: 8,
+    maxArmyGrowth: 0,
+    maxArmyCeiling: 0,
+    surplusBuysBest: false,
     waveTakesAll: false,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
@@ -71,8 +86,14 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxWave: 12,
     firstAttackTick: (MINUTE * 9) / 2,
     waveIntervalTicks: MINUTE * 2,
-    capArmyAtWave: true,
+    // Polish loop 32: no wave-size cap and an army cap that grows over the game (16, +4 every 2 min
+    // after the first attack, at most 40), and a bank of $3000+ buys the best unit on offer: Medium
+    // hoarded $20-35k with ~10 units while Normal fielded 50-90.
+    capArmyAtWave: false,
     maxArmy: 16,
+    maxArmyGrowth: 4,
+    maxArmyCeiling: 40,
+    surplusBuysBest: true,
     waveTakesAll: false,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
@@ -87,6 +108,9 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveIntervalTicks: MINUTE,
     capArmyAtWave: false,
     maxArmy: 0,
+    maxArmyGrowth: 0,
+    maxArmyCeiling: 0,
+    surplusBuysBest: false,
     waveTakesAll: false,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
@@ -115,6 +139,9 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveIntervalTicks: MINUTE / 2,
     capArmyAtWave: false,
     maxArmy: 0,
+    maxArmyGrowth: 0,
+    maxArmyCeiling: 0,
+    surplusBuysBest: false,
     waveTakesAll: true,
     extraHarvestersPerRefinery: 1,
     usePowers: true,

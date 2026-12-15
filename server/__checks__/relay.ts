@@ -3404,6 +3404,27 @@ test('L7: a full room is not listed; JOIN_LISTED to it is LISTING_GONE', 2, (rel
   eq(viewer.errors(), ['LISTING_GONE'], 'full maps to LISTING_GONE');
 });
 
+test('L7b: a listed room whose only seat is offline in its grace is not listed or joinable (polish loop 32)', 2, (relay) => {
+  const host = new TestClient(relay, '203.0.113.70');
+  create(host, 'Host', { listed: true });
+  const viewer = new TestClient(relay);
+  listReq(viewer);
+  const id = lastList(viewer)[0]?.listingId;
+  assert(id !== undefined, 'listed while the host is here');
+  host.close();
+  const fresh = new TestClient(relay);
+  listReq(fresh);
+  eq(lastList(fresh), [], 'a room of offline ghosts is not listed');
+  joinListed(fresh, id);
+  eq(fresh.errors(), ['LISTING_GONE'], 'JOIN_LISTED to it is LISTING_GONE');
+  // The same address can list one more room, but the parked room still counts toward its cap once back.
+  const again = new TestClient(relay, '203.0.113.70');
+  create(again, 'Again', { listed: true });
+  const third = new TestClient(relay);
+  listReq(third);
+  eq(lastList(third).length, 1, 'only the live room is listed');
+}, { disconnectGraceMs: DISCONNECT_GRACE_MS });
+
 test('L8: another content hash sees no listings; JOIN_LISTED with it is VERSION_MISMATCH', 2, (relay) => {
   const host = new TestClient(relay);
   create(host, 'Host', { listed: true });

@@ -128,8 +128,14 @@ export const PROTOCOL_VERSION = 28;
  *     an unarmed unit) drops it for the armed attacker shooting it; defences prefer armed units in
  *     range over unarmed ones; AI base defenders attack-move to intruders, and home units chasing a
  *     non-intruder out of the base are recalled to the yard.
+ * 40: (polish loop 31/32) a nation serving its leave notice has no veto over alliance proposals
+ *     (cmdVetoProposal ignores it; vetoableWith leaves it out); a unit on an auto target drops it
+ *     once the target's nation is defeated (abandoned / surrendered husks); AI: below the reserve a
+ *     badly hit yard or refinery with no crew still gets one; Medium AI: no wave-size army cap, an
+ *     army cap that grows 16 -> 40 (+4 every 2 min after the first attack), and a $3000+ bank buys
+ *     the dearest combat unit on offer.
  */
-export const SIM_VERSION = 39;
+export const SIM_VERSION = 40;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

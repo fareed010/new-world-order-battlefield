@@ -19,7 +19,7 @@
  * Country-agnostic: everything comes from the player's resolved tech tree and structure roles.
  */
 
-import type { PlayerId, TilePos } from '@/shared/types';
+import { TICK_RATE_HZ, type PlayerId, type TilePos } from '@/shared/types';
 import { ALL_ROLES, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { isMiningStructure, unitDuty } from '@/config/roles';
 import {
@@ -527,6 +527,15 @@ export class AIController {
       };
       const stop = structures.filter((e) => e.repairing && !vital(e)).map((e) => e.id);
       if (stop.length) out.push({ type: 'REPAIR', structureIds: stop, enabled: false });
+      // A badly hit yard or refinery with no crew gets one even below the reserve (SIM_VERSION 40):
+      // losing the yard ends the build order the reserve is saved for.
+      const vitalRoom = AI_MAX_REPAIRS - structures.filter((e) => e.repairing && vital(e)).length;
+      const start = structures
+        .filter((e) => !e.repairing && vital(e))
+        .sort((a, b) => a.hp * b.maxHp - b.hp * a.maxHp || a.id - b.id)
+        .slice(0, Math.max(0, vitalRoom))
+        .map((e) => e.id);
+      if (start.length) out.push({ type: 'REPAIR', structureIds: start, enabled: true });
       return;
     }
     // At most AI_MAX_REPAIRS crews at once (SIM_VERSION 37), worst hp share first, so the AI cannot
@@ -573,6 +582,14 @@ export class AIController {
     // A human's ally with its build order done and money piling up spends it on an army (playtest 4
     // batch 2: an Easy partner hoarded $23,475 behind the Easy army caps).
     const surplus = !nextId && me.credits >= AI_ALLY_SURPLUS_CREDITS && this.alliedWithHuman(me);
+    // An army cap that grows over the game (SIM_VERSION 40, Medium): +maxArmyGrowth every 2 minutes
+    // past the first attack tick, up to maxArmyCeiling.
+    let maxArmy = this.profile.maxArmy;
+    if (maxArmy > 0 && this.profile.maxArmyGrowth > 0 && this.sim.tick > this.profile.firstAttackTick) {
+      const steps = Math.floor((this.sim.tick - this.profile.firstAttackTick) / (TICK_RATE_HZ * 120));
+      maxArmy = Math.min(this.profile.maxArmyCeiling, maxArmy + steps * this.profile.maxArmyGrowth);
+    }
+    const buyBest = this.profile.surplusBuysBest && me.credits >= AI_ALLY_SURPLUS_CREDITS;
     let wantMcv =
       rebuildYard &&
       !own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)));
@@ -610,9 +627,17 @@ export class AIController {
         }
       }
       if (!surplus && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
-      if (!surplus && this.profile.maxArmy > 0 && this.armyOf(own).length >= this.profile.maxArmy) continue;
+      if (!surplus && maxArmy > 0 && this.armyOf(own).length >= maxArmy) continue;
       const combat = options.filter((b) => b.def.weapon && spendable >= b.def.cost);
       if (!combat.length) continue;
+      if (buyBest) {
+        // A banked surplus buys the dearest unit on offer (SIM_VERSION 40, Medium); ties by id.
+        let best = combat[0];
+        for (const c of combat) if (c.def.cost > best.def.cost || (c.def.cost === best.def.cost && c.def.id < best.def.id)) best = c;
+        out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: best.def.id });
+        spendable -= best.def.cost;
+        continue;
+      }
       // Weighted toward pricier (stronger) units, deterministic via the AI's own PRNG.
       let total = 0;
       for (const c of combat) total += Math.max(1, Math.floor(c.def.cost / 100));

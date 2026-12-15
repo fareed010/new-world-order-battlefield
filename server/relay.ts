@@ -2130,7 +2130,9 @@ export function createRelay(options: RelayOptions): Relay {
   const humans = (room: Room) => room.lobby.players.length;
   const isKicked = (room: Room, client: Client) =>
     room.kicked.has(client.id) || (client.address !== undefined && room.kickedAddresses.has(client.address));
-  const hostAddress = (room: Room) => clientById(room.lobby.hostId)?.address;
+  // A host in its reconnect grace (socket closed, seat parked in room.away) still answers for its
+  // address, so the one-listing-per-address cap holds for its room (polish loop 32).
+  const hostAddress = (room: Room) => clientById(room.lobby.hostId)?.address ?? room.away.get(room.lobby.hostId)?.address;
 
   /**
    * True when one more human could still join a nation: a free seat in an unlocked human nation, or
@@ -2162,7 +2164,10 @@ export function createRelay(options: RelayOptions): Relay {
       room.lobby.settings.listed &&
       room.listingId !== null &&
       humans(room) < room.lobby.settings.maxPlayers &&
-      hasJoinableSeat(room)
+      hasJoinableSeat(room) &&
+      // Someone is at the table: a room whose only seats are offline ghosts in their grace is not
+      // offered to strangers (polish loop 32).
+      room.lobby.players.some((p) => p.connected)
     );
   }
 

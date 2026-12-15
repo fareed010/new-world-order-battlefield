@@ -332,6 +332,97 @@ function checkHuskNotAutoTargeted(): void {
   if (tank.targetId === husk.id || husk.hp !== hp0) fail(`an idle tank auto-attacked a surrendered nation's ${husk.typeId} (hp ${hp0} -> ${husk.hp})`);
 }
 
+/**
+ * Polish loop 32 (SIM_VERSION 40): a unit already shooting a nation's structure on an auto target
+ * lets it go once that nation surrenders (its structures become inert husks).
+ */
+function checkAutoTargetDroppedOnDefeat(): void {
+  const cfg: MatchConfig = {
+    matchId: 'HUSK2',
+    matchSeed: 4242,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    players: ['usa', 'china', 'russia'].map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
+  };
+  const sim = new Simulation(cfg);
+  const priv = sim as unknown as SimPrivate;
+  let seq = 0;
+  const step = (cmds: Record<string, unknown>[] = []) => sim.step(cmds.map((c) => ({ ...c, tick: sim.tick + 1, seq: seq++ }) as unknown as GameCommand));
+  step();
+  const target = sim.state.entities.find((e) => e.ownerId === 'n-2' && e.kind === 'structure') ?? fail('setup: no n-2 structure');
+  const usa = sim.getPlayer('n-0');
+  const tank = priv.spawnUnitNear(usa, usa.techTree.units.heavy_tank, yardOf(sim, 'n-0'));
+  tank.x = tank.prevX = (Math.floor(target.x / S) - 4) * S + (S >> 1);
+  tank.y = tank.prevY = target.y + (S >> 1);
+  tank.order = 'attack';
+  tank.targetId = target.id;
+  tank.autoTarget = true;
+  for (let i = 0; i < 40; i++) step();
+  if (tank.targetId !== target.id) fail('setup: the tank dropped its live auto target');
+  step([{ type: 'SEAT_LEFT', playerId: '#relay', seat: 'n-2', surrender: true }]);
+  if (!sim.getPlayer('n-2').defeated) fail('setup: n-2 did not surrender');
+  const hp0 = target.hp;
+  for (let i = 0; i < 200; i++) step();
+  if (tank.targetId === target.id || target.hp < hp0) fail(`a tank kept shelling a surrendered nation's ${target.typeId} on an auto target (hp ${hp0} -> ${target.hp})`);
+}
+
+/**
+ * Polish loop 32 (SIM_VERSION 40): below the build-order reserve the AI still starts a crew on a
+ * badly hit construction yard (it only kept crews already running before).
+ */
+function checkVitalRepairBelowReserve(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
+  for (const id of hardOrder.slice(0, hardOrder.indexOf('superweapon_site'))) placeNear(sim, priv, b, id, yard);
+  const harvester = b.techTree.units[b.techTree.structures.refinery?.freeUnit ?? ''] ?? fail('setup: no harvester');
+  for (let k = 0; k < 6; k++) priv.spawnUnitNear(b, harvester, yard);
+  const site = b.techTree.structures.superweapon_site ?? fail('setup: no superweapon_site');
+  const ai = new AIController(sim, 'b', 'hard');
+  let started = false;
+  for (let t = 0; t < 60 && !started; t++) {
+    b.credits = site.cost - 1; // saving for the site: below the reserve
+    yard.hp = yard.maxHp / 5;
+    yard.repairing = false;
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    for (const c of cmds) if (c.type === 'REPAIR' && c.enabled && c.structureIds.includes(yard.id)) started = true;
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (!started) fail('an AI below its build-order reserve never repaired its yard at 20% hp');
+}
+
+/**
+ * Polish loop 32 (SIM_VERSION 40): Medium keeps building past its starting cap as the game goes on
+ * and spends a big bank on the dearest combat unit each factory offers (it banked $20-35k with ~10 units).
+ */
+function checkMediumSpendsBank(): string {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const p = AI_DIFFICULTIES.medium;
+  for (const id of p.buildOrder) placeNear(sim, priv, b, id, yard);
+  priv.st.tick = p.firstAttackTick + 20 * 60 * 4; // two growth steps in: cap maxArmy + 2 x growth
+  for (let k = 0; k < p.maxArmy; k++) priv.spawnUnitNear(b, b.techTree.units.light_tank, yard);
+  const ai = new AIController(sim, 'b', 'medium');
+  const picks: string[] = [];
+  for (let t = 0; t < 200; t++) {
+    b.credits = 20000;
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    for (const c of cmds) if (c.type === 'BUILD_UNIT' && b.techTree.units[c.unitTypeId]?.weapon) picks.push(c.unitTypeId);
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (!picks.length) fail(`a Medium AI with ${p.maxArmy} units and $20000 four minutes after its first attack tick queued no combat unit`);
+  const buildable = sim.getBuildableUnits('b').filter((u) => u.available && u.def.weapon && !u.def.transportCapacity);
+  for (const id of new Set(picks)) {
+    const def = b.techTree.units[id];
+    const dearer = buildable.find((u) => u.def.producedBy === def.producedBy && u.def.cost > def.cost);
+    if (dearer) fail(`a Medium AI with $20000 bought ${id} (${def.cost}) while ${dearer.def.id} (${dearer.def.cost}) was on offer`);
+  }
+  return `Medium with a bank bought ${picks.length} units (${[...new Set(picks)].join('/')})`;
+}
+
 function checkUnarmedAlertsGuards(): void {
   const { sim, priv } = make('china');
   let seq = 0;
@@ -928,6 +1019,9 @@ export function checkAIRules(): void {
   checkIgnoresDefeatedHusks();
   const waves = checkNormalWaveSize();
   checkHuskNotAutoTargeted();
+  checkAutoTargetDroppedOnDefeat();
+  checkVitalRepairBelowReserve();
+  const medium = checkMediumSpendsBank();
   checkUnarmedAlertsGuards();
   checkStop();
   checkNoFogFire();
@@ -937,5 +1031,5 @@ export function checkAIRules(): void {
   checkCollapseLostProducer();
   const easy = checkEasyCapsAndAllySurplus();
   const spread = checkSpreadsStack();
-  console.log(`aiRules: ${easy}, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, ${medium}, idle units drop a target whose nation surrendered, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

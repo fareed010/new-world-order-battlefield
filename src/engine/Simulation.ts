@@ -3245,6 +3245,12 @@ export class Simulation {
       drop();
       return;
     }
+    // An auto target whose nation was defeated since it was acquired (abandoned, surrendered) is an
+    // inert husk: let it go like acquireTarget would (SIM_VERSION 40). An explicit ATTACK still works.
+    if (e.autoTarget && this.playersById.get(t.ownerId)?.defeated) {
+      drop();
+      return;
+    }
     const d = this.distSq(e, t);
     // Holding position (STOP): an auto target that moved out of weapon range is let go, never chased.
     if (e.holdPosition && e.autoTarget) {

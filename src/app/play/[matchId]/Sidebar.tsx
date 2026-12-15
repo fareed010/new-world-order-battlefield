@@ -597,6 +597,41 @@ export default function Sidebar({
             Deploy MCV
           </button>
         )}
+        {/* Speed and Pause get a row of their own (polish loop 32): beside Sound, Chat and Leave in the
+            276px sidebar the speed group was squeezed until 1.5x and 2x were clipped away. */}
+        {onSetSpeed && hud.canPause && (
+          <div className="flex items-center gap-1">
+            <div role="group" aria-label="Game speed ([ slower, ] faster)" className="grid flex-1 grid-cols-4 overflow-hidden rounded border border-slate-600">
+              {SPEEDS_PCT.map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={() => onSetSpeed(pct)}
+                  aria-pressed={hud.speedPct === pct}
+                  title={`Game speed ${pct}% ([ / ])`}
+                  className={`min-h-[32px] px-1 py-0.5 font-mono text-[10px] whitespace-nowrap sm:min-h-0 pointer-coarse:min-h-10 ${
+                    hud.speedPct === pct ? 'bg-sky-500/25 text-sky-100' : 'text-slate-400 hover:bg-slate-700/60'
+                  }`}
+                >
+                  {pct / 100}x
+                </button>
+              ))}
+            </div>
+            {onTogglePause && (
+              <button
+                type="button"
+                onClick={onTogglePause}
+                aria-pressed={hud.paused}
+                title={hud.paused ? 'Resume the skirmish (P)' : 'Pause the skirmish (P)'}
+                className={`min-h-[32px] shrink-0 rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
+                  hud.paused ? 'border-amber-400 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35' : 'border-slate-600 text-slate-300 hover:bg-slate-700/60'
+                }`}
+              >
+                {hud.paused ? 'Resume' : 'Pause'}
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <AudioSettingsButton variant="hud" placement="above-start" />
           {onChat && (
@@ -609,31 +644,13 @@ export default function Sidebar({
               Chat
             </button>
           )}
-          {onSetSpeed && hud.canPause && (
-            <div role="group" aria-label="Game speed ([ slower, ] faster)" className="ml-auto flex overflow-hidden rounded border border-slate-600">
-              {SPEEDS_PCT.map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  onClick={() => onSetSpeed(pct)}
-                  aria-pressed={hud.speedPct === pct}
-                  title={`Game speed ${pct}% ([ / ])`}
-                  className={`min-h-[32px] px-1.5 py-0.5 font-mono text-[10px] sm:min-h-0 pointer-coarse:min-h-10 ${
-                    hud.speedPct === pct ? 'bg-sky-500/25 text-sky-100' : 'text-slate-400 hover:bg-slate-700/60'
-                  }`}
-                >
-                  {pct / 100}x
-                </button>
-              ))}
-            </div>
-          )}
-          {onTogglePause && hud.canPause && (
+          {onTogglePause && hud.canPause && !onSetSpeed && (
             <button
               type="button"
               onClick={onTogglePause}
               aria-pressed={hud.paused}
               title={hud.paused ? 'Resume the skirmish (P)' : 'Pause the skirmish (P)'}
-              className={`${onSetSpeed ? 'ml-1' : 'ml-auto'} mr-2 min-h-[32px] rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
+              className={`ml-auto mr-2 min-h-[32px] shrink-0 rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
                 hud.paused ? 'border-amber-400 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35' : 'border-slate-600 text-slate-300 hover:bg-slate-700/60'
               }`}
             >
@@ -682,7 +699,7 @@ function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => 
       onClick={() => (confirm && !armed ? setArmed(true) : onLeave())}
       aria-label={isArmed ? `Confirm: ${description}` : description}
       title={isArmed ? 'Click again to leave' : description}
-      className={`min-h-[32px] rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
+      className={`min-h-[32px] shrink-0 whitespace-nowrap rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
         isArmed
           ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
           : 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'

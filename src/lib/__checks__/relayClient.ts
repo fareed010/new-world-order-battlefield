@@ -531,6 +531,36 @@ async function main() {
     assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's briefing (got ${JSON.stringify(r)})`);
   }, { now: () => now });
 
+  await test('polish loop 32: restoreSeat on an already-open idle socket keeps its id when the battle ended away', async (relay) => {
+    const { a, b } = await startMatch();
+    const matchId = a.getSnapshot().match!.matchId;
+    reload(a);
+    await settle();
+    now += DISCONNECT_GRACE_MS + 1;
+    relay.heartbeat();
+    b.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: b.getSnapshot().match!.players[1].id }] } as ClientMessage);
+    await settle();
+    const a2 = client();
+    await a2.connect(); // another component connected first (UplinkPill)
+    const ownId = a2.getSnapshot().playerId;
+    const sock = socketOf(a2);
+    assert(ownId, 'setup: connected with an id');
+    assert(a2.restoreSeat(matchId), 'restore attempted');
+    await settle(80);
+    let snap = a2.getSnapshot();
+    assert(snap.lastError?.code === 'REJOIN_FAILED' && snap.lastError.matchEnded === true, `told the battle ended (got ${JSON.stringify(snap.lastError)})`);
+    assert(snap.endedAway === matchId && snap.status === 'open' && snap.playerId === ownId, `keeps the open connection's id (got ${snap.playerId}, want ${ownId})`);
+    const offered = await b.regroup().catch((f: RegroupFailure) => { throw new Error(`b regroup: ${f.code} ${f.message}`); });
+    assert(offered.kind === 'moved', 'b opens the regroup briefing');
+    const code = b.getSnapshot().lobby!.matchId;
+    await settle();
+    const r = await a2.regroup().catch((f: RegroupFailure) => { throw new Error(`a2 regroup: ${f.code} ${f.message}`); });
+    assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's briefing (got ${JSON.stringify(r)})`);
+    assert(socketOf(a2) === sock, 'Regroup did not open a second socket');
+    snap = a2.getSnapshot();
+    assert(snap.playerId === ownId, 'id unchanged after Regroup');
+  }, { now: () => now });
+
   await test('a deliberate leave and the end of the match forget the stored seat', async () => {
     const { a, b } = await startMatch();
     const ma = a.getSnapshot().match!.matchId;
