@@ -11,7 +11,8 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click (factory selected)', 'Set its rally point'],
   ['Right-click minimap', 'Send selected units there (needs radar)'],
   ['Shift + click', 'Keep placing structures'],
-  ['Shift + click unit', 'Queue 5 of it'],
+  // The sidebar's build button, not a unit on the map (playtest 6).
+  ['Shift + click a build button', 'Queue 5 of that unit'],
   ['Two-finger scroll / middle-drag', 'Move the map'],
   ['Pinch / mouse wheel', 'Zoom'],
 ];
@@ -36,8 +37,10 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['? / F1', 'This card'],
 ];
 /** Simple controls (setting): what changes in the mouse column. */
-const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
-  ['Click ground / enemy', 'Move or attack (units selected)'],
+export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
+  // Units selected. A ground click is an attack-move, not a plain move (playtest 6).
+  ['Click ground', 'Attack-move (units fight on the way)'],
+  ['Click enemy', 'Attack it'],
   ['Click ground (factory selected)', 'Set its rally point'],
   ['Right-click ground', 'Deselect'],
 ];
@@ -57,7 +60,7 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Hold, then drag', 'Box-select units'],
   ['ARMY button', 'Select all combat units'],
   ['STOP button', 'Selected units hold position'],
-  ['Tap ground / enemy', 'Move or attack'],
+  ['Tap ground / enemy', 'Attack-move or attack'],
   ['Tap ground (factory selected)', 'Set its rally point'],
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],
@@ -108,7 +111,7 @@ export default function ControlsCard({
 }: {
   touch: boolean;
   comms?: boolean;
-  /** Auto-opened for a newcomer: sit in the top-right corner, clear of the base at the centre. */
+  /** Auto-opened for a newcomer: a small card in the bottom-right corner (phones: above the touch chips). */
   docked?: boolean;
   /** The match can be paused (skirmish): list the P key (touch: the PAUSE button). */
   pause?: boolean;
@@ -125,12 +128,14 @@ export default function ControlsCard({
   // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
   // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.
   const place = docked
-    ? 'bottom-20 right-3 max-h-[calc(100%-6rem)] w-[min(17rem,calc(100%-1.5rem))] overflow-y-auto sm:bottom-3 sm:max-h-[calc(100%-1.5rem)]'
+    ? // Phones: above the touch chip cluster (selection chip, ARMY / BASE / PAUSE / STOP, power tiles),
+      // which reaches about 11 rem up from the bottom (playtest 6: the card hid PAUSE and half of BASE).
+      'bottom-[11.5rem] right-3 max-h-[calc(100%-13rem)] w-[min(17rem,calc(100%-1.5rem))] overflow-y-auto sm:bottom-3 sm:max-h-[calc(100%-1.5rem)]'
     : 'left-1/2 top-1/2 max-h-[calc(100%-1.5rem)] w-[min(46rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto';
   const essentials: ReadonlyArray<readonly [string, string]> = [
     ['Click', 'Select'],
     ['Drag', 'Box-select'],
-    simple ? ['Click ground', 'Move or attack'] : ['Right-click', 'Move or attack'],
+    simple ? ['Click ground', 'Attack-move'] : ['Right-click', 'Move or attack'],
     ['Q', 'Select all combat units'],
     ['H', 'Centre on base'],
     ['? / F1', 'All controls'],
@@ -140,9 +145,10 @@ export default function ControlsCard({
     ['Drag', 'Move the map'],
     ['Pinch', 'Zoom'],
     ['Tap unit', 'Select it'],
-    ['Tap ground', 'Move or attack'],
+    ['Tap ground', 'Attack-move'],
     ['ARMY button', 'Select all combat units'],
-    ['? button', 'All controls'],
+    // The '?' button lives in the Build & Command drawer, not on the battlefield (playtest 6).
+    ['Build & Command', 'Its ? button: all controls'],
   ];
   return (
     <section

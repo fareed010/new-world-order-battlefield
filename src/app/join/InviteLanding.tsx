@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROOM_CODE_RE } from '@/lib/invite';
 import { joinAndSeat, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { getRelay } from '@/lib/relayClient';
 import { profileExistedAtLoad, saveProfile } from '@/lib/profile';
 import type { ErrorCode } from '@/shared/types';
 import PlayButton from '@/app/components/PlayButton';
@@ -32,21 +33,23 @@ function FailureLinks() {
   );
 }
 
-type Phase = 'countdown' | 'first' | 'joining' | { error: ErrorCode | 'TIMEOUT' | 'OFFLINE' };
+type Phase = 'countdown' | 'checking' | 'first' | 'joining' | { error: ErrorCode | 'TIMEOUT' | 'OFFLINE' };
 
 const AUTO_JOIN_MS = 1500;
 
 /**
  * The invite landing (docs/player-flows.md D8, 7.4) for /join/CODE and /lobby?code=CODE. With a
  * profile from an earlier visit it auto-joins after 1.5 s (Cancel stops it); on a first visit it shows
- * one card: the generated call sign (editable) and Join briefing. Seats per D6, then /lobby.
+ * one card: the generated call sign (editable) and Join briefing. Seats per D6, then /lobby. Before that
+ * card it asks the relay whether the code is open (CHECK_CODE): an unknown, started or full briefing is
+ * reported at once instead of after Join briefing (playtest 6).
  */
 export default function InviteLanding({ rawCode }: { rawCode: string }) {
   const router = useRouter();
   const profile = useProfile();
   const code = rawCode.trim().toUpperCase();
   const valid = ROOM_CODE_RE.test(code);
-  const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'countdown' : 'first'));
+  const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'countdown' : 'checking'));
   const started = useRef(false);
 
   const join = async () => {
@@ -68,6 +71,21 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
     started.current = false;
     if (err) setPhase({ error: err });
   };
+
+  useEffect(() => {
+    if (!valid || phase !== 'checking') return;
+    let cancelled = false;
+    void getRelay()
+      .checkCode(code)
+      .then((status) => {
+        if (cancelled) return;
+        // No answer (offline, rate limited, an older relay): offer the join; it reports any failure.
+        setPhase(status === null || status === 'OPEN' ? 'first' : { error: status });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [valid, phase, code]);
 
   useEffect(() => {
     if (!valid || phase !== 'countdown') return;
@@ -145,8 +163,10 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
   return wrap(
     <div role="status" aria-live="polite" className="bf-ticks flex flex-col items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-6 text-center">
       <span aria-hidden className="bf-pulse h-2 w-2 bg-[var(--accent)]" />
-      <p className="font-mono text-[13px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">Joining briefing {code}…</p>
-      <p className="text-xs text-[var(--text-muted)]">as {profile.callSign}</p>
+      <p className="font-mono text-[13px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
+        {phase === 'checking' ? `Checking briefing ${code}…` : `Joining briefing ${code}…`}
+      </p>
+      {phase !== 'checking' && <p className="text-xs text-[var(--text-muted)]">as {profile.callSign}</p>}
       {phase === 'countdown' && (
         <button
           type="button"

@@ -90,7 +90,10 @@ export default function RoomScreen({
   useEffect(() => {
     const p = prev.current;
     if (p.ready !== ready.ready || p.sub !== sub) {
-      if (sub === 'blocked') announce(`All ready, but ${blockers.find((b) => !b.id.startsWith('me-'))?.text ?? 'the match cannot start yet'}`);
+      if (sub === 'blocked') {
+        const b = blockers.find((x) => !x.id.startsWith('me-'));
+        announce(`All ready, but ${b ? (b.clause ?? b.text) : 'the match cannot start yet'}`);
+      }
       else announce(`${ready.ready} of ${ready.total} commanders ready.`);
     }
     for (const pl of lobby.players) {

@@ -8,7 +8,8 @@
  *               that rotates Medium / Normal / Hard, capped by the player's own record (playtest 5:
  *               a first-ever one-click op was Hard): a first match is Easy, a newcomer's at most
  *               Medium (the defaultVsAiDifficulty curve). Codenames are neutral weather and terrain words.
- *   completed:  a local history win, that UTC day, as that nation, with the rival among the opponents.
+ *   completed:  a local history win, that UTC day, as that nation, one on one against the rival (no
+ *               allies or other opponents) on the operation's map.
  *   campaign:   which superpowers this device has won a match with (local history only).
  */
 import { getCountry, isPlayableCountryId } from '@/config/countries';
@@ -114,12 +115,24 @@ interface WinLike {
   countryId: CountryId;
   result: string;
   opponents: ReadonlyArray<{ countryId: CountryId }>;
+  /** Absent in hand-built records (tests); history entries always carry it. */
+  mapId?: string;
+  allies?: ReadonlyArray<{ countryId: CountryId }>;
 }
 
 /** True when the local history holds the operation's win (same UTC day, nation and rival). */
 export function operationCompleted(op: DailyOperation, history: readonly WinLike[]): boolean {
+  // The operation as briefed (playtest 6: any same-day win with the rival among the opponents counted,
+  // even a 2v1 with a partner on another map): one on one against the rival, on the operation's map.
   return history.some(
-    (e) => e.result === 'win' && e.countryId === op.countryId && utcDay(e.at) === op.day && e.opponents.some((o) => o.countryId === op.rivalId),
+    (e) =>
+      e.result === 'win' &&
+      e.countryId === op.countryId &&
+      utcDay(e.at) === op.day &&
+      e.opponents.length === 1 &&
+      e.opponents[0].countryId === op.rivalId &&
+      (e.allies?.length ?? 0) === 0 &&
+      (e.mapId === undefined || e.mapId === op.mapId),
   );
 }
 

@@ -29,18 +29,28 @@ export default function UplinkPill({ dotOnly = false, labelFrom }: { dotOnly?: b
       : snap.status === 'closed'
         ? { dot: 'bg-[var(--err)]', word: 'Offline', state: 'Offline', tone: 'text-[var(--err)]' }
         : { dot: 'bg-[var(--warn)] bf-pulse', word: 'Linking', state: 'Linking', tone: 'text-[var(--warn)]' };
+  const offline = snap.status === 'closed';
   const latency = ping !== null ? `Relay latency ${ping} ms` : snap.status === 'closed' ? 'Relay offline' : undefined;
   return (
     <span
       title={latency}
       className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] ${s.tone}`}
     >
-      <span aria-hidden className={`h-2 w-2 shrink-0 ${s.dot}`} />
-      {!dotOnly && (
-        <span aria-hidden className={`tabular-nums ${labelFrom === 'xl' ? 'hidden xl:inline' : ''}`}>
+      {/* Phones offline: the word alone (no square), so the strip still fits at 375 px. */}
+      {!(dotOnly && offline) && <span aria-hidden className={`h-2 w-2 shrink-0 ${s.dot}`} />}
+      {/* An outage always shows its word, even on phones / narrow headers: a bare red square reads
+          like a recording dot (playtest 6). Healthy states may stay dot-only. */}
+      {offline ? (
+        <span aria-hidden className={dotOnly ? 'text-[10px] tracking-[0.04em]' : ''}>
           {s.word}
-          {ping !== null ? ` ${ping} ms` : ''}
         </span>
+      ) : (
+        !dotOnly && (
+          <span aria-hidden className={`tabular-nums ${labelFrom === 'xl' ? 'hidden xl:inline' : ''}`}>
+            {s.word}
+            {ping !== null ? ` ${ping} ms` : ''}
+          </span>
+        )
       )}
       {/* Announced only when the state word changes, never on a ping update. */}
       <span role="status" className="sr-only">

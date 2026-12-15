@@ -53,6 +53,7 @@ import {
   PROTOCOL_VERSION,
   STATE_HASH_INTERVAL_TICKS,
   STATE_HASH_PARTS,
+  STOP_WAITING_AFTER_MS,
   SIM_HASH_PART_COUNT,
   RELAY_SEAT_ID,
   compareCommands,
@@ -70,6 +71,7 @@ import {
   DISCONNECT_GRACE_MS,
   LIFECYCLE_FEED_PER_ADDRESS,
   STALL_MS,
+  PARKED_HOLD_MS,
   LOBBY_BUCKET_CAPACITY,
   LOBBY_BUCKET_WINDOW_MS,
   MAX_FULL_REPLAYS_PER_SEAT,
@@ -389,6 +391,30 @@ test('join: ROOM_FULL at maxPlayers and WRONG_PHASE once started', 2, (relay) =>
   const c = new TestClient(relay);
   join(c, s.config.matchId);
   eq(c.errors(), ['WRONG_PHASE'], 'in-game room refused');
+});
+
+test('CHECK_CODE (playtest 6): OPEN, ROOM_NOT_FOUND, ROOM_FULL, WRONG_PHASE; no seat taken', 2, (relay) => {
+  const check = (c: TestClient, code: string) => {
+    c.send({ type: 'CHECK_CODE', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, code });
+    const st = c.ofType('CODE_STATUS');
+    return st.length ? `${st[st.length - 1].code}:${st[st.length - 1].status}` : 'none';
+  };
+  const host = new TestClient(relay);
+  create(host, 'Host', { maxPlayers: 2 });
+  const code = host.lastLobby().matchId;
+  const v = new TestClient(relay);
+  // A LIST_MATCHES token per check (a burst of 3): a fresh connection for the later ones.
+  eq(check(v, ` ${code.toLowerCase()} `), `${code}:OPEN`, 'open room (code normalised)');
+  eq(host.lastLobby().players.length, 1, 'checking takes no seat');
+  eq(check(v, 'ZZZZZ'), 'ZZZZZ:ROOM_NOT_FOUND', 'unknown code');
+  join(new TestClient(relay), code);
+  const w = new TestClient(relay);
+  eq(check(w, code), `${code}:ROOM_FULL`, 'full room');
+  const s = startTwo(relay);
+  eq(check(w, s.config.matchId), `${s.config.matchId}:WRONG_PHASE`, 'started match');
+  eq([v.errors(), w.errors()], [[], []], 'no errors');
+  w.send({ type: 'CHECK_CODE', protocolVersion: PROTOCOL_VERSION - 1, contentHash: SIM_CONTENT_HASH, code });
+  eq(w.errors(), ['PROTOCOL_MISMATCH'], 'protocol gate');
 });
 
 test('country pick: unknown, nation full, ready rules', 2, (relay) => {
@@ -2209,7 +2235,7 @@ test('polish 13: a seat that keeps answering pings but stops submitting is dropp
   eq(ticks[0].commands.map((c) => [c.type, (c as { seat?: string }).seat]), [['SEAT_LEFT', guest.id]], 'with a SEAT_LEFT for the stalled seat');
   host.send({ type: 'SUBMIT_COMMANDS', tick: d + 1, commands: [] });
   eq(host.ticks().map((m) => m.tick), [d, d + 1], 'the match goes on');
-}, { ...PROD_ABUSE, tickPacing: false });
+}, { ...PROD_ABUSE, tickPacing: false, parkedHoldMs: 0 });
 
 test('playtest 4: sweep() alone drops a stalled seat at STALL_MS and releases it at the grace (no heartbeat needed)', 2, (relay) => {
   clock.t = 1_000_000;
@@ -2228,7 +2254,7 @@ test('playtest 4: sweep() alone drops a stalled seat at STALL_MS and releases it
   const ticks = host.ticks();
   eq(ticks.map((m) => m.tick), [d], 'sweep releases the seat right at the grace');
   eq(ticks[0].commands.map((c) => [c.type, (c as { seat?: string }).seat]), [['SEAT_LEFT', guest.id]], 'with a SEAT_LEFT');
-}, { ...PROD_ABUSE, tickPacing: false });
+}, { ...PROD_ABUSE, tickPacing: false, parkedHoldMs: 0 });
 
 test('M2.8: a reconnect inside the grace keeps the seat id; missed ticks are resent; lockstep resumes', 2, (relay) => {
   clock.t = 1_000_000;
@@ -2367,9 +2393,19 @@ test('M2.8: after the grace the seat leaves (SEAT_LEFT) and REJOIN fails; LEAVE_
   eq(a.ticks().length, 1, 'waiting on the held seat');
   clock.t += DISCONNECT_GRACE_MS;
   relay.heartbeat();
-  const ticks = a.ticks();
+  let ticks = a.ticks();
   eq(ticks.map((m) => m.tick), [t, t + 1], 'the grace ran out: no longer waited on');
-  eq(ticks[1].commands.map((x) => [x.type, (x as { seat?: string }).seat]), [['SEAT_LEFT', seat]], 'SEAT_LEFT for b');
+  eq(ticks[1].commands.length, 0, 'parked first (playtest 6): no SEAT_LEFT yet');
+  let next = t + 2;
+  for (let ms = 0; ms < PARKED_HOLD_MS; ms += 5000) {
+    a.send({ type: 'SUBMIT_COMMANDS', tick: next++, commands: [] });
+    clock.t += 5000;
+    relay.heartbeat();
+    a.conn.pong();
+  }
+  a.send({ type: 'SUBMIT_COMMANDS', tick: next, commands: [] });
+  ticks = a.ticks();
+  eq(ticks.at(-1)!.commands.map((x) => [x.type, (x as { seat?: string }).seat]), [['SEAT_LEFT', seat]], 'SEAT_LEFT for b');
   eq(a.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'b shown disconnected');
   const late = new TestClient(relay);
   late.send({
@@ -2392,6 +2428,8 @@ test('M2.8: a REJOIN only counts the grace from the drop: expiry is enforced eve
   const seat = cs[1].id;
   cs[1].close();
   clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep(); // parked
+  clock.t += PARKED_HOLD_MS;
   const late = new TestClient(relay);
   late.send({
     type: 'REJOIN',
@@ -2670,6 +2708,34 @@ test('polish 28: an away seat holds the start; once its grace runs out it leaves
   clock.t += DISCONNECT_GRACE_MS;
   relay.heartbeat();
   eq(relay.roomCount, 0, 'an empty briefing is gone after the last grace');
+}, PROD_ABUSE);
+
+test('playtest 6: QUICK_PLAY after a reload takes the held seat back; it never seats a copy next to its own ghost', 2, (relay) => {
+  clock.t = 1_000_000;
+  const qp = (c: TestClient, name: string, held?: unknown) =>
+    c.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name, ...(held ? { held } : {}) });
+  const a = new TestClient(relay);
+  const token = a.ofType('WELCOME')[0].reconnectToken!;
+  qp(a, 'ATLAS-99');
+  const code = a.lastLobby().matchId;
+  const seat = a.id;
+  pick(a, 'china');
+  a.close(); // page reload: the seat is held for the grace
+  // The reloaded tab presents the held seat: it gets it back (same id, nation, host rights).
+  const back = new TestClient(relay);
+  qp(back, 'ATLAS-99', { matchId: code, seat, token });
+  eq([back.errors(), back.id], [[], seat], 'the held seat is back');
+  eq(back.lastLobby().players.map((p) => [p.name, p.isHost, p.countryId, p.connected]), [['ATLAS-99', true, 'china', true]], 'no ghost, no copy');
+  // Without the secret (another tab): never the room whose away seat carries the same call sign.
+  back.close();
+  const other = new TestClient(relay);
+  qp(other, 'ATLAS-99');
+  assert(other.lastLobby().matchId !== code, 'not seated next to its own offline ghost');
+  // A stranger is never parked in a briefing whose only seats are offline (playtest 6: a ghost host,
+  // "All ready, but X is offline" and no way to start): it gets a live room instead.
+  const stranger = new TestClient(relay);
+  qp(stranger, 'URSA-36');
+  assert(stranger.lastLobby().matchId !== code, 'strangers do not join an all-offline room');
 }, PROD_ABUSE);
 
 test('M2.8: a REJOIN over a half-open old socket terminates it and takes the seat over', 2, (relay) => {
@@ -4587,6 +4653,119 @@ test('polish 27: a seat looping full-history REJOINs with a far-ahead submission
   assert(refused, `the loop was never refused (${served} full replays served)`);
   eq(served, MAX_FULL_REPLAYS_PER_SEAT, 'exactly the budget of full replays was served');
 }, { ...PROD_ABUSE, ...NO_PACING });
+
+// --- Playtest 6 ---
+
+test('playtest 6: a stall-dropped seat that comes back after the grace is parked, not gone: it reclaims its seat', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const seat = b.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 4);
+  const lastSeen = b.ticks().at(-1)!.tick;
+  // b's tab freezes (a sleeping laptop): it never submits again, its browser still answers pings.
+  for (const x of [a, c]) x.send({ type: 'SUBMIT_COMMANDS', tick: d + 5, commands: [] });
+  clock.t += STALL_MS;
+  relay.sweep();
+  assert(b.ws.readyState !== SOCKET_OPEN, 'the frozen seat is stall-dropped');
+  eq(a.ticks().at(-1)!.tick, d + 4, 'waited on during the grace');
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep();
+  const flushed = a.ticks().at(-1)!;
+  eq(flushed.tick, d + 5, 'after the grace the match goes on without it');
+  eq(flushed.commands.map((x) => x.type), [], 'no SEAT_LEFT yet: the seat is parked');
+  eq(a.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'shown out of contact');
+  assert(a.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && m.text.includes('can still rejoin')), 'the squad is told it can come back');
+  for (const x of [a, c]) x.send({ type: 'SUBMIT_COMMANDS', tick: d + 6, commands: [] });
+  eq(a.ticks().at(-1)!.tick, d + 6, 'not waited on while parked');
+  // 50 s after the freeze began (5 s past stall + grace) b wakes up and rejoins.
+  clock.t += 5000;
+  relay.sweep();
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], lastSeen, d + 4));
+  eq(back.errors(), [], 'the parked seat is reclaimed');
+  eq(back.ofType('REJOINED').length, 1, 'REJOINED');
+  eq(a.lastLobby().players.find((p) => p.id === seat)!.connected, true, 'shown connected again');
+  for (const x of [a, c]) x.send({ type: 'SUBMIT_COMMANDS', tick: d + 7, commands: [] });
+  eq(a.ticks().at(-1)!.tick, d + 6, 'lockstep waits on it again');
+  back.send({ type: 'SUBMIT_COMMANDS', tick: d + 7, commands: [] });
+  eq(a.ticks().at(-1)!.tick, d + 7, 'and resumes once it submits');
+  assert(!a.ticks().some((m) => m.commands.some((x) => x.type === 'SEAT_LEFT')), 'it never left');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('playtest 6: STOP_WAITING after STOP_WAITING_AFTER_MS releases a frozen seat at once (parked: it can still rejoin)', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const seat = b.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 4);
+  const lastSeen = b.ticks().at(-1)!.tick;
+  for (const x of [a, c]) x.send({ type: 'SUBMIT_COMMANDS', tick: d + 5, commands: [] });
+  clock.t += STOP_WAITING_AFTER_MS - 1;
+  a.send({ type: 'STOP_WAITING', tick: d + 5 });
+  eq(b.ws.readyState, SOCKET_OPEN, 'too early: ignored');
+  clock.t += 1;
+  a.send({ type: 'STOP_WAITING', tick: d + 4 });
+  eq(b.ws.readyState, SOCKET_OPEN, 'a stale tick: ignored');
+  a.send({ type: 'STOP_WAITING', tick: d + 5 });
+  eq(a.errors(), [], 'no error');
+  assert(b.ws.readyState !== SOCKET_OPEN, 'the frozen seat is dropped');
+  eq(a.ticks().at(-1)!.tick, d + 5, 'the battle goes on at once (no 15 s grace)');
+  eq(a.ticks().at(-1)!.commands.map((x) => x.type), [], 'no SEAT_LEFT: the seat is parked');
+  assert(a.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && /chose to continue without/.test(m.text)), 'everyone is told who chose it');
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], lastSeen, d + 4));
+  eq(back.errors(), [], 'the released seat can still be reclaimed');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('playtest 6: a parked seat leaves (SEAT_LEFT) once PARKED_HOLD_MS runs out; a lone human is never parked', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  const seat = b.id;
+  const d = config.inputDelayTicks;
+  b.close();
+  a.send({ type: 'SUBMIT_COMMANDS', tick: d, commands: [] });
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep();
+  eq(a.ticks().map((m) => [m.tick, m.commands.length]), [[d, 0]], 'parked after the grace');
+  // a keeps playing through the hold (one tick per 5 s keeps it clear of the stall timeout).
+  let next = d + 1;
+  for (let ms = 0; ms < PARKED_HOLD_MS; ms += 5000) {
+    a.send({ type: 'SUBMIT_COMMANDS', tick: next++, commands: [] });
+    clock.t += 5000;
+    relay.sweep();
+  }
+  eq(a.ticks().some((m) => m.commands.length > 0), false, 'held through PARKED_HOLD_MS');
+  a.send({ type: 'SUBMIT_COMMANDS', tick: next, commands: [] });
+  eq(a.ticks().at(-1)!.commands.map((x) => [x.type, (x as { seat?: string }).seat]), [['SEAT_LEFT', seat]], 'SEAT_LEFT after the hold');
+  const late = new TestClient(relay);
+  late.send(rejoinMsg(config, seat, tokens[1], d - 1, -1));
+  eq(late.errors(), ['REJOIN_FAILED'], 'too late now');
+  // The last human (vs AI nations only): its grace still ends the room as before.
+  a.close();
+  clock.t += DISCONNECT_GRACE_MS;
+  relay.sweep();
+  eq(relay.tickLogStats(config.matchId), null, 'the room is gone');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('playtest 6: a quick-play joiner does not get the join/leave history of earlier strangers', 2, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay);
+  quickPlay(a, 'ARROW-32');
+  const code = a.lastLobby().matchId;
+  const b = new TestClient(relay);
+  quickPlay(b, 'ATLAS-99');
+  eq(b.lastLobby().matchId, code, 'setup: same room');
+  b.send({ type: 'LEAVE_ROOM' });
+  a.send({ type: 'CHAT', text: 'anyone?' });
+  const c = new TestClient(relay);
+  quickPlay(c, 'VALOR-50');
+  const texts = c.ofType('CHAT_MESSAGE').map((m) => m.text);
+  eq(texts, ['anyone?', 'VALOR-50 joined'], 'only real chat, then its own arrival');
+}, PROD_ABUSE);
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

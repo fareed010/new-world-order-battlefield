@@ -134,7 +134,7 @@ export default function CommsStrip({
               touch
                 ? `Message to ${TARGET_LABEL[target].toLowerCase()}${targets.length > 1 ? ' · tap the channel to switch' : ''}`
                 : targets.length > 1
-                  ? `Enter: ${TARGET_LABEL[target].toLowerCase()} · Tab: channel · Shift+Enter: all · Esc: close`
+                  ? `Enter: ${TARGET_LABEL[target].toLowerCase()} · Tab: channel${target !== 'all' ? ' · Shift+Enter: all' : ''} · Esc: close`
                   : 'Enter: all · Esc: close'
             }
             onChange={(e) => setText(e.target.value)}

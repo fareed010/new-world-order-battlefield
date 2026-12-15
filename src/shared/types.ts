@@ -16,11 +16,13 @@
  * 4. The server broadcasts TICK N once every *connected* player has submitted for N.
  *    Disconnected players are no longer waited on. A seat whose socket dropped mid-match is still
  *    waited on for a short disconnect grace (M2.8): a REJOIN with its reconnect token inside the grace
- *    resumes lockstep under the same seat id; after it the relay injects SEAT_LEFT.
+ *    resumes lockstep under the same seat id. After the grace, while another human still plays, the
+ *    seat is parked (playtest 6): no longer waited on, but a REJOIN still reclaims it for
+ *    PARKED_HOLD_MS (server/relay.ts); after that (or at once otherwise) the relay injects SEAT_LEFT.
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;
 /**
  * Version of the simulation's rules (engine semantics, not wire format). Bump it whenever the sim
  * would produce different results from the same config + commands. It is folded into
@@ -119,8 +121,11 @@ export const PROTOCOL_VERSION = 27;
  *     credit under steady fire, so no unit price was met), and repairs at most 2 structures at once;
  *     attack waves and wave retargets are attack-moves to the target, not an explicit ATTACK (a wave
  *     never answered the defenders' fire and died shooting one building).
+ * 38: (playtest 6 fix batch 1) AI: the staging / rally point moves to the nearest open tile when it
+ *     falls on a structure (a partner's rally sat inside its own war factory), and idle home units
+ *     stacked on one tile spread to free tiles nearby (41 partner units sat on one tile).
  */
-export const SIM_VERSION = 37;
+export const SIM_VERSION = 38;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -748,6 +753,21 @@ export interface SubmitCommandsMsg {
 }
 
 /** Sent after simulating a tick; lets the server detect desyncs. */
+/**
+ * "Continue without them": a playing seat stops waiting for the waited-on seats that are silent (a
+ * frozen tab) or already dropped and inside their reconnect grace. Accepted once the room has been
+ * blocked on `tick` for STOP_WAITING_AFTER_MS; those seats are released at once (parked: a REJOIN can
+ * still take a seat back while the battle goes on). Seats still replaying a REJOIN are left alone.
+ */
+export interface StopWaitingMsg {
+  type: 'STOP_WAITING';
+  /** The tick the sender is held on (a stale request for an earlier block is ignored). */
+  tick: Tick;
+}
+
+/** How long a match must be held on one tick before a player may continue without the waited-on seats. */
+export const STOP_WAITING_AFTER_MS = 10_000;
+
 export interface TickAckMsg {
   type: 'TICK_ACK';
   tick: Tick;
@@ -894,6 +914,17 @@ export interface ListMatchesMsg {
   contentHash: string;
 }
 
+/**
+ * Invite landing (playtest 6): would JOIN_ROOM with this code succeed right now? Any socket, no room
+ * needed, no seat taken; spends a LIST_MATCHES token. Answered with CODE_STATUS.
+ */
+export interface CheckCodeMsg {
+  type: 'CHECK_CODE';
+  protocolVersion: number;
+  contentHash: string;
+  code: string;
+}
+
 /** Join a listed room by its opaque listing id (never by code). Spends a lobby token. */
 export interface JoinListedMsg {
   type: 'JOIN_LISTED';
@@ -909,6 +940,11 @@ export interface QuickPlayMsg {
   protocolVersion: number;
   contentHash: string;
   name: string;
+  /**
+   * A waiting-briefing seat this tab held before a page reload (seat id + its token). If the relay still
+   * holds it (inside the disconnect grace), QUICK_PLAY hands that seat back instead of seating a copy.
+   */
+  held?: { matchId: string; seat: PlayerId; token: string };
 }
 
 /**
@@ -946,6 +982,7 @@ export type ClientMessage =
   | SetReadyMsg
   | SubmitCommandsMsg
   | TickAckMsg
+  | StopWaitingMsg
   | PingMsg
   | ChatSendMsg
   | MapPingSendMsg
@@ -955,6 +992,7 @@ export type ClientMessage =
   | ListMatchesMsg
   | JoinListedMsg
   | QuickPlayMsg
+  | CheckCodeMsg
   | RegroupMsg;
 
 // ---------------------------------------------------------------------------
@@ -1027,6 +1065,11 @@ export interface WaitingMsg {
    * frozen tab): they then enter their disconnect grace (`away`). Absent when the timeout is off.
    */
   stallMsLeft?: number;
+  /**
+   * The waited-on seats that reconnected and are still replaying the match to catch up (inside their
+   * REJOIN allowance): busy, not frozen, and not on the stall timer. Absent from older relays.
+   */
+  catchingUp?: PlayerId[];
 }
 
 /**
@@ -1283,6 +1326,16 @@ export interface MatchListMsg {
   matches: OpenMatch[];
 }
 
+/** The answer to CHECK_CODE: 'OPEN' when a JOIN_ROOM would seat this connection, else JOIN_ROOM's error code. */
+export type CodeStatus = 'OPEN' | 'ROOM_NOT_FOUND' | 'WRONG_PHASE' | 'ROOM_FULL' | 'KICKED';
+
+export interface CodeStatusMsg {
+  type: 'CODE_STATUS';
+  /** The code as checked (trimmed, upper case). */
+  code: string;
+  status: CodeStatus;
+}
+
 /** REGROUP (phase 2): a squadmate opened room `code` for the next match; accepting is a JOIN_ROOM. */
 export interface RegroupOfferMsg {
   type: 'REGROUP_OFFER';
@@ -1307,6 +1360,7 @@ export type ServerMessage =
   | FeedEventMsg
   | FeedBattlesMsg
   | MatchListMsg
+  | CodeStatusMsg
   | RegroupOfferMsg;
 
 // ---------------------------------------------------------------------------

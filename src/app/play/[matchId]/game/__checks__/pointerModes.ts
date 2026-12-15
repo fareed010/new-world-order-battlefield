@@ -115,6 +115,19 @@ async function main() {
     throw new Error('no empty ground');
   };
 
+  // --- Playtest 6: an unaffordable structure never enters placement; it says what is missing ---
+  {
+    const meState = sim.state.players.find((pl) => pl.id === 'me')!;
+    const saved = meState.credits;
+    meState.credits = 0;
+    p.hint = null;
+    c.startPlacement('power_plant');
+    check(c.placingType === null, 'unaffordable: no placement mode');
+    const hint = p.hint as { text: string } | null; // set by startPlacement (TS narrowed it to null above)
+    check(!!hint && /^Need \$[\d,]+ more for /.test(hint.text), `unaffordable: says how much is missing (${hint?.text})`);
+    meState.credits = saved;
+  }
+
   // --- One armed pointer action at a time ---
   p.powerTarget = 'paratrooper_drop';
   p.attackMoveArmed = true;
@@ -228,6 +241,11 @@ async function main() {
   p.hint = null;
   key('q');
   check(/^No combat units yet: build some at your \S/.test(hintText()), `Q with no army names the producers (hint: ${hintText()})`);
+  // Playtest 6: once the seat had an army, Q no longer says 'yet'.
+  (p as unknown as { armySeen: boolean }).armySeen = true;
+  p.hint = null;
+  key('q');
+  check(/^Your army is gone: train more at your \S/.test(hintText()), `Q after losing the army says it is gone (hint: ${hintText()})`);
 
   // --- Polish 17: key auto-repeat is ignored outside panning ---
   const relationBefore = (p as unknown as { relationColors: boolean }).relationColors;
@@ -346,6 +364,57 @@ async function main() {
   );
   check(c.minimapJump(100, 50, 200) === false, 'a plain minimap click still just moves the camera');
 
+  // --- Playtest 6: Simple controls: a minimap right-click attack-moves an armed selection ---
+  c.setSimpleControls(true);
+  c.selection.clear();
+  c.selection.add(mine.id);
+  p.attackMoveArmed = false;
+  const rmSent: { type: string; attackMove?: boolean }[] = [];
+  queued.issue = (cmd) => {
+    rmSent.push(cmd as { type: string; attackMove?: boolean });
+    return realIssue(cmd);
+  };
+  c.minimapCommand(100, 50, 200, false);
+  queued.issue = realIssue;
+  check(rmSent.some((m) => m.type === 'MOVE' && m.attackMove === true), `simple controls: minimap right-click attack-moves (sent ${JSON.stringify(rmSent)})`);
+
+  // --- Playtest 6: one-tap ATTACK: the camera follows the army until the player moves it ---
+  {
+    const fp = p as unknown as { following: boolean; followArmy(dt: number): void; attackGroup: number[] };
+    c.attackWithArmy();
+    check(fp.following && fp.attackGroup.length > 0, `ATTACK follows the army (following ${fp.following}, group ${fp.attackGroup.length})`);
+    fp.followArmy(16);
+    check(fp.following, 'still following on the next frame');
+    c.cam.x += 300;
+    fp.followArmy(16);
+    check(!fp.following, 'a camera move by the player stops the follow');
+    c.toggleFollowArmy(true);
+    check(fp.following, 'the Watch army chip follows again');
+    c.toggleFollowArmy(false);
+    c.selection.clear();
+  }
+
+  // --- Playtest 6: Deploy on a moving MCV stops it, then deploys once it is idle ---
+  {
+    const mcv2 = sp.spawnUnitNear(me, me.techTree.units.mcv, yard);
+    mcv2.order = 'move';
+    c.selection.clear();
+    c.selection.add(mcv2.id);
+    const dSent: { type: string }[] = [];
+    queued.issue = (cmd) => {
+      dSent.push(cmd as { type: string });
+      return realIssue(cmd);
+    };
+    c.deploySelected();
+    check(dSent.length === 1 && dSent[0].type === 'STOP' && (p as unknown as { pendingDeployId: number | null }).pendingDeployId === mcv2.id, `deploy on a moving MCV stops it first (sent ${JSON.stringify(dSent)})`);
+    mcv2.order = 'idle';
+    (p as unknown as { afterStep(cmds: readonly unknown[]): void }).afterStep([]);
+    queued.issue = realIssue;
+    check(dSent.some((m) => m.type === 'BUILD_STRUCTURE') && (p as unknown as { pendingDeployId: number | null }).pendingDeployId === null, `once idle it deploys (sent ${JSON.stringify(dSent)})`);
+    mcv2.hp = 0;
+    c.selection.clear();
+  }
+
   // --- Playtest 4 batch 3: a minimap click with the radar offline says why ---
   me.radarOnline = false;
   p.hint = null;
@@ -436,6 +505,30 @@ async function main() {
   queued.issue = realIssue;
   c.setSimpleControls(false);
   check(scSent.some((m) => m.type === 'MOVE' && m.attackMove === true), `Simple controls: a ground click attack-moves an armed army (sent ${JSON.stringify(scSent)})`);
+
+  // --- Playtest 6: confirming the sale of the last Construction Yard clears its prompt and ends sell mode ---
+  {
+    const yards = sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'structure' && e.hp > 0 && sim.getStructureDef(e)?.role === 'construction');
+    const lastYard = yards[0];
+    for (const y of yards.slice(1)) y.hp = 0;
+    if (c.cursorMode !== 'sell') c.toggleCursorMode('sell');
+    c.centerOnTile(lastYard.x / S + lastYard.tileW / 2, lastYard.y / S + lastYard.tileH / 2);
+    const at2 = gridToScreen(c.cam, lastYard.x / S + lastYard.tileW / 2, lastYard.y / S + lastYard.tileH / 2);
+    const applyTool = (p as unknown as { applyTool(x: number, y: number): void }).applyTool.bind(c);
+    const sells: string[] = [];
+    queued.issue = (cmd) => {
+      sells.push((cmd as { type: string }).type);
+      return realIssue(cmd);
+    };
+    p.hint = null;
+    applyTool(at2.x, at2.y);
+    check(/again to confirm/.test(hintText()) && sells.length === 0 && c.cursorMode === 'sell', `last yard: the first tap asks to confirm (hint: ${hintText()})`);
+    applyTool(at2.x, at2.y);
+    queued.issue = realIssue;
+    check(sells.includes('SELL'), 'last yard: the second tap sells it');
+    check(!/again to confirm/.test(hintText()), `last yard: the confirm prompt is gone once sold (hint: ${hintText()})`);
+    check(c.cursorMode === 'normal', 'last yard: sell mode ends once it is sold');
+  }
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);

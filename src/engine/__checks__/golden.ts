@@ -162,6 +162,14 @@
  * building). Every run first diverges at tick 3100 (the first Hard wave) from the wave change; the
  * repair change alone moves five runs from tick 3700-3900 (deu-4p/123456789 unchanged).
  *
+ * Playtest 6 fix batch 1 (SIM_VERSION 38) re-recorded every part on purpose, for an AI bug fix: a
+ * partner AI's 41 units sat idle on one tile beside its War Factory (its staging point fell inside
+ * the factory's footprint, and nothing spread units out). The staging / rally point now moves to the
+ * nearest open tile, and idle home units stacked on one tile spread to free tiles within 4 tiles (at
+ * most 12 moves per think). The spread moves every run: random-3p/123456789, random-3p/20261214 and
+ * all three deu-4p runs first diverge at tick 1200, random-3p/987654321 at 1300. The staging change
+ * alone moves the deu-4p runs from tick 1500 and leaves the random-3p runs unchanged (checked).
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -179,12 +187,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4 and polish loops 20, 21, 23, 25, 27 and 28. */
-const GOLDEN_V1_FINGERPRINT = '1a2e35c1';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28 and playtest 6. */
+const GOLDEN_V1_FINGERPRINT = 'bf8feca9';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4 and polish loops 20, 21, 23, 25, 27 and 28. */
-const GOLDEN_V2_FINGERPRINT = '34085549';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28 and playtest 6. */
+const GOLDEN_V2_FINGERPRINT = '1d5133ca';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

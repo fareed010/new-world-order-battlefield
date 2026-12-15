@@ -65,8 +65,9 @@ export interface SkirmishSetup {
   /** AI partner nations ('random' = a free partner country); ignored in 'ffa'. */
   partners?: SkirmishOpponent[];
   /**
-   * A one-off challenge (the homepage Daily Operation): never stored as the player's last setup, so
-   * it does not become the default for PLAY vs AI, Quick skirmish or the skirmish screen.
+   * A one-off challenge (the homepage Daily Operation, or a Rematch with its drawn nations pinned):
+   * never stored as the player's last setup, so it does not become the default for PLAY vs AI, Quick
+   * skirmish or the skirmish screen.
    */
   oneOff?: boolean;
 }
@@ -306,6 +307,22 @@ export function stepDifficulty(d: AIDifficulty, by: 1 | -1): AIDifficulty {
 /** Opponent row `row` of a skirmish setup plays as this nation id (see planSkirmish). */
 export function skirmishOpponentNationId(row: number): PlayerId {
   return `ai-${row + 1}`;
+}
+
+/**
+ * The setup with every 'random' row replaced by the country it drew in `config` (Rematch replays
+ * the same nations; playtest 6: it rerolled the opponent and the partner). Row ids follow planSkirmish.
+ */
+export function pinSkirmishCountries(setup: SkirmishSetup, config: Pick<MatchConfig, 'players'>): SkirmishSetup {
+  const plan = planSkirmish(setup);
+  const pin = (rows: readonly SkirmishOpponent[], kind: 'ai' | 'partner'): SkirmishOpponent[] =>
+    rows.map((o, row) => {
+      if (o.countryId !== 'random') return o;
+      const id = plan.nations.find((n) => n.kind === kind && n.row === row)?.id;
+      const drawn = id === undefined ? undefined : config.players.find((pl) => pl.id === id)?.countryId;
+      return drawn && isCountryId(drawn) ? { ...o, countryId: drawn } : o;
+    });
+  return { ...setup, opponents: pin(setup.opponents, 'ai'), ...(setup.partners ? { partners: pin(setup.partners, 'partner') } : {}) };
 }
 
 /** The MatchConfig players and bots of a fully drawn plan (every country resolved). */

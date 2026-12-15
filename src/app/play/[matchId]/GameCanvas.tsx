@@ -1,11 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, isSkirmishMatchId, skirmishDiplomacyLabel, skirmishOpponentNationId, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, isSkirmishMatchId, pinSkirmishCountries, skirmishDiplomacyLabel, skirmishOpponentNationId, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -25,6 +24,7 @@ import { connectionLostCopy, desyncCopy } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import HudErrorBoundary from './HudErrorBoundary';
+import SkirmishEnded from './SkirmishEnded';
 import SupportPowers from './SupportPowers';
 import CommsStrip from './CommsStrip';
 import DiplomacyPanel from './DiplomacyPanel';
@@ -170,17 +170,21 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     return () => window.removeEventListener('pagehide', onHide);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed when the outcome changes
   }, [finished, outcome, hud.elapsedSeconds]);
-  // Online and still in the fight: reload / tab close / typed URL ask first (native "Leave site?"),
-  // since leaving forfeits the seat. Finished or defeated matches stay unguarded, and so does a lost
-  // connection (the seat is already gone; the card's Reload must not pop "Leave site?").
+  // Online and still in the fight: in-app Back asks first (see guardBack), since leaving forfeits the
+  // seat. Finished or defeated matches stay unguarded, and so does a lost connection (the seat is
+  // already gone).
   // Also a seat released while away whose battle has since ended (its fresh connection stays open for Regroup).
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle' || hud.connectionEndedAway;
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
-  // A skirmish cannot resume after a reload (it restarts from 0:00), so a running one asks first too.
-  const guardReload = !finished && !hud.localDefeated && (guardUnload || isSkirmish);
-  // In-app Back asks first whenever a reload would (polish loop 26): a running skirmish too, which a
-  // stray Alt+Left or mouse back button used to end at once with no way to resume it.
-  const guardBack = guardReload;
+  // A skirmish cannot resume after a reload (it restarts from 0:00), so a running one asks first.
+  // Online matches get no native "Leave site?" prompt (playtest 6): while it is open the page's JS is
+  // blocked, so this seat stops submitting and the lockstep battle freezes for every player until the
+  // relay stall-drops it. A reload resumes the seat anyway (REJOIN), and a closed tab is held for the
+  // reconnect grace.
+  const guardReload = !finished && !hud.localDefeated && isSkirmish;
+  // In-app Back asks first (an in-page dialog, which blocks nothing) in a running skirmish (polish
+  // loop 26: a stray Alt+Left used to end it) and in a running online match (an unmount leaves the room).
+  const guardBack = !finished && !hud.localDefeated && (guardUnload || isSkirmish);
   // The Leave dialog only exists while the Back guard is on. When the guard turns off (defeat, the
   // finish, a lost connection) with the dialog up, the pending Back is dropped (adjusted during
   // render), so no stale flag swallows Esc, keeps chat off or reopens the dialog on a reconnect.
@@ -250,6 +254,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [backConfirmShown]);
+  // A skirmish holds still while the Leave dialog asks (playtest 6: the clock ran on behind it). Only a
+  // pause this dialog made is undone when it closes; a skirmish the player had paused stays paused.
+  useEffect(() => {
+    if (!backConfirmShown || !isSkirmish || ctrl.isPaused) return;
+    ctrl.togglePause(true);
+    return () => ctrl.togglePause(false);
+  }, [backConfirmShown, isSkirmish, ctrl]);
   // Esc closes the Diplomacy panel first (capture phase, before the battlefield's own Esc), unless the
   // Leave dialog is up (that one wins) or the key is meant for a text field (chat input).
   useEffect(() => {
@@ -398,7 +409,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ? () => {
         if (!finished) writeRecord(outcome);
         endSkirmish();
-        router.replace(startSkirmish(skirmishSetup));
+        // The same nations again (random rows pinned to what they drew), kept out of the saved setup
+        // so the skirmish screen still says 'random'.
+        router.replace(startSkirmish({ ...pinSkirmishCountries(skirmishSetup, config), oneOff: true }));
       }
     : undefined;
   // After a skirmish defeat / win: the same rematch one difficulty step lower / higher
@@ -577,8 +590,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
   const waiting = !finished && !isSkirmish && (hud.waitingFor.length > 0 || hud.stalled);
   const waitingText = waiting
-    ? waitingNotice({ names: hud.waitingFor, elapsedS: hud.waitingElapsedS, stallS: hud.waitingStallS, graceS: hud.waitingGraceS })
+    ? waitingNotice({ names: hud.waitingFor, elapsedS: hud.waitingElapsedS, stallS: hud.waitingStallS, graceS: hud.waitingGraceS, catchingUp: hud.waitingCatchingUp })
     : null;
+  // "Continue without them" (the controller offers it once the relay has held the battle long enough).
+  const stopWaitingTick = waitingText ? hud.stopWaitingTick : null;
   // Placing a power consumer the grid cannot carry: say so before the money is spent. Structures still
   // under construction count too (they join the grid when they finish).
   const placingDef = hud.placing ? hud.structures.find((s) => s.id === hud.placing) : undefined;
@@ -589,17 +604,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
   if (skirmishEnded) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-black p-6 text-slate-200">
-        <div className="w-[min(32rem,100%)] rounded-sm border border-amber-400/50 bg-[#0d131a]/95 p-8 text-center text-sm text-slate-300 shadow-2xl">
-          <h1 className="font-mono text-2xl font-bold uppercase tracking-[0.3em] text-amber-300">Skirmish ended</h1>
-          <p className="mt-4">You left this skirmish. Start a new one from the skirmish setup.</p>
-          <Link
-            href="/skirmish"
-            className="mt-6 inline-block rounded-sm border border-slate-500 bg-slate-800 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-100 hover:bg-slate-700"
-          >
-            New skirmish
-          </Link>
-        </div>
+      <div className="fixed inset-0">
+        <SkirmishEnded left />
       </div>
     );
   }
@@ -696,12 +702,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   </span>
                 );
               })}
-            {/* Role gating: why the last action was refused (another seat of this nation holds the role). */}
-            {hud.roleHint && !(hud.paused && !finished) && (
-              <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
-                {hud.roleHint}
-              </span>
-            )}
             {/* Visual twin of the voice alerts (works with sound off). Space jumps to the latest attacked spot. */}
             <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
               {hud.alerts.map((a) => {
@@ -735,6 +735,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 );
               })}
             </div>
+            {/* Role gating: why the last action was refused (another seat of this nation holds the role).
+                Under the alerts, so a hint coming and going never moves a tappable alert chip (playtest 6). */}
+            {hud.roleHint && !(hud.paused && !finished) && (
+              <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
+                {hud.roleHint}
+              </span>
+            )}
             {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
               <span className={`${HUD_CHIP} max-w-[16rem] normal-case tracking-normal text-slate-300`}>
                 Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect
@@ -745,7 +752,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && !hud.attackMoveArmed && !hud.pingArmed && (
                 <span role="status" className={`${HUD_CHIP} max-w-[22rem] normal-case tracking-normal text-emerald-200`}>
                   {hud.simpleControls
-                    ? 'Click the ground to move · click an enemy to attack · right-click empty ground to deselect'
+                    ? 'Click the ground to attack-move (units fight on the way) · click an enemy to attack · right-click empty ground to deselect'
                     : 'Right-click the ground to move · right-click an enemy to attack'}
                 </span>
               )}
@@ -762,18 +769,41 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               enemyDirection={hud.enemyDirection}
               enemyRemnantsOnly={hud.enemyRemnantsOnly}
               touch={touch}
+              minimapInDrawer={narrow}
               simple={simple}
               lowPower={hud.lowPower}
               mcv={hud.mcv}
               onBuild={buildStructure}
               onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
               onAttack={() => ctrl.attackWithArmy()}
+              onDeployMcv={() => ctrl.deployMcvNow()}
               onNextStructure={setOrdersNext}
               onPointerUp={refocusBattlefield}
             />
           )}
 
           <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
+            {/* The one-tap ATTACK's army (playtest 6): the camera follows it; this chip stops or resumes that. */}
+            {!finished && hud.armyFollow && (
+              <button
+                type="button"
+                onClick={() => ctrl.toggleFollowArmy()}
+                aria-pressed={hud.armyFollow === 'following'}
+                className={`pointer-events-auto flex min-h-10 items-center gap-2 rounded-sm border px-3 font-mono text-xs font-semibold uppercase tracking-widest ${
+                  hud.armyFollow === 'following'
+                    ? 'border-rose-400/70 bg-black/85 text-rose-200 active:bg-rose-950'
+                    : 'border-slate-600 bg-black/80 text-slate-200 active:bg-slate-800'
+                }`}
+              >
+                {hud.armyFollow === 'following' ? (
+                  <>
+                    Following army <span aria-hidden className="text-slate-400">✕</span>
+                  </>
+                ) : (
+                  'Watch army'
+                )}
+              </button>
+            )}
             {/* Touch: what is selected, on the battlefield (the drawer is usually closed), with a quick clear. */}
             {touch && !finished && hud.selection.count > 0 && (
               <button
@@ -855,6 +885,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     }`}
                   >
                     {hud.paused ? 'Play' : 'Pause'}
+                  </button>
+                )}
+                {/* A selected MCV: DEPLOY right here (playtest 6: it lived only in the drawer, and only while idle). */}
+                {!hud.localDefeated && hud.selection.canDeploy && (
+                  <button
+                    type="button"
+                    onClick={() => ctrl.deploySelected()}
+                    aria-label="Deploy the selected MCV into a Construction Yard"
+                    className="pointer-events-auto flex h-12 min-w-12 items-center justify-center rounded-lg border border-amber-400/70 bg-amber-950/80 px-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-amber-200 shadow-lg active:bg-amber-900"
+                  >
+                    Deploy
                   </button>
                 )}
                 {/* STOP goes last: it comes and goes with the selection, so it must not shift BASE / PAUSE under the thumb (playtest 5). */}
@@ -1029,6 +1070,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             >
               <div>{waitingText.title}</div>
               {waitingText.detail && <div className="mt-1 normal-case tracking-normal text-amber-200/75">{waitingText.detail}</div>}
+              {/* A frozen opponent no longer holds everyone for 45 s (playtest 6): after a short wait any
+                  player may go on without them (the relay parks their seat: they can still rejoin). */}
+              {stopWaitingTick !== null && (
+                <button
+                  type="button"
+                  onClick={() => getRelay().send({ type: 'STOP_WAITING', tick: stopWaitingTick })}
+                  className="pointer-events-auto mt-2 min-h-10 rounded-sm border border-amber-400/70 bg-amber-950/60 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.15em] text-amber-100 hover:bg-amber-900/70"
+                >
+                  Continue without them
+                </button>
+              )}
             </div>
           )}
 

@@ -89,6 +89,7 @@ export type AlertKind =
   | 'production_stalled'
   | 'unit_lost'
   | 'harvester_lost'
+  | 'harvester_idle'
   | 'structure_lost'
   | 'ally_attack'
   | 'ally_defeated'
@@ -124,6 +125,8 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   unit_lost: { text: 'Unit lost', tone: 'danger' },
   // Polish loop 26: a newcomer's only harvester died and funds froze with no word why.
   harvester_lost: { text: 'Harvester lost', tone: 'danger' },
+  // Playtest 6: a harvester walled in by its own base (or with the ore used up) froze funds silently.
+  harvester_idle: { text: 'Harvester idle: no ore it can reach', tone: 'warn' },
   structure_lost: { text: 'Structure lost', tone: 'danger' },
   // Playtest 5: a Hard partner AI lost its whole base with no word to the player.
   ally_attack: { text: 'Ally base under attack', tone: 'warn' },
@@ -151,6 +154,8 @@ const THREAT_MIN_UNITS = 2;
 const SIGHTED_THROTTLE_MS = 30_000;
 /** 'ally_attack' at most once per this window per ally. */
 const ALLY_ATTACK_THROTTLE_MS = 45_000;
+/** An own harvester finding no reachable ore for this many ticks raises 'harvester_idle' (once per stall). */
+export const HARVESTER_IDLE_TICKS = 300;
 /** 'units_attack' only when no own (non-harvester) unit was hit for this long before. */
 const UNITS_HIT_QUIET_MS = 10_000;
 
@@ -196,6 +201,8 @@ export class MatchAudio {
   private allyAttackAtMs = new Map<PlayerId, number>();
   /** Last time an own non-harvester unit lost hp. */
   private unitHitAtMs = -Infinity;
+  /** Own harvesters with no ore to go to: the tick the stall began (-1 once alerted for this stall). */
+  private harvesterIdleSince = new Map<number, number>();
   private superweaponAtMs = -Infinity;
   private ended = false;
   private timers = new Set<ReturnType<typeof setTimeout>>();
@@ -404,6 +411,16 @@ export class MatchAudio {
             ownUnitHit = true;
             unitHitAt = { x: e.x, y: e.y };
           }
+          // A harvester that keeps finding no ore (seek -> waiting, empty) is stalled: walled in by its
+          // own buildings, or the ore it can reach is used up.
+          if (e.cargoCapacity > 0 && e.order === 'harvest' && e.cargo === 0 && (e.harvestState === 'waiting' || e.harvestState === 'seek')) {
+            const since = this.harvesterIdleSince.get(e.id);
+            if (since === undefined) this.harvesterIdleSince.set(e.id, st.tick);
+            else if (since >= 0 && st.tick - since >= HARVESTER_IDLE_TICKS) {
+              this.harvesterIdleSince.set(e.id, -1);
+              this.alert('harvester_idle', c.x, c.y, nowMs, 'Harvester idle: no ore it can reach. Sell a building walling it in, or expand to fresh ore');
+            }
+          } else if (e.cargoCapacity > 0) this.harvesterIdleSince.delete(e.id);
           const prevU = this.units.get(e.id);
           if (!first && prevU && prevU.harvestState !== 'unloading' && e.harvestState === 'unloading') {
             fx.push(() => audio.playSfxAt('harvester_unload', this.at(e.x, e.y)));
@@ -728,6 +745,7 @@ export class MatchAudio {
 
     // Commit.
     this.units = units;
+    for (const id of [...this.harvesterIdleSince.keys()]) if (!units.has(id)) this.harvesterIdleSince.delete(id);
     this.structures = structures;
     this.hp = hp;
     this.seenHp = seenHp;

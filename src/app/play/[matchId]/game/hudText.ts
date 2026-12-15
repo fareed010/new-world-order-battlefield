@@ -32,7 +32,7 @@ export function attackOrderText(enemyDirection: string | null, touch: boolean, s
 export function noYardOrder(mcv: 'field' | 'queued' | 'none', canBuildMcv: boolean, touch: boolean): { long: string; short: string } {
   if (mcv === 'field')
     return {
-      long: touch ? 'No Construction Yard: tap your MCV, then DEPLOY in Build & Command.' : 'No Construction Yard: select your MCV and press F to deploy it.',
+      long: touch ? 'No Construction Yard: tap DEPLOY MCV here to set up a new base.' : 'No Construction Yard: press DEPLOY MCV here (or select your MCV and press F).',
       short: 'Deploy your MCV to build again',
     };
   if (mcv === 'queued') return { long: 'No Construction Yard: your MCV is in production. Deploy it when it rolls out.', short: 'MCV in production: deploy it to build again' };
@@ -107,4 +107,82 @@ export function desyncCopy(): { title: string; detail: string } {
     title: 'Out of sync',
     detail: 'Your game no longer matches the other commanders’. What you see may be wrong. Leave and start a new battle.',
   };
+}
+
+/**
+ * Field orders' army step: how many combat units one Train tap queues (the sim takes at most 5 per
+ * order). 0 once the units ready plus the units queued cover the goal (playtest 6: the button fell
+ * back to "Train" one unit and stayed clickable, so newcomers queued 12 tanks for a 5-unit step).
+ */
+export function armyTrainCount(goal: number, ready: number, queued: number): number {
+  return Math.max(0, Math.min(5, goal - ready - queued));
+}
+
+/**
+ * After the opening checklist (playtest 6: the panel only offered ATTACK while funds piled up): the
+ * next build goals, in order. `owned(id)` counts completed own structures of a base structure id.
+ */
+export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: string; why: string; done: (owned: (id: string) => number) => boolean }> = [
+  {
+    key: 'tech_center',
+    structure: 'tech_center',
+    text: 'Build a Tech Center',
+    why: 'It unlocks your strongest units and the Superweapon Site.',
+    done: (owned) => owned('tech_center') > 0,
+  },
+  {
+    key: 'superweapon',
+    structure: 'superweapon_site',
+    text: 'Build a Superweapon Site',
+    why: 'It charges a strike that can wreck an enemy base. Guard it: enemies go for it first.',
+    done: (owned) => owned('superweapon_site') > 0,
+  },
+  {
+    key: 'expand',
+    structure: 'refinery',
+    text: 'Expand: build a second Refinery near fresh ore',
+    why: 'The ore near your base runs out. A second refinery by another field keeps funds coming.',
+    done: (owned) => owned('refinery') >= 2,
+  },
+];
+
+/** The first late goal not yet done whose structure this nation can build at all (null when none is left). */
+export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean): (typeof LATE_GOALS)[number] | null {
+  return LATE_GOALS.find((g) => exists(g.structure) && !g.done(owned)) ?? null;
+}
+
+/**
+ * Q / ARMY / Field orders' ATTACK with no combat units. `armySeen`: the seat has had an army before
+ * (playtest 6: 'No combat units yet' read wrong 9 minutes in, after the whole army was wiped out).
+ */
+export function noArmyText(where: string, armySeen: boolean): string {
+  if (armySeen) return where ? `Your army is gone: train more at your ${where}` : 'Your army is gone';
+  return where ? `No combat units yet: build some at your ${where}` : 'No combat units yet';
+}
+
+/**
+ * Order of the on-screen alert chips: the tappable ones (a place to jump to, not plain info) on top,
+ * each group keeping its order (newest first). Playtest 6: a 'units lost · tap: go there' chip sat
+ * under a 'Light Tank ready' toast and jumped up when that expired, so a tap on it hit the battlefield
+ * and moved the selection. Info toasts coming and going now never move a chip meant to be tapped.
+ */
+export function stackAlerts<T extends { tone: string; placed: boolean }>(alerts: readonly T[]): T[] {
+  const tappable = (a: T) => a.placed && a.tone !== 'info';
+  return [...alerts.filter(tappable), ...alerts.filter((a) => !tappable(a))];
+}
+
+/** Short building names that fit a 56 px support-power tile (the full name is in its tooltip / label). */
+const TILE_SHORT_NAMES: Readonly<Record<string, string>> = { 'Superweapon Site': 'SW Site', 'Construction Yard': 'Yard' };
+/** A support-power tile's 'needs ...' line: a short name, else the building's first word ("Radar", "Airfield"). */
+export function requiresTileLabel(structureName: string): string {
+  return TILE_SHORT_NAMES[structureName] ?? structureName.split(' ')[0];
+}
+
+/** "Light Tank" -> "Light Tanks", "Rifleman" -> "Riflemen", "Recon Buggy" -> "Recon Buggies"; n === 1 keeps the name. */
+export function pluralUnit(name: string, n: number): string {
+  if (n === 1 || /(?:artillery|infantry|cavalry)$/i.test(name)) return name;
+  if (/man$/.test(name)) return `${name.slice(0, -3)}men`;
+  if (/[^aeiou]y$/i.test(name)) return `${name.slice(0, -1)}ies`;
+  if (/(?:s|x|z|ch|sh)$/i.test(name)) return `${name}es`;
+  return `${name}s`;
 }

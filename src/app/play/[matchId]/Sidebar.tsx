@@ -230,9 +230,13 @@ export default function Sidebar({
         <span className="h-3 w-3 rounded-sm ring-1 ring-black" style={{ background: hud.playerColor }} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-slate-100">{hud.playerName}</div>
+          {/* Wraps instead of truncating: the passive's name is the nation's identity (playtest 6 phone read 'MANUFACTURIN…'). */}
           <div
-            className="truncate font-mono text-[10px] uppercase tracking-widest"
-            style={{ color: hud.countryColor }}
+            className="break-words font-mono text-[10px] uppercase leading-snug tracking-widest"
+            // The side's team colour (the dot beside it and its units on the map), not the menus' nation
+            // colour: playtest 6 read 'CHINA' in red beside a blue dot. Team colours follow the lobby
+            // slot because two sides may pick the same nation.
+            style={{ color: hud.playerColor }}
             title={hud.passiveDetail ? `${hud.countryName}\n${hud.passiveDetail}` : undefined}
           >
             {hud.countryName}
@@ -415,6 +419,8 @@ export default function Sidebar({
                   />
                 )}
                 <span className={oneCol ? 'min-w-0 break-words' : 'truncate'}>{p.name}</span>
+                {/* Which dot is you: in-match colours are team colours, not the menus' nation colours. */}
+                {p.relation === 'self' && <span className="shrink-0 uppercase text-slate-100">(you)</span>}
                 {p.abandonedInS !== null ? (
                   <span className="shrink-0 tabular-nums text-amber-300" title={`Every commander of ${p.countryName} left: it forfeits in ${p.abandonedInS}s`}>
                     left · {p.abandonedInS}s
@@ -609,6 +615,19 @@ function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => 
   }, [armed, left]);
   const setArmed = (on: boolean) => setLeft(on ? LEAVE_CONFIRM_S : 0);
   const isArmed = armed && confirm;
+  // Esc cancels a pending leave, as it closes every other prompt (playtest 6), before the battlefield's
+  // own Esc (capture phase) so it does not also clear the selection.
+  useEffect(() => {
+    if (!isArmed) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      setLeft(0);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isArmed]);
   const description = consequence ? `${label}. ${consequence}` : label;
   return (
     <button
@@ -867,7 +886,7 @@ function UnitButton({
             )}
           </span>
         </div>
-        <div className={`relative ${u.cancellable > 0 ? 'pr-6 pointer-coarse:pr-9' : ''}`}>
+        <div className={`relative ${u.cancellable > 0 ? 'pr-6' : ''}`}>
           <div className="truncate text-[11px] leading-tight text-slate-200">{u.name}</div>
           {u.heldBy ? (
             <HeldBy text={u.heldBy} />
@@ -885,9 +904,16 @@ function UnitButton({
           data-sfx="none"
           aria-label={`Cancel one ${u.name}`}
           title={`Cancel one ${u.name}`}
-          className="absolute bottom-0.5 right-0.5 flex h-6 w-6 pointer-coarse:h-10 pointer-coarse:w-10 items-center justify-center rounded-none border border-slate-500 bg-black/80 font-mono text-sm leading-none text-slate-200 hover:border-rose-400 hover:text-rose-200"
+          // Touch keeps a 40 px hit area, but only a small round badge is drawn in its corner so the
+          // unit picture stays visible (playtest 6: an opaque 40 px box covered half the tile).
+          className="group absolute bottom-0 right-0 flex h-7 w-7 pointer-coarse:h-10 pointer-coarse:w-10 items-end justify-end bg-transparent p-0.5"
         >
-          {'−'}
+          <span
+            aria-hidden
+            className="flex h-5 w-5 items-center justify-center rounded-full border border-slate-400/80 bg-black/60 font-mono text-xs leading-none text-slate-100 group-hover:border-rose-400 group-hover:text-rose-200"
+          >
+            {'−'}
+          </span>
         </button>
       )}
     </div>

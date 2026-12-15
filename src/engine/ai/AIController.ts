@@ -47,6 +47,9 @@ const BASE_RADIUS_TILES = AI_BASE_RADIUS_TILES;
 const PLACEMENT_RADIUS_TILES = AI_PLACEMENT_RADIUS_TILES;
 /** How far a spawn power's target may move off rock, water or a structure to open ground. */
 const SPAWN_SEARCH_RADIUS_TILES = 6;
+/** Idle units sharing a tile spread to free tiles within this radius (spreadIdle), this many per think. */
+const SPREAD_RADIUS_TILES = 4;
+const SPREAD_PER_THINK = 12;
 const RETARGET_INTERVAL_THINKS = AI_RETARGET_INTERVAL_THINKS;
 /**
  * Seed mixer for a seat's join order within its nation (design (g)). Order 0 mixes in 0, so a
@@ -679,10 +682,61 @@ export class AIController {
     const dx = enemy.x - yx;
     const dy = enemy.y - yy;
     const len = Math.max(1, Math.abs(dx) + Math.abs(dy));
-    return {
+    const want = {
       x: Math.min(st.width - 1, Math.max(0, yx + Math.trunc((dx * 7) / len))),
       y: Math.min(st.height - 1, Math.max(0, yy + Math.trunc((dy * 7) / len))),
     };
+    // The point may fall on a structure (playtest 6: a partner's staging tile was inside its own war
+    // factory, so every unit stopped on the one free tile beside it): use the nearest open tile.
+    return this.nearestOpen(want, SPAWN_SEARCH_RADIUS_TILES, null) ?? want;
+  }
+
+  /**
+   * Nearest tile to `t` (ring by ring, scan order, up to `radius`) with passable terrain, no structure
+   * and (when `taken` is given) not in `taken` (tile indices).
+   */
+  private nearestOpen(t: TilePos, radius: number, taken: ReadonlySet<number> | null): TilePos | null {
+    const st = this.sim.state;
+    const W = st.width;
+    for (let r = 0; r <= radius; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = t.x + dx;
+          const y = t.y + dy;
+          if (x < 0 || y < 0 || x >= W || y >= st.height) continue;
+          const i = y * W + x;
+          if (isTerrainPassable(st.tiles[i]) && st.structureGrid[i] === 0 && !taken?.has(i)) return { x, y };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Idle home units stacked on one tile spread to free tiles nearby (playtest 6: 41 partner units sat
+   * on one tile and looked like a single sprite). Ground units only; at most SPREAD_PER_THINK moves.
+   */
+  private spreadIdle(own: Entity[], home: Entity[], out: LocalCommand[]): void {
+    const W = this.sim.state.width;
+    const tileIdx = (e: Entity) => Math.floor(e.y / S) * W + Math.floor(e.x / S);
+    const taken = new Set<number>();
+    for (const e of own) if (e.kind === 'unit' && e.layer !== 'air') taken.add(tileIdx(e));
+    const seen = new Set<number>();
+    let moves = 0;
+    for (const u of home) {
+      if (u.order !== 'idle' || u.layer === 'air') continue;
+      const i = tileIdx(u);
+      if (!seen.has(i)) {
+        seen.add(i);
+        continue;
+      }
+      const spot = this.nearestOpen({ x: i % W, y: Math.floor(i / W) }, SPREAD_RADIUS_TILES, taken);
+      if (!spot) continue;
+      taken.add(spot.y * W + spot.x);
+      out.push({ type: 'MOVE', unitIds: [u.id], target: spot });
+      if (++moves >= SPREAD_PER_THINK) return;
+    }
   }
 
   private enemySpawn(me: PlayerState): TilePos | null {
@@ -794,6 +848,7 @@ export class AIController {
         this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
       }
     }
+    if (!defending) this.spreadIdle(own, army.filter((u) => !this.attackers.has(u.id)), out);
     // Attackers that finished their target pick the nearest enemy; so do attackers stuck on a
     // target they cannot reach or engage (not their current target again).
     if (this.thinks % RETARGET_INTERVAL_THINKS === 0) {

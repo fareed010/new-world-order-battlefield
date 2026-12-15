@@ -13,6 +13,7 @@ import { getCountry, isCountryId } from '@/config/countries';
 import { nationOfSeat } from '@/shared/types';
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
+import SkirmishEnded from './SkirmishEnded';
 
 function LoadingBattlefield() {
   return (
@@ -127,11 +128,7 @@ export default function PlayClient() {
   if (isSkirmishMatchId(matchId)) {
     const s = loadSkirmish(matchId);
     if (!s) {
-      return (
-        <Screen title="Skirmish ended" tone="amber" backHref="/skirmish" backLabel="New skirmish">
-          <p>This skirmish is no longer available in this tab. Start a new one from the skirmish setup.</p>
-        </Screen>
-      );
+      return <SkirmishEnded />;
     }
     return <GameCanvas key={s.config.matchId} config={s.config} seatId={s.playerId} bots={s.bots} skirmishSetup={s.setup} />;
   }
@@ -168,13 +165,17 @@ export default function PlayClient() {
     const stored = loadMatchSession(matchId);
     // Never seated here (a friend's pasted /play link, a stale bookmark): nothing will reconnect.
     if (!stored && !loadRejoin(matchId) && !snap.lastError) {
+      // A seat's own battle link (?player=…) opened in a new tab: the seat lives only in the tab that
+      // played it (per-tab storage), so do not call it "not your battle" (playtest 6: after a frozen
+      // tab was dropped, its player was told the finished match was not theirs).
+      const seatLink = search.get('player') !== null;
       return (
         // The hub shell around it (playtest 5): PLAY and Back to HQ are one click, like the 404 page.
         <div className="h-full overflow-y-auto">
           <HubFrame>
             <ErrorCard
               kicker="Battle not found here"
-              title="Not your battle"
+              title={seatLink ? 'Battle not in this tab' : 'Not your battle'}
               tone="warn"
               actions={
                 <>
@@ -188,10 +189,19 @@ export default function PlayClient() {
                 </>
               }
             >
-              <p>
-                Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is not running in this tab. To join
-                friends, ask for their invite link or room code; running battles cannot be joined.
-              </p>
+              {seatLink ? (
+                <p>
+                  Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> was played in another tab, and only
+                  that tab can take its seat back. If that tab froze or closed for more than 15 seconds, your seat was released and
+                  the battle went on without you; it may be over by now. Start a new battle, or ask your squad for their invite link
+                  or room code to regroup.
+                </p>
+              ) : (
+                <p>
+                  Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is not running in this tab. To join
+                  friends, ask for their invite link or room code; running battles cannot be joined.
+                </p>
+              )}
               <Link href="/matches" className="mt-3 inline-block font-mono text-xs uppercase tracking-widest text-[var(--accent)] underline-offset-4 hover:underline">
                 Open matches
               </Link>
@@ -213,8 +223,7 @@ export default function PlayClient() {
           ) : refused ? (
             <>
               You were away from match <b className="font-mono text-slate-100">{matchId || '—'}</b> longer than the 15-second
-              reconnect window, so your seat was released and the battle went on without you. (A &ldquo;Leave site?&rdquo;
-              prompt left open counts as away, and holds up the battle for everyone meanwhile.)
+              reconnect window, so your seat was released and the battle went on without you.
             </>
           ) : (
             <>

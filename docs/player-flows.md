@@ -446,7 +446,7 @@ errors: RATE_LIMITED → toast "Hold on a second" (button disabled 2 s); PROTOCO
 
 - The button is disabled while busy and shows a 1 px progress hairline, not a spinner blob.
 - Esc or a second click while searching → cancel. If a room was already joined, send LEAVE_ROOM.
-- When idle, the sub-label reads from the room list: "3 open briefings" or "Start a new briefing".
+- When idle, the sub-label reads from the room list: "3 open briefings", or "Quick match · about 1 min" when none is open or the list has not loaded (quick play joins an open briefing first, then creates one).
 
 ### 7.2 Quick-play room (lobby)
 
@@ -468,7 +468,7 @@ PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch 
 `/join/CODE`:
 1. Validate the code against the room code alphabet and length 5. If invalid, show "That invite link is broken." with [PLAY].
 2. If the profile existed before this visit: show "Joining briefing CODE…" with Cancel for 1.5 s, then `ensureConnected` → JOIN_ROOM → seat per D6 → `/lobby`.
-3. First visit: one card with CallSignInput (generated) and [Join briefing].
+3. First visit: "Checking briefing CODE…" while the relay answers CHECK_CODE (no seat taken); an unknown, started or full code shows its failure card at once (playtest 6). Otherwise (open, or no answer) one card with CallSignInput (generated) and [Join briefing].
 4. Errors:
    - ROOM_NOT_FOUND / WRONG_PHASE → "That briefing has closed or already deployed." with [PLAY] [Browse matches];
    - KICKED → existing RemovedScreen copy;
@@ -485,7 +485,9 @@ PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch 
 ### 7.6 Connection lost (in game)
 
 - Within the 15 s grace: "Reconnecting… [Try rejoin]", using REJOIN with the stored token, as today.
-- After it: "You were dropped from the battle." with [Play again] [Back to HQ]. History records `abandoned`.
+- After it, while another human seat still plays, the seat is parked (playtest 6): lockstep stops waiting on it,
+  but a REJOIN reclaims it for `PARKED_HOLD_MS` (45 s) more; then SEAT_LEFT.
+- After that: "You were dropped from the battle." with [Play again] [Back to HQ]. History records `abandoned`.
 - Page reload (F5) or a closed-and-reopened tab within the grace: the seat secret (match id, seat, reconnect
   token) lives in this tab's sessionStorage (`rts.rejoin`; written at START_MATCH / REJOINED / pagehide, cleared
   on Leave, at the end of the match and on a refused REJOIN). /play/[matchId] shows "Reconnecting to your

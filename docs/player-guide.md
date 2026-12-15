@@ -19,7 +19,11 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - In a room, every commander picks a nation and presses READY. The match starts when everyone is ready and
   enough nations have joined (AI nations count).
 - Reloading the page or losing the connection is not fatal: you can rejoin your seat for about 15 s
-  ("Reconnecting to your battle…"). Choosing **Leave** in a match surrenders your seat.
+  ("Reconnecting to your battle…"). If a teammate is still playing, the battle then goes on without you
+  but your seat is kept for another 45 s, so a sleeping laptop can still come back. Choosing **Leave** in
+  a match surrenders your seat.
+- If another commander stops responding, the battle waits for them. After 10 s a **Continue without them**
+  button appears on the waiting banner: the battle goes on at once, and they can still rejoin their seat for a while.
 
 ## 2. Nations
 
@@ -170,9 +174,11 @@ territory while your ground units hold them.
 
 ## 9. Controls
 
-Press **?** or **F1** in a match for this card. Touch devices get their own gestures. On desktop the setting
-"Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click on the ground or
-an enemy give orders, and a right-click on the ground deselects. The tables below are the classic controls.
+Press **?** or **F1** in a match for this card. Touch devices get their own gestures (see *Touch* below). On desktop the setting
+"Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click give orders: on the
+ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack; a right-click on
+the ground deselects. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
+("Shift + click a build button" means the unit's build button in the sidebar), then what Simple controls change.
 
 | Key | Action |
 |---|---|
@@ -206,9 +212,44 @@ an enemy give orders, and a right-click on the ground deselects. The tables belo
 | Right-click (factory selected) | Set its rally point |
 | Right-click minimap | Send selected units there (needs radar) |
 | Shift + click | Keep placing structures |
-| Shift + click unit | Queue 5 of it |
+| Shift + click a build button | Queue 5 of that unit |
 | Two-finger scroll / middle-drag | Move the map |
 | Pinch / mouse wheel | Zoom |
 
+With Simple controls on (units or a factory selected):
+
+| Simple controls | Action |
+|---|---|
+| Click ground | Attack-move (units fight on the way) |
+| Click enemy | Attack it |
+| Click ground (factory selected) | Set its rally point |
+| Right-click ground | Deselect |
+
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).
+
+### Touch (phones and tablets)
+
+| Gesture | Action |
+|---|---|
+| Drag | Move the map |
+| Pinch | Zoom |
+| Tap unit | Select it |
+| Double-tap unit | Select its type on screen |
+| Hold, then drag | Box-select units |
+| Tap ground / enemy | Attack-move or attack |
+| Tap ground (factory selected) | Set its rally point |
+| Hold | Clear selection |
+| Tap a structure card, then tap the map twice | Place a structure (the first tap shows where it goes, the second builds it) |
+| Tap power, tap target | Fire a support power |
+| Tap a unit card | Queue one; the small **−** badge in its corner cancels one |
+
+| Button | Action |
+|---|---|
+| ARMY | Select all combat units |
+| BASE | Centre on your base |
+| STOP | Selected units hold position (shown while you have units selected) |
+| DEPLOY | Deploy the selected MCV into a Construction Yard |
+| PAUSE | Pause / resume (skirmish) |
+| CHAT / PING | Online only: open the chat (tap the channel to switch); ping a spot for your side |
+| BUILD & COMMAND | Opens the drawer: build and train cards, **Repair** and **Sell** modes, the minimap (tap or drag it to move the camera; the drawer closes so you can see), Diplomacy, and **?** for all controls |

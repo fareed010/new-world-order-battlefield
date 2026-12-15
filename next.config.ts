@@ -7,6 +7,12 @@ const nextConfig: NextConfig = {
   // The dev-tools badge sat on the bottom-left support-power button in every match. Build and runtime
   // errors still surface in dev without it.
   devIndicators: false,
+  // Browsers ask for /favicon.ico on pages whose <link rel="icon"> is not in the first bytes of the
+  // document (the /play shell streams), which logged a 404 on every match start (playtest 6).
+  // Serve the app icon there too.
+  async rewrites() {
+    return [{ source: "/favicon.ico", destination: "/icon.svg" }];
+  },
   turbopack: {
     rules: {
       "*.css": {

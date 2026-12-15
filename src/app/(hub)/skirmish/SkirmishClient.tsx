@@ -112,7 +112,7 @@ function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, 
   );
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-sm border border-slate-800 bg-slate-900/50 px-2 py-1.5">
-      <span className="w-16 font-mono text-[11px] uppercase text-slate-500">{label}</span>
+      <span className="w-16 font-mono text-[11px] uppercase text-slate-400">{label}</span>
       <select
         aria-label={`${label} country`}
         value={value.countryId}
@@ -156,8 +156,8 @@ function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, 
         </button>
       )}
       {/* The selected level's help, inline (a title tooltip never shows on touch). */}
-      <span className="w-full pl-[4.5rem] text-[11px] text-slate-500">{ally ? ALLY_HINTS[value.difficulty] : DIFFICULTIES.find((d) => d.id === value.difficulty)?.hint}</span>
-      {note && <span className="w-full pl-[4.5rem] text-[11px] text-slate-500">{note}</span>}
+      <span className="w-full pl-[4.5rem] text-[11px] text-slate-400">{ally ? ALLY_HINTS[value.difficulty] : DIFFICULTIES.find((d) => d.id === value.difficulty)?.hint}</span>
+      {note && <span className="w-full pl-[4.5rem] text-[11px] text-slate-400">{note}</span>}
     </li>
   );
 }
@@ -224,6 +224,9 @@ export default function SkirmishClient() {
   // Balanced blocs levels the sides as far as the roster allows; say so when it cannot (2 vs 1).
   const foes = plan.nations.filter((n) => n.start === 'enemy').length;
   const unevenSides = playedMode === 'balanced' && foes > 0 && 1 + allies !== foes ? `${1 + allies} vs ${foes}` : null;
+  // Outnumbering the enemy is a fine (easier) fight, not a problem (playtest 6: + Partner nation
+  // read as an error); only being outnumbered gets the amber warning.
+  const sideEdge = 1 + allies > foes;
   const modeLabel = SKIRMISH_MODES.find((m) => m.id === playedMode)!.label;
 
   const updateOpponent = (i: number, patch: Partial<SkirmishOpponent>) =>
@@ -346,11 +349,13 @@ export default function SkirmishClient() {
                 : ` · ${allies === 0 ? 'no starting allies' : `${allies} AI ${allies === 1 ? 'ally' : 'allies'}`}, alliance cap ${plan.cap}.`}
             </p>
             {unevenSides && (
-              <p className="text-amber-300/90">
-                Sides are {unevenSides}: this roster cannot split evenly. Add or remove an AI nation for even sides.
+              <p className={sideEdge ? 'text-teal-200/90' : 'text-amber-300/90'}>
+                {sideEdge
+                  ? `Sides are ${unevenSides}: your side has the numbers, an easier fight. Add an AI nation for even sides.`
+                  : `Sides are ${unevenSides}: you are outnumbered, a harder fight. Add a partner nation or remove an AI for even sides.`}
               </p>
             )}
-            <p className="text-slate-500">
+            <p className="text-slate-400">
               Starting alignment loosely based on present-day agreements; not a judgement.
               {playedMode === 'locked' ? ' Alliances are locked for this match.' : ' Presidents can change alliances in the match.'}
             </p>
@@ -379,12 +384,13 @@ export default function SkirmishClient() {
               >
                 <MapThumb mapId={m.id} compact className="h-11 w-11 shrink-0 rounded-sm border border-slate-800" />
                 <span className="flex min-w-0 flex-1 flex-col items-start">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-slate-500">
+                  {/* Small labels: slate-400 and 10px keep them at 4.5:1 or better on the card (playtest 6). */}
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-slate-400">
                     {m.id === RANDOM_MAP_ID ? 'Field' : 'Theatre'}
                   </span>
                   {/* Wraps onto a second line on narrow phones rather than spilling past the tile (playtest 5). */}
                   <span className="max-w-full text-sm font-semibold leading-tight [overflow-wrap:anywhere]">{m.name}</span>
-                  <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-slate-400">
                     {m.size}×{m.size} · {m.maxPlayers}p
                   </span>
                 </span>
@@ -465,7 +471,7 @@ export default function SkirmishClient() {
               );
             })}
           </ul>
-          <p className="mt-2 text-[11px] text-slate-500">
+          <p className="mt-2 text-[11px] text-slate-400">
             AI commanders play every country from data, issue the same commands as players and know where your base is.
           </p>
         </section>

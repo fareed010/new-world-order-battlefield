@@ -156,6 +156,10 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(has(eh, 'formed', 'Alliance formed with Charlie AI'), `H sees alliance formed: ${show(eh)}`);
   check(ec.find((e) => e.kind === 'formed')?.clears?.includes(`dip-p-${H}`) === true, `C's "formed" clears the proposal toast: ${show(ec)}`);
   check(has(ec, 'formed', 'Alliance formed with Commander'), `C sees alliance formed: ${show(ec)}`);
+  // Playtest 6: the third nation hears about it (it now faces both, and the cap blocks it).
+  const ebOthers = drain(vb);
+  check(has(ebOthers, 'others_allied', 'Commander and Charlie AI formed an alliance'), `B sees H and C allying: ${show(ebOthers)}`);
+  check(!eh.some((e) => e.kind === 'others_allied') && !ec.some((e) => e.kind === 'others_allied'), 'the members get no third-party line');
   check(row(H, C).relation === 'ally', 'C is an ally');
   check(row(H, B).reason === `Alliance full: at most ${sim.state.maxAllianceSize} nations per alliance`, `cap reason: ${row(H, B).reason}`);
 
@@ -344,6 +348,42 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(
     lapsed?.body === `Bastion allied with FALCON-61; alliances hold at most ${sim.state.maxAllianceSize} nations. Open Diplomacy to see who you can still approach.`,
     `lapse: plain reason: ${lapsed?.body}`,
+  );
+}
+
+// --- 2d. A proposal that lapses because the player's own accept filled their alliance (playtest 6) --
+{
+  const [X, A, B] = ['n-x', 'n-a', 'n-b'];
+  const config: MatchConfig = {
+    matchId: 'LAPS2',
+    matchSeed: 78,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    diplomacy: 'open',
+    players: [
+      { id: X, name: 'Bastion', slot: 0, countryId: 'russia' },
+      { id: A, name: 'FALCON-61', slot: 1, countryId: 'iran' },
+      { id: B, name: 'VIPER-12', slot: 2, countryId: 'china' },
+    ],
+  };
+  const { sim, step, idle, views, drain } = harness(config, [[A, A]]);
+  idle(2);
+  step([
+    [X, { type: 'PROPOSE_ALLIANCE', to: A }],
+    [B, { type: 'PROPOSE_ALLIANCE', to: A }],
+  ]);
+  check(sim.proposalTicksLeft(X, A) > 0 && sim.proposalTicksLeft(B, A) > 0, 'own-full: both proposals live');
+  drain(views[0]);
+  step([[A, { type: 'RESPOND_ALLIANCE', from: B, accept: true }]]);
+  const ev = drain(views[0]);
+  const lapsed = ev.find((e) => e.kind === 'lapsed');
+  check(sim.isAllied(A, B), 'own-full: A allied with B');
+  const max = sim.state.maxAllianceSize;
+  const want = max <= 2 ? `You allied with VIPER-12, so your alliance is now full (2 of ${max} nations).` : `You allied with VIPER-12; adding Bastion would pass the limit of ${max} nations per alliance.`;
+  check(
+    lapsed !== undefined && lapsed.body === want,
+    `own-full: plain reason: ${lapsed?.body}`,
   );
 }
 

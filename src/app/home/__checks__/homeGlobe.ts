@@ -59,9 +59,10 @@ check('nation pickers share one order (playtest 5): PLAYABLE_NATION_ORDER = home
   }
 });
 
-check('nation cards: an unsourced GDP keeps its grid slot so the facts line up (playtest 5)', () => {
+check('nation cards: every card has a GDP cell, "pending" while unsourced (playtests 5, 6)', () => {
   const page = readFileSync(path.join(__dirname, '../../(hub)/page.tsx'), 'utf8');
-  assert(/label="Land"[^\n]*gdp === null \? 'col-start-2'/.test(page), 'without a GDP cell, Land must stay in the second column');
+  assert(/<Fact label="GDP" value=\{formatGdp\(f\.gdp\)\} mono \/>/.test(page), 'the GDP cell must always render formatGdp()');
+  assert(!/f\.gdp !== null \?/.test(page), 'the GDP cell must not be hidden for an unsourced figure');
 });
 
 check('globe.json is the buildGlobe output', () => {
@@ -119,6 +120,11 @@ check('daily operation: completion and the Campaign of five', () => {
   assert(!operationCompleted(op, [{ ...win, at: at - DAY_MS }]), 'yesterday does not');
   const other = SUPERPOWERS.find((id) => id !== op.rivalId && id !== op.countryId)!;
   assert(!operationCompleted(op, [{ ...win, opponents: [{ countryId: other }] }]), 'another rival does not');
+  // Playtest 6: only the operation as briefed counts, not any same-day win that had the rival in it.
+  assert(operationCompleted(op, [{ ...win, mapId: op.mapId, allies: [] }]), 'the briefed 1v1 on its map completes it');
+  assert(!operationCompleted(op, [{ ...win, allies: [{ countryId: other }] }]), 'a win with a partner nation does not');
+  assert(!operationCompleted(op, [{ ...win, opponents: [{ countryId: op.rivalId }, { countryId: other }] }]), 'a win over the rival and another nation does not');
+  assert(!operationCompleted(op, [{ ...win, mapId: op.mapId === 'random' ? 'usa' : 'random' }]), 'a win on another map does not');
   const wins = campaignWins([win, { ...win, countryId: other, result: 'loss' }, { ...win }]);
   assert(wins.length === 1 && wins[0] === op.countryId, 'one nation won');
 });

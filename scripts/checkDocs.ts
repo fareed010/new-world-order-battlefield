@@ -47,7 +47,7 @@ import {
   REMNANT_SURRENDER_TICKS,
 } from '@/engine/constants';
 import { DEFAULT_SETTINGS, BUS_IDS } from '@/app/audio/settings';
-import { KEYS, MOUSE } from '@/app/play/[matchId]/ControlsCard';
+import { KEYS, MOUSE, SIMPLE_MOUSE } from '@/app/play/[matchId]/ControlsCard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const problems: string[] = [];
@@ -136,6 +136,11 @@ function checkPlayerGuide(): void {
   for (const title of Object.values(ROLE_TITLES)) needRow(doc, t, title, [], 'roles table');
   for (const [k, v] of KEYS) needRow(doc, t, k, [v], 'keys table (ControlsCard KEYS)');
   for (const [k, v] of MOUSE) needRow(doc, t, k, [v], 'mouse table (ControlsCard MOUSE)');
+  for (const [k, v] of SIMPLE_MOUSE) needRow(doc, t, k, [v], 'Simple controls table (ControlsCard SIMPLE_MOUSE)');
+  // Playtest 6: a Simple-controls ground click is an attack-move, and "Shift + click unit" read as a
+  // unit on the map. The in-game card, /settings and this guide all read from these rows.
+  if (!SIMPLE_MOUSE.some(([k, v]) => k === 'Click ground' && /attack-move/i.test(v))) problem('ControlsCard SIMPLE_MOUSE: "Click ground" must say attack-move');
+  if (MOUSE.some(([k]) => /^shift \+ click unit/i.test(k))) problem('ControlsCard MOUSE: say "build button", not "click unit" (it reads as a unit on the map)');
 
   // Timings, as the constants give them.
   need(doc, t, `it surrenders ${duration(REMNANT_SURRENDER_TICKS)} later`, 'REMNANT_SURRENDER_TICKS');

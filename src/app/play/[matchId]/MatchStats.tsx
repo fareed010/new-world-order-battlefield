@@ -3,8 +3,8 @@
 import { bestColumnValues, groupMatchStats, shownCommanders, type MatchStatsRow } from './game/results';
 
 const COLUMNS: { key: keyof MatchStatsRow; label: string; title: string }[] = [
-  { key: 'unitsBuilt', label: 'Units built', title: 'Units produced (starting forces excluded)' },
-  { key: 'unitsLost', label: 'Units lost', title: 'Own units destroyed' },
+  { key: 'unitsBuilt', label: 'Units built', title: 'Units produced in factories (starting forces, free harvesters and air drops excluded)' },
+  { key: 'unitsLost', label: 'Units lost', title: 'Own units destroyed, starting forces, free harvesters and air drops included' },
   { key: 'unitsKilled', label: 'Kills', title: 'Enemy units destroyed' },
   { key: 'structuresBuilt', label: 'Bldgs built', title: 'Structures placed' },
   { key: 'structuresLost', label: 'Bldgs lost', title: 'Own structures destroyed (selling does not count)' },
@@ -118,6 +118,10 @@ export default function MatchStats({
           ))}
         </table>
       </div>
+      {/* Lost can exceed built (playtest 6): say why under the table, not only in a tooltip. */}
+      <p className="mt-1.5 text-[10px] text-slate-500">
+        Units built counts factory production only; units lost also counts starting forces, free harvesters and air drops.
+      </p>
     </div>
   );
 }

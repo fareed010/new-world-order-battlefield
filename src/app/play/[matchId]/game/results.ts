@@ -13,6 +13,7 @@
  */
 
 import type { Simulation } from '@/engine';
+import type { PlayerState } from '@/engine/types';
 import type { PlayerId } from '@/shared/types';
 
 export type ResultTone = 'win' | 'loss' | 'neutral';
@@ -95,17 +96,33 @@ export function finishedCopy(sim: Simulation, localNationId: PlayerId, legacyWin
   // Every beaten nation was abandoned (all its commanders left): say so, nothing was "eliminated".
   const beaten = st.players.filter((p) => !isWinnerIndex(st.winnerMask, p.index));
   const allLeft = beaten.length > 0 && beaten.every((p) => p.abandonedAtTick >= 0);
+  // Why the local nation lost (playtest 6: the card only named the winner, after a 120 s MCV clock ran out).
+  const why = !won && me ? lossReason(me) : '';
   if (winners.length === 1) {
     return won
       ? { title: 'Victory', tone: 'win', body: allLeft ? 'Your opponents abandoned the battle.' : 'All enemy forces have been eliminated.', eliminated: false }
-      : { title: 'Defeat', tone: 'loss', body: `${legacyWinnerName ?? winners[0].name} controls the battlefield.`, eliminated: false };
+      : { title: 'Defeat', tone: 'loss', body: `${why}${legacyWinnerName ?? winners[0].name} controls the battlefield.`, eliminated: false };
   }
   const allied = `Allied victory: ${winnerNames(sim).join(', ')}`;
-  if (!won) return { title: 'Defeat', tone: 'loss', body: `${allied}. Their alliance controls the battlefield.`, eliminated: false };
+  if (!won) return { title: 'Defeat', tone: 'loss', body: `${why}${allied}. Their alliance controls the battlefield.`, eliminated: false };
   if (me.defeated) {
     return { title: 'Allied victory', tone: 'win', body: `${allied}. Your nation was eliminated, but your alliance held the field.`, eliminated: true };
   }
   return { title: 'Allied victory', tone: 'win', body: `${allied}. ${allLeft ? 'The opposing commanders abandoned the battle.' : 'All enemy forces have been eliminated.'}`, eliminated: false };
+}
+
+/**
+ * The first sentence of a defeat card (with a trailing space), or '' when there is nothing to add.
+ * baseLostAtTick stays set once a defeated nation's last structure went (it only resets while a
+ * structure stands), so the base fell and no new one went up (an MCV deploy would have reset it): true
+ * both for a nation overrun at once and for one whose surrender clock ran out. The sim keeps no defeat
+ * tick, so the two are not told apart.
+ */
+export function lossReason(p: Pick<PlayerState, 'defeated' | 'abandonedAtTick' | 'baseLostAtTick'>): string {
+  if (!p.defeated) return '';
+  if (p.abandonedAtTick >= 0) return 'Your nation left the battle. ';
+  if (p.baseLostAtTick >= 0) return 'Your base fell and no new one was built. ';
+  return '';
 }
 
 /** Copy for the mid-match defeat card (the match is still running). */

@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import Insignia from '@/app/identity/Insignia';
 import { useContacts } from '@/app/identity/useProfile';
 import { isPinned, pin, unpin } from '@/lib/contacts';
+import { holdToastsTop } from '@/app/toasts/toastStore';
 
 export interface ResultAction {
   label: string;
@@ -62,6 +63,8 @@ export default function ResultsOverlay({
     armedAt.current = performance.now() + ARM_DELAY_MS;
     titleRef.current?.focus({ preventScroll: true });
   }, []);
+  // Toasts (the 60 s regroup offer) move to the top while this card is up: its bottom row holds PIN.
+  useEffect(() => holdToastsTop(), []);
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 p-3 backdrop-blur-[2px]">
       <section

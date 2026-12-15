@@ -2545,6 +2545,24 @@ export class Simulation {
     }
     // Captured border checkpoints extend where you may build: anywhere fully inside own territory.
     if (this.inOwnTerritory(p, x, y, w, h)) return null;
+    // Say which line the player crossed (playtest 6: "Too far from base" inside the drawn outline,
+    // which merges with an ally's ground). The reason text is UI only; the sim only tests for null.
+    return this.placementOutsideReason(p, x, y, w, h);
+  }
+
+  private placementOutsideReason(p: PlayerState, x: number, y: number, w: number, h: number): string {
+    const W = this.st.width;
+    const me = p.index + 1;
+    let own = false;
+    let ally = false;
+    for (let ty = y; ty < y + h; ty++)
+      for (let tx = x; tx < x + w; tx++) {
+        const o = this.territory[ty * W + tx];
+        if (o === me) own = true;
+        else if (o !== 0 && this.st.players[o - 1] && this.isAllied(this.st.players[o - 1].id, p.id)) ally = true;
+      }
+    if (ally) return "Ally's ground: build inside your own border";
+    if (own) return 'Must be fully inside your border';
     return 'Too far from base';
   }
 

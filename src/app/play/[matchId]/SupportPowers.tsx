@@ -2,7 +2,7 @@
 
 import type { HudPower } from './game/controller';
 import { useSpriteUrl } from './game/useSpriteUrl';
-import { withArticle } from './game/hudText';
+import { requiresTileLabel, withArticle } from './game/hudText';
 
 const KIND_GLYPH: Record<string, string> = {
   strike: '✸',
@@ -84,9 +84,10 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
           : p.ready
             ? 'Ready'
             : !p.online
-              ? // Tiles are narrow: the building's first word ("Radar", "Superweapon") stays readable (the
-                // full name is in the tooltip and the aria-label; polish loop 27 desktop read "AIRFI…").
-                p.requires.split(' ')[0]
+              ? // Tiles are narrow: a short name for the building ("Radar", "SW Site") stays readable (the
+                // full name is in the tooltip and the aria-label; polish loop 27 desktop read "AIRFI…",
+                // playtest 6 phone "SUPERWEA…").
+                requiresTileLabel(p.requires)
               : p.secondsLeft >= 60
                 ? `${Math.floor(p.secondsLeft / 60)}:${String(p.secondsLeft % 60).padStart(2, '0')}`
                 : `${p.secondsLeft}s`;
@@ -95,7 +96,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
           <button
             key={p.id}
             type="button"
-            aria-label={`${p.name}: ${held ? (p.heldBy ?? 'Locked') : !p.online ? `needs ${p.requires}` : status}`}
+            aria-label={`${p.name}: ${held ? (p.heldBy ?? 'Locked') : !p.online ? `needs ${p.requires}` : status}${!held && p.slowed ? ' (low power: charging at half speed)' : ''}`}
             // Polish loop 26: a held (role-locked) tile is not natively disabled, like the sidebar's locked
             // tiles: a tap on touch (no hover) answers with the reason instead of doing nothing.
             aria-disabled={held || undefined}
@@ -141,7 +142,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
             )}
             <span
               className={`relative ${compact ? 'mt-0.5 text-[8px] tracking-tighter' : 'mt-0.5 text-[8px] leading-tight'} flex max-w-full items-center gap-0.5 px-0.5 uppercase ${
-                held ? 'text-slate-500' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.online ? 'text-slate-300' : 'text-slate-400'
+                held ? 'text-slate-500' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.slowed ? 'text-amber-300' : p.online ? 'text-slate-300' : 'text-slate-400'
               }`}
             >
               {/* Offline: the building it needs (e.g. "Airfield"), behind a small lock. */}
@@ -160,6 +161,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
                 {p.superweapon ? ' (superweapon)' : ''}
               </span>
               {held ? ` · ${heldText}` : p.online ? '' : ` · needs ${p.requires}`}
+              {!held && p.slowed && <span className="mt-0.5 block text-amber-300">LOW POWER: charging at half speed. Build Power Plants.</span>}
               <span className="mt-0.5 block text-slate-400">{p.description}</span>
               {!held && p.ready && <span className="mt-0.5 block text-slate-400">Click, then left-click a target. Right-click / Esc cancels.</span>}
             </span>

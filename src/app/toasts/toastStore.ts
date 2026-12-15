@@ -86,3 +86,30 @@ export const toastStore = {
   getServerSnapshot: (): readonly ToastMsg[] => EMPTY,
 };
 const EMPTY: readonly ToastMsg[] = [];
+
+/**
+ * Screens whose controls run along the bottom edge (the match's results card, with its "Commanders
+ * in this battle" PIN row) ask the stack to sit at the top on desktop while they are open (playtest 6:
+ * the 60 s regroup toast covered the PIN button). Returns the release function.
+ */
+let topHolds = 0;
+const placementListeners = new Set<() => void>();
+export function holdToastsTop(): () => void {
+  topHolds++;
+  for (const l of placementListeners) l();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    topHolds--;
+    for (const l of placementListeners) l();
+  };
+}
+export const toastPlacementStore = {
+  subscribe(fn: () => void) {
+    placementListeners.add(fn);
+    return () => placementListeners.delete(fn);
+  },
+  getSnapshot: (): boolean => topHolds > 0,
+  getServerSnapshot: (): boolean => false,
+};

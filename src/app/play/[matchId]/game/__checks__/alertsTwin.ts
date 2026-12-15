@@ -13,7 +13,7 @@
  */
 import { SUBTILES_PER_TILE, Simulation } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
-import { MatchAudio } from '../matchAudio';
+import { HARVESTER_IDLE_TICKS, MatchAudio } from '../matchAudio';
 
 let failures = 0;
 let passed = 0;
@@ -176,6 +176,33 @@ if (unit) {
   step2(2);
   const fell = a2.alerts.find((a) => a.kind === 'ally_defeated');
   check(partner.defeated && fell && fell.text === 'Ally United Kingdom defeated' && fell.tone === 'danger' && fell.tileX !== null, `ally defeated line (${a2.alerts.map((a) => a.text).join(' | ')})`);
+}
+
+// Playtest 6: a harvester that finds no reachable ore (walled in, or the ore is used up) says so once.
+{
+  const s3 = new Simulation({ ...config, matchId: 'ALERTS3' });
+  const a3 = new MatchAudio(s3, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }), null);
+  const me3 = s3.state.players.find((p) => p.id === 'n-a')!;
+  const spawn = (s3 as unknown as { spawnUnitNear: (p: unknown, def: unknown, near: unknown) => { id: number } }).spawnUnitNear;
+  const base = s3.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'structure' && e.hp > 0)!;
+  const hv = spawn.call(s3, me3, me3.techTree.units.harvester, base);
+  const h = s3.getEntity(hv.id)!;
+  const stall = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      s3.step([]);
+      h.order = 'harvest';
+      h.cargo = 0;
+      h.harvestState = i % 2 ? 'seek' : 'waiting';
+      a3.update();
+    }
+  };
+  stall(HARVESTER_IDLE_TICKS - 5);
+  check(!a3.alerts.some((a) => a.kind === 'harvester_idle'), 'no idle-harvester line before the stall is long');
+  stall(10);
+  const idle = a3.alerts.filter((a) => a.kind === 'harvester_idle');
+  check(idle.length === 1 && idle[0].tone === 'warn' && idle[0].tileX !== null, `idle harvester line with a tile (${a3.alerts.map((a) => a.text).join(' | ')})`);
+  stall(HARVESTER_IDLE_TICKS * 2);
+  check(a3.alerts.filter((a) => a.kind === 'harvester_idle').length === 1, 'said once per stall');
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

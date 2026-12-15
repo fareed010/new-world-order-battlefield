@@ -17,7 +17,7 @@ function Wordmark({ collapse = false }: { collapse?: boolean }) {
     <Link
       href="/"
       aria-label="Frontline Command"
-      className="flex min-h-[44px] items-center gap-2 whitespace-nowrap font-mono text-[13px] font-bold tracking-[0.1em] text-[var(--text-strong)] min-[400px]:tracking-[0.2em]"
+      className="flex min-h-[44px] items-center gap-2 whitespace-nowrap font-mono text-[12px] font-bold tracking-[0.04em] text-[var(--text-strong)] min-[400px]:text-[13px] min-[400px]:tracking-[0.2em]"
     >
       <span aria-hidden className="inline-block h-2.5 w-2.5 rotate-45 border border-[var(--cta)]" />
       {/* Desktop below lg: the bar is too narrow for the full wordmark next to the tabs. */}
@@ -74,7 +74,8 @@ export default function AppNav() {
           <AudioSettingsButton labelClassName={roomy ? 'hidden xl:inline' : 'hidden'} />
         </div>
       </div>
-      <div className="flex h-12 items-center gap-2 px-3 md:hidden">
+      {/* Tight gaps: the strip must fit at 375 px with OFFLINE and SOUND OFF both spelled out (playtest 6). */}
+      <div className="flex h-12 items-center gap-1 px-2.5 md:hidden">
         <Wordmark />
         <span className="flex-1" />
         <UplinkPill dotOnly />

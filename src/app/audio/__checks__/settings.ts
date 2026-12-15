@@ -84,6 +84,19 @@ async function main() {
     assert.equal(isTextEntry({ tagName: "BUTTON" }), false);
   });
 
+  await check("M belongs to AudioBinder unless a match controller claims it (playtest 6: /play dead ends)", async () => {
+    const { claimMuteKey, muteKeyClaimed } = await import("../muteKey");
+    assert.equal(muteKeyClaimed(), false, "no controller: AudioBinder toggles, also on /play/... screens");
+    const release = claimMuteKey();
+    assert.equal(muteKeyClaimed(), true);
+    const again = claimMuteKey();
+    release();
+    release(); // idempotent
+    assert.equal(muteKeyClaimed(), true, "another controller still holds it");
+    again();
+    assert.equal(muteKeyClaimed(), false);
+  });
+
   console.log(`audio settings: ${passed} passed`);
 }
 

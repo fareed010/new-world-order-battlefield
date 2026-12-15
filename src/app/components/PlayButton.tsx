@@ -69,10 +69,11 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
       ? 'Uplink offline · skirmish vs AI'
       : relay.status === 'connecting'
         ? 'Linking to HQ…'
-        : open === null
-        ? 'Quick match · about 1 min'
-        : open === 0
-          ? 'Start a new briefing'
+        : // No open briefing (or the list not loaded yet): quick play still joins one that opens first,
+          // and only then creates one, so the same wording on every page (playtest 6: Home said
+          // "Start a new briefing" while /play said "Quick match").
+          open === null || open === 0
+          ? 'Quick match · about 1 min'
           : `${open} open briefing${open === 1 ? '' : 's'}`;
 
   if (variant === 'compact') {

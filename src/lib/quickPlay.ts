@@ -8,7 +8,7 @@
  *                 relay not answering -> a toast that offers the skirmish (never a silent switch).
  *   joinAndSeat({listingId} | {code}): the same seat logic, without auto-ready (custom rooms).
  */
-import { PLAYABLE_COUNTRY_IDS, isPlayableCountryId } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
 import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type RoomSettings, type ServerMessage } from '@/shared/types';
 import { showToast } from '@/app/toasts/toastStore';
 import { getRelay } from './relayClient';
@@ -250,11 +250,43 @@ export async function quickPlay(navigate: (url: string) => void): Promise<void> 
     set({ state: 'idle' });
     return;
   }
-  await seat(r.lobby, profile.prefs.autoReadyQuickPlay);
+  // Joining a commander who is already standing by: readying would launch the battle at once, so the
+  // joiner first gets a short "Deploying…" beat to see the room and their nation (playtest 6: the second
+  // player landed in a running battle at 0:02 without ever seeing the briefing). Alone: ready at once.
+  const autoReady = profile.prefs.autoReadyQuickPlay;
+  const me = relay.getSnapshot().playerId;
+  const company = r.lobby.players.some((p) => p.id !== me);
+  await seat(r.lobby, autoReady && !company);
   if (my !== run) return leaveStaleRoom(r.lobby.matchId);
   set({ state: 'joined' });
   navigate('/lobby');
   set({ state: 'idle' });
+  if (autoReady && company) deployBeat(r.lobby.matchId);
+}
+
+/** Seconds the quick-play joiner sees the briefing before auto-ready launches the battle. */
+export const QUICK_PLAY_BEAT_MS = 3000;
+
+/** The joiner's "Deploying in 3s" beat: then SET_READY, unless they left, readied or the room started. */
+function deployBeat(matchId: string) {
+  const relay = getRelay();
+  const now = relay.getSnapshot();
+  const meNow = now.lobby?.players.find((p) => p.id === now.playerId);
+  const nation = meNow?.countryId ? getCountry(meNow.countryId).name : null;
+  showToast({
+    key: 'qp-deploy',
+    title: `Deploying${nation ? ` as ${nation}` : ''}`,
+    body: `Room ${matchId} · auto-ready:`,
+    tone: 'info',
+    durationMs: QUICK_PLAY_BEAT_MS,
+    endsAt: Date.now() + QUICK_PLAY_BEAT_MS,
+  });
+  setTimeout(() => {
+    const s = relay.getSnapshot();
+    const mine = s.lobby?.players.find((p) => p.id === s.playerId);
+    if (s.lobby?.matchId !== matchId || s.lobby.phase !== 'waiting' || !mine?.countryId || mine.ready) return;
+    relay.send({ type: 'SET_READY', ready: true });
+  }, QUICK_PLAY_BEAT_MS);
 }
 
 /** A cancelled quick play's join landed after the cancel: leave that room if we are still in it. */

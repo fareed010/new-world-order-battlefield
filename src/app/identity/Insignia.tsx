@@ -60,7 +60,7 @@ function Device({ device }: { device: EmblemParts['device'] }) {
 /**
  * A player's insignia (docs/player-flows.md 9.4): frame, device, muted tone, an optional faint unit
  * silhouette and a 2-letter stencil mark, all from {callSign, seed}. Never a flag. Decorative: the call
- * sign is always printed next to it.
+ * sign is always printed next to it. Below 32 px only the frame and the mark are drawn.
  */
 export default function Insignia({
   callSign,
@@ -84,7 +84,15 @@ export default function Insignia({
       )}
       <svg viewBox="0 0 64 64" width={size} height={size} className="relative">
         <Frame frame={p.frame} tone={p.toneColor} />
-        <Device device={p.device} />
+        {/* Small sizes (the header chip): the 2-letter mark alone reads as an avatar; a lone device
+            such as crossed rifles in a box read as a close 'X' (playtest 6). */}
+        {detail ? (
+          <Device device={p.device} />
+        ) : (
+          <text x="32" y="40" textAnchor="middle" fontFamily="var(--font-geist-mono), monospace" fontSize="21" fontWeight="700" letterSpacing="1" fill={STROKE}>
+            {p.mark}
+          </text>
+        )}
         {detail && (
           <text x="32" y={MARK_BASELINE[p.frame]} textAnchor="middle" fontFamily="var(--font-geist-mono), monospace" fontSize="9" fontWeight="700" letterSpacing="1.5" fill={STROKE}>
             {p.mark}

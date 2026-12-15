@@ -3,7 +3,8 @@
 import { use, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { getRelay, relayStore, RELAY_URL } from '@/lib/relayClient';
+import { getRelay, peekLobbySeat, relayStore, RELAY_URL } from '@/lib/relayClient';
+import { loadProfile } from '@/lib/profile';
 import { TERMINAL_CODES, placeError } from './errors';
 import { me as findMe, minNations } from './model';
 import { dismissToast, lobbyActions, reconnectNow, showToast, useLobbySession } from './useLobbyActions';
@@ -56,6 +57,41 @@ export default function LobbyClient() {
   useEffect(() => {
     void getRelay().connect();
   }, []);
+
+  // A reload of the briefing (playtest 6): the relay holds the seat for its grace and pagehide kept the
+  // seat's secret, so take it back (same seat, nation and host rights) instead of bouncing to /play.
+  const [resuming, setResuming] = useState(() => {
+    const held = peekLobbySeat();
+    const code = search.get('code');
+    return !!held && (!code || code.trim().toUpperCase() === held.matchId);
+  });
+  useEffect(() => {
+    if (!resuming) return;
+    let sent = false;
+    // Driven by relay updates (a subscription callback), so no state is set in the effect body itself.
+    const check = () => {
+      const s = getRelay().getSnapshot();
+      if (s.lobby || s.match || s.lastError || s.status === 'closed') {
+        if (sent && s.lobby?.phase === 'waiting') showToast({ title: `Back in ${s.lobby.matchId}`, body: 'Your seat was held while the page reloaded.', tone: 'ok' });
+        setResuming(false);
+        return;
+      }
+      if (sent || s.status !== 'open' || !s.playerId) return;
+      const held = peekLobbySeat();
+      if (!held) {
+        setResuming(false);
+        return;
+      }
+      sent = true;
+      getRelay().joinRoom(held.matchId, loadProfile().callSign);
+    };
+    const unsubscribe = relayStore.subscribe(check);
+    const first = setTimeout(check, 0);
+    return () => {
+      clearTimeout(first);
+      unsubscribe();
+    };
+  }, [resuming]);
 
   // Relay down (no room on screen): keep calling HQ in the background, like the hub's uplink, so the
   // page recovers by itself once the relay is back (playtest 3). Background attempts keep the
@@ -225,8 +261,8 @@ export default function LobbyClient() {
     );
   }
 
-  // 5. Connecting.
-  if ((snap.status === 'idle' || snap.status === 'connecting') && !snap.playerId) {
+  // 5. Connecting (or taking a held seat back after a reload).
+  if (((snap.status === 'idle' || snap.status === 'connecting') && !snap.playerId) || (resuming && !lobby && !match)) {
     return (
       <LobbyShell topBar={topBar(null)}>
         <ConnectingScreen relayHost={host} />

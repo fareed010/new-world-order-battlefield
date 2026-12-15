@@ -15,7 +15,7 @@
  *   a refused or expired restore falls back cleanly; a deliberate leave / the finish forget the seat.
  */
 import { type ClientMessage, type ServerMessage } from '@/shared/types';
-import { createRelay, DISCONNECT_GRACE_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
+import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
 import { RelayClient, loadRejoin, type RegroupFailure } from '../relayClient';
 
@@ -468,7 +468,9 @@ async function main() {
     reload(a);
     await settle();
     now += DISCONNECT_GRACE_MS + 1;
-    relay.heartbeat();
+    relay.heartbeat(); // parked while b plays on (playtest 6) ...
+    now += PARKED_HOLD_MS + 1;
+    relay.sweep(); // ... and released after the hold (sweep: no pong round that would drop b too)
     const a2 = client();
     assert(a2.restoreSeat(matchId), 'restore attempted');
     await settle(80);
@@ -476,7 +478,7 @@ async function main() {
     assert(snap.lastError?.code === 'REJOIN_FAILED' && snap.restoring === null && !snap.match, `refused (got ${snap.lastError?.code})`);
     assert(loadRejoin() === null, 'the stored seat is forgotten');
     assert(a2.restoreSeat(matchId) === false, 'nothing left to restore');
-  }, { now: () => now });
+  }, { now: () => now, stallMs: 0 }); // b's idle test client is not stall-dropped during the hold
 
   await test('playtest 5: a seat released while away whose battle then ended stays online for the squad regroup', async (relay) => {
     const { a, b } = await startMatch();

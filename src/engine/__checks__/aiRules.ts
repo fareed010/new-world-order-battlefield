@@ -875,6 +875,36 @@ function checkWaveFightsDefenders(): string {
   return `wave 8 vs 5 guards: ${guardsDead} guards killed, ${waveAlive} tanks left`;
 }
 
+/**
+ * Playtest 6 (SIM_VERSION 38): idle home units stacked on one tile spread to free tiles nearby, and
+ * the staging / rally point never sits on a structure (a partner's 41 units stood on one tile beside
+ * its War Factory, whose footprint held the staging point).
+ */
+function checkSpreadsStack(): string {
+  const { sim, priv } = make();
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const tanks: Entity[] = [];
+  for (let k = 0; k < 10; k++) tanks.push(priv.spawnUnitNear(b, b.techTree.units.light_tank, yard));
+  const t0 = tanks[0];
+  for (const t of tanks) {
+    t.x = t0.x;
+    t.y = t0.y;
+    t.prevX = t.x;
+    t.prevY = t.y;
+  }
+  const ai = new AIController(sim, 'b', 'normal');
+  const staging = (ai as unknown as { stagingPoint(me: PlayerState, anchor: TilePos): TilePos }).stagingPoint(b, {
+    x: Math.floor(yard.x / S) + 1,
+    y: Math.floor(yard.y / S) + 1,
+  });
+  if (sim.state.structureGrid[staging.y * sim.state.width + staging.x] !== 0) fail(`the staging point ${staging.x},${staging.y} is on a structure`);
+  drive(sim, ai, 300);
+  const tiles = new Set(tanks.filter((t) => t.hp > 0).map((t) => `${Math.floor(t.x / S)},${Math.floor(t.y / S)}`));
+  if (tiles.size < 8) fail(`10 idle tanks stacked on one tile still share ${10 - tiles.size + 1}+ tiles (${[...tiles].join(' ')})`);
+  return `10 stacked tanks spread to ${tiles.size} tiles`;
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -899,5 +929,6 @@ export function checkAIRules(): void {
   checkCollapseUnpaidHarvester();
   checkCollapseLostProducer();
   const easy = checkEasyCapsAndAllySurplus();
-  console.log(`aiRules: ${easy}, ${waveFight}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  const spread = checkSpreadsStack();
+  console.log(`aiRules: ${easy}, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

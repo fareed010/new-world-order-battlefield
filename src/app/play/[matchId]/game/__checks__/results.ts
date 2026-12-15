@@ -14,7 +14,7 @@
 import { ABANDON_GRACE, Simulation } from '@/engine';
 import { RELAY_SEAT_ID, type GameCommand, type MatchConfig } from '@/shared/types';
 import { FeedReporter } from '../feedReporter';
-import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, matchStatsRows, shownCommanders, winnerNames } from '../results';
+import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, lossReason, matchStatsRows, shownCommanders, winnerNames } from '../results';
 
 let failures = 0;
 let passed = 0;
@@ -162,7 +162,10 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   const a = finishedCopy(sim, A, 'Alpha');
   check(a.title === 'Victory' && a.body === 'All enemy forces have been eliminated.' && !a.eliminated, 'ffa: victory copy unchanged');
   const c = finishedCopy(sim, C, 'Alpha');
-  check(c.title === 'Defeat' && c.body === 'Alpha controls the battlefield.', 'ffa: defeat copy unchanged');
+  // Playtest 6: the defeat card says why (the base fell and was not rebuilt), then who won.
+  check(c.title === 'Defeat' && c.body === 'Your base fell and no new one was built. Alpha controls the battlefield.', `ffa: defeat copy says why (${c.body})`);
+  check(lossReason({ defeated: true, abandonedAtTick: 40, baseLostAtTick: 10 }) === 'Your nation left the battle. ', 'loss reason: a nation that left says so');
+  check(lossReason({ defeated: false, abandonedAtTick: -1, baseLostAtTick: 10 }) === '', 'loss reason: none while alive');
   const rows = matchStatsRows(sim, A, color, 1000);
   check(rows.every((r) => shownCommanders(r).length === 0), 'ffa: one seat per nation, no commander line');
   check(rows.every((r) => !r.eliminated), 'ffa: nobody eliminated-but-winning');

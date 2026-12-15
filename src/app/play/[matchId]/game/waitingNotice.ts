@@ -13,6 +13,8 @@ export interface WaitingNoticeInput {
   stallS: number | null;
   /** Seconds left of a dropped seat's disconnect grace, or null when no waited-on seat is in it. */
   graceS: number | null;
+  /** Every waited-on player reconnected and is replaying the match to catch up (not frozen). */
+  catchingUp?: boolean;
 }
 
 export interface WaitingNotice {
@@ -20,10 +22,13 @@ export interface WaitingNotice {
   detail: string | null;
 }
 
-export function waitingNotice({ names, elapsedS, stallS, graceS }: WaitingNoticeInput): WaitingNotice {
+export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = false }: WaitingNoticeInput): WaitingNotice {
   const held = elapsedS !== null && elapsedS >= 1 ? ` · ${Math.floor(elapsedS)}s` : '';
   if (names.length === 0) return { title: `Waiting for server…${held}`, detail: null };
   const who = names.join(', ');
+  // Reconnected and replaying (a reload): say so, never "Not responding" (playtest 6).
+  if (catchingUp && graceS === null && stallS === null)
+    return { title: `${who} ${names.length > 1 ? 'are' : 'is'} catching up…${held}`, detail: 'Reconnected · replaying the battle to rejoin' };
   const title = `Waiting for ${who}…${held}`;
   if (graceS !== null) {
     return {

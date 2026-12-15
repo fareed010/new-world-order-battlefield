@@ -9,7 +9,7 @@ import { deriveStats, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
 import { waitingNotice } from '../waitingNotice';
-import { attackOrderText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, withArticle } from '../hudText';
+import { armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, stackAlerts, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -109,6 +109,10 @@ function check(cond: unknown, msg: string) {
   check(waitingNotice({ names: ['A'], elapsedS: 0, stallS: 0, graceS: null }).detail === 'Dropping them…', 'stall: at 0 s');
   check(waitingNotice({ names: [], elapsedS: 2, stallS: null, graceS: null }).title === 'Waiting for server… · 2s', 'stall: server wait');
   check(waitingNotice({ names: ['A'], elapsedS: 0.5, stallS: null, graceS: null }).title === 'Waiting for A…', 'stall: no 0s counter');
+  // Playtest 6: a reconnected player replaying the match is "catching up", never "Not responding".
+  const catching = waitingNotice({ names: ['PALADIN-59'], elapsedS: 2, stallS: null, graceS: null, catchingUp: true });
+  check(catching.title === 'PALADIN-59 is catching up… · 2s', `stall: catching-up title (${catching.title})`);
+  check(catching.detail !== null && !/Not responding|dropped/.test(catching.detail), `stall: catching-up detail is no threat (${catching.detail})`);
 }
 
 // --- HUD wording (playtest 3, batch 3) ------------------------------------------------------------
@@ -141,6 +145,19 @@ function check(cond: unknown, msg: string) {
   check(!noYardOrder('none', false, true).long.includes('Deploy your MCV') && !noYardOrder('none', false, true).short.includes('Deploy'), 'no yard, no MCV: no deploy advice');
   check(noYardOrder('none', true, false).long.includes('build an MCV at your War Factory'), 'no yard, no MCV, factory + tech: build one');
   check(noYardOrder('queued', true, false).short.startsWith('MCV in production'), 'no yard: MCV queued');
+  // Playtest 6: the touch advice points at the one-tap DEPLOY MCV, not the drawer.
+  check(noYardOrder('field', false, true).long.includes('DEPLOY MCV'), 'no yard, touch: one-tap deploy');
+  // Playtest 6: the army step's Train never re-offers units once the queue covers the goal.
+  check(armyTrainCount(5, 0, 0) === 5 && armyTrainCount(5, 1, 2) === 2, 'train count: what the step still needs');
+  check(armyTrainCount(5, 0, 5) === 0 && armyTrainCount(5, 3, 4) === 0 && armyTrainCount(5, 6, 0) === 0, 'train count: 0 once ready + queued cover the goal');
+  // Playtest 6: after the checklist, the next build goals.
+  const counts = (m: Record<string, number>) => (id: string) => m[id] ?? 0;
+  const all = () => true;
+  check(nextLateGoal(counts({}), all)?.key === 'tech_center', 'late goal: Tech Center first');
+  check(nextLateGoal(counts({ tech_center: 1 }), all)?.key === 'superweapon', 'late goal: then the Superweapon Site');
+  check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 1 }), all)?.key === 'expand', 'late goal: then expand');
+  check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 2 }), all) === null, 'late goal: none left');
+  check(nextLateGoal(counts({}), (id) => id !== 'tech_center')?.key === 'superweapon', 'late goal: skips a structure the nation lacks');
 }
 
 // --- Home camera (playtest 3, batch 3): a base in the north corner does not show half a screen of void
@@ -187,6 +204,29 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const d = desyncCopy();
   check(!/tick|simulation|desync|relay/i.test(`${d.title} ${d.detail}`), `desync banner: no jargon in "${d.title}: ${d.detail}"`);
   check(/leave/i.test(d.detail), 'desync banner: says what to do next');
+}
+
+// --- Playtest 6 ---------------------------------------------------------------------------------
+{
+  // A tappable alert chip sits above info toasts, so one expiring never moves it.
+  const a = [
+    { id: 3, tone: 'info', placed: false },
+    { id: 2, tone: 'danger', placed: true },
+    { id: 1, tone: 'info', placed: true },
+    { id: 0, tone: 'warn', placed: true },
+  ];
+  check(stackAlerts(a).map((x) => x.id).join() === '2,0,3,1', 'alerts: tappable chips first, each group in order');
+  const withoutToast = stackAlerts(a.filter((x) => x.id !== 3));
+  check(withoutToast.findIndex((x) => x.id === 2) === stackAlerts(a).findIndex((x) => x.id === 2), 'alerts: a toast expiring does not move the tappable chip');
+  // No army: 'yet' only before there ever was one.
+  check(noArmyText('Barracks', false) === 'No combat units yet: build some at your Barracks', 'no army: before the first unit says "yet"');
+  check(/^Your army is gone: train more at your Barracks/.test(noArmyText('Barracks', true)) && !/yet/.test(noArmyText('Barracks', true)), 'no army: after losing it says it is gone');
+  // Train button / toast name the unit, with a plural.
+  check(pluralUnit('Light Tank', 5) === 'Light Tanks' && pluralUnit('Rifleman', 5) === 'Riflemen' && pluralUnit('Recon Buggy', 2) === 'Recon Buggies', 'plural unit names');
+  check(pluralUnit('Light Tank', 1) === 'Light Tank' && pluralUnit('Artillery', 3) === 'Artillery', 'plural: one, and uncountable names');
+  // Support-power tiles: the needed building fits the tile.
+  check(requiresTileLabel('Superweapon Site') === 'SW Site' && requiresTileLabel('Radar Dome') === 'Radar' && requiresTileLabel('Airfield') === 'Airfield', 'power tile: short building names');
+  check(requiresTileLabel('Construction Yard').length <= 8 && requiresTileLabel('Superweapon Site').length <= 8, 'power tile: no label over 8 characters');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

@@ -22,6 +22,7 @@ import {
   SKIRMISH_PARTNER_IDS,
   effectiveSkirmishMode,
   fitSkirmishRoster,
+  pinSkirmishCountries,
   planSkirmish,
   skirmishModeBlockedReason,
   skirmishOpponentNationId,
@@ -242,7 +243,32 @@ function runBalanced(): number[] {
   return hashes;
 }
 
+/** Playtest 6: Rematch pins every 'random' row to the country it drew, so the same nations play again. */
+function checkRematchPins(): void {
+  let seed = 12345;
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+  const setup: SkirmishSetup = {
+    playerName: 'P',
+    countryId: 'iran',
+    mapId: 'irn',
+    mode: 'balanced',
+    opponents: [{ countryId: 'random', difficulty: 'normal' }],
+    partners: [{ countryId: 'random', difficulty: 'easy' }],
+  };
+  const drawn = planSkirmish(setup, rand);
+  const { players } = skirmishPlayers(setup, drawn);
+  const pinned = pinSkirmishCountries(setup, { players });
+  const again = planSkirmish(pinned);
+  for (const n of drawn.nations) {
+    const m = again.nations.find((q) => q.id === n.id);
+    if (!m || m.countryId !== n.countryId || m.start !== n.start) fail(`rematch pin: ${n.id} drew ${n.countryId}, the rematch plans ${m?.countryId}`);
+  }
+  if (pinned.opponents[0].difficulty !== 'normal' || pinned.partners?.[0].difficulty !== 'easy') fail('rematch pin: difficulties kept');
+  if (setup.opponents[0].countryId !== 'random') fail('rematch pin: the original setup is untouched');
+}
+
 export function checkSkirmishModes(): void {
+  checkRematchPins();
   checkFfaLegacy();
   checkRandomSides();
   checkPartners();

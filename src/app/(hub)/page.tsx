@@ -78,10 +78,10 @@ export default function Home() {
                 <dl className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-xs">
                   <Fact label="Capital" value={f.capital} />
                   <Fact label="Population" value={f.population} mono />
-                  {/* Not yet sourced (Iran): no "pending" text (playtest 3), but keep the GDP slot so Land
-                      stays in the same column as on every other card (playtest 5). */}
-                  {f.gdp !== null ? <Fact label="GDP" value={formatGdp(f.gdp)} mono /> : null}
-                  <Fact label="Land" value={f.landArea} mono className={f.gdp === null ? 'col-start-2' : undefined} />
+                  {/* Every card has a GDP cell (playtest 6: an empty slot looked broken). Not yet sourced
+                      (Iran): formatGdp shows "pending", as docs/country-facts.md specifies. */}
+                  <Fact label="GDP" value={formatGdp(f.gdp)} mono />
+                  <Fact label="Land" value={f.landArea} mono />
                 </dl>
                 <p className="text-xs leading-relaxed text-slate-300">{f.terrain}</p>
                 <div className="mt-auto flex flex-col gap-1.5 border-t border-[#1F2A36] pt-2">

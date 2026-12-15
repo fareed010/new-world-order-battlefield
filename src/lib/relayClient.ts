@@ -25,6 +25,7 @@ import {
   type ChatChannel,
   type ChatMessage,
   type ClientMessage,
+  type CodeStatus,
   type ErrorCode,
   type ErrorMsg,
   type LobbyState,
@@ -101,6 +102,12 @@ const REJOIN_KEY = 'rts.rejoin';
 export const REJOIN_OFFER_MS = 20_000;
 /** The room code of the last lobby this tab sat in (for auto-rejoin after a dropped link). */
 const LAST_ROOM_KEY = 'rts.lastRoom';
+/**
+ * A waiting-briefing seat this tab held when the page went away (pagehide; playtest 6): a reload of
+ * /lobby takes it back (REJOIN), and quick play offers it to the relay so PLAY never seats this tab
+ * next to its own offline ghost. Same shape as StoredRejoin; only fresh entries (REJOIN_OFFER_MS) count.
+ */
+const LOBBY_SEAT_KEY = 'rts.lobbySeat';
 
 /** What the lobby stores for /play so a page can at least identify the match after a reload. */
 export interface StoredMatchSession {
@@ -221,6 +228,8 @@ export class RelayClient {
   private rejoinPending = false;
   /** A waiting-briefing REJOIN (rejoinLobby) awaits its answer: a refusal is not a lost match. */
   private lobbyRejoinPending = false;
+  /** joinRoom() tried the seat held before a reload first: a refusal joins the room as a new seat. */
+  private lobbyJoinFallback: { matchId: string; name: string } | null = null;
   /** This resume already asked the other tabs whether one of them plays the seat (SEAT_IN_USE). */
   private askedOtherTabs = false;
   /** leaveMatch() during a resume: finish the REJOIN, then LEAVE_ROOM so the relay frees the seat now. */
@@ -793,18 +802,81 @@ export class RelayClient {
     });
   }
 
+  /**
+   * Join a room by code. If this tab held a seat in that very room before a page reload (pagehide kept
+   * it, playtest 6), take that seat back first (same id, nation and host rights); a refusal falls back
+   * to joining as a new seat.
+   */
   joinRoom(matchId: string, name: string) {
-    this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: matchId.trim().toUpperCase(), name });
+    const code = matchId.trim().toUpperCase();
+    const held = peekLobbySeat();
+    if (held && held.matchId === code && !this.snapshot.lobby) {
+      takeLobbySeat();
+      this.lobbyJoinFallback = { matchId: code, name };
+      this.rejoinLobby(code, held.seat, held.token);
+      return;
+    }
+    this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: code, name });
   }
 
-  /** Join the best open quick-play room, or open a listed one (atomic on the relay, D13). */
+  /**
+   * Join the best open quick-play room, or open a listed one (atomic on the relay, D13). A briefing seat
+   * this tab held before a reload goes along: the relay hands it back instead of seating a second copy.
+   */
   quickPlay(name: string) {
-    this.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name });
+    const held = takeLobbySeat();
+    this.send({
+      type: 'QUICK_PLAY',
+      protocolVersion: PROTOCOL_VERSION,
+      contentHash: SIM_CONTENT_HASH,
+      name,
+      ...(held ? { held: { matchId: held.matchId, seat: held.seat, token: held.token } } : {}),
+    });
+  }
+
+  /** Keep a waiting-briefing seat for a reload (pagehide on the lobby): see LOBBY_SEAT_KEY. */
+  persistLobbySeat() {
+    const l = this.snapshot.lobby;
+    const seat = this.snapshot.playerId;
+    if (!l || l.phase !== 'waiting' || this.snapshot.match || !seat || !this.reconnectToken) return;
+    if (!l.players.some((p) => p.id === seat)) return;
+    try {
+      const s: StoredRejoin = { matchId: l.matchId, seat, token: this.reconnectToken, savedAt: Date.now() };
+      sessionStorage.setItem(LOBBY_SEAT_KEY, JSON.stringify(s));
+    } catch {
+      /* storage unavailable */
+    }
   }
 
   /** Ask for the public open-match list (MATCH_LIST lands in snapshot.matchList). Rate limited by the relay. */
   listMatches() {
     this.send({ type: 'LIST_MATCHES', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH });
+  }
+
+  /**
+   * Invite landing (playtest 6): would a JOIN_ROOM with `code` seat this connection? Resolves with the
+   * relay's CODE_STATUS, or null when there is no connection, an ERROR (e.g. RATE_LIMITED) or no answer
+   * in time; the caller then simply offers the join. Takes no seat.
+   */
+  async checkCode(code: string, timeoutMs = 3000): Promise<CodeStatus | null> {
+    if (!(await this.ensureConnected(4000))) return null;
+    const want = code.trim().toUpperCase();
+    return new Promise<CodeStatus | null>((resolve) => {
+      const done = (v: CodeStatus | null) => {
+        clearTimeout(timer);
+        off();
+        resolve(v);
+      };
+      const ask = () => this.send({ type: 'CHECK_CODE', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, code: want });
+      const off = this.onMessage((m) => {
+        // The socket was replaced meanwhile (the lobby relinks on load): ask again on the new one.
+        if (m.type === 'WELCOME') ask();
+        else if (m.type === 'CODE_STATUS' && m.code === want) done(m.status);
+        else if (m.type === 'ERROR' && (m.code === 'RATE_LIMITED' || m.code === 'PROTOCOL_MISMATCH' || m.code === 'VERSION_MISMATCH')) done(null);
+      });
+      const timer = setTimeout(() => done(null), timeoutMs);
+      ask();
+    });
   }
 
   /** Join a listed room by its opaque listing id. */
@@ -993,6 +1065,7 @@ export class RelayClient {
           break;
         }
         this.lobbyRejoinPending = false;
+        this.lobbyJoinFallback = null;
         this.reconnectToken = msg.reconnectToken ?? null;
         // 'open' here too: onopen skips it while resuming, and a leaveMatch() before WELCOME ends the resume.
         this.update({ status: 'open', playerId: msg.playerId });
@@ -1147,6 +1220,13 @@ export class RelayClient {
         // A refused briefing REJOIN: this connection stays up and the lobby relink joins as a new seat.
         if (this.lobbyRejoinPending) {
           this.lobbyRejoinPending = false;
+          const fallback = this.lobbyJoinFallback;
+          this.lobbyJoinFallback = null;
+          if (fallback && msg.code !== 'PROTOCOL_MISMATCH' && msg.code !== 'VERSION_MISMATCH') {
+            // The held seat is gone (grace over): join as a new seat; the refusal is not news.
+            this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: fallback.matchId, name: fallback.name });
+            return;
+          }
           this.update({ lastError: msg });
           break;
         }
@@ -1282,9 +1362,38 @@ export function loadLastRoom(): string | null {
   }
 }
 
+/** The briefing seat kept at pagehide if it is still fresh (removed either way: it is offered once). */
+export function takeLobbySeat(): StoredRejoin | null {
+  try {
+    const raw = sessionStorage.getItem(LOBBY_SEAT_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(LOBBY_SEAT_KEY);
+    const s = JSON.parse(raw) as StoredRejoin;
+    if (!s || typeof s.matchId !== 'string' || typeof s.seat !== 'string' || typeof s.token !== 'string') return null;
+    const age = Date.now() - (typeof s.savedAt === 'number' ? s.savedAt : 0);
+    return age >= 0 && age < REJOIN_OFFER_MS ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Is a fresh briefing seat waiting to be taken back (without consuming it)? */
+export function peekLobbySeat(): StoredRejoin | null {
+  try {
+    const raw = sessionStorage.getItem(LOBBY_SEAT_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as StoredRejoin;
+    const age = Date.now() - (typeof s?.savedAt === 'number' ? s.savedAt : 0);
+    return s && typeof s.matchId === 'string' && age >= 0 && age < REJOIN_OFFER_MS ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 export function clearLastRoom() {
   try {
     sessionStorage.removeItem(LAST_ROOM_KEY);
+    sessionStorage.removeItem(LOBBY_SEAT_KEY);
   } catch {
     /* storage unavailable */
   }
@@ -1338,6 +1447,10 @@ export function getRelay(): RelayClient {
   if (!instance) {
     instance = new RelayClient();
     answerSeatQueries(instance);
+    // A reload or full navigation away from a waiting briefing: keep the seat's secret for this tab so
+    // the next page can take the seat back within the relay's grace (playtest 6).
+    const client = instance;
+    if (typeof window.addEventListener === 'function') window.addEventListener('pagehide', () => client.persistLobbySeat());
   }
   return instance;
 }

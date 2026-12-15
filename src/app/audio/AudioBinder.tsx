@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { getAudio } from './engine';
 import { toggleMasterMute } from './settings';
 import { isTextEntry } from './textEntry';
+import { muteKeyClaimed } from './muteKey';
 import { showToast } from '@/app/toasts/toastStore';
 
 /** Elements that make a UI sound when hovered / pressed. */
@@ -61,13 +62,15 @@ export default function AudioBinder() {
       audio.playUi('ui_hover');
     };
 
-    // M toggles sound on every screen. The match handles its own M (with a HUD notice), and typing
-    // in a field never toggles.
+    // M toggles sound on every screen. A mounted match handles its own M (with a HUD notice), and
+    // typing in a field never toggles.
     const onKey = (e: KeyboardEvent) => {
       audio.unlock();
       if (e.key !== 'm' && e.key !== 'M') return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
-      if (window.location.pathname.startsWith('/play/')) return;
+      // Only while a match controller is mounted (it has its own M); a /play page without one
+      // (Not your battle, Skirmish ended) still toggles here.
+      if (muteKeyClaimed()) return;
       const t = e.target as HTMLElement | null;
       if (t && isTextEntry(t)) return;
       const muted = toggleMasterMute();

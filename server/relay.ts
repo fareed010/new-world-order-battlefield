@@ -86,6 +86,7 @@ import {
   CHAT_MAX_LENGTH,
   type ChatMessage,
   STATE_HASH_INTERVAL_TICKS,
+  STOP_WAITING_AFTER_MS,
   STATE_HASH_PARTS,
   type StateHashPart,
   COMMAND_TYPES,
@@ -108,6 +109,7 @@ import {
   type AINationSetting,
   type BlocPreview,
   type ClientMessage,
+  type CodeStatus,
   type CountryId,
   type ErrorCode,
   type GameCommand,
@@ -153,6 +155,14 @@ export interface RelayOptions {
    * answers pings. 0 = off. Defaults to STALL_MS. Checked on every sweep().
    */
   stallMs?: number;
+  /**
+   * After its disconnect grace runs out mid-match, a seat whose squad still has a connected human is
+   * parked instead of leaving (playtest 6: a laptop that slept 50 s lost its seat for good while its
+   * nation stayed on the field): lockstep stops waiting on it (connected: false, no SEAT_LEFT yet) and
+   * a REJOIN with its token still takes the seat back for this long; then SEAT_LEFT. 0 = off.
+   * Defaults to PARKED_HOLD_MS.
+   */
+  parkedHoldMs?: number;
   /** Lobby mutation token bucket (M2.8). Defaults to LOBBY_BUCKET_CAPACITY per LOBBY_BUCKET_WINDOW_MS. */
   lobbyRateLimit?: { capacity: number; windowMs: number };
   /** LIST_MATCHES bucket (docs/player-flows.md 4.3): capacity, and ms per refilled token. */
@@ -217,6 +227,8 @@ export const LOBBY_BUCKET_WINDOW_MS = 5000;
 export const DISCONNECT_GRACE_MS = 15_000;
 /** Default stall timeout: a match blocked this long on one tick drops the seats it waits on. */
 export const STALL_MS = 30_000;
+/** Default parked hold: after the grace, a seat may still REJOIN this long while the match goes on. */
+export const PARKED_HOLD_MS = 45_000;
 /** LIST_MATCHES: a burst of LIST_BUCKET_CAPACITY, then one per LIST_REFILL_MS (its own bucket). */
 export const LIST_BUCKET_CAPACITY = 3;
 export const LIST_REFILL_MS = 2000;
@@ -520,6 +532,8 @@ interface AwaySeat {
   token: string;
   /** Client.prevToken at the drop: also accepted (a lost REJOINED never costs the seat). */
   prevToken?: string;
+  /** Set once the grace ran out and the seat was parked (no longer waited on, still reclaimable). */
+  parkedAt?: number;
 }
 
 /** A finished seat's tokens (current and, after a REJOIN, the one it presented). */
@@ -681,6 +695,7 @@ export function createRelay(options: RelayOptions): Relay {
   const now = options.now ?? (() => Date.now());
   const graceMs = Math.max(0, options.disconnectGraceMs ?? DISCONNECT_GRACE_MS);
   const stallMs = Math.max(0, options.stallMs ?? STALL_MS);
+  const parkedHoldMs = Math.max(0, options.parkedHoldMs ?? PARKED_HOLD_MS);
   const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
   const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
   const tickPacing = options.tickPacing ?? true;
@@ -1188,7 +1203,17 @@ export function createRelay(options: RelayOptions): Relay {
   /** Seats whose disconnect grace ran out leave (heartbeat; also checked before a REJOIN). */
   function expireAway(room: Room) {
     for (const [id, away] of [...room.away]) {
-      if (now() - away.since < graceMs) continue;
+      if (away.parkedAt !== undefined) {
+        // Once the battle is over a parked seat has nothing to rejoin: it is released (Regroup instead).
+        if (room.feed.finishedAt === null && now() - away.parkedAt < parkedHoldMs) continue;
+      } else {
+        if (now() - away.since < graceMs) continue;
+        if (canPark(room, id)) {
+          parkSeat(room, id, away);
+          if (rooms.get(room.lobby.matchId) !== room) return;
+          continue;
+        }
+      }
       room.away.delete(id);
       if (!rooms.has(room.lobby.matchId)) return;
       if (room.lobby.phase === 'in_game') {
@@ -1200,6 +1225,29 @@ export function createRelay(options: RelayOptions): Relay {
       }
       seatGone(room, id);
     }
+  }
+
+  /**
+   * A seat whose grace ran out mid-match is parked (see parkedHoldMs) only while the battle is still
+   * on, another human seat is connected and playing (a lone human's room still ends with its grace),
+   * and the seat is not a REJOIN loop (stall-dropped twice, or idle since a full replay).
+   */
+  function canPark(room: Room, id: PlayerId): boolean {
+    if (parkedHoldMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return false;
+    if (room.seatLeft.has(id) || (room.stallDrops.get(id) ?? 0) >= 2 || room.replayIdle.has(id)) return false;
+    return connectedIds(room).some((other) => other !== id && !room.away.has(other) && room.sockets.has(other));
+  }
+
+  function parkSeat(room: Room, id: PlayerId, away: AwaySeat) {
+    away.parkedAt = now();
+    const p = room.lobby.players.find((pl) => pl.id === id);
+    if (p) p.connected = false;
+    broadcastLobby(room);
+    const secs = Math.round(parkedHoldMs / 1000);
+    postChat(room, null, `${p?.name ?? 'A player'} is out of contact: the battle goes on, and they can still rejoin for ${secs} s`);
+    for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
+    reevaluateFeed(room);
+    flushTicks(room);
   }
 
   /**
@@ -1450,6 +1498,38 @@ export function createRelay(options: RelayOptions): Relay {
     }
   }
 
+  /**
+   * STOP_WAITING (playtest 6: a frozen opponent held the battle for up to 45 s with nothing to do):
+   * once the room has been blocked on `tick` for STOP_WAITING_AFTER_MS, release the waited-on seats
+   * that are silent or inside their reconnect grace, as if their grace had run out (expireAway parks
+   * them when it can, so a REJOIN still takes a seat back). Seats still replaying a REJOIN are busy.
+   */
+  function stopWaiting(room: Room, client: Client, name: string, tick: unknown) {
+    if (room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null || tick !== room.nextTick) return;
+    if (now() - room.blockedSince < STOP_WAITING_AFTER_MS) return;
+    const subs = room.submissions.get(room.nextTick);
+    const t = now();
+    const waited = connectedIds(room).filter((id) => id !== client.id && !subs?.has(id) && !((room.catchUpUntil.get(id) ?? 0) > t));
+    if (!waited.length) return;
+    const names = waited.map((id) => room.lobby.players.find((p) => p.id === id)?.name ?? 'a player');
+    postChat(room, null, `${name} chose to continue without ${names.join(', ')}`);
+    for (const id of waited) {
+      if (!room.away.has(id)) {
+        const other = clientsById.get(id);
+        if (!other || other.room !== room) continue;
+        log(`[relay] STOP_WAITING room=${room.lobby.matchId} seat=${id} tick=${room.nextTick}: released by ${client.id}`);
+        closeClient(other);
+        other.ws.terminate();
+      }
+      // The grace ends now (closeClient may already have released the seat when the grace is off).
+      const away = room.away.get(id);
+      if (away && away.parkedAt === undefined) away.since = now() - graceMs;
+    }
+    if (rooms.get(room.lobby.matchId) !== room) return;
+    expireAway(room);
+    if (rooms.get(room.lobby.matchId) === room) flushTicks(room);
+  }
+
   /** Broadcast a TICK and keep it in the room's recent history (resent to a rejoining seat). */
   function broadcastTick(room: Room, msg: TickMsg) {
     const data = JSON.stringify(msg);
@@ -1652,7 +1732,12 @@ export function createRelay(options: RelayOptions): Relay {
         .map((id) => ({ id, graceMsLeft: Math.max(0, room.away.get(id)!.since + graceMs - now()) }));
       const blockedMs = Math.max(0, now() - room.blockedSince);
       const stall = stallMs > 0 && room.feed.finishedAt === null ? { stallMsLeft: Math.max(0, stallMs - blockedMs) } : {};
-      if (waitingFor.length) broadcast(room, { type: 'WAITING', tick, waitingFor, away, blockedMs, ...stall });
+      // Reconnected seats still replaying their gap (REJOIN allowance): shown as "catching up", not
+      // as frozen (playtest 6: the banner said "Not responding" right under "X reconnected").
+      const t = now();
+      const catchingUp = waitingFor.filter((id) => !room.away.has(id) && (room.catchUpUntil.get(id) ?? 0) > t);
+      if (waitingFor.length)
+        broadcast(room, { type: 'WAITING', tick, waitingFor, away, blockedMs, ...stall, ...(catchingUp.length ? { catchingUp } : {}) });
       armWaitingNotice(room);
     }, WAITING_NOTICE_MS);
   }
@@ -2093,8 +2178,9 @@ export function createRelay(options: RelayOptions): Relay {
     if (client.room) leaveRoom(client);
     addPlayer(room, client, name);
     broadcastLobby(room);
-    // History first (to the joiner only), then announce them to everyone.
-    for (const c of room.chat) send(client.ws, c);
+    // History first (to the joiner only), then announce them to everyone. Earlier comers' join/leave
+    // lines are left out (playtest 6: a stranger saw a list of other strangers coming and going).
+    for (const c of room.chat) if (!(c.fromId === null && / (joined|left)$/.test(c.text))) send(client.ws, c);
     postChat(room, null, `${name} joined`);
   }
 
@@ -2252,6 +2338,29 @@ export function createRelay(options: RelayOptions): Relay {
         return send(ws, { type: 'MATCH_LIST', serverTime: Date.now(), matches });
       }
 
+      case 'CHECK_CODE': {
+        // Invite landing (playtest 6): report an unknown or closed code before the player is asked
+        // to join. The same checks as JOIN_ROOM, without seating; the LIST_MATCHES bucket bounds it.
+        if (msg.protocolVersion !== PROTOCOL_VERSION)
+          return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
+        if (!matchesContentHash(msg.contentHash)) return failContent(ws);
+        if (!takeListToken(client)) return fail(ws, 'RATE_LIMITED', 'Slow down: too many lookups');
+        const code = String(msg.code ?? '').trim().toUpperCase().slice(0, 16);
+        const room = rooms.get(code);
+        const status: CodeStatus = !room
+          ? 'ROOM_NOT_FOUND'
+          : client.room === room
+            ? 'OPEN'
+            : room.lobby.phase !== 'waiting'
+              ? 'WRONG_PHASE'
+              : isKicked(room, client)
+                ? 'KICKED'
+                : room.lobby.players.length >= room.lobby.settings.maxPlayers || !hasJoinableSeat(room)
+                  ? 'ROOM_FULL'
+                  : 'OPEN';
+        return send(ws, { type: 'CODE_STATUS', code, status });
+      }
+
       case 'JOIN_LISTED': {
         if (msg.protocolVersion !== PROTOCOL_VERSION)
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
@@ -2271,13 +2380,41 @@ export function createRelay(options: RelayOptions): Relay {
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
         const name = sanitizeName(msg.name);
+        // A seat this connection held before a page reload (playtest 6): hand it back while the room
+        // still holds it, instead of seating a second copy next to the offline ghost.
+        const held = msg.held;
+        if (held && typeof held === 'object' && typeof held.matchId === 'string' && typeof held.seat === 'string' && typeof held.token === 'string') {
+          const heldRoom = rooms.get(held.matchId.trim().toUpperCase());
+          if (heldRoom && heldRoom !== client.room && heldRoom.lobby.phase === 'waiting') {
+            expireAway(heldRoom);
+            if (rooms.get(heldRoom.lobby.matchId) === heldRoom && !heldRoom.kicked.has(held.seat) && tokenMatches(heldRoom.away.get(held.seat), held.token)) {
+              const rejoinMsg = {
+                type: 'REJOIN',
+                protocolVersion: PROTOCOL_VERSION,
+                contentHash: msg.contentHash,
+                matchId: heldRoom.lobby.matchId,
+                seat: held.seat,
+                token: held.token,
+                lastTick: -1,
+                submittedThrough: -1,
+              } as Extract<ClientMessage, { type: 'REJOIN' }>;
+              return rejoinLobby(client, heldRoom, rejoinMsg, () => fail(ws, 'REJOIN_FAILED', 'That briefing seat is gone: press PLAY again'));
+            }
+          }
+        }
+        // Never a room whose held (away) seat carries this player's own call sign: that seat is most
+        // likely this player before a reload or in another tab (playtest 6: "X is offline" next to X).
+        const ownGhost = (r: Room) => [...r.away.keys()].some((id) => r.lobby.players.find((p) => p.id === id)?.name === name);
+        // Never a briefing whose seats are all offline (held in their grace): a stranger would sit next
+        // to a ghost host with no way to start (playtest 6), until the grace removes it.
+        const anyoneHome = (r: Room) => r.lobby.players.some((p) => p.connected);
         // Atomic in the single-threaded relay: pick and seat in one step, so two quick players never race.
         // Listed open rooms qualify (their hosts opted in to strangers); quick-play rooms come first
         // (byListingOrder), so PLAY never leaves a player alone while a listed briefing has a free seat.
         // A custom room qualifies only once its host has picked a nation: an idle host who never sets
         // up would park quick players in a briefing that never starts.
         const best = [...listings.values()]
-          .filter((r) => openListing(r) && r !== client.room && !isKicked(r, client) && (r.lobby.settings.quickPlay || hostPicked(r)))
+          .filter((r) => openListing(r) && r !== client.room && !isKicked(r, client) && !ownGhost(r) && anyoneHome(r) && (r.lobby.settings.quickPlay || hostPicked(r)))
           .sort(byListingOrder)[0];
         if (best) return admit(best, client, name);
         const room = newRoom(
@@ -2591,6 +2728,9 @@ export function createRelay(options: RelayOptions): Relay {
         return;
       }
 
+      case 'STOP_WAITING':
+        return stopWaiting(room, client, me.name, msg.tick);
+
       case 'TICK_ACK': {
         if (room.lobby.phase !== 'in_game' || !Number.isInteger(msg.tick)) return;
         // Only ticks that were actually broadcast and are recent: bounds room.acks to
@@ -2728,8 +2868,14 @@ export function createRelay(options: RelayOptions): Relay {
     }
 
     if (client.room) leaveRoom(client);
+    // A parked seat (grace over, no longer waited on) is waited on again from here.
+    const wasParked = room.away.get(seat)?.parkedAt !== undefined;
     room.away.delete(seat);
     room.watchSeats.delete(seat); // a later drop records the new token
+    if (wasParked) {
+      const entry = room.lobby.players.find((p) => p.id === seat);
+      if (entry) entry.connected = true;
+    }
     if (clientsById.get(client.id) === client) clientsById.delete(client.id);
     client.id = seat;
     clientsById.set(seat, client);
@@ -2775,6 +2921,7 @@ export function createRelay(options: RelayOptions): Relay {
     room.catchUpUntil.set(seat, prevUntil !== undefined ? Math.min(prevUntil, until) : until);
     if (gap > REPLAY_FREE_TICKS) room.replayIdle.add(seat);
     pumpReplay(room, seat);
+    if (wasParked) broadcastLobby(room);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
     postChat(room, null, `${name} reconnected`);
     flushTicks(room);

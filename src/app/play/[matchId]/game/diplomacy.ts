@@ -230,6 +230,7 @@ export type DiplomacyEventKind =
   | 'proposal_out'
   | 'proposal_group'
   | 'formed'
+  | 'others_allied'
   | 'declined'
   | 'vetoed'
   | 'withdrawn'
@@ -279,6 +280,16 @@ function lapsedReason(prev: DiplomacySnapshot, next: DiplomacySnapshot, other: n
   const nm = (i: number) => next.nations[i].name;
   const together = (s: DiplomacySnapshot, a: number, b: number) => s.nations[a].allianceId === s.nations[b].allianceId;
   if (next.nations[other].defeated) return `${nm(other)} has fallen.`;
+  // Our own side took in someone else that tick (often the player's own accept): say so, rather than
+  // a vague "conditions changed" that leaves the player guessing it was their click (playtest 6).
+  for (let x = 0; x < next.nations.length; x++) {
+    if (x === other || x === L || together(prev, x, L) || !together(next, x, L)) continue;
+    const size = next.nations.filter((q, i) => !q.defeated && together(next, i, L)).length;
+    const max = next.maxAllianceSize;
+    return max > 0 && size >= max
+      ? `You allied with ${nm(x)}, so your alliance is now full (${size} of ${max} nations).`
+      : `You allied with ${nm(x)}; adding ${nm(other)} would pass the limit of ${max} nations per alliance.`;
+  }
   for (let x = 0; x < next.nations.length; x++) {
     if (x === other || x === L || together(next, x, L)) continue;
     if (!together(prev, x, other) && together(next, x, other)) {
@@ -330,6 +341,38 @@ export function diplomacyEvents(
       body: 'Shared vision; allied units hold fire on each other.',
       tone: 'ok',
       nationId: next.nations[joined[0]].id,
+    });
+  }
+
+  // --- Alliances formed between other nations (playtest 6: a remote player was left alone against
+  // two nations with no word; the alliance cap then blocked it too). One line per alliance that grew.
+  const grown = new Map<number, number[]>();
+  for (let x = 0; x < n; x++) {
+    if (x === L || allied(next, x, L) || next.nations[x].defeated) continue;
+    for (let y = 0; y < n; y++) {
+      if (y === x || y === L || next.nations[y].defeated) continue;
+      if (!allied(prev, x, y) && allied(next, x, y)) {
+        const g = next.nations[x].allianceId;
+        const list = grown.get(g) ?? [];
+        if (!list.includes(x)) list.push(x);
+        grown.set(g, list);
+        break;
+      }
+    }
+  }
+  for (const [g] of grown) {
+    const members: number[] = [];
+    for (let x = 0; x < n; x++) if (!next.nations[x].defeated && next.nations[x].allianceId === g) members.push(x);
+    if (members.length < 2) continue;
+    const names = members.map(name);
+    const list = names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    out.push({
+      kind: 'others_allied',
+      key: `dip-others-${next.nations[members[0]].id}`,
+      title: `${list} formed an alliance`,
+      body: 'They share vision and fight side by side. Open Diplomacy to see who you can still approach.',
+      tone: 'warning',
+      nationId: next.nations[members[0]].id,
     });
   }
 
