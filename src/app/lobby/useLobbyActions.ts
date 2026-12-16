@@ -374,7 +374,7 @@ export const lobbyActions = {
   deployVsAI(lobby: LobbyState) {
     flushPendingSettings();
     begin('settings', 'ai');
-    // The same curve as skirmish: Easy first, Medium while a newcomer or before a first win, then Normal.
+    // The same curve as skirmish: Easy until a first win, then Medium while a newcomer, then Normal.
     const difficulty = defaultVsAiDifficulty(loadHistory());
     getRelay().send({ type: 'UPDATE_SETTINGS', settings: { aiNations: aiToDeploy(lobby, difficulty) } });
     getRelay().send({ type: 'SET_READY', ready: true });

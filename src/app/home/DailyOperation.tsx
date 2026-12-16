@@ -60,7 +60,10 @@ export default function DailyOperation() {
         <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)]">New orders 00:00 UTC</span>
       </div>
       {op === null ? (
-        <p className="px-3 py-4 text-sm text-[var(--text-muted)]">Decoding today&apos;s orders…</p>
+        // As tall as the orders that replace it (measured at 390 / 768 / 1024 / 1440 px wide): the swap
+        // after hydration used to push the home page, and the globe centred on it, down by about 145 px
+        // (playtest 8: the only noticeable layout shift in the hub, CLS 0.05).
+        <p className="flex min-h-[266px] items-center px-3 py-4 text-sm text-[var(--text-muted)] lg:min-h-[247px]">Decoding today&apos;s orders…</p>
       ) : (
         <OperationBody op={op} done={done} launching={launching} onLaunch={launch} />
       )}

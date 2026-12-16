@@ -49,6 +49,12 @@ export const MUZZLE_REVEAL_TICKS = 60;
 /** PowerZone.powerId of a muzzle-flash reveal (render: not a recon circle). */
 export const MUZZLE_REVEAL_ID = 'muzzle_flash';
 export const RETALIATE_GROUP_TILES = 3;
+/**
+ * A shelled structure alerts its owner's idle units this far from its footprint (SIM_VERSION 50).
+ * Playtest 8: a lone probe destroyed a Radar Dome a few tiles from ten idle tanks parked by the War
+ * Factory (the 3-tile group radius never reached them).
+ */
+export const BASE_ALERT_TILES = 8;
 export const CHASE_REPATH_TICKS = 10;
 
 export const PATH_MAX_EXPANSIONS = 4000;

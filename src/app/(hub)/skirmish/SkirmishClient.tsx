@@ -5,7 +5,7 @@ import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { describePassive, getCountry, getCountryTechTree, isCountryId, isPlayableCountryId } from '@/config/countries';
 import type { CountryId } from '@/shared/types';
-import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
+import { PLAYABLE_NATION_ORDER, getCountryFacts } from '@/config/countryFacts';
 import { MAP_CATALOG, RANDOM_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import type { AIDifficulty } from '@/engine';
 import { BLOCS } from '@/config/blocs';
@@ -37,11 +37,20 @@ const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
 
 /** The level's help for an AI that starts on the player's side (playtest 5: a partner ally read as an attacker). */
 const ALLY_HINTS: Record<AIDifficulty, string> = {
-  easy: 'Your ally: builds slowly, keeps a small army, no support powers. Helps defend allied bases near its own.',
+  easy: 'Your ally: builds slowly, keeps a small army, no support powers. Defends allied bases near its own and joins your attacks: you lead the push.',
   medium: 'Your ally: steady build, sends waves at your enemies every 2 minutes, no support powers.',
   normal: 'Your ally: sends growing waves at your enemies from about 4 minutes, uses powers and superweapon.',
   hard: 'Your ally: attacks your enemies from about 2½ minutes, double factories, uses powers and superweapon.',
 };
+
+/**
+ * The nation's own theatre map, if one exists. A homepage nation pick (?country=) opens setup on it
+ * (playtest 8: China opened on Procedural Theatre and the player had to find the China map).
+ */
+function nationTheatre(countryId: string): string | null {
+  const id = getCountryFacts(countryId)?.iso3.toLowerCase();
+  return id && MAP_CATALOG.some((m) => m.id === id) ? id : null;
+}
 
 /** Profile defaults (docs/player-flows.md 7.5): the last skirmish, else the favourite / last-played nation. */
 function defaults() {
@@ -171,16 +180,20 @@ export default function SkirmishClient() {
   const queryCountry = useSearchParams().get('country');
   const [initial] = useState(() => {
     const d = defaults();
-    return isPlayableCountryId(queryCountry) ? { ...d, countryId: queryCountry } : d;
+    return isPlayableCountryId(queryCountry) ? { ...d, countryId: queryCountry, mapId: nationTheatre(queryCountry) ?? d.mapId } : d;
   });
   const [countryId, setCountryId] = useState<string>(initial.countryId);
+  const [mapId, setMapId] = useState<string>(initial.mapId);
   // The route may be kept alive (Cache Components): follow a later ?country= too.
   const [seenQuery, setSeenQuery] = useState(queryCountry);
   if (queryCountry !== seenQuery) {
     setSeenQuery(queryCountry);
-    if (isPlayableCountryId(queryCountry)) setCountryId(queryCountry);
+    if (isPlayableCountryId(queryCountry)) {
+      setCountryId(queryCountry);
+      const theatre = nationTheatre(queryCountry);
+      if (theatre) setMapId(theatre);
+    }
   }
-  const [mapId, setMapId] = useState<string>(initial.mapId);
   const [opponents, setOpponents] = useState<SkirmishOpponent[]>(initial.opponents);
   const [mode, setMode] = useState<SkirmishMode>(initial.mode);
   const [partners, setPartners] = useState<SkirmishOpponent[]>(initial.partners);
@@ -202,7 +215,7 @@ export default function SkirmishClient() {
     const q = new URLSearchParams(window.location.search).get('country');
     setSeenQuery(q);
     setCountryId(isPlayableCountryId(q) ? q : d.countryId);
-    setMapId(d.mapId);
+    setMapId((isPlayableCountryId(q) && nationTheatre(q)) || d.mapId);
     setOpponents(d.opponents);
     setMode(d.mode);
     setPartners(d.partners);

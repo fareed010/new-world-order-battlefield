@@ -479,9 +479,14 @@ export default function Sidebar({
 
       {observer && (
         <div className={`flex-1 space-y-2 px-3 py-3 text-[12px] leading-snug text-slate-300 ${drawer ? 'order-1' : ''}`}>
-          <h3 className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#f87171]">Observing</h3>
-          <p>Your nation has fallen. Watch the rest of the battle: {drawer ? 'tap' : 'click'} the minimap to look around.</p>
-          {onWatchFront && (
+          {/* Playtest 8: once the battle is over there is no rest of it to watch, nor fighting to go to. */}
+          <h3 className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#f87171]">{hud.phase === 'finished' ? 'Battle over' : 'Observing'}</h3>
+          <p>
+            {hud.phase === 'finished'
+              ? `Your nation fell before the end. ${drawer ? 'Tap' : 'Click'} the minimap to look over the battlefield.`
+              : `Your nation has fallen. Watch the rest of the battle: ${drawer ? 'tap' : 'click'} the minimap to look around.`}
+          </p>
+          {onWatchFront && hud.phase !== 'finished' && (
             <button
               type="button"
               onClick={onWatchFront}
@@ -846,13 +851,21 @@ function StructureButton({
 }) {
   // A consumer that would push the balance below zero: radar offline, production and charge at half speed.
   const tipsLow = s.power < 0 && powerBalance + s.power < 0;
+  // Touch wording on phones and tablets (playtest 8: 'Click, then place on the map' on a phone).
+  const coarse = useMedia('(pointer: coarse)');
   const title = [
     `${s.name} — $${s.cost}`,
     s.description,
     ...(s.defence ? [s.defence] : []),
     `Footprint ${s.footprint}, power ${s.power > 0 ? '+' : ''}${s.power}`,
     ...(tipsLow ? ['Warning: building this causes LOW POWER (radar offline, production and defences at half speed). Build a Power Plant first.'] : []),
-    s.heldBy ?? (s.reason ? `Unavailable: ${s.reason}` : active ? 'Click again to cancel placement' : 'Click, then place on the map'),
+    s.heldBy ?? (s.reason ? `Unavailable: ${s.reason}` : active
+          ? coarse
+            ? 'Tap again to cancel placement'
+            : 'Click again to cancel placement'
+          : coarse
+            ? 'Tap, then tap the map'
+            : 'Click, then place on the map'),
   ].join('\n');
   const usable = s.available && s.permitted;
   const locked = !usable && !active;
@@ -948,11 +961,12 @@ function UnitButton({
   // Polish loop 36: short of funds shows before the click (a rose price, as on structure tiles); the
   // unit still queues and waits for the money.
   const short = u.reason === 'Insufficient funds' && !u.heldBy;
+  const coarse = useMedia('(pointer: coarse)');
   const title = [
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
     u.matchup ?? '',
-    u.heldBy ?? (u.reason ? `Unavailable: ${u.reason}` : 'Click to queue · Shift + click: queue 5 · right-click to cancel one'),
+    u.heldBy ?? (u.reason ? `Unavailable: ${u.reason}` : coarse ? 'Tap to queue · tap − to cancel one' : 'Click to queue · Shift + click: queue 5 · right-click to cancel one'),
     u.waitingForFunds ? 'Waiting for funds' : '',
     short && canQueue && !u.waitingForFunds ? 'Not enough funds yet: it will wait in the queue' : '',
   ]

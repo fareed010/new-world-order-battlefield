@@ -82,7 +82,7 @@ export function utcDay(ms: number): number {
 
 /**
  * The operation for a UTC day number. With the player's history (newest first) the day's difficulty
- * is capped by their record: Easy for a first match, at most Medium for a newcomer (no cap once
+ * is capped by their record: Easy until a first win, at most Medium for a newcomer (no cap once
  * defaultVsAiDifficulty reaches Normal, so experienced players still meet Hard days).
  */
 export function dailyOperation(day: number, history?: readonly HistoryEntry[]): DailyOperation {

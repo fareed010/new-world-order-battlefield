@@ -110,6 +110,7 @@ import {
   MARKER_LIFETIME_MS,
   deathFxLifetime,
   isEntityVisibleTo,
+  lastFrameArtPending,
   minimapLayout,
   renderFrame,
   renderMinimap,
@@ -122,8 +123,12 @@ import {
   type PowerGhost,
   type ToolHover,
   structureScreenBox,
+  structureHitAt,
   unitScreenBox,
 } from './renderer';
+
+/** Longest the art cover waits for sprites (a slow or failed load then shows the placeholders). */
+const ART_WAIT_MAX_MS = 4000;
 
 // ---------------------------------------------------------------------------
 // HUD snapshot (the only game data that is copied into React state)
@@ -300,6 +305,12 @@ export interface HudSnapshot {
    * progress (0..100) and how much match time is still to replay; null when playing live.
    */
   catchUp: { percent: number; secondsLeft: number } | null;
+  /**
+   * Playtest 8: the first frames after a load or reload leave out structures and units whose art is
+   * still loading; true until a frame draws everything (or ART_WAIT_MAX_MS passes), so the HUD can
+   * keep a cover up instead of showing bare terrain.
+   */
+  artLoading: boolean;
   phase: 'running' | 'finished';
   winnerName: string | null;
   isWinner: boolean;
@@ -409,10 +420,15 @@ export interface HudSnapshot {
   /** The card was opened automatically for a newcomer: it docks in a corner instead of the centre. */
   controlsDocked: boolean;
   /**
-   * Combat units (armed, not harvesters / MCV) the local nation has trained this match, starting units
-   * excluded and losses not subtracted: Field orders' "train units" step (never un-ticks).
+   * Living combat units (armed, not harvesters / MCV) the local nation has trained this match, starting
+   * units excluded: Field orders' "train units" step (a ticked step stays ticked).
    */
   armyCount: number;
+  /**
+   * Every living combat unit the one-tap ATTACK would send (starting units included): Field orders'
+   * ready / small-force / rebuild state (playtest 8: 'Attack (5/10)' then 'Gathering 10 units').
+   */
+  attackArmyCount: number;
   /**
    * The local nation's living harvesters (units of a refinery's free-unit type, aboard or not): Field
    * orders warns when a refinery stands with none (income has stopped).
@@ -617,7 +633,7 @@ export class GameController {
    * A one-tap ATTACK still gathering short of the enemy (playtest 7: tanks raced ahead and the army
    * died piecemeal): its units, the real target, the gather point, and when the first unit arrived.
    */
-  private march: { ids: EntityId[]; target: TilePos; gather: TilePos; firstArrivalS: number | null; startS: number } | null = null;
+  private march: { ids: EntityId[]; target: TilePos; gather: TilePos; firstArrivalS: number | null; startS: number; hp: Map<EntityId, number> } | null = null;
   /** The target of the last one-tap ATTACK (the follow camera watches the units nearest it). */
   private attackTarget: TilePos | null = null;
   /** Set while the march itself issues its orders (a player's own order drops its units from it). */
@@ -653,6 +669,9 @@ export class GameController {
   private readonly feedReporter = new FeedReporter();
   /** Roster-bounded reports seen while replaying history: sent once caught up (polish loop 37). */
   private readonly catchUpFeed = new CatchUpFeed();
+  /** First frame (performance.now) and the first frame that drew every sprite (see HudSnapshot.artLoading). */
+  private artWaitFrom: number | null = null;
+  private artReady = false;
 
   /**
    * `moved`: a real mousemove has reported the pointer position since it entered the canvas. Chromium
@@ -896,20 +915,32 @@ export class GameController {
     const out: DiplomacyEvent =
       gameS === undefined
         ? ev
-        : this.pausedNow
+        : this.pausedNow || this.offersStalled
           ? { ...ev, expiresInS: gameS, frozen: true }
           : { ...ev, expiresInS: (gameS * 100) / (this.offline ? this.loop.speedPct : 100) };
     for (const fn of this.dipListeners) fn(out);
   }
 
-  /** Pause, resume or a speed change: the open offer toasts get their wall-clock time again. */
+  /** Pause, resume, a speed change or a lockstep stall: the open offer toasts get their wall-clock time again. */
   private reemitOffers(): void {
     const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
     for (const [key, o] of [...this.liveOffers]) {
       const left = Math.ceil((o.lapseTick - this.sim.tick) / hz);
       if (left <= 0) this.liveOffers.delete(key);
-      else this.sendDiplomacy(o.ev, left);
+      else this.sendDiplomacy({ ...o.ev, reemit: true }, left);
     }
+  }
+
+  /**
+   * Online lockstep stall shown (WAITING FOR ...): offers count in game time, so their toasts freeze
+   * with the game clock and restart from the game seconds left once it runs again (playtest 8: the
+   * toast kept counting through a 15 s stall and vanished while the panel still offered ACCEPT).
+   */
+  private offersStalled = false;
+  private setOffersStalled(stalled: boolean): void {
+    if (this.offersStalled === stalled) return;
+    this.offersStalled = stalled;
+    this.reemitOffers();
   }
 
   /** Subscribe to diplomacy / staff events (DiplomacyToasts). Returns unsubscribe. */
@@ -977,6 +1008,10 @@ export class GameController {
               : action === 'veto'
                 ? `Suggestion: veto the alliance with ${who}.`
                 : 'Suggestion: leave the alliance.';
+    if (getRelay().chatRoom() < 1) {
+      this.hint = { text: 'Slow down: suggestion not sent. Try again in a few seconds', atMs: performance.now() };
+      return false;
+    }
     getRelay().sendChat(text, 'nation');
     this.hint = { text: 'Suggestion sent to your President', atMs: performance.now() };
     return true;
@@ -1227,6 +1262,8 @@ export class GameController {
     while (this.sim.tick < target && performance.now() - t0 < CATCH_UP_BUDGET_MS) {
       if (this.loop.stepAvailable(CATCH_UP_SLICE) === 0) break; // the rest is still arriving
     }
+    // The relay hears the replay moving on (PING), so a slow device is not stall-dropped mid-replay.
+    if (!this.offline) getRelay().noteReplayProgress(this.sim.tick);
   }
 
   /**
@@ -1296,6 +1333,7 @@ export class GameController {
       this.stalledSinceMs = null;
       this.stallVisible = false;
     }
+    if (!this.offline) this.setOffersStalled(this.stallVisible);
 
     if (!this.catchingUp) {
       this.audio.update();
@@ -1361,8 +1399,65 @@ export class GameController {
       promoteFx: this.promoteFx,
       nowMs: now,
     });
+    if (!this.artReady) {
+      this.artWaitFrom ??= now;
+      if (!lastFrameArtPending() || now - this.artWaitFrom >= ART_WAIT_MAX_MS) {
+        this.artReady = true;
+        this.uiListener?.();
+      }
+    }
     this.drawRemnants(ctx, now);
     this.drawPings(ctx, now);
+    this.drawStrikeIntel(ctx, now);
+  }
+
+  /**
+   * Enemy start positions not in view while a strike power is armed (playtest 8: the first
+   * superweapon strike was aimed into pitch-black fog). Starts are public (the offline minimap and
+   * Field orders' direction show them too); nothing hidden is revealed.
+   */
+  private strikeIntel(): TilePos[] {
+    if (!this.powerTarget) return [];
+    const def = this.powerDef(this.powerTarget);
+    if (!def || def.kind === 'spawn') return [];
+    const vis = this.viewVisibility();
+    const w = this.sim.state.width;
+    return this.enemyStarts().filter((t) => vis[t.y * w + t.x] !== 2);
+  }
+
+  private drawStrikeIntel(ctx: CanvasRenderingContext2D, now: number): void {
+    const intel = this.strikeIntel();
+    if (!intel.length) return;
+    const z = this.cam.zoom;
+    const phase = (now % 1400) / 1400;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.font = '600 11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    for (const t of intel) {
+      const c = gridToScreen(this.cam, t.x + 0.5, t.y + 0.5);
+      if (c.x < -120 || c.y < -60 || c.x > this.cam.viewW + 120 || c.y > this.cam.viewH + 60) continue;
+      ctx.strokeStyle = `rgba(248,113,113,${0.55 + 0.4 * (1 - phase)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, 70 * z, 35 * z, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(c.x - 12 * z, c.y);
+      ctx.lineTo(c.x + 12 * z, c.y);
+      ctx.moveTo(c.x, c.y - 6 * z);
+      ctx.lineTo(c.x, c.y + 6 * z);
+      ctx.stroke();
+      const label = 'ENEMY HQ · LAST INTEL';
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillRect(c.x - w / 2, c.y - 35 * z - 16, w, 15);
+      ctx.fillStyle = '#f87171';
+      ctx.fillText(label, c.x, c.y - 35 * z - 5);
+    }
+    ctx.restore();
   }
 
   private revealedVis: Uint8Array | null = null;
@@ -1466,6 +1561,7 @@ export class GameController {
     // Touch: no aim circle until the first tap (never validate against a stale tap position).
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
+    if (this.strikeIntel().length) this.notice('Enemy HQ is marked in red (last intel): aim there, or scout first');
   }
 
   private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
@@ -1664,12 +1760,18 @@ export class GameController {
       .map((p) => p.techTree.country.id);
   }
 
-  /** Chat to the alliance: one direct line per ally (each reaches that ally's seats and our own). False without allies. */
-  sendAllyChat(text: string): boolean {
+  /**
+   * Chat to the alliance: one direct line per ally (each reaches that ally's seats and our own).
+   * 'none' without allies (or text); 'limited' when the relay's chat limit has no room for every
+   * ally's copy right now (nothing is sent, so the draft can be kept for a retry).
+   */
+  sendAllyChat(text: string): 'sent' | 'none' | 'limited' {
     const allies = this.allyCountryIds();
-    if (allies.length === 0 || !text.trim()) return false;
-    for (const to of allies) getRelay().sendChat(text, { to });
-    return true;
+    if (allies.length === 0 || !text.trim()) return 'none';
+    const relay = getRelay();
+    if (relay.chatRoom() < allies.length) return 'limited';
+    for (const to of allies) relay.sendChat(text, { to });
+    return 'sent';
   }
 
   private sellYardArm: { id: EntityId; atMs: number } | null = null;
@@ -1778,14 +1880,21 @@ export class GameController {
     const nowS = this.sim.state.tick / this.config.tickRateHz;
     const pts = live.map((e) => ({ x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE, idle: e.order === 'idle' }));
     if (m.firstArrivalS === null && anyArrived(pts, m.gather)) m.firstArrivalS = nowS;
-    if (!gatherReady(pts, m.gather, m.firstArrivalS, nowS, m.startS)) return;
+    // Playtest 8: shelled from the fog on the way to the gather point, the column kept filing toward it
+    // and died in 20 s. Under fire (a unit lost or hurt) the whole army goes in at once and fights.
+    const hit = m.ids.some((id) => (this.sim.getEntity(id)?.hp ?? 0) <= 0) || live.some((e) => e.hp < (m.hp.get(e.id) ?? e.hp));
+    if (!hit && !gatherReady(pts, m.gather, m.firstArrivalS, nowS, m.startS)) return;
     this.march = null;
     this.marchIssuing = true;
     const sent = this.issue({ type: 'MOVE', unitIds: live.map((e) => e.id), target: m.target, attackMove: true });
     this.marchIssuing = false;
     if (!sent) return;
     this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
-    this.notice(`Army gathered: ${live.length} unit${live.length === 1 ? '' : 's'} attacking together`);
+    this.notice(
+      hit
+        ? `Under fire: all ${live.length} unit${live.length === 1 ? '' : 's'} attacking now`
+        : `Army gathered: ${live.length} unit${live.length === 1 ? '' : 's'} attacking together`,
+    );
   }
 
   /**
@@ -1923,6 +2032,8 @@ export class GameController {
     // Structures: anywhere on the drawn building (roof and walls too, not just the ground footprint); where
     // sprites overlap, the one drawn in front wins. Fogged enemy structures are only remembered images:
     // not selectable, no live state.
+    // Playtest 8: only the drawn pixels (or the footprint) count, not the sprite's whole box: a tall
+    // Construction Yard's box (crane included) won clicks aimed at the Tech Center drawn behind it.
     let front: Entity | null = null;
     let frontDepth = -Infinity;
     for (const e of this.sim.state.entities) {
@@ -1930,6 +2041,7 @@ export class GameController {
       const b = structureScreenBox({ cam: this.cam, sim: this.sim }, e);
       if (sx < b.x || sx > b.x + b.w || sy < b.y || sy > b.y + b.h || b.depth <= frontDepth) continue;
       if (!isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
+      if (structureHitAt({ cam: this.cam, sim: this.sim, colorOf: this.colorOf }, e, sx, sy) === false) continue;
       front = e;
       frontDepth = b.depth;
     }
@@ -2633,8 +2745,11 @@ export class GameController {
   /** Armed, and not a harvester or the MCV (presentation filter only; no sim change). */
   /** Combat units present at the start (Field orders counts only what the player trains). */
   private startingArmy: Set<EntityId> | null = null;
-  private readonly trainedArmy = new Set<EntityId>();
 
+  /**
+   * Living combat units the local nation trained (starting units excluded). Playtest 8: this counted
+   * every unit ever trained, dead ones included, so the rebuild order never came back after a wipe.
+   */
   private trainedArmyCount(): number {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return 0;
@@ -2642,10 +2757,9 @@ export class GameController {
       this.startingArmy = new Set();
       if (this.sim.state.tick <= 1) for (const e of this.sim.state.entities) if (e.ownerId === me.id && this.isCombatUnit(e)) this.startingArmy.add(e.id);
     }
-    for (const e of this.sim.state.entities) {
-      if (e.ownerId === me.id && e.hp > 0 && this.isCombatUnit(e) && !this.startingArmy.has(e.id)) this.trainedArmy.add(e.id);
-    }
-    return this.trainedArmy.size;
+    let n = 0;
+    for (const e of this.sim.state.entities) if (e.ownerId === me.id && e.hp > 0 && this.isCombatUnit(e) && !this.startingArmy.has(e.id)) n++;
+    return n;
   }
 
   /** Unit types a refinery of `p` hands out free (data-driven: structures' freeUnit). */
@@ -2763,7 +2877,9 @@ export class GameController {
     const sent = this.issue({ type: 'MOVE', unitIds: ids, target: first ?? { x: tile.x, y: tile.y }, attackMove: true });
     this.marchIssuing = false;
     if (!sent) return;
-    this.march = first ? { ids, target: { x: tile.x, y: tile.y }, gather: first, firstArrivalS: null, startS: this.sim.state.tick / this.config.tickRateHz } : null;
+    this.march = first
+      ? { ids, target: { x: tile.x, y: tile.y }, gather: first, firstArrivalS: null, startS: this.sim.state.tick / this.config.tickRateHz, hp: new Map(units.map((u) => [u.id, u.hp])) }
+      : null;
     this.attackTarget = { x: tile.x, y: tile.y };
     const mark = first ?? tile;
     this.markers.push({ tx: mark.x, ty: mark.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
@@ -3272,6 +3388,8 @@ export class GameController {
       window.devicePixelRatio || 1,
     );
     this.drawMinimapRemnants(canvas);
+    // Strike aimed (playtest 8): the enemy starts the fog hides, as on the offline minimap.
+    for (const t of this.strikeIntel()) this.drawMinimapRing(canvas, t.x, t.y, performance.now(), '248,113,113');
     this.drawAlertRing(canvas);
   }
 
@@ -3324,6 +3442,23 @@ export class GameController {
    * the nearest of their last units instead (playtest 5: "Enemy HQ is to the south" stayed up while
    * the stragglers razed the player's base); `remnants` says which.
    */
+  /**
+   * Where nation `owner`'s base really is (playtest 8 phone: ATTACK marched to an empty start tile and
+   * the army idled there for 13 minutes while the base stood elsewhere): the centre of its living
+   * Construction Yard nearest `from`, else of its living structure nearest `from`; null with none.
+   */
+  private enemyBaseTile(owner: PlayerId, from: TilePos): TilePos | null {
+    let best: { t: TilePos; yard: boolean; d: number } | null = null;
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'structure' || e.ownerId !== owner || e.hp <= 0) continue;
+      const t = { x: Math.floor(e.x / SUBTILES_PER_TILE) + (e.tileW >> 1), y: Math.floor(e.y / SUBTILES_PER_TILE) + (e.tileH >> 1) };
+      const yard = e.typeId === 'construction_yard';
+      const d = (t.x - from.x) ** 2 + (t.y - from.y) ** 2;
+      if (!best || (yard && !best.yard) || (yard === best.yard && d < best.d)) best = { t, yard, d };
+    }
+    return best?.t ?? null;
+  }
+
   private enemyDirection(): { dir: string | null; remnants: boolean; tile: TilePos | null } {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return { dir: null, remnants: false, tile: null };
@@ -3332,7 +3467,7 @@ export class GameController {
     let targets: TilePos[] = this.enemyStarts();
     const hq = this.sim.state.players.filter((p) => p.id !== this.localNationId && based.has(p.id) && relationOf(this.sim, this.localNationId, p.id) === 'enemy');
     let remnants = false;
-    if (hq.length > 0) targets = hq.map((p) => p.spawn);
+    if (hq.length > 0) targets = hq.map((p) => this.enemyBaseTile(p.id, me.spawn) ?? p.spawn);
     else {
       const units = this.remnants(performance.now()).units;
       if (units.length > 0) {
@@ -3981,6 +4116,7 @@ export class GameController {
       controlsOpen: this.controlsOpen,
       controlsDocked: this.controlsDocked,
       armyCount: this.trainedArmyCount(),
+      attackArmyCount: this.ownCommandableUnits((e) => this.isCombatUnit(e)).length,
       harvesters: this.harvesterCount(),
       harvestersStalled: this.stalledHarvesters(),
       mcv: this.mcvStatus(),
@@ -4030,6 +4166,7 @@ export class GameController {
       connectionCanReconnect:
         !this.offline && relaySnap.status === 'closed' && !connectionErr && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
       catchUp: this.catchUpProgress(),
+      artLoading: !this.artReady,
       phase: st.phase,
       winnerName,
       isWinner: winners.some((p) => p.id === this.localNationId),

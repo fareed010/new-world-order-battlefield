@@ -54,6 +54,17 @@ export interface DifficultyProfile {
   /** Extra harvesters per refinery beyond the free one. */
   extraHarvestersPerRefinery: number;
   usePowers: boolean;
+  /**
+   * As a partner AI (allied with a live human-led nation), the army cap a banked surplus lifts maxArmy
+   * to (0 = no cap; SIM_VERSION 49). Playtest 8: a Recruit partner's surplus lifted every cap, it built
+   * 72+ units and won Regular, Seasoned and Ruthless matches on its own while the player sat at base.
+   */
+  partnerMaxArmy: number;
+  /**
+   * As a partner AI, launch attack waves of its own (SIM_VERSION 49). Off for Recruit: it defends,
+   * guards allied bases near its own and joins its human ally's fights, so the player leads the push.
+   */
+  partnerWaves: boolean;
   /** Build order (structure ids by role-independent id; skipped if not in the tech tree). */
   buildOrder: readonly string[];
 }
@@ -80,6 +91,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxUnitRangeTiles: 6,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
+    partnerMaxArmy: 12,
+    partnerWaves: false,
     // One Gun Turret, last (backlog F1: fewer defences on Easy, so a newcomer's raids still land).
     buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'radar', 'gun_turret'],
   },
@@ -105,6 +118,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxUnitRangeTiles: 0,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
+    partnerMaxArmy: 40,
+    partnerWaves: true,
     buildOrder: ['power_plant', 'refinery', 'barracks', 'power_plant', 'war_factory', 'gun_turret', 'refinery', 'radar', 'gun_turret'],
   },
   normal: {
@@ -123,6 +138,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxUnitRangeTiles: 0,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
+    partnerMaxArmy: 0,
+    partnerWaves: true,
     buildOrder: [
       'power_plant',
       'refinery',
@@ -155,6 +172,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxUnitRangeTiles: 0,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
+    partnerMaxArmy: 0,
+    partnerWaves: true,
     buildOrder: [
       'power_plant',
       'refinery',

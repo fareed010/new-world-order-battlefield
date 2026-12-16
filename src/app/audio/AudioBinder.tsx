@@ -2,11 +2,8 @@
 
 import { useEffect } from 'react';
 import { getAudio } from './engine';
-import { toggleMasterMute } from './settings';
-import { isTextEntry } from './textEntry';
-import { letterKey, muteKeyClaimed } from './muteKey';
+import { handleMuteKey } from './muteKeyPress';
 import { showToast } from '@/app/toasts/toastStore';
-import { getProfileSnapshot } from '@/lib/profile';
 
 /** Elements that make a UI sound when hovered / pressed. */
 const INTERACTIVE =
@@ -67,16 +64,8 @@ export default function AudioBinder() {
     // typing in a field never toggles.
     const onKey = (e: KeyboardEvent) => {
       audio.unlock();
-      if (letterKey(e) !== 'm') return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
-      // Only while a match controller is mounted (it has its own M); a /play page without one
-      // (Not your battle, Skirmish ended) still toggles here.
-      if (muteKeyClaimed()) return;
-      // WCAG 2.1.4: single-key shortcuts can be switched off in Settings (polish loop 34).
-      if (!getProfileSnapshot().prefs.letterShortcuts) return;
-      const t = e.target as HTMLElement | null;
-      if (t && isTextEntry(t)) return;
-      const muted = toggleMasterMute();
+      const muted = handleMuteKey(e);
+      if (muted === null) return;
       // Visible (and announced: the toast stack is a polite live region) like the match's HUD notice;
       // the header's speaker glyph alone was easy to miss (playtest 5). Unmuting also plays the notify cue.
       showToast({ title: muted ? 'Sound off (M)' : 'Sound on (M)', tone: 'info', key: 'sound-toggle', durationMs: 2000 });

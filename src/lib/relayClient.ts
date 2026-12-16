@@ -20,6 +20,8 @@
  * React usage: useSyncExternalStore(relay.subscribe, relay.getSnapshot, relay.getServerSnapshot)
  */
 import {
+  CHAT_MAX_PER_WINDOW,
+  CHAT_WINDOW_MS,
   DISCONNECT_GRACE_MS,
   MAX_REPORTED_EVENTS,
   PARKED_HOLD_MS,
@@ -91,6 +93,8 @@ export const MAX_PINGS = 8;
 export const PING_TTL_MS = 6000;
 /** Identical pings (same sender and tile) this close together are one ping sent on several channels. */
 const PING_DEDUPE_MS = 1500;
+/** Extra window on the mirrored chat limit: lines sent just over 5 s apart can arrive closer together. */
+const CHAT_JITTER_MS = 600;
 
 export const RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL ?? 'ws://localhost:8080';
 
@@ -229,6 +233,12 @@ export class RelayClient {
   /** Highest TICK received and highest tick submitted in the current match (for REJOIN). */
   private lastTickSeen = -1;
   private lastSubmitTick = -1;
+  /**
+   * Playtest 8: when recent chat lines went out (this browser's clock), mirroring the relay's chat
+   * limit so the match input can hold a line back (and keep it for retry) instead of the relay
+   * dropping it with only a generic toast. The window is padded for network jitter.
+   */
+  private chatSentAt: number[] = [];
   /** Reconnecting after a mid-match drop: attempts left (0 = not resuming). */
   private resumeLeft = 0;
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -698,7 +708,16 @@ export class RelayClient {
     }
   }
 
+  /** The rebuilt sim's tick while replaying (noteReplayProgress); -1 when not replaying. */
+  private replayedTick = -1;
+
+  /** The play page's rebuilt sim stepped to `tick` while replaying: reported in PING (the relay keeps a slow replay connected). */
+  noteReplayProgress(tick: number): void {
+    this.replayedTick = tick;
+  }
+
   private resetReplay() {
+    this.replayedTick = -1;
     this.replayThroughTick = -1;
     this.skipSubmitThrough = -1;
     this.skipAckBefore = 0;
@@ -1069,7 +1088,20 @@ export class RelayClient {
   /** Chat on a channel (M2.8): 'all' (default), 'nation', or `{to: countryId}` (a direct message). */
   sendChat(text: string, channel?: ChatChannel) {
     const t = text.trim();
-    if (t) this.send(channel === undefined ? { type: 'CHAT', text: t } : { type: 'CHAT', text: t, channel });
+    if (!t) return;
+    this.chatRoom();
+    this.chatSentAt.push(Date.now());
+    this.send(channel === undefined ? { type: 'CHAT', text: t } : { type: 'CHAT', text: t, channel });
+  }
+
+  /**
+   * How many more chat lines the relay should accept right now (its per-connection limit, mirrored
+   * with a jitter margin). Callers that can keep a draft (the match chat input) check this first.
+   */
+  chatRoom(at = Date.now()): number {
+    const times = this.chatSentAt;
+    while (times.length > 0 && at - times[0] >= CHAT_WINDOW_MS + CHAT_JITTER_MS) times.shift();
+    return Math.max(0, CHAT_MAX_PER_WINDOW - times.length);
   }
 
   /** In game: a render-only map ping at tile (x, y) (M2.8); default channel 'nation'. */
@@ -1088,7 +1120,8 @@ export class RelayClient {
         return;
       }
       if (this.ws === ws && ws.readyState === WebSocket.OPEN) this.pingsUnanswered++;
-      this.send({ type: 'PING', clientTime: performance.now(), rttMs: this.snapshot.pingMs ?? undefined });
+      const replaying = this.replayThroughTick >= 0 && this.replayedTick >= 0 && this.replayedTick < this.replayThroughTick;
+      this.send({ type: 'PING', clientTime: performance.now(), rttMs: this.snapshot.pingMs ?? undefined, ...(replaying ? { replayedTick: this.replayedTick } : {}) });
     };
     ping();
     this.pingTimer = setInterval(ping, this.pingIntervalMs);
@@ -1215,6 +1248,7 @@ export class RelayClient {
           this.skipSubmitThrough = held;
           this.skipAckBefore = msg.nextTick;
           this.replayThroughTick = msg.nextTick - 1;
+          this.replayedTick = -1;
           this.matchFinished = false;
           this.update({ match: msg.config, desyncTick: null, pings: [], restoring: null });
           saveMatchSession({ matchId: msg.config.matchId, playerId: msg.playerId, matchSeed: msg.config.matchSeed, config: msg.config });

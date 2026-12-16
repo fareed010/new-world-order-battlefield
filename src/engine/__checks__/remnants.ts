@@ -59,10 +59,14 @@ export function checkRemnants(): void {
   if (sim.stateHashParts()[1] === before) fail('the surrender timer is not in the players hash');
   while (sim.tick < lostAt + REMNANT_SURRENDER_TICKS - 1) step();
   if (p1.defeated || sim.state.phase !== 'running') fail('surrendered before the grace ran out');
+  const aliveUnits = sim.state.entities.filter((e) => e.ownerId === 'n-1' && e.kind === 'unit' && e.hp > 0).length;
+  const lostBefore = p1.unitsLost;
   step();
   if (!p1.defeated) fail(`not surrendered at baseLostAtTick + ${REMNANT_SURRENDER_TICKS}`);
   step();
   if (sim.state.entities.some((e) => e.ownerId === 'n-1' && e.kind === 'unit' && e.hp > 0)) fail('remnant units left after surrender');
+  // SIM_VERSION 50 (playtest 8): the units removed with the surrender count as lost.
+  if (aliveUnits === 0 || p1.unitsLost !== lostBefore + aliveUnits) fail(`units removed at surrender count as lost (${p1.unitsLost} vs ${lostBefore} + ${aliveUnits})`);
   const end = sim.state as { phase: string; winnerId: string | null };
   if (end.phase !== 'finished' || end.winnerId !== 'n-0') fail(`1v1 not won by n-0 (${end.phase}, ${end.winnerId})`);
 

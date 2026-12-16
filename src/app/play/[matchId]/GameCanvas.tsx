@@ -10,6 +10,7 @@ import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@
 import { showToast } from '@/app/toasts/toastStore';
 import { record, upgradeAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, type MatchResult } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
+import { saveProfile } from '@/lib/profile';
 import { touchRecent } from '@/lib/contacts';
 import { getCountry, isCountryId } from '@/config/countries';
 import { buildHistoryEntry, matchHumans } from './game/matchRecord';
@@ -62,6 +63,12 @@ const CONTROLS_DOCKED_MIN_S = 8;
 
 /** Backing plate for the left HUD column's status lines (same look as the alert chips). */
 const HUD_CHIP = 'w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
+/**
+ * A HUD chip held to the left column's width (the Field orders panel, 17rem). Playtest 8: HUD_CHIP's
+ * own max-width won over a second max-w class, so the first-order hint ran one 820 px line across the
+ * middle of the base and the selected units.
+ */
+const HUD_CHIP_COLUMN = 'w-fit max-w-[min(17rem,calc(100vw-1.5rem))] whitespace-normal rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
 
 /** Match clock as m:ss (e.g. 12:34). */
 function formatClock(seconds: number): string {
@@ -189,7 +196,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     if (isSkirmish) return;
     return getRelay().onMessage((msg) => {
       if (msg.type !== 'ERROR' || getRelay().getSnapshot().match?.matchId !== config.matchId) return;
-      if (msg.code === 'RATE_LIMITED') showToast({ key: 'match-rate-limited', title: 'Slow down', body: 'Chat and pings are limited.', tone: 'info' });
+      if (msg.code === 'RATE_LIMITED') showToast({ key: 'match-rate-limited', title: 'Slow down', body: /chat/i.test(msg.message) ? 'Your last chat line was not sent. Chat is limited to a few lines every few seconds.' : 'That map ping was not sent. Pings are limited to a few every few seconds.', tone: 'info' });
       else if (msg.code === 'BAD_MESSAGE' || msg.code === 'FORBIDDEN_ROLE') showToast({ key: 'match-refused', title: 'Not sent', body: msg.message, tone: 'info' });
     });
   }, [isSkirmish, config.matchId]);
@@ -454,10 +461,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ))}
       </div>
     ) : null;
+  // Playtest 8: Rematch / Next challenge opened at the last speed (a Ruthless AI at 2x wiped the base
+  // by 7:00). A match started from the results card runs at 1x; ] still speeds it up.
+  const normalSpeed = () => saveProfile({ prefs: { skirmishSpeedPct: 100 } });
   const rematch = skirmishSetup
     ? () => {
         if (!finished) writeRecord(outcome);
         endSkirmish();
+        normalSpeed();
         // The same nations again (random rows pinned to what they drew), kept out of the saved setup
         // so the skirmish screen still says 'random'.
         router.replace(startSkirmish({ ...pinSkirmishCountries(skirmishSetup, config), oneOff: true }));
@@ -494,6 +505,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const rematchHarder = harderSetup
     ? () => {
         endSkirmish();
+        normalSpeed();
         router.replace(startSkirmish(harderSetup));
       }
     : undefined;
@@ -501,6 +513,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ? () => {
         if (!finished) writeRecord(outcome);
         endSkirmish();
+        normalSpeed();
         router.replace(startSkirmish(easierSetup));
       }
     : undefined;
@@ -706,19 +719,25 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             at the bottom. One flow container, so the pieces push each other down instead of stacking.
             Field orders sit above every chip that comes and goes (polish loop 33: a 'Structure online'
             alert or the placing chip moved its BUILD button under the cursor). */}
-        <div className="pointer-events-none absolute bottom-3 left-3 top-3 flex flex-col items-start gap-2">
+        {/* right-3: a long chip (a two-line notice) wraps 12 px short of the right edge like the rest
+            (playtest 8: 'Rally point must be on open ground…' touched the phone's edge). */}
+        <div className="pointer-events-none absolute bottom-3 left-3 right-3 top-3 flex flex-col items-start gap-2">
           {/* Every status line sits on a plate: bare text is unreadable over grass and beach terrain. */}
           <span className={`${HUD_CHIP} font-mono text-[11px] uppercase tracking-widest text-slate-300`}>
             {isSkirmish || isSkirmishMatchId(config.matchId) ? 'Skirmish' : `Op ${config.matchId}`} · {formatClock(hud.elapsedSeconds)}
             {hud.speedPct !== 100 && <span className={hud.speedPct > 100 ? 'text-amber-300' : 'text-sky-300'}> · {hud.speedPct / 100}x</span>}
           </span>
 
+          {/* Phones while placing (playtest 8): the orders line steps aside so the HUD stack leaves the
+              base ground free to tap; kept mounted, so its ticks and Hide choice survive. */}
           {showOrders && !finished && !hud.localDefeated && (
+            <div className={touch && hud.placing ? 'hidden' : 'contents'}>
             <FieldOrders
               structures={hud.structures}
               units={hud.unitGroups.flatMap((g) => g.units)}
               factoryUnits={hud.unitGroups.filter((g) => g.producerType === 'war_factory').flatMap((g) => g.units)}
               armyCount={hud.armyCount}
+              attackArmyCount={hud.attackArmyCount}
               harvesters={hud.harvesters}
               harvestersStalled={hud.harvestersStalled}
               onShowHarvester={() => ctrl.showStalledHarvester()}
@@ -739,6 +758,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               onNextStructure={setOrdersNext}
               onPointerUp={refocusBattlefield}
             />
+            </div>
           )}
 
           <div className="flex flex-col items-start gap-1 font-mono text-[11px] uppercase tracking-widest text-slate-300">
@@ -818,7 +838,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
               {/* Phones: at most two chips (playtest 7: the stack covered a quarter of the screen). */}
               {/* Only the chip Space goes to says so (polish loop 37: every placed chip promised Space). */}
-              {(touch ? hud.alerts.slice(0, 2) : hud.alerts).map((a) => {
+              {/* While placing, one (playtest 8: placing hint, CANCEL and two chips reached y=255). */}
+              {(touch ? hud.alerts.slice(0, hud.placing ? 1 : 2) : hud.alerts).map((a) => {
                 const cls = `rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
                   a.tone === 'danger'
                     ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
@@ -857,14 +878,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               </span>
             )}
             {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
-              <span className={`${HUD_CHIP} max-w-[16rem] normal-case tracking-normal text-slate-300`}>
+              <span className={`${HUD_CHIP_COLUMN} normal-case tracking-normal text-slate-300`}>
                 Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect
               </span>
             )}
             {/* Desktop twin of the touch hint: how to give the first order (hidden once one was given). */}
             {!touch && newcomer && !finished && !hud.localDefeated && hud.selection.ownUnits > 0 && !hud.orderGiven &&
               !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && !hud.attackMoveArmed && !hud.pingArmed && (
-                <span role="status" className={`${HUD_CHIP} max-w-[22rem] normal-case tracking-normal text-emerald-200`}>
+                <span role="status" className={`${HUD_CHIP_COLUMN} normal-case tracking-normal text-emerald-200`}>
                   {hud.simpleControls
                     ? 'Click the ground to attack-move (units fight on the way) · click an enemy to attack · right-click empty ground to deselect'
                     : 'Right-click the ground to move · right-click an enemy to attack'}
@@ -1109,6 +1130,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
 
+        {/* Playtest 8: the first frames after a load or reload leave out the base and units until their
+            art is ready; hold a cover instead of showing bare terrain. */}
+        {hud.artLoading && !hud.catchUp && !connectionLost && (
+          <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1014]">
+            <div className="text-center">
+              <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-teal-300/70">Stand by</div>
+              <div className="mt-2 font-mono text-sm font-bold uppercase tracking-[0.25em] text-slate-200">Deploying to the battlefield…</div>
+            </div>
+          </div>
+        )}
+
         {hud.catchUp && !connectionLost && (
           <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px]">
             <div className="w-[min(26rem,92vw)] rounded-sm border border-teal-400/40 bg-[#0d131a]/95 p-6 text-center shadow-2xl">
@@ -1116,7 +1148,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <h2 className="mt-2 font-mono text-lg font-bold uppercase tracking-[0.2em] text-slate-100">Reconnecting to your battle…</h2>
               <p className="mt-2 text-sm text-slate-400">
                 Catching up on what happened while you were away
-                {hud.catchUp.secondsLeft > 0 ? ` (${formatClock(hud.catchUp.secondsLeft)} of battle to go)` : ''}.
+                {hud.catchUp.secondsLeft > 0 ? ` (${formatClock(hud.catchUp.secondsLeft)} of battle to replay)` : ''}.
               </p>
               <div className="mt-4 h-2 overflow-hidden rounded-sm border border-slate-700 bg-slate-900">
                 <div className="h-full bg-teal-400/80 transition-[width] duration-200" style={{ width: `${hud.catchUp.percent}%` }} />
@@ -1207,6 +1239,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {connectionLost && !finished && (
           <ResultsOverlay
+            eyebrow="Comms"
             title={lostCopy.title}
             tone="loss"
             body={lostCopy.body}

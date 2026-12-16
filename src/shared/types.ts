@@ -167,13 +167,21 @@ export const PARKED_HOLD_MS = 45_000;
  * 48: (polish loop 39) a defeated alliance member keeps its frozen membership but fills no slot:
  *     PROPOSE / accept and the size cap count only living members (a survivor may take a new ally;
  *     the newcomer joins the survivor's group), and the AI's solo test counts only living members.
+ * 49: (playtest 8) a partner AI's banked surplus lifts its army cap only to the profile's
+ *     partnerMaxArmy, and a Recruit (Easy) partner sends no attack waves of its own.
+ * 50: (playtest 8) units removed with a defeat (surrender, abandonment) count in unitsLost, and a
+ *     shelled structure alerts its owner's idle units within BASE_ALERT_TILES (8) of its footprint
+ *     (was RETALIATE_GROUP_TILES, 3).
  */
-export const SIM_VERSION = 48;
+export const SIM_VERSION = 50;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
 /** Longest chat line the relay accepts. */
 export const CHAT_MAX_LENGTH = 200;
+/** Per-connection limit shared by chat lines and map pings: at most CHAT_MAX_PER_WINDOW in any CHAT_WINDOW_MS. */
+export const CHAT_WINDOW_MS = 5000;
+export const CHAT_MAX_PER_WINDOW = 5;
 /** Every client hashes its simulation state on ticks that are multiples of this and acks it. */
 export const STATE_HASH_INTERVAL_TICKS = 100;
 /**
@@ -851,6 +859,11 @@ export interface PingMsg {
   clientTime: number;
   /** The client's latest measured round trip (ms), shown to the room. */
   rttMs?: number;
+  /**
+   * While replaying a REJOIN (a page reload): the last tick its rebuilt sim has stepped. The relay
+   * keeps a seat whose replay moves on from being stall-dropped (playtest 8, slow devices).
+   */
+  replayedTick?: number;
 }
 
 /**

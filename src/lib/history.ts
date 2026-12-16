@@ -13,14 +13,16 @@ export const NEWCOMER_MATCHES = 5;
 
 /**
  * The AI difficulty a player faces by default, skirmish and online "Deploy vs AI" alike (one curve,
- * polish loop 23): Easy for a first-ever match, Medium while still a newcomer (the step from Easy to
- * Normal was a cliff) and until the first win, then Normal. Two losses in a row step back one level.
+ * polish loop 23): Easy until the first win (playtest 8: a first loss must not make it harder),
+ * then Medium while still a newcomer (the step from Easy to Normal was a cliff), then Normal. Two losses in a row step back one level.
  * Newest-first entries; abandoned operations do not count.
  */
 export function defaultVsAiDifficulty(entries: readonly HistoryEntry[]): 'easy' | 'medium' | 'normal' {
   const finished = entries.filter((e) => e.result !== 'abandoned');
-  if (finished.length === 0) return 'easy';
-  let level = finished.length < NEWCOMER_MATCHES || !finished.some((e) => e.result === 'win') ? 1 : 2;
+  // Playtest 8: a newcomer's first loss raised the default (and the Daily Operation) from Easy to
+  // Medium. Losing never makes it harder: Easy until the first win.
+  if (!finished.some((e) => e.result === 'win')) return 'easy';
+  let level = finished.length < NEWCOMER_MATCHES ? 1 : 2;
   if (finished.length >= 2 && finished[0].result === 'loss' && finished[1].result === 'loss') level--;
   return (['easy', 'medium', 'normal'] as const)[Math.max(0, level)];
 }

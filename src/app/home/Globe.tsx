@@ -402,14 +402,31 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     ctx.stroke();
     if (focused) {
       ctx.font = '700 13px system-ui, sans-serif';
-      // Label away from the centre (toward the limb), clear of the panels over the globe's middle.
-      const left = q[0] < cx;
-      ctx.textAlign = left ? 'right' : 'left';
-      const lx = q[0] + (left ? -12 : 12);
+      // Label away from the centre (toward the limb), clear of the panels over the globe's middle,
+      // unless the sphere would clip it there (playtest 8: 'ited States' at the left limb): then on
+      // the other side, else centred below the pin.
+      const w = ctx.measureText(n.name).width;
+      const half = (y: number) => Math.sqrt(Math.max(0, R * R - (y - cy) ** 2)) - 4;
+      let ly = q[1] - 8;
+      const fitsLeft = q[0] - 12 - w >= cx - half(ly);
+      const fitsRight = q[0] + 12 + w <= cx + half(ly);
+      const preferLeft = q[0] < cx;
+      let lx: number;
+      if (preferLeft ? fitsLeft : !fitsRight && fitsLeft) {
+        ctx.textAlign = 'right';
+        lx = q[0] - 12;
+      } else if (fitsRight) {
+        ctx.textAlign = 'left';
+        lx = q[0] + 12;
+      } else {
+        ly = q[1] + 24;
+        ctx.textAlign = 'center';
+        lx = Math.min(Math.max(q[0], cx - half(ly) + w / 2), cx + half(ly) - w / 2);
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillText(n.name, lx + 1, q[1] - 7);
+      ctx.fillText(n.name, lx + 1, ly + 1);
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(n.name, lx, q[1] - 8);
+      ctx.fillText(n.name, lx, ly);
       ctx.textAlign = 'left';
     }
   }

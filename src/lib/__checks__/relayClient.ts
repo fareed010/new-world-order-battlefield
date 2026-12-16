@@ -760,6 +760,24 @@ async function main() {
     assert(a.canReconnectMatch(), 'Reconnect is still offered');
   });
 
+  await test('playtest 8: chatRoom mirrors the relay chat limit, so held-back lines are never silently dropped', async () => {
+    const { a, b, seen } = await startMatch();
+    let sent = 0;
+    let held = 0;
+    for (let i = 0; i < 8; i++) {
+      if (a.chatRoom() >= 1) {
+        a.sendChat(`line ${i}`, 'all');
+        sent++;
+      } else held++;
+    }
+    await settle(40);
+    assert(sent === 5 && held === 3, `5 sent, 3 held back (${sent} / ${held})`);
+    assert(!seen.a.some((m) => m.type === 'ERROR' && m.code === 'RATE_LIMITED'), 'nothing the client let through was rate-limited');
+    const got = seen.b.filter((m) => m.type === 'CHAT_MESSAGE' && m.fromId !== null).length;
+    assert(got === sent, `B received every line A sent (${got} / ${sent})`);
+    assert(b.chatRoom() === 5, 'the limit is per client');
+  });
+
   await test('keepUplink: a hub page reconnects within seconds once the relay is back, without flickering to connecting (playtest 5)', async () => {
     net.up = false;
     const c = client({ uplinkRetryMinMs: 10, uplinkRetryMaxMs: 20 });

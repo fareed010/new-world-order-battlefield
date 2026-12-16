@@ -18,7 +18,7 @@ import { compareCommands, type GameCommand, type MatchConfig, type PlayerId } fr
 import { ALL_ROLES, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { unitDuty } from '@/config/roles';
-import { AI_ALLY_ASSIST_RADIUS_TILES, AI_BASE_RADIUS_TILES, AI_PARTNER_HOME_GUARD, AI_PROPOSE_FROM_THINK } from '@/config/ai';
+import { AI_ALLY_ASSIST_RADIUS_TILES, AI_BASE_RADIUS_TILES, AI_DIFFICULTIES, AI_PARTNER_HOME_GUARD, AI_PROPOSE_FROM_THINK } from '@/config/ai';
 import { Simulation } from '../Simulation';
 import { AIController, aiDiplomacyStance, type AIDifficulty } from '../ai/AIController';
 import type { Entity, PlayerState } from '../types';
@@ -391,6 +391,29 @@ function checkPartnerJoinsFight(): void {
   if (partnerJoins(undefined).to) fail('partner: an AI with no human ally joined a fight');
 }
 
+/**
+ * Playtest 8 (SIM_VERSION 49): a Recruit partner (allied with an idle human, against a Regular AI)
+ * keeps its army within partnerMaxArmy (plus units already in production) and sends no attack waves
+ * of its own; before, its surplus lifted every cap (72+ units) and it won matches on its own.
+ */
+function checkRecruitPartnerStaysSmall(): void {
+  const sim = new Simulation(config(11, 'blocs', ALLY_NATIONS));
+  const humans = new Set(['b']);
+  const partner = new AIController(sim, 'a', 'easy', humans);
+  const enemy = new AIController(sim, 'c', 'medium', humans);
+  const cap = AI_DIFFICULTIES.easy.partnerMaxArmy;
+  let most = 0;
+  const army = () => sim.state.entities.filter((e) => e.ownerId === 'a' && e.kind === 'unit' && e.hp > 0 && e.cargoCapacity === 0 && e.typeId !== 'mcv' && !!sim.getUnitDef(e)?.weapon).length;
+  for (let t = 0; t < 20 * 60 * 9 && !sim.getPlayer('a').defeated; t++) {
+    stepBots(sim, [partner, enemy]);
+    most = Math.max(most, army());
+  }
+  if (most < AI_DIFFICULTIES.easy.maxArmy) fail(`recruit partner: built only ${most} units (it should still spend its surplus)`);
+  if (most > cap + 2) fail(`recruit partner: fielded ${most} combat units, cap ${cap}`);
+  const waves = (partner as unknown as { wavesSent: number }).wavesSent;
+  if (waves !== 0) fail(`recruit partner: sent ${waves} attack waves of its own`);
+}
+
 /** Combat units nation 'a' starts with (the starting army is part of the partner's spare units). */
 function sim0StartArmy(): number {
   const sim = new Simulation(config(31, 'blocs', ALLY_NATIONS));
@@ -483,10 +506,11 @@ export function checkAIAlliance(): void {
   checkProposalTarget();
   checkAllyAssist();
   checkPartnerJoinsFight();
+  checkRecruitPartnerStaysSmall();
   checkPowerSkipsAllies();
   checkRoleMask();
   checkBlocs();
-  console.log('aiAlliance: no ally damage in AI-vs-AI blocs, open bloc mates ally by think 3, one AI offer at a time (to the weakest), answers, ally assist, partner joins its human ally in a fight, power targeting, role mask OK');
+  console.log('aiAlliance: no ally damage in AI-vs-AI blocs, open bloc mates ally by think 3, one AI offer at a time (to the weakest), answers, ally assist, partner joins its human ally in a fight, a Recruit partner stays small, power targeting, role mask OK');
 }
 
 if (process.argv[1]?.endsWith('aiAlliance.ts')) checkAIAlliance();

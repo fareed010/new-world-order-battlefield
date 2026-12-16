@@ -33,6 +33,7 @@ export default function ResultsOverlay({
   body,
   tone,
   badge,
+  eyebrow = 'After-action report',
   recordLine,
   roster,
   actions,
@@ -40,6 +41,8 @@ export default function ResultsOverlay({
   children,
 }: {
   title: string;
+  /** The small line above the title (playtest 8: a connection error is no after-action report). */
+  eyebrow?: string;
   /** Small marker beside the title (e.g. "Eliminated" on an allied victory, backlog M3.6). */
   badge?: string | null;
   body: string;
@@ -73,7 +76,7 @@ export default function ResultsOverlay({
         aria-labelledby="results-title"
         className={`max-h-[92%] w-[min(60rem,100%)] overflow-y-auto rounded-sm border border-l-2 border-[#1f2a36] bg-[#0d131a]/95 p-5 shadow-md shadow-black/40 sm:p-7 ${t.rule}`}
       >
-        <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#7b8a99]">After-action report</p>
+        <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#7b8a99]">{eyebrow}</p>
         <h2
           id="results-title"
           ref={titleRef}

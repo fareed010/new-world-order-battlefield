@@ -257,8 +257,10 @@ export interface DiplomacyEvent {
    * seconds from diplomacyEvents; the controller emits them as wall seconds (skirmish speed).
    */
   expiresInS?: number;
-  /** A paused skirmish: the offer's clock is stopped, so its toast stays up without counting down. */
+  /** A paused skirmish or a stalled online match: the offer's clock is stopped, so its toast stays up without counting down. */
   frozen?: boolean;
+  /** Re-sent for an open offer (pause / resume / speed / stall): a toast the player closed stays closed. */
+  reemit?: boolean;
   /** Toast keys this event settles (a proposal answered by forming the alliance). */
   clears?: string[];
 }

@@ -3,7 +3,12 @@
  * has not submitted the current tick; it drops a silent (frozen) seat after its stall timeout and then
  * holds the dropped seat for a disconnect grace before the battle goes on without it. The banner says
  * how long the battle has been held and what happens next, so a stall never looks like a hang.
+ * Playtest 8: the stall countdown ran to 'dropped in 1s' and a fresh 15 s grace countdown followed,
+ * so it promised play at 0 that never came. A silent seat's countdown now runs to the end of the
+ * grace that follows the drop: one countdown that ends when the battle goes on.
  */
+import { DISCONNECT_GRACE_MS } from '@/shared/types';
+
 export interface WaitingNoticeInput {
   /** Names of the waited-on players (empty: waiting on the relay itself). */
   names: readonly string[];
@@ -15,6 +20,8 @@ export interface WaitingNoticeInput {
   graceS: number | null;
   /** Every waited-on player reconnected and is replaying the match to catch up (not frozen). */
   catchingUp?: boolean;
+  /** Seconds of disconnect grace a stall-dropped seat gets before the battle goes on (relay default). */
+  dropGraceS?: number;
 }
 
 export interface WaitingNotice {
@@ -22,7 +29,7 @@ export interface WaitingNotice {
   detail: string | null;
 }
 
-export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = false }: WaitingNoticeInput): WaitingNotice {
+export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = false, dropGraceS = Math.round(DISCONNECT_GRACE_MS / 1000) }: WaitingNoticeInput): WaitingNotice {
   const held = elapsedS !== null && elapsedS >= 1 ? ` · ${Math.floor(elapsedS)}s` : '';
   if (names.length === 0) return { title: `Waiting for server…${held}`, detail: null };
   const who = names.join(', ');
@@ -37,7 +44,7 @@ export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = fa
     };
   }
   if (stallS !== null) {
-    return { title, detail: stallS > 0 ? `Not responding · dropped in ${stallS}s if they don't respond` : 'Dropping them…' };
+    return { title, detail: `Not responding · the battle goes on in ${stallS + dropGraceS}s if they don't return` };
   }
   return { title, detail: null };
 }

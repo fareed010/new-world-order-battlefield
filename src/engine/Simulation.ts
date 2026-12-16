@@ -85,6 +85,7 @@ import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
   RETALIATE_GROUP_TILES,
+  BASE_ALERT_TILES,
   RETALIATE_TICKS,
   MUZZLE_REVEAL_ID,
   MUZZLE_REVEAL_TICKS,
@@ -996,6 +997,8 @@ export class Simulation {
       if (e.ownerId !== p.id || e.hp <= 0) continue;
       if (e.kind === 'unit') {
         e.hp = 0;
+        // Counted as lost (SIM_VERSION 50), passengers too (removeDead skips units already at 0 hp).
+        p.unitsLost++;
         continue;
       }
       e.repairing = false;
@@ -3611,7 +3614,8 @@ export class Simulation {
       } else if (source && t.kind === 'structure' && this.playersById.has(t.ownerId)) {
         // SIM_VERSION 28: a shelled structure alerts its owner's idle units next to its footprint (a
         // gun shelling the base from beyond their sight went unanswered; retaliate filters the source).
-        const rr = RETALIATE_GROUP_TILES * S;
+        // SIM_VERSION 50: within BASE_ALERT_TILES, so an army parked elsewhere in the base answers too.
+        const rr = BASE_ALERT_TILES * S;
         for (const o of this.st.entities) {
           if (o.kind !== 'unit' || o.ownerId !== t.ownerId || o.hp <= 0) continue;
           const p = this.closestPoint(t, o.x, o.y);
@@ -4414,7 +4418,14 @@ export class Simulation {
       // A nation defeated during its leave notice stays in the alliance: membership freezes.
       if (counts.get(p.id) && !surrendered) continue;
       this.defeatNation(p);
-      for (const e of st.entities) if (e.ownerId === p.id && e.kind === 'unit' && e.hp > 0) e.hp = 0;
+      // SIM_VERSION 50: units removed with the defeat count as lost (the results footnote promises
+      // starting forces; playtest 8 showed 'Units lost 0' after the riflemen and MCV were removed).
+      for (const e of st.entities) {
+        if (e.ownerId === p.id && e.kind === 'unit' && e.hp > 0) {
+          e.hp = 0;
+          p.unitsLost++;
+        }
+      }
     }
     // Tech buildings of defeated players return to neutral, ready to be captured again.
     for (const e of st.entities) {

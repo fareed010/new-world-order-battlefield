@@ -1,7 +1,7 @@
 'use client';
 
 import { useId } from 'react';
-import { BUS_IDS, resetAudioSettings, setPlayInBackground, updateBus, type BusId } from './settings';
+import { BUS_IDS, DEFAULT_SETTINGS, resetAudioSettings, setPlayInBackground, updateBus, type BusId } from './settings';
 import { useAudioSettings, usePlayInBackground } from './useAudioSettings';
 
 const LABELS: Record<BusId, { name: string; hint: string }> = {
@@ -42,6 +42,9 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
   const background = usePlayInBackground();
   const autoId = useId();
   const pid = idPrefix ?? autoId;
+  // Playtest 8: with Master muted the other buses looked live and turning them up gave silence with no
+  // hint. They dim, and the Master row says why and offers to turn sound on.
+  const masterOff = s.master.muted || s.master.volume === 0;
   return (
     <div className="text-left font-sans normal-case tracking-normal text-[#e2e8f0]">
       {header && (
@@ -62,8 +65,13 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
           const pct = Math.round(b.volume * 100);
           const off = b.muted || b.volume === 0;
           const inputId = `${pid}-${id}`;
+          const silenced = id !== 'master' && masterOff;
           return (
-            <li key={id} className={`flex items-center gap-2.5 py-2 pr-3 ${id === 'master' ? 'border-l-2 border-l-[#2dd4bf] pl-2.5' : 'pl-3'}`}>
+            <li
+              key={id}
+              data-silenced={silenced ? 'true' : undefined}
+              className={`flex flex-wrap items-center gap-x-2.5 py-2 pr-3 transition-opacity duration-150 ${id === 'master' ? 'border-l-2 border-l-[#2dd4bf] pl-2.5' : 'pl-3'} ${silenced ? 'opacity-50' : ''}`}
+            >
               <button
                 type="button"
                 aria-pressed={b.muted}
@@ -96,13 +104,27 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
                   step={5}
                   value={pct}
                   aria-valuetext={b.muted ? 'Muted' : `${pct}%`}
-                  aria-describedby={`${inputId}-hint`}
+                  aria-describedby={silenced ? `${inputId}-hint ${pid}-master-off` : `${inputId}-hint`}
                   data-muted={b.muted ? 'true' : undefined}
                   style={{ ['--fill' as string]: `${b.muted ? 0 : pct}%` }}
                   onChange={(e) => updateBus(id, { volume: Number(e.target.value) / 100, muted: false })}
                   className="fc-range mt-1"
                 />
               </div>
+              {id === 'master' && masterOff && (
+                <div className="mt-1.5 flex w-full items-center justify-between gap-2 border border-[#f2b544]/40 bg-[#f2b544]/10 px-2 py-1">
+                  <span id={`${pid}-master-off`} className="text-[11px] leading-snug text-[#f2b544]">
+                    Master is {b.muted ? 'muted' : 'at 0'}: the channels below are silent.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateBus('master', b.volume === 0 ? { muted: false, volume: DEFAULT_SETTINGS.master.volume } : { muted: false })}
+                    className="min-h-[28px] shrink-0 rounded-sm border border-[#f2b544] px-2 pointer-coarse:min-h-10 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f2b544] hover:bg-[#f2b544]/15"
+                  >
+                    Turn sound on
+                  </button>
+                </div>
+              )}
             </li>
           );
         })}

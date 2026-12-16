@@ -21,7 +21,9 @@ export default function HomeBackdrop() {
   return (
     <div aria-hidden className={`pointer-events-none h-[200px] overflow-hidden opacity-60 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-[62%] md:transition-opacity md:duration-300 ${focused ? 'md:opacity-100' : 'md:opacity-40'}`}>
       <div className="flex h-full w-full items-center justify-center [&_canvas]:max-h-full max-md:[&_canvas]:h-full max-md:[&_canvas]:w-auto">
-        <Globe battles={snap.battles} reduceMotion={still} focusShiftDeg={55} />
+        {/* A small shift only (playtest 8: 55 deg parked the US on the left limb, its label clipped);
+            the live panels over the globe fade while a nation is hovered (GlobeStage). */}
+        <Globe battles={snap.battles} reduceMotion={still} focusShiftDeg={20} />
       </div>
     </div>
   );

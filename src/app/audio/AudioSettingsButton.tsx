@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { getProfileSnapshot, getServerProfile, subscribeProfile } from '@/lib/profile';
-import { showToast } from '@/app/toasts/toastStore';
+import { dismissToastKey, showToast } from '@/app/toasts/toastStore';
 import { getAudio } from './engine';
 import AudioMixer, { SpeakerIcon } from './AudioMixer';
 import { muteKeyClaimed } from './muteKey';
@@ -117,6 +117,9 @@ export default function AudioSettingsButton({
             showToast({ title: 'Sound on', body: 'Tap the speaker again for volume and mute.', tone: 'info', key: 'sound-toggle', durationMs: 2500 });
             return;
           }
+          // Opening the mix is what the 'Sound on' hint asked for: drop it (playtest 8: on phones it
+          // covered the bottom of the panel).
+          if (!open) dismissToastKey('sound-toggle');
           setOpen((o) => !o);
         }}
         className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger}`}

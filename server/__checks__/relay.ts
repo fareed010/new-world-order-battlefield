@@ -87,6 +87,7 @@ import {
   REPLAY_FREE_TICKS,
   REPLAY_LOW_WATER_BYTES,
   REPLAY_STALL_MS_PER_TICK,
+  REPLAY_PROGRESS_GRACE_MS,
   SEND_BUFFER_CAP,
   SOLO_TICK_HISTORY_BYTE_CAP,
   TICK_LOG_FLOOR_BYTES,
@@ -2608,6 +2609,42 @@ test('polish 16: a reload REJOIN 14 s after the drop is not dropped as a stall w
   assert(back.ws.readyState !== SOCKET_OPEN, 'a seat that never submits after its catch-up allowance is still dropped');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+test('playtest 8: a slow reload replay that reports progress (PING.replayedTick) is not stall-dropped; one that stops is', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const gap = 2000;
+  advance(cs, config.inputDelayTicks, gap - 1);
+  guest.close(); // the page reloads on a slow device
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap, commands: [] });
+  let back: TestClient | null = null;
+  let replayed = 0;
+  const beat = (ms: number, progress: number) => {
+    clock.t += ms;
+    if (back && back.ws.readyState === SOCKET_OPEN && progress > 0) {
+      replayed += progress;
+      back.send({ type: 'PING', clientTime: 0, replayedTick: replayed });
+    }
+    relay.heartbeat();
+    host.conn.pong();
+    if (back && back.ws.readyState === SOCKET_OPEN) back.conn.pong();
+  };
+  beat(10_000, 0);
+  back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq([back.errors(), back.id], [[], seat], 'setup: the reload reclaims its seat');
+  const allowance = STALL_MS + gap * REPLAY_STALL_MS_PER_TICK;
+  // Replays 10 ticks every 2 s: far slower than the per-tick allowance assumes.
+  for (let ms = 0; ms < allowance + 30_000; ms += 2000) beat(2000, 10);
+  eq(back.ws.readyState, SOCKET_OPEN, 'still replaying (progress reported) well past the per-tick allowance: not dropped');
+  eq(back.errors(), [], 'no error');
+  assert(!host.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && /left/.test(m.text)), 'the others are not told it left');
+  // The replay stops moving (a frozen tab): dropped once REPLAY_PROGRESS_GRACE_MS has passed.
+  for (let ms = 0; ms < REPLAY_PROGRESS_GRACE_MS + 6000; ms += 2000) beat(2000, 0);
+  assert(back.ws.readyState !== SOCKET_OPEN, 'a replay that stops reporting progress is stall-dropped');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
 test('polish 39: a seat replaying a reload can be continued without after CATCH_UP_STOP_WAITING_AFTER_MS; it rejoins the lockstep once caught up', 2, (relay) => {
   clock.t = 1_000_000;
   const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
@@ -2920,6 +2957,31 @@ test('polish 5: a defeated seat whose socket drops is not held (no 15 s stall fo
     'the defeated seat left (SEAT_LEFT) instead of being held',
   );
 }, PROD_ABUSE);
+
+test('playtest 8: a defeated seat that keeps watching never holds the survivors\' lockstep', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [a, b, c] = cs;
+  const t = config.inputDelayTicks;
+  advance(cs, t, t + 1);
+  // b and c already sent t+2; the defeat that is agreed meanwhile releases the tick at once.
+  b.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  c.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  for (const x of cs) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  eq(b.ticks().at(-1)?.tick, t + 2, 'the tick waiting only on the defeated seat goes out once the defeat is agreed');
+  // KEEP WATCHING with a frozen tab: the socket stays open, nothing is submitted.
+  b.send({ type: 'SUBMIT_COMMANDS', tick: t + 3, commands: [] });
+  c.send({ type: 'SUBMIT_COMMANDS', tick: t + 3, commands: [] });
+  eq([b.ticks().at(-1)?.tick, a.ticks().at(-1)?.tick], [t + 3, t + 3], 'later ticks flush without it; the watcher still receives them');
+  b.drain();
+  clock.t += 60_000;
+  relay.heartbeat();
+  eq(b.ofType('WAITING').length, 0, 'no WAITING FOR the watcher');
+  assert(a.ws.readyState !== SOCKET_CLOSED, 'the watcher is not stall-dropped');
+  a.drain();
+  a.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
+  eq(a.errors(), [], "the watcher's late tick is dropped quietly");
+}, { ...PROD_ABUSE, ...NO_PACING });
 
 test('polish 5: a seat in its grace can still REJOIN after the last other seat left the room', 2, (relay) => {
   clock.t = 1_000_000;

@@ -65,7 +65,9 @@ export default function Home() {
                     // Stretched link: the whole card stays clickable, and the facts below stay readable to screen readers.
                     <Link
                       href={`/skirmish?country=${id}`}
-                      className="ml-auto font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)] outline-none after:absolute after:inset-0 after:content-['']"
+                      // The whole card is the tap target (::after); the chip itself is also 40px tall so it reads
+                      // as a button and passes a touch-size audit on its own (playtest 8: 52x15).
+                      className="ml-auto inline-flex min-h-10 items-center rounded-sm border border-[var(--accent)]/50 px-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)] outline-none after:absolute after:inset-0 after:content-['']"
                     >
                       Play<span className="sr-only"> {c.name}</span> →
                     </Link>

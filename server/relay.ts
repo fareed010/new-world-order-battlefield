@@ -84,6 +84,8 @@ import {
 } from './feed';
 import {
   CHAT_MAX_LENGTH,
+  CHAT_MAX_PER_WINDOW,
+  CHAT_WINDOW_MS,
   DISCONNECT_GRACE_MS,
   PARKED_HOLD_MS,
   type ChatMessage,
@@ -340,6 +342,15 @@ export const FULL_REPLAY_BYTES = 1024 * 1024;
  * the meantime (checkStall counts submissions only).
  */
 export const REPLAY_STALL_MS_PER_TICK = 3;
+/**
+ * A seat replaying a REJOIN reports its replayed tick in PING (playtest 8: a slow device's reload
+ * replay outlasted the per-tick allowance and was stall-dropped while still replaying, which ended a
+ * 2-player match as 'opponents abandoned'). Each report of a higher tick keeps it catching up for at
+ * least this long after the report...
+ */
+export const REPLAY_PROGRESS_GRACE_MS = 20_000;
+/** ...but never past this long after its REJOIN (the others may continue without it after CATCH_UP_STOP_WAITING_AFTER_MS). */
+export const MAX_CATCH_UP_MS = 5 * 60_000;
 /** A replay is written while the socket's send buffer is under this; above it, it resumes later. */
 export const REPLAY_LOW_WATER_BYTES = 1024 * 1024;
 const REPLAY_POLL_MS = 25;
@@ -405,8 +416,6 @@ const LISTING_ID_RE = /^[A-Za-z0-9_-]{1,16}$/;
 
 /** Chat: lines kept per room for late joiners, and the per-client rate limit. */
 const CHAT_HISTORY = 50;
-const CHAT_WINDOW_MS = 5000;
-const CHAT_MAX_PER_WINDOW = 5;
 /** Ping reports: ignore absurd values; rebroadcast the lobby only on a noticeable change. */
 const MAX_REPORTED_PING_MS = 10_000;
 const PING_REBROADCAST_DELTA_MS = 5;
@@ -707,6 +716,8 @@ interface Room {
   heldSince: number;
   /** Seat id -> relay clock until which a REJOINed seat is still replaying its gap (not stalled). */
   catchUpUntil: Map<PlayerId, number>;
+  /** Seat id -> relay clock of the REJOIN that started its catch-up and the highest replayed tick it reported (PING). */
+  catchUpProgress: Map<PlayerId, { since: number; tick: number }>;
   /**
    * Seats still replaying a REJOIN that the others chose to continue without (STOP_WAITING after
    * CATCH_UP_STOP_WAITING_AFTER_MS; polish loop 39). Not waited on (lobby connected: false) but their
@@ -1502,6 +1513,21 @@ export function createRelay(options: RelayOptions): Relay {
     return room.lobby.players.filter((p) => p.connected).map((p) => p.id);
   }
 
+  /** A seat of a nation an agreed player_defeated named: it only watches, it gives no orders. */
+  function isWatcherSeat(room: Room, id: PlayerId): boolean {
+    const seat = room.seatRoles?.find((s) => s.id === id);
+    return !!seat && room.defeated.has(String(seat.nation));
+  }
+
+  /**
+   * The connected seats the lockstep waits on (tick flush, WAITING, stall drops, STOP_WAITING, acks).
+   * Playtest 8: a defeated player on 'Keep watching' whose tab froze held the survivors' battle; a
+   * watcher has nothing to submit, so it trails the ticks like a returned watcher instead.
+   */
+  function lockstepIds(room: Room): PlayerId[] {
+    return connectedIds(room).filter((id) => !isWatcherSeat(room, id));
+  }
+
   function clearPaceTimer(room: Room) {
     if (room.paceTimer !== null) timers.clear(room.paceTimer);
     room.paceTimer = null;
@@ -1531,7 +1557,7 @@ export function createRelay(options: RelayOptions): Relay {
     let advanced = false;
     for (;;) {
       const subs = room.submissions.get(room.nextTick);
-      const ids = connectedIds(room);
+      const ids = lockstepIds(room);
       // Unpaced (offline harness) room with no active seat left, only watchers: nothing bounds the
       // loop, so stop instead of broadcasting empty ticks forever.
       if (!tickPacing && ids.length === 0) break;
@@ -1574,12 +1600,16 @@ export function createRelay(options: RelayOptions): Relay {
     if (now() - room.blockedSince < stallMs) return;
     const subs = room.submissions.get(room.nextTick);
     const t = now();
-    for (const [id, until] of [...room.catchUpUntil]) if (until <= t) room.catchUpUntil.delete(id);
+    for (const [id, until] of [...room.catchUpUntil])
+      if (until <= t) {
+        room.catchUpUntil.delete(id);
+        room.catchUpProgress.delete(id);
+      }
     // A seat still replaying its REJOIN gap is busy, not frozen.
-    const stalled = connectedIds(room).filter((id) => !subs?.has(id) && !room.away.has(id) && room.sockets.has(id) && !room.catchUpUntil.has(id));
+    const stalled = lockstepIds(room).filter((id) => !subs?.has(id) && !room.away.has(id) && room.sockets.has(id) && !room.catchUpUntil.has(id));
     // While a seat still catches up, the clock is not restarted: once its allowance ends, the next
     // heartbeat checks it at once.
-    const catching = connectedIds(room).some((id) => !subs?.has(id) && room.catchUpUntil.has(id));
+    const catching = lockstepIds(room).some((id) => !subs?.has(id) && room.catchUpUntil.has(id));
     if (!catching) room.blockedSince = now();
     for (const id of stalled) {
       const client = clientsById.get(id);
@@ -1597,6 +1627,22 @@ export function createRelay(options: RelayOptions): Relay {
         seatGone(room, id);
       }
     }
+  }
+
+  /**
+   * A seat replaying its REJOIN reported (PING.replayedTick) that its replay moved on: it is busy, not
+   * frozen, so its catch-up allowance runs at least REPLAY_PROGRESS_GRACE_MS from now (at most
+   * MAX_CATCH_UP_MS after its REJOIN). Only a higher tick below the room's next tick counts.
+   */
+  function noteReplayProgress(room: Room, id: PlayerId, tick: number) {
+    if (room.lobby.phase !== 'in_game' || !Number.isInteger(tick)) return;
+    const until = room.catchUpUntil.get(id);
+    const prog = room.catchUpProgress.get(id);
+    if (until === undefined || !prog || tick <= prog.tick || tick >= room.nextTick) return;
+    prog.tick = tick;
+    const t = now();
+    if (until <= t) return; // already expired: checkStall handles it
+    room.catchUpUntil.set(id, Math.max(until, Math.min(prog.since + MAX_CATCH_UP_MS, t + REPLAY_PROGRESS_GRACE_MS)));
   }
 
   /**
@@ -1627,18 +1673,18 @@ export function createRelay(options: RelayOptions): Relay {
     // Only a seat the lockstep waits on may release others (polish loop 33: a defeated watcher could
     // STOP_WAITING the last active human out of the match after a 10 s hiccup).
     const me = room.lobby.players.find((p) => p.id === client.id);
-    if (!me?.connected || room.seatLeft.has(client.id) || room.away.has(client.id)) return;
+    if (!me?.connected || room.seatLeft.has(client.id) || room.away.has(client.id) || isWatcherSeat(room, client.id)) return;
     if (now() - room.heldSince < STOP_WAITING_AFTER_MS) return;
     const subs = room.submissions.get(room.nextTick);
     const t = now();
     const silent = (id: PlayerId) => id !== client.id && !subs?.has(id);
     const isCatching = (id: PlayerId) => !room.away.has(id) && room.sockets.has(id) && (room.catchUpUntil.get(id) ?? 0) > t;
-    const waited = connectedIds(room).filter((id) => silent(id) && !isCatching(id));
+    const waited = lockstepIds(room).filter((id) => silent(id) && !isCatching(id));
     // Polish loop 39: a seat replaying a long match (a page reload on a slow device) held everyone for
     // its whole allowance (minutes). After CATCH_UP_STOP_WAITING_AFTER_MS the others may go on without
     // it; it keeps its socket and replay, and rejoins the lockstep once it submits a live tick.
     const catching =
-      now() - room.heldSince >= CATCH_UP_STOP_WAITING_AFTER_MS ? connectedIds(room).filter((id) => silent(id) && isCatching(id)) : [];
+      now() - room.heldSince >= CATCH_UP_STOP_WAITING_AFTER_MS ? lockstepIds(room).filter((id) => silent(id) && isCatching(id)) : [];
     if (!waited.length && !catching.length) return;
     const names = [...waited, ...catching].map((id) => room.lobby.players.find((p) => p.id === id)?.name ?? 'a player');
     postChat(room, null, `${name} chose to continue without ${names.join(', ')}`);
@@ -1882,7 +1928,7 @@ export function createRelay(options: RelayOptions): Relay {
       room.waitingTimer = null;
       if (room.lobby.phase !== 'in_game' || room.nextTick !== tick) return;
       const subs = room.submissions.get(tick);
-      const waitingFor = connectedIds(room).filter((id) => !subs?.has(id));
+      const waitingFor = lockstepIds(room).filter((id) => !subs?.has(id));
       // Seats in their disconnect grace, with the time left: only these will be released on a timer.
       const away = waitingFor
         .filter((id) => room.away.has(id))
@@ -1912,7 +1958,7 @@ export function createRelay(options: RelayOptions): Relay {
   function evaluateAcks(room: Room, tick: Tick) {
     const acks = room.acks.get(tick);
     if (!acks) return;
-    const live = connectedIds(room).filter((id) => !room.away.has(id));
+    const live = lockstepIds(room).filter((id) => !room.away.has(id));
     if (live.length === 0 || !live.every((id) => acks.has(id))) return;
     const checksums: Record<PlayerId, number> = {};
     for (const id of live) checksums[id] = acks.get(id)!.checksum;
@@ -2001,6 +2047,8 @@ export function createRelay(options: RelayOptions): Relay {
       room.defeated.add(agreed.playerId);
     }
     publishAgreed(room, agreed, connected);
+    // Its seats now only watch: a tick that waited on them alone goes out now.
+    if (agreed.kind === 'player_defeated' && room.lobby.phase === 'in_game' && rooms.get(room.lobby.matchId) === room) flushTicks(room);
   }
 
   /** A voter left: pending reports that only waited on it are decided now. */
@@ -2214,6 +2262,7 @@ export function createRelay(options: RelayOptions): Relay {
       blockedSince: 0,
       heldSince: 0,
       catchUpUntil: new Map(),
+      catchUpProgress: new Map(),
       resuming: new Set(),
       replayIdle: new Set(),
       createdAt: now(),
@@ -2469,6 +2518,7 @@ export function createRelay(options: RelayOptions): Relay {
         // Echo only a finite number (polish loop 27): a 64 KiB string came back in every PONG.
         const ct: unknown = msg.clientTime;
         send(ws, { type: 'PONG', clientTime: typeof ct === 'number' && Number.isFinite(ct) ? ct : 0, serverTime: now() });
+        if (client.room && typeof msg.replayedTick === 'number') noteReplayProgress(client.room, client.id, msg.replayedTick);
         const rtt = Number(msg.rttMs);
         const me = client.room?.lobby.players.find((p) => p.id === client.id);
         if (!me || !Number.isFinite(rtt) || rtt < 0 || rtt > MAX_REPORTED_PING_MS) return;
@@ -2863,8 +2913,9 @@ export function createRelay(options: RelayOptions): Relay {
         const tick = msg.tick;
         if (!Number.isInteger(tick) || !Array.isArray(msg.commands))
           return fail(ws, 'BAD_MESSAGE', 'SUBMIT_COMMANDS needs integer tick and commands[]');
-        // Still replaying after the others went on without it: the past it replays is moot.
-        if (tick < room.nextTick && room.resuming.has(client.id)) return;
+        // Still replaying after the others went on without it: the past it replays is moot. So is a
+        // defeated watcher's late tick (the lockstep no longer waits on it).
+        if (tick < room.nextTick && (room.resuming.has(client.id) || isWatcherSeat(room, client.id))) return;
         if (tick < room.nextTick) return fail(ws, 'BAD_MESSAGE', `Tick ${tick} already broadcast`);
         if (tick > room.nextTick + MAX_LEAD_TICKS) return fail(ws, 'BAD_MESSAGE', `Tick ${tick} too far ahead`);
         if (room.resuming.has(client.id)) resumeSeat(room, client.id, tick);
@@ -2876,6 +2927,7 @@ export function createRelay(options: RelayOptions): Relay {
         room.stallDrops.delete(client.id);
         // Playing again: a later REJOIN gets a fresh catch-up allowance.
         room.catchUpUntil.delete(client.id);
+        room.catchUpProgress.delete(client.id);
         room.replayIdle.delete(client.id);
 
         // Record an empty submission so this tick can still be broadcast (otherwise every
@@ -3142,6 +3194,7 @@ export function createRelay(options: RelayOptions): Relay {
     const until = now() + (gap > REPLAY_FREE_TICKS ? stallMs : REJOIN_SUBMIT_MS) + gap * REPLAY_STALL_MS_PER_TICK;
     const prevUntil = room.catchUpUntil.get(seat);
     room.catchUpUntil.set(seat, prevUntil !== undefined ? Math.min(prevUntil, until) : until);
+    if (prevUntil === undefined || !room.catchUpProgress.has(seat)) room.catchUpProgress.set(seat, { since: now(), tick: lastTick });
     if (fullReplay) room.replayIdle.add(seat);
     pumpReplay(room, seat);
     if (wasParked) broadcastLobby(room);

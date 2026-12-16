@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { dismissToast, dismissToastKey, showToast, type ToastAction } from '@/app/toasts/toastStore';
+import { dismissToast, dismissToastKey, showToast, toastStore, type ToastAction } from '@/app/toasts/toastStore';
 import type { GameController } from './game/controller';
 
 /**
@@ -14,11 +14,17 @@ import type { GameController } from './game/controller';
 export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => void): void {
   useEffect(() => {
     const shown = new Set<number>();
+    /** Latest toast id per key: a re-sent offer whose toast the player closed is not shown again. */
+    const byKey = new Map<string, number>();
     /** Runs `fn` only while the controller is live. */
     const live = (fn: () => void) => () => {
       if (!ctrl.isDisposed) fn();
     };
     const unsubscribe = ctrl.onDiplomacyEvent((ev) => {
+      if (ev.reemit) {
+        const prev = byKey.get(ev.key);
+        if (prev !== undefined && !toastStore.getSnapshot().some((t) => t.id === prev)) return;
+      }
       const actions: ToastAction[] = [];
       if ((ev.kind === 'proposal_in' || ev.kind === 'proposal_group') && ev.nationId) {
         const id = ev.nationId;
@@ -45,11 +51,13 @@ export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => voi
         // An offer to answer stays up as long as it lasts (a newer toast with its key, e.g.
         // "declined" or "expired", replaces it; "Alliance formed" clears it).
         // expiresInS is wall seconds (the controller scales it by the skirmish speed); a paused
-        // skirmish freezes it: the toast stays up until resume re-emits it with a fresh countdown.
+        // skirmish or a stalled online match freezes it: the toast stays up until the game runs again
+        // and the controller re-emits it with the game seconds left.
         ...(ev.frozen && ev.expiresInS ? { durationMs: 0 } : actions.length && ev.expiresInS ? { durationMs: diplomacyToastMs(ev.expiresInS) } : {}),
         // Offers count down live (the Diplomacy panel shows the same seconds).
         ...(!ev.frozen && ev.expiresInS && (ev.kind === 'proposal_in' || ev.kind === 'proposal_out') ? { endsAt: Date.now() + ev.expiresInS * 1000 } : {}),
       });
+      byKey.set(ev.key, toastId);
       if (actions.length) shown.add(toastId);
     });
     return () => {

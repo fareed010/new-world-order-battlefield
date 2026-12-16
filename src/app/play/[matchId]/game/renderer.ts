@@ -244,6 +244,15 @@ const terrainMips = new Map<number, HTMLCanvasElement[]>();
 /** Mip level used by the frame being drawn (set in drawTerrainAndFog). */
 let terrainMip = 0;
 
+/**
+ * Playtest 8: true when the last frame left something out because its art was still loading (the
+ * first frames after a load or reload). The HUD keeps a cover up until a frame draws everything.
+ */
+let artPending = false;
+export function lastFrameArtPending(): boolean {
+  return artPending;
+}
+
 function terrainMipCanvas(b: number, level: number, base: HTMLCanvasElement): HTMLCanvasElement {
   let mips = terrainMips.get(b);
   if (!mips) {
@@ -323,7 +332,9 @@ function drawTerrainAndFog(inp: RenderInput, r: ViewArea): void {
   ctx.setTransform(...gridTransform(inp.cam, inp.dpr));
   terrainMip = terrainMipFor(inp.cam.zoom, inp.dpr);
   // Base fill under everything hides anti-aliasing seams between buckets.
-  ctx.fillStyle = terrainPattern(ctx, 0) ?? TERRAIN_COLORS.grass[0];
+  const base = terrainPattern(ctx, 0);
+  if (!base && spritePending(`terrain/${TERRAIN_TEXTURES[0]}`)) artPending = true;
+  ctx.fillStyle = base ?? TERRAIN_COLORS.grass[0];
   if (r.x1 >= r.x0) ctx.fillRect(r.x0, r.y0, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1);
 
   for (let b = 0; b < BUCKET_COLORS.length; b++) {
@@ -916,7 +927,10 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   const meta = spriteMeta(key);
   const spr = meta ? getSprite(key, color, item.dim ? 'grey' : 'normal') : null;
   // Art still loading (first frames after a load or reload): draw nothing until it is ready, never the placeholder box.
-  if (!spr && spritePending(key, color, item.dim ? 'grey' : 'normal')) return;
+  if (!spr && spritePending(key, color, item.dim ? 'grey' : 'normal')) {
+    artPending = true;
+    return;
+  }
   const defence = !spr && inp.sim.getStructureDef(e)?.role === 'defense';
   if (spr) {
     drawStructureSprite(inp, item, spr, pT, pR, pB, pL, progress);
@@ -926,7 +940,10 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
     drawStructurePrimitive(inp, item, progress);
   }
   const box = structureBox(inp, e, pT, pR, pB, pL, progress, meta, !!spr);
-  drawStructureOverlay(inp, item, box, (pT.x + pB.x) / 2, (pR.x - pL.x) * 0.6, progress);
+  // Bars sit on the building's main roof, not above the sprite's empty sky, chimneys and cranes
+  // (playtest 8: damaged buildings' bars hung 140-160 px up, over the beach and water).
+  const roofY = spr && e.complete ? pB.y - spr.meta.ay * cam.zoom + spriteBodyRow(spr) * cam.zoom : null;
+  drawStructureOverlay(inp, item, box, (pT.x + pB.x) / 2, (pR.x - pL.x) * 0.6, progress, roofY);
 }
 
 /** Selection / overlay box of a structure: the footprint's width, from the drawn roof to the bottom vertex. */
@@ -972,6 +989,95 @@ export function structureScreenBox(inp: Pick<RenderInput, 'cam' | 'sim'>, e: Rea
   const key = structureKey(e.typeId);
   const meta = spriteMeta(key);
   return { ...structureBox(inp, e, pT, pR, pB, pL, progress, meta, !!meta), depth: pB.y };
+}
+
+/** Alpha channel of each rasterized sprite canvas (read once, for hit-testing). */
+const spriteAlpha = new WeakMap<HTMLCanvasElement, Uint8ClampedArray | null>();
+const spriteBody = new WeakMap<HTMLCanvasElement, number>();
+
+/**
+ * First sprite-px row (from the top) where the art is a building body: at least 40% of the sprite's
+ * width drawn. Above it is empty sky with chimneys, masts and cranes. 0 when the pixels cannot be read.
+ */
+function spriteBodyRow(spr: Sprite): number {
+  const c = spr.canvas;
+  const known = spriteBody.get(c);
+  if (known !== undefined) return known;
+  const a = alphaOf(c);
+  let row = 0;
+  if (a) {
+    const W = c.width;
+    for (let y = 0; y < c.height; y++) {
+      let n = 0;
+      for (let x = 0; x < W; x++) if (a[(y * W + x) * 4 + 3] > 40) n++;
+      if (n > W * 0.4) {
+        row = y / spr.scale;
+        break;
+      }
+    }
+  }
+  spriteBody.set(c, row);
+  return row;
+}
+
+function alphaOf(c: HTMLCanvasElement): Uint8ClampedArray | null {
+  let a = spriteAlpha.get(c);
+  if (a !== undefined) return a;
+  try {
+    a = c.getContext('2d')?.getImageData(0, 0, c.width, c.height).data ?? null;
+  } catch {
+    a = null;
+  }
+  spriteAlpha.set(c, a);
+  return a;
+}
+
+/**
+ * Whether screen point (sx, sy) lies on the drawn pixels of a complete structure's sprite (within
+ * `slackPx` screen pixels), or on its ground footprint. Null when that cannot be told (no sprite yet,
+ * a construction site, primitive art): the caller falls back to the box. Playtest 8: the Construction
+ * Yard's tall box (crane included) won clicks aimed at the Tech Center and turret drawn behind it.
+ */
+export function structureHitAt(inp: Pick<RenderInput, 'cam' | 'sim' | 'colorOf'>, e: Readonly<Entity>, sx: number, sy: number, slackPx = 3): boolean | null {
+  const { cam } = inp;
+  const fx = e.x / SUBTILES_PER_TILE;
+  const fy = e.y / SUBTILES_PER_TILE;
+  const pT = gridToScreen(cam, fx, fy);
+  const pR = gridToScreen(cam, fx + e.tileW, fy);
+  const pB = gridToScreen(cam, fx + e.tileW, fy + e.tileH);
+  const pL = gridToScreen(cam, fx, fy + e.tileH);
+  // Inside the footprint diamond (the ground the building stands on).
+  const cx = (pL.x + pR.x) / 2;
+  const cy = (pT.y + pB.y) / 2;
+  const hw = (pR.x - pL.x) / 2;
+  const hh = (pB.y - pT.y) / 2;
+  if (hw > 0 && hh > 0 && Math.abs(sx - cx) / hw + Math.abs(sy - cy) / hh <= 1) return true;
+  if (!e.complete) return null;
+  const key = structureKey(e.typeId);
+  if (!spriteMeta(key)) return null;
+  const color = inp.colorOf(e.ownerId);
+  const spr = getSprite(key, color) ?? getSprite(key, color, 'grey');
+  if (!spr) return null;
+  const a = alphaOf(spr.canvas);
+  if (!a) return null;
+  const m = spr.meta;
+  const z = cam.zoom;
+  const x0 = pB.x - m.ax * z;
+  const y0 = pB.y - m.ay * z;
+  const W = spr.canvas.width;
+  const H = spr.canvas.height;
+  const kx = W / (m.w * z);
+  const ky = H / (m.h * z);
+  const step = Math.max(1, slackPx);
+  for (let dy = -slackPx; dy <= slackPx; dy += step) {
+    for (let dx = -slackPx; dx <= slackPx; dx += step) {
+      const px = Math.floor((sx + dx - x0) * kx);
+      const py = Math.floor((sy + dy - y0) * ky);
+      if (px < 0 || py < 0 || px >= W || py >= H) continue;
+      if (a[(py * W + px) * 4 + 3] > 40) return true;
+    }
+  }
+  return false;
 }
 
 function drawStructureSprite(
@@ -1036,7 +1142,7 @@ function drawStructureSprite(
       // Roughly the main roof: halfway between the footprint centre and the sprite top (the very
       // top of tall sprites is often a crane / chimney / mast with empty sky beside it).
       const midY = (pT.y + pB.y) / 2;
-      const roofY = midY - (midY - y0) * 0.5;
+      const roofY = Math.max(midY - (midY - y0) * 0.5, y0 + spriteBodyRow(spr) * z);
       for (let k = 0; k < 2; k++) {
         const t = (inp.nowMs / 2200 + k * 0.5 + ((e.id * 0.37) % 1)) % 1;
         const s = (0.35 + 0.45 * t) * z;
@@ -1300,14 +1406,14 @@ function drawStructurePrimitive(inp: RenderInput, item: DrawItem, progress: numb
 }
 
 /** Selection box, construction/HP bars, capture ring, repair badge and tool hover for a structure. */
-function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, topCx: number, footW: number, progress: number): void {
+function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, topCx: number, footW: number, progress: number, roofY: number | null = null): void {
   const { ctx } = inp;
   const e = item.e!;
   const z = inp.cam.zoom;
   const selected = inp.selection.has(e.id);
   if (selected && !item.dim) drawSelectionBox(ctx, box, z);
   const barW = Math.max(24 * z, footW);
-  const barTop = box.y - 7 * z;
+  const barTop = Math.max(box.y, roofY ?? box.y) - 7 * z;
   if (!e.complete && !item.dim) {
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
     ctx.fillRect(topCx - barW / 2 - 1, barTop - 7 * z - 1, barW + 2, 4 * z + 2);
@@ -1356,7 +1462,10 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   const art = unitArt(e.typeId, e.facing);
   const spr = art ? getSprite(art.key, color) : null;
   // Art still loading: draw nothing yet rather than the placeholder dot (playtest 5, reload flash).
-  if (!spr && (art ? spritePending(art.key, color) : !manifestReady())) return;
+  if (!spr && (art ? spritePending(art.key, color) : !manifestReady())) {
+    artPending = true;
+    return;
+  }
   if (art && spr) {
     // Sprite anchored at the ground point (air sprites already include the shadow + lifted aircraft).
     drawUnitSprite(ctx, spr, art.mirror, g.x, g.y, z);
@@ -2244,6 +2353,7 @@ export function renderFrame(inp: RenderInput): void {
 
   const range = computeViewArea(cam, st.width, st.height, 1);
   frameView = range;
+  artPending = !manifestReady();
   drawTerrainAndFog(inp, range);
 
   // Collect visible entities in depth order (painter's algorithm on x + y).

@@ -656,7 +656,16 @@ async function main() {
     c.togglePause(true);
     c.togglePause(false);
     check(got.length === n, 'a settled offer is not re-shown on pause / resume');
+    // Playtest 8: an online lockstep stall freezes offer toasts like the game clock (game seconds).
+    const ds = p as unknown as { setOffersStalled(s: boolean): void };
     dp.loop.setSpeedPct(100);
+    dp.emitDiplomacy({ kind: 'proposal_in', key: 'dip-p-y', title: 'Y proposes an alliance', tone: 'info', expiresInS: 48 });
+    ds.setOffersStalled(true);
+    const st = got.at(-1) as DipEv & { reemit?: boolean };
+    check(st?.key === 'dip-p-y' && st.frozen === true && st.expiresInS === 48 && st.reemit === true, `a stall freezes the offer toast (got ${JSON.stringify(st)})`);
+    ds.setOffersStalled(false);
+    check(got.at(-1)?.frozen !== true && got.at(-1)?.expiresInS === 48, `the stall ending restarts it from the game seconds left (got ${JSON.stringify(got.at(-1))})`);
+    dp.emitDiplomacy({ kind: 'proposal_lapsed', key: 'dip-p-y', title: 'Lapsed', tone: 'info' });
     off();
   }
 

@@ -560,10 +560,11 @@ function checkStructureShelledRetaliation(): void {
   const yy = Math.floor(yard.y / S);
   const free = (x: number, y: number) =>
     x >= 0 && y >= 0 && x < W && y < st.height && isTerrainPassable(st.tiles[y * W + x]) && st.structureGrid[y * W + x] === 0;
-  // Two tank tiles 2 tiles off the yard's left side (beyond the splash, within RETALIATE_GROUP_TILES
-  // of the footprint), the gun 8-9 tiles off its right side.
+  // Two tank tiles 6 tiles off the yard's left side (beyond the splash and the old 3-tile group radius,
+  // within BASE_ALERT_TILES of the footprint: SIM_VERSION 50, playtest 8's army parked a few tiles from
+  // the Radar Dome a lone probe destroyed), the gun 8-9 tiles off its right side.
   const spots: { x: number; y: number }[] = [];
-  for (let dy = 0; dy < yard.tileH && spots.length < 2; dy++) if (free(yx - 2, yy + dy)) spots.push({ x: yx - 2, y: yy + dy });
+  for (let dy = -2; dy < yard.tileH + 2 && spots.length < 2; dy++) if (free(yx - 6, yy + dy)) spots.push({ x: yx - 6, y: yy + dy });
   if (spots.length < 2) fail('setup: no room beside the yard');
   let gunAt: { x: number; y: number } | null = null;
   for (let d = 9; d >= 8 && !gunAt; d--) for (let dy = -2; dy <= yard.tileH + 1 && !gunAt; dy++) if (free(yx + yard.tileW - 1 + d, yy + dy)) gunAt = { x: yx + yard.tileW - 1 + d, y: yy + dy };

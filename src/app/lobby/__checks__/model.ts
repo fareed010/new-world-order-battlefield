@@ -320,7 +320,9 @@ for (let seats = 1; seats <= 4; seats++) {
   check(defaultVsAiDifficulty(hist('abandoned')) === 'easy', 'abandoned only: still Easy');
   check(defaultVsAiDifficulty(hist('win')) === 'medium', 'a newcomer gets Medium');
   check(defaultVsAiDifficulty(hist('loss', 'loss', 'loss', 'loss', 'loss')) === 'easy', 'five losses: not Normal (backs off to Easy)');
-  check(defaultVsAiDifficulty(hist('draw', 'loss', 'draw', 'loss', 'draw')) === 'medium', 'five matches with no win: Medium, not Normal');
+  check(defaultVsAiDifficulty(hist('draw', 'loss', 'draw', 'loss', 'draw')) === 'easy', 'five matches with no win: still Easy');
+  check(defaultVsAiDifficulty(hist('loss')) === 'easy', 'playtest 8: a first loss does not raise Easy to Medium');
+  check(defaultVsAiDifficulty(hist('loss', 'win')) === 'medium', 'a newcomer with a win who then lost once stays Medium');
   check(defaultVsAiDifficulty(hist('win', 'loss', 'loss', 'loss', 'loss')) === 'normal', 'past newcomer with a win: Normal');
   check(defaultVsAiDifficulty(hist('loss', 'loss', 'win', 'win', 'win')) === 'medium', 'two losses in a row back off to Medium');
   const h = hist('win', 'draw', 'loss');

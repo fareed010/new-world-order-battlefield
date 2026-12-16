@@ -17,6 +17,7 @@ import Segmented from '@/app/lobby/ui/Segmented';
 import Switch from '@/app/lobby/ui/Switch';
 import { showToast } from '@/app/toasts/toastStore';
 import { Column, KEYS, TOUCH, mouseRows } from '@/app/play/[matchId]/ControlsCard';
+import { useArmyKey } from '@/app/play/[matchId]/useArmyKey';
 
 /** Newcomer: fewer than NEWCOMER_MATCHES *finished* operations (abandoned tries do not count), as in-match. */
 function useNewcomer(): boolean {
@@ -109,6 +110,8 @@ export default function SettingsClient() {
   // The Controls reference follows the Simple controls switch (playtest 4: it always showed classic rows).
   const simpleOn = useSimpleControlsOn();
   const [danger, setDanger] = useState<Danger>(null);
+  // The select-army key by what the keyboard prints (AZERTY: A), as the in-match controls card shows it.
+  const armyKey = useArmyKey();
   const dangerBtn =
     'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]';
   return (
@@ -178,7 +181,7 @@ export default function SettingsClient() {
           <div className="md:col-span-2">
             <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn)} />
           </div>
-          <Column title="Keys" rows={KEYS} />
+          <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
           <Column title="Touch" rows={TOUCH} />
         </div>
       </Panel>

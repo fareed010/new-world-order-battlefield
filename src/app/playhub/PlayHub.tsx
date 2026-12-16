@@ -14,8 +14,12 @@ import NationPrimer from '@/app/lobby/screens/NationPrimer';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { showToast } from '@/app/toasts/toastStore';
 
-/** Shown on Join / Open briefing while the relay is unreachable (they need it; a skirmish does not). */
-const OFFLINE_REASON = "Uplink offline: can't reach HQ right now. Play vs AI instead.";
+/**
+ * Shown on Join / Open briefing while the relay is unreachable (they need it; a skirmish does not).
+ * Short on purpose: the one full message, with its Play vs AI action, is the offline notice above the
+ * tiles (playtest 8: the same sentence showed under both forms and again as a toast).
+ */
+const OFFLINE_REASON = 'Needs the uplink: see the notice above.';
 
 function Tile({ id, title, copy, wide = false, children }: { id: string; title: string; copy: string; wide?: boolean; children: React.ReactNode }) {
   return (
@@ -45,6 +49,13 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
   const [joinError, setJoinError] = useState<{ code: string; message: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const connected = relay.status !== 'closed';
+  /** Join / Open briefing pressed while offline: point at the one offline notice instead of repeating it. */
+  const showOfflineNotice = () => {
+    const el = document.getElementById('playhub-offline');
+    if (!el) return offlineToast();
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    el.focus({ preventScroll: true });
+  };
   const offlineToast = () =>
     showToast({
       key: 'playhub-offline',
@@ -77,6 +88,28 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
         <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Play</h1>
       </div>
       <PlayButton shortcut />
+      {!connected && (
+        <div
+          id="playhub-offline"
+          role="status"
+          tabIndex={-1}
+          className="flex flex-col gap-3 rounded-sm border border-[var(--warn)]/60 bg-[var(--panel)] p-4 outline-none focus:ring-2 focus:ring-[var(--warn)] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div>
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--warn)]">Uplink offline</p>
+            <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
+              Can&apos;t reach HQ right now, so joining and opening briefings are paused. A skirmish vs AI works offline.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => router.push(offlineSkirmishUrl())}
+            className="min-h-[44px] shrink-0 rounded-sm bg-[var(--cta)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
+          >
+            Play vs AI
+          </button>
+        </div>
+      )}
       {/* items-start: an open briefing form never stretches its neighbour into a tall empty tile. */}
       <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         <Tile id="browse" title="Browse matches" copy="Open briefings other commanders listed. Pick one and join.">
@@ -110,7 +143,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             initialCode={initialCode}
             disabled={!connected}
             unavailableReason={OFFLINE_REASON}
-            onUnavailable={offlineToast}
+            onUnavailable={showOfflineNotice}
             busy={joining}
             error={joinError}
             onJoin={async (code) => {
@@ -131,7 +164,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             <CreateRoomCard
               disabled={!connected}
               unavailableReason={OFFLINE_REASON}
-              onUnavailable={offlineToast}
+              onUnavailable={showOfflineNotice}
               busy={creating}
               onCreate={(s) => void create(s)}
               primary={false}

@@ -243,8 +243,9 @@ check('globe clipping: no land drawn over open sea at the horizon or around the 
   };
   const indianOcean: [number, number, number, number] = [55, 95, -40, 0];
   const northPacific: [number, number, number, number] = [155, 179, 12, 40];
-  // Iran focused on a wide screen (capital 55 deg left of centre, HomeBackdrop focusShiftDeg).
+  // Iran focused on a wide screen (capital left of centre: HomeBackdrop focusShiftDeg 20, formerly 55).
   eq(landOverSea(51.4 + 55, 35.7, indianOcean), 0, 'Iran focus: Indian Ocean stays sea');
+  eq(landOverSea(51.4 + 20, 35.7, indianOcean), 0, 'Iran focus (20 deg shift): Indian Ocean stays sea');
   eq(landOverSea(51.4, 35.7, indianOcean), 0, 'Iran centred: Indian Ocean stays sea');
   // China centred (phones): the Americas enclose the point behind the globe.
   eq(landOverSea(116.4, 39.9, northPacific), 0, 'China centred: North Pacific stays sea');

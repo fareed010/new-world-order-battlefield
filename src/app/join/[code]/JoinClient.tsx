@@ -13,7 +13,16 @@ export default function JoinClient({ params }: { params: Promise<{ code: string 
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   return (
     <LobbyShell topBar={<TopBar status={snap.status} pingMs={snap.pingMs} />}>
-      <InviteLanding rawCode={decodeURIComponent(code)} />
+      <InviteLanding rawCode={safeDecode(code)} />
     </LobbyShell>
   );
+}
+
+/** A param that is still not valid percent-encoding (e.g. a double-encoded, cut-off link) is just an invalid code. */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }

@@ -720,7 +720,10 @@ export class AIController {
         }
       }
       if (!surplus && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
-      if (!surplus && maxArmy > 0 && this.armyOf(own).length >= maxArmy) continue;
+      // A surplus lifts the cap only to partnerMaxArmy (SIM_VERSION 49; playtest 8: a Recruit partner
+      // fielded 72+ units and won matches on its own).
+      const cap = surplus ? (maxArmy > 0 && this.profile.partnerMaxArmy > 0 ? Math.max(maxArmy, this.profile.partnerMaxArmy) : 0) : maxArmy;
+      if (cap > 0 && this.armyOf(own).length >= cap) continue;
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
         (b) => b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || b.def.weapon.rangeTiles <= maxRange),
@@ -980,7 +983,8 @@ export class AIController {
     // A partner AI (SIM_VERSION 43) sends everything but a small home guard: its surplus army
     // otherwise piled up at home while waves of 3-6 trickled out.
     const partner = this.alliedWithHuman(me);
-    if (waveReady && home.length >= this.waveSize) {
+    // A Recruit partner sends no waves of its own (SIM_VERSION 49): it defends and joins its ally's fights.
+    if (waveReady && home.length >= this.waveSize && !(partner && !this.profile.partnerWaves)) {
       const take = this.profile.waveTakesAll ? MAX_UNITS_PER_COMMAND : partner ? Math.max(this.waveSize, home.length - AI_PARTNER_HOME_GUARD) : this.waveSize;
       const wave = home.slice(0, Math.min(take, MAX_UNITS_PER_COMMAND));
       const target = this.waveTarget(me, enemies, wave);

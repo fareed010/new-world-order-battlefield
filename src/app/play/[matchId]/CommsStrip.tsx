@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getRelay, relayStore, type ChatLine } from '@/lib/relayClient';
-import { CHAT_MAX_LENGTH, type ChatChannel } from '@/shared/types';
+import { CHAT_MAX_LENGTH, CHAT_MAX_PER_WINDOW, CHAT_WINDOW_MS, type ChatChannel } from '@/shared/types';
 import { hasSquadmates } from './game/hudText';
 
 /** Lines shown at once, and how long a new line stays before it fades (while the input is closed). */
@@ -45,8 +45,8 @@ export default function CommsStrip({
   touch?: boolean;
   /** Read when the input opens / re-renders: does the local nation have live allies now? */
   hasAllies?: () => boolean;
-  /** Send a line to the alliance (fanned out per ally by the controller). */
-  onAllyChat?: (text: string) => void;
+  /** Send a line to the alliance (fanned out per ally by the controller); 'limited' = held back by the chat limit. */
+  onAllyChat?: (text: string) => 'sent' | 'none' | 'limited';
 }) {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [text, setText] = useState('');
@@ -61,10 +61,17 @@ export default function CommsStrip({
   const [picked, setPicked] = useState<CommsTarget | null>(null);
   const target: CommsTarget = picked && targets.includes(picked) ? picked : targets[0];
   const cycle = () => setPicked(targets[(targets.indexOf(target) + 1) % targets.length]);
-  const send = (to: CommsTarget) => {
-    if (!text.trim()) return;
-    if (to === 'allies' && onAllyChat) onAllyChat(text);
-    else getRelay().sendChat(text, to === 'nation' ? 'nation' : 'all');
+  // Playtest 8: a line over the relay's chat limit is held back here (kept in the input with a note)
+  // instead of being sent and silently dropped by the relay.
+  const [held, setHeld] = useState(false);
+  /** False when the line was held back by the chat limit (the draft stays for a retry). */
+  const send = (to: CommsTarget): boolean => {
+    if (!text.trim()) return true;
+    if (to === 'allies' && onAllyChat) return onAllyChat(text) !== 'limited';
+    const relay = getRelay();
+    if (relay.chatRoom() < 1) return false;
+    relay.sendChat(text, to === 'nation' ? 'nation' : 'all');
+    return true;
   };
   const lines = snap.chat.slice(-VISIBLE_LINES);
   const fresh = (l: ChatLine) => now - l.receivedAt < LINE_VISIBLE_MS;
@@ -86,6 +93,7 @@ export default function CommsStrip({
   const close = () => {
     setText('');
     setPicked(null);
+    setHeld(false);
     onClose();
   };
 
@@ -137,7 +145,10 @@ export default function CommsStrip({
                   ? `Enter: ${TARGET_LABEL[target].toLowerCase()} · Tab: channel${target !== 'all' ? ' · Shift+Enter: all' : ''} · Esc: close`
                   : 'Enter: all · Esc: close'
             }
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setHeld(false);
+            }}
             // Focus moved away (a click on the minimap or sidebar): close, but keep the draft for next time.
             onBlur={onClose}
             onKeyDown={(e) => {
@@ -152,13 +163,18 @@ export default function CommsStrip({
                 cycle();
               } else if (e.key === 'Enter') {
                 e.preventDefault();
-                send(e.shiftKey ? 'all' : target);
-                close();
+                if (send(e.shiftKey ? 'all' : target)) close();
+                else setHeld(true);
               }
             }}
             className="min-w-0 flex-1 rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 font-mono text-[12px] text-slate-100 outline-none placeholder:text-slate-500"
           />
         </div>
+      )}
+      {open && held && (
+        <p role="status" className="w-fit rounded-none bg-black/80 px-2 py-0.5 font-mono text-[11px] text-[#f2b544]">
+          Not sent: chat is limited to {CHAT_MAX_PER_WINDOW} lines in {CHAT_WINDOW_MS / 1000} s. Your line is kept; press {touch ? 'send' : 'Enter'} again in a moment.
+        </p>
       )}
     </div>
   );

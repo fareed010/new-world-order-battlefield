@@ -1,5 +1,10 @@
 'use client';
 
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { geistMono, geistSans } from './fonts';
+import { getAudio } from './audio/engine';
+import { handleMuteKey } from './audio/muteKeyPress';
+import { getAudioSettings, getServerAudioSettings, subscribeAudioSettings, toggleMasterMute } from './audio/settings';
 import { isChunkError } from './shell/chunkError';
 
 /**
@@ -8,47 +13,118 @@ import { isChunkError } from './shell/chunkError';
  * A chunk that failed to load during client navigation also lands here (the router's own chunk, so
  * the hub boundary never sees it; playtest 5): then the copy says so and the primary button does a
  * full reload, since re-rendering cannot fetch the missing chunk.
+ *
+ * Playtest 8: it matches the hub's error card (briefing colours, Geist Mono, amber primary button)
+ * and keeps sound under the player's control: a sound button, and M still toggles the master mute
+ * (the root layout's AudioBinder is gone while this page is up).
  */
+const C = {
+  bg: '#04070b',
+  panel: '#0d131a',
+  raised: '#111a23',
+  line: '#1f2a36',
+  lineStrong: '#2a3846',
+  text: '#e2e8f0',
+  strong: '#f8fafc',
+  muted: '#94a3b8',
+  cta: '#f2b544',
+  onCta: '#04070b',
+  err: '#f87171',
+};
+const MONO = 'var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace';
+const SANS = 'var(--font-geist-sans), system-ui, sans-serif';
+
+const BTN: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 44,
+  padding: '0 16px',
+  borderRadius: 2,
+  font: `600 12px ${MONO}`,
+  letterSpacing: '0.1em',
+  textTransform: 'uppercase',
+  cursor: 'pointer',
+  textDecoration: 'none',
+  boxSizing: 'border-box',
+};
+const PRIMARY: React.CSSProperties = { ...BTN, border: `1px solid ${C.cta}`, background: C.cta, color: C.onCta };
+const OUTLINE: React.CSSProperties = { ...BTN, border: `1px solid ${C.lineStrong}`, background: C.raised, color: C.strong };
+
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
   const chunk = isChunkError(error);
-  const button: React.CSSProperties = {
-    margin: '0 4px',
-    padding: '8px 16px',
-    border: '1px solid #64748b',
-    background: '#1e293b',
-    color: '#f1f5f9',
-    font: '600 12px ui-monospace, monospace',
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    cursor: 'pointer',
-    textDecoration: 'none',
-  };
+  const muted = useSyncExternalStore(subscribeAudioSettings, () => getAudioSettings().master.muted, () => getServerAudioSettings().master.muted);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      getAudio().unlock();
+      const now = handleMuteKey(e);
+      if (now !== null) setNotice(now ? 'Sound off (M)' : 'Sound on (M)');
+    };
+    const unlock = () => getAudio().unlock();
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', unlock, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', unlock, true);
+    };
+  }, []);
+
   return (
-    <html lang="en">
-      <body style={{ margin: 0, minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a0f14', color: '#cbd5e1', fontFamily: 'system-ui, sans-serif' }}>
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
+      <body style={{ margin: 0, minHeight: '100vh', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, fontFamily: SANS, WebkitFontSmoothing: 'antialiased' }}>
         <title>Something went wrong · Frontline Command</title>
-        <div role="alert" style={{ maxWidth: 480, padding: 32, textAlign: 'center', border: '1px solid rgba(244,63,94,0.5)', background: '#0d131a' }}>
-          <h1 style={{ font: '700 22px ui-monospace, monospace', letterSpacing: '0.2em', textTransform: 'uppercase', color: '#fda4af' }}>Something went wrong</h1>
-          <p style={{ fontSize: 14 }}>
-            {chunk
-              ? 'A new version of the game was deployed, or the connection dropped while loading this screen. Reload to pick it up.'
-              : 'This screen could not load. Try again, reload the page, or head back to HQ.'}
-          </p>
-          <div style={{ marginTop: 24 }}>
-            {!chunk && (
-              <button type="button" style={button} onClick={() => retry()}>
-                Try again
+        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 16px', borderBottom: `1px solid ${C.line}`, background: 'rgba(13,19,26,0.85)' }}>
+          {/* A full page load on purpose: the client router may be what failed. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/" style={{ font: `700 13px ${MONO}`, letterSpacing: '0.25em', textTransform: 'uppercase', color: C.strong, textDecoration: 'none' }}>
+            Frontline Command
+          </a>
+          <button
+            type="button"
+            aria-label={muted ? 'Sound is off: turn sound on' : 'Sound is on: turn sound off'}
+            title={muted ? 'Sound is off (M)' : 'Sound is on (M)'}
+            onClick={() => {
+              getAudio().unlock();
+              const now = toggleMasterMute();
+              setNotice(now ? 'Sound off' : 'Sound on');
+            }}
+            style={{ ...OUTLINE, minHeight: 36, padding: '0 10px', fontSize: 11, color: C.muted, background: 'rgba(13,19,26,0.85)', borderColor: C.line }}
+          >
+            {muted ? 'Sound off' : 'Sound on'}
+          </button>
+        </header>
+        <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <section role="alert" style={{ width: 'min(32rem, 100%)', boxSizing: 'border-box', padding: 32, textAlign: 'center', fontSize: 14, border: `1px solid ${C.line}`, borderRadius: 2, background: C.panel, boxShadow: '0 25px 50px -12px rgba(0,0,0,0.6)' }}>
+            <div style={{ font: `500 10px ${MONO}`, letterSpacing: '0.35em', textTransform: 'uppercase', color: C.err }}>Signal lost</div>
+            <h1 style={{ margin: '8px 0 0', font: `700 24px ${MONO}`, letterSpacing: '0.25em', textTransform: 'uppercase', color: C.strong }}>Something went wrong</h1>
+            <p style={{ margin: '16px 0 0', color: C.muted, lineHeight: 1.5 }}>
+              {chunk
+                ? 'A new version of the game was deployed, or the connection dropped while loading this screen. Reload to pick it up.'
+                : 'This screen could not load. Try again, reload the page, or head back to HQ.'}
+            </p>
+            <div style={{ marginTop: 24, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+              {!chunk && (
+                <button type="button" style={PRIMARY} onClick={() => retry()}>
+                  Try again
+                </button>
+              )}
+              <button type="button" style={chunk ? PRIMARY : OUTLINE} onClick={() => window.location.reload()}>
+                Reload
               </button>
-            )}
-            <button type="button" style={button} onClick={() => window.location.reload()}>
-              Reload
-            </button>
-            {/* A full page load on purpose: the client router may be what failed. */}
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-            <a href="/" style={button}>
-              Back to HQ
-            </a>
-          </div>
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+              <a href="/" style={OUTLINE}>
+                Back to HQ
+              </a>
+            </div>
+          </section>
+        </main>
+        <div role="status" aria-live="polite" style={{ position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)', font: `600 11px ${MONO}`, letterSpacing: '0.15em', textTransform: 'uppercase', color: C.strong, background: notice ? C.raised : 'transparent', border: notice ? `1px solid ${C.lineStrong}` : 'none', padding: notice ? '8px 12px' : 0 }}>
+          {notice}
         </div>
       </body>
     </html>

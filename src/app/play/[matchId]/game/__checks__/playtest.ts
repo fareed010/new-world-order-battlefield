@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import FieldOrders, { FACTORY_WAIT_HINT } from '../../FieldOrders';
+import FieldOrders, { FACTORY_WAIT_HINT, UNDERWAY_PREFIX } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { REBUILD_ARMY_TEXT, attackWipedText, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, withArticle } from '../hudText';
 
@@ -110,10 +110,11 @@ function check(cond: unknown, msg: string) {
 {
   const silent = waitingNotice({ names: ['JAVELIN-09'], elapsedS: 12, stallS: 18, graceS: null });
   check(silent.title === 'Waiting for JAVELIN-09… · 12s', `stall: title shows how long (${silent.title})`);
-  check(silent.detail === "Not responding · dropped in 18s if they don't respond", `stall: says when they are dropped (${silent.detail})`);
+  // Playtest 8: one countdown to when the battle goes on (stall timeout + the grace after the drop).
+  check(silent.detail === "Not responding · the battle goes on in 33s if they don't return", `stall: one countdown to when the battle goes on (${silent.detail})`);
   const grace = waitingNotice({ names: ['JAVELIN-09'], elapsedS: 33, stallS: null, graceS: 12 });
   check(grace.detail === "Connection lost · the battle goes on in 12s if they don't return", `stall: grace countdown after the drop (${grace.detail})`);
-  check(waitingNotice({ names: ['A'], elapsedS: 0, stallS: 0, graceS: null }).detail === 'Dropping them…', 'stall: at 0 s');
+  check(waitingNotice({ names: ['A'], elapsedS: 0, stallS: 0, graceS: null }).detail === "Not responding · the battle goes on in 15s if they don't return", 'stall: at 0 s the grace still counts on');
   check(waitingNotice({ names: [], elapsedS: 2, stallS: null, graceS: null }).title === 'Waiting for server… · 2s', 'stall: server wait');
   check(waitingNotice({ names: ['A'], elapsedS: 0.5, stallS: null, graceS: null }).title === 'Waiting for A…', 'stall: no 0s counter');
   // Playtest 6: a reconnected player replaying the match is "catching up", never "Not responding".
@@ -196,7 +197,8 @@ for (const code of [null, 'REJOIN_FAILED', 'SEAT_IN_USE', 'VERSION_MISMATCH', 'S
   const c = connectionLostCopy(code);
   check(!/relay|grace|roles|seat/i.test(`${c.title} ${c.body}`), `connection lost (${code}): no jargon in "${c.body}"`);
 }
-check(connectionLostCopy('REJOIN_FAILED').body.includes('away too long'), 'connection lost: REJOIN_FAILED says you were away too long');
+// Playtest 8: a relay restart also answers REJOIN_FAILED, so the copy names both causes and never blames the player.
+check(/server may have restarted/.test(connectionLostCopy('REJOIN_FAILED').body) && !/away too long/.test(connectionLostCopy('REJOIN_FAILED').body), 'connection lost: REJOIN_FAILED names a server restart, not only the player');
 // Polish 16: the card's main action fits the cause.
 check(connectionLostCopy('VERSION_MISMATCH').action === 'reload' && connectionLostCopy('PROTOCOL_MISMATCH').action === 'reload', 'connection lost: a new version offers Reload');
 check(connectionLostCopy('SEAT_IN_USE').action === 'none', 'connection lost: another tab offers no Play again');
@@ -328,6 +330,51 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/Train 5 Riflemen/.test(none) || !/After War Factory/.test(none), 'field orders: no factory going up keeps the Barracks fallback');
 }
 
+// --- Playtest 8 batch 3: Field Orders never step back; infantry count; rebuild guidance ----------
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const render = (structures: HudStructureButton[], extra: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'no_radar', enemyDirection: null, touch: true, onBuild: () => {}, onTrain: () => {}, ...extra }));
+  const opening = [
+    btn('construction_yard', { owned: 1 }),
+    btn('refinery', { owned: 1 }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+    btn('war_factory', { owned: 1 }),
+  ];
+  // Second plant and the Radar both going up: the phone line says so, not 'Build a second Power Plant'.
+  const both = render([...opening, btn('power_plant', { name: 'Power Plant', owned: 1, constructingCount: 1, constructing: 0.5 }), btn('radar', { name: 'Radar Dome', constructingCount: 1, constructing: 0.1 })]);
+  const phoneLine = both.split('Field orders</h2>')[0];
+  check(phoneLine.includes(`${UNDERWAY_PREFIX} Power Plant and Radar Dome`), 'field orders: with every open step going up the phone line says what is building');
+  check(!/<span class="line-clamp-2 break-words">Build a second Power Plant/.test(phoneLine), 'field orders: the phone line does not step back to the second plant');
+  // Infantry count toward the army step while the War Factory goes up, and the hint says so.
+  const rifle: HudUnitButton = {
+    id: 'rifleman', name: 'Rifleman', description: '', matchup: 'x', warhead: 'small_arms', harvester: false, cost: 100, available: true, producerId: null,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+  };
+  const wait = renderToStaticMarkup(createElement(FieldOrders, {
+    structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { constructingCount: 1, constructing: 0.3 })],
+    armyCount: 4, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, units: [rifle], factoryUnits: [],
+  }));
+  check(/Infantry from the Barracks count too: 4\/5 ready/.test(wait), 'field orders: the factory wait says infantry count toward the army step');
+  // Barracks and War Factory lost, no harvester: name the Barracks first and offer BUILD.
+  const lost = render(
+    [
+      btn('construction_yard', { owned: 1 }),
+      btn('power_plant', { owned: 2 }),
+      btn('refinery', { owned: 1 }),
+      btn('barracks', { name: 'Barracks' }),
+      btn('war_factory', { name: 'War Factory', available: false, reason: 'Requires Barracks' }),
+    ],
+    { harvesters: 0, touch: false },
+  );
+  check(lost.includes('No harvester: build a Barracks, then a War Factory to replace it'), 'field orders: no harvester with the War Factory locked names the Barracks first');
+  check(/Build<span class="sr-only"> Barracks<\/span>/.test(lost), 'field orders: no harvester offers BUILD for the Barracks');
+}
+
 // --- Playtest 7: Field Orders power, stalled harvester; the one-tap ATTACK marches together -----
 {
   const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
@@ -390,11 +437,73 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!!fire && fire.x === 20, 'follow: a fight comes first');
 }
 
+// --- Playtest 8: the final order reads the live army (dead units do not count; starting units do) ---
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const tank: HudUnitButton = {
+    id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: null, exclusive: false,
+    queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+  };
+  const done = [
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 2, power: 100 }),
+    btn('refinery', { owned: 1 }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+    btn('war_factory', { owned: 1 }),
+    btn('radar', { owned: 1 }),
+  ];
+  const render = (over: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      createElement(FieldOrders, { structures: done, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, units: [tank], factoryUnits: [tank], ...over }),
+    );
+  const wiped = render({ attackArmyCount: 0 });
+  check(wiped.includes(REBUILD_ARMY_TEXT) && /Train 5 Light Tanks/.test(wiped) && !/>Attack</.test(wiped), 'field orders: no live army shows the rebuild order with Train');
+  const seven = render({ attackArmyCount: 7 });
+  check(/Attack \(7\/10\)/.test(seven) && /Train 3 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack (7/10) with Train 3');
+  const twelve = render({ attackArmyCount: 12 });
+  check(/>Attack</.test(twelve) && !/\/10\)/.test(twelve), 'field orders: 10+ live units show the plain Attack');
+  // Phones: the small-force Train shortcut sits beside the amber ATTACK, on its own row.
+  const phone = render({ attackArmyCount: 5, touch: true }).split('aria-labelledby')[0];
+  check(/flex-wrap/.test(phone) && /Train 5 Light Tanks/.test(phone) && /Attack \(5\/10\)/.test(phone), 'field orders: phone small force has Train and the amber Attack on a row');
+  // Playtest 8: the spare starting MCV is suggested once the opening is done (not when there is none).
+  const spare = render({ attackArmyCount: 12, mcv: 'field', onDeployMcv: () => {} });
+  check(spare.includes('Deploy your spare MCV') && />Deploy MCV</.test(spare), 'field orders: a spare MCV on the field is suggested with Deploy MCV');
+  check(!render({ attackArmyCount: 12, mcv: 'none', onDeployMcv: () => {} }).includes('spare MCV'), 'field orders: no spare-MCV line without an MCV');
+  // Playtest 8 (phone): the 2-line clamp sits on an inner span, not on the 40 px touch button.
+  const phoneLine = render({ attackArmyCount: 12, touch: true }).split('aria-labelledby')[0];
+  check(!/<button[^>]*line-clamp-2/.test(phoneLine) && /<span class="line-clamp-2 break-words">/.test(phoneLine), 'field orders: phone order clamp is on an inner span');
+}
+
 // --- Polish 38: the play page's reconnect copy follows the resume window (grace + parked hold) ---
 {
   const src = readFileSync(join(__dirname, '..', '..', 'PlayClient.tsx'), 'utf8');
   check(!/15[- ]second/.test(src), 'play page: no fixed 15-second reconnect window in the copy');
   check(/DISCONNECT_GRACE_MS \+ PARKED_HOLD_MS/.test(src), 'play page: the resume window comes from the shared constants');
+}
+
+// --- Playtest 8 (batch 4): source-level guards for UI fixes without a DOM harness ---------------------
+{
+  const app = join(__dirname, '..', '..', '..', '..');
+  const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
+  const comms = read('play', '[matchId]', 'CommsStrip.tsx');
+  check(/relay\.chatRoom\(\) < 1\) return false/.test(comms) && /else setHeld\(true\)/.test(comms), 'match chat: a line over the chat limit is held in the input, not sent and dropped');
+  const ctrlSrc = read('play', '[matchId]', 'game', 'controller.ts');
+  check(/chatRoom\(\) < allies\.length\) return 'limited'/.test(ctrlSrc), 'ally chat: held back when the limit has no room for every ally copy');
+  check(/artLoading: !this\.artReady/.test(ctrlSrc) && /lastFrameArtPending\(\)/.test(ctrlSrc), 'match: the HUD knows when the first frames still lack art');
+  check(/hud\.artLoading && !hud\.catchUp/.test(read('play', '[matchId]', 'GameCanvas.tsx')), 'match: a cover stays up while the base and units art loads');
+  check(/dismissToastKey\('sound-toggle'\)/.test(read('audio', 'AudioSettingsButton.tsx')), 'speaker: opening the mixer drops the Sound on hint toast');
+  const ge = read('global-error.tsx');
+  check(/handleMuteKey/.test(ge) && /toggleMasterMute/.test(ge) && !/rgba\(244,63,94/.test(ge), 'global-error: keeps M and a sound button, hub-card styling');
+  check(/handleMuteKey\(e\)/.test(read('audio', 'AudioBinder.tsx')), 'AudioBinder and global-error share one M handler');
+  const hub = read('playhub', 'PlayHub.tsx');
+  check(/id="playhub-offline"/.test(hub) && (hub.match(/onUnavailable=\{showOfflineNotice\}/g) ?? []).length === 2, 'play hub: one offline notice; Join / Open briefing point at it');
+  check(/min-h-\[266px\][^"]*lg:min-h-\[247px\]/.test(read('home', 'DailyOperation.tsx')), 'home: the daily-orders placeholder reserves the orders height (no layout shift)');
+  const proxy = readFileSync(join(app, '..', 'proxy.ts'), 'utf8');
+  check(/decodeURIComponent/.test(proxy) && /\/join\/broken-link/.test(proxy) && /matcher: '\/join\/:path\*'/.test(proxy), 'invite: a malformed /join/ URL goes to the branded broken-link card');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

@@ -122,7 +122,13 @@ export function connectionLostCopy(
   if (endedAway) return { title: 'Battle over', body: 'The battle ended while you were away. Regroup to rejoin your squad in a new briefing.', action: 'regroup' };
   switch (code) {
     case 'REJOIN_FAILED':
-      return { title: 'Connection lost', body: 'You were away too long, so the battle went on without you.', action: 'play' };
+      // Playtest 8: after a server restart the match is gone too; the refusal cannot say which, so
+      // the copy does not blame the player.
+      return {
+        title: 'Battle no longer running',
+        body: 'This battle could not be resumed: the server may have restarted, or it went on without you while you were away.',
+        action: 'play',
+      };
     case 'SEAT_IN_USE':
       return { title: 'Playing in another tab', body: 'This battle is open in another tab or window. Carry on there.', action: 'none' };
     case 'PROTOCOL_MISMATCH':
