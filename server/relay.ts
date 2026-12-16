@@ -722,9 +722,10 @@ interface Room {
    * Seats still replaying a REJOIN that the others chose to continue without (STOP_WAITING after
    * CATCH_UP_STOP_WAITING_AFTER_MS; polish loop 39). Not waited on (lobby connected: false) but their
    * socket stays: submissions for ticks already broadcast are dropped silently, and the first one for
-   * a tick not yet broadcast makes the seat connected (waited on) again.
+   * a tick not yet broadcast makes the seat connected (waited on) again. Value: relay clock it started
+   * resuming. checkResuming drops one whose catch-up allowance ran out (polish loop 42).
    */
-  resuming: Set<PlayerId>;
+  resuming: Map<PlayerId, number>;
   /**
    * Seats whose last full-replay REJOIN has not been followed by an accepted SUBMIT_COMMANDS. Another
    * full replay from such a seat counts as a stall drop (a REJOIN loop that never plays).
@@ -1630,6 +1631,29 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /**
+   * A resuming seat (STOP_WAITING went on without it while it replayed) has no stall check: the
+   * lockstep does not wait on it. Polish loop 42: one whose tab froze kept its socket on pongs, never
+   * got SEAT_LEFT, and its nation's vote held match_over forever. Once its catch-up allowance runs
+   * out (no PING.replayedTick progress for REPLAY_PROGRESS_GRACE_MS) or it has resumed for
+   * MAX_CATCH_UP_MS, it is dropped like a stall: grace, then park, then SEAT_LEFT.
+   */
+  function checkResuming(room: Room) {
+    if (stallMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return;
+    const t = now();
+    for (const [id, since] of [...room.resuming]) {
+      const until = room.catchUpUntil.get(id);
+      if (until !== undefined && until > t && t - since < MAX_CATCH_UP_MS) continue;
+      const client = clientsById.get(id);
+      if (!client || client.room !== room || !room.sockets.has(id)) continue;
+      room.stallDrops.set(id, (room.stallDrops.get(id) ?? 0) + 1);
+      log(`[relay] STALL room=${room.lobby.matchId} seat=${id}: resuming seat stopped catching up, dropping the socket`);
+      closeClient(client);
+      client.ws.terminate();
+      if (rooms.get(room.lobby.matchId) !== room) return;
+    }
+  }
+
+  /**
    * A seat replaying its REJOIN reported (PING.replayedTick) that its replay moved on: it is busy, not
    * frozen, so its catch-up allowance runs at least REPLAY_PROGRESS_GRACE_MS from now (at most
    * MAX_CATCH_UP_MS after its REJOIN). Only a higher tick below the room's next tick counts.
@@ -1691,7 +1715,7 @@ export function createRelay(options: RelayOptions): Relay {
     for (const id of catching) {
       const entry = room.lobby.players.find((p) => p.id === id);
       if (entry) entry.connected = false;
-      room.resuming.add(id);
+      room.resuming.set(id, t);
       log(`[relay] STOP_WAITING room=${room.lobby.matchId} seat=${id} tick=${room.nextTick}: still catching up, continuing without it`);
     }
     if (catching.length) {
@@ -2022,23 +2046,29 @@ export function createRelay(options: RelayOptions): Relay {
    * connected flag drops, and one client could then report match_over / player_defeated alone for a
    * sleeping opponent); its reports wait until it comes back or seatGone releases it. Only while no
    * seat of its nation is connected, though (polish loop 37): a connected squadmate votes for it.
+   *
+   * A defeated nation's seats (watchers) do not vote while a nation still in the fight has a voter
+   * (polish loop 42): their own defeat is already agreed, the lockstep never stall-drops them, and a
+   * watcher's frozen tab held the winner's match_over (and Regroup) forever. `withWatchers` keeps
+   * them, for publishAgreed's count of voting nations and addresses (public-feed gating only).
    */
-  function feedVoters(room: Room): Map<PlayerId, string> {
+  function feedVoters(room: Room, withWatchers = false): Map<PlayerId, string> {
     const nationOf = (p: (typeof room.lobby.players)[number]) => (p.countryId === null ? `seat:${p.id}` : nationIdOf(p.countryId));
     // A parked seat counts only while its nation has no connected seat (polish loop 37): it cannot
     // report, so counting it beside a connected squadmate kept its nation from ever voting, and
     // match_over could not be agreed until the parked hold ran out. A parked nation with nobody
     // connected still counts (polish 33: a lone report must not let the other side win).
     const live = new Set(room.lobby.players.filter((p) => p.connected).map(nationOf));
-    return new Map(
-      room.lobby.players
-        .filter((p) => p.connected || ((room.away.get(p.id)?.parkedAt !== undefined || room.resuming.has(p.id)) && !live.has(nationOf(p))))
-        .map((p) => [p.id, nationOf(p)] as const),
+    const all = room.lobby.players.filter(
+      (p) => p.connected || ((room.away.get(p.id)?.parkedAt !== undefined || room.resuming.has(p.id)) && !live.has(nationOf(p))),
     );
+    const fighting = all.filter((p) => !isWatcherSeat(room, p.id));
+    const voters = withWatchers || fighting.length === 0 ? all : fighting;
+    return new Map(voters.map((p) => [p.id, nationOf(p)] as const));
   }
 
   /** Act on an agreed report: the role mirror's defeated flag, then the public feed. */
-  function applyAgreed(room: Room, agreed: ReportedEvent, connected: ReadonlyMap<PlayerId, string>) {
+  function applyAgreed(room: Room, agreed: ReportedEvent) {
     if (!room.config) return;
     // The role mirror's defeated flag comes from agreed reports only (design (h)): a strict
     // majority of nations, so no single nation's seats can mark another nation defeated.
@@ -2046,16 +2076,20 @@ export function createRelay(options: RelayOptions): Relay {
       if (room.defeated.has(agreed.playerId)) return; // a nation is defeated (and announced) once
       room.defeated.add(agreed.playerId);
     }
-    publishAgreed(room, agreed, connected);
+    publishAgreed(room, agreed, feedVoters(room, true));
     // Its seats now only watch: a tick that waited on them alone goes out now.
-    if (agreed.kind === 'player_defeated' && room.lobby.phase === 'in_game' && rooms.get(room.lobby.matchId) === room) flushTicks(room);
+    if (agreed.kind === 'player_defeated' && room.lobby.phase === 'in_game' && rooms.get(room.lobby.matchId) === room) {
+      flushTicks(room);
+      // Its seats no longer vote (feedVoters): reports that waited only on them are decided now.
+      reevaluateFeed(room);
+    }
   }
 
   /** A voter left: pending reports that only waited on it are decided now. */
   function reevaluateFeed(room: Room) {
     if (room.lobby.phase !== 'in_game' || !room.config || room.feed.reports.size === 0) return;
     const connected = feedVoters(room);
-    for (const agreed of evaluatePending(room.feed, connected)) applyAgreed(room, agreed, connected);
+    for (const agreed of evaluatePending(room.feed, connected)) applyAgreed(room, agreed);
   }
 
   /** Turn an agreed client report into a public feed event (names come from the roster, not the report). */
@@ -2263,7 +2297,7 @@ export function createRelay(options: RelayOptions): Relay {
       heldSince: 0,
       catchUpUntil: new Map(),
       catchUpProgress: new Map(),
-      resuming: new Set(),
+      resuming: new Map(),
       replayIdle: new Set(),
       createdAt: now(),
       serial: roomSerial++,
@@ -2970,12 +3004,15 @@ export function createRelay(options: RelayOptions): Relay {
         if (room.lobby.phase !== 'in_game' || !Array.isArray(msg.events) || !room.config) return;
         // Sim events name nations (the sim's player ids), not seats.
         const rosterIds = new Set(room.config.players.map((n) => n.id));
-        const connected = feedVoters(room);
+        let connected = feedVoters(room);
         for (const raw of msg.events.slice(0, MAX_REPORTED_EVENTS)) {
           const report = sanitizeReport(raw, rosterIds);
           if (!report) continue;
           const agreed = tallyReport(room.feed, client.id, report, connected);
-          if (agreed) applyAgreed(room, agreed, connected);
+          if (!agreed) continue;
+          applyAgreed(room, agreed);
+          // An agreed defeat changes who votes (feedVoters).
+          if (agreed.kind === 'player_defeated') connected = feedVoters(room);
         }
         return;
       }
@@ -3368,6 +3405,7 @@ export function createRelay(options: RelayOptions): Relay {
     for (const id of [...finishedStubs.keys()]) liveStub(id);
     for (const room of [...rooms.values()]) expireAway(room);
     for (const room of [...rooms.values()]) checkStall(room);
+    for (const room of [...rooms.values()]) checkResuming(room);
   }
 
   function dispose() {

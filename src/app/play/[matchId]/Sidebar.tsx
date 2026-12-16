@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { EntityId } from '@/shared/types';
 import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
@@ -165,6 +165,13 @@ export default function Sidebar({
   // funds at its full height and the drawer itself scrolls; radar, nations and the footer follow it.
   const after = drawer ? 'order-2' : '';
   const dragging = useRef(false);
+  // The drawer opens with focus on its own 'Back to battlefield' (polish loop 42: focus stayed on the
+  // toggle under the backdrop).
+  const backRef = useRef<HTMLButtonElement>(null);
+  const drawerOpen = drawer?.open === true;
+  useEffect(() => {
+    if (drawerOpen) backRef.current?.focus({ preventScroll: true });
+  }, [drawerOpen]);
 
   const powerMax = Math.max(hud.powerProduced, hud.powerConsumed, 1);
   const producedPct = (hud.powerProduced / powerMax) * 100;
@@ -195,6 +202,7 @@ export default function Sidebar({
     >
       {drawer && (
         <button
+          ref={backRef}
           type="button"
           onClick={drawer.onClose}
           className="flex min-h-[44px] items-center justify-between border-b border-slate-700/80 bg-black/40 px-3 font-mono text-[11px] uppercase tracking-[0.18em] text-slate-300 hover:text-white"

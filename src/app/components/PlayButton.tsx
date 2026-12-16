@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
 import { cancelQuickPlay, isBusy, quickPlay, quickPlayStore } from '@/lib/quickPlay';
@@ -47,6 +47,7 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
   const letterShortcuts = useSyncExternalStore(subscribeProfile, () => getProfileSnapshot().prefs.letterShortcuts, () => getServerProfile().prefs.letterShortcuts);
   const hintP = shortcut && letterShortcuts;
   const ref = useRef<HTMLButtonElement>(null);
+  const labelId = useId();
   const busy = isBusy(qp.state);
   const offline = relay.status === 'closed' && !busy;
   const label = busy ? LABEL[qp.state] : offline ? LABEL.offline : LABEL.idle;
@@ -111,10 +112,11 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
       onClick={act}
       aria-keyshortcuts={hintP ? 'P' : undefined}
       aria-busy={busy || undefined}
+      aria-labelledby={labelId}
       aria-describedby="play-sub"
       className={`bf-ticks relative flex min-h-[72px] w-full flex-col items-center justify-center gap-0.5 rounded-sm bg-[var(--cta)] px-4 py-2.5 text-[var(--on-cta)] sm:px-6 transition-colors duration-150 hover:bg-[var(--cta-hover)] ${className}`}
     >
-      <span className="whitespace-nowrap font-mono text-[18px] font-bold uppercase tracking-[0.12em] sm:text-[20px] sm:tracking-[0.18em]">{label}</span>
+      <span id={labelId} className="whitespace-nowrap font-mono text-[18px] font-bold uppercase tracking-[0.12em] sm:text-[20px] sm:tracking-[0.18em]">{label}</span>
       <span id="play-sub" className="font-mono text-[11px] uppercase tracking-[0.14em] opacity-75">
         {sub}
         {hintP && !busy && <span className="max-md:hidden"> · press P</span>}

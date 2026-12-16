@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import Insignia from '@/app/identity/Insignia';
 import { useContacts } from '@/app/identity/useProfile';
 import { isPinned, pin, unpin } from '@/lib/contacts';
@@ -58,6 +58,8 @@ export default function ResultsOverlay({
   useContacts(); // re-render on Pin
   const t = TONE[tone];
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // Unique per card: two cards (Connection lost under Defeat) never share one title id.
+  const titleId = useId();
   /** Actions ignore activations until this time (a key still held from play must not commit one). */
   const armedAt = useRef(Number.POSITIVE_INFINITY);
   useEffect(() => {
@@ -73,12 +75,12 @@ export default function ResultsOverlay({
       <section
         role="dialog"
         aria-modal="false"
-        aria-labelledby="results-title"
+        aria-labelledby={titleId}
         className={`max-h-[92%] w-[min(60rem,100%)] overflow-y-auto rounded-sm border border-l-2 border-[#1f2a36] bg-[#0d131a]/95 p-5 shadow-md shadow-black/40 sm:p-7 ${t.rule}`}
       >
         <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#7b8a99]">{eyebrow}</p>
         <h2
-          id="results-title"
+          id={titleId}
           ref={titleRef}
           tabIndex={-1}
           className={`mt-1 font-mono outline-none text-3xl font-bold uppercase tracking-[0.24em] sm:text-4xl ${t.text}`}>

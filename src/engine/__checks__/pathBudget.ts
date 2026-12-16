@@ -8,7 +8,7 @@
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { PATH_SEARCHES_PER_TICK } from '../constants';
-import { SUBTILES_PER_TILE as S, type Entity, type PlayerState } from '../types';
+import { SUBTILES_PER_TILE as S, Terrain, type Entity, type PlayerState } from '../types';
 
 function fail(msg: string): never {
   console.error(`FAIL: pathBudget: ${msg}`);
@@ -87,4 +87,99 @@ export function checkPathBudget(): void {
   console.log(
     `pathBudget: 200-tank MOVE <= ${moveWorst} searches/tick, all pathed in ${allPathed} ticks; chase <= ${worst} searches/tick, closed ${d0.toFixed(0)} -> ${d1.toFixed(0)} tiles`,
   );
+}
+
+/**
+ * Polish loop 42 (SIM_VERSION 52): an attack-moving unit that switches to 'attack' (it fires back at
+ * a shooter behind it, or its acquire scan picks a target behind it) drops its leg path and heads
+ * for the target at once. Under SIM 51 it walked the old leg away from the target until its
+ * chase-refresh slot came up (up to CHASE_REPATH_TICKS ticks).
+ */
+export function checkAttackMoveTurnsAround(): void {
+  for (const mode of ['retaliate', 'acquire'] as const) {
+    for (const seed of [3, 4, 5]) {
+      const cfg = {
+        matchId: 'AMTURN',
+        matchSeed: seed,
+        tickRateHz: 20,
+        inputDelayTicks: 1,
+        mapId: 'random',
+        players: [
+          { id: 'a', name: 'A', slot: 0, countryId: 'usa' },
+          { id: 'b', name: 'B', slot: 1, countryId: 'russia' },
+        ],
+      } as MatchConfig;
+      const sim = new Simulation(cfg);
+      const priv = sim as unknown as Priv;
+      for (const e of sim.state.entities) if (e.kind === 'unit') e.hp = 0;
+      sim.step([]);
+      const A = sim.getPlayer('a')!;
+      const B = sim.getPlayer('b')!;
+      const st = sim.state;
+      const W = st.width;
+      // An open grass strip 40 tiles long and 3 tall.
+      let sx = -1;
+      let sy = -1;
+      outer: for (let y = 5; y < st.height - 5; y++)
+        for (let x = 5; x < W - 45; x++) {
+          let ok = true;
+          for (let dy = -1; dy <= 1 && ok; dy++)
+            for (let dx = 0; dx < 40 && ok; dx++) ok = st.tiles[(y + dy) * W + x + dx] === Terrain.Grass && st.structureGrid[(y + dy) * W + x + dx] === 0;
+          if (ok) {
+            sx = x;
+            sy = y;
+            break outer;
+          }
+        }
+      if (sx < 0) fail(`attack-move turn (${mode}, seed ${seed}): no open strip`);
+      const yard = st.entities.find((e) => e.kind === 'structure' && e.ownerId === 'a')!;
+      const put = (u: Entity, tx: number, ty: number) => {
+        u.x = u.prevX = tx * S + S / 2;
+        u.y = u.prevY = ty * S + S / 2;
+      };
+      const tank = priv.spawnUnitNear(A, A.techTree.units['light_tank'], yard);
+      put(tank, sx + 14, sy);
+      tank.hp = tank.maxHp = 1e6;
+      const foeDef = mode === 'retaliate' ? B.techTree.units['volna_battery'] : B.techTree.units['light_tank'];
+      if (!foeDef) fail(`attack-move turn (${mode}): no foe unit`);
+      const foe = priv.spawnUnitNear(B, foeDef, yard);
+      // Retaliate: an artillery piece 7 tiles behind (beyond the tank's acquire scan) shells it.
+      // Acquire: an enemy tank kept 5.8 tiles behind (inside the scan, beyond weapon reach) until seen.
+      put(foe, sx + 7, sy);
+      foe.hp = foe.maxHp = 1e6;
+      let seq = 0;
+      const step = (c: Record<string, unknown>[] = [], who = 'a') =>
+        sim.step(c.map((x) => ({ playerId: who, seq: seq++, tick: sim.tick + 1, ...x }) as unknown as GameCommand));
+      step([{ type: 'MOVE', unitIds: [tank.id], target: { x: sx + 39, y: sy }, attackMove: true }]);
+      step([{ type: 'STOP', unitIds: [foe.id] }], 'b');
+      if (mode === 'retaliate') {
+        for (let i = 0; i < 3; i++) step();
+        foe.cooldown = 0;
+        step([{ type: 'ATTACK', unitIds: [foe.id], targetId: tank.id }], 'b');
+      }
+      const dist = () => Math.hypot(tank.x - foe.x, tank.y - foe.y);
+      let switched = -1;
+      let prev = 0;
+      for (let i = 0; i < 40; i++) {
+        if (mode === 'acquire' && switched < 0) {
+          foe.x = foe.prevX = tank.x - Math.floor(5.8 * S);
+          foe.y = foe.prevY = tank.y;
+        }
+        step();
+        if (switched < 0) {
+          if (tank.order === 'attack' && tank.targetId === foe.id) {
+            switched = sim.tick;
+            prev = dist();
+          }
+          continue;
+        }
+        if (tank.order !== 'attack') break;
+        const d = dist();
+        if (d > prev) fail(`attack-move turn (${mode}, seed ${seed}): ${sim.tick - switched} ticks after switching to attack, the tank moved away from its target (${(prev / S).toFixed(2)} -> ${(d / S).toFixed(2)} tiles)`);
+        prev = d;
+      }
+      if (switched < 0) fail(`attack-move turn (${mode}, seed ${seed}): the tank never switched to attack`);
+    }
+  }
+  console.log('pathBudget: an attack-moving tank that switches to attack (fired on, or acquiring behind it) never moves away from its target');
 }

@@ -2694,6 +2694,102 @@ test('polish 39: a seat replaying a reload can be continued without after CATCH_
   assert(host.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && /caught up/.test(m.text)), 'everyone is told it is back');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+test('polish 42: a resuming seat (STOP_WAITING while it replayed) that goes silent is dropped, then leaves; the match can end', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const gap = 2000;
+  advance(cs, config.inputDelayTicks, gap - 1);
+  guest.close(); // the page reloads
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap, commands: [] });
+  let back: TestClient | null = null;
+  let next = gap + 1;
+  // The host plays on; the reloaded tab only answers pings (its JS froze after the REJOIN).
+  const beat = (ms: number, submit: boolean) => {
+    clock.t += ms;
+    if (submit) host.send({ type: 'SUBMIT_COMMANDS', tick: next++, commands: [] });
+    relay.heartbeat();
+    host.conn.pong();
+    if (back && back.ws.readyState === SOCKET_OPEN) back.conn.pong();
+  };
+  beat(5000, false);
+  const rejoinedAt = clock.t;
+  back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  eq([back.errors(), back.id], [[], seat], 'setup: the reload reclaims its seat');
+  beat(CATCH_UP_STOP_WAITING_AFTER_MS - 5000, false);
+  host.send({ type: 'STOP_WAITING', tick: gap });
+  eq(host.ticks().at(-1)!.tick, gap, 'setup: the battle goes on without the catching-up seat');
+  eq(back.ws.readyState, SOCKET_OPEN, 'setup: it keeps its socket while it may still be replaying');
+  const allowance = STALL_MS + gap * REPLAY_STALL_MS_PER_TICK;
+  while (clock.t + 2000 < rejoinedAt + allowance) beat(2000, true);
+  eq(back.ws.readyState, SOCKET_OPEN, 'kept inside its catch-up allowance');
+  beat(2000, true);
+  beat(2000, true);
+  assert(back.ws.readyState !== SOCKET_OPEN, 'dropped once its catch-up allowance ran out without progress');
+  for (let ms = 0; ms < DISCONNECT_GRACE_MS + PARKED_HOLD_MS + 5000; ms += 2000) beat(2000, true);
+  beat(0, true);
+  assert(
+    host.ticks().some((m) => m.commands.some((x) => x.type === 'SEAT_LEFT' && (x as { seat?: string }).seat === seat)),
+    'SEAT_LEFT is broadcast for it after the grace and the parked hold',
+  );
+  host.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] }] });
+  host.drain();
+  host.send({ type: 'REGROUP' });
+  eq(host.errors(), [], 'match_over is agreed: Regroup works');
+  eq(host.lastLobby().phase, 'waiting', 'regrouped');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 42: a defeated watcher whose tab froze does not block the winner\'s match_over or Regroup', 2, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay, '1.1.1.1');
+  const b = new TestClient(relay, '2.2.2.2');
+  create(a, 'A', { maxPlayers: 4, aiNations: [{ countryId: 'china', difficulty: 'easy' }] });
+  join(b, a.lastLobby().matchId, 'B');
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  for (const c of [a, b]) c.send({ type: 'SET_READY', ready: true });
+  const config = a.ofType('START_MATCH')[0].config;
+  const d = config.inputDelayTicks;
+  advance([a, b], d, d + 9);
+  for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  // a watches; its tab then freezes (pongs only). b plays on for 10 minutes.
+  let next = d + 10;
+  for (let ms = 0; ms < 10 * 60_000; ms += 2000) {
+    clock.t += 2000;
+    b.send({ type: 'SUBMIT_COMMANDS', tick: next++, commands: [] });
+    relay.heartbeat();
+    a.conn.pong();
+    b.conn.pong();
+  }
+  eq(a.ws.readyState, SOCKET_OPEN, 'setup: the frozen watcher keeps its socket');
+  b.send({ type: 'REPORT_EVENT', events: [
+    { kind: 'player_defeated', playerId: 'n-china' },
+    { kind: 'match_over', winnerId: 'n-germany', winnerIds: ['n-germany'] },
+  ] });
+  b.drain();
+  b.send({ type: 'REGROUP' });
+  eq(b.errors(), [], 'the win is agreed without the watcher: Regroup works');
+  eq(b.lastLobby().phase, 'waiting', 'regrouped');
+}, { ...PROD_ABUSE, ...NO_PACING, tallyMinMatchTicks: 0 });
+
+test('polish 42: a defeat agreed after the winner reported match_over decides it without the (frozen) watcher', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  advance(cs, config.inputDelayTicks, config.inputDelayTicks + 9);
+  // b reports both at once; a reports only its own defeat, then its tab freezes.
+  b.send({ type: 'REPORT_EVENT', events: [
+    { kind: 'player_defeated', playerId: 'n-usa' },
+    { kind: 'match_over', winnerId: 'n-germany', winnerIds: ['n-germany'] },
+  ] });
+  a.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  b.drain();
+  b.send({ type: 'REGROUP' });
+  eq(b.errors(), [], 'the pending match_over is decided once the defeat is agreed');
+}, { ...PROD_ABUSE, ...NO_PACING, tallyMinMatchTicks: 0 });
+
 test('polish 16: a seat inside its grace can REJOIN after the others agreed match_over, and see the end', 3, (relay) => {
   clock.t = 1_000_000;
   const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);

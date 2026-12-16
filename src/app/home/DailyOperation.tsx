@@ -171,8 +171,9 @@ function Campaign({ won }: { won: readonly string[] }) {
             <li key={id} title={`${c.name}: ${lit ? 'won' : 'no win yet'}`} className="flex">
               <span
                 aria-hidden
-                className="h-3 w-3 rotate-45 border"
-                style={lit ? { background: c.color, borderColor: c.color } : { borderColor: c.color, opacity: 0.55 }}
+                className={`h-3 w-3 rotate-45 border ${lit ? '' : 'border-dashed'}`}
+                // Unlit: a full-strength hollow outline (polish loop 42: at 55% opacity it fell under 3:1).
+                style={lit ? { background: c.color, borderColor: c.color } : { borderColor: c.color, background: 'transparent' }}
               />
               <span className="sr-only">
                 {c.name}: {lit ? 'won' : 'no win yet'}

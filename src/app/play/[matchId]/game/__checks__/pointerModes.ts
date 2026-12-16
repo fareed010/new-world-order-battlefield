@@ -27,6 +27,8 @@
  * - a trackpad two-finger scroll pans (it zoomed); a pinch and a mouse wheel notch zoom;
  * - a middle-button drag pans the map;
  * - R and V toggle the repair and sell tools.
+ * Polish loop 42:
+ * - T aims the next ready support power (wrapping; T again with one ready puts it away); E ATTACKs.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -667,6 +669,44 @@ async function main() {
     check(got.at(-1)?.frozen !== true && got.at(-1)?.expiresInS === 48, `the stall ending restarts it from the game seconds left (got ${JSON.stringify(got.at(-1))})`);
     dp.emitDiplomacy({ kind: 'proposal_lapsed', key: 'dip-p-y', title: 'Lapsed', tone: 'info' });
     off();
+  }
+
+  // --- Polish 42: T aims the next ready support power (wrapping); E is the one-tap ATTACK ---
+  {
+    c.togglePause(false);
+    p.attackMoveArmed = false;
+    if (c.placingType) c.cancelPlacement();
+    const ids = [...me.techTree.supportPowers.map((x) => x.id), me.techTree.superweapon.id];
+    const ready = new Set(ids);
+    const sim2 = sim as unknown as { isPowerReady: (pid: string, id: string) => boolean };
+    const realReady = sim2.isPowerReady.bind(sim);
+    sim2.isPowerReady = (_pid, id) => ready.has(id);
+    p.powerTarget = null;
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < ids.length; i++) {
+      key('t');
+      seen.push(p.powerTarget);
+    }
+    check(JSON.stringify(seen) === JSON.stringify(ids), `T steps through the ready powers in order (got ${JSON.stringify(seen)})`);
+    key('t');
+    check(p.powerTarget === ids[0], 'T after the last ready power wraps to the first');
+    ready.clear();
+    ready.add(ids[1]);
+    p.powerTarget = null;
+    key('t');
+    check(p.powerTarget === ids[1], 'T skips powers that are not ready');
+    key('t');
+    check(p.powerTarget === null, 'with one ready power, T again puts it away');
+    ready.clear();
+    p.hint = null;
+    key('t');
+    check(p.powerTarget === null && /No support power is ready/.test(hintText()), `T with nothing ready says so (hint: ${hintText()})`);
+    sim2.isPowerReady = realReady;
+    c.selection.clear();
+    key('e');
+    const army = sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && sim.getUnitDef(e)?.weapon);
+    check(army.length > 0 && army.every((u) => c.selection.has(u.id)), 'E selects the army for the ATTACK');
+    check(/Attacking with|Gathering/.test(hintText()), `E sends the army in (hint: ${hintText()})`);
   }
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);

@@ -176,8 +176,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     chase refresh share PATH_SEARCHES_PER_TICK (12) searches per tick in unit id order (the rest wait
  *     a tick); chase refreshes run on the unit's own (tick + id) slot, only when the target moved 2+
  *     tiles from the path goal, capped at PATH_MAX_EXPANSIONS (the old path is kept if the cap hits).
+ * 52: (polish loop 42) an attack-moving unit that switches to 'attack' (its acquire scan, or firing
+ *     back) drops its leg path, so it searches towards the target at once instead of walking the leg
+ *     until its chase-refresh slot (a SIM 51 regression).
  */
-export const SIM_VERSION = 51;
+export const SIM_VERSION = 52;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

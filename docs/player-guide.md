@@ -184,6 +184,8 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 |---|---|
 | Q | Select all combat units |
 | G | Attack-move |
+| E | ATTACK with your army (the Field orders ATTACK) |
+| T | Aim the next ready support power (T again: the next one) |
 | X | Stop: hold position |
 | Ctrl / Alt + 1-9 | Assign group |
 | 1-9 | Select group (twice: centre) |

@@ -307,7 +307,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [diplomacyOpen, backConfirmShown]);
-  const showDefeat = !finished && hud.localDefeated && !dismissedDefeat;
+  // Not while the link is down (polish loop 42): the Defeat card sat over the Connection-lost card
+  // and hid its Reconnect action.
+  const showDefeat = !finished && hud.localDefeated && !dismissedDefeat && !connectionLost;
   // 'Keep watching' on the Defeat card (its button and Esc share it).
   const keepWatching = () => {
     setDismissedDefeat(true);
@@ -324,6 +326,23 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // appears (adjusted during render, like backConfirm), so it never covers their actions.
   const drawerAllowed = narrow && !finished && !showDefeat && !connectionLost;
   if (drawerOpen && !drawerAllowed) setDrawerOpen(false);
+  // Esc closes the Build & command drawer (capture phase, before the battlefield's Esc, which only
+  // cleared the selection behind it; polish loop 42: short desktop windows get the drawer too).
+  useEffect(() => {
+    // The Leave dialog and the Diplomacy panel take Esc first.
+    if (!drawerOpen || backConfirmShown || diplomacyOpen) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      setDrawerOpen(false);
+      canvasRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [drawerOpen, backConfirmShown, diplomacyOpen]);
   useEffect(() => {
     if (!commsOn) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -1328,7 +1347,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </ResultsOverlay>
         )}
 
-        {!finished && hud.localDefeated && dismissedDefeat && (
+        {!finished && hud.localDefeated && dismissedDefeat && !connectionLost && (
           <button
             type="button"
             onClick={() => setDismissedDefeat(false)}

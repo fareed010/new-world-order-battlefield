@@ -163,7 +163,7 @@ export default function SupportPowers({ powers, targeting, onSelect, onExplain, 
               {held ? ` · ${heldText}` : p.online ? '' : ` · needs ${p.requires}`}
               {!held && p.slowed && <span className="mt-0.5 block text-amber-300">LOW POWER: charging at half speed. Build Power Plants.</span>}
               <span className="mt-0.5 block text-slate-400">{p.description}</span>
-              {!held && p.ready && <span className="mt-0.5 block text-slate-400">Click, then left-click a target. Right-click / Esc cancels.</span>}
+              {!held && p.ready && <span className="mt-0.5 block text-slate-400">Click (or T), then left-click a target. Right-click / Esc cancels.</span>}
             </span>
           </button>
         );

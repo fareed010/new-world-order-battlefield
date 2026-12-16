@@ -1569,6 +1569,24 @@ export class GameController {
     if (this.strikeIntel().length) this.notice('Enemy HQ is marked in red (last intel): aim there, or scout first');
   }
 
+  /**
+   * T: aim the first ready power the local seat may fire; T again moves to the next ready one
+   * (wrapping), and with only one ready, T again puts it away.
+   */
+  armNextPower(): void {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return;
+    const ids = me.techTree.supportPowers.map((sp) => sp.id);
+    if (me.techTree.superweapon) ids.push(me.techTree.superweapon.id);
+    const ready = ids.filter((id) => this.sim.isPowerReady(this.localNationId, id));
+    if (!ready.length) {
+      if (this.powerTarget) this.powerTarget = null;
+      return this.notice(ids.length ? 'No support power is ready yet (T aims the next ready one)' : 'No support powers');
+    }
+    const at = this.powerTarget ? ready.indexOf(this.powerTarget) : -1;
+    this.togglePowerTargeting(ready[(at + 1) % ready.length]);
+  }
+
   private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return null;
@@ -2530,6 +2548,13 @@ export class GameController {
       if (armed) this.disarmPointer('attackMove');
       else this.notice('Select combat units first, then G to attack-move');
       this.attackMoveArmed = armed;
+    } else if (k === 't' || (k !== 'e' && ev.code === 'KeyT')) {
+      // Polish loop 42: the support powers had no key. Printed T, or the physical key on layouts
+      // where that letter is unbound (as for Q).
+      this.armNextPower();
+    } else if (k === 'e' || ev.code === 'KeyE') {
+      // The Field orders ATTACK: the whole army attack-moves on the enemy.
+      this.attackWithArmy();
     } else if (k === ' ') {
       // Jump to the alert the HUD's first 'Click or Space: go there' chip names (the same spot a click
       // on it goes to); with no chip on screen (faded), the latest alert that has a place.

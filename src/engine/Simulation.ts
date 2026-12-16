@@ -3335,6 +3335,9 @@ export class Simulation {
       if (t) {
         // Remember the leg being walked; tickAttack resumes it when the target is dropped.
         e.attackMoveGoal = e.moveTarget ? { x: e.moveTarget.x, y: e.moveTarget.y } : null;
+        // SIM_VERSION 52: drop the leg's path, so tickAttack searches towards the target at once
+        // instead of walking the leg until its chase-refresh slot (a SIM 51 regression).
+        this.clearPath(e);
         e.order = 'attack';
         e.targetId = t.id;
         e.autoTarget = true;
@@ -3759,6 +3762,8 @@ export class Simulation {
     if (u.order === 'move') {
       // Remember the leg being walked; tickAttack's drop() resumes it (and queued waypoints).
       u.attackMoveGoal = u.moveTarget ? { x: u.moveTarget.x, y: u.moveTarget.y } : null;
+      // SIM_VERSION 52: and stop walking it (tickAttack then paths to the attacker at once).
+      this.clearPath(u);
     }
     u.order = 'attack';
     u.targetId = src.id;

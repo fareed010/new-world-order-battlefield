@@ -97,7 +97,7 @@ export function HomeLive() {
   const announcer = useFeedAnnouncer(snap);
 
   return (
-    <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-3 rounded-sm bg-[rgba(8,12,16,0.82)] p-3 backdrop-blur-sm">
+    <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-3 rounded-sm bg-[rgba(8,12,16,0.82)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="feed-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
           Live from the front

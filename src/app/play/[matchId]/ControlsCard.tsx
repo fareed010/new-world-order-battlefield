@@ -22,6 +22,8 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
 export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Q', 'Select all combat units'],
   ['G', 'Attack-move'],
+  ['E', 'ATTACK with your army'],
+  ['T', 'Aim the next ready support power'],
   ['X', 'Stop: hold position'],
   ['Ctrl / Alt + 1-9', 'Assign group'],
   ['1-9', 'Select group (twice: centre)'],

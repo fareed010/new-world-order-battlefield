@@ -27,7 +27,7 @@ const MODE_LABEL: Record<NonNullable<HudSnapshot['diplomacy']>['mode'], string> 
 };
 
 const btn =
-  'min-h-[28px] rounded-sm border px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] disabled:cursor-not-allowed disabled:opacity-40';
+  'min-h-[28px] pointer-coarse:min-h-10 pointer-coarse:px-3 rounded-sm border px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] disabled:cursor-not-allowed disabled:opacity-40';
 const primary = `${btn} border-[#2dd4bf] text-[#2dd4bf] hover:bg-[rgba(45,212,191,0.08)] disabled:hover:bg-transparent`;
 const neutral = `${btn} border-[#2a3846] text-[#94a3b8] hover:text-[#f8fafc] disabled:hover:text-[#94a3b8]`;
 const danger = `${btn} border-rose-500/60 text-rose-200 hover:bg-rose-500/15 disabled:hover:bg-transparent`;
@@ -66,7 +66,7 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
           type="button"
           onClick={onClose}
           aria-label="Close diplomacy"
-          className="-mr-1 flex h-7 w-7 items-center justify-center rounded-sm text-[#94a3b8] hover:text-[#f8fafc]"
+          className="-mr-1 flex h-7 w-7 pointer-coarse:h-10 pointer-coarse:w-10 items-center justify-center rounded-sm text-[#94a3b8] hover:text-[#f8fafc]"
         >
           <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" aria-hidden>
             <path d="M3 3l10 10M13 3 3 13" />
