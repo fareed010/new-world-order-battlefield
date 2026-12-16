@@ -218,11 +218,22 @@ export default function PlayClient() {
     }
     const refused = snap.lastError?.code === 'REJOIN_FAILED';
     const elsewhere = snap.lastError?.code === 'SEAT_IN_USE';
+    // Polish loop 41: a reload's restore ran out of attempts (no error, and the stored seat is gone):
+    // nothing retries, so do not promise a reconnect. With the seat still stored, offer a retry.
+    const rejoinStored = !snap.lastError && !!loadRejoin(matchId);
+    const gaveUp = !snap.lastError && !rejoinStored;
     return (
       <Screen
         kicker={elsewhere ? 'Seat in use' : 'Uplink lost'}
-        title={refused ? 'Seat released' : elsewhere ? 'Playing in another tab' : 'Connection lost'}
+        title={refused ? 'Seat released' : elsewhere ? 'Playing in another tab' : gaveUp ? 'Could not reconnect' : 'Connection lost'}
         tone={elsewhere ? 'warn' : 'err'}
+        extraAction={
+          rejoinStored ? (
+            <button type="button" onClick={() => getRelay().restoreSeat(matchId)} className={errorBtn.outline}>
+              Try again
+            </button>
+          ) : null
+        }
       >
         <p>
           {elsewhere ? (
@@ -234,6 +245,11 @@ export default function PlayClient() {
             <>
               You were away from match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> too long, so the battle went on
               without you.
+            </>
+          ) : gaveUp ? (
+            <>
+              HQ did not answer in time, so your seat in match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> was
+              released and the battle went on without you. Start a new battle, or ask your squad for their invite link or room code.
             </>
           ) : (
             <>
@@ -310,7 +326,20 @@ function LoadingBriefing() {
 }
 
 /** A dead-end screen in the hub shell (nav, PLAY one click away), like 'Not your battle'. */
-function Screen({ kicker, title, tone, children }: { kicker: string; title: string; tone: 'err' | 'warn'; children: ReactNode }) {
+function Screen({
+  kicker,
+  title,
+  tone,
+  extraAction = null,
+  children,
+}: {
+  kicker: string;
+  title: string;
+  tone: 'err' | 'warn';
+  /** An action before the standard ones (e.g. Try again). */
+  extraAction?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="h-full overflow-y-auto">
       <HubFrame>
@@ -320,6 +349,7 @@ function Screen({ kicker, title, tone, children }: { kicker: string; title: stri
           tone={tone}
           actions={
             <>
+              {extraAction}
               <Link href="/play" className={errorBtn.primary}>
                 Play
               </Link>

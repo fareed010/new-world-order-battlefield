@@ -151,6 +151,11 @@ export interface Entity {
   /** Tile index the current path was computed towards (-1 = none). */
   pathGoal: number;
   lastRepathTick: number;
+  /**
+   * A MOVE leg waiting for its A* search (SIM_VERSION 51): cmdMove no longer paths the whole group in
+   * the command's tick; tickMove resolves at most PATH_SEARCHES_PER_TICK searches per tick in id order.
+   */
+  needsPath: boolean;
   /** Ticks until the weapon can fire again. */
   cooldown: number;
   /** Tick of the last shot (-1 = never) and its target, for muzzle flash / tracer rendering. */

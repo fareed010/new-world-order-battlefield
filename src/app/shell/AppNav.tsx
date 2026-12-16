@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import Insignia from '@/app/identity/Insignia';
@@ -46,14 +45,8 @@ function Wordmark({ collapse = false }: { collapse?: boolean }) {
 export default function AppNav() {
   const pathname = usePathname() ?? '/';
   const profile = useProfile();
-  // Settings > Reduced motion (System / On / Off) as a root attribute briefing.css reads.
-  const motion = profile.prefs.reducedMotion;
   // Home and Play have the hero PLAY instead of the nav one: the right cluster has room for a label.
   const roomy = pathname === '/' || pathname === '/play';
-  useEffect(() => {
-    if (motion === 'system') delete document.documentElement.dataset.motion;
-    else document.documentElement.dataset.motion = motion === 'on' ? 'reduce' : 'full';
-  }, [motion]);
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--panel-solid)]">
       {/* Three columns (1fr auto 1fr): the tabs stay centred on the page whatever the side clusters

@@ -1,6 +1,7 @@
 'use client';
 
 import { useArmyKey } from './useArmyKey';
+import { WIN_ROW_TEXT } from './game/hudText';
 
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 export const MOUSE: ReadonlyArray<readonly [string, string]> = [
@@ -146,6 +147,7 @@ export default function ControlsCard({
     [armyKey, 'Select all combat units'],
     ['H', 'Centre on base'],
     ['? / F1', 'All controls'],
+    ['Win', 'Destroy every enemy building and MCV'],
   ];
   // The docked card is narrow (17rem): touch gets short essentials too, not the full touch column.
   const touchEssentials: ReadonlyArray<readonly [string, string]> = [
@@ -156,6 +158,7 @@ export default function ControlsCard({
     ['ARMY button', 'Select all combat units'],
     // The '?' button lives in the Build & Command drawer, not on the battlefield (playtest 6).
     ['Build & Command', 'Its ? button: all controls'],
+    ['Win', 'Destroy every enemy building and MCV'],
   ];
   return (
     <section
@@ -191,6 +194,13 @@ export default function ControlsCard({
           </>
         )}
       </div>
+      {/* Polish loop 41: the full card says how to win too (the docked essentials have a Win row). */}
+      {!docked && (
+        <p className="mt-3 text-[12px] leading-snug text-[#e6edf3]">
+          <span className="mr-2 font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">Win</span>
+          {WIN_ROW_TEXT}
+        </p>
+      )}
       {!touch && !docked && onSimpleChange && (
         <button
           type="button"

@@ -100,3 +100,31 @@ function centre(ps: readonly MarchPoint[]): MarchPoint {
   }
   return { x: x / ps.length, y: y / ps.length };
 }
+
+/** The go-in leg never holds a band back longer than this (seconds of match time). */
+export const GO_IN_MAX_DELAY_S = 30;
+/** Speed bands closer than this (ticks) go in together. */
+export const GO_IN_BAND_MERGE_TICKS = 10;
+
+/**
+ * The go-in leg in speed bands (polish loop 41: one MOVE from the gather point let a Recon Buggy reach
+ * the turret line ~10 s before the riflemen). Each unit waits distance / slowest speed - distance /
+ * its own speed, so the whole army arrives about together; bands closer than GO_IN_BAND_MERGE_TICKS
+ * merge. `speed` in subtiles per tick, `distSub` the distance to the target in subtiles. The slowest
+ * band (delay 0) comes first; returns [] for no units.
+ */
+export function goInBands(units: ReadonlyArray<{ id: number; speed: number }>, distSub: number): { ids: number[]; delayTicks: number }[] {
+  const moving = units.filter((u) => u.speed > 0);
+  if (!moving.length) return units.length ? [{ ids: units.map((u) => u.id), delayTicks: 0 }] : [];
+  const slow = Math.min(...moving.map((u) => u.speed));
+  const delays = units
+    .map((u) => ({ id: u.id, delay: u.speed > 0 ? Math.max(0, Math.round(distSub / slow - distSub / u.speed)) : 0 }))
+    .sort((a, b) => a.delay - b.delay || a.id - b.id);
+  const bands: { ids: number[]; delayTicks: number }[] = [];
+  for (const d of delays) {
+    const last = bands.at(-1);
+    if (last && d.delay - last.delayTicks < GO_IN_BAND_MERGE_TICKS) last.ids.push(d.id);
+    else bands.push({ ids: [d.id], delayTicks: d.delay });
+  }
+  return bands;
+}

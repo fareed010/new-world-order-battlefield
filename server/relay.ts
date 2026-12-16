@@ -3063,18 +3063,20 @@ export function createRelay(options: RelayOptions): Relay {
     // destroy the room under the REJOIN).
     if (client.room === room) return refuse();
     const token = typeof msg.token === 'string' ? msg.token : null;
-    // The seat's grace ran out and the battle has since ended: say so, so the client offers Regroup
-    // (REGROUP with this seat and token) instead of only "the battle went on without you".
-    if (room.feed.finishedAt !== null && !room.away.has(seat) && tokenMatches(room.finishedSeats.get(seat), token)) {
+    /** The battle ended while the seat was away: say so, so the client offers Regroup. */
+    const answerMatchEnded = () => {
       send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'The battle ended while you were away', matchEnded: true });
       // A squadmate's regroup reaches this connection too, now or later (it stays roomless meanwhile).
+      // awayWatchers is shared with the finished stub if the room is destroyed.
       if (client.room === null) room.awayWatchers.set(seat, client);
       const existing = room.regroupCode === null ? undefined : rooms.get(room.regroupCode);
       if (existing && existing.lobby.phase === 'waiting') {
         send(ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? 'Commander' });
       }
-      return;
-    }
+    };
+    // The seat's grace ran out and the battle has since ended: say so, so the client offers Regroup
+    // (REGROUP with this seat and token) instead of only "the battle went on without you".
+    if (room.feed.finishedAt !== null && !room.away.has(seat) && tokenMatches(room.finishedSeats.get(seat), token)) return answerMatchEnded();
     // The seat may still have a live connection: a half-open socket the relay has not noticed yet, or
     // a healthy one (a duplicated tab copies the rejoin token). Only one that missed the current
     // heartbeat round is taken over; a healthy one keeps the seat (SEAT_IN_USE, the caller may retry).
@@ -3087,6 +3089,14 @@ export function createRelay(options: RelayOptions): Relay {
     if (live) {
       if (!tokenMatches(live, token)) return refuse();
       if (live.alive) return fail(ws, 'SEAT_IN_USE', 'This seat is still connected');
+      // Polish loop 41: the match ended before the half-open old socket was noticed. Closing it records
+      // the seat as finished (not away), so answer 'battle ended' (Regroup), not "away too long".
+      if (room.feed.finishedAt !== null) {
+        closeClient(live);
+        live.ws.terminate();
+        if (tokenMatches(room.finishedSeats.get(seat), token)) return answerMatchEnded();
+        return refuse();
+      }
     } else {
       const away = room.away.get(seat);
       if (!tokenMatches(away, token) && !watcherToken()) return refuse();

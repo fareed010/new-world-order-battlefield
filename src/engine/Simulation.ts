@@ -128,6 +128,7 @@ import {
   TRANSPORT_PICKUP_SEARCH_TILES,
   TRANSPORT_REACH_TILES,
   PATH_MAX_EXPANSIONS,
+  PATH_SEARCHES_PER_TICK,
   UNLOAD_TICKS,
 } from './constants';
 import { generateMap, loadMapDefinition } from './map';
@@ -295,6 +296,8 @@ export class Simulation {
   private readonly waterComp: Int32Array;
   /** A* expansion cap: large enough to reach any goal in the start's component on this map. */
   private readonly pathMaxExpansions: number;
+  /** Deferrable A* searches left this tick (PATH_SEARCHES_PER_TICK, reset in updateUnits; not state). */
+  private pathBudget = 0;
   /** Unit types delivered as freeUnit by 'refinery' role structures (data driven). */
   private readonly harvesterTypes = new Set<string>();
   private readonly strHashCache = new Map<string, number>();
@@ -1170,7 +1173,8 @@ export class Simulation {
     // shore, re-pathing on the chase interval while the transport is on its way.
     const exhausted = e.pathIndex >= e.path.length;
     const goalOk = e.pathGoal >= 0 && this.boardSpotInReach(tr, e.pathGoal);
-    if ((exhausted || !goalOk) && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS) {
+    // SIM_VERSION 51: re-paths on the unit's own slot, so a squad boarding together spreads its searches.
+    if ((exhausted || !goalOk) && (e.pathGoal < 0 || (this.st.tick + e.id) % CHASE_REPATH_TICKS === 0)) {
       const spot = this.boardSpot(e, tr);
       this.setPath(e, spot === -1 ? { x: tTile % W, y: Math.floor(tTile / W) } : { x: spot % W, y: Math.floor(spot / W) });
     }
@@ -1280,7 +1284,7 @@ export class Simulation {
     const tTile = Math.floor(c.y / S) * W + Math.floor(c.x / S);
     // Same goal with an exhausted path means the building is unreachable from here: re-path only
     // on the chase interval instead of running A* every tick.
-    if (tTile !== e.pathGoal || (e.pathIndex >= e.path.length && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS)) {
+    if (tTile !== e.pathGoal || (e.pathIndex >= e.path.length && (this.st.tick + e.id) % CHASE_REPATH_TICKS === 0)) {
       this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
     }
     this.moveAlongPath(e, def.speed);
@@ -1565,6 +1569,8 @@ export class Simulation {
       if (e.moveTarget) h = hashInt(hashInt(hashInt(h, 1), e.moveTarget.x), e.moveTarget.y);
       else h = hashInt(h, -1);
       h = hashInt(h, e.lastRepathTick);
+      // A deferred MOVE search (SIM_VERSION 51), mixed in only when set.
+      if (e.needsPath) h = hashInt(h, 0x4e50);
       h = hashInt(h, e.resumeHarvest ? 1 : 0);
       // Attack-move state, mixed in only when set so legacy states hash exactly as before.
       if (e.attackMove) {
@@ -2117,7 +2123,9 @@ export class Simulation {
       // Attack-move: armed units engage what they meet on the way (tickMove), then walk on.
       u.attackMove = attackMove && !u.resumeHarvest && !!this.getUnitDef(u)?.weapon;
       u.attackMoveGoal = null;
-      this.setPath(u, dest);
+      // Air legs need no A*; ground and naval searches are spread over the next ticks (SIM_VERSION 51).
+      if (u.layer === 'air') this.setPath(u, dest);
+      else this.deferPath(u, dest);
     }
   }
 
@@ -2788,6 +2796,7 @@ export class Simulation {
       pathIndex: 0,
       pathGoal: -1,
       lastRepathTick: -1,
+      needsPath: false,
       cooldown: 0,
       lastFireTick: -1,
       lastFireTargetId: null,
@@ -3158,6 +3167,49 @@ export class Simulation {
     e.pathIndex = 0;
     e.pathGoal = -1;
     e.moveTarget = null;
+    e.needsPath = false;
+  }
+
+  /**
+   * A MOVE leg whose A* search is deferred to tickMove (SIM_VERSION 51), so a big group order spreads
+   * its searches over a few ticks (PATH_SEARCHES_PER_TICK) instead of running them all in one tick.
+   */
+  private deferPath(e: Entity, dest: TilePos): void {
+    e.moveTarget = { x: dest.x, y: dest.y };
+    e.pathGoal = dest.y * this.st.width + dest.x;
+    e.path = [];
+    e.pathIndex = 0;
+    e.needsPath = true;
+  }
+
+  /** Takes one deferrable A* search from this tick's budget (false: none left, try next tick). */
+  private takePathSearch(): boolean {
+    if (this.pathBudget <= 0) return false;
+    this.pathBudget--;
+    return true;
+  }
+
+  /**
+   * Chase refresh (SIM_VERSION 51): a path to the target's new tile with A* capped at
+   * PATH_MAX_EXPANSIONS. The unit already walks a full path towards the target's old tile, so when
+   * the cap cuts the search short that path is kept (a full search runs when it is exhausted).
+   */
+  private refreshChasePath(e: Entity, goal: number): void {
+    const W = this.st.width;
+    if (e.layer === 'air') {
+      this.setPath(e, { x: goal % W, y: Math.floor(goal / W) });
+      return;
+    }
+    const start = Math.floor(e.y / S) * W + Math.floor(e.x / S);
+    const aim = this.reachableGoal(e, start, goal);
+    const path = this.pathfinder.findPath(start, aim, this.passFor(e), PATH_MAX_EXPANSIONS);
+    if (!path.length || path[path.length - 1] !== aim) return;
+    e.moveTarget = { x: goal % W, y: Math.floor(goal / W) };
+    e.pathGoal = goal;
+    e.path = path;
+    e.pathIndex = 0;
+    e.lastRepathTick = this.st.tick;
+    e.needsPath = false;
   }
 
   private setPath(e: Entity, dest: TilePos): void {
@@ -3168,6 +3220,7 @@ export class Simulation {
     e.pathGoal = goal;
     e.pathIndex = 0;
     e.lastRepathTick = this.st.tick;
+    e.needsPath = false;
     if (e.layer === 'air') {
       e.path = start === goal ? [] : [goal];
       // still walk to the exact tile centre if we're already on it
@@ -3230,6 +3283,7 @@ export class Simulation {
 
   private updateUnits(): void {
     const list = this.st.entities;
+    this.pathBudget = PATH_SEARCHES_PER_TICK;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (e.kind !== 'unit') continue;
@@ -3271,6 +3325,11 @@ export class Simulation {
   }
 
   private tickMove(e: Entity, def: ResolvedUnit): void {
+    // A deferred MOVE search (SIM_VERSION 51): wait here until this tick's budget has room.
+    if (e.needsPath) {
+      if (!e.moveTarget || !this.takePathSearch()) return;
+      this.setPath(e, e.moveTarget);
+    }
     if (e.attackMove && def.weapon && (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0) {
       const t = this.acquireTarget(e, def);
       if (t) {
@@ -3456,9 +3515,20 @@ export class Simulation {
         drop();
         return;
       }
-      if (this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
-    } else if (exhausted || (!sameGoal && this.st.tick - e.lastRepathTick >= CHASE_REPATH_TICKS)) {
+      if ((this.st.tick + e.id) % CHASE_REPATH_TICKS === 0 && this.takePathSearch()) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    } else if (exhausted) {
+      // SIM_VERSION 51: searches share this tick's budget; without one the unit waits a tick.
+      if (!this.takePathSearch()) return;
       this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+    } else if (
+      !sameGoal &&
+      // SIM_VERSION 51: each unit refreshes on its own slot (a group no longer re-paths in one tick),
+      // only once the target is 2+ tiles from the path's goal, with a capped search.
+      (this.st.tick + e.id) % CHASE_REPATH_TICKS === 0 &&
+      Math.max(Math.abs((tTile % W) - (e.pathGoal % W)), Math.abs(Math.floor(tTile / W) - Math.floor(e.pathGoal / W))) >= 2 &&
+      this.takePathSearch()
+    ) {
+      this.refreshChasePath(e, tTile);
     }
     this.moveAlongPath(e, def.speed);
   }

@@ -22,7 +22,7 @@ import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
 import { waitingNotice } from './game/waitingNotice';
-import { connectionLostCopy, desyncCopy, spaceAlertTarget } from './game/hudText';
+import { MISSION_SECONDS, connectionLostCopy, desyncCopy, missionText, spaceAlertTarget } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import HudErrorBoundary from './HudErrorBoundary';
@@ -875,6 +875,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {hud.roleHint && !(hud.paused && !finished) && (
               <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
                 {hud.roleHint}
+              </span>
+            )}
+            {/* Polish loop 41: say the objective once at match start (no HUD line said how to win). */}
+            {!finished && !hud.localDefeated && hud.elapsedSeconds < MISSION_SECONDS && (
+              <span role="status" className={`${HUD_CHIP_COLUMN} normal-case tracking-normal text-[#f2b544]`}>
+                {missionText(hud.enemyDirection)}
               </span>
             )}
             {touch && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (

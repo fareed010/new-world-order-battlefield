@@ -172,8 +172,12 @@ export const PARKED_HOLD_MS = 45_000;
  * 50: (playtest 8) units removed with a defeat (surrender, abandonment) count in unitsLost, and a
  *     shelled structure alerts its owner's idle units within BASE_ALERT_TILES (8) of its footprint
  *     (was RETALIATE_GROUP_TILES, 3).
+ * 51: (polish loop 41, perf) A* searches are spread: a MOVE leg's first path, a chase path and a
+ *     chase refresh share PATH_SEARCHES_PER_TICK (12) searches per tick in unit id order (the rest wait
+ *     a tick); chase refreshes run on the unit's own (tick + id) slot, only when the target moved 2+
+ *     tiles from the path goal, capped at PATH_MAX_EXPANSIONS (the old path is kept if the cap hits).
  */
-export const SIM_VERSION = 50;
+export const SIM_VERSION = 51;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

@@ -77,7 +77,7 @@ import { FogMemory } from './fogMemory';
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
-import { anyArrived, followFocus, gatherPoint, gatherReady } from './armyMarch';
+import { GO_IN_MAX_DELAY_S, anyArrived, followFocus, gatherPoint, gatherReady, goInBands } from './armyMarch';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
@@ -634,6 +634,12 @@ export class GameController {
    * died piecemeal): its units, the real target, the gather point, and when the first unit arrived.
    */
   private march: { ids: EntityId[]; target: TilePos; gather: TilePos; firstArrivalS: number | null; startS: number; hp: Map<EntityId, number> } | null = null;
+  /**
+   * The march's go-in leg still releasing its faster units (polish loop 41: buggies and tanks hit the
+   * base well before the infantry): bands of units that move once the sim reaches `atTick`. Under
+   * fire (a unit of the army lost or hurt) every band goes at once.
+   */
+  private goIn: { target: TilePos; bands: { ids: EntityId[]; atTick: number }[]; ids: EntityId[]; hp: Map<EntityId, number> } | null = null;
   /** The target of the last one-tap ATTACK (the follow camera watches the units nearest it). */
   private attackTarget: TilePos | null = null;
   /** Set while the march itself issues its orders (a player's own order drops its units from it). */
@@ -1278,6 +1284,9 @@ export class GameController {
       this.loop.update(now);
       // rAF is stopped: report here so a background tab still votes on feed moments (match_over too).
       if (!this.catchingUp) this.reportFeedEvents();
+      // Polish loop 41: and observe here, so a background tab still raises alerts (the tab title says
+      // when the base is hit) and a gathering one-tap ATTACK still goes in.
+      this.observeStep();
       return;
     }
     const before = this.sim.tick;
@@ -1335,13 +1344,9 @@ export class GameController {
     }
     if (!this.offline) this.setOffersStalled(this.stallVisible);
 
-    if (!this.catchingUp) {
-      this.audio.update();
-      this.reportFeedEvents();
-    }
+    if (!this.catchingUp) this.reportFeedEvents();
     this.panCamera(dt);
-    this.advanceMarch();
-    this.noticeAttackWiped();
+    this.observeStep();
     // Playtest 7: a skirmish silently started at the last speed picked (2x after a fast win), so a
     // newcomer's Next Challenge opened rushed. Say it once when the clock starts.
     if (!this.speedNoticed && this.sim.state.tick > 0) {
@@ -1864,6 +1869,22 @@ export class GameController {
     this.uiListener?.();
   }
 
+  /**
+   * The presentation observers that follow the sim: alerts (MatchAudio), the one-tap ATTACK's march
+   * and its wiped notice. Runs from frame() and, in a hidden tab (no rAF), from advanceHidden().
+   */
+  private observeStep(): void {
+    if (!this.catchingUp) {
+      this.audio.update();
+      // A hidden tab is silent (the AudioContext is suspended): drop any line queued in the meantime,
+      // so a backlog of announcer lines does not play at once when the player comes back.
+      if (typeof document !== 'undefined' && document.hidden) getAudio().clearVoiceQueue();
+    }
+    this.advanceMarch();
+    this.advanceGoIn();
+    this.noticeAttackWiped();
+  }
+
   /** A gathering one-tap ATTACK goes in once the army has gathered (see march). */
   private advanceMarch(): void {
     const m = this.march;
@@ -1885,16 +1906,57 @@ export class GameController {
     const hit = m.ids.some((id) => (this.sim.getEntity(id)?.hp ?? 0) <= 0) || live.some((e) => e.hp < (m.hp.get(e.id) ?? e.hp));
     if (!hit && !gatherReady(pts, m.gather, m.firstArrivalS, nowS, m.startS)) return;
     this.march = null;
+    // Polish loop 41: in speed bands, so the army arrives together (under fire: everyone at once).
+    let cx = 0;
+    let cy = 0;
+    for (const p of pts) {
+      cx += p.x;
+      cy += p.y;
+    }
+    const distSub = Math.hypot(m.target.x + 0.5 - cx / pts.length, m.target.y + 0.5 - cy / pts.length) * SUBTILES_PER_TILE;
+    const bands = hit
+      ? [{ ids: live.map((e) => e.id), delayTicks: 0 }]
+      : goInBands(live.map((e) => ({ id: e.id, speed: this.sim.getUnitDef(e)?.speed ?? 0 })), distSub);
+    const tick = this.sim.state.tick;
+    const first = bands[0];
+    const later = bands.slice(1).map((b) => ({ ids: b.ids, atTick: tick + Math.min(b.delayTicks, GO_IN_MAX_DELAY_S * this.config.tickRateHz) }));
     this.marchIssuing = true;
-    const sent = this.issue({ type: 'MOVE', unitIds: live.map((e) => e.id), target: m.target, attackMove: true });
+    const sent = this.issue({ type: 'MOVE', unitIds: first.ids, target: m.target, attackMove: true });
     this.marchIssuing = false;
     if (!sent) return;
+    this.goIn = later.length ? { target: m.target, bands: later, ids: live.map((e) => e.id), hp: new Map(live.map((e) => [e.id, e.hp])) } : null;
     this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     this.notice(
       hit
         ? `Under fire: all ${live.length} unit${live.length === 1 ? '' : 's'} attacking now`
         : `Army gathered: ${live.length} unit${live.length === 1 ? '' : 's'} attacking together`,
     );
+  }
+
+  /** Release the go-in leg's waiting bands on time, or all at once under fire (see goIn). */
+  private advanceGoIn(): void {
+    const g = this.goIn;
+    if (!g || this.catchingUp || this.pausedNow || this.sim.state.phase !== 'running') return;
+    const hit = g.ids.some((id) => {
+      const e = this.sim.getEntity(id);
+      return !e || e.hp <= 0 || e.hp < (g.hp.get(id) ?? e.hp);
+    });
+    const tick = this.sim.state.tick;
+    const due = hit ? g.bands : g.bands.filter((b) => b.atTick <= tick);
+    if (!due.length) return;
+    g.bands = hit ? [] : g.bands.filter((b) => b.atTick > tick);
+    if (!g.bands.length) this.goIn = null;
+    const ids: EntityId[] = [];
+    for (const b of due) {
+      for (const id of b.ids) {
+        const e = this.sim.getEntity(id);
+        if (e && e.hp > 0 && e.ownerId === this.localNationId && e.transportId === null) ids.push(id);
+      }
+    }
+    if (!ids.length) return;
+    this.marchIssuing = true;
+    this.issue({ type: 'MOVE', unitIds: ids, target: g.target, attackMove: true });
+    this.marchIssuing = false;
   }
 
   /**
@@ -1906,6 +1968,7 @@ export class GameController {
     if (this.attackGroup.some((id) => (this.sim.getEntity(id)?.hp ?? 0) > 0)) return;
     this.attackGroup = [];
     this.march = null;
+    this.goIn = null;
     this.following = false;
     this.followCam = null;
     this.notice(attackWipedText(), ATTACK_WIPED_HINT_MS);
@@ -2877,6 +2940,7 @@ export class GameController {
     const sent = this.issue({ type: 'MOVE', unitIds: ids, target: first ?? { x: tile.x, y: tile.y }, attackMove: true });
     this.marchIssuing = false;
     if (!sent) return;
+    this.goIn = null;
     this.march = first
       ? { ids, target: { x: tile.x, y: tile.y }, gather: first, firstArrivalS: null, startS: this.sim.state.tick / this.config.tickRateHz, hp: new Map(units.map((u) => [u.id, u.hp])) }
       : null;
@@ -3006,6 +3070,13 @@ export class GameController {
       const taken = new Set<EntityId>(cmd.unitIds as EntityId[]);
       this.march.ids = this.march.ids.filter((id) => !taken.has(id));
       if (!this.march.ids.length) this.march = null;
+    }
+    // Likewise for the go-in leg's waiting bands.
+    if (this.goIn && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
+      const taken = new Set<EntityId>(cmd.unitIds as EntityId[]);
+      for (const b of this.goIn.bands) b.ids = b.ids.filter((id) => !taken.has(id));
+      this.goIn.bands = this.goIn.bands.filter((b) => b.ids.length > 0);
+      if (!this.goIn.bands.length) this.goIn = null;
     }
     if (UNIT_ORDER_COMMANDS.has(cmd.type)) {
       this.audio.unitOrder();

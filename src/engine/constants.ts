@@ -56,6 +56,12 @@ export const RETALIATE_GROUP_TILES = 3;
  */
 export const BASE_ALERT_TILES = 8;
 export const CHASE_REPATH_TICKS = 10;
+/**
+ * Polish loop 41 (SIM_VERSION 51): the most deferrable A* searches (a MOVE leg's first path, a chase
+ * path, a chase refresh) the whole sim runs in one tick, in unit id order; the rest wait a tick. A
+ * 200-unit order used to run 200 full searches in one tick (a 100-480 ms hitch on every peer).
+ */
+export const PATH_SEARCHES_PER_TICK = 12;
 
 export const PATH_MAX_EXPANSIONS = 4000;
 export const MAX_UNITS_PER_COMMAND = 256;

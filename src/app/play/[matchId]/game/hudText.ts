@@ -6,6 +6,18 @@ export function withArticle(name: string): string {
   return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 }
 
+/** How a match is won (polish loop 41: no line in the HUD said so once the one-tap ATTACK existed). */
+export const WIN_CONDITION_TEXT = 'Destroy every enemy building (and MCV) to win.';
+/** The Controls card's Win row: the condition, and that a nation with no buildings left gives up soon. */
+export const WIN_ROW_TEXT = 'Destroy every enemy building and MCV. A nation left with no buildings surrenders soon after.';
+/** The match-start mission line shows for this many seconds of match time. */
+export const MISSION_SECONDS = 10;
+
+/** The one-time mission line at match start (HUD chip column). */
+export function missionText(enemyDirection: string | null): string {
+  return `Objective: destroy every enemy building and MCV.${enemyDirection && enemyDirection !== 'near your base' ? ` Enemy HQ: ${enemyDirection}.` : ''}`;
+}
+
 /**
  * Field orders' final step: how to send the army at the enemy HQ. Touch taps, Simple controls
  * (desktop) clicks the ground, classic controls arm attack-move (G) first. `remnants`: every enemy
@@ -21,8 +33,9 @@ export function attackOrderText(
   armyKey = 'Q',
 ): string {
   // Playtest 7 (phone): next to the ATTACK button the manual steps read as a contradiction and took 7 lines.
+  // Polish loop 41: the win condition stays (the one-tap branch is the one every newcomer sees).
   if (oneTap && !remnants)
-    return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press ATTACK. Your army gathers first, then goes in together.`;
+    return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press ATTACK. Your army gathers first, then goes in together. ${WIN_CONDITION_TEXT}`;
   const select = touch ? 'tap ARMY to select your army' : `select your army (${armyKey})`;
   const send = touch ? 'then tap there' : simple ? 'then click there (they fight on the way)' : 'press G, then click there (attack-move: they fight on the way)';
   if (remnants) {

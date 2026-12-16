@@ -34,7 +34,8 @@
  * - sell-and-fire: a superweapon cannot fire in the tick its site is sold (sellFire.ts, polish loop 26),
  * - threat targeting: auto targets that cannot hit back yield to armed attackers, defences prefer armed units,
  *   no A* toward a walled-in refinery, AI defenders attack-move and are recalled (threatTargets.ts, polish loop 30),
- * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25/27/28/30/32/34/36 and backlog F1) is reproduced exactly.
+ * - A* budget: a 200-unit MOVE and a 200-unit chase stay within PATH_SEARCHES_PER_TICK searches per tick (pathBudget.ts, polish loop 41),
+ * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25/27/28/30/32/34/36/41 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
  */
@@ -75,6 +76,7 @@ import { checkRemnants } from './remnants';
 import { checkRiverBanks } from './riverBanks';
 import { checkSellFire } from './sellFire';
 import { checkThreatTargets } from './threatTargets';
+import { checkPathBudget } from './pathBudget';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -345,5 +347,6 @@ checkRemnants();
 checkRiverBanks();
 checkSellFire();
 checkThreatTargets();
+checkPathBudget();
 checkGolden();
 console.log('PASS: determinism check');

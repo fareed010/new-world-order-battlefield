@@ -2791,6 +2791,32 @@ test('polish 28: a defeated seat that dropped mid-match is told the battle ended
   eq(stranger.errors(), ['NOT_IN_ROOM'], 'a wrong token is still refused');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+test('polish 41: a REJOIN replacing a half-open socket right after match_over is told the battle ended and offered the regroup', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  const seat = a.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 9);
+  const lastSeen = a.ticks().at(-1)!.tick;
+  for (const x of cs) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[1].id }] });
+  relay.heartbeat();
+  b.conn.pong(); // a's old socket went silent (half-open): still in the room, missed this heartbeat
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[0], lastSeen, lastSeen));
+  eq(
+    back.ofType('ERROR').map((e) => [e.code, e.matchEnded ?? false, e.message]),
+    [['REJOIN_FAILED', true, 'The battle ended while you were away']],
+    'told the battle ended (not "away too long")',
+  );
+  b.send({ type: 'REGROUP' });
+  const code = b.lastLobby().matchId;
+  eq(back.ofType('REGROUP_OFFER').map((o) => o.code), [code], "a squadmate's regroup reaches the returned seat");
+  back.drain();
+  back.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[0] });
+  eq([back.errors(), back.ofType('REGROUP_OFFER').map((o) => o.code)], [[], [code]], 'and it can follow with its seat token');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
 const lobbyRejoin = (matchId: string, seat: string, token: string) => ({
   type: 'REJOIN',
   protocolVersion: PROTOCOL_VERSION,

@@ -228,6 +228,14 @@
  * with a defeat in unitsLost, which alone leaves every golden run byte-identical (checked: no nation
  * is defeated within GOLDEN_LAST_TICK).
  *
+ * Polish loop 41 (SIM_VERSION 51) re-recorded every part on purpose, for a performance fix (not a
+ * behaviour bug): a 200-unit order ran 200 full A* searches in one tick and a chasing group re-pathed
+ * together every CHASE_REPATH_TICKS, freezing every lockstep peer for 100-480 ms. MOVE legs now defer
+ * their search (needsPath) and every deferrable search shares PATH_SEARCHES_PER_TICK per tick in id
+ * order; chase refreshes run on the unit's own (tick + id) slot, only once the target moved 2+ tiles,
+ * capped at PATH_MAX_EXPANSIONS. Path timing changes, so every run first diverges at tick 3100 (the
+ * first AI waves).
+ *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
  */
@@ -245,12 +253,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36 and playtest 8. */
-const GOLDEN_V1_FINGERPRINT = '16e472bb';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8 and polish loop 41. */
+const GOLDEN_V1_FINGERPRINT = '288a5a76';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36 and playtest 8. */
-const GOLDEN_V2_FINGERPRINT = '83fe6cac';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8 and polish loop 41. */
+const GOLDEN_V2_FINGERPRINT = '167317e0';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

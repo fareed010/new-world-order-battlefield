@@ -9,14 +9,14 @@ import { deriveStats, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
 import { waitingNotice } from '../waitingNotice';
-import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady } from '../armyMarch';
+import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands } from '../armyMarch';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { FACTORY_WAIT_HINT, UNDERWAY_PREFIX } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { REBUILD_ARMY_TEXT, attackWipedText, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, withArticle } from '../hudText';
+import { REBUILD_ARMY_TEXT, attackWipedText, missionText, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -410,6 +410,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const oneTap = render(done, { onAttack: () => {} });
   check(/press ATTACK/.test(oneTap) && !/select your army \(Q\)/.test(oneTap), 'field orders: with ATTACK the text matches the one tap');
   check(/select your army \(Q\)/.test(render(done)), 'field orders: without ATTACK the manual steps stay');
+  // Polish loop 41: the one-tap order (what every newcomer sees) still says how to win.
+  check(/to win/.test(oneTap) && /to win/.test(attackOrderText('north', false, true, false, true)), 'field orders: the one-tap ATTACK order says how to win');
+  check(missionText('north-east') === 'Objective: destroy every enemy building and MCV. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
+  check(missionText(null) === 'Objective: destroy every enemy building and MCV.', 'mission line: no direction when unknown');
   // The whole army gone after the opening (a ticked army step, so not testable in one static render):
   // FieldOrders shows REBUILD_ARMY_TEXT with a Train button; the controller says the force was lost.
   check(REBUILD_ARMY_TEXT.length > 0, 'field orders: a rebuild order exists');
@@ -423,6 +427,16 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const g = gatherPoint({ x: 10, y: 10 }, { x: 70, y: 10 });
   check(!!g && g.x === 70 - GATHER_STANDOFF_TILES && g.y === 10, `march: gathers ${GATHER_STANDOFF_TILES} tiles short (${JSON.stringify(g)})`);
   check(gatherPoint({ x: 60, y: 10 }, { x: 70, y: 10 }) === null, 'march: already close, no gather');
+  // Polish loop 41: the go-in leg goes in speed bands, slowest first, so the army arrives together.
+  const S = 256;
+  const dist = 16 * S;
+  const bands = goInBands([{ id: 3, speed: 45 }, { id: 1, speed: 15 }, { id: 2, speed: 29 }, { id: 4, speed: 15 }, { id: 5, speed: 29 }], dist);
+  check(bands.length === 3 && bands[0].delayTicks === 0 && bands[0].ids.join() === '1,4', 'go-in: the slowest units go first');
+  const arrive = (speed: number, delay: number) => delay + dist / speed;
+  check(bands[1].ids.join() === '2,5' && Math.abs(arrive(29, bands[1].delayTicks) - arrive(15, 0)) <= 1, 'go-in: tanks wait so they arrive with the infantry');
+  check(bands[2].ids.join() === '3' && Math.abs(arrive(45, bands[2].delayTicks) - arrive(15, 0)) <= 1, 'go-in: the buggy waits longest');
+  check(goInBands([{ id: 1, speed: 29 }, { id: 2, speed: 30 }], dist).length === 1, 'go-in: near-equal speeds go together');
+  check(goInBands([], dist).length === 0, 'go-in: no units, no bands');
   const at = (x: number, idle = false) => ({ x, y: 10, idle });
   check(!gatherReady([at(54), at(30), at(20), at(25)], { x: 54, y: 10 }, null, 0), 'march: one tank arrived alone does not go in');
   check(gatherReady([at(54), at(53), at(52), at(25)], { x: 54, y: 10 }, 5, 6), 'march: three of four arrived go in');

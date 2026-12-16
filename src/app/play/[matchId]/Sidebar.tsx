@@ -308,6 +308,13 @@ export default function Sidebar({
             <span className={hud.lowPower ? 'motion-safe:animate-pulse text-rose-400' : 'text-emerald-300'}>
               {hud.powerProduced} / {hud.powerConsumed} ({balance >= 0 ? '+' : ''}
               {balance}){hud.lowPower ? ' LOW' : ''}
+              {hud.powerPending !== 0 && (
+                <span className="normal-case tracking-normal text-slate-400">
+                  {' '}
+                  ({hud.powerPending > 0 ? '+' : ''}
+                  {hud.powerPending} building)
+                </span>
+              )}
             </span>
           </div>
           <div
@@ -513,7 +520,8 @@ export default function Sidebar({
                 color={hud.playerColor}
                 active={hud.placing === s.id}
                 suggested={s.id === nextStructureId}
-                powerBalance={balance}
+                // Polish loop 41: count structures still going up, like the placing chip and Field orders.
+                powerBalance={balance + hud.powerPending}
                 onClick={() => onBuildStructure(s.id)}
                 onUnavailable={(why) => onUnavailable?.(why)}
               />
