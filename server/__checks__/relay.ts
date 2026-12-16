@@ -2741,6 +2741,96 @@ test('polish 42: a resuming seat (STOP_WAITING while it replayed) that goes sile
   eq(host.lastLobby().phase, 'waiting', 'regrouped');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+test('polish 43: a resuming seat dropped by checkResuming can REJOIN with a fresh catch-up allowance', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const gap = 2000;
+  advance(cs, config.inputDelayTicks, gap - 1);
+  guest.close(); // the page reloads
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap, commands: [] });
+  let back: TestClient | null = null;
+  let next = gap + 1;
+  let replayed = 0;
+  const beat = (ms: number, submit: boolean, progress = 0) => {
+    clock.t += ms;
+    if (submit) host.send({ type: 'SUBMIT_COMMANDS', tick: next++, commands: [] });
+    if (back && back.ws.readyState === SOCKET_OPEN && progress > 0) {
+      replayed += progress;
+      back.send({ type: 'PING', clientTime: 0, replayedTick: replayed });
+    }
+    relay.heartbeat();
+    host.conn.pong();
+    if (back && back.ws.readyState === SOCKET_OPEN) back.conn.pong();
+  };
+  beat(5000, false);
+  back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
+  const token = back.ofType('REJOINED')[0]?.reconnectToken;
+  assert(token, 'setup: the reload reclaims its seat');
+  beat(CATCH_UP_STOP_WAITING_AFTER_MS - 5000, false);
+  host.send({ type: 'STOP_WAITING', tick: gap });
+  eq(host.ticks().at(-1)!.tick, gap, 'setup: the battle goes on without the catching-up seat');
+  // Its tab is backgrounded: no progress, so checkResuming drops it.
+  for (let i = 0; i < 60 && back.ws.readyState === SOCKET_OPEN; i++) beat(2000, true);
+  assert(back.ws.readyState !== SOCKET_OPEN, 'setup: dropped by checkResuming');
+  beat(2000, true);
+  // The tab wakes up 2 s later, having replayed to tick 500, and reports progress every second.
+  back = new TestClient(relay);
+  replayed = 500;
+  back.send(rejoinMsg(config, seat, token, 500, -1));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'REJOINED');
+  for (let i = 0; i < 10; i++) beat(1000, true, 200);
+  eq(back.ws.readyState, SOCKET_OPEN, 'still connected 10 s after the REJOIN while it reports progress');
+  assert(!host.ticks().some((m) => m.commands.some((x) => x.type === 'SEAT_LEFT')), 'it never left');
+  // Caught up: its first live submission puts it back in the lockstep.
+  back.send({ type: 'SUBMIT_COMMANDS', tick: next, commands: [] });
+  eq(back.errors(), [], 'its live submission is accepted');
+  eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, true, 'connected again once caught up');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 43: a parked seat that REJOINs with a long gap does not freeze the others while it replays', 3, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [host, guest, mate] = cs;
+  const seat = guest.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, 100);
+  guest.close();
+  advance([host, mate], 101, 101);
+  clock.t += DISCONNECT_GRACE_MS;
+  host.conn.pong();
+  mate.conn.pong();
+  relay.sweep();
+  advance([host, mate], 102, 1140);
+  eq(host.ticks().at(-1)!.tick, 1140, 'setup: the battle went on while it was parked');
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], 100, 100));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'the parked seat is reclaimed');
+  eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'not waited on while it replays');
+  assert(host.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && /is back and catching up/.test(m.text)), 'everyone is told it is catching up');
+  // 5 s of replay: the others keep playing.
+  for (let i = 0; i < 5; i++) {
+    clock.t += 1000;
+    advance([host, mate], 1141 + i * 20, 1160 + i * 20);
+    relay.heartbeat();
+    host.conn.pong();
+    mate.conn.pong();
+    back.conn.pong();
+  }
+  eq(host.ticks().at(-1)!.tick, 1240, 'the host\'s ticks keep flowing while the returning seat replays');
+  eq(back.ws.readyState, SOCKET_OPEN, 'the returning seat keeps its socket');
+  // Caught up: its first live submission puts it back in the lockstep.
+  back.send({ type: 'SUBMIT_COMMANDS', tick: 1241, commands: [] });
+  eq(back.errors(), [], 'its live submission is accepted');
+  eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, true, 'connected again once caught up');
+  advance([host, mate], 1241, 1242);
+  eq(host.ticks().at(-1)!.tick, 1241, 'waited on again');
+  back.send({ type: 'SUBMIT_COMMANDS', tick: 1242, commands: [] });
+  eq(host.ticks().at(-1)!.tick, 1242, 'and the lockstep runs with it');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
 test('polish 42: a defeated watcher whose tab froze does not block the winner\'s match_over or Regroup', 2, (relay) => {
   clock.t = 1_000_000;
   const a = new TestClient(relay, '1.1.1.1');

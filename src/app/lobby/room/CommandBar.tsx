@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { Blocker, CommandSubState, FocusTarget, Readiness } from '../model';
 import Button from '../ui/Button';
 import AnchoredError from '../ui/AnchoredError';
 import StartChecklist from './StartChecklist';
+import { useDismiss } from '../ui/useDismiss';
 
 function names(list: string[]) {
   if (list.length <= 2) return list.join(', ');
@@ -41,6 +42,8 @@ export default function CommandBar({
   searching?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const checklistRef = useRef<HTMLDivElement>(null);
+  useDismiss(open, () => setOpen(false), checklistRef);
   const firstOther = blockers.find((b) => b.id !== 'me-ready' && b.id !== 'me-nation');
   const counts = `${r.ready} of ${r.total} ready · ${r.nations} ${r.nations === 1 ? 'nation' : 'nations'}${r.aiNations ? ` (${r.aiNations} AI)` : ''}`;
 
@@ -136,7 +139,7 @@ export default function CommandBar({
       <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-2 px-3 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 sm:px-6">
         <AnchoredError anchor="ready" />
         <div className="flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-center">
-          <div className="relative flex min-w-0 flex-1 items-center gap-2">
+          <div ref={checklistRef} className="relative flex min-w-0 flex-1 items-center gap-2">
             <button
               type="button"
               aria-expanded={open}
@@ -173,9 +176,9 @@ export default function CommandBar({
               <div
                 id="start-checklist"
                 className="absolute bottom-full left-0 z-40 mb-2 w-[min(92vw,380px)] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-3 shadow-2xl"
-                onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
               >
                 <StartChecklist
+                  autoFocus
                   blockers={blockers}
                   onFix={(t) => {
                     setOpen(false);

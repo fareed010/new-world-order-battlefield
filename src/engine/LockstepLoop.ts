@@ -78,9 +78,12 @@ export class LockstepLoop {
   readonly ai: LocalAIDriver | null;
   /**
    * Presentation hook (HUD toasts, spend log): called right after each tick is simulated with the
-   * commands that tick ran. Read-only by contract: it must never mutate the sim or the commands.
+   * commands that tick ran, after the tick's submission and ack went out. Read-only by contract: it
+   * must never mutate the sim or the commands. An exception it throws is logged once and ignored.
    */
   onStepped: ((tick: number, commands: readonly GameCommand[]) => void) | null = null;
+  /** The hook threw once already (logged once, then ignored). */
+  private hookFailed = false;
 
   constructor(
     readonly sim: Simulation,
@@ -165,11 +168,19 @@ export class LockstepLoop {
     const ran = this.ai ? this.ai.merge(next.tick, relayed) : relayed;
     sim.step(ran);
     this.ai?.afterStep(next.tick);
-    this.onStepped?.(next.tick, ran);
+    // The lockstep contract first (every peer waits on this submission), presentation last: a
+    // throwing HUD hook must never cost a tick's submission (polish loop 43).
     const commands = this.pending.splice(0, this.submissionSize());
     this.transport.submit(next.tick + sim.config.inputDelayTicks, commands);
     const rec = sim.getStateHash(next.tick);
     if (rec) this.transport.ack(rec.tick, rec.hash, rec.parts);
+    if (!this.onStepped) return;
+    try {
+      this.onStepped(next.tick, ran);
+    } catch (err) {
+      if (!this.hookFailed) console.error('LockstepLoop: onStepped hook threw (ignored)', err);
+      this.hookFailed = true;
+    }
   }
 
   /**

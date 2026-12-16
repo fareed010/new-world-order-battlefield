@@ -181,5 +181,89 @@ export function checkAttackMoveTurnsAround(): void {
       if (switched < 0) fail(`attack-move turn (${mode}, seed ${seed}): the tank never switched to attack`);
     }
   }
-  console.log('pathBudget: an attack-moving tank that switches to attack (fired on, or acquiring behind it) never moves away from its target');
+  // SIM_VERSION 53: a tank chasing an auto target (a harvester driving east) that is shelled by
+  // artillery 7 tiles west drops the harmless target for the attacker. It used to keep its old chase
+  // path until its own (tick + id) repath slot, driving away from the artillery for up to 9 ticks.
+  for (const seed of [3, 4]) {
+    for (let k = 0; k < 10; k++) {
+      const sim = new Simulation({
+        matchId: 'AMSWITCH',
+        matchSeed: seed,
+        tickRateHz: 20,
+        inputDelayTicks: 1,
+        mapId: 'random',
+        players: [
+          { id: 'a', name: 'A', slot: 0, countryId: 'usa' },
+          { id: 'b', name: 'B', slot: 1, countryId: 'russia' },
+        ],
+      } as MatchConfig);
+      const priv = sim as unknown as Priv;
+      for (const e of sim.state.entities) if (e.kind === 'unit') e.hp = 0;
+      sim.step([]);
+      const A = sim.getPlayer('a')!;
+      const B = sim.getPlayer('b')!;
+      const st = sim.state;
+      const W = st.width;
+      let sx = -1;
+      let sy = -1;
+      outer: for (let y = 5; y < st.height - 5; y++)
+        for (let x = 5; x < W - 45; x++) {
+          let ok = true;
+          for (let dy = -1; dy <= 1 && ok; dy++)
+            for (let dx = 0; dx < 40 && ok; dx++) ok = st.tiles[(y + dy) * W + x + dx] === Terrain.Grass && st.structureGrid[(y + dy) * W + x + dx] === 0;
+          if (ok) {
+            sx = x;
+            sy = y;
+            break outer;
+          }
+        }
+      if (sx < 0) fail(`auto-target switch (seed ${seed}): no open strip`);
+      const yard = st.entities.find((e) => e.kind === 'structure' && e.ownerId === 'a')!;
+      const put = (u: Entity, tx: number, ty: number) => {
+        u.x = u.prevX = tx * S + S / 2;
+        u.y = u.prevY = ty * S + S / 2;
+      };
+      const tank = priv.spawnUnitNear(A, A.techTree.units['light_tank'], yard);
+      put(tank, sx + 14, sy);
+      tank.hp = tank.maxHp = 1e6;
+      const harvDef = B.techTree.units['harvester'];
+      if (!harvDef) fail('auto-target switch: no harvester unit');
+      const prey = priv.spawnUnitNear(B, harvDef, yard);
+      put(prey, sx + 22, sy);
+      prey.hp = prey.maxHp = 1e6;
+      const art = priv.spawnUnitNear(B, B.techTree.units['volna_battery'], yard);
+      put(art, sx + 7, sy);
+      art.hp = art.maxHp = 1e6;
+      let seq = 0;
+      const step = (c: Record<string, unknown>[] = [], who = 'a') =>
+        sim.step(c.map((x) => ({ playerId: who, seq: seq++, tick: sim.tick + 1, ...x }) as unknown as GameCommand));
+      // The tank chases the harvester as an acquired (auto) target.
+      tank.order = 'attack';
+      tank.targetId = prey.id;
+      tank.autoTarget = true;
+      step([{ type: 'STOP', unitIds: [art.id] }], 'b');
+      step([{ type: 'MOVE', unitIds: [prey.id], target: { x: sx + 39, y: sy } }], 'b');
+      for (let i = 0; i < 6 + k; i++) step();
+      art.cooldown = 0;
+      step([{ type: 'ATTACK', unitIds: [art.id], targetId: tank.id }], 'b');
+      let switched = -1;
+      let prev = 0;
+      for (let i = 0; i < 30; i++) {
+        step();
+        const d = Math.hypot(tank.x - art.x, tank.y - art.y);
+        if (switched < 0) {
+          if (tank.order === 'attack' && tank.targetId === art.id) {
+            switched = sim.tick;
+            prev = d;
+          }
+          continue;
+        }
+        if (tank.order !== 'attack' || tank.targetId !== art.id) break;
+        if (d > prev) fail(`auto-target switch (seed ${seed}, fire offset ${k}): ${sim.tick - switched} ticks after switching to its attacker, the tank moved away from it (${(prev / S).toFixed(2)} -> ${(d / S).toFixed(2)} tiles)`);
+        prev = d;
+      }
+      if (switched < 0) fail(`auto-target switch (seed ${seed}, fire offset ${k}): the tank never switched to its attacker`);
+    }
+  }
+  console.log('pathBudget: an attack-moving tank that switches to attack (fired on, or acquiring behind it), or drops a harmless auto target for its attacker, never moves away from its target');
 }

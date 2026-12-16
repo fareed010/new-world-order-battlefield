@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RelayStatus } from '@/lib/relayClient';
 import ConfirmDialog from '../ui/ConfirmDialog';
+import { useDismiss } from '../ui/useDismiss';
 import UplinkStatus from './UplinkStatus';
 import RoomCodeChip from './RoomCodeChip';
 import { openInviteSheet } from '../room/InviteSheet';
@@ -28,6 +29,8 @@ export default function TopBar({
 }) {
   const [confirm, setConfirm] = useState(false);
   const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useDismiss(menu, () => setMenu(false), menuRef);
   const [hq, setHq] = useState(false);
   const router = useRouter();
   return (
@@ -88,7 +91,7 @@ export default function TopBar({
             >
               Leave room
             </button>
-            <div className="relative sm:hidden">
+            <div ref={menuRef} className="relative sm:hidden">
               <button
                 type="button"
                 aria-expanded={menu}
@@ -103,10 +106,10 @@ export default function TopBar({
                 <div
                   id="topbar-menu"
                   className="absolute right-0 top-12 z-40 w-44 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl"
-                  onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}
                 >
                   <button
                     type="button"
+                    autoFocus
                     onClick={() => {
                       setMenu(false);
                       openInviteSheet();

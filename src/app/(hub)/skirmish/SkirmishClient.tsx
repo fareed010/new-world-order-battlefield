@@ -240,6 +240,9 @@ export default function SkirmishClient() {
   // Outnumbering the enemy is a fine (easier) fight, not a problem (playtest 6: + Partner nation
   // read as an error); only being outnumbered gets the amber warning.
   const sideEdge = 1 + allies > foes;
+  // Every spawn taken: the advice must not ask for an Add the disabled buttons block (polish loop 43).
+  const seatsFull = aiCount >= maxOpponents;
+  const fullTitle = seatsFull ? `This map has ${map.maxPlayers} spawns: all taken` : undefined;
   const modeLabel = SKIRMISH_MODES.find((m) => m.id === playedMode)!.label;
 
   const updateOpponent = (i: number, patch: Partial<SkirmishOpponent>) =>
@@ -364,8 +367,8 @@ export default function SkirmishClient() {
             {unevenSides && (
               <p className={sideEdge ? 'text-teal-200/90' : 'text-amber-300/90'}>
                 {sideEdge
-                  ? `Sides are ${unevenSides}: your side has the numbers, an easier fight. Add an AI nation for even sides.`
-                  : `Sides are ${unevenSides}: you are outnumbered, a harder fight. Add a partner nation or remove an AI for even sides.`}
+                  ? `Sides are ${unevenSides}: your side has the numbers, an easier fight. ${seatsFull ? 'Remove a partner nation, or pick a map with more spawns, for even sides.' : 'Add an AI nation for even sides.'}`
+                  : `Sides are ${unevenSides}: you are outnumbered, a harder fight. ${seatsFull ? 'Remove an AI for even sides.' : 'Add a partner nation or remove an AI for even sides.'}`}
               </p>
             )}
             <p className="text-slate-400">
@@ -427,7 +430,8 @@ export default function SkirmishClient() {
             <div className="flex gap-1.5">
               <button
                 type="button"
-                disabled={aiCount >= maxOpponents}
+                disabled={seatsFull}
+                title={fullTitle}
                 onClick={() =>
                   // A new row copies the last row's difficulty (a newcomer on Easy stays on Easy).
                   setOpponents((l) => [...l.slice(0, maxOpponents), { countryId: 'random', difficulty: l.slice(0, maxOpponents).at(-1)?.difficulty ?? 'normal' }])
@@ -439,8 +443,8 @@ export default function SkirmishClient() {
               {playedMode !== 'ffa' && (
                 <button
                   type="button"
-                  disabled={aiCount >= maxOpponents}
-                  title="A partner country played as a whole AI nation. It joins the side with fewer nations."
+                  disabled={seatsFull}
+                  title={fullTitle ?? 'A partner country played as a whole AI nation. It joins the side with fewer nations.'}
                   onClick={() => setPartners((l) => [...l.slice(0, shownPartners.length), { countryId: 'random', difficulty: shown.at(-1)?.difficulty ?? 'normal' }])}
                   className="rounded-sm border border-emerald-500/50 px-2 py-0.5 pointer-coarse:min-h-10 pointer-coarse:px-3 font-mono text-[10px] uppercase tracking-widest text-emerald-200 enabled:hover:bg-emerald-500/15 disabled:opacity-40"
                 >

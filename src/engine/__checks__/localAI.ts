@@ -287,3 +287,50 @@ function checkReloadReplay(run: OnlineRun): void {
   if (slices < 2) fail('replay: stepAvailable(maxSteps) did not bound the slice');
   console.log(`replay: rebuilt sim replayed ${sim.tick + 1} ticks (${slices} slices) in ${ms} ms and matches all ${acks.length} live hashes`);
 }
+
+/**
+ * Polish loop 43: a presentation hook (onStepped) that throws must not cost the tick's submission.
+ * It ran before submit(), so one HUD exception skipped a tick's submission for good and every peer
+ * stalled on it. Submissions must stay contiguous and the loop must keep stepping.
+ */
+export function checkHookThrow(): void {
+  const cfg: MatchConfig = {
+    matchId: 'HOOK',
+    matchSeed: 1,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    players: [
+      { id: 'a', name: 'A', slot: 0, countryId: 'usa' },
+      { id: 'b', name: 'B', slot: 1, countryId: 'russia' },
+    ],
+  };
+  const sim = new Simulation(cfg);
+  const inbox: TickMsg[] = [0, 1, 2, 3, 4, 5].map((tick) => ({ type: 'TICK', tick, commands: [] }));
+  const submitted: number[] = [];
+  const acked: number[] = [];
+  const transport: LockstepTransport = {
+    drainTicks: () => inbox.splice(0),
+    submit: (tick) => void submitted.push(tick),
+    ack: (tick) => void acked.push(tick),
+  };
+  const loop = new LockstepLoop(sim, transport, 'a');
+  let calls = 0;
+  loop.onStepped = () => {
+    if (++calls === 2) throw new Error('HUD hook bug');
+  };
+  const errorLog = console.error;
+  console.error = () => undefined; // the loop logs the hook's exception once
+  try {
+    loop.stepAvailable();
+  } catch {
+    console.error = errorLog;
+    fail('LockstepLoop: a throwing onStepped hook escaped stepAvailable()');
+  }
+  console.error = errorLog;
+  if (!(sim.tick === 5)) fail(`LockstepLoop: stepping stopped at tick ${sim.tick} after the hook threw (expected 5)`);
+  if (!(calls === 6)) fail(`LockstepLoop: the hook ran ${calls} times (expected once per tick, 6)`);
+  const want = [3, 4, 5, 6, 7, 8];
+  if (!(submitted.join(',') === want.join(','))) fail(`LockstepLoop: submissions after a throwing hook were ${submitted.join(',')}, expected contiguous ${want.join(',')}`);
+  console.log('localAI: a throwing onStepped hook never skips a lockstep submission');
+}

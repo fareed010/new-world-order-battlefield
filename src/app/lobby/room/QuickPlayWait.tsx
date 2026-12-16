@@ -83,20 +83,37 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
   const auto = profile.prefs.autoDeployAlone && !keepWaiting && canDeploy && !squad;
   const left = AUTO_AFTER_S + COUNTDOWN_S - elapsed;
   const counting = auto && elapsed >= AUTO_AFTER_S;
-  const deploy = () => {
+  // The countdown deploys once per briefing (polish loop 43: a refused attempt retried every 6 s for
+  // as long as the briefing stayed open); a manual Deploy click may still retry.
+  const autoFired = useRef(false);
+  const [autoTried, setAutoTried] = useState(false);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (retryTimer.current !== null) clearTimeout(retryTimer.current);
+    },
+    [],
+  );
+  const deploy = (auto = false) => {
     if (deployedRef.current || !canDeploy) return;
     deployedRef.current = true;
     setDeployed(true);
-    // If the relay refused (e.g. a rate limit), allow another try.
-    setTimeout(() => {
+    if (auto) setAutoTried(true);
+    // If the relay refused (e.g. a rate limit), allow another (manual) try.
+    if (retryTimer.current !== null) clearTimeout(retryTimer.current);
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = null;
       deployedRef.current = false;
       setDeployed(false);
     }, 6000);
     lobbyActions.deployVsAI(lobby);
   };
   useEffect(() => {
-    if (counting && left <= 0) deploy();
+    if (!counting || left > 0 || autoFired.current) return;
+    autoFired.current = true;
+    deploy(true);
   });
+  const autoFailed = counting && left <= 0 && autoTried && !deployed;
 
   return (
     <section aria-labelledby="qp-title" className="bf-ticks flex flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
@@ -126,10 +143,22 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           </button>
         </div>
       )}
+      {autoFailed && (
+        <div role="status" className="flex flex-wrap items-center gap-3 border border-[var(--warn)] px-3 py-2 text-sm text-[var(--text-strong)]">
+          <span>The battle did not start. Deploy vs AI now to try again.</span>
+          <button
+            type="button"
+            onClick={setKeepWaiting}
+            className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline"
+          >
+            Keep waiting
+          </button>
+        </div>
+      )}
       <div className="flex flex-col gap-2 sm:flex-row">
         <button
           type="button"
-          onClick={deploy}
+          onClick={() => deploy()}
           disabled={!canDeploy || deployed}
           aria-describedby={!self.countryId ? 'qp-nation-hint' : undefined}
           className="min-h-[52px] flex-1 rounded-sm bg-[var(--cta)] px-4 font-mono text-[13px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-50"

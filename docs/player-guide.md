@@ -224,6 +224,7 @@ With Simple controls on (units or a factory selected):
 | Simple controls | Action |
 |---|---|
 | Click ground | Attack-move (units fight on the way) |
+| Double-click ground | Move (retreat, no fighting) |
 | Click enemy | Attack it |
 | Click ground (factory selected) | Set its rally point |
 | Shift + click ground | Queue waypoints |
@@ -242,6 +243,7 @@ map for your side).
 | Double-tap unit | Select its type on screen |
 | Hold, then drag | Box-select units |
 | Tap ground / enemy | Attack-move or attack |
+| MOVE, then tap ground | Move (retreat, no fighting) |
 | Tap ground (factory selected) | Set its rally point |
 | Hold | Clear selection |
 | Tap a structure card, then tap the map twice | Place a structure (the first tap shows where it goes, the second builds it) |

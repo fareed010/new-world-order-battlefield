@@ -16,6 +16,7 @@ import {
   fnv1a32,
 } from '@/shared/contentHash';
 import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, getMapDefinition } from '@/config/maps';
+import * as AI_CONFIG from '@/config/ai';
 
 function fail(msg: string): never {
   console.error(`FAIL: ${msg}`);
@@ -77,12 +78,14 @@ export function checkContentHash(): void {
     { ...base, unitLimits: { ...(base.unitLimits as object), maxArmor: 81 } },
     { ...base, roleTables: { ...(base.roleTables as object), maxSeatsPerNation: 5 } },
     { ...base, blocs: { ...(base.blocs as object), nonalignedPartners: [] } },
-    { ...base, aiTables: { ...(base.aiTables as object), baseRadiusTiles: 99 } },
+    { ...base, aiTables: { ...(base.aiTables as object), AI_BASE_RADIUS_TILES: 99 } },
+    // Polish loop 43: left out of the hash, so builds differing in it shared a room and desynced.
+    { ...base, aiTables: { ...(base.aiTables as object), AI_ALLY_SURPLUS_CREDITS: 3001 } },
     {
       ...base,
       aiTables: {
         ...(base.aiTables as object),
-        difficulties: { ...((base.aiTables as { difficulties: object }).difficulties), easy: { firstWave: 99 } },
+        AI_DIFFICULTIES: { ...((base.aiTables as { AI_DIFFICULTIES: object }).AI_DIFFICULTIES), easy: { firstWave: 99 } },
       },
     },
   ];
@@ -102,6 +105,9 @@ export function checkContentHash(): void {
   if (computeContentHash({ ...base, mapDigests: { ...MAP_CONTENT_DIGESTS, gbr: tileDigest } }) === SIM_CONTENT_HASH) {
     fail('changing one map tile did not change the content hash');
   }
+  // Every export of src/config/ai.ts is hashed, not a hand-picked list.
+  const ai = base.aiTables as Record<string, unknown>;
+  for (const [name, value] of Object.entries(AI_CONFIG)) if (ai[name] !== value) fail(`aiTables leaves out src/config/ai.ts export ${name}`);
   const constants = base.engineConstants as Record<string, unknown>;
   if (typeof constants.HARVESTER_CAPACITY !== 'number') fail('engine constants are not in the content tables');
   if (computeContentHash({ ...base, engineConstants: { ...constants, HARVESTER_CAPACITY: (constants.HARVESTER_CAPACITY as number) + 1 } }) === SIM_CONTENT_HASH) {

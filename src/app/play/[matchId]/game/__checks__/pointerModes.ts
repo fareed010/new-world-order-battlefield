@@ -29,6 +29,10 @@
  * - R and V toggle the repair and sell tools.
  * Polish loop 42:
  * - T aims the next ready support power (wrapping; T again with one ready puts it away); E ATTACKs.
+ * Polish loop 43:
+ * - E (and the ATTACK call) with a small force asks first; the second press sends it.
+ * - Simple controls: a double-click or Ctrl + click on the ground is a plain move; touch: MOVE arms one.
+ * - a Field orders refinery BUILD starts the ghost on an ore-ward spot; the refinery ghost shows its ore trip.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -387,6 +391,9 @@ async function main() {
   // --- Playtest 6: one-tap ATTACK: the camera follows the army until the player moves it ---
   {
     const fp = p as unknown as { following: boolean; followArmy(dt: number): void; attackGroup: number[] };
+    // Polish loop 43: below ATTACK_READY_UNITS the first ATTACK (E key) only asks; the second sends.
+    c.attackWithArmy();
+    check(!fp.following && /press E again to attack/.test(hintText()), `a small-force ATTACK asks first (hint: ${hintText()})`);
     c.attackWithArmy();
     check(fp.following && fp.attackGroup.length > 0, `ATTACK follows the army (following ${fp.following}, group ${fp.attackGroup.length})`);
     fp.followArmy(16);
@@ -566,6 +573,60 @@ async function main() {
   check(c.selection.has(mine.id), 'Simple controls: Shift + right-click on the ground keeps the selection');
   check(shSent.some((m) => m.type === 'MOVE' && m.queue === true), `Simple controls: Shift + right-click queues a MOVE (sent ${JSON.stringify(shSent)})`);
 
+  // --- Polish 43: Simple controls and touch have a plain move (a retreat that does not stop to fight) ---
+  {
+    const pm = p as unknown as { plainMoveArmed: boolean; lastGroundOrder: unknown; retreatExplained: boolean };
+    const mvSent: { type: string; attackMove?: boolean }[] = [];
+    queued.issue = (cmd) => {
+      mvSent.push(cmd as { type: string; attackMove?: boolean });
+      return realIssue(cmd);
+    };
+    const click = (ctrlKey = false) => {
+      p.onMouseDown({ button: 0, clientX: scGround.x, clientY: scGround.y, shiftKey: false, altKey: false, ctrlKey, metaKey: false, preventDefault() {} });
+      p.onMouseUp({ button: 0, clientX: scGround.x, clientY: scGround.y, shiftKey: false, ctrlKey, metaKey: false });
+    };
+    c.setSimpleControls(true);
+    c.selection.clear();
+    c.selection.add(mine.id);
+    pm.lastGroundOrder = null;
+    p.hint = null;
+    click();
+    click();
+    const moves = mvSent.filter((m) => m.type === 'MOVE');
+    check(
+      moves.length === 2 && moves[0].attackMove === true && moves[1].attackMove === undefined,
+      `Simple controls: a double-click on the ground sends a plain MOVE (sent ${JSON.stringify(mvSent)})`,
+    );
+    check(/Retreating: units will not stop to fight/.test(hintText()), `the first retreat says what it does (hint: ${hintText()})`);
+    mvSent.length = 0;
+    pm.lastGroundOrder = null;
+    click(true);
+    check(mvSent.length === 1 && mvSent[0].type === 'MOVE' && mvSent[0].attackMove === undefined, `Simple controls: Ctrl + click sends a plain MOVE (sent ${JSON.stringify(mvSent)})`);
+    pm.lastGroundOrder = null;
+    // Touch: MOVE arms one plain move for the next tap; the tap after it attack-moves again.
+    (p as unknown as { touchInput: boolean }).touchInput = true;
+    mvSent.length = 0;
+    c.armPlainMove();
+    check(pm.plainMoveArmed, 'MOVE arms a plain move');
+    p.tap(scGround.x, scGround.y, false);
+    check(!pm.plainMoveArmed, 'the tap uses it up');
+    p.tap(scGround.x, scGround.y, false);
+    check(
+      mvSent.length === 2 && mvSent[0].attackMove === undefined && mvSent[1].attackMove === true,
+      `touch: MOVE then a tap moves without fighting; the next tap attack-moves (sent ${JSON.stringify(mvSent)})`,
+    );
+    c.armPlainMove();
+    c.cancelArmedAction();
+    check(!pm.plainMoveArmed, 'Cancel disarms the plain move');
+    c.selection.clear();
+    c.armPlainMove();
+    check(!pm.plainMoveArmed && /Select your units first/.test(hintText()), `MOVE with nothing selected explains (hint: ${hintText()})`);
+    (p as unknown as { touchInput: boolean }).touchInput = false;
+    queued.issue = realIssue;
+    c.setSimpleControls(false);
+    c.selection.add(mine.id);
+  }
+
   // --- Playtest 6: confirming the sale of the last Construction Yard clears its prompt and ends sell mode ---
   {
     const yards = sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'structure' && e.hp > 0 && sim.getStructureDef(e)?.role === 'construction');
@@ -704,9 +765,32 @@ async function main() {
     sim2.isPowerReady = realReady;
     c.selection.clear();
     key('e');
+    // Polish loop 43: a small force (below ATTACK_READY_UNITS) asks first; E again sends it.
+    check(c.selection.size === 0 && /press E again to attack/.test(hintText()), `E with a small force asks first (hint: ${hintText()})`);
+    key('e');
     const army = sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && sim.getUnitDef(e)?.weapon);
     check(army.length > 0 && army.every((u) => c.selection.has(u.id)), 'E selects the army for the ATTACK');
     check(/Attacking with|Gathering/.test(hintText()), `E sends the army in (hint: ${hintText()})`);
+  }
+
+  // --- Polish 43: Field orders BUILD of a refinery starts the ghost on the ore-ward spot, with its trip ---
+  {
+    if (!sim.state.entities.some((e) => e.ownerId === 'me' && e.typeId === 'power_plant' && e.hp > 0)) place('power_plant');
+    me.credits = Math.max(me.credits, 5000);
+    sim.step([]);
+    c.cancelPlacement();
+    c.startPlacement('refinery', true);
+    const gh = p.currentGhost() as { ok: boolean; x: number; y: number; ore?: { steps: number } | null; suggest?: { x: number; y: number } } | null;
+    check(
+      c.placingType === 'refinery' && !!gh && gh.ok && !!gh.suggest && gh.x === gh.suggest.x && gh.y === gh.suggest.y,
+      `a Field orders refinery BUILD starts the ghost on the suggested spot (ghost ${JSON.stringify(gh && { x: gh.x, y: gh.y, ok: gh.ok, suggest: gh.suggest })})`,
+    );
+    check(!!gh?.ore && gh.ore.steps <= 4, `the refinery ghost shows a short trip to ore there (${JSON.stringify(gh?.ore)})`);
+    c.cancelPlacement();
+    c.startPlacement('power_plant', true);
+    const pg = p.currentGhost() as { ore?: unknown; suggest?: unknown } | null;
+    check(!pg || (pg.ore === undefined && pg.suggest === undefined), 'other structures get no ore trip or suggestion');
+    c.cancelPlacement();
   }
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);

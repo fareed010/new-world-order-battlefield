@@ -2,8 +2,9 @@
 
 import type { Blocker, FocusTarget } from '../model';
 
-/** What still blocks the start, with "Fix" buttons. */
-export default function StartChecklist({ blockers, onFix }: { blockers: Blocker[]; onFix: (t: FocusTarget) => void }) {
+/** What still blocks the start, with "Fix" buttons. `autoFocus`: focus the first Fix (a popover). */
+export default function StartChecklist({ blockers, onFix, autoFocus = false }: { blockers: Blocker[]; onFix: (t: FocusTarget) => void; autoFocus?: boolean }) {
+  const firstFix = blockers.find((b) => b.fix && !b.done)?.id;
   if (blockers.length === 0)
     return (
       <p className="text-sm text-[var(--ok)]">
@@ -24,6 +25,7 @@ export default function StartChecklist({ blockers, onFix }: { blockers: Blocker[
           {b.fix && !b.done && (
             <button
               type="button"
+              autoFocus={autoFocus && b.id === firstFix}
               onClick={() => onFix(b.fix!.target)}
               className="min-h-[44px] rounded-sm px-2 text-sm font-semibold text-[var(--accent)] hover:underline"
             >

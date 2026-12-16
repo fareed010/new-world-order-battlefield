@@ -8,6 +8,7 @@ import { lobbyActions, useLobbySession } from '../useLobbyActions';
 import Panel from '../ui/Panel';
 import Button from '../ui/Button';
 import AnchoredError from '../ui/AnchoredError';
+import { useDismiss } from '../ui/useDismiss';
 
 function timeOf(ms: number): string {
   const d = new Date(ms);
@@ -94,6 +95,8 @@ export default function CommsPanel({
   const [openDms, setOpenDms] = useState<string[]>([]);
   const [seen, setSeen] = useState<Record<string, number>>({});
   const [dmMenu, setDmMenu] = useState(false);
+  const dmMenuRef = useRef<HTMLSpanElement>(null);
+  useDismiss(dmMenu, () => setDmMenu(false), dmMenuRef);
   const [atBottom, setAtBottom] = useState(true);
   const [idWhenScrolledUp, setIdWhenScrolledUp] = useState(0);
   const listRef = useRef<HTMLOListElement>(null);
@@ -191,7 +194,7 @@ export default function CommsPanel({
           })}
         </div>
         {dmChannels.length > 0 && (
-          <span className="relative">
+          <span ref={dmMenuRef} className="relative">
             <button
               type="button"
               aria-haspopup="true"
@@ -209,12 +212,12 @@ export default function CommsPanel({
             {dmMenu && (
               <ul
                 className="absolute left-0 top-11 z-20 w-56 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl"
-                onKeyDown={(e) => e.key === 'Escape' && setDmMenu(false)}
               >
-                {dmChannels.map((c) => (
+                {dmChannels.map((c, i) => (
                   <li key={c.key}>
                     <button
                       type="button"
+                      autoFocus={i === 0}
                       onClick={() => {
                         setDmMenu(false);
                         setOpenDms((d) => (d.includes(c.key) ? d : [...d, c.key]));

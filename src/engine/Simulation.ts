@@ -3759,12 +3759,12 @@ export class Simulation {
       const r = w.rangeTiles * S + HALF;
       if (this.distSq(u, src) > r * r) return false;
     }
-    if (u.order === 'move') {
-      // Remember the leg being walked; tickAttack's drop() resumes it (and queued waypoints).
-      u.attackMoveGoal = u.moveTarget ? { x: u.moveTarget.x, y: u.moveTarget.y } : null;
-      // SIM_VERSION 52: and stop walking it (tickAttack then paths to the attacker at once).
-      this.clearPath(u);
-    }
+    // Remember the leg being walked; tickAttack's drop() resumes it (and queued waypoints).
+    if (u.order === 'move') u.attackMoveGoal = u.moveTarget ? { x: u.moveTarget.x, y: u.moveTarget.y } : null;
+    // SIM_VERSION 52: stop walking the leg (tickAttack then paths to the attacker at once). SIM_VERSION
+    // 53: also the chase path of a dropped auto target, which it otherwise followed for up to
+    // CHASE_REPATH_TICKS away from whoever shoots it.
+    this.clearPath(u);
     u.order = 'attack';
     u.targetId = src.id;
     u.autoTarget = true;

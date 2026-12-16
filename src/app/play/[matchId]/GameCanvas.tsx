@@ -174,10 +174,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     if (finished) writeRecord(outcome);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per finish (record() dedupes by match id)
   }, [finished]);
+  // Polish loop 37: this page does not own the match's record when another tab holds the seat
+  // (SEAT_IN_USE) or the battle ended while away (Regroup / the result owns it): leaving (Leave,
+  // unmount, or closing the tab: polish loop 43) writes no 'abandoned' then.
+  const recordElsewhere = !isSkirmish && (hud.connectionEndedAway || hud.connectionErrorCode === 'SEAT_IN_USE');
   useEffect(() => {
     if (finished) return;
     const onHide = () => {
-      writeRecord(outcome);
+      if (!recordElsewhere) writeRecord(outcome);
       // Online: a reload (or tab close) keeps the seat. The socket just closes, the relay holds the
       // seat for its reconnect grace, and a reloaded page reclaims it from sessionStorage
       // (restoreSeat). A closed tab simply never comes back: the seat leaves after the grace.
@@ -189,7 +193,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     window.addEventListener('pagehide', onHide);
     return () => window.removeEventListener('pagehide', onHide);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed when the outcome changes
-  }, [finished, outcome, hud.elapsedSeconds]);
+  }, [finished, outcome, hud.elapsedSeconds, recordElsewhere]);
   // Polish loop 38: a refused chat line or ping mid-match is one-shot news (relayClient no longer keeps
   // it as lastError): say so here, or the dropped line gives no feedback at all.
   useEffect(() => {
@@ -402,10 +406,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Any other unmount (browser Back inside the app, a Rematch that remounts with a new key...) writes
   // the record too. release()'s dispose timer is queued before this one, so isDisposed is true only
   // on a real unmount, never on a Strict Mode remount. record() dedupes by match id.
-  // Polish loop 37: this page does not own the match's record when another tab holds the seat
-  // (SEAT_IN_USE) or the battle ended while away (Regroup / the result owns it): leaving writes no
-  // 'abandoned' then.
-  const recordElsewhere = !isSkirmish && (hud.connectionEndedAway || hud.connectionErrorCode === 'SEAT_IN_USE');
+  // Polish loop 37: no 'abandoned' write when the record is owned elsewhere (recordElsewhere, above).
   const latest = useRef({ outcome, elapsedSeconds: hud.elapsedSeconds, finished, recordElsewhere });
   useEffect(() => {
     latest.current = { outcome, elapsedSeconds: hud.elapsedSeconds, finished, recordElsewhere };
@@ -623,6 +624,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       if (ctrl.placingType === id) setDrawerOpen(false);
     }
   };
+  /** Field orders BUILD: like buildStructure, but a refinery's ghost starts on the best ore-ward spot. */
+  const buildFromOrders = (id: string) => {
+    if (ctrl.placingType === id) ctrl.cancelPlacement();
+    else {
+      ctrl.startPlacement(id, true);
+      if (ctrl.placingType === id) setDrawerOpen(false);
+    }
+  };
   // Simple controls (desktop): left-click on the ground / an enemy gives orders. Newcomers start with it on.
   const simple = !touch && simpleControlsOn(simpleChoice, newcomer);
   useEffect(() => {
@@ -770,9 +779,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               lowPower={hud.lowPower}
               powerSpare={hud.powerProduced - hud.powerConsumed + hud.powerPending}
               mcv={hud.mcv}
-              onBuild={buildStructure}
+              onBuild={buildFromOrders}
               onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
-              onAttack={() => ctrl.attackWithArmy()}
+              onAttack={() => ctrl.attackWithArmy(true)}
               onDeployMcv={() => ctrl.deployMcvNow()}
               onNextStructure={setOrdersNext}
               onPointerUp={refocusBattlefield}
@@ -806,6 +815,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {touch ? 'Attack-move — tap a destination' : 'Attack-move — left-click a destination, right-click / Esc to cancel'}
               </span>
             )}
+            {hud.moveArmed && (
+              <span className={`${HUD_CHIP} text-emerald-200`}>
+                {touch ? 'Move — tap a spot: units go there without stopping to fight' : 'Move — click a spot: units go there without stopping to fight'}
+              </span>
+            )}
             {hud.pingArmed && (
               <span className={`${HUD_CHIP} text-sky-200`}>
                 {touch ? 'Ping — tap a spot' : 'Ping — click a spot, right-click / Esc to cancel'}
@@ -818,7 +832,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               </span>
             )}
             {/* Touch has no right-click or Esc: a real button cancels placement, attack-move, power aim and tool modes. */}
-            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.pingArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
+            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.moveArmed || hud.pingArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
               <button
                 type="button"
                 onClick={() => ctrl.cancelArmedAction()}
@@ -912,7 +926,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && !hud.attackMoveArmed && !hud.pingArmed && (
                 <span role="status" className={`${HUD_CHIP_COLUMN} normal-case tracking-normal text-emerald-200`}>
                   {hud.simpleControls
-                    ? 'Click the ground to attack-move (units fight on the way) · click an enemy to attack · right-click empty ground to deselect'
+                    ? 'Click the ground to attack-move (units fight on the way) · double-click to move without fighting · click an enemy to attack · right-click empty ground to deselect'
                     : 'Right-click the ground to move · right-click an enemy to attack'}
                 </span>
               )}
@@ -1044,7 +1058,23 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     Deploy
                   </button>
                 )}
-                {/* STOP goes last: it comes and goes with the selection, so it must not shift BASE / PAUSE under the thumb (playtest 5). */}
+                {/* MOVE and STOP go last: they come and go with the selection, so they must not shift BASE / PAUSE under the thumb (playtest 5).
+                    MOVE (polish loop 43): a tap is an attack-move, so a retreat needs a plain move for the next tap. */}
+                {!hud.localDefeated && hud.selection.ownUnits > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => ctrl.armPlainMove()}
+                    aria-pressed={hud.moveArmed}
+                    aria-label={hud.moveArmed ? 'Cancel the move' : 'Move without fighting: tap a spot next (retreat)'}
+                    className={`pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
+                      hud.moveArmed
+                        ? 'border-emerald-400 bg-emerald-950/85 text-emerald-200 active:bg-emerald-900'
+                        : 'border-slate-700 bg-slate-950/70 text-slate-200 active:bg-slate-800'
+                    }`}
+                  >
+                    Move
+                  </button>
+                )}
                 {!hud.localDefeated && hud.selection.ownUnits > 0 && (
                   <button
                     type="button"

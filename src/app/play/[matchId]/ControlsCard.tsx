@@ -46,6 +46,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
 export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   // Units selected. A ground click is an attack-move, not a plain move (playtest 6).
   ['Click ground', 'Attack-move (units fight on the way)'],
+  ['Double-click ground', 'Move (retreat, no fighting)'],
   ['Click enemy', 'Attack it'],
   ['Click ground (factory selected)', 'Set its rally point'],
   ['Shift + click ground', 'Queue waypoints'],
@@ -68,6 +69,7 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['ARMY button', 'Select all combat units'],
   ['STOP button', 'Selected units hold position'],
   ['Tap ground / enemy', 'Attack-move or attack'],
+  ['MOVE, then tap ground', 'Move (retreat, no fighting)'],
   ['Tap ground (factory selected)', 'Set its rally point'],
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],

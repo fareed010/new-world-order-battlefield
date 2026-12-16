@@ -102,7 +102,8 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
-import { attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, spaceAlertTarget, stackAlerts } from './hudText';
+import { nearestOreTrip, refinerySpot } from '@/engine/placementHint';
+import { ATTACK_READY_UNITS, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, spaceAlertTarget, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   PROMOTE_FX_MS,
@@ -347,6 +348,8 @@ export interface HudSnapshot {
   attackMoveArmed: boolean;
   /** Ping armed (the Ping button, online): the next tap / left-click pings that spot. */
   pingArmed: boolean;
+  /** Plain move armed (the touch MOVE button): the next tap moves the selection without fighting. */
+  moveArmed: boolean;
   /** The one-tap ATTACK's army is still out: 'following' (the camera rides along), 'idle' (offer Follow), or none. */
   armyFollow: 'following' | 'idle' | null;
   /** Skirmish paused (P / Pause, or the sidebar button): the simulation does not step. */
@@ -585,6 +588,10 @@ interface Placement {
   typeId: string;
   w: number;
   h: number;
+  /** A refinery: the ghost shows the harvester trip to the nearest ore (polish loop 43). */
+  refinery: boolean;
+  /** The suggested ore-ward spot (Field orders BUILD of a refinery), outlined while placing. */
+  suggest: { x: number; y: number } | null;
 }
 
 export class GameController {
@@ -644,6 +651,8 @@ export class GameController {
   private attackTarget: TilePos | null = null;
   /** Set while the march itself issues its orders (a player's own order drops its units from it). */
   private marchIssuing = false;
+  /** Until when (performance.now) a second E sends a small force (below ATTACK_READY_UNITS). */
+  private attackConfirmUntil = 0;
   private followCam: { x: number; y: number } | null = null;
   /** A Deploy order for a moving MCV: STOP went out, deploySelected runs once it is idle (afterStep). */
   private pendingDeployId: EntityId | null = null;
@@ -651,6 +660,15 @@ export class GameController {
   private deselectNudges = 0;
   /** One-shot map ping armed by the Ping button (touch has no Alt+click). */
   private pingArmed = false;
+  /**
+   * Polish loop 43: Simple controls and touch send a ground order as an attack-move, so a losing fight
+   * could not retreat. The touch MOVE button arms one plain move (no fighting) for the next tap.
+   */
+  private plainMoveArmed = false;
+  /** The last Simple-controls ground click (a second one there within SELECT_DOUBLE_CLICK_MS is a plain move). */
+  private lastGroundOrder: { x: number; y: number; atMs: number } | null = null;
+  /** The retreat notice was shown once this match. */
+  private retreatExplained = false;
   private lastGroupRecall: { group: number; atMs: number } | null = null;
   private placement: Placement | null = null;
   private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
@@ -874,6 +892,7 @@ export class GameController {
       // Nothing left to aim: drop stale attack-move / placement / power / tool / ping modes.
       this.attackMoveArmed = false;
       this.pingArmed = false;
+      this.plainMoveArmed = false;
       this.powerTarget = null;
       this.cancelPlacement();
       if (this.mode !== 'normal') this.exitCursorMode();
@@ -1685,8 +1704,9 @@ export class GameController {
    * Only one pointer action is ever armed: arming `keep` (placement, a tool mode, a power aim or
    * attack-move) disarms the others, so the next click does what the HUD says it will.
    */
-  private disarmPointer(keep: 'placement' | 'mode' | 'power' | 'attackMove' | 'ping'): void {
+  private disarmPointer(keep: 'placement' | 'mode' | 'power' | 'attackMove' | 'ping' | 'move'): void {
     if (keep !== 'ping') this.pingArmed = false;
+    if (keep !== 'move') this.plainMoveArmed = false;
     if (keep !== 'power') this.powerTarget = null;
     if (keep !== 'attackMove') this.attackMoveArmed = false;
     if (keep !== 'placement') this.cancelPlacement();
@@ -1721,7 +1741,7 @@ export class GameController {
    */
   private orderHover(): OrderHover | null {
     if (this.mode !== 'normal' || !this.mouse.inside || this.touchInput || this.drag?.active) return null;
-    if (this.placement || this.powerTarget || this.pingArmed || this.attackMoveArmed) return null;
+    if (this.placement || this.powerTarget || this.pingArmed || this.attackMoveArmed || this.plainMoveArmed) return null;
     const units = this.selectedOwnUnits();
     if (!units.length) return null;
     const e = this.pick(this.mouse.x, this.mouse.y);
@@ -1759,6 +1779,28 @@ export class GameController {
     if (on) this.disarmPointer('ping');
     this.pingArmed = on;
     this.uiListener?.();
+  }
+
+  /**
+   * Arm (or disarm) a one-shot plain move: the next tap / left-click on the ground moves the selected
+   * units without stopping to fight (a retreat). Simple controls and touch otherwise attack-move.
+   */
+  armPlainMove(on = !this.plainMoveArmed): void {
+    if (this.finishTick !== null) return;
+    if (on && this.selectedOwnUnits().length === 0) {
+      this.notice('Select your units first, then MOVE to pull them back');
+      on = false;
+    }
+    if (on) this.disarmPointer('move');
+    this.plainMoveArmed = on;
+    this.uiListener?.();
+  }
+
+  /** A plain move (retreat) was ordered: say once what it means. */
+  private noteRetreat(): void {
+    if (this.retreatExplained) return;
+    this.retreatExplained = true;
+    this.notice('Retreating: units will not stop to fight');
   }
 
   /** Fire the armed ping at screen point (sx, sy) and disarm it. */
@@ -2182,6 +2224,13 @@ export class GameController {
         this.commandAt(p.x, p.y, ev.shiftKey, true);
         return;
       }
+      if (this.plainMoveArmed) {
+        this.plainMoveArmed = false;
+        this.commandAt(p.x, p.y, ev.shiftKey, false);
+        this.noteRetreat();
+        this.uiListener?.();
+        return;
+      }
       this.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, active: false };
     } else if (ev.button === 2) {
       ev.preventDefault();
@@ -2204,6 +2253,11 @@ export class GameController {
       }
       if (this.attackMoveArmed) {
         this.attackMoveArmed = false;
+        return;
+      }
+      if (this.plainMoveArmed) {
+        this.plainMoveArmed = false;
+        this.uiListener?.();
         return;
       }
       // Simple controls: left-click gives orders, so a plain right-click on empty ground deselects
@@ -2240,8 +2294,24 @@ export class GameController {
     const d = this.drag;
     this.drag = null;
     if (d.active) this.boxSelect(d.x0, d.y0, d.x1, d.y1, ev.shiftKey);
-    else if (this.simpleClickOrders(d.x0, d.y0)) this.commandAt(d.x0, d.y0, ev.shiftKey, this.armedSelection());
+    else if (this.simpleClickOrders(d.x0, d.y0)) this.simpleGroundOrder(d.x0, d.y0, ev.shiftKey, ev.ctrlKey || ev.metaKey);
     else if (!this.doubleClickSelect(d.x0, d.y0)) this.clickSelect(d.x0, d.y0, ev.shiftKey);
+  }
+
+  /**
+   * A Simple-controls order click. On the ground it attack-moves an armed selection, but a double-click
+   * (a second click there within SELECT_DOUBLE_CLICK_MS) or Ctrl / Cmd + click is a plain move: a
+   * retreat that does not stop to fight (polish loop 43).
+   */
+  private simpleGroundOrder(sx: number, sy: number, queue: boolean, plain: boolean): void {
+    const ground = !this.pick(sx, sy);
+    const now = performance.now();
+    const last = this.lastGroundOrder;
+    const again = !!last && now - last.atMs <= SELECT_DOUBLE_CLICK_MS && Math.hypot(sx - last.x, sy - last.y) <= DRAG_THRESHOLD * 2;
+    const retreat = ground && !queue && (plain || again);
+    this.lastGroundOrder = ground && !retreat ? { x: sx, y: sy, atMs: now } : null;
+    this.commandAt(sx, sy, queue, retreat ? false : this.armedSelection());
+    if (retreat && this.selectedOwnUnits().length) this.noteRetreat();
   }
 
   /**
@@ -2434,6 +2504,15 @@ export class GameController {
       this.selection.clear();
       return;
     }
+    if (this.plainMoveArmed) {
+      this.plainMoveArmed = false;
+      if (this.selectedOwnUnits().length) {
+        this.commandAt(sx, sy, false, false);
+        this.noteRetreat();
+      }
+      this.uiListener?.();
+      return;
+    }
     const target = this.pick(sx, sy);
     if (target && target.ownerId === this.localNationId && this.doubleClickSelect(sx, sy)) return;
     if (target && target.ownerId === this.localNationId) this.clickSelect(sx, sy, false);
@@ -2511,6 +2590,7 @@ export class GameController {
     if (k === 'escape') {
       if (this.controlsOpen) this.toggleControls(false);
       else if (this.pingArmed) this.armPing(false);
+      else if (this.plainMoveArmed) this.armPlainMove(false);
       else if (this.attackMoveArmed) this.attackMoveArmed = false;
       else if (this.powerTarget) this.powerTarget = null;
       else if (this.placement) this.cancelPlacement();
@@ -2941,11 +3021,23 @@ export class GameController {
    * look at the army. Goes through the normal command path: formation slots, the attack-move marker
    * and the order blip as for G + click.
    */
-  attackWithArmy(): void {
+  /**
+   * Polish loop 43: below ATTACK_READY_UNITS the order asks twice (the E key sent 2 units to die with
+   * no warning; the Field orders button already asked). `confirmed`: the caller already asked.
+   */
+  attackWithArmy(confirmed = false): void {
     const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
     if (!army.length) return this.selectArmy(); // says where to build some
     const { tile } = this.enemyDirection();
     if (!tile || !this.inMap(tile)) return this.notice('No enemy to attack');
+    if (army.length < ATTACK_READY_UNITS && !confirmed) {
+      const now = performance.now();
+      if (now > this.attackConfirmUntil) {
+        this.attackConfirmUntil = now + 4000;
+        return this.notice(`Only ${army.length} ${army.length === 1 ? 'unit' : 'units'}: press E again to attack`);
+      }
+    }
+    this.attackConfirmUntil = 0;
     this.disarmPointer('attackMove');
     this.attackMoveArmed = false;
     this.selectArmy();
@@ -3242,7 +3334,11 @@ export class GameController {
   // Placement / production (called from the HUD)
   // -------------------------------------------------------------------------
 
-  startPlacement(typeId: string): void {
+  /**
+   * Arm placement of `typeId`. `suggest` (Field orders BUILD): for a refinery, the ghost starts on the
+   * best ore-ward spot (the AI's rule, src/engine/placementHint.ts), so one click or tap accepts it.
+   */
+  startPlacement(typeId: string, suggest = false): void {
     const me = this.sim.findPlayer(this.localNationId);
     const def = me?.techTree.structures[typeId];
     if (!me || !def || !def.buildable) return;
@@ -3252,10 +3348,28 @@ export class GameController {
     // started, and the refused click left the next ground click ordering the army).
     if (me.credits < def.cost) return this.explainUnavailable(`Need $${(def.cost - me.credits).toLocaleString('en-US')} more for ${def.name}`);
     this.disarmPointer('placement');
-    this.placement = { typeId, w: def.footprint.w, h: def.footprint.h };
+    const refinery = def.role === 'refinery';
+    const vis = this.sim.getVisibility(this.localNationId);
+    const spot =
+      refinery && suggest ? refinerySpot(this.sim, this.localNationId, typeId, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u)) : null;
+    this.placement = { typeId, w: def.footprint.w, h: def.footprint.h, refinery, suggest: spot };
     this.ghostCache = null;
     // Touch: no ghost until the first tap, so a stale tap position never builds on the next tap.
     if (this.touchInput) this.mouse.inside = false;
+    if (spot) {
+      // The ghost starts on the suggested spot (the tile currentGhost centres the footprint on); a tap
+      // or click there builds it.
+      const tx = spot.x + Math.floor((def.footprint.w - 1) / 2) + 0.5;
+      const ty = spot.y + Math.floor((def.footprint.h - 1) / 2) + 0.5;
+      let at = gridToScreen(this.cam, tx, ty);
+      if (at.x < 0 || at.y < 0 || at.x > this.cam.viewW || at.y > this.cam.viewH) {
+        this.centerOnTile(tx, ty);
+        at = gridToScreen(this.cam, tx, ty);
+      }
+      this.mouse.x = at.x;
+      this.mouse.y = at.y;
+      this.mouse.inside = true;
+    }
   }
 
   cancelPlacement(): void {
@@ -3269,6 +3383,7 @@ export class GameController {
    */
   cancelArmedAction(): void {
     if (this.pingArmed) this.pingArmed = false;
+    else if (this.plainMoveArmed) this.plainMoveArmed = false;
     else if (this.attackMoveArmed) this.attackMoveArmed = false;
     else if (this.powerTarget) this.powerTarget = null;
     else if (this.placement) this.cancelPlacement();
@@ -3298,7 +3413,22 @@ export class GameController {
     if (!preview) return null;
     // The build zone only changes when structures complete or die: reuse it within a tick.
     const zone = c && c.tick === tick ? c.zone : this.sim.getBuildZone(this.localNationId);
-    this.ghostCache = { x, y, w: pl.w, h: pl.h, ok: preview.ok, reason: preview.reason, tiles: preview.tiles, zone, tick, typeId: pl.typeId };
+    // A refinery shows its harvester trip to the nearest ore (ore positions are public map data).
+    const ore = pl.refinery ? nearestOreTrip(this.sim.state, x, y, pl.w, pl.h) : undefined;
+    this.ghostCache = {
+      x,
+      y,
+      w: pl.w,
+      h: pl.h,
+      ok: preview.ok,
+      reason: preview.reason,
+      tiles: preview.tiles,
+      zone,
+      tick,
+      typeId: pl.typeId,
+      ...(ore !== undefined ? { ore } : {}),
+      ...(pl.suggest ? { suggest: pl.suggest } : {}),
+    };
     return this.ghostCache;
   }
 
@@ -4183,6 +4313,7 @@ export class GameController {
       alerts: this.hudAlerts(),
       attackMoveArmed: this.attackMoveArmed,
       pingArmed: this.pingArmed,
+      moveArmed: this.plainMoveArmed,
       armyFollow: this.armyFollowState(),
       paused: this.paused && this.canPause,
       speedPct: this.offline ? this.loop.speedPct : 100,

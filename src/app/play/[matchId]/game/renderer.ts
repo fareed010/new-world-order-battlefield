@@ -18,6 +18,7 @@ import {
 import type { EntityId, PlayerId } from '@/shared/types';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
+import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
 import { ALLY_RING_COLOR, LEAVING_RING_COLOR, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, territoryFriendship } from './relations';
 import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
@@ -36,6 +37,18 @@ export interface PlacementGhost {
   tiles: Uint8Array;
   /** width*height proximity zone (1 = inside the build area), for the overlay. */
   zone: Uint8Array;
+  /** Refinery only: the nearest ore tile and the harvester trip to it (null: no ore in reach). */
+  ore?: { ore: { x: number; y: number }; steps: number } | null;
+  /** Refinery from Field orders: the suggested ore-ward spot, outlined while the ghost is elsewhere. */
+  suggest?: { x: number; y: number };
+}
+
+/** Harvester trip grading for the refinery ghost (polish loop 43). */
+function oreTripLabel(steps: number | null): { text: string; color: string } {
+  if (steps === null) return { text: 'No ore in reach: slow income', color: '#f87171' };
+  if (steps <= SHORT_ORE_TRIP_TILES) return { text: 'Short trip', color: '#4ade80' };
+  if (steps <= MEDIUM_ORE_TRIP_TILES) return { text: `Trip: ${steps} tiles`, color: '#f2b544' };
+  return { text: 'Long trip: slower income', color: '#f87171' };
 }
 
 /** Support power / superweapon aiming circle under the cursor. */
@@ -2138,7 +2151,52 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   ctx.strokeStyle = g.ok ? GHOST_OK_STROKE : GHOST_BAD_STROKE;
   ctx.lineWidth = 0.07;
   ctx.stroke();
+  // Refinery: the suggested ore-ward spot (dashed), and the trip to the nearest ore tile, drawn
+  // even under shroud (ore positions are public map data).
+  if (g.suggest && (g.suggest.x !== g.x || g.suggest.y !== g.y)) {
+    ctx.beginPath();
+    ctx.rect(g.suggest.x, g.suggest.y, g.w, g.h);
+    ctx.strokeStyle = 'rgba(74,222,128,0.85)';
+    ctx.lineWidth = 0.06;
+    ctx.setLineDash([0.25, 0.15]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  const trip = g.ore === undefined ? null : oreTripLabel(g.ore ? g.ore.steps : null);
+  if (g.ore && trip) {
+    ctx.beginPath();
+    ctx.moveTo(g.x + g.w / 2, g.y + g.h / 2);
+    ctx.lineTo(g.ore.ore.x + 0.5, g.ore.ore.y + 0.5);
+    ctx.strokeStyle = trip.color;
+    ctx.lineWidth = 0.07;
+    ctx.setLineDash([0.3, 0.2]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.rect(g.ore.ore.x, g.ore.ore.y, 1, 1);
+    ctx.fillStyle = 'rgba(250,204,21,0.35)';
+    ctx.fill();
+    ctx.strokeStyle = trip.color;
+    ctx.lineWidth = 0.08;
+    ctx.stroke();
+  }
   ctx.restore();
+
+  if (trip && (g.ok || !g.reason)) {
+    const p = gridToScreen(cam, g.x + g.w, g.y + g.h);
+    ctx.save();
+    ctx.font = `bold ${Math.max(10, Math.round(11 * cam.zoom))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const half = ctx.measureText(trip.text).width / 2 + 4;
+    const x = half * 2 >= cam.viewW ? cam.viewW / 2 : Math.min(cam.viewW - half, Math.max(half, p.x));
+    const y = Math.min(cam.viewH - 24, Math.max(4, p.y + 6));
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillText(trip.text, x + 1, y + 1);
+    ctx.fillStyle = trip.color;
+    ctx.fillText(trip.text, x, y);
+    ctx.restore();
+  }
 
   if (!g.ok && g.reason) {
     const p = gridToScreen(cam, g.x + g.w, g.y + g.h);

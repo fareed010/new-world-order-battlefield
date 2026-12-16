@@ -323,6 +323,12 @@ export const TICK_LOG_FLOOR_BYTES = 512 * 1024;
 export const REPLAY_FREE_TICKS = 400;
 /** A REJOIN with a small gap must submit within this long (plus its per-tick replay allowance). */
 export const REJOIN_SUBMIT_MS = 5000;
+/**
+ * A parked seat that REJOINs with a gap longer than this many ticks is not waited on at once (polish
+ * loop 43: the others froze while it replayed up to ~1200 ticks): it resumes (Room.resuming) and
+ * rejoins the lockstep with its first live submission.
+ */
+export const PARKED_RESUME_GAP_TICKS = 20;
 export const REPLAY_COOLDOWN_MS = 10_000;
 /**
  * Full replays one seat may take per match (polish loop 27): a seat that submitted one far-ahead
@@ -1646,6 +1652,10 @@ export function createRelay(options: RelayOptions): Relay {
       const client = clientsById.get(id);
       if (!client || client.room !== room || !room.sockets.has(id)) continue;
       room.stallDrops.set(id, (room.stallDrops.get(id) ?? 0) + 1);
+      // Its spent allowance goes with the socket (as in checkStall): a REJOIN that follows gets a
+      // fresh one instead of the expired deadline (polish loop 43). stallDrops still bounds a loop.
+      room.catchUpUntil.delete(id);
+      room.catchUpProgress.delete(id);
       log(`[relay] STALL room=${room.lobby.matchId} seat=${id}: resuming seat stopped catching up, dropping the socket`);
       closeClient(client);
       client.ws.terminate();
@@ -3190,11 +3200,16 @@ export function createRelay(options: RelayOptions): Relay {
     }
 
     if (client.room) leaveRoom(client);
-    // A parked seat (grace over, no longer waited on) is waited on again from here.
+    // A parked seat (grace over, no longer waited on) is waited on again from here, unless it has a
+    // real gap to replay: then it resumes (not waited on until its first live submission), as does a
+    // seat that was already resuming. Each REJOIN starts a fresh MAX_CATCH_UP_MS window.
     const wasParked = room.away.get(seat)?.parkedAt !== undefined;
+    const gap = room.nextTick - (lastTick + 1);
+    const resume = room.resuming.has(seat) || (wasParked && gap > PARKED_RESUME_GAP_TICKS);
     room.away.delete(seat);
     room.watchSeats.delete(seat); // a later drop records the new token
-    if (wasParked) {
+    if (resume) room.resuming.set(seat, now());
+    else if (wasParked) {
       const entry = room.lobby.players.find((p) => p.id === seat);
       if (entry) entry.connected = true;
     }
@@ -3234,7 +3249,6 @@ export function createRelay(options: RelayOptions): Relay {
     room.replays.set(seat, { ws, sentThrough: lastTick, timer: null });
     // A real replay (a reload rebuilds the whole match) gives the client time to replay its gap before
     // it must submit again; a small gap gets only a short allowance.
-    const gap = room.nextTick - (lastTick + 1);
     // The room's stall clock is left alone (the seat itself is exempt while it catches up), and a
     // seat that has not submitted since its previous REJOIN keeps the allowance it had: a REJOIN loop
     // cannot keep renewing it.
@@ -3246,7 +3260,7 @@ export function createRelay(options: RelayOptions): Relay {
     pumpReplay(room, seat);
     if (wasParked) broadcastLobby(room);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
-    postChat(room, null, `${name} reconnected`);
+    postChat(room, null, resume ? `${name} is back and catching up` : `${name} reconnected`);
     flushTicks(room);
   }
 

@@ -179,8 +179,11 @@ export const PARKED_HOLD_MS = 45_000;
  * 52: (polish loop 42) an attack-moving unit that switches to 'attack' (its acquire scan, or firing
  *     back) drops its leg path, so it searches towards the target at once instead of walking the leg
  *     until its chase-refresh slot (a SIM 51 regression).
+ * 53: (polish loop 43) a unit that drops an auto target (out of range or harmless) for the attacker
+ *     firing on it also drops its old chase path, so it heads for the attacker at once instead of
+ *     driving after the old target until its chase-refresh slot.
  */
-export const SIM_VERSION = 52;
+export const SIM_VERSION = 53;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
