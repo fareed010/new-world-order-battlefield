@@ -42,7 +42,7 @@ import type { LocalCommand } from '../LockstepLoop';
 import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
 import type { Simulation } from '../Simulation';
-import { SUBTILES_PER_TILE as S, isTerrainPassable, type Entity, type PlayerState } from '../types';
+import { SUBTILES_PER_TILE as S, entityCenter, isTerrainPassable, type Entity, type PlayerState } from '../types';
 
 export { AI_DIFFICULTIES, type AIDifficulty } from '@/config/ai';
 
@@ -577,21 +577,30 @@ export class AIController {
     return fallback;
   }
 
-  /** Spawn of the nearest hostile, undefeated nation (ties: lowest slot order), or null. */
+  /**
+   * Tie-break rank of nation `p` as seen from `me` (lower wins): a hash of the match seed and both
+   * indexes (SIM_VERSION 60). Ties went to the lowest index, so on a square map every AI staged and
+   * built its defences toward slots 0 / 2, and slots 1 / 3 won 8 of 8 AI-only games.
+   */
+  private tieRank(me: PlayerState, p: PlayerState): number {
+    return finalizeHash(hashInt(hashInt(hashInt(HASH_SEED, this.sim.config.matchSeed >>> 0), me.index), p.index));
+  }
+
+  /** Spawn of the nearest hostile, undefeated nation (ties: tieRank), or null. */
   private nearestHostileSpawn(me: PlayerState, x: number, y: number): TilePos | null {
-    let best: TilePos | null = null;
+    let best: PlayerState | null = null;
     let bestD = 0;
     for (const p of this.sim.state.players) {
       if (p.id === me.id || p.defeated || !this.sim.isHostile(me.id, p.id)) continue;
       const dx = p.spawn.x - x;
       const dy = p.spawn.y - y;
       const d = dx * dx + dy * dy;
-      if (!best || d < bestD) {
-        best = p.spawn;
+      if (!best || d < bestD || (d === bestD && this.tieRank(me, p) < this.tieRank(me, best))) {
+        best = p;
         bestD = d;
       }
     }
-    return best;
+    return best ? best.spawn : null;
   }
 
   private laneClear(x: number, y: number, w: number, h: number): boolean {
@@ -930,18 +939,19 @@ export class AIController {
     }
   }
 
+  /** Spawn of the nearest hostile, undefeated nation to our spawn (ties: tieRank), or null. */
   private enemySpawn(me: PlayerState): TilePos | null {
-    let best: TilePos | null = null;
+    let best: PlayerState | null = null;
     let bestD = Infinity;
     for (const p of this.sim.state.players) {
       if (p.defeated || !this.sim.isHostile(me.id, p.id)) continue;
       const d = (p.spawn.x - me.spawn.x) ** 2 + (p.spawn.y - me.spawn.y) ** 2;
-      if (d < bestD) {
+      if (d < bestD || (d === bestD && best && this.tieRank(me, p) < this.tieRank(me, best))) {
         bestD = d;
-        best = p.spawn;
+        best = p;
       }
     }
-    return best;
+    return best ? best.spawn : null;
   }
 
   // -------------------------------------------------------------------------
@@ -998,10 +1008,13 @@ export class AIController {
     // of the army can engage count: an aircraft or an unarmed transport the army cannot hit must not
     // freeze the AI's waves for good.
     let defending = false;
-    if (yard) {
+    // Without a yard (SIM_VERSION 60) the base is centred on baseAnchor's structure: the home army sat
+    // idle while raiders razed the war factory that builds the MCV to rebuild the yard.
+    const anchor = yard ?? own.find((e) => e.kind === 'structure' && e.complete && !sim.isTechStructure(e)) ?? null;
+    {
       // Ally assist (design (g)): the scan also covers allied construction yards near our own.
       const r = BASE_RADIUS_TILES * S;
-      const centres = [yard, ...this.alliedYardsNear(me, yard)].map((y) => ({
+      const centres = (anchor ? [anchor, ...this.alliedYardsNear(me, anchor)] : []).map((y) => ({
         x: y.x + ((y.tileW * S) >> 1),
         y: y.y + ((y.tileH * S) >> 1),
       }));
@@ -1027,7 +1040,7 @@ export class AIController {
         const t = sim.getEntity(u.targetId);
         if (t && !inBase(t)) recall.push(u.id);
       }
-      if (recall.length) {
+      if (recall.length && centres.length) {
         const c = centres[0];
         out.push({ type: 'MOVE', unitIds: recall.slice(0, MAX_UNITS_PER_COMMAND), target: { x: Math.floor(c.x / S), y: Math.floor(c.y / S) } });
       }
@@ -1316,8 +1329,26 @@ export class AIController {
           break;
         }
         case 'repair': {
+          // The hurt entity's tile that covers the most hurt own entities (ties: lowest id), only when
+          // it covers 2+ (SIM_VERSION 60: it went to the lowest-id hurt entity, so a lone yard took the
+          // cooldown while a hurt squad elsewhere got nothing).
           const hurt = own.filter((e) => e.hp * 10 < e.maxHp * 6);
-          if (hurt.length >= 2) target = tileOf(hurt[0]);
+          const reach = p.radiusTiles * S;
+          let bestN = 1;
+          for (const a of hurt) {
+            const t = tileOf(a);
+            const cx = t.x * S + (S >> 1);
+            const cy = t.y * S + (S >> 1);
+            let n = 0;
+            for (const e of hurt) {
+              const c = entityCenter(e);
+              if ((c.x - cx) ** 2 + (c.y - cy) ** 2 <= reach * reach) n++;
+            }
+            if (n > bestN) {
+              bestN = n;
+              target = t;
+            }
+          }
           break;
         }
         case 'spawn': {

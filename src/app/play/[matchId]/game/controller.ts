@@ -561,6 +561,11 @@ const TOUCH_TAP_SLOP = 10;
 const TOUCH_LONG_PRESS_MS = 450;
 /** A superweapon strike shakes the view this long (presentation only; never with reduced motion). */
 const STRIKE_SHAKE_MS = 400;
+/** Superweapon strike shake amplitude, world px. */
+const STRIKE_SHAKE_AMP = 6;
+/** A structure destroyed on screen: a shorter, smaller punch than a strike (polish loop 49). */
+const STRUCTURE_SHAKE_MS = 180;
+const STRUCTURE_SHAKE_AMP = 2.5;
 /** The strike report ('Ion Cannon hit: destroyed ...') stays up this long. */
 const STRIKE_REPORT_MS = 6_000;
 /** Hint shown when an order or a placement is tried while the skirmish is paused. */
@@ -790,6 +795,9 @@ export class GameController {
   private strikeSeenTick: number;
   /** A strike landed: the view shakes until this performance.now() (never with reduced motion). */
   private shakeUntilMs = -Infinity;
+  /** The running shake's amplitude (world px) and full length (ms): a strike's or a structure's. */
+  private shakeAmp = STRIKE_SHAKE_AMP;
+  private shakeMs = STRIKE_SHAKE_MS;
   /** Own structures that just finished building (a short ring; presentation only). */
   private completeFx: CompleteFx[] = [];
   /** The one-time weak-matchup hint was shown this match (polish loop 44). */
@@ -874,8 +882,18 @@ export class GameController {
       {
         // Presentation only (never read by the sim): explosions, scorch marks, hit flashes.
         destroyed: (x, y, size, tileW, tileH, air, ownerId) => {
-          this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: performance.now() });
+          const now = performance.now();
+          this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: now });
           if (size === 'large' && ownerId) this.lastStructureDeath = { x, y, ownerId };
+          // Polish loop 49: a building falling on screen punches the view (smaller than a superweapon's).
+          if (size === 'large' && !this.catchingUp && !reducedMotionNow()) {
+            const p = gridToScreen(this.cam, x / SUBTILES_PER_TILE, y / SUBTILES_PER_TILE);
+            if (p.x >= 0 && p.y >= 0 && p.x <= this.cam.viewW && p.y <= this.cam.viewH && now + STRUCTURE_SHAKE_MS > this.shakeUntilMs) {
+              this.shakeUntilMs = now + STRUCTURE_SHAKE_MS;
+              this.shakeAmp = STRUCTURE_SHAKE_AMP;
+              this.shakeMs = STRUCTURE_SHAKE_MS;
+            }
+          }
         },
         hit: (id) => this.hitFlash.set(id, performance.now()),
         completed: (x, y, tileW, tileH) => this.completeFx.push({ x, y, tileW, tileH, bornMs: performance.now() }),
@@ -1429,6 +1447,9 @@ export class GameController {
       // Polish loop 41: and observe here, so a background tab still raises alerts (the tab title says
       // when the base is hit) and a gathering one-tap ATTACK still goes in.
       this.observeStep();
+      // Polish loop 49: strikes that land while hidden are not replayed as fresh impacts (blast and
+      // view shake) on the first visible frame; the strike report already tells the player.
+      this.strikeSeenTick = this.sim.state.tick;
       return;
     }
     const before = this.sim.tick;
@@ -1585,7 +1606,11 @@ export class GameController {
       if (ev.kind !== 'strike' || this.sim.findPlayer(ev.ownerId)?.techTree.superweapon.id !== ev.powerId) continue;
       if (!seesAsOwn(this.sim, this.localNationId, ev.ownerId) && vis[ev.y * w + ev.x] !== 2) continue;
       this.strikeFx.push({ x: ev.x, y: ev.y, radiusTiles: ev.radiusTiles, bornMs: now });
-      if (!reducedMotionNow()) this.shakeUntilMs = now + STRIKE_SHAKE_MS;
+      if (!reducedMotionNow()) {
+        this.shakeUntilMs = now + STRIKE_SHAKE_MS;
+        this.shakeAmp = STRIKE_SHAKE_AMP;
+        this.shakeMs = STRIKE_SHAKE_MS;
+      }
     }
   }
 
@@ -1593,7 +1618,7 @@ export class GameController {
   private shakenCam(now: number, reducedMotion: boolean): Camera {
     const left = this.shakeUntilMs - now;
     if (left <= 0 || reducedMotion) return this.cam;
-    const amp = (6 * left) / STRIKE_SHAKE_MS; // world px: 6 * zoom on screen
+    const amp = (this.shakeAmp * Math.min(left, this.shakeMs)) / this.shakeMs; // world px: shakeAmp * zoom on screen
     return { ...this.cam, x: this.cam.x + amp * Math.sin(now / 17), y: this.cam.y + amp * Math.cos(now / 23) };
   }
 
@@ -2887,13 +2912,16 @@ export class GameController {
       return;
     }
     if (k === 'escape') {
-      if (this.controlsOpen) this.toggleControls(false);
+      // The full Controls card (? / F1) is modal and closes first; the newcomer's docked card is not
+      // (polish loop 49): Esc cancels the armed action the hint chip names, then closes the card.
+      if (this.controlsOpen && !this.controlsDocked) this.toggleControls(false);
       else if (this.pingArmed) this.armPing(false);
       else if (this.plainMoveArmed) this.armPlainMove(false);
       else if (this.attackMoveArmed) this.attackMoveArmed = false;
       else if (this.powerTarget) this.powerTarget = null;
       else if (this.placement) this.cancelPlacement();
       else if (this.mode !== 'normal') this.exitCursorMode();
+      else if (this.controlsOpen) this.toggleControls(false);
       else this.selection.clear();
       ev.preventDefault();
     } else if (k === 'm') {
@@ -3664,7 +3692,9 @@ export class GameController {
         const near = { x: Math.max(0, tx - 1), y: Math.max(0, ty - 1) };
         this.issue({ type: 'MOVE', unitIds: others.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), target: near });
       }
-      this.markers.push({ tx, ty, color: capturers.length ? '#38bdf8' : '#86efac', bornMs: performance.now() });
+      // The marker on the building's middle, not its north corner (polish loop 49).
+      const c = entityCenter(target);
+      this.markers.push({ tx: Math.floor(c.x / SUBTILES_PER_TILE), ty: Math.floor(c.y / SUBTILES_PER_TILE), color: capturers.length ? '#38bdf8' : '#86efac', bornMs: performance.now() });
       return;
     }
     if (target && targetVisible && hostileTarget) {
@@ -3678,9 +3708,10 @@ export class GameController {
           this.notice(m.weakText);
         }
       }
-      const tx = Math.floor(target.x / SUBTILES_PER_TILE);
-      const ty = Math.floor(target.y / SUBTILES_PER_TILE);
-      this.markers.push({ tx, ty, color: '#f87171', bornMs: performance.now() });
+      // On a structure's middle tile, not its north corner (polish loop 49: the ring flashed ~1.5 tiles
+      // off, half behind the sprite). A unit's centre is its position.
+      const c = entityCenter(target);
+      this.markers.push({ tx: Math.floor(c.x / SUBTILES_PER_TILE), ty: Math.floor(c.y / SUBTILES_PER_TILE), color: '#f87171', bornMs: performance.now() });
       return;
     }
     const tile = screenToTile(this.cam, sx, sy);

@@ -54,6 +54,8 @@ Before finishing any change, run `npm run typecheck`, `npm run lint`, `npm run t
 | `PORT` | relay | `8080` | Port the relay listens on. |
 | `MIN_PLAYERS` | relay | `2` | Nations needed to start a match, AI nations included (1 for solo testing). |
 | `TRUST_PROXY` | relay | unset | `1` trusts the last `X-Forwarded-For` hop; set it only behind your own proxy. |
+| `ALLOWED_ORIGINS` | relay | unset (localhost pages only) | Comma-separated site origins allowed to open a relay socket; others get 403. Set it in production. |
+| `ALLOW_NO_ORIGIN` | relay | unset | `1` admits sockets without an Origin header when `ALLOWED_ORIGINS` is set (CLI clients). |
 
 ## Project rules
 

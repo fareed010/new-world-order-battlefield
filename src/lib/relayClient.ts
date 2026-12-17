@@ -26,6 +26,7 @@ import {
   MAX_REPORTED_EVENTS,
   PARKED_HOLD_MS,
   PROTOCOL_VERSION,
+  ROOM_MOVE_TYPES,
   type ChatChannel,
   type ChatMessage,
   type ClientMessage,
@@ -214,7 +215,7 @@ export function navigationAllowsRestore(): boolean {
 /** Messages that only mean something inside a running match. */
 const IN_MATCH_ONLY: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type']>(['SUBMIT_COMMANDS', 'TICK_ACK', 'MAP_PING']);
 /** Requests that move this socket into another room (see RelayClient.leavingMatch). */
-const ROOM_MOVES: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type']>(['REGROUP', 'JOIN_ROOM', 'CREATE_ROOM', 'JOIN_LISTED', 'QUICK_PLAY']);
+const ROOM_MOVES = ROOM_MOVE_TYPES;
 
 /** How the relay answered REGROUP: this socket moved to a new briefing, or a squadmate's briefing is offered. */
 export type RegroupResult = { kind: 'moved' } | { kind: 'offer'; code: string; name: string };
@@ -1423,9 +1424,10 @@ export class RelayClient {
       case 'ERROR':
         // A refused room move (e.g. REGROUP before the result is confirmed) leaves the socket in the match:
         // the lockstep traffic held meanwhile goes out now, or the relay would wait on it for good.
-        // While a regroup() waits, only REGROUP's own refusal does (regroup() releases on an offer or
-        // its timeout): an unrelated error is no answer to the move (polish loop 46).
-        if (!this.regroupPending || msg.re === 'REGROUP') this.releaseHeldLockstep();
+        // Only the move's own refusal (tagged `re`, protocol 30): an unrelated error (a chat RATE_LIMITED,
+        // a dropped-command notice) is no answer to it, and releasing then sent the old match's traffic
+        // into the new briefing (polish loops 46, 49).
+        if (msg.re !== undefined && ROOM_MOVES.has(msg.re)) this.releaseHeldLockstep();
         // A refused briefing REJOIN: this connection stays up and the lobby relink joins as a new seat.
         if (this.lobbyRejoinPending) {
           this.lobbyRejoinPending = false;

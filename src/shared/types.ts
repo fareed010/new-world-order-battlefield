@@ -22,8 +22,12 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-/** 29 (polish loop 46): ERROR carries `re` (the refused request) for REGROUP; regroup() relies on it. */
-export const PROTOCOL_VERSION = 29;
+/**
+ * 29 (polish loop 46): ERROR carries `re` (the refused request) for REGROUP; regroup() relies on it.
+ * 30 (polish loop 49): every refusal of a room move (ROOM_MOVE_TYPES) carries `re`; the client resumes
+ * lockstep traffic it held during the move only on such an answer.
+ */
+export const PROTOCOL_VERSION = 30;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -205,8 +209,12 @@ export const PARKED_HOLD_MS = 45_000;
  *     buys no combat unit; a wave unit firing at a repaired target that loses under 5% of its max hp in
  *     STUCK_ATTACK_TICKS is retargeted; a vital crew started below the reserve stays on up to 70% hp
  *     (it toggled at 40%). The 'ai' digest hashes the vital crews and the attackers' progress windows.
+ * 60: (polish loop 49) an AI without a construction yard still defends its base (centred on its first
+ *     completed structure); Emergency Repair goes to the hurt entity's tile covering the most hurt own
+ *     entities (2+), not the lowest-id one; equal-distance enemy spawns are tie-broken by a hash of the
+ *     match seed and both indexes, not the lowest index.
  */
-export const SIM_VERSION = 59;
+export const SIM_VERSION = 60;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -1262,11 +1270,17 @@ export interface ErrorMsg {
   matchEnded?: true;
   /**
    * The request this refuses, where a client waits on that answer (protocol 29, polish loop 46): REGROUP
-   * refusals and the lobby-action rate limit. regroup() ignores any other ERROR (a chat RATE_LIMITED
+   * refusals and the lobby-action rate limit; since protocol 30 every room move's refusal (ROOM_MOVE_TYPES). regroup() ignores any other ERROR (a chat RATE_LIMITED
    * arriving in the regroup window failed it though the socket had moved).
    */
   re?: ClientMessage['type'];
 }
+
+/**
+ * Requests that move a socket into another room. The relay tags every ERROR it sends while handling
+ * one with `re` (protocol 30), so a client can tell the move's own refusal from an unrelated error.
+ */
+export const ROOM_MOVE_TYPES: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage['type']>(['REGROUP', 'JOIN_ROOM', 'CREATE_ROOM', 'JOIN_LISTED', 'QUICK_PLAY']);
 
 export interface PongMsg {
   type: 'PONG';

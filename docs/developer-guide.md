@@ -114,6 +114,8 @@ Environment variables:
 | `MIN_PLAYERS` | `2` | Nations needed to start a match (AI nations count); `1` for solo testing. |
 | `TRUST_PROXY` | unset | `1` trusts the last `X-Forwarded-For` hop (only behind your own proxy). |
 | `FLY_APP_NAME` | set by Fly.io | Trusts `fly-client-ip` (Fly's proxy overwrites it). |
+| `ALLOWED_ORIGINS` | unset | Comma-separated page origins allowed to open a socket (`*` within one host label); others get 403. Unset: any `http://localhost` / `127.0.0.1` port and no-Origin clients (`server/origin.ts`). |
+| `ALLOW_NO_ORIGIN` | unset | With `ALLOWED_ORIGINS` set, `1` also admits upgrades without an Origin header (CLI and test clients). |
 
 The relay keys KICK bans and the public listing's per-host cap on the client address (`server/address.ts`).
 It never sends room codes, seat ids, tokens or addresses to the public feed.

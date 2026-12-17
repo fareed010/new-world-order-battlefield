@@ -13,3 +13,13 @@ export const simpleControls = localStore<boolean | null>(KEY, () => null, (raw) 
 export function simpleControlsOn(choice: boolean | null, newcomer: boolean): boolean {
   return choice ?? newcomer;
 }
+
+/**
+ * Once the player has given an order with the default scheme, that scheme becomes their choice
+ * (polish loop 49): the newcomer default ends after NEWCOMER_MATCHES, and a player who learned Simple
+ * controls had left-click silently swapped to Classic on their 6th match. Returns the choice to store,
+ * or null when nothing needs writing (the player already chose).
+ */
+export function learnedChoice(choice: boolean | null, inEffect: boolean): boolean | null {
+  return choice === null ? inEffect : null;
+}

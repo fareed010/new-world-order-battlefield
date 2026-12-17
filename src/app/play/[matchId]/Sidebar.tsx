@@ -13,7 +13,6 @@ import type { RoleKey } from './game/staff';
 import SpendLog from './SpendLog';
 import TeammateList from './TeammateList';
 import { useMedia } from './useMedia';
-import { useArmedConfirm } from './useArmedConfirm';
 
 /** Padlock glyph for controls another seat holds (role gating). */
 function LockGlyph({ className = 'h-3 w-3' }: { className?: string }) {
@@ -104,13 +103,10 @@ export interface SidebarProps {
   onChat?: () => void;
   /** Flip faction / relation (own, ally, enemy) colours on the map, minimap and legend (C). */
   onRelationColors?: () => void;
+  /** Leave (a running match opens the page's Leave dialog, which shows what leaving costs). */
   onLeave: () => void;
   /** Accessible name of the Leave button (e.g. 'Leave match'). */
   leaveLabel?: string;
-  /** Require a second click within a few seconds before leaving (a running match). */
-  confirmLeave?: boolean;
-  /** What leaving does, shown in the tooltip and the confirm state. */
-  leaveConsequence?: string;
   /** Toggle the repair / sell tool (clicking the active tool turns it off). */
   onToolMode: (mode: 'repair' | 'sell') => void;
   /** Phones: the sidebar is a drawer over the battlefield. `drawer` is null on wider screens. */
@@ -149,8 +145,6 @@ export default function Sidebar({
   onRelationColors,
   onLeave,
   leaveLabel = 'Leave match',
-  confirmLeave = false,
-  leaveConsequence,
   onToolMode,
   drawer = null,
   onAssignRole,
@@ -734,34 +728,27 @@ export default function Sidebar({
               {hud.paused ? 'Resume' : 'Pause'}
             </button>
           )}
-          <LeaveButton onLeave={onLeave} label={leaveLabel} confirm={confirmLeave} consequence={leaveConsequence} />
+          <LeaveButton onLeave={onLeave} label={leaveLabel} />
         </div>
       </div>
     </aside>
   );
 }
 
-/** How long the armed 'Confirm leave?' state lasts before it disarms itself. */
-const LEAVE_CONFIRM_S = 5;
-
-/** Two-step Leave: the first click arms it (with a visible countdown), a second click within LEAVE_CONFIRM_S leaves. */
-function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => void; label: string; confirm: boolean; consequence?: string }) {
-  // Esc cancels a pending leave, as it closes every other prompt (playtest 6).
-  const { armed: isArmed, left, arm } = useArmedConfirm(LEAVE_CONFIRM_S, confirm);
-  const description = consequence ? `${label}. ${consequence}` : label;
+/**
+ * Leave. In a running match the page opens its Leave dialog (polish loop 49: one confirm for the
+ * sidebar and browser Back; it pauses a skirmish and says when leaving counts as a loss).
+ */
+function LeaveButton({ onLeave, label }: { onLeave: () => void; label: string }) {
   return (
     <button
       type="button"
-      onClick={() => (confirm && !isArmed ? arm() : onLeave())}
-      aria-label={isArmed ? `Confirm: ${description}` : description}
-      title={isArmed ? 'Click again to leave' : description}
-      className={`min-h-[32px] shrink-0 whitespace-nowrap rounded border px-2.5 py-0.5 font-mono text-[10px] pointer-coarse:text-xs uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
-        isArmed
-          ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
-          : 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'
-      }`}
+      onClick={onLeave}
+      aria-label={label}
+      title={label}
+      className="min-h-[32px] shrink-0 whitespace-nowrap rounded border border-rose-500/40 px-2.5 py-0.5 font-mono text-[10px] pointer-coarse:text-xs uppercase text-rose-300 hover:bg-rose-500/15 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
     >
-      {isArmed ? `Confirm leave? ${left}` : 'Leave'}
+      Leave
     </button>
   );
 }

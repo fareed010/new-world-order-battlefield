@@ -46,6 +46,9 @@
  * - a collapsed AI with an unpaid harvester queued buys no combat unit until the harvester is paid;
  * - a wave firing at a target its repair outheals moves on;
  * - a vital crew started below the reserve is not toggled off and on around 40% hp.
+ * Polish loop 49 (SIM_VERSION 60):
+ * - an AI without a yard defends its base (raiders at the war factory draw the home army);
+ * - Emergency Repair goes to the tile covering the most hurt own entities, only when it covers 2+.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -1375,6 +1378,71 @@ function checkSpreadsStack(): string {
   return `10 stacked tanks spread to ${tiles.size} tiles`;
 }
 
+/**
+ * Polish loop 49 (SIM_VERSION 60): an AI whose yard and MCV are gone still defends its base. Three
+ * raiders ATTACK the war factory (the MCV producer) while 8 home tanks sit 13 tiles away; the AI must
+ * send the tanks at them (it issued no order and lost the factory).
+ */
+function checkNoYardDefends(): string {
+  const { sim, priv } = make();
+  const a = sim.getPlayer('a');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const ayard = yardOf(sim, 'a');
+  placeNear(sim, priv, b, 'power_plant', yard);
+  placeNear(sim, priv, b, 'refinery', yard);
+  placeNear(sim, priv, b, 'barracks', yard);
+  const wf = placeNear(sim, priv, b, 'war_factory', yard);
+  priv.st.tick = 20 * 60 * 2;
+  b.credits = 0;
+  const home: Entity[] = [];
+  const park = { x: yard.x + (yard.x < ayard.x ? 1 : -1) * 13 * S, y: yard.y, tileW: 1, tileH: 1 } as Entity;
+  for (let k = 0; k < 8; k++) home.push(priv.spawnUnitNear(b, b.techTree.units.light_tank, park));
+  const raiders: Entity[] = [];
+  for (let k = 0; k < 3; k++) raiders.push(priv.spawnUnitNear(a, a.techTree.units.light_tank, wf));
+  yard.hp = 0;
+  for (const e of sim.state.entities) if (e.ownerId === 'b' && e.typeId === 'mcv') e.hp = 0;
+  sim.step([{ type: 'ATTACK', playerId: 'a', seq: 0, tick: sim.tick + 1, unitIds: raiders.map((r) => r.id), targetId: wf.id } as GameCommand]);
+  const homeIds = new Set(home.map((u) => u.id));
+  const cmds = drive(sim, new AIController(sim, 'b', 'hard'), 600);
+  const sent = cmds.some((c) => (c.type === 'MOVE' || c.type === 'ATTACK') && c.unitIds.some((id) => homeIds.has(id)));
+  if (!sent) fail('an AI without a yard sent no home unit at raiders attacking its war factory');
+  const left = raiders.filter((r) => r.hp > 0).length;
+  if (wf.hp <= 0) fail(`an AI without a yard lost its war factory to 3 raiders (${left} raiders alive)`);
+  if (left > 0) fail(`an AI without a yard left ${left}/3 raiders alive at its war factory`);
+  return 'yardless AI defends its war factory';
+}
+
+/**
+ * Polish loop 49 (SIM_VERSION 60): Emergency Repair lands where it covers the most hurt own entities.
+ * The yard at 50% and 5 tanks at a third of their hp 14 tiles away: it went to the yard (lowest id).
+ */
+function checkRepairPowerCoversMost(): string {
+  const { sim, priv } = make('iran');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const i = b.techTree.supportPowers.findIndex((p) => p.kind === 'repair');
+  if (i < 0) fail('setup: iran has no repair power');
+  const power = b.techTree.supportPowers[i];
+  b.powerCooldowns[i] = 0;
+  yard.hp = Math.floor(yard.maxHp / 2);
+  const squad: Entity[] = [];
+  const spot = { x: yard.x - 14 * S, y: yard.y, tileW: 1, tileH: 1 } as Entity;
+  for (let k = 0; k < 5; k++) {
+    const u = priv.spawnUnitNear(b, b.techTree.units.light_tank, spot);
+    u.hp = Math.floor(u.maxHp / 3);
+    squad.push(u);
+  }
+  sim.step([]);
+  const before = squad.reduce((n, u) => n + u.hp, 0);
+  const cmds = drive(sim, new AIController(sim, 'b', 'hard'), 40);
+  const use = cmds.find((c) => c.type === 'USE_POWER' && c.powerId === power.id);
+  if (!use || use.type !== 'USE_POWER') fail('the AI did not fire Emergency Repair over 5 hurt tanks');
+  const healed = squad.filter((u) => u.hp > Math.floor(u.maxHp / 3)).length;
+  if (healed < 5) fail(`Emergency Repair at ${use.target.x},${use.target.y} healed ${healed}/5 hurt tanks (squad hp ${before} -> ${squad.reduce((n, u) => n + u.hp, 0)})`);
+  return 'Emergency Repair covers the hurt squad, not a lone yard';
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -1412,5 +1480,7 @@ export function checkAIRules(): void {
   const spread = checkSpreadsStack();
   const outhealed = checkWaveLeavesOuthealedTarget();
   const hysteresis = checkVitalRepairHysteresis();
-  console.log(`aiRules: ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  const noYardDefends = checkNoYardDefends();
+  const repairPower = checkRepairPowerCoversMost();
+  console.log(`aiRules: ${noYardDefends}, ${repairPower}, ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

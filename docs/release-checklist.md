@@ -70,6 +70,8 @@ release at a quiet hour.
 | `PORT` | relay | Set by the platform. |
 | `MIN_PLAYERS` | relay | Unset (2) or at least 2. `1` is for solo testing only. |
 | `TRUST_PROXY` | relay | Section 3. |
+| `ALLOWED_ORIGINS` | relay | The site's `https://` origin(s), comma-separated; `*` matches within one host label (Vercel previews). Unset allows only localhost pages: every production browser would get 403. |
+| `ALLOW_NO_ORIGIN` | relay | Unset. `1` admits upgrades without an Origin header (CLI clients). |
 
 `NEXT_PUBLIC_*` values are baked in at build time: changing one needs a new Vercel build. Run
 `npm run preflight -- --production` with the values the deploy will use to check them. No secrets are needed

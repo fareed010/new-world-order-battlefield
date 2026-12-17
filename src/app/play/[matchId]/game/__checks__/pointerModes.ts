@@ -33,6 +33,10 @@
  * - E (and the ATTACK call) with a small force asks first; the second press sends it.
  * - Simple controls: a double-click or Ctrl + click on the ground is a plain move; touch: MOVE arms one.
  * - a Field orders refinery BUILD starts the ghost on an ore-ward spot; the refinery ghost shows its ore trip.
+ * Polish loop 49:
+ * - Esc with the newcomer's docked Controls card open cancels an armed placement first (the full card
+ *   opened with ? / F1 still closes first);
+ * - the red ATTACK marker on a structure lands on its middle tile, not its north corner.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -77,6 +81,9 @@ type Priv = {
   onTouchEnd(ev: unknown): void;
   tap(sx: number, sy: number, long: boolean): void;
   pick(sx: number, sy: number): Entity | null;
+  commandAt(sx: number, sy: number, queue: boolean, attackMove?: boolean): void;
+  controlsOpen: boolean;
+  controlsDocked: boolean;
 };
 type SimPriv = {
   footprintError: (p: PlayerState, x: number, y: number, w: number, h: number, ignoreId: number) => string | null;
@@ -979,6 +986,57 @@ async function main() {
     // Playtest 9: other structures get a suggested spot too, but no ore trip.
     check(!!pg && pg.ore === undefined && pg.suggest !== undefined, 'other structures get a suggested spot but no ore trip');
     c.cancelPlacement();
+  }
+
+  // --- Polish 49: Esc and the newcomer's docked Controls card ---
+  {
+    const esc = () => p.onKeyDown({ key: 'Escape', code: 'Escape', target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+    me.credits = Math.max(me.credits, 5000);
+    c.cancelPlacement();
+    c.toggleControls(false);
+    c.toggleControls(true, true);
+    c.startPlacement('power_plant');
+    check(c.placingType === 'power_plant' && p.controlsOpen && p.controlsDocked, 'setup: docked card open while placing');
+    esc();
+    check(c.placingType === null && p.controlsOpen, `Esc with the docked card cancels the placement first (placing ${c.placingType}, card ${p.controlsOpen})`);
+    esc();
+    check(!p.controlsOpen, 'a second Esc closes the docked card');
+    c.toggleControls(true);
+    c.startPlacement('power_plant');
+    esc();
+    check(!p.controlsOpen && c.placingType === 'power_plant', 'Esc closes the full Controls card first');
+    c.cancelPlacement();
+  }
+
+  // --- Polish 49: an ATTACK marker on a structure sits on its middle tile ---
+  {
+    const ai = sim.getPlayer('ai');
+    const def = ai.techTree.structures.war_factory;
+    let enemy: Entity | null = null;
+    const x0 = Math.floor(yard.x / S);
+    const y0 = Math.floor(yard.y / S);
+    for (let r = 5; r <= 12 && !enemy; r++)
+      for (let dy = -r; dy <= r && !enemy; dy++)
+        for (let dx = -r; dx <= r && !enemy; dx++)
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && sp.footprintError(ai, x0 + dx, y0 + dy, def.footprint.w, def.footprint.h, -1) === null)
+            enemy = sp.placeStructure(ai, def, x0 + dx, y0 + dy, true);
+    const shooter = sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && sim.getUnitDef(e)?.weapon);
+    if (!enemy || !shooter) check(false, 'setup: an enemy war factory next to the base and an armed unit');
+    else {
+      for (let i = 0; i < 12; i++) sim.step([]);
+      c.selection.clear();
+      c.selection.add(shooter.id);
+      const mid = { x: Math.floor(enemy.x / S) + (enemy.tileW >> 1), y: Math.floor(enemy.y / S) + (enemy.tileH >> 1) };
+      const at = gridToScreen(c.cam, mid.x + 0.5, mid.y + 0.5);
+      check(p.pick(at.x, at.y)?.id === enemy.id, 'setup: the war factory is under its middle tile');
+      const before = p.markers.length;
+      p.commandAt(at.x, at.y, false);
+      const m = p.markers.at(-1) as { tx: number; ty: number; color: string } | undefined;
+      check(
+        p.markers.length > before && !!m && m.color === '#f87171' && m.tx === mid.x && m.ty === mid.y,
+        `the ATTACK marker is on the structure's middle tile ${mid.x},${mid.y} (got ${m && `${m.tx},${m.ty}`}, corner ${Math.floor(enemy.x / S)},${Math.floor(enemy.y / S)})`,
+      );
+    }
   }
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);

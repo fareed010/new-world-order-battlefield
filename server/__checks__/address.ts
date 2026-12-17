@@ -2,6 +2,7 @@
  * KICK address trust checks (docs/player-flows.md 4.2, cases K1-K6; K7, the end-to-end KICK case,
  * lives in relay.ts). Part of `npm run test:relay`.
  */
+import { isAllowedOrigin, originOf } from '../origin';
 import { DEFAULT_CONNECTION_LIMITS, addressBlockKey, addressKey, clientAddress, createConnectionLimiter, type AddressRequest } from '../address';
 
 let failures = 0;
@@ -134,6 +135,27 @@ check('K6c: trusted but empty headers -> socket address', clientAddress(req({ 'f
   total.release('198.18.1.0');
   check('P4c: a closed socket frees a relay-wide slot', total.admit('198.18.1.0'), true);
   t += 1;
+}
+
+// Upgrade Origin allowlist (polish loop 49): a third-party page cannot drive visitors' browsers at the relay.
+{
+  const prod = { ALLOWED_ORIGINS: 'https://play.example.com, https://frontline-*-team.vercel.app/' };
+  check('O1: a listed origin is admitted', isAllowedOrigin('https://play.example.com', prod), true);
+  check('O2: another site is refused', isAllowedOrigin('https://evil.example.net', prod), false);
+  check('O2b: a lookalike suffix is refused', isAllowedOrigin('https://play.example.com.evil.net', prod), false);
+  check('O2c: http instead of https is refused', isAllowedOrigin('http://play.example.com', prod), false);
+  check('O3: a preview origin matches the * label', isAllowedOrigin('https://frontline-git-fix-team.vercel.app', prod), true);
+  check('O3b: * never crosses a dot', isAllowedOrigin('https://frontline-x.evil.com-team.vercel.app', prod), false);
+  check('O3c: another vercel.app project is refused', isAllowedOrigin('https://attacker.vercel.app', prod), false);
+  check('O4: a missing Origin is refused in production', isAllowedOrigin(undefined, prod), false);
+  check('O4b: ALLOW_NO_ORIGIN=1 admits a missing Origin', isAllowedOrigin(undefined, { ...prod, ALLOW_NO_ORIGIN: '1' }), true);
+  check("O4c: an opaque 'null' origin is refused even with ALLOW_NO_ORIGIN", isAllowedOrigin('null', { ...prod, ALLOW_NO_ORIGIN: '1' }), false);
+  check('O5: dev (unset): localhost on any port', isAllowedOrigin('http://localhost:3600', {}), true);
+  check('O5b: dev (unset): 127.0.0.1:3000', isAllowedOrigin('http://127.0.0.1:3000', {}), true);
+  check('O5c: dev (unset): another site is refused', isAllowedOrigin('https://evil.example.net', {}), false);
+  check('O5d: dev (unset): a missing Origin (CLI) is admitted', isAllowedOrigin(undefined, {}), true);
+  check('O6: the header is read trimmed, lower-cased, last of repeats', originOf({ origin: ['https://a.example', ' HTTPS://Play.Example.com '] }), 'https://play.example.com');
+  check('O6b: a blank header counts as missing', originOf({ origin: ' ' }), undefined);
 }
 
 console.log(`address checks: ${passed} passed, ${failures} failed`);

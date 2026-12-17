@@ -4,6 +4,30 @@
    does: `short:` pairs with `sm:` so HUD panels pick the phone layout from the same rule. */
 @custom-variant short (@media (max-height: 520px));
 
+/* Settings > Reduced motion wins over the OS setting everywhere (polish loop 49). MotionBinder and the
+   boot script set html[data-motion='reduce' | 'full']; Tailwind's built-in motion-safe / motion-reduce
+   read only the OS setting, so HUD pulses ignored the in-game switch. No attribute: the OS decides. */
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion='reduce']) & {
+      @slot;
+    }
+  }
+  html[data-motion='full'] & {
+    @slot;
+  }
+}
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    html:not([data-motion='full']) & {
+      @slot;
+    }
+  }
+  html[data-motion='reduce'] & {
+    @slot;
+  }
+}
+
 /* Dark-only app (layout.tsx: colorScheme 'dark', themeColor #04070b): no light defaults, so overscroll
    and any area outside .briefing never flash white for players whose OS is in light mode. */
 :root {

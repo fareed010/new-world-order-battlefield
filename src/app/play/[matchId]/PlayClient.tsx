@@ -306,7 +306,7 @@ function RestoreSeat({ matchId }: { matchId: string }) {
           Your seat in <b className="font-mono text-slate-200">{matchId}</b> is held while the battle goes on (up to {RESUME_WINDOW}). Hang tight, commander.
         </p>
         <div className="mx-auto mt-5 h-1 w-40 overflow-hidden rounded-sm bg-slate-800">
-          <div className="h-full w-1/3 animate-pulse bg-teal-400/80" />
+          <div className="h-full w-1/3 motion-safe:animate-pulse bg-teal-400/80" />
         </div>
         <button
           type="button"

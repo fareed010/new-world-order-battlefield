@@ -18,7 +18,7 @@ import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders from './FieldOrders';
 import ControlsCard from './ControlsCard';
 import { controlsSeen } from '@/lib/controlsSeen';
-import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
+import { learnedChoice, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
 import { waitingNotice } from './game/waitingNotice';
@@ -682,6 +682,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     ctrl.setSimpleControls(simple);
   }, [ctrl, simple]);
+  // The scheme the player gave their first order with becomes their choice (desktop only), so it does
+  // not flip from Simple to Classic once the newcomer matches run out.
+  const firstOrderGiven = hud.orderGiven;
+  useEffect(() => {
+    if (touch || !firstOrderGiven) return;
+    const pin = learnedChoice(simpleChoice, simple);
+    if (pin !== null) simpleControls.set(pin);
+  }, [touch, firstOrderGiven, simpleChoice, simple]);
   // Tab title: a background tab still says when the base is hit, the seat is lost or the match ends.
   const dangerAlert = hud.alerts.find((a) => a.tone === 'danger')?.text ?? null;
   const tabTitle = finished
@@ -1590,12 +1598,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           setDrawerOpen(false);
         }}
         diplomacyOpen={diplomacyOpen}
-        onLeave={leave}
-        leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
-        confirmLeave={!finished && !hud.localDefeated}
-        leaveConsequence={
-          isSkirmish ? 'Ends this skirmish.' : 'Forfeits your seat: you cannot rejoin a running online match.'
+        onLeave={
+          guardBack
+            ? () => {
+                // One confirm for every exit (polish loop 49): the Leave dialog pauses a skirmish and says
+                // when leaving counts as a loss; the sidebar's own armed state showed neither.
+                setDrawerOpen(false);
+                setBackConfirm(true);
+              }
+            : leave
         }
+        leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
         onToolMode={(m) => {
           ctrl.toggleCursorMode(m);
           setDrawerOpen(false);

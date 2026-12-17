@@ -392,6 +392,33 @@ async function main() {
     );
   });
 
+  await test('polish 49: an unrelated ERROR during QUICK_PLAY keeps lockstep traffic held until LOBBY_STATE', async () => {
+    const { a } = await startMatch();
+    const sock = socketOf(a);
+    a.quickPlay('A');
+    assert(sock.sent.some((m) => m.type === 'QUICK_PLAY'), 'QUICK_PLAY sent');
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 7, commands: [] });
+    // An earlier frame's answer (a chat RATE_LIMITED, no `re`) lands before the move's LOBBY_STATE.
+    sock.onmessage?.({ data: JSON.stringify({ type: 'ERROR', code: 'RATE_LIMITED', message: 'Slow down: too many chat messages' }) });
+    const leaked = () => sock.sent.some((m) => m.type === 'SUBMIT_COMMANDS' && (m as { tick: number }).tick === 7);
+    assert(!leaked(), 'the held submission was released by an unrelated error');
+    await settle();
+    const snap = a.getSnapshot();
+    assert(snap.lobby?.phase === 'waiting' && !snap.match, 'a moved to a waiting briefing');
+    assert(!leaked(), 'the old match submission reached the new briefing');
+    assert(snap.lastError?.code !== 'WRONG_PHASE', `WRONG_PHASE in the new briefing (${snap.lastError?.message})`);
+  });
+
+  await test('polish 49: a refused JOIN_ROOM (tagged re) releases the held lockstep traffic', async () => {
+    const { a } = await startMatch();
+    const sock = socketOf(a);
+    a.joinRoom('ZZZZZ', 'A');
+    a.send({ type: 'SUBMIT_COMMANDS', tick: 8, commands: [] });
+    await settle();
+    assert(a.getSnapshot().match, 'a is still in the match');
+    assert(sock.sent.some((m) => m.type === 'SUBMIT_COMMANDS' && (m as { tick: number }).tick === 8), 'the held submission went out after ROOM_NOT_FOUND');
+  });
+
   await test('in-game map pings reach the snapshot (pings + a system chat line), capped and fading', async () => {
     const { a, b } = await startMatch();
     a.sendMapPing(5, 6, 'all');

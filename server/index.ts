@@ -9,6 +9,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { PROTOCOL_VERSION, TICK_RATE_HZ } from '../src/shared/types';
 import { createRelay, guard } from './relay';
 import { clientAddress, createConnectionLimiter } from './address';
+import { isAllowedOrigin, originOf } from './origin';
 
 const PORT = Number(process.env.PORT ?? 8080);
 /**
@@ -50,6 +51,13 @@ wss.on('error', (err) => {
 
 server.on('upgrade', (req, socket, head) => {
   socket.on('error', () => undefined);
+  // Only our own pages (ALLOWED_ORIGINS, server/origin.ts): a third-party page must not spend its
+  // visitors' per-address budgets. Checked before the limiter, so a refusal costs no slot.
+  if (!isAllowedOrigin(originOf(req.headers))) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    socket.destroy();
+    return;
+  }
   // KICK bans key on this address. Proxy headers are trusted only where the deployment says so
   // (server/address.ts: fly-client-ip with FLY_APP_NAME, X-Forwarded-For with TRUST_PROXY=1).
   const address = clientAddress(req);

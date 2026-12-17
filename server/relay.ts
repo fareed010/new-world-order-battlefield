@@ -110,6 +110,7 @@ import {
   MAX_COMMAND_IDS_PER_TICK,
   commandIdCount,
   PROTOCOL_VERSION,
+  ROOM_MOVE_TYPES,
   RELAY_SEAT_ID,
   TICK_RATE_HZ,
   compareCommands,
@@ -932,8 +933,12 @@ export function createRelay(options: RelayOptions): Relay {
     for (const ws of room.sockets.values()) if (ws.readyState === SOCKET_OPEN && unsent(ws) <= SEND_BUFFER_CAP) ws.send(data);
   }
 
-  /** `re`: the request this refuses, when a client waits on that answer (polish loop 46: REGROUP). */
+  /** The room move being handled (protocol 30): every refusal sent to its socket meanwhile answers it. */
+  let moveInFlight: { ws: RelaySocket; type: ClientMessage['type'] } | null = null;
+
+  /** `re`: the request this refuses, when a client waits on that answer (polish loop 46: REGROUP; 49: every room move). */
   function fail(ws: RelaySocket, code: ErrorCode, message: string, re?: ClientMessage['type']) {
+    re ??= moveInFlight?.ws === ws ? moveInFlight.type : undefined;
     send(ws, re ? { type: 'ERROR', code, message, re } : { type: 'ERROR', code, message });
   }
 
@@ -3426,11 +3431,14 @@ export function createRelay(options: RelayOptions): Relay {
         }
         if (typeof msg !== 'object' || msg === null || typeof msg.type !== 'string')
           return fail(ws, 'BAD_MESSAGE', 'Missing type');
+        moveInFlight = ROOM_MOVE_TYPES.has(msg.type) ? { ws, type: msg.type } : null;
         try {
           handle(client, msg);
         } catch (err) {
           console.error('[relay] handler error', err);
           fail(ws, 'BAD_MESSAGE', 'Server error handling message');
+        } finally {
+          moveInFlight = null;
         }
       },
       pong() {
