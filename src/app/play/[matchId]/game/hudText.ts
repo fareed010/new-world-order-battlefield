@@ -302,7 +302,7 @@ export function connectionLostCopy(
       if (gone) {
         return {
           title: 'Battle no longer running',
-          body: 'This battle is no longer running on the server (it may have restarted). Start a new one, or head back to HQ.',
+          body: 'This battle is no longer running on the server. Start a new one, or head back to HQ.',
           action: 'play',
         };
       }

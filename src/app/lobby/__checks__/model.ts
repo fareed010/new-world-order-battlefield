@@ -28,6 +28,8 @@ import {
   popcount,
   projectedAiSlots,
   startBlockers,
+  lobbyStateSettles,
+  settingsApplied,
 } from '../model';
 import { ERROR_COPY, placeError } from '../errors';
 import { DIPLOMACY_LABELS, blocDisclaimer } from '../model';
@@ -355,6 +357,20 @@ for (let seats = 1; seats <= 4; seats++) {
   check(announcements().polite.startsWith('2 of 2'), 'announce: the polite region speaks');
   clearAnnouncements();
   check(announcements().polite === '' && announcements().assertive === '', 'clearAnnouncements: a later lobby starts silent');
+}
+
+// Polish loop 59: another player's LOBBY_STATE settled the host's pending settings edit, so the map
+// picker jumped back to the old value under an 'Applied' flash.
+{
+  const before = lobby([]).settings;
+  const after = { ...before, mapId: 'rus' };
+  const sent = { mapId: 'rus' };
+  check(!settingsApplied(before, sent) && settingsApplied(after, sent), 'settingsApplied: true only once the server carries the sent value');
+  check(!lobbyStateSettles('settings', sent, before), "a squadmate's LOBBY_STATE with the old map leaves the edit pending");
+  check(lobbyStateSettles('settings', sent, after), 'the LOBBY_STATE that carries the edit settles it');
+  check(lobbyStateSettles('ready', null, before) && lobbyStateSettles('settings', null, before), 'other actions (and unpatched settings moves) settle on any LOBBY_STATE');
+  const ai = [{ countryId: 'china', difficulty: 'easy' }] as unknown as typeof before.aiNations;
+  check(settingsApplied({ ...before, aiNations: ai }, { aiNations: ai }) && !settingsApplied(before, { aiNations: ai }), 'settingsApplied compares arrays by value');
 }
 
 if (failures) {

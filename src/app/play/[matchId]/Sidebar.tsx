@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Re
 import type { EntityId } from '@/shared/types';
 import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
+import { RELATION_COLORS } from './game/relations';
 import { ORE_LOW_SECONDS, buildTileGestureHint, conditionText, oreLeftText, trackFunds, type FundsTrack } from './game/hudText';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
 import { unitThumbKeys } from './game/sprites';
@@ -511,12 +512,23 @@ export default function Sidebar({
               type="button"
               onClick={onRelationColors}
               aria-pressed={hud.relationColors}
-              title="Colour units by relation: own, ally, enemy (C)"
-              className={`rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:min-h-10 pointer-coarse:px-2.5 pointer-coarse:py-2 ${
+              title={
+                hud.relationColors
+                  ? 'Colours: you green, allies blue, enemies red. Click for team colours (C)'
+                  : 'Colours: team colours. Click for you green, allies blue, enemies red (C)'
+              }
+              className={`inline-flex items-center gap-1 rounded-sm px-1 py-px ring-1 transition-colors pointer-coarse:min-h-10 pointer-coarse:px-2.5 pointer-coarse:py-2 ${
                 hud.relationColors ? 'bg-sky-500/15 text-sky-200 ring-sky-400/60' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
               }`}
             >
-              {hud.relationColors ? 'Relation' : 'Faction'}
+              {hud.relationColors && (
+                <span aria-hidden className="inline-flex gap-px">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: RELATION_COLORS.self }} />
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: RELATION_COLORS.ally }} />
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: RELATION_COLORS.enemy }} />
+                </span>
+              )}
+              {hud.relationColors ? 'Colours: You/Ally/Enemy' : 'Colours: Team'}
             </button>
           )}
         </div>

@@ -201,7 +201,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | P | Pause (skirmish) |
 | [ / ] | Game speed (skirmish) |
 | M | Mute sound |
-| C | Own / ally / enemy colours |
+| C | Colours: team / you-ally-enemy |
 | Esc | Cancel |
 | ? / F1 | This card |
 

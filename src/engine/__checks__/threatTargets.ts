@@ -14,6 +14,8 @@ import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/ty
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { AI_BASE_RADIUS_TILES } from '@/config/ai';
+import { applyPct } from '@/config/countries';
+import { REPAIR_COST_PCT } from '../constants';
 import { SUBTILES_PER_TILE as S, Terrain, type Entity, type PlayerState } from '../types';
 
 function fail(msg: string): never {
@@ -342,6 +344,45 @@ function checkHomeRepair(): string {
 }
 
 /**
+ * SIM_VERSION 67 (polish loop 59): a harvester's order is never 'idle', so home repair never healed one.
+ * A half-hp harvester parked in its harvest cycle (unloading at a refinery, or waiting) near the yard
+ * is repaired and pays REPAIR_COST_PCT of its cost pro rata.
+ */
+function checkHomeRepairHarvester(): string {
+  const out: string[] = [];
+  for (const state of ['unloading', 'waiting'] as const) {
+    const { sim, priv } = make(`REPAIRH-${state}`, 3);
+    const a = sim.getPlayer('n-0');
+    const yard = sim.state.entities.find((e) => e.ownerId === 'n-0' && e.typeId === 'construction_yard') ?? fail('no yard');
+    const ref = a.techTree.structures.refinery ?? fail('no refinery');
+    let refinery = sim.state.entities.find((e) => e.ownerId === 'n-0' && e.kind === 'structure' && e.typeId === ref.id && e.hp > 0);
+    if (!refinery) {
+      const spot = openSpot(sim, { x: Math.floor(yard.x / S) + 4, y: Math.floor(yard.y / S) + 4 }, ref.footprint.w, ref.footprint.h, 1);
+      refinery = priv.placeStructure(a, ref, spot.x, spot.y, true);
+    }
+    const hDef = a.techTree.units[ref.freeUnit ?? fail('no free harvester')] ?? fail('no harvester def');
+    for (const e of sim.state.entities) if (e.kind === 'unit' && e.ownerId === a.id) e.hp = 0;
+    sim.step([]);
+    const h = priv.spawnUnitNear(a, hDef, yard);
+    put(h, Math.floor(yard.x / S) - 2, Math.floor(yard.y / S) + 1);
+    h.order = 'harvest';
+    h.harvestState = state;
+    h.harvestTimer = 1_000_000; // stays parked in this state for the whole check
+    h.targetId = state === 'unloading' ? refinery.id : null;
+    h.hp = h.maxHp >> 1;
+    a.credits = 5000;
+    for (let t = 0; t < 1200; t++) sim.step([]);
+    const paid = 5000 - a.credits;
+    if (h.hp !== h.maxHp) fail(`a harvester ${state} beside its yard was not repaired (${h.hp}/${h.maxHp})`);
+    const total = applyPct(hDef.cost, REPAIR_COST_PCT);
+    const want = total - Math.floor((total * (h.maxHp >> 1)) / h.maxHp);
+    if (paid !== want) fail(`a harvester repaired ${state} paid $${paid}, expected $${want} (${REPAIR_COST_PCT}% pro rata)`);
+    out.push(`${state} $${paid}`);
+  }
+  return `a parked harvester is home-repaired (${out.join(', ')})`;
+}
+
+/**
  * SIM_VERSION 65 (polish loop 57): home repair spent the credits a nation with no harvester needs to
  * buy one (a collapsed AI's sale went on repairs before the harvester). With no live or paid-for
  * harvester it keeps the harvester's price; with one it repairs as before.
@@ -412,7 +453,8 @@ export function checkThreatTargets(): void {
   checkRecallAnswersFire();
   const repair = checkHomeRepair();
   checkHomeRepairKeepsHarvesterPrice();
+  const harvesterRepair = checkHomeRepairHarvester();
   console.log(
-    `threatTargets: an auto target that cannot hit back is dropped for the armed attacker, defences prefer armed units, walled refinery ${searches} searches / 400 ticks, AI defenders attack-move and are recalled, an explicit ATTACK on a building answers an armed attacker then resumes (also after a refused ATTACK), a home unit answering fire is not recalled, ${repair}, no home repair below a missing harvester's or refinery's price (${Date.now() - t} ms)`,
+    `${harvesterRepair}; threatTargets: an auto target that cannot hit back is dropped for the armed attacker, defences prefer armed units, walled refinery ${searches} searches / 400 ticks, AI defenders attack-move and are recalled, an explicit ATTACK on a building answers an armed attacker then resumes (also after a refused ATTACK), a home unit answering fire is not recalled, ${repair}, no home repair below a missing harvester's or refinery's price (${Date.now() - t} ms)`,
   );
 }

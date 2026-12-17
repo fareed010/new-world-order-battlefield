@@ -236,8 +236,10 @@ export const PARKED_HOLD_MS = 45_000;
  *     skipped command kept the units from going back).
  * 66: (polish loop 58) home repair counts a nation as earning only with a harvester and a complete
  *     refinery; without a refinery it keeps the refinery's price (a harvester alone earns nothing).
+ * 67: (polish loop 59) home repair also heals a harvester parked in its harvest cycle (unloading or
+ *     waiting); its order is never 'idle', so the most-shot unit in the economy was never repaired.
  */
-export const SIM_VERSION = 66;
+export const SIM_VERSION = 67;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

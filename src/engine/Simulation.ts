@@ -2373,7 +2373,7 @@ export class Simulation {
   }
 
   /**
-   * Home repair (SIM_VERSION 64): an idle, damaged unit within repairsUnitsTiles of an own complete
+   * Home repair (SIM_VERSION 64): an idle (or parked harvester, SIM_VERSION 67), damaged unit within repairsUnitsTiles of an own complete
    * structure that has it (Construction Yard, War Factory) heals like a structure under repair and
    * pays REPAIR_COST_PCT of its cost pro rata. `repairing` marks a unit healed this step (the renderer's
    * badge). Pulled-back units otherwise stayed damaged for good.
@@ -2408,7 +2408,7 @@ export class Simulation {
       if (e.kind !== 'unit') continue;
       const was = e.repairing;
       e.repairing = false;
-      if (!depots || e.hp <= 0 || e.hp >= e.maxHp || e.order !== 'idle' || e.transportId !== null) continue;
+      if (!depots || e.hp <= 0 || e.hp >= e.maxHp || !this.parkedForRepair(e) || e.transportId !== null) continue;
       const list = depots.get(e.ownerId);
       if (!list) continue;
       let near = false;
@@ -2442,6 +2442,15 @@ export class Simulation {
       e.hp += heal;
       e.repairing = e.hp < e.maxHp;
     }
+  }
+
+  /**
+   * A unit that may take home repair: idle, or (SIM_VERSION 67) a harvester parked in its harvest
+   * cycle (unloading or waiting). A harvester's order is never 'idle', so it was never repaired.
+   */
+  private parkedForRepair(e: Entity): boolean {
+    if (e.order === 'idle') return true;
+    return this.harvesterTypes.has(e.typeId) && e.order === 'harvest' && (e.harvestState === 'unloading' || e.harvestState === 'waiting');
   }
 
   /** The cheapest harvester in `p`'s tech tree (0 with none). */

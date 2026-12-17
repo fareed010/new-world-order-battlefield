@@ -18,7 +18,7 @@ import type { ChatChannel, CountryId, LobbyState, PartnerId, PlayerId, RoomSetti
 import type { ActionKind, LastAction } from './errors';
 import { showToast } from '@/app/toasts/toastStore';
 import { loadProfile } from '@/lib/profile';
-import { aiToDeploy } from './model';
+import { aiToDeploy, lobbyStateSettles } from './model';
 import { defaultVsAiDifficulty, loadHistory } from '@/lib/history';
 
 const PENDING_TIMEOUT_MS = 8000;
@@ -79,6 +79,8 @@ let settingsTimer: ReturnType<typeof setTimeout> | null = null;
 let appliedTimer: ReturnType<typeof setTimeout> | null = null;
 let chatTimer: ReturnType<typeof setTimeout> | null = null;
 let queued: Partial<RoomSettings> | null = null;
+/** The UPDATE_SETTINGS patch awaiting its answer: only a LOBBY_STATE that carries it settles the edit. */
+let sentSettings: Partial<RoomSettings> | null = null;
 let relinkAttempts = 0;
 /** The dropped connection's seat token (never in React state): a relink first takes the seat back with it. */
 let heldToken: string | null = null;
@@ -186,7 +188,9 @@ function onMessage(msg: ServerMessage) {
           : { title: 'Link restored', body: `You rejoined ${msg.lobby.matchId} as a new seat. Choose your nation again.`, tone: 'ok' },
       );
     }
-    settle(true);
+    // Another player's update (a nation pick, a ready toggle) can arrive before the relay applied the
+    // host's edit: it leaves the edit pending and its draft on screen (polish loop 59).
+    if (lobbyStateSettles(state.pending, sentSettings, msg.lobby.settings)) settle(true);
   } else if (msg.type === 'ERROR') {
     if (state.relink === 'rejoining' && seatRejoin && msg.code !== 'VERSION_MISMATCH' && msg.code !== 'PROTOCOL_MISMATCH') {
       // The seat's grace ran out (or the room is gone): join as a new seat, as before.
@@ -234,6 +238,7 @@ function onMessage(msg: ServerMessage) {
 function settle(ok: boolean) {
   if (pendingTimer) clearTimeout(pendingTimer);
   pendingTimer = null;
+  sentSettings = null;
   const wasSettings = state.pending === 'settings';
   const field = state.last?.kind === 'settings' ? (state.last.target ?? null) : null;
   set({ pending: null, timedOut: null, ...(wasSettings ? { draft: queued } : {}) });
@@ -264,10 +269,14 @@ function begin(kind: ActionKind, target?: string, trackPending = true) {
     return;
   }
   if (pendingTimer) clearTimeout(pendingTimer);
+  sentSettings = null;
   set({ last, pending: kind, timedOut: null });
   pendingTimer = setTimeout(() => {
     pendingTimer = null;
-    if (state.pending === kind) set({ pending: null, timedOut: last, draft: queued });
+    if (state.pending === kind) {
+      sentSettings = null;
+      set({ pending: null, timedOut: last, draft: queued });
+    }
   }, PENDING_TIMEOUT_MS);
 }
 
@@ -290,6 +299,7 @@ function flushSettings() {
   if (!patch || !Object.keys(patch).length) return;
   const first = Object.keys(patch)[0] as keyof RoomSettings;
   begin('settings', SETTINGS_FIELD[first]);
+  sentSettings = patch;
   set({ draft: patch });
   getRelay().send({ type: 'UPDATE_SETTINGS', settings: patch });
 }

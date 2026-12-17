@@ -20,10 +20,10 @@ import type { EntityId, PlayerId } from '@/shared/types';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
-import { ALLY_RING_COLOR, LEAVING_RING_COLOR, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship } from './relations';
+import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
 import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
-import { firstSprite, getSprite, manifestReady, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
+import { firstSprite, getSprite, manifestReady, prewarmSprites, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
 import type { AttackEffect } from './matchup';
 import type { WarheadId } from '@/config/units';
 
@@ -230,6 +230,8 @@ export interface RenderInput {
   /** Own unit the local seat may not command (role gating): a selected one gets a lock icon. */
   lockedOf?: (e: Entity) => boolean;
   colorOf: (ownerId: PlayerId) => string;
+  /** Own / ally / enemy colour mode (C): every unit also stands on a disc in its relation colour. */
+  relationColors?: boolean;
   placement: PlacementGhost | null;
   toolHover?: ToolHover | null;
   /** Normal mode: the order a click on the hovered target / tile would give (cursor feedback). */
@@ -358,6 +360,7 @@ const terrainMips = new Map<number, HTMLCanvasElement[]>();
 export function dropRenderCaches(): void {
   terrainMips.clear();
   terrainPatterns = new WeakMap();
+  lastUnitSprite.clear();
 }
 /** Mip level used by the frame being drawn (set in drawTerrainAndFog). */
 let terrainMip = 0;
@@ -749,6 +752,37 @@ function unitArt(typeId: string, facing: number): UnitArt | null {
   unitArtCache.set(id, art);
   return art;
 }
+
+/** Unit types and colours waiting for the manifest before their sprites are queued (prewarmUnitArt). */
+const unitPrewarmWaiting: { typeId: string; color: string }[] = [];
+
+/**
+ * Polish loop 59: rasterize every facing of these unit types in these colours ahead of first use
+ * (match start, colour-mode switch), so a unit never vanishes the first time it turns or changes
+ * colour. Earlier entries load first; waits for the manifest if it is not in yet.
+ */
+export function prewarmUnitArt(jobs: readonly { typeId: string; color: string }[]): void {
+  unitPrewarmWaiting.push(...jobs);
+  flushUnitPrewarm();
+}
+
+function flushUnitPrewarm(): void {
+  if (unitPrewarmWaiting.length === 0 || !manifestReady()) return;
+  const out: { key: string; color: string }[] = [];
+  for (const j of unitPrewarmWaiting.splice(0)) {
+    for (let f = 0; f < 8; f++) {
+      const art = unitArt(j.typeId, f);
+      if (art) out.push({ key: art.key, color: j.color });
+    }
+  }
+  prewarmSprites(out);
+}
+
+/**
+ * Last sprite drawn per unit type and owner (any facing or colour), drawn while the exact sprite is
+ * still rasterizing (polish loop 59: units vanished on a first facing or after a colour switch).
+ */
+const lastUnitSprite = new Map<string, { spr: Sprite; mirror: boolean }>();
 
 /** Screen box of a unit's sprite (sprite px * zoom around the ground anchor), tightened to the body. */
 function spriteUnitBox(art: UnitArt, gx: number, gy: number, air: boolean, z: number): ScreenBox {
@@ -1682,20 +1716,27 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
 
   const art = unitArt(e.typeId, e.facing);
   const box = art ? spriteUnitBox(art, g.x, g.y, air, z) : primitiveUnitBox(e, sx, sy, air, z);
-  drawAllyRing(inp, e, g.x, g.y, box.w);
   const spr = art ? getSprite(art.key, color) : null;
-  // Art still loading: draw nothing yet rather than the placeholder dot (playtest 5, reload flash).
+  const lastKey = `${e.typeId}|${e.ownerId}`;
+  // Art still loading: draw this type's last sprite for this owner (another facing or the previous
+  // colour); with none yet, draw nothing rather than the placeholder dot (playtest 5, reload flash).
+  let shown: { spr: Sprite; mirror: boolean } | null = art && spr ? { spr, mirror: art.mirror } : null;
   if (!spr && (art ? spritePending(art.key, color) : !manifestReady())) {
     artPending = true;
-    return;
+    shown = lastUnitSprite.get(lastKey) ?? null;
+    if (!shown) return;
   }
-  if (art && spr) {
+  const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
+  drawAllyRing(inp, e, rel, g.x, g.y, box.w);
+  if (shown) {
     // Sprite anchored at the ground point (air sprites already include the shadow + lifted aircraft).
-    drawUnitSprite(ctx, spr, art.mirror, g.x, g.y, z);
+    if (art && spr) lastUnitSprite.set(lastKey, shown);
+    drawUnitSprite(ctx, shown.spr, shown.mirror, g.x, g.y, z);
     if (e.cargoCapacity > 0 && e.cargo > 0 && z >= 0.6) drawCargoPip(ctx, g.x, g.y, e.cargo / e.cargoCapacity, z);
   } else {
     drawUnitPrimitive(inp, e, air, g, sx, sy, color);
   }
+  if (rel === 'enemy') drawEnemyFrontArc(inp, g.x, g.y, box.w);
   drawUnitOverlay(inp, e, box, sx, selected);
 }
 
@@ -1836,8 +1877,8 @@ function drawUnitPrimitive(inp: RenderInput, e: Entity, air: boolean, g: Point, 
   ctx.restore();
 }
 
-/** Selection box, group badge, HP bar and veterancy chevrons around a unit's box. */
-function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number, selected: boolean): void {
+/** Selection box, group badge, HP bar, veterancy chevrons and the enemy chevron around a unit's box (exported for checks). */
+export function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number, selected: boolean): void {
   const { ctx } = inp;
   const z = inp.cam.zoom;
   if (selected) drawSelectionBox(ctx, box, z);
@@ -1863,6 +1904,13 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
     drawHoverLabel(ctx, label.text, sx, box.y - 9 * z, label.color, z);
   }
   if (e.rank > 0) drawChevrons(ctx, box.x + box.w + 1, box.y - 4 * z, e.rank, z);
+  // Polish loop 59: enemy units get the structures' red downward chevron above the box, a shape as
+  // well as a colour (red is also a team colour); above the HP bar when that shows.
+  if (enemy && e.ownerId !== NEUTRAL_OWNER_ID) {
+    const s = Math.max(0.8, z);
+    const barShown = selected || !!order || e.hp < e.maxHp;
+    drawEnemyChevron(ctx, sx, (barShown ? box.y - 6 * z - 2 : box.y - 1) - 4 * s, s);
+  }
   // Home repair (SIM_VERSION 64): the structures' green '+' badge on a unit healing at its base.
   if (e.repairing && !enemy) drawRepairIcon(ctx, box.x + box.w, box.y, z, inp.nowMs);
 }
@@ -1875,20 +1923,34 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
  * wide as the unit (`unitW`, its screen box width): playtest 11: a fixed infantry-sized ring hid under
  * tank sprites, so enemy tanks looked like your own.
  */
-function drawAllyRing(inp: RenderInput, e: Entity, gx: number, gy: number, unitW: number): void {
-  const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
-  if (rel === 'self') return;
+function drawAllyRing(inp: RenderInput, e: Entity, rel: Relation, gx: number, gy: number, unitW: number): void {
   const { ctx } = inp;
   const z = inp.cam.zoom;
-  const rx = Math.max(13 * z, unitW * 0.6);
+  const rx = allyRingRx(unitW, z);
   const ry = rx / 2;
+  // Own / ally / enemy colour mode (C): a foot disc in the relation colour under every nation's unit,
+  // so the toggle shows on units too (their sprites carry only a little team colour).
+  if (inp.relationColors && e.ownerId !== NEUTRAL_OWNER_ID) {
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = RELATION_COLORS[rel];
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (rel === 'self') return;
   ctx.save();
   ctx.lineWidth = Math.max(1, 1.5 * z);
   if (rel === 'enemy') {
+    // Back half only: drawEnemyFrontArc strokes the front half over the sprite (polish loop 59: the
+    // hull of a tank covered nearly the whole ring).
     ctx.beginPath();
     ctx.ellipse(gx, gy, rx, ry, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(239,68,68,0.22)';
     ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, rx, ry, 0, Math.PI, Math.PI * 2);
     ctx.strokeStyle = ENEMY_RING_COLOR;
     ctx.lineWidth = Math.max(1.5, 2 * z);
     ctx.globalAlpha = 0.9;
@@ -1914,6 +1976,45 @@ function drawAllyRing(inp: RenderInput, e: Entity, gx: number, gy: number, unitW
   ctx.restore();
 }
 
+function allyRingRx(unitW: number, z: number): number {
+  return Math.max(13 * z, unitW * 0.6);
+}
+
+/** Front half of an enemy unit's ring, stroked after the sprite so it always shows in front of the hull. */
+function drawEnemyFrontArc(inp: RenderInput, gx: number, gy: number, unitW: number): void {
+  const { ctx } = inp;
+  const z = inp.cam.zoom;
+  const rx = allyRingRx(unitW, z);
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(gx, gy, rx, rx / 2, 0, 0, Math.PI);
+  ctx.strokeStyle = ENEMY_RING_COLOR;
+  ctx.lineWidth = Math.max(1.5, 2 * z);
+  ctx.globalAlpha = 0.9;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * The enemy glyph shared by units and structures: a red downward chevron with a dark outline,
+ * centred on (x, y); `s` is the scale (at least 0.8, so it stays about 7 px wide at any zoom).
+ */
+export function drawEnemyChevron(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  const r = 3.5 * s;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x - r * 1.2, y - r);
+  ctx.lineTo(x + r * 1.2, y - r);
+  ctx.lineTo(x, y + r * 1.1);
+  ctx.closePath();
+  ctx.fillStyle = ENEMY_RING_COLOR;
+  ctx.fill();
+  ctx.lineWidth = 1 * s;
+  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
  * Relation pip on another nation's structure (top-left of its box, structurePip): a light-blue dot for
  * an ally, with a red countdown ring for a leaving ally (same timing as the unit ring); a red
@@ -1924,19 +2025,15 @@ function drawAllyPip(inp: RenderInput, e: Readonly<Entity>, x: number, y: number
   if (!rel) return;
   const { ctx } = inp;
   const s = Math.max(0.8, inp.cam.zoom);
+  if (rel === 'enemy') {
+    drawEnemyChevron(ctx, x, y, s);
+    return;
+  }
   const r = 3.5 * s;
   ctx.save();
   ctx.beginPath();
-  if (rel === 'enemy') {
-    ctx.moveTo(x - r * 1.2, y - r);
-    ctx.lineTo(x + r * 1.2, y - r);
-    ctx.lineTo(x, y + r * 1.1);
-    ctx.closePath();
-    ctx.fillStyle = ENEMY_RING_COLOR;
-  } else {
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = rel === 'ally' ? ALLY_RING_COLOR : 'rgba(127,29,29,0.9)';
-  }
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = rel === 'ally' ? ALLY_RING_COLOR : 'rgba(127,29,29,0.9)';
   ctx.fill();
   ctx.lineWidth = 1 * s;
   ctx.strokeStyle = 'rgba(0,0,0,0.85)';
@@ -2746,6 +2843,7 @@ export function renderFrame(inp: RenderInput): void {
   const range = computeViewArea(cam, st.width, st.height, 1);
   frameView = range;
   artPending = !manifestReady();
+  flushUnitPrewarm();
   drawTerrainAndFog(inp, range);
 
   // Collect visible entities in depth order (painter's algorithm on x + y).

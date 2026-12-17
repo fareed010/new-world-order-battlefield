@@ -51,6 +51,8 @@ import {
 import { defeatCopy, finishedCopy, matchStatsRows, type MatchStatsRow, type ResultsCopy } from './results';
 import { getRelay, loadRejoin, PING_TTL_MS, type MapPingEntry, type RelayStatus } from '@/lib/relayClient';
 import { loadProfile, saveProfile } from '@/lib/profile';
+import { finishedCount, loadHistory, NEWCOMER_MATCHES } from '@/lib/history';
+import { relationColours, relationColoursOn } from '@/lib/relationColours';
 import {
   MAX_REPORTED_EVENTS,
   STATE_HASH_PARTS,
@@ -77,7 +79,7 @@ import {
   type DiplomacySnapshot,
 } from './diplomacy';
 import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, type ClaimableRole, type RoleKey, type SpendEntry, type TeammateRow } from './staff';
-import { slotColor } from './colors';
+import { hpCondition, slotColor } from './colors';
 import { CatchUpFeed, FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
 import { nextStallBanner, parkedSeatForfeits, type StallBanner } from './waitingNotice';
@@ -125,6 +127,7 @@ import {
   isEntityVisibleTo,
   lastFrameArtPending,
   minimapLayout,
+  prewarmUnitArt,
   renderFrame,
   renderMinimap,
   renderMinimapOffline,
@@ -1038,7 +1041,11 @@ export class GameController {
       },
     );
     this.strikeSeenTick = this.sim.state.tick;
-    for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
+    for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(this.displaySlot(p.slot)));
+    // Polish loop 59: the colour mode is a saved preference, on by default for newcomers (as Simple controls).
+    const newcomer = finishedCount(loadHistory().filter((e) => e.id !== config.matchId)) < NEWCOMER_MATCHES;
+    this.relationColors = relationColoursOn(relationColours.get(), newcomer);
+    this.prewarmUnitColours();
     this.trainedArmyCount(); // snapshot the starting army before any tick
     this.centerOnHome();
   }
@@ -1052,9 +1059,29 @@ export class GameController {
     return this.relationColors ? RELATION_COLORS[relationOf(this.sim, this.localNationId, ownerId)] : faction;
   };
 
-  /** Flip (or set) the own / ally / enemy colour mode (C key or the legend toggle). */
+  /** Flip (or set) the own / ally / enemy colour mode (C key or the legend toggle); the choice is saved. */
   toggleRelationColors(on = !this.relationColors): void {
+    if (on === this.relationColors) return;
     this.relationColors = on;
+    relationColours.set(on);
+    this.prewarmUnitColours();
+  }
+
+  /**
+   * Team colour slot as drawn in this match (presentation only): the local nation always shows slot 0's
+   * colour (blue) and the nation in slot 0 takes the local slot's colour, so 'you' are never drawn in
+   * red, the enemy marker colour (polish loop 59: every online guest in slot 1 commanded red units).
+   */
+  private displaySlot(slot: number): number {
+    const mine = this.sim.state.players.find((p) => p.id === this.localNationId)?.slot;
+    if (mine === undefined || mine === 0) return slot;
+    return slot === mine ? 0 : slot === 0 ? mine : slot;
+  }
+
+  /** Rasterize every unit sprite each nation can field, in its current colour (own nation first). */
+  private prewarmUnitColours(): void {
+    const players = [...this.sim.state.players].sort((a, b) => Number(b.id === this.localNationId) - Number(a.id === this.localNationId));
+    prewarmUnitArt(players.flatMap((p) => p.techTree.unitIds.map((typeId) => ({ typeId, color: this.colorOf(p.id) }))));
   }
 
   // -------------------------------------------------------------------------
@@ -1735,6 +1762,7 @@ export class GameController {
       groupOf: this.groupOf,
       lockedOf: this.lockedOf,
       colorOf: this.colorOf,
+      relationColors: this.relationColors,
       placement: this.currentGhost(),
       toolHover: this.toolHover(),
       orderHover,
@@ -5279,8 +5307,15 @@ export class GameController {
     if (!this.inMap(t)) return;
     // Simple controls and touch: an armed selection attack-moves, like a click / tap on the ground
     // (playtest 6: a minimap order walked the army past an enemy squad that razed the Tech Center).
-    const attackMove = this.attackMoveArmed || ((this.simpleControls || this.touchInput) && this.armedSelection());
+    // An armed MOVE (retreat) wins: a plain move, and it is used up like a click on the ground.
+    const plain = this.plainMoveArmed;
+    const attackMove = !plain && (this.attackMoveArmed || ((this.simpleControls || this.touchInput) && this.armedSelection()));
     this.attackMoveArmed = false;
+    this.plainMoveArmed = false;
+    if (plain) {
+      this.noteRetreat();
+      this.uiListener?.();
+    }
     const sent = this.issue({
       type: 'MOVE',
       unitIds: units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id),
@@ -5304,7 +5339,7 @@ export class GameController {
 
   /**
    * Centre the camera on a minimap point (CSS px inside a minimap of the given CSS width). With
-   * attack-move armed (G) and own units selected, the click is the attack-move destination instead
+   * attack-move (G) or MOVE (retreat) armed and own units selected, the click is the destination instead
    * (playtest 4 batch 2: it only moved the camera and left G armed). Returns true when it gave the
    * order, so the minimap does not start a camera drag.
    */
@@ -5314,7 +5349,7 @@ export class GameController {
       this.radarOfflineRefusal();
       return true;
     }
-    if (this.attackMoveArmed && this.selectedOwnUnits().length > 0) {
+    if ((this.attackMoveArmed || this.plainMoveArmed) && this.selectedOwnUnits().length > 0) {
       this.minimapCommand(mx, my, cssW, shift);
       this.uiListener?.();
       return true;
@@ -5549,7 +5584,7 @@ export class GameController {
       const owner = e.ownerId === this.localNationId ? '' : ` (${nameOf(e.ownerId)})`;
       label = `${def?.name ?? e.typeId}${owner}`;
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
-      condition = frac > 0.6 ? 'healthy' : frac > 0.3 ? 'damaged' : 'critical';
+      condition = hpCondition(frac);
       if (e.kind === 'structure' && !e.complete) {
         condition = 'building';
         buildPct = e.buildTimeTicks > 0 ? Math.min(99, Math.floor((e.constructionProgress * 100) / e.buildTimeTicks)) : 0;
@@ -5574,7 +5609,7 @@ export class GameController {
       label = shown.map(([name, c]) => `${c} ${pluralUnit(name, c)}`).join(' · ') + (more > 0 ? ` · +${more} more` : '');
       if (group.length < sel.length) label += ` · +${sel.length - group.length} other`;
       const frac = maxHp > 0 ? hp / maxHp : 0;
-      condition = frac > 0.6 ? 'healthy' : frac > 0.3 ? 'damaged' : 'critical';
+      condition = hpCondition(frac);
     }
 
     const country = me?.techTree.country;
@@ -5720,7 +5755,7 @@ export class GameController {
       minimapOpen: this.minimapOpen(),
       // A shared nation's name lists its commanders ("Ana & Ben"); drop the ones who left.
       playerName: me ? (teammates.length > 1 && teammates.some((t) => t.active) ? teammates.filter((t) => t.active).map((t) => t.name).join(' & ') : me.name) : 'Spectator',
-      playerColor: me ? slotColor(me.slot) : '#9ca3af',
+      playerColor: me ? slotColor(this.displaySlot(me.slot)) : '#9ca3af',
       countryName: country?.name ?? '',
       countryColor: country?.color ?? '#9ca3af',
       passiveName: country?.passiveName ?? '',
@@ -5876,7 +5911,7 @@ export class GameController {
   private matchStats(): MatchStatsRow[] {
     const st = this.sim.state;
     if (this.landTiles < 0) this.landTiles = Math.max(1, st.tiles.filter((t) => t !== Terrain.Water).length);
-    return matchStatsRows(this.sim, this.localNationId, slotColor, this.landTiles);
+    return matchStatsRows(this.sim, this.localNationId, (slot) => slotColor(this.displaySlot(slot)), this.landTiles);
   }
 }
 

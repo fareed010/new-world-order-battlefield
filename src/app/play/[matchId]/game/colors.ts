@@ -38,8 +38,17 @@ export const TERRAIN_COLORS = {
   ford: '#5f8ea6',
 } as const;
 
+export type HpCondition = 'healthy' | 'damaged' | 'critical';
+
+/** One source for the HP bar colour and the condition word (Sidebar, phone army chip). */
+export function hpCondition(frac: number): HpCondition {
+  return frac > 0.5 ? 'healthy' : frac > 0.25 ? 'damaged' : 'critical';
+}
+
+const HP_CONDITION_COLOR: Readonly<Record<HpCondition, string>> = { healthy: '#4ade80', damaged: '#facc15', critical: '#ef4444' };
+
 export function hpColor(frac: number): string {
-  return frac > 0.5 ? '#4ade80' : frac > 0.25 ? '#facc15' : '#ef4444';
+  return HP_CONDITION_COLOR[hpCondition(frac)];
 }
 
 /** Short label for a structure / unit name: initials of each word ("War Factory" -> "WF"). */

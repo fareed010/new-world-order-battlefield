@@ -2794,6 +2794,39 @@ test('polish 43: a resuming seat dropped by checkResuming can REJOIN with a fres
   eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, true, 'connected again once caught up');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+test('polish 59: every human of a 2-human match drops at once: the seats are held for grace + parked hold, then the room ends', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['china', 'russia']);
+  const [a, b] = cs;
+  const d = config.inputDelayTicks;
+  advance(cs, d, 39);
+  a.close();
+  b.close();
+  for (let ms = 0; ms < 20_000; ms += 1000) {
+    clock.t += 1000;
+    relay.sweep();
+  }
+  assert(relay.tickLogStats(config.matchId) !== null, 'the room survives 20 s with both humans away');
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, a.id, tokens[0], 39, 39));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'A rejoins at 20 s and is REJOINED');
+  back.close();
+  // Nobody comes back: after the grace and the parked hold the room ends, and the refusal no longer
+  // guesses at a server restart.
+  for (let ms = 0; ms < DISCONNECT_GRACE_MS + PARKED_HOLD_MS + 5000; ms += 1000) {
+    clock.t += 1000;
+    relay.sweep();
+  }
+  eq(relay.tickLogStats(config.matchId), null, 'the room ends once the hold runs out');
+  const late = new TestClient(relay);
+  late.send(rejoinMsg(config, b.id, tokens[1], 39, 39));
+  eq(
+    late.ofType('ERROR').map((e) => [e.code, e.gone ?? false, /restart/.test(e.message)]),
+    [['REJOIN_FAILED', true, false]],
+    'a REJOIN after that is told the battle is gone, with no restart guess',
+  );
+}, { ...PROD_ABUSE, ...NO_PACING });
+
 test('polish 43: a parked seat that REJOINs with a long gap does not freeze the others while it replays', 3, (relay) => {
   clock.t = 1_000_000;
   const { cs, tokens, config } = startNations(relay, ['usa', 'germany', 'china']);

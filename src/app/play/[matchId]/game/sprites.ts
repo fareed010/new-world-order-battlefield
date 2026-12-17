@@ -68,6 +68,7 @@ export function rasterCacheLost(): boolean {
 /** Forget every rasterized sprite: they are rasterized again from the cached SVG text on next use. */
 export function dropRasterCache(): void {
   sprites.clear();
+  prewarmSeen.clear();
   notify();
 }
 
@@ -229,9 +230,38 @@ export function getSprite(key: string, color: string | null = null, variant: Spr
       sprites.set(id, s);
       pending.delete(id);
       inflight--;
+      pumpPrewarm();
       if (s) notify();
     });
   return null;
+}
+
+/**
+ * Polish loop 59: sprites rasterize lazily per (key, colour), so a unit's first facing / colour drew
+ * nothing for a few frames. Queued (key, colour) pairs are rasterized ahead of use, in order, keeping
+ * PREWARM_RESERVE of the MAX_INFLIGHT slots free for whatever the frame on screen needs.
+ */
+const prewarmQueue: { key: string; color: string | null }[] = [];
+const prewarmSeen = new Set<string>();
+const PREWARM_RESERVE = 4;
+
+function pumpPrewarm(): void {
+  if (typeof document === 'undefined') return;
+  while (prewarmQueue.length > 0 && inflight < MAX_INFLIGHT - PREWARM_RESERVE) {
+    const job = prewarmQueue.shift()!;
+    getSprite(job.key, job.color);
+  }
+}
+
+/** Queue sprites to rasterize ahead of first use (earlier entries first; duplicates ignored). */
+export function prewarmSprites(jobs: readonly { key: string; color: string | null }[]): void {
+  for (const j of jobs) {
+    const id = `${j.key}|${normHex(j.color) ?? ''}`;
+    if (prewarmSeen.has(id)) continue;
+    prewarmSeen.add(id);
+    prewarmQueue.push(j);
+  }
+  pumpPrewarm();
 }
 
 /**

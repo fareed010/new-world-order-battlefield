@@ -731,3 +731,17 @@ export function blocDisclaimer(diplomacy: RoomDiplomacy | null): string {
   if (diplomacy === 'blocs' || diplomacy === 'open') return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in the match.`;
   return BLOC_DISCLAIMER_BASE;
 }
+
+/**
+ * True once the server's settings carry every field of a sent UPDATE_SETTINGS patch (polish loop 59):
+ * another player's LOBBY_STATE (a nation pick, a ready toggle) arriving first must not settle the host's
+ * edit, or the picker jumped back to the old value under an 'Applied' flash.
+ */
+export function settingsApplied(server: RoomSettings, sent: Partial<RoomSettings>): boolean {
+  return (Object.keys(sent) as (keyof RoomSettings)[]).every((k) => JSON.stringify(server[k]) === JSON.stringify(sent[k]));
+}
+
+/** Whether a LOBBY_STATE answers the pending action: a sent settings patch waits until it is applied. */
+export function lobbyStateSettles(pending: string | null, sentSettings: Partial<RoomSettings> | null, server: RoomSettings): boolean {
+  return pending !== 'settings' || sentSettings === null || settingsApplied(server, sentSettings);
+}

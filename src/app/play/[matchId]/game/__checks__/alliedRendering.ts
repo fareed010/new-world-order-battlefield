@@ -16,7 +16,8 @@ import { LEAVE_NOTICE, MIN_MEMBERSHIP, NEUTRAL_OWNER_ID, Simulation, Visibility,
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { FogMemory } from '../fogMemory';
-import { isEntityVisibleTo, shotParts } from '../renderer';
+import { drawUnitOverlay, isEntityVisibleTo, shotParts, type RenderInput } from '../renderer';
+import { hpColor, hpCondition } from '../colors';
 import {
   RELATION_COLORS,
   drawsBorder,
@@ -201,6 +202,55 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
   check(!fogShooter.tracer && !fogShooter.muzzle && fogShooter.impact, 'a fogged shooter shows only the impact');
   const none = shotParts(false, false);
   check(!none.tracer && !none.muzzle && !none.impact, 'nothing when both ends are fogged');
+}
+
+// --- Polish loop 59: enemy units carry the structures' red chevron (a shape, not only a colour) ---
+{
+  const { sim } = makeSim(true);
+  /** A canvas stand-in that records each fill with the fillStyle in effect and the path ops before it. */
+  const recorder = () => {
+    const fills: { color: string; path: string[] }[] = [];
+    let path: string[] = [];
+    const t: Record<string, unknown> = { fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '', globalAlpha: 1 };
+    const ctx = new Proxy(t, {
+      get(target, k) {
+        if (k in target) return target[k as string];
+        return (..._args: unknown[]) => {
+          if (k === 'beginPath') path = [];
+          else if (k === 'fill') fills.push({ color: String(target.fillStyle), path: [...path] });
+          else path.push(String(k));
+          return { width: 10 };
+        };
+      },
+      set(target, k, v) {
+        target[k as string] = v;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    return { ctx, fills };
+  };
+  const overlay = (unit: Entity) => {
+    const r = recorder();
+    const inp = { ctx: r.ctx, cam: { zoom: 1 }, sim, localNationId: A, selection: new Set(), nowMs: 0 } as unknown as RenderInput;
+    drawUnitOverlay(inp, unit, { x: 100, y: 100, w: 30, h: 20 }, 115, false);
+    return r.fills.filter((f) => f.color === '#ef4444' && f.path.join() === 'moveTo,lineTo,lineTo,closePath');
+  };
+  const enemyUnit = live(sim, C, 'unit')[0];
+  const ownUnit = live(sim, A, 'unit')[0];
+  const allyUnit = live(sim, B, 'unit')[0];
+  check(!!enemyUnit && !!ownUnit && !!allyUnit, 'setup: own, allied and enemy units exist');
+  if (enemyUnit && ownUnit && allyUnit) {
+    check(enemyUnit.hp === enemyUnit.maxHp && overlay(enemyUnit).length === 1, 'a full-health enemy unit gets the red chevron (no HP bar needed)');
+    check(overlay(ownUnit).length === 0 && overlay(allyUnit).length === 0, 'own and allied units get no enemy chevron');
+  }
+}
+
+// --- Polish loop 59: the HP bar colour and the condition word share one threshold ---
+{
+  const word: Record<string, string> = { healthy: '#4ade80', damaged: '#facc15', critical: '#ef4444' };
+  const fracs = [1, 0.61, 0.55, 0.51, 0.5, 0.31, 0.28, 0.26, 0.25, 0.1, 0];
+  check(fracs.every((f) => hpColor(f) === word[hpCondition(f)]), 'every HP fraction: bar colour matches the condition word');
+  check(hpCondition(0.55) === 'healthy' && hpCondition(0.28) === 'damaged' && hpCondition(0.25) === 'critical', 'thresholds are 50% and 25%');
 }
 
 console.log(`alliedRendering: ${passed} passed, ${failures} failed`);

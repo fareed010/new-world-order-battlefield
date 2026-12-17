@@ -554,6 +554,32 @@ async function main() {
   queued.issue = realIssue;
   check(rmSent.some((m) => m.type === 'MOVE' && m.attackMove === true), `simple controls: minimap right-click attack-moves (sent ${JSON.stringify(rmSent)})`);
 
+  // --- Polish loop 59: an armed MOVE (retreat) makes the minimap order a plain move, and is used up ---
+  {
+    const pm = p as unknown as { plainMoveArmed: boolean; retreatExplained: boolean };
+    const mvSent: { type: string; attackMove?: boolean }[] = [];
+    queued.issue = (cmd) => {
+      mvSent.push(cmd as { type: string; attackMove?: boolean });
+      return realIssue(cmd);
+    };
+    c.armPlainMove(true);
+    c.minimapCommand(100, 50, 200, false);
+    check(
+      mvSent.length === 1 && mvSent[0].type === 'MOVE' && !mvSent[0].attackMove && !pm.plainMoveArmed,
+      `MOVE armed + minimap right-click: a plain move, and MOVE is disarmed (sent ${JSON.stringify(mvSent)}, armed ${pm.plainMoveArmed})`,
+    );
+    mvSent.length = 0;
+    c.armPlainMove(true);
+    const camAt = { x: c.cam.x, y: c.cam.y };
+    const tapGave = c.minimapJump(100, 50, 200);
+    queued.issue = realIssue;
+    check(
+      tapGave && mvSent.length === 1 && !mvSent[0].attackMove && !pm.plainMoveArmed && c.cam.x === camAt.x && c.cam.y === camAt.y,
+      `MOVE armed + minimap tap orders the retreat instead of panning (gave ${tapGave}, sent ${JSON.stringify(mvSent)})`,
+    );
+    pm.retreatExplained = false; // the double-click retreat check below asserts the first-time note
+  }
+
   // --- Playtest 6: one-tap ATTACK: the camera follows the army until the player moves it ---
   {
     const fp = p as unknown as { following: boolean; followArmy(dt: number): void; attackGroup: number[] };

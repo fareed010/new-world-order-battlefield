@@ -926,7 +926,8 @@ export function createRelay(options: RelayOptions): Relay {
     }
   }
   const LOOKUP_RATE_LIMITED = 'Slow down: too many unknown room codes';
-  const REJOIN_GONE_MESSAGE = 'This battle is no longer running on the server (it may have restarted)';
+  // Polish loop 59: no restart guess: a match whose players were all away too long ends the same way.
+  const REJOIN_GONE_MESSAGE = 'This battle is no longer running on the server';
 
   function feedView(room: Room): FeedRoomView {
     return {
@@ -1404,6 +1405,10 @@ export function createRelay(options: RelayOptions): Relay {
         if (room.feed.finishedAt === null && now() - away.parkedAt < parkedHoldMs) continue;
       } else {
         if (now() - away.since < graceMs) continue;
+        // Every human of a multi-human match dropped at once (one router blip, laptops asleep): hold the
+        // seats in grace (lockstep frozen) for the parked hold as well, instead of destroying the room
+        // when the grace ends. Parking would let paced empty ticks run the match with nobody there.
+        if (allHumansAway(room) && now() - away.since < graceMs + parkedHoldMs) continue;
         if (canPark(room, id)) {
           parkSeat(room, id, away);
           if (rooms.get(room.lobby.matchId) !== room) return;
@@ -1432,6 +1437,17 @@ export function createRelay(options: RelayOptions): Relay {
     if (parkedHoldMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return false;
     if (room.seatLeft.has(id) || (room.stallDrops.get(id) ?? 0) >= 2 || room.replayIdle.has(id)) return false;
     return connectedIds(room).some((other) => other !== id && !room.away.has(other) && room.sockets.has(other));
+  }
+
+  /**
+   * A running, unfinished match with two or more human seats still in it (not left, not defeated), all
+   * of them inside their disconnect grace (polish loop 59). A solo human against AI keeps the plain
+   * grace.
+   */
+  function allHumansAway(room: Room): boolean {
+    if (room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return false;
+    const humans = (room.seatRoles ?? []).filter((s) => s.kind === 'human' && s.active && !room.seatLeft.has(s.id) && !room.defeated.has(String(s.nation)));
+    return humans.length >= 2 && humans.every((s) => room.away.has(s.id));
   }
 
   function parkSeat(room: Room, id: PlayerId, away: AwaySeat) {
