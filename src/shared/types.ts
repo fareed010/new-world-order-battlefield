@@ -234,8 +234,10 @@ export const PARKED_HOLD_MS = 45_000;
  *     Seasoned); home repair leaves a nation with no live or paid-for harvester the price of one; an
  *     ATTACK-resume target is cleared only for a unit that actually gets a new order (a refused or
  *     skipped command kept the units from going back).
+ * 66: (polish loop 58) home repair counts a nation as earning only with a harvester and a complete
+ *     refinery; without a refinery it keeps the refinery's price (a harvester alone earns nothing).
  */
-export const SIM_VERSION = 65;
+export const SIM_VERSION = 66;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

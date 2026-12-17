@@ -1,7 +1,8 @@
 'use client';
 
 import { useArmyKey } from './useArmyKey';
-import { WIN_ROW_TEXT } from './game/hudText';
+import { WIN_ROW_TEXT, modKey } from './game/hudText';
+import { useIsMac } from './useMedia';
 
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 export const MOUSE: ReadonlyArray<readonly [string, string]> = [
@@ -16,6 +17,10 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Shift + click', 'Keep placing structures'],
   // The sidebar's build button, not a unit on the map (playtest 6).
   ['Shift + click a build button', 'Queue 5 of that unit'],
+  // Polish loop 58: repeat and cancel-one were only in the tile's hover title. 'Ctrl / Cmd' is shown
+  // as the one key this device uses (mouseRows).
+  ['Ctrl / Cmd + click a build button, or its ↻', 'Keep training it (repeat)'],
+  ['Right-click a build button', 'Cancel one'],
   ['Two-finger scroll / middle-drag', 'Move the map'],
   ['Pinch / mouse wheel', 'Zoom'],
 ];
@@ -56,10 +61,12 @@ export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
 ];
 /**
  * The mouse column for the Simple controls setting: with it on, the Simple rows replace the classic
- * "Right-click: Move or attack" (a right-click on the ground deselects then).
+ * "Right-click: Move or attack" (a right-click on the ground deselects then). 'Ctrl / Cmd' names the
+ * one modifier this device uses (`mac`: ⌘, else Ctrl), as the build tile's title does.
  */
-export function mouseRows(simple: boolean): ReadonlyArray<readonly [string, string]> {
-  return simple ? [...SIMPLE_MOUSE, ...MOUSE.filter(([k]) => k !== 'Right-click')] : MOUSE;
+export function mouseRows(simple: boolean, mac = false): ReadonlyArray<readonly [string, string]> {
+  const rows = simple ? [...SIMPLE_MOUSE, ...MOUSE.filter(([k]) => k !== 'Right-click')] : MOUSE;
+  return rows.map(([k, v]) => [k.replace('Ctrl / Cmd', modKey(mac)), v] as const);
 }
 /** Touch reference (phones / tablets). */
 export const TOUCH: ReadonlyArray<readonly [string, string]> = [
@@ -76,6 +83,9 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],
   ['Tap power, tap target', 'Fire a support power'],
+  ['Tap a build button', 'Queue that unit'],
+  ['Tap − on a build button', 'Cancel one'],
+  ['Tap ↻ on a queued unit', 'Keep training it (repeat)'],
 ];
 
 export function Column({ title, rows }: { title: string; rows: ReadonlyArray<readonly [string, string]> }) {
@@ -138,7 +148,8 @@ export default function ControlsCard({
   const armyKey = useArmyKey();
   const relabel = (rows: ReadonlyArray<readonly [string, string]>) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
   const keys = relabel(KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
-  const mouse = mouseRows(simple);
+  const mac = useIsMac();
+  const mouse = mouseRows(simple, mac);
   // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
   // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.
   const place = docked

@@ -1500,6 +1500,47 @@ async function main() {
     check(sent.length === 1, 'repeat: nothing is queued without the money');
     rc.toggleRepeat(infantry);
 
+    // Polish 58: repeat keeps back the price of the building Field Orders shows (the bank never reached
+    // a $2,000 building while repeat spent each unit's price as it arrived).
+    {
+      barracks!.productionQueue.length = 0;
+      barracks!.productionActive = false;
+      const goal = 'refinery';
+      const goalCost = rme.techTree.structures[goal]?.cost ?? 0;
+      check(goalCost >= 1800, `repeat: setup a refinery near $2,000 ($${goalCost})`);
+      const unitCost = rme.techTree.units[infantry].cost;
+      const savingFor = () => rc.buildHudSnapshot().unitGroups.flatMap((g) => g.units).find((u) => u.id === infantry)?.repeatSavingFor ?? null;
+      rc.toggleRepeat(infantry);
+      rc.setRepeatGoal(goal);
+      rme.credits = 900;
+      const n0 = sent.length;
+      (rp as unknown as { repeatSentTick: Map<number, number> }).repeatSentTick.clear();
+      rp.topUpRepeats();
+      check(sent.length === n0, `repeat: $900 with a $2,000 goal shown queues nothing (sent ${JSON.stringify(sent.slice(n0))})`);
+      check(savingFor() === rme.techTree.structures[goal].name, `repeat: the badge says what it is saving for (${savingFor()})`);
+      rme.credits = goalCost + unitCost;
+      rp.topUpRepeats();
+      check(sent.length === n0 + 1 && sent[n0].type === 'BUILD_UNIT', 'repeat: trains again once the goal price is covered');
+      check(savingFor() === null, 'repeat: the saving chip clears');
+      // A structure being placed pauses repeat whatever the bank.
+      rc.setRepeatGoal(null);
+      (rp as unknown as { repeatSentTick: Map<number, number> }).repeatSentTick.clear();
+      barracks!.productionQueue.length = 0;
+      rme.credits = 50_000;
+      rc.startPlacement(goal);
+      rp.topUpRepeats();
+      check(sent.length === n0 + 1, 'repeat: nothing is queued while a structure is being placed');
+      rc.cancelPlacement();
+      // A structure refused for funds is saved for too.
+      rme.credits = 900;
+      rc.startPlacement(goal);
+      check(rc.placingType === null, 'setup: the refused placement does not arm');
+      rme.credits = 1500;
+      rp.topUpRepeats();
+      check(sent.length === n0 + 1, 'repeat: a structure just refused for funds is saved for');
+      rc.toggleRepeat(infantry);
+    }
+
     // Polish 57: two repeated types at one producer both train (the first in id order took every slot).
     const pair = rme.techTree.unitIds.filter((id) => rme.techTree.units[id].producedBy === 'barracks' && rme.techTree.units[id].prerequisites.every((q) => q === 'barracks')).slice(0, 2);
     check(pair.length === 2, 'repeat: setup two barracks types');

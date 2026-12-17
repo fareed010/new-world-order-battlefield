@@ -26,6 +26,7 @@ import {
   relationOf,
   rightClickOrder,
   seesAsOwn,
+  structurePip,
   territoryFriendship,
 } from '../relations';
 
@@ -86,6 +87,17 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
   check(relationOf(sim, A, NEUTRAL_OWNER_ID) === 'enemy', 'the neutral owner is never an ally');
   check(new Set(Object.values(RELATION_COLORS)).size === 4, 'relation colours are distinct');
   check(leavingTicksLeft(sim, A, B) === null && leavingSecondsLeft(sim, A, B) === null, 'no countdown without a leave notice');
+}
+
+// --- Structure pips (polish loop 58: enemy buildings had no marker, only allied ones) ---------------
+{
+  const { sim } = makeSim(true);
+  check(structurePip(sim, A, B) === 'ally', 'an allied structure gets the ally pip');
+  check(structurePip(sim, A, C) === 'enemy' && structurePip(sim, A, D) === 'enemy', 'an enemy structure gets the enemy marker');
+  check(structurePip(sim, A, A) === null, 'own structures get no pip');
+  check(structurePip(sim, A, NEUTRAL_OWNER_ID) === null, 'neutral structures get no pip');
+  const ffa = makeSim(false).sim;
+  check(structurePip(ffa, A, B) === 'enemy', 'free-for-all: every other nation\'s structure is marked as an enemy');
 }
 
 // --- Ally vision ----------------------------------------------------------------------------------

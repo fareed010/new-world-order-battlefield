@@ -217,6 +217,8 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Right-click minimap | Send selected units there (needs radar) |
 | Shift + click | Keep placing structures |
 | Shift + click a build button | Queue 5 of that unit |
+| Ctrl / Cmd + click a build button, or its ↻ | Keep training it (repeat) |
+| Right-click a build button | Cancel one |
 | Two-finger scroll / middle-drag | Move the map |
 | Pinch / mouse wheel | Zoom |
 
@@ -250,6 +252,9 @@ map for your side).
 | Hold | Clear selection |
 | Tap a structure card, then tap the map twice | Place a structure (the first tap shows where it goes, the second builds it) |
 | Tap power, tap target | Fire a support power |
+| Tap a build button | Queue that unit |
+| Tap − on a build button | Cancel one |
+| Tap ↻ on a queued unit | Keep training it (repeat) |
 | Tap a unit card | Queue one; the small **−** badge in its corner cancels one |
 
 | Button | Action |

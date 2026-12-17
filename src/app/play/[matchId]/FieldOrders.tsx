@@ -4,7 +4,7 @@ import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { useArmyKey } from './useArmyKey';
-import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
+import { ATTACK_ORDER_SHORT_TEXT, UNSCOUTED_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
@@ -110,6 +110,7 @@ export default function FieldOrders({
   incomePerMin = null,
   elapsedSeconds = 0,
   enemyDefences = 0,
+  onScout,
   refineryRoom = null,
   lastAttackLost = 0,
   lastAttackLostReason = null,
@@ -196,8 +197,10 @@ export default function FieldOrders({
   incomePerMin?: number | null;
   /** Match clock in seconds (HudSnapshot.elapsedSeconds): keeps the NEXT GOAL steady (heldLateGoal). */
   elapsedSeconds?: number;
-  /** HudSnapshot.enemyDefences: known enemy defence structures (the ATTACK size grows with them). */
-  enemyDefences?: number;
+  /** HudSnapshot.enemyDefences: known enemy defence structures (the ATTACK size grows with them); null: unscouted. */
+  enemyDefences?: number | null;
+  /** One-tap Scout while the enemy base is unscouted: one fast unit heads there (polish loop 58). */
+  onScout?: () => void;
 }) {
   const [hidden, setHidden] = useState(false);
   const armyKey = useArmyKey();
@@ -586,7 +589,9 @@ export default function FieldOrders({
   // The final order's one tap (polish loop 28): newcomers finished the checklist and stalled at a
   // paragraph that asked for Q, G and a click somewhere off-screen.
   const smallForceHint =
-    enemyDefences > 2
+    enemyDefences === null
+      ? `${UNSCOUTED_TEXT}. Scout it, or train up to ${readyAt} for a strong push`
+      : enemyDefences > 2
       ? `The enemy base has ${enemyDefences} defences: train up to ${readyAt} (your heaviest tanks or artillery) for a strong push`
       : `Small force: train up to ${readyAt} for a strong push`;
   const amberClass =
@@ -625,6 +630,13 @@ export default function FieldOrders({
           Train units first
         </button>
       )
+    ) : null;
+  // Polish loop 58: before the enemy base has been seen, one tap sends a scout so its turrets show.
+  const scoutAction =
+    enemyDefences === null && next === -1 && !rebuild && !attackRunning && force > 0 && onScout ? (
+      <button type="button" onClick={onScout} className={amberClass} title="Send one fast unit to see the enemy base and its defences">
+        Scout
+      </button>
     ) : null;
   // The low-power alert's own one-tap BUILD (playtest 7: it was the only urgent alert without one).
   const powerBuild = lowPower && !noYard ? buildable('power_plant') : null;
@@ -715,6 +727,7 @@ export default function FieldOrders({
             <span className="flex w-full justify-end gap-1.5">
               {actionButton(null, 'combat units', true)}
               {attackAction}
+              {scoutAction}
             </span>
           </>
         ) : noYard
@@ -838,6 +851,7 @@ export default function FieldOrders({
                 <span className="mt-1 flex flex-wrap gap-1.5">
                   {smallForce && actionButton(null, 'combat units', true)}
                   {attackAction}
+                  {scoutAction}
                 </span>
               )}
             </li>

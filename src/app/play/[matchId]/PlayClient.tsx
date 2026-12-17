@@ -15,7 +15,7 @@ import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 import SkirmishEnded from './SkirmishEnded';
 import { connectionLostCopy, regroupOfferCopy } from './game/hudText';
 import { buildHistoryEntry } from './game/matchRecord';
-import { upgradeAbandoned } from '@/lib/history';
+import { upgradeAbandoned, voidAbandoned } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
 import type { ErrorMsg } from '@/shared/types';
 import { useArmedConfirm } from './useArmedConfirm';
@@ -305,7 +305,10 @@ function RejoinRefused({ matchId, error, endedAway }: { matchId: string; error: 
   const outcome = endedAway ? (error.outcome ?? null) : null;
   const copy = connectionLostCopy(error.code, endedAway, false, error.dropped === true, outcome, error.gone === true);
   const known = history.find((e) => e.id === matchId) ?? null;
+  const gone = error.gone === true;
   useEffect(() => {
+    // The relay no longer runs the battle (restart / redeploy): the pagehide 'abandoned' is void.
+    if (gone && !outcome) return void voidAbandoned(matchId);
     if (!outcome) return;
     if (known) {
       if (known.result === 'abandoned') upgradeAbandoned({ ...known, result: outcome });
@@ -314,7 +317,7 @@ function RejoinRefused({ matchId, error, endedAway }: { matchId: string; error: 
     const s = loadMatchSession(matchId);
     const e = s ? buildHistoryEntry(s.config, s.playerId, { skirmish: false, result: outcome, durationS: 0 }) : null;
     if (e) upgradeAbandoned(e);
-  }, [outcome, known, matchId]);
+  }, [outcome, known, matchId, gone]);
   const regroup = () => {
     if (regrouping) return;
     setRegrouping(true);

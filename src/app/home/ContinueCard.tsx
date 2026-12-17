@@ -3,17 +3,11 @@
 import { useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { getCountry } from '@/config/countries';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { theatreName } from './feedFormat';
 import { relayStore } from '@/lib/relayClient';
 import { offlineSkirmishUrl } from '@/lib/quickPlay';
 import { SKIRMISH_MODES } from '@/lib/skirmish';
 import { useProfile } from '@/app/identity/useProfile';
-
-/** "China theatre": a map named after a nation must not read as a second nation ("China vs 1 AI · China", playtest 5). */
-function theatreName(mapId: string): string {
-  const name = getMapCatalogEntry(mapId).name;
-  return /theatre$/i.test(name) ? name : `${name} theatre`;
-}
 
 /**
  * Pick up where you left off (docs/player-flows.md 6.1), in priority order: a running match on this tab

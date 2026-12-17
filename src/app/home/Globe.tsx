@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
 import { COUNTRY_FACTS, MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { theatreName } from './feedFormat';
 import type { FeedBattle } from '@/shared/types';
 import { angleDelta, getGlobeFocus } from './globeFocus';
 import { clipRing, limbSweep, type ClippedRing } from './globeClip';
@@ -468,7 +468,7 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     ctx.arc(q[0], q[1], 4.5, 0, Math.PI * 2);
     ctx.fillStyle = '#F0525A';
     ctx.fill();
-    const name = getMapCatalogEntry(b.mapId).name;
+    const name = theatreName(b.mapId);
     ctx.font = '600 12px system-ui, sans-serif';
     // The sphere clips the label: put it right of the marker, else left, else centred below; on a
     // small globe where none fits, leave the pulsing marker unlabelled rather than show a stub.

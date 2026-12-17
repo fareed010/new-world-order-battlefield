@@ -6,11 +6,21 @@
  */
 import { getCountry, isCountryId } from '@/config/countries';
 import { BASE_STRUCTURES, isBaseStructureId } from '@/config/structures';
+import { getMapCatalogEntry } from '@/config/maps/catalog';
 import type { FeedBattle, FeedEvent, FeedPlayer } from '@/shared/types';
 
 export const NEUTRAL = '#9AA7B6';
 /** At most this many call signs are spelled out for one nation (then "+N"). */
 const MAX_NAMED_COMMANDERS = 2;
+
+/**
+ * A map's display name: "China theatre". Most maps are named after a nation, and a bare "China" beside
+ * a battle's sides read as a second nation (playtest 5; polish loop 58 for the feed, globe and /matches).
+ */
+export function theatreName(mapId: string): string {
+  const name = getMapCatalogEntry(mapId).name;
+  return /theatre$/i.test(name) ? name : `${name} theatre`;
+}
 
 export function nationOf(p: FeedPlayer | null): { name: string; color: string } | null {
   if (!p?.countryId || !isCountryId(p.countryId)) return null;

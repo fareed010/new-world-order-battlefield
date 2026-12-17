@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { offlineSkirmishUrl } from '@/lib/quickPlay';
 
 const tile =
-  'flex min-h-[72px] flex-col justify-center gap-0.5 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2 text-left hover:border-[var(--accent)]';
+  'flex min-h-[72px] flex-col justify-center gap-0.5 rounded-sm border border-[var(--line-control)] bg-[var(--panel)] px-3 py-2 text-left hover:border-[var(--accent)]';
 
 /** Three squared tiles under PLAY: Skirmish vs AI (1 click), Browse matches, Join with code. */
 export default function QuickModes() {

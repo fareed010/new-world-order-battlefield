@@ -26,22 +26,16 @@ import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 import MapThumb from '@/app/components/MapThumb';
 import { useRovingRadio } from '@/app/lobby/ui/useRovingRadio';
-import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
+import { AI_ALLY_HINT, AI_DIFFICULTY_HINT, AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
-const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
-  { id: 'easy', label: AI_DIFFICULTY_LABEL.easy, hint: 'Slow decisions, a small probe of infantry and light vehicles after about 4½ minutes, then small waves (tanks only from about 9 minutes), no support powers.' },
-  { id: 'medium', label: AI_DIFFICULTY_LABEL.medium, hint: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. With partners, waves take turns between you and them.' },
-  { id: 'normal', label: AI_DIFFICULTY_LABEL.normal, hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
-  { id: 'hard', label: AI_DIFFICULTY_LABEL.hard, hint: 'First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon.' },
-];
+const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = (['easy', 'medium', 'normal', 'hard'] as const).map((id) => ({
+  id,
+  label: AI_DIFFICULTY_LABEL[id],
+  hint: AI_DIFFICULTY_HINT[id],
+}));
 
-/** The level's help for an AI that starts on the player's side (playtest 5: a partner ally read as an attacker). */
-const ALLY_HINTS: Record<AIDifficulty, string> = {
-  easy: 'Your ally: builds slowly, keeps a small army, no support powers. Defends allied bases near its own and joins your attacks: you lead the push.',
-  medium: 'Your ally: steady build, sends waves at your enemies every 2 minutes, no support powers.',
-  normal: 'Your ally: sends growing waves at your enemies from about 4 minutes, uses powers and superweapon.',
-  hard: 'Your ally: attacks your enemies from about 2½ minutes, double factories, uses powers and superweapon.',
-};
+/** The level's help for an AI that starts on the player's side. */
+const ALLY_HINTS: Readonly<Record<AIDifficulty, string>> = AI_ALLY_HINT;
 
 /**
  * The nation's own theatre map, if one exists. A homepage nation pick (?country=) opens setup on it

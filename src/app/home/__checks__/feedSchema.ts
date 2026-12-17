@@ -12,7 +12,9 @@ import {
   type FeedServerMsg,
 } from '@/shared/feedSchema';
 import { FEED_SCHEMA_VERSION, type FeedBattle, type FeedEvent } from '@/shared/types';
-import { battleLine, describe, who } from '../feedFormat';
+import { battleLine, describe, theatreName, who } from '../feedFormat';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 let failures = 0;
 let passed = 0;
@@ -34,6 +36,16 @@ function eq<T>(actual: T, expected: T, msg: string): void {
   const e = JSON.stringify(expected);
   if (a !== e) throw new Error(`${msg}: expected ${e}, got ${a}`);
 }
+
+check('polish 58: maps named after a nation read as a theatre on every live surface', () => {
+  eq(theatreName('chn'), 'China theatre', 'China map');
+  eq(theatreName('usa'), 'United States theatre', 'United States map');
+  eq(theatreName('random'), 'Procedural Theatre', 'a name already ending in theatre is kept');
+  for (const f of ['HomeLive.tsx', 'Globe.tsx', 'ContinueCard.tsx']) {
+    const src = readFileSync(join(__dirname, '..', f), 'utf8');
+    assert(!/getMapCatalogEntry\([^)]*\)\.name/.test(src), `${f} shows a bare catalog map name (use theatreName)`);
+  }
+});
 
 const STATS = { battlesInProgress: 1, openLobbies: 0, commandersInBattle: 3, commandersOnline: 4, structuresRazedToday: 2 };
 

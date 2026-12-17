@@ -5836,5 +5836,41 @@ test('polish 54: a throw while handling a socket close is contained (it would cr
   eq(late.errors(), [], 'a new room is created after the throw');
 });
 
+test('polish 58: uncoercible fields do not throw, and a peer cannot flood the log with handler errors', 1, (relay) => {
+  const evil = { toString: 1, valueOf: 1 };
+  const logged: string[] = [];
+  const err = console.error;
+  console.error = (...args: unknown[]) => void logged.push(String(args[0]));
+  try {
+    // PING needs no room and no token: 1000 frames whose rttMs cannot be coerced.
+    const c = new TestClient(relay);
+    c.drain();
+    for (let i = 0; i < 1000; i++) c.send({ type: 'PING', clientTime: 1, rttMs: evil });
+    eq(logged.length, 0, `no handler error is logged for an object rttMs (${logged[0] ?? ''})`);
+    eq(c.errors().length, 0, 'no error replies for an object rttMs');
+    eq(c.ofType('PONG').length, 1000, 'every PING is still answered');
+    // The other coerced fields: JOIN_ROOM / REJOIN matchId, CHECK_CODE code.
+    c.drain();
+    c.send({ type: 'JOIN_ROOM', matchId: evil, name: 'X', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH });
+    c.send({ type: 'CHECK_CODE', code: evil });
+    c.send({ type: 'REJOIN', matchId: evil, playerId: 'p', token: 't', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH });
+    eq(logged.length, 0, `no handler error for object matchId / code (${logged[0] ?? ''})`);
+    assert(!c.ofType('ERROR').some((e) => e.message === 'Server error handling message'), 'no server-error reply for object matchId / code');
+    // A handler that still throws (here: the transport, on PONG) is logged once and the peer dropped.
+    const d = new TestClient(relay);
+    const send = d.ws.send.bind(d.ws);
+    d.ws.send = (data: string) => {
+      if (data.includes('"type":"PONG"')) throw new Error('boom');
+      send(data);
+    };
+    for (let i = 0; i < 1000; i++) d.send({ type: 'PING', clientTime: 1 });
+    eq(logged.filter((l) => l.includes('[relay] handler error')).length, 1, 'one log line per peer per minute');
+    assert(d.ws.readyState === SOCKET_CLOSED, 'the peer is dropped after repeated handler errors');
+    assert(d.errors().length < 25, `no reply flood (${d.errors().length} error replies)`);
+  } finally {
+    console.error = err;
+  }
+});
+
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

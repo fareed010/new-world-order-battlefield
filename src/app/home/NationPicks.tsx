@@ -45,7 +45,7 @@ export default function NationPicks() {
               }}
               onFocus={() => setGlobeFocus(id)}
               onBlur={() => setGlobeFocus(null)}
-              className="flex min-h-[44px] items-center gap-2 rounded-sm border border-[#1F2A36] bg-[#0D131A]/85 px-3 text-[13px] font-semibold text-slate-100 transition-colors hover:border-[var(--accent)] focus-visible:border-[var(--accent)]"
+              className="flex min-h-[44px] items-center gap-2 rounded-sm border border-[var(--line-control)] bg-[var(--panel-raised)] px-3 text-[13px] font-semibold text-slate-100 transition-colors hover:border-[var(--accent)] focus-visible:border-[var(--accent)]"
             >
               <span aria-hidden className="h-2.5 w-2.5 shrink-0 rotate-45" style={{ background: c.color }} />
               <span className="line-clamp-2 min-w-0 leading-tight">{c.name}</span>

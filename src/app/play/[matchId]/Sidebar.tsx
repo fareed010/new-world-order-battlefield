@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Re
 import type { EntityId } from '@/shared/types';
 import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
-import { ORE_LOW_SECONDS, conditionText, oreLeftText, trackFunds, type FundsTrack } from './game/hudText';
+import { ORE_LOW_SECONDS, buildTileGestureHint, conditionText, oreLeftText, trackFunds, type FundsTrack } from './game/hudText';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
 import { unitThumbKeys } from './game/sprites';
 import { useSpriteUrl } from './game/useSpriteUrl';
@@ -1033,10 +1033,8 @@ function UnitButton({
     u.heldBy ??
       (u.reason
         ? `Unavailable: ${u.reason}`
-        : coarse
-          ? 'Tap to queue · tap − to cancel one · tap ↻ (once queued) to repeat'
-          : `Click to queue · Shift + click: queue 5 · ${mac ? '⌘' : 'Ctrl'} + click or ↻: repeat · right-click to cancel one`),
-    u.repeat ? 'Repeat on: keeps training while you have the money' : '',
+        : buildTileGestureHint(coarse, mac)),
+    u.repeat ? (u.repeatSavingFor ? `Repeat paused: saving for ${u.repeatSavingFor}` : 'Repeat on: keeps training while you have the money') : '',
     u.waitingForFunds ? 'Waiting for funds' : '',
     short && canQueue && !u.waitingForFunds ? 'Not enough funds yet: it will wait in the queue' : '',
   ]
@@ -1122,21 +1120,35 @@ function UnitButton({
           onClick={onToggleRepeat}
           data-sfx="none"
           aria-pressed={u.repeat}
-          aria-label={`Repeat ${u.name}`}
-          title={u.repeat ? `Repeat on: ${u.name} keeps training. Click to stop.` : `Repeat: keep training ${u.name} while you have the money`}
+          aria-label={u.repeat && u.repeatSavingFor ? `Repeat ${u.name} (paused: saving for ${u.repeatSavingFor})` : `Repeat ${u.name}`}
+          title={
+            u.repeat
+              ? u.repeatSavingFor
+                ? `Repeat paused: saving for ${u.repeatSavingFor}. Click to stop repeating ${u.name}.`
+                : `Repeat on: ${u.name} keeps training. Click to stop.`
+              : `Repeat: keep training ${u.name} while you have the money`
+          }
           // Top-left corner, like the − badge: a 32 px touch hit area, a small round badge drawn.
           className="group absolute left-0 top-0 flex h-7 w-7 pointer-coarse:h-8 pointer-coarse:w-8 items-start justify-start bg-transparent p-0.5"
         >
           <span
             aria-hidden
             className={`flex h-5 w-5 items-center justify-center rounded-full border font-mono text-xs leading-none ${
-              u.repeat
+              u.repeat && u.repeatSavingFor
+                ? 'border-amber-300 bg-amber-500/80 text-black'
+                : u.repeat
                 ? 'border-emerald-300 bg-emerald-500/80 text-black'
                 : 'border-slate-500/70 bg-black/50 text-slate-300 opacity-70 group-hover:opacity-100'
             }`}
           >
             {'↻'}
           </span>
+          {/* Polish loop 58: repeat holds back money for the next building; say so on the badge. */}
+          {u.repeat && u.repeatSavingFor && (
+            <span aria-hidden className="absolute left-5 top-0.5 whitespace-nowrap rounded-sm bg-amber-500/90 px-1 font-mono text-[9px] font-semibold uppercase leading-4 text-black">
+              Saving
+            </span>
+          )}
         </button>
       )}
       {u.cancellable > 0 && (

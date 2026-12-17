@@ -10,6 +10,8 @@
   --table: #0a1a1f;
   --line: #1f2a36;
   --line-strong: #2a3846;
+  /* Border of an interactive tile (polish loop 58): 3:1 or more on the panels and page (WCAG 1.4.11); --line stays for static panels. */
+  --line-control: #526479;
   --text: #e2e8f0;
   --text-strong: #f8fafc;
   --text-muted: #94a3b8;

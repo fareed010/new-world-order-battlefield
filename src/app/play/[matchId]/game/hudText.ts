@@ -12,6 +12,22 @@ export function withArticle(name: string): string {
 export const WIN_CONDITION_TEXT = 'Destroy every enemy building (and MCV) to win.';
 /** The Controls card's Win row: the condition, and that a nation with no buildings left gives up soon. */
 export const WIN_ROW_TEXT = 'Destroy every enemy building and MCV. A nation left with no buildings surrenders soon after.';
+/** The modifier key a shortcut names: ⌘ on Apple devices (Ctrl + click is a secondary click there), else Ctrl. */
+export function modKey(mac: boolean): string {
+  return mac ? '⌘' : 'Ctrl';
+}
+
+/**
+ * The gestures line of a sidebar build tile's hover title. Each ' · ' part is "<gesture>: <action>" or
+ * "<gesture> to <action>"; the Controls card must list every gesture (playtest check, polish loop 58:
+ * repeat and cancel-one lived only in this title).
+ */
+export function buildTileGestureHint(coarse: boolean, mac: boolean): string {
+  return coarse
+    ? 'Tap to queue · tap − to cancel one · tap ↻ (once queued) to repeat'
+    : `Click to queue · Shift + click: queue 5 · ${modKey(mac)} + click or ↻: repeat · right-click to cancel one`;
+}
+
 /** The match-start mission line shows for this many seconds of match time. */
 export const MISSION_SECONDS = 10;
 
@@ -91,14 +107,23 @@ export const ATTACK_ORDER_SHORT_TEXT = 'Press ATTACK. Destroy every enemy buildi
  */
 export const ATTACK_READY_UNITS = 10;
 
+/** Extra units asked for while no enemy building has been seen (polish loop 58): its turrets are unknown, not zero. */
+export const UNSCOUTED_EXTRA_UNITS = 4;
+
 /**
  * Units a strong push needs against `enemyDefences` known defence structures (playtest 11: a guided
  * 18-unit push died to 7 Gun Turrets on the easiest AI, and the lesson only came after the wipe).
- * Two more per defence past the first two, at most 24.
+ * Two more per defence past the first two, at most 24. `null`: the enemy base is unscouted, so a
+ * cautious ATTACK_READY_UNITS + UNSCOUTED_EXTRA_UNITS (polish loop 58: 'Attack (10/10)' went green
+ * against a base nobody had seen).
  */
-export function attackReadyUnits(enemyDefences: number): number {
+export function attackReadyUnits(enemyDefences: number | null): number {
+  if (enemyDefences === null) return ATTACK_READY_UNITS + UNSCOUTED_EXTRA_UNITS;
   return Math.min(24, ATTACK_READY_UNITS + 2 * Math.max(0, enemyDefences - 2));
 }
+
+/** The Field Orders line while the enemy base is unscouted (polish loop 58). */
+export const UNSCOUTED_TEXT = 'Enemy base unscouted: expect turrets';
 
 /** What shot a one-tap ATTACK's units (counted client side from the shots the local nation saw). */
 export interface AttackKiller {

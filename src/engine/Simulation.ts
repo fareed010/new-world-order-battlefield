@@ -2391,12 +2391,17 @@ export class Simulation {
     }
     // SIM_VERSION 65: a nation with no live or paid-for harvester keeps the price of one (the AI stops
     // its REPAIR drain then too); home repair spent a collapsed economy's sale before it bought one.
+    // SIM_VERSION 66: a harvester earns nothing without a complete own refinery; a nation without one
+    // keeps the refinery's price (it comes with a free harvester), as the AI's collapsed() rule does.
     let harvesting: Set<PlayerId> | null = null;
+    let refining: Set<PlayerId> | null = null;
     if (depots) {
       harvesting = new Set();
+      refining = new Set();
       for (const e of this.st.entities) {
         if (e.hp <= 0) continue;
         if (e.kind === 'unit' ? this.harvesterTypes.has(e.typeId) : e.productionActive && this.harvesterTypes.has(e.productionQueue[0])) harvesting.add(e.ownerId);
+        if (e.kind === 'structure' && e.complete && this.getStructureDef(e)?.role === 'refinery') refining.add(e.ownerId);
       }
     }
     for (const e of this.st.entities) {
@@ -2428,7 +2433,11 @@ export class Simulation {
       const total = applyPct(def.cost, REPAIR_COST_PCT);
       const cost = Math.floor((total * (e.hp + heal)) / e.maxHp) - Math.floor((total * e.hp) / e.maxHp);
       if (p.credits < cost) continue;
-      if (!harvesting!.has(p.id) && p.credits - cost < this.cheapestHarvesterCost(p)) continue;
+      const hasRefinery = refining!.has(p.id);
+      if (!(hasRefinery && harvesting!.has(p.id))) {
+        const floor = hasRefinery ? this.cheapestHarvesterCost(p) : this.cheapestRefineryCost(p);
+        if (p.credits - cost < floor) continue;
+      }
       p.credits -= cost;
       e.hp += heal;
       e.repairing = e.hp < e.maxHp;
@@ -2442,6 +2451,17 @@ export class Simulation {
       if (!this.harvesterTypes.has(id)) continue;
       const c = p.techTree.units[id].cost;
       if (min === 0 || c < min) min = c;
+    }
+    return min;
+  }
+
+  /** The cheapest refinery in `p`'s tech tree (0 with none). */
+  private cheapestRefineryCost(p: PlayerState): number {
+    let min = 0;
+    for (const id of p.techTree.structureIds) {
+      const def = p.techTree.structures[id];
+      if (def.role !== 'refinery') continue;
+      if (min === 0 || def.cost < min) min = def.cost;
     }
     return min;
   }

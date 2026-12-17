@@ -36,6 +36,17 @@ export function relationOf(sim: Simulation, localNationId: PlayerId, ownerId: Pl
 }
 
 /**
+ * The pip drawn at the top-left of a structure (polish loop 58): allies and leaving allies as before,
+ * and enemy nations too (an enemy outpost beside your base read as your own); none for own or neutral
+ * structures.
+ */
+export function structurePip(sim: Simulation, localNationId: PlayerId, ownerId: PlayerId): 'ally' | 'leaving' | 'enemy' | null {
+  const rel = relationOf(sim, localNationId, ownerId);
+  if (rel === 'self' || (rel === 'enemy' && ownerId === NEUTRAL_OWNER_ID)) return null;
+  return rel;
+}
+
+/**
  * Ticks left on the leave notice that splits the local nation from `ownerId` (the leaver's
  * leaveAtTick, whichever side is leaving), or null when neither is leaving / they are not allied.
  */

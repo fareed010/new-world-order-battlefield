@@ -381,6 +381,10 @@ export const REPLAY_LOW_WATER_BYTES = 1024 * 1024;
 const REPLAY_POLL_MS = 25;
 /** A socket whose unsent bytes exceed this is not reading: it is terminated (heartbeat, broadcast). */
 export const SEND_BUFFER_CAP = 4 * 1024 * 1024;
+/** A connection's handler errors are logged at most once per this window (polish loop 58)... */
+export const HANDLER_ERROR_LOG_MS = 60_000;
+/** ...and the socket is dropped after this many: a well-formed client never makes a handler throw. */
+export const HANDLER_ERROR_LIMIT = 20;
 
 /** One accepted connection; the transport forwards its socket events here. */
 export interface RelayConnection {
@@ -593,6 +597,9 @@ interface Client {
   prevToken?: string;
   /** The connection's close has been handled (by the transport, or by a REJOIN taking its seat). */
   closed: boolean;
+  /** Frames whose handler threw, and when (ms) one was last logged (HANDLER_ERROR_* bounds). */
+  handlerErrors: number;
+  handlerErrorLoggedAt: number;
 }
 
 /** A seat whose socket dropped mid-match, held for REJOIN until `since + grace`. */
@@ -2666,7 +2673,9 @@ export function createRelay(options: RelayOptions): Relay {
         const ct: unknown = msg.clientTime;
         send(ws, { type: 'PONG', clientTime: typeof ct === 'number' && Number.isFinite(ct) ? ct : 0, serverTime: now() });
         if (client.room && typeof msg.replayedTick === 'number') noteReplayProgress(client.room, client.id, msg.replayedTick);
-        const rtt = Number(msg.rttMs);
+        // Type-checked before use (polish loop 58): an object whose toString throws made every PING a
+        // logged handler error.
+        const rtt = typeof msg.rttMs === 'number' ? msg.rttMs : NaN;
         const me = client.room?.lobby.players.find((p) => p.id === client.id);
         if (!me || !Number.isFinite(rtt) || rtt < 0 || rtt > MAX_REPORTED_PING_MS) return;
         // PING is not a lobby mutation (it never spends a token), so throttle what it may trigger.
@@ -2693,7 +2702,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (msg.protocolVersion !== PROTOCOL_VERSION)
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
-        const code = String(msg.matchId ?? '').trim().toUpperCase();
+        const code = (typeof msg.matchId === 'string' ? msg.matchId : '').trim().toUpperCase();
         if (lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
         const room = rooms.get(code);
         if (!room) {
@@ -2724,7 +2733,7 @@ export function createRelay(options: RelayOptions): Relay {
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
         if (!takeListToken(client)) return fail(ws, 'RATE_LIMITED', 'Slow down: too many lookups');
-        const code = String(msg.code ?? '').trim().toUpperCase().slice(0, 16);
+        const code = (typeof msg.code === 'string' ? msg.code : '').trim().toUpperCase().slice(0, 16);
         if (lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
         const room = rooms.get(code);
         if (!room) spendLookupMiss(client);
@@ -3181,7 +3190,7 @@ export function createRelay(options: RelayOptions): Relay {
           Array.isArray(msg.parts) && msg.parts.length === partCount && msg.parts.every((n) => Number.isFinite(n))
             ? msg.parts.map((n) => Number(n) >>> 0)
             : null;
-        acks.set(client.id, { checksum: Number(msg.checksum) >>> 0, parts });
+        acks.set(client.id, { checksum: typeof msg.checksum === 'number' ? msg.checksum >>> 0 : 0, parts });
         room.acks.set(msg.tick, acks);
         evaluateAcks(room, msg.tick);
         // Bound memory if a client never acks (keys are < nextTick, so this is <= window size).
@@ -3202,7 +3211,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (msg.protocolVersion !== PROTOCOL_VERSION) return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
     if (!matchesContentHash(msg.contentHash)) return failContent(ws);
     const refuse = () => fail(ws, 'REJOIN_FAILED', 'You were away too long, so the battle went on without you');
-    const matchId = String(msg.matchId ?? '').trim().toUpperCase();
+    const matchId = (typeof msg.matchId === 'string' ? msg.matchId : '').trim().toUpperCase();
     const room = rooms.get(matchId);
     const stub = room ? undefined : liveStub(matchId);
     // The room-code miss gate (keyed by address, so shared by a household, school or LAN) only
@@ -3490,6 +3499,8 @@ export function createRelay(options: RelayOptions): Relay {
       listTokensAt: now(),
       token: randomBytes(16).toString('hex'),
       closed: false,
+      handlerErrors: 0,
+      handlerErrorLoggedAt: Number.NEGATIVE_INFINITY,
     };
     clients.add(client);
     clientsById.set(client.id, client);
@@ -3521,7 +3532,14 @@ export function createRelay(options: RelayOptions): Relay {
         try {
           handle(client, msg);
         } catch (err) {
-          console.error('[relay] handler error', err);
+          // Bounded (polish loop 58): one peer's malformed frames must not flood the shared log.
+          client.handlerErrors++;
+          const t = now();
+          if (t - client.handlerErrorLoggedAt >= HANDLER_ERROR_LOG_MS) {
+            client.handlerErrorLoggedAt = t;
+            console.error('[relay] handler error', err);
+          }
+          if (client.handlerErrors >= HANDLER_ERROR_LIMIT) return ws.terminate();
           fail(ws, 'BAD_MESSAGE', 'Server error handling message');
         } finally {
           moveInFlight = null;

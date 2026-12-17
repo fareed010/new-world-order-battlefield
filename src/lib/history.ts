@@ -121,6 +121,23 @@ export function upgradeAbandoned(entry: HistoryEntry): void {
   store.set(next);
 }
 
+/**
+ * `all` without the match's 'abandoned' entry (null when there is none to drop). A battle the server
+ * dropped (relay restart: REJOIN_FAILED gone) is nobody's fault, so it is no forfeit (polish loop 58:
+ * every redeploy handed each player in a live match a loss). A real result is kept.
+ */
+export function withoutAbandoned(all: readonly HistoryEntry[], id: string): HistoryEntry[] | null {
+  const i = all.findIndex((x) => x.id === id);
+  if (i < 0 || all[i].result !== 'abandoned') return null;
+  return [...all.slice(0, i), ...all.slice(i + 1)];
+}
+
+/** Drop the match's 'abandoned' entry (withoutAbandoned): the server no longer runs the battle. */
+export function voidAbandoned(id: string): void {
+  const next = withoutAbandoned(store.get(), id);
+  if (next) store.set(next);
+}
+
 export interface ServiceStats {
   matches: number;
   wins: number;

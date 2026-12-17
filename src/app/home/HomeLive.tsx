@@ -5,17 +5,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getCountry, isPlayableCountryId } from '@/config/countries';
 import { HOME_NATION_ORDER } from '@/config/countryFacts';
 import { BLOCS } from '@/config/blocs';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { getFeed, type FeedSnapshot } from '@/lib/feedClient';
 import type { FeedBattle, FeedEventKind, FeedNationTally, FeedPlayer } from '@/shared/types';
-import { NEUTRAL, battleLine, blocTotals, commanderCount, commanderLabel, describe, nationOf, sideName, winnersOf } from './feedFormat';
+import { NEUTRAL, battleLine, blocTotals, commanderCount, commanderLabel, describe, nationOf, sideName, theatreName, winnersOf } from './feedFormat';
 
 /** The playable superpowers in homepage order (backlog M5.3). */
 const TALLY_ORDER = HOME_NATION_ORDER.filter(isPlayableCountryId);
-
-function mapName(id: string): string {
-  return getMapCatalogEntry(id).name;
-}
 
 function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -72,7 +67,7 @@ function useFeedAnnouncer(snap: FeedSnapshot) {
     if (!pick || t - st.lastAt < ANNOUNCE_EVERY_MS || !region.current) return;
     st.lastAt = t;
     const d = describe(pick);
-    region.current.textContent = `${d.lead} ${d.rest} on ${mapName(pick.mapId)} map`;
+    region.current.textContent = `${d.lead} ${d.rest} on ${theatreName(pick.mapId)}`;
   }, [snap.status, snap.events]);
   return region;
 }
@@ -122,7 +117,7 @@ export function HomeLive() {
                 <span className="min-w-0 flex-1 text-[13px] leading-snug text-[var(--text)]">
                   <strong className="font-semibold text-[var(--text-strong)]">{d.lead}</strong> {d.rest}
                 </span>
-                <span className="hidden whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)] sm:inline">{mapName(e.mapId)}</span>
+                <span className="hidden whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)] sm:inline">{theatreName(e.mapId)}</span>
               </li>
             );
           })}
@@ -283,7 +278,7 @@ export function LiveBattles() {
               <li key={b.id} className="flex flex-col gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
                 <span className="flex items-center gap-3">
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="font-semibold text-[var(--text-strong)]">{mapName(b.mapId)}</span>
+                    <span className="font-semibold text-[var(--text-strong)]">{theatreName(b.mapId)}</span>
                     <span className="truncate text-xs text-[var(--text-muted)]">{line.detail}</span>
                   </span>
                   <span className="font-mono text-[11px] uppercase tracking-[0.12em]" style={{ color: line.tone }}>

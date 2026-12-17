@@ -5,12 +5,14 @@
  *   abandoned after SKIRMISH_FORFEIT_AFTER_S and an abandoned online match do (forfeits).
  */
 import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from '../iso';
-import { deriveStats, historyResultLabel, type HistoryEntry } from '@/lib/history';
+import { deriveStats, historyResultLabel, withoutAbandoned, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
 import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, waitingNotice, type StallBanner } from '../waitingNotice';
 import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands } from '../armyMarch';
 import { attackEffect } from '../matchup';
+import { TOUCH, mouseRows } from '../../ControlsCard';
+import { buildTileGestureHint } from '../hudText';
 import { orderHoverLabel, shotFxLifetime } from '../renderer';
 import robots from '../../../../robots';
 import sitemap from '../../../../sitemap';
@@ -726,6 +728,12 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(attackReadyUnits(0) === 10 && attackReadyUnits(2) === 10 && attackReadyUnits(7) === 20 && attackReadyUnits(30) === 24, 'attack size: 2 more per known defence past two, at most 24');
   const walled = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 7, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {} });
   check(/Attack \(12\/20\)/.test(walled) && /7 defences/.test(walled), `field orders: 12 units against 7 known defences is a small force (Attack 12/20)`);
+  // Polish loop 58: an unscouted base is not a base with no defences (Attack 10/10 went green unseen).
+  check(attackReadyUnits(null) === 14, 'attack size: an unscouted enemy base asks for 14');
+  const unseen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: null, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
+  check(/Attack \(12\/14\)/.test(unseen) && /Enemy base unscouted: expect turrets/.test(unseen) && />Scout<\/button>/.test(unseen), 'field orders: an unscouted base keeps 12 units amber (12/14) and offers Scout');
+  const seen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 0, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
+  check(!/unscouted/.test(seen) && !/>Scout<\/button>/.test(seen), 'field orders: no Scout once the enemy base has been seen');
   check(surplusTrainCount(0) === 5 && surplusTrainCount(4) === 1 && surplusTrainCount(20) === 0, 'surplus train count: capped by the combat queue');
   // Money already committed to the queue is not surplus.
   check(uncommittedCredits(5000, [{ queued: 5, cost: 600 }]) === 2000, 'uncommitted credits subtract queued cost');
@@ -962,6 +970,40 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(to('/play/ABCDE') === null && to('/join/ABCDE') === null, 'proxy: well-formed paths pass through');
   const matcher = new RegExp(`^${proxyConfig.matcher}$`);
   check(matcher.test('/play/%E0%A4%A') && matcher.test('/join/x') && matcher.test('/') && !matcher.test('/_next/static/chunks/a.js') && !matcher.test('/icon.svg'), 'proxy: matcher covers page paths, not build assets');
+}
+
+// --- Polish loop 58: the Controls card names every build-tile gesture the tile's title names ---
+{
+  const gestures = (hint: string) =>
+    hint.split(' · ').flatMap((part) => {
+      const g = (part.includes(':') ? part.split(':')[0] : part.split(' to ')[0]).replace(/\s*\(.*\)/, '');
+      return g.split(' or ').map((x) => x.trim().toLowerCase());
+    });
+  for (const mac of [false, true]) {
+    const rows = mouseRows(false, mac).map(([k]) => k.toLowerCase());
+    for (const g of gestures(buildTileGestureHint(false, mac)))
+      check(rows.some((k) => k.includes(g) && (g === 'click' || k.includes('build button'))), `controls card (mouse, mac ${mac}) names the build-tile gesture "${g}"`);
+    check(!rows.some((k) => k.includes('ctrl / cmd')), `controls card shows one modifier key (mac ${mac})`);
+  }
+  check(mouseRows(false, true).some(([k]) => k.startsWith('⌘ + click a build button')) && mouseRows(false, false).some(([k]) => k.startsWith('Ctrl + click a build button')), 'repeat row names ⌘ on Apple, Ctrl elsewhere');
+  const touchKeys = TOUCH.map(([k]) => k.toLowerCase());
+  for (const g of gestures(buildTileGestureHint(true, false)))
+    check(touchKeys.some((k) => k.includes(g) && (k.includes('build button') || k.includes('queued unit'))), `controls card (touch) names the build-tile gesture "${g}"`);
+}
+
+// --- Polish loop 58: a battle the relay dropped (REJOIN_FAILED gone) is no forfeit ---
+{
+  const mk = (id: string, result: HistoryEntry['result']): HistoryEntry =>
+    ({ id, at: 0, mode: 'online', result, durationS: 600, countryId: 'usa', mapId: 'chn', opponents: [], squad: [] }) as HistoryEntry;
+  const before = [mk('GONE1', 'abandoned'), mk('WIN1', 'win')];
+  check(deriveStats(before).losses === 1, 'setup: the pagehide abandoned entry counts as a loss');
+  const after = withoutAbandoned(before, 'GONE1');
+  check(after !== null && after.length === 1 && deriveStats(after).losses === 0 && deriveStats(after).currentStreak === 1, 'a gone REJOIN_FAILED leaves no counted loss (and keeps the streak)');
+  check(withoutAbandoned([mk('W', 'win')], 'W') === null, 'a real result is never voided');
+  const play = readFileSync(join(__dirname, '..', '..', 'PlayClient.tsx'), 'utf8');
+  check(/gone && !outcome\) return void voidAbandoned\(matchId\)/.test(play), 'RejoinRefused voids the abandoned entry when the battle is gone');
+  const canvas = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
+  check(/desyncTick !== null \|\| hud\.connectionGone\)/.test(canvas) && /voidAbandoned\(config\.matchId\)/.test(canvas), 'GameCanvas: a gone battle writes no abandoned and voids an earlier one');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

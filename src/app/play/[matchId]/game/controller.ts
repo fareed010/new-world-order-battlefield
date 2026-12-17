@@ -56,6 +56,7 @@ import {
   STATE_HASH_PARTS,
   STOP_WAITING_AFTER_MS,
   CATCH_UP_STOP_WAITING_AFTER_MS,
+  TICK_RATE_HZ,
   nationOfSeat,
   type DesyncMsg,
   type DiplomacyMode,
@@ -204,6 +205,8 @@ const REPEAT_CHECK_MS = 500;
 const REPEAT_QUEUE_LENGTH = 2;
 /** Ticks a repeat BUILD_UNIT is given to land (input delay plus relay latency) before that producer is topped up again. */
 const REPEAT_SETTLE_TICKS = 40;
+/** A structure refused for funds (startPlacement) is saved for by repeat for this many ticks (polish loop 58). */
+const REPEAT_REFUSAL_HOLD_TICKS = TICK_RATE_HZ * 45;
 
 export interface HudUnitButton {
   id: string;
@@ -227,6 +230,8 @@ export interface HudUnitButton {
   waitingForFunds: boolean;
   /** Repeat (polish loop 56): the controller keeps REPEAT_QUEUE_LENGTH of it queued while funds allow. */
   repeat: boolean;
+  /** Repeat on but held (polish loop 58): the structure whose price it is saving, else null. */
+  repeatSavingFor?: string | null;
   /** The local seat's roles allow queuing it (unit duty). */
   permitted: boolean;
   /** When not permitted: "Held by <name> (<title>)". */
@@ -264,7 +269,8 @@ export interface HudSnapshot {
   /** What killed that force and the counter ('mostly to Heavy Tank fire (14 lost)… <counter>'), or null when unknown. */
   lastAttackLostReason?: string | null;
   /** Enemy defence structures this nation has seen and not seen destroyed (Field orders size the push by them). */
-  enemyDefences?: number;
+  /** Known enemy defence structures; null while no enemy building has been seen (unscouted). */
+  enemyDefences?: number | null;
   /**
    * Ore left near the own completed refineries (explored tiles), in credits, and the seconds it lasts
    * at the current income (null while income is unknown or zero); `low` below ORE_LOW_SECONDS or a
@@ -954,6 +960,14 @@ export class GameController {
   /** `${producerId}:${unitTypeId}` -> sim tick of the last repeat BUILD_UNIT of that type there (fair turns). */
   private readonly repeatTypeSentTick = new Map<string, number>();
   private repeatCheckMs = 0;
+  /**
+   * Polish loop 58: repeat spent every $700 as it came in, so the bank never reached a $2,000 building.
+   * It keeps back the price of the structure Field Orders shows (setRepeatGoal) or one just refused for
+   * funds, and pauses while a structure is being placed. `repeatSavingFor` names the structure (HUD chip).
+   */
+  private repeatGoal: string | null = null;
+  private fundsRefusal: { typeId: string; tick: number } | null = null;
+  private repeatSavingFor: string | null = null;
   /** The player left this skirmish (endLocally): paused for good, keys ignored. */
   private endedLocally = false;
   /** Simple controls (setting): left-click on ground / enemy orders the selection, right-click on ground deselects. */
@@ -3980,14 +3994,44 @@ export class GameController {
    * look at the army. Goes through the normal command path: formation slots, the attack-move marker
    * and the order blip as for G + click.
    */
-  /** Enemy defence structures in fog memory (seen, not seen destroyed): what a push walks into. */
-  private knownEnemyDefences(): number {
+  /**
+   * Enemy defence structures in fog memory (seen, not seen destroyed): what a push walks into. Null
+   * while no enemy building has been seen at all (polish loop 58): unscouted is not zero turrets.
+   */
+  private knownEnemyDefences(): number | null {
     let n = 0;
+    let seen = false;
     for (const m of this.memory.values()) {
       if (m.ownerId === NEUTRAL_OWNER_ID || relationOf(this.sim, this.localNationId, m.ownerId) !== 'enemy') continue;
+      seen = true;
       if (this.sim.findPlayer(m.ownerId)?.techTree.structures[m.typeId]?.role === 'defense') n++;
     }
-    return n;
+    return seen ? n : null;
+  }
+
+  /**
+   * Field orders' Scout (polish loop 58): the fastest own combat unit (the cheapest among equals) moves
+   * toward the enemy HQ, so the base's defences are seen before the army goes in.
+   */
+  scoutEnemy(): void {
+    const { tile } = this.enemyDirection();
+    if (!tile || !this.inMap(tile)) return this.notice('No enemy to scout');
+    let best: Entity | null = null;
+    let bestSpeed = -1;
+    let bestCost = 0;
+    for (const u of this.ownCommandableUnits((e) => this.isCombatUnit(e))) {
+      const def = this.sim.getUnitDef(u);
+      if (!def) continue;
+      if (def.speed > bestSpeed || (def.speed === bestSpeed && def.cost < bestCost)) {
+        best = u;
+        bestSpeed = def.speed;
+        bestCost = def.cost;
+      }
+    }
+    if (!best) return this.selectArmy(); // says where to build some
+    if (!this.issue({ type: 'MOVE', unitIds: [best.id], target: { x: tile.x, y: tile.y } })) return;
+    this.markers.push({ tx: tile.x, ty: tile.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    this.notice(`Scouting: ${this.sim.getUnitDef(best)?.name ?? 'a unit'} heads for the enemy base`);
   }
 
   /**
@@ -4397,7 +4441,11 @@ export class GameController {
     if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     // Unaffordable: say how much is missing now, before a spot is picked (playtest 6: placement
     // started, and the refused click left the next ground click ordering the army).
-    if (me.credits < def.cost) return this.explainUnavailable(`Need $${(def.cost - me.credits).toLocaleString('en-US')} more for ${def.name}`);
+    if (me.credits < def.cost) {
+      this.fundsRefusal = { typeId, tick: this.sim.tick };
+      return this.explainUnavailable(`Need $${(def.cost - me.credits).toLocaleString('en-US')} more for ${def.name}`);
+    }
+    if (this.fundsRefusal?.typeId === typeId) this.fundsRefusal = null;
     this.disarmPointer('placement');
     const refinery = def.role === 'refinery';
     const vis = this.sim.getVisibility(this.localNationId);
@@ -4642,6 +4690,16 @@ export class GameController {
     const sim = this.sim;
     const me = sim.findPlayer(this.localNationId);
     if (!me || me.defeated || sim.state.phase !== 'running' || this.catchingUp || this.pausedNow || this.disposed) return;
+    const saving = this.repeatReserve(me);
+    const wasSaving = this.repeatSavingFor;
+    this.repeatSavingFor = null;
+    // Placing a structure: its price is spent on the click that places it, so nothing is queued meanwhile.
+    if (saving?.placing) {
+      this.repeatSavingFor = saving.name;
+      if (wasSaving !== this.repeatSavingFor) this.uiListener?.();
+      return;
+    }
+    const reserve = saving?.cost ?? 0;
     const queues = sim.getProductionQueues(me.id);
     let free = me.credits;
     // Credits not owed yet: every queued item but a head already paid for (productionActive).
@@ -4660,7 +4718,10 @@ export class GameController {
       if (!info.available && info.reason !== 'Insufficient funds') continue;
       types.push(def);
     }
-    if (!types.length) return;
+    if (!types.length) {
+      if (wasSaving !== this.repeatSavingFor) this.uiListener?.();
+      return;
+    }
     // Producer by producer (polish loop 57: type by type, the alphabetically first repeated type took
     // every free slot of a shared factory and the others never trained). A free slot goes to the
     // eligible type with the fewest items in that queue, then the one sent there least recently.
@@ -4676,6 +4737,10 @@ export class GameController {
       let bestSent = 0;
       for (const def of types) {
         if (def.producedBy !== kind || free < def.cost) continue;
+        if (saving && free - reserve < def.cost) {
+          this.repeatSavingFor = saving.name;
+          continue;
+        }
         const count = q.queue.filter((id) => id === def.id).length;
         const last = this.repeatTypeSentTick.get(`${producer.id}:${def.id}`) ?? -1;
         if (best === null || count < bestCount || (count === bestCount && last < bestSent)) {
@@ -4691,6 +4756,33 @@ export class GameController {
       this.repeatTypeSentTick.set(`${producer.id}:${best.id}`, sim.tick);
       free -= best.cost;
     }
+    if (wasSaving !== this.repeatSavingFor) this.uiListener?.();
+  }
+
+  /**
+   * The structure repeat saves for (polish loop 58): one being placed (repeat pauses), else the dearest
+   * of the Field Orders goal and a structure refused for funds in the last REPEAT_REFUSAL_HOLD_TICKS.
+   * Only structures this seat may place count.
+   */
+  private repeatReserve(me: PlayerState): { name: string; cost: number; placing: boolean } | null {
+    if (this.placement) {
+      const def = me.techTree.structures[this.placement.typeId];
+      if (def) return { name: def.name, cost: def.cost, placing: true };
+    }
+    if (this.fundsRefusal && this.sim.tick - this.fundsRefusal.tick > REPEAT_REFUSAL_HOLD_TICKS) this.fundsRefusal = null;
+    let best: { name: string; cost: number; placing: boolean } | null = null;
+    for (const typeId of [this.repeatGoal, this.fundsRefusal?.typeId ?? null]) {
+      if (!typeId) continue;
+      const def = me.techTree.structures[typeId];
+      if (!def || !def.buildable || !mayPlaceStructure(this.roles, def)) continue;
+      if (!best || def.cost > best.cost) best = { name: def.name, cost: def.cost, placing: false };
+    }
+    return best;
+  }
+
+  /** The structure Field Orders currently shows (null: none / hidden); repeat keeps its price back. */
+  setRepeatGoal(structureId: string | null): void {
+    this.repeatGoal = structureId;
   }
 
   /**
@@ -5414,6 +5506,7 @@ export class GameController {
           progress,
           waitingForFunds,
           repeat: this.repeatTypes.has(def.id),
+          repeatSavingFor: this.repeatTypes.has(def.id) ? this.repeatSavingFor : null,
           cancellable,
           ...gate(mayQueueUnit(roles, def), unitDuty(def)),
         });

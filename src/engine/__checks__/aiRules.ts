@@ -51,11 +51,12 @@
  * - Emergency Repair goes to the tile covering the most hurt own entities, only when it covers 2+.
  */
 
-import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
+import { TICK_RATE_HZ, compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { FOG_UPDATE_INTERVAL_TICKS } from '../constants';
 import { Simulation } from '../Simulation';
 import { AI_BASE_RADIUS_TILES, AI_DIFFICULTIES } from '@/config/ai';
+import { AI_ALLY_HINT, AI_DIFFICULTY_HINT } from '@/config/aiLabels';
 import { AIController } from '../ai/AIController';
 import { Terrain, isTerrainPassable, type Entity, type PlayerState } from '../types';
 import type { TilePos } from '@/shared/types';
@@ -575,6 +576,33 @@ function checkMediumBelowNormal(): string {
   }
   if (mediumWins * 2 >= games) fail(`Regular (medium) won ${mediumWins} of ${games} AI-vs-AI matches against Seasoned (normal)`);
   return `Regular won ${mediumWins}/${games} against Seasoned`;
+}
+
+/**
+ * Polish loop 58: the skirmish help lines state minute figures that must match the profiles (Ruthless
+ * kept promising a 2½-minute rush after loop 57 moved its first attack to 4 minutes).
+ */
+function checkDifficultyHintsMatchProfiles(): void {
+  const MIN = TICK_RATE_HZ * 60;
+  const minutes = (s: string) => (s.endsWith('½') ? Number(s.slice(0, -1)) + 0.5 : Number(s));
+  const fmt = (ticks: number) => `${ticks / MIN} min`;
+  for (const id of Object.keys(AI_DIFFICULTIES) as (keyof typeof AI_DIFFICULTIES)[]) {
+    const prof = AI_DIFFICULTIES[id];
+    for (const [kind, hint] of [['enemy', AI_DIFFICULTY_HINT[id]], ['ally', AI_ALLY_HINT[id]]] as const) {
+      const where = `${id} ${kind} hint "${hint}"`;
+      const first = /(?:attack|attacks|probe|waves)\b[^.]*?\b(?:around|about) (\d+½?) minutes/i.exec(hint);
+      if (kind === 'enemy' && !first) fail(`${where} states no first-attack time`);
+      if (first && minutes(first[1]) * MIN !== prof.firstAttackTick) fail(`${where} says the first attack comes at ${first[1]} min, the profile at ${fmt(prof.firstAttackTick)}`);
+      const every = /(?:every|each) (?:(\d+½?) minutes|minute|(\d+) seconds)/i.exec(hint);
+      if (every) {
+        const ticks = every[1] ? minutes(every[1]) * MIN : every[2] ? Number(every[2]) * TICK_RATE_HZ : MIN;
+        if (ticks !== prof.waveIntervalTicks) fail(`${where} says waves come ${every[0]}, the profile every ${fmt(prof.waveIntervalTicks)}`);
+      }
+      const tanks = /tanks only from about (\d+½?) minutes/i.exec(hint);
+      if (tanks && minutes(tanks[1]) * MIN !== prof.heavyArmorFromTick) fail(`${where} says tanks from ${tanks[1]} min, the profile from ${fmt(prof.heavyArmorFromTick)}`);
+      if (/double factories/i.test(hint)) fail(`${where} promises double factories, which no profile builds`);
+    }
+  }
 }
 
 /**
@@ -1587,6 +1615,7 @@ export function checkAIRules(): void {
   checkVitalRepairBelowReserve();
   const medium = checkMediumSpendsBank();
   const ladder = checkMediumBelowNormal();
+  checkDifficultyHintsMatchProfiles();
   const ladderHard = checkNormalBelowHard();
   const unpaid = checkCollapsedCancelsUnpaid();
   checkUnarmedAlertsGuards();

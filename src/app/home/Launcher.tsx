@@ -40,7 +40,7 @@ export default function Launcher() {
             requestInviteSheet(code);
             router.push('/lobby');
           }}
-          className="flex min-h-[48px] items-center justify-between gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] px-4 text-left hover:border-[var(--accent)] disabled:opacity-60"
+          className="flex min-h-[48px] items-center justify-between gap-3 rounded-sm border border-[var(--line-control)] bg-[var(--panel-solid)] px-4 text-left hover:border-[var(--accent)] disabled:opacity-60"
         >
           <span className="font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-strong)]">
             {friends ? 'Opening a private briefing…' : 'Play with friends'}

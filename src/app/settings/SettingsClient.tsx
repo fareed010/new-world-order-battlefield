@@ -18,6 +18,7 @@ import Switch from '@/app/lobby/ui/Switch';
 import { showToast } from '@/app/toasts/toastStore';
 import { Column, KEYS, TOUCH, mouseRows } from '@/app/play/[matchId]/ControlsCard';
 import { useArmyKey } from '@/app/play/[matchId]/useArmyKey';
+import { useIsMac } from '@/app/play/[matchId]/useMedia';
 
 /** Newcomer: fewer than NEWCOMER_MATCHES *finished* operations (abandoned tries do not count), as in-match. */
 function useNewcomer(): boolean {
@@ -112,6 +113,7 @@ export default function SettingsClient() {
   const [danger, setDanger] = useState<Danger>(null);
   // The select-army key by what the keyboard prints (AZERTY: A), as the in-match controls card shows it.
   const armyKey = useArmyKey();
+  const mac = useIsMac();
   const dangerBtn =
     'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]';
   return (
@@ -179,7 +181,7 @@ export default function SettingsClient() {
             mouse column spans the full width: its long key labels left its descriptions 2-3 lines each. */}
         <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
           <div className="md:col-span-2">
-            <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn)} />
+            <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn, mac)} />
           </div>
           <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
           {/* Touch devices list their own gestures first, not after about 40 mouse and key rows (playtest 9). */}

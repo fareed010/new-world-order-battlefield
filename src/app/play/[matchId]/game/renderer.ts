@@ -20,7 +20,7 @@ import type { EntityId, PlayerId } from '@/shared/types';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
-import { ALLY_RING_COLOR, LEAVING_RING_COLOR, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, territoryFriendship } from './relations';
+import { ALLY_RING_COLOR, LEAVING_RING_COLOR, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship } from './relations';
 import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 import { firstSprite, getSprite, manifestReady, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
@@ -1915,19 +1915,28 @@ function drawAllyRing(inp: RenderInput, e: Entity, gx: number, gy: number, unitW
 }
 
 /**
- * Ally pip on an allied structure (top-left of its box): a light-blue dot; for a leaving ally a red
- * countdown ring around it (same timing as the unit ring).
+ * Relation pip on another nation's structure (top-left of its box, structurePip): a light-blue dot for
+ * an ally, with a red countdown ring for a leaving ally (same timing as the unit ring); a red
+ * downward chevron for an enemy (polish loop 58), a shape as well as a colour.
  */
 function drawAllyPip(inp: RenderInput, e: Readonly<Entity>, x: number, y: number): void {
-  const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
-  if (rel !== 'ally' && rel !== 'leaving') return;
+  const rel = structurePip(inp.sim, inp.localNationId, e.ownerId);
+  if (!rel) return;
   const { ctx } = inp;
   const s = Math.max(0.8, inp.cam.zoom);
   const r = 3.5 * s;
   ctx.save();
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = rel === 'ally' ? ALLY_RING_COLOR : 'rgba(127,29,29,0.9)';
+  if (rel === 'enemy') {
+    ctx.moveTo(x - r * 1.2, y - r);
+    ctx.lineTo(x + r * 1.2, y - r);
+    ctx.lineTo(x, y + r * 1.1);
+    ctx.closePath();
+    ctx.fillStyle = ENEMY_RING_COLOR;
+  } else {
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = rel === 'ally' ? ALLY_RING_COLOR : 'rgba(127,29,29,0.9)';
+  }
   ctx.fill();
   ctx.lineWidth = 1 * s;
   ctx.strokeStyle = 'rgba(0,0,0,0.85)';

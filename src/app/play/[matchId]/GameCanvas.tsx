@@ -8,7 +8,7 @@ import { clearSkirmish, isSkirmishMatchId, pinSkirmishCountries, skirmishDiploma
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
-import { record, upgradeAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type MatchResult } from '@/lib/history';
+import { record, upgradeAbandoned, voidAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type MatchResult } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
 import { touchRecent } from '@/lib/contacts';
 import { getCountry, isCountryId } from '@/config/countries';
@@ -202,7 +202,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // (SEAT_IN_USE) or the battle ended while away (Regroup / the result owns it): leaving (Leave,
   // unmount, or closing the tab: polish loop 43) writes no 'abandoned' then. Polish loop 54: an
   // out-of-sync battle is void (its banner tells the player to leave), so leaving it is no defeat.
-  const recordElsewhere = !isSkirmish && (hud.connectionEndedAway || hud.connectionErrorCode === 'SEAT_IN_USE' || hud.desyncTick !== null);
+  // Polish loop 58: so is a battle the relay no longer runs (restart / redeploy: connectionGone).
+  const recordElsewhere =
+    !isSkirmish && (hud.connectionEndedAway || hud.connectionErrorCode === 'SEAT_IN_USE' || hud.desyncTick !== null || hud.connectionGone);
+  const serverDropped = !isSkirmish && !finished && hud.connectionGone;
+  useEffect(() => {
+    // An 'abandoned' a pagehide wrote before a reload is void too.
+    if (serverDropped) voidAbandoned(config.matchId);
+  }, [serverDropped, config.matchId]);
   useEffect(() => {
     if (finished) return;
     const onHide = () => {
@@ -714,6 +721,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       if (ctrl.placingType === id) setDrawerOpen(false);
     }
   };
+  // Polish loop 58: repeat build keeps back the price of the structure Field Orders shows.
+  const repeatGoal = showOrders && !finished && !hud.localDefeated ? ordersNext : null;
+  useEffect(() => {
+    ctrl.setRepeatGoal(repeatGoal);
+  }, [ctrl, repeatGoal]);
   // Simple controls (desktop): left-click on the ground / an enemy gives orders. Newcomers start with it on.
   const simple = !touch && simpleControlsOn(simpleChoice, newcomer);
   useEffect(() => {
@@ -904,6 +916,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               onBuild={buildFromOrders}
               onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
               onAttack={() => ctrl.attackWithArmy(true)}
+              onScout={() => ctrl.scoutEnemy()}
               onDeployMcv={() => ctrl.deployMcvNow()}
               onNextStructure={setOrdersNext}
               onPointerUp={refocusBattlefield}
@@ -1735,7 +1748,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         onTogglePause={isSkirmish && !forfeit ? () => ctrl.togglePause() : undefined}
         onSetSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
         onBuildStructure={buildStructure}
-        nextStructureId={showOrders && !finished && !hud.localDefeated ? ordersNext : null}
+        nextStructureId={repeatGoal}
         onBuildUnit={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
         onCancelUnit={(id, producerId) => ctrl.cancelUnit(id, producerId)}
         onToggleRepeat={(id) => ctrl.toggleRepeat(id)}

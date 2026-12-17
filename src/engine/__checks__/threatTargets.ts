@@ -345,14 +345,33 @@ function checkHomeRepair(): string {
  * SIM_VERSION 65 (polish loop 57): home repair spent the credits a nation with no harvester needs to
  * buy one (a collapsed AI's sale went on repairs before the harvester). With no live or paid-for
  * harvester it keeps the harvester's price; with one it repairs as before.
+ * SIM_VERSION 66 (polish loop 58): a harvester earns nothing without a refinery. A nation with no
+ * complete refinery keeps the refinery's price (it comes with a free harvester), harvester or not.
  */
 function checkHomeRepairKeepsHarvesterPrice(): void {
-  for (const withHarvester of [false, true]) {
-    const { sim, priv } = make(withHarvester ? 'REPAIRH' : 'REPAIR0', 3);
+  const cases: { harvester: boolean; refinery: boolean }[] = [
+    { harvester: false, refinery: true },
+    { harvester: true, refinery: true },
+    { harvester: true, refinery: false },
+    { harvester: false, refinery: false },
+  ];
+  for (const c of cases) {
+    const { sim, priv } = make(`REPAIR${c.harvester ? 'H' : '0'}${c.refinery ? 'R' : 'X'}`, 3);
     const a = sim.getPlayer('n-0');
+    const isRefinery = (e: Entity) => e.ownerId === 'n-0' && e.kind === 'structure' && a.techTree.structures[e.typeId]?.role === 'refinery';
     const yard = sim.state.entities.find((e) => e.ownerId === 'n-0' && e.typeId === 'construction_yard') ?? fail('no yard');
+    for (const e of sim.state.entities) if (isRefinery(e)) e.hp = 0;
+    if (c.refinery) {
+      const ref = a.techTree.structures.refinery ?? fail('no refinery');
+      const spot = openSpot(sim, { x: Math.floor(yard.x / S) + 6, y: Math.floor(yard.y / S) + 6 }, ref.footprint.w, ref.footprint.h, 2);
+      priv.placeStructure(a, ref, spot.x, spot.y, true);
+      sim.step([]);
+      for (const e of sim.state.entities) if (e.kind === 'unit' && e.ownerId === a.id) e.hp = 0; // its free harvester
+    }
+    sim.step([]);
+    if (sim.state.entities.some((e) => isRefinery(e) && e.hp > 0 && e.complete) !== c.refinery) fail('setup: refinery state');
     const harvesterId = a.techTree.structures.refinery?.freeUnit ?? fail('no harvester');
-    const price = a.techTree.units[harvesterId]?.cost ?? fail('no harvester def');
+    const price = c.refinery ? (a.techTree.units[harvesterId]?.cost ?? fail('no harvester def')) : a.techTree.structures.refinery.cost;
     const lt = a.techTree.units.light_tank ?? fail('no light tank');
     const yx = Math.floor(yard.x / S);
     const yy = Math.floor(yard.y / S);
@@ -362,14 +381,23 @@ function checkHomeRepairKeepsHarvesterPrice(): void {
       u.hp = u.maxHp >> 2;
       return u;
     });
-    if (withHarvester) priv.spawnUnitNear(a, a.techTree.units[harvesterId], yard);
-    a.credits = price - 1;
+    if (c.harvester) {
+      const h = priv.spawnUnitNear(a, a.techTree.units[harvesterId], yard);
+      // Parked: a harvester with no refinery must not count as income (and must not wander off).
+      if (!c.refinery) h.order = 'idle';
+    }
+    const start = c.refinery ? price - 1 : price + 400;
+    a.credits = start;
     for (let t = 0; t < 400; t++) sim.step([]);
     const healed = tanks.filter((u) => u.hp > u.maxHp >> 2).length;
-    if (!withHarvester) {
-      if (a.credits < price - 1) fail(`a nation with no harvester and $${price - 1} spent $${price - 1 - a.credits} on home repair (it needs a $${price} harvester)`);
-      if (healed) fail(`${healed} tanks were repaired at home by a nation that cannot afford a harvester`);
-    } else if (!healed) fail('a nation with a live harvester stopped home repair below the harvester price');
+    const what = `${c.harvester ? 'a harvester' : 'no harvester'} and ${c.refinery ? 'a refinery' : 'no refinery'}`;
+    if (c.harvester && c.refinery) {
+      if (!healed) fail(`a nation with ${what} stopped home repair below the harvester price`);
+      continue;
+    }
+    if (a.credits < Math.min(start, price)) fail(`a nation with ${what} and $${start} spent down to $${a.credits} on home repair (it needs $${price} to earn again)`);
+    if (!c.refinery && a.credits < price) fail(`a nation with ${what} fell below the $${price} refinery price`);
+    if (c.refinery && healed) fail(`${healed} tanks were repaired at home by a nation with ${what} that cannot afford a harvester`);
   }
 }
 
@@ -385,6 +413,6 @@ export function checkThreatTargets(): void {
   const repair = checkHomeRepair();
   checkHomeRepairKeepsHarvesterPrice();
   console.log(
-    `threatTargets: an auto target that cannot hit back is dropped for the armed attacker, defences prefer armed units, walled refinery ${searches} searches / 400 ticks, AI defenders attack-move and are recalled, an explicit ATTACK on a building answers an armed attacker then resumes (also after a refused ATTACK), a home unit answering fire is not recalled, ${repair}, no home repair below a missing harvester's price (${Date.now() - t} ms)`,
+    `threatTargets: an auto target that cannot hit back is dropped for the armed attacker, defences prefer armed units, walled refinery ${searches} searches / 400 ticks, AI defenders attack-move and are recalled, an explicit ATTACK on a building answers an armed attacker then resumes (also after a refused ATTACK), a home unit answering fire is not recalled, ${repair}, no home repair below a missing harvester's or refinery's price (${Date.now() - t} ms)`,
   );
 }

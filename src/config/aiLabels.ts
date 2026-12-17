@@ -17,3 +17,23 @@ export function aiDifficultyLabel(id: string): string {
   if (Object.prototype.hasOwnProperty.call(AI_DIFFICULTY_LABEL, id)) return AI_DIFFICULTY_LABEL[id as AIDifficultyId];
   return id ? id[0].toUpperCase() + id.slice(1) : '';
 }
+
+/**
+ * One line of help per level for the skirmish setup, when the AI is an enemy. The minute figures are
+ * checked against AI_DIFFICULTIES (aiRules.ts checkDifficultyHintsMatchProfiles): polish loop 58 found
+ * Ruthless still promising the 2½-minute rush that loop 57 retuned away.
+ */
+export const AI_DIFFICULTY_HINT: Readonly<Record<AIDifficultyId, string>> = {
+  easy: 'Slow decisions, a small probe of infantry and light vehicles after about 4½ minutes, then small waves (tanks only from about 9 minutes), no support powers.',
+  medium: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. With partners, waves take turns between you and them.',
+  normal: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.',
+  hard: 'First attack around 4 minutes, bigger waves every minute, quicker decisions, more harvesters, spends its bank on its best units, uses powers and superweapon.',
+};
+
+/** The level's help for an AI that starts on the player's side (playtest 5: a partner ally read as an attacker). */
+export const AI_ALLY_HINT: Readonly<Record<AIDifficultyId, string>> = {
+  easy: 'Your ally: builds slowly, keeps a small army, no support powers. Defends allied bases near its own and joins your attacks: you lead the push.',
+  medium: 'Your ally: steady build, sends waves at your enemies every 2 minutes, no support powers.',
+  normal: 'Your ally: sends growing waves at your enemies from about 4 minutes, uses powers and superweapon.',
+  hard: 'Your ally: attacks your enemies from about 4 minutes with big waves, more harvesters, uses powers and superweapon.',
+};
