@@ -907,8 +907,9 @@ export function createRelay(options: RelayOptions): Relay {
     for (const ws of room.sockets.values()) if (ws.readyState === SOCKET_OPEN && unsent(ws) <= SEND_BUFFER_CAP) ws.send(data);
   }
 
-  function fail(ws: RelaySocket, code: ErrorCode, message: string) {
-    send(ws, { type: 'ERROR', code, message });
+  /** `re`: the request this refuses, when a client waits on that answer (polish loop 46: REGROUP). */
+  function fail(ws: RelaySocket, code: ErrorCode, message: string, re?: ClientMessage['type']) {
+    send(ws, re ? { type: 'ERROR', code, message, re } : { type: 'ERROR', code, message });
   }
 
   function broadcastLobby(room: Room) {
@@ -2502,7 +2503,7 @@ export function createRelay(options: RelayOptions): Relay {
       return;
     }
     if (seat === null || !tokenMatches(seats?.get(seat), token)) {
-      return fail(client.ws, 'NOT_IN_ROOM', 'Create or join a room first');
+      return fail(client.ws, 'NOT_IN_ROOM', 'Create or join a room first', 'REGROUP');
     }
     if (stub) return regroupFromStub(client, stub, seat);
     return regroup(client, room!, seat);
@@ -2555,7 +2556,7 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function regroup(client: Client, room: Room, seatId: PlayerId = client.id) {
-    if (room.lobby.phase !== 'in_game' || room.feed.finishedAt === null) return fail(client.ws, 'WRONG_PHASE', 'Regroup after the match ends');
+    if (room.lobby.phase !== 'in_game' || room.feed.finishedAt === null) return fail(client.ws, 'WRONG_PHASE', 'Regroup after the match ends', 'REGROUP');
     const me = room.lobby.players.find((p) => p.id === seatId);
     const name = me?.name ?? 'Commander';
     const existing = room.regroupCode === null ? undefined : rooms.get(room.regroupCode);
@@ -2577,7 +2578,7 @@ export function createRelay(options: RelayOptions): Relay {
   function handle(client: Client, msg: ClientMessage) {
     const { ws } = client;
     if (LOBBY_MUTATIONS.has(msg.type) && !takeLobbyToken(client))
-      return fail(ws, 'RATE_LIMITED', 'Slow down: too many lobby actions');
+      return fail(ws, 'RATE_LIMITED', 'Slow down: too many lobby actions', msg.type);
 
     switch (msg.type) {
       case 'PING': {

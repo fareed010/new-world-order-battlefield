@@ -195,8 +195,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         if (relay.getSnapshot().match?.matchId === config.matchId) relay.persistSeat();
       }
     };
+    // Polish loop 46: a mobile tab discard (or a crash) fires no pagehide, so the stored seat kept
+    // the match start as savedAt; going hidden refreshes it (no record: the tab may well come back).
+    const onVisibility = () => {
+      if (document.visibilityState !== 'hidden' || isSkirmish) return;
+      const relay = getRelay();
+      if (relay.getSnapshot().match?.matchId === config.matchId) relay.persistSeat();
+    };
     window.addEventListener('pagehide', onHide);
-    return () => window.removeEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed when the outcome changes
   }, [finished, outcome, hud.elapsedSeconds, recordElsewhere]);
   // Polish loop 38: a refused chat line or ping mid-match is one-shot news (relayClient no longer keeps

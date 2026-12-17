@@ -20,7 +20,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { FACTORY_WAIT_HINT, UNDERWAY_PREFIX } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { REBUILD_ARMY_TEXT, attackWipedText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, withArticle } from '../hudText';
+import { REBUILD_ARMY_TEXT, attackWipedText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, uncommittedCredits, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -641,6 +641,24 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const rich2 = render(withRadar.map((b) => (b.id === 'war_factory' ? { ...b, owned: 2 } : b)), { credits: 23000, factoryUnits: [tank], units: [tank] });
   check(/Train 5 Light Tanks/.test(rich2), 'field orders: with two factories the surplus trains tanks');
   check(!/Funds piling up/.test(render(withRadar, { credits: 1500, factoryUnits: [tank] })), 'field orders: no surplus nudge with a small bank');
+  // Polish loop 46: the surplus Train tops the queue up to 5; it never piles 5 more per tap.
+  const twoWf = withRadar.map((b) => (b.id === 'war_factory' ? { ...b, owned: 2 } : b));
+  const big = (queued: number, over: Record<string, unknown> = {}) => {
+    const t = { ...tank, queued };
+    return render(twoWf, { credits: 23000, armyCount: 12, factoryUnits: [t], units: [t], ...over });
+  };
+  check(/Train 5 Light Tanks/.test(big(0)), 'field orders: surplus trains 5 with an empty queue');
+  check(/Train 2 Light Tanks/.test(big(3)) && !/Train 5/.test(big(3)), 'field orders: surplus tops the queue up to 5 (3 queued -> Train 2)');
+  const full = big(5);
+  check(/Training… 5 queued/.test(full) && /disabled/.test(full) && !/Train \d/.test(full), 'field orders: 5 queued combat units disable the surplus Train');
+  check(surplusTrainCount(0) === 5 && surplusTrainCount(4) === 1 && surplusTrainCount(20) === 0, 'surplus train count: capped by the combat queue');
+  // Money already committed to the queue is not surplus.
+  check(uncommittedCredits(5000, [{ queued: 5, cost: 600 }]) === 2000, 'uncommitted credits subtract queued cost');
+  check(!/Funds piling up/.test(big(5, { credits: 5000 })), 'field orders: no surplus nudge once the queue spends the bank');
+  // A small force: the ATTACK row's capped Train is the only Train button.
+  const small = render(twoWf, { credits: 23000, armyCount: 6, factoryUnits: [tank], units: [tank] });
+  // (The panel renders a desktop list and a phone row: count distinct Train labels.)
+  check(new Set(small.match(/<button[^>]*>Train \d+[^<]*<\/button>/g) ?? []).size === 1, 'field orders: a small force shows one Train button, not two');
   // The Gun Turret step says it does not stop tanks.
   const turret = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret')], { armyCount: 0 });
   check(/Tanks shrug it off/.test(turret), 'field orders: the Gun Turret step warns that tanks shrug it off');

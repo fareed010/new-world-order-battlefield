@@ -19,7 +19,7 @@
  * - production and economy guardrails: queue cancel/cap/priority, miningRally, SELL limits (guardrails.ts, backlog M1.10),
  * - the 'derived' hash part: one-tile vis/territory flips, shuffled-run determinism (derived.ts, backlog M1.5),
  * - partners: grant value class, null-partner tree byte-identical, merge per partner, eligibility (partners.ts, backlog M2.9),
- * - Iran: spec, pending GDP, no replaces collisions, DoT budget 1920, dust field damage with no repairs under it, 5-nation determinism (iran.ts, backlog M4.2),
+ * - Iran: spec, pending GDP, no replaces collisions, DoT budget 2400, dust field damage with no repairs under it, 5-nation determinism (iran.ts, backlog M4.2),
  * - tech rules: checkpoints not engineer-capturable, tech buildings not anchors, unreachable chase throttled (techRules.ts),
  * - a throwing onStepped (HUD) hook never skips a lockstep submission (localAI.ts checkHookThrow, polish loop 43),
  * - the refinery placement aid suggests a valid, ore-ward spot without touching the sim (placementHint.ts, polish loop 43),
@@ -34,10 +34,12 @@
  * - river banks: no formation slot across a river, harvesters keep to the refinery nearer on foot (riverBanks.ts, polish loop 25),
  *   MOVE onto / LOAD / UNLOAD at a narrow river keep to the group's bank (riverBanks.ts, polish loop 26),
  * - sell-and-fire: a superweapon cannot fire in the tick its site is sold (sellFire.ts, polish loop 26),
+ * - base defence: a chase is refreshed while the attacker keeps firing, a hinted Superweapon Site alerts
+ *   the factory exits, rally-bound units attack-move, every superweapon destroys a yard (baseDefence.ts, polish loop 46),
  * - threat targeting: auto targets that cannot hit back yield to armed attackers, defences prefer armed units,
  *   no A* toward a walled-in refinery, AI defenders attack-move and are recalled (threatTargets.ts, polish loop 30),
  * - A* budget: a 200-unit MOVE and a 200-unit chase stay within PATH_SEARCHES_PER_TICK searches per tick (pathBudget.ts, polish loop 41); an attack-moving unit that switches to attack, or a chaser that drops a harmless auto target for its attacker, heads for its target at once (polish loops 42, 43),
- * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25/27/28/30/32/34/36/41/42/43/44 and backlog F1) is reproduced exactly.
+ * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25/27/28/30/32/34/36/41/42/43/44/46, playtest 9 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
  */
@@ -78,6 +80,7 @@ import { checkMaps } from './maps';
 import { checkRemnants } from './remnants';
 import { checkRiverBanks } from './riverBanks';
 import { checkSellFire } from './sellFire';
+import { checkBaseDefence } from './baseDefence';
 import { checkThreatTargets } from './threatTargets';
 import { checkAttackMoveTurnsAround, checkPathBudget } from './pathBudget';
 
@@ -350,6 +353,7 @@ checkMaps();
 checkRemnants();
 checkRiverBanks();
 checkSellFire();
+checkBaseDefence();
 checkThreatTargets();
 checkPathBudget();
 checkAttackMoveTurnsAround();

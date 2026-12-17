@@ -4,7 +4,7 @@ import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { useArmyKey } from './useArmyKey';
-import { ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, REBUILD_ARMY_TEXT, REBUILD_ARMY_WHY, SURPLUS_CREDITS, armyTrainCount, attackOrderText, expandNoRoomWhy, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
+import { ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, REBUILD_ARMY_TEXT, REBUILD_ARMY_WHY, SURPLUS_CREDITS, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
@@ -310,10 +310,11 @@ export default function FieldOrders({
   // under way gets a way to spend it: a second War Factory, else a batch of tanks.
   const armyStep = STEPS.findIndex((x) => x.key === 'army');
   const surplus =
-    !noYard && !noRefinery && !noHarvester && !lowPower && credits >= SURPLUS_CREDITS && (next === -1 || next >= armyStep);
+    !noYard && !noRefinery && !noHarvester && !lowPower && uncommittedCredits(credits, units) >= SURPLUS_CREDITS && (next === -1 || next >= armyStep);
   const surplusBuild = surplus && owned('war_factory') === 1 ? buildable('war_factory') : null;
-  // The army step already offers the same Train button: no second copy of it below.
-  const surplusUnit = surplus && !surplusBuild && owned('war_factory') > 0 && STEPS[next]?.key !== 'army' ? factoryPick : null;
+  // The army step (and a small force's ATTACK row) already offers a capped Train: no second copy below.
+  const surplusUnit = surplus && !surplusBuild && !smallForce && owned('war_factory') > 0 && STEPS[next]?.key !== 'army' ? factoryPick : null;
+  const surplusCount = surplusTrainCount(queuedArmy);
   const surplusText = `Funds piling up ($${Math.floor(credits).toLocaleString('en-US')}): spend them`;
   const surplusWhy = surplusBuild
     ? 'A second War Factory trains tanks twice as fast. Press BUILD.'
@@ -469,14 +470,18 @@ export default function FieldOrders({
     ) : null;
   const surplusAction = surplusBuild ? (
     actionButton(surplusBuild, 'War Factory', false)
+  ) : surplusUnit && onTrain && surplusCount === 0 ? (
+    <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title="Enough units are queued: each starts when the one before it finishes">
+      Training… {queuedArmy} queued
+    </button>
   ) : surplusUnit && onTrain ? (
     <button
       type="button"
-      onClick={() => onTrain(surplusUnit.id, surplusUnit.producerId, 5)}
+      onClick={() => onTrain(surplusUnit.id, surplusUnit.producerId, surplusCount)}
       className={actionClass}
-      title={`Train 5 ${pluralUnit(surplusUnit.name, 5)} ($${surplusUnit.cost} each)`}
+      title={surplusCount > 1 ? `Train ${surplusCount} ${pluralUnit(surplusUnit.name, surplusCount)} ($${surplusUnit.cost} each)` : `Train ${withArticle(surplusUnit.name)} ($${surplusUnit.cost})`}
     >
-      Train 5 {pluralUnit(surplusUnit.name, 5)}
+      Train {surplusCount} {pluralUnit(surplusUnit.name, surplusCount)}
     </button>
   ) : null;
   // The final order's one tap (polish loop 28): newcomers finished the checklist and stalled at a

@@ -52,9 +52,10 @@ export const RETALIATE_GROUP_TILES = 3;
 /**
  * A shelled structure alerts its owner's idle units this far from its footprint (SIM_VERSION 50).
  * Playtest 8: a lone probe destroyed a Radar Dome a few tiles from ten idle tanks parked by the War
- * Factory (the 3-tile group radius never reached them).
+ * Factory (the 3-tile group radius never reached them). SIM_VERSION 57: 12, so units at the factory
+ * exits answer an attack on a Superweapon Site placed by the one-click hint (up to ~9 tiles away).
  */
-export const BASE_ALERT_TILES = 8;
+export const BASE_ALERT_TILES = 12;
 export const CHASE_REPATH_TICKS = 10;
 /**
  * Polish loop 41 (SIM_VERSION 51): the most deferrable A* searches (a MOVE leg's first path, a chase

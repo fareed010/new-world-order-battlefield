@@ -5,7 +5,7 @@
  *   support powers and starting units; COUNTRY_FACTS.iran with `gdp: null` shown as "pending".
  * - Tree validation for every country: no `replaces` collisions (one replacement per base unit per
  *   country, exclusive ids unique across countries and never a base id, the replaced unit exists).
- * - The DoT budget: Plateau Dust Front deals exactly 1920 per target (8/tick for 240 ticks; doubled with
+ * - The DoT budget: Plateau Dust Front deals exactly 2400 per target (10/tick for 240 ticks since polish loop 46; doubled with
  *   every DoT superweapon in playtest 4, SIM_VERSION 24), within the existing DoT superweapon budgets.
  * - The determinism config with iran: the five playable nations (all AI) on the random map spawn on
  *   distinct spawns and two simulations agree on every tick's checksum; a seed change diverges and
@@ -24,7 +24,7 @@ import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { FOG_UPDATE_INTERVAL_TICKS } from '../constants';
 
-const DOT_BUDGET = 1920;
+const DOT_BUDGET = 2400; // polish loop 46 (SIM_VERSION 57): 10/tick x 240, armour-piercing
 
 function fail(msg: string): never {
   console.error(`FAIL: iran: ${msg}`);
@@ -230,5 +230,5 @@ export function checkIran(): void {
   checkDotBudget();
   checkDustFrontVision();
   checkDeterminism();
-  console.log('iran: PASS (spec, facts pending GDP, no replaces collisions, DoT budget 1920, dust front vision + damage (no repairs under it), 5-nation determinism)');
+  console.log('iran: PASS (spec, facts pending GDP, no replaces collisions, DoT budget 2400, dust front vision + damage (no repairs under it), 5-nation determinism)');
 }

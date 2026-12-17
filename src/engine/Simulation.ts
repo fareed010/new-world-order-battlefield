@@ -1526,6 +1526,7 @@ export class Simulation {
     for (const z of this.zones) {
       h = hashInt(hashInt(hashInt(h, z.kind === 'reveal' ? 1 : 2), this.strHash(z.ownerId)), z.x);
       h = hashInt(hashInt(hashInt(hashInt(h, z.y), z.radiusTiles), z.damagePerTick), z.untilTick);
+      if (z.ignoresArmor) h = hashInt(h, 0x4941); // SIM_VERSION 57; only when set
     }
     const zones = finalizeHash(h);
     h = HASH_SEED;
@@ -3136,6 +3137,9 @@ export class Simulation {
         const rally = e.miningRally && (unitDuty(udef) & ROLE_MINING) !== 0 ? e.miningRally : e.rallyPoint;
         if (rally && unit.order !== 'harvest') {
           unit.order = 'move';
+          // SIM_VERSION 57: a rally is not a force move; armed units fight what they meet on the way.
+          unit.attackMove = !!udef.weapon && !this.harvesterTypes.has(udef.id);
+          unit.attackMoveGoal = null;
           this.setPath(unit, { x: rally.x, y: rally.y });
         }
         p.unitsProduced++;
@@ -3664,13 +3668,16 @@ export class Simulation {
     return table ? applyPct(dmg, table[cls]) : dmg;
   }
 
-  /** Apply armor-reduced damage; `source` (a firing unit) is credited with the kill if this one finishes t. */
-  private damage(t: Entity, dmg: number, source: Entity | null = null, byPlayer: PlayerId | null = source?.ownerId ?? null): void {
+  /**
+   * Apply armor-reduced damage; `source` (a firing unit) is credited with the kill if this one finishes t.
+   * `ignoreArmor` (superweapons, SIM_VERSION 57) applies dmg in full.
+   */
+  private damage(t: Entity, dmg: number, source: Entity | null = null, byPlayer: PlayerId | null = source?.ownerId ?? null, ignoreArmor = false): void {
     if (dmg <= 0 || this.isTechStructure(t)) return; // tech buildings can only change hands, never fall
     // Defence in depth: another nation's damage never lands on a non-hostile (allied) target.
     if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return;
     const wasAlive = t.hp > 0;
-    t.hp -= Math.max(1, applyPct(dmg, 100 - t.armor));
+    t.hp -= Math.max(1, ignoreArmor ? dmg : applyPct(dmg, 100 - t.armor));
     if (wasAlive && t.hp > 0) {
       // Still standing: an idle unit (and its idle neighbours) answers a hostile unit's fire.
       // Neighbours also answer when t cannot shoot back itself (a shelled harvester, MCV, engineer, or
@@ -3739,7 +3746,13 @@ export class Simulation {
     const w = def?.weapon;
     if (!def || !w) return false;
     if (u.order === 'attack') {
-      if (!u.autoTarget || u.targetId === src.id) return false;
+      // SIM_VERSION 57: already answering this attacker, and it fired again: refresh the window so
+      // the leash does not drop the chase halfway to an attacker that outranges its sight.
+      if (u.autoTarget && u.targetId === src.id) {
+        if (!u.holdPosition) u.retaliateUntil = this.st.tick + RETALIATE_TICKS;
+        return false;
+      }
+      if (!u.autoTarget) return false;
       const cur = u.targetId !== null ? this.byId.get(u.targetId) : undefined;
       if (cur && cur.hp > 0) {
         const r = w.rangeTiles * S + HALF;
@@ -4330,7 +4343,7 @@ export class Simulation {
     if (!this.isPowerReady(player.id, cmd.powerId)) return;
     const tree = player.techTree;
     const isSuper = cmd.powerId === tree.superweapon.id;
-    const def: PowerEffect & { id: string } = isSuper ? tree.superweapon : tree.supportPowers.find((sp) => sp.id === cmd.powerId)!;
+    const def: PowerEffect & { id: string; ignoresArmor?: boolean } = isSuper ? tree.superweapon : tree.supportPowers.find((sp) => sp.id === cmd.powerId)!;
     if (!this.applyPowerEffect(player, def, cmd.target)) return; // invalid target: nothing spent
     if (isSuper) {
       player.superweaponCharge = 0;
@@ -4346,7 +4359,8 @@ export class Simulation {
    * Alliances (design (d)): strikes and damage zones (support powers and superweapon alike) never
    * hurt allied nations (the damage() guard); the firer's own units are still hit, as before alliances.
    */
-  private applyPowerEffect(p: PlayerState, fx: PowerEffect & { id: string }, t: TilePos): boolean {
+  private applyPowerEffect(p: PlayerState, fx: PowerEffect & { id: string; ignoresArmor?: boolean }, t: TilePos): boolean {
+    const ignoreArmor = fx.ignoresArmor === true;
     const st = this.st;
     const W = st.width;
     const cx = t.x * S + HALF;
@@ -4362,7 +4376,7 @@ export class Simulation {
         for (const e of st.entities) {
           if (e.hp <= 0 || e.transportId !== null || !inRadius(e, fx.radiusTiles)) continue;
           // Own units are hit as before alliances; damage() spares allied nations.
-          this.damage(e, fx.damage, null, p.id);
+          this.damage(e, fx.damage, null, p.id, ignoreArmor);
         }
         break;
       case 'damage_over_time':
@@ -4376,6 +4390,7 @@ export class Simulation {
           damagePerTick: fx.kind === 'damage_over_time' ? fx.damagePerTick : 0,
           untilTick: st.tick + fx.durationTicks,
           powerId: fx.id,
+          ...(ignoreArmor ? { ignoresArmor: true } : {}),
         });
         break;
       case 'spawn': {
@@ -4434,7 +4449,7 @@ export class Simulation {
         const dx = cp.x - cx;
         const dy = cp.y - cy;
         if (dx * dx + dy * dy > rr * rr) continue;
-        this.damage(e, z.damagePerTick, null, z.ownerId); // damage() spares allied nations
+        this.damage(e, z.damagePerTick, null, z.ownerId, z.ignoresArmor === true); // damage() spares allied nations
       }
     }
     this.zones = this.zones.filter((z) => z.untilTick > st.tick);

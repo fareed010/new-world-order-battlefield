@@ -16,6 +16,9 @@
  * - polish 36: a mid-match resume is time-based: offline for 20 s (the relay parks the seat), then the
  *   network returns and the seat is REJOINED; going online redials at once; a resume that runs out of
  *   time keeps the seat's secret and reconnectMatch() still reclaims it.
+ * - polish 46: a reload restore with a stale savedAt (no pagehide: a discarded or crashed tab) whose
+ *   first dial fails still reclaims the seat; regroup() ignores an unrelated ERROR (a chat
+ *   RATE_LIMITED) that arrives in its window.
  */
 import { type ClientMessage, type ServerMessage } from '@/shared/types';
 import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
@@ -25,11 +28,13 @@ import { RelayClient, loadRejoin, type RegroupFailure } from '../relayClient';
 const CLOSED = 3;
 
 /** The network the fake sockets use: the relay under test, and whether it is reachable. */
-const net: { relay: Relay | null; up: boolean; hang: boolean; afterOpen: ((ws: FakeBrowserSocket) => void) | null } = {
+const net: { relay: Relay | null; up: boolean; hang: boolean; afterOpen: ((ws: FakeBrowserSocket) => void) | null; latencyMs: number } = {
   relay: null,
   up: true,
   hang: false,
   afterOpen: null,
+  /** Server -> client delivery delay (0: a microtask). */
+  latencyMs: 0,
 };
 
 class ServerSide implements RelaySocket {
@@ -38,9 +43,11 @@ class ServerSide implements RelaySocket {
   constructor(private readonly client: FakeBrowserSocket) {}
   send(data: string): void {
     if (this.client.blackhole) return;
-    queueMicrotask(() => {
+    const deliver = () => {
       if (this.client.readyState === SOCKET_OPEN && !this.client.blackhole) this.client.onmessage?.({ data });
-    });
+    };
+    if (net.latencyMs > 0) setTimeout(deliver, net.latencyMs);
+    else queueMicrotask(deliver);
   }
   ping(): void {}
   terminate(): void {
@@ -134,6 +141,7 @@ async function test(name: string, body: (relay: Relay) => Promise<void>, opts: P
   net.up = true;
   net.hang = false;
   net.afterOpen = null;
+  net.latencyMs = 0;
   try {
     await body(relay);
     console.log(`  ok   ${name}`);
@@ -855,6 +863,50 @@ async function main() {
     await settle(500);
     assert(c.getSnapshot().status === 'open', `still reconnects once the relay is back (status ${c.getSnapshot().status})`);
     release();
+  });
+
+  await test('restore with a stale savedAt: the first dial fails, the seat is still reclaimed (polish 46)', async () => {
+    const { a } = await startMatch();
+    const matchId = a.getSnapshot().match!.matchId;
+    // No persistSeat (the tab was discarded / crashed): savedAt stays the START_MATCH time, 2 min ago.
+    const raw = JSON.parse(store.get('rts.rejoin')!);
+    raw.seat = a.getSnapshot().playerId;
+    raw.savedAt = Date.now() - 120_000;
+    raw.token = (a as unknown as { reconnectToken: string }).reconnectToken;
+    const kept = JSON.stringify(raw);
+    a.disconnect();
+    store.set('rts.rejoin', kept);
+    await settle();
+    // The relay still holds the seat (it dropped just now); the reloaded page's first dial fails.
+    net.up = false;
+    const a2 = client();
+    assert(a2.restoreSeat(matchId), 'restore attempted');
+    await settle(20);
+    net.up = true;
+    await settle(200);
+    const snap = a2.getSnapshot();
+    assert(snap.match?.matchId === matchId, `seat reclaimed while the relay still held it (status ${snap.status}, restoring ${snap.restoring})`);
+    assert(loadRejoin(matchId) !== null, 'the stored seat is kept');
+  });
+
+  await test('regroup() ignores an unrelated ERROR in its window (polish 46: a 6th gg chat line failed Regroup)', async () => {
+    net.latencyMs = 3;
+    const { a, b } = await startMatch();
+    const winnerId = a.getSnapshot().match!.players[0].id;
+    for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId }] } as unknown as ClientMessage);
+    a.markFinished(a.getSnapshot().match!.matchId);
+    await settle(20);
+    for (let i = 0; i < 6; i++) a.sendChat('gg ' + i);
+    let result: unknown = null;
+    await a.regroup(500).then(
+      (r) => (result = r),
+      (f) => (result = { failed: f }),
+    );
+    await settle(20);
+    assert(!(result as { failed?: unknown }).failed, `regroup failed on an unrelated error: ${JSON.stringify(result)}`);
+    assert((result as { kind?: string }).kind === 'moved', `regroup moved (${JSON.stringify(result)})`);
+    const lobby = a.getSnapshot().lobby;
+    assert(lobby?.phase === 'waiting' && a.isSquadBriefing(lobby.matchId), 'the new briefing is a squad room');
   });
 
   for (const c of live) c.disconnect();

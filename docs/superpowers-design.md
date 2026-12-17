@@ -274,7 +274,7 @@ Where they apply:
   - hp 280, range 11; the other stats are derived from artillery so that its cost/value matches the other uniques
   - the sprite falls back to artillery
   - The drone variant is dropped (see Rejected findings).
-- Superweapon "Plateau Dust Front": damage_over_time, radius 4, 8/tick for 240 ticks (1920 total, within the existing DoT budgets; doubled with every DoT superweapon in playtest 4, which also stops repairs inside a hostile damage field). Described as weather and terrain.
+- Superweapon "Plateau Dust Front": damage_over_time, radius 4, 10/tick for 240 ticks (2400 total, within the existing DoT budgets; doubled with every DoT superweapon in playtest 4, which also stops repairs inside a hostile damage field; polish loop 46 made every superweapon armour-piercing and tuned each so a centred hit destroys a 2000 hp Construction Yard). Described as weather and terrain.
 - Support powers: recon_drone, emergency_repair. Starting units: mcv, 3 rifleman, engineer.
 - COUNTRY_FACTS.iran:
   - IRN, Tehran [51.42, 35.70]

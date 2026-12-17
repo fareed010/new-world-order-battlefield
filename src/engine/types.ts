@@ -203,6 +203,8 @@ export interface PowerZone {
   untilTick: number;
   /** Power that made it (render only: picks the field's look; not in the checksum, derived from the command). */
   powerId?: string;
+  /** A superweapon field: damage is not cut by armour (SIM_VERSION 57; hashed when set). */
+  ignoresArmor?: boolean;
 }
 
 /** Render-only record of a power that just fired (flash / marker). */

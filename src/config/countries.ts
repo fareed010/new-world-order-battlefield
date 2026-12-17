@@ -70,6 +70,11 @@ interface SuperweaponBase {
   /** Ticks to fully charge after the superweapon site is built. */
   chargeTicks: number;
   requiresStructure: StructureTypeId;
+  /**
+   * Damage is applied in full, not cut by the target's armour (SIM_VERSION 57: after a 5-minute charge a
+   * centred hit must be able to destroy a Construction Yard; support powers keep armour).
+   */
+  ignoresArmor?: boolean;
 }
 
 export type SuperweaponDefinition =
@@ -249,7 +254,8 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 2,
-      damage: 1500,
+      damage: 2200,
+      ignoresArmor: true,
     },
     supportPowers: ['airstrike', 'recon_drone'],
     startingUnits: [
@@ -310,8 +316,9 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 4,
-      damagePerTick: 12,
+      damagePerTick: 14,
       durationTicks: 160,
+      ignoresArmor: true,
       fieldStyle: 'barrage',
     },
     supportPowers: ['emergency_repair', 'airstrike'],
@@ -432,8 +439,9 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 3,
-      damagePerTick: 7,
+      damagePerTick: 8,
       durationTicks: 300,
+      ignoresArmor: true,
       fieldStyle: 'fire',
     },
     supportPowers: ['recon_drone', 'emergency_repair'],
@@ -491,7 +499,8 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 3,
-      damage: 900,
+      damage: 2200,
+      ignoresArmor: true,
     },
     supportPowers: ['recon_drone', 'paratrooper_drop'],
     startingUnits: [
@@ -549,8 +558,9 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 3,
-      damagePerTick: 15,
+      damagePerTick: 19,
       durationTicks: 120,
+      ignoresArmor: true,
       fieldStyle: 'storm',
     },
     supportPowers: ['emergency_repair', 'recon_drone'],
@@ -672,7 +682,8 @@ export const COUNTRIES = {
       chargeTicks: Math.floor((SUPERWEAPON_CHARGE_TICKS * 5) / 4),
       requiresStructure: 'superweapon_site',
       radiusTiles: 4,
-      damage: 1300,
+      damage: 2200,
+      ignoresArmor: true,
     },
     supportPowers: ['airstrike', 'paratrooper_drop'],
     startingUnits: [
@@ -729,8 +740,9 @@ export const COUNTRIES = {
       chargeTicks: SUPERWEAPON_CHARGE_TICKS,
       requiresStructure: 'superweapon_site',
       radiusTiles: 4,
-      damagePerTick: 8,
+      damagePerTick: 10,
       durationTicks: 240,
+      ignoresArmor: true,
       fieldStyle: 'dust',
     },
     supportPowers: ['recon_drone', 'emergency_repair'],

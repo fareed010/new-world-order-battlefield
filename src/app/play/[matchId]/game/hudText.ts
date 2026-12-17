@@ -264,6 +264,20 @@ export const LOW_INCOME_PER_MIN = 1200;
 export const SURPLUS_CREDITS = 3000;
 
 /**
+ * Polish loop 46: the Surplus row's Train tops the combat queue up to 5 (the army step's cap) instead
+ * of adding 5 per tap. A queued unit is paid only when it starts, so the bank never dropped and four
+ * taps queued 20 tanks. 0: the button becomes a disabled "Training… n queued".
+ */
+export function surplusTrainCount(queuedCombat: number): number {
+  return armyTrainCount(5, 0, queuedCombat);
+}
+
+/** Credits not yet spoken for by queued units (each is paid when it starts building). */
+export function uncommittedCredits(credits: number, units: ReadonlyArray<{ queued: number; cost: number }>): number {
+  return credits - units.reduce((n, u) => n + u.queued * u.cost, 0);
+}
+
+/**
  * Q / ARMY / Field orders' ATTACK with no combat units. `armySeen`: the seat has had an army before
  * (playtest 6: 'No combat units yet' read wrong 9 minutes in, after the whole army was wiped out).
  */

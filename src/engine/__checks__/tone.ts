@@ -26,8 +26,10 @@ import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
  * damage-over-time superweapon's damagePerTick about doubled, plus a render-only fieldStyle.
  * Re-recorded in playtest 4 batch 3 (SIM_VERSION 26): the MCV is light-armoured (armour 15).
  * Re-recorded in playtest 5 batch 2 (SIM_VERSION 32): display colour only (UK, Russia, Iran).
+ * Re-recorded in polish loop 46 (SIM_VERSION 57): superweapons ignore armour and every damaging one
+ * was retuned so a centred hit destroys a Construction Yard; no unit or structure stat moved.
  */
-const STATS_FINGERPRINT = 'd34ecb9b';
+const STATS_FINGERPRINT = 'ae9e3ae4';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 

@@ -787,7 +787,12 @@ export class RelayClient {
     // Playtest 9: a reload during a network blip gave up after 6 quick attempts (~11 s) and forgot the
     // seat while the relay still held it. Redial for the rest of the relay's hold, counted from when
     // the old page stored the seat (its drop), like a mid-match drop does.
-    this.startTimedResume(this.resumeBudgetMs - Math.max(0, Date.now() - stored.savedAt));
+    // Polish loop 46: at least the relay's reconnect grace, though. savedAt is refreshed only on
+    // pagehide / hidden, so a discarded or crashed tab kept the match start: the budget came out <= 0,
+    // one failed first dial forgot a seat the relay still held. A released seat answers REJOIN_FAILED
+    // at once, so the floor costs nothing.
+    const age = Math.max(0, Date.now() - stored.savedAt);
+    this.startTimedResume(Math.max(this.resumeBudgetMs - age, Math.min(this.resumeBudgetMs, DISCONNECT_GRACE_MS)));
     if (idleOpen) {
       // An idle connection is already up (another component connected first): REJOIN on it.
       this.update({ restoring: matchId, lastError: null, lobby: null, chat: [], pings: [], endedAway: null });
@@ -1071,7 +1076,9 @@ export class RelayClient {
           // Offered a squadmate's briefing instead: this socket is still in the match.
           this.releaseHeldLockstep();
           resolve({ kind: 'offer', code: m.code, name: m.name });
-        } else if (m.type === 'ERROR') {
+        } else if (m.type === 'ERROR' && m.re === 'REGROUP') {
+          // Only REGROUP's own refusal (polish loop 46): an earlier request's answer (a 6th 'gg' chat
+          // line's RATE_LIMITED) failed Regroup though the socket then moved to the new briefing.
           done();
           reject({ code: m.code, message: m.message } satisfies RegroupFailure);
         }
@@ -1393,7 +1400,9 @@ export class RelayClient {
       case 'ERROR':
         // A refused room move (e.g. REGROUP before the result is confirmed) leaves the socket in the match:
         // the lockstep traffic held meanwhile goes out now, or the relay would wait on it for good.
-        this.releaseHeldLockstep();
+        // While a regroup() waits, only REGROUP's own refusal does (regroup() releases on an offer or
+        // its timeout): an unrelated error is no answer to the move (polish loop 46).
+        if (!this.regroupPending || msg.re === 'REGROUP') this.releaseHeldLockstep();
         // A refused briefing REJOIN: this connection stays up and the lobby relink joins as a new seat.
         if (this.lobbyRejoinPending) {
           this.lobbyRejoinPending = false;

@@ -22,7 +22,8 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
-export const PROTOCOL_VERSION = 28;
+/** 29 (polish loop 46): ERROR carries `re` (the refused request) for REGROUP; regroup() relies on it. */
+export const PROTOCOL_VERSION = 29;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -191,8 +192,13 @@ export const PARKED_HOLD_MS = 45_000;
  * 56: (playtest 9) while an AI's own alliance offer is live, a bloc mate's direct proposal to it
  *     waits for that offer's answer or expiry (it was accepted at once, shutting out the human the
  *     AI had offered to).
+ * 57: (polish loop 46) a unit already answering an attacker refreshes its retaliation window when
+ *     that attacker fires again (it went idle halfway to outranging artillery); BASE_ALERT_TILES
+ *     8 -> 12 (units at the factory exits answer a shelled hinted Superweapon Site); a produced unit
+ *     walks to its rally as attack-move; superweapons ignore armour (ignoresArmor) and are tuned so a
+ *     centred hit destroys a 2000 hp Construction Yard.
  */
-export const SIM_VERSION = 56;
+export const SIM_VERSION = 57;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -1246,6 +1252,12 @@ export interface ErrorMsg {
    * token still proves it for REGROUP {matchId, seat, token}, so the client offers Regroup.
    */
   matchEnded?: true;
+  /**
+   * The request this refuses, where a client waits on that answer (protocol 29, polish loop 46): REGROUP
+   * refusals and the lobby-action rate limit. regroup() ignores any other ERROR (a chat RATE_LIMITED
+   * arriving in the regroup window failed it though the socket had moved).
+   */
+  re?: ClientMessage['type'];
 }
 
 export interface PongMsg {
