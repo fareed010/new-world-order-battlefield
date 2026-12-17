@@ -5608,5 +5608,46 @@ test('polish 34: a lobby REJOIN with a valid token gets WELCOME although its add
   eq(back.ofType('WELCOME').some((m) => m.playerId === seat), true, 'WELCOME for the seat');
 }, PROD_ABUSE);
 
+// --- Polish loop 44: relay logic run from timers is guarded ---
+
+test('polish 44: a throw inside the pace timer is logged, not uncaught; the relay keeps serving', 2, (relay) => {
+  clock.t = 1_000_000;
+  paceTimers.reset();
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const [a, b] = cs;
+  const d = config.inputDelayTicks;
+  for (let tick = d; tick < d + 8; tick++) {
+    a.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+    b.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+  }
+  eq(relay.tickLogStats(config.matchId)!.nextTick, d + 3, 'setup: later ticks are held for the pace timer');
+  // A bug in the flush path (here: a socket that throws on a TICK frame) runs from the pace timer.
+  const send = a.ws.send.bind(a.ws);
+  a.ws.send = (data: string) => {
+    if (data.includes('"type":"TICK"')) throw new Error('boom');
+    send(data);
+  };
+  const logged: string[] = [];
+  const err = console.error;
+  console.error = (...args: unknown[]) => void logged.push(String(args[0]));
+  try {
+    clock.t += 50;
+    paceTimers.run();
+  } catch (e) {
+    throw new Error(`the pace timer threw out of its callback (${e instanceof Error ? e.message : String(e)}): it would crash the process`);
+  } finally {
+    console.error = err;
+  }
+  assert(logged.some((l) => l.includes('[relay] pace timer error')), `the throw is logged (${logged.join(' | ')})`);
+  a.ws.send = send;
+  // The sweep keeps running for every room, and the relay still answers new connections.
+  relay.sweep();
+  relay.heartbeat();
+  const late = new TestClient(relay);
+  create(late, 'Late');
+  eq(late.errors(), [], 'a new room is created after the throw');
+  assert(late.lastLobby().matchId.length > 0, 'the new room has a code');
+}, { ...PROD_ABUSE, ...FAKE_TIMERS });
+
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

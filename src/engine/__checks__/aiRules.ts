@@ -39,6 +39,9 @@
  * - Easy builds no combat unit outranging the Gun Turret;
  * - a collapsed AI sells its superweapon site (or a spare refinery) for a harvester;
  * - an AI without a yard sells a spare structure to afford the MCV that rebuilds it.
+ * Polish loop 44 (SIM_VERSION 54):
+ * - a healthy AI's wiped wave does not shrink the next; a large home army goes out after the first
+ *   wave; a wave is not re-ordered by the retarget step in the same think.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -996,6 +999,60 @@ function checkWaveShrinks(): void {
 }
 
 /**
+ * Polish loop 44 (SIM_VERSION 54):
+ * - a wiped wave does not shrink the next while the home army can still field it (a Normal AI
+ *   ping-ponged 7 -> 9 -> 7 all match with 70+ units idle at home);
+ * - after the first wave, a large home army goes out (up to maxWave, keeping a home guard);
+ * - the retarget step does not re-order a wave launched in the same think (wave #2 lost its
+ *   rotated nation and building target to a per-unit nearest-enemy order).
+ */
+function checkWaveScaling(): string {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const ai = new AIController(sim, 'b', 'normal');
+  const priv2 = ai as unknown as { attackers: Set<number>; waveSize: number; wavesSent: number; thinks: number };
+  const p = AI_DIFFICULTIES.normal;
+  const size = p.firstWave + 2 * p.waveGrowth;
+  priv2.waveSize = size;
+  const tank = b.techTree.units.light_tank ?? fail('setup: no light tank');
+  for (let k = 0; k < 30; k++) priv.spawnUnitNear(b, tank, yard);
+  const doomed: Entity[] = [];
+  for (let k = 0; k < 3; k++) {
+    const u = priv.spawnUnitNear(b, tank, yard);
+    priv2.attackers.add(u.id);
+    doomed.push(u);
+  }
+  drive(sim, ai, 40);
+  for (const u of doomed) u.hp = 0;
+  drive(sim, ai, 40);
+  if (priv2.waveSize !== size) fail(`a wiped wave shrank the next to ${priv2.waveSize} with 30 units at home (want ${size})`);
+
+  priv2.wavesSent = 1;
+  priv.st.tick = 6000; // past the first-attack tick
+  let wave: number[] | null = null;
+  for (let t = 0; t < 400 && wave === null; t++) {
+    priv2.thinks = 2; // every think is a retarget think (thinks % AI_RETARGET_INTERVAL_THINKS === 0)
+    const before = priv2.wavesSent;
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    if (priv2.wavesSent > before) {
+      const at = cmds.findIndex((c) => c.type === 'MOVE' && c.attackMove === true && c.unitIds.length > 0);
+      if (at < 0) fail('a wave launched with no attack-move');
+      const w = cmds[at] as Extract<GameCommand, { type: 'MOVE' }>;
+      wave = w.unitIds;
+      const ids = new Set(wave);
+      for (const c of cmds.slice(at + 1)) {
+        if ('unitIds' in c && c.unitIds.some((id) => ids.has(id))) fail(`the retarget step re-ordered a wave in the same think (${c.type})`);
+      }
+    }
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (wave === null) fail('the Normal AI sent no second wave with 30 units at home');
+  if (wave.length <= size || wave.length > p.maxWave) fail(`a second wave from 30 home units had ${wave.length} (want ${size + 1}..${p.maxWave})`);
+  return `wave sizes hold with a full home army, second wave ${wave.length} of 30`;
+}
+
+/**
  * Polish loop 28 (SIM_VERSION 37): a shelled hard AI with its build order done calls off running
  * repairs below the reserve and still buys combat units from its income. Before, every repairing
  * structure kept taking credits in small steps under steady fire, so no unit price was ever met.
@@ -1111,6 +1168,7 @@ export function checkAIRules(): void {
   checkRepairKeepsReserve();
   checkAnswersShelling();
   checkWaveShrinks();
+  const scaling = checkWaveScaling();
   checkShelledAIBuildsArmy();
   const waveFight = checkWaveFightsDefenders();
   checkIgnoresDefeatedHusks();
@@ -1131,5 +1189,5 @@ export function checkAIRules(): void {
   const easyRange = checkEasyRange();
   const easy = checkEasyCapsAndAllySurplus();
   const spread = checkSpreadsStack();
-  console.log(`aiRules: ${easy}, ${easyRange}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, ${easyRange}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

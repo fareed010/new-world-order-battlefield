@@ -2,10 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import type { RoomDiplomacy } from '@/shared/types';
-import type { BlocGroupVM } from '../model';
-
-export const BLOC_DISCLAIMER =
-  'Starting alignment loosely based on present-day agreements; not a judgement. Presidents can change alliances in the match.';
+import { blocDisclaimer, type BlocGroupVM } from '../model';
 
 /** One bloc / group of nations. Every folder has identical, neutral styling. */
 export default function BlocFolder({
@@ -59,7 +56,7 @@ export default function BlocFolder({
             <span>Nations with no starting bloc.</span>
           )}
         </div>
-        {first && <p className="text-xs text-[var(--text-muted)]">{BLOC_DISCLAIMER}</p>}
+        {first && <p className="text-xs text-[var(--text-muted)]">{blocDisclaimer(diplomacy)}</p>}
       </div>
       <ul className="flex flex-col gap-2">{children}</ul>
     </section>

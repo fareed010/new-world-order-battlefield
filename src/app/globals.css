@@ -90,3 +90,34 @@ body {
 .fc-range[data-muted='true'] {
   opacity: 0.4;
 }
+
+/* Match HUD: Funds change chip and figure pulse (polish loop 44). Off with reduced motion (the OS
+   setting unless Settings forces motion on, or forced by Settings); the chip then just shows and hides. */
+@keyframes funds-pop {
+  0% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes funds-chip {
+  0% { opacity: 0; transform: translateY(4px); }
+  15% { opacity: 1; transform: none; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.funds-pop { animation: funds-pop 450ms ease-out; transform-origin: right center; }
+.funds-chip { animation: funds-chip 1400ms ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) .funds-pop,
+  html:not([data-motion='full']) .funds-chip { animation: none; }
+}
+html[data-motion='reduce'] .funds-pop,
+html[data-motion='reduce'] .funds-chip { animation: none; }
+/* Victory / defeat banner (polish loop 44). */
+@keyframes outcome-in {
+  0% { opacity: 0; transform: scale(1.35); letter-spacing: 0.6em; }
+  100% { opacity: 1; transform: scale(1); letter-spacing: 0.3em; }
+}
+.outcome-in { animation: outcome-in 500ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) .outcome-in { animation: none; }
+}
+html[data-motion='reduce'] .outcome-in { animation: none; }

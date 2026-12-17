@@ -8,6 +8,7 @@
  */
 
 import {
+  CREDITS_PER_ORE,
   MCV_UNIT_ID,
   NEUTRAL_OWNER_ID,
   SUBTILES_PER_TILE,
@@ -18,7 +19,7 @@ import {
   type Simulation,
 } from '@/engine';
 import type { PlayerId } from '@/shared/types';
-import { getCountry } from '@/config/countries';
+import { applyPct, getCountry } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
 import type { SfxId } from '@/app/audio/catalog';
@@ -31,14 +32,24 @@ export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
  * same visibility rule as the sounds, so fog never leaks.
  */
 export interface MatchFxSink {
-  /** A visible unit or structure was destroyed at subtile (x, y); structures pass their footprint. */
-  destroyed(x: number, y: number, size: 'small' | 'large', tileW: number, tileH: number, air: boolean): void;
+  /** A visible unit or structure was destroyed at subtile (x, y); structures pass their footprint and owner. */
+  destroyed(x: number, y: number, size: 'small' | 'large', tileW: number, tileH: number, air: boolean, ownerId?: PlayerId): void;
   /** A visible unit or structure lost hp since the last tick. */
   hit(id: number): void;
   /** An own structure finished construction at subtile (x, y) (centre) with this footprint. */
   completed?(x: number, y: number, tileW: number, tileH: number): void;
   /** An own unit ranked up (veterancy): a short gold chevron burst over it. */
   promoted?(id: number): void;
+  /**
+   * An own or visible allied harvester paid out `amount` credits at subtile (x, y) (the refinery's
+   * centre): a '+$amount' floater, so income shows with sound off.
+   */
+  income?(x: number, y: number, amount: number): void;
+  /**
+   * `shooter` fired at `target` since the last update (every shot: the renderer applies the
+   * visibility rules when it draws, like the old per-frame probe).
+   */
+  shot?(shooter: Entity, target: Entity): void;
 }
 
 interface SeenStructure {
@@ -64,6 +75,10 @@ interface SeenUnit {
   harvestState: string;
   /** Carries ore (cargoCapacity > 0): its loss gets the 'harvester_lost' line. */
   harvester: boolean;
+  /** Ore carried (the payout when an unload ends). */
+  cargo: number;
+  /** The refinery it unloads at (harvest target), or null. */
+  targetId: number | null;
 }
 
 interface SeenPlayer {
@@ -302,6 +317,12 @@ export class MatchAudio {
     if (!first && before !== undefined && e.hp < before) this.fxSink?.hit(e.id);
   }
 
+  private shotFx(e: Entity): void {
+    if (!this.fxSink?.shot || e.lastFireTargetId === null) return;
+    const t = this.sim.getEntity(e.lastFireTargetId);
+    if (t) this.fxSink.shot(e, t);
+  }
+
   private at(subX: number, subY: number, air = false): ScreenPos {
     return this.screenOf(subX, subY, air);
   }
@@ -406,13 +427,27 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0 });
+        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y });
         }
         if (audible) this.trackHit(e, seenHp, first);
-        if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.weapon(e));
+        if (!first && e.lastFireTick > prevTick && e.lastFireTargetId !== null) {
+          if (audible) fx.push(() => this.weapon(e));
+          this.shotFx(e);
+        }
+        // An unload that just ended paid its cargo (Simulation: unloading -> seek, cargo -> 0).
+        if (!first && e.cargoCapacity > 0 && (mine || (allied(e.ownerId) && tileVisible(e.x, e.y)))) {
+          const prevH = this.units.get(e.id);
+          if (prevH && prevH.harvestState === 'unloading' && e.harvestState !== 'unloading' && prevH.cargo > 0 && e.cargo === 0) {
+            const owner = sim.findPlayer(e.ownerId);
+            const amount = owner ? applyPct(prevH.cargo * CREDITS_PER_ORE, owner.techTree.economy.harvestYieldPct) : 0;
+            const ref = prevH.targetId !== null ? sim.getEntity(prevH.targetId) : undefined;
+            const at = ref && ref.hp > 0 ? entityCenter(ref) : { x: e.x, y: e.y };
+            if (amount > 0) this.fxSink?.income?.(at.x, at.y, amount);
+          }
+        }
         if (mine) {
           const before = this.hp.get(e.id);
           if (before !== undefined && e.hp < before && e.cargoCapacity > 0) {
@@ -450,7 +485,10 @@ export class MatchAudio {
         structures.set(e.id, { ownerId: e.ownerId, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, tileW: e.tileW, tileH: e.tileH, audible });
         if (audible) this.trackHit(e, seenHp, first);
         // Base defences (backlog F1) fire like units.
-        if (!first && audible && e.lastFireTick > prevTick && e.lastFireTargetId !== null) fx.push(() => this.defenceWeapon(e, c));
+        if (!first && e.lastFireTick > prevTick && e.lastFireTargetId !== null) {
+          if (audible) fx.push(() => this.defenceWeapon(e, c));
+          this.shotFx(e);
+        }
         if (!mine && me && e.ownerId !== NEUTRAL_OWNER_ID && allied(e.ownerId) && !allyHit.has(e.ownerId)) {
           const before = this.hp.get(e.id);
           if (before !== undefined && e.hp < before) allyHit.set(e.ownerId, { x: c.x, y: c.y });
@@ -530,7 +568,7 @@ export class MatchAudio {
               this.alert('structure_lost', s.cx, s.cy, nowMs, name ? `${name} lost` : undefined);
             }
             if (s.audible) {
-              this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false);
+              this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false, owner);
               fx.push(() => {
                 audio.playSfxAt('building_collapse', this.at(s.cx, s.cy));
                 audio.playSfxAt('explosion_large', this.at(s.cx, s.cy), 0.8);

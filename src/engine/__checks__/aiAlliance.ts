@@ -404,7 +404,9 @@ function checkRecruitPartnerStaysSmall(): void {
   const cap = AI_DIFFICULTIES.easy.partnerMaxArmy;
   let most = 0;
   const army = () => sim.state.entities.filter((e) => e.ownerId === 'a' && e.kind === 'unit' && e.hp > 0 && e.cargoCapacity === 0 && e.typeId !== 'mcv' && !!sim.getUnitDef(e)?.weapon).length;
-  for (let t = 0; t < 20 * 60 * 9 && !sim.getPlayer('a').defeated; t++) {
+  // Only while the human ally stands (SIM_VERSION 54: the Medium enemy's larger waves can now defeat
+  // the idle human before 9 minutes, after which 'a' is no longer a partner and may attack).
+  for (let t = 0; t < 20 * 60 * 9 && !sim.getPlayer('a').defeated && !sim.getPlayer('b').defeated; t++) {
     stepBots(sim, [partner, enemy]);
     most = Math.max(most, army());
   }

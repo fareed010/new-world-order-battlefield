@@ -924,8 +924,10 @@ export class AIController {
     const hadAttackers = this.attackers.size;
     for (const id of [...this.attackers]) if (!alive.has(id)) this.attackers.delete(id);
     // A wave wiped out to the last unit (SIM_VERSION 36): the next one is smaller, so a crippled AI
-    // keeps attacking instead of waiting for an army it can no longer afford.
-    if (hadAttackers > 0 && this.attackers.size === 0) {
+    // keeps attacking instead of waiting for an army it can no longer afford. Only when the home army
+    // cannot field the current size (SIM_VERSION 54): a healthy AI ping-ponged 7 -> 9 -> 7 for the
+    // whole match while 70+ units idled at home.
+    if (hadAttackers > 0 && this.attackers.size === 0 && this.homeArmy(own).length < this.waveSize) {
       this.waveSize = Math.max(this.profile.firstWave, this.waveSize - 2 * this.profile.waveGrowth);
     }
     const enemies = sim.state.entities.filter((e) => this.isEnemy(me, e));
@@ -975,6 +977,9 @@ export class AIController {
       }
     }
 
+    // Units sent out this think (SIM_VERSION 54): their MOVE has not run yet, so they still read
+    // 'idle' and the retarget step below must not override the wave's target in the same think.
+    const launched = new Set<number>();
     // Attack waves (not while defending the base).
     const home = army.filter((u) => !this.attackers.has(u.id));
     const waveReady =
@@ -985,12 +990,23 @@ export class AIController {
     const partner = this.alliedWithHuman(me);
     // A Recruit partner sends no waves of its own (SIM_VERSION 49): it defends and joins its ally's fights.
     if (waveReady && home.length >= this.waveSize && !(partner && !this.profile.partnerWaves)) {
-      const take = this.profile.waveTakesAll ? MAX_UNITS_PER_COMMAND : partner ? Math.max(this.waveSize, home.length - AI_PARTNER_HOME_GUARD) : this.waveSize;
+      // After the first wave (kept at firstWave so a new player meets a small one), a large home army
+      // goes out too (SIM_VERSION 54), up to maxWave, keeping a small home guard.
+      const take = this.profile.waveTakesAll
+        ? MAX_UNITS_PER_COMMAND
+        : partner
+          ? Math.max(this.waveSize, home.length - AI_PARTNER_HOME_GUARD)
+          : this.wavesSent === 0
+            ? this.waveSize
+            : Math.max(this.waveSize, Math.min(this.profile.maxWave, home.length - AI_PARTNER_HOME_GUARD));
       const wave = home.slice(0, Math.min(take, MAX_UNITS_PER_COMMAND));
       const target = this.waveTarget(me, enemies, wave);
       if (target) {
         const ids = wave.map((u) => u.id);
-        for (const id of ids) this.attackers.add(id);
+        for (const id of ids) {
+          this.attackers.add(id);
+          launched.add(id);
+        }
         // Attack-move toward the target (SIM_VERSION 37): an explicit ATTACK on one building never
         // answered fire, so a wave walked into the defenders and died shooting the building.
         out.push({ type: 'MOVE', unitIds: ids, target: this.centerOf(target), attackMove: true });
@@ -1008,7 +1024,10 @@ export class AIController {
         if (front) {
           const join = spare.slice(0, Math.min(spare.length - AI_PARTNER_HOME_GUARD, MAX_UNITS_PER_COMMAND));
           const ids = join.map((u) => u.id);
-          for (const id of ids) this.attackers.add(id);
+          for (const id of ids) {
+            this.attackers.add(id);
+            launched.add(id);
+          }
           out.push({ type: 'MOVE', unitIds: ids, target: front, attackMove: true });
           this.lastJoinTick = sim.tick;
         }
@@ -1018,7 +1037,7 @@ export class AIController {
     // Attackers that finished their target pick the nearest enemy; so do attackers stuck on a
     // target they cannot reach or engage (not their current target again).
     if (this.thinks % RETARGET_INTERVAL_THINKS === 0) {
-      const idle = army.filter((u) => this.attackers.has(u.id) && (u.order === 'idle' || this.isStuckAttacking(u)));
+      const idle = army.filter((u) => this.attackers.has(u.id) && !launched.has(u.id) && (u.order === 'idle' || this.isStuckAttacking(u)));
       this.attackNearestEach(idle, enemies, out, true, true);
     }
   }

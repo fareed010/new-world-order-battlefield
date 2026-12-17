@@ -10,6 +10,10 @@ import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
 import { waitingNotice } from '../waitingNotice';
 import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands } from '../armyMarch';
+import { attackEffect } from '../matchup';
+import { orderHoverLabel, shotFxLifetime } from '../renderer';
+import robots from '../../../../robots';
+import sitemap from '../../../../sitemap';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
@@ -518,6 +522,34 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/min-h-\[266px\][^"]*lg:min-h-\[247px\]/.test(read('home', 'DailyOperation.tsx')), 'home: the daily-orders placeholder reserves the orders height (no layout shift)');
   const proxy = readFileSync(join(app, '..', 'proxy.ts'), 'utf8');
   check(/decodeURIComponent/.test(proxy) && /\/join\/broken-link/.test(proxy) && /matcher: '\/join\/:path\*'/.test(proxy), 'invite: a malformed /join/ URL goes to the branded broken-link card');
+}
+
+// Polish loop 44: the Attack hover grades the matchup with the sim's own tables.
+{
+  check(attackEffect(['small_arms'], 'heavy', 25) === 'weak', 'matchup: rifles vs a 25-armour tank read weak');
+  check(attackEffect(['ap_rocket'], 'heavy', 25) === 'strong', 'matchup: rockets vs a tank read strong');
+  check(attackEffect(['small_arms'], 'none', 0) === 'strong', 'matchup: rifles vs infantry read strong');
+  check(attackEffect(['cannon'], 'heavy', 25) === 'ok', 'matchup: a tank gun vs a tank reads plain Attack');
+  check(attackEffect(['small_arms', 'ap_rocket'], 'heavy', 25) === 'ok', 'matchup: a mixed group averages');
+  check(attackEffect([], 'heavy', 0) === null, 'matchup: no armed unit, no grade');
+  const weak = orderHoverLabel({ kind: 'attack', id: 1, tile: null, effect: 'weak' });
+  const plain = orderHoverLabel({ kind: 'attack', id: 1, tile: null, effect: 'ok' });
+  check(weak.text === 'Attack · weak' && weak.color !== plain.color && plain.text === 'Attack', `matchup: hover labels (${weak.text} / ${plain.text})`);
+  check(orderHoverLabel({ kind: 'attack', id: 1, tile: null, effect: 'strong' }).text === 'Attack · strong', 'matchup: strong label');
+  // Weapon fx outlive the 2-tick probe (33-50 ms at 150-200%): every warhead lasts 140+ ms of wall clock.
+  for (const w of ['small_arms', 'ap_rocket', 'cannon', 'he_shell'] as const) check(shotFxLifetime({ warhead: w }) >= 140, `shot fx: ${w} lasts ${shotFxLifetime({ warhead: w })} ms`);
+  check(shotFxLifetime({ warhead: 'he_shell' }, true) < shotFxLifetime({ warhead: 'he_shell' }), 'shot fx: reduced motion drops the shell flight');
+  // Invite, briefing and match pages stay out of search results.
+  const appDir = join(__dirname, '..', '..', '..', '..');
+  const read = (...p: string[]) => readFileSync(join(appDir, ...p), 'utf8');
+  const r = robots();
+  const rule = Array.isArray(r.rules) ? r.rules[0] : r.rules;
+  const dis = ([] as string[]).concat(rule.disallow ?? []);
+  check(['/join/', '/play/', '/lobby'].every((d) => dis.includes(d)), `robots: disallows ${dis.join(', ')}`);
+  check(sitemap().every((e) => !/\/(join|lobby)|\/play\//.test(new URL(e.url).pathname)), 'sitemap: no room pages');
+  for (const page of [['join', '[code]', 'page.tsx'], ['play', '[matchId]', 'page.tsx'], ['lobby', 'page.tsx']]) {
+    check(/robots: \{ index: false, follow: false \}/.test(read(...page)), `noindex: ${page.join('/')}`);
+  }
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

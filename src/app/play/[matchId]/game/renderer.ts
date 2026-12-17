@@ -23,6 +23,8 @@ import { ALLY_RING_COLOR, LEAVING_RING_COLOR, drawsBorder, leavingFraction, leav
 import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 import { firstSprite, getSprite, manifestReady, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
+import type { AttackEffect } from './matchup';
+import type { WarheadId } from '@/config/units';
 
 export interface PlacementGhost {
   x: number;
@@ -78,10 +80,20 @@ export interface OrderHover {
   id: EntityId | null;
   /** The ground tile (move), or null. */
   tile: { x: number; y: number } | null;
+  /** Attack only: how well the selected units' weapons do against the target (matchup.ts). */
+  effect?: AttackEffect;
 }
 
 const ORDER_HOVER_COLOR: Readonly<Record<OrderHover['kind'], string>> = { attack: '#f87171', capture: '#38bdf8', move: '#86efac' };
 const ORDER_HOVER_LABEL: Readonly<Record<OrderHover['kind'], string>> = { attack: 'Attack', capture: 'Capture', move: '' };
+const ATTACK_EFFECT_COLOR: Readonly<Record<AttackEffect, string>> = { strong: '#4ade80', ok: ORDER_HOVER_COLOR.attack, weak: '#fbbf24' };
+const ATTACK_EFFECT_SUFFIX: Readonly<Record<AttackEffect, string>> = { strong: ' · strong', ok: '', weak: ' · weak' };
+
+/** The hover label and its colour: 'Attack · strong' (green), 'Attack' (red) or 'Attack · weak' (amber). */
+export function orderHoverLabel(order: OrderHover): { text: string; color: string } {
+  if (order.kind === 'attack' && order.effect) return { text: ORDER_HOVER_LABEL.attack + ATTACK_EFFECT_SUFFIX[order.effect], color: ATTACK_EFFECT_COLOR[order.effect] };
+  return { text: ORDER_HOVER_LABEL[order.kind], color: ORDER_HOVER_COLOR[order.kind] };
+}
 
 export interface Marker {
   tx: number;
@@ -119,6 +131,60 @@ export interface CompleteFx {
   bornMs: number;
 }
 export const COMPLETE_FX_MS = 1100;
+/** A harvester payout: '+$amount' over the refinery (subtile centre; client-only). */
+export interface IncomeFx {
+  x: number;
+  y: number;
+  amount: number;
+  bornMs: number;
+}
+export const INCOME_FX_MS = 900;
+/**
+ * One shot (client-only, from the matchAudio diff): ends in subtiles at fire time, lifted `up` world px
+ * (air units, defence turrets, building tops), and the weapon's warhead / splash for its look.
+ */
+export interface ShotFx {
+  shooterId: EntityId;
+  targetId: EntityId;
+  fromX: number;
+  fromY: number;
+  fromUp: number;
+  toX: number;
+  toY: number;
+  toUp: number;
+  warhead: WarheadId;
+  splashTiles: number;
+  bornMs: number;
+}
+interface ShotStyle {
+  /** Projectile flight (0 = an instant tracer). */
+  travelMs: number;
+  tracerMs: number;
+  /** Tracer streak length as a fraction of the distance. */
+  tracerLen: number;
+  tracerWidth: number;
+  tracerColor: string;
+  /** Arc height as a fraction of the distance (0 = straight). */
+  arc: number;
+  trail: boolean;
+  projectileR: number;
+  projectileColor: string;
+  muzzleScale: number;
+  impactMs: number;
+  /** Explosion sprite scale at impact (0 = a small spark). */
+  blastScale: number;
+}
+const SHOT_STYLE: Readonly<Record<WarheadId, ShotStyle>> = {
+  small_arms: { travelMs: 0, tracerMs: 110, tracerLen: 0.35, tracerWidth: 1, tracerColor: 'rgba(255,236,170,0.9)', arc: 0, trail: false, projectileR: 0, projectileColor: '', muzzleScale: 0.3, impactMs: 160, blastScale: 0 },
+  ap_rocket: { travelMs: 150, tracerMs: 0, tracerLen: 0, tracerWidth: 0, tracerColor: '', arc: 0.04, trail: true, projectileR: 2.2, projectileColor: '#fde68a', muzzleScale: 0.4, impactMs: 380, blastScale: 0.6 },
+  cannon: { travelMs: 0, tracerMs: 70, tracerLen: 0.5, tracerWidth: 2, tracerColor: 'rgba(255,210,120,0.9)', arc: 0, trail: false, projectileR: 0, projectileColor: '', muzzleScale: 0.55, impactMs: 380, blastScale: 0.6 },
+  he_shell: { travelMs: 300, tracerMs: 0, tracerLen: 0, tracerWidth: 0, tracerColor: '', arc: 0.28, trail: false, projectileR: 2.6, projectileColor: '#e2e8f0', muzzleScale: 0.6, impactMs: 480, blastScale: 1.05 },
+};
+/** How long a ShotFx is drawn (the controller prunes after this). */
+export const shotFxLifetime = (f: Pick<ShotFx, 'warhead'>, reduced = false): number => {
+  const st = SHOT_STYLE[f.warhead];
+  return (reduced ? 0 : st.travelMs) + Math.max(st.impactMs, st.tracerMs, 90);
+};
 /** An own unit just ranked up: gold chevrons rise over it and fade (client-only). */
 export const PROMOTE_FX_MS = 600;
 /** Lifetime of a DeathFx entry (the controller prunes after this). */
@@ -156,6 +222,12 @@ export interface RenderInput {
   completeFx?: readonly CompleteFx[];
   /** Own unit id -> when it was promoted (performance.now ms): the rising chevron burst. */
   promoteFx?: ReadonlyMap<EntityId, number>;
+  /** Recent shots (weapon fx by warhead). */
+  shotFx?: readonly ShotFx[];
+  /** Recent harvester payouts ('+$N' floaters). */
+  incomeFx?: readonly IncomeFx[];
+  /** Settings / OS reduced motion: no travel or rise, impacts and fades only. */
+  reducedMotion?: boolean;
   nowMs: number;
 }
 
@@ -172,7 +244,7 @@ const ROLE_HEIGHT: Record<string, number> = {
 };
 
 /** Screen height (px at zoom 1) of a base defence's gun / launcher above its footprint centre (muzzle origin). */
-const DEFENCE_MUZZLE_UP: Record<number, number> = { 1: 12, 2: 17 };
+export const DEFENCE_MUZZLE_UP: Readonly<Record<number, number>> = { 1: 12, 2: 17 };
 
 const AIR_OFFSET = 22;
 
@@ -1439,7 +1511,10 @@ function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, 
   const order = item.dim ? null : orderHoverOf(inp, e);
   if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
   if (!item.dim && (selected || hover || order || e.hp < e.maxHp || e.repairing)) drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z);
-  if (order && !hover) drawHoverLabel(ctx, ORDER_HOVER_LABEL[order.kind], topCx, barTop - 9 * z, ORDER_HOVER_COLOR[order.kind], z);
+  if (order && !hover) {
+    const label = orderHoverLabel(order);
+    drawHoverLabel(ctx, label.text, topCx, barTop - 9 * z, label.color, z);
+  }
   if (e.repairing && !item.dim) drawRepairIcon(ctx, box.x + box.w - 6 * z, box.y + 6 * z, z, inp.nowMs);
   if (hover) {
     const color = !hover.valid ? '#f87171' : hover.kind === 'repair' ? '#4ade80' : '#fbbf24';
@@ -1647,7 +1722,10 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
   const order = orderHoverOf(inp, e);
   if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
   if (selected || order || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z);
-  if (order) drawHoverLabel(ctx, ORDER_HOVER_LABEL[order.kind], sx, box.y - 9 * z, ORDER_HOVER_COLOR[order.kind], z);
+  if (order) {
+    const label = orderHoverLabel(order);
+    drawHoverLabel(ctx, label.text, sx, box.y - 9 * z, label.color, z);
+  }
   if (e.rank > 0) drawChevrons(ctx, box.x + box.w + 1, box.y - 4 * z, e.rank, z);
 }
 
@@ -1785,71 +1863,167 @@ export function shotParts(vs: boolean, vt: boolean): { tracer: boolean; muzzle: 
   return { tracer: vs && vt, muzzle: vs, impact: vt };
 }
 
+/** Visible-tile test for a point whose entity is gone (an fx outliving its shooter or target). */
+function pointVisible(inp: RenderInput, subX: number, subY: number): boolean {
+  const st = inp.sim.state;
+  const tx = Math.floor(subX / SUBTILES_PER_TILE);
+  const ty = Math.floor(subY / SUBTILES_PER_TILE);
+  return tx >= 0 && ty >= 0 && tx < st.width && ty < st.height && inp.vis[ty * st.width + tx] === Visibility.Visible;
+}
+
+/** Screen point of a shot end: subtile position, lifted `up` world px (air / turret / building top). */
+function shotPoint(cam: Camera, subX: number, subY: number, up: number): Point {
+  const p = gridToScreen(cam, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE);
+  p.y -= up * cam.zoom;
+  return p;
+}
+
+function drawBlast(ctx: CanvasRenderingContext2D, blast: Sprite | null, x: number, y: number, t: number, scale: number, z: number): void {
+  const s = (0.45 + 0.7 * t) * scale * z;
+  ctx.globalAlpha = 1 - t * t;
+  if (blast) drawFx(ctx, blast, x, y, s);
+  else {
+    ctx.fillStyle = 'rgba(255,140,50,0.85)';
+    ctx.beginPath();
+    ctx.arc(x, y, 9 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/**
+ * Weapon fire by warhead (polish loop 44): small arms a short tracer and a spark, rockets a projectile
+ * with a smoke trail then a medium blast, cannons a muzzle flash and a medium blast, HE shells an arcing
+ * shell then a large blast and a ground ring of the splash radius. Wall-clock lifetimes, so fast game
+ * speeds no longer flicker. Reduced motion: no travel, the impact only. Visibility per shotParts.
+ */
 function drawShots(inp: RenderInput): void {
+  const list = inp.shotFx;
+  if (!list?.length) return;
   const { ctx, cam, sim } = inp;
-  const st = sim.state;
+  const z = cam.zoom;
+  const reduced = !!inp.reducedMotion;
   const muzzle = getSprite('fx/muzzle');
   const blast = getSprite('fx/explosion');
   ctx.save();
   ctx.lineCap = 'round';
-  for (const e of st.entities) {
-    if (e.lastFireTargetId === null || st.tick - e.lastFireTick > 1) continue;
-    const t = sim.getEntity(e.lastFireTargetId);
-    if (!t) continue;
-    // A hidden shooter must not reveal its position: without it, only the impact is drawn. A hidden
-    // target must not either: without it, only the shooter's muzzle flash is drawn.
-    const vs = entityVisible(inp, e);
-    const vt = entityVisible(inp, t);
+  for (const f of list) {
+    const style = SHOT_STYLE[f.warhead];
+    const age = inp.nowMs - f.bornMs;
+    if (age < 0 || age >= shotFxLifetime(f, reduced)) continue;
+    const shooter = sim.getEntity(f.shooterId);
+    const target = sim.getEntity(f.targetId);
+    const vs = shooter && shooter.hp > 0 ? entityVisible(inp, shooter) : pointVisible(inp, f.fromX, f.fromY);
+    const vt = target && target.hp > 0 ? entityVisible(inp, target) : pointVisible(inp, f.toX, f.toY);
     const parts = shotParts(vs, vt);
     if (!parts.muzzle && !parts.impact) continue;
-    let b: Point;
-    if (t.kind === 'structure') {
-      b = gridToScreen(cam, t.x / SUBTILES_PER_TILE + t.tileW / 2, t.y / SUBTILES_PER_TILE + t.tileH / 2);
-      b.y -= 12 * cam.zoom;
-    } else {
-      const tp = lerpPosition(t, inp.alpha);
-      b = gridToScreen(cam, tp.x / SUBTILES_PER_TILE, tp.y / SUBTILES_PER_TILE);
-      if (t.layer === 'air') b.y -= AIR_OFFSET * cam.zoom;
-    }
-    let a: Point | null = null;
-    if (vs && e.kind === 'structure') {
-      // Base defence (backlog F1): from the gun / launcher above the footprint centre.
-      a = gridToScreen(cam, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
-      a.y -= (DEFENCE_MUZZLE_UP[e.tileW] ?? 12) * cam.zoom;
-    } else if (vs) {
-      const p = lerpPosition(e, inp.alpha);
-      a = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
-      if (e.layer === 'air') a.y -= AIR_OFFSET * cam.zoom;
-    }
-    // A hidden target must not be revealed either: its end of the tracer is never drawn or culled on.
-    const end = vt ? b : (a ?? b);
-    if (frameView && !screenBoxInView(frameView, a?.x ?? end.x, a?.y ?? end.y, end.x, end.y, 12 * cam.zoom)) continue;
-    if (a) {
-      // The tracer needs both ends visible; a visible shooter at a fogged target shows only its flash.
-      if (parts.tracer) {
-        ctx.strokeStyle = 'rgba(255,226,138,0.85)';
-        ctx.lineWidth = 1.5 * cam.zoom;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y - 4 * cam.zoom);
-        ctx.lineTo(b.x, b.y - 2 * cam.zoom);
-        ctx.stroke();
-      }
-      if (muzzle) drawFx(ctx, muzzle, a.x, a.y - 6 * cam.zoom, 0.42 * cam.zoom);
+    const a = shotPoint(cam, f.fromX, f.fromY, f.fromUp);
+    const b = shotPoint(cam, f.toX, f.toY, f.toUp);
+    // Splash ring half-width on screen: one grid step (+r, -r) is purely horizontal in the iso view.
+    const ringR = f.splashTiles > 0 ? Math.abs(shotPoint(cam, f.toX + f.splashTiles * SUBTILES_PER_TILE, f.toY - f.splashTiles * SUBTILES_PER_TILE, 0).x - b.x) : 0;
+    if (frameView && !screenBoxInView(frameView, Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), 40 * z + ringR)) continue;
+    const travel = reduced ? 0 : style.travelMs;
+    // Muzzle flash (every warhead) for the first 90 ms at a visible shooter.
+    if (parts.muzzle && !reduced && age < 90) {
+      ctx.globalAlpha = 1 - age / 90;
+      if (muzzle) drawFx(ctx, muzzle, a.x, a.y - 2 * z, style.muzzleScale * z);
       else {
         ctx.fillStyle = 'rgba(255,200,80,0.9)';
         ctx.beginPath();
-        ctx.arc(a.x, a.y - 4 * cam.zoom, 3 * cam.zoom, 0, Math.PI * 2);
+        ctx.arc(a.x, a.y, 3 * z, 0, Math.PI * 2);
         ctx.fill();
       }
     }
-    if (!parts.impact) continue;
-    if (blast) drawFx(ctx, blast, b.x, b.y - 2 * cam.zoom, 0.5 * cam.zoom);
+    // In flight: a tracer (instant) or a projectile (rocket / shell). Needs both ends visible.
+    if (parts.tracer && !reduced) {
+      if (travel === 0) {
+        if (age < style.tracerMs) {
+          ctx.globalAlpha = 1 - age / style.tracerMs;
+          ctx.strokeStyle = style.tracerColor;
+          ctx.lineWidth = style.tracerWidth * z;
+          ctx.beginPath();
+          // A short streak towards the target, not a laser across the map.
+          const k0 = Math.min(1, age / style.tracerMs);
+          const k1 = Math.min(1, k0 + style.tracerLen);
+          ctx.moveTo(a.x + (b.x - a.x) * k0, a.y + (b.y - a.y) * k0);
+          ctx.lineTo(a.x + (b.x - a.x) * k1, a.y + (b.y - a.y) * k1);
+          ctx.stroke();
+        }
+      } else if (age < travel) {
+        const k = age / travel;
+        const arc = style.arc * Math.hypot(b.x - a.x, b.y - a.y);
+        const at = (u: number) => ({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u - arc * 4 * u * (1 - u) });
+        const p = at(k);
+        if (style.trail) {
+          ctx.strokeStyle = 'rgba(203,213,225,0.55)';
+          ctx.lineWidth = 2.2 * z;
+          ctx.globalAlpha = 0.8;
+          ctx.beginPath();
+          const tail = at(Math.max(0, k - 0.35));
+          ctx.moveTo(tail.x, tail.y);
+          for (let u = Math.max(0, k - 0.35); u <= k; u += 0.07) {
+            const q = at(u);
+            ctx.lineTo(q.x, q.y);
+          }
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = style.projectileColor;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, style.projectileR * Math.max(0.8, z), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Impact at a visible target, once the projectile lands.
+    if (!parts.impact || age < travel) continue;
+    const t = (age - travel) / style.impactMs;
+    if (t >= 1) continue;
+    if (style.blastScale > 0) drawBlast(ctx, blast, b.x, b.y, t, style.blastScale, z);
     else {
-      ctx.fillStyle = 'rgba(255,120,40,0.7)';
+      // Small arms: a tiny spark, no explosion sprite.
+      ctx.globalAlpha = 1 - t;
+      ctx.fillStyle = 'rgba(255,236,170,0.95)';
       ctx.beginPath();
-      ctx.arc(b.x, b.y - 2 * cam.zoom, 4 * cam.zoom, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, (1.5 + 1.5 * t) * Math.max(0.8, z), 0, Math.PI * 2);
       ctx.fill();
     }
+    if (ringR > 0) {
+      // Splash radius on the ground (an iso ellipse, 2:1).
+      const g = shotPoint(cam, f.toX, f.toY, 0);
+      ctx.globalAlpha = 0.7 * (1 - t);
+      ctx.strokeStyle = 'rgba(251,146,60,0.9)';
+      ctx.lineWidth = Math.max(1, 1.5 * z);
+      ctx.beginPath();
+      ctx.ellipse(g.x, g.y, ringR * (0.6 + 0.4 * t), (ringR / 2) * (0.6 + 0.4 * t), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** '+$N' over a refinery when a harvester pays out (polish loop 44): gold, rises ~24 px and fades. */
+function drawIncomeFx(inp: RenderInput): void {
+  const list = inp.incomeFx;
+  if (!list?.length) return;
+  const { ctx, cam } = inp;
+  const z = cam.zoom;
+  ctx.save();
+  ctx.font = `bold ${Math.max(11, Math.round(13 * z))}px ui-monospace, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  for (const f of list) {
+    const age = inp.nowMs - f.bornMs;
+    if (age < 0 || age >= INCOME_FX_MS) continue;
+    const t = age / INCOME_FX_MS;
+    const p = gridToScreen(cam, f.x / SUBTILES_PER_TILE, f.y / SUBTILES_PER_TILE);
+    const y = p.y - 26 * z - (inp.reducedMotion ? 0 : 24 * t);
+    if (frameView && !screenBoxInView(frameView, p.x - 40, y - 20, p.x + 40, y, 4)) continue;
+    ctx.globalAlpha = t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85;
+    const text = `+$${f.amount}`;
+    ctx.fillStyle = 'rgba(0,0,0,0.8)';
+    ctx.fillText(text, p.x + 1, y + 1);
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(text, p.x, y);
   }
   ctx.restore();
 }
@@ -2464,6 +2638,7 @@ export function renderFrame(inp: RenderInput): void {
   drawDeathFx(inp);
   drawCompleteFx(inp);
   drawPromoteFx(inp);
+  drawIncomeFx(inp);
 
   drawPowerZones(inp);
   if (inp.placement) drawPlacement(inp, inp.placement, range);

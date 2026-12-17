@@ -19,7 +19,9 @@
  * are no longer held up waiting for this client's submissions.
  */
 
-import { WARHEAD_MATCHUP } from '@/config/units';
+import { WARHEAD_MATCHUP, type DamageClass, type WarheadId } from '@/config/units';
+import { COUNTER_HINT, attackEffect } from './matchup';
+import { reducedMotionNow } from '@/app/shell/motion';
 import { describePassive, type ResolvedStructure } from '@/config/countries';
 import {
   Terrain,
@@ -106,10 +108,13 @@ import { nearestOreTrip, refinerySpot } from '@/engine/placementHint';
 import { ATTACK_READY_UNITS, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, spaceAlertTarget, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
+  DEFENCE_MUZZLE_UP,
+  INCOME_FX_MS,
   PROMOTE_FX_MS,
   HIT_FLASH_MS,
   MARKER_LIFETIME_MS,
   deathFxLifetime,
+  shotFxLifetime,
   isEntityVisibleTo,
   lastFrameArtPending,
   minimapLayout,
@@ -118,6 +123,8 @@ import {
   renderMinimapOffline,
   type CompleteFx,
   type DeathFx,
+  type IncomeFx,
+  type ShotFx,
   type Marker,
   type OrderHover,
   type PlacementGhost,
@@ -128,6 +135,10 @@ import {
   unitScreenBox,
 } from './renderer';
 
+/** End-of-match camera ease to the deciding spot. */
+const FINISH_PAN_MS = 900;
+/** Most weapon fx kept at once (the newest win). */
+const SHOT_FX_CAP = 240;
 /** Longest the art cover waits for sprites (a slow or failed load then shows the placeholders). */
 const ART_WAIT_MAX_MS = 4000;
 
@@ -207,6 +218,8 @@ export interface HudSnapshot {
   /** Whole seconds of match time (display only; the raw tick counter stays out of React state). */
   elapsedSeconds: number;
   credits: number;
+  /** Harvest income over the last 60 s of game time, in credits per minute (null for the first 10 s). */
+  incomePerMin: number | null;
   powerProduced: number;
   powerConsumed: number;
   /** Net power of own structures still under construction (+ producers, - consumers): not in the grid yet. */
@@ -680,6 +693,12 @@ export class GameController {
   private readonly dipListeners = new Set<(ev: DiplomacyEvent) => void>();
   /** Live offer toasts by key with the sim tick they lapse at (re-emitted on pause / resume / speed). */
   private readonly liveOffers = new Map<string, { ev: DiplomacyEvent; lapseTick: number }>();
+  /**
+   * What the local seat could do with an offer when its toasts were last built (2 = answer as
+   * President, 1 = suggest, 0 = neither). A role change (ASSIGN_ROLE, a vacant role claimed)
+   * re-emits the open offers so their toast buttons follow the live roles (polish loop 44).
+   */
+  private offerRights: number | null = null;
   /** SpendLog (presentation only), newest first. */
   private spendLog: SpendEntry[] = [];
   private spendSeq = 1;
@@ -721,6 +740,21 @@ export class GameController {
   private deathFx: DeathFx[] = [];
   /** Own structures that just finished building (a short ring; presentation only). */
   private completeFx: CompleteFx[] = [];
+  /** The one-time weak-matchup hint was shown this match (polish loop 44). */
+  private weakMatchupHinted = false;
+  /** Recent shots and harvester payouts (presentation only; pruned every frame). */
+  private shotFx: ShotFx[] = [];
+  private incomeFx: IncomeFx[] = [];
+  /** The last visible structure destroyed (the end-of-match camera goes there). */
+  private lastStructureDeath: { x: number; y: number; ownerId: PlayerId } | null = null;
+  /**
+   * End-of-match moment (polish loop 44): the camera eases to the deciding spot while the HUD holds the
+   * results card back. Null when the match ended during a reload catch-up (no moment then).
+   */
+  private finishMoment: { fromX: number; fromY: number; toX: number; toY: number; startMs: number; setX: number; setY: number } | null = null;
+  private finishLive = false;
+  /** Local nation's creditsHarvested once per game second, the last 60 s (the HUD income rate). */
+  private harvestSamples: { tick: number; harvested: number }[] = [];
   /** Enemy remnants (no structures left), recomputed at most every REMNANT_REFRESH_MS. */
   private remnantCache: { atMs: number; tick: number; nations: HudSnapshot['remnants']; units: { x: number; y: number; air: boolean }[] } | null = null;
   private hitFlash = new Map<EntityId, number>();
@@ -784,10 +818,15 @@ export class GameController {
       },
       {
         // Presentation only (never read by the sim): explosions, scorch marks, hit flashes.
-        destroyed: (x, y, size, tileW, tileH, air) => this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: performance.now() }),
+        destroyed: (x, y, size, tileW, tileH, air, ownerId) => {
+          this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: performance.now() });
+          if (size === 'large' && ownerId) this.lastStructureDeath = { x, y, ownerId };
+        },
         hit: (id) => this.hitFlash.set(id, performance.now()),
         completed: (x, y, tileW, tileH) => this.completeFx.push({ x, y, tileW, tileH, bornMs: performance.now() }),
         promoted: (id) => this.promoteFx.set(id, performance.now()),
+        income: (x, y, amount) => this.incomeFx.push({ x, y, amount, bornMs: performance.now() }),
+        shot: (shooter, target) => this.pushShot(shooter, target),
       },
     );
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
@@ -889,6 +928,8 @@ export class GameController {
       this.finishTick = this.sim.state.tick;
       this.finalStats = this.matchStats();
       this.finalCredits = this.sim.findPlayer(this.localNationId)?.credits ?? null;
+      this.finishLive = !this.catchingUp;
+      if (this.finishLive) this.startFinishMoment();
       // Nothing left to aim: drop stale attack-move / placement / power / tool / ping modes.
       this.attackMoveArmed = false;
       this.pingArmed = false;
@@ -900,12 +941,25 @@ export class GameController {
     const next = takeDiplomacySnapshot(this.sim);
     const events = diplomacyEvents(this.dipPrev, next, commands, this.localNationId, this.localSeatId);
     this.dipPrev = next;
+    const rights = this.canActDiplomacy() ? 2 : this.canSuggest() ? 1 : 0;
+    const rightsChanged = this.offerRights !== null && rights !== this.offerRights;
+    this.offerRights = rights;
     // Replayed history (reload rejoin): no toasts for proposals long since answered.
-    if (!this.catchingUp) for (const ev of events) this.emitDiplomacy(ev);
+    if (!this.catchingUp) {
+      for (const ev of events) this.emitDiplomacy(ev);
+      if (rightsChanged) this.reemitOffers();
+    }
     // Replayed history: the old page reported these moments, but the feed keys count superweapon
     // fires and captures, so the reporter's counters must follow every replayed tick (output dropped).
     // Polish loop 37: match_over / player_defeated are kept (a parked seat never reported them).
     else if (!this.offline) this.catchUpFeed.replayed(this.feedReporter.observe(this.sim.state));
+    const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    const tick = this.sim.state.tick;
+    if (tick % hz === 0) {
+      const harvested = this.sim.findPlayer(this.localNationId)?.creditsHarvested ?? 0;
+      this.harvestSamples.push({ tick, harvested });
+      while (this.harvestSamples.length && tick - this.harvestSamples[0].tick > 60 * hz) this.harvestSamples.shift();
+    }
     const spent = spendEntries(this.sim, commands, this.localNationId, this.spendSeq);
     if (spent.length) {
       this.spendSeq += spent.length;
@@ -1388,6 +1442,10 @@ export class GameController {
     this.pruneSelection();
     if (this.deathFx.length) this.deathFx = this.deathFx.filter((f) => now - f.bornMs < deathFxLifetime(f));
     if (this.completeFx.length) this.completeFx = this.completeFx.filter((f) => now - f.bornMs < COMPLETE_FX_MS);
+    const reducedMotion = reducedMotionNow();
+    this.stepFinishMoment(now, reducedMotion);
+    if (this.shotFx.length) this.shotFx = this.shotFx.filter((f) => now - f.bornMs < shotFxLifetime(f, reducedMotion));
+    if (this.incomeFx.length) this.incomeFx = this.incomeFx.filter((f) => now - f.bornMs < INCOME_FX_MS);
     for (const [id, at] of this.hitFlash) if (now - at >= HIT_FLASH_MS) this.hitFlash.delete(id);
     for (const [id, at] of this.promoteFx) if (now - at >= PROMOTE_FX_MS) this.promoteFx.delete(id);
     if (this.markers.length && now - this.markers[0].bornMs > MARKER_LIFETIME_MS) {
@@ -1421,6 +1479,9 @@ export class GameController {
       completeFx: this.completeFx,
       hitFlash: this.hitFlash,
       promoteFx: this.promoteFx,
+      shotFx: this.shotFx,
+      incomeFx: this.incomeFx,
+      reducedMotion,
       nowMs: now,
     });
     if (!this.artReady) {
@@ -1739,6 +1800,79 @@ export class GameController {
    * or a left-click in Simple controls) — attack a hostile target, capture a tech building with an
    * engineer, or (Simple controls) move to the ground tile. Null when a click would just select.
    */
+  /** The match ended live (not during a reload catch-up): the HUD may hold the results for a beat. */
+  get finishedLive(): boolean {
+    return this.finishTick !== null && this.finishLive;
+  }
+
+  /**
+   * The deciding spot: the last visible structure destroyed whose nation is now defeated, else the
+   * spawn of a defeated nation (a surrender), else nothing (a draw / time limit keeps the camera).
+   */
+  private startFinishMoment(): void {
+    const st = this.sim.state;
+    const d = this.lastStructureDeath;
+    let to: { x: number; y: number } | null = null;
+    if (d && this.sim.findPlayer(d.ownerId)?.defeated) to = { x: d.x / SUBTILES_PER_TILE, y: d.y / SUBTILES_PER_TILE };
+    else {
+      const loser = st.players.find((p) => p.defeated && ((st.winnerMask >> p.index) & 1) === 0 && p.id !== this.localNationId) ?? st.players.find((p) => p.defeated);
+      if (loser) to = { x: loser.spawn.x + 0.5, y: loser.spawn.y + 0.5 };
+    }
+    if (!to) return;
+    const w = gridToWorld(to.x, to.y);
+    this.finishMoment = { fromX: this.cam.x, fromY: this.cam.y, toX: w.x, toY: w.y, startMs: performance.now(), setX: this.cam.x, setY: this.cam.y };
+  }
+
+  /** Eases the camera to the finish spot over FINISH_PAN_MS (a jump with reduced motion); the player's own pan ends it. */
+  private stepFinishMoment(now: number, reduced: boolean): void {
+    const m = this.finishMoment;
+    if (!m) return;
+    if (this.cam.x !== m.setX || this.cam.y !== m.setY) {
+      this.finishMoment = null; // the player moved the camera: they take over
+      return;
+    }
+    const t = reduced ? 1 : Math.min(1, (now - m.startMs) / FINISH_PAN_MS);
+    const k = 1 - (1 - t) ** 3;
+    this.cam.x = m.fromX + (m.toX - m.fromX) * k;
+    this.cam.y = m.fromY + (m.toY - m.fromY) * k;
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    m.setX = this.cam.x;
+    m.setY = this.cam.y;
+    if (t >= 1) this.finishMoment = null;
+  }
+
+  /** Harvest income per minute over the sampled window (at least 10 s of game time), else null. */
+  private incomePerMin(): number | null {
+    const a = this.harvestSamples[0];
+    const b = this.harvestSamples.at(-1);
+    const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    if (!a || !b || b.tick - a.tick < 10 * hz) return null;
+    return Math.round(((b.harvested - a.harvested) * 60 * hz) / (b.tick - a.tick));
+  }
+
+  /** Records one shot for the weapon fx (renderer drawShots): ends, warhead and splash at fire time. */
+  private pushShot(shooter: Entity, target: Entity): void {
+    const w = shooter.kind === 'structure' ? this.sim.getStructureDef(shooter)?.weapon : this.sim.getUnitDef(shooter)?.weapon;
+    if (!w) return;
+    // A big battle fires hundreds of shots a second: keep the newest.
+    if (this.shotFx.length >= SHOT_FX_CAP) this.shotFx.splice(0, this.shotFx.length - SHOT_FX_CAP + 1);
+    const from = shooter.kind === 'structure' ? entityCenter(shooter) : { x: shooter.x, y: shooter.y };
+    const to = entityCenter(target);
+    this.shotFx.push({
+      shooterId: shooter.id,
+      targetId: target.id,
+      fromX: from.x,
+      fromY: from.y,
+      fromUp: shooter.kind === 'structure' ? (DEFENCE_MUZZLE_UP[shooter.tileW] ?? 12) : shooter.layer === 'air' ? 26 : 4,
+      toX: to.x,
+      toY: to.y,
+      toUp: target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2,
+      warhead: w.warhead,
+      splashTiles: w.splashTiles,
+      bornMs: performance.now(),
+    });
+  }
+
   private orderHover(): OrderHover | null {
     if (this.mode !== 'normal' || !this.mouse.inside || this.touchInput || this.drag?.active) return null;
     if (this.placement || this.powerTarget || this.pingArmed || this.attackMoveArmed || this.plainMoveArmed) return null;
@@ -1757,8 +1891,24 @@ export class GameController {
       const capture = this.sim.isEngineerCapturable(e) && units.some((u) => !!this.sim.getUnitDef(u)?.canCapture);
       return capture ? { kind: 'capture', id: e.id, tile: null } : null;
     }
-    const armed = units.some((u) => this.sim.getUnitDef(u)?.weapon?.targets.includes(e.layer));
-    return armed ? { kind: 'attack', id: e.id, tile: null } : null;
+    const warheads: WarheadId[] = [];
+    let first: string | null = null;
+    for (const u of units) {
+      const d = this.sim.getUnitDef(u);
+      if (!d?.weapon?.targets.includes(e.layer)) continue;
+      warheads.push(d.weapon.warhead);
+      first ??= d.name;
+    }
+    if (!warheads.length) return null;
+    // Matchup (polish loop 44): the same WARHEAD_VS and armour the sim uses, so the hover teaches counters.
+    const cls: DamageClass = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.armorClass ?? 'structure') : (this.sim.getUnitDef(e)?.armorClass ?? 'none');
+    const effect = attackEffect(warheads, cls, e.armor) ?? 'ok';
+    if (effect === 'weak' && !this.weakMatchupHinted) {
+      this.weakMatchupHinted = true;
+      const target = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.name ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
+      this.notice(`Weak matchup: ${first ?? 'these units'} barely scratch ${target}. ${COUNTER_HINT[cls].replace(/^./, (c) => c.toUpperCase())}`);
+    }
+    return { kind: 'attack', id: e.id, tile: null, effect };
   }
 
   private updateCursor(order: OrderHover | null = null): void {
@@ -4276,6 +4426,7 @@ export class GameController {
     return {
       elapsedSeconds: Math.max(0, Math.floor((this.finishTick ?? st.tick) / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
       credits: this.finalCredits ?? me?.credits ?? 0,
+      incomePerMin: this.incomePerMin(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
       powerPending: me ? this.pendingPower(me) : 0,

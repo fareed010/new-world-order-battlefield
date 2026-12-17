@@ -7,7 +7,7 @@
 import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { PROTOCOL_VERSION, TICK_RATE_HZ } from '../src/shared/types';
-import { createRelay } from './relay';
+import { createRelay, guard } from './relay';
 import { clientAddress, createConnectionLimiter } from './address';
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -80,13 +80,14 @@ function onConnection(ws: WebSocket, address: string | undefined) {
   ws.on('close', () => conn.close());
 }
 
+// Timer callbacks are guarded: an uncaught throw here would end the process and every match on it.
 const heartbeat = setInterval(() => {
-  relay.heartbeat();
-  limiter.sweep();
+  guard('heartbeat', () => relay.heartbeat());
+  guard('limiter sweep', () => limiter.sweep());
 }, HEARTBEAT_MS);
 // Grace and stall deadlines are checked every second (the heartbeat alone let them run up to 5 s late:
 // "dropped in 0s" then several seconds of "Dropping them…").
-const seatSweep = setInterval(() => relay.sweep(), SEAT_SWEEP_MS);
+const seatSweep = setInterval(() => guard('sweep', () => relay.sweep()), SEAT_SWEEP_MS);
 server.on('close', () => {
   clearInterval(heartbeat);
   clearInterval(seatSweep);

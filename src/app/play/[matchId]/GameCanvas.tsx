@@ -32,6 +32,7 @@ import CommsStrip from './CommsStrip';
 import DiplomacyPanel from './DiplomacyPanel';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
+import { useReducedMotion } from '@/app/shell/useReducedMotion';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
 /**
@@ -39,6 +40,8 @@ import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
  * carries only display values (elapsed seconds, a health band), never the raw tick or HP.
  */
 const HUD_INTERVAL_MS = 250;
+/** The end-of-match beat before the results card (wall clock; skipped by any click or key). */
+const FINISH_HOLD_MS = 2500;
 
 export interface GameCanvasProps {
   config: MatchConfig;
@@ -93,6 +96,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const obsDragging = useRef(false);
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
   const [dismissedDefeat, setDismissedDefeat] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [dismissedResults, setDismissedResults] = useState(false);
   // When the local nation fell (a display value in seconds, not a sim tick): the Defeat card's length
   // stays put while the match plays on behind it (polish loop 23).
@@ -209,6 +213,30 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // already gone).
   // Also a seat released while away whose battle has since ended (its fresh connection stays open for Regroup).
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle' || hud.connectionEndedAway;
+  // The end of the match gets a beat before the results card (polish loop 44): a VICTORY / DEFEAT
+  // banner over the battlefield while the camera eases to the deciding spot. None with reduced motion,
+  // behind a connection-lost or desync card, or when the match ended during a reload catch-up.
+  // Any click or key skips it.
+  const [holdStarted, setHoldStarted] = useState(false);
+  const [holding, setHolding] = useState(false);
+  if (finished && !holdStarted) {
+    setHoldStarted(true);
+    setHolding(!reduceMotion && !connectionLost && hud.desyncTick === null && ctrl.finishedLive);
+  }
+  useEffect(() => {
+    if (!holding) return;
+    const end = () => setHolding(false);
+    const t = setTimeout(end, FINISH_HOLD_MS);
+    window.addEventListener('keydown', end);
+    window.addEventListener('pointerdown', end);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('keydown', end);
+      window.removeEventListener('pointerdown', end);
+    };
+  }, [holding]);
+  const resultsTitle = hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw');
+  const resultsTone = hud.finishedCopy?.tone ?? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral');
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
   // A skirmish cannot resume after a reload (it restarts from 0:00), so a running one asks first.
   // Online matches get no native "Leave site?" prompt (playtest 6): while it is open the page's JS is
@@ -1362,10 +1390,22 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </button>
         )}
 
-        {finished && !dismissedResults && (
+        {finished && holding && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" role="status" aria-live="assertive">
+            <div
+              className={`outcome-in border-y bg-black/55 px-10 py-4 font-mono text-4xl font-bold uppercase tracking-[0.3em] shadow-lg shadow-black/40 sm:text-6xl ${
+                resultsTone === 'win' ? 'border-[#2dd4bf]/60 text-[#2dd4bf]' : resultsTone === 'loss' ? 'border-[#f87171]/60 text-[#f87171]' : 'border-slate-400/60 text-slate-200'
+              }`}
+            >
+              {resultsTitle}
+            </div>
+          </div>
+        )}
+
+        {finished && !dismissedResults && !holding && (
           <ResultsOverlay
-            title={hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw')}
-            tone={hud.finishedCopy?.tone ?? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral')}
+            title={resultsTitle}
+            tone={resultsTone}
             badge={hud.finishedCopy?.eliminated ? 'Eliminated' : null}
             body={hud.finishedCopy?.body ?? ''}
             recordLine={recordLine}

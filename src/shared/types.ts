@@ -182,8 +182,12 @@ export const PARKED_HOLD_MS = 45_000;
  * 53: (polish loop 43) a unit that drops an auto target (out of range or harmless) for the attacker
  *     firing on it also drops its old chase path, so it heads for the attacker at once instead of
  *     driving after the old target until its chase-refresh slot.
+ * 54: (polish loop 44) a wiped AI wave shrinks the next only when the home army cannot field the
+ *     current size; after the first wave a non-partner AI's wave takes its home army up to maxWave
+ *     (keeping AI_PARTNER_HOME_GUARD at home); the retarget step skips units sent out in the same
+ *     think, so a new wave keeps its rotated target.
  */
-export const SIM_VERSION = 53;
+export const SIM_VERSION = 54;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

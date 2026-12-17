@@ -7,6 +7,7 @@ import './briefing.css';
 export const metadata: Metadata = {
   title: 'Lobby',
   description: 'Open or join a briefing, take a seat in a nation, claim your roles and get ready.',
+  robots: { index: false, follow: false },
 };
 
 export default function LobbyPage() {

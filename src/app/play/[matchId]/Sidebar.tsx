@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { EntityId } from '@/shared/types';
 import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
@@ -303,10 +303,13 @@ export default function Sidebar({
             <SpriteImg keys="icons/credits" className="h-5 w-6 object-contain" />
             Funds
           </span>
-          <span className="font-mono text-2xl font-bold tabular-nums text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.35)]">
-            ${hud.credits.toLocaleString('en-US')}
-          </span>
+          <FundsFigure credits={hud.credits} />
         </div>
+        {hud.incomePerMin !== null && (
+          <div className="-mt-1 text-right font-mono text-[10px] uppercase tracking-widest text-slate-500" title="Harvest income over the last minute of game time">
+            ≈ ${hud.incomePerMin.toLocaleString('en-US')}/min income
+          </div>
+        )}
         <div>
           <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
             <span className="flex items-center gap-1.5 text-slate-500">
@@ -1061,5 +1064,44 @@ function UnitButton({
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * Funds with a change chip (polish loop 44): income shows a green '+$N' and a short pulse, spending a
+ * red '-$N', so a payout is visible with sound off. Changes of one sign within the chip's life add up.
+ */
+function FundsFigure({ credits }: { credits: number }) {
+  const [prev, setPrev] = useState(credits);
+  const [chip, setChip] = useState<{ delta: number; n: number } | null>(null);
+  if (credits !== prev) {
+    const d = credits - prev;
+    setPrev(credits);
+    setChip((c) => ({ delta: c && Math.sign(c.delta) === Math.sign(d) ? c.delta + d : d, n: (c?.n ?? 0) + 1 }));
+  }
+  useEffect(() => {
+    if (!chip) return;
+    const t = setTimeout(() => setChip(null), 1400);
+    return () => clearTimeout(t);
+  }, [chip]);
+  const gain = !!chip && chip.delta > 0;
+  return (
+    <span className="flex items-baseline gap-2">
+      {chip && (
+        <span
+          key={chip.n}
+          aria-hidden
+          className={`funds-chip rounded-sm px-1 font-mono text-xs font-semibold tabular-nums ${gain ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}
+        >
+          {gain ? '+' : '−'}${Math.abs(chip.delta).toLocaleString('en-US')}
+        </span>
+      )}
+      <span
+        key={gain ? `g${chip!.n}` : 'funds'}
+        className={`font-mono text-2xl font-bold tabular-nums text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.35)] ${gain ? 'funds-pop' : ''}`}
+      >
+        ${credits.toLocaleString('en-US')}
+      </span>
+    </span>
   );
 }

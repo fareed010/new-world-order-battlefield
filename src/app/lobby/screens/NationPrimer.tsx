@@ -4,9 +4,8 @@ import { useState } from 'react';
 import NationEmblem from '@/app/components/NationEmblem';
 import { getCountry } from '@/config/countries';
 import NationIntel from '../room/NationIntel';
-import { primerGroups } from '../model';
+import { blocDisclaimer, primerGroups } from '../model';
 import Stencil from '../ui/Stencil';
-import { BLOC_DISCLAIMER } from '../room/BlocFolder';
 
 /** "Know the nations": the board's grouping with each nation's intel. Content renders only when opened. */
 export default function NationPrimer() {
@@ -21,7 +20,7 @@ export default function NationPrimer() {
       </summary>
       {open && (
         <div className="flex flex-col gap-5 px-4 pb-4">
-          <p className="text-xs text-[var(--text-muted)]">{BLOC_DISCLAIMER}</p>
+          <p className="text-xs text-[var(--text-muted)]">{blocDisclaimer(null)}</p>
           {primerGroups().map((g) => (
             <section key={g.id} aria-labelledby={`primer-${g.id}`} className="flex flex-col gap-2">
               <Stencil as="h3" id={`primer-${g.id}`}>

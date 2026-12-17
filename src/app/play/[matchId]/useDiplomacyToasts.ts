@@ -28,15 +28,28 @@ export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => voi
       const actions: ToastAction[] = [];
       if ((ev.kind === 'proposal_in' || ev.kind === 'proposal_group') && ev.nationId) {
         const id = ev.nationId;
+        // The buttons follow the roles at emit time (the controller re-emits open offers when the
+        // local seat's roles change); each click re-reads them, so a stale button still does the
+        // right thing: answer as President, else suggest to the President.
+        const answerOrSuggest = (answer: () => void, suggest: 'accept' | 'veto' | null) =>
+          live(() => {
+            if (ctrl.canActDiplomacy()) answer();
+            else if (suggest && ctrl.canSuggest()) ctrl.suggestToPresident(suggest, id);
+          });
         if (ev.kind === 'proposal_in' && ctrl.canActDiplomacy()) {
-          actions.push({ label: 'Accept', onClick: live(() => ctrl.respondAlliance(id, true)) });
-          actions.push({ label: 'Decline', onClick: live(() => ctrl.respondAlliance(id, false)) });
+          actions.push({ label: 'Accept', onClick: answerOrSuggest(() => ctrl.respondAlliance(id, true), 'accept') });
+          actions.push({ label: 'Decline', onClick: answerOrSuggest(() => ctrl.respondAlliance(id, false), null) });
         } else if (ev.kind === 'proposal_group' && ctrl.canActDiplomacy()) {
-          actions.push({ label: 'Veto', onClick: live(() => ctrl.vetoProposal(id)) });
+          actions.push({ label: 'Veto', onClick: answerOrSuggest(() => ctrl.vetoProposal(id), 'veto') });
         } else if (ctrl.canSuggest()) {
+          const suggest = ev.kind === 'proposal_in' ? 'accept' : 'veto';
           actions.push({
             label: ev.kind === 'proposal_in' ? 'Suggest accept' : 'Suggest veto',
-            onClick: live(() => ctrl.suggestToPresident(ev.kind === 'proposal_in' ? 'accept' : 'veto', id)),
+            onClick: live(() => {
+              if (!ctrl.canActDiplomacy()) ctrl.suggestToPresident(suggest, id);
+              else if (suggest === 'accept') ctrl.respondAlliance(id, true);
+              else ctrl.vetoProposal(id);
+            }),
           });
         }
         if (onOpenPanel) actions.push({ label: 'Diplomacy', onClick: live(onOpenPanel) });

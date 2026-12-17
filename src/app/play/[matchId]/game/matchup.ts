@@ -1,0 +1,34 @@
+/**
+ * Attack matchup for the order hover (polish loop 44): how well the selected units' weapons do against
+ * a target, from the same tables the simulation uses (WARHEAD_VS, then the target's armour). Display
+ * only: never read by the sim.
+ */
+import { WARHEAD_VS, type DamageClass, type WarheadId } from '@/config/units';
+
+export type AttackEffect = 'strong' | 'ok' | 'weak';
+
+/** Average effective damage percent at or above this reads 'strong'. */
+export const ATTACK_STRONG_PCT = 100;
+/** At or below this reads 'weak'. */
+export const ATTACK_WEAK_PCT = 40;
+
+/**
+ * Grade `warheads` (one per armed selected unit that can hit the target) against a target of class
+ * `cls` with `armor` percent: the average of WARHEAD_VS[warhead][cls] * (100 - armor) / 100.
+ */
+export function attackEffect(warheads: readonly WarheadId[], cls: DamageClass, armor: number): AttackEffect | null {
+  if (!warheads.length) return null;
+  let sum = 0;
+  for (const w of warheads) sum += (WARHEAD_VS[w][cls] * (100 - Math.min(100, Math.max(0, armor)))) / 100;
+  const avg = sum / warheads.length;
+  return avg >= ATTACK_STRONG_PCT ? 'strong' : avg <= ATTACK_WEAK_PCT ? 'weak' : 'ok';
+}
+
+/** One-time hint after a weak matchup: what does beat this class (worded from WARHEAD_VS). */
+export const COUNTER_HINT: Readonly<Record<DamageClass, string>> = {
+  none: 'rifles, machine guns and tank guns beat infantry',
+  light: 'rockets and tank guns beat light vehicles',
+  heavy: 'rockets and tank guns beat armour',
+  air: 'rockets and anti-air beat aircraft',
+  structure: 'artillery and tank guns beat buildings',
+};

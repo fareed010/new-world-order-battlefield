@@ -13,7 +13,8 @@
  * - polish loop 36: an own unit ranking up gives '<Name> promoted to <Rank>' at the unit and a
  *   promotion burst for the renderer; an enemy's promotion says nothing.
  */
-import { SUBTILES_PER_TILE, Simulation } from '@/engine';
+import { CREDITS_PER_ORE, SUBTILES_PER_TILE, Simulation, entityCenter, type Entity } from '@/engine';
+import { applyPct } from '@/config/countries';
 import type { MatchConfig } from '@/shared/types';
 import { HARVESTER_IDLE_TICKS, MatchAudio } from '../matchAudio';
 
@@ -231,6 +232,70 @@ if (unit) {
   s4.step([]);
   a4.update();
   check(a4.alerts.filter((a) => a.kind === 'unit_promoted').length === 1, 'said once per promotion');
+}
+
+// Polish loop 44: a harvester payout hands '+$N' at the refinery to the renderer (own nation only
+// here: the enemy's payout says nothing); every shot is handed over with its shooter and target.
+{
+  const s5 = new Simulation(config);
+  const income: Array<{ x: number; y: number; amount: number }> = [];
+  const shots: Array<[number, number]> = [];
+  const a5 = new MatchAudio(s5, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }), {
+    destroyed: () => undefined,
+    hit: () => undefined,
+    income: (x, y, amount) => void income.push({ x, y, amount }),
+    shot: (from, to) => void shots.push([from.id, to.id]),
+  });
+  type Priv = {
+    placeStructure: (p: unknown, def: unknown, x: number, y: number, complete: boolean) => Entity;
+    footprintError: (p: unknown, x: number, y: number, w: number, h: number, ignoreId: number) => string | null;
+  };
+  const priv = s5 as unknown as Priv;
+  const setup = (owner: 'n-a' | 'n-b') => {
+    const p = s5.getPlayer(owner);
+    const yardE = s5.state.entities.find((e) => e.ownerId === owner && e.kind === 'structure')!;
+    const def = Object.values(p.techTree.structures).find((d) => d.role === 'refinery')!;
+    let ref: Entity | null = null;
+    for (let r = 4; r <= 12 && !ref; r++)
+      for (let d = -r; d <= r && !ref; d++) {
+        const x = Math.floor(yardE.x / SUBTILES_PER_TILE) + d;
+        const y = Math.floor(yardE.y / SUBTILES_PER_TILE) + r;
+        if (priv.footprintError(p, x, y, def.footprint.w, def.footprint.h, -1) === null) ref = priv.placeStructure(p, def, x, y, true);
+      }
+    const harv = s5.state.entities.find((e) => e.ownerId === owner && e.kind === 'unit' && e.cargoCapacity > 0)!;
+    return { p, ref: ref!, harv };
+  };
+  s5.step([]);
+  a5.update();
+  const own = setup('n-a');
+  const foe = setup('n-b');
+  check(own.ref && own.harv && foe.ref && foe.harv, 'setup: refineries and harvesters');
+  for (const k of [own, foe]) {
+    k.harv.order = 'harvest';
+    k.harv.harvestState = 'unloading';
+    k.harv.harvestTimer = 3;
+    k.harv.targetId = k.ref.id;
+    k.harv.cargo = 20;
+  }
+  // Keep them parked next to their refineries (unloading needs no adjacency check once started).
+  const credits = own.p.credits;
+  for (let i = 0; i < 6; i++) {
+    s5.step([]);
+    a5.update();
+  }
+  const paid = own.p.credits - credits;
+  const want = applyPct(20 * CREDITS_PER_ORE, own.p.techTree.economy.harvestYieldPct);
+  const c = entityCenter(own.ref);
+  check(paid === want, `setup: the payout landed (${paid}, want ${want})`);
+  check(income.length === 1 && income[0].amount === want && income[0].x === c.x && income[0].y === c.y, `one '+$${want}' at the own refinery (${JSON.stringify(income)})`);
+  // A shot: an own unit fires at an enemy unit.
+  const shooter = s5.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'unit' && !!s5.getUnitDef(e)?.weapon)!;
+  const target = s5.state.entities.find((e) => e.ownerId === 'n-b' && e.kind === 'unit')!;
+  s5.step([]);
+  shooter.lastFireTick = s5.state.tick;
+  shooter.lastFireTargetId = target.id;
+  a5.update();
+  check(shots.some(([a, b]) => a === shooter.id && b === target.id), `the shot is handed to the renderer (${JSON.stringify(shots.slice(-3))})`);
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

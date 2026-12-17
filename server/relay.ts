@@ -756,6 +756,19 @@ interface AckRecord {
 }
 
 
+/**
+ * Runs relay logic from a timer (pace flush, waiting notice, replay pump, heartbeat, sweep). The
+ * message path answers a handler throw with an ERROR; a throw in a timer callback would instead be an
+ * uncaught exception that ends the process and every match on it. Logs `[relay] <label> error`.
+ */
+export function guard(label: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (err) {
+    console.error(`[relay] ${label} error`, err);
+  }
+}
+
 export function createRelay(options: RelayOptions): Relay {
   const MIN_NATIONS = options.minPlayers;
   const isPlayable = options.isPlayable ?? isPlayableCountryId;
@@ -1552,11 +1565,15 @@ export function createRelay(options: RelayOptions): Relay {
     if (room.paceTimer !== null) return;
     const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
     const dueAt = room.paceAnchor + Math.ceil(((room.nextTick - delay - PACE_SLACK_TICKS) * 1000) / TICK_RATE_HZ);
-    room.paceTimer = timers.set(() => {
-      room.paceTimer = null;
-      if (rooms.get(room.lobby.matchId) !== room || room.lobby.phase !== 'in_game') return;
-      flushTicks(room);
-    }, Math.max(1, dueAt - now()));
+    room.paceTimer = timers.set(
+      () =>
+        guard('pace timer', () => {
+          room.paceTimer = null;
+          if (rooms.get(room.lobby.matchId) !== room || room.lobby.phase !== 'in_game') return;
+          flushTicks(room);
+        }),
+      Math.max(1, dueAt - now()),
+    );
   }
 
   /** Broadcast every consecutive tick that all connected players have submitted and that is due. */
@@ -1878,7 +1895,7 @@ export function createRelay(options: RelayOptions): Relay {
       i++;
     }
     if (i >= log.length) return done();
-    r.timer = setTimeout(() => pumpReplay(room, seat), REPLAY_POLL_MS);
+    r.timer = setTimeout(() => guard('replay', () => pumpReplay(room, seat)), REPLAY_POLL_MS);
   }
 
   /**
@@ -1961,22 +1978,27 @@ export function createRelay(options: RelayOptions): Relay {
     room.waitingTimer = setTimeout(() => {
       room.waitingTimer = null;
       if (room.lobby.phase !== 'in_game' || room.nextTick !== tick) return;
-      const subs = room.submissions.get(tick);
-      const waitingFor = lockstepIds(room).filter((id) => !subs?.has(id));
-      // Seats in their disconnect grace, with the time left: only these will be released on a timer.
-      const away = waitingFor
-        .filter((id) => room.away.has(id))
-        .map((id) => ({ id, graceMsLeft: Math.max(0, room.away.get(id)!.since + graceMs - now()) }));
-      const blockedMs = Math.max(0, now() - room.heldSince);
-      const stall = stallMs > 0 && room.feed.finishedAt === null ? { stallMsLeft: Math.max(0, stallMs - Math.max(0, now() - room.blockedSince)) } : {};
-      // Reconnected seats still replaying their gap (REJOIN allowance): shown as "catching up", not
-      // as frozen (playtest 6: the banner said "Not responding" right under "X reconnected").
-      const t = now();
-      const catchingUp = waitingFor.filter((id) => !room.away.has(id) && (room.catchUpUntil.get(id) ?? 0) > t);
-      if (waitingFor.length)
-        broadcast(room, { type: 'WAITING', tick, waitingFor, away, blockedMs, ...stall, ...(catchingUp.length ? { catchingUp } : {}) });
+      guard('waiting notice', () => notifyWaiting(room, tick));
       armWaitingNotice(room);
     }, WAITING_NOTICE_MS);
+  }
+
+  /** One WAITING notice for `tick` (armWaitingNotice repeats it while the tick stays blocked). */
+  function notifyWaiting(room: Room, tick: number) {
+    const subs = room.submissions.get(tick);
+    const waitingFor = lockstepIds(room).filter((id) => !subs?.has(id));
+    // Seats in their disconnect grace, with the time left: only these will be released on a timer.
+    const away = waitingFor
+      .filter((id) => room.away.has(id))
+      .map((id) => ({ id, graceMsLeft: Math.max(0, room.away.get(id)!.since + graceMs - now()) }));
+    const blockedMs = Math.max(0, now() - room.heldSince);
+    const stall = stallMs > 0 && room.feed.finishedAt === null ? { stallMsLeft: Math.max(0, stallMs - Math.max(0, now() - room.blockedSince)) } : {};
+    // Reconnected seats still replaying their gap (REJOIN allowance): shown as "catching up", not
+    // as frozen (playtest 6: the banner said "Not responding" right under "X reconnected").
+    const t = now();
+    const catchingUp = waitingFor.filter((id) => !room.away.has(id) && (room.catchUpUntil.get(id) ?? 0) > t);
+    if (waitingFor.length)
+      broadcast(room, { type: 'WAITING', tick, waitingFor, away, blockedMs, ...stall, ...(catchingUp.length ? { catchingUp } : {}) });
   }
 
   function hex32(n: number): string {
@@ -3416,10 +3438,11 @@ export function createRelay(options: RelayOptions): Relay {
 
   /** Disconnect-grace expiry and stall checks (also run by heartbeat()). */
   function sweep() {
-    for (const id of [...finishedStubs.keys()]) liveStub(id);
-    for (const room of [...rooms.values()]) expireAway(room);
-    for (const room of [...rooms.values()]) checkStall(room);
-    for (const room of [...rooms.values()]) checkResuming(room);
+    // Per room, so one room that throws cannot skip the others.
+    for (const id of [...finishedStubs.keys()]) guard('sweep', () => liveStub(id));
+    for (const room of [...rooms.values()]) guard('sweep', () => expireAway(room));
+    for (const room of [...rooms.values()]) guard('sweep', () => checkStall(room));
+    for (const room of [...rooms.values()]) guard('sweep', () => checkResuming(room));
   }
 
   function dispose() {

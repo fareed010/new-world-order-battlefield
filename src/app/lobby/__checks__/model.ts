@@ -27,7 +27,8 @@ import {
   startBlockers,
 } from '../model';
 import { ERROR_COPY, placeError } from '../errors';
-import { DIPLOMACY_LABELS } from '../model';
+import { DIPLOMACY_LABELS, blocDisclaimer } from '../model';
+import { ROOM_DIPLOMACY_SETTINGS } from '@/shared/types';
 import { aiDisplayName } from '@/shared/aiNames';
 import { SKIRMISH_MODES } from '@/lib/skirmish';
 import { defaultSkirmishDifficulty, defaultVsAiDifficulty, type HistoryEntry, type MatchResult } from '@/lib/history';
@@ -327,6 +328,15 @@ for (let seats = 1; seats <= 4; seats++) {
   check(defaultVsAiDifficulty(hist('loss', 'loss', 'win', 'win', 'win')) === 'medium', 'two losses in a row back off to Medium');
   const h = hist('win', 'draw', 'loss');
   check(defaultSkirmishDifficulty(h) === defaultVsAiDifficulty(h), 'skirmish uses the same curve');
+}
+
+// Polish loop 44: the bloc disclaimer follows the mode (Locked blocs said "can change alliances").
+{
+  check(!/can change/i.test(blocDisclaimer('locked')) && /locked/i.test(blocDisclaimer('locked')), `locked disclaimer: ${blocDisclaimer('locked')}`);
+  check(!/alliance/i.test(blocDisclaimer('off')), `free-for-all disclaimer mentions no alliances: ${blocDisclaimer('off')}`);
+  check(/can change alliances/.test(blocDisclaimer('blocs')) && /can change alliances/.test(blocDisclaimer('open')), 'blocs / open: Presidents can change alliances');
+  check(/can change alliances in a match/.test(blocDisclaimer(null)), 'no mode (nation primer): generic wording');
+  for (const d of ROOM_DIPLOMACY_SETTINGS) check(blocDisclaimer(d).startsWith('Starting alignment loosely based on present-day agreements; not a judgement.'), `${d}: neutral base text`);
 }
 
 if (failures) {

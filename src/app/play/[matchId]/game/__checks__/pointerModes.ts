@@ -732,6 +732,31 @@ async function main() {
     off();
   }
 
+  // --- Polish 44: a role change re-emits open offer toasts, so their buttons follow the live roles ---
+  {
+    type DipEv = { kind: string; key: string; title: string; tone: 'info'; expiresInS?: number; reemit?: boolean };
+    const dp = p as unknown as { emitDiplomacy(ev: DipEv): void; afterStep(cmds: unknown[]): void };
+    const got: DipEv[] = [];
+    const off = c.onDiplomacyEvent((ev) => got.push(ev as DipEv));
+    c.togglePause(false);
+    const seat = sim.findSeat('me')!;
+    const roles = seat.roles;
+    dp.afterStep([]);
+    dp.emitDiplomacy({ kind: 'proposal_in', key: 'dip-p-z', title: 'Z proposes an alliance', tone: 'info', expiresInS: 60 });
+    const n = got.length;
+    dp.afterStep([]);
+    check(got.length === n, 'no re-emit while the roles stay the same');
+    const wasPresident = c.canActDiplomacy();
+    seat.roles = wasPresident ? roles & ~1 : roles | 1; // ROLE_PRESIDENT
+    check(c.canActDiplomacy() !== wasPresident, 'setup: the President role moved');
+    dp.afterStep([]);
+    check(got.slice(n).filter((e) => e.key === 'dip-p-z' && e.reemit === true).length === 1, `losing / gaining President re-emits the open offer toast (got ${JSON.stringify(got.slice(n))})`);
+    seat.roles = roles;
+    dp.afterStep([]);
+    dp.emitDiplomacy({ kind: 'proposal_lapsed', key: 'dip-p-z', title: 'Lapsed', tone: 'info' });
+    off();
+  }
+
   // --- Polish 42: T aims the next ready support power (wrapping); E is the one-tap ATTACK ---
   {
     c.togglePause(false);

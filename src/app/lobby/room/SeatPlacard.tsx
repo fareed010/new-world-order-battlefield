@@ -76,18 +76,19 @@ export default function SeatPlacard({
         {seat.pingMs !== null ? `, ${seat.pingMs} milliseconds` : ''}
       </span>
       <span aria-hidden className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <span className="flex min-w-0 items-center gap-2">
+        {/* Wraps on a narrow phone instead of truncating the call sign (polish loop 44): the badges and
+            the status group move to the next line, the name stays whole. */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {seat.slot >= 0 && <SlotGlyph slot={seat.slot} />}
-          <span className="min-w-0 truncate text-sm font-semibold text-[var(--text-strong)]">
-            {p.name}
-            {seat.isMe && <span className="ml-1 text-[var(--accent)]">(you)</span>}
-          </span>
+          <span className="min-w-0 break-words text-sm font-semibold text-[var(--text-strong)]">{p.name}</span>
+          {seat.isMe && <Badge tone="info">You</Badge>}
           {isHost && <Badge tone="cta">Host</Badge>}
-          <span className="flex-1" />
-          <Badge tone={st.tone} glyph={st.glyph}>
-            {st.word}
-          </Badge>
-          {seat.pingMs !== null && <span className={`font-mono text-[12px] tabular-nums ${pingTone(seat.pingMs)}`}>{seat.pingMs}ms</span>}
+          <span className="ml-auto flex items-center gap-2">
+            <Badge tone={st.tone} glyph={st.glyph}>
+              {st.word}
+            </Badge>
+            {seat.pingMs !== null && <span className={`font-mono text-[12px] tabular-nums ${pingTone(seat.pingMs)}`}>{seat.pingMs}ms</span>}
+          </span>
         </span>
         {seat.roles.length > 0 && (
           <span className="flex flex-wrap gap-1.5">

@@ -2,10 +2,9 @@
 
 import SlotGlyph from '@/app/components/SlotGlyph';
 import type { RoomDiplomacy } from '@/shared/types';
-import { DIPLOMACY_LABELS, countryName, type AlignmentVM } from '../model';
+import { DIPLOMACY_LABELS, blocDisclaimer, countryName, type AlignmentVM } from '../model';
 import InlineError from '../ui/InlineError';
 import Stencil from '../ui/Stencil';
-import { BLOC_DISCLAIMER } from './BlocFolder';
 
 type Entry = AlignmentVM['solo'][number];
 
@@ -90,7 +89,7 @@ export default function AlignmentPanel({
         </InlineError>
       )}
       {isHost && <p className="text-xs text-[var(--text-muted)]">Slot order decides who starts solo. Reorder below.</p>}
-      <p className="text-xs text-[var(--text-muted)]">{BLOC_DISCLAIMER}</p>
+      <p className="text-xs text-[var(--text-muted)]">{blocDisclaimer(diplomacy)}</p>
     </div>
   );
 }

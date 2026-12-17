@@ -713,3 +713,17 @@ export function slotOrder(lobby: LobbyState): Array<{ countryId: CountryId; slot
     .map(([countryId, slot]) => ({ countryId, slot, seats: lobby.players.filter((p) => p.countryId === countryId).length }))
     .sort((a, b) => a.slot - b.slot);
 }
+
+const BLOC_DISCLAIMER_BASE = 'Starting alignment loosely based on present-day agreements; not a judgement.';
+
+/**
+ * The bloc disclaimer for a room's diplomacy mode (polish loop 44: Locked blocs said "Presidents can
+ * change alliances", and a free-for-all mentioned alliances at all). `null` = no mode known (the
+ * nation primer): the generic "in a match" wording.
+ */
+export function blocDisclaimer(diplomacy: RoomDiplomacy | null): string {
+  if (diplomacy === null) return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in a match.`;
+  if (diplomacy === 'locked') return `${BLOC_DISCLAIMER_BASE} Alliances are locked for this match.`;
+  if (diplomacy === 'blocs' || diplomacy === 'open') return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in the match.`;
+  return BLOC_DISCLAIMER_BASE;
+}
