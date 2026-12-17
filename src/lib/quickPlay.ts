@@ -15,6 +15,7 @@ import { askLiveMatchElsewhere, getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
 import { defaultSkirmishDifficulty, loadHistory, type HistoryEntry } from './history';
 import { createSkirmish, type SkirmishSetup } from './skirmish';
+import { requestInviteSheet } from './invite';
 
 export type QuickPlayState = 'idle' | 'connecting' | 'searching' | 'joined' | 'offline' | 'error';
 
@@ -207,9 +208,42 @@ function saveSetup(setup: SkirmishSetup): void {
   });
 }
 
+/** The waiting briefing this tab holds a seat in, if any. */
+export function waitingBriefing(): LobbyState | null {
+  const lobby = getRelay().getSnapshot().lobby;
+  return lobby?.phase === 'waiting' ? lobby : null;
+}
+
+/**
+ * Polish loop 62: QUICK_PLAY and CREATE_ROOM make the relay leave the current room, so a host waiting
+ * for a friend lost the briefing (and the invite went dead) without a word. Ask first instead.
+ */
+function confirmLeaveBriefing(lobby: LobbyState, navigate: (url: string) => void, leaveLabel: string, onLeave: () => void): void {
+  const n = lobby.players.length;
+  showToast({
+    key: 'leave-briefing',
+    title: `You are in briefing ${lobby.matchId} (${n} ${n === 1 ? 'commander' : 'commanders'})`,
+    tone: 'info',
+    actions: [
+      { label: 'Back to briefing', onClick: () => navigate('/lobby') },
+      {
+        label: leaveLabel,
+        onClick: () => {
+          if (getRelay().getSnapshot().lobby?.matchId === lobby.matchId) getRelay().leaveRoom();
+          onLeave();
+        },
+      },
+    ],
+  });
+}
+
 /** 7.1: the PLAY action. `navigate` is the router push. */
 export async function quickPlay(navigate: (url: string) => void, opts: { force?: boolean } = {}): Promise<void> {
   if (isBusy(snap.state) || Date.now() < snap.coolUntil) return;
+  if (!opts.force) {
+    const lobby = waitingBriefing();
+    if (lobby) return confirmLeaveBriefing(lobby, navigate, 'Leave and quick play', () => void quickPlay(navigate, { force: true }));
+  }
   const my = ++run;
   // Playtest 7: a duplicated match tab hosted a public quick match as the commander who was mid-battle
   // in the original tab (a stranger would have joined a commander who is not there). Ask first.
@@ -378,8 +412,21 @@ export async function joinAndSeat(
 export async function createPrivateBriefing(
   settings: Partial<RoomSettings> = { listed: false },
   navigate?: (url: string) => void,
+  opts: { force?: boolean; reopen?: string } = {},
 ): Promise<string | null> {
   const relay = getRelay();
+  const held = opts.force ? null : waitingBriefing();
+  if (held) {
+    const go = navigate ?? ((url: string) => window.location.assign(url));
+    confirmLeaveBriefing(held, go, 'Leave and create', () =>
+      void createPrivateBriefing(settings, navigate, { ...opts, force: true }).then((code) => {
+        if (!code) return;
+        requestInviteSheet(code);
+        go('/lobby');
+      }),
+    );
+    return null;
+  }
   if (!(await relay.ensureConnected(4000))) {
     const go = navigate ?? ((url: string) => window.location.assign(url));
     showToast({
@@ -392,7 +439,7 @@ export async function createPrivateBriefing(
     return null;
   }
   const outcome = awaitJoin();
-  relay.createRoom(loadProfile().callSign, settings);
+  relay.createRoom(loadProfile().callSign, settings, opts.reopen);
   const r = await outcome;
   if ('error' in r) {
     joinErrorToast(r.error);
@@ -400,4 +447,29 @@ export async function createPrivateBriefing(
   }
   await seat(r.lobby, false);
   return r.lobby.matchId;
+}
+
+/** A guest of a room lost to a relay restart polls its code this often, for this long (polish loop 62). */
+export const REOPEN_POLL_MS = 5000;
+export const REOPEN_WAIT_MS = 90_000;
+
+/**
+ * Wait for the host to reopen a lost room under its old code: CHECK_CODE every REOPEN_POLL_MS (inside
+ * the relay's lookup-miss budget of a burst of 20, then one per 3 s) for up to REOPEN_WAIT_MS.
+ * Resolves true once the code is OPEN, false when the wait ends or the caller gave up.
+ */
+export async function awaitReopen(
+  code: string,
+  opts: { stillWanted: () => boolean; intervalMs?: number; totalMs?: number; now?: () => number },
+): Promise<boolean> {
+  const now = opts.now ?? Date.now;
+  const until = now() + (opts.totalMs ?? REOPEN_WAIT_MS);
+  const interval = opts.intervalMs ?? REOPEN_POLL_MS;
+  while (opts.stillWanted() && now() < until) {
+    const r = await getRelay().checkCode(code);
+    if (!opts.stillWanted()) return false;
+    if (r?.status === 'OPEN') return true;
+    await new Promise((resolve) => setTimeout(resolve, interval));
+  }
+  return false;
 }

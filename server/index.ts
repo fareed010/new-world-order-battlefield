@@ -29,8 +29,11 @@ const MIN_PLAYERS = (() => {
 const HEARTBEAT_MS = 5000;
 /** Disconnect-grace and stall deadlines: checked this often. */
 const SEAT_SWEEP_MS = 1000;
-/** Max inbound frame size (SUBMIT_COMMANDS with 64 commands is a few KiB). */
-const MAX_PAYLOAD_BYTES = 64 * 1024;
+/**
+ * Max inbound frame size: ws closes larger frames (1009) before any parse. The largest legitimate
+ * frame is a SUBMIT_COMMANDS at its MAX_COMMAND_BYTES_PER_TICK budget plus the envelope (about 8 KiB).
+ */
+const MAX_PAYLOAD_BYTES = 16 * 1024;
 
 const relay = createRelay({ minPlayers: MIN_PLAYERS });
 /** Per-address socket cap and new-connection rate (server/address.ts). */

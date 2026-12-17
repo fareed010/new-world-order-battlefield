@@ -18,6 +18,11 @@ export function aiDifficultyLabel(id: string): string {
   return id ? id[0].toUpperCase() + id.slice(1) : '';
 }
 
+/** The distinct labels of a roster's levels, in roster order: 'Seasoned', 'Recruit/Ruthless' (polish loop 62). */
+export function difficultyLevels(ids: readonly string[]): string {
+  return [...new Set(ids.map(aiDifficultyLabel))].join('/');
+}
+
 /**
  * One line of help per level for the skirmish setup, when the AI is an enemy. The minute figures are
  * checked against AI_DIFFICULTIES (aiRules.ts checkDifficultyHintsMatchProfiles): polish loop 58 found

@@ -91,6 +91,7 @@ import {
   REPLAY_STALL_MS_PER_TICK,
   REPLAY_PROGRESS_GRACE_MS,
   SEND_BUFFER_CAP,
+  INBOUND_FRAME_LIMIT,
   SOLO_TICK_HISTORY_BYTE_CAP,
   TICK_LOG_FLOOR_BYTES,
   createRelay,
@@ -186,7 +187,7 @@ function eq<T>(actual: T, expected: T, msg: string): void {
  * grace (a dropped socket leaves at once, as before) and no lobby token bucket (they send many lobby
  * mutations back to back). The M2.8 cases pass the production values explicitly (PROD_ABUSE).
  */
-const LEGACY_ABUSE: Partial<RelayOptions> = { disconnectGraceMs: 0, lobbyRateLimit: { capacity: 1e9, windowMs: 1 } };
+const LEGACY_ABUSE: Partial<RelayOptions> = { disconnectGraceMs: 0, lobbyRateLimit: { capacity: 1e9, windowMs: 1 }, inboundLimit: null };
 /** Cases that drive hundreds of ticks synchronously (no wall clock passes): no tick pacing. */
 const NO_PACING: Partial<RelayOptions> = { tickPacing: false };
 
@@ -5916,6 +5917,96 @@ test('polish 58: uncoercible fields do not throw, and a peer cannot flood the lo
     console.error = err;
   }
 });
+
+// Polish loop 62: one socket streaming large frames stalled every match on the relay thread.
+test('polish 62: 300 frames of 15 KiB back to back terminate the sender; another room plays on', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { host, guest, config } = startTwo(relay);
+  const flooder = new TestClient(relay, '6.6.6.6');
+  const big = JSON.stringify({ type: 'PING', clientTime: 1, pad: 'x'.repeat(15 * 1024) });
+  let handled = 0;
+  for (let i = 0; i < 300 && flooder.ws.readyState !== SOCKET_CLOSED; i++) {
+    flooder.raw(big);
+    handled++;
+  }
+  assert(flooder.ws.readyState === SOCKET_CLOSED, 'the flooding socket is terminated');
+  assert(handled < 300 && handled <= INBOUND_FRAME_LIMIT.burst, `terminated within its budget (${handled} frames reached the relay)`);
+  const pongs = flooder.ofType('PONG').length;
+  assert(pongs < handled, `the frame over budget was not handled (${pongs} PONGs for ${handled} frames)`);
+  // The other room: its TICKs flow and its PINGs are answered.
+  const d = config.inputDelayTicks;
+  for (let t = d; t < d + 20; t++) {
+    clock.t += 50;
+    host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+    guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+    host.send({ type: 'PING', clientTime: t });
+  }
+  assert(host.ticks().some((m) => m.tick === d + 19) && guest.ticks().some((m) => m.tick === d + 19), 'the other match kept ticking');
+  eq(host.ofType('PONG').length, 20, 'the other room gets its PONGs');
+  assert(host.ws.readyState === SOCKET_OPEN && guest.ws.readyState === SOCKET_OPEN, 'the other room stays connected');
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet, inboundLimit: undefined });
+
+test('polish 62: ordinary play (20 Hz submits, acks, pings) and a catch-up burst stay inside the inbound budget', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { host, guest, config } = startTwo(relay);
+  const d = config.inputDelayTicks;
+  // A hidden tab coming back: a burst of submissions and acks at once.
+  for (let t = d; t < d + 60; t++) {
+    host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [move(t)] });
+    host.send({ type: 'TICK_ACK', tick: t, checksum: 0, parts: [] });
+  }
+  // Then ten minutes of steady play at 20 Hz.
+  for (let t = d + 60; t < d + 60 + 20 * 600; t++) {
+    clock.t += 50;
+    host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+    guest.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+    if (t % 20 === 0) host.send({ type: 'PING', clientTime: t });
+  }
+  assert(host.ws.readyState === SOCKET_OPEN && guest.ws.readyState === SOCKET_OPEN, 'neither seat was terminated');
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet, inboundLimit: undefined });
+
+// Polish loop 62: a room lost to a relay restart is reopened under the code its guests already hold.
+test('polish 62: CREATE_ROOM reopen brings a lost room back under its old code after a restart', 2, (relay) => {
+  const host = new TestClient(relay, '1.2.3.4');
+  create(host, 'Host', { maxSeatsPerNation: 2 });
+  const code = host.lastLobby().matchId;
+  relay.dispose(); // the relay restarts: every room is gone
+  const fresh = createRelay({ minPlayers: 2, ...LEGACY_ABUSE, ...ALL_DEFINED });
+  try {
+    const host2 = new TestClient(fresh, '1.2.3.4');
+    host2.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'Host', reopen: code });
+    eq(host2.lastLobby().matchId, code, 'the reopened room has the old code');
+    const guest = new TestClient(fresh, '5.6.7.8');
+    join(guest, code);
+    eq(guest.errors(), [], 'the guest joins with the old code');
+    assert(guest.lastLobby().players.some((p) => p.id === guest.id), 'the guest is seated');
+    // A code in use is never taken over: the second reopen gets a fresh code.
+    const other = new TestClient(fresh, '9.9.9.9');
+    other.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'Other', reopen: code });
+    assert(other.lastLobby().matchId !== code, 'a live code is not reused');
+    eq(host2.lastLobby().players.length, 2, 'the live room is untouched');
+    // Malformed codes fall back to a random one.
+    for (const bad of ['abc', 'IIIII', 42, 'TOOLONG1']) {
+      const c = new TestClient(fresh, '9.9.9.8');
+      c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'X', reopen: bad });
+      assert(/^[A-HJ-NP-Z2-9]{5}$/.test(c.lastLobby().matchId) && c.lastLobby().matchId !== String(bad).toUpperCase(), `bad reopen ${String(bad)} gets a random code`);
+    }
+  } finally {
+    fresh.dispose();
+  }
+});
+
+test('polish 62: reopen attempts spend lookup-miss tokens (no better an oracle than CHECK_CODE)', 2, (relay) => {
+  clock.t = 1_000_000;
+  // One socket per attempt: the lobby token bucket is per connection, the lookup-miss one per address.
+  for (let i = 0; i < LOOKUP_MISS_PER_ADDRESS.capacity; i++)
+    new TestClient(relay, '7.7.7.7').send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'P', reopen: 'ABCDE' });
+  const c = new TestClient(relay, '7.7.7.7');
+  c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'P', reopen: 'ZZZZZ' });
+  assert(c.lastLobby().matchId !== 'ZZZZZ', 'an address out of lookup tokens gets a random code');
+  c.send({ type: 'CHECK_CODE', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, code: 'QQQQQ' });
+  assert(c.errors().includes('RATE_LIMITED'), 'and its CHECK_CODE lookups are rate limited too');
+}, { ...PROD_ABUSE, listRateLimit: { capacity: 1e9, refillMs: 1 } });
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

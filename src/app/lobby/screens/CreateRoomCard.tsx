@@ -43,10 +43,9 @@ export default function CreateRoomCard({
   const [preset, setPreset] = useState<Preset>('ffa');
   const [listed, setListed] = useState(false);
   return (
+    // Labelled by the Play hub's 'Create briefing' tile heading (polish loop 62: a second h2 with the
+    // same id made aria-labelledby ambiguous and repeated the title).
     <div className="flex flex-col gap-3" role="group" aria-labelledby="create-title">
-      <h2 id="create-title" className="text-base font-semibold text-[var(--text-strong)]">
-        Create a briefing
-      </h2>
       <Segmented<Preset>
         label="Room type"
         layout="card"
@@ -74,6 +73,7 @@ export default function CreateRoomCard({
         busy={busy}
         busyText="Creating…"
         onClick={() => onCreate({ ...presetSettings(preset), listed })}
+        className="font-mono text-[12px]! uppercase tracking-[0.16em]"
       >
         {/* A verb that cannot be read as "Open briefings" (rooms you can join) or "Open matches" (browse): playtest 12. */}
         Create briefing

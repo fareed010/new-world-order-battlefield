@@ -244,8 +244,12 @@ export const PARKED_HOLD_MS = 45_000;
  * 69: (polish loop 61) a damaged harvester that unloads within reach of a home-repair depot stops
  *     there ('waiting', a repair step at a time) while each step heals it: parked only for the unload,
  *     it gained about 1% hp a trip.
+ * 70: (polish loop 62) an idle unit that auto-acquires a target or answers fire remembers the tile it
+ *     stood on (Entity.guardTile, hashed when set); it lets the chase go once it is more than its sight
+ *     plus GUARD_LEASH_EXTRA_TILES from there and walks back (attack-move). A defender followed a
+ *     retreating enemy (an AI recall) across the map into its base. Every explicit order clears it.
  */
-export const SIM_VERSION = 69;
+export const SIM_VERSION = 70;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -794,6 +798,11 @@ export interface CreateRoomMsg {
   contentHash: string;
   name: string;
   settings?: Partial<RoomSettings>;
+  /**
+   * Reopen a room lost to a relay restart under its old code (its guests still hold it). The relay
+   * honours it only when no room or finished match has that code; otherwise the room gets a new one.
+   */
+  reopen?: string;
 }
 
 export interface JoinRoomMsg {

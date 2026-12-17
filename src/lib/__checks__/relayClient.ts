@@ -23,7 +23,10 @@
 import { type ClientMessage, type ServerMessage } from '@/shared/types';
 import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
-import { RelayClient, loadRejoin, type RegroupFailure } from '../relayClient';
+import { RelayClient, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
+import { quickPlay } from '../quickPlay';
+import { dismissAllToasts, toastStore } from '@/app/toasts/toastStore';
+import { lobbyActions, lobbySessionStore } from '@/app/lobby/useLobbyActions';
 
 const CLOSED = 3;
 
@@ -512,7 +515,7 @@ async function main() {
     for (const x of [a2, b]) (x as unknown as { handle(m: unknown): void }).handle(line);
     assert(b.getSnapshot().chat.some((l) => l.text === 'A chose to continue without you') && !b.getSnapshot().chat.some((l) => l.text === 'A chose to continue without B'), 'the released seat reads "without you"');
     assert(a2.getSnapshot().chat.some((l) => l.text === 'A chose to continue without B'), 'other seats read the name');
-  }, { tickPacing: false });
+  }, { tickPacing: false, inboundLimit: null });
 
   // Polish loop 56: the dead-link check ran only with a match or a lobby set, so a restore whose new
   // socket went half-open right after it opened sat on 'Restoring' with no redial until the seat was lost.
@@ -617,7 +620,7 @@ async function main() {
     assert(stale.length === 0, `no submission below nextTick ${rejoined.nextTick} was sent (sent ${stale.length})`);
     const errors = seen.a.filter((m) => m.type === 'ERROR');
     assert(errors.length === 0, `no relay error (got ${errors.length}: ${errors[0] && 'message' in errors[0] ? errors[0].message : ''})`);
-  }, { now: () => now, stallMs: 0, tickPacing: false });
+  }, { now: () => now, stallMs: 0, tickPacing: false, inboundLimit: null });
 
   await test('playtest 5: a seat released while away whose battle then ended stays online for the squad regroup', async (relay) => {
     const { a, b } = await startMatch();
@@ -1093,6 +1096,66 @@ async function main() {
     assert((result as { kind?: string }).kind === 'moved', `regroup moved (${JSON.stringify(result)})`);
     const lobby = a.getSnapshot().lobby;
     assert(lobby?.phase === 'waiting' && a.isSquadBriefing(lobby.matchId), 'the new briefing is a squad room');
+  });
+
+  await test('polish 62: PLAY while hosting a waiting briefing asks first and sends no QUICK_PLAY until confirmed', async () => {
+    const relay = getRelay();
+    await relay.connect();
+    relay.createRoom('Host');
+    await settle();
+    const code = relay.getSnapshot().lobby?.matchId;
+    assert(code && relay.getSnapshot().lobby?.phase === 'waiting', 'hosting a waiting briefing');
+    const sent: string[] = [];
+    const realSend = relay.send.bind(relay);
+    relay.send = ((m: ClientMessage) => {
+      sent.push(m.type);
+      return realSend(m);
+    }) as typeof relay.send;
+    const navigated: string[] = [];
+    dismissAllToasts();
+    await quickPlay((url) => navigated.push(url));
+    await settle();
+    assert(!sent.includes('QUICK_PLAY') && !sent.includes('LEAVE_ROOM'), `nothing sent before the player chose (${sent})`);
+    assert(relay.getSnapshot().lobby?.matchId === code, 'still in the briefing');
+    const toast = toastStore.getSnapshot().find((t) => t.key === 'leave-briefing');
+    assert(toast && toast.title.includes(code), `a toast names the briefing (${toast?.title})`);
+    toast.actions!.find((a) => a.label === 'Back to briefing')!.onClick();
+    assert(navigated.join() === '/lobby', `Back to briefing goes to the lobby (${navigated})`);
+    assert(!sent.includes('QUICK_PLAY'), 'Back to briefing sends no QUICK_PLAY');
+    toast.actions!.find((a) => a.label === 'Leave and quick play')!.onClick();
+    await settle(80);
+    assert(sent.includes('LEAVE_ROOM') && sent.includes('QUICK_PLAY'), `confirming leaves then quick plays (${sent})`);
+    relay.send = realSend;
+    dismissAllToasts();
+    relay.disconnect();
+  });
+
+  await test('polish 62: a debounced host edit flushed by Ready does not leave its draft stuck once answered', async () => {
+    const relay = getRelay();
+    await relay.connect();
+    const unsub = lobbySessionStore.subscribe(() => {});
+    try {
+      lobbyActions.create('Host');
+      await settle();
+      const code = relay.getSnapshot().lobby?.matchId;
+      assert(code, 'room created');
+      lobbyActions.updateSettings({ maxSeatsPerNation: 2 }, { debounceMs: 400 });
+      assert(lobbySessionStore.getSnapshot().draft?.maxSeatsPerNation === 2, 'the edit shows as a draft');
+      lobbyActions.setReady(true); // flushes the edit, then SET_READY takes over `pending`
+      await settle(80);
+      const s = lobbySessionStore.getSnapshot();
+      assert(s.pending === null, `answered (pending ${s.pending})`);
+      assert(s.draft === null, `the draft is cleared once the relay answered (draft ${JSON.stringify(s.draft)})`);
+      // A draft never carries into another room.
+      lobbyActions.updateSettings({ maxSeatsPerNation: 3 }, { debounceMs: 400 });
+      lobbyActions.create('Host');
+      await settle();
+      assert(relay.getSnapshot().lobby?.matchId !== code && lobbySessionStore.getSnapshot().draft === null, 'a new room starts without the old draft');
+      lobbyActions.leaveRoom();
+    } finally {
+      unsub();
+      relay.disconnect();
+    }
   });
 
   for (const c of live) c.disconnect();

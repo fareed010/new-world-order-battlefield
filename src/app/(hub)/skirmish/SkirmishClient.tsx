@@ -26,7 +26,7 @@ import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 import MapThumb from '@/app/components/MapThumb';
 import { useRovingRadio } from '@/app/lobby/ui/useRovingRadio';
-import { AI_ALLY_HINT, AI_DIFFICULTY_HINT, AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
+import { AI_ALLY_HINT, AI_DIFFICULTY_HINT, AI_DIFFICULTY_LABEL, difficultyLevels } from '@/config/aiLabels';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = (['easy', 'medium', 'normal', 'hard'] as const).map((id) => ({
   id,
@@ -238,6 +238,8 @@ export default function SkirmishClient() {
   const seatsFull = aiCount >= maxOpponents;
   const fullTitle = seatsFull ? `This map has ${map.maxPlayers} spawns: all taken` : undefined;
   const modeLabel = SKIRMISH_MODES.find((m) => m.id === playedMode)!.label;
+  // Polish loop 62: the default level steps up with wins, so the start bar names the levels it will play.
+  const levels = difficultyLevels([...shown, ...shownPartners].map((o) => o.difficulty));
 
   const updateOpponent = (i: number, patch: Partial<SkirmishOpponent>) =>
     setOpponents((list) => list.map((o, j) => (j === i ? { ...o, ...patch } : o)));
@@ -495,7 +497,7 @@ export default function SkirmishClient() {
           <span className="truncate font-semibold text-slate-100">{isCountryId(countryId) ? getCountry(countryId).name : 'Random'}</span>
           <span className="truncate text-xs sm:text-sm">
             <span className="hidden sm:inline"> · </span>
-            {aiCount} AI · {modeLabel} · {map.name}
+            {aiCount} AI{levels ? ` (${levels})` : ''} · {modeLabel} · {map.name}
           </span>
         </p>
         <button

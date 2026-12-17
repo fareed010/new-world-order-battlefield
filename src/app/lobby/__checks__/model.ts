@@ -30,12 +30,14 @@ import {
   startBlockers,
   lobbyStateSettles,
   lostRoomOffer,
+  roomSummaryLine,
   settingsApplied,
 } from '../model';
 import { ERROR_COPY, placeError } from '../errors';
 import { DIPLOMACY_LABELS, blocDisclaimer } from '../model';
 import { ROOM_DIPLOMACY_SETTINGS } from '@/shared/types';
 import { aiDisplayName } from '@/shared/aiNames';
+import { difficultyLevels } from '@/config/aiLabels';
 import { SKIRMISH_MODES } from '@/lib/skirmish';
 import { defaultSkirmishDifficulty, defaultVsAiDifficulty, type HistoryEntry, type MatchResult } from '@/lib/history';
 
@@ -203,7 +205,9 @@ for (let seats = 1; seats <= 4; seats++) {
   check(nations?.fix?.short === 'Add AI & deploy', `the deploy-ai fix says it deploys (${nations?.fix?.short})`);
   {
     const bar = readFileSync(path.join(__dirname, '../room/CommandBar.tsx'), 'utf8');
-    check(bar.includes('{firstOther.fix.short}') && !/>\s*Fix\s*</.test(bar), 'CommandBar renders the blocker fix label, not a bare Fix');
+    check(bar.includes('{fix.short}') && !/>\s*Fix\s*</.test(bar), 'CommandBar renders the blocker fix label, not a bare Fix');
+    // Polish loop 62: in the blocked state the fix is the big primary button and Stand down the ghost one.
+    check(/variant="primary" size="lg" onClick=\{\(\) => onFix\(fix\.target\)\}/.test(bar) && /variant="ghost" busy=\{pending\} onClick=\{onPrimary\}>\s*Stand down/.test(bar), 'CommandBar: blocked with a fix makes the fix primary and Stand down secondary');
   }
   const ai = aiToDeploy(l);
   check(ai.length >= 1 && ai.every((n) => !l.players.some((p) => p.countryId === n.countryId)), 'aiToDeploy adds free nations only');
@@ -306,6 +310,11 @@ for (let seats = 1; seats <= 4; seats++) {
   check(rl.anchor === 'composer', 'chat rate limit at the composer');
   check(placeError({ type: 'ERROR', code: 'KICKED', message: 'x' }, null).copy.placement === 'screen', 'KICKED is a screen');
   check(placeError({ type: 'ERROR', code: 'NOT_HOST', message: 'x' }, null).anchor === null, 'NOT_HOST is a toast');
+  // Polish loop 62: the host is never told to "ask the host".
+  const nen = { type: 'ERROR', code: 'NOT_ENOUGH_NATIONS', message: 'x' } as const;
+  const asHost = placeError(nen, { kind: 'ready', at: 0 }, { minNations: 2, host: true });
+  check(!asHost.copy.body.includes('ask the host') && asHost.copy.body.includes('Add AI & deploy'), `host copy for NOT_ENOUGH_NATIONS (${asHost.copy.body})`);
+  check(placeError(nen, { kind: 'ready', at: 0 }, { minNations: 2 }).copy.body.includes('ask the host'), 'guest copy still asks the host');
 }
 
 // --- join by code: refusals about the code show inline under the box, the rest stay toasts (playtest 3) ---
@@ -388,11 +397,21 @@ for (let seats = 1; seats <= 4; seats++) {
   const guest = lostRoomOffer(held, 'someone-else');
   check(guest !== null && guest.code === held.matchId && guest.settings === null, 'lostRoomOffer: a guest gets the code only (no reopen)');
   check(lostRoomOffer(null, held.hostId) === null && lostRoomOffer(held, null)?.settings === null, 'lostRoomOffer: nothing held, nothing offered; no seat id, no reopen');
+  // Polish loop 62: the solo host's room shows the map, the mode and the AI level it would deploy with.
+  const line = roomSummaryLine(held.settings, 'normal');
+  check(line.includes(' · AI: ') && /Seasoned$/.test(line) === (held.settings.aiNations.length === 0), `room summary line (${line})`);
+  const withAi = roomSummaryLine({ ...held.settings, aiNations: [{ countryId: 'germany', difficulty: 'easy' }, { countryId: 'russia', difficulty: 'hard' }] } as typeof held.settings, 'normal');
+  check(withAi.endsWith('AI: Recruit/Ruthless'), `room summary uses the room's AI levels (${withAi})`);
+  check(difficultyLevels(['normal', 'normal']) === 'Seasoned' && difficultyLevels(['easy', 'hard', 'easy']) === 'Recruit/Ruthless', 'difficulty levels: distinct labels in roster order');
+  {
+    const sk = readFileSync(path.join(__dirname, '..', '..', '(hub)', 'skirmish', 'SkirmishClient.tsx'), 'utf8');
+    check(/\{aiCount\} AI\{levels \? ` \(\$\{levels\}\)` : ''\}/.test(sk), 'skirmish start bar names the AI levels');
+  }
   const app = path.join(__dirname, '..', '..');
   const actions = readFileSync(path.join(app, 'lobby', 'useLobbyActions.ts'), 'utf8');
   const hub = readFileSync(path.join(app, 'playhub', 'PlayHub.tsx'), 'utf8');
   check(/set\(\{ lostRoom: lost \}\);\s*if \(lost && window\.location\.pathname\.startsWith\('\/lobby'\)\) return;/.test(actions), 'room lost from the lobby: no toast over the Play page (its notice explains it)');
-  check(/id="playhub-lost-room"/.test(hub) && /void create\(settings\)/.test(hub) && /Reopen room/.test(hub), 'Play page: the lost-room notice offers Reopen room with the old settings');
+  check(/id="playhub-lost-room"/.test(hub) && /void create\(settings, code\)/.test(hub) && /Reopen room/.test(hub), 'Play page: the lost-room notice offers Reopen room with the old settings');
 }
 
 if (failures) {

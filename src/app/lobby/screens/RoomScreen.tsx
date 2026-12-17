@@ -9,9 +9,11 @@ import {
   myNation,
   nationBoard,
   readiness,
+  roomSummaryLine,
   startBlockers,
   type FocusTarget,
 } from '../model';
+import { defaultVsAiDifficulty, loadHistory } from '@/lib/history';
 import { lobbyActions, useLobbySession } from '../useLobbyActions';
 import { announce } from '../ui/LiveRegion';
 import NationBoard from '../room/NationBoard';
@@ -191,6 +193,22 @@ export default function RoomScreen({
           <div className="flex min-w-0 flex-col gap-4">
             {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
             <QuickRoster lobby={lobby} playerId={playerId} />
+            {!quick && (
+              // Polish loop 62: 'Add AI & deploy' started the match on a map, mode and AI level the host never saw.
+              <div className="flex items-center gap-2 text-[13px] text-[var(--text-muted)]">
+                <p className="min-w-0 flex-1">{roomSummaryLine(lobby.settings, defaultVsAiDifficulty(loadHistory()))}</p>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => setSheet(true)}
+                    disabled={frozen}
+                    className="min-h-[44px] shrink-0 px-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)] hover:underline disabled:opacity-50"
+                  >
+                    Edit<span className="sr-only"> room settings</span>
+                  </button>
+                )}
+              </div>
+            )}
             {!quick && alone && (
               // Playtest 12: the one next step for a host on their own (the roles and bloc stay in the full briefing).
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

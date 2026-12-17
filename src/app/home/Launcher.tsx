@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { createPrivateBriefing } from '@/lib/quickPlay';
+import { createPrivateBriefing, waitingBriefing } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
 import PlayButton from '@/app/components/PlayButton';
 import ContinueCard from './ContinueCard';
@@ -33,6 +33,14 @@ export default function Launcher() {
           type="button"
           disabled={friends}
           onClick={async () => {
+            // Already hosting or seated in a briefing: invite to that one (as SquadStrip does), never
+            // create a second room, which would leave this one (polish loop 62).
+            const held = waitingBriefing();
+            if (held) {
+              requestInviteSheet(held.matchId);
+              router.push('/lobby');
+              return;
+            }
             setFriends(true);
             const code = await createPrivateBriefing(undefined, (url) => router.push(url));
             setFriends(false);

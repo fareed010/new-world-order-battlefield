@@ -1024,13 +1024,15 @@ export class RelayClient {
   // --- lobby helpers ---
 
   /** Open a room; `settings` (optional) are the room's initial settings (the relay sanitizes them). */
-  createRoom(name: string, settings?: Partial<RoomSettings>) {
+  /** `reopen`: a room lost to a relay restart, asked back under its old code (the relay may refuse it). */
+  createRoom(name: string, settings?: Partial<RoomSettings>, reopen?: string) {
     this.send({
       type: 'CREATE_ROOM',
       protocolVersion: PROTOCOL_VERSION,
       contentHash: SIM_CONTENT_HASH,
       name,
       ...(settings && Object.keys(settings).length ? { settings } : {}),
+      ...(reopen ? { reopen } : {}),
     });
   }
 

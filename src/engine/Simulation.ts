@@ -87,6 +87,8 @@ import {
   RETALIATE_GROUP_TILES,
   BASE_ALERT_TILES,
   RETALIATE_TICKS,
+  GUARD_LEASH_EXTRA_TILES,
+  GUARD_RETURN_TILES,
   MUZZLE_REVEAL_ID,
   MUZZLE_REVEAL_TICKS,
   CANCEL_COOLDOWN,
@@ -1135,6 +1137,7 @@ export class Simulation {
     for (const u of boarders) {
       u.holdPosition = false;
       u.resumeTargetId = null;
+      u.guardTile = -1;
       u.order = 'board';
       u.targetId = tr.id;
       u.autoTarget = false;
@@ -1586,6 +1589,8 @@ export class Simulation {
       if (e.holdPosition) h = hashInt(h, 0x484c);
       // Explicit target to go back to after answering fire (SIM_VERSION 64), mixed in only when set.
       if (e.resumeTargetId !== null) h = hashInt(hashInt(h, 0x5254 + 1), e.resumeTargetId);
+      // Guard post of an auto-acquired chase (SIM_VERSION 70), mixed in only when set.
+      if (e.guardTile !== -1) h = hashInt(hashInt(h, 0x4754), e.guardTile);
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
     }
@@ -2153,6 +2158,7 @@ export class Simulation {
       // the unit actually gets one (SIM_VERSION 65: a skipped or refused unit keeps it, as its STOP hold).
       u.holdPosition = false;
       u.resumeTargetId = null;
+      u.guardTile = -1;
       const dest = u.layer === 'air' ? airSlots[ai++] : u.naval ? navalSlots[ni++] : groundSlots[gi++];
       // An attack-move engagement (order 'attack', auto-acquired on the way) is still a move for queuing.
       const moving = u.order === 'move' || (u.order === 'attack' && u.autoTarget && u.attackMove);
@@ -2189,6 +2195,7 @@ export class Simulation {
     const units = this.ownUnits(player, cmd.unitIds, roles);
     for (const u of units) {
       u.resumeTargetId = null;
+      u.guardTile = -1;
       if (this.harvesterTypes.has(u.typeId)) {
         u.waypoints = [];
         u.targetId = null;
@@ -2491,6 +2498,7 @@ export class Simulation {
         if (!this.getUnitDef(u)?.canCapture) continue;
         u.holdPosition = false;
         u.resumeTargetId = null;
+        u.guardTile = -1;
         u.order = 'capture';
         u.targetId = target.id;
         u.autoTarget = false;
@@ -2510,6 +2518,7 @@ export class Simulation {
       if (!this.canEngage(u, target)) continue;
       u.holdPosition = false;
       u.resumeTargetId = null;
+      u.guardTile = -1;
       u.order = 'attack';
       u.targetId = target.id;
       u.autoTarget = false;
@@ -2974,6 +2983,7 @@ export class Simulation {
       retaliateUntil: -1,
       holdPosition: false,
       resumeTargetId: null,
+      guardTile: -1,
     };
   }
 
@@ -3024,6 +3034,8 @@ export class Simulation {
         this.clearPath(u);
         continue;
       }
+      // Pushed off a new footprint onto a new tile: that is its post now (SIM_VERSION 70).
+      u.guardTile = -1;
       if (u.order === 'harvest') {
         // keep automation; it will re-seek after this detour
         u.order = 'move';
@@ -3668,6 +3680,19 @@ export class Simulation {
     return best;
   }
 
+  /** The tile an entity's centre is on (y * width + x). */
+  private tileOf(e: Entity): number {
+    return Math.floor(e.y / S) * this.st.width + Math.floor(e.x / S);
+  }
+
+  /** Squared subtile distance from the unit to the centre of its guard tile (SIM_VERSION 70). */
+  private guardDistSq(e: Entity): number {
+    const W = this.st.width;
+    const dx = e.x - ((e.guardTile % W) * S + HALF);
+    const dy = e.y - (Math.floor(e.guardTile / W) * S + HALF);
+    return dx * dx + dy * dy;
+  }
+
   private tickIdle(e: Entity, def: ResolvedUnit): void {
     if (!def.weapon || (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS !== 0) return;
     const best = this.acquireTarget(e, def, e.holdPosition);
@@ -3675,6 +3700,7 @@ export class Simulation {
       e.order = 'attack';
       e.targetId = best.id;
       e.autoTarget = true;
+      e.guardTile = this.tileOf(e);
       this.tickAttack(e, def);
     }
   }
@@ -3703,6 +3729,13 @@ export class Simulation {
         // Attack-move: back on the way to the saved leg goal (and any queued waypoints).
         e.order = 'move';
         this.setPath(e, resume);
+      } else if (e.guardTile !== -1 && this.guardDistSq(e) > GUARD_RETURN_TILES * GUARD_RETURN_TILES * S * S) {
+        // SIM_VERSION 70: a guard that chased away from its post walks back to it (attack-move, so it
+        // still answers what it meets) instead of idling wherever the chase ended.
+        const W = this.st.width;
+        e.order = 'move';
+        e.attackMove = true;
+        this.deferPath(e, { x: e.guardTile % W, y: Math.floor(e.guardTile / W) });
       } else {
         e.attackMove = false;
       }
@@ -3732,6 +3765,15 @@ export class Simulation {
       if (d > leash * leash) {
         drop();
         return;
+      }
+      // SIM_VERSION 70: the home leash. A target retreating at the chaser's speed stayed inside the
+      // leash above forever, and an idle defender followed it across the map into the enemy base.
+      if (e.guardTile !== -1) {
+        const home = (def.sightTiles + GUARD_LEASH_EXTRA_TILES) * S;
+        if (this.guardDistSq(e) > home * home) {
+          drop();
+          return;
+        }
       }
     }
     const r = w.rangeTiles * S + HALF;
@@ -4025,6 +4067,8 @@ export class Simulation {
     }
     // Remember the leg being walked; tickAttack's drop() resumes it (and queued waypoints).
     if (u.order === 'move') u.attackMoveGoal = u.moveTarget ? { x: u.moveTarget.x, y: u.moveTarget.y } : null;
+    // SIM_VERSION 70: answering fire from where it stood: that is the post it comes back to.
+    if (u.order === 'idle') u.guardTile = this.tileOf(u);
     // SIM_VERSION 52: stop walking the leg (tickAttack then paths to the attacker at once). SIM_VERSION
     // 53: also the chase path of a dropped auto target, which it otherwise followed for up to
     // CHASE_REPATH_TICKS away from whoever shoots it.

@@ -39,6 +39,8 @@ export interface LastAction {
 export interface ErrorContext {
   seatCap?: number;
   minNations?: number;
+  /** The reader hosts the room: copy that says "ask the host" speaks to them directly instead. */
+  host?: boolean;
 }
 
 const something: ErrorCopy = {
@@ -205,6 +207,8 @@ function fill(copy: ErrorCopy, ctx: ErrorContext): ErrorCopy {
 export function placeError(err: ErrorMsg, last: LastAction | null, ctx: ErrorContext = {}): { copy: ErrorCopy; anchor: string | null } {
   let copy = fill(ERROR_COPY[err.code] ?? something, ctx);
   if (err.code === 'RATE_LIMITED' && last?.kind === 'chat') copy = { ...copy, body: 'Wait a few seconds before sending again.' };
+  if (err.code === 'NOT_ENOUGH_NATIONS' && ctx.host)
+    copy = { ...copy, body: `At least ${ctx.minNations ?? 2} nations must be in the match: add an AI nation (Add AI & deploy) or invite a friend.` };
   if (copy.placement !== 'inline') return { copy, anchor: null };
   let anchor: string | null;
   switch (err.code) {

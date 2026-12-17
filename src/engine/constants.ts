@@ -42,6 +42,13 @@ export const AUTO_ACQUIRE_INTERVAL_TICKS = 4;
 /** Retaliation (SIM_VERSION 19): leash-free window after being hit, and the radius of the idle group that answers. */
 export const RETALIATE_TICKS = 100;
 /**
+ * Guard leash (SIM_VERSION 70): an idle unit that auto-acquires (or answers fire) lets its target go
+ * once it is more than its sight plus this many tiles from where it stood, then walks back there.
+ */
+export const GUARD_LEASH_EXTRA_TILES = 4;
+/** A guard whose target is gone walks back once it is more than this many tiles from its post. */
+export const GUARD_RETURN_TILES = 2;
+/**
  * Muzzle flash (SIM_VERSION 24): a unit that hits a target from beyond the target's own sight (artillery
  * shelling out of the fog) is revealed to the target's side, a 3x3 tile patch around it, for this long.
  */

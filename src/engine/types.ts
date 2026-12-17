@@ -192,6 +192,13 @@ export interface Entity {
    * to answer an armed attacker; tickAttack goes back to it once that fight ends. Null = none.
    */
   resumeTargetId: EntityId | null;
+  /**
+   * SIM_VERSION 70: the tile (y * width + x) an idle unit stood on when it auto-acquired a target or
+   * answered fire. Its chase is let go past GUARD_LEASH_EXTRA_TILES beyond its sight from here, and it
+   * walks back (attack-move) instead of idling wherever the chase ended. Cleared by every explicit
+   * order. -1 = none.
+   */
+  guardTile: number;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */

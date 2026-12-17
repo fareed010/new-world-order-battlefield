@@ -56,7 +56,15 @@ interface OrdersState {
   owned: (id: string) => number;
   armyCount: number;
   radar: RadarStatus;
+  /** Living harvesters (the economy steps). */
+  harvesters: number;
+  /** HudSnapshot.refineryRoom: false when no refinery fits by ore (the late Expand goal then says how). */
+  refineryRoom: boolean | null;
 }
+
+/** Polish loop 62: the economy steps. Seasoned ran about 4 harvesters to the player's 1 (68 units vs 31). */
+export const HARVESTER2_TEXT = 'Train a second Harvester';
+export const REFINERY2_TEXT = 'Build a second Ore Refinery';
 
 /** The opening, in order. Structure ids are base structure ids from src/config/structures.ts. */
 /** The army step while the War Factory is still going up (its tanks are the army the step asks for). */
@@ -76,10 +84,24 @@ const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: O
   },
   { key: 'war_factory', structure: 'war_factory', text: 'Build a War Factory', why: 'Tanks win battles.', done: (s) => s.owned('war_factory') > 0 },
   {
+    key: 'harvester2',
+    text: HARVESTER2_TEXT,
+    why: 'Each harvester trip brings in about $500: two harvesters double your income.',
+    done: (s) => s.harvesters >= 2,
+  },
+  {
     key: 'army',
     text: `Train ${ARMY_GOAL} combat units`,
     why: 'Queue infantry and tanks in the sidebar.',
     done: (s) => s.armyCount >= ARMY_GOAL,
+  },
+  {
+    key: 'refinery2',
+    structure: 'refinery',
+    text: REFINERY2_TEXT,
+    why: 'It comes with a free harvester and shortens the trips: more income for a bigger army.',
+    // No room by ore near the base: the late Expand goal says how to reach fresh ore instead.
+    done: (s) => s.owned('refinery') >= 2 || s.refineryRoom === false,
   },
   {
     key: 'power2',
@@ -126,6 +148,7 @@ export default function FieldOrders({
   enemyDefences = 0,
   enemyBuildingsKnown = null,
   onScout,
+  initialHidden = false,
   refineryRoom = null,
   lastAttackLost = 0,
   wipedPushMax = 0,
@@ -234,8 +257,10 @@ export default function FieldOrders({
   enemyBuildingsKnown?: number | null;
   /** One-tap Scout while the enemy base is unscouted: one fast unit heads there (polish loop 58). */
   onScout?: () => void;
+  /** Start folded into the 'Orders ›' chip (a veteran who never chose, polish loop 62). */
+  initialHidden?: boolean;
 }) {
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState(initialHidden);
   const armyKey = useArmyKey();
   /** Phones: tap the order line to show it whole / collapse it (null = default: one line). */
   const [expandedPref, setExpanded] = useState<boolean | null>(null);
@@ -245,7 +270,7 @@ export default function FieldOrders({
   const [ticked] = useState(() => new Set<string>());
   const owned = (id: string) => structures.find((s) => s.id === id)?.owned ?? 0;
   const building = (id: string) => (structures.find((s) => s.id === id)?.constructingCount ?? 0) > 0;
-  const state: OrdersState = { owned, armyCount, radar };
+  const state: OrdersState = { owned, armyCount, radar, harvesters, refineryRoom };
   const done = STEPS.map((s) => {
     if (s.done(state)) ticked.add(s.key);
     return ticked.has(s.key);
@@ -262,7 +287,9 @@ export default function FieldOrders({
   // 20 s of idle opening): the current order is the first open step not already under way; when every
   // open step is going up, the first of them (its hint says so).
   const firstOpen = done.indexOf(false);
-  const firstFree = done.findIndex((ok, i) => !ok && !underway[i]);
+  // The second harvester comes from the War Factory: until one stands, the orders move past it.
+  const blocked = STEPS.map((s) => s.key === 'harvester2' && owned('war_factory') === 0);
+  const firstFree = done.findIndex((ok, i) => !ok && !underway[i] && !blocked[i]);
   const next = firstFree === -1 ? firstOpen : firstFree;
   // Every open step is going up (playtest 8: placing the Radar while the second plant built flipped the
   // phone line back to 'Build a second Power Plant' with no button): the line says what is building.
@@ -393,6 +420,8 @@ export default function FieldOrders({
       ? strengthTrainCount(readyAt, strength, queuedStrength, trainUnit?.strength ?? 1)
       : armyTrainCount(ARMY_GOAL, armyCount, queuedArmy);
   const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
+  // The second-harvester step's one-tap Train (polish loop 62), the same button as the replacement's.
+  const harvesterStep = next >= 0 && STEPS[next].key === 'harvester2' && !noYard ? (units.find((u) => u.harvester && u.permitted) ?? null) : null;
   const harvesterUnit = harvesterButton && harvesterButton.available && harvesterButton.permitted ? harvesterButton : null;
   // Playtest 8: with the Barracks lost too, the War Factory is locked: name what to rebuild first.
   const factoryBtn = structures.find((x) => x.id === 'war_factory');
@@ -549,6 +578,24 @@ export default function FieldOrders({
   };
   const actionClass =
     'shrink-0 rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2dd4bf] hover:bg-[#2dd4bf]/25 min-h-[24px] pointer-coarse:min-h-10';
+  const harvesterStepAction =
+    harvesterStep && onTrain ? (
+      harvesterStep.queued > 0 ? (
+        <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title="Your harvester is in the War Factory queue">
+          Training… 1 queued
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={!harvesterStep.available}
+          onClick={() => onTrain(harvesterStep.id, harvesterStep.producerId, 1)}
+          className={`${actionClass} ${harvesterStep.available ? '' : 'cursor-not-allowed opacity-60'}`}
+          title={harvesterStep.available ? `Train a ${harvesterStep.name} ($${harvesterStep.cost})` : (harvesterStep.reason ?? `Train a ${harvesterStep.name}`)}
+        >
+          Train<span className="sr-only"> {harvesterStep.name}</span>
+        </button>
+      )
+    ) : null;
   const attackClass =
     'shrink-0 rounded-sm border border-[#f87171]/70 bg-[#f87171]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f87171] hover:bg-[#f87171]/25 min-h-[24px] pointer-coarse:min-h-10';
   const actionButton = (build: string | null, label: string, allowTrain: boolean) =>
@@ -858,7 +905,7 @@ export default function FieldOrders({
                 ) : keepTrainAction)
               : orePhone && !lowPower && lateGoal
               ? (expandNoRoom ? null : actionButton(lateBuild, lateGoal.text, false))
-              : (actionButton(shownBuild, shownText, !lowPower) ?? (!lowPower && next >= 0 ? waitChip(next) : null))}
+              : ((!lowPower ? harvesterStepAction : null) ?? actionButton(shownBuild, shownText, !lowPower) ?? (!lowPower && next >= 0 ? waitChip(next) : null))}
         {!phoneArmyRow && hideButton}
       </section>
       <section
@@ -940,7 +987,9 @@ export default function FieldOrders({
                   <span className="sr-only">{ok ? ' (done)' : current ? ' (next)' : going ? ' (under construction)' : ''}</span>
                   {going && <span className="block text-[11px] text-[#7b8a99]">Under construction…</span>}
                   {current && <span className="block text-[11px] text-[#7b8a99]">{hint(i)}</span>}
-                  {current && !noYard && (stepBuild(i) || (s.key === 'army' && trainUnit)) ? (
+                  {current && s.key === 'harvester2' && harvesterStepAction ? (
+                    <span className="mt-1 block">{harvesterStepAction}</span>
+                  ) : current && !noYard && (stepBuild(i) || (s.key === 'army' && trainUnit)) ? (
                     <span className="mt-1 block">{actionButton(stepBuild(i), s.text, true)}</span>
                   ) : (
                     current && waitFor(i) && <span className="mt-1 block">{waitChip(i)}</span>

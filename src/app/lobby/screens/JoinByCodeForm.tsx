@@ -100,7 +100,7 @@ export default function JoinByCodeForm({
           id="entry-join"
           type="submit"
           variant={autoFocus ? 'primary' : 'secondary'}
-          className="flex-1"
+          className="flex-1 font-mono text-[12px]! uppercase tracking-[0.16em]"
           // A short code still submits (Enter or click) so the inline error below can explain it.
           unavailable={disabled}
           onUnavailable={() => (valid ? onUnavailable?.() : tooShort())}

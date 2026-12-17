@@ -18,7 +18,7 @@ import FieldOrders from './FieldOrders';
 import ControlsCard from './ControlsCard';
 import { controlsSeen } from '@/lib/controlsSeen';
 import { learnedChoice, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
-import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
+import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
@@ -703,8 +703,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // New commanders (fewer than 5 earlier *finished* operations on this device) get newcomer help.
   // Abandoned tries (a quick quit, a reload) do not count (polish loop 34), as in lib/history.
   const newcomer = finishedCount(history.filter((e) => e.id !== config.matchId)) < NEWCOMER_MATCHES;
-  /** Field orders (the opening build as a checklist): the Settings switch, or the newcomer default. */
-  const showOrders = fieldOrdersOn(ordersChoice, newcomer);
+  /**
+   * Field orders (the opening build as a checklist): the Settings switch, or the newcomer default.
+   * Polish loop 62: a veteran who never chose gets the folded 'Orders ›' chip, not nothing.
+   */
+  const ordersMount = fieldOrdersMount(ordersChoice, newcomer);
+  const showOrders = ordersMount !== 'off';
+  /** A Field Orders action was used: with no stored choice, keep the panel on after the newcomer matches. */
+  const ordersUsed = () => {
+    const pin = usedOrdersChoice(ordersChoice);
+    if (pin !== null) fieldOrders.set(pin);
+  };
   /** Sidebar tile or Field orders Build: start placing (a second click on the same tile cancels it). */
   const buildStructure = (id: string) => {
     // Live controller state, not the 250 ms-throttled hud.placing (which can be stale).
@@ -927,11 +936,27 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               enemyDefences={hud.enemyDefences}
               enemyBuildingsKnown={hud.enemyBuildingsKnown}
               refineryRoom={hud.refineryRoom}
-              onBuild={buildFromOrders}
-              onTrain={(id, _producerId, count) => ctrl.queueUnitSpread(id, count)}
-              onToggleRepeat={(id) => ctrl.toggleRepeat(id)}
-              onAttack={() => ctrl.attackWithArmy(true)}
-              onScout={() => ctrl.scoutEnemy()}
+              initialHidden={ordersMount === 'hidden'}
+              onBuild={(id) => {
+                ordersUsed();
+                buildFromOrders(id);
+              }}
+              onTrain={(id, _producerId, count) => {
+                ordersUsed();
+                ctrl.queueUnitSpread(id, count);
+              }}
+              onToggleRepeat={(id) => {
+                ordersUsed();
+                ctrl.toggleRepeat(id);
+              }}
+              onAttack={() => {
+                ordersUsed();
+                ctrl.attackWithArmy(true);
+              }}
+              onScout={() => {
+                ordersUsed();
+                ctrl.scoutEnemy();
+              }}
               onDeployMcv={() => ctrl.deployMcvNow()}
               onNextStructure={setOrdersNext}
               onPointerUp={refocusBattlefield}

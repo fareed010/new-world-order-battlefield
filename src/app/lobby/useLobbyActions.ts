@@ -84,6 +84,14 @@ let chatTimer: ReturnType<typeof setTimeout> | null = null;
 let queued: Partial<RoomSettings> | null = null;
 /** The UPDATE_SETTINGS patch awaiting its answer: only a LOBBY_STATE that carries it settles the edit. */
 let sentSettings: Partial<RoomSettings> | null = null;
+/**
+ * An UPDATE_SETTINGS went out and no answer has settled it yet, even when another action (Ready, a
+ * nation pick) was sent right after it and took over `pending` (polish loop 62: the draft then stayed
+ * on screen after the relay refused the edit).
+ */
+let settingsInFlight = false;
+/** The room the last seen LOBBY_STATE was for: a draft never carries over into another room. */
+let draftRoom: string | null = null;
 let relinkAttempts = 0;
 /** The dropped connection's seat token (never in React state): a relink first takes the seat back with it. */
 let heldToken: string | null = null;
@@ -139,8 +147,20 @@ export function reconnectNow() {
   void getRelay().connect();
 }
 
+/** Forget every host edit not yet answered (a new room, a kick, the match starting). */
+function clearDraft() {
+  dropPendingSettings();
+  sentSettings = null;
+  settingsInFlight = false;
+  if (state.draft) set({ draft: null });
+}
+
 function onRelayChange() {
   const snap = getRelay().getSnapshot();
+  if (snap.lobby && snap.lobby.matchId !== draftRoom) {
+    if (draftRoom !== null) clearDraft();
+    draftRoom = snap.lobby.matchId;
+  }
   if (state.relink === 'none') {
     if (snap.status === 'closed' && snap.lobby && snap.lobby.phase === 'waiting' && !snap.match) {
       // The link dropped while in a lobby: keep the room on screen and try to get back in.
@@ -237,10 +257,14 @@ function onMessage(msg: ServerMessage) {
       set({ chatCooldown: true, rejectedChat: { seq: ++rejectSeq, text: lastChatText } });
       chatTimer = setTimeout(() => set({ chatCooldown: false }), CHAT_COOLDOWN_MS);
     }
-    if (msg.code === 'KICKED') endRelink();
+    if (msg.code === 'KICKED') {
+      endRelink();
+      clearDraft();
+    }
     settle(false);
   } else if (msg.type === 'START_MATCH') {
     settle(true);
+    clearDraft();
   }
 }
 
@@ -250,8 +274,11 @@ function settle(ok: boolean) {
   pendingTimer = null;
   sentSettings = null;
   const wasSettings = state.pending === 'settings';
+  // An edit flushed by another action (Ready right after a stepper) is answered too: show the server value.
+  const hadSettings = wasSettings || settingsInFlight;
+  settingsInFlight = false;
   const field = state.last?.kind === 'settings' ? (state.last.target ?? null) : null;
-  set({ pending: null, timedOut: null, ...(wasSettings ? { draft: queued } : {}) });
+  set({ pending: null, timedOut: null, ...(hadSettings ? { draft: queued } : {}) });
   if (wasSettings && ok && field) {
     if (appliedTimer) clearTimeout(appliedTimer);
     set({ applied: field });
@@ -285,6 +312,7 @@ function begin(kind: ActionKind, target?: string, trackPending = true) {
     pendingTimer = null;
     if (state.pending === kind) {
       sentSettings = null;
+      settingsInFlight = false;
       set({ pending: null, timedOut: last, draft: queued });
     }
   }, PENDING_TIMEOUT_MS);
@@ -310,6 +338,7 @@ function flushSettings() {
   const first = Object.keys(patch)[0] as keyof RoomSettings;
   begin('settings', SETTINGS_FIELD[first]);
   sentSettings = patch;
+  settingsInFlight = true;
   set({ draft: patch });
   getRelay().send({ type: 'UPDATE_SETTINGS', settings: patch });
 }
@@ -332,7 +361,7 @@ function dropPendingSettings() {
 
 export const lobbyActions = {
   create(name: string, settings?: Partial<RoomSettings>) {
-    dropPendingSettings();
+    clearDraft();
     begin('create');
     getRelay().createRoom(name, settings);
   },
@@ -341,16 +370,16 @@ export const lobbyActions = {
     if (state.lostRoom) set({ lostRoom: null });
   },
   join(code: string, name: string) {
-    dropPendingSettings();
+    clearDraft();
     begin('join', code);
     getRelay().joinRoom(code, name);
   },
   leaveRoom() {
-    dropPendingSettings();
+    clearDraft();
     begin('leaveRoom', undefined, false);
     endRelink();
     getRelay().leaveRoom();
-    set({ heldLobby: null, draft: null });
+    set({ heldLobby: null });
   },
   selectCountry(id: CountryId | null) {
     flushPendingSettings();
@@ -433,6 +462,9 @@ export const lobbyActions = {
 };
 
 export type LobbyActions = typeof lobbyActions;
+
+/** The session store outside React (checks): subscribing starts it, as the hook does. */
+export const lobbySessionStore = { subscribe, getSnapshot };
 
 export function useLobbySession(): LobbySession {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);

@@ -135,6 +135,7 @@ export default function LobbyClient() {
     const placed = placeError(err, session.last, {
       seatCap: lobbyForCopy?.settings.maxSeatsPerNation,
       minNations: lobbyForCopy ? minNations(lobbyForCopy) : undefined,
+      host: !!lobbyForCopy && lobbyForCopy.hostId === snap.playerId,
     });
     if (placed.copy.placement === 'screen') return;
     // /lobby?code=…: the invite landing shows its own card for a failed join; no second, different alert.
@@ -156,7 +157,7 @@ export default function LobbyClient() {
     toasted.current = err;
     showToast({ title: placed.copy.title, body: placed.copy.body, tone: placed.copy.tone });
     if (placed.copy.placement === 'toast' || !placed.anchor) getRelay().clearError();
-  }, [snap.lastError, session.last, lobbyForCopy, inviteCode, snap.lobby]);
+  }, [snap.lastError, session.last, lobbyForCopy, inviteCode, snap.lobby, snap.playerId]);
 
   useEffect(() => {
     if (session.relink !== 'reconnecting') return;

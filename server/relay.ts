@@ -178,6 +178,13 @@ export interface RelayOptions {
   /** LIST_MATCHES bucket (docs/player-flows.md 4.3): capacity, and ms per refilled token. */
   listRateLimit?: { capacity: number; refillMs: number };
   /**
+   * Inbound budget of every connection (polish loop 62): frames and bytes, each a burst then a
+   * per-second refill. A connection past either is terminated before its frame is parsed. Defaults to
+   * INBOUND_FRAME_LIMIT / INBOUND_BYTE_LIMIT; null turns it off (offline harnesses that drive whole
+   * matches synchronously on a frozen clock).
+   */
+  inboundLimit?: { frames: { burst: number; perSecond: number }; bytes: { burst: number; perSecond: number } } | null;
+  /**
    * Room-lifecycle feed events (match_started, player_left): a bucket per client address and one
    * relay-wide (capacity, ms per refilled token). Defaults to LIFECYCLE_FEED_PER_ADDRESS / _GLOBAL.
    */
@@ -385,6 +392,14 @@ export const SEND_BUFFER_CAP = 4 * 1024 * 1024;
 export const HANDLER_ERROR_LOG_MS = 60_000;
 /** ...and the socket is dropped after this many: a well-formed client never makes a handler throw. */
 export const HANDLER_ERROR_LIMIT = 20;
+/**
+ * Inbound frames per connection (polish loop 62): a burst of 160 (a hidden tab's catch-up burst of
+ * MAX_LEAD_TICKS submissions plus acks), then 60 a second. Every frame is JSON-parsed on the one relay
+ * thread every match shares, so one socket streaming frames could stall them all.
+ */
+export const INBOUND_FRAME_LIMIT = { burst: 160, perSecond: 60 };
+/** Inbound bytes per connection: a burst of 256 KiB, then 64 KiB a second. */
+export const INBOUND_BYTE_LIMIT = { burst: 256 * 1024, perSecond: 64 * 1024 };
 
 /** One accepted connection; the transport forwards its socket events here. */
 export interface RelayConnection {
@@ -440,6 +455,8 @@ const PACE_SLACK_TICKS = 2;
 /** Acks older than this many ticks behind the broadcast frontier are discarded. */
 const ACK_WINDOW_TICKS = 600;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** A room code as newRoomCode() draws them (CREATE_ROOM's `reopen` must look like one). */
+const ROOM_CODE_RE = /^[A-HJ-NP-Z2-9]{5}$/;
 /** A listing id as clients may send it (randomBytes(6) in base64url is 8 chars). */
 const LISTING_ID_RE = /^[A-Za-z0-9_-]{1,16}$/;
 
@@ -600,6 +617,10 @@ interface Client {
   /** LIST_MATCHES bucket. */
   listTokens: number;
   listTokensAt: number;
+  /** Inbound frame and byte budget (INBOUND_*_LIMIT), and when it was last refilled. */
+  inFrames: number;
+  inBytes: number;
+  inAt: number;
   /** Secret for REJOIN (M2.8). */
   token: string;
   /**
@@ -847,6 +868,21 @@ export function createRelay(options: RelayOptions): Relay {
   let totalTickLogBytes = 0;
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
+  const inboundLimit = options.inboundLimit === undefined ? { frames: INBOUND_FRAME_LIMIT, bytes: INBOUND_BYTE_LIMIT } : options.inboundLimit;
+  /** When an inbound-budget termination was last logged (one line per HANDLER_ERROR_LOG_MS). */
+  let inboundLoggedAt = Number.NEGATIVE_INFINITY;
+  /** Refill the client's inbound budget and spend one frame of `bytes`; false when it is exhausted. */
+  function takeInbound(client: Client, bytes: number): boolean {
+    if (!inboundLimit) return true;
+    const t = now();
+    const dt = Math.max(0, t - client.inAt) / 1000;
+    client.inAt = t;
+    client.inFrames = Math.min(inboundLimit.frames.burst, client.inFrames + dt * inboundLimit.frames.perSecond);
+    client.inBytes = Math.min(inboundLimit.bytes.burst, client.inBytes + dt * inboundLimit.bytes.perSecond);
+    client.inFrames -= 1;
+    client.inBytes -= bytes;
+    return client.inFrames >= 0 && client.inBytes >= 0;
+  }
   const lifecycleLimit = options.lifecycleFeedLimit ?? { perAddress: LIFECYCLE_FEED_PER_ADDRESS, global: LIFECYCLE_FEED_GLOBAL };
   const momentLimit = options.momentFeedLimit ?? { perAddress: FEED_MOMENTS_PER_ADDRESS, global: FEED_MOMENTS_GLOBAL };
   /** Lifecycle feed buckets: '' is the relay-wide one, otherwise a client address. */
@@ -1000,6 +1036,21 @@ export function createRelay(options: RelayOptions): Relay {
   // ---------------------------------------------------------------------------
   // Rooms
   // ---------------------------------------------------------------------------
+
+  /**
+   * CREATE_ROOM `reopen` (polish loop 62): a room lost to a relay restart comes back under the code its
+   * guests already hold. Honoured only for a well-formed code that names no room and no finished stub.
+   * Every attempt spends a lookup-miss token, so it is no better a code oracle than CHECK_CODE; the
+   * code is the capability (anyone holding it could join), so it needs no further proof.
+   */
+  function reopenCode(client: Client, reopen: unknown): string | undefined {
+    if (reopen === undefined) return undefined;
+    if (lookupBlocked(client)) return undefined;
+    spendLookupMiss(client);
+    const code = typeof reopen === 'string' ? reopen.trim().toUpperCase() : '';
+    if (!ROOM_CODE_RE.test(code) || rooms.has(code) || finishedStubs.has(code)) return undefined;
+    return code;
+  }
 
   function newRoomCode(): string {
     for (;;) {
@@ -2402,9 +2453,9 @@ export function createRelay(options: RelayOptions): Relay {
   // ---------------------------------------------------------------------------
 
   /** A fresh waiting room hosted by `client` (CREATE_ROOM, QUICK_PLAY's create path, REGROUP). */
-  function newRoom(client: Client, name: string, settings: RoomSettings): Room {
+  function newRoom(client: Client, name: string, settings: RoomSettings, code?: string): Room {
     if (client.room) leaveRoom(client);
-    const matchId = newRoomCode();
+    const matchId = code !== undefined && !rooms.has(code) ? code : newRoomCode();
     const room: Room = {
       lobby: {
         matchId,
@@ -2735,7 +2786,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (msg.protocolVersion !== PROTOCOL_VERSION)
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
-        const room = newRoom(client, sanitizeName(msg.name), createSettings(msg.settings));
+        const room = newRoom(client, sanitizeName(msg.name), createSettings(msg.settings), reopenCode(client, msg.reopen));
         return broadcastLobby(room);
       }
 
@@ -3538,6 +3589,9 @@ export function createRelay(options: RelayOptions): Relay {
       lobbyTokensAt: now(),
       listTokens: listBucket.capacity,
       listTokensAt: now(),
+      inFrames: inboundLimit ? inboundLimit.frames.burst : 0,
+      inBytes: inboundLimit ? inboundLimit.bytes.burst : 0,
+      inAt: now(),
       token: randomBytes(16).toString('hex'),
       closed: false,
       handlerErrors: 0,
@@ -3559,6 +3613,15 @@ export function createRelay(options: RelayOptions): Relay {
         // A peer that sends but never reads (its send buffer is past the cap) is dropped before its
         // frame is handled (polish loop 27: a PING flood queued megabytes of PONGs).
         if (unsent(ws) > SEND_BUFFER_CAP) return ws.terminate();
+        // Inbound budget (polish loop 62): checked before JSON.parse, so a frame flood costs no parse.
+        if (!takeInbound(client, data.length)) {
+          const t = now();
+          if (t - inboundLoggedAt >= HANDLER_ERROR_LOG_MS) {
+            inboundLoggedAt = t;
+            log(`[relay] inbound budget exceeded; terminating ${client.address ?? 'unknown address'}`);
+          }
+          return ws.terminate();
+        }
         // Any frame proves the peer is there (as a pong does).
         client.alive = true;
         let msg: ClientMessage;

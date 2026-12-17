@@ -104,11 +104,27 @@ export default function CommandBar({
           <span aria-hidden>⚠ </span>All ready, but {firstOther ? (firstOther.clause ?? firstOther.text) : 'the match cannot start yet'}
         </span>
       );
-      primary = (
-        <Button id="ready" variant="outline" size="lg" busy={pending} onClick={onPrimary} className="w-full sm:w-auto">
-          Stand down
-        </Button>
-      );
+      if (!searching && firstOther?.fix) {
+        // The fix (e.g. "Add AI & deploy") is the way forward, so it is the big button; standing down
+        // only undoes progress (polish loop 62).
+        const fix = firstOther.fix;
+        primary = (
+          <Button variant="primary" size="lg" onClick={() => onFix(fix.target)} title={fix.label} className="w-full sm:w-auto">
+            {fix.short}
+          </Button>
+        );
+        secondary = (
+          <Button id="ready" variant="ghost" busy={pending} onClick={onPrimary}>
+            Stand down
+          </Button>
+        );
+      } else {
+        primary = (
+          <Button id="ready" variant="outline" size="lg" busy={pending} onClick={onPrimary} className="w-full sm:w-auto">
+            Stand down
+          </Button>
+        );
+      }
       break;
     case 'reconnecting':
       summary = <span className="text-[var(--warn)]">Reconnecting…</span>;
@@ -137,7 +153,7 @@ export default function CommandBar({
       className="sticky bottom-0 z-30 border-t focus:outline-none border-[var(--line)] bg-[rgba(4,7,11,0.94)] backdrop-blur"
     >
       <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-2 px-3 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 sm:px-6">
-        <AnchoredError anchor="ready" />
+        <AnchoredError anchor="ready" sub={sub} />
         <div className="flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-center">
           <div ref={checklistRef} className="relative flex min-w-0 flex-1 items-center gap-2">
             <button
@@ -162,17 +178,6 @@ export default function CommandBar({
                   Change
                 </button>
               </span>
-            )}
-            {sub === 'blocked' && !searching && firstOther?.fix && (
-              <button
-                type="button"
-                onClick={() => onFix(firstOther.fix!.target)}
-                aria-label={firstOther.fix.label}
-                title={firstOther.fix.label}
-                className="min-h-[44px] shrink-0 px-2 text-sm font-semibold text-[var(--accent)] hover:underline"
-              >
-                {firstOther.fix.short}
-              </button>
             )}
             {open && (
               <div

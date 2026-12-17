@@ -29,6 +29,7 @@ import { PLAYABLE_COUNTRY_IDS, getCountry, getPartnerGrant, isCountryId, isPlaya
 import { getCountryFacts } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { fnv1a32 } from '@/shared/contentHash';
+import { aiDifficultyLabel } from '@/config/aiLabels';
 
 // ---------------------------------------------------------------------------------------------
 // Types
@@ -637,6 +638,15 @@ export function settingsSummary(settings: RoomSettings): string[] {
     `Partners: ${settings.partnerMode === 'bonus' ? 'On' : 'Off'}`,
     `AI: ${settings.aiNations.length}`,
   ];
+}
+
+/**
+ * The solo host's one-line room summary (polish loop 62): map, mode and the AI level. The room's AI
+ * nations' levels when it has some, else the level 'Add AI & deploy' would pick (`deployDifficulty`).
+ */
+export function roomSummaryLine(settings: RoomSettings, deployDifficulty: string): string {
+  const levels = settings.aiNations.length ? [...new Set(settings.aiNations.map((n) => aiDifficultyLabel(n.difficulty)))].join('/') : aiDifficultyLabel(deployDifficulty);
+  return `${getMapCatalogEntry(settings.mapId).name} · ${DIPLOMACY_LABELS[settings.diplomacy]} · AI: ${levels}`;
 }
 
 /** Countries the host may add as AI nations: playable, not joined by humans, not already AI. */

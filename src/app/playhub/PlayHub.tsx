@@ -5,7 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RoomSettings } from '@/shared/types';
 import { relayStore } from '@/lib/relayClient';
-import { createPrivateBriefing, joinAndSeat, joinCodeErrorCopy, joinErrorToast, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { awaitReopen, createPrivateBriefing, joinAndSeat, joinCodeErrorCopy, joinErrorToast, offlineSkirmishUrl } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
 import PlayButton from '@/app/components/PlayButton';
 import CreateRoomCard from '@/app/lobby/screens/CreateRoomCard';
@@ -14,6 +14,9 @@ import NationPrimer from '@/app/lobby/screens/NationPrimer';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { showToast } from '@/app/toasts/toastStore';
 import { lobbyActions, useLobbySession } from '@/app/lobby/useLobbyActions';
+import { useProfile } from '@/app/identity/useProfile';
+import { difficultyLevels } from '@/config/aiLabels';
+import { getMapCatalogEntry } from '@/config/maps/catalog';
 
 /**
  * Shown on Join / Create briefing while the relay is unreachable (they need it; a skirmish does not).
@@ -50,6 +53,11 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
   const [joinError, setJoinError] = useState<{ code: string; message: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const { lostRoom } = useLobbySession();
+  // Polish loop 62: Quick skirmish replays the last setup, whose AI level may have stepped up: say which.
+  const last = useProfile().lastSkirmish;
+  const lastCopy = last?.ai.length
+    ? `Last: ${last.ai.length} AI, ${difficultyLevels(last.ai.map((o) => o.difficulty))}, ${getMapCatalogEntry(last.mapId).name}. One click.`
+    : null;
   const connected = relay.status !== 'closed';
   /** Join / Create briefing pressed while offline: point at the one offline notice instead of repeating it. */
   const showOfflineNotice = () => {
@@ -73,9 +81,30 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const create = async (settings: Partial<RoomSettings>) => {
+  // A guest of a room lost to a relay restart (polish loop 62): wait for the host to reopen it under the
+  // same code, then join it, instead of only saying the room is gone.
+  const waitCode = lostRoom && !lostRoom.settings ? lostRoom.code : null;
+  /** The code whose wait ended without a reopen (the notice then falls back to 'ask for a new invite'). */
+  const [waitEnded, setWaitEnded] = useState<string | null>(null);
+  const awaiting = waitCode && waitEnded !== waitCode ? waitCode : null;
+  useEffect(() => {
+    if (!waitCode) return;
+    let alive = true;
+    void awaitReopen(waitCode, { stillWanted: () => alive }).then((open) => {
+      if (!alive) return;
+      setWaitEnded(waitCode);
+      if (!open) return;
+      lobbyActions.clearLostRoom();
+      void joinAndSeat({ code: waitCode }, (url) => router.push(url));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [waitCode, router]);
+
+  const create = async (settings: Partial<RoomSettings>, reopen?: string) => {
     setCreating(true);
-    const code = await createPrivateBriefing(settings, (url) => router.push(url));
+    const code = await createPrivateBriefing(settings, (url) => router.push(url), reopen ? { reopen } : {});
     setCreating(false);
     if (!code) return;
     requestInviteSheet(code);
@@ -100,7 +129,11 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--warn)]">Room lost</p>
             <p className="text-[13px] text-[var(--text-muted)]">
               Room {lostRoom.code} closed while the link was down (HQ may have restarted).{' '}
-              {lostRoom.settings ? 'Reopen it with the same settings, then send the new invite.' : 'Press PLAY or ask your host for a new invite.'}
+              {lostRoom.settings
+                ? 'Reopen it with the same settings and code: your invite link works again.'
+                : awaiting === lostRoom.code
+                  ? `Waiting for the host to reopen ${lostRoom.code}…`
+                  : 'Press PLAY or ask your host for a new invite.'}
             </p>
           </div>
           <div className="flex gap-2">
@@ -109,9 +142,9 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
                 type="button"
                 disabled={creating || !connected}
                 onClick={() => {
-                  const settings = lostRoom.settings;
+                  const { settings, code } = lostRoom;
                   lobbyActions.clearLostRoom();
-                  if (settings) void create(settings);
+                  if (settings) void create(settings, code);
                 }}
                 className="min-h-[44px] flex-1 rounded-sm bg-[var(--cta)] px-4 font-mono text-[12px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-60 sm:flex-none"
               >
@@ -156,7 +189,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             Open Matches
           </Link>
         </Tile>
-        <Tile id="skirmish" title="Skirmish vs AI" copy="Offline, against computer commanders. Your last setup, one click.">
+        <Tile id="skirmish" title="Skirmish vs AI" copy={lastCopy ? `Offline, against computer commanders. ${lastCopy}` : 'Offline, against computer commanders. Your last setup, one click.'}>
           <div className="flex gap-2">
             <button
               type="button"

@@ -22,7 +22,7 @@ import { proxy, config as proxyConfig } from '@/proxy';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import FieldOrders, { FACTORY_WAIT_HINT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
+import FieldOrders, { FACTORY_WAIT_HINT, HARVESTER2_TEXT, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { ALERT_VISIBLE_MS, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
 
@@ -350,7 +350,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
   });
   const render = (structures: HudStructureButton[]) =>
-    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {} }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures, armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {} }));
   const html = render([
     btn('construction_yard', { owned: 1 }),
     btn('power_plant', { owned: 1 }),
@@ -367,7 +367,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const all = render([
     btn('construction_yard', { owned: 1 }),
     btn('power_plant', { owned: 1 }),
-    btn('refinery', { owned: 1 }),
+    btn('refinery', { owned: 2 }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { constructingCount: 1, constructing: 0.5 }),
     btn('war_factory', { constructingCount: 1, constructing: 0.1 }),
@@ -393,12 +393,12 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const base = [
     btn('construction_yard', { owned: 1 }),
     btn('power_plant', { owned: 1 }),
-    btn('refinery', { owned: 1 }),
+    btn('refinery', { owned: 2 }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
   ];
   const render = (wf: HudStructureButton, tankOk: boolean) =>
-    renderToStaticMarkup(createElement(FieldOrders, { structures: [...base, wf], armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, units: [rifle], factoryUnits: [tank(tankOk)] }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures: [...base, wf], armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, units: [rifle], factoryUnits: [tank(tankOk)] }));
   const going = render(btn('war_factory', { constructingCount: 1, constructing: 0.2 }), false);
   check(!/Riflemen/.test(going), 'field orders: no TRAIN RIFLEMEN while the War Factory goes up');
   check(/After War Factory/.test(going) && going.includes(FACTORY_WAIT_HINT), 'field orders: the army step waits for the War Factory and says why');
@@ -415,10 +415,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
   });
   const render = (structures: HudStructureButton[], extra: Record<string, unknown> = {}) =>
-    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'no_radar', enemyDirection: null, touch: true, onBuild: () => {}, onTrain: () => {}, ...extra }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures, armyCount: 5, radar: 'no_radar', enemyDirection: null, touch: true, onBuild: () => {}, onTrain: () => {}, ...extra }));
   const opening = [
     btn('construction_yard', { owned: 1 }),
-    btn('refinery', { owned: 1 }),
+    btn('refinery', { owned: 2 }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
     btn('war_factory', { owned: 1 }),
@@ -433,8 +433,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     id: 'rifleman', name: 'Rifleman', description: '', matchup: 'x', warhead: 'small_arms', harvester: false, cost: 100, available: true, producerId: null,
     exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0,
   };
-  const wait = renderToStaticMarkup(createElement(FieldOrders, {
-    structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { constructingCount: 1, constructing: 0.3 })],
+  const wait = renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2,
+    structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { constructingCount: 1, constructing: 0.3 })],
     armyCount: 4, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, units: [rifle], factoryUnits: [],
   }));
   check(/Every unit you train counts, infantry included \(not your starting squad\): 4\/5 ready/.test(wait) && !/already have/.test(wait) && !/Infantry from the Barracks count too/.test(wait), 'field orders: the factory wait counts trained infantry, says the starting squad does not count (playtest 11), and does not ask for a Barracks train it does not offer');
@@ -443,7 +443,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     [
       btn('construction_yard', { owned: 1 }),
       btn('power_plant', { owned: 2 }),
-      btn('refinery', { owned: 1 }),
+      btn('refinery', { owned: 2 }),
       btn('barracks', { name: 'Barracks' }),
       btn('war_factory', { name: 'War Factory', available: false, reason: 'Requires Barracks' }),
     ],
@@ -462,17 +462,17 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const done = [
     btn('construction_yard', { owned: 1 }),
     btn('power_plant', { owned: 2, power: 100, name: 'Power Plant' }),
-    btn('refinery', { owned: 1 }),
+    btn('refinery', { owned: 2 }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
     btn('war_factory', { owned: 1 }),
     btn('radar', { owned: 1 }),
   ];
   const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
-    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, ...over }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, ...over }));
   // Fix batch 2: a finished opening folds its ticked steps into one line (the panel covered the base).
   const complete = render(done);
-  check(/Opening complete \(8 of 8 steps\)/.test(complete) && !/Build a Barracks/.test(complete), 'field orders: a finished opening folds into one line');
+  check(/Opening complete \(10 of 10 steps\)/.test(complete) && !/Build a Barracks/.test(complete), 'field orders: a finished opening folds into one line');
   check(/Build a Barracks/.test(render(done.filter((b) => b.id !== 'barracks'))), 'field orders: an open step keeps the full list');
   // The low-power alert carries its own BUILD (desktop list), like the yard and harvester alerts.
   const low = render(done, { lowPower: true, powerSpare: -5 });
@@ -489,8 +489,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   {
     const ref = btn('refinery', { owned: 1, power: -30, name: 'Ore Refinery' });
     const late = [...done.filter((b) => b.id !== 'refinery'), ref, tech];
+    // Polish loop 62: one refinery with room by ore is the opening's own 'second Ore Refinery' step.
     const room = render(late, { powerSpare: 150, incomePerMin: 550, refineryRoom: true });
-    check(/Expand: build a second Refinery/.test(room) && /Build<span class="sr-only"> Expand: build a second Refinery/.test(room), 'field orders: low income puts the expand goal first, with BUILD while a refinery fits');
+    check(/Build a second Ore Refinery<\/span><span class="sr-only"> \(next\)/.test(room) && /Build<span class="sr-only"> Build a second Ore Refinery/.test(room), 'field orders: one refinery with room by ore: the second-refinery step with BUILD');
     const none = render(late, { powerSpare: 150, incomePerMin: 550, refineryRoom: false, mcv: 'none' });
     check(/No fresh ore in reach of your base\. Train an MCV/.test(none) && !/Build<span class="sr-only"> Expand/.test(none), 'field orders: no refinery room: no BUILD, says to bring an MCV to fresh ore');
     const mcvOut = render(late, { powerSpare: 150, incomePerMin: 550, refineryRoom: false, mcv: 'field', onDeployMcv: () => {} });
@@ -597,7 +598,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const done = [
     btn('construction_yard', { owned: 1 }),
     btn('power_plant', { owned: 2, power: 100 }),
-    btn('refinery', { owned: 1 }),
+    btn('refinery', { owned: 2 }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
     btn('war_factory', { owned: 1 }),
@@ -605,7 +606,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   ];
   const render = (over: Record<string, unknown>) =>
     renderToStaticMarkup(
-      createElement(FieldOrders, { structures: done, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, units: [tank], factoryUnits: [tank], ...over }),
+      createElement(FieldOrders, { harvesters: 2, structures: done, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, units: [tank], factoryUnits: [tank], ...over }),
     );
   const wiped = render({ attackArmyCount: 0 });
   check(wiped.includes(REBUILD_ARMY_TEXT) && /Train 5 Light Tanks/.test(wiped) && !/>Attack</.test(wiped), 'field orders: no live army shows the rebuild order with Train');
@@ -717,13 +718,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const done = [
     btn('construction_yard', { owned: 1 }),
     btn('power_plant', { owned: 2, power: 100, name: 'Power Plant' }),
-    btn('refinery', { owned: 1, name: 'Ore Refinery' }),
+    btn('refinery', { owned: 2, name: 'Ore Refinery' }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
     btn('war_factory', { owned: 1, name: 'War Factory' }),
   ];
   const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
-    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, powerSpare: 200, ...over }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, powerSpare: 200, ...over }));
   // The Radar Dome was razed after its step was ticked: the Tech Center goal offers BUILD Radar Dome.
   // (One static render has a fresh ticked set: radar 'online' stands in for the step ticked earlier.)
   const noRadar = render([...done, btn('radar', { name: 'Radar Dome' }), btn('tech_center', { name: 'Tech Center', available: false, reason: 'Requires Radar Dome' })]);
@@ -806,7 +807,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // (The panel renders a desktop list and a phone row: count distinct Train labels.)
   check(new Set(small.match(/<button[^>]*>Train \d+[^<]*<\/button>/g) ?? []).size === 1, 'field orders: a small force shows one Train button, not two');
   // The Gun Turret step says it does not stop tanks.
-  const turret = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret')], { armyCount: 0 });
+  const turret = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret')], { armyCount: 0 });
   check(/Tanks shrug it off/.test(turret), 'field orders: the Gun Turret step warns that tanks shrug it off');
   check(/Press BUILD: the green outline faces the enemy/.test(turret), 'field orders: the turret BUILD starts on a suggested spot');
 }
@@ -827,14 +828,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const done = [
     btn('construction_yard', { owned: 1 }),
     btn('power_plant', { owned: 3, power: 100, name: 'Power Plant' }),
-    btn('refinery', { owned: 1, name: 'Ore Refinery' }),
+    btn('refinery', { owned: 2, name: 'Ore Refinery' }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
     btn('war_factory', { owned: 1, name: 'War Factory' }),
     btn('radar', { owned: 1, name: 'Radar Dome' }),
   ];
   const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
-    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'online', enemyDirection: 'west', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onSell: () => {}, powerSpare: 200, ...over }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures, armyCount: 5, radar: 'online', enemyDirection: 'west', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onSell: () => {}, powerSpare: 200, ...over }));
   // Issue 2: no harvester, $1,130 against a $1,288 harvester: no army TRAIN, a SELL for cash instead.
   const broke = render(done, { harvesters: 0, credits: 1130, attackArmyCount: 3, units: [tank, harv], factoryUnits: [tank, harv] });
   check(/No harvester and only \$1,130: sell a building to afford one \(\$1,288\)/.test(broke), 'field orders: no harvester and too poor says to sell for one');
@@ -945,7 +946,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     btn('superweapon_site', { name: 'Superweapon Site', cost: 5000, available: false, reason: 'Insufficient funds' }),
   ];
   const render = (over: Record<string, unknown>) =>
-    renderToStaticMarkup(createElement(FieldOrders, { structures: late, armyCount: 12, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onDeployMcv: () => {}, powerSpare: 300, units: [tank], factoryUnits: [tank], ...over }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures: late, armyCount: 12, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onDeployMcv: () => {}, powerSpare: 300, units: [tank], factoryUnits: [tank], ...over }));
   const saving = render({ credits: 3500 });
   check(/Build a Superweapon Site/.test(saving) && !/Funds piling up/.test(saving), 'field orders: no surplus nag while saving for the $5,000 goal');
   check(/Funds piling up/.test(render({ credits: 9000 })), 'field orders: well past the goal\'s price, the surplus row is back');
@@ -1052,7 +1053,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/getElementById\('entry-create'\)\?\.scrollIntoView\(\{ block: 'nearest' \}\)/.test(hub), 'play hub: opening the form scrolls just enough to show Create briefing');
   // Playtest 12: the create button said "Open briefing", next to "Open briefings" (joinable rooms) and "Open matches".
   const createCard = read('lobby', 'screens/CreateRoomCard.tsx');
-  check(/>\s*Create a briefing\s*<\/h2>/.test(createCard) && /\n\s*Create briefing\n\s*<\/Button>/.test(createCard) && !/Open (a )?briefing\b(?!s)/.test(createCard.replace(/\/\*[\s\S]*?\*\/|\{\/\*[\s\S]*?\*\/\}/g, '')), 'create card: the button says Create briefing, never the ambiguous Open briefing');
+  // Polish loop 62: no second 'create-title' heading inside the Create briefing tile.
+  check(!/id="create-title"/.test(createCard) && /aria-labelledby="create-title"/.test(createCard), 'create card: labelled by the tile heading, no duplicate create-title id');
+  check(/\n\s*Create briefing\n\s*<\/Button>/.test(createCard) && !/Open (a )?briefing\b(?!s)/.test(createCard.replace(/\/\*[\s\S]*?\*\/|\{\/\*[\s\S]*?\*\/\}/g, '')), 'create card: the button says Create briefing, never the ambiguous Open briefing');
   const joinForm = read('lobby', 'screens/JoinByCodeForm.tsx');
   const short = joinForm.slice(joinForm.indexOf('const tooShort'), joinForm.indexOf('const valid'));
   check(/setTried\(true\)/.test(short) && /inputRef\.current\?\.focus\(\)/.test(short) && !/: setTried\(true\)\)|return setTried\(true\)/.test(joinForm), 'join code: a too-short submit puts focus back in the code box');
@@ -1100,6 +1103,51 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/gone && !outcome\) return void voidAbandoned\(matchId\)/.test(play), 'RejoinRefused voids the abandoned entry when the battle is gone');
   const canvas = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
   check(/desyncTick !== null \|\| hud\.connectionGone\)/.test(canvas) && /voidAbandoned\(config\.matchId\)/.test(canvas), 'GameCanvas: a gone battle writes no abandoned and voids an earlier one');
+}
+
+// --- Polish 62: Field Orders grow the economy (a second harvester, a second refinery) ----------
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const unit = (over: Partial<HudUnitButton>): HudUnitButton => ({
+    id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: 7,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0, ...over,
+  });
+  const tank = unit({});
+  const harv = unit({ id: 'harvester', name: 'Harvester', matchup: null, warhead: null, harvester: true, cost: 1400 });
+  const base = [
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 1, name: 'Power Plant' }),
+    btn('refinery', { owned: 1, name: 'Ore Refinery' }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+  ];
+  const trained: [string, number][] = [];
+  const render = (wf: HudStructureButton, over: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(
+      createElement(FieldOrders, {
+        structures: [...base, wf], harvesters: 1, armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false,
+        onBuild: () => {}, onTrain: (id: string, _p: unknown, n: number) => void trained.push([id, n]), units: [tank, harv], factoryUnits: [tank, harv], ...over,
+      }),
+    );
+  const stands = render(btn('war_factory', { owned: 1, name: 'War Factory' }));
+  check(new RegExp(`${HARVESTER2_TEXT}</span><span class="sr-only"> \\(next\\)`).test(stands), 'field orders: 1 refinery, 1 harvester, War Factory up: the second harvester is the order');
+  check(/Train<span class="sr-only"> Harvester<\/span>/.test(stands), 'field orders: the harvester step has a one-tap Train');
+  const queued = render(btn('war_factory', { owned: 1, name: 'War Factory' }), { units: [tank, { ...harv, queued: 1 }], factoryUnits: [tank, { ...harv, queued: 1 }] });
+  check(/Training… 1 queued/.test(queued) && !/Train<span class="sr-only"> Harvester/.test(queued), 'field orders: a queued harvester shows as training, not a second Train');
+  const going = render(btn('war_factory', { constructingCount: 1, constructing: 0.4, name: 'War Factory' }));
+  check(!new RegExp(`${HARVESTER2_TEXT}</span><span class="sr-only"> \\(next\\)`).test(going), 'field orders: no harvester order before a War Factory stands');
+  const two = render(btn('war_factory', { owned: 1, name: 'War Factory' }), { harvesters: 2, armyCount: 5 });
+  check(new RegExp(`${REFINERY2_TEXT}</span><span class="sr-only"> \\(next\\)`).test(two) && /Build<span class="sr-only"> Build a second Ore Refinery/.test(two), 'field orders: then a second Ore Refinery with BUILD');
+  const noRoom = render(btn('war_factory', { owned: 1, name: 'War Factory' }), { harvesters: 2, armyCount: 5, refineryRoom: false });
+  check(!new RegExp(`${REFINERY2_TEXT}</span><span class="sr-only"> \\(next\\)`).test(noRoom), 'field orders: no refinery room by ore skips the second-refinery step');
+  // A veteran who never chose starts folded: the chip is there, and pulses on urgent advice.
+  const folded = render(btn('war_factory', { owned: 1, name: 'War Factory' }), { initialHidden: true });
+  check(/Orders ›/.test(folded) && !/Field orders<\/h2>/.test(folded) && /Show field orders"/.test(folded), 'field orders: initialHidden renders the Orders chip, not nothing');
+  const urgent = render(btn('war_factory', { owned: 1, name: 'War Factory' }), { initialHidden: true, harvesters: 0 });
+  check(/Show field orders \(urgent advice\)/.test(urgent) && /animate-pulse/.test(urgent), 'field orders: the folded chip pulses with no harvester');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);
