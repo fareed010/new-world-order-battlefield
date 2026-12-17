@@ -62,18 +62,16 @@ export default function TopBar({
         </Link>
         <span className="flex-1" />
         <UplinkStatus status={status} pingMs={pingMs} />
-        {/* Outside a room (the /join landing) the order and labels match the hub header (AppNav): on
-            phones the labelled sound chip, then the identity; from md the identity, then sound (playtest
-            10: an invited player on a phone saw a bare crossed speaker after the avatar). */}
-        {!room && (
-          <div className="flex md:order-1">
-            <AudioSettingsButton
-              labelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline"
-              mutedLabelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline"
-            />
-          </div>
-        )}
+        {/* Outside a room (the /join landing) the order and labels match the hub header (AppNav): the
+            identity, then the labelled sound chip, at every width and in DOM order, so Tab follows what
+            you see (playtest 12; playtest 10 asked for the "Sound off" label on phones). */}
         {!room && <IdentityChip />}
+        {!room && (
+          <AudioSettingsButton
+            labelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline"
+            mutedLabelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline"
+          />
+        )}
         {room && <AudioSettingsButton />}
         {room && (
           <>

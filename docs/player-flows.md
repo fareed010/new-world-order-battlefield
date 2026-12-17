@@ -325,7 +325,7 @@ src/app/lobby/room/InviteSheet.tsx       + copy link (/join/CODE), navigator.sha
 src/app/lobby/room/QuickPlayWait.tsx     + searching banner + D7 countdown
 src/app/lobby/room/CommandBar.tsx        ~ one primary action; "Your nation: Germany · Change"; quick-play rooms show only READY/UNREADY + Leave
 src/app/lobby/room/StartChecklist.tsx    ~ uses lobby.minNations; host action "Add AI opponent and deploy"
-src/app/lobby/screens/RoomScreen.tsx     ~ "Show full briefing" toggle: collapsed by default in quick-play rooms and when maxSeatsPerNation==1
+src/app/lobby/screens/RoomScreen.tsx     ~ "Show full briefing" toggle: collapsed by default in quick-play rooms, when maxSeatsPerNation==1, and while the host is alone in the room
 src/app/lobby/screens/EntryScreen.tsx    ~ removed from routing (kept components JoinByCodeForm, CreateRoomCard reused by PlayHub)
 src/app/lobby/model.ts                   ~ minNations typed
 src/app/play/[matchId]/ResultsOverlay.tsx + extracted from GameCanvas.tsx 158-195 (section 6.6)

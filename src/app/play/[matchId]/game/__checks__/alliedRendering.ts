@@ -229,11 +229,12 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
     }) as unknown as CanvasRenderingContext2D;
     return { ctx, fills };
   };
-  const overlay = (unit: Entity) => {
+  const overlay = (unit: Entity) => overlayFills(unit).filter((f) => f.color === '#ef4444' && f.path.join() === 'moveTo,lineTo,lineTo,closePath');
+  const overlayFills = (unit: Entity) => {
     const r = recorder();
     const inp = { ctx: r.ctx, cam: { zoom: 1 }, sim, localNationId: A, selection: new Set(), nowMs: 0 } as unknown as RenderInput;
     drawUnitOverlay(inp, unit, { x: 100, y: 100, w: 30, h: 20 }, 115, false);
-    return r.fills.filter((f) => f.color === '#ef4444' && f.path.join() === 'moveTo,lineTo,lineTo,closePath');
+    return r.fills;
   };
   const enemyUnit = live(sim, C, 'unit')[0];
   const ownUnit = live(sim, A, 'unit')[0];
@@ -242,6 +243,35 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
   if (enemyUnit && ownUnit && allyUnit) {
     check(enemyUnit.hp === enemyUnit.maxHp && overlay(enemyUnit).length === 1, 'a full-health enemy unit gets the red chevron (no HP bar needed)');
     check(overlay(ownUnit).length === 0 && overlay(allyUnit).length === 0, 'own and allied units get no enemy chevron');
+    // Playtest 12: a damaged enemy's chevron sits in the HP bar's row (left of it), not above it,
+    // where it landed on the bar of the unit behind in a bunched group.
+    const hp = enemyUnit.hp;
+    enemyUnit.hp = Math.max(1, Math.floor(enemyUnit.maxHp / 2));
+    const chev = overlay(enemyUnit);
+    enemyUnit.hp = hp;
+    // Recorded with box y 100, zoom 1: the bar spans y 94..98 and starts at x 100.
+    const tip = (() => {
+      const r = recorder();
+      const inp = { ctx: r.ctx, cam: { zoom: 1 }, sim, localNationId: A, selection: new Set(), nowMs: 0 } as unknown as RenderInput;
+      const pts: number[][] = [];
+      const ctx = new Proxy(r.ctx as unknown as Record<string, unknown>, {
+        get(target, k) {
+          if (k === 'moveTo' || k === 'lineTo') return (x: number, y: number) => pts.push([x, y]);
+          return target[k as string];
+        },
+        set(target, k, v) {
+          target[k as string] = v;
+          return true;
+        },
+      }) as unknown as CanvasRenderingContext2D;
+      enemyUnit.hp = Math.max(1, Math.floor(enemyUnit.maxHp / 2));
+      drawUnitOverlay({ ...inp, ctx }, enemyUnit, { x: 100, y: 100, w: 30, h: 20 }, 115, false);
+      enemyUnit.hp = hp;
+      return pts;
+    })();
+    const ys = tip.map((p) => p[1]);
+    const xs = tip.map((p) => p[0]);
+    check(chev.length === 1 && ys.length > 0 && Math.min(...ys) >= 90 && Math.max(...xs) <= 100, `a damaged enemy's chevron sits left of its HP bar, in its row (${JSON.stringify(tip)})`);
   }
 }
 

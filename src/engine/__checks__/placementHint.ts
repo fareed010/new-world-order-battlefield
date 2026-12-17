@@ -113,6 +113,30 @@ export function checkPlacementHint(): void {
         for (let tx = at.x; tx < at.x + fp.w; tx++)
           if (sim.state.ore[ty * sim.state.width + tx] > 0) fail(`seed ${seed}: the suggested ${id} spot ${JSON.stringify(at)} is on ore (${tx},${ty})`);
     }
+    // Playtest 12: a War Factory outline covered 4 riflemen by the yard. Stand own units on the first
+    // suggestion: the next one avoids them (they would be nudged away, but it reads as blocked).
+    {
+      const fp = me.techTree.structures['war_factory'].footprint;
+      const first = structureSpot(sim, 'a', 'war_factory')!;
+      const mine = sim.state.entities.filter((u) => u.kind === 'unit' && u.ownerId === 'a' && u.hp > 0 && u.layer !== 'air' && u.transportId === null);
+      if (mine.length === 0) fail(`seed ${seed}: setup: no own ground units`);
+      const saved = mine.map((u) => ({ u, x: u.x, y: u.y }));
+      mine.forEach((u, i) => {
+        u.x = (first.x + (i % fp.w)) * S + (S >> 1);
+        u.y = (first.y + (Math.floor(i / fp.w) % fp.h)) * S + (S >> 1);
+      });
+      const at = structureSpot(sim, 'a', 'war_factory');
+      if (!at) fail(`seed ${seed}: no war_factory spot with units by the yard`);
+      for (const u of mine) {
+        const tx = Math.floor(u.x / S);
+        const ty = Math.floor(u.y / S);
+        if (tx >= at.x && ty >= at.y && tx < at.x + fp.w && ty < at.y + fp.h) fail(`seed ${seed}: the suggested war_factory spot ${JSON.stringify(at)} covers own unit ${u.typeId} at (${tx},${ty})`);
+      }
+      for (const { u, x, y } of saved) {
+        u.x = x;
+        u.y = y;
+      }
+    }
     const toward = structureSpot(sim, 'a', 'power_plant', { enemy, lean: 'toward' });
     const away = structureSpot(sim, 'a', 'power_plant', { enemy, lean: 'away' });
     if (!toward || !away || dist(toward) >= dist(away)) fail(`seed ${seed}: leaning toward / away from the enemy did not order the spots (${JSON.stringify({ toward, away })})`);

@@ -1234,8 +1234,17 @@ export function createRelay(options: RelayOptions): Relay {
    * Post a chat line. fromId null = system notice. Without `to` (channel 'all') it joins the room's
    * history and goes to everyone; otherwise it goes only to the seats in `to` (not kept in history).
    */
-  function postChat(room: Room, fromId: PlayerId | null, text: string, name = '', channel?: ChatChannel, to?: readonly PlayerId[], aboutId?: PlayerId) {
-    const msg: ChatMessage = { type: 'CHAT_MESSAGE', id: room.nextChatId++, fromId, name, text, serverTime: now(), ...(aboutId !== undefined ? { aboutId } : {}) };
+  function postChat(
+    room: Room,
+    fromId: PlayerId | null,
+    text: string,
+    name = '',
+    channel?: ChatChannel,
+    to?: readonly PlayerId[],
+    aboutId?: PlayerId,
+    you?: { youIds: PlayerId[]; youText: string },
+  ) {
+    const msg: ChatMessage = { type: 'CHAT_MESSAGE', id: room.nextChatId++, fromId, name, text, serverTime: now(), ...(aboutId !== undefined ? { aboutId } : {}), ...(you ?? {}) };
     if (!to) {
       room.chat.push(msg);
       if (room.chat.length > CHAT_HISTORY) room.chat.splice(0, room.chat.length - CHAT_HISTORY);
@@ -1246,8 +1255,8 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** A system line about one seat (ChatMessage.aboutId): that seat's own client leaves it out. */
-  function postAbout(room: Room, aboutId: PlayerId, text: string) {
-    postChat(room, null, text, '', undefined, undefined, aboutId);
+  function postAbout(room: Room, aboutId: PlayerId, text: string, you?: { youIds: PlayerId[]; youText: string }) {
+    postChat(room, null, text, '', undefined, undefined, aboutId, you);
   }
 
   /** Send to the given seats of a room (those with an open socket), once each. */
@@ -1827,8 +1836,13 @@ export function createRelay(options: RelayOptions): Relay {
     const catching =
       now() - room.heldSince >= CATCH_UP_STOP_WAITING_AFTER_MS ? lockstepIds(room).filter((id) => silent(id) && isCatching(id)) : [];
     if (!waited.length && !catching.length) return;
-    const names = [...waited, ...catching].map((id) => room.lobby.players.find((p) => p.id === id)?.name ?? 'a player');
-    postAbout(room, client.id, `${name} chose to continue without ${names.join(', ')}`);
+    const released = [...waited, ...catching];
+    const names = released.map((id) => room.lobby.players.find((p) => p.id === id)?.name ?? 'a player');
+    const others = names.length - 1;
+    postAbout(room, client.id, `${name} chose to continue without ${names.join(', ')}`, {
+      youIds: released,
+      youText: `${name} chose to continue without you${others > 0 ? ` and ${others} other${others > 1 ? 's' : ''}` : ''}`,
+    });
     for (const id of catching) {
       const entry = room.lobby.players.find((p) => p.id === id);
       if (entry) entry.connected = false;

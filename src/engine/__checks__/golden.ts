@@ -325,6 +325,10 @@
  * parked in its harvest cycle (unloading or waiting) near an own Construction Yard / War Factory is now
  * repaired. deu-4p/987654321 and deu-4p/20261214 first diverge at tick 5900; the other four runs stay
  * byte-identical. threatTargets.ts (checkHomeRepairHarvester) covers it.
+ * Playtest 12 (SIM_VERSION 68) did NOT re-record: Seasoned (normal) holds a charged superweapon until
+ * 12 minutes (DifficultyProfile.superweaponFromTick). No golden run reaches that or charges a Seasoned
+ * superweapon within GOLDEN_LAST_TICK, so every part stays byte-identical (checked, not re-recorded).
+ * aiRules.ts (checkSeasonedHoldsSuperweapon) covers it.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden

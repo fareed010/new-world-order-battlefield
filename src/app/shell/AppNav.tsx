@@ -35,7 +35,7 @@ function Wordmark({ collapse = false }: { collapse?: boolean }) {
 /**
  * Hub navigation (docs/player-flows.md section 8). Desktop (>= md): a sticky 56 px bar with the
  * wordmark, the five tabs, PLAY, uplink, identity and audio. Phone: a 48 px strip (wordmark, uplink
- * dot, audio, insignia -> /profile); the tabs live in the bottom TabBar.
+ * dot, insignia -> /profile, audio); the tabs live in the bottom TabBar.
  *
  * Every header item stays on one line; the right cluster sheds text as the bar narrows so it never
  * runs into the tabs: the call sign shows from 2xl, the uplink word / latency from xl, the "Sound
@@ -74,12 +74,13 @@ export default function AppNav() {
         <Wordmark />
         <span className="flex-1" />
         <UplinkPill dotOnly />
-        {/* Sound starts off: say so on phones too ("Sound off", from 375px). "Sound on" keeps its word as well
-            (playtest 10: after one tap the button went icon-only, so the state was no longer readable). */}
-        <AudioSettingsButton labelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline" mutedLabelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline" />
+        {/* Identity, then sound: the desktop bar's order (playtest 12: the phone strip had them swapped). */}
         <Link href="/profile" className="flex h-11 w-11 shrink-0 items-center justify-center" aria-label="Your profile" title="Your profile and insignia">
           <Insignia callSign={profile.callSign} emblem={profile.emblem} size={24} />
         </Link>
+        {/* Sound starts off: say so on phones too ("Sound off", from 375px). "Sound on" keeps its word as well
+            (playtest 10: after one tap the button went icon-only, so the state was no longer readable). */}
+        <AudioSettingsButton labelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline" mutedLabelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline" />
       </div>
     </header>
   );

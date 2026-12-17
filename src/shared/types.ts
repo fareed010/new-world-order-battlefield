@@ -238,8 +238,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     refinery; without a refinery it keeps the refinery's price (a harvester alone earns nothing).
  * 67: (polish loop 59) home repair also heals a harvester parked in its harvest cycle (unloading or
  *     waiting); its order is never 'idle', so the most-shot unit in the economy was never repaired.
+ * 68: (playtest 12) Seasoned (normal) AI fires no superweapon before 12 minutes
+ *     (DifficultyProfile.superweaponFromTick; it still builds and charges it): its Orbital Lance razed a
+ *     newcomer's base at 8:45, a cliff right after a first Regular win. Ruthless keeps the early strike.
  */
-export const SIM_VERSION = 67;
+export const SIM_VERSION = 68;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -1351,6 +1354,13 @@ export interface ChatMessage {
    * connection events in the third person). Absent from older relays.
    */
   aboutId?: PlayerId;
+  /**
+   * The seats the line is addressed to in the second person ('X chose to continue without Y'), and
+   * how they read it ('X chose to continue without you'): those seats' clients show `youText` instead
+   * (playtest 12: a player back from a freeze read about itself by name). Absent from older relays.
+   */
+  youIds?: PlayerId[];
+  youText?: string;
 }
 
 /** A forwarded map ping (M2.8; render-only). */

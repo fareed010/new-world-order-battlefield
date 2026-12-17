@@ -76,27 +76,44 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
 
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body style={{ margin: 0, minHeight: '100vh', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, fontFamily: SANS, WebkitFontSmoothing: 'antialiased' }}>
+      <body
+        style={{
+          margin: 0,
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          // The hub's backdrop (briefing.css), so a failed navigation does not look like another site (playtest 12).
+          backgroundColor: C.bg,
+          backgroundImage: 'radial-gradient(ellipse 80% 60% at 70% 20%, #0e2233 0%, #04070b 70%)',
+          color: C.text,
+          fontFamily: SANS,
+          WebkitFontSmoothing: 'antialiased',
+        }}
+      >
         <title>Something went wrong · Frontline Command</title>
-        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 16px', borderBottom: `1px solid ${C.line}`, background: 'rgba(13,19,26,0.85)' }}>
-          {/* A full page load on purpose: the client router may be what failed. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/" style={{ font: `700 13px ${MONO}`, letterSpacing: '0.25em', textTransform: 'uppercase', color: C.strong, textDecoration: 'none' }}>
-            Frontline Command
-          </a>
-          <button
-            type="button"
-            aria-label={muted ? 'Sound is off: turn sound on' : 'Sound is on: turn sound off'}
-            title={muted ? 'Sound is off (M)' : 'Sound is on (M)'}
-            onClick={() => {
-              getAudio().unlock();
-              const now = toggleMasterMute();
-              setNotice(now ? 'Sound off' : 'Sound on');
-            }}
-            style={{ ...OUTLINE, minHeight: 36, padding: '0 10px', fontSize: 11, color: C.muted, background: 'rgba(13,19,26,0.85)', borderColor: C.line }}
-          >
-            {muted ? 'Sound off' : 'Sound on'}
-          </button>
+        <header style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
+          {/* The hub nav's frame (AppNav): 1360 px wide, 24 px in, 56 px tall, the diamond wordmark. */}
+          <div style={{ boxSizing: 'border-box', maxWidth: 1360, height: 56, margin: '0 auto', padding: '0 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            {/* A full page load on purpose: the client router may be what failed. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+            <a href="/" aria-label="Frontline Command" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, font: `700 13px ${MONO}`, letterSpacing: '0.2em', color: C.strong, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+              <span aria-hidden style={{ display: 'inline-block', width: 10, height: 10, transform: 'rotate(45deg)', border: `1px solid ${C.cta}`, boxSizing: 'border-box' }} />
+              <span aria-hidden>FRONTLINE COMMAND</span>
+            </a>
+            <button
+              type="button"
+              aria-label={muted ? 'Sound is off: turn sound on' : 'Sound is on: turn sound off'}
+              title={muted ? 'Sound is off (M)' : 'Sound is on (M)'}
+              onClick={() => {
+                getAudio().unlock();
+                const now = toggleMasterMute();
+                setNotice(now ? 'Sound off' : 'Sound on');
+              }}
+              style={{ ...OUTLINE, minHeight: 36, padding: '0 10px', fontSize: 11, color: C.muted, background: 'rgba(13,19,26,0.85)', borderColor: C.line }}
+            >
+              {muted ? 'Sound off' : 'Sound on'}
+            </button>
+          </div>
         </header>
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <section role="alert" style={{ width: 'min(32rem, 100%)', boxSizing: 'border-box', padding: 32, textAlign: 'center', fontSize: 14, border: `1px solid ${C.line}`, borderRadius: 2, background: C.panel, boxShadow: '0 25px 50px -12px rgba(0,0,0,0.6)' }}>

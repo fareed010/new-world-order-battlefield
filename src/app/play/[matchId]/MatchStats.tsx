@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, type UIEvent } from 'react';
 import { bestColumnValues, groupMatchStats, rowStatus, shownCommanders, type MatchStatsRow } from './game/results';
 
 const COLUMNS: { key: keyof MatchStatsRow; label: string; title: string }[] = [
@@ -43,6 +44,13 @@ export default function MatchStats({
     COLUMNS.map((c) => c.key),
     (k) => k === 'unitsLost' || k === 'structuresLost',
   );
+  // Playtest 12 (phone): 'BLDGS LOST' sat half cut at the right edge. A fade marks the edge as
+  // scrollable until the table has been swiped to its end.
+  const [atEnd, setAtEnd] = useState(false);
+  const onScroll = (ev: UIEvent<HTMLDivElement>) => {
+    const el = ev.currentTarget;
+    setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 4);
+  };
   const mm = Math.floor(durationSeconds / 60);
   const ss = String(durationSeconds % 60).padStart(2, '0');
   return (
@@ -55,67 +63,72 @@ export default function MatchStats({
       <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 sm:hidden" aria-hidden>
         Swipe the table for all {COLUMNS.length} columns →
       </p>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse font-mono text-xs">
-          <thead>
-            <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wider text-slate-500">
-              <th className="sticky left-0 z-[1] bg-[#0d131a] py-1.5 pr-3 text-left font-normal">{grouped ? 'Nation' : 'Commander'}</th>
-              {COLUMNS.map((c) => (
-                <th key={c.key} title={c.title} className="px-2 py-1.5 text-right font-normal">
-                  {c.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {groups.map((g) => (
-            <tbody key={g.allianceId}>
-              {g.label && (
-                <tr className="border-b border-slate-700/80">
-                  <th colSpan={COLUMNS.length + 1} scope="rowgroup" className="pb-1 pt-3 text-left font-normal">
-                    <span className="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-slate-400">
-                      <span aria-hidden className={`inline-block h-1.5 w-1.5 ${g.isWinner ? 'bg-amber-300' : 'bg-slate-600'}`} />
-                      {g.label}
-                      {g.isWinner && <span className="text-amber-300">{g.rows.length > 1 ? 'allied victory' : 'victory'}</span>}
-                    </span>
+      <div className="relative">
+        {!atEnd && (
+          <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 z-[2] w-10 bg-gradient-to-l from-[#0d131a] to-transparent sm:hidden" />
+        )}
+        <div className="overflow-x-auto" onScroll={onScroll}>
+          <table className="w-full border-collapse font-mono text-xs">
+            <thead>
+              <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wider text-slate-500">
+                <th className="sticky left-0 z-[1] bg-[#0d131a] py-1.5 pr-3 text-left font-normal">{grouped ? 'Nation' : 'Commander'}</th>
+                {COLUMNS.map((c) => (
+                  <th key={c.key} title={c.title} className="px-2 py-1.5 text-right font-normal">
+                    {c.label}
                   </th>
-                </tr>
-              )}
-              {g.rows.map((r) => {
-                const commanders = shownCommanders(r);
-                const status = rowStatus(r);
-                return (
-                  <tr key={r.id} className={`border-b border-slate-800/80 ${r.isLocal ? 'bg-teal-500/5' : ''}`}>
-                    <td className="sticky left-0 z-[1] min-w-[8.5rem] max-w-[9.5rem] bg-[#0d131a] py-1.5 pr-3 sm:max-w-none">
-                      {/* Wraps the tags under the name on phones instead of cutting the name off. */}
-                      <span className="flex flex-wrap items-center gap-x-2 text-slate-100">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
-                        {/* Whole names on phones: wrap instead of "FALCON-…" (playtest 4 batch 2). */}
-                        <span className={`min-w-0 max-w-[calc(100%-1rem)] break-words ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{r.name}</span>
-                        {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
-                        {status && <span className={`text-[9px] uppercase ${status === 'winner' ? 'text-amber-300' : 'text-rose-400'}`}>{status}</span>}
+                ))}
+              </tr>
+            </thead>
+            {groups.map((g) => (
+              <tbody key={g.allianceId}>
+                {g.label && (
+                  <tr className="border-b border-slate-700/80">
+                    <th colSpan={COLUMNS.length + 1} scope="rowgroup" className="pb-1 pt-3 text-left font-normal">
+                      <span className="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-slate-400">
+                        <span aria-hidden className={`inline-block h-1.5 w-1.5 ${g.isWinner ? 'bg-amber-300' : 'bg-slate-600'}`} />
+                        {g.label}
+                        {g.isWinner && <span className="text-amber-300">{g.rows.length > 1 ? 'allied victory' : 'victory'}</span>}
                       </span>
-                      <span className="text-[10px] text-slate-500">{r.countryName}</span>
-                      {commanders.length > 0 && (
-                        <span className="block max-w-[16rem] truncate text-[10px] text-slate-400" title={`Commanders: ${commanders.join(', ')}`}>
-                          <span className="sr-only">Commanders: </span>
-                          {commanders.join(' · ')}
-                        </span>
-                      )}
-                    </td>
-                    {COLUMNS.map((c) => {
-                      const top = Number(r[c.key]) === best.get(c.key);
-                      return (
-                        <td key={c.key} className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${top ? 'text-amber-200' : 'text-slate-300'}`}>
-                          {formatCell(r, c.key)}
-                        </td>
-                      );
-                    })}
+                    </th>
                   </tr>
-                );
-              })}
-            </tbody>
-          ))}
-        </table>
+                )}
+                {g.rows.map((r) => {
+                  const commanders = shownCommanders(r);
+                  const status = rowStatus(r);
+                  return (
+                    <tr key={r.id} className={`border-b border-slate-800/80 ${r.isLocal ? 'bg-teal-500/5' : ''}`}>
+                      <td className="sticky left-0 z-[1] min-w-[8.5rem] max-w-[9.5rem] bg-[#0d131a] py-1.5 pr-3 sm:max-w-none">
+                        {/* Wraps the tags under the name on phones instead of cutting the name off. */}
+                        <span className="flex flex-wrap items-center gap-x-2 text-slate-100">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
+                          {/* Whole names on phones: wrap instead of "FALCON-…" (playtest 4 batch 2). */}
+                          <span className={`min-w-0 max-w-[calc(100%-1rem)] break-words ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{r.name}</span>
+                          {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
+                          {status && <span className={`text-[9px] uppercase ${status === 'winner' ? 'text-amber-300' : 'text-rose-400'}`}>{status}</span>}
+                        </span>
+                        <span className="text-[10px] text-slate-500">{r.countryName}</span>
+                        {commanders.length > 0 && (
+                          <span className="block max-w-[16rem] truncate text-[10px] text-slate-400" title={`Commanders: ${commanders.join(', ')}`}>
+                            <span className="sr-only">Commanders: </span>
+                            {commanders.join(' · ')}
+                          </span>
+                        )}
+                      </td>
+                      {COLUMNS.map((c) => {
+                        const top = Number(r[c.key]) === best.get(c.key);
+                        return (
+                          <td key={c.key} className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${top ? 'text-amber-200' : 'text-slate-300'}`}>
+                            {formatCell(r, c.key)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            ))}
+          </table>
+        </div>
       </div>
       {/* Lost can exceed built (playtest 6): say why under the table, not only in a tooltip. */}
       <p className="mt-1.5 text-[10px] text-slate-500">

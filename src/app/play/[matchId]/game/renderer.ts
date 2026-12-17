@@ -1673,7 +1673,9 @@ function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, 
     ctx.fillRect(topCx - barW / 2, barTop - 7 * z, barW * progress, 4 * z);
   }
   if (!item.dim) drawCaptureRing(inp, e, topCx, barTop - 16 * z);
-  if (!item.dim) drawAllyPip(inp, e, box.x + 5 * z, box.y + 5 * z);
+  // At the left end of the bar row, over the roof: the sprite box's top-left corner can be far from
+  // the drawn building, and enemy chevrons there floated in the shroud like hidden units (playtest 12).
+  if (!item.dim) drawAllyPip(inp, e, topCx - barW / 2 - 6 * z, barTop + 2 * z);
   const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
   const order = item.dim ? null : orderHoverOf(inp, e);
   if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
@@ -1898,18 +1900,22 @@ export function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx:
   const order = orderHoverOf(inp, e);
   if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
   const enemy = relationOf(inp.sim, inp.localNationId, e.ownerId) === 'enemy';
-  if (selected || order || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z, enemy);
+  const barShown = selected || !!order || e.hp < e.maxHp;
+  const barW = Math.max(16 * z, box.w);
+  if (barShown) drawHpBar(ctx, sx, box.y - 6 * z, barW, e.hp / e.maxHp, z, enemy);
   if (order) {
     const label = orderHoverLabel(order);
     drawHoverLabel(ctx, label.text, sx, box.y - 9 * z, label.color, z);
   }
   if (e.rank > 0) drawChevrons(ctx, box.x + box.w + 1, box.y - 4 * z, e.rank, z);
   // Polish loop 59: enemy units get the structures' red downward chevron above the box, a shape as
-  // well as a colour (red is also a team colour); above the HP bar when that shows.
+  // well as a colour (red is also a team colour). Playtest 12: stacked above the HP bar it landed on
+  // the bar of the unit behind in a bunched group, so with a bar it sits at the bar's left end, in
+  // the same row.
   if (enemy && e.ownerId !== NEUTRAL_OWNER_ID) {
     const s = Math.max(0.8, z);
-    const barShown = selected || !!order || e.hp < e.maxHp;
-    drawEnemyChevron(ctx, sx, (barShown ? box.y - 6 * z - 2 : box.y - 1) - 4 * s, s);
+    if (barShown) drawEnemyChevron(ctx, sx - barW / 2 - 2 - 4.5 * s, box.y - 6 * z + Math.max(3, 4 * z) / 2, s);
+    else drawEnemyChevron(ctx, sx, box.y - 1 - 4 * s, s);
   }
   // Home repair (SIM_VERSION 64): the structures' green '+' badge on a unit healing at its base.
   if (e.repairing && !enemy) drawRepairIcon(ctx, box.x + box.w, box.y, z, inp.nowMs);
@@ -2016,7 +2022,7 @@ export function drawEnemyChevron(ctx: CanvasRenderingContext2D, x: number, y: nu
 }
 
 /**
- * Relation pip on another nation's structure (top-left of its box, structurePip): a light-blue dot for
+ * Relation pip on another nation's structure (left of its bar row, over the roof; structurePip): a light-blue dot for
  * an ally, with a red countdown ring for a leaving ally (same timing as the unit ring); a red
  * downward chevron for an enemy (polish loop 58), a shape as well as a colour.
  */

@@ -311,7 +311,7 @@ Tokens are in section 9. The max content width is 1360 px, centred, matching the
   1. CallSignField.
   2. "Join with code" block.
   3. A divider reading "or".
-  4. "Open a briefing" block.
+  4. "Create a briefing" block.
 - If `?code=XXXXX` is present (read with `useSearchParams` inside the existing Suspense), the join block comes first, the code is prefilled, and the Join button gets autofocus.
 - Below the panel:
   - a link "Skirmish vs AI (offline)" → `/skirmish`;
@@ -356,7 +356,7 @@ Props are listed as TypeScript. Every send goes through `useLobbyActions` (secti
   - Button "Join briefing". It is enabled when the code is 5 characters and the name is non-empty. Busy text: "Joining {code}…".
   - After 8 s with no answer, InlineError: "No answer from the server. Try again."
 - **`CreateRoomCard({ disabled })`**
-  - Heading "Open a briefing".
+  - Heading "Create a briefing".
   - Preset `Segmented` (radiogroup, label "Room type"):
 
     | Preset | `settings` sent | Sub-copy |
@@ -366,7 +366,7 @@ Props are listed as TypeScript. Every send goes through `useLobbyActions` (secti
     | Co-op vs AI | `{ aiNations: [{ countryId: firstAiCandidate, difficulty: 'normal' }] }` | "Human nations against one AI nation." |
 
     `firstAiCandidate` is the first `COUNTRY_IDS` entry that is playable.
-  - Primary button "Open briefing". Busy text: "Opening…".
+  - Primary button "Create briefing" (playtest 12: "Open briefing" read like the "Open briefings" list). Busy text: "Creating…".
   - Note: "The host can change every setting in the room."
 - **`NationPrimer()`**
   - A `<details>` titled "Know the nations".

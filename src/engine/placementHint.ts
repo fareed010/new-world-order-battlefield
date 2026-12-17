@@ -323,16 +323,23 @@ export function structureSpot(
   // Playtest 11: a Gun Turret went onto the ore the harvester mined, and a Radar Dome onto the
   // barracks' rally flag. A clear spot keeps a lane around it, no ore under or beside it, and no
   // own rally point under it.
+  // Playtest 12: a War Factory's outline sat on the starting riflemen. Own units would be nudged
+  // away, but a spot under them reads as blocked, so a clear spot has none on it either.
   const rallies = new Set<number>();
-  for (const e of st.entities)
+  const occupied = new Set<number>();
+  for (const e of st.entities) {
     if (e.kind === 'structure' && e.ownerId === playerId && e.hp > 0 && e.rallyPoint) rallies.add(e.rallyPoint.y * st.width + e.rallyPoint.x);
+    if (e.kind === 'unit' && e.ownerId === playerId && e.hp > 0 && e.layer !== 'air' && e.transportId === null)
+      occupied.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
+  }
   const clear = (x: number, y: number) => {
     for (let ty = y - 1; ty <= y + h; ty++)
       for (let tx = x - 1; tx <= x + w; tx++) {
         if (tx < 0 || ty < 0 || tx >= st.width || ty >= st.height) return false;
         const i = ty * st.width + tx;
         if (st.structureGrid[i] !== 0 || st.ore[i] > 0) return false;
-        if (rallies.has(i) && tx >= x && ty >= y && tx < x + w && ty < y + h) return false;
+        const inside = tx >= x && ty >= y && tx < x + w && ty < y + h;
+        if (inside && (rallies.has(i) || occupied.has(i))) return false;
       }
     return true;
   };

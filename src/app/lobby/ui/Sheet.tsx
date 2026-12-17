@@ -41,14 +41,17 @@ export default function Sheet({
       aria-labelledby={titleId}
       onClose={() => {
         onClose();
-        // The opener may be gone (e.g. "Open briefing" unmounted when the room screen replaced it):
+        // The opener may be gone (e.g. "Create briefing" unmounted when the room screen replaced it):
         // fall back to the page's main heading so keyboard focus never drops to <body>.
+        // Playtest 12 (phone): 'main h1, main h2' matched a section heading half way down the briefing,
+        // and focusing it scrolled the page there. Focus never scrolls the page on close: the opener
+        // is where it was, and the fallback is the page's h1 or main itself.
         const back = opener.current as HTMLElement | null;
-        if (back && back.isConnected && back !== document.body) return back.focus?.();
-        const target = document.querySelector<HTMLElement>('main h1, main h2, main');
+        if (back && back.isConnected && back !== document.body) return back.focus?.({ preventScroll: true });
+        const target = document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('main');
         if (!target) return;
         if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-        target.focus();
+        target.focus({ preventScroll: true });
       }}
       onCancel={(e) => {
         e.preventDefault();

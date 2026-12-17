@@ -89,7 +89,7 @@ export default function MatchesClient() {
               }}
               className={secondary}
             >
-              {creating ? 'Opening…' : 'Create briefing'}
+              {creating ? 'Creating…' : 'Create briefing'}
             </button>
           </div>
         </div>

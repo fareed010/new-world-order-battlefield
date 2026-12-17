@@ -869,12 +869,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               key={w.key}
               type="button"
               onClick={() => ctrl.jumpToEnemySite(w.siteId)}
-              title={w.siteId === null ? `${w.country} ${w.name}: site not found yet` : `${w.country} ${w.name}: go to the site`}
+              title={
+                w.siteId === null
+                  ? `${w.country} ${w.name}: site not found yet. Scout to find it, then destroy it to stop the strike.`
+                  : `${w.country} ${w.name}: go to the site. Destroying the site stops the strike.`
+              }
               className={`pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-rose-500/70 bg-rose-950/80 px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest text-rose-200 hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''} ${
                 w.ready || w.secondsLeft < 30 ? 'motion-safe:animate-pulse' : ''
               }`}
             >
               Enemy {w.name} {w.ready ? 'ready' : formatClock(w.secondsLeft)}
+              {/* Playtest 12: a red timer alone gave no way to answer it; the Lance razed the base at 8:45. */}
+              <span className="block text-left text-[10px] normal-case tracking-normal text-rose-200/80">
+                {w.siteId === null ? 'Scout to find its site, then destroy it' : `Destroy its site to stop it · ${touch ? 'tap' : 'click'} to look`}
+              </span>
             </button>
           ))}
 
@@ -890,6 +898,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               factoryUnits={hud.unitGroups.filter((g) => g.producerType === 'war_factory').flatMap((g) => g.units)}
               armyCount={hud.armyCount}
               attackArmyCount={hud.attackArmyCount}
+              attackArmyStrength={hud.attackArmyStrength}
               harvesters={hud.harvesters}
               harvestersStalled={hud.harvestersStalled}
               onShowHarvester={() => ctrl.showStalledHarvester()}
@@ -903,15 +912,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               lowPower={hud.lowPower}
               powerSpare={hud.powerProduced - hud.powerConsumed + hud.powerPending}
               lastAttackLost={hud.lastAttackLost ?? 0}
+              wipedPushMax={hud.wipedPushMax ?? 0}
               lastAttackLostReason={hud.lastAttackLostReason ?? null}
               attackUnderway={hud.attackUnderway ?? null}
               onRecall={() => ctrl.recallArmy()}
               oreLow={hud.baseOre?.low ?? false}
               mcv={hud.mcv}
+              mcvDeploying={hud.mcvDeploying}
               credits={hud.credits}
               incomePerMin={hud.incomePerMin}
               elapsedSeconds={hud.elapsedSeconds}
               enemyDefences={hud.enemyDefences}
+              enemyBuildingsKnown={hud.enemyBuildingsKnown}
               refineryRoom={hud.refineryRoom}
               onBuild={buildFromOrders}
               onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
@@ -1323,7 +1335,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
           </div>
         </div>
-        {hud.controlsOpen && !finished && !showDefeat && !connectionLost && (
+        {/* Playtest 12: the first-run card stayed undimmed over the Leave dialog and the 'Skirmish left' report. */}
+        {hud.controlsOpen && !finished && !showDefeat && !connectionLost && !forfeit && !backConfirmShown && (
           <ControlsCard
             touch={touch}
             comms={!isSkirmish}
@@ -1734,7 +1747,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
       {/* Seat lost: the battle goes on without this player, so the build panel is greyed out and inert. */}
       <div
-        className={connectionLost && !finished ? 'contents [&>*]:opacity-40 [&>*]:grayscale' : 'contents'}
+        // Behind the Leave dialog and the 'Skirmish left' report the sidebar is inert, so it looks it (playtest 12).
+        className={connectionLost && !finished ? 'contents [&>*]:opacity-40 [&>*]:grayscale' : backConfirmShown || forfeit ? 'contents [&>*]:opacity-40' : 'contents'}
         inert={(connectionLost && !finished) || backConfirmShown || !!forfeit}
         onPointerUp={refocusBattlefield}
       >

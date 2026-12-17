@@ -148,7 +148,8 @@ export function defeatCopy(sim: Simulation, localNationId: PlayerId): ResultsCop
 export function matchStatsRows(
   sim: Simulation,
   localNationId: PlayerId,
-  colorOf: (slot: number) => string,
+  /** The nation's colour in the active colour mode (the map's and the legend's). */
+  colorOf: (p: { id: PlayerId; slot: number }) => string,
   landTiles: number,
 ): MatchStatsRow[] {
   const st = sim.state;
@@ -158,7 +159,7 @@ export function matchStatsRows(
     return {
       id: p.id,
       name: p.name,
-      color: colorOf(p.slot),
+      color: colorOf(p),
       countryName: p.techTree.country.name,
       isLocal: p.id === localNationId,
       isWinner,

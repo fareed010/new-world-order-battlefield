@@ -5415,6 +5415,8 @@ test('playtest 6: STOP_WAITING after STOP_WAITING_AFTER_MS releases a frozen sea
   eq(a.ticks().at(-1)!.tick, d + 5, 'the battle goes on at once (no 15 s grace)');
   eq(a.ticks().at(-1)!.commands.map((x) => x.type), [], 'no SEAT_LEFT: the seat is parked');
   assert(a.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && /chose to continue without/.test(m.text)), 'everyone is told who chose it');
+  // Playtest 12: the released seat reads the line as 'without you' when it is back.
+  assert(a.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && m.youIds?.includes(seat) && /continue without you$/.test(m.youText ?? '')), 'the released seat gets a second-person line');
   const back = new TestClient(relay);
   back.send(rejoinMsg(config, seat, tokens[1], lastSeen, d + 4));
   eq(back.errors(), [], 'the released seat can still be reclaimed');

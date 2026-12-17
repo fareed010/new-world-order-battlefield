@@ -34,7 +34,7 @@ export default function CreateRoomCard({
   disabled: boolean;
   /** Why opening is unavailable while `disabled` (e.g. the uplink is offline): shown under the button. */
   unavailableReason?: string;
-  /** Open briefing was clicked while `disabled`: e.g. toast the reason. */
+  /** Create briefing was clicked while `disabled`: e.g. toast the reason. */
   onUnavailable?: () => void;
   busy: boolean;
   onCreate: (settings: Partial<RoomSettings>) => void;
@@ -45,7 +45,7 @@ export default function CreateRoomCard({
   return (
     <div className="flex flex-col gap-3" role="group" aria-labelledby="create-title">
       <h2 id="create-title" className="text-base font-semibold text-[var(--text-strong)]">
-        Open a briefing
+        Create a briefing
       </h2>
       <Segmented<Preset>
         label="Room type"
@@ -72,10 +72,11 @@ export default function CreateRoomCard({
         onUnavailable={onUnavailable}
         aria-describedby={disabled && unavailableReason ? 'create-unavailable' : undefined}
         busy={busy}
-        busyText="Opening…"
+        busyText="Creating…"
         onClick={() => onCreate({ ...presetSettings(preset), listed })}
       >
-        Open briefing
+        {/* A verb that cannot be read as "Open briefings" (rooms you can join) or "Open matches" (browse): playtest 12. */}
+        Create briefing
       </Button>
       {disabled && unavailableReason ? (
         <p id="create-unavailable" className="text-xs text-[var(--warn)]">

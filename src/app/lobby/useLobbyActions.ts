@@ -18,7 +18,7 @@ import type { ChatChannel, CountryId, LobbyState, PartnerId, PlayerId, RoomSetti
 import type { ActionKind, LastAction } from './errors';
 import { showToast } from '@/app/toasts/toastStore';
 import { loadProfile } from '@/lib/profile';
-import { aiToDeploy, lobbyStateSettles } from './model';
+import { aiToDeploy, lobbyStateSettles, lostRoomOffer, type LostRoom } from './model';
 import { defaultVsAiDifficulty, loadHistory } from '@/lib/history';
 
 const PENDING_TIMEOUT_MS = 8000;
@@ -51,6 +51,8 @@ export interface LobbySession {
   chatCooldown: boolean;
   /** A chat line the relay refused (rate limit): the composer restores it. */
   rejectedChat: { seq: number; text: string } | null;
+  /** The room closed while the link was down: the Play page explains it and the host can reopen it. */
+  lostRoom: LostRoom | null;
 }
 
 const INITIAL: LobbySession = {
@@ -67,6 +69,7 @@ const INITIAL: LobbySession = {
   deploying: null,
   chatCooldown: false,
   rejectedChat: null,
+  lostRoom: null,
 };
 
 let state: LobbySession = INITIAL;
@@ -147,6 +150,7 @@ function onRelayChange() {
       scheduleReconnect();
       return;
     }
+    if (state.lostRoom && snap.lobby) set({ lostRoom: null }); // in a room again: the offer is moot
     if (snap.lobby !== state.heldLobby && (snap.status === 'open' || snap.lobby === null)) {
       set({ heldLobby: snap.lobby && snap.lobby.phase === 'waiting' ? snap.lobby : null });
     }
@@ -206,10 +210,16 @@ function onMessage(msg: ServerMessage) {
     }
     if (state.relink === 'rejoining') {
       const lostCode = state.heldLobby?.matchId ?? null;
+      const lost = msg.code === 'ROOM_NOT_FOUND' ? lostRoomOffer(state.heldLobby, state.heldPlayerId) : null;
       endRelink();
       clearLastRoom();
       if (msg.code === 'VERSION_MISMATCH' || msg.code === 'PROTOCOL_MISMATCH') return; // full screen
       getRelay().clearError();
+      // The lobby page sends a roomless tab to /play, whose notice explains the loss and offers "Reopen
+      // room" to the host (playtest 12: this toast covered the create button there, and every setting
+      // had to be redone by hand). Elsewhere (the tab moved on) the toast still says what happened.
+      set({ lostRoom: lost });
+      if (lost && window.location.pathname.startsWith('/lobby')) return;
       showToast(
         msg.code === 'ROOM_NOT_FOUND'
           ? {
@@ -325,6 +335,10 @@ export const lobbyActions = {
     dropPendingSettings();
     begin('create');
     getRelay().createRoom(name, settings);
+  },
+  /** The Play page's lost-room notice was dismissed (or acted on). */
+  clearLostRoom() {
+    if (state.lostRoom) set({ lostRoom: null });
   },
   join(code: string, name: string) {
     dropPendingSettings();

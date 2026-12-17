@@ -85,8 +85,8 @@ import { FogMemory } from './fogMemory';
 import { nextStallBanner, parkedSeatForfeits, type StallBanner } from './waitingNotice';
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
-import { HARVESTER_IDLE_TICKS, MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
-import { GO_IN_MAX_DELAY_S, anyArrived, followFocus, gatherPoint, gatherReady, goInBands } from './armyMarch';
+import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
+import { GATHER_RADIUS_TILES, GO_IN_MAX_DELAY_S, anyArrived, followFocus, gatherPoint, gatherReady, goInBands } from './armyMarch';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
@@ -112,7 +112,7 @@ import {
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
-import { LOW_INCOME_PER_MIN, alertVisibleMs, attackReadyUnits, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, stackAlerts } from './hudText';
+import { LOW_INCOME_PER_MIN, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -222,6 +222,8 @@ export interface HudUnitButton {
   /** A refinery's free unit (the harvester): Field orders' "replace your harvester" Train. */
   harvester: boolean;
   cost: number;
+  /** What one adds to the ATTACK's strength (unitStrength, playtest 12); absent (test fixtures): 1. */
+  strength?: number;
   available: boolean;
   reason?: string;
   producerId: EntityId | null;
@@ -269,11 +271,15 @@ export interface HudSnapshot {
   attackUnderway?: { live: number; sent: number } | null;
   /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
   lastAttackLost?: number;
+  /** The strength of the biggest one-tap ATTACK force wiped out this match (0: none): the next push asks for more. */
+  wipedPushMax?: number;
   /** What killed that force and the counter ('mostly to Heavy Tank fire (14 lost)… <counter>'), or null when unknown. */
   lastAttackLostReason?: string | null;
   /** Enemy defence structures this nation has seen and not seen destroyed (Field orders size the push by them). */
   /** Known enemy defence structures; null while no enemy building has been seen (unscouted). */
   enemyDefences?: number | null;
+  /** Enemy buildings seen that still stand (null: none seen yet): the running ATTACK's line says what is left (playtest 12). */
+  enemyBuildingsKnown?: number | null;
   /**
    * Ore left near the own completed refineries (explored tiles), in credits, and the seconds it lasts
    * at the current income (null while income is unknown or zero); `low` below ORE_LOW_SECONDS or a
@@ -285,6 +291,8 @@ export interface HudSnapshot {
   powerConsumed: number;
   /** Net power of own structures still under construction (+ producers, - consumers): not in the grid yet. */
   powerPending: number;
+  /** The structure under construction behind powerPending when there is only one (null: none or several). */
+  powerPendingName?: string | null;
   lowPower: boolean;
   /** Minimap state: needs a completed radar structure and enough power. */
   radar: RadarStatus;
@@ -540,6 +548,8 @@ export interface HudSnapshot {
    * ready / small-force / rebuild state (playtest 8: 'Attack (5/10)' then 'Gathering 10 units').
    */
   attackArmyCount: number;
+  /** Their strength (unitStrength summed; playtest 12): what the ready check and attackReadyUnits measure. */
+  attackArmyStrength: number;
   /**
    * The local nation's living harvesters (units of a refinery's free-unit type, aboard or not): Field
    * orders warns when a refinery stands with none (income has stopped).
@@ -553,6 +563,8 @@ export interface HudSnapshot {
   harvestersStalled: number;
   /** The local nation's MCV: on the field (or aboard), queued in a factory, or none (Field orders' no-yard advice). */
   mcv: 'field' | 'queued' | 'none';
+  /** Field orders' DEPLOY MCV was pressed and the MCV is on its way or unpacking (playtest 12: the row stayed). */
+  mcvDeploying: boolean;
   /**
    * Screen compass direction (e.g. 'north-east') from the local start to the nearest enemy start
    * still in the match, or null. Start locations are in every client's config (display only).
@@ -623,12 +635,17 @@ const WHEEL_NOTCH_MIN_PX = 40;
 
 /** What a wheel event should do: 'zoom' (pinch, mouse wheel) or 'pan' (trackpad scroll). */
 export function wheelIntent(
-  ev: { ctrlKey: boolean; deltaMode: number; deltaX: number; deltaY: number },
+  ev: { ctrlKey: boolean; deltaMode: number; deltaX: number; deltaY: number; wheelDeltaY?: number },
   msSinceLastPan: number,
 ): 'zoom' | 'pan' {
   if (ev.ctrlKey) return 'zoom'; // a trackpad pinch (and Ctrl+wheel)
   if (ev.deltaMode === 1) return 'zoom'; // a line-mode mouse wheel (Firefox)
   if (msSinceLastPan < WHEEL_PAN_STICKY_MS) return 'pan';
+  // Playtest 12: a fast two-finger flick's first steps can be integers >= 40 and zoomed. Chrome and
+  // Safari give a trackpad's (precise) steps the legacy wheelDeltaY -3 x deltaY; a mouse notch's is a
+  // multiple of 120 (so a Mac mouse's 40 px notch, also -120, still zooms).
+  const legacy = ev.wheelDeltaY ?? 0;
+  if (legacy !== 0 && legacy === -3 * ev.deltaY && legacy % 120 !== 0) return 'pan';
   if (ev.deltaX === 0 && Number.isInteger(ev.deltaY) && Math.abs(ev.deltaY) >= WHEEL_NOTCH_MIN_PX) return 'zoom';
   return 'pan';
 }
@@ -685,6 +702,10 @@ export type CursorMode = 'normal' | 'repair' | 'sell';
 
 /** Rally flag / marker color (matches the renderer's rally line). */
 const RALLY_COLOR = '#facc15';
+/** STOP feedback (playtest 12): rings under at most this many halted units, in this colour, and the notice's time. */
+const STOP_MARKERS_MAX = 12;
+const STOP_COLOR = '#f2b544';
+const STOP_HINT_MS = 4_000;
 
 /** SpendLog lines kept (newest first). */
 const SPEND_LOG_MAX = 8;
@@ -693,6 +714,23 @@ const SPEND_LOG_MAX = 8;
 const ROLE_HINT_MS = 3_000;
 /** A wiped one-tap attack's lesson stays longer than a passing hint (playtest 7 re-run: 3 s in the middle of a fight was easy to miss). */
 const ATTACK_WIPED_HINT_MS = 9_000;
+/** A one-tap ATTACK gathering short of the enemy (see GameController.march). */
+interface MarchState {
+  ids: EntityId[];
+  target: TilePos;
+  gather: TilePos;
+  firstArrivalS: number | null;
+  startS: number;
+  hp: Map<EntityId, number>;
+  /** Playtest 12: already pulled together once under fire (later hits wait for the regroup). */
+  regrouped?: true;
+}
+/** Playtest 12: a march regrouping under fire goes in after this long at most (seconds of match time). */
+const MARCH_REGROUP_MAX_S = 20;
+/** The one-tap ATTACK's force idle this long (seconds of match time) is sent on to the enemy (attackPush)... */
+const ATTACK_IDLE_RESUME_S = 4;
+/** ...at most this many times per ATTACK. */
+const ATTACK_MAX_RESUMES = 3;
 /** After a followed attack is wiped out, the camera heads home this long after the notice. */
 const WIPE_RETURN_DELAY_MS = 2_500;
 /** Second click on the last Construction Yard in sell mode must come within this window. */
@@ -781,6 +819,10 @@ export class GameController {
   private attackGroup: EntityId[] = [];
   /** Size of the last one-tap ATTACK force that was wiped out (HudSnapshot.lastAttackLost; 0: none). */
   private lastAttackLost = 0;
+  /** HudSnapshot.wipedPushMax (never reset by a new push): the strength of the biggest wiped push. */
+  private wipedPushMax = 0;
+  /** The strength of the one-tap ATTACK's force when it was sent (armyStrength). */
+  private attackGroupStrength = 0;
   /** What killed the last wiped one-tap ATTACK and its counter (HudSnapshot.lastAttackLostReason). */
   private lastAttackLostReason: string | null = null;
   /**
@@ -794,7 +836,21 @@ export class GameController {
    * A one-tap ATTACK still gathering short of the enemy (playtest 7: tanks raced ahead and the army
    * died piecemeal): its units, the real target, the gather point, and when the first unit arrived.
    */
-  private march: { ids: EntityId[]; target: TilePos; gather: TilePos; firstArrivalS: number | null; startS: number; hp: Map<EntityId, number> } | null = null;
+  private march: MarchState | null = null;
+  /**
+   * The one-tap ATTACK's force stood idle short of the enemy (playtest 12: 9 units sat by a neutral
+   * outpost for three minutes under 'Following army'): since which tick, and how often it was sent on
+   * again. `manual`: the player gave its units an order of their own, so it is theirs now.
+   */
+  private attackPush: {
+    idleSinceTick: number | null;
+    resumes: number;
+    manual: boolean;
+    /** Playtest 12: since when part of a still-busy force stands idle (it is sent on after ATTACK_IDLE_RESUME_S). */
+    partIdleSinceTick?: number | null;
+    /** Enemy buildings standing at the last resume: fewer since means the push is getting somewhere. */
+    buildingsAtResume?: number;
+  } | null = null;
   /**
    * The march's go-in leg still releasing its faster units (polish loop 41: buggies and tanks hit the
    * base well before the infantry): bands of units that move once the sim reaches `atTick`. Under
@@ -1109,6 +1165,19 @@ export class GameController {
       net += me.techTree.structures[e.typeId]?.power ?? 0;
     }
     return net;
+  }
+
+  /** Name of the one own power-changing structure under construction (null: none or several). */
+  private pendingPowerName(me: PlayerState): string | null {
+    let name: string | null = null;
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'structure' || e.ownerId !== me.id || e.complete || e.hp <= 0) continue;
+      const def = me.techTree.structures[e.typeId];
+      if (!def?.power) continue;
+      if (name !== null) return null;
+      name = def.name;
+    }
+    return name;
   }
 
   /** Why an order is refused while paused, worded for the input in use (touch has no P key). */
@@ -1994,13 +2063,14 @@ export class GameController {
 
   /**
    * T: aim the first ready power the local seat may fire; T again moves to the next ready one
-   * (wrapping), and with only one ready, T again puts it away.
+   * (wrapping), and with only one ready, T again puts it away. A ready superweapon comes first
+   * (playtest 12: T armed the Recon Drone while the superweapon was READY).
    */
   armNextPower(): void {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return;
     const ids = me.techTree.supportPowers.map((sp) => sp.id);
-    if (me.techTree.superweapon) ids.push(me.techTree.superweapon.id);
+    if (me.techTree.superweapon) ids.unshift(me.techTree.superweapon.id);
     const ready = ids.filter((id) => this.sim.isPowerReady(this.localNationId, id));
     if (!ready.length) {
       if (this.powerTarget) this.powerTarget = null;
@@ -2726,7 +2796,8 @@ export class GameController {
     if (!this.attackGroup.length || this.finishTick !== null) return null;
     const live = this.liveAttackGroup();
     if (!live.length) return null;
-    if (!this.march && !this.goIn && live.every((e) => e.order === 'idle')) return null;
+    // An idle force the push will send on again (attackPush) is still under way.
+    if (!this.march && !this.goIn && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
     return { live: live.length, sent: this.attackGroup.length };
   }
 
@@ -2756,6 +2827,7 @@ export class GameController {
     }
     this.advanceMarch();
     this.advanceGoIn();
+    this.advanceAttackPush();
     this.noticeAttackWiped();
     if (!this.catchingUp) this.watchBaseOre();
   }
@@ -2779,7 +2851,16 @@ export class GameController {
     // Playtest 8: shelled from the fog on the way to the gather point, the column kept filing toward it
     // and died in 20 s. Under fire (a unit lost or hurt) the whole army goes in at once and fights.
     const hit = m.ids.some((id) => (this.sim.getEntity(id)?.hp ?? 0) <= 0) || live.some((e) => e.hp < (m.hp.get(e.id) ?? e.hp));
-    if (!hit && !gatherReady(pts, m.gather, m.firstArrivalS, nowS, m.startS)) return;
+    // Playtest 12: under fire with the column strung out, 'everyone in at once' sent the fast Light
+    // Tanks into the turrets alone, the Heavies trailing in single file. The first hit pulls the army
+    // together on its own centre (units ahead of it fall back, the rest attack-move in), then it goes in
+    // from there in speed bands. Hits during that regroup wait for it (at most MARCH_REGROUP_MAX_S).
+    if (hit && !m.regrouped && live.length > 1) {
+      this.regroupMarch(m, live, pts, nowS);
+      return;
+    }
+    const regroupOver = !!m.regrouped && nowS - m.startS >= MARCH_REGROUP_MAX_S;
+    if (!(hit && !m.regrouped) && !regroupOver && !gatherReady(pts, m.gather, m.firstArrivalS, nowS, m.startS)) return;
     this.march = null;
     // Polish loop 41: in speed bands, so the army arrives together (under fire: everyone at once).
     let cx = 0;
@@ -2789,7 +2870,7 @@ export class GameController {
       cy += p.y;
     }
     const distSub = Math.hypot(m.target.x + 0.5 - cx / pts.length, m.target.y + 0.5 - cy / pts.length) * SUBTILES_PER_TILE;
-    const bands = hit
+    const bands = hit && !m.regrouped
       ? [{ ids: live.map((e) => e.id), delayTicks: 0 }]
       : goInBands(live.map((e) => ({ id: e.id, speed: this.sim.getUnitDef(e)?.speed ?? 0 })), distSub);
     const tick = this.sim.state.tick;
@@ -2802,10 +2883,114 @@ export class GameController {
     this.goIn = later.length ? { target: m.target, bands: later, ids: live.map((e) => e.id), hp: new Map(live.map((e) => [e.id, e.hp])) } : null;
     this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     this.notice(
-      hit
+      hit && !m.regrouped
         ? `Under fire: all ${live.length} unit${live.length === 1 ? '' : 's'} attacking now`
         : `Army gathered: ${live.length} unit${live.length === 1 ? '' : 's'} attacking together`,
     );
+  }
+
+  /** See advanceMarch: pull a strung-out march together on its centre, then go in from there. */
+  private regroupMarch(m: MarchState, live: Entity[], pts: { x: number; y: number }[], nowS: number): void {
+    let cx = 0;
+    let cy = 0;
+    for (const p of pts) {
+      cx += p.x;
+      cy += p.y;
+    }
+    const { width, height } = this.sim.state;
+    const rally = { x: Math.max(0, Math.min(width - 1, Math.floor(cx / pts.length))), y: Math.max(0, Math.min(height - 1, Math.floor(cy / pts.length))) };
+    const toTarget = (x: number, y: number) => Math.hypot(x - m.target.x, y - m.target.y);
+    const rallyD = toTarget(rally.x + 0.5, rally.y + 0.5);
+    // Ahead of the centre (nearer the enemy): fall back without stopping to trade shots alone.
+    const ahead = live.filter((_, i) => toTarget(pts[i].x, pts[i].y) < rallyD - GATHER_RADIUS_TILES / 2).map((e) => e.id);
+    const aheadSet = new Set(ahead);
+    const rest = live.filter((e) => !aheadSet.has(e.id)).map((e) => e.id);
+    this.marchIssuing = true;
+    const sentBack = ahead.length ? this.issue({ type: 'MOVE', unitIds: ahead, target: rally, attackMove: false }) : true;
+    const sentIn = rest.length ? this.issue({ type: 'MOVE', unitIds: rest, target: rally, attackMove: true }) : true;
+    this.marchIssuing = false;
+    if (!sentBack && !sentIn) return;
+    this.goIn = null;
+    m.gather = rally;
+    m.firstArrivalS = null;
+    m.startS = nowS;
+    m.hp = new Map(live.map((e) => [e.id, e.hp]));
+    m.regrouped = true;
+    this.markers.push({ tx: rally.x, ty: rally.y, color: '#86efac', bornMs: performance.now() });
+    this.notice(`Under fire: regrouping ${live.length} units, then attacking together`);
+  }
+
+  /**
+   * See attackPush: a one-tap ATTACK whose units all stand idle for ATTACK_IDLE_RESUME_S goes on to the
+   * enemy (at most ATTACK_MAX_RESUMES times); after that, or when there is no enemy left to find, Field
+   * orders say so and offer ATTACK again.
+   */
+  private advanceAttackPush(): void {
+    const p = this.attackPush;
+    if (!p || p.manual || this.march || this.goIn || this.catchingUp || this.pausedNow) return;
+    if (!this.attackGroup.length || this.finishTick !== null || this.sim.state.phase !== 'running') return;
+    const live = this.liveAttackGroup();
+    if (!live.length) return;
+    const tick = this.sim.state.tick;
+    const idle = live.filter((e) => e.order === 'idle');
+    if (idle.length < live.length) {
+      p.idleSinceTick = null;
+      // Playtest 12: 58 Riflemen stood on empty grass for minutes while a few shot at a far building,
+      // so 'all idle' never came and nothing sent the rest on. The idle part of a busy force goes to the
+      // enemy building nearest to it (this is not a resume: the fight is still going).
+      if (!idle.length) {
+        p.partIdleSinceTick = null;
+        return;
+      }
+      if (p.partIdleSinceTick == null) {
+        p.partIdleSinceTick = tick;
+        return;
+      }
+      if (tick - p.partIdleSinceTick < ATTACK_IDLE_RESUME_S * this.config.tickRateHz) return;
+      p.partIdleSinceTick = null;
+      let cx = 0;
+      let cy = 0;
+      for (const e of idle) {
+        cx += e.x / SUBTILES_PER_TILE;
+        cy += e.y / SUBTILES_PER_TILE;
+      }
+      const near = this.nearestEnemyBuilding({ x: cx / idle.length, y: cy / idle.length }) ?? this.enemyDirection().tile;
+      if (!near || !this.inMap(near)) return;
+      this.marchIssuing = true;
+      this.issue({ type: 'MOVE', unitIds: idle.map((e) => e.id), target: near, attackMove: true });
+      this.marchIssuing = false;
+      return;
+    }
+    p.partIdleSinceTick = null;
+    if (p.idleSinceTick === null) {
+      p.idleSinceTick = tick;
+      return;
+    }
+    if (tick - p.idleSinceTick < ATTACK_IDLE_RESUME_S * this.config.tickRateHz) return;
+    p.idleSinceTick = null;
+    const { tile } = this.enemyDirection();
+    const n = `${live.length} unit${live.length === 1 ? '' : 's'}`;
+    // Buildings fell since the last resume: the push is winning, so it keeps its resumes (playtest 12).
+    const buildings = this.enemyBuildingsLeft();
+    if (p.buildingsAtResume !== undefined && buildings < p.buildingsAtResume) p.resumes = 0;
+    p.buildingsAtResume = buildings;
+    if (!tile || !this.inMap(tile) || p.resumes >= ATTACK_MAX_RESUMES) {
+      this.attackPush = null;
+      this.attackGroup = [];
+      this.following = false;
+      this.followCam = null;
+      this.notice(tile ? `Attack stalled: ${n} waiting. Train more, then press ATTACK to push on` : `Attack over: ${n} standing by`, ATTACK_WIPED_HINT_MS);
+      this.uiListener?.();
+      return;
+    }
+    this.marchIssuing = true;
+    const sent = this.issue({ type: 'MOVE', unitIds: live.map((e) => e.id), target: { x: tile.x, y: tile.y }, attackMove: true });
+    this.marchIssuing = false;
+    if (!sent) return;
+    p.resumes++;
+    this.attackTarget = { x: tile.x, y: tile.y };
+    this.markers.push({ tx: tile.x, ty: tile.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    this.notice(`Army pushing on: ${n} attacking the enemy base`);
   }
 
   /** Release the go-in leg's waiting bands on time, or all at once under fire (see goIn). */
@@ -2842,9 +3027,11 @@ export class GameController {
     if (!this.attackGroup.length || this.finishTick !== null) return;
     if (this.attackGroup.some((id) => (this.sim.getEntity(id)?.hp ?? 0) > 0)) return;
     this.lastAttackLost = this.attackGroup.length;
+    // Playtest 12: in strength, like attackReadyUnits (a wiped 33-Rifleman push is not a 33-strength one).
+    this.wipedPushMax = Math.max(this.wipedPushMax, shownStrength(this.attackGroupStrength));
     const killers = this.attackKillers();
     const strike = this.strikeOptions();
-    const counter = attackCounterText(killers[0], strike.power, strike.superweapon);
+    const counter = attackCounterText(killers[0], strike.power, strike.superweapon, this.lastAttackLost);
     this.lastAttackLostReason = attackLostReason(killers, counter);
     this.attackGroup = [];
     this.march = null;
@@ -3483,6 +3670,8 @@ export class GameController {
       this.toggleSound();
     } else if (k === 'c') {
       this.toggleRelationColors();
+      // Playtest 12: the key changed every colour with no word about it.
+      this.notice(this.relationColors ? 'Colours: you green, allies blue, enemies red (C for team colours)' : 'Colours: team colours (C for you green, allies blue, enemies red)');
     } else if (k === 'h') {
       this.centerOnHome();
     } else if (k === 'f') {
@@ -3706,7 +3895,14 @@ export class GameController {
       return;
     }
     this.attackMoveArmed = false;
-    if (this.issue({ type: 'STOP', unitIds: units.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id) })) this.notice('Units holding');
+    const stopped = units.slice(0, MAX_UNITS_PER_COMMAND);
+    if (!this.issue({ type: 'STOP', unitIds: stopped.map((e) => e.id) })) return;
+    // Playtest 12 (phone): the units stopped and their path lines vanished, but the 3 s 'Units holding'
+    // was easy to miss: a longer line with the count, and a ring under each halted unit (up to a few).
+    const now = performance.now();
+    for (const e of stopped.slice(0, STOP_MARKERS_MAX))
+      this.markers.push({ tx: Math.floor(e.x / SUBTILES_PER_TILE), ty: Math.floor(e.y / SUBTILES_PER_TILE), color: STOP_COLOR, bornMs: now });
+    this.notice(`Halted: ${stopped.length} ${stopped.length === 1 ? 'unit' : 'units'} holding position`, STOP_HINT_MS);
   }
 
   /** Unload all selected transports (passengers step onto the shore within 2 tiles). */
@@ -3962,6 +4158,16 @@ export class GameController {
     return n;
   }
 
+  /** The one-tap ATTACK's strength of `units` (unitStrength summed; playtest 12). */
+  private armyStrength(units: readonly Entity[]): number {
+    let n = 0;
+    for (const u of units) {
+      const def = this.sim.getUnitDef(u);
+      if (def) n += unitStrength(def.cost, def.category === 'infantry');
+    }
+    return n;
+  }
+
   private isCombatUnit(e: Entity): boolean {
     return e.kind === 'unit' && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon;
   }
@@ -4071,11 +4277,18 @@ export class GameController {
     if (!army.length) return this.selectArmy(); // says where to build some
     const { tile } = this.enemyDirection();
     if (!tile || !this.inMap(tile)) return this.notice('No enemy to attack');
-    if (army.length < attackReadyUnits(this.knownEnemyDefences()) && !confirmed) {
+    const readyAt = attackReadyUnits(this.knownEnemyDefences(), this.wipedPushMax);
+    const strength = this.armyStrength(army);
+    if (strength < readyAt && !confirmed) {
       const now = performance.now();
       if (now > this.attackConfirmUntil) {
         this.attackConfirmUntil = now + 4000;
-        return this.notice(`Only ${army.length} ${army.length === 1 ? 'unit' : 'units'}: press E again to attack`);
+        // Playtest 12: 33 units, 29 of them Riflemen, read as ready and died to one Gun Turret.
+        return this.notice(
+          army.length >= readyAt
+            ? `Mostly infantry (strength ${shownStrength(strength)} of ${readyAt}): add tanks, or press E again to attack`
+            : `Only ${army.length} ${army.length === 1 ? 'unit' : 'units'}: press E again to attack`,
+        );
       }
     }
     this.attackConfirmUntil = 0;
@@ -4117,6 +4330,8 @@ export class GameController {
     // The camera rides along with the army (playtest 6: the whole battle, and the win, went unseen on
     // phones); any camera move hands control back, and the HUD chip follows again.
     this.attackGroup = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
+    this.attackGroupStrength = this.armyStrength(units.slice(0, MAX_UNITS_PER_COMMAND));
+    this.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
     this.attackLastHit.clear();
     this.attackKillerInfo.clear();
     // Polish loop 52: a new push makes the last wipe's lesson stale (Field orders' rebuild line kept it).
@@ -4289,6 +4504,9 @@ export class GameController {
       return false;
     }
     if (!this.loop.issue(cmd)) return false;
+    // A player's own order to the ATTACK's units: they are the player's now (no automatic push on).
+    if (this.attackPush && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds) && (cmd.unitIds as EntityId[]).some((id) => this.attackGroup.includes(id)))
+      this.attackPush.manual = true;
     // A player's own order to marching units takes them out of the march (it never overrides it).
     if (this.march && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
       const taken = new Set<EntityId>(cmd.unitIds as EntityId[]);
@@ -4704,7 +4922,8 @@ export class GameController {
       if (!mayQueueUnit(this.roles, def)) return this.refuse(this.heldByText(unitDuty(def)));
       this.repeatTypes.add(unitTypeId);
       this.repeatCheckMs = 0;
-      this.notice(`Repeat on: ${pluralUnit(def.name, 2)} keep training while you have the money`);
+      // Playtest 12 (phone): '…keep training while you have the money' was cut off in the drawer's one-line slot.
+      this.notice(`Repeat on: ${pluralUnit(def.name, 2)} keep training`);
     }
     this.uiListener?.();
   }
@@ -5076,6 +5295,43 @@ export class GameController {
     return best?.t ?? null;
   }
 
+  /** Hostile nations' standing buildings (tech buildings aside): the one-tap ATTACK's progress. */
+  private enemyBuildingsLeft(): number {
+    let n = 0;
+    for (const e of this.sim.state.entities)
+      if (e.kind === 'structure' && e.hp > 0 && !this.sim.isTechStructure(e) && e.ownerId !== this.localNationId && relationOf(this.sim, this.localNationId, e.ownerId) === 'enemy') n++;
+    return n;
+  }
+
+  /** The middle tile of the hostile building nearest to `from` (tile units), or null. */
+  private nearestEnemyBuilding(from: { x: number; y: number }): TilePos | null {
+    let best: TilePos | null = null;
+    let bestD = Infinity;
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0 || this.sim.isTechStructure(e) || e.ownerId === this.localNationId) continue;
+      if (relationOf(this.sim, this.localNationId, e.ownerId) !== 'enemy' || this.sim.findPlayer(e.ownerId)?.defeated) continue;
+      const t = { x: Math.floor(e.x / SUBTILES_PER_TILE) + (e.tileW >> 1), y: Math.floor(e.y / SUBTILES_PER_TILE) + (e.tileH >> 1) };
+      const d = (t.x + 0.5 - from.x) ** 2 + (t.y + 0.5 - from.y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  /** Enemy buildings this nation has seen that still stand (fog memory), or null before any was seen. */
+  private knownEnemyBuildings(): number | null {
+    let n = 0;
+    let seen = false;
+    for (const m of this.memory.values()) {
+      if (m.ownerId === NEUTRAL_OWNER_ID || relationOf(this.sim, this.localNationId, m.ownerId) !== 'enemy') continue;
+      seen = true;
+      n++;
+    }
+    return seen ? n : null;
+  }
+
   private enemyDirection(): { dir: string | null; remnants: boolean; tile: TilePos | null; all: string[] } {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return { dir: null, remnants: false, tile: null, all: [] };
@@ -5374,7 +5630,8 @@ export class GameController {
     // then newest first.
     const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     const touch = this.touchInput || coarse;
-    const list = mergeCombatAlerts(this.audio.alerts.filter((a) => now - a.atMs <= alertVisibleMs({ tone: a.tone, placed: a.tileX !== null && a.tileY !== null }, touch)))
+    const shown = this.audio.alerts.filter((a) => alertShown({ ...a, placed: a.tileX !== null && a.tileY !== null }, now, touch));
+    const list = mergeCombatAlerts(collapseAlerts(shown, alertPluralText))
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
       .sort((a, b) => b.atMs - a.atMs)
@@ -5533,6 +5790,7 @@ export class GameController {
           warhead: def.weapon ? def.weapon.warhead : null,
           harvester: this.harvesterTypeIds(me).has(def.id),
           cost: def.cost,
+          strength: unitStrength(def.cost, def.category === 'infantry'),
           available: available && !outReason,
           reason: outReason ?? reason,
           producerId,
@@ -5743,19 +6001,23 @@ export class GameController {
       incomePerMin: income,
       refineryRoom: this.refineryRoom(income),
       lastAttackLost: this.lastAttackLost,
+      wipedPushMax: this.wipedPushMax,
       lastAttackLostReason: this.lastAttackLostReason,
       enemyDefences: this.knownEnemyDefences(),
+      enemyBuildingsKnown: this.knownEnemyBuildings(),
       baseOre: this.baseOre(income),
       attackUnderway: this.attackUnderway(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
       powerPending: me ? this.pendingPower(me) : 0,
+      powerPendingName: me ? this.pendingPowerName(me) : null,
       lowPower: me?.lowPower ?? false,
       radar: this.radarStatus(),
       minimapOpen: this.minimapOpen(),
       // A shared nation's name lists its commanders ("Ana & Ben"); drop the ones who left.
       playerName: me ? (teammates.length > 1 && teammates.some((t) => t.active) ? teammates.filter((t) => t.active).map((t) => t.name).join(' & ') : me.name) : 'Spectator',
-      playerColor: me ? slotColor(this.displaySlot(me.slot)) : '#9ca3af',
+      // The active colour mode's 'you' colour (playtest 12: the header stayed team blue while the map drew you green).
+      playerColor: me ? this.colorOf(me.id) : '#9ca3af',
       countryName: country?.name ?? '',
       countryColor: country?.color ?? '#9ca3af',
       passiveName: country?.passiveName ?? '',
@@ -5816,10 +6078,14 @@ export class GameController {
       controlsOpen: this.controlsOpen,
       controlsDocked: this.controlsDocked,
       armyCount: this.trainedArmyCount(),
-      attackArmyCount: this.ownCommandableUnits((e) => this.isCombatUnit(e)).length,
+      ...(() => {
+        const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
+        return { attackArmyCount: army.length, attackArmyStrength: this.armyStrength(army) };
+      })(),
       harvesters: this.harvesterCount(),
       harvestersStalled: this.stalledHarvesters(),
       mcv: this.mcvStatus(),
+      mcvDeploying: this.driveDeploy !== null || this.pendingDeployId !== null,
       ...(() => {
         const d = this.enemyDirection();
         return { enemyDirection: d.dir, enemyDirections: d.all, enemyRemnantsOnly: d.remnants };
@@ -5911,7 +6177,7 @@ export class GameController {
   private matchStats(): MatchStatsRow[] {
     const st = this.sim.state;
     if (this.landTiles < 0) this.landTiles = Math.max(1, st.tiles.filter((t) => t !== Terrain.Water).length);
-    return matchStatsRows(this.sim, this.localNationId, (slot) => slotColor(this.displaySlot(slot)), this.landTiles);
+    return matchStatsRows(this.sim, this.localNationId, (p) => this.colorOf(p.id), this.landTiles);
   }
 }
 

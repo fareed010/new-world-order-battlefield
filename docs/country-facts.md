@@ -16,7 +16,7 @@ Tone rules for every text here and in the game (checked by `scripts/checkDocs.ts
 
 ## Playable superpowers
 
-Since M4.1 the five superpowers below are the nations humans pick (`PLAYABLE_COUNTRY_IDS`). The homepage lists them in `HOME_NATION_ORDER` (by economy, Iran last while its GDP is not yet sourced).
+Since M4.1 the five superpowers below are the nations humans pick (`PLAYABLE_COUNTRY_IDS`). The homepage lists them in `HOME_NATION_ORDER` (by economy).
 
 | Nation | Capital | Population (2024) | Land km² | GDP nominal (2024) | GDP/capita |
 |---|---|---|---|---|---|
@@ -24,7 +24,7 @@ Since M4.1 the five superpowers below are the nations humans pick (`PLAYABLE_COU
 | China | Beijing | ~1,409 M | ~9,326,400 | ~$18.3 T | ~$13,000 |
 | United Kingdom | London | ~69.2 M | ~241,900 | ~$3.6 T | ~$52,400 |
 | Russia | Moscow | ~143.5 M | ~16,377,700 | ~$2.2 T | ~$15,000 |
-| Iran | Tehran | ~91.6 M | ~1,531,600 | N/A | N/A |
+| Iran | Tehran | ~91.6 M | ~1,531,600 | ~$434 B | ~$5,000 |
 
 ## Partner countries
 
@@ -47,9 +47,9 @@ Germany, Japan, Australia and Brazil stay fully defined (facts, maps, sprites, t
 
 Every grant is in one value class (asserted by `src/engine/__checks__/partners.ts`).
 
-### GDP not yet sourced (Iran)
+### Iran GDP
 
-`COUNTRY_FACTS.iran.gdp` is `null` and the homepage card shows it as "N/A" (`formatGdp` in `src/config/countryFacts.ts`). The other GDP figures all come from the IMF WEO Oct 2024 vintage, and a figure from another vintage or source would not be comparable. To fill it: pull Iran's 2024 nominal GDP and GDP per capita from that same vintage, set `gdp` in `countryFacts.ts`, replace both "N/A" cells above, and revisit Iran's place in `HOME_NATION_ORDER`.
+Iran's figures (~$434 B nominal, ~$5,013 per capita, 2024) come from the same IMF WEO Oct 2024 vintage as the others (playtest 12: "N/A" under a "figures from IMF" heading looked unfinished). `formatGdp` still shows "N/A" for any future nation whose GDP is `null`, but every playable nation must have one (`src/app/home/__checks__/homeGlobe.ts`).
 
 Sources: World Bank WDI; IMF WEO Oct 2024; CIA World Factbook. Secondary confirmation came from Destatis international tables:
 - https://www.destatis.de/EN/Themes/Countries-Regions/International-Statistics/Data-Topic/Tables/BasicData_Population.html
@@ -184,7 +184,7 @@ Sources for each claim (agreements are named by their published titles; no signa
 | Recon Drone, Emergency Repair (support) | — |
 
 **Notes**
-1. GDP is shown as "N/A" on the homepage (see the GDP note above) until it is pulled from the same IMF vintage as the others.
+1. GDP (~$434 B, ~$5,000 per capita) is from the same IMF Oct 2024 WEO vintage as the others.
 2. No conflict, sanctions or casualty figures are used anywhere, in facts or in traits. The design dropped a drone unique unit for the same reason (docs/superpowers-design.md, rejected findings).
 
 ## Partner country sections

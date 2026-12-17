@@ -17,8 +17,9 @@ export default function UplinkPill({ dotOnly = false, labelFrom }: { dotOnly?: b
     const r = getRelay();
     // A hub screen always wants a live uplink: also redial a link that closed earlier (e.g. 'Connection
     // lost' in a match, then Back to HQ), or PLAY would read offline and start a skirmish meanwhile.
+    // During an outage the uplink keeper's backoff does the redialling (no extra failed dial per page).
     const st = r.getSnapshot().status;
-    if (st === 'idle' || st === 'closed') void r.connect();
+    if (st === 'idle' || (st === 'closed' && !r.uplinkBackingOff())) void r.connect();
     // And keep redialling while the relay is down, so the header recovers within seconds of it coming back.
     return r.keepUplink();
   }, []);

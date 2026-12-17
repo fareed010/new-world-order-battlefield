@@ -136,6 +136,8 @@ export interface MatchAlert {
   tileY: number | null;
   /** performance.now() of the latest occurrence. */
   atMs: number;
+  /** performance.now() of the first occurrence merged into it (an info chip's time on screen is capped from it). */
+  firstAtMs: number;
   /** Occurrences merged into this entry (e.g. "3 units ready"). */
   count: number;
 }
@@ -181,6 +183,11 @@ const ALERT_PLURAL: Partial<Record<AlertKind, (n: number) => string>> = {
   structure_lost: (n) => `${n} structures lost`,
   enemy_structure_destroyed: (n) => `${n} enemy buildings destroyed`,
 };
+/** The merged text of `n` alerts of `kind` ('3 units lost'), or null for a kind that does not count. */
+export function alertPluralText(kind: string, n: number): string | null {
+  const f = ALERT_PLURAL[kind as AlertKind];
+  return f ? f(n) : null;
+}
 /** A repeat of the same alert within this window refreshes the existing entry instead of adding one. */
 const ALERT_MERGE_MS = 6_000;
 const ALERT_BUFFER = 12;
@@ -332,7 +339,7 @@ export class MatchAudio {
     }
     const { tone } = ALERT_TEXT[kind];
     const shown = count > 1 && plural ? plural(count) : own;
-    this.alertLog.push({ id: this.nextAlertId++, kind, text: shown, tone, tileX, tileY, atMs: nowMs, count });
+    this.alertLog.push({ id: this.nextAlertId++, kind, text: shown, tone, tileX, tileY, atMs: nowMs, firstAtMs: nowMs, count });
     if (this.alertLog.length > ALERT_BUFFER) this.alertLog.shift();
   }
 

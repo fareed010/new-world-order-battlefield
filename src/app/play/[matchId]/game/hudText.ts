@@ -115,12 +115,60 @@ export const UNSCOUTED_EXTRA_UNITS = 4;
  * 18-unit push died to 7 Gun Turrets on the easiest AI, and the lesson only came after the wipe).
  * Two more per defence past the first two, at most 24. `null`: the enemy base is unscouted, so a
  * cautious ATTACK_READY_UNITS + UNSCOUTED_EXTRA_UNITS (polish loop 58: 'Attack (10/10)' went green
- * against a base nobody had seen).
+ * against a base nobody had seen). Playtest 12: measured in strength (unitStrength), not head count;
+ * `wipedPushMax` is the strength of the biggest wiped push.
  */
-export function attackReadyUnits(enemyDefences: number | null): number {
-  if (enemyDefences === null) return ATTACK_READY_UNITS + UNSCOUTED_EXTRA_UNITS;
-  return Math.min(24, ATTACK_READY_UNITS + 2 * Math.max(0, enemyDefences - 2));
+export function attackReadyUnits(enemyDefences: number | null, wipedPushMax = 0): number {
+  const base = enemyDefences === null ? ATTACK_READY_UNITS + UNSCOUTED_EXTRA_UNITS : Math.min(24, ATTACK_READY_UNITS + 2 * Math.max(0, enemyDefences - 2));
+  // Playtest 12: after an 18-unit push was wiped, the orders asked for 'Attack (8/10)' again. A push
+  // that size already failed: ask for more than the biggest one lost (capped).
+  return wipedPushMax > 0 ? Math.max(base, Math.min(WIPED_PUSH_CAP, wipedPushMax + WIPED_PUSH_EXTRA)) : base;
 }
+
+/**
+ * How much one combat unit adds to the one-tap ATTACK's strength, which attackReadyUnits is measured in
+ * (playtest 12): a vehicle or aircraft counts its cost in $500s (a Light Tank 1.4), infantry half that
+ * (a Rifleman 0.1). Field orders counted units, so 29 Riflemen and 4 Light Tanks read as ready against
+ * a Recruit base and died to one repaired Gun Turret (small arms barely scratch it, and it shreds
+ * infantry). In a headless replay of that base 10 Light Tanks, or 8 with 10 Riflemen, won; 29 + 4,
+ * 8 + 6 and 4 + 6 lost: strength 10 splits them.
+ */
+export function unitStrength(cost: number, infantry: boolean): number {
+  return infantry ? cost / 1000 : cost / 500;
+}
+
+/** The shown strength (whole points, rounded down so 9.8 never reads as a ready 10). */
+export function shownStrength(strength: number): number {
+  return Math.floor(strength + 1e-9);
+}
+
+/**
+ * The small-force Train (playtest 12): how many `perUnit`-strength units one tap queues to reach
+ * `readyAt`, counting the strength already queued; at most 5 per tap (the sim's MAX_BUILD_COUNT).
+ */
+export function strengthTrainCount(readyAt: number, strength: number, queuedStrength: number, perUnit: number): number {
+  const missing = readyAt - strength - queuedStrength;
+  if (missing <= 1e-9 || perUnit <= 0) return 0;
+  return Math.min(5, Math.ceil(missing / perUnit - 1e-9));
+}
+
+/**
+ * The small force's line (playtest 12): a big but infantry-heavy army is told why it is not ready (it
+ * has the numbers, not the strength); a small one is told to train.
+ */
+export function smallForceText(units: number, strength: number, readyAt: number, enemyDefences: number | null): string {
+  const s = shownStrength(strength);
+  if (units >= readyAt)
+    return `Mostly infantry: strength ${s} of ${readyAt}. Turrets cut infantry down and shrug off rifle fire. Add tanks for a strong push`;
+  if (enemyDefences === null) return `${UNSCOUTED_TEXT}. Scout it, or train up to strength ${readyAt} for a strong push`;
+  if (enemyDefences > 2) return `The enemy base has ${enemyDefences} defences: train up to strength ${readyAt} (your heaviest tanks or artillery) for a strong push`;
+  return `Small force (strength ${s} of ${readyAt}): train tanks for a strong push`;
+}
+
+/** After a wiped one-tap push, the next strong push is this many units bigger (playtest 12)... */
+export const WIPED_PUSH_EXTRA = 5;
+/** ...but never asks for more than this. */
+export const WIPED_PUSH_CAP = 30;
 
 /** The Field Orders line while the enemy base is unscouted (polish loop 58). */
 export const UNSCOUTED_TEXT = 'Enemy base unscouted: expect turrets';
@@ -150,7 +198,7 @@ export function killersText(killers: readonly AttackKiller[]): string {
  * superweapon the player might not have). `readyPower`: an own support power that is online (its
  * name), else null; `superweapon`: the own superweapon's name when its site stands, else null.
  */
-export function attackCounterText(top: AttackKiller | undefined, readyPower: string | null, superweapon: string | null): string {
+export function attackCounterText(top: AttackKiller | undefined, readyPower: string | null, superweapon: string | null, lost = 0): string {
   if (!top) return `Add heavier tanks and gather ${ATTACK_READY_UNITS}+ units before the next push.`;
   if (top.kind === 'unseen') return 'They were hit from the fog: scout the target first, then push with the whole army.';
   if (top.kind === 'structure') {
@@ -158,6 +206,9 @@ export function attackCounterText(top: AttackKiller | undefined, readyPower: str
     const first = strike.length ? `Hit the defences first with your ${strike.join(' or your ')}, then bring artillery. ` : 'Bring artillery to outrange the defences. ';
     return `${first}${capitalize(COUNTER_HINT.structure)}.`;
   }
+  // Playtest 12: 'gather 10+ before you push' after a 13-unit push. A push that size already failed:
+  // the next one needs the strength the ATTACK button asks for.
+  if (lost >= ATTACK_READY_UNITS) return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and push again once ATTACK shows full strength.`;
   return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and gather ${ATTACK_READY_UNITS}+ before you push.`;
 }
 
@@ -276,12 +327,20 @@ export function connectionLostCopy(
   dropped = false,
   endedOutcome: 'win' | 'loss' | 'draw' | null = null,
   gone = false,
+  /** endedAway after a reload of a battle this tab saw end (playtest 12): no 'while you were away'. */
+  seen = false,
 ): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' | 'reconnect' } {
   // Released while away, and the battle then ended (playtest 5: "went on without you" was wrong, and
   // the player had no way back to the squad): 'regroup' offers Regroup next to Play again. Playtest 11:
   // the card gave no result; the relay now says how it ended for this nation.
   if (endedAway) {
     const regroupLine = 'Regroup to rejoin your squad in a new briefing.';
+    if (seen) {
+      if (endedOutcome === 'loss') return { title: 'Defeat', body: `Your side lost this battle. ${regroupLine}`, action: 'regroup' };
+      if (endedOutcome === 'win') return { title: 'Victory', body: `Your side won this battle. ${regroupLine}`, action: 'regroup' };
+      if (endedOutcome === 'draw') return { title: 'Draw', body: `This battle ended in a draw. ${regroupLine}`, action: 'regroup' };
+      return { title: 'Battle over', body: `This battle is over. ${regroupLine}`, action: 'regroup' };
+    }
     if (endedOutcome === 'loss')
       return { title: 'Defeat', body: `You were away too long: your seat was released and the battle ended without you. It counts as a defeat. ${regroupLine}`, action: 'regroup' };
     if (endedOutcome === 'win') return { title: 'Victory', body: `Your side won the battle while you were away. ${regroupLine}`, action: 'regroup' };
@@ -299,10 +358,11 @@ export function connectionLostCopy(
         };
       }
       // Polish loop 56: the relay has no such match (it restarted or was redeployed): no one's fault.
+      // Playtest 12: say the battle is void, so nobody fears a loss on their record.
       if (gone) {
         return {
-          title: 'Battle no longer running',
-          body: 'This battle is no longer running on the server. Start a new one, or head back to HQ.',
+          title: 'Battle called off',
+          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Start a new one, or head back to HQ.',
           action: 'play',
         };
       }
@@ -541,6 +601,18 @@ export function conditionText(sel: { condition: 'healthy' | 'damaged' | 'critica
   return sel.condition ?? '';
 }
 
+/**
+ * The sidebar's power readout in plain words (playtest 12: '100 / 0 (+100) (-30 building)' was cryptic
+ * and wrapped mid-term on a phone): the grid line and, while something that changes power is being
+ * built, a second line saying what it will do.
+ */
+export function powerLineText(produced: number, consumed: number, pending: number, pendingName: string | null = null): { grid: string; pending: string | null } {
+  const spare = produced - consumed;
+  const grid = `${produced} · used ${consumed} · ${spare >= 0 ? `+${spare} spare` : `${-spare} short`}`;
+  if (pending === 0) return { grid, pending: null };
+  return { grid, pending: `${pending > 0 ? '+' : ''}${pending} when ${pendingName ?? 'construction'} finishes` };
+}
+
 /** The sidebar funds figure's change chip: the running delta and a key that restarts its animation. */
 export interface FundsChip {
   delta: number;
@@ -647,4 +719,38 @@ export const DANGER_ALERT_TOUCH_VISIBLE_MS = 20_000;
 export function alertVisibleMs(a: { tone: string; placed: boolean }, touch: boolean): number {
   if (a.tone !== 'danger' || !a.placed) return ALERT_VISIBLE_MS;
   return touch ? DANGER_ALERT_TOUCH_VISIBLE_MS : DANGER_ALERT_VISIBLE_MS;
+}
+
+/**
+ * An info chip ('7 units ready') stays up this long at most from its first occurrence, however often
+ * it merges (playtest 12: with Repeat on, 'N UNITS READY' counted up to 50 and never left the screen).
+ */
+export const INFO_ALERT_MAX_MS = 10_000;
+
+/** Whether an alert chip is on screen now: alertVisibleMs from its latest occurrence, info at most INFO_ALERT_MAX_MS. */
+export function alertShown(a: { tone: string; placed: boolean; atMs: number; firstAtMs: number }, nowMs: number, touch: boolean): boolean {
+  if (nowMs - a.atMs > alertVisibleMs(a, touch)) return false;
+  return a.tone !== 'info' || nowMs - a.firstAtMs <= INFO_ALERT_MAX_MS;
+}
+
+/**
+ * Shown alerts of a kind that counts ('unit lost' -> '3 units lost') as one chip (playtest 12, phone:
+ * '2 UNITS LOST' and 'UNIT LOST' stacked as separate red chips): the newest stands for them all, with
+ * their counts summed. `plural(kind, n)`: the merged text, null for a kind that does not count.
+ */
+export function collapseAlerts<T extends { kind: string; count: number; atMs: number; text: string }>(alerts: readonly T[], plural: (kind: string, n: number) => string | null): T[] {
+  const out: T[] = [];
+  const head = new Map<string, T>();
+  for (const a of [...alerts].sort((x, y) => y.atMs - x.atMs)) {
+    const first = head.get(a.kind);
+    if (!first) {
+      const copy = { ...a };
+      if (plural(a.kind, 2) !== null) head.set(a.kind, copy);
+      out.push(copy);
+      continue;
+    }
+    first.count += a.count;
+    first.text = plural(a.kind, first.count) ?? first.text;
+  }
+  return out;
 }

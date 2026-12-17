@@ -153,12 +153,15 @@ export default function SettingsClient() {
         />
         <SimpleControlsSwitch />
         <FieldOrdersSwitch />
-        <Switch
-          id="pref-letter-shortcuts"
-          checked={profile.prefs.letterShortcuts}
-          onChange={(v) => saveProfile({ prefs: { letterShortcuts: v } })}
-          label="Single-key shortcuts outside battle (P to play, M for sound)"
-        />
+        {/* Keyboard-only: touch-only devices skip it (playtest 12), as Simple controls above. */}
+        <div className="hidden any-pointer-fine:block">
+          <Switch
+            id="pref-letter-shortcuts"
+            checked={profile.prefs.letterShortcuts}
+            onChange={(v) => saveProfile({ prefs: { letterShortcuts: v } })}
+            label="Single-key shortcuts outside battle (P to play, M for sound)"
+          />
+        </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-[var(--text-strong)]">Reduced motion</span>
           <Segmented<'system' | 'on' | 'off'>
@@ -176,14 +179,19 @@ export default function SettingsClient() {
       </Panel>
 
       <Panel title="Controls" id="controls">
-        <p className="text-[13px] text-[var(--text-muted)]">In battle, press ? or F1 (or the ? button in the sidebar) to see this card.</p>
+        <p className="hidden text-[13px] text-[var(--text-muted)] any-pointer-fine:block">In battle, press ? or F1 (or the ? button in the sidebar) to see this card.</p>
+        <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">In battle, tap the ? button in BUILD &amp; COMMAND to see this card.</p>
         {/* Two columns at most: three squeezed every description onto one word per line (playtest 3). The
-            mouse column spans the full width: its long key labels left its descriptions 2-3 lines each. */}
+            mouse column spans the full width: its long key labels left its descriptions 2-3 lines each.
+            Touch-only devices list only their gestures (playtest 12: the mouse and key tables made the
+            phone page very long). */}
         <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
-          <div className="md:col-span-2">
+          <div className="hidden md:col-span-2 any-pointer-fine:block">
             <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn, mac)} />
           </div>
-          <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
+          <div className="hidden any-pointer-fine:block">
+            <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
+          </div>
           {/* Touch devices list their own gestures first, not after about 40 mouse and key rows (playtest 9). */}
           <div className="pointer-coarse:order-first">
             <Column title="Touch" rows={TOUCH} />

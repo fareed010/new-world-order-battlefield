@@ -741,6 +741,19 @@ export function settingsApplied(server: RoomSettings, sent: Partial<RoomSettings
   return (Object.keys(sent) as (keyof RoomSettings)[]).every((k) => JSON.stringify(server[k]) === JSON.stringify(sent[k]));
 }
 
+/** A room that closed while the link was down (the relay restarted): what the Play page can offer back. */
+export interface LostRoom {
+  code: string;
+  /** The room's settings when this tab hosted it ("Reopen with the same settings"); null for a guest. */
+  settings: RoomSettings | null;
+}
+
+/** The lost-room offer for the room this tab held (playtest 12: the host had to redo every setting by hand). */
+export function lostRoomOffer(held: LobbyState | null, heldPlayerId: string | null): LostRoom | null {
+  if (!held) return null;
+  return { code: held.matchId, settings: heldPlayerId !== null && held.hostId === heldPlayerId ? held.settings : null };
+}
+
 /** Whether a LOBBY_STATE answers the pending action: a sent settings patch waits until it is applied. */
 export function lobbyStateSettles(pending: string | null, sentSettings: Partial<RoomSettings> | null, server: RoomSettings): boolean {
   return pending !== 'settings' || sentSettings === null || settingsApplied(server, sentSettings);

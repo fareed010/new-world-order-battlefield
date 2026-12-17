@@ -4,7 +4,7 @@ import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { useArmyKey } from './useArmyKey';
-import { ATTACK_ORDER_SHORT_TEXT, UNSCOUTED_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
+import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
@@ -20,9 +20,18 @@ export function noHarvesterBrokeText(cost: number, credits: number): string {
   return `No harvester and only $${Math.floor(Math.max(0, credits)).toLocaleString('en-US')}: sell a building to afford one ($${cost.toLocaleString('en-US')})`;
 }
 
-/** The final order while the one-tap ATTACK runs (playtest 10). */
-export function attackUnderwayText(live: number, sent: number, enemyDirection: string | null): string {
-  return `Attack under way: ${live} of ${sent} units ${enemyDirection ? `pushing ${enemyDirection === 'near your base' ? 'near your base' : `to the ${enemyDirection}`}` : 'in the fight'}`;
+/**
+ * The final order while the one-tap ATTACK runs (playtest 10). Playtest 12: through a 3-minute mop-up
+ * it only said '58 of 86 units pushing to the west', with no word of what was left: `buildingsLeft`
+ * (enemy buildings seen that still stand) comes first, and once only their last units are left
+ * (`remnants`) it says the army is hunting them.
+ */
+export function attackUnderwayText(live: number, sent: number, enemyDirection: string | null, buildingsLeft: number | null = null, remnants = false): string {
+  const where = enemyDirection ? (enemyDirection === 'near your base' ? ' near your base' : ` to the ${enemyDirection}`) : '';
+  if (remnants) return `Enemy base destroyed: ${live} of ${sent} units hunting their last units${where}`;
+  if (buildingsLeft !== null && buildingsLeft > 0)
+    return `${buildingsLeft} enemy ${buildingsLeft === 1 ? 'building' : 'buildings'} left${where}: ${live} of ${sent} units pushing in`;
+  return `Attack under way: ${live} of ${sent} units ${enemyDirection ? `pushing${where}` : 'in the fight'}`;
 }
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next ATTACK once this one is over.';
 /** Polish loop 51: the Pull back offer shows once this share or less of the force is left. */
@@ -95,6 +104,7 @@ export default function FieldOrders({
   structures,
   armyCount,
   attackArmyCount,
+  attackArmyStrength,
   harvesters = 1,
   harvestersStalled = 0,
   radar,
@@ -106,13 +116,16 @@ export default function FieldOrders({
   lowPower = false,
   powerSpare = null,
   mcv = 'field',
+  mcvDeploying = false,
   credits = 0,
   incomePerMin = null,
   elapsedSeconds = 0,
   enemyDefences = 0,
+  enemyBuildingsKnown = null,
   onScout,
   refineryRoom = null,
   lastAttackLost = 0,
+  wipedPushMax = 0,
   lastAttackLostReason = null,
   attackUnderway = null,
   oreLow = false,
@@ -133,6 +146,8 @@ export default function FieldOrders({
   refineryRoom?: boolean | null;
   /** HudSnapshot.lastAttackLost: a big force wiped out turns the rebuild lesson to the enemy defences. */
   lastAttackLost?: number;
+  /** HudSnapshot.wipedPushMax: the biggest push wiped this match (the next strong push asks for more). */
+  wipedPushMax?: number;
   /** HudSnapshot.lastAttackLostReason: what killed that force and its counter (the rebuild order repeats it). */
   lastAttackLostReason?: string | null;
   /** HudSnapshot.attackUnderway: the one-tap ATTACK is marching or fighting (the order says so, no second ATTACK). */
@@ -172,6 +187,11 @@ export default function FieldOrders({
    * said 'Attack with only 5?' and the next toast 'Gathering 10 units').
    */
   attackArmyCount?: number;
+  /**
+   * HudSnapshot.attackArmyStrength: the ATTACK's strength (unitStrength summed), which the ready check
+   * reads (playtest 12: 29 Riflemen and 4 Light Tanks read as ready and died). Defaults to the count.
+   */
+  attackArmyStrength?: number;
   radar: RadarStatus;
   /** Power use above output: production runs at half speed, defences fire at half rate and the radar is off. */
   lowPower?: boolean;
@@ -191,6 +211,8 @@ export default function FieldOrders({
   simple?: boolean;
   /** The nation's MCV: on the field, queued in a factory, or none (for the no-yard advice). */
   mcv?: 'field' | 'queued' | 'none';
+  /** HudSnapshot.mcvDeploying: DEPLOY MCV was pressed and the MCV is on its way (the spare-MCV row goes). */
+  mcvDeploying?: boolean;
   /** Banked funds: a large bank gets a 'spend it' suggestion (playtest 9: $23,000 unspent by 9:30). */
   credits?: number;
   /** Harvest income per minute (null early): low income puts expanding first. */
@@ -199,6 +221,8 @@ export default function FieldOrders({
   elapsedSeconds?: number;
   /** HudSnapshot.enemyDefences: known enemy defence structures (the ATTACK size grows with them); null: unscouted. */
   enemyDefences?: number | null;
+  /** HudSnapshot.enemyBuildingsKnown: the running ATTACK's line says how many are left (playtest 12). */
+  enemyBuildingsKnown?: number | null;
   /** One-tap Scout while the enemy base is unscouted: one fast unit heads there (polish loop 58). */
   onScout?: () => void;
 }) {
@@ -249,8 +273,9 @@ export default function FieldOrders({
   const recallShown = attackRunning && !!attackUnderway && !!onRecall && attackUnderway.live <= Math.ceil(attackUnderway.sent * RECALL_AT_SHARE);
   const runningWhy = recallShown ? RECALL_WHY : ATTACK_UNDERWAY_WHY;
   // Playtest 11: sized by the enemy defences seen so far (an 18-unit push died to 7 Gun Turrets).
-  const readyAt = attackReadyUnits(enemyDefences);
-  const smallForce = next === -1 && !rebuild && !attackRunning && force < readyAt;
+  const readyAt = attackReadyUnits(enemyDefences, wipedPushMax);
+  const strength = attackArmyStrength ?? force;
+  const smallForce = next === -1 && !rebuild && !attackRunning && strength < readyAt;
   const [confirmAttack, setConfirmAttack] = useState(false);
   useEffect(() => {
     if (!confirmAttack) return;
@@ -309,7 +334,8 @@ export default function FieldOrders({
   /** Phones in the opening: the one line is the expand order while the base ore runs out. */
   const orePhone = next !== -1 && !!lateGoal;
   // Playtest 8: the starting spare MCV sat idle all match. Once the opening is done, suggest it.
-  const spareMcv = next === -1 && !noYard && mcv === 'field' && !!onDeployMcv;
+  // Playtest 12: the row stayed while the MCV was already driving to deploy.
+  const spareMcv = next === -1 && !noYard && mcv === 'field' && !mcvDeploying && !!onDeployMcv;
   const latePowerFirst = lateGoal ? !building(lateGoal.structure) && overloads(lateGoal.structure) : false;
   // Playtest 9: the Radar Dome was razed after its step was ticked, and the Tech Center goal showed
   // '(Requires Radar Dome)' with no button. Its missing prerequisite gets the BUILD instead.
@@ -352,7 +378,11 @@ export default function FieldOrders({
   // up to 5 per tap (the sim's MAX_BUILD_COUNT; the controller trims it to the queue room).
   const queuedArmy = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued : n), 0);
   // 0 once the queue covers the step: the button turns into a disabled "Training… n queued".
-  const trainCount = smallForce || rebuild ? armyTrainCount(readyAt, force, queuedArmy) : armyTrainCount(ARMY_GOAL, armyCount, queuedArmy);
+  const queuedStrength = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued * (u.strength ?? 1) : n), 0);
+  const trainCount =
+    smallForce || rebuild
+      ? strengthTrainCount(readyAt, strength, queuedStrength, trainUnit?.strength ?? 1)
+      : armyTrainCount(ARMY_GOAL, armyCount, queuedArmy);
   const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
   const harvesterUnit = harvesterButton && harvesterButton.available && harvesterButton.permitted ? harvesterButton : null;
   // Playtest 8: with the Barracks lost too, the War Factory is locked: name what to rebuild first.
@@ -399,7 +429,15 @@ export default function FieldOrders({
   const factoryPowerUse = -(structures.find((x) => x.id === 'war_factory')?.power ?? 0);
   // The army step (and a small force's or a lost army's ATTACK row) already offers a capped Train: no
   // second copy below (playtest 10: 'Army lost' and 'Surplus' both showed TRAIN 5 LIGHT TANKS).
-  const surplusUnit = surplus && !surplusBuild && !smallForce && !rebuild && owned('war_factory') > 0 && STEPS[next]?.key !== 'army' ? richPick : null;
+  // Playtest 12: during an ATTACK the line said 'Keep training' with no Train button, and both War
+  // Factories sat empty while $3,600 piled up. While it runs, the attack row tops the queue up to 5,
+  // once the money for the shown goal is kept back.
+  const keepTrainUnit =
+    attackRunning && !noYard && !noRefinery && !noHarvester && !lowPower && owned('war_factory') > 0 && richPick && uncommittedCredits(credits, units) - goalSaving >= richPick.cost
+      ? richPick
+      : null;
+  const keepTrainCount = surplusTrainCount(queuedArmy);
+  const surplusUnit = surplus && !surplusBuild && !smallForce && !rebuild && !keepTrainUnit && owned('war_factory') > 0 && STEPS[next]?.key !== 'army' ? richPick : null;
   const surplusCount = surplusTrainCount(queuedArmy);
   const surplusText = `Funds piling up ($${Math.floor(credits).toLocaleString('en-US')}): spend them`;
   const surplusWhy = surplusBuild
@@ -409,9 +447,23 @@ export default function FieldOrders({
     : surplusUnit
       ? `Unspent money does not fight. Queue more ${pluralUnit(surplusUnit.name, 2)}.`
       : 'Unspent money does not fight: train more units.';
+  // Repeat keeps the price of what the orders pursue (polish loop 58). Playtest 12: shownBuild is null
+  // while that structure is unaffordable, so repeat spent the bank to $44 and the $2,000 Expand refinery
+  // never came. A structure refused only for funds is still the goal to save for.
+  const wanted = (id: string | undefined) => {
+    const b = id ? structures.find((x) => x.id === id) : undefined;
+    return b && b.permitted && !building(b.id) && (b.available || b.reason === 'Insufficient funds') ? b.id : null;
+  };
+  const stepWanted = (i: number) => {
+    const id = stepStructure(i);
+    return id && !building(id) && overloads(id) ? wanted('power_plant') : wanted(id);
+  };
+  const lateWanted = lateGoal && !latePrereq ? (latePowerFirst ? wanted('power_plant') : wanted(lateGoal.structure)) : null;
+  const saveFor =
+    shownBuild ?? (hidden || noYard ? null : lowPower ? wanted('power_plant') : next === -1 ? (expandNoRoom ? null : lateWanted) : stepWanted(next));
   useEffect(() => {
-    onNextStructure?.(shownBuild);
-  }, [onNextStructure, shownBuild]);
+    onNextStructure?.(saveFor);
+  }, [onNextStructure, saveFor]);
   useEffect(() => () => onNextStructure?.(null), [onNextStructure]);
   if (structures.length === 0) return null;
   if (hidden) {
@@ -435,7 +487,7 @@ export default function FieldOrders({
   const attack = rebuild
     ? REBUILD_ARMY_TEXT
     : attackRunning && attackUnderway
-      ? attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection)
+      ? attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyBuildingsKnown, enemyRemnantsOnly)
       : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey);
   const yardOrder = noYardOrder(mcv, owned('war_factory') > 0 && owned('tech_center') > 0, touch);
   const deploy = yardOrder.long;
@@ -499,8 +551,10 @@ export default function FieldOrders({
         className={actionClass}
         title={trainCount > 1 ? `Train ${trainCount} ${pluralUnit(trainUnit.name, trainCount)} ($${trainUnit.cost} each)` : `Train ${withArticle(trainUnit.name)} ($${trainUnit.cost})`}
       >
-        {/* The unit is on the button (playtest 6: 'TRAIN ×5' did not say what it trains). */}
-        Train {trainCount} {pluralUnit(trainUnit.name, trainCount)}
+        {/* The unit is on the button (playtest 6: 'TRAIN ×5' did not say what it trains). Playtest 12: after
+            'Train 5 Light Tanks' the button read 'Train 1 Light Tank', as if the tap had queued one: with
+            some already queued it asks for 'more'. */}
+        Train {trainCount} {queuedArmy > 0 ? 'more ' : ''}{pluralUnit(trainUnit.name, trainCount)}
       </button>
     ) : null;
   // Playtest 7 (phone): while a step's prerequisite is still going up (the orders move on during
@@ -586,14 +640,27 @@ export default function FieldOrders({
       Train {pluralUnit(surplusUnit.name, 2)}
     </button>
   ) : null;
+  const keepTrainAction =
+    keepTrainUnit && onTrain ? (
+      <button
+        type="button"
+        disabled={keepTrainCount === 0}
+        onClick={() => onTrain(keepTrainUnit.id, keepTrainUnit.producerId, keepTrainCount)}
+        className={`${actionClass} ${keepTrainCount === 0 ? 'cursor-not-allowed opacity-60' : ''}`}
+        title={
+          keepTrainCount === 0
+            ? `${queuedArmy} queued: they join the next ATTACK`
+            : `Train ${keepTrainCount} ${pluralUnit(keepTrainUnit.name, keepTrainCount)} ($${keepTrainUnit.cost} each): they join the next ATTACK`
+        }
+      >
+        Train {pluralUnit(keepTrainUnit.name, 2)}
+      </button>
+    ) : null;
   // The final order's one tap (polish loop 28): newcomers finished the checklist and stalled at a
   // paragraph that asked for Q, G and a click somewhere off-screen.
-  const smallForceHint =
-    enemyDefences === null
-      ? `${UNSCOUTED_TEXT}. Scout it, or train up to ${readyAt} for a strong push`
-      : enemyDefences > 2
-      ? `The enemy base has ${enemyDefences} defences: train up to ${readyAt} (your heaviest tanks or artillery) for a strong push`
-      : `Small force: train up to ${readyAt} for a strong push`;
+  const smallForceHint = smallForceText(force, strength, readyAt, enemyDefences);
+  // Playtest 12: a big infantry army has the numbers but not the strength: the confirm says which.
+  const manyWeak = force >= readyAt;
   const amberClass =
     'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-10';
   const attackAction = rebuild ? (
@@ -619,7 +686,15 @@ export default function FieldOrders({
           className={amberClass}
           title={smallForceHint}
         >
-          {confirmAttack ? (touch ? `Only ${force}? Tap again` : `Attack with only ${force}? Click again`) : `Attack (${force}/${readyAt})`}
+          {confirmAttack
+            ? manyWeak
+              ? touch
+                ? 'Mostly infantry? Tap again'
+                : 'Attack with mostly infantry? Click again'
+              : touch
+                ? `Only ${force}? Tap again`
+                : `Attack with only ${force}? Click again`
+            : `Attack (${shownStrength(strength)}/${readyAt})`}
         </button>
       ) : force > 0 ? (
         <button type="button" onClick={onAttack} className={attackClass} title="Send your whole army: it attack-moves there and fights on the way">
@@ -747,7 +822,7 @@ export default function FieldOrders({
                   <button type="button" onClick={() => onBuild(lateBuild)} className={actionClass} title={lateGoal?.text}>
                     Build {structures.find((x) => x.id === lateBuild)?.name ?? ''}
                   </button>
-                ) : null)
+                ) : keepTrainAction)
               : orePhone && !lowPower && lateGoal
               ? (expandNoRoom ? null : actionButton(lateBuild, lateGoal.text, false))
               : (actionButton(shownBuild, shownText, !lowPower) ?? (!lowPower && next >= 0 ? waitChip(next) : null))}
@@ -847,9 +922,10 @@ export default function FieldOrders({
               {rebuild && <span className="block text-[11px] font-normal text-[#7b8a99]">{rebuildArmyWhy(lastAttackLost, lastAttackLostReason)}</span>}
               {attackRunning && <span className={`block text-[11px] font-normal ${recallShown ? 'text-[#f2b544]' : 'text-[#7b8a99]'}`}>{runningWhy}</span>}
               {smallForce && <span className="block text-[11px] font-normal text-[#f2b544]">{smallForceHint}.</span>}
-              {attackAction && (
+              {(attackAction || keepTrainAction) && (
                 <span className="mt-1 flex flex-wrap gap-1.5">
                   {smallForce && actionButton(null, 'combat units', true)}
+                  {keepTrainAction}
                   {attackAction}
                   {scoutAction}
                 </span>

@@ -13,9 +13,10 @@ import JoinByCodeForm from '@/app/lobby/screens/JoinByCodeForm';
 import NationPrimer from '@/app/lobby/screens/NationPrimer';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { showToast } from '@/app/toasts/toastStore';
+import { lobbyActions, useLobbySession } from '@/app/lobby/useLobbyActions';
 
 /**
- * Shown on Join / Open briefing while the relay is unreachable (they need it; a skirmish does not).
+ * Shown on Join / Create briefing while the relay is unreachable (they need it; a skirmish does not).
  * Short on purpose: the one full message, with its Play vs AI action, is the offline notice above the
  * tiles (playtest 8: the same sentence showed under both forms and again as a toast).
  */
@@ -48,8 +49,9 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
   // A refusal about the typed code, shown inline under the code box (until the code is edited).
   const [joinError, setJoinError] = useState<{ code: string; message: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const { lostRoom } = useLobbySession();
   const connected = relay.status !== 'closed';
-  /** Join / Open briefing pressed while offline: point at the one offline notice instead of repeating it. */
+  /** Join / Create briefing pressed while offline: point at the one offline notice instead of repeating it. */
   const showOfflineNotice = () => {
     const el = document.getElementById('playhub-offline');
     if (!el) return offlineToast();
@@ -88,6 +90,44 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
         <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Play</h1>
       </div>
       <PlayButton shortcut />
+      {lostRoom && (
+        <div
+          id="playhub-lost-room"
+          role="status"
+          className="flex flex-col gap-3 rounded-sm border border-[var(--warn)]/60 bg-[var(--panel)] p-4 sm:flex-row sm:items-center"
+        >
+          <div className="flex flex-1 flex-col gap-1">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--warn)]">Room lost</p>
+            <p className="text-[13px] text-[var(--text-muted)]">
+              Room {lostRoom.code} closed while the link was down (HQ may have restarted).{' '}
+              {lostRoom.settings ? 'Reopen it with the same settings, then send the new invite.' : 'Press PLAY or ask your host for a new invite.'}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            {lostRoom.settings && (
+              <button
+                type="button"
+                disabled={creating || !connected}
+                onClick={() => {
+                  const settings = lostRoom.settings;
+                  lobbyActions.clearLostRoom();
+                  if (settings) void create(settings);
+                }}
+                className="min-h-[44px] flex-1 rounded-sm bg-[var(--cta)] px-4 font-mono text-[12px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-60 sm:flex-none"
+              >
+                {creating ? 'Reopening…' : 'Reopen room'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => lobbyActions.clearLostRoom()}
+              className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] uppercase tracking-[0.16em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
       {!connected && (
         <div
           id="playhub-offline"
@@ -175,7 +215,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
                 // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
                 requestAnimationFrame(() => {
                   document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus({ preventScroll: true });
-                  // Bring the form's Open briefing button into view (the least scroll that shows it).
+                  // Bring the form's Create briefing button into view (the least scroll that shows it).
                   document.getElementById('entry-create')?.scrollIntoView({ block: 'nearest' });
                 });
               }}

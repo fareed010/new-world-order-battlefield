@@ -84,6 +84,11 @@ export interface RelaySnapshot {
    */
   endedAway: string | null;
   /**
+   * endedAway came from a reload after this tab had already seen the end (markFinished stored the seat
+   * as finished): the play page says how the battle ended, not "while you were away" (playtest 12).
+   */
+  endedSeen: boolean;
+  /**
    * Seats of the running match the relay parked (out of contact; the battle goes on without them), with
    * when (Date.now) their rejoin window closes. From each LOBBY_STATE; empty when none.
    */
@@ -147,6 +152,12 @@ export interface StoredRejoin {
   token: string;
   /** Date.now() of the last save (START_MATCH, REJOINED, pagehide). */
   savedAt: number;
+  /**
+   * The match is over (markFinished, or the relay said it ended): a reload still REJOINs with it, and the
+   * relay answers 'battle ended' with this seat's result, so the page shows the outcome and Regroup
+   * (playtest 12: it was cleared, and a reload said 'Could not reconnect'). Never offered as a running seat.
+   */
+  finished?: true;
 }
 
 const EMPTY: RelaySnapshot = {
@@ -167,6 +178,7 @@ const EMPTY: RelaySnapshot = {
   restoring: null,
   leftMatchId: null,
   endedAway: null,
+  endedSeen: false,
   parked: [],
 };
 
@@ -427,6 +439,15 @@ export class RelayClient {
     };
   }
 
+  /**
+   * keepUplink's probe has failed since the relay was last reachable: a page mounting now should leave
+   * the redial to that backoff instead of dialling at once (playtest 12: each page change added a
+   * failed-socket console error).
+   */
+  uplinkBackingOff(): boolean {
+    return this.uplinkDownSince > 0 && this.snapshot.status === 'closed';
+  }
+
   private uplinkDown(): boolean {
     return this.uplinkHolds > 0 && this.snapshot.status === 'closed' && !this.snapshot.match && this.resumeLeft === 0 && !this.ws;
   }
@@ -452,6 +473,15 @@ export class RelayClient {
         /* already closing */
       }
     }
+  }
+
+  /**
+   * Playtest 12: the backoff outlives a page change. Every hub page releases and re-holds the uplink,
+   * and the reset sent each page back to the 2 s probe, so a session with the relay down logged a
+   * failed-socket console error every 2-8 s on every page. Reset once the relay answers instead
+   * (scheduleUplink) or on the player's own signals (uplinkNow: online, tab shown, Retry).
+   */
+  private resetUplinkBackoff() {
     this.uplinkDelayMs = this.uplinkRetryMinMs;
     this.uplinkDownSince = 0;
   }
@@ -459,6 +489,8 @@ export class RelayClient {
   private scheduleUplink(delayMs: number = this.uplinkDelayMs) {
     if (!this.uplinkDown()) {
       if (this.uplinkTimer || this.uplinkProbe) this.stopUplinkProbe();
+      // Only a reachable relay ends the outage's backoff (see stopUplinkProbe).
+      if (this.snapshot.status === 'open') this.resetUplinkBackoff();
       return;
     }
     if (this.uplinkTimer || this.uplinkProbe) return;
@@ -778,9 +810,17 @@ export class RelayClient {
   markFinished(matchId: string) {
     if (this.snapshot.match?.matchId === matchId) {
       this.matchFinished = true;
-      clearRejoin(); // nothing to come back to after a reload
+      // Nothing to resume after a reload, but the seat's token still proves it to the relay, which then
+      // answers with the result (REJOIN_FAILED matchEnded + outcome) so the reloaded page can show it.
+      const seat = this.resumeSeat?.seat ?? this.snapshot.playerId;
+      const stored = loadRejoin(matchId);
+      if (seat && this.reconnectToken) saveRejoin({ matchId, seat, token: this.reconnectToken, savedAt: Date.now(), finished: true });
+      else if (stored) saveRejoin({ ...stored, finished: true });
     }
   }
+
+  /** restoreSeat() is reclaiming a seat whose match this tab already saw end (StoredRejoin.finished). */
+  private restoringFinished = false;
 
   /** The rebuilt sim's tick while replaying (noteReplayProgress); -1 when not replaying. */
   private replayedTick = -1;
@@ -821,6 +861,7 @@ export class RelayClient {
     this.tickBuffer = [];
     this.pendingReports = [];
     this.matchFinished = false;
+    this.restoringFinished = stored.finished === true;
     this.freshPlayerId = null;
     this.finishedSeat = null;
     this.resetReplay();
@@ -847,10 +888,10 @@ export class RelayClient {
     this.startTimedResume(Math.max(this.resumeBudgetMs - age, Math.min(this.resumeBudgetMs, DISCONNECT_GRACE_MS)));
     if (idleOpen) {
       // An idle connection is already up (another component connected first): REJOIN on it.
-      this.update({ restoring: matchId, lastError: null, lobby: null, chat: [], pings: [], endedAway: null });
+      this.update({ restoring: matchId, lastError: null, lobby: null, chat: [], pings: [], endedAway: null, endedSeen: false });
       this.sendRejoin();
     } else {
-      this.update({ restoring: matchId, lastError: null, status: 'connecting', endedAway: null });
+      this.update({ restoring: matchId, lastError: null, status: 'connecting', endedAway: null, endedSeen: false });
       // Not connected yet: open the socket; one still connecting REJOINs on its WELCOME.
       if (!ws) this.openSocket();
     }
@@ -886,7 +927,7 @@ export class RelayClient {
     this.freshPlayerId = null;
     this.finishedSeat = null;
     this.matchFinished = false;
-    return id ? { playerId: id, endedAway: null } : { endedAway: null };
+    return id ? { playerId: id, endedAway: null, endedSeen: false } : { endedAway: null, endedSeen: false };
   }
 
   disconnect() {
@@ -1374,10 +1415,13 @@ export class RelayClient {
           );
         }
         break;
-      case 'CHAT_MESSAGE':
+      case 'CHAT_MESSAGE': {
         // A system line about this seat ('X reconnected', 'X is back and catching up'): the player has
         // its own banners for that (playtest 10: it read its own events in the third person).
         if (msg.fromId === null && msg.aboutId !== undefined && msg.aboutId === this.snapshot.playerId) break;
+        // A line naming this seat reads in the second person here (playtest 12: 'X chose to continue without <me>').
+        const me = this.snapshot.playerId;
+        const line = msg.fromId === null && typeof msg.youText === 'string' && me !== null && msg.youIds?.includes(me) ? { ...msg, text: msg.youText } : msg;
         if (this.snapshot.lobby?.matchId) {
           const receivedAt = this.localTimeOf(msg.serverTime);
           // An alliance line goes out once per ally channel, so the sender's own seats get a copy per
@@ -1391,9 +1435,10 @@ export class RelayClient {
             )
           )
             break;
-          this.update({ chat: [...this.snapshot.chat, { ...msg, receivedAt }].slice(-MAX_CHAT_LINES) });
+          this.update({ chat: [...this.snapshot.chat, { ...line, receivedAt }].slice(-MAX_CHAT_LINES) });
         }
         break;
+      }
       case 'MAP_PING': {
         // Render-only (M2.8): a marker for a few seconds, plus a system line in the chat.
         if (!this.snapshot.match) break;
@@ -1443,7 +1488,7 @@ export class RelayClient {
         this.lastSubmitTick = -1;
         this.resetReplay();
         if (msg.reconnectToken) this.reconnectToken = msg.reconnectToken;
-        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [], restoring: null, endedAway: null, regroupWaiting: null });
+        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [], restoring: null, endedAway: null, endedSeen: false, regroupWaiting: null });
         if (this.reconnectToken && this.snapshot.playerId) {
           saveRejoin({ matchId: msg.config.matchId, seat: this.snapshot.playerId, token: this.reconnectToken, savedAt: Date.now() });
         }
@@ -1553,14 +1598,16 @@ export class RelayClient {
             // a squadmate's REGROUP_OFFER, and Regroup proves the seat from it.
             const matchId = this.resumeSeat.matchId;
             this.finishedSeat = { ...this.resumeSeat, token: this.reconnectToken, ended: true };
+            const endedSeen = this.restoringFinished;
+            // Kept as finished: another reload asks again and shows the same result (not 'Could not reconnect').
+            saveRejoin({ matchId, seat: this.resumeSeat.seat, token: this.reconnectToken, savedAt: Date.now(), finished: true });
             this.stopResume();
             this.pendingReports = [];
-            clearRejoin();
             this.matchFinished = true;
             this.freshPlayerId = this.rejoinWelcome?.id ?? null;
             this.reconnectToken = this.rejoinWelcome?.token ?? null;
             this.rejoinWelcome = null;
-            this.update({ status: 'open', lastError: msg, restoring: null, endedAway: matchId, ...(this.snapshot.match ? {} : { playerId: this.freshPlayerId }) });
+            this.update({ status: 'open', lastError: msg, restoring: null, endedAway: matchId, endedSeen, ...(this.snapshot.match ? {} : { playerId: this.freshPlayerId }) });
             if (!this.snapshot.match) this.freshPlayerId = null;
             break;
           }

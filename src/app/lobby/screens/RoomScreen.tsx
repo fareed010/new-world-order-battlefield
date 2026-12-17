@@ -19,7 +19,7 @@ import BriefingPanel from '../room/BriefingPanel';
 import CommsPanel from '../room/CommsPanel';
 import CommandBar from '../room/CommandBar';
 import HostSettingsSheet from '../room/HostSettingsSheet';
-import InviteSheet from '../room/InviteSheet';
+import InviteSheet, { openInviteSheet } from '../room/InviteSheet';
 import QuickPlayWait from '../room/QuickPlayWait';
 import QuickRoster from '../room/QuickRoster';
 
@@ -62,10 +62,14 @@ export default function RoomScreen({
   const sub = frozen ? 'reconnecting' : commandSubState(lobby, self, blockers);
 
   // Quick-play and one-seat briefings start collapsed (docs/player-flows.md 7.2): wait panel + roster.
+  // Playtest 12: so does a host still alone in the room. The full board opened on role CLAIMs, a
+  // 'close nation' toggle, bloc treaty history and intel before Ready up; the roster says what is
+  // needed (share the code, Ready up). It opens in full once a second commander joins.
   const quick = lobby.settings.quickPlay;
-  const collapsible = quick || lobby.settings.maxSeatsPerNation === 1;
-  const [full, setFull] = useState(!collapsible);
   const alone = !!self && lobby.players.length === 1;
+  const collapsible = quick || lobby.settings.maxSeatsPerNation === 1 || alone;
+  const [fullChosen, setFull] = useState(!collapsible);
+  const full = fullChosen || !collapsible;
   const [tab, setTab] = useState<Tab>('nations');
   const [sheet, setSheet] = useState(false);
   const [expandNation, setExpandNation] = useState<string | null>(null);
@@ -187,6 +191,19 @@ export default function RoomScreen({
           <div className="flex min-w-0 flex-col gap-4">
             {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
             <QuickRoster lobby={lobby} playerId={playerId} />
+            {!quick && alone && (
+              // Playtest 12: the one next step for a host on their own (the roles and bloc stay in the full briefing).
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <p className="flex-1 text-sm text-[var(--text-muted)]">Send friends the invite link or room code, then Ready up (on your own: Ready up, then Add AI &amp; deploy). Everything else is optional.</p>
+                <button
+                  type="button"
+                  onClick={openInviteSheet}
+                  className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-strong)] hover:border-[var(--accent)]"
+                >
+                  Invite friends
+                </button>
+              </div>
+            )}
             {toggle}
           </div>
           {isPhone ? (

@@ -57,7 +57,7 @@ function makeSim(blocs: boolean) {
   return { sim, step, destroy };
 }
 
-const color = (slot: number) => `#slot${slot}`;
+const color = (p: { slot: number }) => `#slot${p.slot}`;
 const country = (sim: Simulation, id: string) => sim.state.players.find((p) => p.id === id)!.techTree.country.name;
 
 // --- Blocs: allied victory ------------------------------------------------------------------------

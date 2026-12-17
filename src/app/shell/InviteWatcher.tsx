@@ -28,7 +28,7 @@ export default function InviteWatcher() {
   useEffect(() => {
     const stored = loadRejoin();
     // Only after a reload / Back (a duplicated tab copies the seat but must not take it over).
-    if (!stored || !navigationAllowsRestore() || location.pathname.startsWith('/play/') || getRelay().getSnapshot().match) return;
+    if (!stored || stored.finished || !navigationAllowsRestore() || location.pathname.startsWith('/play/') || getRelay().getSnapshot().match) return;
     const age = Date.now() - stored.savedAt;
     if (!(age >= 0 && age < REJOIN_OFFER_MS)) return;
     showToast({

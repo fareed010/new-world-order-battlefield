@@ -5,7 +5,7 @@ import type { EntityId } from '@/shared/types';
 import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
 import { RELATION_COLORS } from './game/relations';
-import { ORE_LOW_SECONDS, buildTileGestureHint, conditionText, oreLeftText, trackFunds, type FundsTrack } from './game/hudText';
+import { ORE_LOW_SECONDS, buildTileGestureHint, conditionText, oreLeftText, powerLineText, trackFunds, type FundsTrack } from './game/hudText';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
 import { unitThumbKeys } from './game/sprites';
 import { useSpriteUrl } from './game/useSpriteUrl';
@@ -171,7 +171,16 @@ export default function Sidebar({
   useEffect(() => {
     if (drawerOpen) backRef.current?.focus({ preventScroll: true });
   }, [drawerOpen]);
+  // Playtest 12 (phone): a factory finishing while the drawer was open put its unit section above
+  // Structures, and the card under the thumb jumped ~150 px. While the drawer stays open, only the
+  // sections that led when it opened lead; a newly ready factory keeps its place below Structures.
+  const readyGroups = hud.unitGroups.filter((g) => g.producerCount > 0).map((g) => g.producerType);
+  const [drawerLead, setDrawerLead] = useState<readonly string[] | null>(null);
+  if (drawerOpen && drawerLead === null) setDrawerLead(readyGroups);
+  if (!drawerOpen && drawerLead !== null) setDrawerLead(null);
+  const leads = (g: HudSnapshot['unitGroups'][number]) => g.producerCount > 0 && (!drawerOpen || drawerLead === null || drawerLead.includes(g.producerType));
 
+  const powerLine = powerLineText(hud.powerProduced, hud.powerConsumed, hud.powerPending, hud.powerPendingName ?? null);
   const powerMax = Math.max(hud.powerProduced, hud.powerConsumed, 1);
   const producedPct = (hud.powerProduced / powerMax) * 100;
   const consumedPct = (hud.powerConsumed / powerMax) * 100;
@@ -383,28 +392,38 @@ export default function Sidebar({
           </div>
         )}
         {/* Polish loop 51: the base field ran dry with no warning before income fell. */}
-        {hud.baseOre && hud.baseOre.secondsLeft !== null && (hud.baseOre.low || hud.baseOre.secondsLeft < 2 * ORE_LOW_SECONDS) && (
+        {/* Phone drawer (playtest 12): the line keeps its row while hidden, so the cards below never jump. */}
+        {hud.baseOre && hud.baseOre.secondsLeft !== null && (hud.baseOre.low || hud.baseOre.secondsLeft < 2 * ORE_LOW_SECONDS) ? (
           <div className={`-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${hud.baseOre.low ? 'text-amber-300' : 'text-slate-500'}`} title="Ore left near your refineries at the current income: expand to fresh ore before it runs out">
             {oreLeftText(hud.baseOre.secondsLeft, hud.baseOre.credits)}
           </div>
-        )}
+        ) : drawer && hud.incomePerMin !== null ? (
+          <div aria-hidden className="invisible -mt-1 font-mono text-[10px] pointer-coarse:text-xs">&nbsp;</div>
+        ) : null}
         <div>
-          <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest">
-            <span className="flex shrink-0 items-center gap-1.5 text-slate-500">
-              <SpriteImg keys="icons/power" className="h-4 w-5 object-contain" />
-              Power
-            </span>
-            <span className={`min-w-0 text-right ${hud.lowPower ? 'motion-safe:animate-pulse text-rose-400' : 'text-emerald-300'}`}>
-              {hud.powerProduced} / {hud.powerConsumed} ({balance >= 0 ? '+' : ''}
-              {balance}){hud.lowPower ? ' LOW' : ''}
-              {hud.powerPending !== 0 && (
-                <span className="normal-case tracking-normal text-slate-400">
-                  {' '}
-                  ({hud.powerPending > 0 ? '+' : ''}
-                  {hud.powerPending} building)
-                </span>
-              )}
-            </span>
+          {/* Phone drawer: two lines reserved, so the 'when ... finishes' line coming and going never moves the cards. */}
+          <div className={`font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${drawer ? 'min-h-[2lh]' : ''}`}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="flex shrink-0 items-center gap-1.5 text-slate-500">
+                <SpriteImg keys="icons/power" className="h-4 w-5 object-contain" />
+                Power
+              </span>
+              {/* Wraps only between terms, never inside one ('-30' / 'building)', playtest 12). */}
+              <span
+                title={hud.lowPower ? 'Low power: production and construction at half speed, defences fire at half rate, radar offline' : undefined}
+                className={`min-w-0 text-right normal-case tracking-normal ${hud.lowPower ? 'motion-safe:animate-pulse text-rose-400' : 'text-emerald-300'}`}
+              >
+                {powerLine.grid.split(' · ').map((term, i) => (
+                  <span key={i} className="whitespace-nowrap">
+                    {i > 0 ? ' · ' : ''}
+                    {term}
+                  </span>
+                ))}
+              </span>
+            </div>
+            {powerLine.pending && (
+              <div className="text-right normal-case tracking-normal text-slate-400">{powerLine.pending}</div>
+            )}
           </div>
           <div
             className={`relative mt-1 h-2.5 overflow-hidden rounded-sm bg-slate-800 ring-1 ring-black ${drawer ? 'hidden' : ''}`}
@@ -486,8 +505,15 @@ export default function Sidebar({
         <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] pointer-coarse:text-xs uppercase tracking-widest text-slate-500">
           {/* Playtest 7: China was red on Home and blue here. The dots are seat (team) colours, picked
               per lobby slot so two seats never share one: say so where they are read. */}
-          <span title="Dots show team colours for this battle (by lobby slot), not the nation colours used on Home and in menus.">
-            Nations<span className="normal-case tracking-normal text-slate-600"> · team colours</span>
+          {/* Playtest 12: the heading said 'team colours' while You/Ally/Enemy colours were on. */}
+          <span
+            title={
+              hud.relationColors
+                ? 'Dots show you green, allies blue, enemies red, as on the map.'
+                : 'Dots show team colours for this battle (by lobby slot), not the nation colours used on Home and in menus.'
+            }
+          >
+            Nations<span className="normal-case tracking-normal text-slate-600"> · {hud.relationColors ? 'you/ally/enemy' : 'team colours'}</span>
           </span>
           {hud.diplomacy && onDiplomacy && (
             <button
@@ -620,7 +646,7 @@ export default function Sidebar({
       >
         {/* Polish loop 56: unit groups that have a factory come first. Below all 11 structure tiles, the
             Train tiles and the factory's Idle chip were out of view at 1440x900 while money piled up. */}
-        {hud.unitGroups.filter((g) => g.producerCount > 0).map(renderGroup)}
+        {hud.unitGroups.filter(leads).map(renderGroup)}
         <section>
           <h3 className="mb-1 px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-500">Structures</h3>
           <div className="grid grid-cols-2 gap-1.5">
@@ -640,7 +666,7 @@ export default function Sidebar({
           </div>
         </section>
 
-        {hud.unitGroups.filter((g) => g.producerCount === 0).map(renderGroup)}
+        {hud.unitGroups.filter((g) => !leads(g)).map(renderGroup)}
       </div>
 
       {/* Selection + footer */}
@@ -878,6 +904,13 @@ const THUMB_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-11 w-16 ob
 const INITIALS_FALLBACK_CLASS =
   'pointer-events-none absolute left-1.5 top-1.5 font-mono text-lg font-bold leading-none text-slate-300 [text-shadow:0_1px_2px_#000]';
 const THUMB_SMALL_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-5 w-9 object-contain object-right-top drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]';
+/** A long-named tile's thumbnail: shorter, so the name (which reaches under the art) is not drawn over it (playtest 12: 'Missile Emplacement'). */
+const THUMB_LONG_NAME_CLASS = 'pointer-events-none absolute right-0.5 top-0.5 h-7 w-12 object-contain object-right-top drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]';
+/** Names longer than this reach under a full-size thumbnail on a 390 px phone drawer's tile. */
+const THUMB_NAME_MAX = 12;
+function thumbClass(name: string, reasonShown: boolean): string {
+  return reasonShown ? THUMB_SMALL_CLASS : name.length > THUMB_NAME_MAX ? THUMB_LONG_NAME_CLASS : THUMB_CLASS;
+}
 
 /** Why a build tile is locked, short enough for the tile ("Requires Power Plant"); null when usable. */
 function lockText(heldBy: string | null | undefined, reason: string | null | undefined): string | null {
@@ -968,18 +1001,21 @@ function StructureButton({
         // playtest 7: their tiles showed 'GT' / 'ME' initials beside illustrated ones).
         keys={[`structures/${s.id}`, `cards/${s.id}`]}
         color={color}
-        className={`${reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}${locked ? ' opacity-50 grayscale' : ''}`}
+        className={`${thumbClass(s.name, reasonShown)}${locked ? ' opacity-50 grayscale' : ''}`}
         fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(s.name)}</span>}
       />
       <div className="relative flex items-start justify-between gap-1">
         {/* A locked tile's two-line reason replaces its price line: the price moves up here, dimmed. */}
-        {reasonShown ? <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-500">${s.cost}</span> : <span />}
-        {s.defence && s.constructingCount === 0 && (
-          // Base defence: fires on its own (the range is in the tooltip).
-          <span className="rounded-sm border border-amber-300/40 bg-black/50 px-1 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-amber-200/90">
-            Def
-          </span>
-        )}
+        {/* Playtest 12: the DEF badge sat top-right over the art; it goes on the left, after a locked tile's price. */}
+        <span className="flex items-center gap-1">
+          {reasonShown && <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-500">${s.cost}</span>}
+          {s.defence && s.constructingCount === 0 && (
+            // Base defence: fires on its own (the range is in the tooltip).
+            <span className="rounded-sm border border-amber-300/40 bg-black/50 px-1 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-amber-200/90">
+              Def
+            </span>
+          )}
+        </span>
         {s.constructingCount > 0 && (
           <span className="rounded bg-amber-500/80 px-1 font-mono text-[9px] pointer-coarse:text-xs font-bold text-black">
             {Math.floor((s.constructing ?? 0) * 100)}%
@@ -1094,7 +1130,7 @@ function UnitButton({
         <SpriteImg
           keys={unitThumbKeys(u.id)}
           color={color}
-          className={`${reasonShown ? THUMB_SMALL_CLASS : THUMB_CLASS}${canQueue ? '' : ' opacity-50 grayscale'}`}
+          className={`${thumbClass(u.name, reasonShown)}${canQueue ? '' : ' opacity-50 grayscale'}`}
           fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(u.name)}</span>}
         />
         <div className="relative flex items-start justify-between gap-1">
@@ -1140,8 +1176,9 @@ function UnitButton({
                 : `Repeat on: ${u.name} keeps training. Click to stop.`
               : `Repeat: keep training ${u.name} while you have the money`
           }
-          // Top-left corner, like the − badge: a 32 px touch hit area, a small round badge drawn.
-          className="group absolute left-0 top-0 flex h-7 w-7 pointer-coarse:h-8 pointer-coarse:w-8 items-start justify-start bg-transparent p-0.5"
+          // Top-left corner, like the − badge: a 40 px touch hit area (playtest 12: 32 px was missed and
+          // queued another unit), a small round badge drawn.
+          className="group absolute left-0 top-0 flex h-7 w-7 pointer-coarse:h-10 pointer-coarse:w-10 items-start justify-start bg-transparent p-0.5"
         >
           <span
             aria-hidden

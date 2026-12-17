@@ -2,7 +2,7 @@
  * Backlog M4.2 acceptance checks: Iran, the 5th playable superpower (design (e)).
  * - The spec matches the design: playable, Eurasian starting bloc, both passives, zagros_battery
  *   replacing artillery (hp 280, range 11, art falls back to artillery), Plateau Dust Front,
- *   support powers and starting units; COUNTRY_FACTS.iran with `gdp: null` shown as "pending".
+ *   support powers and starting units; COUNTRY_FACTS.iran with its IMF Oct 2024 GDP (playtest 12).
  * - Tree validation for every country: no `replaces` collisions (one replacement per base unit per
  *   country, exclusive ids unique across countries and never a base id, the replaced unit exists).
  * - The DoT budget: Plateau Dust Front deals exactly 2400 per target (10/tick for 240 ticks since polish loop 46; doubled with
@@ -81,7 +81,7 @@ function checkSpec(): void {
 
   const f = getCountryFacts('iran') ?? fail('COUNTRY_FACTS.iran missing');
   eq('facts iso3 / capital', [f.iso3, f.capital, f.capitalLonLat], ['IRN', 'Tehran', [51.42, 35.7]]);
-  eq('gdp unsourced shows N/A (playtest 9: "pending" read as unfinished)', [f.gdp, formatGdp(f.gdp)], [null, 'N/A']);
+  eq('gdp sourced from IMF Oct 2024 WEO (playtest 12: "N/A" read as unfinished)', [f.gdp, formatGdp(f.gdp)], ['$434 B', '$434 B']);
   eq('other GDPs shown as-is', formatGdp(COUNTRY_FACTS.usa.gdp), COUNTRY_FACTS.usa.gdp);
   for (const id of PLAYABLE_COUNTRY_IDS) if (!getCountryFacts(id)) fail(`${id}: playable without facts`);
 }

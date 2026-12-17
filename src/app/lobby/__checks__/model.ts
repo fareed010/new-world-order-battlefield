@@ -29,6 +29,7 @@ import {
   projectedAiSlots,
   startBlockers,
   lobbyStateSettles,
+  lostRoomOffer,
   settingsApplied,
 } from '../model';
 import { ERROR_COPY, placeError } from '../errors';
@@ -371,6 +372,21 @@ for (let seats = 1; seats <= 4; seats++) {
   check(lobbyStateSettles('ready', null, before) && lobbyStateSettles('settings', null, before), 'other actions (and unpatched settings moves) settle on any LOBBY_STATE');
   const ai = [{ countryId: 'china', difficulty: 'easy' }] as unknown as typeof before.aiNations;
   check(settingsApplied({ ...before, aiNations: ai }, { aiNations: ai }) && !settingsApplied(before, { aiNations: ai }), 'settingsApplied compares arrays by value');
+}
+
+// Playtest 12: after a relay restart the host's room was gone and every setting had to be redone by hand.
+{
+  const held = lobby([]);
+  const host = lostRoomOffer(held, held.hostId);
+  check(host !== null && host.code === held.matchId && host.settings === held.settings, 'lostRoomOffer: the host gets the room code and its settings back');
+  const guest = lostRoomOffer(held, 'someone-else');
+  check(guest !== null && guest.code === held.matchId && guest.settings === null, 'lostRoomOffer: a guest gets the code only (no reopen)');
+  check(lostRoomOffer(null, held.hostId) === null && lostRoomOffer(held, null)?.settings === null, 'lostRoomOffer: nothing held, nothing offered; no seat id, no reopen');
+  const app = path.join(__dirname, '..', '..');
+  const actions = readFileSync(path.join(app, 'lobby', 'useLobbyActions.ts'), 'utf8');
+  const hub = readFileSync(path.join(app, 'playhub', 'PlayHub.tsx'), 'utf8');
+  check(/set\(\{ lostRoom: lost \}\);\s*if \(lost && window\.location\.pathname\.startsWith\('\/lobby'\)\) return;/.test(actions), 'room lost from the lobby: no toast over the Play page (its notice explains it)');
+  check(/id="playhub-lost-room"/.test(hub) && /void create\(settings\)/.test(hub) && /Reopen room/.test(hub), 'Play page: the lost-room notice offers Reopen room with the old settings');
 }
 
 if (failures) {

@@ -15,7 +15,8 @@ export interface CountryFacts {
   /** [longitude, latitude] of the capital. */
   capitalLonLat: readonly [number, number];
   population: string;
-  /** Nominal GDP, or null while the figure is not yet pulled from the source vintage (shown as "N/A"; see formatGdp). */
+  /** Nominal GDP, or null while the figure is not yet pulled from the source vintage (shown as "N/A"; see formatGdp).
+   *  Every playable nation has one (playtest 12), checked by src/app/home/__checks__/homeGlobe.ts. */
   gdp: string | null;
   landArea: string;
   terrain: string;
@@ -111,8 +112,7 @@ export const COUNTRY_FACTS = {
     capital: 'Tehran',
     capitalLonLat: [51.42, 35.7],
     population: '91.6 M',
-    // Pending until pulled from the same IMF Oct 2024 WEO vintage as the others (design (e)).
-    gdp: null,
+    gdp: '$434 B',
     landArea: '1.53 M km²',
     terrain: 'A high central plateau with salt deserts, ringed by the Zagros and Alborz ranges. Caspian and Gulf coasts.',
     groundedIn: 'Some of the largest proved oil and gas reserves, a top-ten steel industry and domestic vehicle plants.',
@@ -120,8 +120,7 @@ export const COUNTRY_FACTS = {
 } as const satisfies Record<PlayableCountryId, CountryFacts>;
 
 /**
- * Homepage order (backlog M5.3): the five playable superpowers first (by economy, Iran last while
- * its GDP is not yet sourced), then the partner countries (by economy). Display only: the nation picks,
+ * Homepage order (backlog M5.3): the five playable superpowers first (by economy), then the partner countries (by economy). Display only: the nation picks,
  * the "Nations at war" tally and the nation cards all follow it. Checked by
  * src/app/home/__checks__/homeGlobe.ts (every country exactly once, playable ones first).
  */

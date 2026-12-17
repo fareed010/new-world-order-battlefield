@@ -29,6 +29,7 @@
  * - R and V toggle the repair and sell tools.
  * Polish loop 42:
  * - T aims the next ready support power (wrapping; T again with one ready puts it away); E ATTACKs.
+ *   Playtest 12: a ready superweapon comes first.
  * Polish loop 43:
  * - E (and the ATTACK call) with a small force asks first; the second press sends it.
  * - Simple controls: a double-click or Ctrl + click on the ground is a plain move; touch: MOVE arms one.
@@ -442,9 +443,11 @@ async function main() {
     return realIssue(cmd);
   };
   p.hint = null;
+  const stopMarkersBefore = p.markers.length;
   key('x');
   queued.issue = realIssue;
-  check(sent.includes('STOP') && hintText() === 'Units holding', `X sends STOP and says so (sent ${sent.join(',')}, hint: ${hintText()})`);
+  check(p.markers.length > stopMarkersBefore, 'STOP rings the halted units (playtest 12: no feedback on phone)');
+  check(sent.includes('STOP') && /^Halted: \d+ units? holding position$/.test(hintText()), `X sends STOP and says so (sent ${sent.join(',')}, hint: ${hintText()})`);
 
   // --- Polish 18: order hover (cursor feedback before a click) ---
   const ph = p as unknown as { orderHover(): { kind: string; id: number | null } | null; unitScreenPos(e: Entity): { x: number; y: number } };
@@ -732,6 +735,10 @@ async function main() {
   check(wheelIntent(wheel(0, 3, { deltaMode: 1 }), Infinity) === 'zoom', 'a line-mode wheel zooms');
   check(wheelIntent(wheel(0, 100), Infinity) === 'zoom', 'a mouse wheel notch zooms');
   check(wheelIntent(wheel(0, 100), 50) === 'pan', 'a fast trackpad swipe keeps panning');
+  // Playtest 12: a quick flick's first step (no pan before it) is a big integer: the trackpad's legacy delta says so.
+  check(wheelIntent({ ...wheel(0, 48), wheelDeltaY: -144 }, Infinity) === 'pan', 'a fast trackpad flick (wheelDeltaY -3 x deltaY) pans from its first step');
+  check(wheelIntent({ ...wheel(0, 100), wheelDeltaY: -120 }, Infinity) === 'zoom', 'a mouse notch (wheelDeltaY -120) zooms');
+  check(wheelIntent({ ...wheel(0, 40), wheelDeltaY: -120 }, Infinity) === 'zoom', 'a Mac mouse notch (40 px, wheelDeltaY -120) zooms');
   c.cam.viewW = 800;
   c.cam.viewH = 600;
   c.cam.zoom = 1;
@@ -1007,7 +1014,8 @@ async function main() {
     c.togglePause(false);
     p.attackMoveArmed = false;
     if (c.placingType) c.cancelPlacement();
-    const ids = [...me.techTree.supportPowers.map((x) => x.id), me.techTree.superweapon.id];
+    // Playtest 12: a ready superweapon is aimed first, then the support powers in order.
+    const ids = [me.techTree.superweapon.id, ...me.techTree.supportPowers.map((x) => x.id)];
     const ready = new Set(ids);
     const sim2 = sim as unknown as { isPowerReady: (pid: string, id: string) => boolean };
     const realReady = sim2.isPowerReady.bind(sim);
@@ -1330,6 +1338,89 @@ async function main() {
           `a new ATTACK clears the last wipe's lesson (group ${ap2.attackGroup.length}, lost ${ap2.lastAttackLost})`,
         );
         ic.recallArmy();
+        // Playtest 12: hit while strung out, the march regroups on its centre (the lead falls back) instead
+        // of sending everyone at the enemy at once; a second hit waits for the regroup.
+        {
+          type MP = {
+            march: { ids: number[]; target: { x: number; y: number }; gather: { x: number; y: number }; firstArrivalS: number | null; startS: number; hp: Map<number, number>; regrouped?: true } | null;
+            goIn: unknown;
+            attackGroup: number[];
+            attackPush: { idleSinceTick: number | null; resumes: number; manual: boolean } | null;
+            advanceMarch(): void;
+            advanceAttackPush(): void;
+          };
+          const mp = ip as unknown as MP;
+          const [lead, tail] = army;
+          const far = { x: ic.sim.state.width - 2, y: ic.sim.state.height - 2 };
+          const lx = lead.x;
+          const ly = lead.y;
+          // The lead is 12 tiles nearer the target than the tail.
+          lead.x = Math.min((ic.sim.state.width - 3) * S, tail.x + 12 * S);
+          lead.y = Math.min((ic.sim.state.height - 3) * S, tail.y + 12 * S);
+          mp.march = { ids: army.map((u) => u.id), target: far, gather: far, firstArrivalS: null, startS: 0, hp: new Map(army.map((u) => [u.id, u.hp])) };
+          mp.goIn = null;
+          mp.attackGroup = army.map((u) => u.id);
+          const leadHp = lead.hp;
+          lead.hp = leadHp - 1;
+          cmds.length = 0;
+          mp.advanceMarch();
+          const moves = cmds.filter((m) => m.type === 'MOVE') as unknown as { unitIds: number[]; attackMove: boolean; target: { x: number; y: number } }[];
+          const back = moves.find((m) => m.unitIds.includes(lead.id));
+          check(
+            !!mp.march?.regrouped && moves.length > 0 && moves.every((m) => m.target.x !== far.x || m.target.y !== far.y) && !!back && back.attackMove === false,
+            `march hit: regroups on its centre, the lead falls back, nobody goes at the target yet (sent ${JSON.stringify(moves)})`,
+          );
+          lead.hp = leadHp - 2;
+          cmds.length = 0;
+          mp.advanceMarch();
+          check(cmds.length === 0 && !!mp.march, `march hit again while regrouping: it waits for the regroup (sent ${JSON.stringify(cmds)})`);
+          lead.hp = leadHp;
+          lead.x = lx;
+          lead.y = ly;
+          mp.march = null;
+          // An idle ATTACK force short of the enemy is sent on (playtest 12: it sat by an outpost for 3 minutes).
+          for (const u of army) {
+            ic.sim.getEntity(u.id)!.order = 'idle';
+          }
+          mp.attackGroup = army.map((u) => u.id);
+          mp.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
+          cmds.length = 0;
+          mp.advanceAttackPush();
+          const t0 = ic.sim.state.tick;
+          (ic.sim.state as { tick: number }).tick = t0 + 5 * 20;
+          mp.advanceAttackPush();
+          (ic.sim.state as { tick: number }).tick = t0;
+          const push = cmds.find((m) => m.type === 'MOVE') as unknown as { attackMove: boolean; unitIds: number[] } | undefined;
+          check(!!push && push.attackMove && push.unitIds.length === army.length && mp.attackPush?.resumes === 1, `idle ATTACK force: pushed on to the enemy (sent ${JSON.stringify(cmds)})`);
+          // Playtest 12: 58 Riflemen idled on grass for minutes while a few still fought ('all idle' never
+          // came). The idle part of a busy force is sent on after the same wait, and it is not a resume.
+          if (army.length >= 2) {
+            const busy = ic.sim.getEntity(army[0].id)!;
+            busy.order = 'move';
+            for (const u of army.slice(1)) ic.sim.getEntity(u.id)!.order = 'idle';
+            mp.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
+            cmds.length = 0;
+            mp.advanceAttackPush();
+            const sentEarly = cmds.length;
+            (ic.sim.state as { tick: number }).tick = t0 + 5 * 20;
+            mp.advanceAttackPush();
+            (ic.sim.state as { tick: number }).tick = t0;
+            const nudge = cmds.find((m) => m.type === 'MOVE') as unknown as { attackMove: boolean; unitIds: number[] } | undefined;
+            check(
+              sentEarly === 0 && !!nudge && nudge.attackMove && nudge.unitIds.length === army.length - 1 && !nudge.unitIds.includes(busy.id) && mp.attackPush?.resumes === 0,
+              `idle part of a busy ATTACK force: sent on, not counted as a resume (sent ${JSON.stringify(cmds)})`,
+            );
+            busy.order = 'idle';
+          } else check(false, 'setup: an ATTACK force of 2+ units');
+          mp.attackPush = { idleSinceTick: null, resumes: 0, manual: true };
+          cmds.length = 0;
+          mp.advanceAttackPush();
+          (ic.sim.state as { tick: number }).tick = t0 + 5 * 20;
+          mp.advanceAttackPush();
+          (ic.sim.state as { tick: number }).tick = t0;
+          check(cmds.length === 0, 'idle ATTACK force the player took over: not pushed on');
+          ic.recallArmy();
+        }
       }
     }
 

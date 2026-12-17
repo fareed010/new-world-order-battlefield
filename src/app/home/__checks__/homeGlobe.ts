@@ -72,6 +72,9 @@ check('nation cards: every card has a GDP cell, "N/A" (never "pending") while un
   const page = readFileSync(path.join(__dirname, '../../(hub)/page.tsx'), 'utf8');
   assert(/<Fact label="GDP" value=\{formatGdp\(f\.gdp\)\} mono \/>/.test(page), 'the GDP cell must always render formatGdp()');
   assert(!/f\.gdp !== null \?/.test(page), 'the GDP cell must not be hidden for an unsourced figure');
+  for (const id of PLAYABLE_COUNTRY_IDS) {
+    assert(COUNTRY_FACTS[id].gdp !== null, `${id}: playable nation shows GDP "N/A" under the IMF heading (playtest 12)`);
+  }
 });
 
 check('globe.json is the buildGlobe output', () => {

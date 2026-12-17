@@ -26,7 +26,7 @@ export function aiDifficultyLabel(id: string): string {
 export const AI_DIFFICULTY_HINT: Readonly<Record<AIDifficultyId, string>> = {
   easy: 'Slow decisions, a small probe of infantry and light vehicles after about 4½ minutes, then small waves (tanks only from about 9 minutes), no support powers.',
   medium: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. With partners, waves take turns between you and them.',
-  normal: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.',
+  normal: 'First attack around 4 minutes, waves grow each minute, uses support powers, superweapon strikes from about 12 minutes.',
   hard: 'First attack around 4 minutes, bigger waves every minute, quicker decisions, more harvesters, spends its bank on its best units, uses powers and superweapon.',
 };
 
@@ -34,6 +34,6 @@ export const AI_DIFFICULTY_HINT: Readonly<Record<AIDifficultyId, string>> = {
 export const AI_ALLY_HINT: Readonly<Record<AIDifficultyId, string>> = {
   easy: 'Your ally: builds slowly, keeps a small army, no support powers. Defends allied bases near its own and joins your attacks: you lead the push.',
   medium: 'Your ally: steady build, sends waves at your enemies every 2 minutes, no support powers.',
-  normal: 'Your ally: sends growing waves at your enemies from about 4 minutes, uses powers and superweapon.',
+  normal: 'Your ally: sends growing waves at your enemies from about 4 minutes, uses support powers, superweapon strikes from about 12 minutes.',
   hard: 'Your ally: attacks your enemies from about 4 minutes with big waves, more harvesters, uses powers and superweapon.',
 };

@@ -126,8 +126,8 @@ From easiest to hardest: Recruit, Regular, Seasoned, Ruthless.
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers. Keeps a small army and builds one Gun Turret. |
 | Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. |
-| Seasoned | First attack around 4 minutes, waves grow each minute, uses powers and superweapon. |
-| Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and superweapon. |
+| Seasoned | First attack around 4 minutes, waves grow each minute, uses support powers, superweapon strikes from about 12 minutes. |
+| Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. |
 
 An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
 
@@ -186,7 +186,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | G | Attack-move |
 | E | ATTACK with your army (the Field orders ATTACK) |
 | Shift + E | Pull the attack back to base (the Field orders Pull back, once the attack is losing) |
-| T | Aim the next ready support power (T again: the next one) |
+| T | Aim the next ready power (superweapon first) (T again: the next one) |
 | X | Stop: hold position |
 | Ctrl / Alt + 1-9 | Assign group |
 | 1-9 | Select group (twice: centre) |

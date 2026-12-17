@@ -58,6 +58,14 @@ export interface DifficultyProfile {
    * 10:50. Its early probes are infantry and light vehicles, which that opening can answer.
    */
   heavyArmorFromTick: number;
+  /**
+   * The superweapon is not fired before this sim tick (it still charges, and the HUD shows it ready);
+   * 0 = no limit. Playtest 12: Seasoned, the 'Next challenge' after a first Regular win, razed a
+   * newcomer's Construction Yard with its Orbital Lance at 8:45, before the player had any answer to it.
+   * Holding the strike (not the site) keeps the AI's economy as it was: delaying the 5000-credit site
+   * put that money into its army instead, and Seasoned then beat Ruthless 5 of 8.
+   */
+  superweaponFromTick: number;
   /** Extra harvesters per refinery beyond the free one. */
   extraHarvestersPerRefinery: number;
   usePowers: boolean;
@@ -93,6 +101,7 @@ const NORMAL: DifficultyProfile = {
   waveTakesAll: false,
   maxUnitRangeTiles: 0,
   heavyArmorFromTick: 0,
+  superweaponFromTick: MINUTE * 12,
   extraHarvestersPerRefinery: 1,
   usePowers: true,
   partnerMaxArmy: 0,
@@ -133,6 +142,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveTakesAll: false,
     maxUnitRangeTiles: 6,
     heavyArmorFromTick: MINUTE * 9,
+    superweaponFromTick: 0,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
     partnerMaxArmy: 12,
@@ -165,6 +175,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveTakesAll: false,
     maxUnitRangeTiles: 6,
     heavyArmorFromTick: 0,
+    superweaponFromTick: 0,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
     partnerMaxArmy: 40,
@@ -180,6 +191,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     ...NORMAL,
     thinkIntervalTicks: 10,
     surplusBuysBest: true,
+    // Ruthless keeps the early superweapon (only Seasoned, the step after Regular, waits for it).
+    superweaponFromTick: 0,
     extraHarvestersPerRefinery: 2,
     waveGrowth: 3,
     maxWave: 32,

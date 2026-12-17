@@ -194,6 +194,28 @@ function checkNoSelfStrike(): void {
   if (tanks.some((u) => u.hp * 2 < u.maxHp)) fail('the AI fired a damaging power onto its own siege army');
 }
 
+/**
+ * Playtest 12 (SIM_VERSION 68): Seasoned (normal) holds a charged superweapon until superweaponFromTick
+ * (its Lance razed a newcomer's base at 8:45), then fires it; Ruthless (hard) fires at once.
+ */
+function checkSeasonedHoldsSuperweapon(): void {
+  const from = AI_DIFFICULTIES.normal.superweaponFromTick;
+  if (from < TICK_RATE_HZ * 60 * 10) fail(`Seasoned may fire its superweapon from ${from} ticks (want 10+ minutes)`);
+  if (AI_DIFFICULTIES.hard.superweaponFromTick !== 0) fail('Ruthless lost its early superweapon');
+  const fired = (difficulty: 'normal' | 'hard', tick: number): boolean => {
+    const { sim, priv } = make('russia');
+    const b = sim.getPlayer('b');
+    placeNear(sim, priv, b, b.techTree.superweapon.requiresStructure, yardOf(sim, 'b'));
+    priv.st.tick = tick;
+    b.superweaponCharge = b.superweaponChargeTicks - 1;
+    const cmds = drive(sim, new AIController(sim, 'b', difficulty), 200);
+    return cmds.some((c) => c.type === 'USE_POWER' && c.powerId === b.techTree.superweapon.id);
+  };
+  if (fired('normal', from - 400)) fail('Seasoned fired its superweapon before superweaponFromTick');
+  if (!fired('normal', from)) fail('Seasoned never fired its superweapon after superweaponFromTick');
+  if (!fired('hard', 2000)) fail('Ruthless held its charged superweapon');
+}
+
 function checkSpawnPowerOffRock(): void {
   const { sim, priv } = make('china');
   const b = sim.getPlayer('b');
@@ -601,6 +623,9 @@ function checkDifficultyHintsMatchProfiles(): void {
       const tanks = /tanks only from about (\d+½?) minutes/i.exec(hint);
       if (tanks && minutes(tanks[1]) * MIN !== prof.heavyArmorFromTick) fail(`${where} says tanks from ${tanks[1]} min, the profile from ${fmt(prof.heavyArmorFromTick)}`);
       if (/double factories/i.test(hint)) fail(`${where} promises double factories, which no profile builds`);
+      const sw = /superweapon strikes from about (\d+½?) minutes/i.exec(hint);
+      if (sw && minutes(sw[1]) * MIN !== prof.superweaponFromTick) fail(`${where} says superweapon from ${sw[1]} min, the profile from ${fmt(prof.superweaponFromTick)}`);
+      if (!sw && /superweapon/i.test(hint) && prof.superweaponFromTick > 0) fail(`${where} promises a superweapon without its ${fmt(prof.superweaponFromTick)} delay`);
     }
   }
 }
@@ -1616,6 +1641,7 @@ export function checkAIRules(): void {
   const medium = checkMediumSpendsBank();
   const ladder = checkMediumBelowNormal();
   checkDifficultyHintsMatchProfiles();
+  checkSeasonedHoldsSuperweapon();
   const ladderHard = checkNormalBelowHard();
   const unpaid = checkCollapsedCancelsUnpaid();
   checkUnarmedAlertsGuards();

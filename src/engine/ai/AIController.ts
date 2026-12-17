@@ -1343,7 +1343,10 @@ export class AIController {
       return hot;
     };
     const vis = sim.getVisibility(me.id);
+    // Seasoned holds its superweapon (playtest 12): no strike before superweaponFromTick.
+    const swHeld = sim.tick < this.profile.superweaponFromTick;
     for (const p of powers) {
+      if (swHeld && p.id === tree.superweapon.id) continue;
       if (!sim.isPowerReady(me.id, p.id)) continue;
       let target: TilePos | null = null;
       switch (p.kind) {

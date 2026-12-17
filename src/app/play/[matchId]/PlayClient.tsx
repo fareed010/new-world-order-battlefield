@@ -37,6 +37,9 @@ function LoadingBattlefield() {
 const RESUME_S = Math.round((DISCONNECT_GRACE_MS + PARKED_HOLD_MS) / 1000);
 const RESUME_WINDOW = RESUME_S >= 55 && RESUME_S <= 65 ? 'about a minute' : `${RESUME_S} seconds`;
 
+/** A tab told its seat is live in another tab asks again this often (playtest 12); well inside the relay's grace. */
+const SEAT_RECHECK_MS = 2000;
+
 /** Seconds the reconnect screen's Leave stays armed for its confirming second tap. */
 const LEAVE_CONFIRM_S = 5;
 
@@ -139,6 +142,27 @@ export default function PlayClient() {
     };
   }, [mayAsk, matchId]);
   const otherTabLive = otherTab?.matchId === matchId ? otherTab.live : mayAsk ? 'asking' : null;
+  // Playtest 12: the copy kept saying 'Playing in another tab' after that tab was closed, and the seat
+  // timed out unless the player guessed F5. While it says so (or the relay said SEAT_IN_USE), ask again
+  // every few seconds; once no tab answers, take the seat back here inside the relay's grace.
+  const seatElsewhere = (otherTabLive === true || snap.lastError?.code === 'SEAT_IN_USE') && !snap.restoring && snap.match?.matchId !== matchId;
+  useEffect(() => {
+    if (!seatElsewhere) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      void askSeatLiveElsewhere(matchId).then((live) => {
+        if (cancelled || live) return;
+        cancelled = true;
+        clearInterval(timer);
+        // No stored seat to reclaim (a copy that only knows the match): it says Connection lost instead.
+        if (!getRelay().restoreSeat(matchId)) setOtherTab({ matchId, live: false });
+      });
+    }, SEAT_RECHECK_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [seatElsewhere, matchId]);
   if (movedTo) return <LoadingBriefing />;
 
   // Single-player skirmish: config + AI seats come from sessionStorage; no relay involved.
@@ -159,7 +183,8 @@ export default function PlayClient() {
         <Screen kicker="Seat in use" title="Playing in another tab" tone="warn" newBattle={false}>
           <p>
             Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
-            Switch to that tab to keep playing; you can close this one (it leaves your seat alone).
+            Switch to that tab to keep playing; you can close this one (it leaves your seat alone). Closed that tab instead? This one
+            takes your seat back within a few seconds.
           </p>
         </Screen>
       );
@@ -167,7 +192,8 @@ export default function PlayClient() {
     // A page reload (or Back) mid-match: this tab stored the seat; reclaim it inside the relay's grace.
     // A duplicated tab copies sessionStorage too, but it must not take the seat from the original.
     if (snap.restoring === matchId || (!snap.lastError && !live && loadRejoin(matchId) && navigationAllowsRestore())) {
-      return <RestoreSeat matchId={matchId} />;
+      // A battle this tab saw end: the relay answers with its result (no seat to hold, nothing to forfeit).
+      return loadRejoin(matchId)?.finished ? <LoadingResult matchId={matchId} /> : <RestoreSeat matchId={matchId} />;
     }
     if (snap.leftMatchId === matchId && !snap.lastError) {
       return (
@@ -192,7 +218,8 @@ export default function PlayClient() {
           <HubFrame>
             <ErrorCard
               kicker="Battle not found here"
-              title={seatLink ? 'Battle not in this tab' : 'Not your battle'}
+              // Playtest 12: 'Not your battle' accused the player of a typo or a stale link.
+              title={seatLink ? 'Battle not in this tab' : 'Battle not found'}
               tone="warn"
               actions={
                 <>
@@ -215,8 +242,15 @@ export default function PlayClient() {
                 </p>
               ) : (
                 <p>
-                  Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is not running in this tab. To join
-                  friends, ask for their invite link or room code; running battles cannot be joined.
+                  {printableMatchId(matchId) ? (
+                    <>
+                      Match <b className="font-mono text-[var(--text-strong)]">{printableMatchId(matchId)}</b> is not running in this tab.
+                    </>
+                  ) : (
+                    // Playtest 12: /play/%00 printed 'Match   is not running' with an empty name.
+                    'This battle link is not valid.'
+                  )}{' '}
+                  To join friends, ask for their invite link or room code; running battles cannot be joined.
                 </p>
               )}
               <Link href="/matches" className="mt-3 inline-block font-mono text-xs uppercase tracking-widest text-[var(--accent)] underline-offset-4 hover:underline">
@@ -229,7 +263,7 @@ export default function PlayClient() {
     }
     // A refused REJOIN after a reload lands here, not in GameCanvas (polish loop 57): it said 'Seat
     // released' even when the relay had restarted, and a battle that ended while away had no result.
-    if (snap.lastError?.code === 'REJOIN_FAILED') return <RejoinRefused matchId={matchId} error={snap.lastError} endedAway={snap.endedAway === matchId} />;
+    if (snap.lastError?.code === 'REJOIN_FAILED') return <RejoinRefused matchId={matchId} error={snap.lastError} endedAway={snap.endedAway === matchId} seen={snap.endedSeen} />;
     const elsewhere = snap.lastError?.code === 'SEAT_IN_USE';
     // Polish loop 41: a reload's restore ran out of attempts (no error, and the stored seat is gone):
     // nothing retries, so do not promise a reconnect. With the seat still stored, offer a retry.
@@ -253,7 +287,7 @@ export default function PlayClient() {
           {elsewhere ? (
             <>
               Your seat in match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
-              or window. Carry on there.
+              or window. Carry on there, or close it: this tab then takes the seat back within a few seconds.
             </>
           ) : gaveUp ? (
             <>
@@ -298,12 +332,12 @@ export default function PlayClient() {
  * connection-lost card (relay restarted, dropped, or ended while away with its result), Regroup when
  * the battle is over, and that result on the service record in place of the pagehide 'abandoned'.
  */
-function RejoinRefused({ matchId, error, endedAway }: { matchId: string; error: ErrorMsg; endedAway: boolean }) {
+function RejoinRefused({ matchId, error, endedAway, seen }: { matchId: string; error: ErrorMsg; endedAway: boolean; seen: boolean }) {
   const router = useRouter();
   const history = useHistory();
   const [regrouping, setRegrouping] = useState(false);
   const outcome = endedAway ? (error.outcome ?? null) : null;
-  const copy = connectionLostCopy(error.code, endedAway, false, error.dropped === true, outcome, error.gone === true);
+  const copy = connectionLostCopy(error.code, endedAway, false, error.dropped === true, outcome, error.gone === true, seen);
   const known = history.find((e) => e.id === matchId) ?? null;
   const gone = error.gone === true;
   useEffect(() => {
@@ -406,12 +440,30 @@ function RestoreSeat({ matchId }: { matchId: string }) {
   );
 }
 
+/** Reload of a finished battle: the stored seat asks the relay for its result (RejoinRefused shows it). */
+function LoadingResult({ matchId }: { matchId: string }) {
+  useEffect(() => {
+    getRelay().restoreSeat(matchId);
+  }, [matchId]);
+  return (
+    <div role="status" aria-live="polite" className="flex h-full items-center justify-center font-mono text-sm uppercase tracking-[0.3em] text-teal-300/70">
+      Loading after-action report…
+    </div>
+  );
+}
+
 function LoadingBriefing() {
   return (
     <div role="status" className="flex h-full items-center justify-center font-mono text-sm uppercase tracking-[0.3em] text-teal-300/70">
       Moving to briefing…
     </div>
   );
+}
+
+/** The match id as a player can read it, or null for a blank or garbage one (control characters, odd symbols). */
+function printableMatchId(matchId: string): string | null {
+  const id = matchId.trim();
+  return /^[\w-]{1,64}$/.test(id) ? id : null;
 }
 
 /** A dead-end screen in the hub shell (nav, PLAY one click away), like 'Not your battle'. */

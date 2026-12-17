@@ -507,6 +507,11 @@ async function main() {
     assert(seen2.some((m) => m.type === 'CHAT_MESSAGE' && m.text === 'A reconnected' && m.aboutId === seat), 'the reconnect line names its seat (aboutId)');
     assert(!a2.getSnapshot().chat.some((l) => / (reconnected|is back and catching up|joined)$/.test(l.text)), `a2 does not read its own reconnect (chat: ${a2.getSnapshot().chat.map((l) => l.text).join(' | ')})`);
     assert(b.getSnapshot().chat.some((l) => l.text === 'A reconnected'), 'b keeps the line in its chat');
+    // Playtest 12: a line naming this seat (STOP_WAITING's) reads in the second person here only.
+    const line = { type: 'CHAT_MESSAGE', id: 9_999, fromId: null, name: '', text: 'A chose to continue without B', serverTime: Date.now(), youIds: [b.getSnapshot().playerId], youText: 'A chose to continue without you' };
+    for (const x of [a2, b]) (x as unknown as { handle(m: unknown): void }).handle(line);
+    assert(b.getSnapshot().chat.some((l) => l.text === 'A chose to continue without you') && !b.getSnapshot().chat.some((l) => l.text === 'A chose to continue without B'), 'the released seat reads "without you"');
+    assert(a2.getSnapshot().chat.some((l) => l.text === 'A chose to continue without B'), 'other seats read the name');
   }, { tickPacing: false });
 
   // Polish loop 56: the dead-link check ran only with a match or a lobby set, so a restore whose new
@@ -640,6 +645,31 @@ async function main() {
     // No parking (polish loop 33: a parked seat still votes, so b alone could not end the battle).
   }, { now: () => now, parkedHoldMs: 0 });
 
+  await test('playtest 12: reloading a finished battle shows its result (not "Could not reconnect")', async () => {
+    const started = await startMatch();
+    let a = started.a;
+    const b = started.b;
+    const matchId = a.getSnapshot().match!.matchId;
+    const winner = a.getSnapshot().match!.players[0].id;
+    for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: winner }] } as unknown as ClientMessage);
+    await settle();
+    a.markFinished(matchId);
+    assert(loadRejoin(matchId)?.finished === true, 'the finished seat is kept for a reload');
+    for (let round = 1; round <= 2; round++) {
+      reload(a);
+      await settle();
+      const a2 = client();
+      assert(a2.restoreSeat(matchId), `reload ${round}: restore attempted`);
+      await settle(80);
+      const snap = a2.getSnapshot();
+      assert(snap.lastError?.code === 'REJOIN_FAILED' && snap.lastError.matchEnded === true, `reload ${round}: told the battle ended (got ${JSON.stringify(snap.lastError)})`);
+      assert(snap.lastError.outcome === 'win', `reload ${round}: with this seat's result (got ${snap.lastError.outcome})`);
+      assert(snap.endedAway === matchId && snap.endedSeen, `reload ${round}: ended (seen here), so the page offers the result and Regroup`);
+      assert(loadRejoin(matchId)?.finished === true, `reload ${round}: still stored for the next reload`);
+      a = a2;
+    }
+  });
+
   await test('polish loop 32: restoreSeat on an already-open idle socket keeps its id when the battle ended away', async (relay) => {
     const { a, b } = await startMatch();
     const matchId = a.getSnapshot().match!.matchId;
@@ -713,8 +743,8 @@ async function main() {
     const { a, b } = await startMatch();
     const ma = a.getSnapshot().match!.matchId;
     assert(loadRejoin(ma), 'stored at start');
-    b.markFinished(ma); // same tab store in this test: b's finish clears it
-    assert(loadRejoin() === null, 'markFinished clears it');
+    b.markFinished(ma); // same tab store in this test: b's finish marks it finished (kept for the result)
+    assert(loadRejoin(ma)?.finished === true, 'markFinished keeps the seat, marked finished');
     a.persistSeat();
     assert(loadRejoin(ma), 'persistSeat stores it again');
     a.leaveMatch();
@@ -995,6 +1025,29 @@ async function main() {
     net.up = true;
     await settle(500);
     assert(c.getSnapshot().status === 'open', `still reconnects once the relay is back (status ${c.getSnapshot().status})`);
+    release();
+  });
+
+  await test('keepUplink: the backoff outlives a page change (playtest 12: every hub page restarted the 2 s probe)', async () => {
+    net.up = false;
+    const c = client({ uplinkRetryMinMs: 10, uplinkRetryMaxMs: 20, uplinkSlowAfterMs: 60, uplinkSlowMaxMs: 400 });
+    void c.connect();
+    await settle();
+    let release = c.keepUplink();
+    await settle(250);
+    assert(c.uplinkBackingOff(), 'a failed probe marks the outage');
+    // Five page changes: release, then the next page holds the uplink again.
+    const before = sockets.length;
+    for (let i = 0; i < 5; i++) {
+      release();
+      release = c.keepUplink();
+      await settle(40);
+    }
+    const dials = sockets.length - before;
+    assert(dials <= 1, `page changes did not restart the fast probe (${dials} dials in 200 ms; the reset made ~10)`);
+    net.up = true;
+    await settle(500);
+    assert(c.getSnapshot().status === 'open' && !c.uplinkBackingOff(), `reconnects once the relay is back, outage over (status ${c.getSnapshot().status})`);
     release();
   });
 
