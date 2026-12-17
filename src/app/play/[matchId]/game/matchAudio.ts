@@ -18,8 +18,8 @@ import {
   type PlayerState,
   type Simulation,
 } from '@/engine';
-import type { PlayerId } from '@/shared/types';
-import { applyPct, getCountry } from '@/config/countries';
+import type { CountryId, PlayerId } from '@/shared/types';
+import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
 import type { SfxId } from '@/app/audio/catalog';
@@ -50,6 +50,11 @@ export interface MatchFxSink {
    * visibility rules when it draws, like the old per-frame probe).
    */
   shot?(shooter: Entity, target: Entity): void;
+  /**
+   * A superweapon strike by the local or an allied nation resolved, or a hostile one cost the local
+   * nation something: what it destroyed, in one line (visible kills only, so fog never leaks).
+   */
+  strikeReport?(text: string): void;
 }
 
 interface SeenStructure {
@@ -102,6 +107,7 @@ export type AlertKind =
   | 'harvester_attack'
   | 'low_power'
   | 'enemy_superweapon'
+  | 'enemy_superweapon_fired'
   | 'superweapon_ready'
   | 'alliance_proposal'
   | 'structure_online'
@@ -138,6 +144,8 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   harvester_attack: { text: 'Harvester under attack', tone: 'danger' },
   low_power: { text: 'Low power: build a Power Plant', tone: 'warn' },
   enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger' },
+  // Polish loop 47: a hostile superweapon landing read the same as spotting its site.
+  enemy_superweapon_fired: { text: 'Enemy superweapon launched', tone: 'danger' },
   superweapon_ready: { text: 'Superweapon ready', tone: 'info' },
   alliance_proposal: { text: 'Alliance proposal received', tone: 'info' },
   structure_online: { text: 'Structure online', tone: 'info' },
@@ -187,6 +195,41 @@ const INTENSITY_HOLD_MS = 30_000;
 /** Delay from a launch / shot to its impact sound. */
 const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
+
+/** One superweapon strike resolved this update, and the visible kills in its area. */
+interface StrikeTally {
+  x: number;
+  y: number;
+  r: number;
+  /** Fired by the local or an allied nation (reports hostile kills) or not (reports own losses). */
+  friendly: boolean;
+  /** 'Ion Cannon', 'Allied Ion Cannon' or '<Country> Ion Cannon'. */
+  by: string;
+  /** Destroyed structures by name. */
+  structures: Map<string, number>;
+  units: number;
+}
+
+function countryName(id: CountryId): string {
+  return isCountryId(id) ? getCountry(id).name : 'Enemy';
+}
+
+function plural(n: number, name: string): string {
+  if (n === 1) return name;
+  return `${n} ${/(s|ss|x|ch|sh)$/i.test(name) ? name : name + 's'}`;
+}
+
+/**
+ * The one-line strike report: 'Ion Cannon hit: destroyed War Factory, 2 Power Plants, 7 units', or
+ * '<Country> Ion Cannon hit your base: lost ...'. A hostile strike that cost nothing reports nothing
+ * (its launch alert already said it fired).
+ */
+export function strikeReportText(z: Pick<StrikeTally, 'friendly' | 'by' | 'structures' | 'units'>): string | null {
+  const parts = [...z.structures].map(([name, n]) => plural(n, name));
+  if (z.units > 0) parts.push(z.units === 1 ? '1 unit' : `${z.units} units`);
+  if (!z.friendly) return parts.length ? `${z.by} hit your base: lost ${parts.join(', ')}` : null;
+  return parts.length ? `${z.by} hit: destroyed ${parts.join(', ')}` : `${z.by} hit: no confirmed kills`;
+}
 
 function snapPlayer(p: PlayerState): SeenPlayer {
   return {
@@ -243,6 +286,11 @@ export class MatchAudio {
 
   private get audio() {
     return getAudio();
+  }
+
+  /** Hostile superweapon sites the local player has seen (the HUD's enemy countdown reads these). */
+  get announcedSiteIds(): ReadonlySet<number> {
+    return this.announcedSites;
   }
 
   /** Recent alerts, oldest first (read by the controller for the HUD ticker / minimap / Space). */
@@ -542,6 +590,38 @@ export class MatchAudio {
       if (mine || (e.kind === 'structure' && me && e.ownerId !== NEUTRAL_OWNER_ID && allied(e.ownerId))) hp.set(e.id, e.hp);
     }
 
+    // --- superweapon strikes resolved this update (their kills are reported below) ---------------
+    // Strike damage lands on the event's own tick, so its kills vanish in this same diff.
+    const strikes: StrikeTally[] = [];
+    if (!first && me) {
+      for (const ev of sim.getPowerEvents(prevTick + 1)) {
+        const owner = sim.findPlayer(ev.ownerId);
+        if (!owner || ev.kind !== 'strike' || owner.techTree.superweapon.id !== ev.powerId) continue;
+        const friendly = allied(ev.ownerId);
+        const name = owner.techTree.superweapon.name;
+        const by = ev.ownerId === me.id ? name : friendly ? `Allied ${name}` : `${countryName(owner.countryId)} ${name}`;
+        strikes.push({
+          x: ev.x * SUBTILES_PER_TILE + SUBTILES_PER_TILE / 2,
+          y: ev.y * SUBTILES_PER_TILE + SUBTILES_PER_TILE / 2,
+          r: ev.radiusTiles * SUBTILES_PER_TILE,
+          friendly,
+          by,
+          structures: new Map(),
+          units: 0,
+        });
+      }
+    }
+    /** The strike whose area holds a kill at (x, y) (half-extent `half` subtiles), counted for this report. */
+    const strikeAt = (x: number, y: number, half: number, ownerId: PlayerId): StrikeTally | undefined => {
+      if (!strikes.length || !me) return undefined;
+      return strikes.find((z) => {
+        // Own strikes report hostile kills; hostile strikes report the local nation's losses.
+        if (z.friendly ? allied(ownerId) || ownerId === NEUTRAL_OWNER_ID : ownerId !== me.id) return false;
+        const reach = z.r + half;
+        return (x - z.x) ** 2 + (y - z.y) ** 2 <= reach * reach;
+      });
+    };
+
     // --- destroyed / sold -------------------------------------------------
     if (!first) {
       const lostGrowth = new Map<PlayerId, { units: number; structures: number }>();
@@ -568,6 +648,11 @@ export class MatchAudio {
               this.alert('structure_lost', s.cx, s.cy, nowMs, name ? `${name} lost` : undefined);
             }
             if (s.audible) {
+              const z = strikeAt(s.cx, s.cy, (Math.max(s.tileW, s.tileH) * SUBTILES_PER_TILE) / 2, owner);
+              if (z) {
+                const name = sim.findPlayer(owner)?.techTree.structures[s.typeId]?.name ?? 'Structure';
+                z.structures.set(name, (z.structures.get(name) ?? 0) + 1);
+              }
               this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false, owner);
               fx.push(() => {
                 audio.playSfxAt('building_collapse', this.at(s.cx, s.cy));
@@ -599,10 +684,17 @@ export class MatchAudio {
           } else this.alert('unit_lost', u.x, u.y, nowMs);
         }
         if (u.audible && !boarded) {
+          const z = strikeAt(u.x, u.y, SUBTILES_PER_TILE / 2, u.ownerId);
+          if (z) z.units++;
           this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air);
           fx.push(() => audio.playSfxAt('explosion_small', this.at(u.x, u.y, u.air)));
         }
       }
+    }
+
+    for (const z of strikes) {
+      const report = strikeReportText(z);
+      if (report) this.fxSink?.strikeReport?.(report);
     }
 
     // --- power events (support powers and superweapons) -------------------
@@ -620,18 +712,23 @@ export class MatchAudio {
           fx.push(() => audio.playSfx('superweapon_launch'));
           if (!friendly) {
             fx.push(() => audio.say('enemy_superweapon_detected'));
-            this.alert('enemy_superweapon', sx, sy, nowMs);
+            const sw = owner.techTree.superweapon;
+            this.alert('enemy_superweapon_fired', sx, sy, nowMs, `${countryName(owner.countryId)} ${sw.name} launched`);
           }
+          // The damage lands on this tick (with its death blasts): the boom plays now, not 2.4 s later
+          // over empty ground (polish loop 47).
           if (ev.kind === 'strike' || ev.kind === 'damage_over_time') {
-            this.later(STRIKE_DELAY_MS * 2, () => audio.playSfxAt('explosion_large', this.at(sx, sy), 1.2));
+            fx.push(() => audio.playSfxAt('explosion_large', this.at(sx, sy), 1.2));
           }
           if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
           continue;
         }
         if (ev.kind === 'strike') {
           if (seen) {
-            fx.push(() => audio.playSfxAt('aircraft_flyby', this.at(sx, sy, true)));
-            this.later(STRIKE_DELAY_MS, () => audio.playSfxAt('explosion_large', this.at(sx, sy)));
+            fx.push(() => {
+              audio.playSfxAt('aircraft_flyby', this.at(sx, sy, true));
+              audio.playSfxAt('explosion_large', this.at(sx, sy));
+            });
           }
         } else if (ev.kind === 'spawn') {
           if (seen) fx.push(() => audio.playSfxAt('aircraft_flyby', this.at(sx, sy, true)));

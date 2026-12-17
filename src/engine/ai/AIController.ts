@@ -99,7 +99,12 @@ export class AIController {
   private wavesSent = 0;
   /** Sim tick a partner AI last sent spare units to a human ally's fight (-1 = never; SIM_VERSION 43). */
   private lastJoinTick = -1;
-  private ralliedIds = new Set<number>();
+  /**
+   * Producer id -> what its last rally point was aimed by (stagingKey: base anchor and nearest hostile
+   * spawn; SIM_VERSION 58). A new SET_RALLY goes out when that changes (the nation the rally faced
+   * fell or became an ally, or the base moved), not just once per producer.
+   */
+  private rallied = new Map<number, number>();
   /** Structure the build-order reserve currently saves for, and the tick saving began (SIM_VERSION 36). */
   private savingFor: string | null = null;
   private savingSince = -1;
@@ -132,8 +137,9 @@ export class AIController {
 
   /**
    * Digest of the controller's private state for the 'ai' hash part (design (j)): rng state,
-   * waveSize, thinks and the sorted attacker ids, plus the sorted rallied producer ids (they decide
-   * which SET_RALLY orders are issued). Integer-only, independent of Set insertion order.
+   * waveSize, thinks and the sorted attacker ids, plus the rallied producers' (id, staging key) pairs
+   * sorted by id (they decide which SET_RALLY orders are issued). Integer-only, independent of
+   * insertion order.
    */
   stateDigest(): number {
     let h = HASH_SEED;
@@ -145,9 +151,9 @@ export class AIController {
     const attackers = [...this.attackers].sort((a, b) => a - b);
     h = hashInt(h, attackers.length);
     for (const id of attackers) h = hashInt(h, id);
-    const rallied = [...this.ralliedIds].sort((a, b) => a - b);
+    const rallied = [...this.rallied].sort((a, b) => a[0] - b[0]);
     h = hashInt(h, rallied.length);
-    for (const id of rallied) h = hashInt(h, id);
+    for (const [id, key] of rallied) h = hashInt(hashInt(h, id), key);
     return finalizeHash(h);
   }
 
@@ -667,6 +673,17 @@ export class AIController {
     // Only units this seat's roles may queue (unit duty); every unit with all roles, as before.
     const buildable = this.sim.getBuildableUnits(me.id).filter((b) => (unitDuty(b.def) & roles) !== 0);
     const staging = this.stagingPoint(me, anchor);
+    // What the staging point is aimed by: the base anchor and the nearest hostile spawn. A rally is
+    // re-sent when either changes (not when a new building merely nudges the open tile it lands on).
+    const W = this.sim.state.width;
+    const enemy = this.enemySpawn(me);
+    const stagingKey = (anchor.y * W + anchor.x) * (W * this.sim.state.height + 1) + (enemy ? enemy.y * W + enemy.x + 1 : 0);
+    // Producers that are gone (destroyed, sold or captured) are forgotten.
+    if (this.rallied.size) {
+      const ownIds = new Set<number>();
+      for (const e of own) if (e.kind === 'structure') ownIds.add(e.id);
+      for (const id of [...this.rallied.keys()]) if (!ownIds.has(id)) this.rallied.delete(id);
+    }
     // A human's ally with its build order done and money piling up spends it on an army (playtest 4
     // batch 2: an Easy partner hoarded $23,475 behind the Easy army caps).
     // Not for a capped (Easy / Medium) AI while a human-led nation is its enemy (SIM_VERSION 44;
@@ -696,8 +713,8 @@ export class AIController {
       if (prod.kind !== 'structure' || !prod.complete) continue;
       const sdef = tree.structures[prod.typeId];
       if (!sdef?.productionQueue || sdef.placement === 'water') continue;
-      if ((roles & ROLE_MILITARY) !== 0 && !this.ralliedIds.has(prod.id)) {
-        this.ralliedIds.add(prod.id);
+      if ((roles & ROLE_MILITARY) !== 0 && this.rallied.get(prod.id) !== stagingKey) {
+        this.rallied.set(prod.id, stagingKey);
         out.push({ type: 'SET_RALLY', structureIds: [prod.id], target: staging });
       }
       if (prod.productionQueue.length > 0) continue;

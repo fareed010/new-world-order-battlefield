@@ -76,7 +76,8 @@ import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, t
 import { slotColor } from './colors';
 import { CatchUpFeed, FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
-import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, type Relation } from './relations';
+import { nextStallBanner, type StallBanner } from './waitingNotice';
+import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
 import { GO_IN_MAX_DELAY_S, anyArrived, followFocus, gatherPoint, gatherReady, goInBands } from './armyMarch';
@@ -113,6 +114,7 @@ import {
   PROMOTE_FX_MS,
   HIT_FLASH_MS,
   MARKER_LIFETIME_MS,
+  STRIKE_FX_MS,
   deathFxLifetime,
   shotFxLifetime,
   isEntityVisibleTo,
@@ -125,6 +127,7 @@ import {
   type DeathFx,
   type IncomeFx,
   type ShotFx,
+  type StrikeFx,
   type Marker,
   type OrderHover,
   type PlacementGhost,
@@ -248,6 +251,12 @@ export interface HudSnapshot {
   /** Every passive with its effects, one per line ("Air Dominance: Aircraft cost -15%"), for the header tooltip. */
   passiveDetail: string;
   superweapon: { name: string; charge: number; total: number; ready: boolean; built: boolean };
+  /**
+   * Hostile superweapon sites the local player has seen and that are not known destroyed (FogMemory),
+   * with their charge countdown (polish loop 47: after 'Enemy superweapon detected' the defender had
+   * no idea how long it had). siteId: jumpToEnemySite.
+   */
+  enemySuperweapons: { siteId: number; name: string; country: string; secondsLeft: number; ready: boolean }[];
   /** Left HUD: support powers then the superweapon. */
   powers: HudPower[];
   /** Power currently being aimed (left-click fires), or null. */
@@ -550,7 +559,10 @@ export function wheelIntent(
 /** Touch: finger travel (CSS px) that turns a tap into a camera drag, and the hold that clears the selection. */
 const TOUCH_TAP_SLOP = 10;
 const TOUCH_LONG_PRESS_MS = 450;
-const STALL_SHOW_MS = 600;
+/** A superweapon strike shakes the view this long (presentation only; never with reduced motion). */
+const STRIKE_SHAKE_MS = 400;
+/** The strike report ('Ion Cannon hit: destroyed ...') stays up this long. */
+const STRIKE_REPORT_MS = 6_000;
 /** Hint shown when an order or a placement is tried while the skirmish is paused. */
 const PAUSED_REFUSAL = 'Paused: press P to resume, then give orders';
 /** Touch twin: a phone has no P key (the PAUSE chip reads PLAY while paused, the drawer button RESUME). */
@@ -772,6 +784,12 @@ export class GameController {
   private uiListener: (() => void) | null = null;
   /** Client-only destruction effects and hit flashes (presentation; pruned every frame). */
   private deathFx: DeathFx[] = [];
+  /** Superweapon strikes that landed (flash, shockwave, blasts, crater; presentation only). */
+  private strikeFx: StrikeFx[] = [];
+  /** Power events up to this tick were looked at for strike effects. */
+  private strikeSeenTick: number;
+  /** A strike landed: the view shakes until this performance.now() (never with reduced motion). */
+  private shakeUntilMs = -Infinity;
   /** Own structures that just finished building (a short ring; presentation only). */
   private completeFx: CompleteFx[] = [];
   /** The one-time weak-matchup hint was shown this match (polish loop 44). */
@@ -805,6 +823,7 @@ export class GameController {
   private lastFrameMs: number | null = null;
   private stalledSinceMs: number | null = null;
   private stallVisible = false;
+  private stallBanner: StallBanner = { visible: false, holdUntilMs: 0 };
 
   private refs = 0;
   private disposeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -863,8 +882,11 @@ export class GameController {
         promoted: (id) => this.promoteFx.set(id, performance.now()),
         income: (x, y, amount) => this.incomeFx.push({ x, y, amount, bornMs: performance.now() }),
         shot: (shooter, target) => this.pushShot(shooter, target),
+        // Polish loop 47: the player never learned what a superweapon strike did.
+        strikeReport: (text) => this.notice(text, STRIKE_REPORT_MS),
       },
     );
+    this.strikeSeenTick = this.sim.state.tick;
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(p.slot));
     this.trainedArmyCount(); // snapshot the starting army before any tick
     this.centerOnHome();
@@ -1280,6 +1302,14 @@ export class GameController {
       this.hiddenTimer = setInterval(() => {
         if (document.hidden && !this.disposed) this.advanceHidden();
       }, 200);
+      // Polish loop 47: on the hide transition, step the ticks rAF left buffered right away, so this
+      // seat's submissions go out now instead of after the (throttled, >= 1 s) backstop while every
+      // peer waits on them.
+      const onVisibility = () => {
+        if (document.hidden && !this.disposed) this.advanceHidden();
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      this.detachFns.push(() => document.removeEventListener('visibilitychange', onVisibility));
     }
 
     return () => this.detach();
@@ -1447,13 +1477,14 @@ export class GameController {
     const dt = this.lastFrameMs === null ? 0 : Math.min(100, now - this.lastFrameMs);
     this.lastFrameMs = now;
 
-    if (this.loop.stalled) {
-      this.stalledSinceMs ??= now;
-      this.stallVisible = now - this.stalledSinceMs > STALL_SHOW_MS;
-    } else {
-      this.stalledSinceMs = null;
-      this.stallVisible = false;
-    }
+    if (this.loop.stalled) this.stalledSinceMs ??= now;
+    else this.stalledSinceMs = null;
+    // Hysteresis (polish loop 47): a peer's hidden tab stalls the lockstep for under a second at a
+    // time; showing the banner after 600 ms and dropping it the moment ticks flowed made it blink.
+    const relayWaiting = this.offline ? null : getRelay().getSnapshot().waiting;
+    const named = !!relayWaiting && relayWaiting.waitingFor.some((id) => id !== this.localSeatId);
+    this.stallBanner = nextStallBanner(this.stallBanner, this.stalledSinceMs === null ? null : now - this.stalledSinceMs, named, now);
+    this.stallVisible = this.stallBanner.visible;
     if (!this.offline) this.setOffersStalled(this.stallVisible);
 
     if (!this.catchingUp) this.reportFeedEvents();
@@ -1477,9 +1508,11 @@ export class GameController {
     }
     this.followArmy(dt);
     const vis = this.viewVisibility();
+    this.observeStrikes(now, vis);
     this.memory.update(this.sim, vis);
     this.pruneSelection();
     if (this.deathFx.length) this.deathFx = this.deathFx.filter((f) => now - f.bornMs < deathFxLifetime(f));
+    if (this.strikeFx.length) this.strikeFx = this.strikeFx.filter((f) => now - f.bornMs < STRIKE_FX_MS);
     if (this.completeFx.length) this.completeFx = this.completeFx.filter((f) => now - f.bornMs < COMPLETE_FX_MS);
     const reducedMotion = reducedMotionNow();
     this.stepFinishMoment(now, reducedMotion);
@@ -1498,7 +1531,7 @@ export class GameController {
     renderFrame({
       ctx,
       dpr: this.dpr,
-      cam: this.cam,
+      cam: this.shakenCam(now, reducedMotion),
       sim: this.sim,
       localNationId: this.localNationId,
       vis,
@@ -1520,6 +1553,7 @@ export class GameController {
       promoteFx: this.promoteFx,
       shotFx: this.shotFx,
       incomeFx: this.incomeFx,
+      strikeFx: this.strikeFx,
       reducedMotion,
       nowMs: now,
     });
@@ -1533,6 +1567,34 @@ export class GameController {
     this.drawRemnants(ctx, now);
     this.drawPings(ctx, now);
     this.drawStrikeIntel(ctx, now);
+  }
+
+  /**
+   * Superweapon strikes resolved since the last frame: their impact effect (seen by the firer, its
+   * vision-sharing allies, or anyone who sees the spot) and a short view shake. A reload's replayed
+   * past gets neither.
+   */
+  private observeStrikes(now: number, vis: Uint8Array): void {
+    const tick = this.sim.state.tick;
+    if (tick <= this.strikeSeenTick) return;
+    const since = this.strikeSeenTick + 1;
+    this.strikeSeenTick = tick;
+    if (this.catchingUp) return;
+    const w = this.sim.state.width;
+    for (const ev of this.sim.getPowerEvents(since)) {
+      if (ev.kind !== 'strike' || this.sim.findPlayer(ev.ownerId)?.techTree.superweapon.id !== ev.powerId) continue;
+      if (!seesAsOwn(this.sim, this.localNationId, ev.ownerId) && vis[ev.y * w + ev.x] !== 2) continue;
+      this.strikeFx.push({ x: ev.x, y: ev.y, radiusTiles: ev.radiusTiles, bornMs: now });
+      if (!reducedMotionNow()) this.shakeUntilMs = now + STRIKE_SHAKE_MS;
+    }
+  }
+
+  /** The camera to draw with: a decaying jitter while a strike shakes the view (this.cam is untouched). */
+  private shakenCam(now: number, reducedMotion: boolean): Camera {
+    const left = this.shakeUntilMs - now;
+    if (left <= 0 || reducedMotion) return this.cam;
+    const amp = (6 * left) / STRIKE_SHAKE_MS; // world px: 6 * zoom on screen
+    return { ...this.cam, x: this.cam.x + amp * Math.sin(now / 17), y: this.cam.y + amp * Math.cos(now / 23) };
   }
 
   /**
@@ -2949,6 +3011,35 @@ export class GameController {
     return () => {
       if (this.uiListener === fn) this.uiListener = null;
     };
+  }
+
+  /** Centre the camera on a remembered hostile superweapon site (the enemy countdown chip). */
+  jumpToEnemySite(siteId: number): void {
+    const m = this.memory.get(siteId);
+    if (m) this.centerOnTile(m.x / SUBTILES_PER_TILE + m.tileW / 2, m.y / SUBTILES_PER_TILE + m.tileH / 2);
+  }
+
+  /** Seen hostile superweapon sites still standing as far as the local player knows, and their charge. */
+  private enemySuperweapons(tickHz: number): HudSnapshot['enemySuperweapons'] {
+    const out: HudSnapshot['enemySuperweapons'] = [];
+    if (this.sim.state.phase !== 'running') return out;
+    const seenOwners = new Set<PlayerId>();
+    for (const id of [...this.audio.announcedSiteIds].sort((a, b) => a - b)) {
+      const m = this.memory.get(id);
+      if (!m || seenOwners.has(m.ownerId)) continue;
+      const owner = this.sim.findPlayer(m.ownerId);
+      if (!owner || owner.defeated || seesAsOwn(this.sim, this.localNationId, owner.id)) continue;
+      seenOwners.add(owner.id);
+      const left = Math.max(0, owner.superweaponChargeTicks - owner.superweaponCharge);
+      out.push({
+        siteId: id,
+        name: owner.techTree.superweapon.name,
+        country: owner.techTree.country.name,
+        secondsLeft: Math.ceil((left * (owner.lowPower ? 2 : 1)) / tickHz),
+        ready: owner.superweaponReady,
+      });
+    }
+    return out;
   }
 
   /** Centre the camera on an alert's spot (clicking / tapping an alert, the twin of Space). */
@@ -4657,6 +4748,7 @@ export class GameController {
         ready: me?.superweaponReady ?? false,
         built: swBuilt,
       },
+      enemySuperweapons: this.enemySuperweapons(tickHz),
       powers,
       powerTargeting: this.powerTarget,
       structures,

@@ -3038,7 +3038,12 @@ export function createRelay(options: RelayOptions): Relay {
         // Sim events name nations (the sim's player ids), not seats.
         const rosterIds = new Set(room.config.players.map((n) => n.id));
         let connected = feedVoters(room);
+        // Only voting seats may report (polish loop 47): a watcher's, parked or resuming seat's
+        // votes are never counted, so its keys never close, yet each still got a full share of the
+        // room's pending-key cap and could fill it, silencing every later feed moment.
+        if (!connected.has(client.id)) return;
         for (const raw of msg.events.slice(0, MAX_REPORTED_EVENTS)) {
+          if (!connected.has(client.id)) return;
           const report = sanitizeReport(raw, rosterIds);
           if (!report) continue;
           const agreed = tallyReport(room.feed, client.id, report, connected);

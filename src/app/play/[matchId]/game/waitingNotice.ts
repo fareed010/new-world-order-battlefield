@@ -51,3 +51,27 @@ export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = fa
   }
   return { title, detail: null };
 }
+
+/** A lockstep stall shows the banner only once it has lasted this long (short catch-up hiccups stay invisible)... */
+export const STALL_BANNER_SHOW_MS = 1200;
+/** ...or once the relay names a waited-on seat; once shown, it stays up at least this long (no blinking). */
+export const STALL_BANNER_HOLD_MS = 1500;
+
+export interface StallBanner {
+  visible: boolean;
+  /** performance.now() before which a shown banner is not taken down. */
+  holdUntilMs: number;
+}
+
+/**
+ * The waiting banner's next state (polish loop 47: a peer's hidden tab made it blink on and off).
+ * `stalledForMs`: how long this client has had no tick to step (null: ticks are flowing). `named`: the
+ * relay's WAITING names a seat other than this one.
+ */
+export function nextStallBanner(prev: StallBanner, stalledForMs: number | null, named: boolean, nowMs: number): StallBanner {
+  if (stalledForMs !== null && (stalledForMs > STALL_BANNER_SHOW_MS || named)) {
+    return prev.visible ? prev : { visible: true, holdUntilMs: nowMs + STALL_BANNER_HOLD_MS };
+  }
+  if (prev.visible && nowMs < prev.holdUntilMs) return prev;
+  return { visible: false, holdUntilMs: 0 };
+}

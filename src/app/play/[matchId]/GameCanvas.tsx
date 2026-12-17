@@ -406,8 +406,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Esc on the Results / Defeat card means 'View battlefield' / 'Keep watching' (capture phase, before
   // the battlefield's own Esc), unless the Leave dialog is up (that one wins).
   const resultsShown = finished && !dismissedResults;
+  // Not while the VICTORY / DEFEAT hold runs: Esc there must reach the hold's own skip listener
+  // (polish loop 47: it dismissed the results card before it was ever shown).
   useEffect(() => {
-    if ((!showDefeat && !resultsShown) || backConfirmShown) return;
+    if ((!showDefeat && !(resultsShown && !holding)) || backConfirmShown) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
       const t = ev.target as HTMLElement | null;
@@ -422,7 +424,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keepWatching only reads ctrl (per mount)
-  }, [showDefeat, resultsShown, backConfirmShown, ctrl]);
+  }, [showDefeat, resultsShown, holding, backConfirmShown, ctrl]);
   // No diplomacy in this match (free-for-all): B says so instead of doing nothing (playtest 5).
   const diplomacyOffKey = !hud.diplomacy && !finished && !showDefeat && !connectionLost && !backConfirmShown && !hud.seat.spectator;
   useEffect(() => {
@@ -798,6 +800,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {isSkirmish || isSkirmishMatchId(config.matchId) ? 'Skirmish' : `Op ${config.matchId}`} · {formatClock(hud.elapsedSeconds)}
             {hud.speedPct !== 100 && <span className={hud.speedPct > 100 ? 'text-amber-300' : 'text-sky-300'}> · {hud.speedPct / 100}x</span>}
           </span>
+          {/* Hostile superweapons the player has seen: their charge countdown (polish loop 47). Tap: go to the site. */}
+          {!finished && hud.enemySuperweapons.map((w) => (
+            <button
+              key={w.siteId}
+              type="button"
+              onClick={() => ctrl.jumpToEnemySite(w.siteId)}
+              title={`${w.country} ${w.name}: go to the site`}
+              className={`pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-rose-500/70 bg-rose-950/80 px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest text-rose-200 hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''} ${
+                w.ready || w.secondsLeft < 30 ? 'motion-safe:animate-pulse' : ''
+              }`}
+            >
+              Enemy {w.name} {w.ready ? 'ready' : formatClock(w.secondsLeft)}
+            </button>
+          ))}
 
           {/* Phones while placing (playtest 8): the orders line steps aside so the HUD stack leaves the
               base ground free to tap; kept mounted, so its ticks and Hide choice survive. */}

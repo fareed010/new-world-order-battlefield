@@ -8,7 +8,7 @@ import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from 
 import { deriveStats, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
-import { waitingNotice } from '../waitingNotice';
+import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, waitingNotice, type StallBanner } from '../waitingNotice';
 import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands } from '../armyMarch';
 import { attackEffect } from '../matchup';
 import { orderHoverLabel, shotFxLifetime } from '../renderer';
@@ -118,6 +118,27 @@ function check(cond: unknown, msg: string) {
   check(odd.value.startsWith('BUNIC'), `call sign: accents fold to the base letter (${odd.value})`);
   const plain = restrictCallSign('warden-72');
   check(!plain.removed && plain.value === 'WARDEN-72', `call sign: a plain one is only upper-cased (${plain.value})`);
+}
+
+// --- Waiting banner hysteresis (polish loop 47): short hiccups stay hidden, a shown banner never blinks ---
+{
+  const off: StallBanner = { visible: false, holdUntilMs: 0 };
+  // A peer's hidden tab: 700 ms stalls between bursts of ticks. The old 600 ms rule blinked the banner.
+  let b = off;
+  let shownCount = 0;
+  for (let t = 0; t < 10_000; t += 50) {
+    const phase = t % 1000;
+    const stalledFor = phase < 700 ? phase : null;
+    const next = nextStallBanner(b, stalledFor, false, t);
+    if (next.visible && !b.visible) shownCount++;
+    b = next;
+  }
+  check(shownCount === 0, `700 ms catch-up hiccups never show the banner (shown ${shownCount}x)`);
+  b = nextStallBanner(off, STALL_BANNER_SHOW_MS + 1, false, 5000);
+  check(b.visible, 'a stall past STALL_BANNER_SHOW_MS shows the banner');
+  check(nextStallBanner(b, null, false, 5000 + STALL_BANNER_HOLD_MS - 1).visible, 'ticks flowing again: the banner holds for STALL_BANNER_HOLD_MS');
+  check(!nextStallBanner(b, null, false, 5000 + STALL_BANNER_HOLD_MS).visible, 'then it goes');
+  check(nextStallBanner(off, 100, true, 0).visible, 'the relay naming a waited-on seat shows it at once');
 }
 
 // --- Lockstep stall banner (playtest 3): elapsed time, stall drop countdown, then grace countdown -------

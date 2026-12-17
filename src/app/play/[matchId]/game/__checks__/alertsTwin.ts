@@ -12,9 +12,12 @@
  *   its defeat 'Ally <Nation> defeated' with a place; an enemy's defeat an info line.
  * - polish loop 36: an own unit ranking up gives '<Name> promoted to <Rank>' at the unit and a
  *   promotion burst for the renderer; an enemy's promotion says nothing.
+ * - polish loop 47: a hostile superweapon landing says '<Country> <Name> launched' (not 'detected');
+ *   a strike reports what it destroyed ('<Name> hit: destroyed ...', '<Country> <Name> hit your
+ *   base: lost ...').
  */
 import { CREDITS_PER_ORE, SUBTILES_PER_TILE, Simulation, entityCenter, type Entity } from '@/engine';
-import { applyPct } from '@/config/countries';
+import { applyPct, getCountry } from '@/config/countries';
 import type { MatchConfig } from '@/shared/types';
 import { HARVESTER_IDLE_TICKS, MatchAudio } from '../matchAudio';
 
@@ -296,6 +299,70 @@ if (unit) {
   shooter.lastFireTargetId = target.id;
   a5.update();
   check(shots.some(([a, b]) => a === shooter.id && b === target.id), `the shot is handed to the renderer (${JSON.stringify(shots.slice(-3))})`);
+}
+
+// Superweapon strikes (polish loop 47): the launch alert and the report of what they destroyed.
+{
+  const s6 = new Simulation(config);
+  const reports: string[] = [];
+  const a6 = new MatchAudio(s6, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }), {
+    destroyed: () => undefined,
+    hit: () => undefined,
+    strikeReport: (text) => void reports.push(text),
+  });
+  const step6 = (n = 1) => {
+    for (let i = 0; i < n; i++) {
+      s6.step([]);
+      a6.update();
+    }
+  };
+  step6(3);
+  const pa = s6.state.players.find((p) => p.id === 'n-a')!;
+  const pb = s6.state.players.find((p) => p.id === 'n-b')!;
+  const events = (s6 as unknown as { powerEvents: { kind: string; powerId: string; ownerId: string; x: number; y: number; radiusTiles: number; tick: number }[] }).powerEvents;
+  const strike = (owner: typeof pa, x: number, y: number) =>
+    events.push({ kind: 'strike', powerId: owner.techTree.superweapon.id, ownerId: owner.id, x, y, radiusTiles: 3, tick: s6.state.tick });
+  const tileOf = (e: Entity) => entityCenter(e);
+  const base = s6.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'structure' && e.hp > 0)!;
+  const c = tileOf(base);
+  const tx = Math.floor(c.x / SUBTILES_PER_TILE);
+  const ty = Math.floor(c.y / SUBTILES_PER_TILE);
+  // Enemy units next to the base (in sight), then an own strike kills them.
+  const foes = s6.state.entities.filter((e) => e.ownerId === 'n-b' && e.kind === 'unit' && e.hp > 0).slice(0, 2);
+  check(foes.length === 2, 'setup: two enemy units');
+  s6.step([]);
+  foes.forEach((f, i) => {
+    f.x = f.prevX = c.x + (2 + i) * SUBTILES_PER_TILE;
+    f.y = f.prevY = c.y;
+  });
+  step6(12);
+  s6.step([]);
+  for (const f of foes) f.hp = 0;
+  pb.unitsLost += foes.length;
+  strike(pa, tx + 2, ty);
+  a6.update();
+  const swA = pa.techTree.superweapon.name;
+  check(reports.at(-1) === `${swA} hit: destroyed 2 units`, `own strike report (${JSON.stringify(reports)})`);
+  // An own strike that hit nothing visible says so.
+  step6();
+  s6.step([]);
+  strike(pa, 1, 1);
+  a6.update();
+  check(reports.at(-1) === `${swA} hit: no confirmed kills`, `empty strike report (${JSON.stringify(reports)})`);
+  // A hostile strike on the base: its launch alert, and what this nation lost.
+  step6();
+  s6.step([]);
+  base.hp = 0;
+  pa.structuresLost += 1;
+  strike(pb, tx, ty);
+  a6.update();
+  const swB = pb.techTree.superweapon.name;
+  const country = getCountry(pb.countryId).name;
+  const fired = a6.alerts.find((a) => a.kind === 'enemy_superweapon_fired');
+  check(fired && fired.text === `${country} ${swB} launched` && fired.tone === 'danger' && fired.tileX === tx, `hostile launch alert (${JSON.stringify(fired)})`);
+  check(!a6.alerts.some((a) => a.text === 'Enemy superweapon detected'), 'a landing strike is not called a sighting');
+  const yardName = pa.techTree.structures[base.typeId]?.name;
+  check(reports.at(-1) === `${country} ${swB} hit your base: lost ${yardName}`, `hostile strike report (${JSON.stringify(reports)})`);
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

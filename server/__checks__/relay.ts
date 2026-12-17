@@ -3507,6 +3507,31 @@ test('M2 review: a seat in its disconnect grace does not block desync checks', 3
   }
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+test('polish 47: defeated watchers flooding REPORT_EVENT cannot fill the pending-key cap', 2, (relay) => {
+  clock.t = 1_000_000;
+  const feedWatch = new TestClient(relay);
+  feedWatch.send({ type: 'SUBSCRIBE_FEED' });
+  const { cs } = startNations(relay, ['usa', 'germany', 'china', 'russia']);
+  const [a, b, c, d] = cs;
+  for (const x of cs) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  for (const x of [b, c, d]) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-germany' }] });
+  eq(feedWatch.ofType('FEED_EVENT').filter((m) => m.event.kind === 'player_defeated').length, 2, 'setup: two nations defeated');
+  feedWatch.drain();
+  const structureType = Object.keys(BASE_STRUCTURES)[0];
+  let id = 1;
+  // Each watcher sends 2100 made-up destructions (66 frames of 32): 4200 keys, past the room cap of 4000.
+  for (const w of [a, b]) {
+    for (let i = 0; i < 66; i++) {
+      const events = Array.from({ length: 32 }, () => ({ kind: 'structure_destroyed', entityId: id++, ownerId: 'n-china', structureType, byId: null }));
+      w.send({ type: 'REPORT_EVENT', events });
+    }
+  }
+  eq(feedWatch.ofType('FEED_EVENT').length, 0, 'nothing a watcher reports is published');
+  const real = { kind: 'structure_destroyed', entityId: 99_999, ownerId: 'n-china', structureType, byId: 'n-russia' };
+  for (const x of [c, d]) x.send({ type: 'REPORT_EVENT', events: [real] });
+  eq(feedWatch.ofType('FEED_EVENT').map((m) => m.event.kind), ['structure_destroyed'], 'the fighting nations\' real destruction still publishes');
+}, PROD_ABUSE);
+
 // --- Polish loop 1 ---
 
 test('polish: 1 human + AI nations cannot flood the public feed (rate limit, no razed stat)', 2, (relay) => {

@@ -120,6 +120,24 @@ export const DEATH_BLAST_MS = 700;
 const LARGE_BLAST_STAGGER_MS = 150;
 /** How long a structure's scorch mark stays on the ground (fading). */
 export const SCORCH_MS = 20_000;
+/**
+ * A superweapon strike that just landed (polish loop 47: it only got the 1 s ring of an airstrike):
+ * a screen flash, a shockwave, a cluster of blasts and a lasting scorch. Wall-clock, client-only.
+ */
+export interface StrikeFx {
+  /** Target tile. */
+  x: number;
+  y: number;
+  radiusTiles: number;
+  bornMs: number;
+}
+/** How long a strike's crater stays on the ground (fading). */
+export const STRIKE_FX_MS = 30_000;
+const STRIKE_FLASH_MS = 250;
+const STRIKE_WAVE_MS = 900;
+const STRIKE_BLASTS = 8;
+const STRIKE_BLAST_SPREAD_MS = 450;
+
 /** White hit flash on a unit / structure that just lost hp. */
 export const HIT_FLASH_MS = 120;
 /** An own structure that just finished building: a ring expands from its footprint (client-only). */
@@ -227,6 +245,8 @@ export interface RenderInput {
   shotFx?: readonly ShotFx[];
   /** Recent harvester payouts ('+$N' floaters). */
   incomeFx?: readonly IncomeFx[];
+  /** Superweapon strikes that landed (flash, shockwave, blasts, crater). */
+  strikeFx?: readonly StrikeFx[];
   /** Settings / OS reduced motion: no travel or rise, impacts and fades only. */
   reducedMotion?: boolean;
   nowMs: number;
@@ -955,10 +975,103 @@ function drawPowerZones(inp: RenderInput): void {
   }
   for (const ev of sim.getPowerEvents(tick - 20)) {
     if (ev.kind === 'reveal' && ev.ownerId !== inp.localNationId) continue;
+    // A superweapon strike gets its own impact (drawStrikeImpact, from inp.strikeFx).
+    if (ev.kind === 'strike' && sim.findPlayer(ev.ownerId)?.techTree.superweapon.id === ev.powerId) continue;
     if (ev.ownerId !== inp.localNationId && inp.vis[ev.y * sim.state.width + ev.x] !== Visibility.Visible) continue;
     const age = (tick - ev.tick + inp.alpha) / 20;
     drawPowerCircle(inp, ev.x, ev.y, ev.radiusTiles * (0.6 + 0.6 * age), powerColor(ev.kind), false, Math.max(0, 1 - age));
   }
+}
+
+/** A strike's crater: a dark scorch over its area, fading over STRIKE_FX_MS (drawn under entities). */
+function drawStrikeScorch(inp: RenderInput): void {
+  const list = inp.strikeFx;
+  if (!list?.length) return;
+  const { ctx, cam } = inp;
+  ctx.save();
+  for (const f of list) {
+    const age = inp.nowMs - f.bornMs;
+    if (age < 0 || age >= STRIKE_FX_MS) continue;
+    const c = gridToScreen(cam, f.x + 0.5, f.y + 0.5);
+    const rx = f.radiusTiles * 32 * Math.SQRT2 * cam.zoom;
+    const ry = rx / 2;
+    if (frameView && !screenBoxInView(frameView, c.x - rx, c.y - ry, c.x + rx, c.y + ry, 2)) continue;
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.scale(1, 0.5);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, 'rgba(10,8,6,0.9)');
+    g.addColorStop(0.55, 'rgba(26,18,12,0.6)');
+    g.addColorStop(1, 'rgba(26,18,12,0)');
+    ctx.globalAlpha = 0.8 * (1 - age / STRIKE_FX_MS);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/**
+ * A strike landing: blasts scattered over its area, a shockwave growing to 1.6x the radius and a
+ * white-orange flash over the whole screen. Reduced motion: a softer flash, no expansion.
+ */
+function drawStrikeImpact(inp: RenderInput): void {
+  const list = inp.strikeFx;
+  if (!list?.length) return;
+  const { ctx, cam } = inp;
+  const reduced = !!inp.reducedMotion;
+  const blast = getSprite('fx/explosion');
+  let flash = 0;
+  ctx.save();
+  for (const f of list) {
+    const age = inp.nowMs - f.bornMs;
+    if (age < 0 || age >= STRIKE_BLAST_SPREAD_MS + DEATH_BLAST_MS) continue;
+    if (age < STRIKE_FLASH_MS) flash = Math.max(flash, (reduced ? 0.25 : 0.5) * (1 - age / STRIKE_FLASH_MS));
+    const c = gridToScreen(cam, f.x + 0.5, f.y + 0.5);
+    const rx = f.radiusTiles * 32 * Math.SQRT2 * cam.zoom;
+    const ry = rx / 2;
+    if (frameView && !screenBoxInView(frameView, c.x - rx * 1.6, c.y - ry * 1.6 - 60 * cam.zoom, c.x + rx * 1.6, c.y + ry * 1.6, 2)) continue;
+    // Shockwave.
+    if (age < STRIKE_WAVE_MS) {
+      const t = age / STRIKE_WAVE_MS;
+      const k = reduced ? 1 : 0.3 + 1.3 * t;
+      ctx.globalAlpha = 0.9 * (1 - t);
+      ctx.strokeStyle = '#fed7aa';
+      ctx.lineWidth = Math.max(2, 5 * cam.zoom * (1 - t));
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, rx * k, ry * k, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Blasts across the area, staggered.
+    const seed = f.x * 131 + f.y * 7919;
+    for (let i = 0; i < STRIKE_BLASTS; i++) {
+      const a = age - fxRand(seed, i) * STRIKE_BLAST_SPREAD_MS;
+      if (a < 0 || a >= DEATH_BLAST_MS) continue;
+      const t = a / DEATH_BLAST_MS;
+      const ang = fxRand(seed + 1, i) * Math.PI * 2;
+      const rr = i === 0 ? 0 : Math.sqrt(fxRand(seed + 2, i)) * 0.85;
+      const x = c.x + Math.cos(ang) * rx * rr;
+      const y = c.y + Math.sin(ang) * ry * rr - 4 * cam.zoom;
+      const sc = (reduced ? 1.4 : 0.7 + 1.4 * t) * (i === 0 ? 2.2 : 1.4) * cam.zoom;
+      ctx.globalAlpha = 1 - t * t;
+      if (blast) drawFx(ctx, blast, x, y, sc);
+      else {
+        ctx.fillStyle = 'rgba(255,140,50,0.85)';
+        ctx.beginPath();
+        ctx.arc(x, y, 9 * sc, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  if (flash > 0) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = flash;
+    ctx.fillStyle = '#ffedd5';
+    ctx.fillRect(0, 0, cam.viewW, cam.viewH);
+  }
+  ctx.restore();
 }
 
 /** Pulsing green "+" badge on structures being repaired. */
@@ -2643,6 +2756,7 @@ export function renderFrame(inp: RenderInput): void {
   airList.sort(byDepth);
 
   drawScorch(inp);
+  drawStrikeScorch(inp);
   drawOrderLines(inp);
   for (const item of drawList) {
     const e = item.e;
@@ -2659,6 +2773,7 @@ export function renderFrame(inp: RenderInput): void {
   drawIncomeFx(inp);
 
   drawPowerZones(inp);
+  drawStrikeImpact(inp);
   if (inp.placement) drawPlacement(inp, inp.placement, range);
   if (inp.powerGhost) drawPowerCircle(inp, inp.powerGhost.x, inp.powerGhost.y, inp.powerGhost.radiusTiles, inp.powerGhost.valid ? powerColor(inp.powerGhost.kind) : '#f87171', true);
   drawRallyPoints(inp);

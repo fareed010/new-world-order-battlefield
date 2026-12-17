@@ -197,8 +197,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     8 -> 12 (units at the factory exits answer a shelled hinted Superweapon Site); a produced unit
  *     walks to its rally as attack-move; superweapons ignore armour (ignoresArmor) and are tuned so a
  *     centred hit destroys a 2000 hp Construction Yard.
+ * 58: (polish loop 47) an AI re-sends its factories' rally when its staging point is re-aimed (the
+ *     nearest hostile nation fell or became an ally, or the base anchor moved); it was sent once per
+ *     factory, so new units gathered toward a defeated nation. The 'ai' digest hashes (id, key) pairs.
  */
-export const SIM_VERSION = 57;
+export const SIM_VERSION = 58;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

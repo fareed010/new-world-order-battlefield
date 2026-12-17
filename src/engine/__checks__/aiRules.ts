@@ -375,6 +375,62 @@ function checkAutoTargetDroppedOnDefeat(): void {
 }
 
 /**
+ * Polish loop 47 (SIM_VERSION 58): an AI's factory rally follows its staging point. It was sent once
+ * per factory, so after the nation it faced fell every new unit still gathered toward the dead base.
+ */
+function checkRallyFollowsStaging(): void {
+  const cfg: MatchConfig = {
+    matchId: 'RALLY',
+    matchSeed: 4242,
+    tickRateHz: 20,
+    inputDelayTicks: 3,
+    mapId: 'random',
+    players: ['usa', 'china', 'russia'].map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
+  };
+  const sim = new Simulation(cfg);
+  const priv = sim as unknown as SimPrivate;
+  const me = sim.getPlayer('n-0');
+  const factory = placeNear(sim, priv, me, 'war_factory', yardOf(sim, 'n-0'));
+  const ai = new AIController(sim, 'n-0', 'normal');
+  let seq = 0;
+  const rallies: TilePos[] = [];
+  const run = (ticks: number, extra: Record<string, unknown>[] = []) => {
+    for (let t = 0; t < ticks; t++) {
+      const cmds = ai.update().map((c) => ({ ...c, playerId: 'n-0' }) as Record<string, unknown>);
+      for (const c of cmds) {
+        const r = c as unknown as GameCommand;
+        if (r.type === 'SET_RALLY' && r.target && r.structureIds.includes(factory.id)) rallies.push(r.target);
+      }
+      const all = [...cmds, ...(t === 0 ? extra : [])];
+      sim.step(all.map((c) => ({ ...c, tick: sim.tick + 1, seq: seq++ }) as unknown as GameCommand).sort(compareCommands));
+    }
+  };
+  run(200);
+  const sent = (): number => rallies.length;
+  if (sent() !== 1) fail(`setup: expected one rally for the war factory, got ${sent()}`);
+  const first = rallies[0];
+  // The nation the rally faces (the nearest hostile spawn) surrenders.
+  const others = sim.state.players.filter((p) => p.id !== me.id);
+  const d2 = (p: PlayerState) => (p.spawn.x - me.spawn.x) ** 2 + (p.spawn.y - me.spawn.y) ** 2;
+  const nearest = others.reduce((a, b) => (d2(b) < d2(a) ? b : a));
+  run(200, [{ type: 'SEAT_LEFT', playerId: '#relay', seat: nearest.id, surrender: true }]);
+  if (!sim.getPlayer(nearest.id).defeated) fail(`setup: ${nearest.id} did not surrender`);
+  if (sent() !== 2) fail(`the war factory's rally was not re-sent after ${nearest.id} fell (${sent()} rallies)`);
+  const after = rallies[1];
+  if (after.x === first.x && after.y === first.y) fail('the re-sent rally still faces the fallen nation');
+  const facing = others.find((p) => p.id !== nearest.id)!;
+  // Aim: how well the rally's direction from home matches the direction to the remaining enemy.
+  const aim = (t: TilePos) => {
+    const ax = t.x - me.spawn.x;
+    const ay = t.y - me.spawn.y;
+    const bx = facing.spawn.x - me.spawn.x;
+    const by = facing.spawn.y - me.spawn.y;
+    return (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1);
+  };
+  if (aim(after) <= aim(first)) fail(`the new rally (${after.x},${after.y}) does not turn toward the remaining enemy ${facing.id}`);
+}
+
+/**
  * Polish loop 32 (SIM_VERSION 40): below the build-order reserve the AI still starts a crew on a
  * badly hit construction yard (it only kept crews already running before).
  */
@@ -1214,6 +1270,7 @@ export function checkAIRules(): void {
   const waves = checkNormalWaveSize();
   checkHuskNotAutoTargeted();
   checkAutoTargetDroppedOnDefeat();
+  checkRallyFollowsStaging();
   checkVitalRepairBelowReserve();
   const medium = checkMediumSpendsBank();
   checkUnarmedAlertsGuards();
@@ -1229,5 +1286,5 @@ export function checkAIRules(): void {
   const easyLight = checkEasyLightProbe();
   const easy = checkEasyCapsAndAllySurplus();
   const spread = checkSpreadsStack();
-  console.log(`aiRules: ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }
