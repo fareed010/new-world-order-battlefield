@@ -1,5 +1,7 @@
 /** Small pure HUD wording helpers (no React), shared by HUD components and their checks. */
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
+import type { DamageClass } from '@/config/units';
+import { COUNTER_HINT } from './matchup';
 
 /** "an Airfield", "a Radar Dome": the indefinite article for a structure name. */
 export function withArticle(name: string): string {
@@ -89,14 +91,53 @@ export const ATTACK_ORDER_SHORT_TEXT = 'Press ATTACK. Destroy every enemy buildi
  */
 export const ATTACK_READY_UNITS = 10;
 
+/** What shot a one-tap ATTACK's units (counted client side from the shots the local nation saw). */
+export interface AttackKiller {
+  /** Display name: a unit or structure name, or 'unseen' for shots from the fog. */
+  name: string;
+  /** Lost units whose last hit came from this kind of shooter. */
+  count: number;
+  kind: 'structure' | 'unit' | 'unseen';
+  /** The shooter's armour class (what beats it, COUNTER_HINT); null for 'unseen'. */
+  cls: DamageClass | null;
+}
+
+/** The one or two main killers as words: 'Heavy Tanks (14) and Gun Turrets (9)'. */
+export function killersText(killers: readonly AttackKiller[]): string {
+  return killers
+    .slice(0, 2)
+    .map((k) => (k.kind === 'unseen' ? `guns in the fog (${k.count})` : `${pluralUnit(k.name, k.count)} (${k.count})`))
+    .join(' and ');
+}
+
+/**
+ * The counter to the top killer (polish loop 51: the wipe always blamed 'enemy defences' and offered a
+ * superweapon the player might not have). `readyPower`: an own support power that is online (its
+ * name), else null; `superweapon`: the own superweapon's name when its site stands, else null.
+ */
+export function attackCounterText(top: AttackKiller | undefined, readyPower: string | null, superweapon: string | null): string {
+  if (!top) return `Add heavier tanks and gather ${ATTACK_READY_UNITS}+ units before the next push.`;
+  if (top.kind === 'unseen') return 'They were hit from the fog: scout the target first, then push with the whole army.';
+  if (top.kind === 'structure') {
+    const strike = [readyPower, superweapon].filter((x): x is string => !!x);
+    const first = strike.length ? `Hit the defences first with your ${strike.join(' or your ')}, then bring artillery. ` : 'Bring artillery to outrange the defences. ';
+    return `${first}${capitalize(COUNTER_HINT.structure)}.`;
+  }
+  return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and gather ${ATTACK_READY_UNITS}+ before you push.`;
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 /**
  * The one-tap ATTACK's whole force died (playtest 7: a big wipe with no word and no lesson). `lost`:
- * how many it sent. Playtest 10: 28 units were wiped and the lesson still said 'gather 10+'. A force
- * that was already big enough lost to the defences, so the lesson is about those.
+ * how many it sent. `killers`: what shot them, most first (polish loop 51: playtest 9's 28-unit wipe
+ * was blamed on 'the enemy defences' whatever killed it); `counter`: attackCounterText for them.
  */
-export function attackWipedText(lost = 0): string {
-  if (lost >= ATTACK_READY_UNITS)
-    return `Your ${lost}-unit attack was destroyed by the enemy defences: strike them first with a support power or the superweapon, add heavier tanks, then attack again`;
+export function attackWipedText(lost = 0, killers: readonly AttackKiller[] = [], counter: string | null = null): string {
+  if (killers.length) return `Your ${lost}-unit attack was destroyed, mostly by ${killersText(killers)}. ${counter ?? attackCounterText(killers[0], null, null)}`;
+  if (lost >= ATTACK_READY_UNITS) return `Your ${lost}-unit attack was destroyed: add heavier tanks, scout the target, then attack again`;
   return `Your attack force was destroyed: rebuild with more tanks and gather ${ATTACK_READY_UNITS}+ units before the next push`;
 }
 
@@ -104,11 +145,20 @@ export function attackWipedText(lost = 0): string {
 export const REBUILD_ARMY_TEXT = 'Army lost: train a new force';
 export const REBUILD_ARMY_WHY = `Mix tanks with infantry and gather ${ATTACK_READY_UNITS}+ units before you attack again.`;
 
-/** The rebuild order's why: after a big force was wiped (`lastLost` units), the lesson is the defences, not the count. */
-export function rebuildArmyWhy(lastLost: number): string {
+/**
+ * The rebuild order's why. `reason` (HudSnapshot.lastAttackLostReason): what killed the last push and
+ * its counter, the same words as the wipe notice; without one, a big force gets a neutral lesson.
+ */
+export function rebuildArmyWhy(lastLost: number, reason: string | null = null): string {
+  if (reason) return `Your last push (${lastLost} units) fell ${reason}`;
   return lastLost >= ATTACK_READY_UNITS
-    ? `Your last push (${lastLost} units) broke on the enemy defences. Rebuild with heavier tanks, and hit the turrets with a support power or the superweapon before you go in.`
+    ? `Your last push (${lastLost} units) was destroyed. Rebuild with heavier tanks and scout the target before you go in.`
     : REBUILD_ARMY_WHY;
+}
+
+/** HudSnapshot.lastAttackLostReason: 'mostly to Heavy Tanks (14) and Gun Turrets (9). <counter>'. */
+export function attackLostReason(killers: readonly AttackKiller[], counter: string): string | null {
+  return killers.length ? `mostly to ${killersText(killers)}. ${counter}` : null;
 }
 
 /**
@@ -255,9 +305,12 @@ export function armyTrainCount(goal: number, ready: number, queued: number): num
 
 /**
  * After the opening checklist (playtest 6: the panel only offered ATTACK while funds piled up): the
- * next build goals, in order. `owned(id)` counts completed own structures of a base structure id.
+ * next build goals, in order. `owned(id)` counts completed own structures of a base structure id;
+ * `oreLow`: the ore near the own refineries is running out (HudSnapshot.baseOre). Polish loop 51: expand
+ * comes before the $5,000 Superweapon Site (a second refinery costs less and pays for it), and two
+ * refineries on one drying field do not count as expanded.
  */
-export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: string; why: string; done: (owned: (id: string) => number) => boolean }> = [
+export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: string; why: string; done: (owned: (id: string) => number, oreLow: boolean) => boolean }> = [
   {
     key: 'tech_center',
     structure: 'tech_center',
@@ -266,29 +319,42 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
     done: (owned) => owned('tech_center') > 0,
   },
   {
+    key: 'expand',
+    structure: 'refinery',
+    text: 'Expand: build a second Refinery near fresh ore',
+    why: 'The ore near your base runs out. A second refinery by another field keeps funds coming.',
+    done: (owned, oreLow) => owned('refinery') >= 2 && !oreLow,
+  },
+  {
     key: 'superweapon',
     structure: 'superweapon_site',
     text: 'Build a Superweapon Site',
     why: 'It charges a strike that can wreck an enemy base. BUILD puts it at the back of your base; keep your army near it, enemies go for it first.',
     done: (owned) => owned('superweapon_site') > 0,
   },
-  {
-    key: 'expand',
-    structure: 'refinery',
-    text: 'Expand: build a second Refinery near fresh ore',
-    why: 'The ore near your base runs out. A second refinery by another field keeps funds coming.',
-    done: (owned) => owned('refinery') >= 2,
-  },
 ];
 
 /**
  * The first late goal not yet done whose structure this nation can build at all (null when none is
  * left). `incomeLow` (playtest 9: the base ore ran dry, income fell to $550/min, and the goal still
- * pushed a $5,000 superweapon): expanding comes first.
+ * pushed a $5,000 superweapon): expanding comes first. `oreLow`: the base field is running out
+ * (before income falls): expanding comes first and is not done until fresh ore is in reach.
  */
-export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false): (typeof LATE_GOALS)[number] | null {
-  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned));
-  return (incomeLow ? open.find((g) => g.key === 'expand') : undefined) ?? open[0] ?? null;
+export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false, oreLow = false): (typeof LATE_GOALS)[number] | null {
+  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned, oreLow));
+  return (incomeLow || oreLow ? open.find((g) => g.key === 'expand') : undefined) ?? open[0] ?? null;
+}
+
+/**
+ * Seconds of base ore left (HudSnapshot.baseOre.secondsLeft) below which the expand goal comes first
+ * and the 'ore running low' alert fires: time to build or drive out to a refinery by fresh ore.
+ */
+export const ORE_LOW_SECONDS = 240;
+
+/** The Sidebar's line under the income: '~4 min of ore left near your base'. */
+export function oreLeftText(secondsLeft: number): string {
+  const min = Math.max(1, Math.round(secondsLeft / 60));
+  return `~${min} min of ore left near your base`;
 }
 
 /**

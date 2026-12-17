@@ -18,9 +18,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import FieldOrders, { FACTORY_WAIT_HINT, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
+import FieldOrders, { FACTORY_WAIT_HINT, RECALL_WHY, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { ATTACK_ORDER_SHORT_TEXT, REBUILD_ARMY_TEXT, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
+import { ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -204,13 +204,17 @@ function check(cond: unknown, msg: string) {
   const counts = (m: Record<string, number>) => (id: string) => m[id] ?? 0;
   const all = () => true;
   check(nextLateGoal(counts({}), all)?.key === 'tech_center', 'late goal: Tech Center first');
-  check(nextLateGoal(counts({ tech_center: 1 }), all)?.key === 'superweapon', 'late goal: then the Superweapon Site');
-  check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 1 }), all)?.key === 'expand', 'late goal: then expand');
+  // Polish loop 51: expanding (a $2,000 refinery that pays for the rest) comes before the $5,000 site.
+  check(nextLateGoal(counts({ tech_center: 1, refinery: 1 }), all)?.key === 'expand', 'late goal: then expand');
+  check(nextLateGoal(counts({ tech_center: 1, refinery: 2 }), all)?.key === 'superweapon', 'late goal: then the Superweapon Site');
   check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 2 }), all) === null, 'late goal: none left');
-  check(nextLateGoal(counts({}), (id) => id !== 'tech_center')?.key === 'superweapon', 'late goal: skips a structure the nation lacks');
-  // Playtest 9: with the base ore gone (income collapsed) expanding comes before the superweapon.
-  check(nextLateGoal(counts({ tech_center: 1, refinery: 1 }), all, true)?.key === 'expand', 'late goal: low income puts expanding first');
+  check(nextLateGoal(counts({ refinery: 2 }), (id) => id !== 'tech_center')?.key === 'superweapon', 'late goal: skips a structure the nation lacks');
+  // Playtest 9: with the base ore gone (income collapsed) expanding comes before the Tech Center too.
+  check(nextLateGoal(counts({ refinery: 1 }), all, true)?.key === 'expand', 'late goal: low income puts expanding first');
   check(nextLateGoal(counts({ tech_center: 1, refinery: 2 }), all, true)?.key === 'superweapon', 'late goal: low income with two refineries falls through');
+  // Polish loop 51: two refineries on one drying field are not expanded: the goal comes back.
+  check(nextLateGoal(counts({ refinery: 2 }), all, false, true)?.key === 'expand', 'late goal: base ore low reopens expand despite two refineries');
+  check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 3 }), all, false, true)?.key === 'expand', 'late goal: base ore low keeps expand open after every other goal');
 }
 
 // --- Home camera (playtest 3, batch 3): a base in the north corner does not show half a screen of void
@@ -736,7 +740,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const canAfford = render(done, { harvesters: 0, credits: 3000, attackArmyCount: 3, units: [tank, { ...harv, available: true, reason: undefined }], factoryUnits: [tank] });
   check(/No harvester: train one at the War Factory/.test(canAfford) && /Train<span class="sr-only"> Harvester/.test(canAfford) && !/Train \d+ Light Tank/.test(canAfford), 'field orders: no harvester with funds: TRAIN harvester, no army TRAIN');
   // Issue 4: the Superweapon Site under construction: its draw is already in powerSpare, so no power-first prompt.
-  const withTc = [...done, btn('tech_center', { owned: 1, name: 'Tech Center', power: -100 })];
+  const withTc = [...done.filter((b) => b.id !== 'refinery'), btn('refinery', { owned: 2, name: 'Ore Refinery' }), btn('tech_center', { owned: 1, name: 'Tech Center', power: -100 })];
   const sw = btn('superweapon_site', { name: 'Superweapon Site', power: -200, constructing: 0.2, constructingCount: 1 });
   const building = render([...withTc, sw], { powerSpare: 110, attackArmyCount: 12 });
   check(/Build a Superweapon Site/.test(building) && /Under construction…/.test(building) && !/Build<span class="sr-only"> Power Plant/.test(building), 'field orders: a site under construction asks for no Power Plant (pending power counted once)');
@@ -746,11 +750,36 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const running = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10 }, units: [tank], factoryUnits: [tank], credits: 500 });
   check(running.includes(attackUnderwayText(8, 10, 'west')) && !/press ATTACK/.test(running) && !/Attack \(8\/10\)/.test(running) && !/>Attack</.test(running), 'field orders: attack under way replaces the ATTACK order and button');
   check(/Attack \(8\/10\)/.test(render(done, { attackArmyCount: 8, attackUnderway: null, units: [tank], factoryUnits: [tank] })), 'field orders: once it is over, ATTACK is back');
-  // Issue 8: a big force wiped: the lesson is the defences, not 'gather 10+'.
-  check(/broke on the enemy defences/.test(rebuildArmyWhy(28)) && !/gather 10\+/.test(rebuildArmyWhy(28)) && /gather 10\+/.test(rebuildArmyWhy(4)), 'rebuild lesson: a 28-unit wipe points at the defences');
-  check(/28-unit attack was destroyed by the enemy defences/.test(attackWipedText(28)) && /gather 10\+/.test(attackWipedText(3)), 'wipe notice: names the force and the defences when it was big');
-  const wiped = render(done, { attackArmyCount: 0, lastAttackLost: 28, units: [tank], factoryUnits: [tank] });
-  check(/broke on the enemy defences/.test(wiped), 'field orders: the rebuild order after a big wipe explains the defences');
+  // Issue 8 / polish loop 51: a big force wiped: the lesson names what killed it (never a blind 'defences' guess).
+  check(!/defences/.test(rebuildArmyWhy(28)) && !/gather 10\+/.test(rebuildArmyWhy(28)) && /gather 10\+/.test(rebuildArmyWhy(4)), 'rebuild lesson: a 28-unit wipe with no killer known guesses no cause');
+  check(/28-unit attack was destroyed/.test(attackWipedText(28)) && !/defences/.test(attackWipedText(28)) && /gather 10\+/.test(attackWipedText(3)), 'wipe notice: names the force, no blind defences guess');
+  const turrets: AttackKiller[] = [{ name: 'Gun Turret', count: 9, kind: 'structure', cls: 'structure' }];
+  const turretText = attackWipedText(28, turrets, attackCounterText(turrets[0], 'Spy Plane', null));
+  check(/mostly by Gun Turrets \(9\)/.test(turretText) && /Hit the defences first with your Spy Plane/.test(turretText) && !/superweapon/i.test(turretText), `wipe notice: a turret wipe names the turrets and the online power, no superweapon not owned (${turretText})`);
+  check(/or your Nuke/.test(attackCounterText(turrets[0], 'Spy Plane', 'Nuke')), 'wipe counter: the superweapon only once its site stands');
+  const tanks: AttackKiller[] = [{ name: 'Heavy Tank', count: 14, kind: 'unit', cls: 'heavy' }, { name: 'Gun Turret', count: 6, kind: 'structure', cls: 'structure' }];
+  const tankText = attackWipedText(28, tanks, attackCounterText(tanks[0], 'Spy Plane', null));
+  check(/mostly by Heavy Tanks \(14\) and Gun Turrets \(6\)/.test(tankText) && !/defences/.test(tankText) && /Rockets and tank guns beat armour/.test(tankText), `wipe notice: a tank wipe names the tanks and their counter, not the defences (${tankText})`);
+  const fog: AttackKiller[] = [{ name: 'unseen', count: 20, kind: 'unseen', cls: null }];
+  check(/guns in the fog \(20\)/.test(attackWipedText(28, fog, attackCounterText(fog[0], null, null))) && /scout/.test(attackCounterText(fog[0], null, null)), 'wipe notice: fogged shooters are not named');
+  const reason = attackLostReason(tanks, attackCounterText(tanks[0], null, null));
+  const wiped = render(done, { attackArmyCount: 0, lastAttackLost: 28, lastAttackLostReason: reason, units: [tank], factoryUnits: [tank] });
+  check(/fell mostly to Heavy Tanks \(14\)/.test(wiped) && /Rockets and tank guns beat armour/.test(wiped), 'field orders: the rebuild order repeats what killed the last push');
+  // Polish loop 51: a losing ATTACK offers Pull back (at 60% or less of the force left), not before.
+  const losing = render(done, { attackArmyCount: 9, attackUnderway: { live: 9, sent: 28 }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
+  check(/>Pull back \(9\/28\)</.test(losing) && losing.includes(RECALL_WHY), 'field orders: a losing attack offers Pull back with its reason');
+  const holding = render(done, { attackArmyCount: 20, attackUnderway: { live: 20, sent: 28 }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
+  check(!/Pull back/.test(holding), 'field orders: no Pull back while most of the force is alive');
+  // Polish loop 51: base ore running low puts expanding first, in the opening too (as an extra row).
+  const opening = done.filter((b) => b.id !== 'radar');
+  const early = render(opening, { radar: 'no_radar', attackArmyCount: 6, oreLow: true, units: [tank], factoryUnits: [tank] });
+  check(/Build a Radar/.test(early) && /Next goal/.test(early) && /Expand: build a second Refinery/.test(early), 'field orders: base ore low shows the expand goal during the opening, beside the open step');
+  check(!/Expand: build a second Refinery/.test(render(opening, { radar: 'no_radar', attackArmyCount: 6, units: [tank], factoryUnits: [tank] })), 'field orders: no expand row in the opening while the ore lasts');
+  const earlyPhone = render(opening, { radar: 'no_radar', attackArmyCount: 6, oreLow: true, touch: true, units: [tank], factoryUnits: [tank] });
+  check(/Expand: build a second Refinery/.test(earlyPhone.split('aria-labelledby')[0]), 'field orders: the phone line is the expand order while the base ore runs out');
+  const twoDry = [...done.filter((b) => b.id !== 'refinery'), btn('refinery', { owned: 2, name: 'Ore Refinery' }), btn('tech_center', { owned: 1, name: 'Tech Center' }), btn('superweapon_site', { name: 'Superweapon Site', cost: 5000 })];
+  check(/Expand: build a second Refinery/.test(render(twoDry, { attackArmyCount: 12, oreLow: true, units: [tank], factoryUnits: [tank] })), 'field orders: two refineries on a drying field still get the expand goal');
+  check(oreLeftText(200) === '~3 min of ore left near your base' && ORE_LOW_SECONDS >= 180, 'ore forecast: the sidebar line in minutes');
 }
 
 
@@ -796,7 +825,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const late = [
     btn('construction_yard', { owned: 1 }),
     btn('power_plant', { owned: 3, name: 'Power Plant' }),
-    btn('refinery', { owned: 1, name: 'Ore Refinery' }),
+    btn('refinery', { owned: 2, name: 'Ore Refinery' }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
     btn('war_factory', { owned: 2, name: 'War Factory' }),

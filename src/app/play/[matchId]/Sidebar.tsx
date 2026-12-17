@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Re
 import type { EntityId } from '@/shared/types';
 import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
-import { conditionText, trackFunds, type FundsTrack } from './game/hudText';
+import { ORE_LOW_SECONDS, conditionText, oreLeftText, trackFunds, type FundsTrack } from './game/hudText';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
 import { unitThumbKeys } from './game/sprites';
 import { useSpriteUrl } from './game/useSpriteUrl';
@@ -303,6 +303,12 @@ export default function Sidebar({
         {hud.incomePerMin !== null && (
           <div className="-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-500" title="Harvest income over the last minute of game time">
             ≈ ${hud.incomePerMin.toLocaleString('en-US')}/min income
+          </div>
+        )}
+        {/* Polish loop 51: the base field ran dry with no warning before income fell. */}
+        {hud.baseOre && hud.baseOre.secondsLeft !== null && (hud.baseOre.low || hud.baseOre.secondsLeft < 2 * ORE_LOW_SECONDS) && (
+          <div className={`-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${hud.baseOre.low ? 'text-amber-300' : 'text-slate-500'}`} title="Ore left near your refineries at the current income: expand to fresh ore before it runs out">
+            {oreLeftText(hud.baseOre.secondsLeft)}
           </div>
         )}
         <div>

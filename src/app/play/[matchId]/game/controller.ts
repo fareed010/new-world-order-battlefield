@@ -31,7 +31,6 @@ import {
   LockstepLoop,
   SKIRMISH_SPEEDS_PCT,
   MAX_BUILD_COUNT,
-  MAX_PRODUCTION_QUEUE,
   MAX_QUEUED_PER_SEAT,
   MAX_UNITS_PER_COMMAND,
   MCV_UNIT_ID,
@@ -42,6 +41,8 @@ import {
   isTerrainNavigable,
   isTerrainPassable,
   lerpPosition,
+  CREDITS_PER_ORE,
+  SELL_INTERVAL,
   type Entity,
   type PlayerState,
   type LocalCommand,
@@ -107,7 +108,7 @@ import {
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type SpotLean } from '@/engine/placementHint';
-import { ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, stackAlerts } from './hudText';
+import { ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -143,6 +144,10 @@ import {
 const FINISH_PAN_MS = 900;
 /** Most weapon fx kept at once (the newest win). */
 const SHOT_FX_CAP = 240;
+/** A sent SELL that has not run after this many ticks (a dropped submission) stops blocking the structure. */
+const SELL_PENDING_MAX_TICKS = 200;
+/** Tiles around each own refinery whose ore counts as the base field (HudSnapshot.baseOre). */
+const BASE_ORE_RADIUS_TILES = 12;
 /** How often (ticks) the HUD re-checks whether a refinery fits near ore (HudSnapshot.refineryRoom). */
 const REFINERY_ROOM_TICKS = 40;
 /** A Field orders drive-and-deploy MCV that never started moving (path blocked) tries to deploy after this many ticks. */
@@ -241,6 +246,15 @@ export interface HudSnapshot {
   attackUnderway?: { live: number; sent: number } | null;
   /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
   lastAttackLost?: number;
+  /** What killed that force and the counter ('mostly to Heavy Tanks (14)… <counter>'), or null when unknown. */
+  lastAttackLostReason?: string | null;
+  /**
+   * Ore left near the own completed refineries (explored tiles), in credits, and the seconds it lasts
+   * at the current income (null while income is unknown or zero); `low` below ORE_LOW_SECONDS or a
+   * quarter of the most seen. Null without a completed refinery. Polish loop 51: the expand advice only
+   * came once income had already halved.
+   */
+  baseOre?: { credits: number; secondsLeft: number | null; low: boolean } | null;
   powerProduced: number;
   powerConsumed: number;
   /** Net power of own structures still under construction (+ producers, - consumers): not in the grid yet. */
@@ -726,6 +740,14 @@ export class GameController {
   private attackGroup: EntityId[] = [];
   /** Size of the last one-tap ATTACK force that was wiped out (HudSnapshot.lastAttackLost; 0: none). */
   private lastAttackLost = 0;
+  /** What killed the last wiped one-tap ATTACK and its counter (HudSnapshot.lastAttackLostReason). */
+  private lastAttackLostReason: string | null = null;
+  /**
+   * Polish loop 51: the last hostile shooter of each attackGroup unit, as a killer key (see armyHit),
+   * and each key's display entry. Presentation only: counted from the fx shots the local nation saw.
+   */
+  private attackLastHit = new Map<EntityId, string>();
+  private attackKillerInfo = new Map<string, Omit<AttackKiller, 'count'>>();
   private following = false;
   /**
    * A one-tap ATTACK still gathering short of the enemy (playtest 7: tanks raced ahead and the army
@@ -752,6 +774,19 @@ export class GameController {
   private wipeReturn: { atMs: number; cam: { x: number; y: number } } | null = null;
   /** A Deploy order for a moving MCV: STOP went out, deploySelected runs once it is idle (afterStep). */
   private pendingDeployId: EntityId | null = null;
+  /**
+   * SELLs sent and not yet run (polish loop 51: a second sell tap in the input delay sent a second SELL
+   * and copied the factory's queue twice; a refused SELL copied it while the factory kept it). Per
+   * structure: the entity and its queue, refreshed every step until the SELL runs (settleSells), when
+   * the queue moves only if the structure is really gone.
+   */
+  private pendingSells = new Map<EntityId, { e: Entity; queue: string[]; sinceTick: number }>();
+  /** Base ore forecast (HudSnapshot.baseOre), recomputed at most every REFINERY_ROOM_TICKS. */
+  private baseOreCache: { tick: number; value: HudSnapshot['baseOre'] } | null = null;
+  /** Highest base ore seen (credits): the 'running low' share is measured against it. */
+  private baseOrePeak = 0;
+  /** The 'ore running low' alert fired for the current low spell (re-arms once ore is plentiful again). */
+  private oreLowWarned = false;
   /**
    * Field orders' DEPLOY MCV drove the MCV to open ground (playtest 10: in the base it failed with 'No
    * room'): it deploys once it stops there, whatever is selected by then. `moved`: it has left `sinceTick`'s spot.
@@ -1035,6 +1070,7 @@ export class GameController {
   private finalCredits: number | null = null;
 
   private afterStep(commands: readonly GameCommand[]): void {
+    if (this.pendingSells.size) this.settleSells(commands);
     if (this.pendingDeployId !== null) {
       const u = this.sim.getEntity(this.pendingDeployId);
       if (!u || u.hp <= 0 || !this.selection.has(u.id)) this.pendingDeployId = null;
@@ -2082,6 +2118,67 @@ export class GameController {
     return room;
   }
 
+  /**
+   * HudSnapshot.baseOre, recomputed at most every REFINERY_ROOM_TICKS: the ore on explored tiles within
+   * BASE_ORE_RADIUS_TILES of each completed own refinery, in credits, and how long it lasts at `income`.
+   */
+  private baseOre(income: number | null): HudSnapshot['baseOre'] {
+    const tick = this.sim.tick;
+    const c = this.baseOreCache;
+    if (c && tick >= c.tick && tick - c.tick < REFINERY_ROOM_TICKS) return c.value;
+    const value = this.measureBaseOre(income);
+    this.baseOreCache = { tick, value };
+    return value;
+  }
+
+  private measureBaseOre(income: number | null): HudSnapshot['baseOre'] {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return null;
+    const st = this.sim.state;
+    const { width, height } = st;
+    const refineries = st.entities.filter((e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0 && this.sim.getStructureDef(e)?.role === 'refinery');
+    if (!refineries.length) return null;
+    const vis = this.sim.getVisibility(this.localNationId);
+    const counted = new Uint8Array(width * height);
+    const R = BASE_ORE_RADIUS_TILES;
+    let ore = 0;
+    for (const r of refineries) {
+      const cx = Math.floor(r.x / SUBTILES_PER_TILE) + Math.floor(r.tileW / 2);
+      const cy = Math.floor(r.y / SUBTILES_PER_TILE) + Math.floor(r.tileH / 2);
+      for (let y = Math.max(0, cy - R); y <= Math.min(height - 1, cy + R); y++)
+        for (let x = Math.max(0, cx - R); x <= Math.min(width - 1, cx + R); x++) {
+          const i = y * width + x;
+          if (counted[i] || (x - cx) * (x - cx) + (y - cy) * (y - cy) > R * R) continue;
+          counted[i] = 1;
+          if (vis[i] > 0 && st.tiles[i] === Terrain.Ore) ore += st.ore[i];
+        }
+    }
+    const credits = Math.floor((ore * CREDITS_PER_ORE * me.techTree.economy.harvestYieldPct) / 100);
+    this.baseOrePeak = Math.max(this.baseOrePeak, credits);
+    const secondsLeft = income !== null && income > 0 ? Math.round((credits * 60) / income) : null;
+    const low = credits === 0 || (secondsLeft !== null && secondsLeft < ORE_LOW_SECONDS) || credits * 4 < this.baseOrePeak;
+    return { credits, secondsLeft, low };
+  }
+
+  /** One warn alert when the base ore forecast turns low (re-armed once it is plentiful again); Space goes to a refinery spot. */
+  private watchBaseOre(): void {
+    if (this.finishTick !== null || this.sim.state.phase !== 'running') return;
+    const ore = this.baseOre(this.incomePerMin());
+    if (!ore) return;
+    if (!ore.low) {
+      if (ore.secondsLeft !== null && ore.secondsLeft >= 2 * ORE_LOW_SECONDS) this.oreLowWarned = false;
+      return;
+    }
+    if (this.oreLowWarned) return;
+    this.oreLowWarned = true;
+    const me = this.sim.findPlayer(this.localNationId);
+    const id = me ? Object.keys(me.techTree.structures).find((k) => me.techTree.structures[k].role === 'refinery' && me.techTree.structures[k].buildable) : undefined;
+    const vis = this.sim.getVisibility(this.localNationId);
+    const spot = id ? refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u)) : null;
+    const min = ore.secondsLeft !== null && ore.secondsLeft > 0 ? Math.max(1, Math.round(ore.secondsLeft / 60)) : null;
+    this.audio.oreLow(spot, min !== null ? `Ore near your base runs out in ~${min} min: expand to fresh ore` : undefined);
+  }
+
   /** Harvest income per minute over the sampled window (at least 10 s of game time), else null. */
   private incomePerMin(): number | null {
     const a = this.harvestSamples[0];
@@ -2093,6 +2190,7 @@ export class GameController {
 
   /** Records one shot for the weapon fx (renderer drawShots): ends, warhead and splash at fire time. */
   private pushShot(shooter: Entity, target: Entity): void {
+    this.armyHit(shooter, target);
     const w = shooter.kind === 'structure' ? this.sim.getStructureDef(shooter)?.weapon : this.sim.getUnitDef(shooter)?.weapon;
     if (!w) return;
     // A big battle fires hundreds of shots a second: keep the newest.
@@ -2112,6 +2210,58 @@ export class GameController {
       splashTiles: w.splashTiles,
       bornMs: performance.now(),
     });
+  }
+
+  /**
+   * A hostile shot at a unit of the one-tap ATTACK: remember its shooter as that unit's last hit (the
+   * wipe notice names the main killers). A shooter on a tile the local nation does not see counts as
+   * 'unseen', so the notice never names what the fog hides.
+   */
+  private armyHit(shooter: Entity, target: Entity): void {
+    if (!this.attackGroup.length || target.ownerId !== this.localNationId || shooter.ownerId === this.localNationId) return;
+    if (!this.attackGroup.includes(target.id)) return;
+    const { width, height } = this.sim.state;
+    const at = shooter.kind === 'structure' ? entityCenter(shooter) : { x: shooter.x, y: shooter.y };
+    const tx = Math.floor(at.x / SUBTILES_PER_TILE);
+    const ty = Math.floor(at.y / SUBTILES_PER_TILE);
+    const seen = tx >= 0 && ty >= 0 && tx < width && ty < height && this.sim.getVisibility(this.localNationId)[ty * width + tx] === 2;
+    const key = seen ? `${shooter.kind}:${shooter.typeId}` : 'unseen';
+    if (!this.attackKillerInfo.has(key)) {
+      if (!seen) this.attackKillerInfo.set(key, { name: 'unseen', kind: 'unseen', cls: null });
+      else if (shooter.kind === 'structure') {
+        const def = this.sim.getStructureDef(shooter);
+        this.attackKillerInfo.set(key, { name: def?.name ?? shooter.typeId, kind: 'structure', cls: def?.armorClass ?? 'structure' });
+      } else {
+        const def = this.sim.getUnitDef(shooter);
+        this.attackKillerInfo.set(key, { name: def?.name ?? shooter.typeId, kind: 'unit', cls: def?.armorClass ?? 'none' });
+      }
+    }
+    this.attackLastHit.set(target.id, key);
+  }
+
+  /** The one-tap ATTACK's main killers (top two by units lost), from each lost unit's last hit. */
+  private attackKillers(): AttackKiller[] {
+    const counts = new Map<string, number>();
+    for (const id of this.attackGroup) {
+      const k = this.attackLastHit.get(id);
+      if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    const out: AttackKiller[] = [];
+    for (const [k, count] of counts) {
+      const info = this.attackKillerInfo.get(k);
+      if (info) out.push({ ...info, count });
+    }
+    return out.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 2);
+  }
+
+  /** An own support power whose structure stands (the wipe counter names it), and the own superweapon once its site stands. */
+  private strikeOptions(): { power: string | null; superweapon: string | null } {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return { power: null, superweapon: null };
+    const stands = (typeId: string) => this.sim.state.entities.some((e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0 && e.typeId === typeId);
+    const sp = me.techTree.supportPowers.find((x) => stands(x.requiresStructure));
+    const sw = me.techTree.superweapon;
+    return { power: sp?.name ?? null, superweapon: sw && stands(sw.requiresStructure) ? sw.name : null };
   }
 
   private orderHover(): OrderHover | null {
@@ -2262,6 +2412,8 @@ export class GameController {
       if (!this.issue({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing })) return;
       this.markers.push({ tx, ty, color: '#4ade80', bornMs: performance.now() });
     } else if (this.mode === 'sell') {
+      // Already sold, the SELL not run yet (the tool stays armed; a double tap sent a second one).
+      if (this.pendingSells.has(e.id)) return;
       // Selling the last Construction Yard ends base building: ask for a second click first.
       const lastYard = e.complete && this.isLastYard(e);
       if (lastYard) {
@@ -2272,9 +2424,9 @@ export class GameController {
         }
       }
       this.sellYardArm = null;
-      const queue = e.complete ? [...e.productionQueue] : [];
       if (!this.issue({ type: 'SELL', structureId: e.id })) return;
-      if (queue.length) this.moveSoldQueue(e, queue);
+      // Its queue moves once the SELL has run and the structure is gone (settleSells).
+      this.pendingSells.set(e.id, { e, queue: e.complete ? [...e.productionQueue] : [], sinceTick: this.sim.state.tick });
       this.selection.delete(e.id);
       this.markers.push({ tx, ty, color: '#fbbf24', bornMs: performance.now() });
       if (lastYard) {
@@ -2292,6 +2444,32 @@ export class GameController {
    * unit in progress and drops the unpaid rest). The queue moves to the same kind of producer with the
    * shortest queue (queued again, paid as each starts); without one, the HUD says it was cancelled.
    */
+  /**
+   * After each step: a pending SELL that ran either removed its structure (its queue moves, see
+   * moveSoldQueue) or was refused by the sim (shared nations sell one building per SELL_INTERVAL): the
+   * structure keeps its queue and the HUD says so. A structure destroyed first just drops out.
+   */
+  private settleSells(commands: readonly GameCommand[]): void {
+    const tick = this.sim.state.tick;
+    for (const [id, p] of this.pendingSells) {
+      const ran = commands.some((c) => c.type === 'SELL' && c.structureId === id && c.playerId === this.localSeatId);
+      const e = this.sim.getEntity(id);
+      const gone = !e || e.hp <= 0;
+      if (ran) {
+        this.pendingSells.delete(id);
+        if (gone) {
+          if (p.queue.length) this.moveSoldQueue(p.e, p.queue);
+        } else {
+          const me = this.sim.findPlayer(this.localNationId);
+          const name = this.sim.getStructureDef(p.e)?.name ?? 'Structure';
+          const busy = !!me && me.lastSellTick >= 0 && tick - me.lastSellTick < SELL_INTERVAL;
+          this.refuse(busy ? `${name} not sold: your nation sells one building at a time. Try again` : `${name} not sold`);
+        }
+      } else if (gone || tick - p.sinceTick > SELL_PENDING_MAX_TICKS) this.pendingSells.delete(id);
+      else p.queue = e.complete ? [...e.productionQueue] : [];
+    }
+  }
+
   private moveSoldQueue(sold: Entity, queue: readonly string[]): void {
     const name = this.sim.getStructureDef(sold)?.name ?? 'Factory';
     let to: Entity | null = null;
@@ -2303,20 +2481,34 @@ export class GameController {
       this.notice(`${name} sold: its queue of ${queue.length} was cancelled (the unit in production refunded)`);
       return;
     }
-    let room = MAX_PRODUCTION_QUEUE - to.productionQueue.length;
+    // Each run is pre-checked (polish loop 51: a refused one, such as the Mining seat's harvester or
+    // the per-commander cap, stopped the move and was reported as 'no room').
+    const space = this.sim.queueRoomFor(this.localSeatId, to.id);
+    let room = space.room;
     let moved = 0;
-    for (let i = 0; i < queue.length && room > 0; ) {
+    const why = new Map<string, number>();
+    const skip = (reason: string, n: number) => why.set(reason, (why.get(reason) ?? 0) + n);
+    for (let i = 0; i < queue.length; ) {
       let n = 1;
-      while (i + n < queue.length && queue[i + n] === queue[i] && n < MAX_BUILD_COUNT && n < room) n++;
-      if (!this.issue({ type: 'BUILD_UNIT', producerId: to.id, unitTypeId: queue[i], count: n })) break;
-      moved += n;
-      room -= n;
+      while (i + n < queue.length && queue[i + n] === queue[i] && n < MAX_BUILD_COUNT) n++;
+      const unitTypeId = queue[i];
       i += n;
+      const refusal = gateCommand(this.sim, this.localSeatId, this.localNationId, { type: 'BUILD_UNIT', producerId: to.id, unitTypeId, count: n });
+      if (refusal) {
+        skip(refusal, n);
+        continue;
+      }
+      const k = Math.max(0, Math.min(n, room));
+      const sent = k > 0 && this.issue({ type: 'BUILD_UNIT', producerId: to.id, unitTypeId, count: k }) ? k : 0;
+      moved += sent;
+      room -= sent;
+      if (k > sent) skip('not sent', k - sent);
+      if (n > k) skip(space.cap === 'seat' ? `${MAX_QUEUED_PER_SEAT} per commander` : 'queue full', n - k);
     }
     const lost = queue.length - moved;
     this.notice(
       lost > 0
-        ? `${name} sold: ${moved} queued ${moved === 1 ? 'unit' : 'units'} moved to your other ${name}, ${lost} cancelled (no room)`
+        ? `${name} sold: ${moved} queued ${moved === 1 ? 'unit' : 'units'} moved to your other ${name}, ${lost} cancelled (${[...why.keys()].join('; ')})`
         : `${name} sold: its queue (${moved}) moved to your other ${name}`,
     );
   }
@@ -2392,6 +2584,7 @@ export class GameController {
     this.advanceMarch();
     this.advanceGoIn();
     this.noticeAttackWiped();
+    if (!this.catchingUp) this.watchBaseOre();
   }
 
   /** A gathering one-tap ATTACK goes in once the army has gathered (see march). */
@@ -2476,6 +2669,10 @@ export class GameController {
     if (!this.attackGroup.length || this.finishTick !== null) return;
     if (this.attackGroup.some((id) => (this.sim.getEntity(id)?.hp ?? 0) > 0)) return;
     this.lastAttackLost = this.attackGroup.length;
+    const killers = this.attackKillers();
+    const strike = this.strikeOptions();
+    const counter = attackCounterText(killers[0], strike.power, strike.superweapon);
+    this.lastAttackLostReason = attackLostReason(killers, counter);
     this.attackGroup = [];
     this.march = null;
     this.goIn = null;
@@ -2484,7 +2681,7 @@ export class GameController {
       this.wipeReturn = { atMs: performance.now() + WIPE_RETURN_DELAY_MS, cam: { x: this.cam.x, y: this.cam.y } };
     this.following = false;
     this.followCam = null;
-    this.notice(attackWipedText(this.lastAttackLost), ATTACK_WIPED_HINT_MS);
+    this.notice(attackWipedText(this.lastAttackLost, killers, counter), ATTACK_WIPED_HINT_MS);
   }
 
   /** See wipeReturn. Any camera move by the player in the meantime cancels it. */
@@ -3122,6 +3319,9 @@ export class GameController {
       // Polish loop 42: the support powers had no key. Printed T, or the physical key on layouts
       // where that letter is unbound (as for Q).
       this.armNextPower();
+    } else if ((k === 'e' || ev.code === 'KeyE') && ev.shiftKey) {
+      // Polish loop 51: Shift+E pulls the one-tap ATTACK's survivors back to base (Field orders' Pull back).
+      this.recallArmy();
     } else if (k === 'e' || ev.code === 'KeyE') {
       // The Field orders ATTACK: the whole army attack-moves on the enemy.
       this.attackWithArmy();
@@ -3636,11 +3836,63 @@ export class GameController {
     // The camera rides along with the army (playtest 6: the whole battle, and the win, went unseen on
     // phones); any camera move hands control back, and the HUD chip follows again.
     this.attackGroup = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
+    this.attackLastHit.clear();
+    this.attackKillerInfo.clear();
     this.following = false;
     this.toggleFollowArmy(true);
     this.followArmy(0);
     const n = `${units.length} unit${units.length === 1 ? '' : 's'}`;
     this.notice(first ? `Gathering ${n} short of the enemy, then attacking together: the camera follows them` : `Attacking with ${n}: the camera follows them`);
+    this.uiListener?.();
+  }
+
+  /**
+   * Pull the one-tap ATTACK's survivors back to base (polish loop 51: a losing push had no way out but
+   * selecting the units and finding MOVE). One plain MOVE to the near side of the Construction Yard
+   * (else the spawn); the march, the go-in bands and the follow camera stop, and the force is no longer
+   * the watched ATTACK (no wipe notice for it).
+   */
+  recallArmy(): void {
+    const live = this.liveAttackGroup();
+    if (!live.length || this.finishTick !== null) return this.notice('No attack under way to pull back');
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return;
+    let cx = 0;
+    let cy = 0;
+    for (const u of live) {
+      cx += u.x / SUBTILES_PER_TILE;
+      cy += u.y / SUBTILES_PER_TILE;
+    }
+    cx /= live.length;
+    cy /= live.length;
+    const yard = this.sim.state.entities.find((e) => e.ownerId === me.id && e.kind === 'structure' && e.hp > 0 && this.sim.getStructureDef(e)?.role === 'construction');
+    let hx = me.spawn.x + 0.5;
+    let hy = me.spawn.y + 0.5;
+    let out = 3;
+    if (yard) {
+      hx = yard.x / SUBTILES_PER_TILE + yard.tileW / 2;
+      hy = yard.y / SUBTILES_PER_TILE + yard.tileH / 2;
+      out = Math.ceil(Math.max(yard.tileW, yard.tileH) / 2) + 2;
+    }
+    // The yard's side facing the army: the units stop in front of the base, not inside its footprint.
+    const d = Math.hypot(cx - hx, cy - hy);
+    const { width, height } = this.sim.state;
+    const target = {
+      x: Math.max(0, Math.min(width - 1, Math.floor(d > out ? hx + ((cx - hx) * out) / d : hx))),
+      y: Math.max(0, Math.min(height - 1, Math.floor(d > out ? hy + ((cy - hy) * out) / d : hy + out))),
+    };
+    this.marchIssuing = true;
+    const sent = this.issue({ type: 'MOVE', unitIds: live.map((u) => u.id), target, attackMove: false });
+    this.marchIssuing = false;
+    if (!sent) return;
+    this.march = null;
+    this.goIn = null;
+    this.attackGroup = [];
+    this.attackLastHit.clear();
+    this.following = false;
+    this.followCam = null;
+    this.markers.push({ tx: target.x, ty: target.y, color: '#86efac', bornMs: performance.now() });
+    this.notice(`Pulling back ${live.length} ${live.length === 1 ? 'unit' : 'units'} to base: repair and regroup there`);
     this.uiListener?.();
   }
 
@@ -5023,6 +5275,8 @@ export class GameController {
       incomePerMin: income,
       refineryRoom: this.refineryRoom(income),
       lastAttackLost: this.lastAttackLost,
+      lastAttackLostReason: this.lastAttackLostReason,
+      baseOre: this.baseOre(income),
       attackUnderway: this.attackUnderway(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,

@@ -23,6 +23,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Q', 'Select all combat units'],
   ['G', 'Attack-move'],
   ['E', 'ATTACK with your army'],
+  ['Shift + E', 'Pull the attack back to base'],
   ['T', 'Aim the next ready support power'],
   ['X', 'Stop: hold position'],
   ['Ctrl / Alt + 1-9', 'Assign group'],

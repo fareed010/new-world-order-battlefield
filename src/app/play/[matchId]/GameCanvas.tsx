@@ -851,7 +851,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               lowPower={hud.lowPower}
               powerSpare={hud.powerProduced - hud.powerConsumed + hud.powerPending}
               lastAttackLost={hud.lastAttackLost ?? 0}
+              lastAttackLostReason={hud.lastAttackLostReason ?? null}
               attackUnderway={hud.attackUnderway ?? null}
+              onRecall={() => ctrl.recallArmy()}
+              oreLow={hud.baseOre?.low ?? false}
               mcv={hud.mcv}
               credits={hud.credits}
               incomePerMin={hud.incomePerMin}

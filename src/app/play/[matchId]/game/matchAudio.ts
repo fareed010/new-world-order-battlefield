@@ -117,6 +117,7 @@ export type AlertKind =
   | 'unit_lost'
   | 'harvester_lost'
   | 'harvester_idle'
+  | 'ore_low'
   | 'structure_lost'
   | 'ally_attack'
   | 'ally_defeated'
@@ -158,6 +159,8 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   harvester_lost: { text: 'Harvester lost', tone: 'danger' },
   // Playtest 6: a harvester walled in by its own base (or with the ore used up) froze funds silently.
   harvester_idle: { text: 'Harvester idle: no ore it can reach', tone: 'warn' },
+  // Polish loop 51: the base field ran dry with no warning; the expand advice came after the drought.
+  ore_low: { text: 'Ore near your base is running low: expand to fresh ore', tone: 'warn' },
   structure_lost: { text: 'Structure lost', tone: 'danger' },
   // Playtest 5: a Hard partner AI lost its whole base with no word to the player.
   ally_attack: { text: 'Ally base under attack', tone: 'warn' },
@@ -380,6 +383,12 @@ export class MatchAudio {
   // -------------------------------------------------------------------------
   // Local UI events (called by the controller)
   // -------------------------------------------------------------------------
+
+  /** The controller's base ore forecast ran low (once per low spell): a warn alert at `tile` (a refinery spot), if any. */
+  oreLow(tile: { x: number; y: number } | null, text?: string): void {
+    const sub = (t: number) => t * SUBTILES_PER_TILE + (SUBTILES_PER_TILE >> 1);
+    this.alert('ore_low', tile ? sub(tile.x) : null, tile ? sub(tile.y) : null, performance.now(), text);
+  }
 
   unitOrder(): void {
     this.audio.playSfx('unit_ack', { gain: 0.9 });

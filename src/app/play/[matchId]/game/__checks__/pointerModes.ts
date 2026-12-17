@@ -1141,12 +1141,112 @@ async function main() {
     cmds.length = 0;
     ic.armSell();
     const ap = ip as unknown as { applyTool(sx: number, sy: number): void };
+    const settle = (ip as unknown as { afterStep(c: readonly unknown[]): void }).afterStep.bind(ip);
+    const sellRan = [{ type: 'SELL', structureId: soldWf.id, playerId: 'me', tick: ic.sim.tick }];
+    // Polish loop 51: a double tap in the input delay sent two SELLs and copied the queue twice.
     ap.applyTool(wfAt.x, wfAt.y);
+    ap.applyTool(wfAt.x, wfAt.y);
+    check(
+      cmds.filter((m) => m.type === 'SELL').length === 1 && !cmds.some((m) => m.type === 'BUILD_UNIT'),
+      `sell: a second tap before the SELL runs sends nothing, and the queue waits for the sale (sent ${JSON.stringify(cmds)})`,
+    );
+    // The sim refused it (a shared nation's sell interval): the factory keeps its queue, nothing is copied.
+    settle(sellRan);
+    check(!cmds.some((m) => m.type === 'BUILD_UNIT') && /War Factory not sold/.test(ihint()), `sell: a refused SELL copies no queue and says so (hint ${ihint()})`);
+    cmds.length = 0;
+    ap.applyTool(wfAt.x, wfAt.y);
+    check(cmds.filter((m) => m.type === 'SELL').length === 1, 'sell: once settled, the structure can be sold again');
+    soldWf.hp = 0;
+    ic.sim.step([]);
+    settle(sellRan);
     const moved = cmds.filter((m) => m.type === 'BUILD_UNIT') as unknown as { producerId: number; count: number }[];
     check(
       cmds[0]?.type === 'SELL' && moved.length === 1 && moved[0].producerId === otherWf.id && moved[0].count === 4,
-      `sell: the sold War Factory's 4 queued units move to the other one (sent ${JSON.stringify(cmds)})`,
+      `sell: once the SELL lands, the sold War Factory's 4 queued units move to the other one (sent ${JSON.stringify(cmds)})`,
     );
+    settle(sellRan);
+    check(cmds.filter((m) => m.type === 'BUILD_UNIT').length === 1, 'sell: the queue moves once');
+
+    // Polish loop 51: Pull back sends the attack's survivors home with one plain MOVE and ends the watch.
+    {
+      type AP = { attackGroup: number[]; march: unknown; following: boolean; lastAttackLost: number; armyHit(a: Entity, b: Entity): void; noticeAttackWiped(): void };
+      const ap2 = ip as unknown as AP;
+      const army = ic.sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && !!ic.sim.getUnitDef(e)?.weapon);
+      if (army.length < 2) check(false, 'setup: Iran starts with two armed units');
+      else {
+        ap2.attackGroup = army.map((u) => u.id);
+        ap2.march = { ids: [], target: { x: 0, y: 0 }, gather: { x: 0, y: 0 }, firstArrivalS: null, startS: 0, hp: new Map() };
+        ap2.following = true;
+        cmds.length = 0;
+        ic.recallArmy();
+        const mv = cmds.find((m) => m.type === 'MOVE') as unknown as { unitIds: number[]; attackMove: boolean; target: { x: number; y: number } } | undefined;
+        check(
+          !!mv && mv.attackMove === false && mv.unitIds.length === army.length && ap2.attackGroup.length === 0 && ap2.march === null && !ap2.following,
+          `recall: one plain MOVE home for the survivors, the march and follow end (sent ${JSON.stringify(cmds)})`,
+        );
+        if (mv) check(!ic.sim.state.entities.some((e) => e.kind === 'structure' && e.ownerId === 'me' && e.x <= mv.target.x * S && mv.target.x * S < e.x + e.tileW * S && e.y <= mv.target.y * S && mv.target.y * S < e.y + e.tileH * S), 'recall: the target is outside the yard footprint');
+        // Killers: a wipe names the last visible shooter of each lost unit; a fogged one is 'in the fog'.
+        const enemy = ic.sim.state.entities.find((e) => e.ownerId === 'ai' && e.kind === 'structure' && e.hp > 0)!;
+        const name = ic.sim.getStructureDef(enemy)!.name;
+        ap2.attackGroup = army.map((u) => u.id);
+        const vis = ic.sim.getVisibility('me');
+        const w = ic.sim.state.width;
+        const ex = Math.floor((enemy.x + ((enemy.tileW * S) >> 1)) / S);
+        const ey = Math.floor((enemy.y + ((enemy.tileH * S) >> 1)) / S);
+        const was = vis[ey * w + ex];
+        vis[ey * w + ex] = 2;
+        for (const u of army.slice(1)) ap2.armyHit(enemy, u);
+        vis[ey * w + ex] = 0;
+        ap2.armyHit(enemy, army[0]);
+        vis[ey * w + ex] = was;
+        const hp = army.map((u) => u.hp);
+        for (const u of army) u.hp = 0;
+        ap2.noticeAttackWiped();
+        army.forEach((u, i) => (u.hp = hp[i]));
+        const n = army.length - 1;
+        const text = ihint();
+        check(text.includes(`mostly by ${name.slice(0, -1)}`) && text.includes(`(${n})`) && /guns in the fog \(1\)/.test(text) && !/enemy defences/.test(text), `wipe notice: names the visible killer and counts the fogged one apart (${text})`);
+        check(ap2.lastAttackLost === army.length && !!(ip as unknown as { lastAttackLostReason: string | null }).lastAttackLostReason, 'wipe: the reason is kept for the rebuild order');
+      }
+    }
+
+    // Polish loop 51: the base ore forecast (ore near own refineries / income) warns once before it runs dry.
+    {
+      const refId = Object.keys(ime.techTree.structures).find((k) => ime.techTree.structures[k].role === 'refinery')!;
+      const rdef = ime.techTree.structures[refId];
+      let placed = false;
+      for (let r = 4; r <= 16 && !placed; r++)
+        for (let dy = -r; dy <= r && !placed; dy++)
+          for (let dx = -r; dx <= r && !placed; dx++)
+            if (Math.max(Math.abs(dx), Math.abs(dy)) === r && isp.footprintError(ime, x0 + dx, y0 + dy, rdef.footprint.w, rdef.footprint.h, -1) === null) {
+              isp.placeStructure(ime, rdef, x0 + dx, y0 + dy, true);
+              placed = true;
+            }
+      type BP = {
+        baseOre(income: number | null): { credits: number; secondsLeft: number | null; low: boolean } | null;
+        baseOreCache: unknown;
+        harvestSamples: { tick: number; harvested: number }[];
+        watchBaseOre(): void;
+        audio: { alerts: readonly { kind: string; text: string }[] };
+      };
+      const bp = ip as unknown as BP;
+      bp.baseOreCache = null;
+      const idle = bp.baseOre(null);
+      check(!!idle && idle.secondsLeft === null && idle.credits >= 0, `ore forecast: no income, no time estimate (${JSON.stringify(idle)})`);
+      bp.baseOreCache = null;
+      const fast = bp.baseOre(Math.max(1, idle?.credits ?? 1));
+      check(!!fast && fast.secondsLeft !== null && fast.secondsLeft <= 60 && fast.low, `ore forecast: a minute of ore left is low (${JSON.stringify(fast)})`);
+      bp.baseOreCache = null;
+      bp.harvestSamples = [{ tick: 0, harvested: 0 }, { tick: 400, harvested: 10_000_000 }];
+      const before = bp.audio.alerts.filter((a) => a.kind === 'ore_low').length;
+      bp.watchBaseOre();
+      bp.baseOreCache = null;
+      bp.watchBaseOre();
+      const raised = bp.audio.alerts.filter((a) => a.kind === 'ore_low');
+      check(raised.length === before + 1 && /expand to fresh ore/.test(raised.at(-1)?.text ?? ''), `ore forecast: one warn alert per low spell (${JSON.stringify(raised)})`);
+      bp.harvestSamples = [];
+      bp.baseOreCache = null;
+    }
 
     // Playtest 10 (phone): a 1x1 ghost snapped a tile off the finger; a second tap on the same spot builds it.
     {
