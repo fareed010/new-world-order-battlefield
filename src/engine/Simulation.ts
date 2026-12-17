@@ -2410,16 +2410,7 @@ export class Simulation {
       e.repairing = false;
       if (!depots || e.hp <= 0 || e.hp >= e.maxHp || !this.parkedForRepair(e) || e.transportId !== null) continue;
       const list = depots.get(e.ownerId);
-      if (!list) continue;
-      let near = false;
-      for (const d of list) {
-        const r = (this.getStructureDef(d)?.repairsUnitsTiles ?? 0) * S;
-        if (this.distSq(e, d) <= r * r) {
-          near = true;
-          break;
-        }
-      }
-      if (!near) continue;
+      if (!list || !this.inRepairDepotReach(e, list)) continue;
       const p = this.playersById.get(e.ownerId);
       const def = this.getUnitDef(e);
       if (!p || !def || p.defeated) continue;
@@ -2442,6 +2433,19 @@ export class Simulation {
       e.hp += heal;
       e.repairing = e.hp < e.maxHp;
     }
+  }
+
+  /**
+   * Whether `e` is within repairsUnitsTiles of one of `depots` that is an own, live, complete
+   * structure with home repair (shared by updateUnitRepairs and the harvester's repair stop).
+   */
+  private inRepairDepotReach(e: Entity, depots: Iterable<Entity>): boolean {
+    for (const d of depots) {
+      if (d.kind !== 'structure' || d.ownerId !== e.ownerId || d.hp <= 0 || !d.complete) continue;
+      const r = (this.getStructureDef(d)?.repairsUnitsTiles ?? 0) * S;
+      if (r > 0 && this.distSq(e, d) <= r * r) return true;
+    }
+    return false;
   }
 
   /**
@@ -4185,11 +4189,24 @@ export class Simulation {
         }
         e.cargo = 0;
         e.targetId = null;
+        // SIM_VERSION 69 (polish loop 61): a damaged harvester unloading within reach of a home-repair
+        // depot stops there for service (a repair bay); unloading alone parked it for two repair steps
+        // a trip, about 1% hp. It waits a repair step at a time while each step heals it (updateUnitRepairs).
+        if (e.hp < e.maxHp && p && p.credits > 0 && this.inRepairDepotReach(e, this.st.entities)) {
+          e.harvestState = 'waiting';
+          e.harvestTimer = REPAIR_INTERVAL_TICKS;
+          return;
+        }
         e.harvestState = 'seek';
         return;
       }
       case 'waiting': {
         if (--e.harvestTimer > 0) return;
+        // Being home-repaired (healed on the last step, still damaged): wait another step (SIM_VERSION 69).
+        if (e.repairing && e.hp < e.maxHp) {
+          e.harvestTimer = REPAIR_INTERVAL_TICKS;
+          return;
+        }
         e.harvestState = e.cargo >= e.cargoCapacity ? 'return' : 'seek';
         return;
       }

@@ -336,8 +336,14 @@ for (let seats = 1; seats <= 4; seats++) {
   check(defaultVsAiDifficulty(hist('draw', 'loss', 'draw', 'loss', 'draw')) === 'easy', 'five matches with no win: still Easy');
   check(defaultVsAiDifficulty(hist('loss')) === 'easy', 'playtest 8: a first loss does not raise Easy to Medium');
   check(defaultVsAiDifficulty(hist('loss', 'win')) === 'medium', 'a newcomer with a win who then lost once stays Medium');
-  check(defaultVsAiDifficulty(hist('win', 'loss', 'loss', 'loss', 'loss')) === 'normal', 'past newcomer with a win: Normal');
-  check(defaultVsAiDifficulty(hist('loss', 'loss', 'win', 'win', 'win')) === 'medium', 'two losses in a row back off to Medium');
+  // Polish loop 61: a Recruit win (or an older record without a difficulty) opens Regular, not Seasoned.
+  check(defaultVsAiDifficulty(hist('win', 'loss', 'loss', 'loss', 'loss')) === 'medium', 'past newcomer whose only win was vs Recruit: Regular');
+  const beat = (difficulty: 'easy' | 'medium' | 'normal' | 'hard', ...results: MatchResult[]): HistoryEntry[] =>
+    hist(...results).map((e) => (e.result === 'win' ? { ...e, opponents: [{ name: 'AI', countryId: 'germany', ai: true, difficulty }] } : e));
+  check(defaultVsAiDifficulty(beat('easy', 'win', 'loss', 'loss', 'loss', 'loss')) === 'medium', 'a recorded Recruit win caps at Regular');
+  check(defaultVsAiDifficulty(beat('medium', 'win', 'loss', 'loss', 'loss', 'loss')) === 'normal', 'a Regular win past newcomer: Seasoned');
+  check(defaultVsAiDifficulty(beat('medium', 'win')) === 'medium', 'a newcomer with a Regular win stays Regular');
+  check(defaultVsAiDifficulty(beat('normal', 'loss', 'loss', 'win', 'win', 'win')) === 'medium', 'two losses in a row back off to Medium');
   const h = hist('win', 'draw', 'loss');
   check(defaultSkirmishDifficulty(h) === defaultVsAiDifficulty(h), 'skirmish uses the same curve');
 }

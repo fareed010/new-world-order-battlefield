@@ -2,7 +2,7 @@
  * Service-record entry for a match (docs/player-flows.md 5, D14), built from the MatchConfig the
  * play page already has. Written to localStorage only; nothing leaves the device.
  */
-import type { MatchConfig, PlayerId } from '@/shared/types';
+import type { AIDifficultyId, MatchConfig, PlayerId } from '@/shared/types';
 import { nationOfSeat } from '@/shared/types';
 import type { HistoryEntry, MatchResult } from '@/lib/history';
 
@@ -10,7 +10,11 @@ export function buildHistoryEntry(
   config: MatchConfig,
   seatId: PlayerId,
   /** allyIds: nations allied with mine at the end (recorded as allies, not opponents). */
-  opts: { skirmish: boolean; result: MatchResult; durationS: number; allyIds?: readonly PlayerId[] },
+  /**
+   * aiDifficulty: an AI nation's difficulty when the config does not carry it (skirmish: the setup
+   * rows); online AI nations use their `aiDifficulty` (default 'normal', as LocalAIDriver).
+   */
+  opts: { skirmish: boolean; result: MatchResult; durationS: number; allyIds?: readonly PlayerId[]; aiDifficulty?: (nationId: PlayerId) => AIDifficultyId | undefined },
 ): HistoryEntry | null {
   const nationId = nationOfSeat(config, seatId);
   const mine = config.players.find((p) => p.id === nationId);
@@ -21,7 +25,9 @@ export function buildHistoryEntry(
   const nation = (p: MatchConfig['players'][number]) => {
     const ai = isAi(p.id, p.control);
     const names = ai ? [] : seatNames(p.id);
-    return { name: ai ? 'AI' : names[0] ?? p.name, countryId: p.countryId, ai };
+    if (!ai) return { name: names[0] ?? p.name, countryId: p.countryId, ai };
+    const difficulty = opts.aiDifficulty?.(p.id) ?? (opts.skirmish ? undefined : p.aiDifficulty ?? 'normal');
+    return { name: 'AI', countryId: p.countryId, ai, ...(difficulty ? { difficulty } : {}) };
   };
   const allies = config.players.filter((p) => p.id !== nationId && allyIds.has(p.id)).map(nation);
   return {

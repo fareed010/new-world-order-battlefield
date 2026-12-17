@@ -145,7 +145,8 @@ check('daily operation: difficulty capped by the service record (playtest 5)', (
   const start = utcDay(Date.UTC(2026, 0, 1));
   const entry = (result: 'win' | 'loss') =>
     ({ id: 'x', at: 0, mode: 'skirmish', mapId: 'm', countryId: 'usa', result, durationS: 60, opponents: [], squad: [] }) as never;
-  const vet = Array.from({ length: 6 }, () => entry('win'));
+  // Polish loop 61: the curve opens Seasoned only after a win over a Regular AI or harder.
+  const vet = Array.from({ length: 6 }, () => ({ ...(entry('win') as object), opponents: [{ name: 'AI', countryId: 'russia', ai: true, difficulty: 'normal' }] }) as never);
   let hardDays = 0;
   for (let d = start; d < start + 9; d++) {
     assert(dailyOperation(d, []).difficulty === 'easy', 'a first-ever player gets Easy');
@@ -156,6 +157,9 @@ check('daily operation: difficulty capped by the service record (playtest 5)', (
     assert(dailyOperation(d, []).codename === v.codename && dailyOperation(d, []).rivalId === v.rivalId, 'same op for everyone');
   }
   assert(hardDays > 0, 'veterans still meet Hard days');
+  const recruitOnly = Array.from({ length: 6 }, () => entry('win'));
+  for (let d = start; d < start + 9; d++)
+    assert(['easy', 'medium'].includes(dailyOperation(d, recruitOnly).difficulty), 'polish loop 61: wins only over Recruit cap the day at Regular');
 });
 
 check('bloc totals: only the bloc superpowers count', () => {

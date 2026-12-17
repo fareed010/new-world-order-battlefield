@@ -522,10 +522,30 @@ export const SURPLUS_CREDITS = 3000;
 /**
  * Polish loop 46: the Surplus row's Train tops the combat queue up to 5 (the army step's cap) instead
  * of adding 5 per tap. A queued unit is paid only when it starts, so the bank never dropped and four
- * taps queued 20 tanks. 0: the button becomes a disabled "Training… n queued".
+ * taps queued 20 tanks. 0: the button becomes a disabled "Training… n queued". Polish loop 61: 5 per
+ * War Factory (`factories`), so every factory gets a batch (the controller spreads it, spreadQueue).
  */
-export function surplusTrainCount(queuedCombat: number): number {
-  return armyTrainCount(5, 0, queuedCombat);
+export function surplusTrainCount(queuedCombat: number, factories = 1): number {
+  return Math.max(0, 5 * Math.max(1, factories) - queuedCombat);
+}
+
+/**
+ * How many of a batch each producer gets (polish loop 61): one unit at a time to the shortest queue
+ * (its length plus what it already got), never past its `room` or `perCommand` (MAX_BUILD_COUNT).
+ * Ties go to the earlier producer. The total may fall short of `count` when every queue is full.
+ */
+export function spreadQueue(producers: ReadonlyArray<{ queued: number; room: number }>, count: number, perCommand: number): number[] {
+  const add = producers.map(() => 0);
+  for (let n = 0; n < count; n++) {
+    let best = -1;
+    producers.forEach((p, i) => {
+      if (add[i] >= p.room || add[i] >= perCommand) return;
+      if (best < 0 || p.queued + add[i] < producers[best].queued + add[best]) best = i;
+    });
+    if (best < 0) break;
+    add[best]++;
+  }
+  return add;
 }
 
 /** Credits not yet spoken for by queued units (each is paid when it starts building). */

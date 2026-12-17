@@ -112,7 +112,7 @@ import {
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
-import { LOW_INCOME_PER_MIN, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, stackAlerts } from './hudText';
+import { LOW_INCOME_PER_MIN, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -4905,6 +4905,39 @@ export class GameController {
     this.audio.unitQueued(me.credits < def.cost);
     if (n < want) this.notice(`Queued ${n} (queue full)`);
     else if (n > 1) this.notice(queuedToastText(n, def.name, before));
+  }
+
+  /**
+   * Queue `count` units spread over every own complete producer of the type, one at a time to the
+   * shortest queue (spreadQueue; polish loop 61: Field Orders' Train put the whole batch in one War
+   * Factory while the second sat idle). Each producer's share is trimmed to its queue room.
+   */
+  queueUnitSpread(unitTypeId: string, count: number): void {
+    const me = this.sim.findPlayer(this.localNationId);
+    const def = me?.techTree.units[unitTypeId];
+    if (!me || !def) return;
+    if (!mayQueueUnit(this.roles, def)) return this.refuse(this.heldByText(unitDuty(def)));
+    const producers: Array<{ id: EntityId; queued: number; room: number; cap: 'queue' | 'seat' }> = [];
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0 || !e.complete || e.ownerId !== me.id) continue;
+      if (me.techTree.structures[e.typeId]?.productionQueue !== def.producedBy) continue;
+      const space = this.sim.queueRoomFor(this.localSeatId, e.id);
+      producers.push({ id: e.id, queued: e.productionQueue.length, room: space.room, cap: space.cap });
+    }
+    if (!producers.length) return;
+    const want = Math.max(1, Math.floor(count));
+    const shares = spreadQueue(producers, want, MAX_BUILD_COUNT);
+    if (shares.every((n) => n === 0)) return this.refuse(producers.some((p) => p.cap === 'seat') ? `Queue full: ${MAX_QUEUED_PER_SEAT} per commander` : 'Queue full');
+    let before = 0;
+    for (const q of this.sim.getProductionQueues(me.id)) for (const u of q.queue) if (u === unitTypeId) before++;
+    let sent = 0;
+    producers.forEach((p, i) => {
+      if (shares[i] > 0 && this.issue({ type: 'BUILD_UNIT', producerId: p.id, unitTypeId, count: shares[i] })) sent += shares[i];
+    });
+    if (sent === 0) return;
+    this.audio.unitQueued(me.credits < def.cost);
+    if (sent < want) this.notice(`Queued ${sent} (queue full)`);
+    else if (sent > 1) this.notice(queuedToastText(sent, def.name, before));
   }
 
   /**

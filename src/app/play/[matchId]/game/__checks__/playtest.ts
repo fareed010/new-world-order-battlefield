@@ -22,9 +22,9 @@ import { proxy, config as proxyConfig } from '@/proxy';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import FieldOrders, { FACTORY_WAIT_HINT, RECALL_WHY, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
+import FieldOrders, { FACTORY_WAIT_HINT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { ALERT_VISIBLE_MS, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -747,12 +747,39 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const t = { ...tank, queued };
     return render(twoWf, { credits: 23000, armyCount: 12, factoryUnits: [t], units: [t], ...over });
   };
-  check(/Train 5 Light Tanks/.test(big(0)), 'field orders: surplus trains 5 with an empty queue');
-  check(/Train 2 Light Tanks/.test(big(3)) && !/Train 5/.test(big(3)), 'field orders: surplus tops the queue up to 5 (3 queued -> Train 2)');
-  const full = big(5);
-  check(/5 queued/.test(full) && /disabled/.test(full) && !/Train \d/.test(full), 'field orders: 5 queued combat units disable the surplus Train');
+  // Polish loop 61: 5 per War Factory (two factories: 10), so the second factory gets a batch too.
+  check(/Train 10 Light Tanks/.test(big(0)), 'field orders: surplus trains 5 per War Factory with an empty queue (2 factories: 10)');
+  check(/Train 7 Light Tanks/.test(big(3)) && !/Train 10/.test(big(3)), 'field orders: surplus tops the queues up to 5 each (3 queued -> Train 7)');
+  check(/Train 5 Light Tanks/.test(big(5)) && !/disabled/.test(big(5)), 'polish loop 61: 5 queued with two War Factories leaves the surplus Train enabled');
+  const full = big(10);
+  check(/10 queued/.test(full) && /disabled/.test(full) && !/Train \d/.test(full), 'field orders: 5 queued per factory disables the surplus Train');
+  const oneWf = (queued: number) => render(withRadar.map((b) => (b.id === 'war_factory' ? { ...b, constructingCount: 1 } : b)), { credits: 23000, armyCount: 12, factoryUnits: [{ ...tank, queued }], units: [{ ...tank, queued }] });
+  check(/Train 2 Light Tanks/.test(oneWf(3)) && /5 queued/.test(oneWf(5)) && /disabled/.test(oneWf(5)), 'field orders: one War Factory still tops up to 5');
   // Playtest 11: the surplus button keeps one label while the queue moves (the rows below jumped).
-  check([0, 3, 5].every((q) => />Train Light Tanks<\/button>/.test(big(q))), 'field orders: the surplus Train label stays the same as the queue fills');
+  check([0, 3, 10].every((q) => />Train Light Tanks<\/button>/.test(big(q))), 'field orders: the surplus Train label stays the same as the queue fills');
+  // Polish loop 61: 'Funds piling up ($21,000): spend them' beside a greyed-out Train was a dead end.
+  // With Repeat available, two War Factories (or a full queue) get 'Keep training' (Repeat) instead.
+  const keep = (queued: number, over: Record<string, unknown> = {}, wf = twoWf, repeat = false) => {
+    const t = { ...tank, queued, repeat };
+    return render(wf, { credits: 15000, armyCount: 12, factoryUnits: [t], units: [t], onToggleRepeat: () => {}, ...over });
+  };
+  const keep5 = keep(5);
+  check(/Funds piling up \(\$15,000\)/.test(keep5) && />Keep training Light Tanks<\/button>/.test(keep5) && !/<button[^>]*disabled[^>]*>Keep training/.test(keep5), 'polish loop 61: two factories, $15k and 5 queued: an enabled Keep training (Repeat) button');
+  check(keep5.includes(REPEAT_WHY), 'polish loop 61: Keep training says what Repeat does');
+  const oneFull = keep(5, {}, withRadar.map((b) => (b.id === 'war_factory' ? { ...b, constructingCount: 1 } : b)));
+  check(/>Keep training Light Tanks<\/button>/.test(oneFull) && !/>Train Light Tanks<\/button>/.test(oneFull), 'polish loop 61: one factory with a full queue offers Keep training, not a greyed-out Train');
+  check(/>Train Light Tanks<\/button>/.test(keep(0, {}, withRadar.map((b) => (b.id === 'war_factory' ? { ...b, constructingCount: 1 } : b)))), 'polish loop 61: one factory with room still offers the Train batch');
+  const repeating = keep(10, { credits: 10000 }, twoWf, true);
+  check(/Repeat on/.test(repeating) && !/>Keep training/.test(repeating), 'polish loop 61: with Repeat already on, the surplus row says so');
+  const overflow = keep(10, { credits: 20000 }, twoWf, true);
+  check(/Build<span class="sr-only"> War Factory<\/span>/.test(overflow) && /A third War Factory/.test(overflow), 'polish loop 61: Repeat on in two factories and still twice the surplus: a third War Factory');
+  // During an ATTACK the keep-training row falls back to Repeat the same way.
+  const attacking = keep(10, { attackUnderway: { live: 8, sent: 10 }, attackArmyCount: 8 });
+  check(/>Keep training Light Tanks<\/button>/.test(attacking), 'polish loop 61: during an ATTACK with full queues, Keep training (Repeat) is offered');
+  // The controller hands a batch out one unit at a time to the shortest queue (spreadQueue).
+  check(JSON.stringify(spreadQueue([{ queued: 5, room: 0 }, { queued: 0, room: 5 }], 5, 5)) === '[0,5]', 'spread: a full factory gets none, the idle one gets the batch');
+  check(JSON.stringify(spreadQueue([{ queued: 1, room: 4 }, { queued: 0, room: 5 }], 7, 5)) === '[3,4]', 'spread: shortest queue first, then evenly');
+  check(JSON.stringify(spreadQueue([{ queued: 3, room: 2 }, { queued: 4, room: 1 }], 10, 5)) === '[2,1]', 'spread: never past a queue\'s room');
   // Playtest 11: a big bank buys the strongest main-line tank once it is unlocked, not Light Tanks.
   const heavy: HudUnitButton = { ...tank, id: 'heavy_tank', name: 'Heavy Tank', cost: 1200 };
   const richHeavy = render(twoWf, { credits: 23000, armyCount: 12, factoryUnits: [tank, heavy], units: [tank, heavy] });
@@ -770,6 +797,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const seen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 0, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
   check(!/unscouted/.test(seen) && !/>Scout<\/button>/.test(seen), 'field orders: no Scout once the enemy base has been seen');
   check(surplusTrainCount(0) === 5 && surplusTrainCount(4) === 1 && surplusTrainCount(20) === 0, 'surplus train count: capped by the combat queue');
+  check(surplusTrainCount(5, 2) === 5 && surplusTrainCount(10, 2) === 0 && surplusTrainCount(0, 3) === 15, 'polish loop 61: surplus train count: 5 per War Factory');
   // Money already committed to the queue is not surplus.
   check(uncommittedCredits(5000, [{ queued: 5, cost: 600 }]) === 2000, 'uncommitted credits subtract queued cost');
   check(!/Funds piling up/.test(big(5, { credits: 5000 })), 'field orders: no surplus nudge once the queue spends the bank');
@@ -825,11 +853,11 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const running = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10 }, units: [tank], factoryUnits: [tank], credits: 500 });
   check(running.includes(attackUnderwayText(8, 10, 'west')) && !/press ATTACK/.test(running) && !/Attack \(8\/10\)/.test(running) && !/>Attack</.test(running), 'field orders: attack under way replaces the ATTACK order and button');
   // Playtest 12: a 3-minute mop-up said only '58 of 86 units pushing to the west'. What is left comes first.
-  check(attackUnderwayText(58, 86, 'west', 3) === '3 enemy buildings left to the west: 58 of 86 units pushing in', `attack under way: buildings left first (${attackUnderwayText(58, 86, 'west', 3)})`);
+  check(attackUnderwayText(58, 86, 'west', 3) === '3 enemy buildings spotted to the west: 58 of 86 units pushing in', `attack under way: buildings left first (${attackUnderwayText(58, 86, 'west', 3)})`);
   check(/^Enemy base destroyed: 58 of 86 units hunting their last units to the west$/.test(attackUnderwayText(58, 86, 'west', 0, true)), 'attack under way: base gone, the army hunts the last units');
   check(attackUnderwayText(8, 10, 'west', 0) === attackUnderwayText(8, 10, 'west'), 'attack under way: no known building left reads as before');
   const leftRun = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10 }, enemyBuildingsKnown: 2, units: [tank], factoryUnits: [tank], credits: 500 });
-  check(leftRun.includes('2 enemy buildings left to the west: 8 of 10 units pushing in'), 'field orders: the running ATTACK says how many enemy buildings are left');
+  check(leftRun.includes('2 enemy buildings spotted to the west: 8 of 10 units pushing in'), 'field orders: the running ATTACK says how many enemy buildings are spotted (polish loop 61: not "left", the count rises as the base is revealed)');
   check(/Attack \(8\/10\)/.test(render(done, { attackArmyCount: 8, attackUnderway: null, units: [tank], factoryUnits: [tank] })), 'field orders: once it is over, ATTACK is back');
   // Issue 8 / polish loop 51: a big force wiped: the lesson names what killed it (never a blind 'defences' guess).
   check(!/defences/.test(rebuildArmyWhy(28)) && !/gather 10\+/.test(rebuildArmyWhy(28)) && /gather 10\+/.test(rebuildArmyWhy(4)), 'rebuild lesson: a 28-unit wipe with no killer known guesses no cause');

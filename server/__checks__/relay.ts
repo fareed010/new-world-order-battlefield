@@ -3591,6 +3591,16 @@ test('polish loop 53: blank-looking names (Hangul filler, braille blank) fall ba
   eq(a.lastLobby().players.map((p) => p.name), ['Commander', 'Commander', 'AdaLin'], 'blank characters removed, visible text kept');
 });
 
+test('polish loop 61: chat loses bidi-override, isolate, zero-width and C1 characters; an invisible line is dropped', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  guest.drain();
+  host.send({ type: 'CHAT', text: 'gg \u202Eevah I\u200B \u2067x\u0085y\ufeff' });
+  host.send({ type: 'CHAT', text: '\u200B\u202E\u2067\u3164' });
+  const lines = guest.ofType('CHAT_MESSAGE').filter((m) => m.fromId === host.id).map((m) => m.text);
+  eq(lines, ['gg evah I x y'], 'invisible characters stripped; a line with nothing visible is not forwarded');
+  assert(!/[\u202a-\u202e\u2066-\u2069\u200b-\u200f\u0080-\u009f\ufeff]/.test(lines.join('')), 'no bidi / zero-width / C1 characters reach the other seat');
+});
+
 test('M2 review: a seat in its disconnect grace does not block desync checks', 3, (relay) => {
   const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
   const b = STATE_HASH_INTERVAL_TICKS;

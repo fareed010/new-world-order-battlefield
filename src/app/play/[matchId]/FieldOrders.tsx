@@ -24,15 +24,18 @@ export function noHarvesterBrokeText(cost: number, credits: number): string {
  * The final order while the one-tap ATTACK runs (playtest 10). Playtest 12: through a 3-minute mop-up
  * it only said '58 of 86 units pushing to the west', with no word of what was left: `buildingsLeft`
  * (enemy buildings seen that still stand) comes first, and once only their last units are left
- * (`remnants`) it says the army is hunting them.
+ * (`remnants`) it says the army is hunting them. Polish loop 61: the count is of buildings spotted so
+ * far (fog memory), so it rises as the army reveals the base: it reads 'spotted', not 'left'.
  */
 export function attackUnderwayText(live: number, sent: number, enemyDirection: string | null, buildingsLeft: number | null = null, remnants = false): string {
   const where = enemyDirection ? (enemyDirection === 'near your base' ? ' near your base' : ` to the ${enemyDirection}`) : '';
   if (remnants) return `Enemy base destroyed: ${live} of ${sent} units hunting their last units${where}`;
   if (buildingsLeft !== null && buildingsLeft > 0)
-    return `${buildingsLeft} enemy ${buildingsLeft === 1 ? 'building' : 'buildings'} left${where}: ${live} of ${sent} units pushing in`;
+    return `${buildingsLeft} enemy ${buildingsLeft === 1 ? 'building' : 'buildings'} spotted${where}: ${live} of ${sent} units pushing in`;
   return `Attack under way: ${live} of ${sent} units ${enemyDirection ? `pushing${where}` : 'in the fight'}`;
 }
+/** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
+export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next ATTACK once this one is over.';
 /** Polish loop 51: the Pull back offer shows once this share or less of the force is left. */
 export const RECALL_AT_SHARE = 0.6;
@@ -134,6 +137,7 @@ export default function FieldOrders({
   factoryUnits = [],
   onBuild,
   onTrain,
+  onToggleRepeat,
   onAttack,
   onDeployMcv,
   onShowHarvester,
@@ -170,8 +174,13 @@ export default function FieldOrders({
   onSell?: () => void;
   /** One-tap Build for the current step's structure (starts placement). */
   onBuild?: (structureId: string) => void;
-  /** One-tap Train for the army step (`count` units: what the step still needs, up to 5). */
+  /**
+   * One-tap Train for the army step (`count` units: what the step still needs, up to 5). The play page
+   * spreads the batch over every producer of the type (polish loop 61), so `producerId` is only a hint.
+   */
   onTrain?: (unitTypeId: string, producerId: EntityId | null, count: number) => void;
+  /** Repeat on / off for a unit type (the Sidebar's repeat): the surplus row's 'Keep training' (polish loop 61). */
+  onToggleRepeat?: (unitTypeId: string) => void;
   /** One-tap ATTACK for the final order: the whole army attack-moves to the enemy it names. */
   onAttack?: () => void;
   /** One-tap Deploy for the no-yard order while an MCV is on the field (it stops first if moving). */
@@ -424,8 +433,12 @@ export default function FieldOrders({
     (next === -1 || next >= armyStep);
   // Playtest 11: a second War Factory the grid cannot carry drove power LOW (production at half speed),
   // so the surplus row offers the Power Plant it needs first.
-  const surplusFactoryPower = surplus && owned('war_factory') === 1 && !building('war_factory') && overloads('war_factory');
-  const surplusBuild = surplus && owned('war_factory') === 1 ? (surplusFactoryPower ? buildable('power_plant') : buildable('war_factory')) : null;
+  // Polish loop 61: with Repeat on in both War Factories and still twice the surplus banked, the money
+  // needs a third factory to go anywhere.
+  const repeatOverflow = owned('war_factory') === 2 && !!richPick?.repeat && uncommittedCredits(credits, units) - goalSaving >= 2 * SURPLUS_CREDITS;
+  const moreFactories = owned('war_factory') === 1 || repeatOverflow;
+  const surplusFactoryPower = surplus && moreFactories && !building('war_factory') && overloads('war_factory');
+  const surplusBuild = surplus && moreFactories ? (surplusFactoryPower ? buildable('power_plant') : buildable('war_factory')) : null;
   const factoryPowerUse = -(structures.find((x) => x.id === 'war_factory')?.power ?? 0);
   // The army step (and a small force's or a lost army's ATTACK row) already offers a capped Train: no
   // second copy below (playtest 10: 'Army lost' and 'Surplus' both showed TRAIN 5 LIGHT TANKS).
@@ -436,14 +449,17 @@ export default function FieldOrders({
     attackRunning && !noYard && !noRefinery && !noHarvester && !lowPower && owned('war_factory') > 0 && richPick && uncommittedCredits(credits, units) - goalSaving >= richPick.cost
       ? richPick
       : null;
-  const keepTrainCount = surplusTrainCount(queuedArmy);
+  // Polish loop 61: the cap was 5 for the whole nation, so a second War Factory never got a batch.
+  const factories = owned('war_factory');
+  const keepTrainCount = surplusTrainCount(queuedArmy, factories);
   const surplusUnit = surplus && !surplusBuild && !smallForce && !rebuild && !keepTrainUnit && owned('war_factory') > 0 && STEPS[next]?.key !== 'army' ? richPick : null;
-  const surplusCount = surplusTrainCount(queuedArmy);
+  const surplusCount = surplusTrainCount(queuedArmy, factories);
   const surplusText = `Funds piling up ($${Math.floor(credits).toLocaleString('en-US')}): spend them`;
+  const factoryGain = repeatOverflow ? 'A third War Factory trains tanks half as fast again' : 'A second War Factory trains tanks twice as fast';
   const surplusWhy = surplusBuild
     ? surplusFactoryPower
-      ? `A second War Factory trains tanks twice as fast, but it uses ${factoryPowerUse} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Build a Power Plant first: press BUILD.`
-      : 'A second War Factory trains tanks twice as fast. Press BUILD.'
+      ? `${factoryGain}, but it uses ${factoryPowerUse} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Build a Power Plant first: press BUILD.`
+      : `${factoryGain}. Press BUILD.`
     : surplusUnit
       ? `Unspent money does not fight. Queue more ${pluralUnit(surplusUnit.name, 2)}.`
       : 'Unspent money does not fight: train more units.';
@@ -620,8 +636,25 @@ export default function FieldOrders({
         Build<span className="sr-only"> {structures.find((x) => x.id === refineryBuild)?.name}</span>
       </button>
     ) : null;
+  const amberClass =
+    'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-10';
+  // Polish loop 61: with every queue full, or two War Factories or more, a capped Train batch left
+  // money piling up beside a greyed-out button. Repeat keeps every factory building instead.
+  const repeatAction = (u: HudUnitButton, count: number) =>
+    !onToggleRepeat ? null : u.repeat ? (
+      <button type="button" disabled className={`${amberClass} cursor-not-allowed opacity-60`} title={`${REPEAT_WHY} Turn it off on the unit in the sidebar.`}>
+        Repeat on<span className="sr-only">: {pluralUnit(u.name, 2)} training</span>
+      </button>
+    ) : count === 0 || factories >= 2 ? (
+      <button type="button" onClick={() => onToggleRepeat(u.id)} className={amberClass} title={REPEAT_WHY}>
+        Keep training {pluralUnit(u.name, 2)}
+      </button>
+    ) : null;
+  const surplusRepeat = surplusUnit ? repeatAction(surplusUnit, surplusCount) : null;
   const surplusAction = surplusBuild ? (
     actionButton(surplusBuild, surplusFactoryPower ? 'Power Plant' : 'War Factory', false)
+  ) : surplusRepeat ? (
+    surplusRepeat
   ) : surplusUnit && onTrain ? (
     // Playtest 11: the label counted the top-up (5 -> 1 -> 3 -> 4 -> 2) and turned into 'Training...'
     // as the queue moved, so the rows below jumped and clicks hit ATTACK. One steady label; the count
@@ -640,8 +673,10 @@ export default function FieldOrders({
       Train {pluralUnit(surplusUnit.name, 2)}
     </button>
   ) : null;
-  const keepTrainAction =
-    keepTrainUnit && onTrain ? (
+  const keepTrainRepeat = keepTrainUnit ? repeatAction(keepTrainUnit, keepTrainCount) : null;
+  const keepTrainAction = keepTrainRepeat ? (
+    keepTrainRepeat
+  ) : keepTrainUnit && onTrain ? (
       <button
         type="button"
         disabled={keepTrainCount === 0}
@@ -661,8 +696,6 @@ export default function FieldOrders({
   const smallForceHint = smallForceText(force, strength, readyAt, enemyDefences);
   // Playtest 12: a big infantry army has the numbers but not the strength: the confirm says which.
   const manyWeak = force >= readyAt;
-  const amberClass =
-    'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-10';
   const attackAction = rebuild ? (
     actionButton(null, REBUILD_ARMY_TEXT, true)
   ) : attackRunning ? (

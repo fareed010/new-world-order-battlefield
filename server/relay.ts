@@ -561,6 +561,19 @@ const DEFAULT_SETTINGS: RoomSettings = {
 const normalizeAddress = addressKey;
 
 /** Set bits of a role mask (0..4). */
+/**
+ * Removes characters that let shown text break lines or render as something else: C0/C1 controls
+ * (newlines included; replaced by a space), zero-width, bidi-override and isolate marks, the BOM, and
+ * blank-looking format / default-ignorable code points (Hangul fillers, the braille blank). Shared by
+ * player names and chat (polish loop 61).
+ */
+export function stripInvisible(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\u3164\u115F\u1160\uFFA0\u2800]/gu, '');
+}
+
 function roleCount(mask: number): number {
   let n = 0;
   for (let m = mask; m !== 0; m &= m - 1) n++;
@@ -1071,10 +1084,7 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function sanitizeName(name: unknown): string {
     if (typeof name !== 'string') return 'Commander';
-    const clean = name
-      .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
-      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
-      .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\u3164\u115F\u1160\uFFA0\u2800]/gu, '')
+    const clean = stripInvisible(name)
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 24)
@@ -1220,14 +1230,15 @@ export function createRelay(options: RelayOptions): Relay {
     return roleCount(claimed) + unclaimedSeats <= ALL_ROLES_COUNT;
   }
 
+  /**
+   * Chat goes to every seat and into the replayed history: the same characters as sanitizeName go
+   * (polish loop 61: bidi overrides, isolates and zero-width padding reached other seats), whitespace
+   * collapses, and a line with nothing visible left is dropped ('').
+   */
   function sanitizeChat(text: unknown): string {
     if (typeof text !== 'string') return '';
-    // Drop control characters (incl. newlines); collapse whitespace.
-    return text
-      .replace(/[\u0000-\u001f\u007f]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, CHAT_MAX_LENGTH);
+    const clean = stripInvisible(text).replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LENGTH).trim();
+    return /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : '';
   }
 
   /**

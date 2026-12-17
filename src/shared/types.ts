@@ -241,8 +241,11 @@ export const PARKED_HOLD_MS = 45_000;
  * 68: (playtest 12) Seasoned (normal) AI fires no superweapon before 12 minutes
  *     (DifficultyProfile.superweaponFromTick; it still builds and charges it): its Orbital Lance razed a
  *     newcomer's base at 8:45, a cliff right after a first Regular win. Ruthless keeps the early strike.
+ * 69: (polish loop 61) a damaged harvester that unloads within reach of a home-repair depot stops
+ *     there ('waiting', a repair step at a time) while each step heals it: parked only for the unload,
+ *     it gained about 1% hp a trip.
  */
-export const SIM_VERSION = 68;
+export const SIM_VERSION = 69;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

@@ -379,7 +379,38 @@ function checkHomeRepairHarvester(): string {
     if (paid !== want) fail(`a harvester repaired ${state} paid $${paid}, expected $${want} (${REPAIR_COST_PCT}% pro rata)`);
     out.push(`${state} $${paid}`);
   }
-  return `a parked harvester is home-repaired (${out.join(', ')})`;
+  return `a parked harvester is home-repaired (${out.join(', ')}); ${checkHarvesterRepairStop()}`;
+}
+
+/**
+ * SIM_VERSION 69 (polish loop 61): a harvester cycling normally (nothing pinned) with its refinery
+ * beside the Construction Yard is parked only UNLOAD_TICKS a trip, about 1% hp; it gained 45 hp of 900
+ * in 3 minutes. A damaged one now stops at the depot for service and is whole within 90 s of
+ * normal trips (its first load comes before the first stop).
+ */
+function checkHarvesterRepairStop(): string {
+  const out: string[] = [];
+  for (const seed of [3, 5]) {
+    const { sim, priv } = make(`REPAIRSTOP-${seed}`, seed);
+    const a = sim.getPlayer('n-0');
+    const yard = sim.state.entities.find((e) => e.ownerId === 'n-0' && e.typeId === 'construction_yard') ?? fail('no yard');
+    const ref = a.techTree.structures.refinery ?? fail('no refinery');
+    for (const e of sim.state.entities) if (e.ownerId === 'n-0' && e.kind === 'structure' && a.techTree.structures[e.typeId]?.role === 'refinery') e.hp = 0;
+    const spot = openSpot(sim, { x: Math.floor(yard.x / S) - 4, y: Math.floor(yard.y / S) - 4 }, ref.footprint.w, ref.footprint.h, 1);
+    priv.placeStructure(a, ref, spot.x, spot.y, true);
+    sim.step([]);
+    const h = sim.state.entities.find((e) => e.ownerId === 'n-0' && e.kind === 'unit' && e.typeId === ref.freeUnit && e.hp > 0) ?? fail('no free harvester');
+    h.hp = h.maxHp >> 1;
+    a.credits = 5000;
+    let ticks = 0;
+    for (; ticks < 90 * 20 && h.hp < h.maxHp; ticks++) sim.step([]);
+    if (h.hp !== h.maxHp) fail(`seed ${seed}: a cycling harvester beside its yard was not repaired within 90 s (${h.hp}/${h.maxHp})`);
+    const harvested = a.creditsHarvested;
+    for (let t = 0; t < 60 * 20; t++) sim.step([]);
+    if (a.creditsHarvested <= harvested) fail(`seed ${seed}: the repaired harvester did not go back to work`);
+    out.push(`seed ${seed} ${Math.round(ticks / 20)} s`);
+  }
+  return `a cycling harvester stops for repair (${out.join(', ')})`;
 }
 
 /**

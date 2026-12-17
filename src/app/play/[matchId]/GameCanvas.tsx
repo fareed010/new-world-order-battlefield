@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, isSkirmishMatchId, pinSkirmishCountries, skirmishDiplomacyLabel, skirmishOpponentNationId, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, isSkirmishMatchId, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -183,7 +183,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     // operations (stats already skip skirmishes abandoned early).
     if (result === 'abandoned' && isSkirmish && durationS < SKIRMISH_RECORD_MIN_S) return;
     const allyIds = hud.players.filter((p) => p.relation === 'ally').map((p) => p.id);
-    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS, allyIds });
+    const plan = skirmishSetup ? planSkirmish(skirmishSetup).nations : [];
+    const aiDifficulty = (nationId: string) => plan.find((n) => n.id === nationId)?.difficulty ?? undefined;
+    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS, allyIds, aiDifficulty });
     if (!e) return;
     if (result === 'abandoned') record(e);
     else upgradeAbandoned(e);
@@ -926,7 +928,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               enemyBuildingsKnown={hud.enemyBuildingsKnown}
               refineryRoom={hud.refineryRoom}
               onBuild={buildFromOrders}
-              onTrain={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
+              onTrain={(id, _producerId, count) => ctrl.queueUnitSpread(id, count)}
+              onToggleRepeat={(id) => ctrl.toggleRepeat(id)}
               onAttack={() => ctrl.attackWithArmy(true)}
               onScout={() => ctrl.scoutEnemy()}
               onDeployMcv={() => ctrl.deployMcvNow()}

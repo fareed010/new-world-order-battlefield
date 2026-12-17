@@ -3,7 +3,7 @@
  * `rts.history.v1`, written once per matchId by the play page. Never sent anywhere.
  */
 import { isCountryId, isPlayableCountryId } from '@/config/countries';
-import type { CountryId } from '@/shared/types';
+import { AI_DIFFICULTY_IDS, isAIDifficultyId, type AIDifficultyId, type CountryId } from '@/shared/types';
 import { isObject, localStore } from './localStore';
 
 export const HISTORY_KEY = 'rts.history.v1';
@@ -16,6 +16,8 @@ export const NEWCOMER_MATCHES = 5;
  * polish loop 23): Easy until the first win (playtest 8: a first loss must not make it harder),
  * then Medium while still a newcomer (the step from Easy to Normal was a cliff), then Normal. Two losses in a row step back one level.
  * Newest-first entries; abandoned operations do not count.
+ * Polish loop 61: never more than one step above the hardest AI the player has beaten (a Recruit win
+ * opens Regular, a Regular win opens Seasoned). Older entries without a recorded difficulty count as Recruit.
  */
 export function defaultVsAiDifficulty(entries: readonly HistoryEntry[]): 'easy' | 'medium' | 'normal' {
   const finished = entries.filter((e) => e.result !== 'abandoned');
@@ -24,7 +26,18 @@ export function defaultVsAiDifficulty(entries: readonly HistoryEntry[]): 'easy' 
   if (!finished.some((e) => e.result === 'win')) return 'easy';
   let level = finished.length < NEWCOMER_MATCHES ? 1 : 2;
   if (finished.length >= 2 && finished[0].result === 'loss' && finished[1].result === 'loss') level--;
+  level = Math.min(level, hardestBeatenLevel(finished) + 1);
   return (['easy', 'medium', 'normal'] as const)[Math.max(0, level)];
+}
+
+/** Index in AI_DIFFICULTY_IDS of the hardest AI opponent in a won match (0 = Recruit; also for records without a difficulty). */
+function hardestBeatenLevel(finished: readonly HistoryEntry[]): number {
+  let best = 0;
+  for (const e of finished) {
+    if (e.result !== 'win') continue;
+    for (const o of e.opponents) if (o.ai) best = Math.max(best, AI_DIFFICULTY_IDS.indexOf(o.difficulty ?? 'easy'));
+  }
+  return best;
 }
 
 /** Default skirmish AI difficulty for a device with no saved skirmish setup (see defaultVsAiDifficulty). */
@@ -49,7 +62,8 @@ export interface HistoryEntry {
   countryId: CountryId;
   result: MatchResult;
   durationS: number;
-  opponents: Array<{ name: string; countryId: CountryId; ai: boolean }>;
+  /** `difficulty`: an AI opponent's difficulty (absent in older records and for humans). */
+  opponents: Array<{ name: string; countryId: CountryId; ai: boolean; difficulty?: AIDifficultyId }>;
   /** Allied nations at the end (other nations on my side; partner AIs included). Absent in older records. */
   allies?: Array<{ name: string; countryId: CountryId; ai: boolean }>;
   /** Other humans on my side / in my match (online). */
@@ -71,7 +85,12 @@ function validEntry(raw: unknown): HistoryEntry | null {
       ? list
           .filter(isObject)
           .filter((o) => typeof o.countryId === 'string' && isCountryId(o.countryId))
-          .map((o) => ({ name: str(o.name, 24) ?? '', countryId: o.countryId as CountryId, ai: o.ai === true }))
+          .map((o) => ({
+            name: str(o.name, 24) ?? '',
+            countryId: o.countryId as CountryId,
+            ai: o.ai === true,
+            ...(o.ai === true && isAIDifficultyId(o.difficulty) ? { difficulty: o.difficulty } : {}),
+          }))
           .slice(0, 8)
       : [];
   const opponents = nations(raw.opponents);

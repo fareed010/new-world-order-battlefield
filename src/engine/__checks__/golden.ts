@@ -329,6 +329,12 @@
  * 12 minutes (DifficultyProfile.superweaponFromTick). No golden run reaches that or charges a Seasoned
  * superweapon within GOLDEN_LAST_TICK, so every part stays byte-identical (checked, not re-recorded).
  * aiRules.ts (checkSeasonedHoldsSuperweapon) covers it.
+ * Polish loop 61 (SIM_VERSION 69) re-recorded on purpose, for a behaviour bug in the SIM 67 fix: a
+ * harvester was parked for home repair only while unloading (UNLOAD_TICKS, two repair steps a trip,
+ * about 1% hp), so in real play it barely healed. A damaged harvester that unloads within reach of a
+ * home-repair depot now waits there a repair step at a time while each step heals it. deu-4p/987654321
+ * and deu-4p/20261214 first diverge at tick 5900 (the path SIM 67 changed); the other four runs stay
+ * byte-identical. threatTargets.ts (checkHarvesterRepairStop) covers it.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
@@ -347,12 +353,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57 and 59. */
-const GOLDEN_V1_FINGERPRINT = '832126c0';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59 and 61. */
+const GOLDEN_V1_FINGERPRINT = 'a7a0de5f';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57 and 59. */
-const GOLDEN_V2_FINGERPRINT = '6b27a5f3';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59 and 61. */
+const GOLDEN_V2_FINGERPRINT = '1df46bbc';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {
