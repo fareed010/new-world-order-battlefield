@@ -127,7 +127,7 @@ From easiest to hardest: Recruit, Regular, Seasoned, Ruthless.
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers. Keeps a small army and builds one Gun Turret. |
 | Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. |
 | Seasoned | First attack around 4 minutes, waves grow each minute, uses powers and superweapon. |
-| Ruthless | First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon. |
+| Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and superweapon. |
 
 An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
 

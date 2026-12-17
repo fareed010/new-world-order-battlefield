@@ -124,6 +124,15 @@ function placeNear(sim: Simulation, priv: SimPrivate, p: PlayerState, id: string
 }
 
 /** Steps `ticks` ticks with B driven by `ai`; returns every command it issued. */
+/**
+ * The hard build order's structures before its superweapon site, plus a power plant: since polish loop
+ * 57 Ruthless uses Seasoned's order, whose base placed all at once runs short of power, and a power
+ * shortage rightly comes before saving for the site.
+ */
+function baseBeforeSite(order: readonly string[]): string[] {
+  return [...order.slice(0, order.indexOf('superweapon_site')), 'power_plant'];
+}
+
 function drive(sim: Simulation, ai: AIController, ticks: number): GameCommand[] {
   const all: GameCommand[] = [];
   for (let t = 0; t < ticks; t++) {
@@ -218,7 +227,7 @@ function checkSavesForSuperweapon(): void {
   const yard = yardOf(sim, 'b');
   // Everything the hard build order places before its superweapon site (incl. the F1 defences).
   const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
-  const order = hardOrder.slice(0, hardOrder.indexOf('superweapon_site'));
+  const order = baseBeforeSite(hardOrder);
   for (const id of order) placeNear(sim, priv, b, id, yard);
   const site = b.techTree.structures.superweapon_site ?? fail('setup: no superweapon_site');
   if (site.cost <= 1500) fail('setup: the site is no dearer than the old reserve cap');
@@ -238,7 +247,7 @@ function checkReserveAcrossProducers(): void {
   const b = sim.getPlayer('b');
   const yard = yardOf(sim, 'b');
   const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
-  for (const id of hardOrder.slice(0, hardOrder.indexOf('superweapon_site'))) placeNear(sim, priv, b, id, yard);
+  for (const id of baseBeforeSite(hardOrder)) placeNear(sim, priv, b, id, yard);
   placeNear(sim, priv, b, 'barracks', yard);
   placeNear(sim, priv, b, 'war_factory', yard);
   const harvester = b.techTree.units[b.techTree.structures.refinery?.freeUnit ?? ''] ?? fail('setup: no harvester');
@@ -274,7 +283,9 @@ function checkIgnoresDefeatedHusks(): void {
   const sim = new Simulation(cfg);
   const ai = new AIController(sim, 'b', 'hard');
   let waves = 0;
-  for (let t = 0; t < 3200; t++) {
+  // Past Ruthless's first attack tick (4:00 since polish loop 57; it was 2:30).
+  const until = AI_DIFFICULTIES.hard.firstAttackTick + 20 * 60;
+  for (let t = 0; t < until; t++) {
     const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
     if (sim.tick + 1 === 100) cmds.push({ type: 'SEAT_LEFT', seat: 'c', surrender: true, playerId: '#relay', seq: 0, tick: 100 } as GameCommand);
     for (const c of cmds) {
@@ -287,7 +298,7 @@ function checkIgnoresDefeatedHusks(): void {
   }
   if (!sim.getPlayer('c').defeated) fail('setup: c did not surrender');
   if (!sim.state.entities.some((e) => e.ownerId === 'c')) fail('setup: c left no inert structures');
-  if (!waves) fail('the AI sent no wave by tick 3200');
+  if (!waves) fail(`the AI sent no wave by tick ${until}`);
 }
 
 function checkNormalWaveSize(): string {
@@ -446,7 +457,7 @@ function checkVitalRepairBelowReserve(): void {
   const b = sim.getPlayer('b');
   const yard = yardOf(sim, 'b');
   const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
-  for (const id of hardOrder.slice(0, hardOrder.indexOf('superweapon_site'))) placeNear(sim, priv, b, id, yard);
+  for (const id of baseBeforeSite(hardOrder)) placeNear(sim, priv, b, id, yard);
   const harvester = b.techTree.units[b.techTree.structures.refinery?.freeUnit ?? ''] ?? fail('setup: no harvester');
   for (let k = 0; k < 6; k++) priv.spawnUnitNear(b, harvester, yard);
   const site = b.techTree.structures.superweapon_site ?? fail('setup: no superweapon_site');
@@ -564,6 +575,44 @@ function checkMediumBelowNormal(): string {
   }
   if (mediumWins * 2 >= games) fail(`Regular (medium) won ${mediumWins} of ${games} AI-vs-AI matches against Seasoned (normal)`);
   return `Regular won ${mediumWins}/${games} against Seasoned`;
+}
+
+/**
+ * Polish loop 57 (SIM_VERSION 65): Ruthless (hard) sits above Seasoned (normal). Mirror countries, sides
+ * swapped: with all-in waves every 30 s and an early second War Factory / Airfield, Ruthless won 0 of 8.
+ */
+function checkNormalBelowHard(): string {
+  let hardWins = 0;
+  let games = 0;
+  const cs = ['usa', 'russia', 'china', 'iran', 'united_kingdom'];
+  for (const seed of [1, 2, 3, 4]) {
+    for (const flip of [false, true]) {
+      const diffs = flip ? (['normal', 'hard'] as const) : (['hard', 'normal'] as const);
+      const sim = new Simulation({
+        matchId: 'LADDER',
+        matchSeed: seed,
+        tickRateHz: 20,
+        inputDelayTicks: 1,
+        mapId: 'random',
+        players: [0, 1].map((i) => ({ id: `p${i}`, name: `P${i}`, slot: i, countryId: cs[seed % 5] })),
+      });
+      const bots = [new AIController(sim, 'p0', diffs[0]), new AIController(sim, 'p1', diffs[1])];
+      const seqs = [0, 0];
+      let planned: GameCommand[] = [];
+      for (let t = 0; t < 20 * 60 * 20 && sim.state.phase === 'running'; t++) {
+        sim.step(planned.sort(compareCommands));
+        planned = [];
+        bots.forEach((bot, i) => {
+          for (const c of bot.update()) planned.push({ ...c, seq: seqs[i]++, playerId: bot.playerId, tick: sim.tick + 1 } as GameCommand);
+        });
+      }
+      games++;
+      const w = sim.state.winnerId;
+      if ((w === 'p0' && diffs[0] === 'hard') || (w === 'p1' && diffs[1] === 'hard')) hardWins++;
+    }
+  }
+  if (hardWins * 2 <= games) fail(`Ruthless (hard) won only ${hardWins} of ${games} mirror AI-vs-AI matches against Seasoned (normal)`);
+  return `Ruthless won ${hardWins}/${games} mirror matches against Seasoned`;
 }
 
 function checkUnarmedAlertsGuards(): void {
@@ -1105,7 +1154,7 @@ function checkRepairKeepsReserve(): void {
   const yard = yardOf(sim, 'b');
   const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
   let factory: Entity | null = null;
-  for (const id of hardOrder.slice(0, hardOrder.indexOf('superweapon_site'))) {
+  for (const id of baseBeforeSite(hardOrder)) {
     const e = placeNear(sim, priv, b, id, yard);
     if (id === 'war_factory') factory = e;
   }
@@ -1397,7 +1446,7 @@ function checkVitalRepairHysteresis(): string {
   const yard = yardOf(sim, 'b');
   const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
   let refinery: Entity | null = null;
-  for (const id of hardOrder.slice(0, hardOrder.indexOf('superweapon_site'))) {
+  for (const id of baseBeforeSite(hardOrder)) {
     const e = placeNear(sim, priv, b, id, yard);
     if (id === 'refinery' && !refinery) refinery = e;
   }
@@ -1538,6 +1587,7 @@ export function checkAIRules(): void {
   checkVitalRepairBelowReserve();
   const medium = checkMediumSpendsBank();
   const ladder = checkMediumBelowNormal();
+  const ladderHard = checkNormalBelowHard();
   const unpaid = checkCollapsedCancelsUnpaid();
   checkUnarmedAlertsGuards();
   checkStop();
@@ -1557,5 +1607,5 @@ export function checkAIRules(): void {
   const hysteresis = checkVitalRepairHysteresis();
   const noYardDefends = checkNoYardDefends();
   const repairPower = checkRepairPowerCoversMost();
-  console.log(`aiRules: ${noYardDefends}, ${repairPower}, ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, ${ladder}, ${unpaid}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${noYardDefends}, ${repairPower}, ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, ${ladder}, ${ladderHard}, ${unpaid}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

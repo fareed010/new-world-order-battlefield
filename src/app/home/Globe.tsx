@@ -183,17 +183,10 @@ export function Globe({
     };
   }, []);
 
-  const live = battles.filter((b) => b.phase === 'in_game');
-  const label =
-    live.length === 0
-      ? 'Globe of the nations at war. No battles in progress.'
-      : `Globe of the nations at war. Battles in progress on: ${live.map((b) => getMapCatalogEntry(b.mapId).name).join(', ')}.`;
-
+  // Decorative to assistive tech (its wrapper is aria-hidden; HomeLive announces the live battles).
   return (
     <canvas
       ref={canvasRef}
-      role="img"
-      aria-label={label}
       className="aspect-square w-full max-w-[620px] cursor-grab touch-pan-y active:cursor-grabbing"
     />
   );

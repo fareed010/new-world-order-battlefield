@@ -19,7 +19,7 @@
  * are no longer held up waiting for this client's submissions.
  */
 
-import { WARHEAD_MATCHUP, type DamageClass, type WarheadId } from '@/config/units';
+import { WARHEAD_MATCHUP, type DamageClass, type UnitDefinition, type WarheadId } from '@/config/units';
 import { COUNTER_HINT, attackEffect, type AttackEffect } from './matchup';
 import { reducedMotionNow } from '@/app/shell/motion';
 import { describePassive, type ResolvedStructure } from '@/config/countries';
@@ -951,6 +951,8 @@ export class GameController {
   private readonly repeatTypes = new Set<string>();
   /** Producer id -> sim tick of the last repeat BUILD_UNIT sent to it (it lands inputDelay ticks later). */
   private readonly repeatSentTick = new Map<EntityId, number>();
+  /** `${producerId}:${unitTypeId}` -> sim tick of the last repeat BUILD_UNIT of that type there (fair turns). */
+  private readonly repeatTypeSentTick = new Map<string, number>();
   private repeatCheckMs = 0;
   /** The player left this skirmish (endLocally): paused for good, keys ignored. */
   private endedLocally = false;
@@ -1333,6 +1335,7 @@ export class GameController {
       this.refuse(`Queued by another seat · ${this.heldByText(ROLE_PREMIER | ROLE_PRESIDENT)}`);
       return;
     }
+    this.stopRepeatOnCancel(unitTypeId, producerId);
     if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index, unitTypeId })) this.audio.unitCancelled();
   }
 
@@ -4649,24 +4652,58 @@ export class GameController {
       });
     }
     const buildable = new Map(sim.getBuildableUnits(me.id).map((b) => [b.def.id, b]));
+    const types: UnitDefinition[] = [];
     for (const typeId of [...this.repeatTypes].sort()) {
       const def = me.techTree.units[typeId];
       const info = buildable.get(typeId);
       if (!def || !info || !mayQueueUnit(this.roles, def)) continue;
       if (!info.available && info.reason !== 'Insufficient funds') continue;
-      for (const q of queues) {
-        if (free < def.cost) break;
-        const producer = sim.getEntity(q.producerId);
-        if (!producer || producer.kind !== 'structure' || !producer.complete || me.techTree.structures[producer.typeId]?.productionQueue !== def.producedBy) continue;
-        if (q.queue.length >= REPEAT_QUEUE_LENGTH) continue;
-        const sent = this.repeatSentTick.get(producer.id);
-        if (sent !== undefined && sim.tick - sent < REPEAT_SETTLE_TICKS) continue;
-        if (this.sim.queueRoomFor(this.localSeatId, producer.id).room <= 0) continue;
-        if (!this.issue({ type: 'BUILD_UNIT', producerId: producer.id, unitTypeId: typeId, count: 1 })) return;
-        this.repeatSentTick.set(producer.id, sim.tick);
-        free -= def.cost;
-      }
+      types.push(def);
     }
+    if (!types.length) return;
+    // Producer by producer (polish loop 57: type by type, the alphabetically first repeated type took
+    // every free slot of a shared factory and the others never trained). A free slot goes to the
+    // eligible type with the fewest items in that queue, then the one sent there least recently.
+    for (const q of queues) {
+      const producer = sim.getEntity(q.producerId);
+      if (!producer || producer.kind !== 'structure' || !producer.complete) continue;
+      if (q.queue.length >= REPEAT_QUEUE_LENGTH) continue;
+      const sent = this.repeatSentTick.get(producer.id);
+      if (sent !== undefined && sim.tick - sent < REPEAT_SETTLE_TICKS) continue;
+      const kind = me.techTree.structures[producer.typeId]?.productionQueue;
+      let best: UnitDefinition | null = null;
+      let bestCount = 0;
+      let bestSent = 0;
+      for (const def of types) {
+        if (def.producedBy !== kind || free < def.cost) continue;
+        const count = q.queue.filter((id) => id === def.id).length;
+        const last = this.repeatTypeSentTick.get(`${producer.id}:${def.id}`) ?? -1;
+        if (best === null || count < bestCount || (count === bestCount && last < bestSent)) {
+          best = def;
+          bestCount = count;
+          bestSent = last;
+        }
+      }
+      if (!best) continue;
+      if (this.sim.queueRoomFor(this.localSeatId, producer.id).room <= 0) continue;
+      if (!this.issue({ type: 'BUILD_UNIT', producerId: producer.id, unitTypeId: best.id, count: 1 })) return;
+      this.repeatSentTick.set(producer.id, sim.tick);
+      this.repeatTypeSentTick.set(`${producer.id}:${best.id}`, sim.tick);
+      free -= best.cost;
+    }
+  }
+
+  /**
+   * A cancel of a repeated type (polish loop 57) also switches its repeat off: topUpRepeats() put the
+   * item straight back, so '−' could not free the money. The producer waits a settle period too, so a
+   * refill already in flight is not stacked on top.
+   */
+  private stopRepeatOnCancel(unitTypeId: string, producerId: EntityId): void {
+    if (!this.repeatTypes.delete(unitTypeId)) return;
+    const def = this.sim.findPlayer(this.localNationId)?.techTree.units[unitTypeId];
+    this.notice(`Repeat off: ${def?.name ?? unitTypeId}`);
+    this.repeatSentTick.set(producerId, this.sim.tick);
+    this.uiListener?.();
   }
 
   /**
@@ -4699,6 +4736,7 @@ export class GameController {
         if (p.productionQueue.includes(unitTypeId)) foreign = true;
         continue;
       }
+      this.stopRepeatOnCancel(unitTypeId, producerId);
       if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index, unitTypeId })) this.audio.unitCancelled();
       return;
     }

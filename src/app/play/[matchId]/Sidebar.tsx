@@ -12,7 +12,7 @@ import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import type { RoleKey } from './game/staff';
 import SpendLog from './SpendLog';
 import TeammateList from './TeammateList';
-import { useMedia } from './useMedia';
+import { useIsMac, useMedia } from './useMedia';
 
 /** Padlock glyph for controls another seat holds (role gating). */
 function LockGlyph({ className = 'h-3 w-3' }: { className?: string }) {
@@ -1021,6 +1021,7 @@ function UnitButton({
   // unit still queues and waits for the money.
   const short = u.reason === 'Insufficient funds' && !u.heldBy;
   const coarse = useMedia('(pointer: coarse)');
+  const mac = useIsMac();
   // Polish loop 53: Android Chrome fires contextmenu on a touch long-press; only a mouse right-click
   // cancels (touch has the − button). Safari's contextmenu is no PointerEvent, so the last
   // pointerdown's type decides.
@@ -1033,8 +1034,8 @@ function UnitButton({
       (u.reason
         ? `Unavailable: ${u.reason}`
         : coarse
-          ? 'Tap to queue · tap − to cancel one · tap ↻ to repeat'
-          : 'Click to queue · Shift + click: queue 5 · Ctrl + click or ↻: repeat · right-click to cancel one'),
+          ? 'Tap to queue · tap − to cancel one · tap ↻ (once queued) to repeat'
+          : `Click to queue · Shift + click: queue 5 · ${mac ? '⌘' : 'Ctrl'} + click or ↻: repeat · right-click to cancel one`),
     u.repeat ? 'Repeat on: keeps training while you have the money' : '',
     u.waitingForFunds ? 'Waiting for funds' : '',
     short && canQueue && !u.waitingForFunds ? 'Not enough funds yet: it will wait in the queue' : '',
@@ -1061,6 +1062,12 @@ function UnitButton({
           // Right-click dequeues one (as in C&C).
           e.preventDefault();
           const native = e.nativeEvent as globalThis.PointerEvent;
+          // macOS Ctrl + click is a secondary click (contextmenu, no click) with button 0: the repeat
+          // gesture, never a cancel (polish loop 57). A real right-click has button 2.
+          if (native.ctrlKey && native.button === 0) {
+            if (onToggleRepeat && canQueue) onToggleRepeat();
+            return;
+          }
           const type = typeof native.pointerType === 'string' && native.pointerType ? native.pointerType : lastPointer.current;
           if (type === 'mouse' && u.cancellable > 0) onCancel();
         }}
@@ -1107,7 +1114,9 @@ function UnitButton({
           )}
         </div>
       </button>
-      {onToggleRepeat && (canQueue || u.repeat) && (
+      {/* Touch (polish loop 57): the corner badge took a quarter of a phone tile, so a plain tap there
+          started endless production. It shows once something is queued, with a smaller hit area. */}
+      {onToggleRepeat && (canQueue || u.repeat) && (!coarse || u.queued > 0 || u.repeat) && (
         <button
           type="button"
           onClick={onToggleRepeat}
@@ -1115,8 +1124,8 @@ function UnitButton({
           aria-pressed={u.repeat}
           aria-label={`Repeat ${u.name}`}
           title={u.repeat ? `Repeat on: ${u.name} keeps training. Click to stop.` : `Repeat: keep training ${u.name} while you have the money`}
-          // Top-left corner, like the − badge: a 40 px touch hit area, a small round badge drawn.
-          className="group absolute left-0 top-0 flex h-7 w-7 pointer-coarse:h-10 pointer-coarse:w-10 items-start justify-start bg-transparent p-0.5"
+          // Top-left corner, like the − badge: a 32 px touch hit area, a small round badge drawn.
+          className="group absolute left-0 top-0 flex h-7 w-7 pointer-coarse:h-8 pointer-coarse:w-8 items-start justify-start bg-transparent p-0.5"
         >
           <span
             aria-hidden

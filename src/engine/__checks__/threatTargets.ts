@@ -198,7 +198,7 @@ function checkAIDefendersLeashed(): void {
  * a guard tank that killed one of them unanswered (0 shots at it in 600 ticks). They now answer the
  * armed guard, then go back to the ordered yard.
  */
-function checkExplicitAttackAnswersFire(): void {
+function checkExplicitAttackAnswersFire(refusedMidFight = false): void {
   const { sim, priv } = make('THREAT5', 5);
   const a = sim.getPlayer('n-0');
   const b = sim.getPlayer('n-1');
@@ -217,14 +217,25 @@ function checkExplicitAttackAnswersFire(): void {
   sim.step([{ type: 'ATTACK', playerId: 'n-0', seq: seq++, tick: sim.tick + 1, unitIds: ours.map((u) => u.id), targetId: yard.id } as GameCommand]);
   let shots = 0;
   let resumed = false;
+  // SIM_VERSION 65 (polish loop 57): an ATTACK the sim refuses (no such target) sent while they answer
+  // fire gives them no new order, so they must still go back to the yard (it erased the resume target).
+  let refused = !refusedMidFight;
   for (let t = 0; t < 900 && !resumed; t++) {
-    sim.step([]);
+    if (!refused && ours.some((u) => u.hp > 0 && u.targetId === guard.id)) {
+      refused = true;
+      sim.step([{ type: 'ATTACK', playerId: 'n-0', seq: seq++, tick: sim.tick + 1, unitIds: ours.map((u) => u.id), targetId: 999999 } as GameCommand]);
+    } else sim.step([]);
     for (const u of ours) if (u.hp > 0 && u.lastFireTick === sim.tick && u.lastFireTargetId === guard.id) shots++;
     resumed = guard.hp <= 0 && ours.some((u) => u.hp > 0 && u.order === 'attack' && u.targetId === yard.id && !u.autoTarget && u.lastFireTick === sim.tick);
   }
   if (shots === 0) fail('units on an explicit ATTACK on a yard never fired back at the guard tank shooting them');
   if (guard.hp > 0) fail(`the guard tank survived the attackers (${guard.hp} hp)`);
-  if (!resumed) fail(`after the guard died the attackers did not go back to the ordered yard (${ours.map((u) => `${u.hp}:${u.order}:${u.targetId}:${u.autoTarget}`).join(' ')})`);
+  if (!refused) fail('setup: the attackers never answered the guard before the refused ATTACK');
+  if (!resumed)
+    fail(
+      `after the guard died the attackers did not go back to the ordered yard${refusedMidFight ? ' (a refused ATTACK came mid-fight)' : ''} (${ours.map((u) => `${u.hp}:${u.order}:${u.targetId}:${u.autoTarget}`).join(' ')})`,
+    );
+  if (refusedMidFight) return;
   // A focus-fire ATTACK on an armed unit stays on it (no switch to another attacker).
   const target = priv.spawnUnitNear(b, lt(b), yard);
   put(target, yx - 3, yy + 3);
@@ -330,16 +341,50 @@ function checkHomeRepair(): string {
   return `home repair ${home.maxHp >> 1} hp for $${paid}`;
 }
 
+/**
+ * SIM_VERSION 65 (polish loop 57): home repair spent the credits a nation with no harvester needs to
+ * buy one (a collapsed AI's sale went on repairs before the harvester). With no live or paid-for
+ * harvester it keeps the harvester's price; with one it repairs as before.
+ */
+function checkHomeRepairKeepsHarvesterPrice(): void {
+  for (const withHarvester of [false, true]) {
+    const { sim, priv } = make(withHarvester ? 'REPAIRH' : 'REPAIR0', 3);
+    const a = sim.getPlayer('n-0');
+    const yard = sim.state.entities.find((e) => e.ownerId === 'n-0' && e.typeId === 'construction_yard') ?? fail('no yard');
+    const harvesterId = a.techTree.structures.refinery?.freeUnit ?? fail('no harvester');
+    const price = a.techTree.units[harvesterId]?.cost ?? fail('no harvester def');
+    const lt = a.techTree.units.light_tank ?? fail('no light tank');
+    const yx = Math.floor(yard.x / S);
+    const yy = Math.floor(yard.y / S);
+    const tanks = [0, 1, 2, 3, 4, 5].map((k) => {
+      const u = priv.spawnUnitNear(a, lt, yard);
+      put(u, yx - 3 - (k % 2), yy - 2 + (k >> 1));
+      u.hp = u.maxHp >> 2;
+      return u;
+    });
+    if (withHarvester) priv.spawnUnitNear(a, a.techTree.units[harvesterId], yard);
+    a.credits = price - 1;
+    for (let t = 0; t < 400; t++) sim.step([]);
+    const healed = tanks.filter((u) => u.hp > u.maxHp >> 2).length;
+    if (!withHarvester) {
+      if (a.credits < price - 1) fail(`a nation with no harvester and $${price - 1} spent $${price - 1 - a.credits} on home repair (it needs a $${price} harvester)`);
+      if (healed) fail(`${healed} tanks were repaired at home by a nation that cannot afford a harvester`);
+    } else if (!healed) fail('a nation with a live harvester stopped home repair below the harvester price');
+  }
+}
+
 export function checkThreatTargets(): void {
   const t = Date.now();
   checkUnitDropsUnarmedTarget();
   checkExplicitAttackAnswersFire();
+  checkExplicitAttackAnswersFire(true);
   checkDefencePrefersArmed();
   const searches = checkWalledRefineryNoSearch();
   checkAIDefendersLeashed();
   checkRecallAnswersFire();
   const repair = checkHomeRepair();
+  checkHomeRepairKeepsHarvesterPrice();
   console.log(
-    `threatTargets: an auto target that cannot hit back is dropped for the armed attacker, defences prefer armed units, walled refinery ${searches} searches / 400 ticks, AI defenders attack-move and are recalled, an explicit ATTACK on a building answers an armed attacker then resumes, a home unit answering fire is not recalled, ${repair} (${Date.now() - t} ms)`,
+    `threatTargets: an auto target that cannot hit back is dropped for the armed attacker, defences prefer armed units, walled refinery ${searches} searches / 400 ticks, AI defenders attack-move and are recalled, an explicit ATTACK on a building answers an armed attacker then resumes (also after a refused ATTACK), a home unit answering fire is not recalled, ${repair}, no home repair below a missing harvester's price (${Date.now() - t} ms)`,
   );
 }

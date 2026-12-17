@@ -11,6 +11,8 @@ import { useFeed } from './HomeLive';
  * still globe (no spin, frozen pulses, redrawn only on changes; polish loop 36: it used to be an empty
  * plate that left a blank band above PLAY on phones). Phones get a 140 px band
  * (docs/player-flows.md 6.1; PLAY and all five nation picks stay above the fold, playtest 11).
+ * The canvas takes pointer events (polish loop 57): drag to spin; on phones a sideways swipe, while
+ * vertical swipes still scroll (touch-pan-y). The launcher columns over it keep their own clicks.
  */
 export default function HomeBackdrop() {
   const snap = useFeed();
@@ -20,7 +22,7 @@ export default function HomeBackdrop() {
   const focused = useSyncExternalStore(subscribeGlobeFocus, getGlobeFocus, () => null) !== null;
   return (
     <div aria-hidden className={`pointer-events-none h-[140px] overflow-hidden opacity-60 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-[62%] md:transition-opacity md:duration-300 ${focused ? 'md:opacity-100' : 'md:opacity-40'}`}>
-      <div className="flex h-full w-full items-center justify-center [&_canvas]:max-h-full max-md:[&_canvas]:h-full max-md:[&_canvas]:w-auto">
+      <div className="flex h-full w-full items-center justify-center [&_canvas]:pointer-events-auto [&_canvas]:max-h-full max-md:[&_canvas]:h-full max-md:[&_canvas]:w-auto">
         {/* A small shift only (playtest 8: 55 deg parked the US on the left limb, its label clipped);
             the live panels over the globe fade while a nation is hovered (GlobeStage). */}
         <Globe battles={snap.battles} reduceMotion={still} focusShiftDeg={20} />

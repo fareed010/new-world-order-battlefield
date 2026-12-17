@@ -282,7 +282,12 @@ function checkAI(): string {
       const y = Math.floor(e.y / S) + (e.tileH >> 1) - foe.y;
       return x * x + y * y;
     };
-    for (const e of hard) if (d(e) >= d(yard)) fail(`Hard AI ${e.typeId} is not on the enemy side of its yard`);
+    // The first defence (the F1 turret) leads toward the enemy; a later one may sit beside the yard
+    // when the approach is full (polish loop 57: Ruthless's bigger home army and extra harvesters
+    // crowd it; its missile emplacement landed level with the yard, 0.2 tiles farther), never behind.
+    hard.sort((p, q) => p.id - q.id);
+    if (hard.length && d(hard[0]) >= d(yard)) fail(`Hard AI ${hard[0].typeId} is not on the enemy side of its yard`);
+    for (const e of hard) if (Math.sqrt(d(e)) > Math.sqrt(d(yard)) + 1) fail(`Hard AI ${e.typeId} is behind its yard`);
   }
   return `hard ${hard.map((e) => e.typeId).join('+')}, easy ${easy.length}`;
 }

@@ -5,7 +5,7 @@ import { browser } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { askSeatLiveElsewhere, getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore } from '@/lib/relayClient';
+import { askSeatLiveElsewhere, getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat } from '@/lib/quickPlay';
 import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
@@ -13,7 +13,11 @@ import { DISCONNECT_GRACE_MS, PARKED_HOLD_MS, nationOfSeat } from '@/shared/type
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 import SkirmishEnded from './SkirmishEnded';
-import { regroupOfferCopy } from './game/hudText';
+import { connectionLostCopy, regroupOfferCopy } from './game/hudText';
+import { buildHistoryEntry } from './game/matchRecord';
+import { upgradeAbandoned } from '@/lib/history';
+import { useHistory } from '@/app/identity/useProfile';
+import type { ErrorMsg } from '@/shared/types';
 import { useArmedConfirm } from './useArmedConfirm';
 
 function LoadingBattlefield() {
@@ -223,7 +227,9 @@ export default function PlayClient() {
         </div>
       );
     }
-    const refused = snap.lastError?.code === 'REJOIN_FAILED';
+    // A refused REJOIN after a reload lands here, not in GameCanvas (polish loop 57): it said 'Seat
+    // released' even when the relay had restarted, and a battle that ended while away had no result.
+    if (snap.lastError?.code === 'REJOIN_FAILED') return <RejoinRefused matchId={matchId} error={snap.lastError} endedAway={snap.endedAway === matchId} />;
     const elsewhere = snap.lastError?.code === 'SEAT_IN_USE';
     // Polish loop 41: a reload's restore ran out of attempts (no error, and the stored seat is gone):
     // nothing retries, so do not promise a reconnect. With the seat still stored, offer a retry.
@@ -232,7 +238,7 @@ export default function PlayClient() {
     return (
       <Screen
         kicker={elsewhere ? 'Seat in use' : 'Uplink lost'}
-        title={refused ? 'Seat released' : elsewhere ? 'Playing in another tab' : gaveUp ? 'Could not reconnect' : 'Connection lost'}
+        title={elsewhere ? 'Playing in another tab' : gaveUp ? 'Could not reconnect' : 'Connection lost'}
         tone={elsewhere ? 'warn' : 'err'}
         newBattle={!elsewhere}
         extraAction={
@@ -248,11 +254,6 @@ export default function PlayClient() {
             <>
               Your seat in match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
               or window. Carry on there.
-            </>
-          ) : refused ? (
-            <>
-              You were away from match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> too long, so the battle went on
-              without you.
             </>
           ) : gaveUp ? (
             <>
@@ -290,6 +291,74 @@ export default function PlayClient() {
   }
 
   return <GameCanvas key={`${live.matchId}:${live.matchSeed}:${playerId}`} config={live} seatId={playerId} />;
+}
+
+/**
+ * The relay refused this tab's REJOIN (after a reload, so no GameCanvas): the same words as the in-game
+ * connection-lost card (relay restarted, dropped, or ended while away with its result), Regroup when
+ * the battle is over, and that result on the service record in place of the pagehide 'abandoned'.
+ */
+function RejoinRefused({ matchId, error, endedAway }: { matchId: string; error: ErrorMsg; endedAway: boolean }) {
+  const router = useRouter();
+  const history = useHistory();
+  const [regrouping, setRegrouping] = useState(false);
+  const outcome = endedAway ? (error.outcome ?? null) : null;
+  const copy = connectionLostCopy(error.code, endedAway, false, error.dropped === true, outcome, error.gone === true);
+  const known = history.find((e) => e.id === matchId) ?? null;
+  useEffect(() => {
+    if (!outcome) return;
+    if (known) {
+      if (known.result === 'abandoned') upgradeAbandoned({ ...known, result: outcome });
+      return;
+    }
+    const s = loadMatchSession(matchId);
+    const e = s ? buildHistoryEntry(s.config, s.playerId, { skirmish: false, result: outcome, durationS: 0 }) : null;
+    if (e) upgradeAbandoned(e);
+  }, [outcome, known, matchId]);
+  const regroup = () => {
+    if (regrouping) return;
+    setRegrouping(true);
+    getRelay()
+      .regroup()
+      .then((r) => {
+        // 'moved': this page follows the socket to the new briefing (movedTo); take the same nation there.
+        if (r.kind === 'moved') {
+          const s = loadMatchSession(matchId);
+          const mine = s?.config.players.find((p) => p.id === nationOfSeat(s.config, s.playerId));
+          if (mine) getRelay().send({ type: 'SELECT_COUNTRY', countryId: mine.countryId });
+        } else if (r.kind === 'offer') {
+          void joinAndSeat({ code: r.code }, (url) => router.replace(url)).then((err) => {
+            if (err) setRegrouping(false);
+          });
+        }
+      })
+      .catch((f: RegroupFailure) => {
+        setRegrouping(false);
+        showToast(
+          f.code === 'WRONG_PHASE'
+            ? { key: 'regroup', title: 'Regroup not open yet', body: 'Regroup opens once the result is confirmed.', tone: 'info' }
+            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach HQ.' : f.message, tone: 'warning' },
+        );
+      });
+  };
+  return (
+    <Screen
+      kicker={endedAway ? 'Battle over' : 'Uplink lost'}
+      title={copy.title}
+      tone={endedAway || error.gone ? 'warn' : 'err'}
+      extraAction={
+        copy.action === 'regroup' ? (
+          <button type="button" onClick={regroup} disabled={regrouping} className={errorBtn.primary}>
+            {regrouping ? 'Regrouping…' : 'Regroup'}
+          </button>
+        ) : null
+      }
+    >
+      <p>
+        Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b>: {copy.body}
+      </p>
+    </Screen>
+  );
 }
 
 /** Page reload during an online match: REJOIN with the stored seat; the match renders once REJOINED. */

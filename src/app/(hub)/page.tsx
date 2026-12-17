@@ -17,10 +17,11 @@ export default function Home() {
   return (
     <div className="flex flex-1 flex-col">
       <MenuMusic />
-      {/* Launcher (docs/player-flows.md 6.1): the globe behind, PLAY in the left column, the live front on the right. */}
+      {/* Launcher (docs/player-flows.md 6.1): the globe behind, PLAY in the left column, the live front on the right.
+          The row lets clicks through between its columns, so the globe there can be dragged. */}
       <section className="relative overflow-hidden">
         <HomeBackdrop />
-        <div className="relative mx-auto flex w-full max-w-[1360px] flex-col gap-8 px-4 pb-10 pt-4 md:min-h-[calc(100dvh-56px)] md:flex-row md:items-start md:justify-between md:px-8 md:pt-10">
+        <div className="relative mx-auto flex w-full max-w-[1360px] flex-col gap-8 px-4 pb-10 pt-4 md:pointer-events-none md:*:pointer-events-auto md:min-h-[calc(100dvh-56px)] md:flex-row md:items-start md:justify-between md:px-8 md:pt-10">
           <div className="flex w-full max-w-[520px] flex-col gap-6">
             {/* Launcher also holds the nation picks (the five superpowers, each straight into a skirmish). */}
             <Launcher />

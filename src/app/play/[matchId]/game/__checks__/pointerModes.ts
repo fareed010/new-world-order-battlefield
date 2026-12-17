@@ -1498,6 +1498,43 @@ async function main() {
     rme.credits = 0;
     rp.topUpRepeats();
     check(sent.length === 1, 'repeat: nothing is queued without the money');
+    rc.toggleRepeat(infantry);
+
+    // Polish 57: two repeated types at one producer both train (the first in id order took every slot).
+    const pair = rme.techTree.unitIds.filter((id) => rme.techTree.units[id].producedBy === 'barracks' && rme.techTree.units[id].prerequisites.every((q) => q === 'barracks')).slice(0, 2);
+    check(pair.length === 2, 'repeat: setup two barracks types');
+    sent.length = 0;
+    barracks!.productionQueue.length = 0;
+    barracks!.productionActive = false;
+    for (const id of pair) rc.toggleRepeat(id);
+    for (let round = 0; round < 12; round++) {
+      rme.credits = 5000;
+      const before = sent.length;
+      rp.topUpRepeats();
+      for (const cmd of sent.slice(before)) if (cmd.type === 'BUILD_UNIT') barracks!.productionQueue.push(cmd.unitTypeId!);
+      // The head finishes between top-ups.
+      if (barracks!.productionQueue.length >= 2) barracks!.productionQueue.shift();
+      for (let t = 0; t < 41; t++) rsim.step([]);
+      barracks!.productionActive = false;
+    }
+    const counts = pair.map((id) => sent.filter((c) => c.type === 'BUILD_UNIT' && c.unitTypeId === id).length);
+    check(counts[0] >= 3 && counts[1] >= 3, `repeat: both repeated types at one barracks get queued (${pair.join(', ')}: ${counts.join(', ')})`);
+
+    // Polish 57: cancelling a repeated type ('−' / right-click, queue ✕) switches its repeat off.
+    barracks!.productionQueue.length = 0;
+    barracks!.productionQueue.push(pair[0], pair[1]);
+    rme.credits = 5000;
+    sent.length = 0;
+    rc.cancelUnit(pair[0], barracks!.id);
+    check(sent.length === 1 && sent[0].type === 'CANCEL_QUEUE_ITEM', `repeat cancel: '−' sends the cancel (${JSON.stringify(sent)})`);
+    check(!rc.buildHudSnapshot().unitGroups.some((g) => g.units.some((u) => u.id === pair[0] && u.repeat)), "repeat cancel: '−' on a repeated type turns its repeat off");
+    rc.cancelQueueItem(barracks!.id, 1, pair[1]);
+    check(!rc.buildHudSnapshot().unitGroups.some((g) => g.units.some((u) => u.id === pair[1] && u.repeat)), 'repeat cancel: queue ✕ on a repeated type turns its repeat off');
+    barracks!.productionQueue.length = 0;
+    for (let t = 0; t < 41; t++) rsim.step([]);
+    sent.length = 0;
+    rp.topUpRepeats();
+    check(!sent.some((c) => c.type === 'BUILD_UNIT'), `repeat cancel: nothing is queued back after the cancel (${JSON.stringify(sent)})`);
     rc.dispose();
   }
 

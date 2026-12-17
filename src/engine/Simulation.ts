@@ -1134,6 +1134,7 @@ export class Simulation {
     }
     for (const u of boarders) {
       u.holdPosition = false;
+      u.resumeTargetId = null;
       u.order = 'board';
       u.targetId = tr.id;
       u.autoTarget = false;
@@ -1979,14 +1980,6 @@ export class Simulation {
     const roles = seat.roles;
     if (!commandAllowed(type, roles)) return;
     seat.lastCommandTick = this.st.tick;
-    // A new order for a unit ends any explicit target it meant to go back to (SIM_VERSION 64).
-    const ids = (cmd as { unitIds?: unknown }).unitIds;
-    if (Array.isArray(ids)) {
-      for (const id of ids) {
-        const u = typeof id === 'number' ? this.byId.get(id) : undefined;
-        if (u && u.kind === 'unit' && u.ownerId === player.id) u.resumeTargetId = null;
-      }
-    }
     switch (type) {
       case 'MOVE':
         this.cmdMove(player, cmd as MoveCommand, roles);
@@ -2117,7 +2110,7 @@ export class Simulation {
     for (const id of uniq) {
       const e = this.byId.get(id);
       // A STOP hold ends only where a unit actually gets a new order (cmdMove, cmdAttack, cmdLoad;
-      // SIM_VERSION 29): a unit the command skips keeps holding.
+      // SIM_VERSION 29): a unit the command skips keeps holding, and its ATTACK-resume target (SIM_VERSION 65).
       if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles)) out.push(e);
     }
     return out;
@@ -2156,7 +2149,10 @@ export class Simulation {
     let ni = 0;
     let ai = 0;
     for (const u of units) {
+      // A new order ends any explicit target the unit meant to go back to (SIM_VERSION 64), only where
+      // the unit actually gets one (SIM_VERSION 65: a skipped or refused unit keeps it, as its STOP hold).
       u.holdPosition = false;
+      u.resumeTargetId = null;
       const dest = u.layer === 'air' ? airSlots[ai++] : u.naval ? navalSlots[ni++] : groundSlots[gi++];
       // An attack-move engagement (order 'attack', auto-acquired on the way) is still a move for queuing.
       const moving = u.order === 'move' || (u.order === 'attack' && u.autoTarget && u.attackMove);
@@ -2192,6 +2188,7 @@ export class Simulation {
   private cmdStop(player: PlayerState, cmd: StopCommand, roles: RoleMask): void {
     const units = this.ownUnits(player, cmd.unitIds, roles);
     for (const u of units) {
+      u.resumeTargetId = null;
       if (this.harvesterTypes.has(u.typeId)) {
         u.waypoints = [];
         u.targetId = null;
@@ -2392,6 +2389,16 @@ export class Simulation {
       if (list) list.push(e);
       else depots.set(e.ownerId, [e]);
     }
+    // SIM_VERSION 65: a nation with no live or paid-for harvester keeps the price of one (the AI stops
+    // its REPAIR drain then too); home repair spent a collapsed economy's sale before it bought one.
+    let harvesting: Set<PlayerId> | null = null;
+    if (depots) {
+      harvesting = new Set();
+      for (const e of this.st.entities) {
+        if (e.hp <= 0) continue;
+        if (e.kind === 'unit' ? this.harvesterTypes.has(e.typeId) : e.productionActive && this.harvesterTypes.has(e.productionQueue[0])) harvesting.add(e.ownerId);
+      }
+    }
     for (const e of this.st.entities) {
       if (e.kind !== 'unit') continue;
       const was = e.repairing;
@@ -2421,10 +2428,22 @@ export class Simulation {
       const total = applyPct(def.cost, REPAIR_COST_PCT);
       const cost = Math.floor((total * (e.hp + heal)) / e.maxHp) - Math.floor((total * e.hp) / e.maxHp);
       if (p.credits < cost) continue;
+      if (!harvesting!.has(p.id) && p.credits - cost < this.cheapestHarvesterCost(p)) continue;
       p.credits -= cost;
       e.hp += heal;
       e.repairing = e.hp < e.maxHp;
     }
+  }
+
+  /** The cheapest harvester in `p`'s tech tree (0 with none). */
+  private cheapestHarvesterCost(p: PlayerState): number {
+    let min = 0;
+    for (const id of p.techTree.unitIds) {
+      if (!this.harvesterTypes.has(id)) continue;
+      const c = p.techTree.units[id].cost;
+      if (min === 0 || c < min) min = c;
+    }
+    return min;
   }
 
   private cmdAttack(player: PlayerState, cmd: AttackCommand, roles: RoleMask): void {
@@ -2438,6 +2457,7 @@ export class Simulation {
       for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
         if (!this.getUnitDef(u)?.canCapture) continue;
         u.holdPosition = false;
+        u.resumeTargetId = null;
         u.order = 'capture';
         u.targetId = target.id;
         u.autoTarget = false;
@@ -2456,6 +2476,7 @@ export class Simulation {
       // a ship offshore) keeps its order; it froze at the shore for good, deaf to anyone shooting it.
       if (!this.canEngage(u, target)) continue;
       u.holdPosition = false;
+      u.resumeTargetId = null;
       u.order = 'attack';
       u.targetId = target.id;
       u.autoTarget = false;

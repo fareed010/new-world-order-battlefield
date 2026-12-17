@@ -229,8 +229,13 @@ export const PARKED_HOLD_MS = 45_000;
  *     rocket troopers and beat Seasoned half the time); a collapsed AI cancels unpaid combat units
  *     queued earlier (a sale paid for that unit, not the harvester); an AI home unit answering fire is
  *     not recalled with a plain MOVE (it walked home without shooting back).
+ * 65: (polish loop 57) Ruthless (hard) is Seasoned plus a faster think, surplus-buys-best, two extra
+ *     harvesters per refinery and bigger waves (its all-in 30 s waves lost every mirror match to
+ *     Seasoned); home repair leaves a nation with no live or paid-for harvester the price of one; an
+ *     ATTACK-resume target is cleared only for a unit that actually gets a new order (a refused or
+ *     skipped command kept the units from going back).
  */
-export const SIM_VERSION = 64;
+export const SIM_VERSION = 65;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
