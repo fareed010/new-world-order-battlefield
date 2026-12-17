@@ -18,6 +18,7 @@ import { HOME_NATION_ORDER } from '@/config/countryFacts';
 import { defaultVsAiDifficulty, type HistoryEntry } from '@/lib/history';
 import { RANDOM_MAP_ID, getMapCatalogEntry, isMapId, type MapId } from '@/config/maps/catalog';
 import type { CountryId } from '@/shared/types';
+import { skirmishSetupQuery } from '@/lib/skirmish';
 
 export const DAY_MS = 86_400_000;
 
@@ -140,6 +141,39 @@ export function operationCompleted(op: DailyOperation, history: readonly WinLike
 export function campaignWins(history: readonly WinLike[]): CountryId[] {
   const won = new Set(history.filter((e) => e.result === 'win').map((e) => e.countryId));
   return SUPERPOWERS.filter((id) => won.has(id));
+}
+
+/**
+ * The results card's lines for the match `matchId` just recorded in `history` (polish loop 63: winning
+ * the Daily operation or lighting a Campaign diamond only showed back at HQ). `operation`: the Daily
+ * operation the match was launched as, if any (a loss then says it failed). The operation line appears
+ * only the first time it is completed that day; the campaign line only for a newly lit diamond.
+ */
+export function operationResultLines(
+  history: readonly HistoryEntry[],
+  matchId: string,
+  operation?: { codename: string; day: number },
+): { operation: string | null; campaign: string | null } {
+  const entry = history.find((e) => e.id === matchId && e.result !== 'abandoned');
+  if (!entry) return { operation: null, campaign: null };
+  const before = history.filter((e) => e.id !== matchId);
+  const op = dailyOperation(operation?.day ?? utcDay(entry.at));
+  let opLine: string | null = null;
+  if (entry.result === 'win' && operationCompleted(op, [entry]) && !operationCompleted(op, before)) opLine = `Operation ${op.codename} complete.`;
+  else if (operation && entry.result !== 'win') opLine = `Operation ${op.codename} failed.`;
+  let campaign: string | null = null;
+  if (entry.result === 'win') {
+    const wonBefore = campaignWins(before);
+    const wonNow = campaignWins(history);
+    const lit = wonNow.find((id) => !wonBefore.includes(id));
+    if (lit) campaign = `Campaign of five: ${getCountry(lit).name} won (${wonNow.length}/${SUPERPOWERS.length}).`;
+  }
+  return { operation: opLine, campaign };
+}
+
+/** The /skirmish query that opens the setup screen on the operation itself (its Customise link). */
+export function operationSetupQuery(op: DailyOperation): string {
+  return skirmishSetupQuery({ countryId: op.countryId, mapId: op.mapId, opponents: [{ countryId: op.rivalId, difficulty: op.difficulty }], mode: 'ffa' });
 }
 
 /** One line for the briefing: the operation as a sentence. */

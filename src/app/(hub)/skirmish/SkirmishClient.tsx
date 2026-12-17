@@ -14,6 +14,7 @@ import {
   SKIRMISH_PARTNER_IDS,
   effectiveSkirmishMode,
   fitSkirmishRoster,
+  parseSkirmishQuery,
   planSkirmish,
   skirmishModeBlockedReason,
   type SkirmishMode,
@@ -44,6 +45,24 @@ const ALLY_HINTS: Readonly<Record<AIDifficulty, string>> = AI_ALLY_HINT;
 function nationTheatre(countryId: string): string | null {
   const id = getCountryFacts(countryId)?.iso3.toLowerCase();
   return id && MAP_CATALOG.some((m) => m.id === id) ? id : null;
+}
+
+/**
+ * A setup with a /skirmish query applied: a nation alone also moves to its theatre map (unless the
+ * query names a map); an AI roster without partners is the whole roster (no partners).
+ */
+function withQuery<T extends { countryId: string; mapId: string; opponents: SkirmishOpponent[]; mode: SkirmishMode; partners: SkirmishOpponent[] }>(
+  base: T,
+  q: ReturnType<typeof parseSkirmishQuery>,
+): T {
+  return {
+    ...base,
+    countryId: q.countryId ?? base.countryId,
+    mapId: q.mapId ?? (q.countryId ? nationTheatre(q.countryId) : null) ?? base.mapId,
+    opponents: q.opponents ?? base.opponents,
+    mode: q.mode ?? base.mode,
+    partners: q.partners ?? (q.opponents ? [] : base.partners),
+  };
 }
 
 /** Profile defaults (docs/player-flows.md 7.5): the last skirmish, else the favourite / last-played nation. */
@@ -170,27 +189,28 @@ export default function SkirmishClient() {
   // Defaults come from localStorage: render only in the browser.
   use(browser('The skirmish setup reads the local profile.'));
   const router = useRouter();
-  // ?country=<id> (the homepage nation cards) preselects a playable nation.
-  const queryCountry = useSearchParams().get('country');
-  const [initial] = useState(() => {
-    const d = defaults();
-    return isPlayableCountryId(queryCountry) ? { ...d, countryId: queryCountry, mapId: nationTheatre(queryCountry) ?? d.mapId } : d;
-  });
+  // ?country=<id> (the homepage nation cards) preselects a playable nation; a one-off's link (Daily
+  // operation Customise, Change setup after one) also carries map, ai, partners and mode (polish loop 63).
+  const searchParams = useSearchParams();
+  const query = searchParams.toString();
+  const [initial] = useState(() => withQuery(defaults(), parseSkirmishQuery((k) => searchParams.get(k))));
   const [countryId, setCountryId] = useState<string>(initial.countryId);
   const [mapId, setMapId] = useState<string>(initial.mapId);
-  // The route may be kept alive (Cache Components): follow a later ?country= too.
-  const [seenQuery, setSeenQuery] = useState(queryCountry);
-  if (queryCountry !== seenQuery) {
-    setSeenQuery(queryCountry);
-    if (isPlayableCountryId(queryCountry)) {
-      setCountryId(queryCountry);
-      const theatre = nationTheatre(queryCountry);
-      if (theatre) setMapId(theatre);
-    }
-  }
   const [opponents, setOpponents] = useState<SkirmishOpponent[]>(initial.opponents);
   const [mode, setMode] = useState<SkirmishMode>(initial.mode);
   const [partners, setPartners] = useState<SkirmishOpponent[]>(initial.partners);
+  // The route may be kept alive (Cache Components): follow a later query too (only what it carries).
+  const [seenQuery, setSeenQuery] = useState(query);
+  if (query !== seenQuery) {
+    setSeenQuery(query);
+    const q = parseSkirmishQuery((k) => searchParams.get(k));
+    const next = withQuery({ countryId, mapId, opponents, mode, partners }, q);
+    setCountryId(next.countryId);
+    setMapId(next.mapId);
+    setOpponents(next.opponents);
+    setMode(next.mode);
+    setPartners(next.partners);
+  }
   const [starting, setStarting] = useState(false);
   // Cache Components keeps this route's state alive (hidden) after Start navigates away, so CHANGE SETUP
   // would come back to a stuck "Deploying…" button. Hiding the route runs effect cleanups: reset there.
@@ -204,15 +224,16 @@ export default function SkirmishClient() {
     if (now === seededFrom.current) return;
     seededFrom.current = now;
     const d = defaults();
-    // A ?country= in the URL (a homepage nation pick) still wins over the saved setup's nation
+    // The URL's query (a homepage nation pick, a one-off's setup) still wins over the saved setup
     // (polish loop 23: the re-seed overwrote the nation the render had just taken from the query).
-    const q = new URLSearchParams(window.location.search).get('country');
-    setSeenQuery(q);
-    setCountryId(isPlayableCountryId(q) ? q : d.countryId);
-    setMapId((isPlayableCountryId(q) && nationTheatre(q)) || d.mapId);
-    setOpponents(d.opponents);
-    setMode(d.mode);
-    setPartners(d.partners);
+    const params = new URLSearchParams(window.location.search);
+    const next = withQuery(d, parseSkirmishQuery((k) => params.get(k)));
+    setSeenQuery(params.toString());
+    setCountryId(next.countryId);
+    setMapId(next.mapId);
+    setOpponents(next.opponents);
+    setMode(next.mode);
+    setPartners(next.partners);
   }, []);
 
   const map = getMapCatalogEntry(mapId);

@@ -248,8 +248,13 @@ export const PARKED_HOLD_MS = 45_000;
  *     stood on (Entity.guardTile, hashed when set); it lets the chase go once it is more than its sight
  *     plus GUARD_LEASH_EXTRA_TILES from there and walks back (attack-move). A defender followed a
  *     retreating enemy (an AI recall) across the map into its base. Every explicit order clears it.
+ * 71: (polish loop 63) guard leash follow-ups: a unit with a guard post acquires only targets it can
+ *     shoot without breaking the leash, and the leash does not drop a target in weapon range (a unit
+ *     shook at the leash edge forever against a parked target, searching A* every few ticks); an idle
+ *     unit keeps its existing post when it fights again (the post crept a tile or two forward per
+ *     fight); a queued MOVE replaces the automatic walk back to the post instead of going after it.
  */
-export const SIM_VERSION = 70;
+export const SIM_VERSION = 71;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -260,6 +265,15 @@ export const CHAT_WINDOW_MS = 5000;
 export const CHAT_MAX_PER_WINDOW = 5;
 /** Every client hashes its simulation state on ticks that are multiples of this and acks it. */
 export const STATE_HASH_INTERVAL_TICKS = 100;
+/** The relay discards acks older than this many ticks behind its broadcast frontier (clients do not send them). */
+export const ACK_WINDOW_TICKS = 600;
+/**
+ * A resuming seat's submission at most this many ticks behind the room's next tick is live play, not
+ * replay (playtest 11): the relay rejoins it to the lockstep at once (see Room.lateShift). Older ones
+ * are moot, and the client does not send them (polish loop 63: a backlog stepped at up to 600 ticks a
+ * second tripped the relay's inbound frame budget).
+ */
+export const RESUME_LATE_SLACK_TICKS = 20;
 /**
  * Order of the per-section hashes in TickAckMsg.parts (lets a desync name what diverged).
  * 'derived' (M1.5) covers visibility (vis === 2 per nation) and the territory grid.

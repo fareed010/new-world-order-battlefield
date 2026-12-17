@@ -7,7 +7,7 @@ import { getCountry } from '@/config/countries';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 import { useHistory, useProfile } from '@/app/identity/useProfile';
 import { startSkirmish } from '@/lib/quickPlay';
-import { SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, operationLine, operationMapName, utcDay } from './operations';
+import { SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, operationLine, operationMapName, operationSetupQuery, utcDay } from './operations';
 import { setGlobeFocus } from './globeFocus';
 
 /** Today's UTC day number on the client (null on the server and first render: no hydration mismatch). */
@@ -47,6 +47,8 @@ export default function DailyOperation() {
         mode: 'ffa',
         // A one-off challenge: never the player's saved setup (PLAY vs AI, Quick skirmish, /skirmish).
         oneOff: true,
+        // The results card says when the operation was completed or failed (polish loop 63).
+        operation: { codename: op.codename, day: op.day },
       }),
     );
   };
@@ -135,7 +137,8 @@ function OperationBody({
           {launching ? 'Deploying…' : done ? 'Fight it again' : 'Launch operation'}
         </button>
         <Link
-          href={`/skirmish?country=${op.countryId}`}
+          // The whole operation (nation, theatre, rival and difficulty), not the last saved setup (polish loop 63).
+          href={`/skirmish?${operationSetupQuery(op)}`}
           className="flex min-h-[44px] items-center px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline"
         >
           Customise →

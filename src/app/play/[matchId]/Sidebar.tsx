@@ -230,7 +230,7 @@ export default function Sidebar({
     const idle = g.producerCount > 0 && g.units.reduce((n, u) => n + u.queued, 0) === 0 && hud.credits >= cheapest;
     return (
       <section key={g.producerType}>
-        <h3 className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-500">
+        <h3 className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-400">
           <span>{g.producerName}</span>
           {idle ? (
             <span
@@ -248,7 +248,7 @@ export default function Sidebar({
         {collapsed ? (
           <details className="group rounded-sm border border-slate-800 bg-slate-900/60">
             <summary className="flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-[11px] leading-snug text-slate-400 hover:text-slate-200 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
-              <LockGlyph className="h-3 w-3 shrink-0 text-slate-500" />
+              <LockGlyph className="h-3 w-3 shrink-0 text-slate-400" />
               <span className="min-w-0 flex-1">
                 {producerBuilding ? (
                   <>
@@ -257,11 +257,11 @@ export default function Sidebar({
                 ) : (
                   <>
                     Build {/^[aeiou]/i.test(g.producerName) ? 'an' : 'a'} {g.producerName} to unlock {g.units.length} unit{g.units.length === 1 ? '' : 's'}
-                    {lock && <span className="text-slate-500"> · needs {shortReason(lock)}</span>}
+                    {lock && <span className="text-slate-400"> · needs {shortReason(lock)}</span>}
                   </>
                 )}
               </span>
-              <span aria-hidden className="font-mono text-[10px] text-slate-500 group-open:rotate-90">›</span>
+              <span aria-hidden className="font-mono text-[10px] text-slate-400 group-open:rotate-90">›</span>
             </summary>
             <div className="p-1.5 pt-0">{grid}</div>
           </details>
@@ -347,7 +347,7 @@ export default function Sidebar({
             title={hud.passiveDetail ? `${hud.countryName}\n${hud.passiveDetail}` : undefined}
           >
             {hud.countryName}
-            {hud.passiveName && <span className="text-slate-500"> · {hud.passiveName}</span>}
+            {hud.passiveName && <span className="text-slate-400"> · {hud.passiveName}</span>}
           </div>
         </div>
         <button
@@ -380,21 +380,21 @@ export default function Sidebar({
       {/* Funds + power */}
       <div className={`space-y-2 border-b border-slate-700/80 px-3 py-2 ${observer ? 'hidden' : ''}`}>
         <div className="flex items-baseline justify-between">
-          <span className="flex items-center gap-1.5 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-500">
+          <span className="flex items-center gap-1.5 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-400">
             <SpriteImg keys="icons/credits" className="h-5 w-6 object-contain" />
             Funds
           </span>
           <FundsFigure credits={hud.credits} quiet={!!hud.catchUp} />
         </div>
         {hud.incomePerMin !== null && (
-          <div className="-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-500" title="Harvest income over the last minute of game time">
+          <div className="-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-400" title="Harvest income over the last minute of game time">
             ≈ ${hud.incomePerMin.toLocaleString('en-US')}/min income
           </div>
         )}
         {/* Polish loop 51: the base field ran dry with no warning before income fell. */}
         {/* Phone drawer (playtest 12): the line keeps its row while hidden, so the cards below never jump. */}
         {hud.baseOre && hud.baseOre.secondsLeft !== null && (hud.baseOre.low || hud.baseOre.secondsLeft < 2 * ORE_LOW_SECONDS) ? (
-          <div className={`-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${hud.baseOre.low ? 'text-amber-300' : 'text-slate-500'}`} title="Ore left near your refineries at the current income: expand to fresh ore before it runs out">
+          <div className={`-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${hud.baseOre.low ? 'text-amber-300' : 'text-slate-400'}`} title="Ore left near your refineries at the current income: expand to fresh ore before it runs out">
             {oreLeftText(hud.baseOre.secondsLeft, hud.baseOre.credits)}
           </div>
         ) : drawer && hud.incomePerMin !== null ? (
@@ -404,7 +404,7 @@ export default function Sidebar({
           {/* Phone drawer: two lines reserved, so the 'when ... finishes' line coming and going never moves the cards. */}
           <div className={`font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${drawer ? 'min-h-[2lh]' : ''}`}>
             <div className="flex items-baseline justify-between gap-2">
-              <span className="flex shrink-0 items-center gap-1.5 text-slate-500">
+              <span className="flex shrink-0 items-center gap-1.5 text-slate-400">
                 <SpriteImg keys="icons/power" className="h-4 w-5 object-contain" />
                 Power
               </span>
@@ -450,15 +450,15 @@ export default function Sidebar({
               // Playtest 11 (phone): 32 px tall and cut to 'BUILD A RADAR DO…'. A 40 px target that wraps.
               className="flex w-full cursor-not-allowed flex-wrap items-center justify-between gap-x-2 text-left font-mono text-[10px] pointer-coarse:min-h-10 pointer-coarse:text-xs uppercase tracking-widest"
             >
-              <span className={hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}>Radar offline</span>
-              <span className="text-slate-500">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
+              <span className={hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-400'}>Radar offline</span>
+              <span className="text-slate-400">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
             </button>
           ) : !hud.minimapOpen && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center font-mono uppercase">
-              <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}`}>
+              <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-400'}`}>
                 Radar offline
               </span>
-              <span className="text-[10px] pointer-coarse:text-xs text-slate-500">
+              <span className="text-[10px] pointer-coarse:text-xs text-slate-400">
                 {hud.radar === 'low_power' ? 'Low power — build Power Plants' : 'Build a Radar Dome'}
               </span>
             </div>
@@ -502,7 +502,7 @@ export default function Sidebar({
           />
         </div>
         {/* Faction legend: the minimap dot color of each player; allies carry a pip (backlog M3.3). */}
-        <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] pointer-coarse:text-xs uppercase tracking-widest text-slate-500">
+        <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-400">
           {/* Playtest 7: China was red on Home and blue here. The dots are seat (team) colours, picked
               per lobby slot so two seats never share one: say so where they are read. */}
           {/* Playtest 12: the heading said 'team colours' while You/Ally/Enemy colours were on. */}
@@ -513,7 +513,7 @@ export default function Sidebar({
                 : 'Dots show team colours for this battle (by lobby slot), not the nation colours used on Home and in menus.'
             }
           >
-            Nations<span className="normal-case tracking-normal text-slate-600"> · {hud.relationColors ? 'you/ally/enemy' : 'team colours'}</span>
+            Nations<span className="normal-case tracking-normal text-slate-400"> · {hud.relationColors ? 'you/ally/enemy' : 'team colours'}</span>
           </span>
           {hud.diplomacy && onDiplomacy && (
             <button
@@ -527,7 +527,7 @@ export default function Sidebar({
             >
               Diplomacy
               {hud.diplomacy.incoming > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#f2b544] px-0.5 text-[9px] font-bold text-black">
+                <span className="absolute -right-1.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#f2b544] px-0.5 text-[10px] font-bold text-black">
                   {hud.diplomacy.incoming}
                 </span>
               )}
@@ -567,7 +567,7 @@ export default function Sidebar({
               <li
                 key={p.id}
                 title={`${p.name} — ${p.countryName}${tag ? ` (${tag})` : ''}${p.defeated ? ' (defeated)' : ''}`}
-                className={`flex min-w-0 items-center gap-1 font-mono text-[10px] pointer-coarse:text-xs ${oneCol ? 'flex-wrap' : ''} ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-300'}`}
+                className={`flex min-w-0 items-center gap-1 font-mono text-[10px] pointer-coarse:text-xs ${oneCol ? 'flex-wrap' : ''} ${p.defeated ? 'text-slate-400 line-through' : 'text-slate-300'}`}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black" style={{ background: p.color }} />
                 {p.relation === 'ally' && (
@@ -581,6 +581,8 @@ export default function Sidebar({
                   />
                 )}
                 <span className={oneCol ? 'min-w-0 break-words' : 'truncate'}>{p.name}</span>
+                {/* The strikethrough is visual only (polish loop 63). */}
+                {p.defeated && <span className="sr-only"> (defeated)</span>}
                 {/* Which dot is you: in-match colours are team colours, not the menus' nation colours. */}
                 {p.relation === 'self' && <span className="shrink-0 uppercase text-slate-100">(you)</span>}
                 {p.abandonedInS !== null ? (
@@ -590,7 +592,7 @@ export default function Sidebar({
                 ) : p.leavingInS !== null ? (
                   <span className="shrink-0 tabular-nums text-rose-400">{p.leavingInS}s</span>
                 ) : (
-                  <span className={`${oneCol ? 'min-w-0 break-words' : 'truncate'} text-slate-500`}>{p.countryName}</span>
+                  <span className={`${oneCol ? 'min-w-0 break-words' : 'truncate'} text-slate-400`}>{p.countryName}</span>
                 )}
               </li>
             );
@@ -648,7 +650,7 @@ export default function Sidebar({
             Train tiles and the factory's Idle chip were out of view at 1440x900 while money piled up. */}
         {hud.unitGroups.filter(leads).map(renderGroup)}
         <section>
-          <h3 className="mb-1 px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-500">Structures</h3>
+          <h3 className="mb-1 px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-400">Structures</h3>
           <div className="grid grid-cols-2 gap-1.5">
             {hud.structures.map((s) => (
               <StructureButton
@@ -673,12 +675,12 @@ export default function Sidebar({
       <div className={`space-y-2 border-t border-slate-700/80 px-3 py-2 ${after}`}>
         {/* Wraps (playtest 7): a truncated line hid the condition behind a long mixed-army label. */}
         <div className="flex min-h-[1.25rem] flex-wrap items-baseline gap-x-2 break-words font-mono text-[11px] leading-snug text-slate-300">
-          <span className="min-w-0">{hud.selection.label || <span className="text-slate-600">No selection</span>}</span>
+          <span className="min-w-0">{hud.selection.label || <span className="text-slate-400">No selection</span>}</span>
           {hud.selection.rankName && (
             <span
               title={`${hud.selection.kills} kill${hud.selection.kills === 1 ? '' : 's'}`}
               className={`whitespace-nowrap uppercase tracking-widest ${
-                hud.selection.rank >= 2 ? 'text-yellow-300' : hud.selection.rank === 1 ? 'text-slate-100' : 'text-slate-500'
+                hud.selection.rank >= 2 ? 'text-yellow-300' : hud.selection.rank === 1 ? 'text-slate-100' : 'text-slate-400'
               }`}
             >
               {'^'.repeat(hud.selection.rank)}
@@ -1008,16 +1010,16 @@ function StructureButton({
         {/* A locked tile's two-line reason replaces its price line: the price moves up here, dimmed. */}
         {/* Playtest 12: the DEF badge sat top-right over the art; it goes on the left, after a locked tile's price. */}
         <span className="flex items-center gap-1">
-          {reasonShown && <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-500">${s.cost}</span>}
+          {reasonShown && <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-400">${s.cost}</span>}
           {s.defence && s.constructingCount === 0 && (
             // Base defence: fires on its own (the range is in the tooltip).
-            <span className="rounded-sm border border-amber-300/40 bg-black/50 px-1 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-amber-200/90">
+            <span className="rounded-sm border border-amber-300/40 bg-black/50 px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-amber-200/90">
               Def
             </span>
           )}
         </span>
         {s.constructingCount > 0 && (
-          <span className="rounded bg-amber-500/80 px-1 font-mono text-[9px] pointer-coarse:text-xs font-bold text-black">
+          <span className="rounded bg-amber-500/80 px-1 font-mono text-[10px] pointer-coarse:text-xs font-bold text-black">
             {Math.floor((s.constructing ?? 0) * 100)}%
           </span>
         )}
@@ -1134,12 +1136,12 @@ function UnitButton({
           fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(u.name)}</span>}
         />
         <div className="relative flex items-start justify-between gap-1">
-          {reasonShown ? <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-500">${u.cost}</span> : <span />}
+          {reasonShown ? <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-400">${u.cost}</span> : <span />}
           <span className="flex gap-1">
-            {u.exclusive && <span className="font-mono text-[9px] pointer-coarse:text-xs text-amber-300">★</span>}
+            {u.exclusive && <span className="font-mono text-[10px] pointer-coarse:text-xs text-amber-300">★</span>}
             {u.queued > 0 && (
               <span
-                className={`rounded px-1 font-mono text-[9px] pointer-coarse:text-xs font-bold text-black ${u.waitingForFunds ? 'bg-rose-400' : 'bg-sky-400'}`}
+                className={`rounded px-1 font-mono text-[10px] pointer-coarse:text-xs font-bold text-black ${u.waitingForFunds ? 'bg-rose-400' : 'bg-sky-400'}`}
               >
                 {u.queued}
               </span>
@@ -1155,7 +1157,7 @@ function UnitButton({
           ) : (
             <div className={`truncate font-mono text-[10px] pointer-coarse:text-xs ${short ? 'text-rose-300' : 'text-amber-300/90'}`}>
               ${u.cost}
-              {short && canQueue && <span className="font-sans text-[9px] pointer-coarse:text-xs text-rose-300/80"> · waits for funds</span>}
+              {short && canQueue && <span className="font-sans text-[10px] pointer-coarse:text-xs text-rose-300/80"> · waits for funds</span>}
             </div>
           )}
         </div>
@@ -1194,7 +1196,7 @@ function UnitButton({
           </span>
           {/* Polish loop 58: repeat holds back money for the next building; say so on the badge. */}
           {u.repeat && u.repeatSavingFor && (
-            <span aria-hidden className="absolute left-5 top-0.5 whitespace-nowrap rounded-sm bg-amber-500/90 px-1 font-mono text-[9px] font-semibold uppercase leading-4 text-black">
+            <span aria-hidden className="absolute left-5 top-0.5 whitespace-nowrap rounded-sm bg-amber-500/90 px-1 font-mono text-[10px] font-semibold uppercase leading-4 text-black">
               Saving
             </span>
           )}

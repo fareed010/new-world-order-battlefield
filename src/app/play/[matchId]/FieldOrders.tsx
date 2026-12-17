@@ -859,7 +859,7 @@ export default function FieldOrders({
         onPointerUp={onPointerUp}
         className={`pointer-events-auto flex ${phoneArmyRow ? 'flex-wrap' : ''} max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden short:flex`}
       >
-        <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
             Collapsed it may wrap to two lines (playtest 7: 'Train 5 combat unit…' beside TRAIN 5 RIFLEMEN). */}
         {/* The clamp sits on an inner span (playtest 8: on the 40 px touch button a clamped 2-line text
@@ -1017,7 +1017,7 @@ export default function FieldOrders({
           {surplusShown && (
             <li className={extraClass('surplus')} title={fullRow('surplus') ? undefined : surplusWhy}>
               <span className="min-w-0">
-                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#f2b544]">Surplus</span>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#f2b544]">Surplus</span>
                 <span className="block font-semibold">{surplusText}</span>
               </span>
               {fullRow('surplus') && <span className="block text-[11px] text-[#7b8a99]">{surplusWhy}</span>}
@@ -1027,7 +1027,7 @@ export default function FieldOrders({
           {spareMcv && (
             <li className={extraClass('mcv')} title={fullRow('mcv') ? undefined : SPARE_MCV_WHY}>
               <span className="min-w-0">
-                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Spare MCV</span>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Spare MCV</span>
                 <span className="block font-semibold">{SPARE_MCV_TEXT}</span>
               </span>
               {fullRow('mcv') && <span className="block text-[11px] text-[#7b8a99]">{SPARE_MCV_WHY}</span>}
@@ -1041,7 +1041,7 @@ export default function FieldOrders({
           {goalShown && lateGoal && (
             <li className={extraClass('goal')} title={fullRow('goal') || goalState ? undefined : goalWhy}>
               <span className="min-w-0">
-                <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Next goal</span>
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Next goal</span>
                 <span className="block font-semibold">{lateGoal.text}</span>
               </span>
               {fullRow('goal') && <span className="block text-[11px] text-[#7b8a99]">{goalState ?? goalWhy}</span>}

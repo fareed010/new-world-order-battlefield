@@ -90,6 +90,8 @@ import {
   PARKED_HOLD_MS,
   type ChatMessage,
   STATE_HASH_INTERVAL_TICKS,
+  ACK_WINDOW_TICKS,
+  RESUME_LATE_SLACK_TICKS,
   STOP_WAITING_AFTER_MS,
   CATCH_UP_STOP_WAITING_AFTER_MS,
   STATE_HASH_PARTS,
@@ -344,11 +346,7 @@ export const TICK_LOG_FLOOR_BYTES = 512 * 1024;
 export const REPLAY_FREE_TICKS = 400;
 /** A REJOIN with a small gap must submit within this long (plus its per-tick replay allowance). */
 export const REJOIN_SUBMIT_MS = 5000;
-/**
- * A resuming seat's submission at most this many ticks behind the room's next tick is live play, not
- * replay (playtest 11): it rejoins the lockstep at once (see Room.lateShift).
- */
-export const RESUME_LATE_SLACK_TICKS = 20;
+export { RESUME_LATE_SLACK_TICKS };
 /**
  * A parked seat that REJOINs with a gap longer than this many ticks is not waited on at once (polish
  * loop 43: the others froze while it replayed up to ~1200 ticks): it resumes (Room.resuming) and
@@ -452,8 +450,6 @@ const MAX_LEAD_TICKS = 60;
  * are held (up to MAX_LEAD_TICKS ahead of nextTick) and flushed when their tick is due.
  */
 const PACE_SLACK_TICKS = 2;
-/** Acks older than this many ticks behind the broadcast frontier are discarded. */
-const ACK_WINDOW_TICKS = 600;
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** A room code as newRoomCode() draws them (CREATE_ROOM's `reopen` must look like one). */
 const ROOM_CODE_RE = /^[A-HJ-NP-Z2-9]{5}$/;

@@ -21,7 +21,7 @@ export default function SpendLog({
     <div className="space-y-1.5 border-b border-slate-700/80 px-3 py-1.5">
       {queued.length > 0 && (
         <div aria-label="Production queues">
-          <div className="font-mono text-[9px] uppercase tracking-widest text-slate-500">Queues</div>
+          <div className="font-mono text-[9px] uppercase tracking-widest text-slate-400">Queues</div>
           <ul className="mt-0.5 space-y-0.5">
             {queued.map((q) => (
               <li key={q.producerId} className="font-mono text-[10px]">
@@ -36,7 +36,7 @@ export default function SpendLog({
                       } ${it.index === 0 ? 'bg-white/5' : ''}`}
                     >
                       <span className="max-w-[6.5rem] truncate">{it.name}</span>
-                      {it.owner && !it.isLocal && <span className="max-w-[4rem] truncate text-slate-500">{it.owner}</span>}
+                      {it.owner && !it.isLocal && <span className="max-w-[4rem] truncate text-slate-400">{it.owner}</span>}
                       <button
                         type="button"
                         disabled={!it.cancellable}
@@ -57,11 +57,11 @@ export default function SpendLog({
       )}
       {hud.spendLog.length > 0 && (
         <div aria-label="Spend log">
-          <div className="font-mono text-[9px] uppercase tracking-widest text-slate-500">Spend log</div>
+          <div className="font-mono text-[9px] uppercase tracking-widest text-slate-400">Spend log</div>
           <ol className="mt-0.5 space-y-px">
             {hud.spendLog.slice(0, 5).map((e) => (
               <li key={e.id} className="flex min-w-0 items-baseline gap-1.5 font-mono text-[10px] text-slate-300">
-                <span className="shrink-0 tabular-nums text-slate-600">{Math.floor(e.atS / 60)}:{String(e.atS % 60).padStart(2, '0')}</span>
+                <span className="shrink-0 tabular-nums text-slate-400">{Math.floor(e.atS / 60)}:{String(e.atS % 60).padStart(2, '0')}</span>
                 <span className="shrink-0 text-sky-300">{e.seatName}</span>
                 <span className="truncate">{e.text}</span>
                 {e.amount !== null && <span className="ml-auto shrink-0 tabular-nums text-amber-300">−${e.amount.toLocaleString('en-US')}</span>}

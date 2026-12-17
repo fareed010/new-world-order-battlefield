@@ -60,7 +60,7 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
           <h2 id="diplomacy-title" className="font-mono text-[12px] font-bold uppercase tracking-[0.2em] text-[#7dd3fc]">
             Diplomacy
           </h2>
-          <p className="font-mono text-[10px] uppercase tracking-widest text-slate-500">{modeLabel ?? MODE_LABEL[d.mode]}</p>
+          <p className="font-mono text-[10px] uppercase tracking-widest text-slate-400">{modeLabel ?? MODE_LABEL[d.mode]}</p>
         </div>
         <button
           type="button"
@@ -77,7 +77,7 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
       {/* Own alliance */}
       <div className="space-y-1 border-b border-[#1f2a36] px-3 py-2 text-[12px]">
         <div className="flex items-baseline gap-2">
-          <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500">Alliance</span>
+          <span className="font-mono text-[10px] uppercase tracking-widest text-slate-400">Alliance</span>
           <span className="min-w-0 flex-1 truncate text-slate-200">{d.allies.length ? d.allies.join(', ') : 'None (solo)'}</span>
         </div>
         {d.leadName && <p className="font-mono text-[10px] text-slate-400">{d.leadName} speaks for your alliance.</p>}
@@ -107,7 +107,7 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
               >
                 {d.canAct ? (leaveConfirm.armed ? `Confirm leave alliance? ${leaveConfirm.left}` : 'Leave alliance') : 'Suggest leaving'}
               </button>
-              {d.canAct && d.leave.reason && <span className="font-mono text-[10px] text-slate-500">{d.leave.reason}</span>}
+              {d.canAct && d.leave.reason && <span className="font-mono text-[10px] text-slate-400">{d.leave.reason}</span>}
             </div>
           )
         )}
@@ -126,7 +126,7 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black" style={{ background: n.color }} />
                 <span className="min-w-0 truncate text-[13px] font-semibold text-slate-100">{n.name}</span>
-                <span className="min-w-0 truncate font-mono text-[10px] uppercase tracking-widest text-slate-500">{n.countryName}</span>
+                <span className="min-w-0 truncate font-mono text-[10px] uppercase tracking-widest text-slate-400">{n.countryName}</span>
                 <span
                   className={`ml-auto shrink-0 rounded-sm border px-1.5 font-mono text-[9px] uppercase tracking-widest ${
                     n.relation === 'ally'
@@ -140,7 +140,7 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
                 </span>
               </div>
               {(n.blocName || n.partners.length > 0) && (
-                <p className="mt-0.5 truncate font-mono text-[10px] text-slate-500">
+                <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
                   {n.blocName && <span title="Starting alignment only">{n.blocName}</span>}
                   {n.blocName && n.partners.length > 0 && ' · '}
                   {n.partners.length > 0 && <span>with {n.partners.join(', ')}</span>}
@@ -201,7 +201,7 @@ export default function DiplomacyPanel({ diplomacy: d, nations, onPropose, onRes
                         >
                           {d.canAct ? 'Propose alliance' : 'Suggest proposing'}
                         </button>
-                        {d.canAct && n.reason && <span className="font-mono text-[10px] text-slate-500">{n.reason}</span>}
+                        {d.canAct && n.reason && <span className="font-mono text-[10px] text-slate-400">{n.reason}</span>}
                       </>
                     )
                   )}

@@ -24,7 +24,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { FACTORY_WAIT_HINT, HARVESTER2_TEXT, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { ALERT_VISIBLE_MS, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -534,6 +534,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   }
   check(!/destroyed/.test(remnantText('Iran', { units: 4, surrenderInS: 120, hasMcv: true })), 'remnant chip: a packed-up base (MCV) is not "destroyed" (playtest 9)');
   check(remnantText('Iran', { units: 1, surrenderInS: 30, hasMcv: false }) === 'Iran: base destroyed · surrenders in 30s (1 unit on map)', 'remnant chip: no MCV left');
+  // Polish loop 63: the chips' live text carries no ticking number (it was announced every second).
+  for (const name of [null, 'Iran'])
+    for (const hasMcv of [true, false]) check(!/\d/.test(remnantLiveText(name, { hasMcv })), `remnant chip: live text has no countdown (${name}, MCV ${hasMcv})`);
   {
     // Playtest 9: after a reload's catch-up the chip showed the whole replayed spend as a fresh loss.
     let t = trackFunds({ prev: 10000, quiet: false, chip: null }, 10000, true);

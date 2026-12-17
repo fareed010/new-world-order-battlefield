@@ -19,9 +19,9 @@
 import type { AIDifficulty, SkirmishBot } from '@/engine';
 import { PLAYABLE_COUNTRY_IDS, isCountryId, isPlayableCountryId } from '@/config/countries';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { getMapCatalogEntry, isMapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
-import { TICK_RATE_HZ, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
+import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
 
 export const SKIRMISH_PREFIX = 'skirmish-';
 const STORAGE_PREFIX = 'rts:skirmish:';
@@ -70,6 +70,58 @@ export interface SkirmishSetup {
    * skirmish or the skirmish screen.
    */
   oneOff?: boolean;
+  /**
+   * The homepage Daily operation this one-off is (polish loop 63): the results card says when it was
+   * completed (or failed). A Rematch keeps it; a harder / easier variant is another battle and drops it.
+   */
+  operation?: { codename: string; day: number };
+}
+
+/** The part of a setup a /skirmish link can carry (polish loop 63). */
+export type SkirmishQuerySetup = Pick<SkirmishSetup, 'countryId' | 'mapId' | 'opponents' | 'mode' | 'partners'>;
+/** Most AI rows a /skirmish link may carry (no map has more spawns). */
+const MAX_QUERY_ROWS = 8;
+
+/**
+ * A /skirmish query string for a whole setup (polish loop 63): the Daily operation's Customise and a
+ * one-off's Change setup open the setup screen on the battle itself (nation, map, AI roster, mode),
+ * not on the player's last saved setup. `ai` and `partners` are comma-separated `country:difficulty`.
+ */
+export function skirmishSetupQuery(s: SkirmishQuerySetup): string {
+  const rows = (list: readonly SkirmishOpponent[]) => list.map((o) => `${o.countryId}:${o.difficulty}`).join(',');
+  const q = new URLSearchParams({ country: s.countryId, map: s.mapId, ai: rows(s.opponents), mode: s.mode ?? 'ffa' });
+  if (s.partners?.length) q.set('partners', rows(s.partners));
+  return q.toString();
+}
+
+/**
+ * The validated fields of a /skirmish query (anything missing or invalid is left out): `country` a
+ * playable nation, `map` a catalog map, `ai` / `partners` rows of a known country (or 'random') and
+ * difficulty, `mode` a skirmish mode.
+ */
+export function parseSkirmishQuery(get: (key: string) => string | null): Partial<SkirmishQuerySetup> {
+  const out: Partial<SkirmishQuerySetup> = {};
+  const country = get('country');
+  if (isPlayableCountryId(country)) out.countryId = country;
+  const map = get('map');
+  if (isMapId(map)) out.mapId = map;
+  const rows = (raw: string | null, ok: (id: string) => boolean): SkirmishOpponent[] | undefined => {
+    if (raw === null) return undefined;
+    const parsed: SkirmishOpponent[] = [];
+    for (const part of raw.split(',').slice(0, MAX_QUERY_ROWS)) {
+      const [id, difficulty] = part.split(':');
+      if (!(id === 'random' || ok(id)) || !isAIDifficultyId(difficulty)) return undefined;
+      parsed.push({ countryId: id as CountryId | 'random', difficulty });
+    }
+    return parsed;
+  };
+  const ai = rows(get('ai'), isPlayableCountryId);
+  if (ai && ai.length > 0) out.opponents = ai;
+  const partners = rows(get('partners'), (id) => SKIRMISH_PARTNER_IDS.includes(id));
+  if (partners) out.partners = partners;
+  const mode = get('mode');
+  if (isSkirmishMode(mode)) out.mode = mode;
+  return out;
 }
 
 /** One nation of a planned skirmish, in slot order (the player is slot 0). */

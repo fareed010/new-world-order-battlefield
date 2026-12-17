@@ -2156,12 +2156,19 @@ export class Simulation {
     for (const u of units) {
       // A new order ends any explicit target the unit meant to go back to (SIM_VERSION 64), only where
       // the unit actually gets one (SIM_VERSION 65: a skipped or refused unit keeps it, as its STOP hold).
+      // SIM_VERSION 71: the automatic walk back to a guard post (tickAttack's drop), or a fight on the
+      // way back, is not a player move: a queued MOVE replaces it instead of going after it.
+      const W = this.st.width;
+      const autoReturn =
+        u.guardTile !== -1 &&
+        ((u.order === 'move' && u.moveTarget !== null && u.moveTarget.y * W + u.moveTarget.x === u.guardTile && u.waypoints.length === 0) ||
+          (u.order === 'attack' && u.autoTarget && u.attackMove && u.attackMoveGoal !== null && u.attackMoveGoal.y * W + u.attackMoveGoal.x === u.guardTile));
       u.holdPosition = false;
       u.resumeTargetId = null;
       u.guardTile = -1;
       const dest = u.layer === 'air' ? airSlots[ai++] : u.naval ? navalSlots[ni++] : groundSlots[gi++];
       // An attack-move engagement (order 'attack', auto-acquired on the way) is still a move for queuing.
-      const moving = u.order === 'move' || (u.order === 'attack' && u.autoTarget && u.attackMove);
+      const moving = !autoReturn && (u.order === 'move' || (u.order === 'attack' && u.autoTarget && u.attackMove));
       if (cmd.queue === true && moving) {
         if (u.waypoints.length < MAX_WAYPOINTS) {
           const am = attackMove && !this.harvesterTypes.has(u.typeId) && !!this.getUnitDef(u)?.weapon;
@@ -3657,6 +3664,13 @@ export class Simulation {
     const sight = def.sightTiles * S + HALF;
     const vis = this.visibility.get(e.ownerId);
     const W = this.st.width;
+    // SIM_VERSION 71: a unit with a guard post takes only what it can shoot without breaking its home
+    // leash (tickAttack). A target parked just beyond that was taken one step inside the leash and let
+    // go one step outside it, and the unit shook at the edge forever instead of walking home.
+    const guarded = e.guardTile !== -1 && !inReachOnly;
+    const gx = guarded ? (e.guardTile % W) * S + HALF : 0;
+    const gy = guarded ? Math.floor(e.guardTile / W) * S + HALF : 0;
+    const guardReach = (def.sightTiles + GUARD_LEASH_EXTRA_TILES) * S + reach;
     let best: Entity | null = null;
     let bestD = 0;
     for (const t of this.st.entities) {
@@ -3665,6 +3679,12 @@ export class Simulation {
       if (this.playersById.get(t.ownerId)?.defeated) continue;
       const d = this.distSq(e, t);
       if (d > range * range) continue;
+      if (guarded) {
+        const g = this.closestPoint(t, gx, gy);
+        const gdx = g.x - gx;
+        const gdy = g.y - gy;
+        if (gdx * gdx + gdy * gdy > guardReach * guardReach) continue;
+      }
       // Out of weapon reach and no firing spot it can reach (a ship far offshore, a unit across a wide
       // strait): chasing it would only pace the shoreline (and stall an attack-move), so it is not acquired.
       if (d > reach * reach && !this.canReachFiringSpot(e, t, def.weapon.rangeTiles)) continue;
@@ -3700,7 +3720,8 @@ export class Simulation {
       e.order = 'attack';
       e.targetId = best.id;
       e.autoTarget = true;
-      e.guardTile = this.tileOf(e);
+      // SIM_VERSION 71: keep an existing post, so the post does not creep forward a fight at a time.
+      if (e.guardTile === -1) e.guardTile = this.tileOf(e);
       this.tickAttack(e, def);
     }
   }
@@ -3768,7 +3789,9 @@ export class Simulation {
       }
       // SIM_VERSION 70: the home leash. A target retreating at the chaser's speed stayed inside the
       // leash above forever, and an idle defender followed it across the map into the enemy base.
-      if (e.guardTile !== -1) {
+      // SIM_VERSION 71: not while the target is in weapon range (it fires instead of turning away).
+      const inRange = d <= (w.rangeTiles * S + HALF) ** 2;
+      if (e.guardTile !== -1 && !inRange) {
         const home = (def.sightTiles + GUARD_LEASH_EXTRA_TILES) * S;
         if (this.guardDistSq(e) > home * home) {
           drop();
@@ -4068,7 +4091,7 @@ export class Simulation {
     // Remember the leg being walked; tickAttack's drop() resumes it (and queued waypoints).
     if (u.order === 'move') u.attackMoveGoal = u.moveTarget ? { x: u.moveTarget.x, y: u.moveTarget.y } : null;
     // SIM_VERSION 70: answering fire from where it stood: that is the post it comes back to.
-    if (u.order === 'idle') u.guardTile = this.tileOf(u);
+    if (u.order === 'idle' && u.guardTile === -1) u.guardTile = this.tileOf(u);
     // SIM_VERSION 52: stop walking the leg (tickAttack then paths to the attacker at once). SIM_VERSION
     // 53: also the chase path of a dropped auto target, which it otherwise followed for up to
     // CHASE_REPATH_TICKS away from whoever shoots it.

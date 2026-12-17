@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, isSkirmishMatchId, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, isSkirmishMatchId, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { operationResultLines } from '@/app/home/operations';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -22,7 +23,7 @@ import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrde
 import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
-import { MISSION_SECONDS, TOUCH_TIP_TEXT, conditionText, connectionLostCopy, desyncCopy, missionShortText, missionText, remnantText, showTouchRallyHint, spaceAlertTarget } from './game/hudText';
+import { MISSION_SECONDS, TOUCH_TIP_TEXT, conditionText, connectionLostCopy, desyncCopy, missionShortText, missionText, remnantLiveText, remnantText, showTouchRallyHint, spaceAlertTarget } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import HudErrorBoundary from './HudErrorBoundary';
@@ -572,7 +573,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         </span>
       )}
       {/* Playtest 11: the empty slot read as a blank band under Repair / Sell. */}
-      {!drawerAlert && <span className="w-full text-center uppercase tracking-widest text-slate-600">No new reports</span>}
+      {!drawerAlert && <span className="w-full text-center uppercase tracking-widest text-slate-400">No new reports</span>}
     </div>
   );
   const rematch = skirmishSetup
@@ -594,6 +595,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const enemyRows = skirmishSetup ? skirmishSetup.opponents.filter((_, i) => isEnemyRow(i)) : [];
   const stepRows = (setup: SkirmishSetup, by: 1 | -1): SkirmishSetup => ({
     ...setup,
+    // Another difficulty is another battle, not the Daily operation (polish loop 63).
+    operation: undefined,
     opponents: setup.opponents.map((o, i) => (isEnemyRow(i) ? { ...o, difficulty: stepDifficulty(o.difficulty, by) } : o)),
   });
   // Polish loop 38: fallen but the alliance fights on ('Nation fallen'): the battle may still end in a
@@ -628,7 +631,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const changeSetup = () => {
     if (!finished) writeRecord(outcome);
     endSkirmish();
-    navigateAway('/skirmish');
+    // A one-off (Daily operation, Rematch) is not the saved setup /skirmish opens on: carry the battle
+    // just fought in the link (polish loop 63: it opened a different nation, map and roster).
+    navigateAway(skirmishSetup?.oneOff ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(skirmishSetup, config))}` : '/skirmish');
   };
   const playAgain = () => {
     if (!finished) writeRecord(outcome);
@@ -667,6 +672,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         stats.currentStreak > 1 ? ` · streak ${stats.currentStreak}` : ''
       }`
     : null;
+  // Polish loop 63: the Daily operation and Campaign of five pay off on the results card, not only at HQ.
+  const opLines = isSkirmish && finished ? operationResultLines(history, config.matchId, skirmishSetup?.operation) : null;
+  const resultLeads = [opLines?.operation, opLines?.campaign, nextChallengeLine].filter((l): l is string => !!l);
   const roster = humans.map((h) => ({ name: h.name, country: isCountryId(h.countryId) ? getCountry(h.countryId).name : '' }));
   const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
     allianceAlive
@@ -1045,8 +1053,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               hud.players
                 .filter((p) => p.abandonedInS !== null && p.relation !== 'self')
                 .map((p) => (
-                  <span key={`abandon-${p.id}`} role="status" className={`${HUD_CHIP} border-amber-400/60 text-amber-200`}>
-                    {p.countryName} abandoned · {p.relation === 'ally' ? 'leaves the field' : 'forfeits'} in {p.abandonedInS}s
+                  // Polish loop 63: the live text has no per-second countdown (it was read out every second).
+                  <span key={`abandon-${p.id}`} className={`${HUD_CHIP} border-amber-400/60 text-amber-200`}>
+                    <span role="status" className="sr-only">
+                      {p.countryName} abandoned: {p.relation === 'ally' ? 'leaves the field' : 'forfeits'} soon
+                    </span>
+                    <span aria-hidden>
+                      {p.countryName} abandoned · {p.relation === 'ally' ? 'leaves the field' : 'forfeits'} in {p.abandonedInS}s
+                    </span>
                   </span>
                 ))}
             {/* Nations with no buildings left surrender when the clock runs out (or once their last units fall); an MCV gives a longer clock to deploy. */}
@@ -1055,14 +1069,22 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 const p = hud.players.find((x) => x.id === r.id);
                 if (r.self) {
                   return (
-                    <span key={`remnant-${r.id}`} role="status" className={`${HUD_CHIP} border-amber-400/60 normal-case tracking-normal text-amber-200`}>
-                      {r.hasMcv ? `Your base is gone: deploy your MCV within ${r.surrenderInS}s or surrender` : `Your base is gone: you surrender in ${r.surrenderInS}s`}
+                    <span key={`remnant-${r.id}`} className={`${HUD_CHIP} border-amber-400/60 normal-case tracking-normal text-amber-200`}>
+                      <span role="status" className="sr-only">
+                        {remnantLiveText(null, r)}
+                      </span>
+                      <span aria-hidden>
+                        {r.hasMcv ? `Your base is gone: deploy your MCV within ${r.surrenderInS}s or surrender` : `Your base is gone: you surrender in ${r.surrenderInS}s`}
+                      </span>
                     </span>
                   );
                 }
                 return (
-                  <span key={`remnant-${r.id}`} role="status" className={`${HUD_CHIP} border-rose-400/60 normal-case tracking-normal text-rose-200`}>
-                    {remnantText(p?.countryName || p?.name || 'Enemy', r)}
+                  <span key={`remnant-${r.id}`} className={`${HUD_CHIP} border-rose-400/60 normal-case tracking-normal text-rose-200`}>
+                    <span role="status" className="sr-only">
+                      {remnantLiveText(p?.countryName || p?.name || 'Enemy', r)}
+                    </span>
+                    <span aria-hidden>{remnantText(p?.countryName || p?.name || 'Enemy', r)}</span>
                   </span>
                 );
               })}
@@ -1492,7 +1514,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <div className="mt-4 h-2 overflow-hidden rounded-sm border border-slate-700 bg-slate-900">
                 <div className="h-full bg-teal-400/80 transition-[width] duration-200" style={{ width: `${hud.catchUp.percent}%` }} />
               </div>
-              <div className="mt-1 text-right font-mono text-[10px] tabular-nums text-slate-500">{hud.catchUp.percent}%</div>
+              <div className="mt-1 text-right font-mono text-[10px] tabular-nums text-slate-400">{hud.catchUp.percent}%</div>
             </div>
           </div>
         )}
@@ -1681,7 +1703,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             recordLine={recordLine}
             roster={roster}
             actions={endActions('View battlefield', () => setDismissedResults(true))}
-            lead={nextChallengeLine && <p className="mt-2 text-sm font-semibold text-[#2dd4bf]">{nextChallengeLine}</p>}
+            lead={resultLeads.map((l) => (
+              <p key={l} className="mt-2 text-sm font-semibold text-[#2dd4bf]">
+                {l}
+              </p>
+            ))}
           >
             {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
           </ResultsOverlay>

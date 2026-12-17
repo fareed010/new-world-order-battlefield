@@ -64,6 +64,15 @@ export function remnantText(name: string, r: { units: number; surrenderInS: numb
 }
 
 /**
+ * The live (screen reader) sentence of a remnant chip (polish loop 63): no per-second countdown, so it is
+ * read once, not every second. `self`: the player's own nation.
+ */
+export function remnantLiveText(name: string | null, r: { hasMcv: boolean }): string {
+  if (name === null) return r.hasMcv ? 'Your base is gone: deploy your MCV or surrender' : 'Your base is gone: you will surrender soon';
+  return r.hasMcv ? `${name}: base packed up (MCV), surrenders unless it deploys` : `${name}: base destroyed, surrenders soon`;
+}
+
+/**
  * Field orders' final step: how to send the army at the enemy HQ. Touch taps, Simple controls
  * (desktop) clicks the ground, classic controls arm attack-move (G) first. `remnants`: every enemy
  * left has lost its base (it surrenders soon), so the order points at its last units instead.

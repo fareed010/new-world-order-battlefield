@@ -108,14 +108,19 @@ export default function CommsStrip({
     onClose();
   };
 
-  if (!open && shown.length === 0) return null;
+  // Polish loop 63: nothing to show keeps the (empty) log mounted, out of layout, instead of unmounting
+  // it: a live region inserted together with its first line is not announced, so the first chat line
+  // after every quiet spell was silent for screen-reader players.
+  const idle = !open && shown.length === 0;
   return (
     // Desktop: bottom-left, clear of the support powers (left) and of the notice toasts, which stack
     // 380 px wide at the battlefield's bottom-right; phones keep it centred (toasts sit at the top there).
     // Touch (inline): in the bottom-left cluster's flow, above the selection chip and the touch buttons.
     <div
       className={
-        inline
+        idle
+          ? 'sr-only'
+          : inline
           ? 'pointer-events-none flex w-full max-w-[28rem] flex-col gap-1'
           : 'pointer-events-none absolute bottom-16 left-1/2 z-10 flex w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 flex-col gap-1 md:left-24 md:w-[clamp(12rem,calc(100%-396px-7rem),28rem)] md:translate-x-0'
       }
@@ -126,7 +131,7 @@ export default function CommsStrip({
             key={l.id}
             className={`w-fit max-w-full whitespace-normal rounded-none bg-black/70 px-2 py-0.5 font-mono text-[11px] [overflow-wrap:anywhere] ${inline ? 'line-clamp-2' : open ? '' : 'line-clamp-3'} ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
           >
-            <span className="text-slate-500">[{channelLabel(l.channel)}]</span>{' '}
+            <span className="text-slate-400">[{channelLabel(l.channel)}]</span>{' '}
             {l.fromId === null && l.pingAt && onGoToPing ? (
               // Playtest 10: an ally's ping off-screen (no radar, so no minimap) could not be found.
               <button
@@ -196,7 +201,7 @@ export default function CommsStrip({
                 else setHeld(true);
               }
             }}
-            className="min-w-0 flex-1 rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 font-mono text-[12px] text-slate-100 outline-none placeholder:text-slate-500"
+            className="min-w-0 flex-1 rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 font-mono text-[12px] text-slate-100 outline-none placeholder:text-slate-400"
           />
         </div>
       )}

@@ -134,7 +134,7 @@ export default function SupportPowers({ powers: all, targeting, onSelect, onExpl
             {/* The small icon on desktop too: the 56 px tile also holds the name and the status line. */}
             <PowerIcon power={p} active={!held && (p.ready || aiming)} small />
             {/* Name the power on the tile (playtest 5 touch; polish loop 27 desktop too). */}
-            <span className={`relative max-w-full truncate px-0.5 text-[9px] font-semibold uppercase leading-tight ${p.superweapon ? 'text-rose-200' : 'text-slate-100'}`}>
+            <span className={`relative max-w-full truncate px-0.5 text-[10px] font-semibold uppercase leading-tight ${p.superweapon ? 'text-rose-200' : 'text-slate-100'}`}>
               {powerShortName(p)}
             </span>
             {held && (
@@ -144,8 +144,8 @@ export default function SupportPowers({ powers: all, targeting, onSelect, onExpl
               </svg>
             )}
             <span
-              className={`relative ${compact ? 'mt-0.5 text-[8px] tracking-tighter' : 'mt-0.5 text-[8px] leading-tight'} flex max-w-full items-center gap-0.5 px-0.5 uppercase ${
-                held ? 'text-slate-500' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.slowed ? 'text-amber-300' : p.online ? 'text-slate-300' : 'text-slate-400'
+              className={`relative ${compact ? 'mt-0.5 text-[10px] tracking-tighter' : 'mt-0.5 text-[10px] leading-tight'} flex max-w-full items-center gap-0.5 px-0.5 uppercase ${
+                held ? 'text-slate-400' : aiming ? 'text-pink-300' : p.ready ? 'text-teal-200' : p.slowed ? 'text-amber-300' : p.online ? 'text-slate-300' : 'text-slate-400'
               }`}
             >
               {/* Offline: the building it needs (e.g. "Airfield"), behind a small lock. */}

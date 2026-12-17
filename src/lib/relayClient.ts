@@ -20,12 +20,14 @@
  * React usage: useSyncExternalStore(relay.subscribe, relay.getSnapshot, relay.getServerSnapshot)
  */
 import {
+  ACK_WINDOW_TICKS,
   CHAT_MAX_PER_WINDOW,
   CHAT_WINDOW_MS,
   DISCONNECT_GRACE_MS,
   MAX_REPORTED_EVENTS,
   PARKED_HOLD_MS,
   PROTOCOL_VERSION,
+  RESUME_LATE_SLACK_TICKS,
   ROOM_MOVE_TYPES,
   type ChatChannel,
   type ChatMessage,
@@ -955,6 +957,12 @@ export class RelayClient {
     // Replaying after a reload: the relay already holds these submissions / compared these acks.
     if (msg.type === 'SUBMIT_COMMANDS' && msg.tick <= this.skipSubmitThrough) return;
     if (msg.type === 'TICK_ACK' && msg.tick < this.skipAckBefore) return;
+    // Stepping a backlog the relay did not wait for (resuming after the others went on, a defeated
+    // watcher whose tab was frozen): those ticks are long broadcast, so the relay would drop the
+    // submissions and acks anyway, and at up to 600 a second they tripped its inbound frame budget.
+    // A seat in lockstep never submits for a tick it already received, so live play is unchanged.
+    if (msg.type === 'SUBMIT_COMMANDS' && this.lastTickSeen >= 0 && msg.tick < this.lastTickSeen - RESUME_LATE_SLACK_TICKS) return;
+    if (msg.type === 'TICK_ACK' && this.lastTickSeen >= 0 && msg.tick < this.lastTickSeen - ACK_WINDOW_TICKS) return;
     // Resuming, before the REJOIN went out: the new connection is in no room, so anything else would
     // only earn NOT_IN_ROOM errors (lost submissions count as empty through REJOIN's submittedThrough).
     const open = this.ws?.readyState === WebSocket.OPEN;

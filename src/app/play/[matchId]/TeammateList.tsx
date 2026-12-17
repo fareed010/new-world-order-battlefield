@@ -25,7 +25,7 @@ export default function TeammateList({
   return (
     <div className="space-y-1 border-b border-slate-700/80 px-3 py-1.5" aria-label="Command staff">
       <div className="flex flex-wrap items-center gap-1">
-        <span className="mr-0.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">Your post</span>
+        <span className="mr-0.5 font-mono text-[10px] uppercase tracking-widest text-slate-400">Your post</span>
         <RoleBadges roles={hud.seat.spectator || !local ? [] : local.badges} />
       </div>
       {others.length > 0 && (
@@ -33,8 +33,8 @@ export default function TeammateList({
           {others.map((t) => (
             <li key={t.id} className="space-y-0.5">
               <div className="flex min-w-0 items-center gap-1.5 font-mono text-[10px]">
-                <span className={`truncate ${t.active ? 'text-slate-300' : 'text-slate-600 line-through'}`}>{t.name}</span>
-                {!t.active && <span className="shrink-0 uppercase tracking-wider text-slate-500">left</span>}
+                <span className={`truncate ${t.active ? 'text-slate-300' : 'text-slate-400 line-through'}`}>{t.name}</span>
+                {!t.active && <span className="shrink-0 uppercase tracking-wider text-slate-400">left</span>}
                 {t.active && t.idle && <span className="shrink-0 uppercase tracking-wider text-amber-300/80">idle</span>}
                 <span className="ml-auto shrink-0">
                   {t.assignable.length > 0 && (
@@ -53,7 +53,7 @@ export default function TeammateList({
               {t.active && <RoleBadges roles={t.badges} />}
               {assignFor === t.id && t.assignable.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 pt-0.5" role="group" aria-label={`Assign a role to ${t.name}`}>
-                  <span className="font-mono text-[9px] uppercase tracking-widest text-slate-500">Give</span>
+                  <span className="font-mono text-[9px] uppercase tracking-widest text-slate-400">Give</span>
                   {t.assignable.map((r) => (
                     <button
                       key={r.key}
@@ -87,7 +87,7 @@ export default function TeammateList({
                 Claim {c.title}
               </button>
             ) : (
-              <span key={c.key} className="font-mono text-[10px] text-slate-500" title={`${c.title} is held by ${c.holder}`}>
+              <span key={c.key} className="font-mono text-[10px] text-slate-400" title={`${c.title} is held by ${c.holder}`}>
                 {c.title}: {c.reason}
               </span>
             ),

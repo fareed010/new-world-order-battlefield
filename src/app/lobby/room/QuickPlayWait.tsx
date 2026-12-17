@@ -137,8 +137,15 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           : 'This briefing is listed in Matches. Others pressing PLAY land here. You can also start now against the AI.'}
       </p>
       {counting && left > 0 && (
-        <div role="status" className="flex flex-wrap items-center gap-3 border border-[var(--cta)] px-3 py-2 text-sm text-[var(--text-strong)]">
-          <span className="font-mono tabular-nums">Deploying vs AI in {left} s</span>
+        <div className="flex flex-wrap items-center gap-3 border border-[var(--cta)] px-3 py-2 text-sm text-[var(--text-strong)]">
+          {/* Polish loop 63: the ticking digits are not a live region (read out every second); the
+              status says it once. */}
+          <span role="status" className="sr-only">
+            Deploying vs AI in {COUNTDOWN_S} seconds
+          </span>
+          <span className="font-mono tabular-nums" aria-hidden>
+            Deploying vs AI in {left} s
+          </span>
           <button
             type="button"
             onClick={setKeepWaiting}

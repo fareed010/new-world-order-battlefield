@@ -55,12 +55,12 @@ export default function MatchStats({
   const ss = String(durationSeconds % 60).padStart(2, '0');
   return (
     <div className="mt-5 text-left">
-      <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.3em] text-slate-500">
+      <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.3em] text-slate-400">
         {label} {mm}:{ss}
       </p>
       {/* Phones: the commander column stays put (sticky) while the numbers scroll, and a hint says
           there is more to the right. */}
-      <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 sm:hidden" aria-hidden>
+      <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400 sm:hidden" aria-hidden>
         Swipe the table for all {COLUMNS.length} columns →
       </p>
       <div className="relative">
@@ -69,11 +69,16 @@ export default function MatchStats({
         )}
         <div className="overflow-x-auto" onScroll={onScroll}>
           <table className="w-full border-collapse font-mono text-xs">
+            {/* Polish loop 63: the column definitions were only in title tooltips (never shown on touch
+                or to the keyboard), and the best value in a column only had a colour. */}
+            <caption className="sr-only">
+              Match statistics. {COLUMNS.map((c) => `${c.label}: ${c.title}.`).join(' ')} A triangle marks the best value in each column.
+            </caption>
             <thead>
-              <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wider text-slate-500">
-                <th className="sticky left-0 z-[1] bg-[#0d131a] py-1.5 pr-3 text-left font-normal">{grouped ? 'Nation' : 'Commander'}</th>
+              <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wider text-slate-400">
+                <th scope="col" className="sticky left-0 z-[1] bg-[#0d131a] py-1.5 pr-3 text-left font-normal">{grouped ? 'Nation' : 'Commander'}</th>
                 {COLUMNS.map((c) => (
-                  <th key={c.key} title={c.title} className="px-2 py-1.5 text-right font-normal">
+                  <th key={c.key} scope="col" title={c.title} className="px-2 py-1.5 text-right font-normal">
                     {c.label}
                   </th>
                 ))}
@@ -106,7 +111,7 @@ export default function MatchStats({
                           {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
                           {status && <span className={`text-[9px] uppercase ${status === 'winner' ? 'text-amber-300' : 'text-rose-400'}`}>{status}</span>}
                         </span>
-                        <span className="text-[10px] text-slate-500">{r.countryName}</span>
+                        <span className="text-[10px] text-slate-400">{r.countryName}</span>
                         {commanders.length > 0 && (
                           <span className="block max-w-[16rem] truncate text-[10px] text-slate-400" title={`Commanders: ${commanders.join(', ')}`}>
                             <span className="sr-only">Commanders: </span>
@@ -117,8 +122,14 @@ export default function MatchStats({
                       {COLUMNS.map((c) => {
                         const top = Number(r[c.key]) === best.get(c.key);
                         return (
-                          <td key={c.key} className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${top ? 'text-amber-200' : 'text-slate-300'}`}>
+                          <td key={c.key} className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${top ? 'font-semibold text-amber-200' : 'text-slate-300'}`}>
+                            {top && (
+                              <span aria-hidden className="mr-1 text-[9px]">
+                                ▲
+                              </span>
+                            )}
                             {formatCell(r, c.key)}
+                            {top && <span className="sr-only"> (best)</span>}
                           </td>
                         );
                       })}
@@ -131,7 +142,7 @@ export default function MatchStats({
         </div>
       </div>
       {/* Lost can exceed built (playtest 6): say why under the table, not only in a tooltip. */}
-      <p className="mt-1.5 text-[10px] text-slate-500">
+      <p className="mt-1.5 text-[10px] text-slate-400">
         Units built counts factory production only; units lost also counts starting forces, free harvesters and air drops.
       </p>
     </div>

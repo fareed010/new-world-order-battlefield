@@ -1158,6 +1158,44 @@ async function main() {
     }
   });
 
+  // Polish loop 63: a seat stepping a tick backlog the relay did not wait for (resuming after the others
+  // went on, a defeated watcher whose tab froze) sent one SUBMIT_COMMANDS per stepped tick, all for
+  // ticks long broadcast; at up to 600 a second they tripped the relay's inbound frame budget and the
+  // socket was terminated right after the replay. The client no longer sends them.
+  const clock = { t: 1_000_000 };
+  await test(
+    'polish 63: 300 moot submissions for long-broadcast ticks are not sent; the seat stays connected under the inbound budget',
+    async () => {
+      const { a, b, seen } = await startMatch();
+      const d = a.getSnapshot().match!.inputDelayTicks;
+      for (let t = d; t < d + 400; t++) {
+        clock.t += 50;
+        a.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+        b.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+        if (t % 50 === 0) await settle(1);
+      }
+      await settle();
+      const last = seen.a.filter((m) => m.type === 'TICK').at(-1) as { tick: number } | undefined;
+      assert(last && last.tick >= d + 399, `setup: ticks broadcast (last ${last?.tick})`);
+      const ws = socketOf(a);
+      const before = ws.sent.length;
+      // The backlog: 300 stepped ticks in about half a second, each with its submission.
+      for (let t = 50; t < 350; t++) {
+        a.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+        if (t % 6 === 0) clock.t += 10;
+      }
+      await settle();
+      const moot = ws.sent.slice(before).filter((m) => m.type === 'SUBMIT_COMMANDS');
+      assert(moot.length === 0, `no moot submissions reach the relay (sent ${moot.length})`);
+      assert(ws.readyState === SOCKET_OPEN && a.getSnapshot().status === 'open', `the seat stays connected (status ${a.getSnapshot().status})`);
+      assert(!seen.a.some((m) => m.type === 'ERROR'), 'no error');
+      // Live play right after it is unchanged: the next tick's submission still goes out.
+      a.send({ type: 'SUBMIT_COMMANDS', tick: d + 400, commands: [] });
+      assert(ws.sent.at(-1)?.type === 'SUBMIT_COMMANDS', 'a live submission is still sent');
+    },
+    { tickPacing: false, now: () => clock.t },
+  );
+
   for (const c of live) c.disconnect();
   if (failures) {
     console.error(`relayClient: ${failures} failed`);
