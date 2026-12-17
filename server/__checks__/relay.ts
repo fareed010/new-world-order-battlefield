@@ -74,6 +74,8 @@ import { SIM_CONTENT_HASH, computeContentHash, currentContentTables, matchesCont
 import {
   DISCONNECT_GRACE_MS,
   LIFECYCLE_FEED_PER_ADDRESS,
+  FEED_MOMENTS_GLOBAL,
+  FEED_MOMENTS_PER_ADDRESS,
   LOOKUP_MISS_PER_ADDRESS,
   LOOKUP_MISS_PER_BLOCK,
   STALL_MS,
@@ -98,7 +100,7 @@ import {
 } from '../relay';
 import { SOCKET_OPEN, type RelaySocket } from '../socket';
 import { clientAddress } from '../address';
-import { FEED_EVENT_BURST, FEED_EVENTS_PER_S, MAX_PUBLISHED_KEYS, newRoomFeed, sanitizeReport, tallyReport } from '../feed';
+import { FEED_EVENT_BURST, FEED_EVENTS_PER_S, MAX_PUBLISHED_KEYS, MAX_RAZED_PER_MATCH, newRoomFeed, sanitizeReport, tallyReport } from '../feed';
 import { feedMessageProblem, type FeedServerMsg } from '../../src/shared/feedSchema';
 
 // ---------------------------------------------------------------------------
@@ -5054,6 +5056,56 @@ test('polish 26: two sockets from one address cannot flood the feed or the razed
   for (const c of two) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'structure_destroyed', entityId: 1, ownerId: 'n-russia', structureType: 'power_plant', byId: 'n-usa' }] });
   assert((watcher.ofType('FEED_EVENT').at(-1)?.stats.structuresRazedToday ?? 0) >= 1, 'two addresses still count');
 }, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 48: 40 rooms on two addresses cannot flood the feed or the razed stat', 2, (relay) => {
+  clock.t = 1_000_000;
+  const watcher = new TestClient(relay, '9.9.9.9');
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const rooms: TestClient[][] = [];
+  for (let r = 0; r < 40; r++) {
+    const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['1.1.1.1', '2.2.2.2']);
+    pick(cs[0], 'usa');
+    pick(cs[1], 'russia');
+    readyAll(cs);
+    rooms.push(cs);
+  }
+  watcher.drain();
+  let id = 1;
+  for (let s = 0; s < 10; s++) {
+    for (const cs of rooms) {
+      const events = Array.from({ length: 10 }, () => ({ kind: 'structure_destroyed', entityId: id++, ownerId: 'n-russia', structureType: 'power_plant', byId: 'n-usa' }));
+      for (const c of cs) c.send({ type: 'REPORT_EVENT', events });
+    }
+    clock.t += 1000;
+  }
+  const got = watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'structure_destroyed');
+  const perAddress = FEED_MOMENTS_PER_ADDRESS.capacity + Math.ceil(10_000 / FEED_MOMENTS_PER_ADDRESS.refillMs);
+  const global = FEED_MOMENTS_GLOBAL.capacity + Math.ceil(10_000 / FEED_MOMENTS_GLOBAL.refillMs);
+  assert(got.length > 0, 'two-address rooms still publish');
+  assert(got.length <= Math.min(perAddress, global), `at most ${Math.min(perAddress, global)} of 4000 fabricated kills published, got ${got.length}`);
+  const razed = Math.max(0, ...watcher.ofType('FEED_EVENT').map((m) => m.stats.structuresRazedToday));
+  assert(razed <= got.length, `the razed stat stays bounded (${razed})`);
+}, { now: () => clock.t, ...NO_PACING });
+
+test('polish 48: one match adds at most MAX_RAZED_PER_MATCH to the razed stat', 2, (relay) => {
+  clock.t = 1_000_000;
+  const watcher = new TestClient(relay, '9.9.9.9');
+  watcher.send({ type: 'SUBSCRIBE_FEED' });
+  const cs = room(relay, 2, { mapId: 'random', maxPlayers: 2 }, ['3.3.3.1', '3.3.3.2']);
+  pick(cs[0], 'usa');
+  pick(cs[1], 'russia');
+  readyAll(cs);
+  let id = 1;
+  for (let s = 0; s < 80; s++) {
+    const events = Array.from({ length: 5 }, () => ({ kind: 'structure_destroyed', entityId: id++, ownerId: 'n-russia', structureType: 'power_plant', byId: 'n-usa' }));
+    for (const c of cs) c.send({ type: 'REPORT_EVENT', events });
+    clock.t += 1000;
+  }
+  const published = watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'structure_destroyed').length;
+  const razed = Math.max(0, ...watcher.ofType('FEED_EVENT').map((m) => m.stats.structuresRazedToday));
+  assert(published > MAX_RAZED_PER_MATCH, `setup: more than ${MAX_RAZED_PER_MATCH} kills published (${published})`);
+  eq(razed, MAX_RAZED_PER_MATCH, 'the razed stat counts one match up to its cap');
+}, { now: () => clock.t, ...NO_PACING, momentFeedLimit: { perAddress: { capacity: 1000, refillMs: 1 }, global: { capacity: 1000, refillMs: 1 } } });
 
 test('polish 26: a defeated seat watching the match reconnects as a watcher after a blip', 3, (relay) => {
   clock.t = 1_000_000;

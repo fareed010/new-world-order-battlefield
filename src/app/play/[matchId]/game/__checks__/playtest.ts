@@ -20,7 +20,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { FACTORY_WAIT_HINT, UNDERWAY_PREFIX } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { REBUILD_ARMY_TEXT, attackWipedText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, uncommittedCredits, withArticle } from '../hudText';
+import { REBUILD_ARMY_TEXT, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, uncommittedCredits, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -470,6 +470,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(missionText('north-east') === 'Objective: destroy every enemy building and MCV. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
   check(missionText(null) === 'Objective: destroy every enemy building and MCV.', 'mission line: no direction when unknown');
   check(missionText('south', ['south', 'east']) === 'Objective: destroy every enemy building and MCV. Enemy HQs: south, east.', 'mission line: several enemies list every HQ (playtest 9)');
+  check(missionShortText('south') === 'Destroy every enemy building · HQ south', 'phone briefing: short objective with the HQ direction (polish loop 48)');
+  check(missionShortText('near your base') === 'Destroy every enemy building', 'phone briefing: no direction when the HQ is near');
+  check(missionShortText('south', ['south', 'east']) === 'Destroy every enemy building · HQs south, east', 'phone briefing: several HQs listed');
+  check(TOUCH_TIP_TEXT.length <= 72, 'phone briefing: the tip stays short (two lines at 390 px)');
   {
     const seats = [
       { id: 'a', name: 'ALPHA-1', nationId: 'n-us', roles: 0, order: 0, kind: 'human' as const },

@@ -553,11 +553,11 @@ export default function FieldOrders({
   );
   return (
     <>
-      {/* Phones: the current step only, one line. */}
+      {/* Phones (narrow or short, as GameCanvas's `narrow`): the current step only, one line. */}
       <section
         aria-label="Field orders"
         onPointerUp={onPointerUp}
-        className={`pointer-events-auto flex ${phoneArmyRow ? 'flex-wrap' : ''} max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden`}
+        className={`pointer-events-auto flex ${phoneArmyRow ? 'flex-wrap' : ''} max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden short:flex`}
       >
         <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
@@ -600,7 +600,7 @@ export default function FieldOrders({
       <section
         aria-labelledby="orders-title"
         onPointerUp={onPointerUp}
-        className="pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200 sm:block"
+        className="pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200 sm:block short:hidden"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 id="orders-title" className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2dd4bf]">

@@ -200,8 +200,13 @@ export const PARKED_HOLD_MS = 45_000;
  * 58: (polish loop 47) an AI re-sends its factories' rally when its staging point is re-aimed (the
  *     nearest hostile nation fell or became an ally, or the base anchor moved); it was sent once per
  *     factory, so new units gathered toward a defeated nation. The 'ai' digest hashes (id, key) pairs.
+ * 59: (polish loop 48) the AI's harvester reserve counts only a live or paid-for harvester (an unpaid
+ *     queued one released its price, so a collapsed AI spent every sale on infantry) and a collapsed AI
+ *     buys no combat unit; a wave unit firing at a repaired target that loses under 5% of its max hp in
+ *     STUCK_ATTACK_TICKS is retargeted; a vital crew started below the reserve stays on up to 70% hp
+ *     (it toggled at 40%). The 'ai' digest hashes the vital crews and the attackers' progress windows.
  */
-export const SIM_VERSION = 58;
+export const SIM_VERSION = 59;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

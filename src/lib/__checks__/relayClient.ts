@@ -615,6 +615,44 @@ async function main() {
     // No parking (polish loop 33: a parked seat still votes, so b alone could not end the battle).
   }, { now: () => now, parkedHoldMs: 0 });
 
+  await test('polish loop 48: a duplicated tab refused with SEAT_IN_USE keeps one socket with its own id', async () => {
+    const { a } = await startMatch();
+    const matchId = a.getSnapshot().match!.matchId;
+    const openSockets = () => sockets.filter((x) => x.readyState === FakeBrowserSocket.OPEN).length;
+    const dup = client(); // same tab storage: the stored seat is a's, and a keeps playing it
+    assert(dup.restoreSeat(matchId), 'restore attempted');
+    await settle(200);
+    let snap = dup.getSnapshot();
+    assert(snap.lastError?.code === 'SEAT_IN_USE' && snap.restoring === null, `gave up with SEAT_IN_USE (got ${snap.lastError?.code}, restoring ${snap.restoring})`);
+    assert(snap.status === 'open' && snap.playerId, `the idle socket has its own id (status ${snap.status}, playerId ${snap.playerId})`);
+    assert(snap.playerId !== a.getSnapshot().playerId, 'not the seat in use');
+    const before = openSockets();
+    const sock = socketOf(dup);
+    await dup.connect(); // what LobbyClient does on mount
+    await settle();
+    assert(openSockets() === before && socketOf(dup) === sock, `connect() opened no second socket (open ${before} -> ${openSockets()})`);
+    snap = dup.getSnapshot();
+    assert(snap.status === 'open' && snap.playerId, 'still open with an id');
+    assert(a.getSnapshot().status === 'open' && a.getSnapshot().match, 'the playing tab is untouched');
+  });
+
+  await test('polish loop 48: connect() between onopen and WELCOME waits instead of opening a second socket', async () => {
+    const c = client();
+    const openSockets = () => sockets.filter((x) => x.readyState === FakeBrowserSocket.OPEN).length;
+    const before = openSockets();
+    let second: Promise<void> | null = null;
+    net.afterOpen = () => {
+      net.afterOpen = null;
+      second = c.connect(); // status 'open', WELCOME not yet delivered
+    };
+    await c.connect();
+    await settle();
+    assert(second, 'setup: connect() ran after onopen');
+    await second;
+    assert(openSockets() === before + 1, `one socket (open ${before} -> ${openSockets()})`);
+    assert(c.getSnapshot().playerId, 'has its id');
+  });
+
   await test('a deliberate leave and the end of the match forget the stored seat', async () => {
     const { a, b } = await startMatch();
     const ma = a.getSnapshot().match!.matchId;

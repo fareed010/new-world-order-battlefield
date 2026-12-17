@@ -22,7 +22,7 @@ import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
 import { waitingNotice } from './game/waitingNotice';
-import { MISSION_SECONDS, conditionText, connectionLostCopy, desyncCopy, missionText, remnantText, spaceAlertTarget } from './game/hudText';
+import { MISSION_SECONDS, TOUCH_TIP_TEXT, conditionText, connectionLostCopy, desyncCopy, missionShortText, missionText, remnantText, spaceAlertTarget } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import HudErrorBoundary from './HudErrorBoundary';
@@ -972,21 +972,31 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {hud.roleHint}
               </span>
             )}
-            {/* Polish loop 41: say the objective once at match start (no HUD line said how to win). */}
-            {!finished && !hud.localDefeated && hud.elapsedSeconds < MISSION_SECONDS && (
+            {/* Polish loop 41: say the objective once at match start (no HUD line said how to win).
+                Touch screens get it inside the briefing chip below instead. */}
+            {!touch && !finished && !hud.localDefeated && hud.elapsedSeconds < MISSION_SECONDS && (
               <span role="status" className={`${HUD_CHIP_COLUMN} normal-case tracking-normal text-[#f2b544]`}>
                 {missionText(hud.enemyDirection, hud.enemyDirections)}
               </span>
             )}
             {/* Playtest 9 (phone): the tip could not be closed, lasted past a minute and doubled the Controls
-                card. It closes with its X, after the first order, and while the Controls card is open. */}
+                card. It closes with its X, after the first order, and while the Controls card is open.
+                Polish loop 48: one briefing chip (short objective over a short tip, one X) as wide as the
+                screen allows; the separate objective and 17rem tip chips stacked to ~27% of a 390x844 phone. */}
             {touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
-              <span className={`${HUD_CHIP_COLUMN} pointer-events-auto flex items-start gap-1 normal-case tracking-normal text-slate-300`}>
-                <span className="py-0.5">Drag to move the map · pinch to zoom · tap a unit, then tap the ground to send it · hold to deselect</span>
+              <span className="pointer-events-auto flex w-fit max-w-[calc(100vw-1.5rem)] items-start gap-1 whitespace-normal rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5 normal-case tracking-normal text-slate-300">
+                <span className="flex flex-col py-0.5">
+                  {!finished && !hud.localDefeated && hud.elapsedSeconds < MISSION_SECONDS && (
+                    <span role="status" className="text-[#f2b544]">
+                      {missionShortText(hud.enemyDirection, hud.enemyDirections)}
+                    </span>
+                  )}
+                  <span>{TOUCH_TIP_TEXT}</span>
+                </span>
                 <button
                   type="button"
                   onClick={() => setTouchTipClosed(true)}
-                  aria-label="Close tip"
+                  aria-label="Close briefing"
                   className="-my-0.5 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center font-mono text-sm text-slate-400 active:text-slate-100"
                 >
                   ✕

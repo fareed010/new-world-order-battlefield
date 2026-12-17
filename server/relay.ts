@@ -180,6 +180,11 @@ export interface RelayOptions {
    * relay-wide (capacity, ms per refilled token). Defaults to LIFECYCLE_FEED_PER_ADDRESS / _GLOBAL.
    */
   lifecycleFeedLimit?: { perAddress: { capacity: number; refillMs: number }; global: { capacity: number; refillMs: number } };
+  /**
+   * In-match feed moments of rooms with two voting nations on two addresses: a bucket per voting
+   * address and one relay-wide, on top of each room's own. Defaults to FEED_MOMENTS_PER_ADDRESS / _GLOBAL.
+   */
+  momentFeedLimit?: { perAddress: { capacity: number; refillMs: number }; global: { capacity: number; refillMs: number } };
   /** Room-code lookup misses per client address (capacity, ms per refilled token). Defaults to LOOKUP_MISS_PER_ADDRESS. */
   lookupMissLimit?: { capacity: number; refillMs: number };
   /** The same per IPv6 /48 (addressBlockKey). Defaults to LOOKUP_MISS_PER_BLOCK. */
@@ -259,6 +264,13 @@ export const MAX_LISTED_MATCHES = 24;
  */
 export const LIFECYCLE_FEED_PER_ADDRESS = { capacity: 4, refillMs: 15_000 };
 export const LIFECYCLE_FEED_GLOBAL = { capacity: 20, refillMs: 250 };
+/**
+ * In-match moments of two-address rooms (polish loop 48): per voting address a burst of 10, then one
+ * per 2 s, and relay-wide a burst of 20, then 4 per second. Only each room's own bucket limited them,
+ * so one person on two addresses running 40 rooms published 220 fabricated kills a second.
+ */
+export const FEED_MOMENTS_PER_ADDRESS = { capacity: 10, refillMs: 2000 };
+export const FEED_MOMENTS_GLOBAL = { capacity: 20, refillMs: 250 };
 /**
  * Room-code lookups that miss (JOIN_ROOM / CHECK_CODE ROOM_NOT_FOUND, a REJOIN to an unknown match)
  * per client address (polish loop 31): a burst of 20, then one per 3 s. Per-connection buckets did
@@ -794,8 +806,11 @@ export function createRelay(options: RelayOptions): Relay {
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
   const lifecycleLimit = options.lifecycleFeedLimit ?? { perAddress: LIFECYCLE_FEED_PER_ADDRESS, global: LIFECYCLE_FEED_GLOBAL };
+  const momentLimit = options.momentFeedLimit ?? { perAddress: FEED_MOMENTS_PER_ADDRESS, global: FEED_MOMENTS_GLOBAL };
   /** Lifecycle feed buckets: '' is the relay-wide one, otherwise a client address. */
   const lifecycleBuckets = new Map<string, { tokens: number; at: number }>();
+  /** Two-address rooms' in-match moment buckets, keyed the same way. */
+  const momentBuckets = new Map<string, { tokens: number; at: number }>();
   const clients = new Set<Client>();
   /** Live clients by their current id (a REJOIN re-keys the connection to the reclaimed seat). */
   const clientsById = new Map<PlayerId, Client>();
@@ -807,29 +822,39 @@ export function createRelay(options: RelayOptions): Relay {
   let roomSerial = 0;
 
   /**
+   * Spend a token from the relay-wide bucket ('') and from each of `addresses`' buckets in `buckets`.
+   * All must have one, or nothing is spent and the event is not published.
+   */
+  function takeFeedTokens(
+    buckets: Map<string, { tokens: number; at: number }>,
+    limit: { perAddress: { capacity: number; refillMs: number }; global: { capacity: number; refillMs: number } },
+    addresses: Iterable<string>,
+  ): boolean {
+    const t = now();
+    const level = (key: string, cfg: { capacity: number; refillMs: number }) => {
+      const b = buckets.get(key) ?? { tokens: cfg.capacity, at: t };
+      b.tokens = Math.min(cfg.capacity, b.tokens + Math.max(0, t - b.at) / Math.max(1, cfg.refillMs));
+      b.at = t;
+      buckets.set(key, b);
+      return b;
+    };
+    // Full buckets carry no state: drop them so the map stays small.
+    for (const [key, b] of buckets) {
+      const cfg = key === '' ? limit.global : limit.perAddress;
+      if (b.tokens + Math.max(0, t - b.at) / Math.max(1, cfg.refillMs) >= cfg.capacity) buckets.delete(key);
+    }
+    const all = [level('', limit.global), ...[...new Set(addresses)].map((a) => level(a, limit.perAddress))];
+    if (all.some((b) => b.tokens < 1)) return false;
+    for (const b of all) b.tokens -= 1;
+    return true;
+  }
+
+  /**
    * Spend a lifecycle feed token from the relay-wide bucket and (when known) `address`'s bucket.
    * Both must have one, or the event is not published (the room still shows in the battle list).
    */
   function takeLifecycleToken(address: string | undefined): boolean {
-    const t = now();
-    const level = (key: string, cfg: { capacity: number; refillMs: number }) => {
-      const b = lifecycleBuckets.get(key) ?? { tokens: cfg.capacity, at: t };
-      b.tokens = Math.min(cfg.capacity, b.tokens + Math.max(0, t - b.at) / Math.max(1, cfg.refillMs));
-      b.at = t;
-      lifecycleBuckets.set(key, b);
-      return b;
-    };
-    // Full buckets carry no state: drop them so the map stays small.
-    for (const [key, b] of lifecycleBuckets) {
-      const cfg = key === '' ? lifecycleLimit.global : lifecycleLimit.perAddress;
-      if (b.tokens + Math.max(0, t - b.at) / Math.max(1, cfg.refillMs) >= cfg.capacity) lifecycleBuckets.delete(key);
-    }
-    const global = level('', lifecycleLimit.global);
-    const own = address === undefined ? null : level(address, lifecycleLimit.perAddress);
-    if (global.tokens < 1 || (own && own.tokens < 1)) return false;
-    global.tokens -= 1;
-    if (own) own.tokens -= 1;
-    return true;
+    return takeFeedTokens(lifecycleBuckets, lifecycleLimit, address === undefined ? [] : [address]);
   }
 
   const missLimit = options.lookupMissLimit ?? LOOKUP_MISS_PER_ADDRESS;
@@ -2139,17 +2164,19 @@ export function createRelay(options: RelayOptions): Relay {
     const votingNations = new Set(voters.values()).size;
     // Distinct known client addresses of the voting seats (polish loop 26): two sockets from one
     // address joining two nations agree with themselves, so they are a solo room too.
-    const votingAddresses = knownAddresses(room, voters.keys());
-    const multi = votingNations >= 2 && votingAddresses >= 2;
+    const addresses = seatAddresses(room, voters.keys());
+    const multi = votingNations >= 2 && addresses.size >= 2;
     // One voting nation or one address decides alone (a solo human, possibly with AI nations, or one
     // host playing both sides): its moments also spend the host address's and the relay-wide
     // lifecycle tokens and never count razed structures, so throwaway rooms cannot flood the public
     // feed with made-up events (the room's own bucket is per room).
+    // Two-address rooms spend a token of each voting address and a relay-wide one (polish loop 48):
+    // one person on two addresses could run 64 such rooms, each limited only by its own bucket.
     const moment = {
       rateLimited: true,
       countRazed: multi,
       now: now(),
-      gate: multi ? undefined : () => takeLifecycleToken(hostAddress(room)),
+      gate: multi ? () => takeFeedTokens(momentBuckets, momentLimit, addresses) : () => takeLifecycleToken(hostAddress(room)),
     };
     // Lifecycle lines (a defeat, the win / draw) of a solo room spend the same tokens (polish loop 30:
     // a solo room's instant match_over published a forged match_won under a free-text call sign, and
@@ -2211,14 +2238,19 @@ export function createRelay(options: RelayOptions): Relay {
    * minimum length; a seat still present or in its grace counts) are at least two nations on at
    * least two known client addresses. An unknown address never stands in for a second player.
    */
-  /** How many distinct known client addresses the given seats have (room.seatAddress; unknown never counts). */
-  function knownAddresses(room: Room, seats: Iterable<PlayerId>): number {
+  /** The distinct known client addresses of the given seats (room.seatAddress; unknown never counts). */
+  function seatAddresses(room: Room, seats: Iterable<PlayerId>): Set<string> {
     const addresses = new Set<string>();
     for (const id of seats) {
       const address = room.seatAddress.get(id);
       if (address !== undefined) addresses.add(address);
     }
-    return addresses.size;
+    return addresses;
+  }
+
+  /** How many distinct known client addresses the given seats have. */
+  function knownAddresses(room: Room, seats: Iterable<PlayerId>): number {
+    return seatAddresses(room, seats).size;
   }
 
   function tallyCounts(room: Room): boolean {

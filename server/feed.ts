@@ -42,6 +42,11 @@ export const MAX_PUBLISHED_KEYS = 2000;
 /** Per-room token bucket for reported in-match moments on the public feed: sustained rate and burst. */
 export const FEED_EVENTS_PER_S = 5;
 export const FEED_EVENT_BURST = 10;
+/**
+ * Most structures one match adds to the daily razed stat (polish loop 48): agreed reports of a room
+ * one person plays from two addresses could inflate the public counter without limit.
+ */
+export const MAX_RAZED_PER_MATCH = 200;
 /** Ignore entity ids / counters outside this range. */
 const MAX_ID = 2 ** 31 - 1;
 
@@ -71,6 +76,8 @@ export interface RoomFeed {
   /** Token bucket for rate-limited feed events (FEED_EVENTS_PER_S, FEED_EVENT_BURST). */
   tokens: number;
   tokensAt: number;
+  /** Destroyed structures this match added to the daily razed stat (at most MAX_RAZED_PER_MATCH). */
+  razedCounted: number;
 }
 
 export function newRoomFeed(id: string): RoomFeed {
@@ -87,6 +94,7 @@ export function newRoomFeed(id: string): RoomFeed {
     voterNations: new Map(),
     tokens: FEED_EVENT_BURST,
     tokensAt: 0,
+    razedCounted: 0,
   };
 }
 
@@ -363,7 +371,8 @@ export class LiveFeed {
   /**
    * Publish a moment. `room` supplies battle id and map. With `rateLimited`, the room's token bucket
    * must have a token or the event is dropped (reported in-match moments); `countRazed: false` keeps a
-   * destroyed structure out of the daily stat (rooms with fewer than two voting nations). `gate`, when
+   * destroyed structure out of the daily stat (rooms with fewer than two voting nations), and one
+   * match counts at most MAX_RAZED_PER_MATCH. `gate`, when
    * given, is asked after the room's bucket allowed the event and may still refuse it (rooms with one
    * voting nation spend the relay's per-address and global lifecycle tokens too).
    * Returns whether the event was published.
@@ -375,9 +384,10 @@ export class LiveFeed {
   ): boolean {
     if (opts.rateLimited && !takeFeedToken(room.feed, opts.now)) return false;
     if (opts.gate && !opts.gate()) return false;
-    if (e.kind === 'structure_destroyed' && opts.countRazed !== false) {
+    if (e.kind === 'structure_destroyed' && opts.countRazed !== false && room.feed.razedCounted < MAX_RAZED_PER_MATCH) {
       this.rollDay();
       this.razed++;
+      room.feed.razedCounted++;
     }
     const event: FeedEvent = { id: this.nextId++, at: Date.now(), battleId: room.feed.id, mapId: room.mapId, ...e };
     this.recent.push(event);

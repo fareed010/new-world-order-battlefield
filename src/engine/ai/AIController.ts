@@ -65,6 +65,11 @@ const SEAT_ORDER_SEED_K2 = 0x85ebca6b;
  */
 const STUCK_ATTACK_TICKS = 200;
 /**
+ * An attacker firing for STUCK_ATTACK_TICKS at a target under repair that lost less than this share
+ * of its max hp (permille) is stuck too (SIM_VERSION 59): the repair outheals it.
+ */
+const STUCK_PROGRESS_PERMILLE = 50;
+/**
  * Economic collapse (SIM_VERSION 23): with no harvester, none queued and not enough credits for one,
  * the AI sells one spare structure at most this often until it can buy a harvester again.
  */
@@ -105,6 +110,14 @@ export class AIController {
    * fell or became an ally, or the base moved), not just once per producer.
    */
   private rallied = new Map<number, number>();
+  /**
+   * Attacker id -> the target it is firing at, that target's hp when the window began and the tick
+   * it began (SIM_VERSION 59). A wave firing at a target that heals as fast as it is hit (a repaired
+   * refinery under rifle fire) made no progress for minutes and was never retargeted.
+   */
+  private readonly progress = new Map<number, { targetId: number; hp: number; sinceTick: number }>();
+  /** Structures whose crew the below-reserve vital rule started (SIM_VERSION 59): kept on up to 70% hp. */
+  private readonly vitalCrews = new Set<number>();
   /** Structure the build-order reserve currently saves for, and the tick saving began (SIM_VERSION 36). */
   private savingFor: string | null = null;
   private savingSince = -1;
@@ -138,7 +151,8 @@ export class AIController {
   /**
    * Digest of the controller's private state for the 'ai' hash part (design (j)): rng state,
    * waveSize, thinks and the sorted attacker ids, plus the rallied producers' (id, staging key) pairs
-   * sorted by id (they decide which SET_RALLY orders are issued). Integer-only, independent of
+   * sorted by id (they decide which SET_RALLY orders are issued), the vital repair crews and the
+   * attackers' progress windows, sorted by id. Integer-only, independent of
    * insertion order.
    */
   stateDigest(): number {
@@ -154,6 +168,12 @@ export class AIController {
     const rallied = [...this.rallied].sort((a, b) => a[0] - b[0]);
     h = hashInt(h, rallied.length);
     for (const [id, key] of rallied) h = hashInt(hashInt(h, id), key);
+    const crews = [...this.vitalCrews].sort((a, b) => a - b);
+    h = hashInt(h, crews.length);
+    for (const id of crews) h = hashInt(h, id);
+    const progress = [...this.progress].sort((a, b) => a[0] - b[0]);
+    h = hashInt(h, progress.length);
+    for (const [id, p] of progress) h = hashInt(hashInt(hashInt(hashInt(h, id), p.targetId), p.hp), p.sinceTick);
     return finalizeHash(h);
   }
 
@@ -610,26 +630,38 @@ export class AIController {
     const tree = me.techTree;
     const mayRepair = (e: Entity) => (roles & ROLE_PREMIER) !== 0 || (!!tree.structures[e.typeId] && isMiningStructure(tree.structures[e.typeId]));
     const structures = own.filter((e) => e.kind === 'structure' && e.complete && mayRepair(e));
+    // A vital crew whose structure finished, fell or was called off by its owner is forgotten.
+    if (this.vitalCrews.size) {
+      const repairing = new Set<number>();
+      for (const e of structures) if (e.repairing) repairing.add(e.id);
+      for (const id of [...this.vitalCrews]) if (!repairing.has(id)) this.vitalCrews.delete(id);
+    }
     // Repairs spend only above the build-order reserve (SIM_VERSION 36). Below it, running repairs
     // are called off too (SIM_VERSION 37): an order stays on until full hp, so under steady fire
     // every repairing building took credits in small steps forever and no unit price was ever met.
     // Only a badly hit construction yard or refinery keeps its crew.
     if (me.credits - this.reserve(me, own).reserve < 300) {
-      const vital = (e: Entity) => {
+      const vitalRole = (e: Entity) => {
         const role = tree.structures[e.typeId]?.role;
-        return (role === 'construction' || role === 'refinery') && e.hp * 10 < e.maxHp * 4;
+        return role === 'construction' || role === 'refinery';
       };
-      const stop = structures.filter((e) => e.repairing && !vital(e)).map((e) => e.id);
+      const vital = (e: Entity) => vitalRole(e) && e.hp * 10 < e.maxHp * 4;
+      // A crew this rule started stays on up to 70% (SIM_VERSION 59): called off at 40%, it was
+      // restarted after the next hit, 237 REPAIR orders in 200 s with the refinery held at 40%.
+      const kept = (e: Entity) => vital(e) || (this.vitalCrews.has(e.id) && e.hp * 10 < e.maxHp * 7);
+      const stop = structures.filter((e) => e.repairing && !kept(e)).map((e) => e.id);
       if (stop.length) out.push({ type: 'REPAIR', structureIds: stop, enabled: false });
+      for (const id of stop) this.vitalCrews.delete(id);
       // A badly hit yard or refinery with no crew gets one even below the reserve (SIM_VERSION 40):
       // losing the yard ends the build order the reserve is saved for.
-      const vitalRoom = AI_MAX_REPAIRS - structures.filter((e) => e.repairing && vital(e)).length;
+      const vitalRoom = AI_MAX_REPAIRS - structures.filter((e) => e.repairing && kept(e)).length;
       const start = structures
         .filter((e) => !e.repairing && vital(e))
         .sort((a, b) => a.hp * b.maxHp - b.hp * a.maxHp || a.id - b.id)
         .slice(0, Math.max(0, vitalRoom))
         .map((e) => e.id);
       if (start.length) out.push({ type: 'REPAIR', structureIds: start, enabled: true });
+      for (const id of start) this.vitalCrews.add(id);
       return;
     }
     // At most AI_MAX_REPAIRS crews at once (SIM_VERSION 37), worst hp share first, so the AI cannot
@@ -705,6 +737,8 @@ export class AIController {
     const maxRange = this.profile.maxUnitRangeTiles;
     // Recruit's early probes are light (SIM_VERSION 55): no tanks before heavyArmorFromTick.
     const heavyOk = this.sim.tick >= this.profile.heavyArmorFromTick;
+    // A collapsed economy spends only on the harvester (SIM_VERSION 59): sale money went to infantry.
+    const broke = this.collapsed(me, own);
     let wantMcv =
       rebuildYard &&
       !own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)));
@@ -741,6 +775,7 @@ export class AIController {
           continue;
         }
       }
+      if (broke) continue;
       if (!surplus && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
       // A surplus lifts the cap only to partnerMaxArmy (SIM_VERSION 49; playtest 8: a Recruit partner
       // fielded 72+ units and won matches on its own).
@@ -800,11 +835,13 @@ export class AIController {
     if (harvesterId) {
       let refineries = 0;
       let harvesters = 0;
+      // Only a live or paid-for harvester counts, as in collapsed() (SIM_VERSION 59): an unpaid
+      // queued one released its price to combat buys, so a collapsed AI spent every sale on infantry.
       for (const e of own) {
         if (e.kind === 'unit' && e.typeId === harvesterId) harvesters++;
         else if (e.kind === 'structure') {
           if (tree.structures[e.typeId]?.role === 'refinery' && e.complete) refineries++;
-          for (const q of e.productionQueue) if (q === harvesterId) harvesters++;
+          if (e.productionActive && e.productionQueue[0] === harvesterId) harvesters++;
         }
       }
       if (harvesters < refineries) reserve += tree.units[harvesterId]?.cost ?? 0;
@@ -946,6 +983,7 @@ export class AIController {
     const alive = new Set(army.map((e) => e.id));
     const hadAttackers = this.attackers.size;
     for (const id of [...this.attackers]) if (!alive.has(id)) this.attackers.delete(id);
+    this.trackProgress(army);
     // A wave wiped out to the last unit (SIM_VERSION 36): the next one is smaller, so a crippled AI
     // keeps attacking instead of waiting for an army it can no longer afford. Only when the home army
     // cannot field the current size (SIM_VERSION 54): a healthy AI ping-ponged 7 -> 9 -> 7 for the
@@ -1113,11 +1151,44 @@ export class AIController {
     return out;
   }
 
-  /** On an 'attack' order with nothing to do: the target is unengageable, or the path is used up and it has not fired for a while. */
+  /**
+   * Refreshes each attacker's progress window: kept only while it is firing at its order's target;
+   * a new window starts when the target changes or when, after STUCK_ATTACK_TICKS, the target made
+   * progress (see madeProgress).
+   */
+  private trackProgress(army: Entity[]): void {
+    const tick = this.sim.tick;
+    const seen = new Set<number>();
+    for (const u of army) {
+      if (!this.attackers.has(u.id) || u.order !== 'attack' || u.targetId === null) continue;
+      if (u.lastFireTargetId !== u.targetId || tick - u.lastFireTick >= STUCK_ATTACK_TICKS) continue;
+      const t = this.sim.getEntity(u.targetId);
+      if (!t || t.hp <= 0) continue;
+      seen.add(u.id);
+      const p = this.progress.get(u.id);
+      if (!p || p.targetId !== t.id || (tick - p.sinceTick >= STUCK_ATTACK_TICKS && this.madeProgress(t, p.hp))) {
+        this.progress.set(u.id, { targetId: t.id, hp: t.hp, sinceTick: tick });
+      }
+    }
+    for (const id of [...this.progress.keys()]) if (!seen.has(id)) this.progress.delete(id);
+  }
+
+  /** A target not under repair always counts as progress; a repaired one must have lost STUCK_PROGRESS_PERMILLE of its max hp. */
+  private madeProgress(t: Entity, hpAtStart: number): boolean {
+    return !t.repairing || (hpAtStart - t.hp) * 1000 >= t.maxHp * STUCK_PROGRESS_PERMILLE;
+  }
+
+  /**
+   * On an 'attack' order with nothing to do: the target is unengageable, the path is used up and it
+   * has not fired for a while, or (SIM_VERSION 59) it has fired for STUCK_ATTACK_TICKS at a target
+   * whose repair outheals it.
+   */
   private isStuckAttacking(u: Entity): boolean {
     if (u.order !== 'attack') return false;
     const t = u.targetId !== null ? this.sim.getEntity(u.targetId) : undefined;
     if (t && t.hp > 0 && !this.sim.canEngage(u, t)) return true;
+    const p = this.progress.get(u.id);
+    if (p && t && p.targetId === t.id && this.sim.tick - p.sinceTick >= STUCK_ATTACK_TICKS && !this.madeProgress(t, p.hp)) return true;
     return u.pathIndex >= u.path.length && this.sim.tick - u.lastFireTick >= STUCK_ATTACK_TICKS;
   }
 

@@ -502,6 +502,22 @@ export class RelayClient {
     if (this.ws && this.snapshot.status === 'open' && this.snapshot.playerId) return Promise.resolve();
     const ready = new Promise<void>((resolve) => this.openWaiters.push(resolve));
     if (this.ws && this.snapshot.status === 'connecting') return ready;
+    // A live socket without an id yet (opened, WELCOME still on its way): wait for it. Opening another
+    // here leaked this one, still feeding the store (polish loop 48).
+    if (this.ws && this.ws.readyState <= WebSocket.OPEN && !this.snapshot.playerId) return ready;
+    // Replacing a socket: detach it first, so it can neither feed the store nor drop the new one.
+    if (this.ws) {
+      const old = this.ws;
+      old.onopen = old.onclose = old.onerror = old.onmessage = null;
+      this.ws = null;
+      this.clearConnectTimer();
+      this.stopPing();
+      try {
+        old.close();
+      } catch {
+        /* already closing */
+      }
+    }
     // Already reconnecting on its own (between attempts): wait for that instead of starting over.
     if (this.resumeLeft > 0 || this.resumeTimer !== null) return ready;
 
@@ -541,10 +557,10 @@ export class RelayClient {
       /* onclose follows */
     };
     ws.onmessage = (ev) => {
-      if (this.ws === ws) {
-        this.lastInboundAt = performance.now();
-        this.pingsUnanswered = 0;
-      }
+      // A replaced socket's messages are not this client's any more.
+      if (this.ws !== ws) return;
+      this.lastInboundAt = performance.now();
+      this.pingsUnanswered = 0;
       let msg: ServerMessage;
       try {
         msg = JSON.parse(String(ev.data));
@@ -639,7 +655,14 @@ export class RelayClient {
       this.update({ status: 'closed', lastError: msg, restoring: null });
       this.ws?.close();
     } else {
-      this.update({ status: this.ws ? 'open' : 'closed', lastError: msg, restoring: null });
+      // The restore's socket stays up for the lobby as its own connection (polish loop 48): adopt the id
+      // and token its WELCOME gave, else playerId stayed null and the next connect() opened a second
+      // socket beside it.
+      const w = this.rejoinWelcome;
+      this.rejoinWelcome = null;
+      this.reconnectToken = w?.token ?? null;
+      this.update({ status: this.ws ? 'open' : 'closed', playerId: w?.id ?? this.snapshot.playerId, lastError: msg, restoring: null });
+      if (this.ws && this.snapshot.playerId) for (const wt of this.openWaiters.splice(0)) wt();
     }
   }
 

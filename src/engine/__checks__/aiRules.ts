@@ -42,6 +42,10 @@
  * Polish loop 44 (SIM_VERSION 54):
  * - a healthy AI's wiped wave does not shrink the next; a large home army goes out after the first
  *   wave; a wave is not re-ordered by the retarget step in the same think.
+ * Polish loop 48 (SIM_VERSION 59):
+ * - a collapsed AI with an unpaid harvester queued buys no combat unit until the harvester is paid;
+ * - a wave firing at a target its repair outheals moves on;
+ * - a vital crew started below the reserve is not toggled off and on around 40% hp.
  */
 
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -754,6 +758,50 @@ function checkCollapseUnpaidHarvester(): void {
 }
 
 /**
+ * Polish loop 48 (SIM_VERSION 59): with a cheap next structure (the Gun Turret) and an unpaid
+ * harvester queued, reserve() counted the queued harvester as existing and held back no harvester
+ * price, so every sale of a collapsed AI went to infantry from its idle barracks (seed 6, aus: it
+ * sold its whole base and sat at 609 credits with no harvester). No combat unit may be queued until
+ * the harvester is paid for.
+ */
+function checkCollapseNoCombatBeforeHarvester(): string {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
+  for (const id of hardOrder.slice(0, hardOrder.indexOf('gun_turret'))) placeNear(sim, priv, b, id, yard);
+  sim.step([]);
+  const harvesterId = b.techTree.structures.refinery?.freeUnit ?? fail('setup: no harvester');
+  for (const e of sim.state.entities) if (e.ownerId === 'b' && e.typeId === harvesterId) e.hp = 0;
+  sim.step([]);
+  const wf = sim.state.entities.find((e) => e.ownerId === 'b' && e.hp > 0 && e.typeId === 'war_factory') ?? fail('setup: war factory');
+  wf.productionQueue.push(harvesterId);
+  wf.productionSeats.push(0);
+  wf.productionActive = false;
+  const cost = b.techTree.units[harvesterId].cost;
+  const turret = b.techTree.structures.gun_turret ?? fail('setup: no gun_turret');
+  b.credits = cost - 296; // 1104 in the probe: collapsed, yet well above the turret's price
+  if (b.credits - turret.cost < 300) fail('setup: credits must leave room above the turret for infantry');
+  const ai = new AIController(sim, 'b', 'hard');
+  let paidAt = -1;
+  let sells = 0;
+  for (let t = 0; t < 6000 && paidAt < 0; t++) {
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    for (const c of cmds) {
+      if (c.type === 'SELL') sells++;
+      if (c.type === 'BUILD_UNIT' && c.unitTypeId !== harvesterId) fail(`a collapsed AI with an unpaid harvester queued bought a ${c.unitTypeId} at tick ${t}`);
+    }
+    sim.step(cmds.sort(compareCommands));
+    const paid = sim.state.entities.some(
+      (e) => e.ownerId === 'b' && e.hp > 0 && (e.typeId === harvesterId || (e.productionActive && e.productionQueue[0] === harvesterId)),
+    );
+    if (paid) paidAt = t;
+  }
+  if (paidAt < 0) fail(`a collapsed AI with an unpaid harvester queued never paid for it (${sells} sales)`);
+  return `collapsed AI pays its queued harvester first (${sells} sale(s), paid at tick ${paidAt})`;
+}
+
+/**
  * Polish loop 21: an AI that lost its harvester factory (or every refinery and the factory) froze
  * forever: collapsed() needed both to stand, and buildStructures kept a harvester's price on top of
  * the factory's. It must now rebuild the way back, selling spare structures first when short.
@@ -1223,6 +1271,81 @@ function checkWaveFightsDefenders(): string {
 }
 
 /**
+ * Polish loop 48 (SIM_VERSION 59): three wave riflemen fired at a refinery whose repair outhealed
+ * them for 268 s (seed 3, random map): they kept firing, so the stuck check never fired. A wave unit
+ * firing at a repaired target that loses no hp moves on.
+ */
+function checkWaveLeavesOuthealedTarget(): string {
+  const { sim, priv } = make('russia');
+  const a = sim.getPlayer('a');
+  const b = sim.getPlayer('b');
+  const yardA = yardOf(sim, 'a');
+  for (const e of sim.state.entities) if (e.kind === 'unit' && e.ownerId !== '' && e.hp > 0) e.hp = 0;
+  const ref = placeNear(sim, priv, a, 'refinery', yardA);
+  sim.step([]);
+  const cap = ref.maxHp >> 1;
+  ref.hp = cap;
+  const rifle = b.techTree.units.rifleman ?? fail('setup: no rifleman');
+  const wave = [0, 1, 2].map(() => priv.spawnUnitNear(b, rifle, ref));
+  const ai = new AIController(sim, 'b', 'hard');
+  const attackers = (ai as unknown as { attackers: Set<number> }).attackers;
+  for (const u of wave) attackers.add(u.id);
+  const ids = wave.map((u) => u.id);
+  sim.step([{ type: 'ATTACK', unitIds: ids, targetId: ref.id, seq: 0, playerId: 'b', tick: sim.tick + 1 } as GameCommand]);
+  let movedAt = -1;
+  for (let t = 0; t < 1200 && movedAt < 0; t++) {
+    b.credits = 0;
+    a.credits = 100000;
+    ref.repairing = true; // the owner keeps its crew on; the clamp below stands for a repair that outheals the wave
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    for (const c of cmds) {
+      if (!isOffensive(c) || !('unitIds' in c) || !c.unitIds.some((id) => ids.includes(id))) continue;
+      if (offensiveTarget(sim, c)?.id !== ref.id) movedAt = t;
+    }
+    sim.step(cmds.sort(compareCommands));
+    ref.hp = Math.min(ref.hp, cap);
+    if (ref.hp <= 0) fail('setup: the refinery fell');
+  }
+  if (!wave.some((u) => u.lastFireTargetId === ref.id)) fail('setup: the riflemen never fired at the refinery');
+  if (movedAt < 0) fail('three riflemen firing for 60 s at a refinery that heals as fast as it is hit were never retargeted');
+  return `wave leaves an outhealed target after ${movedAt} ticks`;
+}
+
+/**
+ * Polish loop 48 (SIM_VERSION 59): below the reserve a vital refinery's crew was called off as soon
+ * as one heal step lifted it to 40% and restarted after the next hit (237 REPAIR orders in 200 s).
+ */
+function checkVitalRepairHysteresis(): string {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  const hardOrder = AI_DIFFICULTIES.hard.buildOrder;
+  let refinery: Entity | null = null;
+  for (const id of hardOrder.slice(0, hardOrder.indexOf('superweapon_site'))) {
+    const e = placeNear(sim, priv, b, id, yard);
+    if (id === 'refinery' && !refinery) refinery = e;
+  }
+  if (!refinery) fail('setup: no refinery');
+  const harvester = b.techTree.units[b.techTree.structures.refinery?.freeUnit ?? ''] ?? fail('setup: no harvester');
+  for (let k = 0; k < 6; k++) priv.spawnUnitNear(b, harvester, yard);
+  const site = b.techTree.structures.superweapon_site ?? fail('setup: no superweapon_site');
+  const ai = new AIController(sim, 'b', 'hard');
+  refinery.hp = Math.floor((refinery.maxHp * 385) / 1000); // just below the 40% vital line
+  const step = Math.max(1, Math.floor(refinery.maxHp / 100));
+  let orders = 0;
+  for (let t = 0; t < 800; t++) {
+    b.credits = site.cost - 1; // saving for the site: below the reserve
+    if (sim.tick % 20 === 7) refinery.hp -= 3 * step; // shelled a little slower than a crew heals (a step per 5 ticks)
+    const cmds = ai.update().map((c, i) => ({ ...c, seq: i, playerId: 'b', tick: sim.tick + 1 }) as GameCommand);
+    for (const c of cmds) if (c.type === 'REPAIR' && c.structureIds.includes(refinery.id)) orders++;
+    sim.step(cmds.sort(compareCommands));
+  }
+  if (orders === 0) fail('a shelled refinery at 40% hp below the reserve was never repaired');
+  if (orders > 2) fail(`a shelled refinery near 40% hp below the reserve got ${orders} REPAIR orders in 800 ticks`);
+  return `vital refinery crew stays on (${orders} REPAIR order(s), hp ${refinery.hp}/${refinery.maxHp})`;
+}
+
+/**
  * Playtest 6 (SIM_VERSION 38): idle home units stacked on one tile spread to free tiles nearby, and
  * the staging / rally point never sits on a structure (a partner's 41 units stood on one tile beside
  * its War Factory, whose footprint held the staging point).
@@ -1279,6 +1402,7 @@ export function checkAIRules(): void {
   checkArmedVictimAlerts();
   checkCollapseSells();
   checkCollapseUnpaidHarvester();
+  const harvesterFirst = checkCollapseNoCombatBeforeHarvester();
   checkCollapseLostProducer();
   checkCollapseSellsSuperweapon();
   checkNoYardSellsForMcv();
@@ -1286,5 +1410,7 @@ export function checkAIRules(): void {
   const easyLight = checkEasyLightProbe();
   const easy = checkEasyCapsAndAllySurplus();
   const spread = checkSpreadsStack();
-  console.log(`aiRules: ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  const outhealed = checkWaveLeavesOuthealedTarget();
+  const hysteresis = checkVitalRepairHysteresis();
+  console.log(`aiRules: ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

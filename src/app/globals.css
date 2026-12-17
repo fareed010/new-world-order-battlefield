@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Short viewports (a phone held sideways, 844x390) count as phones, as GameCanvas's `narrow` query
+   does: `short:` pairs with `sm:` so HUD panels pick the phone layout from the same rule. */
+@custom-variant short (@media (max-height: 520px));
+
 /* Dark-only app (layout.tsx: colorScheme 'dark', themeColor #04070b): no light defaults, so overscroll
    and any area outside .briefing never flash white for players whose OS is in light mode. */
 :root {
