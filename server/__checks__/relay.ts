@@ -5415,12 +5415,21 @@ test('playtest 6: a parked seat leaves (SEAT_LEFT) once PARKED_HOLD_MS runs out;
   eq(late.ofType('ERROR').map((e) => [e.code, e.dropped ?? false, e.matchEnded ?? false]), [['REJOIN_FAILED', true, false]], 'told it was dropped (the battle is live)');
   const stranger = new TestClient(relay);
   stranger.send(rejoinMsg(config, seat, 'not-the-token', d - 1, -1));
-  eq(stranger.ofType('ERROR').map((e) => [e.code, e.dropped ?? false]), [['REJOIN_FAILED', false]], 'a wrong token learns nothing (no dropped flag)');
+  eq(stranger.ofType('ERROR').map((e) => [e.code, e.dropped ?? false, e.gone ?? false]), [['REJOIN_FAILED', false, false]], 'a wrong token learns nothing (no dropped or gone flag)');
   // The last human (vs AI nations only): its grace still ends the room as before.
   a.close();
   clock.t += DISCONNECT_GRACE_MS;
   relay.sweep();
   eq(relay.tickLogStats(config.matchId), null, 'the room is gone');
+  // Polish loop 56: a REJOIN to a match the relay does not have (a restart or redeploy) says so, not
+  // 'away too long'.
+  const restarted = new TestClient(relay);
+  restarted.send(rejoinMsg(config, seat, tokens[1], d - 1, -1));
+  eq(
+    restarted.ofType('ERROR').map((e) => [e.code, e.gone ?? false, /no longer running/.test(e.message), /away too long/.test(e.message)]),
+    [['REJOIN_FAILED', true, true, false]],
+    'a REJOIN to a match the relay no longer has says the battle is gone',
+  );
 }, { ...PROD_ABUSE, ...NO_PACING });
 
 test('playtest 6: a quick-play joiner does not get the join/leave history of earlier strangers', 2, (relay) => {

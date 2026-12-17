@@ -1863,6 +1863,8 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
     drawHoverLabel(ctx, label.text, sx, box.y - 9 * z, label.color, z);
   }
   if (e.rank > 0) drawChevrons(ctx, box.x + box.w + 1, box.y - 4 * z, e.rank, z);
+  // Home repair (SIM_VERSION 64): the structures' green '+' badge on a unit healing at its base.
+  if (e.repairing && !enemy) drawRepairIcon(ctx, box.x + box.w, box.y, z, inp.nowMs);
 }
 
 /**

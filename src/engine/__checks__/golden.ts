@@ -304,6 +304,15 @@
  * Playtest 11 (SIM_VERSION 63) did NOT re-record: an AI waits AI_REPROPOSE_GAP_TICKS after its alliance
  * offer ends before proposing again. No golden run plays 'open' diplomacy with a lapsing AI offer, so
  * every part stays byte-identical (checked, not re-recorded). aiAlliance.ts covers it.
+ * Polish loop 56 (SIM_VERSION 64) re-recorded every part on purpose, for two behaviour bugs: an AI home
+ * unit answering fire just outside its base is no longer recalled with a plain MOVE (it walked home
+ * without shooting back: a raider could kite the defenders), and idle damaged units near an own
+ * Construction Yard or War Factory are repaired (the "Pull back" order promised repairs nothing gave).
+ * With both, random-3p/20261214 first diverges at tick 3500, random-3p/987654321 at 3600, deu-4p/20261214
+ * at 4000, random-3p/123456789 at 4100 and the other deu-4p runs at 4200; the recall fix alone gives the
+ * same ticks except deu-4p/20261214 (4100). The explicit-ATTACK resume, the collapsed AI cancelling
+ * unpaid combat units and Regular's (medium) tuning change no golden run (checked with the recall and
+ * repair reverted: byte-identical; golden runs no medium AI). threatTargets.ts and aiRules.ts cover them.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
@@ -322,12 +331,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52 and 53. */
-const GOLDEN_V1_FINGERPRINT = 'cb0e9393';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53 and 56. */
+const GOLDEN_V1_FINGERPRINT = 'e5f6834f';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52 and 53. */
-const GOLDEN_V2_FINGERPRINT = '7d6e6108';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53 and 56. */
+const GOLDEN_V2_FINGERPRINT = 'ae65f10f';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

@@ -1583,6 +1583,8 @@ export class Simulation {
       if (e.retaliateUntil !== -1) h = hashInt(hashInt(h, 0x5254), e.retaliateUntil);
       // Hold position (SIM_VERSION 24), mixed in only when set.
       if (e.holdPosition) h = hashInt(h, 0x484c);
+      // Explicit target to go back to after answering fire (SIM_VERSION 64), mixed in only when set.
+      if (e.resumeTargetId !== null) h = hashInt(hashInt(h, 0x5254 + 1), e.resumeTargetId);
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
     }
@@ -1977,6 +1979,14 @@ export class Simulation {
     const roles = seat.roles;
     if (!commandAllowed(type, roles)) return;
     seat.lastCommandTick = this.st.tick;
+    // A new order for a unit ends any explicit target it meant to go back to (SIM_VERSION 64).
+    const ids = (cmd as { unitIds?: unknown }).unitIds;
+    if (Array.isArray(ids)) {
+      for (const id of ids) {
+        const u = typeof id === 'number' ? this.byId.get(id) : undefined;
+        if (u && u.kind === 'unit' && u.ownerId === player.id) u.resumeTargetId = null;
+      }
+    }
     switch (type) {
       case 'MOVE':
         this.cmdMove(player, cmd as MoveCommand, roles);
@@ -2361,6 +2371,59 @@ export class Simulation {
         e.hp = e.maxHp;
         e.repairing = false;
       }
+    }
+    this.updateUnitRepairs();
+  }
+
+  /**
+   * Home repair (SIM_VERSION 64): an idle, damaged unit within repairsUnitsTiles of an own complete
+   * structure that has it (Construction Yard, War Factory) heals like a structure under repair and
+   * pays REPAIR_COST_PCT of its cost pro rata. `repairing` marks a unit healed this step (the renderer's
+   * badge). Pulled-back units otherwise stayed damaged for good.
+   */
+  private updateUnitRepairs(): void {
+    let depots: Map<PlayerId, Entity[]> | null = null;
+    for (const e of this.st.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0 || !e.complete) continue;
+      const tiles = this.getStructureDef(e)?.repairsUnitsTiles ?? 0;
+      if (tiles <= 0) continue;
+      depots ??= new Map();
+      const list = depots.get(e.ownerId);
+      if (list) list.push(e);
+      else depots.set(e.ownerId, [e]);
+    }
+    for (const e of this.st.entities) {
+      if (e.kind !== 'unit') continue;
+      const was = e.repairing;
+      e.repairing = false;
+      if (!depots || e.hp <= 0 || e.hp >= e.maxHp || e.order !== 'idle' || e.transportId !== null) continue;
+      const list = depots.get(e.ownerId);
+      if (!list) continue;
+      let near = false;
+      for (const d of list) {
+        const r = (this.getStructureDef(d)?.repairsUnitsTiles ?? 0) * S;
+        if (this.distSq(e, d) <= r * r) {
+          near = true;
+          break;
+        }
+      }
+      if (!near) continue;
+      const p = this.playersById.get(e.ownerId);
+      const def = this.getUnitDef(e);
+      if (!p || !def || p.defeated) continue;
+      if (!this.canProgress(p)) {
+        // Low power: half speed, as for structures; the badge stays on.
+        e.repairing = was;
+        continue;
+      }
+      if (this.zones.length && this.inHostileDamageZone(e)) continue;
+      const heal = Math.min(e.maxHp - e.hp, Math.max(1, Math.floor((e.maxHp * REPAIR_HP_PERMILLE) / 1000)));
+      const total = applyPct(def.cost, REPAIR_COST_PCT);
+      const cost = Math.floor((total * (e.hp + heal)) / e.maxHp) - Math.floor((total * e.hp) / e.maxHp);
+      if (p.credits < cost) continue;
+      p.credits -= cost;
+      e.hp += heal;
+      e.repairing = e.hp < e.maxHp;
     }
   }
 
@@ -2856,6 +2919,7 @@ export class Simulation {
       attackMoveGoal: null,
       retaliateUntil: -1,
       holdPosition: false,
+      resumeTargetId: null,
     };
   }
 
@@ -3565,6 +3629,16 @@ export class Simulation {
     const w = def.weapon;
     const t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
     const drop = () => {
+      // SIM_VERSION 64: done answering fire; back to the explicit ATTACK target it left, if still there.
+      const back = e.resumeTargetId !== null && e.autoTarget ? this.byId.get(e.resumeTargetId) : undefined;
+      e.resumeTargetId = null;
+      if (back && back.hp > 0 && back.transportId === null && this.isHostile(e.ownerId, back.ownerId) && back !== t) {
+        this.clearPath(e);
+        e.order = 'attack';
+        e.targetId = back.id;
+        e.autoTarget = false;
+        return;
+      }
       const resume = e.attackMove && e.autoTarget ? e.attackMoveGoal : null;
       e.order = 'idle';
       e.targetId = null;
@@ -3860,8 +3934,23 @@ export class Simulation {
         if (!u.holdPosition) u.retaliateUntil = this.st.tick + RETALIATE_TICKS;
         return false;
       }
-      if (!u.autoTarget) return false;
       const cur = u.targetId !== null ? this.byId.get(u.targetId) : undefined;
+      if (!u.autoTarget) {
+        // SIM_VERSION 64: an explicit ATTACK on a target that cannot shoot back (a building, a
+        // harvester) answers an armed attacker first, then goes back to it (drop). An ordered target
+        // that is itself armed keeps the focus fire.
+        if (!cur || cur.hp <= 0 || this.threatens(cur, u.layer) || !this.canEngage(u, src)) return false;
+        if (u.holdPosition) {
+          const r = w.rangeTiles * S + HALF;
+          if (this.distSq(u, src) > r * r) return false;
+        }
+        this.clearPath(u);
+        u.resumeTargetId = cur.id;
+        u.targetId = src.id;
+        u.autoTarget = true;
+        u.retaliateUntil = this.st.tick + RETALIATE_TICKS;
+        return true;
+      }
       if (cur && cur.hp > 0) {
         const r = w.rangeTiles * S + HALF;
         // Busy shooting something it can hit, and that can hit back. SIM_VERSION 39: an auto target

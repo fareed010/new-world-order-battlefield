@@ -79,7 +79,7 @@ import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, t
 import { slotColor } from './colors';
 import { CatchUpFeed, FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
-import { nextStallBanner, type StallBanner } from './waitingNotice';
+import { nextStallBanner, parkedSeatForfeits, type StallBanner } from './waitingNotice';
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, type AlertTone, type MatchAlert } from './matchAudio';
@@ -199,6 +199,12 @@ export interface HudStructureButton {
   heldBy: string | null;
 }
 
+/** Repeat production (polish loop 56): how often the queues are topped up, and to how many items. */
+const REPEAT_CHECK_MS = 500;
+const REPEAT_QUEUE_LENGTH = 2;
+/** Ticks a repeat BUILD_UNIT is given to land (input delay plus relay latency) before that producer is topped up again. */
+const REPEAT_SETTLE_TICKS = 40;
+
 export interface HudUnitButton {
   id: string;
   name: string;
@@ -219,6 +225,8 @@ export interface HudUnitButton {
   /** 0..1 progress of the most advanced in-progress item of this type, or null. */
   progress: number | null;
   waitingForFunds: boolean;
+  /** Repeat (polish loop 56): the controller keeps REPEAT_QUEUE_LENGTH of it queued while funds allow. */
+  repeat: boolean;
   /** The local seat's roles allow queuing it (unit duty). */
   permitted: boolean;
   /** When not permitted: "Held by <name> (<title>)". */
@@ -390,6 +398,8 @@ export interface HudSnapshot {
   connectionCanReconnect: boolean;
   /** REJOIN_FAILED for a seat released mid-match while the battle goes on (the card says 'dropped'). */
   connectionDropped: boolean;
+  /** REJOIN_FAILED for a match the relay no longer runs (it restarted): the card says so. */
+  connectionGone: boolean;
   /**
    * After a page reload the sim is rebuilt from tick 0 and fast-forwards through the relay's history:
    * progress (0..100) and how much match time is still to replay; null when playing live.
@@ -937,6 +947,13 @@ export class GameController {
   private disposed = false;
   /** Single-player skirmish paused: frame() stops calling loop.update (nothing is sent anywhere). */
   private paused = false;
+  /** Unit types on repeat (polish loop 56): topUpRepeats() keeps their producers' queues filled. */
+  private readonly repeatTypes = new Set<string>();
+  /** Producer id -> sim tick of the last repeat BUILD_UNIT sent to it (it lands inputDelay ticks later). */
+  private readonly repeatSentTick = new Map<EntityId, number>();
+  private repeatCheckMs = 0;
+  /** The player left this skirmish (endLocally): paused for good, keys ignored. */
+  private endedLocally = false;
   /** Simple controls (setting): left-click on ground / enemy orders the selection, right-click on ground deselects. */
   private simpleControls = false;
   /** A unit order (MOVE / ATTACK / LOAD / UNLOAD) went out this match. */
@@ -1629,6 +1646,10 @@ export class GameController {
     // funds, AI). Pausing only decides whether the client steps; the sim and its AI are untouched.
     else if (!(this.offline && (this.finishTick !== null || this.paused))) this.loop.update(now);
     if (this.catchingUp && this.replayTarget() < 0) this.finishCatchUp();
+    if (this.repeatTypes.size && now - this.repeatCheckMs >= REPEAT_CHECK_MS) {
+      this.repeatCheckMs = now;
+      this.topUpRepeats();
+    }
     const dt = this.lastFrameMs === null ? 0 : Math.min(100, now - this.lastFrameMs);
     this.lastFrameMs = now;
 
@@ -3341,6 +3362,8 @@ export class GameController {
   }
 
   private onKeyDown(ev: KeyboardEvent): void {
+    // A skirmish the player left (endLocally): its report is up, the battlefield takes no keys.
+    if (this.endedLocally) return;
     const t = ev.target as HTMLElement | null;
     // A focused field keeps its keys. A non-text input (the audio panel's volume sliders) still lets
     // M toggle mute, as on every other screen (playtest 5); arrows etc. stay with the slider.
@@ -3482,9 +3505,26 @@ export class GameController {
     return this.offline && this.finishTick === null && !this.disposed;
   }
 
+  /**
+   * The player left this skirmish (polish loop 56): it stays paused for good and the battlefield
+   * ignores keys, so the 'Skirmish left' report never sits over a running battle that could still
+   * finish (and overwrite the record) behind it. Pausing alone was undone when the Leave dialog closed.
+   */
+  endLocally(): void {
+    if (!this.canPause || this.endedLocally) return;
+    this.togglePause(true);
+    this.endedLocally = true;
+    this.uiListener?.();
+  }
+
+  /** True once endLocally() ran. */
+  get hasEndedLocally(): boolean {
+    return this.endedLocally;
+  }
+
   /** Pause / resume a single-player skirmish (online matches cannot pause: peers wait on this seat). */
   togglePause(paused = !this.paused): void {
-    if (!this.canPause || this.paused === paused) return;
+    if (!this.canPause || this.paused === paused || this.endedLocally) return;
     this.paused = paused;
     // Resume from a fresh frame clock, so the time spent paused is not replayed as a burst.
     if (!paused) this.loop.resetPacing();
@@ -4571,6 +4611,65 @@ export class GameController {
   }
 
   /**
+   * Repeat on / off for a unit type (polish loop 56: a War Factory emptied its 5-tank batch in a minute
+   * and sat idle mid-fight while money piled up). Client-side only: topUpRepeats() sends ordinary
+   * BUILD_UNIT commands, so lockstep and the sim are untouched.
+   */
+  toggleRepeat(unitTypeId: string): void {
+    const me = this.sim.findPlayer(this.localNationId);
+    const def = me?.techTree.units[unitTypeId];
+    if (!me || !def) return;
+    if (this.repeatTypes.delete(unitTypeId)) {
+      this.notice(`Repeat off: ${def.name}`);
+    } else {
+      if (!mayQueueUnit(this.roles, def)) return this.refuse(this.heldByText(unitDuty(def)));
+      this.repeatTypes.add(unitTypeId);
+      this.repeatCheckMs = 0;
+      this.notice(`Repeat on: ${pluralUnit(def.name, 2)} keep training while you have the money`);
+    }
+    this.uiListener?.();
+  }
+
+  /**
+   * Repeat: every own complete producer of a repeated type with fewer than REPEAT_QUEUE_LENGTH items
+   * gets one more, while the credits not already owed to queued items cover it. Off for a seat without
+   * the unit's duty, while paused, replaying or once the match is over.
+   */
+  private topUpRepeats(): void {
+    const sim = this.sim;
+    const me = sim.findPlayer(this.localNationId);
+    if (!me || me.defeated || sim.state.phase !== 'running' || this.catchingUp || this.pausedNow || this.disposed) return;
+    const queues = sim.getProductionQueues(me.id);
+    let free = me.credits;
+    // Credits not owed yet: every queued item but a head already paid for (productionActive).
+    for (const q of queues) {
+      const paidHead = sim.getEntity(q.producerId)?.productionActive === true;
+      q.queue.forEach((id, i) => {
+        if (i > 0 || !paidHead) free -= me.techTree.units[id]?.cost ?? 0;
+      });
+    }
+    const buildable = new Map(sim.getBuildableUnits(me.id).map((b) => [b.def.id, b]));
+    for (const typeId of [...this.repeatTypes].sort()) {
+      const def = me.techTree.units[typeId];
+      const info = buildable.get(typeId);
+      if (!def || !info || !mayQueueUnit(this.roles, def)) continue;
+      if (!info.available && info.reason !== 'Insufficient funds') continue;
+      for (const q of queues) {
+        if (free < def.cost) break;
+        const producer = sim.getEntity(q.producerId);
+        if (!producer || producer.kind !== 'structure' || !producer.complete || me.techTree.structures[producer.typeId]?.productionQueue !== def.producedBy) continue;
+        if (q.queue.length >= REPEAT_QUEUE_LENGTH) continue;
+        const sent = this.repeatSentTick.get(producer.id);
+        if (sent !== undefined && sim.tick - sent < REPEAT_SETTLE_TICKS) continue;
+        if (this.sim.queueRoomFor(this.localSeatId, producer.id).room <= 0) continue;
+        if (!this.issue({ type: 'BUILD_UNIT', producerId: producer.id, unitTypeId: typeId, count: 1 })) return;
+        this.repeatSentTick.set(producer.id, sim.tick);
+        free -= def.cost;
+      }
+    }
+  }
+
+  /**
    * Dequeue one unit of this type (right-click on its HUD button): the last matching item of the
    * selected own producer of that kind, else of the HUD's suggested producer (CANCEL_QUEUE_ITEM).
    */
@@ -5178,8 +5277,9 @@ export class GameController {
             .map((x) => {
               const nation = nationOfSeat(this.config, x.id);
               const name = nation === this.localNationId ? (sim.findSeat(x.id)?.name ?? nameOf(nation)) : nameOf(nation);
-              // A seat with a squadmate still in the fight leaves its nation playing on.
-              const forfeits = !(this.config.seats ?? []).some((o) => o.nationId === nation && o.id !== x.id && !relaySnap.parked.some((q) => q.id === o.id));
+              // A seat with a squadmate still in the fight leaves its nation playing on. Only seats still in
+              // play count (polish loop 56): a squadmate who already left (SEAT_LEFT) is no one fighting on.
+              const forfeits = parkedSeatForfeits(st.seats, st.players, nation, x.id, relaySnap.parked.map((q) => q.id));
               return { name, secondsLeft: Math.max(0, Math.ceil((x.untilMs - Date.now()) / 1000)), forfeits };
             })
         : [];
@@ -5275,6 +5375,7 @@ export class GameController {
           queued,
           progress,
           waitingForFunds,
+          repeat: this.repeatTypes.has(def.id),
           cancellable,
           ...gate(mayQueueUnit(roles, def), unitDuty(def)),
         });
@@ -5603,6 +5704,7 @@ export class GameController {
       regroupWaiting: relaySnap.regroupWaiting?.matchId === this.config.matchId ? relaySnap.regroupWaiting.name : null,
       connectionEndedOutcome: relaySnap.endedAway === this.config.matchId ? (relaySnap.lastError?.outcome ?? null) : null,
       connectionDropped: connectionErr?.code === 'REJOIN_FAILED' && connectionErr.dropped === true,
+      connectionGone: connectionErr?.code === 'REJOIN_FAILED' && connectionErr.gone === true,
       connectionCanReconnect:
         !this.offline && relaySnap.status === 'closed' && !connectionErr && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
       catchUp: this.catchUpProgress(),

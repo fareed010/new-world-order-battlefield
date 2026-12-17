@@ -769,7 +769,19 @@ export class AIController {
         this.rallied.set(prod.id, stagingKey);
         out.push({ type: 'SET_RALLY', structureIds: [prod.id], target: staging });
       }
-      if (prod.productionQueue.length > 0) continue;
+      let queued = prod.productionQueue.length;
+      // A collapsed economy drops the unpaid combat units it queued earlier (SIM_VERSION 64): the head
+      // was paid as soon as a sale brought the credits in, so the money for the harvester went to a
+      // tank and the AI ended with nothing left to sell. Unpaid items refund nothing and cost nothing.
+      if (broke && queued > 0) {
+        for (let k = queued - 1; k >= 0; k--) {
+          const id = prod.productionQueue[k];
+          if (id === harvesterId || id === MCV_UNIT_ID || (k === 0 && prod.productionActive)) continue;
+          out.push({ type: 'CANCEL_QUEUE_ITEM', producerId: prod.id, index: k, unitTypeId: id });
+          queued--;
+        }
+      }
+      if (queued > 0) continue;
       if (wantMcv) {
         const mcv = buildable.find((b) => b.available && b.def.id === MCV_UNIT_ID && b.def.producedBy === sdef.productionQueue);
         if (mcv) {
@@ -1047,7 +1059,16 @@ export class AIController {
       for (const u of army) {
         if (this.attackers.has(u.id) || u.order !== 'attack' || u.targetId === null || intruderIds.has(u.targetId) || inBase(u)) continue;
         const t = sim.getEntity(u.targetId);
-        if (t && !inBase(t)) recall.push(u.id);
+        if (!t || inBase(t)) continue;
+        // Not while it answers fire (SIM_VERSION 64): the recall is a plain MOVE, so a unit shot at
+        // just outside the base walked home without firing back (a raider could kite the defenders).
+        if (u.retaliateUntil > sim.tick) continue;
+        const tw = t.kind === 'unit' ? sim.getUnitDef(t)?.weapon : undefined;
+        if (tw && tw.targets.includes(u.layer)) {
+          const reach = tw.rangeTiles * S + (S >> 1);
+          if ((u.x - t.x) ** 2 + (u.y - t.y) ** 2 <= reach * reach) continue;
+        }
+        recall.push(u.id);
       }
       if (recall.length && centres.length) {
         const c = centres[0];

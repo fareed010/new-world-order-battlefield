@@ -58,7 +58,9 @@ function eq(label: string, got: unknown, want: unknown): void {
 // Re-recorded in polish loop 46 (SIM_VERSION 57): superweapons only (ignoresArmor: true on every
 // damaging one; Orbital Lance, Tempest Salvo and Northern Bombardment damage 2200, Hammerfall Barrage
 // 14/tick, Bushfire Front 8/tick, Raijin Storm 19/tick); no unit or structure stat moved.
-const PRE_PARTNER_TREES_FINGERPRINT = 'de7e53f4';
+// Re-recorded in polish loop 56 (SIM_VERSION 64): repairsUnitsTiles 6 on the Construction Yard and
+// War Factory (home repair of idle units); no other unit or structure stat moved.
+const PRE_PARTNER_TREES_FINGERPRINT = 'c878dd24';
 /** Countries defined after the fingerprint was recorded (their trees are checked in their own step). */
 const ADDED_AFTER_RECORDING: ReadonlySet<string> = new Set(['iran']);
 

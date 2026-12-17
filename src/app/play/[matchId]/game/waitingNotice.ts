@@ -86,6 +86,21 @@ export function nextStallBanner(prev: StallBanner, stalledForMs: number | null, 
  * without them' only a fading chat line said they could come back, then the win landed out of nowhere).
  * One line for every parked seat, the shortest window first; null when none.
  */
+/**
+ * Whether a parked seat's nation forfeits when its hold runs out: no other seat of that nation is still
+ * in play (active in the sim and not parked too). Polish loop 56: the match-start roster counted a
+ * squadmate who had already left, so the notice said 'their seat is released' and the nation forfeited.
+ */
+export function parkedSeatForfeits(
+  seats: readonly { id: string; active: boolean; nationIndex: number }[],
+  players: readonly { id: string }[],
+  nationId: string,
+  seatId: string,
+  parkedIds: readonly string[],
+): boolean {
+  return !seats.some((o) => o.active && players[o.nationIndex]?.id === nationId && o.id !== seatId && !parkedIds.includes(o.id));
+}
+
 export function parkedNotice(seats: readonly { name: string; secondsLeft: number; forfeits: boolean }[]): string | null {
   if (seats.length === 0) return null;
   const sorted = [...seats].sort((a, b) => a.secondsLeft - b.secondsLeft);

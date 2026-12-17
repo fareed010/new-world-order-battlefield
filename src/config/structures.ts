@@ -70,6 +70,12 @@ export interface StructureDefinition {
    * Hardened defences use 'heavy' (shrugs off rifles and shells, weak to anti-tank rockets).
    */
   armorClass?: DamageClass;
+  /**
+   * Home repair (SIM_VERSION 64): an idle, damaged own unit within this many tiles of the complete
+   * structure's footprint is repaired like a structure (REPAIR_HP_PERMILLE every REPAIR_INTERVAL_TICKS,
+   * paid REPAIR_COST_PCT of its cost pro rata). Absent = no repairs.
+   */
+  repairsUnitsTiles?: number;
 }
 
 const def = (s: StructureDefinition): StructureDefinition => s;
@@ -91,6 +97,7 @@ export const BASE_STRUCTURES = {
     sightTiles: 6,
     productionQueue: null,
     freeUnit: null,
+    repairsUnitsTiles: 6,
   }),
   power_plant: def({
     id: 'power_plant',
@@ -160,6 +167,7 @@ export const BASE_STRUCTURES = {
     sightTiles: 4,
     productionQueue: 'war_factory',
     freeUnit: null,
+    repairsUnitsTiles: 6,
   }),
   radar: def({
     id: 'radar',

@@ -117,13 +117,17 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     // Polish loop 32: no wave-size cap and an army cap that grows over the game (16, +4 every 2 min
     // after the first attack, at most 40), and a bank of $3000+ buys the best unit on offer: Medium
     // hoarded $20-35k with ~10 units while Normal fielded 50-90.
+    // Polish loop 56 (SIM_VERSION 64): no surplus-buys-best and direct-fire units only (range <= 6).
+    // Buying the dearest unit made Regular field only Artillery / Volna batteries and rocket troopers
+    // that outranged the Gun Turret a newcomer is taught, and it beat Seasoned 8 of 16 AI-vs-AI
+    // matches (2 of 16 after this change).
     capArmyAtWave: false,
     maxArmy: 16,
     maxArmyGrowth: 4,
     maxArmyCeiling: 40,
-    surplusBuysBest: true,
+    surplusBuysBest: false,
     waveTakesAll: false,
-    maxUnitRangeTiles: 0,
+    maxUnitRangeTiles: 6,
     heavyArmorFromTick: 0,
     extraHarvestersPerRefinery: 0,
     usePowers: false,

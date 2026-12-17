@@ -509,6 +509,31 @@ async function main() {
     assert(b.getSnapshot().chat.some((l) => l.text === 'A reconnected'), 'b keeps the line in its chat');
   }, { tickPacing: false });
 
+  // Polish loop 56: the dead-link check ran only with a match or a lobby set, so a restore whose new
+  // socket went half-open right after it opened sat on 'Restoring' with no redial until the seat was lost.
+  await test('a reload restore whose socket goes half-open after it opens redials and is restored', async () => {
+    const { a } = await startMatch({ pingIntervalMs: 15, deadLinkMs: 60 });
+    const matchId = a.getSnapshot().match!.matchId;
+    reload(a);
+    await settle();
+    net.afterOpen = (ws) => {
+      ws.blackhole = true; // the phone's link dies right after the dial
+    };
+    const a2 = client({ pingIntervalMs: 15, deadLinkMs: 60 });
+    const seen2: ServerMessage[] = [];
+    a2.onMessage((m) => seen2.push(m));
+    assert(a2.restoreSeat(matchId), 'restore attempted');
+    await settle(50);
+    net.afterOpen = null; // the network is fine again
+    const first = sockets.length;
+    await settle(600);
+    const fresh = sockets.slice(first);
+    assert(fresh.some((ws) => ws.sent.some((m) => m.type === 'REJOIN')), `a second socket sent REJOIN (${fresh.length} new sockets)`);
+    assert(seen2.some((m) => m.type === 'REJOINED'), 'REJOINED arrived on the redial');
+    const snap = a2.getSnapshot();
+    assert(snap.status === 'open' && snap.restoring === null && snap.match?.matchId === matchId, `restored (status ${snap.status}, restoring ${snap.restoring})`);
+  });
+
   let now = 1_000_000;
   await test('a restore after the grace fails cleanly (REJOIN_FAILED, stored seat forgotten)', async (relay) => {
     const { a } = await startMatch();

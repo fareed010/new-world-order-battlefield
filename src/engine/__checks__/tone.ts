@@ -28,8 +28,10 @@ import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
  * Re-recorded in playtest 5 batch 2 (SIM_VERSION 32): display colour only (UK, Russia, Iran).
  * Re-recorded in polish loop 46 (SIM_VERSION 57): superweapons ignore armour and every damaging one
  * was retuned so a centred hit destroys a Construction Yard; no unit or structure stat moved.
+ * Re-recorded in polish loop 56 (SIM_VERSION 64): repairsUnitsTiles 6 on the Construction Yard and War
+ * Factory (home repair of idle units); no other stat moved.
  */
-const STATS_FINGERPRINT = 'ae9e3ae4';
+const STATS_FINGERPRINT = '00609fe8';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 

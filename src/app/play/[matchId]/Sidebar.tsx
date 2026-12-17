@@ -90,6 +90,8 @@ export interface SidebarProps {
   onBuildUnit: (unitTypeId: string, producerId: EntityId | null, count: number) => void;
   /** Dequeue one queued unit of this type (right-click, or the corner cancel button). */
   onCancelUnit: (unitTypeId: string, producerId: EntityId | null) => void;
+  /** Repeat on / off for a unit type (polish loop 56): the controller keeps its factories busy. */
+  onToggleRepeat?: (unitTypeId: string) => void;
   /** A locked build tile was clicked / tapped: say why (tooltips never show on touch). */
   onUnavailable?: (reason: string) => void;
   onDeploy: () => void;
@@ -135,6 +137,7 @@ export default function Sidebar({
   nextStructureId = null,
   onBuildUnit,
   onCancelUnit,
+  onToggleRepeat,
   onUnavailable,
   onDeploy,
   onUnload,
@@ -186,6 +189,79 @@ export default function Sidebar({
   const compactRadar = !hud.minimapOpen;
   /** Tall screens can afford the superweapon's 'Offline' bar before its site exists. */
   const tall = useMedia('(min-height: 820px)');
+  const renderGroup = (g: HudSnapshot['unitGroups'][number]) => {
+    const grid = (
+      <div className="grid grid-cols-2 gap-1.5">
+        {g.units.map((u) => (
+          <UnitButton
+            key={u.id}
+            u={u}
+            color={hud.playerColor}
+            onClick={(count) => onBuildUnit(u.id, u.producerId, count)}
+            onUnavailable={(why) => onUnavailable?.(why)}
+            onCancel={() => onCancelUnit(u.id, u.producerId)}
+            onToggleRepeat={onToggleRepeat ? () => onToggleRepeat(u.id) : undefined}
+          />
+        ))}
+      </div>
+    );
+    // No factory yet (polish loop 31): one compact row instead of a greyed tile per unit, which
+    // pushed the tiles a player can act on off-screen. The tiles stay one click away. Shared-nation
+    // seats (heldBy) and anything already queued keep the full grid.
+    const collapsed = g.producerCount === 0 && g.units.every((u) => u.queued === 0 && !u.heldBy);
+    const producer = hud.structures.find((s) => s.id === g.producerType);
+    const lock = producer && !producer.available && producer.reason?.startsWith('Requires ') ? producer.reason : null;
+    // Placed but not finished: say so rather than 'none' (or the old 'x1' while every unit was locked).
+    const producerBuilding = g.producerCount === 0 && (producer?.constructing ?? null) !== null;
+    // Polish loop 36: a factory with nothing queued while the money for a unit sits in the bank
+    // says so (the queue ran dry after Field orders and nothing on screen told the newcomer).
+    const buildable = g.units.filter((u) => u.permitted && !u.heldBy && u.producerId !== null && (u.available || u.reason === 'Insufficient funds'));
+    const cheapest = buildable.reduce((m, u) => Math.min(m, u.cost), Number.POSITIVE_INFINITY);
+    const idle = g.producerCount > 0 && g.units.reduce((n, u) => n + u.queued, 0) === 0 && hud.credits >= cheapest;
+    return (
+      <section key={g.producerType}>
+        <h3 className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-500">
+          <span>{g.producerName}</span>
+          {idle ? (
+            <span
+              title="Nothing in production: queue units"
+              className="rounded-sm border border-amber-300/60 bg-amber-500/15 px-1 tracking-[0.15em] text-amber-200 motion-safe:animate-pulse"
+            >
+              Idle
+            </span>
+          ) : (
+            <span className="tracking-normal">
+              {g.producerCount > 0 ? `×${g.producerCount}` : producerBuilding ? `building ${Math.round((producer?.constructing ?? 0) * 100)}%` : 'none'}
+            </span>
+          )}
+        </h3>
+        {collapsed ? (
+          <details className="group rounded-sm border border-slate-800 bg-slate-900/60">
+            <summary className="flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-[11px] leading-snug text-slate-400 hover:text-slate-200 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
+              <LockGlyph className="h-3 w-3 shrink-0 text-slate-500" />
+              <span className="min-w-0 flex-1">
+                {producerBuilding ? (
+                  <>
+                    {g.producerName} under construction: {g.units.length} unit{g.units.length === 1 ? '' : 's'} unlock when it is done
+                  </>
+                ) : (
+                  <>
+                    Build {/^[aeiou]/i.test(g.producerName) ? 'an' : 'a'} {g.producerName} to unlock {g.units.length} unit{g.units.length === 1 ? '' : 's'}
+                    {lock && <span className="text-slate-500"> · needs {shortReason(lock)}</span>}
+                  </>
+                )}
+              </span>
+              <span aria-hidden className="font-mono text-[10px] text-slate-500 group-open:rotate-90">›</span>
+            </summary>
+            <div className="p-1.5 pt-0">{grid}</div>
+          </details>
+        ) : (
+          grid
+        )}
+      </section>
+    );
+  };
+
   return (
     <aside
       id="command-sidebar"
@@ -527,8 +603,12 @@ export default function Sidebar({
       {/* A floor of about two tile rows; on very short screens the aside itself scrolls so the
           footer (Sound / Leave / Pause) stays reachable. */}
       <div
+        data-build-scroll
         className={`space-y-3 px-2 py-2 ${drawer ? 'order-1 shrink-0' : 'min-h-[8.5rem] flex-1 overflow-y-auto [scrollbar-width:thin]'} ${observer ? 'hidden' : ''}`}
       >
+        {/* Polish loop 56: unit groups that have a factory come first. Below all 11 structure tiles, the
+            Train tiles and the factory's Idle chip were out of view at 1440x900 while money piled up. */}
+        {hud.unitGroups.filter((g) => g.producerCount > 0).map(renderGroup)}
         <section>
           <h3 className="mb-1 px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-500">Structures</h3>
           <div className="grid grid-cols-2 gap-1.5">
@@ -548,77 +628,7 @@ export default function Sidebar({
           </div>
         </section>
 
-        {hud.unitGroups.map((g) => {
-          const grid = (
-            <div className="grid grid-cols-2 gap-1.5">
-              {g.units.map((u) => (
-                <UnitButton
-                  key={u.id}
-                  u={u}
-                  color={hud.playerColor}
-                  onClick={(count) => onBuildUnit(u.id, u.producerId, count)}
-                  onUnavailable={(why) => onUnavailable?.(why)}
-                  onCancel={() => onCancelUnit(u.id, u.producerId)}
-                />
-              ))}
-            </div>
-          );
-          // No factory yet (polish loop 31): one compact row instead of a greyed tile per unit, which
-          // pushed the tiles a player can act on off-screen. The tiles stay one click away. Shared-nation
-          // seats (heldBy) and anything already queued keep the full grid.
-          const collapsed = g.producerCount === 0 && g.units.every((u) => u.queued === 0 && !u.heldBy);
-          const producer = hud.structures.find((s) => s.id === g.producerType);
-          const lock = producer && !producer.available && producer.reason?.startsWith('Requires ') ? producer.reason : null;
-          // Placed but not finished: say so rather than 'none' (or the old 'x1' while every unit was locked).
-          const producerBuilding = g.producerCount === 0 && (producer?.constructing ?? null) !== null;
-          // Polish loop 36: a factory with nothing queued while the money for a unit sits in the bank
-          // says so (the queue ran dry after Field orders and nothing on screen told the newcomer).
-          const buildable = g.units.filter((u) => u.permitted && !u.heldBy && u.producerId !== null && (u.available || u.reason === 'Insufficient funds'));
-          const cheapest = buildable.reduce((m, u) => Math.min(m, u.cost), Number.POSITIVE_INFINITY);
-          const idle = g.producerCount > 0 && g.units.reduce((n, u) => n + u.queued, 0) === 0 && hud.credits >= cheapest;
-          return (
-            <section key={g.producerType}>
-              <h3 className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-500">
-                <span>{g.producerName}</span>
-                {idle ? (
-                  <span
-                    title="Nothing in production: queue units"
-                    className="rounded-sm border border-amber-300/60 bg-amber-500/15 px-1 tracking-[0.15em] text-amber-200 motion-safe:animate-pulse"
-                  >
-                    Idle
-                  </span>
-                ) : (
-                  <span className="tracking-normal">
-                    {g.producerCount > 0 ? `×${g.producerCount}` : producerBuilding ? `building ${Math.round((producer?.constructing ?? 0) * 100)}%` : 'none'}
-                  </span>
-                )}
-              </h3>
-              {collapsed ? (
-                <details className="group rounded-sm border border-slate-800 bg-slate-900/60">
-                  <summary className="flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-[11px] leading-snug text-slate-400 hover:text-slate-200 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
-                    <LockGlyph className="h-3 w-3 shrink-0 text-slate-500" />
-                    <span className="min-w-0 flex-1">
-                      {producerBuilding ? (
-                        <>
-                          {g.producerName} under construction: {g.units.length} unit{g.units.length === 1 ? '' : 's'} unlock when it is done
-                        </>
-                      ) : (
-                        <>
-                          Build {/^[aeiou]/i.test(g.producerName) ? 'an' : 'a'} {g.producerName} to unlock {g.units.length} unit{g.units.length === 1 ? '' : 's'}
-                          {lock && <span className="text-slate-500"> · needs {shortReason(lock)}</span>}
-                        </>
-                      )}
-                    </span>
-                    <span aria-hidden className="font-mono text-[10px] text-slate-500 group-open:rotate-90">›</span>
-                  </summary>
-                  <div className="p-1.5 pt-0">{grid}</div>
-                </details>
-              ) : (
-                grid
-              )}
-            </section>
-          );
-        })}
+        {hud.unitGroups.filter((g) => g.producerCount === 0).map(renderGroup)}
       </div>
 
       {/* Selection + footer */}
@@ -905,9 +915,23 @@ function StructureButton({
   // The next Field Orders step: a steady teal ring, glow and tint. Not animate-pulse, which faded the
   // whole tile and caught it looking like a locked one half the time (playtest 5).
   const ring = suggested && usable && !active ? ' ring-2 ring-[#2dd4bf] shadow-[0_0_14px_rgba(45,212,191,0.55)]' : '';
+  // Polish loop 56: the factories' unit tiles now sit above the structures, so the Field orders' next
+  // tile is scrolled into the build list's view when it lights up (the list only, never the page).
+  const ref = useRef<HTMLButtonElement>(null);
+  const ringOn = ring !== '';
+  useEffect(() => {
+    const el = ref.current;
+    const box = el?.closest<HTMLElement>('[data-build-scroll]');
+    if (!ringOn || !el || !box) return;
+    const r = el.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    if (r.top < b.top) box.scrollTop += r.top - b.top - 4;
+    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 4;
+  }, [ringOn]);
   const reasonShown = !s.heldBy && locked && !!s.reason && s.reason !== 'Insufficient funds';
   return (
     <button
+      ref={ref}
       type="button"
       // Not `disabled`: a locked tile still answers a click / tap with the reason (no hover on touch).
       onClick={locked ? () => onUnavailable(why ?? 'Unavailable') : onClick}
@@ -980,12 +1004,14 @@ function UnitButton({
   onClick,
   onCancel,
   onUnavailable,
+  onToggleRepeat,
 }: {
   u: HudUnitButton;
   color: string;
   onClick: (count: number) => void;
   onCancel: () => void;
   onUnavailable: (reason: string) => void;
+  onToggleRepeat?: () => void;
 }) {
   // Allow queuing while short of funds (the item waits), but not without a producer / prerequisites.
   // Another seat's duty (role gating): dimmed with "Held by ...".
@@ -1003,7 +1029,13 @@ function UnitButton({
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
     u.matchup ?? '',
-    u.heldBy ?? (u.reason ? `Unavailable: ${u.reason}` : coarse ? 'Tap to queue · tap − to cancel one' : 'Click to queue · Shift + click: queue 5 · right-click to cancel one'),
+    u.heldBy ??
+      (u.reason
+        ? `Unavailable: ${u.reason}`
+        : coarse
+          ? 'Tap to queue · tap − to cancel one · tap ↻ to repeat'
+          : 'Click to queue · Shift + click: queue 5 · Ctrl + click or ↻: repeat · right-click to cancel one'),
+    u.repeat ? 'Repeat on: keeps training while you have the money' : '',
     u.waitingForFunds ? 'Waiting for funds' : '',
     short && canQueue && !u.waitingForFunds ? 'Not enough funds yet: it will wait in the queue' : '',
   ]
@@ -1013,7 +1045,15 @@ function UnitButton({
     <div className="relative">
       <button
         type="button"
-        onClick={canQueue ? (e) => onClick(e.shiftKey ? 5 : 1) : () => onUnavailable(lockText(u.heldBy, u.reason) ?? 'Unavailable')}
+        onClick={
+          canQueue
+            ? (e) => {
+                // Ctrl / Cmd + click toggles repeat (polish loop 56).
+                if ((e.ctrlKey || e.metaKey) && onToggleRepeat) onToggleRepeat();
+                else onClick(e.shiftKey ? 5 : 1);
+              }
+            : () => onUnavailable(lockText(u.heldBy, u.reason) ?? 'Unavailable')
+        }
         onPointerDown={(e) => {
           lastPointer.current = e.pointerType;
         }}
@@ -1067,6 +1107,29 @@ function UnitButton({
           )}
         </div>
       </button>
+      {onToggleRepeat && (canQueue || u.repeat) && (
+        <button
+          type="button"
+          onClick={onToggleRepeat}
+          data-sfx="none"
+          aria-pressed={u.repeat}
+          aria-label={`Repeat ${u.name}`}
+          title={u.repeat ? `Repeat on: ${u.name} keeps training. Click to stop.` : `Repeat: keep training ${u.name} while you have the money`}
+          // Top-left corner, like the − badge: a 40 px touch hit area, a small round badge drawn.
+          className="group absolute left-0 top-0 flex h-7 w-7 pointer-coarse:h-10 pointer-coarse:w-10 items-start justify-start bg-transparent p-0.5"
+        >
+          <span
+            aria-hidden
+            className={`flex h-5 w-5 items-center justify-center rounded-full border font-mono text-xs leading-none ${
+              u.repeat
+                ? 'border-emerald-300 bg-emerald-500/80 text-black'
+                : 'border-slate-500/70 bg-black/50 text-slate-300 opacity-70 group-hover:opacity-100'
+            }`}
+          >
+            {'↻'}
+          </span>
+        </button>
+      )}
       {u.cancellable > 0 && (
         <button
           type="button"

@@ -1207,7 +1207,10 @@ export class RelayClient {
       // In a match or a lobby, silence past deadLinkMs with 3 PINGs unanswered is a dead link (the
       // relay PONGs every PING): resume (match) or report 'closed' (lobby: its auto-rejoin takes
       // over) now instead of waiting for a late onclose while the relay already dropped the seat.
-      if (this.ws === ws && (this.snapshot.match || this.snapshot.lobby) && this.pingsUnanswered >= 3 && performance.now() - this.lastInboundAt > this.deadLinkMs) {
+      // Polish loop 56: also while a reload restore or a lobby relink waits for its answer (neither a
+      // match nor a lobby is set yet), else a half-open socket hung on 'Restoring' for good.
+      const live = this.snapshot.match || this.snapshot.lobby || this.snapshot.restoring || this.rejoinPending || this.lobbyRejoinPending;
+      if (this.ws === ws && live && this.pingsUnanswered >= 3 && performance.now() - this.lastInboundAt > this.deadLinkMs) {
         this.dropDeadSocket(ws);
         return;
       }

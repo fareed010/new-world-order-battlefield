@@ -8,7 +8,7 @@ import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from 
 import { deriveStats, historyResultLabel, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
-import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, waitingNotice, type StallBanner } from '../waitingNotice';
+import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, waitingNotice, type StallBanner } from '../waitingNotice';
 import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands } from '../armyMarch';
 import { attackEffect } from '../matchup';
 import { orderHoverLabel, shotFxLifetime } from '../renderer';
@@ -262,6 +262,10 @@ for (const code of [null, 'REJOIN_FAILED', 'SEAT_IN_USE', 'VERSION_MISMATCH', 'S
 // Playtest 8: a relay restart also answers REJOIN_FAILED, so the copy names both causes and never blames the player.
 check(/server may have restarted/.test(connectionLostCopy('REJOIN_FAILED').body) && !/away too long/.test(connectionLostCopy('REJOIN_FAILED').body), 'connection lost: REJOIN_FAILED names a server restart, not only the player');
 // Polish 16: the card's main action fits the cause.
+{
+  const g = connectionLostCopy('REJOIN_FAILED', false, false, false, null, true);
+  check(/no longer running on the server/.test(g.body) && !/away/.test(g.body) && g.action === 'play', `connection lost: a match the relay no longer has says so (${g.body})`);
+}
 check(connectionLostCopy('VERSION_MISMATCH').action === 'reload' && connectionLostCopy('PROTOCOL_MISMATCH').action === 'reload', 'connection lost: a new version offers Reload');
 check(connectionLostCopy('SEAT_IN_USE').action === 'none', 'connection lost: another tab offers no Play again');
 check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_FAILED').action === 'play', 'connection lost: otherwise Play again');
@@ -370,7 +374,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   });
   const unit = (id: string, name: string, warhead: string, available: boolean, cost: number): HudUnitButton => ({
     id, name, description: '', matchup: 'x', warhead, harvester: false, cost, available, producerId: null, exclusive: false,
-    queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+    queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0,
   });
   const rifle = unit('rifleman', 'Rifleman', 'small_arms', true, 100);
   const tank = (ok: boolean) => unit('light_tank', 'Light Tank', 'cannon', ok, 600);
@@ -415,7 +419,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Infantry count toward the army step while the War Factory goes up, and the hint says so.
   const rifle: HudUnitButton = {
     id: 'rifleman', name: 'Rifleman', description: '', matchup: 'x', warhead: 'small_arms', harvester: false, cost: 100, available: true, producerId: null,
-    exclusive: false, queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0,
   };
   const wait = renderToStaticMarkup(createElement(FieldOrders, {
     structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { constructingCount: 1, constructing: 0.3 })],
@@ -576,7 +580,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   });
   const tank: HudUnitButton = {
     id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: null, exclusive: false,
-    queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+    queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0,
   };
   const done = [
     btn('construction_yard', { owned: 1 }),
@@ -673,7 +677,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   });
   const tank: HudUnitButton = {
     id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: 7,
-    exclusive: false, queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0,
   };
   const done = [
     btn('construction_yard', { owned: 1 }),
@@ -745,7 +749,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   });
   const unit = (over: Partial<HudUnitButton>): HudUnitButton => ({
     id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: 7,
-    exclusive: false, queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0, ...over,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0, ...over,
   });
   const tank = unit({});
   const harv = unit({ id: 'harvester', name: 'Harvester', matchup: null, warhead: null, harvester: true, cost: 1288, available: false, reason: 'Insufficient funds' });
@@ -850,7 +854,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   });
   const tank: HudUnitButton = {
     id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: 7,
-    exclusive: false, queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0,
   };
   const late = [
     btn('construction_yard', { owned: 1 }),
@@ -919,6 +923,18 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/ANVIL-23/.test(one) && /32s/.test(one) && /forfeit/.test(one), `parked: names the seat, the seconds left and the forfeit (${one})`);
   check(/did not return/.test(parkedNotice([{ name: 'ANVIL-23', secondsLeft: 0, forfeits: true }]) ?? ''), 'parked: at 0 it says they did not return');
   check(!/forfeit/.test(parkedNotice([{ name: 'ANVIL-23', secondsLeft: 9, forfeits: false }]) ?? 'forfeit'), 'parked: a seat with squadmates fighting on does not forfeit the nation');
+  // Polish 56: only seats still in play count as fighting on (a squadmate who left, or is parked too, does not).
+  {
+    const players = [{ id: 'n-a' }, { id: 'n-b' }];
+    const seats = [
+      { id: 's1', active: true, nationIndex: 0 },
+      { id: 's2', active: false, nationIndex: 0 },
+      { id: 's3', active: true, nationIndex: 1 },
+    ];
+    check(parkedSeatForfeits(seats, players, 'n-a', 's1', ['s1']), 'parked: the only other seat of the nation already left, so the nation forfeits');
+    check(!parkedSeatForfeits([...seats.slice(0, 1), { ...seats[1], active: true }, seats[2]], players, 'n-a', 's1', ['s1']), 'parked: an active squadmate fights on');
+    check(parkedSeatForfeits([...seats.slice(0, 1), { ...seats[1], active: true }, seats[2]], players, 'n-a', 's1', ['s1', 's2']), 'parked: a squadmate parked too does not fight on');
+  }
 
   // Released while away: the card names the result.
   check(connectionLostCopy('REJOIN_FAILED', true, false, false, 'loss').title === 'Defeat' && /counts as a defeat/.test(connectionLostCopy('REJOIN_FAILED', true, false, false, 'loss').body), 'ended away: a loss is called a defeat');

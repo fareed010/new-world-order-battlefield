@@ -800,7 +800,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const shown = elapsedS - dockedAt.current;
     if (shown >= CONTROLS_DOCKED_MAX_S || (orderGiven && shown >= CONTROLS_DOCKED_MIN_S)) ctrl.toggleControls(false);
   }, [controlsDocked, elapsedS, orderGiven, ctrl]);
-  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect, hud.connectionDropped, hud.connectionEndedOutcome);
+  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect, hud.connectionDropped, hud.connectionEndedOutcome, hud.connectionGone);
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
   const waiting = !finished && !isSkirmish && (hud.waitingFor.length > 0 || hud.stalled);
@@ -1380,7 +1380,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     if (isSkirmish && !finished && !hud.localDefeated) {
                       // The record is written now (it counts as left); the report stays until they move on.
                       writeRecord(outcome);
-                      if (!ctrl.isPaused) ctrl.togglePause(true);
+                      // Paused for good (the dialog's own pause is undone when it closes) and no hotkeys.
+                      ctrl.endLocally();
                       setForfeit({ stats: ctrl.statsNow(), seconds: hud.elapsedSeconds, counted: hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S });
                       return;
                     }
@@ -1721,7 +1722,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       {/* Seat lost: the battle goes on without this player, so the build panel is greyed out and inert. */}
       <div
         className={connectionLost && !finished ? 'contents [&>*]:opacity-40 [&>*]:grayscale' : 'contents'}
-        inert={(connectionLost && !finished) || backConfirmShown}
+        inert={(connectionLost && !finished) || backConfirmShown || !!forfeit}
         onPointerUp={refocusBattlefield}
       >
       <HudErrorBoundary placement="sidebar">
@@ -1731,12 +1732,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         minimapRef={minimapRef}
         onMinimapPoint={(x, y, w, shift) => ctrl.minimapJump(x, y, w, shift)}
         onMinimapCommand={(x, y, w, shift) => ctrl.minimapCommand(x, y, w, shift)}
-        onTogglePause={isSkirmish ? () => ctrl.togglePause() : undefined}
+        onTogglePause={isSkirmish && !forfeit ? () => ctrl.togglePause() : undefined}
         onSetSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
         onBuildStructure={buildStructure}
         nextStructureId={showOrders && !finished && !hud.localDefeated ? ordersNext : null}
         onBuildUnit={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
         onCancelUnit={(id, producerId) => ctrl.cancelUnit(id, producerId)}
+        onToggleRepeat={(id) => ctrl.toggleRepeat(id)}
         onUnavailable={(why) => ctrl.explainUnavailable(why)}
         onDeploy={() => ctrl.deploySelected()}
         onUnload={() => ctrl.unloadSelected()}

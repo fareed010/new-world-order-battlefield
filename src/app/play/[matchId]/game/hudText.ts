@@ -250,6 +250,7 @@ export function connectionLostCopy(
   canReconnect = false,
   dropped = false,
   endedOutcome: 'win' | 'loss' | 'draw' | null = null,
+  gone = false,
 ): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' | 'reconnect' } {
   // Released while away, and the battle then ended (playtest 5: "went on without you" was wrong, and
   // the player had no way back to the squad): 'regroup' offers Regroup next to Play again. Playtest 11:
@@ -269,6 +270,14 @@ export function connectionLostCopy(
         return {
           title: 'Dropped from the battle',
           body: 'You were dropped from the battle: you were away too long, and it went on without you.',
+          action: 'play',
+        };
+      }
+      // Polish loop 56: the relay has no such match (it restarted or was redeployed): no one's fault.
+      if (gone) {
+        return {
+          title: 'Battle no longer running',
+          body: 'This battle is no longer running on the server (it may have restarted). Start a new one, or head back to HQ.',
           action: 'play',
         };
       }

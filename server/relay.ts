@@ -919,6 +919,7 @@ export function createRelay(options: RelayOptions): Relay {
     }
   }
   const LOOKUP_RATE_LIMITED = 'Slow down: too many unknown room codes';
+  const REJOIN_GONE_MESSAGE = 'This battle is no longer running on the server (it may have restarted)';
 
   function feedView(room: Room): FeedRoomView {
     return {
@@ -3223,7 +3224,13 @@ export function createRelay(options: RelayOptions): Relay {
       );
     })();
     if (!provenSeat && lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
-    if (!room && !stub) spendLookupMiss(client);
+    if (!room && !stub) {
+      spendLookupMiss(client);
+      // Polish loop 56: no such match on this relay (a restart or redeploy ended it for everyone). It
+      // was told 'away too long', blaming the player. CHECK_CODE already tells unknown from started
+      // behind the same miss gate, so this reveals nothing new.
+      return send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: REJOIN_GONE_MESSAGE, gone: true });
+    }
     if (stub) {
       // The finished room is gone (its last connected seat left or regrouped): the seat's token still
       // proves it, so answer as the matchEnded branch below does and keep the connection for the offer.

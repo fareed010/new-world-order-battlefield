@@ -222,8 +222,15 @@ export const PARKED_HOLD_MS = 45_000;
  *     destroyer's on a rifleman on the shore).
  * 63: (playtest 11) an AI whose alliance offer ended waits AI_REPROPOSE_GAP_TICKS before it proposes
  *     again (it re-proposed 2 s after an ignored offer lapsed); its offer end is in the 'ai' digest.
+ * 64: (polish loop 56) a unit on an explicit ATTACK of a target that cannot shoot back (a building, a
+ *     harvester) answers an armed attacker, then goes back to the ordered target (Entity.resumeTargetId,
+ *     hashed when set); it walked into the defenders unanswered. Regular (medium) AI no longer buys the
+ *     dearest unit with a bank and fields only units of range <= 6 (it fielded only artillery and
+ *     rocket troopers and beat Seasoned half the time); a collapsed AI cancels unpaid combat units
+ *     queued earlier (a sale paid for that unit, not the harvester); an AI home unit answering fire is
+ *     not recalled with a plain MOVE (it walked home without shooting back).
  */
-export const SIM_VERSION = 63;
+export const SIM_VERSION = 64;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -1293,6 +1300,11 @@ export interface ErrorMsg {
    * running without it (playtest 10: the card guessed 'the server may have restarted').
    */
   dropped?: true;
+  /**
+   * REJOIN_FAILED only: the relay has no such match at all (polish loop 56): it restarted or was
+   * redeployed, so the battle is gone for everyone. Same lookup-miss gate as an unknown room code.
+   */
+  gone?: true;
   /**
    * The request this refuses, where a client waits on that answer (protocol 29, polish loop 46): REGROUP
    * refusals and the lobby-action rate limit; since protocol 30 every room move's refusal (ROOM_MOVE_TYPES). regroup() ignores any other ERROR (a chat RATE_LIMITED

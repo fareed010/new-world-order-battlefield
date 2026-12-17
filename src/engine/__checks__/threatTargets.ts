@@ -181,6 +181,8 @@ function checkAIDefendersLeashed(): void {
   const tx = Math.floor(cx / S) + dir * (AI_BASE_RADIUS_TILES + 12);
   const ty = Math.floor((yard.y + ((yard.tileH * S) >> 1)) / S);
   put(far, tx, ty);
+  // It holds and does not shoot first: a home unit in a fire fight is not recalled (SIM_VERSION 64).
+  far.holdPosition = true;
   const chaser = tanks[0];
   put(chaser, tx - dir * 6, ty);
   chaser.order = 'attack';
@@ -191,13 +193,153 @@ function checkAIDefendersLeashed(): void {
   if (!recalled) fail('a home unit chasing a non-intruder out of the base was not recalled');
 }
 
+/**
+ * SIM_VERSION 64 (polish loop 56): an explicit ATTACK on an enemy yard walked three light tanks past
+ * a guard tank that killed one of them unanswered (0 shots at it in 600 ticks). They now answer the
+ * armed guard, then go back to the ordered yard.
+ */
+function checkExplicitAttackAnswersFire(): void {
+  const { sim, priv } = make('THREAT5', 5);
+  const a = sim.getPlayer('n-0');
+  const b = sim.getPlayer('n-1');
+  const yard = sim.state.entities.find((e) => e.ownerId === 'n-1' && e.typeId === 'construction_yard') ?? fail('no yard');
+  const lt = (p: PlayerState) => p.techTree.units.light_tank ?? fail('no light tank');
+  const yx = Math.floor(yard.x / S);
+  const yy = Math.floor(yard.y / S);
+  const guard = priv.spawnUnitNear(b, lt(b), yard);
+  put(guard, yx - 2, yy + 1);
+  const ours = [0, 1, 2].map((k) => {
+    const u = priv.spawnUnitNear(a, lt(a), yard);
+    put(u, yx - 11, yy + k);
+    return u;
+  });
+  let seq = 0;
+  sim.step([{ type: 'ATTACK', playerId: 'n-0', seq: seq++, tick: sim.tick + 1, unitIds: ours.map((u) => u.id), targetId: yard.id } as GameCommand]);
+  let shots = 0;
+  let resumed = false;
+  for (let t = 0; t < 900 && !resumed; t++) {
+    sim.step([]);
+    for (const u of ours) if (u.hp > 0 && u.lastFireTick === sim.tick && u.lastFireTargetId === guard.id) shots++;
+    resumed = guard.hp <= 0 && ours.some((u) => u.hp > 0 && u.order === 'attack' && u.targetId === yard.id && !u.autoTarget && u.lastFireTick === sim.tick);
+  }
+  if (shots === 0) fail('units on an explicit ATTACK on a yard never fired back at the guard tank shooting them');
+  if (guard.hp > 0) fail(`the guard tank survived the attackers (${guard.hp} hp)`);
+  if (!resumed) fail(`after the guard died the attackers did not go back to the ordered yard (${ours.map((u) => `${u.hp}:${u.order}:${u.targetId}:${u.autoTarget}`).join(' ')})`);
+  // A focus-fire ATTACK on an armed unit stays on it (no switch to another attacker).
+  const target = priv.spawnUnitNear(b, lt(b), yard);
+  put(target, yx - 3, yy + 3);
+  const other = priv.spawnUnitNear(b, lt(b), yard);
+  put(other, yx - 3, yy - 2);
+  const live = ours.filter((u) => u.hp > 0);
+  sim.step([{ type: 'ATTACK', playerId: 'n-0', seq: seq++, tick: sim.tick + 1, unitIds: live.map((u) => u.id), targetId: target.id } as GameCommand]);
+  for (let t = 0; t < 60; t++) {
+    sim.step([]);
+    if (target.hp <= 0) break;
+    for (const u of live) if (u.hp > 0 && u.targetId !== target.id) fail('a focus-fire ATTACK on an armed tank switched to another attacker');
+  }
+}
+
+/**
+ * SIM_VERSION 64 (polish loop 56): an AI home unit answering a raider just outside the base radius
+ * was recalled with a plain MOVE and walked home without firing back (seed 3: the rifleman fired 0
+ * shots to the raider's 2 and died). It is not recalled while it answers fire.
+ */
+function checkRecallAnswersFire(): void {
+  const sim = new Simulation({
+    matchId: 'RC',
+    matchSeed: 3,
+    tickRateHz: 20,
+    inputDelayTicks: 1,
+    mapId: 'random',
+    players: ['usa', 'russia'].map((countryId, i) => ({ id: `p${i}`, name: `P${i}`, slot: i, countryId })),
+  });
+  const bot = new AIController(sim, 'p0', 'normal');
+  let seq = 0;
+  let hseq = 0;
+  let planned: GameCommand[] = [];
+  let watch = -1;
+  let plainRecall = false;
+  const step = (human: Record<string, unknown>[] = []) => {
+    sim.step([...planned, ...human.map((c) => ({ playerId: 'p1', seq: hseq++, tick: sim.tick + 1, ...c }) as unknown as GameCommand)].sort(compareCommands));
+    planned = [];
+    for (const c of bot.update()) {
+      planned.push({ ...c, seq: seq++, playerId: 'p0', tick: sim.tick + 1 } as GameCommand);
+      if (c.type === 'MOVE' && !c.attackMove && watch >= 0 && c.unitIds.includes(watch)) plainRecall = true;
+    }
+  };
+  for (let t = 0; t < 20 * 60 * 3; t++) step();
+  const yard = sim.state.entities.find((e) => e.ownerId === 'p0' && e.typeId === 'construction_yard') ?? fail('no yard');
+  const yc = { x: Math.floor(yard.x / S) + 1, y: Math.floor(yard.y / S) + 1 };
+  const p1 = sim.getPlayer('p1');
+  const dir = { x: Math.sign(sim.state.width / 2 - yc.x) || 1, y: Math.sign(sim.state.height / 2 - yc.y) || 1 };
+  const W = sim.state.width;
+  const passable = (x: number, y: number) => sim.state.structureGrid[y * W + x] === 0 && sim.sameGroundRegion({ x, y }, { x: yc.x + dir.x * 4, y: yc.y + dir.y * 4 });
+  let spot = { x: yc.x + dir.x * 15, y: yc.y + dir.y * 15 };
+  for (let k = 15; k > 10 && !passable(spot.x, spot.y); k--) spot = { x: yc.x + dir.x * k, y: yc.y + dir.y * k };
+  const raider = (sim as unknown as Priv).spawnUnitNear(p1, p1.techTree.units.light_tank ?? fail('no light tank'), yard);
+  raider.x = raider.prevX = spot.x * S + S / 2;
+  raider.y = raider.prevY = spot.y * S + S / 2;
+  const mine =
+    sim.state.entities.find((e) => e.ownerId === 'p0' && e.kind === 'unit' && e.typeId === 'rifleman' && e.hp > 0) ?? fail('setup: the AI has no rifleman');
+  mine.x = mine.prevX = raider.x - dir.x * 2 * S;
+  mine.y = mine.prevY = raider.y - dir.y * 2 * S;
+  mine.order = 'idle';
+  watch = mine.id;
+  step([{ type: 'ATTACK', unitIds: [raider.id], targetId: mine.id }]);
+  let shots = 0;
+  for (let t = 0; t < 20 * 40 && mine.hp > 0 && raider.hp > 0; t++) {
+    step();
+    if (mine.lastFireTick === sim.tick) shots++;
+  }
+  if (plainRecall) fail('an AI home unit answering a raider in range was recalled with a plain MOVE');
+  if (shots === 0) fail('an AI home unit shot by a raider outside the base never fired back');
+}
+
+/**
+ * SIM_VERSION 64 (polish loop 56): "Pull back" promised repairs, but nothing repaired units. An idle,
+ * damaged unit near its own Construction Yard is repaired and pays for it; one far away is not.
+ */
+function checkHomeRepair(): string {
+  const { sim, priv } = make('REPAIR', 3);
+  const a = sim.getPlayer('n-0');
+  const yard = sim.state.entities.find((e) => e.ownerId === 'n-0' && e.typeId === 'construction_yard') ?? fail('no yard');
+  const tiles = sim.getStructureDef(yard)?.repairsUnitsTiles ?? 0;
+  if (tiles <= 0) fail('the Construction Yard repairs no units');
+  const lt = a.techTree.units.light_tank ?? fail('no light tank');
+  const yx = Math.floor(yard.x / S);
+  const yy = Math.floor(yard.y / S);
+  const home = priv.spawnUnitNear(a, lt, yard);
+  put(home, yx - 2, yy + 1);
+  const away = priv.spawnUnitNear(a, lt, yard);
+  const dir = yx > sim.state.width / 2 ? -1 : 1;
+  put(away, yx + dir * (tiles + 12), yy + 1);
+  home.hp = away.hp = home.maxHp >> 1;
+  a.credits = 5000;
+  let badge = false;
+  for (let t = 0; t < 600; t++) {
+    sim.step([]);
+    if (home.repairing) badge = true;
+    away.order = 'idle';
+  }
+  if (home.hp !== home.maxHp) fail(`an idle tank beside its yard was not repaired (${home.hp}/${home.maxHp})`);
+  if (!badge) fail('a unit under home repair never showed as repairing');
+  if (home.repairing) fail('a fully repaired unit still shows as repairing');
+  if (away.hp !== away.maxHp >> 1) fail(`a tank ${tiles + 12} tiles from the yard was repaired (${away.hp}/${away.maxHp})`);
+  const paid = 5000 - a.credits;
+  if (paid <= 0) fail('home repair cost nothing');
+  return `home repair ${home.maxHp >> 1} hp for $${paid}`;
+}
+
 export function checkThreatTargets(): void {
   const t = Date.now();
   checkUnitDropsUnarmedTarget();
+  checkExplicitAttackAnswersFire();
   checkDefencePrefersArmed();
   const searches = checkWalledRefineryNoSearch();
   checkAIDefendersLeashed();
+  checkRecallAnswersFire();
+  const repair = checkHomeRepair();
   console.log(
-    `threatTargets: an auto target that cannot hit back is dropped for the armed attacker, defences prefer armed units, walled refinery ${searches} searches / 400 ticks, AI defenders attack-move and are recalled (${Date.now() - t} ms)`,
+    `threatTargets: an auto target that cannot hit back is dropped for the armed attacker, defences prefer armed units, walled refinery ${searches} searches / 400 ticks, AI defenders attack-move and are recalled, an explicit ATTACK on a building answers an armed attacker then resumes, a home unit answering fire is not recalled, ${repair} (${Date.now() - t} ms)`,
   );
 }

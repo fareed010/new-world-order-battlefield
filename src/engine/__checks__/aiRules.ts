@@ -465,13 +465,17 @@ function checkVitalRepairBelowReserve(): void {
 
 /**
  * Polish loop 32 (SIM_VERSION 40): Medium keeps building past its starting cap as the game goes on
- * and spends a big bank on the dearest combat unit each factory offers (it banked $20-35k with ~10 units).
+ * (it banked $20-35k with ~10 units). Polish loop 56 (SIM_VERSION 64): it no longer buys the dearest
+ * unit with a bank, and fields only direct-fire units (range <= maxUnitRangeTiles): it fielded only
+ * Artillery / Volna batteries and rocket troopers that outranged a newcomer's Gun Turret.
  */
 function checkMediumSpendsBank(): string {
   const { sim, priv } = make('russia');
   const b = sim.getPlayer('b');
   const yard = yardOf(sim, 'b');
   const p = AI_DIFFICULTIES.medium;
+  if (p.surplusBuysBest) fail('Medium buys the dearest unit with a bank again (it outclassed Seasoned)');
+  if (p.maxUnitRangeTiles <= 0 || p.maxUnitRangeTiles > 6) fail(`Medium's unit range limit is ${p.maxUnitRangeTiles} (want 1..6, the Gun Turret's range)`);
   for (const id of p.buildOrder) placeNear(sim, priv, b, id, yard);
   priv.st.tick = p.firstAttackTick + 20 * 60 * 4; // two growth steps in: cap maxArmy + 2 x growth
   for (let k = 0; k < p.maxArmy; k++) priv.spawnUnitNear(b, b.techTree.units.light_tank, yard);
@@ -484,13 +488,82 @@ function checkMediumSpendsBank(): string {
     sim.step(cmds.sort(compareCommands));
   }
   if (!picks.length) fail(`a Medium AI with ${p.maxArmy} units and $20000 four minutes after its first attack tick queued no combat unit`);
-  const buildable = sim.getBuildableUnits('b').filter((u) => u.available && u.def.weapon && !u.def.transportCapacity);
   for (const id of new Set(picks)) {
-    const def = b.techTree.units[id];
-    const dearer = buildable.find((u) => u.def.producedBy === def.producedBy && u.def.cost > def.cost);
-    if (dearer) fail(`a Medium AI with $20000 bought ${id} (${def.cost}) while ${dearer.def.id} (${dearer.def.cost}) was on offer`);
+    const range = b.techTree.units[id].weapon?.rangeTiles ?? 0;
+    if (range > p.maxUnitRangeTiles) fail(`a Medium AI bought ${id} (range ${range}) beyond its ${p.maxUnitRangeTiles}-tile limit`);
   }
-  return `Medium with a bank bought ${picks.length} units (${[...new Set(picks)].join('/')})`;
+  return `Medium with a bank bought ${picks.length} direct-fire units (${[...new Set(picks)].join('/')})`;
+}
+
+/**
+ * Polish loop 56 (SIM_VERSION 64): a collapsed AI with an unpaid combat unit at the head of its war
+ * factory queue spent each sale on that unit (the head is paid as soon as credits cover it), sold
+ * everything it could and never bought a harvester again. It now cancels the unpaid combat items.
+ */
+function checkCollapsedCancelsUnpaid(): string {
+  const { sim } = make('usa');
+  const b = sim.getPlayer('b');
+  const ai = new AIController(sim, 'b', 'normal');
+  const wf = () => sim.state.entities.find((e) => e.ownerId === 'b' && e.hp > 0 && e.complete && e.typeId === 'war_factory');
+  while (!wf() && sim.tick < 20 * 60 * 6) drive(sim, ai, 20);
+  const factory = wf() ?? fail('setup: the AI built no war factory in 6 minutes');
+  const harvesterId = b.techTree.structures.refinery?.freeUnit ?? fail('setup: no harvester');
+  const combat = b.techTree.units.light_tank ?? fail('setup: no light tank');
+  for (const e of sim.state.entities) {
+    if (e.ownerId !== 'b') continue;
+    if (e.typeId === harvesterId) e.hp = 0;
+    if (e.kind === 'structure') {
+      e.productionQueue = [];
+      e.productionSeats = [];
+      e.productionActive = false;
+    }
+  }
+  factory.productionQueue = [combat.id];
+  factory.productionSeats = [0];
+  b.credits = 600;
+  const cmds = drive(sim, ai, 20 * 60 * 3);
+  const alive = sim.state.entities.filter((e) => e.ownerId === 'b' && e.hp > 0 && e.typeId === harvesterId).length;
+  if (!alive) fail(`a collapsed AI with an unpaid ${combat.id} queued never got a harvester back (credits ${b.credits})`);
+  if (!cmds.some((c) => c.type === 'CANCEL_QUEUE_ITEM' && c.producerId === factory.id)) fail('a collapsed AI did not cancel the unpaid combat unit');
+  return `collapsed AI cancels an unpaid ${combat.id} and rebuys a harvester`;
+}
+
+/**
+ * Polish loop 56 (SIM_VERSION 64): Regular (medium) sits below Seasoned (normal). AI-vs-AI, sides
+ * swapped: with surplus-buys-best Regular won half its matches against Seasoned.
+ */
+function checkMediumBelowNormal(): string {
+  let mediumWins = 0;
+  let games = 0;
+  for (const seed of [1, 2]) {
+    for (const flip of [false, true]) {
+      const diffs = flip ? (['normal', 'medium'] as const) : (['medium', 'normal'] as const);
+      const cs = ['usa', 'russia', 'china', 'iran', 'united_kingdom'];
+      const sim = new Simulation({
+        matchId: 'LADDER',
+        matchSeed: seed,
+        tickRateHz: 20,
+        inputDelayTicks: 1,
+        mapId: 'random',
+        players: [0, 1].map((i) => ({ id: `p${i}`, name: `P${i}`, slot: i, countryId: cs[(seed + i) % 5] })),
+      });
+      const bots = [new AIController(sim, 'p0', diffs[0]), new AIController(sim, 'p1', diffs[1])];
+      const seqs = [0, 0];
+      let planned: GameCommand[] = [];
+      for (let t = 0; t < 20 * 60 * 20 && sim.state.phase === 'running'; t++) {
+        sim.step(planned.sort(compareCommands));
+        planned = [];
+        bots.forEach((bot, i) => {
+          for (const c of bot.update()) planned.push({ ...c, seq: seqs[i]++, playerId: bot.playerId, tick: sim.tick + 1 } as GameCommand);
+        });
+      }
+      games++;
+      const w = sim.state.winnerId;
+      if ((w === 'p0' && diffs[0] === 'medium') || (w === 'p1' && diffs[1] === 'medium')) mediumWins++;
+    }
+  }
+  if (mediumWins * 2 >= games) fail(`Regular (medium) won ${mediumWins} of ${games} AI-vs-AI matches against Seasoned (normal)`);
+  return `Regular won ${mediumWins}/${games} against Seasoned`;
 }
 
 function checkUnarmedAlertsGuards(): void {
@@ -1464,6 +1537,8 @@ export function checkAIRules(): void {
   checkRallyFollowsStaging();
   checkVitalRepairBelowReserve();
   const medium = checkMediumSpendsBank();
+  const ladder = checkMediumBelowNormal();
+  const unpaid = checkCollapsedCancelsUnpaid();
   checkUnarmedAlertsGuards();
   checkStop();
   checkNoFogFire();
@@ -1482,5 +1557,5 @@ export function checkAIRules(): void {
   const hysteresis = checkVitalRepairHysteresis();
   const noYardDefends = checkNoYardDefends();
   const repairPower = checkRepairPowerCoversMost();
-  console.log(`aiRules: ${noYardDefends}, ${repairPower}, ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${noYardDefends}, ${repairPower}, ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, ${ladder}, ${unpaid}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

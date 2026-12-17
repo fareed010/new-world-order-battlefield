@@ -187,6 +187,11 @@ export interface Entity {
    * unit fires only at what is in weapon range: no auto-acquire chase, no retaliation chase.
    */
   holdPosition: boolean;
+  /**
+   * SIM_VERSION 64: the explicit ATTACK target (an unarmed one: a building, a harvester) the unit left
+   * to answer an armed attacker; tickAttack goes back to it once that fight ends. Null = none.
+   */
+  resumeTargetId: EntityId | null;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */

@@ -1441,6 +1441,66 @@ async function main() {
     p.powerTarget = null;
   }
 
+  // --- Polish 56: a left skirmish stays paused behind its report (the Leave dialog's pause was undone) ---
+  {
+    const lc = new GameController({ ...cfg, matchId: 'SKIRMISH-LEFT' }, 'me', [{ playerId: 'ai', difficulty: 'easy' }]);
+    const lp = lc as unknown as Priv;
+    // The Leave dialog pauses; Leave ends the skirmish locally; the dialog closing undoes its pause.
+    lc.togglePause(true);
+    lc.endLocally();
+    lc.togglePause(false);
+    check(lc.isPaused, 'a left skirmish stays paused when the Leave dialog closes');
+    lp.onKeyDown({ key: 'p', code: 'KeyP', target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+    check(lc.isPaused, 'P does not resume a left skirmish');
+    lp.onKeyDown({ key: 'Pause', code: 'Pause', target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+    check(lc.isPaused && lc.hasEndedLocally, 'Pause does not resume a left skirmish');
+    lc.dispose();
+  }
+
+  // --- Polish 56: Repeat keeps a factory's queue topped up with ordinary BUILD_UNIT commands ---
+  {
+    const rc = new GameController({ ...cfg, matchId: 'SKIRMISH-REPEAT' }, 'me', [{ playerId: 'ai', difficulty: 'easy' }]);
+    const rsim = rc.sim;
+    const rme = rsim.getPlayer('me');
+    const ryard = rsim.state.entities.find((e) => e.ownerId === 'me' && e.typeId === 'construction_yard')!;
+    const rsp = rsim as unknown as SimPriv;
+    const bdef = rme.techTree.structures['barracks'];
+    let barracks: Entity | null = null;
+    for (let r = 4; r <= 12 && !barracks; r++)
+      for (let dy = -r; dy <= r && !barracks; dy++)
+        for (let dx = -r; dx <= r && !barracks; dx++) {
+          const x = Math.floor(ryard.x / S) + dx;
+          const y = Math.floor(ryard.y / S) + dy;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && rsp.footprintError(rme, x, y, bdef.footprint.w, bdef.footprint.h, -1) === null)
+            barracks = rsp.placeStructure(rme, bdef, x, y, true);
+        }
+    check(!!barracks, 'repeat: setup barracks');
+    const infantry = rme.techTree.unitIds.find((id) => rme.techTree.units[id].producedBy === 'barracks' && rme.techTree.units[id].prerequisites.every((q) => q === 'barracks'))!;
+    const sent: { type: string; producerId?: number; unitTypeId?: string }[] = [];
+    const rp = rc as unknown as { loop: { issue(cmd: unknown): boolean }; topUpRepeats(): void };
+    rp.loop.issue = (cmd) => {
+      sent.push(cmd as (typeof sent)[number]);
+      return true;
+    };
+    rme.credits = 5000;
+    rc.toggleRepeat(infantry);
+    check(rc.buildHudSnapshot().unitGroups.some((g) => g.units.some((u) => u.id === infantry && u.repeat)), 'repeat: the HUD marks the unit as repeating');
+    rp.topUpRepeats();
+    check(sent.length === 1 && sent[0].type === 'BUILD_UNIT' && sent[0].producerId === barracks!.id && sent[0].unitTypeId === infantry, `repeat: one BUILD_UNIT to the idle barracks (${JSON.stringify(sent)})`);
+    rp.topUpRepeats();
+    check(sent.length === 1, 'repeat: no second order before the first has landed');
+    rc.toggleRepeat(infantry);
+    rsim.step([]);
+    for (let i = 0; i < 60; i++) rsim.step([]);
+    rp.topUpRepeats();
+    check(sent.length === 1, 'repeat off: nothing more is queued');
+    rc.toggleRepeat(infantry);
+    rme.credits = 0;
+    rp.topUpRepeats();
+    check(sent.length === 1, 'repeat: nothing is queued without the money');
+    rc.dispose();
+  }
+
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
 }
