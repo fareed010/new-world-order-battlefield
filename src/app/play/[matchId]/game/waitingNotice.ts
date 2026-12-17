@@ -10,7 +10,7 @@
 import { DISCONNECT_GRACE_MS } from '@/shared/types';
 
 export interface WaitingNoticeInput {
-  /** Names of the waited-on players (empty: waiting on the relay itself). */
+  /** Names of the waited-on players (empty: the relay has not named them yet). */
   names: readonly string[];
   /** Seconds the battle has been held (local clock), or null when unknown. */
   elapsedS: number | null;
@@ -31,7 +31,10 @@ export interface WaitingNotice {
 
 export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = false, dropGraceS = Math.round(DISCONNECT_GRACE_MS / 1000) }: WaitingNoticeInput): WaitingNotice {
   const held = elapsedS !== null && elapsedS >= 1 ? ` · ${Math.floor(elapsedS)}s` : '';
-  if (names.length === 0) return { title: `Waiting for server…${held}`, detail: null };
+  // No names yet: the relay names the waited-on seats after about 1 s. A short stall before that is
+  // almost always a slow or hidden player, so the wording blames no one (playtest 9: "Waiting for
+  // server…" blamed the relay for a frozen opponent). A lost uplink has its own reconnecting banner.
+  if (names.length === 0) return { title: `Waiting for commanders…${held}`, detail: null };
   const who = names.join(', ');
   // Reconnected and replaying (a reload): say so, never "Not responding" (playtest 6).
   if (catchingUp && graceS === null && stallS === null)

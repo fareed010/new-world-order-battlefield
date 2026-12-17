@@ -15,7 +15,7 @@ export interface CountryFacts {
   /** [longitude, latitude] of the capital. */
   capitalLonLat: readonly [number, number];
   population: string;
-  /** Nominal GDP, or null while the figure is not yet pulled from the source vintage (shown as "pending"; see formatGdp). */
+  /** Nominal GDP, or null while the figure is not yet pulled from the source vintage (shown as "N/A"; see formatGdp). */
   gdp: string | null;
   landArea: string;
   terrain: string;
@@ -121,7 +121,7 @@ export const COUNTRY_FACTS = {
 
 /**
  * Homepage order (backlog M5.3): the five playable superpowers first (by economy, Iran last while
- * its GDP is pending), then the partner countries (by economy). Display only: the nation picks,
+ * its GDP is not yet sourced), then the partner countries (by economy). Display only: the nation picks,
  * the "Nations at war" tally and the nation cards all follow it. Checked by
  * src/app/home/__checks__/homeGlobe.ts (every country exactly once, playable ones first).
  */
@@ -147,9 +147,13 @@ export const PLAYABLE_NATION_ORDER: readonly PlayableCountryId[] = [
   ...PLAYABLE_COUNTRY_IDS.filter((id) => !(HOME_NATION_ORDER as readonly string[]).includes(id)),
 ];
 
-/** Display text for a GDP figure: the value, or "pending" while it is not yet sourced. */
+/**
+ * Display text for a GDP figure: the value, or "N/A" while it is not yet sourced. Not "pending":
+ * players read that as an unfinished page (playtest 9).
+ */
+export const GDP_UNSOURCED = 'N/A';
 export function formatGdp(gdp: string | null): string {
-  return gdp ?? 'pending';
+  return gdp ?? GDP_UNSOURCED;
 }
 
 export function getCountryFacts(id: string): CountryFacts | null {

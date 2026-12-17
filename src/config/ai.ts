@@ -51,6 +51,13 @@ export interface DifficultyProfile {
    * Field Orders teach a newcomer to build.
    */
   maxUnitRangeTiles: number;
+  /**
+   * No heavy-armour combat unit (armorClass 'heavy': tanks) is queued before this sim tick; 0 = no
+   * limit. Playtest 9 (SIM_VERSION 55): a Recruit probe led by a tank shrugged off the Gun Turret
+   * (small arms) and 11 Riflemen that Field Orders' opening gives a newcomer, then razed the base by
+   * 10:50. Its early probes are infantry and light vehicles, which that opening can answer.
+   */
+  heavyArmorFromTick: number;
   /** Extra harvesters per refinery beyond the free one. */
   extraHarvestersPerRefinery: number;
   usePowers: boolean;
@@ -89,6 +96,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     surplusBuysBest: false,
     waveTakesAll: false,
     maxUnitRangeTiles: 6,
+    heavyArmorFromTick: MINUTE * 9,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
     partnerMaxArmy: 12,
@@ -116,6 +124,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     surplusBuysBest: true,
     waveTakesAll: false,
     maxUnitRangeTiles: 0,
+    heavyArmorFromTick: 0,
     extraHarvestersPerRefinery: 0,
     usePowers: false,
     partnerMaxArmy: 40,
@@ -136,6 +145,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     surplusBuysBest: false,
     waveTakesAll: false,
     maxUnitRangeTiles: 0,
+    heavyArmorFromTick: 0,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
     partnerMaxArmy: 0,
@@ -170,6 +180,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     surplusBuysBest: false,
     waveTakesAll: true,
     maxUnitRangeTiles: 0,
+    heavyArmorFromTick: 0,
     extraHarvestersPerRefinery: 1,
     usePowers: true,
     partnerMaxArmy: 0,

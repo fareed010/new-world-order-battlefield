@@ -13,9 +13,24 @@ export const WIN_ROW_TEXT = 'Destroy every enemy building and MCV. A nation left
 /** The match-start mission line shows for this many seconds of match time. */
 export const MISSION_SECONDS = 10;
 
-/** The one-time mission line at match start (HUD chip column). */
-export function missionText(enemyDirection: string | null): string {
+/**
+ * The one-time mission line at match start (HUD chip column). `all`: every enemy HQ's direction,
+ * nearest first; with more than one it lists them (playtest 9: a 3-nation match said 'Enemy HQ: south').
+ */
+export function missionText(enemyDirection: string | null, all: readonly string[] = []): string {
+  if (all.length > 1) return `Objective: destroy every enemy building and MCV. Enemy HQs: ${all.join(', ')}.`;
   return `Objective: destroy every enemy building and MCV.${enemyDirection && enemyDirection !== 'near your base' ? ` Enemy HQ: ${enemyDirection}.` : ''}`;
+}
+
+/**
+ * Another nation's no-base chip. With an MCV it may have packed up (sold) its own yard, so it says
+ * nothing was destroyed (playtest 9: a sold yard was announced as 'base destroyed').
+ */
+export function remnantText(name: string, r: { units: number; surrenderInS: number; hasMcv: boolean }): string {
+  const units = `${r.units} ${r.units === 1 ? 'unit' : 'units'} on map`;
+  return r.hasMcv
+    ? `${name}: base packed up (MCV) · surrenders in ${r.surrenderInS}s unless it deploys (${units})`
+    : `${name}: base destroyed · surrenders in ${r.surrenderInS}s (${units})`;
 }
 
 /**
@@ -119,6 +134,16 @@ export function hasSquadmates(match: Pick<MatchConfig, 'seats'> | null, me: Play
 }
 
 /**
+ * The after-match regroup toast (playtest 9: a winner was told its opponent was 'regrouping · Same
+ * squad'). A squadmate (same nation) regroups the squad; anyone else offers a rematch.
+ */
+export function regroupOfferCopy(match: Pick<MatchConfig, 'seats'> | null, me: PlayerId | null, name: string): { title: string; body: string } {
+  const from = match?.seats?.find((s) => s.name === name && s.id !== me);
+  const squad = !!from && !!me && !!match && from.nationId === nationOfSeat(match, me);
+  return squad ? { title: `${name} is regrouping`, body: 'Same squad, new briefing.' } : { title: `${name} wants a rematch`, body: 'Same commanders, new briefing.' };
+}
+
+/**
  * The connection-lost card's title, line and main action, in player words (playtest 3: no "relay",
  * "grace period" or "roles"). `code` is the relay's last error code, if any; `endedAway`: the seat was
  * released while away and the match has since ended. `action`: 'regroup' offers Regroup, 'reload' when
@@ -201,7 +226,7 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
     key: 'superweapon',
     structure: 'superweapon_site',
     text: 'Build a Superweapon Site',
-    why: 'It charges a strike that can wreck an enemy base. Guard it: enemies go for it first.',
+    why: 'It charges a strike that can wreck an enemy base. BUILD puts it at the back of your base; keep your army near it, enemies go for it first.',
     done: (owned) => owned('superweapon_site') > 0,
   },
   {
@@ -213,10 +238,30 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
   },
 ];
 
-/** The first late goal not yet done whose structure this nation can build at all (null when none is left). */
-export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean): (typeof LATE_GOALS)[number] | null {
-  return LATE_GOALS.find((g) => exists(g.structure) && !g.done(owned)) ?? null;
+/**
+ * The first late goal not yet done whose structure this nation can build at all (null when none is
+ * left). `incomeLow` (playtest 9: the base ore ran dry, income fell to $550/min, and the goal still
+ * pushed a $5,000 superweapon): expanding comes first.
+ */
+export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false): (typeof LATE_GOALS)[number] | null {
+  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned));
+  return (incomeLow ? open.find((g) => g.key === 'expand') : undefined) ?? open[0] ?? null;
 }
+
+/**
+ * The expand goal when no refinery fits in reach of ore (playtest 9 re-run: every field near the base
+ * was mined out and BUILD armed a ghost with nowhere to go). `mcvOnField`: the nation has an MCV out.
+ */
+export function expandNoRoomWhy(mcvOnField: boolean): string {
+  return mcvOnField
+    ? 'No fresh ore in reach of your base. Drive your MCV to a field with ore, deploy it there, then build the refinery beside it.'
+    : 'No fresh ore in reach of your base. Train an MCV at the War Factory, drive it to a field with ore and deploy it there.';
+}
+
+/** Income per minute below which Field orders put expanding first (a fresh base earns $2,000+). */
+export const LOW_INCOME_PER_MIN = 1200;
+/** Banked funds above which Field orders suggest spending them (a second War Factory, more tanks). */
+export const SURPLUS_CREDITS = 3000;
 
 /**
  * Q / ARMY / Field orders' ATTACK with no combat units. `armySeen`: the seat has had an army before
@@ -278,4 +323,40 @@ export function pluralUnit(name: string, n: number): string {
   if (/[^aeiou]y$/i.test(name)) return `${name.slice(0, -1)}ies`;
   if (/(?:s|x|z|ch|sh)$/i.test(name)) return `${name}es`;
   return `${name}s`;
+}
+
+/** The selection's condition word: 'building 12%' for a structure under construction (playtest 9: it read 'healthy'). */
+export function conditionText(sel: { condition: 'healthy' | 'damaged' | 'critical' | 'building' | null; buildPct: number | null }): string {
+  if (sel.condition === 'building') return `building ${sel.buildPct ?? 0}%`;
+  return sel.condition ?? '';
+}
+
+/** The sidebar funds figure's change chip: the running delta and a key that restarts its animation. */
+export interface FundsChip {
+  delta: number;
+  n: number;
+}
+/** What the funds figure remembers between renders: the last credits, whether they were quiet, the chip. */
+export interface FundsTrack {
+  prev: number;
+  quiet: boolean;
+  chip: FundsChip | null;
+}
+
+/**
+ * The funds figure's next state for `credits`. Changes of one sign within the chip's life add up.
+ * `quiet` (a reload's catch-up replay): the figure follows the credits but shows no chip, and nor
+ * does the first change after it, which is the rest of the replay landing (playtest 9: a red
+ * '-$3,300' for the whole replayed spend appeared right after the catch-up).
+ */
+export function trackFunds(t: FundsTrack, credits: number, quiet: boolean): FundsTrack {
+  if (credits === t.prev && quiet === t.quiet) return t;
+  const d = credits - t.prev;
+  const show = d !== 0 && !quiet && !t.quiet;
+  const c = t.chip;
+  return {
+    prev: credits,
+    quiet,
+    chip: show ? { delta: c && Math.sign(c.delta) === Math.sign(d) ? c.delta + d : d, n: (c?.n ?? 0) + 1 } : quiet ? null : c,
+  };
 }

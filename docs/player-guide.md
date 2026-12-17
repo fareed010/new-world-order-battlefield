@@ -225,6 +225,7 @@ With Simple controls on (units or a factory selected):
 |---|---|
 | Click ground | Attack-move (units fight on the way) |
 | Double-click ground | Move (retreat, no fighting) |
+| Ctrl / Cmd + click ground | Move (retreat, no fighting) |
 | Click enemy | Attack it |
 | Click ground (factory selected) | Set its rally point |
 | Shift + click ground | Queue waypoints |

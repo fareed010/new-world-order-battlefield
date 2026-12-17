@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { COUNTRY_IDS, getCountry, isPlayableCountryId, PLAYABLE_COUNTRY_IDS } from '@/config/countries';
-import { COUNTRY_FACTS, HOME_NATION_ORDER, PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
+import { COUNTRY_FACTS, HOME_NATION_ORDER, PLAYABLE_NATION_ORDER, formatGdp } from '@/config/countryFacts';
 import { BLOCS, blocOf } from '@/config/blocs';
 import { buildGlobe } from '../../../../scripts/buildGlobe';
 import { DAY_MS, SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, utcDay } from '../operations';
@@ -66,7 +66,9 @@ check('nation pickers share one order (playtest 5): PLAYABLE_NATION_ORDER = home
   }
 });
 
-check('nation cards: every card has a GDP cell, "pending" while unsourced (playtests 5, 6)', () => {
+check('nation cards: every card has a GDP cell, "N/A" (never "pending") while unsourced (playtests 5, 6, 9)', () => {
+  assert(formatGdp(null) === 'N/A', `unsourced GDP reads "${formatGdp(null)}"; "pending" looked unfinished (playtest 9)`);
+  assert(formatGdp('$1 T') === '$1 T', 'a sourced GDP shows as is');
   const page = readFileSync(path.join(__dirname, '../../(hub)/page.tsx'), 'utf8');
   assert(/<Fact label="GDP" value=\{formatGdp\(f\.gdp\)\} mono \/>/.test(page), 'the GDP cell must always render formatGdp()');
   assert(!/f\.gdp !== null \?/.test(page), 'the GDP cell must not be hidden for an unsourced figure');

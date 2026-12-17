@@ -160,8 +160,8 @@ const PING_INTERVAL_MS = 2000;
 const DEAD_LINK_MS = 6500;
 const MAX_CHAT_LINES = 100;
 /**
- * REJOIN attempts after a page-reload restore or a post-finish drop, this far apart. A mid-match drop
- * is time-based instead (RESUME_BUDGET_MS): resumeLeft then only marks the resume as running.
+ * REJOIN attempts after a post-finish drop, this far apart. A mid-match drop and a page-reload restore
+ * are time-based instead (RESUME_BUDGET_MS): resumeLeft then only marks the resume as running.
  */
 const RESUME_ATTEMPTS = 6;
 const RESUME_DELAY_MS = 2000;
@@ -188,6 +188,13 @@ const MAX_PENDING_REPORTS = 4 * MAX_REPORTED_EVENTS;
  */
 const UPLINK_RETRY_MIN_MS = 2000;
 const UPLINK_RETRY_MAX_MS = 8000;
+/**
+ * Playtest 9: a page left open with the relay down logged a failed-WebSocket console error every ~6 s
+ * (636 in 70 min). After this long down the probe keeps doubling up to UPLINK_SLOW_MAX_MS; going
+ * online, showing the tab again or Retry still probes at once.
+ */
+const UPLINK_SLOW_AFTER_MS = 120_000;
+const UPLINK_SLOW_MAX_MS = 60_000;
 /** Regroup gives up waiting for the relay's answer after this long. */
 const REGROUP_TIMEOUT_MS = 5000;
 /** While a REJOIN is in flight only these errors mean the seat is lost (others are ordinary errors). */
@@ -327,6 +334,10 @@ export class RelayClient {
   private uplinkOff: (() => void) | null = null;
   private readonly uplinkRetryMinMs: number;
   private readonly uplinkRetryMaxMs: number;
+  private readonly uplinkSlowAfterMs: number;
+  private readonly uplinkSlowMaxMs: number;
+  /** clock() of the first failed probe in the current outage; 0 = none. */
+  private uplinkDownSince = 0;
   private readonly resumeBudgetMs: number;
   private readonly clock: () => number;
 
@@ -338,6 +349,8 @@ export class RelayClient {
       connectTimeoutMs?: number;
       uplinkRetryMinMs?: number;
       uplinkRetryMaxMs?: number;
+      uplinkSlowAfterMs?: number;
+      uplinkSlowMaxMs?: number;
       resumeBudgetMs?: number;
       /** Wall clock for the resume budget (tests). */
       now?: () => number;
@@ -351,6 +364,8 @@ export class RelayClient {
     this.deadLinkMs = opts.deadLinkMs ?? DEAD_LINK_MS;
     this.uplinkRetryMinMs = opts.uplinkRetryMinMs ?? UPLINK_RETRY_MIN_MS;
     this.uplinkRetryMaxMs = opts.uplinkRetryMaxMs ?? UPLINK_RETRY_MAX_MS;
+    this.uplinkSlowAfterMs = opts.uplinkSlowAfterMs ?? UPLINK_SLOW_AFTER_MS;
+    this.uplinkSlowMaxMs = opts.uplinkSlowMaxMs ?? UPLINK_SLOW_MAX_MS;
     this.uplinkDelayMs = this.uplinkRetryMinMs;
   }
 
@@ -409,6 +424,7 @@ export class RelayClient {
       }
     }
     this.uplinkDelayMs = this.uplinkRetryMinMs;
+    this.uplinkDownSince = 0;
   }
 
   private scheduleUplink(delayMs: number = this.uplinkDelayMs) {
@@ -451,7 +467,10 @@ export class RelayClient {
     probe.onclose = () => {
       if (this.uplinkProbe !== probe) return;
       this.uplinkProbe = null;
-      this.uplinkDelayMs = Math.min(this.uplinkRetryMaxMs, this.uplinkDelayMs * 2);
+      const now = this.clock();
+      if (!this.uplinkDownSince) this.uplinkDownSince = now;
+      const cap = now - this.uplinkDownSince >= this.uplinkSlowAfterMs ? this.uplinkSlowMaxMs : this.uplinkRetryMaxMs;
+      this.uplinkDelayMs = Math.min(cap, this.uplinkDelayMs * 2);
       this.scheduleUplink();
     };
   }
@@ -580,7 +599,7 @@ export class RelayClient {
         return;
       }
       this.stopResume();
-      // A page-reload restore that never reached the relay: the grace is over by now.
+      // A page-reload restore that never reached the relay for the whole hold: the seat is released.
       if (this.snapshot.restoring) {
         clearRejoin();
         this.update({ restoring: null });
@@ -635,9 +654,12 @@ export class RelayClient {
     return id && this.holdsLiveSeat(id) ? id : null;
   }
 
-  /** Start a time-based resume: redial until the relay's hold is over; going online redials at once. */
-  private startTimedResume() {
-    this.resumeUntil = this.clock() + this.resumeBudgetMs;
+  /**
+   * Start a time-based resume: redial until the relay's hold is over (`budgetMs`, default the whole
+   * hold); going online redials at once.
+   */
+  private startTimedResume(budgetMs = this.resumeBudgetMs) {
+    this.resumeUntil = this.clock() + Math.max(budgetMs, 1);
     this.resumeTries = 0;
     if (this.resumeListening) return;
     this.resumeListening = true;
@@ -762,6 +784,10 @@ export class RelayClient {
     this.resumeMode = 'rejoin';
     this.resumeSeat = { matchId: stored.matchId, seat: stored.seat };
     this.resumeLeft = RESUME_ATTEMPTS;
+    // Playtest 9: a reload during a network blip gave up after 6 quick attempts (~11 s) and forgot the
+    // seat while the relay still held it. Redial for the rest of the relay's hold, counted from when
+    // the old page stored the seat (its drop), like a mid-match drop does.
+    this.startTimedResume(this.resumeBudgetMs - Math.max(0, Date.now() - stored.savedAt));
     if (idleOpen) {
       // An idle connection is already up (another component connected first): REJOIN on it.
       this.update({ restoring: matchId, lastError: null, lobby: null, chat: [], pings: [], endedAway: null });

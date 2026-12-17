@@ -132,16 +132,20 @@ export interface ServiceStats {
   bestStreak: number;
 }
 
+/** A skirmish abandoned after this many seconds of play is a forfeit (playtest 9). */
+export const SKIRMISH_FORFEIT_AFTER_S = 180;
+
 /**
- * An abandoned skirmish is practice against the AI that the player walked away from (a misclick, a
- * rematch left after seconds): it stays in Recent operations but never counts as a match, a loss or a
- * streak break. An abandoned online match is a forfeit and still counts as a loss.
+ * An abandoned skirmish left early is practice the player walked away from (a misclick, a rematch
+ * left after seconds): it stays in Recent operations but never counts as a match, a loss or a streak
+ * break. One left after SKIRMISH_FORFEIT_AFTER_S is a forfeit (playtest 9: quitting a lost Seasoned
+ * game at 14:31 kept a 100% win rate and the streak), like an abandoned online match: a loss.
  */
 export function countsForStats(e: HistoryEntry): boolean {
-  return !(e.mode === 'skirmish' && e.result === 'abandoned');
+  return !(e.mode === 'skirmish' && e.result === 'abandoned' && e.durationS < SKIRMISH_FORFEIT_AFTER_S);
 }
 
-/** Stats over newest-first entries. Streaks count consecutive wins (abandoned online matches break them; draws too). */
+/** Stats over newest-first entries. Streaks count consecutive wins (counted abandoned matches break them; draws too). */
 export function deriveStats(all: readonly HistoryEntry[]): ServiceStats {
   const entries = all.filter(countsForStats);
   const wins = entries.filter((e) => e.result === 'win').length;

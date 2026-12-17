@@ -589,7 +589,9 @@ export class MatchAudio {
         unitBudget.set(u.ownerId, left - 1);
         const ent = sim.getEntity(id);
         const boarded = !!ent && ent.transportId !== null;
-        if (me && u.ownerId === me.id && !boarded) {
+        // A defeated nation's units are removed with it (surrender, abandonment): no 'units lost · go
+        // there' chip over the DEFEAT banner (playtest 9).
+        if (me && u.ownerId === me.id && !boarded && !me.defeated) {
           if (u.harvester) {
             // The last one (none left, aboard or not): income has stopped until a new one is trained.
             const left = sim.state.entities.some((e) => e.kind === 'unit' && e.ownerId === me.id && e.hp > 0 && e.cargoCapacity > 0);
@@ -650,7 +652,7 @@ export class MatchAudio {
           audio.say('low_power');
         });
       }
-      if (me.unitsLost > prevMe.unitsLost) fx.push(() => audio.say('unit_lost'));
+      if (me.unitsLost > prevMe.unitsLost && !me.defeated) fx.push(() => audio.say('unit_lost'));
       if (me.structuresLost > prevMe.structuresLost) fx.push(() => audio.say('structure_lost'));
       if (me.unitsProduced > prevMe.unitsProduced) {
         const n = me.unitsProduced - prevMe.unitsProduced;

@@ -149,7 +149,7 @@ async function test(name: string, body: (relay: Relay) => Promise<void>, opts: P
 
 const live: RelayClient[] = [];
 function client(
-  opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number; uplinkRetryMinMs?: number; uplinkRetryMaxMs?: number; resumeBudgetMs?: number; now?: () => number } = {},
+  opts: { pingIntervalMs?: number; deadLinkMs?: number; connectTimeoutMs?: number; uplinkRetryMinMs?: number; uplinkRetryMaxMs?: number; uplinkSlowAfterMs?: number; uplinkSlowMaxMs?: number; resumeBudgetMs?: number; now?: () => number } = {},
 ): RelayClient {
   const c = new RelayClient({ resumeDelayMs: 5, ...opts });
   live.push(c);
@@ -489,6 +489,41 @@ async function main() {
     assert(a2.restoreSeat(matchId) === false, 'nothing left to restore');
   }, { now: () => now, stallMs: 0 }); // b's idle test client is not stall-dropped during the hold
 
+  await test('playtest 9: a reload during a network blip keeps redialling past 6 attempts and then reclaims the seat', async () => {
+    const { a } = await startMatch();
+    const matchId = a.getSnapshot().match!.matchId;
+    reload(a);
+    await settle();
+    net.up = false;
+    const before = sockets.length;
+    const a2 = client();
+    assert(a2.restoreSeat(matchId), 'restore attempted');
+    await settle(250);
+    const tried = sockets.length - before;
+    assert(tried > 6, `kept redialling while offline (${tried} sockets; the old restore gave up after 6)`);
+    let snap = a2.getSnapshot();
+    assert(snap.restoring === matchId && snap.status === 'connecting', `still restoring (restoring ${snap.restoring}, status ${snap.status})`);
+    assert(loadRejoin(matchId) !== null, 'the stored seat is kept while the relay may hold it');
+    net.up = true;
+    await settle(120);
+    snap = a2.getSnapshot();
+    assert(snap.status === 'open' && snap.restoring === null && snap.match?.matchId === matchId, `restored (status ${snap.status}, error ${snap.lastError?.code})`);
+  });
+
+  await test('playtest 9: a reload restore that never reaches the relay gives up once the hold is over', async () => {
+    const { a } = await startMatch();
+    const matchId = a.getSnapshot().match!.matchId;
+    reload(a);
+    await settle();
+    net.up = false;
+    const a2 = client({ resumeBudgetMs: 80 });
+    assert(a2.restoreSeat(matchId), 'restore attempted');
+    await settle(300);
+    const snap = a2.getSnapshot();
+    assert(snap.restoring === null && snap.status === 'closed', `gave up (restoring ${snap.restoring}, status ${snap.status})`);
+    assert(loadRejoin(matchId) === null, 'the stored seat is forgotten after the hold');
+  });
+
   await test('polish 30: a parked seat\'s resume does not re-submit the replayed past', async (relay) => {
     const { a, b, seen } = await startMatch();
     const d = a.getSnapshot().match!.inputDelayTicks;
@@ -803,6 +838,23 @@ async function main() {
     const after = sockets.length;
     await settle(60);
     assert(sockets.length === after && c.getSnapshot().status === 'closed', 'no probes after release');
+  });
+
+  await test('keepUplink: a long outage backs the probe off to the slow cap (playtest 9: a failed-socket console error every ~6 s)', async () => {
+    net.up = false;
+    const c = client({ uplinkRetryMinMs: 10, uplinkRetryMaxMs: 20, uplinkSlowAfterMs: 60, uplinkSlowMaxMs: 400 });
+    void c.connect();
+    await settle();
+    const release = c.keepUplink();
+    await settle(250);
+    const before = sockets.length;
+    await settle(300);
+    const slow = sockets.length - before;
+    assert(slow <= 2, `after the slow threshold at most 2 probes in 300 ms (${slow}); the fast cap alone would make ~15`);
+    net.up = true;
+    await settle(500);
+    assert(c.getSnapshot().status === 'open', `still reconnects once the relay is back (status ${c.getSnapshot().status})`);
+    release();
   });
 
   for (const c of live) c.disconnect();

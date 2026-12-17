@@ -186,8 +186,13 @@ export const PARKED_HOLD_MS = 45_000;
  *     current size; after the first wave a non-partner AI's wave takes its home army up to maxWave
  *     (keeping AI_PARTNER_HOME_GUARD at home); the retarget step skips units sent out in the same
  *     think, so a new wave keeps its rotated target.
+ * 55: (playtest 9) a Recruit (Easy) AI queues no heavy-armour unit (tanks) before 9 minutes
+ *     (DifficultyProfile.heavyArmorFromTick), so its early probes are infantry and light vehicles.
+ * 56: (playtest 9) while an AI's own alliance offer is live, a bloc mate's direct proposal to it
+ *     waits for that offer's answer or expiry (it was accepted at once, shutting out the human the
+ *     AI had offered to).
  */
-export const SIM_VERSION = 54;
+export const SIM_VERSION = 56;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

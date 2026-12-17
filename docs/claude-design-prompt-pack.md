@@ -789,7 +789,7 @@ Today these cues are synthesized sounds only: "ack" blips on orders, a construct
 - "Construction complete: War Factory".
 - "Low power — production and construction at half speed, radar offline. Build Power Plants." Persistent while low, with an action that opens the Power Plant build tile.
 - [optional idea] "Superweapon ready: Orbital Lance".
-- Network waiting banner (exists today): multiplayer only, shown after a 600 ms stall. Copy "Waiting for Alice, Bob…" (1–7 names) or "Waiting for server…". Suppressed when the connection is lost or the match is finished. Never shown in skirmish.
+- Network waiting banner (exists today): multiplayer only, shown after a 600 ms stall. Copy "Waiting for Alice, Bob…" (1–7 names) or, before the relay names anyone, "Waiting for commanders…". Suppressed when the connection is lost or the match is finished. Never shown in skirmish.
 - Desync banner (exists today): persistent, no explanation, no action, details only in the console. Copy "Desync detected at tick 1234 — simulations have diverged".
   - Add a plain-language explanation and the actions "Return to lobby" and "Copy report". [needs new code]
 - [needs new code] In-game connection/ping indicator. There is none today.

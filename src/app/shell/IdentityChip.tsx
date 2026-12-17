@@ -12,6 +12,7 @@ export default function IdentityChip() {
   const profile = useProfile();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -28,10 +29,13 @@ export default function IdentityChip() {
         if (e.key === 'Escape' && open) {
           e.stopPropagation();
           setOpen(false);
+          // Back to the chip, as the audio popover does (playtest 9: focus fell to <body>).
+          trigger.current?.focus();
         }
       }}
     >
       <button
+        ref={trigger}
         type="button"
         aria-expanded={open}
         aria-haspopup="dialog"

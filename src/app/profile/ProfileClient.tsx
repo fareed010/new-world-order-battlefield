@@ -8,7 +8,7 @@ import { getCountry } from '@/config/countries';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { saveProfile } from '@/lib/profile';
-import { countsForStats, deriveStats, type HistoryEntry } from '@/lib/history';
+import { SKIRMISH_FORFEIT_AFTER_S, countsForStats, deriveStats, type HistoryEntry } from '@/lib/history';
 import { isPinned, pin, remove, unpin } from '@/lib/contacts';
 import { relayStore } from '@/lib/relayClient';
 import { createPrivateBriefing } from '@/lib/quickPlay';
@@ -66,7 +66,7 @@ export default function ProfileClient() {
   const contacts = useContacts();
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const stats = deriveStats(history);
-  /** Abandoned skirmishes stay in Recent operations but are not counted as matches (countsForStats). */
+  /** Skirmishes left early stay in Recent operations but are not counted as matches (countsForStats). */
   const uncounted = history.filter((e) => !countsForStats(e)).length;
   const fav = profile.favouriteNation ?? stats.favouriteNation;
   const [editor, setEditor] = useState(false);
@@ -127,7 +127,7 @@ export default function ProfileClient() {
           )}
           {stats.matches > 0 && uncounted > 0 && (
             <p className="text-xs text-[var(--text-muted)]">
-              {uncounted} abandoned skirmish{uncounted === 1 ? '' : 'es'} not counted as {uncounted === 1 ? 'a match' : 'matches'}.
+              {uncounted} skirmish{uncounted === 1 ? '' : 'es'} left in the first {SKIRMISH_FORFEIT_AFTER_S / 60} minutes not counted. Leaving later counts as a loss.
             </p>
           )}
           <div className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-3">

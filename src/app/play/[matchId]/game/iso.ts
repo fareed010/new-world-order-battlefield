@@ -80,11 +80,16 @@ export function mapWorldBounds(width: number, height: number): { minX: number; m
 /**
  * Keep the camera centre over the map diamond itself (not its bounding box, whose corners are
  * empty void): clamp in grid space, so the view can never drift into pure black off the map.
+ * Playtest 9: centred on a corner tip the view was ~3/4 void (an arrow key held from mid-map got
+ * there in under a second), so the centre keeps an inset of 30% of the half view height (world
+ * px) from each edge; the corner tip itself stays on screen.
  */
 export function clampCamera(cam: Camera, width: number, height: number): void {
   const g = worldToGrid(cam.x, cam.y);
-  const gx = Math.min(width, Math.max(0, g.x));
-  const gy = Math.min(height, Math.max(0, g.y));
+  const halfH = cam.viewH > 0 && cam.zoom > 0 ? cam.viewH / 2 / cam.zoom : 0;
+  const inset = Math.min(width / 2, height / 2, (0.3 * halfH) / HH);
+  const gx = Math.min(width - inset, Math.max(inset, g.x));
+  const gy = Math.min(height - inset, Math.max(inset, g.y));
   if (gx === g.x && gy === g.y) return;
   const w = gridToWorld(gx, gy);
   cam.x = w.x;

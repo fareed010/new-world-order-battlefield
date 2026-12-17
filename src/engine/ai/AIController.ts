@@ -201,7 +201,10 @@ export class AIController {
       const allowed = (q: PlayerState) => sim.proposalBlock(me.id, q.id) === null;
       if (me.blocId !== null) {
         // Bloc-aligned: the first bloc mate whose offer the rules allow; outsiders are declined.
-        accepted = live.find((q) => q.blocId === me.blocId && allowed(q)) ?? null;
+        // While our own offer is live, bloc mates wait for its answer or expiry (SIM_VERSION 56,
+        // playtest 9): a direct proposal from one human no longer jumps the offer made to the other.
+        const offerLive = sim.state.players.some((q) => q !== me && sim.proposalTicksLeft(me.id, q.id) > 0);
+        accepted = offerLive ? null : (live.find((q) => q.blocId === me.blocId && allowed(q)) ?? null);
       } else {
         // Non-aligned: the strongest proposer the rules allow (ties: lowest index).
         let bestS = -1;
@@ -683,6 +686,8 @@ export class AIController {
     }
     const buyBest = this.profile.surplusBuysBest && me.credits >= AI_ALLY_SURPLUS_CREDITS;
     const maxRange = this.profile.maxUnitRangeTiles;
+    // Recruit's early probes are light (SIM_VERSION 55): no tanks before heavyArmorFromTick.
+    const heavyOk = this.sim.tick >= this.profile.heavyArmorFromTick;
     let wantMcv =
       rebuildYard &&
       !own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)));
@@ -726,7 +731,8 @@ export class AIController {
       if (cap > 0 && this.armyOf(own).length >= cap) continue;
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
-        (b) => b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || b.def.weapon.rangeTiles <= maxRange),
+        (b) =>
+          b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || b.def.weapon.rangeTiles <= maxRange) && (heavyOk || b.def.armorClass !== 'heavy'),
       );
       if (!combat.length) continue;
       if (buyBest) {

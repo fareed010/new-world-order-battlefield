@@ -6,14 +6,15 @@ import { dismissToastKey, showToast } from '@/app/toasts/toastStore';
 import { getAudio } from './engine';
 import AudioMixer, { SpeakerIcon } from './AudioMixer';
 import { muteKeyClaimed } from './muteKey';
-import { turnSoundOn } from './settings';
+import { turnSoundOn, updateBus } from './settings';
 import { useAudioSettings } from './useAudioSettings';
 
 /**
  * Compact audio settings: a squared speaker button that opens the comms mix (AudioMixer: a slider and
  * mute toggle per bus) in a squared, hairline-framed panel (docs/player-flows.md 9.3). Settings
  * persist in localStorage. While sound is off (the default) one tap turns it on instead (playtest 7:
- * phone players had to open the mixer and find the small Master toggle); the next tap opens the mix.
+ * phone players had to open the mixer and find the small Master toggle); the next tap opens the mix,
+ * whose first row turns sound off again in one tap (playtest 9).
  *
  * `placement` picks where the popover opens relative to the button; `variant` matches the host chrome.
  */
@@ -139,6 +140,21 @@ export default function AudioSettingsButton({
           aria-label="Audio settings"
           className={`bf-ticks absolute z-50 w-72 rounded-sm border border-[#1f2a36] bg-[#0d131a] shadow-md shadow-black/40 ${pos}`}
         >
+          {/* Playtest 9: on a phone (no M key) the speaker turned sound on in one tap but the next tap
+              opened this mix, so muting again meant finding the small Master toggle. One tap here. */}
+          {!allMuted && (
+            <button
+              type="button"
+              onClick={() => {
+                updateBus('master', { muted: true });
+                close(true);
+              }}
+              className="flex min-h-[40px] w-full items-center gap-2 border-b border-[#1f2a36] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#f8fafc] hover:bg-[#16202b]"
+            >
+              <SpeakerIcon muted className="h-4 w-4" />
+              Turn sound off
+            </button>
+          )}
           <AudioMixer idPrefix={panelId} />
           <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">Sound starts off. Unmute Master to hear it{(letterShortcuts || muteKeyClaimed()) && <span className="pointer-coarse:hidden"> (or press M)</span>}. Saved on this device.</p>
         </div>

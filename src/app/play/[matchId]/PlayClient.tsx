@@ -13,6 +13,7 @@ import { DISCONNECT_GRACE_MS, PARKED_HOLD_MS, nationOfSeat } from '@/shared/type
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 import SkirmishEnded from './SkirmishEnded';
+import { regroupOfferCopy } from './game/hudText';
 
 function LoadingBattlefield() {
   return (
@@ -70,10 +71,12 @@ export default function PlayClient() {
     if (!offer) return;
     getRelay().clearRegroupOffer();
     const ids = regroupToasts.current;
+    const at = getRelay().getSnapshot();
+    const copy = regroupOfferCopy(at.match, at.playerId, offer.name);
     const id = showToast({
       key: `regroup-${offer.code}`,
-      title: `${offer.name} is regrouping`,
-      body: 'Same squad, new briefing.',
+      title: copy.title,
+      body: copy.body,
       tone: 'info',
       // A minute: the squadmate may read the results for a while first.
       durationMs: 60_000,

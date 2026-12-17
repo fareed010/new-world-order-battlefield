@@ -182,7 +182,7 @@ export default function LobbyClient() {
   const deployingNow =
     !!snap.match && (snap.match.matchId !== session.redirected || session.deploying === snap.match.matchId);
 
-  const topBar = (room: { code: string; isHost: boolean; listed?: boolean } | null) => (
+  const topBar = (room: { code: string; isHost: boolean; listed: boolean } | null) => (
     <>
       <TopBar status={snap.status} pingMs={snap.pingMs} room={room} onLeave={leave} />
       <MenuMusic scene={deployingNow ? 'off' : 'menu'} />
@@ -219,7 +219,7 @@ export default function LobbyClient() {
   if (held) {
     return (
       <LobbyShell
-        topBar={topBar({ code: held.matchId, isHost: held.hostId === snap.playerId })}
+        topBar={topBar({ code: held.matchId, isHost: held.hostId === snap.playerId, listed: held.settings.listed })}
         inert
         fill
         strip={

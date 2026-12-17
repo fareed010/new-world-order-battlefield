@@ -29,7 +29,7 @@ import { useRovingRadio } from '@/app/lobby/ui/useRovingRadio';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = [
-  { id: 'easy', label: AI_DIFFICULTY_LABEL.easy, hint: 'Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers.' },
+  { id: 'easy', label: AI_DIFFICULTY_LABEL.easy, hint: 'Slow decisions, a small probe of infantry and light vehicles after about 4½ minutes, then small waves (tanks only from about 9 minutes), no support powers.' },
   { id: 'medium', label: AI_DIFFICULTY_LABEL.medium, hint: 'First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. With partners, waves take turns between you and them.' },
   { id: 'normal', label: AI_DIFFICULTY_LABEL.normal, hint: 'First attack around 4 minutes, waves grow each minute, uses powers and superweapon.' },
   { id: 'hard', label: AI_DIFFICULTY_LABEL.hard, hint: 'First attack around 2½ minutes, waves grow every 30 seconds, double factories, uses powers and superweapon.' },

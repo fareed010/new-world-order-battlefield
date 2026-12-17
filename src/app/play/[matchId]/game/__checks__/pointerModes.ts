@@ -233,6 +233,126 @@ async function main() {
   c.cancelPlacement();
   p.powerTarget = null;
 
+  // --- Playtest 9: every Field orders BUILD starts on a valid spot; the ghost snaps to a valid spot ---
+  {
+    const pt = p as unknown as { touchInput: boolean; placement: { suggest: { x: number; y: number } | null } | null };
+    const wasTouch = pt.touchInput;
+    pt.touchInput = false;
+    c.startPlacement('power_plant', true);
+    const g0 = p.currentGhost() as { ok: boolean; x: number; y: number } | null;
+    check(!!g0 && g0.ok, `suggest: the Power Plant ghost starts on a valid spot (${JSON.stringify(g0 && { ok: g0.ok, x: g0.x, y: g0.y })})`);
+    c.cancelPlacement();
+    // Sidebar on desktop: no suggestion (the ghost follows the mouse); touch: suggested too.
+    c.startPlacement('power_plant');
+    check(pt.placement?.suggest === null, 'suggest: a desktop sidebar pick does not jump the ghost');
+    c.cancelPlacement();
+    pt.touchInput = true;
+    c.startPlacement('power_plant');
+    check(!!pt.placement?.suggest && !!p.currentGhost()?.ok, 'suggest: on touch a sidebar pick starts on a valid spot');
+    // One tap on the suggested ghost builds it (the prompt says so).
+    const gt = p.currentGhost() as unknown as { x: number; y: number; w: number; h: number };
+    const at = gridToScreen(c.cam, gt.x + 0.5, gt.y + 0.5);
+    p.tap(at.x, at.y, false);
+    check(c.placingType === null, 'touch: one tap on the suggested outline builds it');
+    pt.touchInput = wasTouch;
+    // The ghost snaps: pointing at the yard itself (invalid) shows a valid ghost a tile or two away.
+    c.startPlacement('power_plant');
+    const yc = gridToScreen(c.cam, Math.floor(yard.x / S) + 1.5, Math.floor(yard.y / S) + yard.tileH + 0.5);
+    p.mouse = { x: yc.x, y: yc.y, inside: true };
+    const gs = p.currentGhost() as { ok: boolean; x: number; y: number } | null;
+    check(!!gs && gs.ok, `snap: a pointer on the yard's edge snaps the ghost to a valid spot (${JSON.stringify(gs && { ok: gs.ok, x: gs.x, y: gs.y })})`);
+    c.cancelPlacement();
+    // Fix batch 2: over unexplored shroud the ghost names no terrain ('Water: cannot build' leaked the map).
+    if (sim.tick < 1) sim.step([]); // visibility is computed by the first step
+    const vis = sim.getVisibility('me');
+    const W = sim.state.width;
+    // The unexplored patch farthest from the yard (out of the ghost's snap reach).
+    let dark: { x: number; y: number } | null = null;
+    let darkD = -1;
+    const yx = Math.floor(yard.x / S);
+    const yy = Math.floor(yard.y / S);
+    for (let ty = 2; ty < sim.state.height - 4; ty++)
+      for (let tx = 2; tx < W - 4; tx++) {
+        let all = true;
+        for (let dy = -2; dy <= 4 && all; dy++) for (let dx = -2; dx <= 4 && all; dx++) if (vis[(ty + dy) * W + tx + dx] !== 0) all = false;
+        const d = Math.abs(tx - yx) + Math.abs(ty - yy);
+        if (all && d > darkD) {
+          dark = { x: tx, y: ty };
+          darkD = d;
+        }
+      }
+    if (!dark) check(false, 'unexplored: the test map has no unexplored patch');
+    else {
+      c.startPlacement('power_plant');
+      const ds = gridToScreen(c.cam, dark.x + 0.5, dark.y + 0.5);
+      p.mouse = { x: ds.x, y: ds.y, inside: true };
+      const gd = p.currentGhost() as { ok: boolean; reason: string | null; tiles: Uint8Array } | null;
+      check(!!gd && !gd.ok && gd.reason === 'Unexplored: cannot build' && gd.tiles.every((t) => t === 0), `unexplored: the ghost over shroud says Unexplored (${JSON.stringify(gd && { ok: gd.ok, reason: gd.reason })} at ${dark.x},${dark.y})`);
+      c.cancelPlacement();
+    }
+  }
+
+  // --- Fix batch 2: the follow-army camera holds still while the mouse points at the battlefield ---
+  {
+    type F = { following: boolean; followCam: { x: number; y: number } | null; attackGroup: number[]; attackTarget: { x: number; y: number } | null; mouseMovedMs: number; touchInput: boolean; followArmy(dt: number): void };
+    const f = p as unknown as F;
+    const unit = sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0)!;
+    const far = { x: sim.state.width - 4, y: sim.state.height - 4 };
+    const home = { x: c.cam.x, y: c.cam.y };
+    f.touchInput = false;
+    f.attackGroup = [unit.id];
+    f.attackTarget = far;
+    f.following = true;
+    f.followCam = { x: c.cam.x, y: c.cam.y };
+    // Shift the camera's mark off the army so easing would move it.
+    c.cam.x += 400;
+    f.followCam = { x: c.cam.x, y: c.cam.y };
+    const at = { x: c.cam.x, y: c.cam.y };
+    p.mouse = { x: c.cam.viewW / 2, y: c.cam.viewH / 2, inside: true };
+    f.mouseMovedMs = performance.now();
+    f.followArmy(100);
+    check(c.cam.x === at.x && c.cam.y === at.y && f.following, 'follow: a moving cursor over the battlefield holds the camera (still following)');
+    f.mouseMovedMs = 0;
+    p.mouse = { x: 0, y: 0, inside: false };
+    f.followArmy(100);
+    check(c.cam.x !== at.x && f.following, 'follow: with the cursor off the battlefield the camera follows again');
+    f.following = false;
+    f.followCam = null;
+    f.attackGroup = [];
+    f.attackTarget = null;
+    c.cam.x = home.x;
+    c.cam.y = home.y;
+  }
+
+  // --- Fix batch 2: a structure under construction reads 'building N%', not 'healthy' ---
+  {
+    const def = me.techTree.structures.power_plant;
+    const x0 = Math.floor(yard.x / S);
+    const y0 = Math.floor(yard.y / S);
+    let site: Entity | null = null;
+    for (let r = 4; r <= 12 && !site; r++)
+      for (let dy = -r; dy <= r && !site; dy++)
+        for (let dx = -r; dx <= r && !site; dx++)
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && sp.footprintError(me, x0 + dx, y0 + dy, def.footprint.w, def.footprint.h, -1) === null)
+            site = sp.placeStructure(me, def, x0 + dx, y0 + dy, false);
+    if (!site) check(false, 'building: no room for the site');
+    else {
+      site.constructionProgress = Math.floor(site.buildTimeTicks / 4);
+      c.selection.clear();
+      c.selection.add(site.id);
+      // The HUD snapshot reads the audio settings store, which listens on window.
+      const w = g.window as { addEventListener?: unknown };
+      if (typeof w.addEventListener !== 'function') w.addEventListener = () => {};
+      const seen = p as unknown as { armySeen: boolean };
+      const armySeen = seen.armySeen;
+      const sel = c.buildHudSnapshot().selection;
+      seen.armySeen = armySeen; // the snapshot notes the army; later Q checks expect none seen yet
+      check(sel.condition === 'building' && sel.buildPct === 25, `building: a site under construction reads building 25% (${sel.condition} ${sel.buildPct})`);
+      site.hp = 0;
+      c.selection.clear();
+    }
+  }
+
   // --- Hotkeys with nothing to act on say so ---
   c.selection.clear();
   p.hint = null;
@@ -334,25 +454,56 @@ async function main() {
   check(ph.orderHover()?.kind === 'move', 'Simple controls: empty ground shows the Move tile');
   c.setSimpleControls(false);
 
+  // --- Fix batch 2: touch has no hover; a weak attack tap (riflemen onto a heavy tank) says so ---
+  {
+    const ai = sim.getPlayer('ai');
+    const tank = sp.spawnUnitNear(ai, ai.techTree.units.heavy_tank ?? me.techTree.units.heavy_tank, yard);
+    tank.x = tank.prevX = mine.x - 2 * S;
+    tank.y = tank.prevY = mine.y;
+    const rifle = sp.spawnUnitNear(me, me.techTree.units.rifleman, yard);
+    for (let i = 0; i < 12; i++) sim.step([]);
+    c.selection.clear();
+    c.selection.add(rifle.id);
+    const pt = p as unknown as { touchInput: boolean };
+    pt.touchInput = true;
+    p.hint = null;
+    const at = ph.unitScreenPos(tank);
+    p.tap(at.x, at.y - 4 * c.cam.zoom, false);
+    check(/^Weak matchup: Rifleman/.test(hintText()), `touch: a rifleman tapped onto a tank warns of the weak matchup (hint: ${hintText()})`);
+    p.hint = null;
+    p.tap(at.x, at.y - 4 * c.cam.zoom, false);
+    check(!/^Weak matchup/.test(hintText()), 'touch: the same pair does not warn twice');
+    pt.touchInput = false;
+    tank.hp = 0;
+    rifle.hp = 0;
+    c.selection.clear();
+    c.selection.add(mine.id);
+  }
+
   // --- Polish 18: a hidden tab replays a reload's history with the fast catch-up ---
   const hp = p as unknown as {
-    advanceHidden(now: number): void;
+    advanceHidden(): void;
     replayTarget(): number;
     catchUpFrame(target: number): void;
-    loop: { update(now: number): void };
+    loop: { update(now: number): void; stepAvailable(max?: number): number };
   };
   const calls: string[] = [];
   const realUpdate = hp.loop.update.bind(hp.loop);
+  const realStep = hp.loop.stepAvailable.bind(hp.loop);
   hp.loop.update = () => void calls.push('update');
+  hp.loop.stepAvailable = () => (calls.push('stepAvailable'), 0);
   hp.replayTarget = () => sim.tick + 500;
   hp.catchUpFrame = (target: number) => void calls.push(`catchUp ${target - sim.tick}`);
-  hp.advanceHidden(0);
+  hp.advanceHidden();
   check(calls.join() === 'catchUp 500', `hidden + replaying: the catch-up runs, not the paced update (${calls.join()})`);
   calls.length = 0;
   hp.replayTarget = () => -1;
-  hp.advanceHidden(0);
-  check(calls.join() === 'update', `hidden + live: the paced update runs (${calls.join()})`);
+  hp.advanceHidden();
+  // Playtest 9: the frame-paced update() took no step on a TICK that arrived ms after the last
+  // submission, so a hidden tab ran every peer's match at ~4 ticks/s. Live, it steps every tick at once.
+  check(calls.join() === 'stepAvailable', `hidden + live: every received tick is stepped at once (${calls.join()})`);
   hp.loop.update = realUpdate;
+  hp.loop.stepAvailable = realStep;
 
   // --- Playtest 4 batch 2: G + minimap left-click is an attack-move ---
   const { DESELECT_NUDGE } = await import('../controller');
@@ -796,6 +947,17 @@ async function main() {
     const army = sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && sim.getUnitDef(e)?.weapon);
     check(army.length > 0 && army.every((u) => c.selection.has(u.id)), 'E selects the army for the ATTACK');
     check(/Attacking with|Gathering/.test(hintText()), `E sends the army in (hint: ${hintText()})`);
+    // Playtest 9: a mixed army (fast buggy, slow riflemen) marches to the gather point in speed bands,
+    // the slowest first, so the buggy does not reach the enemy alone at the head of a column.
+    const pg = p as unknown as { goIn: { bands: { ids: number[]; atTick: number }[] } | null; march: { gather: unknown } | null };
+    const fast = me.techTree.unitIds.find((id) => me.techTree.units[id].weapon && me.techTree.units[id].speed >= 40 && me.techTree.units[id].category === 'vehicle');
+    check(!!fast, 'setup: a fast armed vehicle type');
+    const buggy = sp.spawnUnitNear(me, me.techTree.units[fast!], yard);
+    p.hint = null;
+    c.attackWithArmy(true);
+    if (pg.march) {
+      check(!!pg.goIn && pg.goIn.bands.some((b) => b.ids.includes(buggy.id)), `gather leg: the fast ${fast} waits for a later band (${JSON.stringify(pg.goIn?.bands)})`);
+    } else check(false, `setup: the army gathers first (hint: ${hintText()})`);
   }
 
   // --- Polish 43: Field orders BUILD of a refinery starts the ghost on the ore-ward spot, with its trip ---
@@ -814,7 +976,8 @@ async function main() {
     c.cancelPlacement();
     c.startPlacement('power_plant', true);
     const pg = p.currentGhost() as { ore?: unknown; suggest?: unknown } | null;
-    check(!pg || (pg.ore === undefined && pg.suggest === undefined), 'other structures get no ore trip or suggestion');
+    // Playtest 9: other structures get a suggested spot too, but no ore trip.
+    check(!!pg && pg.ore === undefined && pg.suggest !== undefined, 'other structures get a suggested spot but no ore trip');
     c.cancelPlacement();
   }
 

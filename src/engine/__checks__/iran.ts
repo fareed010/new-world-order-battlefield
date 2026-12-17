@@ -81,7 +81,7 @@ function checkSpec(): void {
 
   const f = getCountryFacts('iran') ?? fail('COUNTRY_FACTS.iran missing');
   eq('facts iso3 / capital', [f.iso3, f.capital, f.capitalLonLat], ['IRN', 'Tehran', [51.42, 35.7]]);
-  eq('gdp pending', [f.gdp, formatGdp(f.gdp)], [null, 'pending']);
+  eq('gdp unsourced shows N/A (playtest 9: "pending" read as unfinished)', [f.gdp, formatGdp(f.gdp)], [null, 'N/A']);
   eq('other GDPs shown as-is', formatGdp(COUNTRY_FACTS.usa.gdp), COUNTRY_FACTS.usa.gdp);
   for (const id of PLAYABLE_COUNTRY_IDS) if (!getCountryFacts(id)) fail(`${id}: playable without facts`);
 }

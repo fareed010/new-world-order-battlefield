@@ -7,8 +7,9 @@
 
 import type { MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
-import { MEDIUM_ORE_TRIP_TILES, nearestOreTrip, refinerySpot } from '../placementHint';
-import { SUBTILES_PER_TILE as S } from '../types';
+import { MEDIUM_ORE_TRIP_TILES, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot } from '../placementHint';
+import { AI_PLACEMENT_RADIUS_TILES } from '@/config/ai';
+import { SUBTILES_PER_TILE as S, Terrain, isTerrainPassable } from '../types';
 
 function fail(msg: string): never {
   console.error(`FAIL: placementHint: ${msg}`);
@@ -17,6 +18,7 @@ function fail(msg: string): never {
 
 export function checkPlacementHint(): void {
   const trips: string[] = [];
+  let expansions = 0;
   for (const seed of [7, 11, 23, 99, 123]) {
     const cfg: MatchConfig = {
       matchId: 'ORE',
@@ -69,6 +71,74 @@ export function checkPlacementHint(): void {
         worstRing = Math.max(worstRing, steps);
       }
     trips.push(`seed ${seed}: ${trip.steps} (yard ring up to ${worstRing})`);
+    // Playtest 9: every other structure gets a valid one-click spot too (a War Factory took 7 refused
+    // clicks), read-only; a defence leans toward the enemy, the superweapon site away from it.
+    const enemyYard = sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === 'b')!;
+    const enemy = { x: Math.floor(enemyYard.x / S), y: Math.floor(enemyYard.y / S) };
+    const dist = (p: { x: number; y: number }) => Math.hypot(p.x - enemy.x, p.y - enemy.y);
+    me.credits = 100_000;
+    const put = (id: string, at: { x: number; y: number }) =>
+      (sim as unknown as { placeStructure: (p: unknown, d: unknown, x: number, y: number, complete: boolean) => void }).placeStructure(me, me.techTree.structures[id], at.x, at.y, true);
+    put('refinery', spot);
+    const bAt = structureSpot(sim, 'a', 'barracks');
+    if (!bAt || !sim.canPlaceStructure('a', 'barracks', bAt)) fail(`seed ${seed}: no valid barracks spot suggested`);
+    put('barracks', bAt);
+    sim.step([]);
+    const before2 = sim.stateHashParts().join('.');
+    for (const id of ['war_factory', 'power_plant', 'gun_turret', 'superweapon_site']) {
+      if (!me.techTree.structures[id]) continue;
+      const lean = id === 'gun_turret' ? 'toward' : id === 'superweapon_site' ? 'away' : 'none';
+      const at = structureSpot(sim, 'a', id, { enemy, lean });
+      if (sim.stateHashParts().join('.') !== before2) fail(`seed ${seed}: structureSpot changed the simulation state`);
+      if (!at) {
+        // The superweapon site needs a Tech Center first: no valid spot is fine, a wrong one is not.
+        if (id === 'superweapon_site') continue;
+        fail(`seed ${seed}: no ${id} spot suggested`);
+      }
+      if (!sim.canPlaceStructure('a', id, at)) fail(`seed ${seed}: the suggested ${id} spot ${JSON.stringify(at)} is not valid`);
+    }
+    const toward = structureSpot(sim, 'a', 'power_plant', { enemy, lean: 'toward' });
+    const away = structureSpot(sim, 'a', 'power_plant', { enemy, lean: 'away' });
+    if (!toward || !away || dist(toward) >= dist(away)) fail(`seed ${seed}: leaning toward / away from the enemy did not order the spots (${JSON.stringify({ toward, away })})`);
+    // The ghost snaps from an invalid spot (on the yard itself) to the nearest valid one.
+    const onYard = { x: x0, y: y0 };
+    if (sim.canPlaceStructure('a', 'power_plant', onYard)) fail(`seed ${seed}: setup: the yard tile is placeable`);
+    const snap = nearestValidSpot(sim, 'a', 'power_plant', onYard, 4);
+    if (!snap || !sim.canPlaceStructure('a', 'power_plant', snap)) fail(`seed ${seed}: no valid snap spot near the yard`);
+    // Playtest 9 re-run: with the ore by the yard gone and a fresh field only within reach of another
+    // structure, the "Expand: build a second Refinery" BUILD still gets a valid spot (it got none).
+    const st = sim.state;
+    const R = AI_PLACEMENT_RADIUS_TILES;
+    const ycx = x0 + Math.floor(yard.tileW / 2);
+    const ycy = y0 + Math.floor(yard.tileH / 2);
+    for (let i = 0; i < st.ore.length; i++) if (st.ore[i] > 0) { st.ore[i] = 0; st.tiles[i] = Terrain.Grass; }
+    // A fresh field toward the map centre, out of the yard's reach, and an outpost structure at the
+    // base edge nearest it (the build zone reaches past the yard).
+    const sx = ycx < st.width / 2 ? 1 : -1;
+    const sy = ycy < st.height / 2 ? 1 : -1;
+    const f0 = { x: ycx + sx * (R + 8), y: ycy + sy * (R + 8) };
+    const outpost = nearestValidSpot(sim, 'a', 'power_plant', f0, 30);
+    let field: { x: number; y: number } | null = null;
+    if (outpost && Math.max(Math.abs(outpost.x - f0.x), Math.abs(outpost.y - f0.y)) <= R + 4) {
+      put('power_plant', outpost);
+      sim.step([]);
+      field = f0;
+    }
+    if (field) {
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const i = (field.y + dy) * st.width + field.x + dx;
+          if (!isTerrainPassable(st.tiles[i])) continue;
+          st.tiles[i] = Terrain.Ore;
+          st.ore[i] = 500;
+        }
+      const before3 = sim.stateHashParts().join('.');
+      const exp = refinerySpot(sim, 'a', 'refinery');
+      if (sim.stateHashParts().join('.') !== before3) fail(`seed ${seed}: refinerySpot (expansion) changed the simulation state`);
+      if (!exp || !sim.canPlaceStructure('a', 'refinery', exp)) fail(`seed ${seed}: no valid expansion refinery spot once the yard's ore ran out (field at ${JSON.stringify(field)}): ${JSON.stringify(exp)}`);
+      expansions++;
+    }
   }
-  console.log(`placementHint: suggested refinery spots are valid, read-only and ore-ward; trips ${trips.join(', ')}`);
+  if (expansions < 3) fail(`only ${expansions} seeds set up the expansion case`);
+  console.log(`placementHint: expansion refinery spot found on ${expansions} seeds; suggested refinery spots are valid, read-only and ore-ward; other structures get a valid spot (defences toward the enemy, the back away from it) and the ghost snaps to a valid one; trips ${trips.join(', ')}`);
 }

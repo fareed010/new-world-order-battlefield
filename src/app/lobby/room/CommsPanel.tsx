@@ -10,6 +10,9 @@ import Button from '../ui/Button';
 import AnchoredError from '../ui/AnchoredError';
 import { useDismiss } from '../ui/useDismiss';
 
+/** Width of the Direct ▾ menu (14 rem). */
+const DM_MENU_PX = 224;
+
 function timeOf(ms: number): string {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -95,6 +98,9 @@ export default function CommsPanel({
   const [openDms, setOpenDms] = useState<string[]>([]);
   const [seen, setSeen] = useState<Record<string, number>>({});
   const [dmMenu, setDmMenu] = useState(false);
+  // Which edge of the Direct button the menu hangs from: the right one when a left-aligned menu would
+  // run past the tab row or the window (playtest 9: clipped at 1280x800 with a horizontal scrollbar).
+  const [dmMenuRight, setDmMenuRight] = useState(false);
   const dmMenuRef = useRef<HTMLSpanElement>(null);
   useDismiss(dmMenu, () => setDmMenu(false), dmMenuRef);
   const [atBottom, setAtBottom] = useState(true);
@@ -199,7 +205,12 @@ export default function CommsPanel({
               type="button"
               aria-haspopup="true"
               aria-expanded={dmMenu}
-              onClick={() => setDmMenu((m) => !m)}
+              onClick={() => {
+                const at = dmMenuRef.current?.getBoundingClientRect();
+                const row = dmMenuRef.current?.parentElement?.getBoundingClientRect();
+                if (at) setDmMenuRight(at.left + DM_MENU_PX > Math.min(row?.right ?? Infinity, window.innerWidth - 12));
+                setDmMenu((m) => !m);
+              }}
               className="flex min-h-[44px] items-center gap-1 rounded-sm px-2.5 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)]"
             >
               Direct <span aria-hidden>▾</span>
@@ -211,7 +222,8 @@ export default function CommsPanel({
             </button>
             {dmMenu && (
               <ul
-                className="absolute left-0 top-11 z-20 w-56 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl"
+                style={{ width: DM_MENU_PX }}
+                className={`absolute ${dmMenuRight ? 'right-0' : 'left-0'} top-11 z-20 max-w-[calc(100vw-1.5rem)] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl`}
               >
                 {dmChannels.map((c, i) => (
                   <li key={c.key}>

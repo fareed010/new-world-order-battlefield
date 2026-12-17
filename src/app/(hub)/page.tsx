@@ -85,7 +85,7 @@ export default function Home() {
                   <Fact label="Capital" value={f.capital} />
                   <Fact label="Population" value={f.population} mono />
                   {/* Every card has a GDP cell (playtest 6: an empty slot looked broken). Not yet sourced
-                      (Iran): formatGdp shows "pending", as docs/country-facts.md specifies. */}
+                      (Iran): formatGdp shows "N/A", as docs/country-facts.md specifies. */}
                   <Fact label="GDP" value={formatGdp(f.gdp)} mono />
                   <Fact label="Land" value={f.landArea} mono />
                 </dl>

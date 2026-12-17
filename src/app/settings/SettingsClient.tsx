@@ -182,7 +182,10 @@ export default function SettingsClient() {
             <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn)} />
           </div>
           <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
-          <Column title="Touch" rows={TOUCH} />
+          {/* Touch devices list their own gestures first, not after about 40 mouse and key rows (playtest 9). */}
+          <div className="pointer-coarse:order-first">
+            <Column title="Touch" rows={TOUCH} />
+          </div>
         </div>
       </Panel>
 

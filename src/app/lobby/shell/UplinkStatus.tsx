@@ -2,25 +2,35 @@
 
 import type { RelayStatus } from '@/lib/relayClient';
 
-/** Link to the relay: glyph + word (+ ping when linked). Same wording as the hub nav's UplinkPill ("UPLINK 42 MS"). */
+/**
+ * Link to the relay for the lobby / invite header: the same square dot, wording and tones as the hub
+ * nav's UplinkPill ("UPLINK 42 MS" / "LINKING" / "OFFLINE"), so every header reads alike (playtest 9:
+ * a round green glyph here looked like a different app). Unlike UplinkPill it is driven by props and
+ * never dials the relay itself: the lobby owns its own connection and reconnect flow.
+ */
 export default function UplinkStatus({ status, pingMs }: { status: RelayStatus; pingMs: number | null }) {
+  const ping = status === 'open' && pingMs !== null ? pingMs : null;
   const s =
     status === 'open'
-      ? { glyph: '●', word: 'UPLINK', cls: 'text-[var(--ok)]', pulse: false }
+      ? { dot: 'bg-[var(--ok)]', word: 'Uplink', state: 'Uplink connected', tone: 'text-[var(--text-muted)]' }
       : status === 'connecting' || status === 'idle' // idle: the socket has not been asked yet; not an outage
-        ? { glyph: '◌', word: 'LINKING…', cls: 'text-[var(--warn)]', pulse: true }
-        : { glyph: '⊘', word: 'OFFLINE', cls: 'text-[var(--err)]', pulse: false };
+        ? { dot: 'bg-[var(--warn)] bf-pulse', word: 'Linking', state: 'Linking', tone: 'text-[var(--warn)]' }
+        : { dot: 'bg-[var(--err)]', word: 'Offline', state: 'Offline', tone: 'text-[var(--err)]' };
+  const offline = status !== 'open' && status !== 'connecting' && status !== 'idle';
+  const latency = ping !== null ? `Relay latency ${ping} ms` : offline ? 'Relay offline' : undefined;
   return (
-    <span role="status" className={`flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] ${s.cls}`}>
-      <span aria-hidden className={s.pulse ? 'bf-pulse' : ''}>
-        {s.glyph}
+    <span title={latency} className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] ${s.tone}`}>
+      <span aria-hidden className={`h-2 w-2 shrink-0 ${s.dot}`} />
+      {/* Narrow phones: an outage keeps its word; healthy states may go dot-only. */}
+      <span aria-hidden className={`tabular-nums ${offline ? '' : 'max-[419px]:hidden'}`}>
+        {s.word}
+        {ping !== null ? ` ${ping} ms` : ''}
       </span>
-      <span className="max-[419px]:sr-only">{s.word}</span>
-      {status === 'open' && pingMs !== null && (
-        <span className="tabular-nums text-[var(--text-muted)]">
-          {pingMs} ms<span className="sr-only"> round trip</span>
-        </span>
-      )}
+      {/* Announced only when the state word changes, never on a ping update. */}
+      <span role="status" className="sr-only">
+        {s.state}
+      </span>
+      {latency && <span className="sr-only">{latency}</span>}
     </span>
   );
 }

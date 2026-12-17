@@ -1,8 +1,8 @@
 /**
  * Regression checks for playtest fixes, run by `npm run test:relay`. Pure: no DOM.
  * - clampCamera keeps the view centre over the map diamond (not its bounding box's empty corners).
- * - deriveStats: an abandoned skirmish never counts as a match, a loss or a streak break; an abandoned
- *   online match still does.
+ * - deriveStats: a skirmish abandoned early never counts as a match, a loss or a streak break; one
+ *   abandoned after SKIRMISH_FORFEIT_AFTER_S and an abandoned online match do (forfeits).
  */
 import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from '../iso';
 import { deriveStats, type HistoryEntry } from '@/lib/history';
@@ -20,7 +20,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { FACTORY_WAIT_HINT, UNDERWAY_PREFIX } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { REBUILD_ARMY_TEXT, attackWipedText, missionText, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, withArticle } from '../hudText';
+import { REBUILD_ARMY_TEXT, attackWipedText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -55,6 +55,13 @@ function check(cond: unknown, msg: string) {
   const inside = cam(mid.x, mid.y);
   clampCamera(inside, W, H);
   check(Math.abs(inside.x - mid.x) < 1e-9 && Math.abs(inside.y - mid.y) < 1e-9, 'clamp: a centre over the map does not move');
+  // Playtest 9: held ArrowDown from mid-map ended centred on the south tip, the view ~3/4 void. The
+  // centre stops short of the tip, with the tip itself still on screen.
+  const tip = gridToWorld(W, H);
+  const deep = cam(tip.x, tip.y + 5000);
+  clampCamera(deep, W, H);
+  const below = (tip.y - deep.y) * deep.zoom;
+  check(below > 0.25 * (deep.viewH / 2) && below < deep.viewH / 2, `clamp: the south tip sits low on screen, not at the centre (${below.toFixed(0)} px below it)`);
 }
 
 // --- Service record stats --------------------------------------------------------------------------
@@ -76,6 +83,9 @@ function check(cond: unknown, msg: string) {
   check(s.winRate === 1 && s.currentStreak === 1 && s.bestStreak === 1, 'stats: an abandoned skirmish does not break the streak');
   const o = deriveStats([entry('d', 'online', 'abandoned'), entry('e', 'online', 'win')]);
   check(o.matches === 2 && o.losses === 1 && o.currentStreak === 0, 'stats: an abandoned online match is still a forfeit');
+  // Playtest 9: a skirmish quit at 14:31 is a forfeit (a loss that breaks the streak), not practice.
+  const q = deriveStats([{ ...entry('k', 'skirmish', 'abandoned'), durationS: 871 }, entry('l', 'skirmish', 'win')]);
+  check(q.matches === 2 && q.losses === 1 && q.currentStreak === 0 && q.winRate === 0.5, 'stats: a long abandoned skirmish counts as a forfeit');
   // Playtest 5 batch 4: win rate equals Wins / Matches (a draw is a match, not silently excluded).
   const d = deriveStats([entry('f', 'skirmish', 'win'), entry('g', 'online', 'loss'), entry('h', 'skirmish', 'win'), entry('i', 'online', 'draw'), entry('j', 'skirmish', 'abandoned')]);
   check(d.matches === 4 && d.wins === 2 && d.winRate === 0.5, 'stats: win rate is wins / matches, draws included');
@@ -119,7 +129,8 @@ function check(cond: unknown, msg: string) {
   const grace = waitingNotice({ names: ['JAVELIN-09'], elapsedS: 33, stallS: null, graceS: 12 });
   check(grace.detail === "Connection lost · the battle goes on in 12s if they don't return", `stall: grace countdown after the drop (${grace.detail})`);
   check(waitingNotice({ names: ['A'], elapsedS: 0, stallS: 0, graceS: null }).detail === "Not responding · the battle goes on in 15s if they don't return", 'stall: at 0 s the grace still counts on');
-  check(waitingNotice({ names: [], elapsedS: 2, stallS: null, graceS: null }).title === 'Waiting for server… · 2s', 'stall: server wait');
+  check(waitingNotice({ names: [], elapsedS: 2, stallS: null, graceS: null }).title === 'Waiting for commanders… · 2s', 'stall: unnamed wait blames no one (playtest 9)');
+  check(!/server/i.test(waitingNotice({ names: [], elapsedS: 0, stallS: null, graceS: null }).title), 'stall: an unnamed wait never says server (playtest 9)');
   check(waitingNotice({ names: ['A'], elapsedS: 0.5, stallS: null, graceS: null }).title === 'Waiting for A…', 'stall: no 0s counter');
   // Playtest 6: a reconnected player replaying the match is "catching up", never "Not responding".
   const catching = waitingNotice({ names: ['PALADIN-59'], elapsedS: 2, stallS: null, graceS: null, catchingUp: true });
@@ -170,6 +181,9 @@ function check(cond: unknown, msg: string) {
   check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 1 }), all)?.key === 'expand', 'late goal: then expand');
   check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 2 }), all) === null, 'late goal: none left');
   check(nextLateGoal(counts({}), (id) => id !== 'tech_center')?.key === 'superweapon', 'late goal: skips a structure the nation lacks');
+  // Playtest 9: with the base ore gone (income collapsed) expanding comes before the superweapon.
+  check(nextLateGoal(counts({ tech_center: 1, refinery: 1 }), all, true)?.key === 'expand', 'late goal: low income puts expanding first');
+  check(nextLateGoal(counts({ tech_center: 1, refinery: 2 }), all, true)?.key === 'superweapon', 'late goal: low income with two refineries falls through');
 }
 
 // --- Home camera (playtest 3, batch 3): a base in the north corner does not show half a screen of void
@@ -396,6 +410,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   ];
   const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
     renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, ...over }));
+  // Fix batch 2: a finished opening folds its ticked steps into one line (the panel covered the base).
+  const complete = render(done);
+  check(/Opening complete \(8 of 8 steps\)/.test(complete) && !/Build a Barracks/.test(complete), 'field orders: a finished opening folds into one line');
+  check(/Build a Barracks/.test(render(done.filter((b) => b.id !== 'barracks'))), 'field orders: an open step keeps the full list');
   // The low-power alert carries its own BUILD (desktop list), like the yard and harvester alerts.
   const low = render(done, { lowPower: true, powerSpare: -5 });
   check(/Power low: build a Power Plant[\s\S]*Build<span class="sr-only"> Power Plant<\/span>/.test(low), 'field orders: Power low has a BUILD Power Plant button');
@@ -406,6 +424,18 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/Build<span class="sr-only"> Power Plant<\/span>/.test(short), 'field orders: and its BUILD places a Power Plant');
   const enough = render([...done, tech], { powerSpare: 150 });
   check(!/Power Plant first/.test(enough) && /Build<span class="sr-only"> Build a Tech Center<\/span>/.test(enough), 'field orders: with spare power the Tech Center is built');
+  // Playtest 9 re-run: income low, the expand goal comes first; with no refinery room near ore its BUILD
+  // (which armed a ghost with nowhere to go) gives way to how to reach fresh ore.
+  {
+    const ref = btn('refinery', { owned: 1, power: -30, name: 'Ore Refinery' });
+    const late = [...done.filter((b) => b.id !== 'refinery'), ref, tech];
+    const room = render(late, { powerSpare: 150, incomePerMin: 550, refineryRoom: true });
+    check(/Expand: build a second Refinery/.test(room) && /Build<span class="sr-only"> Expand: build a second Refinery/.test(room), 'field orders: low income puts the expand goal first, with BUILD while a refinery fits');
+    const none = render(late, { powerSpare: 150, incomePerMin: 550, refineryRoom: false, mcv: 'none' });
+    check(/No fresh ore in reach of your base\. Train an MCV/.test(none) && !/Build<span class="sr-only"> Expand/.test(none), 'field orders: no refinery room: no BUILD, says to bring an MCV to fresh ore');
+    const mcvOut = render(late, { powerSpare: 150, incomePerMin: 550, refineryRoom: false, mcv: 'field', onDeployMcv: () => {} });
+    check(/Drive your MCV to a field with ore/.test(mcvOut) && />\s*Deploy MCV\s*</.test(mcvOut), 'field orders: no refinery room with an MCV out: drive it to ore, DEPLOY MCV offered');
+  }
   // A stalled harvester keeps a warning up with Show / Sell.
   const stalled = render(done, { harvesters: 1, harvestersStalled: 1, onShowHarvester: () => {}, onSell: () => {} });
   check(/Harvester idle: no ore it can reach/.test(stalled) && />Show</.test(stalled) && /Sell<span class="sr-only"> a building in the way/.test(stalled), 'field orders: a stalled harvester warns with Show and Sell');
@@ -418,6 +448,33 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/to win/.test(oneTap) && /to win/.test(attackOrderText('north', false, true, false, true)), 'field orders: the one-tap ATTACK order says how to win');
   check(missionText('north-east') === 'Objective: destroy every enemy building and MCV. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
   check(missionText(null) === 'Objective: destroy every enemy building and MCV.', 'mission line: no direction when unknown');
+  check(missionText('south', ['south', 'east']) === 'Objective: destroy every enemy building and MCV. Enemy HQs: south, east.', 'mission line: several enemies list every HQ (playtest 9)');
+  {
+    const seats = [
+      { id: 'a', name: 'ALPHA-1', nationId: 'n-us', roles: 0, order: 0, kind: 'human' as const },
+      { id: 'b', name: 'IRON-99', nationId: 'n-ir', roles: 0, order: 0, kind: 'human' as const },
+      { id: 'c', name: 'WOLF-3', nationId: 'n-us', roles: 0, order: 1, kind: 'human' as const },
+    ];
+    check(regroupOfferCopy({ seats }, 'a', 'IRON-99').title === 'IRON-99 wants a rematch', 'regroup offer: an opponent offers a rematch (playtest 9)');
+    check(!/squad/i.test(regroupOfferCopy({ seats }, 'a', 'IRON-99').body), 'regroup offer: an opponent is not "squad" (playtest 9)');
+    check(regroupOfferCopy({ seats }, 'a', 'WOLF-3').body === 'Same squad, new briefing.', 'regroup offer: a squadmate regroups the squad');
+  }
+  check(!/destroyed/.test(remnantText('Iran', { units: 4, surrenderInS: 120, hasMcv: true })), 'remnant chip: a packed-up base (MCV) is not "destroyed" (playtest 9)');
+  check(remnantText('Iran', { units: 1, surrenderInS: 30, hasMcv: false }) === 'Iran: base destroyed · surrenders in 30s (1 unit on map)', 'remnant chip: no MCV left');
+  {
+    // Playtest 9: after a reload's catch-up the chip showed the whole replayed spend as a fresh loss.
+    let t = trackFunds({ prev: 10000, quiet: false, chip: null }, 10000, true);
+    t = trackFunds(t, 8200, true);
+    check(t.chip === null, 'funds chip: none during catch-up');
+    t = trackFunds(t, 6700, false);
+    check(t.chip === null && t.prev === 6700, 'funds chip: none for the replay landing after catch-up (playtest 9)');
+    t = trackFunds(t, 6200, false);
+    check(t.chip?.delta === -500, 'funds chip: a change after catch-up shows');
+    t = trackFunds(t, 6100, false);
+    check(t.chip?.delta === -600, 'funds chip: one-sign changes add up');
+    check(trackFunds(t, 6100, false) === t, 'funds chip: no change keeps the state');
+  }
+  check(missionText('south', ['south']) === 'Objective: destroy every enemy building and MCV. Enemy HQ: south.', 'mission line: one direction stays singular');
   // The whole army gone after the opening (a ticked army step, so not testable in one static render):
   // FieldOrders shows REBUILD_ARMY_TEXT with a Train button; the controller says the force was lost.
   check(REBUILD_ARMY_TEXT.length > 0, 'field orders: a rebuild order exists');
@@ -550,6 +607,44 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   for (const page of [['join', '[code]', 'page.tsx'], ['play', '[matchId]', 'page.tsx'], ['lobby', 'page.tsx']]) {
     check(/robots: \{ index: false, follow: false \}/.test(read(...page)), `noindex: ${page.join('/')}`);
   }
+}
+
+// --- Playtest 9: Field Orders: a lost prerequisite gets BUILD, surplus funds get spent, turret advice ---
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const tank: HudUnitButton = {
+    id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: 7,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+  };
+  const done = [
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 2, power: 100, name: 'Power Plant' }),
+    btn('refinery', { owned: 1, name: 'Ore Refinery' }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+    btn('war_factory', { owned: 1, name: 'War Factory' }),
+  ];
+  const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, powerSpare: 200, ...over }));
+  // The Radar Dome was razed after its step was ticked: the Tech Center goal offers BUILD Radar Dome.
+  // (One static render has a fresh ticked set: radar 'online' stands in for the step ticked earlier.)
+  const noRadar = render([...done, btn('radar', { name: 'Radar Dome' }), btn('tech_center', { name: 'Tech Center', available: false, reason: 'Requires Radar Dome' })]);
+  check(/Build a Radar Dome first: the Tech Center needs one/.test(noRadar), 'field orders: a razed Radar Dome is named as the Tech Center goal\'s first build');
+  check(/Build<span class="sr-only"> Radar Dome<\/span>/.test(noRadar), 'field orders: and it has a BUILD Radar Dome button');
+  // A big bank once the army is under way: a second War Factory, then tanks.
+  const withRadar = [...done, btn('radar', { owned: 1, name: 'Radar Dome' })];
+  const rich = render(withRadar, { credits: 23000, factoryUnits: [tank], units: [tank] });
+  check(/Funds piling up \(\$23,000\)/.test(rich) && /Build<span class="sr-only"> War Factory<\/span>/.test(rich), 'field orders: surplus funds suggest a second War Factory');
+  const rich2 = render(withRadar.map((b) => (b.id === 'war_factory' ? { ...b, owned: 2 } : b)), { credits: 23000, factoryUnits: [tank], units: [tank] });
+  check(/Train 5 Light Tanks/.test(rich2), 'field orders: with two factories the surplus trains tanks');
+  check(!/Funds piling up/.test(render(withRadar, { credits: 1500, factoryUnits: [tank] })), 'field orders: no surplus nudge with a small bank');
+  // The Gun Turret step says it does not stop tanks.
+  const turret = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret')], { armyCount: 0 });
+  check(/Tanks shrug it off/.test(turret), 'field orders: the Gun Turret step warns that tanks shrug it off');
+  check(/Press BUILD: the green outline faces the enemy/.test(turret), 'field orders: the turret BUILD starts on a suggested spot');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

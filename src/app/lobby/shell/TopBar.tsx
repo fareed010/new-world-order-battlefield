@@ -11,10 +11,13 @@ import RoomCodeChip from './RoomCodeChip';
 import { openInviteSheet } from '../room/InviteSheet';
 import { lobbyActions } from '../useLobbyActions';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
+import IdentityChip from '@/app/shell/IdentityChip';
 
 /**
  * Sticky header: wordmark (back to HQ; asks first while in a room), link status, the host's
  * Public / Invite-only switch, room code + Invite, and Leave room (in a ⋯ menu on phones).
+ * Outside a room (the /join invite landing, the lobby before a seat) it carries the hub's call-sign
+ * chip, so a friend arriving by invite link can set their name before joining (playtest 9).
  */
 export default function TopBar({
   status,
@@ -24,7 +27,7 @@ export default function TopBar({
 }: {
   status: RelayStatus;
   pingMs: number | null;
-  room?: { code: string; isHost: boolean; listed?: boolean } | null;
+  room?: { code: string; isHost: boolean; listed: boolean } | null;
   onLeave?: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
@@ -43,7 +46,7 @@ export default function TopBar({
             e.preventDefault();
             setHq(true);
           }}
-          aria-label={room ? 'HQ (leaves this briefing)' : 'HQ'}
+          aria-label={room ? 'Frontline Command: back to HQ (leaves this briefing)' : 'Frontline Command'}
           className="flex min-h-[44px] min-w-[44px] items-center gap-2 whitespace-nowrap font-mono text-[13px] font-bold tracking-[0.1em] text-[var(--text-strong)] min-[400px]:tracking-[0.2em]"
         >
           {/* The hub's wordmark (AppNav): outlined diamond, mono type, so every header carries one brand mark. */}
@@ -55,6 +58,7 @@ export default function TopBar({
         </Link>
         <span className="flex-1" />
         <UplinkStatus status={status} pingMs={pingMs} />
+        {!room && <IdentityChip />}
         <AudioSettingsButton />
         {room && (
           <>

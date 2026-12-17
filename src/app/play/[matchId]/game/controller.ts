@@ -20,7 +20,7 @@
  */
 
 import { WARHEAD_MATCHUP, type DamageClass, type WarheadId } from '@/config/units';
-import { COUNTER_HINT, attackEffect } from './matchup';
+import { COUNTER_HINT, attackEffect, type AttackEffect } from './matchup';
 import { reducedMotionNow } from '@/app/shell/motion';
 import { describePassive, type ResolvedStructure } from '@/config/countries';
 import {
@@ -104,8 +104,8 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
-import { nearestOreTrip, refinerySpot } from '@/engine/placementHint';
-import { ATTACK_READY_UNITS, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, spaceAlertTarget, stackAlerts } from './hudText';
+import { nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type SpotLean } from '@/engine/placementHint';
+import { ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, spaceAlertTarget, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -139,6 +139,8 @@ import {
 const FINISH_PAN_MS = 900;
 /** Most weapon fx kept at once (the newest win). */
 const SHOT_FX_CAP = 240;
+/** How often (ticks) the HUD re-checks whether a refinery fits near ore (HudSnapshot.refineryRoom). */
+const REFINERY_ROOM_TICKS = 40;
 /** Longest the art cover waits for sprites (a slow or failed load then shows the placeholders). */
 const ART_WAIT_MAX_MS = 4000;
 
@@ -220,6 +222,12 @@ export interface HudSnapshot {
   credits: number;
   /** Harvest income over the last 60 s of game time, in credits per minute (null for the first 10 s). */
   incomePerMin: number | null;
+  /**
+   * While income is low (below LOW_INCOME_PER_MIN): whether a refinery fits anywhere in reach of ore
+   * (placementHint.refinerySpot). Null otherwise. Playtest 9 re-run: with every field near the base
+   * mined out, Field orders' "Expand: build a second Refinery" BUILD armed a ghost with nowhere to go.
+   */
+  refineryRoom: boolean | null;
   powerProduced: number;
   powerConsumed: number;
   /** Net power of own structures still under construction (+ producers, - consumers): not in the grid yet. */
@@ -257,7 +265,10 @@ export interface HudSnapshot {
   selection: {
     count: number;
     label: string;
-    condition: 'healthy' | 'damaged' | 'critical' | null;
+    /** 'building': a single structure still under construction (playtest 9: it read HEALTHY); see buildPct. */
+    condition: 'healthy' | 'damaged' | 'critical' | 'building' | null;
+    /** Construction percent when condition is 'building', else null. */
+    buildPct: number | null;
     /** Extra line for a single selected neutral tech building (what capturing it gives). */
     hint: string | null;
     /** Single selected unit: veterancy rank (0 = Rookie), its name and kill count. */
@@ -463,6 +474,8 @@ export interface HudSnapshot {
    * still in the match, or null. Start locations are in every client's config (display only).
    */
   enemyDirection: string | null;
+  /** The direction of every enemy HQ still standing, nearest first (one per direction; the mission line). */
+  enemyDirections: string[];
   /** Every enemy left has lost its base: enemyDirection points at their last units. */
   enemyRemnantsOnly: boolean;
 }
@@ -475,6 +488,8 @@ const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD',
 const GHOST_MOUSE_MS = 800;
 /** How often the enemy-remnant markers are recomputed. */
 const REMNANT_REFRESH_MS = 250;
+/** The placement ghost snaps to a valid spot this many tiles from the pointer (playtest 9). */
+const GHOST_SNAP_TILES = 2;
 /** Alerts the minimap rings (the base or a harvester is being hit). */
 const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvester_attack']);
 
@@ -485,6 +500,22 @@ const ALERT_VISIBLE_MS = 6_000;
 const ALERT_RING_MS = 3_000;
 /** Attack-move marker (red) vs a plain move (green). */
 const ATTACK_MOVE_COLOR = '#f87171';
+export const UNEXPLORED_BUILD_REASON = 'Unexplored: cannot build';
+
+/** Whether any in-map tile of a w x h footprint at (x, y) is unexplored (visibility 0) for `vis`. */
+export function footprintUnexplored(vis: Uint8Array, width: number, height: number, x: number, y: number, w: number, h: number): boolean {
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const tx = x + dx;
+      const ty = y + dy;
+      if (tx >= 0 && ty >= 0 && tx < width && ty < height && vis[ty * width + tx] === 0) return true;
+    }
+  }
+  return false;
+}
+
+/** The follow camera holds still this long after the mouse last moved over the battlefield. */
+const FOLLOW_POINTING_HOLD_MS = 1500;
 /** The follow camera centres on the units within this many tiles of the army's front. */
 const FOLLOW_CLUSTER_TILES = 8;
 /** Classic controls: shown when a left-click on empty ground drops a unit selection. */
@@ -684,7 +715,8 @@ export class GameController {
   private retreatExplained = false;
   private lastGroupRecall: { group: number; atMs: number } | null = null;
   private placement: Placement | null = null;
-  private ghostCache: (PlacementGhost & { tick: number; typeId: string }) | null = null;
+  /** The ghost for the pointer's footprint (px, py) at `tick`; x, y: where it shows (snapped to a valid spot). */
+  private ghostCache: (PlacementGhost & { px: number; py: number; tick: number; typeId: string }) | null = null;
   private markers: Marker[] = [];
   /** Last role-gating refusal (HUD hint). */
   private hint: { text: string; atMs: number; ms?: number } | null = null;
@@ -722,6 +754,8 @@ export class GameController {
    * scrolling from the default (0, 0) would drag the camera off the base into the fogged corner.
    */
   private mouse = { x: 0, y: 0, inside: false, shift: false, moved: false };
+  /** performance.now() of the last mouse move (the follow camera holds still while the player points). */
+  private mouseMovedMs = 0;
   /** Touch input (phones/tablets): one finger drags the camera or taps, two fingers pinch-zoom. */
   private touch: { x0: number; y0: number; x: number; y: number; t0: number; moved: boolean; box?: boolean } | null = null;
   /** Last single click / tap on an own unit (double-click: select its type on screen). */
@@ -742,6 +776,8 @@ export class GameController {
   private completeFx: CompleteFx[] = [];
   /** The one-time weak-matchup hint was shown this match (polish loop 44). */
   private weakMatchupHinted = false;
+  /** Touch: unit / target pairs whose weak-matchup notice an attack tap already gave. */
+  private readonly weakTapHinted = new Set<string>();
   /** Recent shots and harvester payouts (presentation only; pruned every frame). */
   private shotFx: ShotFx[] = [];
   private incomeFx: IncomeFx[] = [];
@@ -1229,12 +1265,12 @@ export class GameController {
     };
     this.rafId = requestAnimationFrame(frame);
     // Background tabs stop rAF and throttle timers, and every peer waits on this client's
-    // submissions. While hidden, advance the loop on TICK arrival instead, still paced by the wall
-    // clock (update catches up on a backlog, but never runs the match at network speed; the relay
-    // holds early ticks too). The interval is only a backstop.
+    // submissions. While hidden, step every received TICK as it arrives (loop.stepAvailable): the
+    // relay paces the broadcast to the wall clock, so this never runs the match faster than real
+    // time. The interval is only a backstop.
     const unsubscribe = getRelay().onMessage((msg) => {
       if (this.offline) return;
-      if (msg.type === 'TICK' && document.hidden && !this.disposed) this.advanceHidden(performance.now());
+      if (msg.type === 'TICK' && document.hidden && !this.disposed) this.advanceHidden();
       if (msg.type === 'DESYNC') this.logDesync(msg);
     });
     this.detachFns.push(unsubscribe);
@@ -1242,7 +1278,7 @@ export class GameController {
     // LockstepLoop clamps the frame delta on resume), so the bots cannot play on unopposed.
     if (!this.offline) {
       this.hiddenTimer = setInterval(() => {
-        if (document.hidden && !this.disposed) this.advanceHidden(performance.now());
+        if (document.hidden && !this.disposed) this.advanceHidden();
       }, 200);
     }
 
@@ -1348,13 +1384,16 @@ export class GameController {
   /**
    * The step driver while the tab is hidden (rAF stops): on TICK arrival and from the backstop
    * interval. A reload's replay runs as fast as in frame() (catchingUp set, so no diplomacy toasts
-   * or reports for the replayed past) and re-arms itself until it has caught up; live play stays
-   * paced by the wall clock (loop.update).
+   * or reports for the replayed past) and re-arms itself until it has caught up. Live play steps
+   * every received tick at once (stepAvailable): loop.update() is paced by frame deltas, and a TICK
+   * arrives a few ms after the previous submission, so it took no step, sent nothing, and the match
+   * crawled at the throttled backstop's pace for every peer (playtest 9: 20 -> 4 ticks/s, then a
+   * stall drop). The relay already holds ticks to the wall clock.
    */
-  private advanceHidden(now: number): void {
+  private advanceHidden(): void {
     const target = this.replayTarget();
     if (target < 0) {
-      this.loop.update(now);
+      this.loop.stepAvailable();
       // rAF is stopped: report here so a background tab still votes on feed moments (match_over too).
       if (!this.catchingUp) this.reportFeedEvents();
       // Polish loop 41: and observe here, so a background tab still raises alerts (the tab title says
@@ -1374,7 +1413,7 @@ export class GameController {
       this.hiddenPump = new MessageChannel();
       this.hiddenPump.port1.onmessage = () => {
         this.hiddenPumpArmed = false;
-        if (!this.disposed && document.hidden) this.advanceHidden(performance.now());
+        if (!this.disposed && document.hidden) this.advanceHidden();
       };
     }
     this.hiddenPumpArmed = true;
@@ -1841,6 +1880,25 @@ export class GameController {
     if (t >= 1) this.finishMoment = null;
   }
 
+  private refineryRoomCache: { tick: number; room: boolean | null } | null = null;
+
+  /** HudSnapshot.refineryRoom, recomputed at most every REFINERY_ROOM_TICKS. */
+  private refineryRoom(income: number | null): boolean | null {
+    if (income === null || income >= LOW_INCOME_PER_MIN) return null;
+    const tick = this.sim.tick;
+    const c = this.refineryRoomCache;
+    if (c && tick >= c.tick && tick - c.tick < REFINERY_ROOM_TICKS) return c.room;
+    const me = this.sim.findPlayer(this.localNationId);
+    const id = me ? Object.keys(me.techTree.structures).find((k) => me.techTree.structures[k].role === 'refinery' && me.techTree.structures[k].buildable) : undefined;
+    let room: boolean | null = null;
+    if (id) {
+      const vis = this.sim.getVisibility(this.localNationId);
+      room = refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u)) !== null;
+    }
+    this.refineryRoomCache = { tick, room };
+    return room;
+  }
+
   /** Harvest income per minute over the sampled window (at least 10 s of game time), else null. */
   private incomePerMin(): number | null {
     const a = this.harvestSamples[0];
@@ -1891,6 +1949,20 @@ export class GameController {
       const capture = this.sim.isEngineerCapturable(e) && units.some((u) => !!this.sim.getUnitDef(u)?.canCapture);
       return capture ? { kind: 'capture', id: e.id, tile: null } : null;
     }
+    const m = this.matchup(units, e);
+    if (!m) return null;
+    if (m.effect === 'weak' && !this.weakMatchupHinted) {
+      this.weakMatchupHinted = true;
+      this.notice(m.weakText);
+    }
+    return { kind: 'attack', id: e.id, tile: null, effect: m.effect };
+  }
+
+  /**
+   * Matchup (polish loop 44) of `units` against `e`: the same WARHEAD_VS and armour the sim uses, so
+   * the hover (and, on touch, the attack tap) teaches counters. Null when none of them can hit it.
+   */
+  private matchup(units: readonly Entity[], e: Entity): { effect: AttackEffect; weakText: string; key: string } | null {
     const warheads: WarheadId[] = [];
     let first: string | null = null;
     for (const u of units) {
@@ -1900,15 +1972,14 @@ export class GameController {
       first ??= d.name;
     }
     if (!warheads.length) return null;
-    // Matchup (polish loop 44): the same WARHEAD_VS and armour the sim uses, so the hover teaches counters.
     const cls: DamageClass = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.armorClass ?? 'structure') : (this.sim.getUnitDef(e)?.armorClass ?? 'none');
     const effect = attackEffect(warheads, cls, e.armor) ?? 'ok';
-    if (effect === 'weak' && !this.weakMatchupHinted) {
-      this.weakMatchupHinted = true;
-      const target = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.name ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
-      this.notice(`Weak matchup: ${first ?? 'these units'} barely scratch ${target}. ${COUNTER_HINT[cls].replace(/^./, (c) => c.toUpperCase())}`);
-    }
-    return { kind: 'attack', id: e.id, tile: null, effect };
+    const target = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.name ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
+    return {
+      effect,
+      weakText: `Weak matchup: ${first ?? 'these units'} barely scratch ${target}. ${COUNTER_HINT[cls].replace(/^./, (c) => c.toUpperCase())}`,
+      key: `${first}|${target}`,
+    };
   }
 
   private updateCursor(order: OrderHover | null = null): void {
@@ -2202,6 +2273,17 @@ export class GameController {
       this.uiListener?.();
       return;
     }
+    // Playtest 9: the view slid under a pointing cursor, so hovering or clicking a target was near
+    // impossible. While the mouse is moving over the battlefield or rests on an object, it holds still
+    // (still following: it resumes when the cursor leaves the map or rests on open ground).
+    if (
+      this.followCam &&
+      this.mouse.inside &&
+      !this.touchInput &&
+      (performance.now() - this.mouseMovedMs < FOLLOW_POINTING_HOLD_MS || this.pick(this.mouse.x, this.mouse.y))
+    ) {
+      return;
+    }
     // The front, not the whole army's centre (playtest 7: empty ground between the lead tanks and the
     // trailing infantry): the units that fired lately, else the one nearest the target, and the units
     // around it.
@@ -2427,6 +2509,7 @@ export class GameController {
     this.mouse.y = p.y;
     this.mouse.moved = true;
     this.mouse.shift = ev.shiftKey;
+    this.mouseMovedMs = performance.now();
     if (this.panDrag) {
       this.panCameraBy(this.panDrag.x - p.x, this.panDrag.y - p.y);
       this.panDrag = { x: p.x, y: p.y };
@@ -2638,12 +2721,16 @@ export class GameController {
       return;
     }
     if (this.placement) {
-      const prev = this.mouse.inside ? screenToTile(this.cam, this.mouse.x, this.mouse.y) : null;
+      // A tap on the ghost builds it (a suggested spot is one tap); a tap elsewhere moves the ghost there.
+      const g = this.mouse.inside ? this.currentGhost() : null;
       const next = screenToTile(this.cam, sx, sy);
+      if (g && next.x >= g.x && next.y >= g.y && next.x < g.x + g.w && next.y < g.y + g.h) {
+        this.tryPlace(false);
+        return;
+      }
       this.mouse.x = sx;
       this.mouse.y = sy;
       this.mouse.inside = true;
-      if (prev && prev.x === next.x && prev.y === next.y) this.tryPlace(false);
       return;
     }
     if (this.mode !== 'normal') {
@@ -3153,8 +3240,12 @@ export class GameController {
   /** This seat has commanded combat units at some point (the 'no army' hint then says it is gone, not 'yet'). */
   private armySeen = false;
 
-  /** Q / the ARMY button: select every combat unit this seat commands. */
-  selectArmy(): void {
+  /**
+   * Q / the ARMY button: select every combat unit this seat commands. `look` (the touch ARMY button):
+   * when most of the army is off-screen, centre on the unit nearest its middle (playtest 9: on a phone
+   * ARMY selected units the player could not see).
+   */
+  selectArmy(look = false): void {
     const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
     if (!army.length) {
       this.notice(noArmyText(this.armyProducerNames(), this.armySeen));
@@ -3163,6 +3254,22 @@ export class GameController {
     this.armySeen = true;
     this.selection.clear();
     for (const e of army) this.selection.add(e.id);
+    if (!look) return;
+    const pts = army.map((e) => {
+      const c = entityCenter(e);
+      return { x: c.x / SUBTILES_PER_TILE, y: c.y / SUBTILES_PER_TILE };
+    });
+    const seen = pts.filter((p) => {
+      const at = gridToScreen(this.cam, p.x, p.y);
+      return at.x >= 0 && at.y >= 0 && at.x <= this.cam.viewW && at.y <= this.cam.viewH;
+    }).length;
+    if (seen * 2 > pts.length) return;
+    const mx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+    const my = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+    // The unit nearest the middle, so a split army never centres on empty ground between its parts.
+    let best = pts[0];
+    for (const p of pts) if ((p.x - mx) ** 2 + (p.y - my) ** 2 < (best.x - mx) ** 2 + (best.y - my) ** 2) best = p;
+    this.centerOnTile(best.x, best.y);
   }
 
   /**
@@ -3203,11 +3310,20 @@ export class GameController {
     }
     const gather = gatherPoint({ x: cx / units.length, y: cy / units.length }, tile);
     const first = gather && this.inMap(gather) ? gather : null;
+    // Playtest 9: one MOVE to the gather point strung the army out in a long column, and the lead tank
+    // met the enemy alone. The gather leg goes in speed bands too (the slowest first), so the army
+    // reaches the gather point together; a hit on the way still sends everyone at once.
+    const legTarget = first ?? { x: tile.x, y: tile.y };
+    const distSub = Math.hypot(legTarget.x + 0.5 - cx / units.length, legTarget.y + 0.5 - cy / units.length) * SUBTILES_PER_TILE;
+    const legUnits = units.slice(0, MAX_UNITS_PER_COMMAND);
+    const bands = goInBands(legUnits.map((u) => ({ id: u.id, speed: this.sim.getUnitDef(u)?.speed ?? 0 })), distSub);
+    const now = this.sim.state.tick;
+    const later = bands.slice(1).map((b) => ({ ids: b.ids, atTick: now + Math.min(b.delayTicks, GO_IN_MAX_DELAY_S * this.config.tickRateHz) }));
     this.marchIssuing = true;
-    const sent = this.issue({ type: 'MOVE', unitIds: ids, target: first ?? { x: tile.x, y: tile.y }, attackMove: true });
+    const sent = this.issue({ type: 'MOVE', unitIds: bands[0]?.ids ?? ids, target: legTarget, attackMove: true });
     this.marchIssuing = false;
     if (!sent) return;
-    this.goIn = null;
+    this.goIn = later.length ? { target: legTarget, bands: later, ids, hp: new Map(legUnits.map((u) => [u.id, u.hp])) } : null;
     this.march = first
       ? { ids, target: { x: tile.x, y: tile.y }, gather: first, firstArrivalS: null, startS: this.sim.state.tick / this.config.tickRateHz, hp: new Map(units.map((u) => [u.id, u.hp])) }
       : null;
@@ -3462,6 +3578,15 @@ export class GameController {
     }
     if (target && targetVisible && hostileTarget) {
       if (!this.issue({ type: 'ATTACK', unitIds, targetId: target.id })) return;
+      // Playtest 9: touch has no hover, so riflemen tapped onto a tank got no matchup warning. A weak
+      // attack tap says so (once per unit / target pair, so repeated taps do not nag).
+      if (this.touchInput) {
+        const m = this.matchup(units, target);
+        if (m?.effect === 'weak' && !this.weakTapHinted.has(m.key)) {
+          this.weakTapHinted.add(m.key);
+          this.notice(m.weakText);
+        }
+      }
       const tx = Math.floor(target.x / SUBTILES_PER_TILE);
       const ty = Math.floor(target.y / SUBTILES_PER_TILE);
       this.markers.push({ tx, ty, color: '#f87171', bornMs: performance.now() });
@@ -3485,8 +3610,12 @@ export class GameController {
   // -------------------------------------------------------------------------
 
   /**
-   * Arm placement of `typeId`. `suggest` (Field orders BUILD): for a refinery, the ghost starts on the
-   * best ore-ward spot (the AI's rule, src/engine/placementHint.ts), so one click or tap accepts it.
+   * Arm placement of `typeId`. `suggest` (Field orders BUILD): the ghost starts on a valid suggested
+   * spot (src/engine/placementHint.ts), so one click or tap accepts it: a refinery on the best ore-ward
+   * spot (the AI's rule), defences toward the enemy, the superweapon and support buildings at the back
+   * of the base, everything else by the yard (playtest 9: only the refinery had one, and a War Factory
+   * took 7 refused clicks). Touch players (no hover) and refineries get the suggestion from the
+   * sidebar too (playtest 9: a refinery rebuilt from the drawer showed no hint of where the ore was).
    */
   startPlacement(typeId: string, suggest = false): void {
     const me = this.sim.findPlayer(this.localNationId);
@@ -3500,8 +3629,15 @@ export class GameController {
     this.disarmPointer('placement');
     const refinery = def.role === 'refinery';
     const vis = this.sim.getVisibility(this.localNationId);
-    const spot =
-      refinery && suggest ? refinerySpot(this.sim, this.localNationId, typeId, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u)) : null;
+    const unitBlocks = (u: Readonly<Entity>) => isEntityVisibleTo(this.sim, vis, this.localNationId, u);
+    let spot: TilePos | null = null;
+    if (suggest || refinery || this.touchInput) {
+      if (refinery) spot = refinerySpot(this.sim, this.localNationId, typeId, unitBlocks);
+      else if (def.role !== 'construction') {
+        const lean: SpotLean = def.role === 'defense' ? 'toward' : def.role === 'superweapon' || def.role === 'support' ? 'away' : 'none';
+        spot = structureSpot(this.sim, this.localNationId, typeId, { enemy: lean === 'none' ? null : this.enemyDirection().tile, lean, unitBlocks });
+      }
+    }
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h, refinery, suggest: spot };
     this.ghostCache = null;
     // Touch: no ghost until the first tap, so a stale tap position never builds on the next tap.
@@ -3511,15 +3647,56 @@ export class GameController {
       // or click there builds it.
       const tx = spot.x + Math.floor((def.footprint.w - 1) / 2) + 0.5;
       const ty = spot.y + Math.floor((def.footprint.h - 1) / 2) + 0.5;
-      let at = gridToScreen(this.cam, tx, ty);
-      if (at.x < 0 || at.y < 0 || at.x > this.cam.viewW || at.y > this.cam.viewH) {
-        this.centerOnTile(tx, ty);
-        at = gridToScreen(this.cam, tx, ty);
-      }
+      this.frameSuggestion(spot, def.footprint.w, def.footprint.h, refinery);
+      const at = gridToScreen(this.cam, tx, ty);
       this.mouse.x = at.x;
       this.mouse.y = at.y;
       this.mouse.inside = true;
     }
+  }
+
+  /**
+   * Keep a suggested spot (and a refinery's line to its ore) well inside the view, clear of the HUD at
+   * the screen edges; else centre the camera on it (playtest 9, phone: the outline was cut off at x = 0
+   * and the ore line ran off-screen).
+   */
+  private frameSuggestion(spot: TilePos, w: number, h: number, refinery: boolean): void {
+    const pts: { x: number; y: number }[] = [
+      { x: spot.x, y: spot.y },
+      { x: spot.x + w, y: spot.y },
+      { x: spot.x, y: spot.y + h },
+      { x: spot.x + w, y: spot.y + h },
+    ];
+    let cx = spot.x + w / 2;
+    let cy = spot.y + h / 2;
+    const trip = refinery ? nearestOreTrip(this.sim.state, spot.x, spot.y, w, h) : null;
+    if (trip) {
+      pts.push({ x: trip.ore.x + 0.5, y: trip.ore.y + 0.5 });
+      cx = (cx + trip.ore.x + 0.5) / 2;
+      cy = (cy + trip.ore.y + 0.5) / 2;
+    }
+    const mx = this.cam.viewW * 0.12;
+    const my = this.cam.viewH * 0.15;
+    const inView = pts.every((p) => {
+      const at = gridToScreen(this.cam, p.x, p.y);
+      return at.x >= mx && at.y >= my && at.x <= this.cam.viewW - mx && at.y <= this.cam.viewH - my;
+    });
+    // Playtest 9 re-run: a Power Plant suggestion sat inside the margins but under the Field orders
+    // panel, so the click meant for the ghost landed on the panel (3 tries). A spot a HUD panel covers
+    // counts as out of view.
+    if (!inView || this.hudCovers([...pts, { x: spot.x + w / 2, y: spot.y + h / 2 }])) this.centerOnTile(cx, cy);
+  }
+
+  /** Whether a HUD element that takes clicks (a panel, a button) sits over any of these tile points. */
+  private hudCovers(pts: readonly { x: number; y: number }[]): boolean {
+    const c = this.canvas;
+    if (!c || typeof document === 'undefined') return false;
+    const r = c.getBoundingClientRect();
+    return pts.some((p) => {
+      const at = gridToScreen(this.cam, p.x, p.y);
+      const el = document.elementFromPoint(r.left + at.x, r.top + at.y);
+      return el !== null && el !== c && !c.contains(el);
+    });
   }
 
   cancelPlacement(): void {
@@ -3549,18 +3726,39 @@ export class GameController {
     const pl = this.placement;
     if (!pl || !this.mouse.inside) return null;
     const t = screenToTile(this.cam, this.mouse.x, this.mouse.y);
-    const x = t.x - Math.floor((pl.w - 1) / 2);
-    const y = t.y - Math.floor((pl.h - 1) / 2);
+    const px = t.x - Math.floor((pl.w - 1) / 2);
+    const py = t.y - Math.floor((pl.h - 1) / 2);
     const c = this.ghostCache;
     const tick = this.sim.tick;
-    if (c && c.x === x && c.y === y && c.tick === tick && c.typeId === pl.typeId) return c;
+    if (c && c.px === px && c.py === py && c.tick === tick && c.typeId === pl.typeId) return c;
     // Only enemy units the player can see may mark the ghost as blocked (no fog leak). If a
     // hidden unit is in the way, the simulation rejects the BUILD_STRUCTURE as usual.
     const vis = this.sim.getVisibility(this.localNationId);
-    const preview = this.sim.getPlacementPreview(this.localNationId, pl.typeId, { x, y }, (u) =>
-      isEntityVisibleTo(this.sim, vis, this.localNationId, u),
-    );
+    const unitBlocks = (u: Readonly<Entity>) => isEntityVisibleTo(this.sim, vis, this.localNationId, u);
+    let x = px;
+    let y = py;
+    let preview = this.sim.getPlacementPreview(this.localNationId, pl.typeId, { x, y }, unitBlocks);
     if (!preview) return null;
+    // Playtest 9: a click a tile off the buildable ground (ore, water, sand, just outside the zone) was
+    // refused, five times in a row for one War Factory. The ghost snaps to the nearest valid spot
+    // within GHOST_SNAP_TILES, so what it shows green is what a click builds.
+    if (!preview.ok) {
+      const snap = nearestValidSpot(this.sim, this.localNationId, pl.typeId, { x, y }, GHOST_SNAP_TILES, unitBlocks);
+      const snapped = snap ? this.sim.getPlacementPreview(this.localNationId, pl.typeId, snap, unitBlocks) : null;
+      if (snap && snapped?.ok) {
+        x = snap.x;
+        y = snap.y;
+        preview = snapped;
+      }
+    }
+    // Playtest 9: over black shroud the ghost read 'Water: cannot build', leaking the map. A refused
+    // footprint that touches unexplored ground says only that (all tiles blocked, no terrain shown).
+    let reason = preview.reason;
+    let tiles = preview.tiles;
+    if (!preview.ok && footprintUnexplored(vis, this.sim.state.width, this.sim.state.height, x, y, pl.w, pl.h)) {
+      reason = UNEXPLORED_BUILD_REASON;
+      tiles = new Uint8Array(pl.w * pl.h);
+    }
     // The build zone only changes when structures complete or die: reuse it within a tick.
     const zone = c && c.tick === tick ? c.zone : this.sim.getBuildZone(this.localNationId);
     // A refinery shows its harvester trip to the nearest ore (ore positions are public map data).
@@ -3568,11 +3766,13 @@ export class GameController {
     this.ghostCache = {
       x,
       y,
+      px,
+      py,
       w: pl.w,
       h: pl.h,
       ok: preview.ok,
-      reason: preview.reason,
-      tiles: preview.tiles,
+      reason,
+      tiles,
       zone,
       tick,
       typeId: pl.typeId,
@@ -3835,9 +4035,9 @@ export class GameController {
     return best?.t ?? null;
   }
 
-  private enemyDirection(): { dir: string | null; remnants: boolean; tile: TilePos | null } {
+  private enemyDirection(): { dir: string | null; remnants: boolean; tile: TilePos | null; all: string[] } {
     const me = this.sim.findPlayer(this.localNationId);
-    if (!me) return { dir: null, remnants: false, tile: null };
+    if (!me) return { dir: null, remnants: false, tile: null, all: [] };
     const based = new Set<PlayerId>();
     for (const p of this.sim.state.players) if (!p.defeated && p.baseLostAtTick < 0) based.add(p.id);
     let targets: TilePos[] = this.enemyStarts();
@@ -3851,23 +4051,26 @@ export class GameController {
         targets = units.map((u) => ({ x: Math.floor(u.x / SUBTILES_PER_TILE), y: Math.floor(u.y / SUBTILES_PER_TILE) }));
       }
     }
-    let best: { dx: number; dy: number; d: number; t: TilePos } | null = null;
+    const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+    const placed: { name: string; d: number; t: TilePos }[] = [];
     for (const t of targets) {
       const gx = t.x - me.spawn.x;
       const gy = t.y - me.spawn.y;
       const dx = gx - gy; // screen x (per gridToWorld: (gx - gy) * 32)
       const dy = (gx + gy) / 2; // screen y ((gx + gy) * 16), same scale as dx
       const d = dx * dx + dy * dy;
-      if (d > 0 && (!best || d < best.d)) best = { dx, dy, d, t };
+      if (d > 0) placed.push({ name: names[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8], d, t });
     }
+    placed.sort((a, b) => a.d - b.d);
+    const best = placed[0];
     if (!best) {
       // Remnants on top of our own start: send the army there.
       const here = remnants && targets.length ? targets[0] : null;
-      return { dir: remnants ? 'near your base' : null, remnants, tile: here };
+      return { dir: remnants ? 'near your base' : null, remnants, tile: here, all: [] };
     }
-    const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
-    const octant = Math.round(Math.atan2(best.dy, best.dx) / (Math.PI / 4));
-    return { dir: names[(octant + 8) % 8], remnants, tile: { x: best.t.x, y: best.t.y } };
+    // Every enemy HQ's direction, nearest first (playtest 9: a 3-nation match said 'Enemy HQ: south').
+    const all = remnants ? [] : [...new Set(placed.map((p) => p.name))];
+    return { dir: best.name, remnants, tile: { x: best.t.x, y: best.t.y }, all };
   }
 
   /** Pulsing red ring on the minimap at the latest attacked spot, for ALERT_RING_MS; map pings in amber. Display only. */
@@ -4246,6 +4449,7 @@ export class GameController {
     const own = sel.filter((e) => this.canCommand(e));
     let label = '';
     let condition: HudSnapshot['selection']['condition'] = null;
+    let buildPct: number | null = null;
     let hint: string | null = null;
     let rank = 0;
     let rankName: string | null = null;
@@ -4276,6 +4480,10 @@ export class GameController {
       label = `${def?.name ?? e.typeId}${owner}`;
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
       condition = frac > 0.6 ? 'healthy' : frac > 0.3 ? 'damaged' : 'critical';
+      if (e.kind === 'structure' && !e.complete) {
+        condition = 'building';
+        buildPct = e.buildTimeTicks > 0 ? Math.min(99, Math.floor((e.constructionProgress * 100) / e.buildTimeTicks)) : 0;
+      }
     } else if (sel.length > 1) {
       // A group: what is in it (top 3 types by count, then name: a stable UI order) and its overall
       // condition (polish loop 34: '4 units selected' hid a stray harvester and a worn-down army).
@@ -4391,6 +4599,7 @@ export class GameController {
 
     // Production queues with the seat that queued each item (queue cancel).
     const queueList: HudSnapshot['queues'] = [];
+    const income = this.incomePerMin();
     if (me) {
       for (const q of queues) {
         if (!q.queue.length) continue;
@@ -4426,7 +4635,8 @@ export class GameController {
     return {
       elapsedSeconds: Math.max(0, Math.floor((this.finishTick ?? st.tick) / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
       credits: this.finalCredits ?? me?.credits ?? 0,
-      incomePerMin: this.incomePerMin(),
+      incomePerMin: income,
+      refineryRoom: this.refineryRoom(income),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
       powerPending: me ? this.pendingPower(me) : 0,
@@ -4500,12 +4710,13 @@ export class GameController {
       mcv: this.mcvStatus(),
       ...(() => {
         const d = this.enemyDirection();
-        return { enemyDirection: d.dir, enemyRemnantsOnly: d.remnants };
+        return { enemyDirection: d.dir, enemyDirections: d.all, enemyRemnantsOnly: d.remnants };
       })(),
       selection: {
         count: sel.length,
         label,
         condition,
+        buildPct,
         hint,
         rank,
         rankName,

@@ -773,6 +773,45 @@ function checkEasyRange(): string {
 }
 
 /**
+ * Playtest 9 (SIM_VERSION 55): a Recruit probe led by a tank razed a newcomer who followed Field Orders
+ * (a Gun Turret and Riflemen barely scratch heavy armour). Easy builds no heavy-armour unit before
+ * heavyArmorFromTick, and does once that tick has passed.
+ */
+function checkEasyLightProbe(): string {
+  const { sim, priv } = make('usa');
+  const b = sim.getPlayer('b');
+  const yard = yardOf(sim, 'b');
+  for (const id of ['power_plant', 'power_plant', 'power_plant', 'barracks', 'refinery', 'war_factory', 'radar']) placeNear(sim, priv, b, id, yard);
+  sim.step([]);
+  const from = AI_DIFFICULTIES.easy.heavyArmorFromTick;
+  if (from <= 0) fail('setup: Easy has no heavy-armour delay');
+  const heavy = (id: string) => b.techTree.units[id]?.armorClass === 'heavy' && !!b.techTree.units[id]?.weapon;
+  if (!b.techTree.unitIds.some(heavy)) fail('setup: USA has no armed heavy unit');
+  const run = (): string[] => {
+    const built: string[] = [];
+    const ai = new AIController(sim, 'b', 'easy');
+    for (let round = 0; round < 5; round++) {
+      b.credits = 20000;
+      for (const c of drive(sim, ai, 300)) if (c.type === 'BUILD_UNIT') built.push(c.unitTypeId);
+      for (const e of sim.state.entities) if (e.ownerId === 'b' && e.kind === 'unit' && e.typeId !== 'mcv' && e.typeId !== b.techTree.structures.refinery?.freeUnit) e.hp = 0;
+      sim.step([]);
+    }
+    return built.filter((id) => b.techTree.units[id]?.weapon);
+  };
+  const early = run();
+  if (sim.tick >= from) fail(`setup: the early run reached tick ${sim.tick}`);
+  if (early.length < 8) fail(`setup: Easy built only ${early.length} combat units early`);
+  const earlyHeavy = early.filter(heavy);
+  if (earlyHeavy.length) fail(`Easy built ${earlyHeavy.length} heavy unit(s) before tick ${from}: ${[...new Set(earlyHeavy)].join(', ')}`);
+  (sim.state as { tick: number }).tick = from;
+  const late = run();
+  if (!late.some(heavy)) fail(`Easy built no heavy unit after tick ${from} (${late.join(', ')})`);
+  if (AI_DIFFICULTIES.medium.heavyArmorFromTick !== 0 || AI_DIFFICULTIES.normal.heavyArmorFromTick !== 0 || AI_DIFFICULTIES.hard.heavyArmorFromTick !== 0)
+    fail('only Recruit delays heavy armour');
+  return `Easy builds no tanks before ${from / (20 * 60)} min (${early.length} light units), then does`;
+}
+
+/**
  * Polish loop 34 (SIM_VERSION 42): a collapsed AI whose only spares are its superweapon site and a
  * second refinery (power too tight to drop a plant, radar / turrets / barracks already sold) sold
  * nothing and froze for good. It must sell (the site first) and buy a harvester.
@@ -1187,7 +1226,8 @@ export function checkAIRules(): void {
   checkCollapseSellsSuperweapon();
   checkNoYardSellsForMcv();
   const easyRange = checkEasyRange();
+  const easyLight = checkEasyLightProbe();
   const easy = checkEasyCapsAndAllySurplus();
   const spread = checkSpreadsStack();
-  console.log(`aiRules: ${easy}, ${easyRange}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, idle units drop a target whose nation surrendered, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

@@ -234,6 +234,46 @@ function checkProposalTarget(): void {
   }
 }
 
+/**
+ * Playtest 9 (SIM_VERSION 56): while the AI's own offer is live, a direct proposal from the other
+ * human waits. Before, the AI accepted it at once and the human it had offered to was shut out
+ * (1 vs 2 at 0:16). The offered human can still accept; if it lets the offer lapse, the waiting
+ * proposal is accepted.
+ */
+function checkOfferNotJumped(): void {
+  const nations: Nation[] = [
+    { id: 'h1', countryId: 'china', blocId: 'eurasian' },
+    { id: 'ai', countryId: 'russia', blocId: 'eurasian' },
+    { id: 'h2', countryId: 'iran', blocId: 'eurasian' },
+  ];
+  for (const answer of [true, false]) {
+    const sim = new Simulation(config(5, 'open', nations));
+    const bot = new AIController(sim, 'ai', 'easy');
+    let offer: string | null = null;
+    while (!offer && sim.tick < 2000) {
+      stepBots(sim, [bot], [], (_b, c) => {
+        if (c.type === 'PROPOSE_ALLIANCE') offer = (c as { to: string }).to;
+      });
+    }
+    if (!offer) fail('offer not jumped: the AI never proposed');
+    const offered: string = offer;
+    const other = offered === 'h1' ? 'h2' : 'h1';
+    for (let t = 0; t < 200; t++) stepBots(sim, [bot]); // the playtest's proposal came ~10 s after the offer
+    stepBots(sim, [bot], [{ type: 'PROPOSE_ALLIANCE', to: 'ai', seq: 0, playerId: other, tick: sim.tick + 1 } as GameCommand]);
+    for (let t = 0; t < 200; t++) stepBots(sim, [bot]);
+    if (sim.isAllied('ai', other)) fail(`offer not jumped: the AI accepted ${other} while its offer to ${offered} was live`);
+    if (sim.proposalTicksLeft('ai', offered) <= 0) fail('offer not jumped: the AI offer vanished');
+    if (answer) {
+      stepBots(sim, [bot], [{ type: 'RESPOND_ALLIANCE', from: 'ai', accept: true, seq: 0, playerId: offered, tick: sim.tick + 1 } as GameCommand]);
+      if (!sim.isAllied('ai', offered)) fail('offer not jumped: the offered human could not accept');
+    } else {
+      while (sim.proposalTicksLeft('ai', offered) > 0) stepBots(sim, [bot]);
+      for (let t = 0; t < 100; t++) stepBots(sim, [bot]);
+      if (!sim.isAllied('ai', other)) fail('offer not jumped: after the offer lapsed, the waiting proposal was not accepted');
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // 3. Answers to proposals; 'locked' and free-for-all send nothing.
 // ---------------------------------------------------------------------------------------------
@@ -506,6 +546,7 @@ export function checkAIAlliance(): void {
   checkOpenAllyByThink3();
   checkOneProposalAtATime();
   checkProposalTarget();
+  checkOfferNotJumped();
   checkAllyAssist();
   checkPartnerJoinsFight();
   checkRecruitPartnerStaysSmall();

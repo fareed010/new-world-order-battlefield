@@ -8,6 +8,11 @@
  *   rule as Simulation.findNearestOre (BFS, 8 directions, no corner cutting, ground-passable tiles).
  * - refinerySpot: an ore-ward spot (around AIController.findSpot's refinery anchor, the shortest trip
  *   first), so a newcomer can accept a good spot with one click or tap.
+ * - structureSpot (playtest 9): the same one-click start for every other structure: a valid spot by
+ *   the yard with a clear lane around it, defences toward the enemy, superweapon / support buildings
+ *   toward the back of the base (a War Factory took 7 refused clicks: ore, water, sand, too far).
+ * - nearestValidSpot (playtest 9): the placement ghost snaps to the nearest valid spot within a tile
+ *   or two of the pointer, so a click just off the buildable ground still builds.
  */
 
 import { AI_PLACEMENT_RADIUS_TILES } from '@/config/ai';
@@ -117,10 +122,46 @@ export function refinerySpot(
   const def = sim.findPlayer(playerId)?.techTree.structures[typeId];
   const yard = yardOf(sim, playerId);
   if (!def || !yard) return null;
-  const { w, h } = def.footprint;
+  const centre = (e: Entity) => ({ x: Math.floor(e.x / S) + Math.floor(e.tileW / 2), y: Math.floor(e.y / S) + Math.floor(e.tileH / 2) });
+  const y0 = centre(yard);
+  const atYard = refinerySpotAround(sim, playerId, typeId, def.footprint, y0.x, y0.y, unitBlocks);
+  if (atYard) return atYard;
+  // Playtest 9 re-run: once the ore by the yard ran out, the Field orders "Expand: build a second
+  // Refinery near fresh ore" BUILD found no spot (no ore within reach of the yard) and armed a ghost
+  // the player could not see. Try the player's other structures, nearest ore first: the build zone
+  // reaches past the yard, so the base edge by a fresh field still takes a refinery.
   const R = AI_PLACEMENT_RADIUS_TILES;
-  const yx = Math.floor(yard.x / S) + Math.floor(yard.tileW / 2);
-  const yy = Math.floor(yard.y / S) + Math.floor(yard.tileH / 2);
+  const anchors: { x: number; y: number; d: number }[] = [];
+  for (const e of st.entities) {
+    if (e === yard || e.kind !== 'structure' || e.ownerId !== playerId || e.hp <= 0 || !e.complete) continue;
+    const c = centre(e);
+    const ore = nearestOreAround(st, c.x, c.y, R + 6);
+    if (ore) anchors.push({ x: c.x, y: c.y, d: (ore.x - c.x) ** 2 + (ore.y - c.y) ** 2 });
+  }
+  anchors.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+  for (const a of anchors.slice(0, REFINERY_FALLBACK_ANCHORS)) {
+    const spot = refinerySpotAround(sim, playerId, typeId, def.footprint, a.x, a.y, unitBlocks);
+    if (spot) return spot;
+  }
+  return null;
+}
+
+/** Other structures refinerySpot tries (nearest ore first) when the yard has no ore within reach. */
+const REFINERY_FALLBACK_ANCHORS = 6;
+
+/** refinerySpot's search around one structure centred on (yx, yy). */
+function refinerySpotAround(
+  sim: Simulation,
+  playerId: PlayerId,
+  typeId: string,
+  footprint: { w: number; h: number },
+  yx: number,
+  yy: number,
+  unitBlocks?: (unit: Readonly<Entity>) => boolean,
+): TilePos | null {
+  const st = sim.state;
+  const { w, h } = footprint;
+  const R = AI_PLACEMENT_RADIUS_TILES;
   const ore = nearestOreAround(st, yx, yy, R + 6);
   if (!ore) return null;
   const ax = Math.floor((yx + ore.x) / 2);
@@ -165,3 +206,95 @@ export function refinerySpot(
 
 /** Valid spots (nearest the ore-ward anchor first) refinerySpot compares by harvester trip. */
 const REFINERY_SPOT_CANDIDATES = 48;
+
+/** Where structureSpot leans its anchor: toward the enemy (defences), away from it (the back), or the yard. */
+export type SpotLean = 'toward' | 'away' | 'none';
+
+/**
+ * A valid spot for a structure of type `typeId` near the player's Construction Yard (null without a
+ * yard or a valid spot). The anchor is the yard, leaned `lean` along the line to `enemy` (an enemy
+ * base tile); of the valid spots nearest it, one with a clear 1-tile lane around it wins, so the
+ * suggestion never walls in the base. `unitBlocks` as in refinerySpot.
+ */
+export function structureSpot(
+  sim: Simulation,
+  playerId: PlayerId,
+  typeId: string,
+  opts: { enemy?: TilePos | null; lean?: SpotLean; unitBlocks?: (unit: Readonly<Entity>) => boolean } = {},
+): TilePos | null {
+  const st = sim.state;
+  const def = sim.findPlayer(playerId)?.techTree.structures[typeId];
+  const yard = yardOf(sim, playerId);
+  if (!def || !yard) return null;
+  const { w, h } = def.footprint;
+  const R = AI_PLACEMENT_RADIUS_TILES;
+  const yx = Math.floor(yard.x / S) + Math.floor(yard.tileW / 2);
+  const yy = Math.floor(yard.y / S) + Math.floor(yard.tileH / 2);
+  let ax = yx;
+  let ay = yy;
+  const lean = opts.lean ?? 'none';
+  if (opts.enemy && lean !== 'none') {
+    const dx = opts.enemy.x - yx;
+    const dy = opts.enemy.y - yy;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len > 0) {
+      const k = (lean === 'toward' ? 7 : -6) / len;
+      ax = Math.round(yx + dx * k);
+      ay = Math.round(yy + dy * k);
+    }
+  }
+  const candidates: { x: number; y: number; d: number }[] = [];
+  for (let dy = -R; dy <= R; dy++)
+    for (let dx = -R; dx <= R; dx++) {
+      const x = yx + dx;
+      const y = yy + dy;
+      if (x < 1 || y < 1 || x + w >= st.width || y + h >= st.height) continue;
+      const cx = x + (w >> 1) - ax;
+      const cy = y + (h >> 1) - ay;
+      candidates.push({ x, y, d: cx * cx + cy * cy });
+    }
+  candidates.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+  const clear = (x: number, y: number) => {
+    for (let ty = y - 1; ty <= y + h; ty++)
+      for (let tx = x - 1; tx <= x + w; tx++) {
+        if (tx < 0 || ty < 0 || tx >= st.width || ty >= st.height) return false;
+        if (st.structureGrid[ty * st.width + tx] !== 0) return false;
+      }
+    return true;
+  };
+  let fallback: TilePos | null = null;
+  let seen = 0;
+  for (const c of candidates) {
+    if (!sim.canPlaceStructure(playerId, typeId, c, opts.unitBlocks)) continue;
+    if (clear(c.x, c.y)) return { x: c.x, y: c.y };
+    fallback ??= { x: c.x, y: c.y };
+    if (++seen >= STRUCTURE_SPOT_CANDIDATES) break;
+  }
+  return fallback;
+}
+
+/** Valid but lane-blocking spots structureSpot looks past for one with a clear lane. */
+const STRUCTURE_SPOT_CANDIDATES = 64;
+
+/**
+ * The valid spot for `typeId` nearest `pos` (its top-left tile) within `radius` tiles (Chebyshev),
+ * nearest first (then row, column); `pos` itself when valid. Null when none is valid.
+ */
+export function nearestValidSpot(
+  sim: Simulation,
+  playerId: PlayerId,
+  typeId: string,
+  pos: TilePos,
+  radius: number,
+  unitBlocks?: (unit: Readonly<Entity>) => boolean,
+): TilePos | null {
+  let best: { x: number; y: number; d: number } | null = null;
+  for (let dy = -radius; dy <= radius; dy++)
+    for (let dx = -radius; dx <= radius; dx++) {
+      const d = dx * dx + dy * dy;
+      if (best && d >= best.d) continue;
+      const c = { x: pos.x + dx, y: pos.y + dy };
+      if (sim.canPlaceStructure(playerId, typeId, c, unitBlocks)) best = { ...c, d };
+    }
+  return best ? { x: best.x, y: best.y } : null;
+}

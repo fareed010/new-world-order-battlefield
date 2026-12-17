@@ -10,7 +10,7 @@
  *   (size and spawns), role title, controls-card key and mouse row, the audio defaults, and states
  *   each diplomacy / surrender timing as the constants give it.
  * - docs/country-facts.md has a section and a table row for every defined country, names every
- *   current trait, unique unit and superweapon, shows a null GDP as "pending", and quotes each bloc
+ *   current trait, unique unit and superweapon, shows a null GDP as "N/A", and quotes each bloc
  *   rationale exactly as the game shows it.
  * - docs/developer-guide.md names every state-hash part, AI difficulty id and skirmish mode id, and
  *   the remnant surrender constants with their values.
@@ -184,7 +184,7 @@ function checkCountryFacts(): void {
     for (const u of c.exclusiveUnits) need(doc, t, u.name, `${c.id} unique unit`);
     need(doc, t, c.superweapon.name, `${c.id} superweapon`);
     const facts = COUNTRY_FACTS[c.id as keyof typeof COUNTRY_FACTS];
-    needRow(doc, t, c.name, [facts.capital, formatGdp(facts.gdp)], 'facts table (capital, GDP or "pending")');
+    needRow(doc, t, c.name, [facts.capital, formatGdp(facts.gdp)], 'facts table (capital, GDP or "N/A")');
   }
   for (const b of BLOCS) needRow(doc, t, b.name, [b.rationale], 'bloc rationale exactly as src/config/blocs.ts');
   needRow(doc, t, 'Non-aligned', [NONALIGNED_RATIONALE], 'non-aligned rationale exactly as src/config/blocs.ts');

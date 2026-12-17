@@ -6,6 +6,7 @@
 import {
   MCV_UNIT_ID,
   MUZZLE_REVEAL_ID,
+  NEUTRAL_OWNER_ID,
   SUBTILES_PER_TILE,
   Terrain,
   Visibility,
@@ -41,7 +42,7 @@ export interface PlacementGhost {
   zone: Uint8Array;
   /** Refinery only: the nearest ore tile and the harvester trip to it (null: no ore in reach). */
   ore?: { ore: { x: number; y: number }; steps: number } | null;
-  /** Refinery from Field orders: the suggested ore-ward spot, outlined while the ghost is elsewhere. */
+  /** The suggested spot (a refinery's ore-ward spot, or a structure's spot by the yard), outlined while the ghost is elsewhere. */
   suggest?: { x: number; y: number };
 }
 
@@ -983,11 +984,15 @@ function drawRepairIcon(ctx: CanvasRenderingContext2D, x: number, y: number, z: 
   ctx.restore();
 }
 
-function drawHpBar(ctx: CanvasRenderingContext2D, cx: number, top: number, w: number, frac: number, z: number): void {
+/** Playtest 9: enemy health bars and the ground ring under enemy units (own and allied bars stay green). */
+const ENEMY_RING_COLOR = '#ef4444';
+const ENEMY_HP_COLOR = '#f87171';
+
+function drawHpBar(ctx: CanvasRenderingContext2D, cx: number, top: number, w: number, frac: number, z: number, enemy = false): void {
   const h = Math.max(3, 4 * z);
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
   ctx.fillRect(cx - w / 2 - 1, top - 1, w + 2, h + 2);
-  ctx.fillStyle = hpColor(frac);
+  ctx.fillStyle = enemy ? ENEMY_HP_COLOR : hpColor(frac);
   ctx.fillRect(cx - w / 2, top, w * Math.max(0, Math.min(1, frac)), h);
 }
 
@@ -1510,7 +1515,8 @@ function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, 
   const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
   const order = item.dim ? null : orderHoverOf(inp, e);
   if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
-  if (!item.dim && (selected || hover || order || e.hp < e.maxHp || e.repairing)) drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z);
+  if (!item.dim && (selected || hover || order || e.hp < e.maxHp || e.repairing))
+    drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z, relationOf(inp.sim, inp.localNationId, e.ownerId) === 'enemy' && e.ownerId !== NEUTRAL_OWNER_ID);
   if (order && !hover) {
     const label = orderHoverLabel(order);
     drawHoverLabel(ctx, label.text, topCx, barTop - 9 * z, label.color, z);
@@ -1721,7 +1727,8 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
   }
   const order = orderHoverOf(inp, e);
   if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
-  if (selected || order || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z);
+  const enemy = relationOf(inp.sim, inp.localNationId, e.ownerId) === 'enemy';
+  if (selected || order || e.hp < e.maxHp) drawHpBar(ctx, sx, box.y - 6 * z, Math.max(16 * z, box.w), e.hp / e.maxHp, z, enemy);
   if (order) {
     const label = orderHoverLabel(order);
     drawHoverLabel(ctx, label.text, sx, box.y - 9 * z, label.color, z);
@@ -1732,18 +1739,28 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
 /**
  * Ally ring (design (i)): a light-blue ellipse on the ground under every allied unit. A leaving ally's
  * ring is red and runs down with its leave notice (full at the start, empty when it turns hostile).
- * Own and enemy units get nothing, so the free-for-all looks exactly as before.
+ * Playtest 9 (phone): enemy riflemen looked just like your own (same uniforms, same green bars), so
+ * enemy units stand on a solid red ring (ENEMY_RING_COLOR); own units get nothing.
  */
 function drawAllyRing(inp: RenderInput, e: Entity, gx: number, gy: number): void {
   const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
-  if (rel !== 'ally' && rel !== 'leaving') return;
+  if (rel === 'self') return;
   const { ctx } = inp;
   const z = inp.cam.zoom;
   const rx = 13 * z;
   const ry = 6.5 * z;
   ctx.save();
   ctx.lineWidth = Math.max(1, 1.5 * z);
-  if (rel === 'ally') {
+  if (rel === 'enemy') {
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(239,68,68,0.22)';
+    ctx.fill();
+    ctx.strokeStyle = ENEMY_RING_COLOR;
+    ctx.lineWidth = Math.max(1.5, 2 * z);
+    ctx.globalAlpha = 0.9;
+    ctx.stroke();
+  } else if (rel === 'ally') {
     ctx.strokeStyle = ALLY_RING_COLOR;
     ctx.globalAlpha = 0.75;
     ctx.beginPath();
@@ -2286,7 +2303,8 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
       if (inZone(x, y) && vis[y * W + x] !== Visibility.Unexplored) ctx.rect(x, y, 1, 1);
     }
   }
-  ctx.fillStyle = 'rgba(74,222,128,0.07)';
+  // Playtest 9: the faint zone (0.07 fill, 0.45 dashed edge) was hard to see; refusals piled up.
+  ctx.fillStyle = 'rgba(74,222,128,0.13)';
   ctx.fill();
   ctx.beginPath();
   for (let y = r.y0; y <= r.y1; y++) {
@@ -2298,8 +2316,8 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
       if (!inZone(x + 1, y)) { ctx.moveTo(x + 1, y); ctx.lineTo(x + 1, y + 1); }
     }
   }
-  ctx.strokeStyle = 'rgba(74,222,128,0.45)';
-  ctx.lineWidth = 0.04;
+  ctx.strokeStyle = 'rgba(74,222,128,0.8)';
+  ctx.lineWidth = 0.06;
   ctx.setLineDash([0.18, 0.12]);
   ctx.stroke();
   ctx.setLineDash([]);

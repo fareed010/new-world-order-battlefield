@@ -118,16 +118,21 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
   return (
     <section aria-labelledby="qp-title" className="bf-ticks flex flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
       <div className="flex items-center gap-3">
-        <span aria-hidden className="bf-pulse h-2 w-2 bg-[var(--accent)]" />
+        {/* Uplink lost (frozen): nobody can find this briefing, so it stops claiming to search (playtest 9). */}
+        <span aria-hidden className={`h-2 w-2 ${frozen ? 'bg-[var(--warn)]' : 'bf-pulse bg-[var(--accent)]'}`} />
         <h2 id="qp-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
-          {squad ? 'Waiting for your squad' : 'Searching for commanders'}
+          {frozen ? 'Search paused' : squad ? 'Waiting for your squad' : 'Searching for commanders'}
         </h2>
-        <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]" aria-hidden>
-          {clock(elapsed)}
-        </span>
+        {!frozen && (
+          <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]" aria-hidden>
+            {clock(elapsed)}
+          </span>
+        )}
       </div>
       <p className="text-sm text-[var(--text-muted)]">
-        {squad
+        {frozen
+          ? 'Uplink lost: nobody can find this briefing until it reconnects. The search resumes on its own.'
+          : squad
           ? 'Your squad from the last battle can join this briefing. Others pressing PLAY can land here too. Start against the AI whenever you like.'
           : 'This briefing is listed in Matches. Others pressing PLAY land here. You can also start now against the AI.'}
       </p>

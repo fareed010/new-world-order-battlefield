@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Re
 import type { EntityId } from '@/shared/types';
 import { SKIRMISH_SPEEDS_PCT as SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { initials } from './game/colors';
+import { conditionText, trackFunds, type FundsTrack } from './game/hudText';
 import type { HudSnapshot, HudStructureButton, HudUnitButton } from './game/controller';
 import { unitThumbKeys } from './game/sprites';
 import { useSpriteUrl } from './game/useSpriteUrl';
@@ -30,7 +31,7 @@ const shortReason = (r: string) => r.replace(/^Requires /, '');
 /** A locked tile's reason: lock glyph plus up to two lines (a single truncated line cut most reasons). */
 function TileReason({ reason }: { reason: string }) {
   return (
-    <div className="flex items-center gap-1 font-mono text-[10px] text-rose-300/90 [text-shadow:0_1px_2px_#000]">
+    <div className="flex items-center gap-1 font-mono text-[10px] pointer-coarse:text-xs text-rose-300/90 [text-shadow:0_1px_2px_#000]">
       <LockGlyph className="h-2.5 w-2.5 shrink-0" />
       <span className="line-clamp-2 leading-tight">{shortReason(reason)}</span>
     </div>
@@ -40,7 +41,7 @@ function TileReason({ reason }: { reason: string }) {
 /** "Held by <name> (<title>)" caption under a dimmed control. */
 function HeldBy({ text, className = '' }: { text: string; className?: string }) {
   return (
-    <span className={`flex min-w-0 items-center gap-1 font-mono text-[10px] normal-case tracking-normal text-slate-400 ${className}`}>
+    <span className={`flex min-w-0 items-center gap-1 font-mono text-[10px] pointer-coarse:text-xs normal-case tracking-normal text-slate-400 ${className}`}>
       <LockGlyph className="h-3 w-3 shrink-0 text-amber-300/80" />
       <span className="truncate">{text}</span>
     </span>
@@ -258,7 +259,7 @@ export default function Sidebar({
           <div className="truncate text-sm font-semibold text-slate-100">{hud.playerName}</div>
           {/* Wraps instead of truncating: the passive's name is the nation's identity (playtest 6 phone read 'MANUFACTURIN…'). */}
           <div
-            className="break-words font-mono text-[10px] uppercase leading-snug tracking-widest"
+            className="break-words font-mono text-[10px] pointer-coarse:text-xs uppercase leading-snug tracking-widest"
             // The side's team colour (the dot beside it and its units on the map), not the menus' nation
             // colour: playtest 6 read 'CHINA' in red beside a blue dot. Team colours follow the lobby
             // slot because two sides may pick the same nation.
@@ -273,7 +274,7 @@ export default function Sidebar({
           type="button"
           onClick={onHome}
           title="Centre on base (H)"
-          className="min-h-[32px] rounded border border-slate-600 px-2.5 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+          className="min-h-[32px] rounded border border-slate-600 px-2.5 py-0.5 font-mono text-[10px] pointer-coarse:text-xs uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
         >
           Base
         </button>
@@ -283,7 +284,7 @@ export default function Sidebar({
             onClick={onControls}
             title="Controls (? / F1)"
             aria-label="Controls"
-            className="min-h-[32px] rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+            className="min-h-[32px] rounded border border-slate-600 px-2 py-0.5 font-mono text-[10px] pointer-coarse:text-xs uppercase text-slate-300 hover:bg-slate-800 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
           >
             ?
           </button>
@@ -299,24 +300,24 @@ export default function Sidebar({
       {/* Funds + power */}
       <div className={`space-y-2 border-b border-slate-700/80 px-3 py-2 ${observer ? 'hidden' : ''}`}>
         <div className="flex items-baseline justify-between">
-          <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">
+          <span className="flex items-center gap-1.5 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-500">
             <SpriteImg keys="icons/credits" className="h-5 w-6 object-contain" />
             Funds
           </span>
-          <FundsFigure credits={hud.credits} />
+          <FundsFigure credits={hud.credits} quiet={!!hud.catchUp} />
         </div>
         {hud.incomePerMin !== null && (
-          <div className="-mt-1 text-right font-mono text-[10px] uppercase tracking-widest text-slate-500" title="Harvest income over the last minute of game time">
+          <div className="-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-500" title="Harvest income over the last minute of game time">
             ≈ ${hud.incomePerMin.toLocaleString('en-US')}/min income
           </div>
         )}
         <div>
-          <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
-            <span className="flex items-center gap-1.5 text-slate-500">
+          <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest">
+            <span className="flex shrink-0 items-center gap-1.5 text-slate-500">
               <SpriteImg keys="icons/power" className="h-4 w-5 object-contain" />
               Power
             </span>
-            <span className={hud.lowPower ? 'motion-safe:animate-pulse text-rose-400' : 'text-emerald-300'}>
+            <span className={`min-w-0 text-right ${hud.lowPower ? 'motion-safe:animate-pulse text-rose-400' : 'text-emerald-300'}`}>
               {hud.powerProduced} / {hud.powerConsumed} ({balance >= 0 ? '+' : ''}
               {balance}){hud.lowPower ? ' LOW' : ''}
               {hud.powerPending !== 0 && (
@@ -345,7 +346,7 @@ export default function Sidebar({
       <div className={`border-b border-slate-700/80 p-2 ${after}`}>
         <div className={`relative rounded-sm bg-black ring-1 ring-slate-700 ${compactRadar ? 'px-2 py-1.5' : 'p-1'}`}>
           {compactRadar ? (
-            <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] uppercase tracking-widest">
+            <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest">
               <span className={hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}>Radar offline</span>
               <span className="truncate text-slate-500">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
             </div>
@@ -354,7 +355,7 @@ export default function Sidebar({
               <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}`}>
                 Radar offline
               </span>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-[10px] pointer-coarse:text-xs text-slate-500">
                 {hud.radar === 'low_power' ? 'Low power — build Power Plants' : 'Build a Radar Dome'}
               </span>
             </div>
@@ -398,7 +399,7 @@ export default function Sidebar({
           />
         </div>
         {/* Faction legend: the minimap dot color of each player; allies carry a pip (backlog M3.3). */}
-        <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] uppercase tracking-widest text-slate-500">
+        <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] pointer-coarse:text-xs uppercase tracking-widest text-slate-500">
           {/* Playtest 7: China was red on Home and blue here. The dots are seat (team) colours, picked
               per lobby slot so two seats never share one: say so where they are read. */}
           <span title="Dots show team colours for this battle (by lobby slot), not the nation colours used on Home and in menus.">
@@ -445,7 +446,7 @@ export default function Sidebar({
               <li
                 key={p.id}
                 title={`${p.name} — ${p.countryName}${tag ? ` (${tag})` : ''}${p.defeated ? ' (defeated)' : ''}`}
-                className={`flex min-w-0 items-center gap-1 font-mono text-[10px] ${oneCol ? 'flex-wrap' : ''} ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-300'}`}
+                className={`flex min-w-0 items-center gap-1 font-mono text-[10px] pointer-coarse:text-xs ${oneCol ? 'flex-wrap' : ''} ${p.defeated ? 'text-slate-600 line-through' : 'text-slate-300'}`}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black" style={{ background: p.color }} />
                 {p.relation === 'ally' && (
@@ -479,7 +480,7 @@ export default function Sidebar({
       {/* Superweapon (phone drawer and short screens: only once its site is built) */}
       {hud.superweapon.name && (hud.superweapon.built || (!drawer && tall)) && (
         <div className={`border-b border-slate-700/80 px-3 py-2 ${after}`}>
-          <div className="flex items-baseline justify-between font-mono text-[10px] uppercase tracking-widest">
+          <div className="flex items-baseline justify-between font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest">
             <span className="text-slate-400">{hud.superweapon.name}</span>
             <span className={hud.superweapon.ready ? 'motion-safe:animate-pulse text-rose-300' : 'text-slate-400'}>
               {hud.superweapon.ready ? 'READY' : hud.superweapon.built ? `${swPct}%` : 'Offline'}
@@ -498,7 +499,7 @@ export default function Sidebar({
       {observer && (
         <div className={`flex-1 space-y-2 px-3 py-3 text-[12px] leading-snug text-slate-300 ${drawer ? 'order-1' : ''}`}>
           {/* Playtest 8: once the battle is over there is no rest of it to watch, nor fighting to go to. */}
-          <h3 className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#f87171]">{hud.phase === 'finished' ? 'Battle over' : 'Observing'}</h3>
+          <h3 className="font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-[#f87171]">{hud.phase === 'finished' ? 'Battle over' : 'Observing'}</h3>
           <p>
             {hud.phase === 'finished'
               ? `Your nation fell before the end. ${drawer ? 'Tap' : 'Click'} the minimap to look over the battlefield.`
@@ -508,7 +509,7 @@ export default function Sidebar({
             <button
               type="button"
               onClick={onWatchFront}
-              className="min-h-[32px] w-full rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2dd4bf] hover:bg-[#2dd4bf]/25 pointer-coarse:min-h-10"
+              className="min-h-[32px] w-full rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 font-mono text-[10px] pointer-coarse:text-xs font-semibold uppercase tracking-[0.14em] text-[#2dd4bf] hover:bg-[#2dd4bf]/25 pointer-coarse:min-h-10"
             >
               Go to the fighting
             </button>
@@ -522,7 +523,7 @@ export default function Sidebar({
         className={`space-y-3 px-2 py-2 ${drawer ? 'order-1 shrink-0' : 'min-h-[8.5rem] flex-1 overflow-y-auto [scrollbar-width:thin]'} ${observer ? 'hidden' : ''}`}
       >
         <section>
-          <h3 className="mb-1 px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">Structures</h3>
+          <h3 className="mb-1 px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-500">Structures</h3>
           <div className="grid grid-cols-2 gap-1.5">
             {hud.structures.map((s) => (
               <StructureButton
@@ -568,7 +569,7 @@ export default function Sidebar({
           const idle = g.producerCount > 0 && g.units.reduce((n, u) => n + u.queued, 0) === 0 && hud.credits >= cheapest;
           return (
             <section key={g.producerType}>
-              <h3 className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-500">
+              <h3 className="mb-1 flex items-center justify-between px-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-[0.25em] text-slate-500">
                 <span>{g.producerName}</span>
                 {idle ? (
                   <span
@@ -621,14 +622,14 @@ export default function Sidebar({
           {hud.selection.condition && (
             <span
               className={`whitespace-nowrap uppercase tracking-widest ${
-                hud.selection.condition === 'healthy'
+                hud.selection.condition === 'healthy' || hud.selection.condition === 'building'
                   ? 'text-emerald-400'
                   : hud.selection.condition === 'damaged'
                     ? 'text-amber-300'
                     : 'text-rose-400'
               }`}
             >
-              {hud.selection.condition}
+              {conditionText(hud.selection)}
             </span>
           )}
         </div>
@@ -685,7 +686,7 @@ export default function Sidebar({
                   onClick={() => onSetSpeed(pct)}
                   aria-pressed={hud.speedPct === pct}
                   title={`Game speed ${pct}% ([ / ])`}
-                  className={`min-h-[32px] px-1 py-0.5 font-mono text-[10px] whitespace-nowrap sm:min-h-0 pointer-coarse:min-h-10 ${
+                  className={`min-h-[32px] px-1 py-0.5 font-mono text-[10px] pointer-coarse:text-xs whitespace-nowrap sm:min-h-0 pointer-coarse:min-h-10 ${
                     hud.speedPct === pct ? 'bg-sky-500/25 text-sky-100' : 'text-slate-400 hover:bg-slate-700/60'
                   }`}
                 >
@@ -699,7 +700,7 @@ export default function Sidebar({
                 onClick={onTogglePause}
                 aria-pressed={hud.paused}
                 title={hud.paused ? 'Resume the skirmish (P)' : 'Pause the skirmish (P)'}
-                className={`min-h-[32px] shrink-0 rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
+                className={`min-h-[32px] shrink-0 rounded border px-2.5 py-0.5 font-mono text-[10px] pointer-coarse:text-xs uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
                   hud.paused ? 'border-amber-400 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35' : 'border-slate-600 text-slate-300 hover:bg-slate-700/60'
                 }`}
               >
@@ -715,7 +716,7 @@ export default function Sidebar({
               type="button"
               onClick={onChat}
               title="Chat (Enter)"
-              className="ml-2 min-h-[32px] rounded border border-slate-600 px-2.5 py-0.5 font-mono text-[10px] uppercase text-slate-300 hover:bg-slate-700/60 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+              className="ml-2 min-h-[32px] rounded border border-slate-600 px-2.5 py-0.5 font-mono text-[10px] pointer-coarse:text-xs uppercase text-slate-300 hover:bg-slate-700/60 sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
             >
               Chat
             </button>
@@ -726,7 +727,7 @@ export default function Sidebar({
               onClick={onTogglePause}
               aria-pressed={hud.paused}
               title={hud.paused ? 'Resume the skirmish (P)' : 'Pause the skirmish (P)'}
-              className={`ml-auto mr-2 min-h-[32px] shrink-0 rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
+              className={`ml-auto mr-2 min-h-[32px] shrink-0 rounded border px-2.5 py-0.5 font-mono text-[10px] pointer-coarse:text-xs uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
                 hud.paused ? 'border-amber-400 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35' : 'border-slate-600 text-slate-300 hover:bg-slate-700/60'
               }`}
             >
@@ -754,7 +755,7 @@ function LeaveButton({ onLeave, label, confirm, consequence }: { onLeave: () => 
       onClick={() => (confirm && !isArmed ? arm() : onLeave())}
       aria-label={isArmed ? `Confirm: ${description}` : description}
       title={isArmed ? 'Click again to leave' : description}
-      className={`min-h-[32px] shrink-0 whitespace-nowrap rounded border px-2.5 py-0.5 font-mono text-[10px] uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
+      className={`min-h-[32px] shrink-0 whitespace-nowrap rounded border px-2.5 py-0.5 font-mono text-[10px] pointer-coarse:text-xs uppercase sm:min-h-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${
         isArmed
           ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
           : 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'
@@ -924,7 +925,7 @@ function StructureButton({
       />
       <div className="relative flex items-start justify-between gap-1">
         {/* A locked tile's two-line reason replaces its price line: the price moves up here, dimmed. */}
-        {reasonShown ? <span className="font-mono text-[10px] leading-none text-slate-500">${s.cost}</span> : <span />}
+        {reasonShown ? <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-500">${s.cost}</span> : <span />}
         {s.defence && s.constructingCount === 0 && (
           // Base defence: fires on its own (the range is in the tooltip).
           <span className="rounded-sm border border-amber-300/40 bg-black/50 px-1 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-amber-200/90">
@@ -932,7 +933,7 @@ function StructureButton({
           </span>
         )}
         {s.constructingCount > 0 && (
-          <span className="rounded bg-amber-500/80 px-1 font-mono text-[9px] font-bold text-black">
+          <span className="rounded bg-amber-500/80 px-1 font-mono text-[9px] pointer-coarse:text-xs font-bold text-black">
             {Math.floor((s.constructing ?? 0) * 100)}%
           </span>
         )}
@@ -944,7 +945,7 @@ function StructureButton({
         ) : reasonShown && s.reason ? (
           <TileReason reason={s.reason} />
         ) : (
-          <div className="flex items-baseline gap-1 font-mono text-[10px]">
+          <div className="flex items-baseline gap-1 font-mono text-[10px] pointer-coarse:text-xs">
             <span className={locked ? 'text-rose-300/90' : 'text-amber-300/90'}>${s.cost}</span>
             {s.power !== 0 && (
               // Power figure on the card: green for producers, bold red when it would tip the base into low power.
@@ -1018,12 +1019,12 @@ function UnitButton({
           fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(u.name)}</span>}
         />
         <div className="relative flex items-start justify-between gap-1">
-          {reasonShown ? <span className="font-mono text-[10px] leading-none text-slate-500">${u.cost}</span> : <span />}
+          {reasonShown ? <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-500">${u.cost}</span> : <span />}
           <span className="flex gap-1">
-            {u.exclusive && <span className="font-mono text-[9px] text-amber-300">★</span>}
+            {u.exclusive && <span className="font-mono text-[9px] pointer-coarse:text-xs text-amber-300">★</span>}
             {u.queued > 0 && (
               <span
-                className={`rounded px-1 font-mono text-[9px] font-bold text-black ${u.waitingForFunds ? 'bg-rose-400' : 'bg-sky-400'}`}
+                className={`rounded px-1 font-mono text-[9px] pointer-coarse:text-xs font-bold text-black ${u.waitingForFunds ? 'bg-rose-400' : 'bg-sky-400'}`}
               >
                 {u.queued}
               </span>
@@ -1037,9 +1038,9 @@ function UnitButton({
           ) : reasonShown && u.reason ? (
             <TileReason reason={u.reason} />
           ) : (
-            <div className={`truncate font-mono text-[10px] ${short ? 'text-rose-300' : 'text-amber-300/90'}`}>
+            <div className={`truncate font-mono text-[10px] pointer-coarse:text-xs ${short ? 'text-rose-300' : 'text-amber-300/90'}`}>
               ${u.cost}
-              {short && canQueue && <span className="font-sans text-[9px] text-rose-300/80"> · waits for funds</span>}
+              {short && canQueue && <span className="font-sans text-[9px] pointer-coarse:text-xs text-rose-300/80"> · waits for funds</span>}
             </div>
           )}
         </div>
@@ -1071,17 +1072,14 @@ function UnitButton({
  * Funds with a change chip (polish loop 44): income shows a green '+$N' and a short pulse, spending a
  * red '-$N', so a payout is visible with sound off. Changes of one sign within the chip's life add up.
  */
-function FundsFigure({ credits }: { credits: number }) {
-  const [prev, setPrev] = useState(credits);
-  const [chip, setChip] = useState<{ delta: number; n: number } | null>(null);
-  if (credits !== prev) {
-    const d = credits - prev;
-    setPrev(credits);
-    setChip((c) => ({ delta: c && Math.sign(c.delta) === Math.sign(d) ? c.delta + d : d, n: (c?.n ?? 0) + 1 }));
-  }
+function FundsFigure({ credits, quiet }: { credits: number; quiet: boolean }) {
+  const [track, setTrack] = useState<FundsTrack>({ prev: credits, quiet, chip: null });
+  const next = trackFunds(track, credits, quiet);
+  if (next !== track) setTrack(next);
+  const chip = next.chip;
   useEffect(() => {
     if (!chip) return;
-    const t = setTimeout(() => setChip(null), 1400);
+    const t = setTimeout(() => setTrack((s) => (s.chip === chip ? { ...s, chip: null } : s)), 1400);
     return () => clearTimeout(t);
   }, [chip]);
   const gain = !!chip && chip.delta > 0;

@@ -43,7 +43,8 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
   const autoId = useId();
   const pid = idPrefix ?? autoId;
   // Playtest 8: with Master muted the other buses looked live and turning them up gave silence with no
-  // hint. They dim, and the Master row says why and offers to turn sound on.
+  // hint. Their mute buttons and sliders dim (the labels keep full contrast, playtest 9), the readouts
+  // say SILENT, and the Master row says why and offers to turn sound on.
   const masterOff = s.master.muted || s.master.volume === 0;
   return (
     <div className="text-left font-sans normal-case tracking-normal text-[#e2e8f0]">
@@ -70,7 +71,7 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
             <li
               key={id}
               data-silenced={silenced ? 'true' : undefined}
-              className={`flex flex-wrap items-center gap-x-2.5 py-2 pr-3 transition-opacity duration-150 ${id === 'master' ? 'border-l-2 border-l-[#2dd4bf] pl-2.5' : 'pl-3'} ${silenced ? 'opacity-50' : ''}`}
+              className={`flex flex-wrap items-center gap-x-2.5 py-2 pr-3 transition-opacity duration-150 ${id === 'master' ? 'border-l-2 border-l-[#2dd4bf] pl-2.5' : 'pl-3'}`}
             >
               <button
                 type="button"
@@ -78,7 +79,7 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
                 aria-label={`Mute ${LABELS[id].name}`}
                 title={b.muted ? `Unmute ${LABELS[id].name}` : `Mute ${LABELS[id].name}`}
                 onClick={() => updateBus(id, { muted: !b.muted })}
-                className={`flex h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 shrink-0 items-center justify-center rounded-sm border transition-colors duration-150 ${
+                className={`flex h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 shrink-0 items-center justify-center rounded-sm border transition-colors duration-150 ${silenced ? 'opacity-50' : ''} ${
                   off ? 'border-[#f2b544] text-[#f2b544]' : 'border-[#2a3846] text-[#94a3b8] hover:border-[#2dd4bf] hover:text-[#f8fafc]'
                 }`}
               >
@@ -90,7 +91,7 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
                     {LABELS[id].name}
                   </label>
                   <span className="font-mono text-[11px] tabular-nums text-[#94a3b8]" aria-hidden>
-                    {b.muted ? 'MUTE' : String(pct).padStart(3, '0')}
+                    {b.muted ? 'MUTE' : silenced ? `${String(pct).padStart(3, '0')} · SILENT` : String(pct).padStart(3, '0')}
                   </span>
                 </div>
                 <span id={`${inputId}-hint`} className="block truncate text-[11px] text-[#94a3b8]">
@@ -108,7 +109,7 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Audio · 
                   data-muted={b.muted ? 'true' : undefined}
                   style={{ ['--fill' as string]: `${b.muted ? 0 : pct}%` }}
                   onChange={(e) => updateBus(id, { volume: Number(e.target.value) / 100, muted: false })}
-                  className="fc-range mt-1"
+                  className={`fc-range mt-1 transition-opacity duration-150 ${silenced ? 'opacity-50' : ''}`}
                 />
               </div>
               {id === 'master' && masterOff && (
