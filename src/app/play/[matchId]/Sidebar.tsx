@@ -308,7 +308,7 @@ export default function Sidebar({
         {/* Polish loop 51: the base field ran dry with no warning before income fell. */}
         {hud.baseOre && hud.baseOre.secondsLeft !== null && (hud.baseOre.low || hud.baseOre.secondsLeft < 2 * ORE_LOW_SECONDS) && (
           <div className={`-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${hud.baseOre.low ? 'text-amber-300' : 'text-slate-500'}`} title="Ore left near your refineries at the current income: expand to fresh ore before it runs out">
-            {oreLeftText(hud.baseOre.secondsLeft)}
+            {oreLeftText(hud.baseOre.secondsLeft, hud.baseOre.credits)}
           </div>
         )}
         <div>

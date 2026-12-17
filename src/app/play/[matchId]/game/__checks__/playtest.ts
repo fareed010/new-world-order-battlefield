@@ -780,6 +780,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const twoDry = [...done.filter((b) => b.id !== 'refinery'), btn('refinery', { owned: 2, name: 'Ore Refinery' }), btn('tech_center', { owned: 1, name: 'Tech Center' }), btn('superweapon_site', { name: 'Superweapon Site', cost: 5000 })];
   check(/Expand: build a second Refinery/.test(render(twoDry, { attackArmyCount: 12, oreLow: true, units: [tank], factoryUnits: [tank] })), 'field orders: two refineries on a drying field still get the expand goal');
   check(oreLeftText(200) === '~3 min of ore left near your base' && ORE_LOW_SECONDS >= 180, 'ore forecast: the sidebar line in minutes');
+  check(oreLeftText(0, 0) === 'Ore near your base is used up' && oreLeftText(0) === 'Ore near your base is used up', `ore forecast: an empty base field says used up (${oreLeftText(0, 0)})`);
+  check(oreLeftText(30, 400) === '<1 min of ore left near your base', `ore forecast: under a minute reads <1 min (${oreLeftText(30, 400)})`);
 }
 
 

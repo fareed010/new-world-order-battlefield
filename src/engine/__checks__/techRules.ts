@@ -6,6 +6,8 @@
  *   territory);
  * - a unit ordered onto an unreachable target re-paths on the chase interval, not every tick, and
  *   an auto-acquired unreachable target is dropped.
+ * - SIM_VERSION 61 (polish loop 52): an ATTACK on a target the unit can never walk to is not taken, and
+ *   an ordered target that became unreachable is let go once its path is walked (it froze the unit).
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
@@ -133,11 +135,18 @@ function checkUnreachableChase(): void {
     return orig(...a);
   };
   step([{ type: 'ATTACK', playerId: 'A', unitIds: [rifle.id], targetId: enemy.id }]);
-  for (let i = 0; i < 500; i++) step();
+  if (rifle.targetId === enemy.id) fail(`an ATTACK on an unreachable target was taken (${rifle.order})`);
+  // An ordered target that is (or became) unreachable: the partial path is walked, then it is let go,
+  // and the chase never re-paths every tick meanwhile.
+  rifle.order = 'attack';
+  rifle.targetId = enemy.id;
+  rifle.autoTarget = false;
   calls = 0;
-  for (let i = 0; i < 100; i++) step();
-  if (rifle.order !== 'attack') fail(`ordered attack on an unreachable target was dropped (${rifle.order})`);
-  if (calls > Math.ceil(100 / CHASE_REPATH_TICKS) + 1) fail(`unreachable chase ran findPath ${calls} times in 100 ticks`);
+  for (let i = 0; i < 500; i++) step();
+  if (rifle.order === 'attack' && rifle.targetId === enemy.id) fail('an ordered unreachable target was kept for good');
+  if (calls > 500 / CHASE_REPATH_TICKS + 4) fail(`unreachable chase ran findPath ${calls} times in 500 ticks`);
+  rifle.order = 'attack';
+  rifle.targetId = enemy.id;
 
   // An auto-acquired unreachable target is dropped once the partial path is walked.
   rifle.autoTarget = true;

@@ -351,10 +351,15 @@ export function nextLateGoal(owned: (id: string) => number, exists: (id: string)
  */
 export const ORE_LOW_SECONDS = 240;
 
-/** The Sidebar's line under the income: '~4 min of ore left near your base'. */
-export function oreLeftText(secondsLeft: number): string {
-  const min = Math.max(1, Math.round(secondsLeft / 60));
-  return `~${min} min of ore left near your base`;
+/**
+ * The Sidebar's line under the income: '~4 min of ore left near your base'. Polish loop 52: with the
+ * base field empty (`credits` 0) while harvesters still earn further out, it read '~1 min' for good;
+ * it now says the ore is used up, and under a minute reads '<1 min'.
+ */
+export function oreLeftText(secondsLeft: number, credits?: number): string {
+  if (credits === 0 || secondsLeft <= 0) return 'Ore near your base is used up';
+  if (secondsLeft < 60) return '<1 min of ore left near your base';
+  return `~${Math.round(secondsLeft / 60)} min of ore left near your base`;
 }
 
 /**

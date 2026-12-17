@@ -37,11 +37,18 @@
  * - Esc with the newcomer's docked Controls card open cancels an armed placement first (the full card
  *   opened with ? / F1 still closes first);
  * - the red ATTACK marker on a structure lands on its middle tile, not its north corner.
+ * Polish loop 52:
+ * - ? / F1 and the sidebar '?' turn the newcomer's docked Controls card into the full card (they closed it);
+ * - the wipe counter names only a damaging power (Germany with only a yard: not Emergency Repair);
+ * - a new one-tap ATTACK clears the last wipe's lesson;
+ * - while the base field runs dry, a refinery BUILD starts the ghost by fresh ore, not the dry field.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import type { Entity, PlayerState } from '@/engine/types';
 import { gridToScreen } from '../iso';
+import { attackCounterText, type AttackKiller } from '../hudText';
+import { refinerySpot } from '@/engine/placementHint';
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.window ??= globalThis;
@@ -1037,6 +1044,47 @@ async function main() {
     c.cancelPlacement();
   }
 
+  // --- Polish 52: ? / F1 and the sidebar '?' open the full card from the docked one (they closed it) ---
+  {
+    c.toggleControls(false);
+    c.toggleControls(true, true);
+    check(p.controlsOpen && p.controlsDocked, 'setup: docked card open');
+    c.toggleControls();
+    check(p.controlsOpen && !p.controlsDocked, `the sidebar '?' turns the docked card into the full card (open ${p.controlsOpen}, docked ${p.controlsDocked})`);
+    c.toggleControls(true, true);
+    check(p.controlsOpen && !p.controlsDocked, 'the auto-open does not shrink a full card to the docked one');
+    c.toggleControls(false);
+    c.toggleControls(true, true);
+    p.onKeyDown({ key: '?', code: 'Slash', target: null, shiftKey: true, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+    check(p.controlsOpen && !p.controlsDocked, `? with the docked card opens the full card (open ${p.controlsOpen}, docked ${p.controlsDocked})`);
+    p.onKeyDown({ key: '?', code: 'Slash', target: null, shiftKey: true, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+    check(!p.controlsOpen, '? again closes the full card');
+  }
+
+  // --- Polish 52: the wipe counter names only a power that damages defences ---
+  {
+    const gc = new GameController({ ...cfg, matchId: 'SKIRMISH-DE', players: [{ ...cfg.players[0], countryId: 'germany' }, cfg.players[1]] }, 'me', [{ playerId: 'ai', difficulty: 'easy' }]);
+    const gp = gc as unknown as { strikeOptions(): { power: string | null; superweapon: string | null } };
+    const so = gp.strikeOptions();
+    const killer: AttackKiller = { name: 'Gun Turrets', count: 9, kind: 'structure', cls: 'structure' };
+    const text = attackCounterText(killer, so.power, so.superweapon);
+    check(so.power === null && !/Emergency Repair/.test(text), `Germany with only a yard: no Emergency Repair as the counter (${JSON.stringify(so)}: ${text})`);
+    const gme = gc.sim.getPlayer('me');
+    const gyard = gc.sim.state.entities.find((e) => e.ownerId === 'me' && e.typeId === 'construction_yard')!;
+    const gsp = gc.sim as unknown as SimPriv;
+    const adef = gme.techTree.structures['airfield'];
+    let airfield: Entity | null = null;
+    if (adef)
+      for (let r = 4; r <= 14 && !airfield; r++)
+        for (let dy = -r; dy <= r && !airfield; dy++)
+          for (let dx = -r; dx <= r && !airfield; dx++) {
+            const x = Math.floor(gyard.x / S) + dx;
+            const y = Math.floor(gyard.y / S) + dy;
+            if (gsp.footprintError(gme, x, y, adef.footprint.w, adef.footprint.h, -1) === null) airfield = gsp.placeStructure(gme, adef, x, y, true);
+          }
+    check(!!airfield && gp.strikeOptions().power === 'Airstrike', `Germany names its Airstrike once an Airfield stands (${JSON.stringify(gp.strikeOptions())})`);
+  }
+
   // --- Polish 49: an ATTACK marker on a structure sits on its middle tile ---
   {
     const ai = sim.getPlayer('ai');
@@ -1207,6 +1255,13 @@ async function main() {
         const text = ihint();
         check(text.includes(`mostly by ${name.slice(0, -1)}`) && text.includes(`(${n})`) && /guns in the fog \(1\)/.test(text) && !/enemy defences/.test(text), `wipe notice: names the visible killer and counts the fogged one apart (${text})`);
         check(ap2.lastAttackLost === army.length && !!(ip as unknown as { lastAttackLostReason: string | null }).lastAttackLostReason, 'wipe: the reason is kept for the rebuild order');
+        // Polish loop 52: a new one-tap ATTACK clears the last wipe's lesson (it stayed on the rebuild line for good).
+        ic.attackWithArmy(true);
+        check(
+          ap2.attackGroup.length > 0 && ap2.lastAttackLost === 0 && (ip as unknown as { lastAttackLostReason: string | null }).lastAttackLostReason === null,
+          `a new ATTACK clears the last wipe's lesson (group ${ap2.attackGroup.length}, lost ${ap2.lastAttackLost})`,
+        );
+        ic.recallArmy();
       }
     }
 
@@ -1244,6 +1299,32 @@ async function main() {
       bp.watchBaseOre();
       const raised = bp.audio.alerts.filter((a) => a.kind === 'ore_low');
       check(raised.length === before + 1 && /expand to fresh ore/.test(raised.at(-1)?.text ?? ''), `ore forecast: one warn alert per low spell (${JSON.stringify(raised)})`);
+      // Polish loop 52: while the base field runs dry, a refinery BUILD aims at fresh ore (it went by the
+      // dry field, so the expand goal never cleared), and with none in reach suggests no spot.
+      bp.baseOreCache = null;
+      ime.credits = Math.max(ime.credits, 10_000);
+      const pdef = ime.techTree.structures.power_plant;
+      let powered = ic.sim.state.entities.some((e) => e.ownerId === 'me' && e.typeId === 'power_plant' && e.hp > 0);
+      for (let r = 4; r <= 16 && !powered; r++)
+        for (let dy = -r; dy <= r && !powered; dy++)
+          for (let dx = -r; dx <= r && !powered; dx++)
+            if (Math.max(Math.abs(dx), Math.abs(dy)) === r && isp.footprintError(ime, x0 - dx, y0 - dy, pdef.footprint.w, pdef.footprint.h, -1) === null) {
+              isp.placeStructure(ime, pdef, x0 - dx, y0 - dy, true);
+              powered = true;
+            }
+      // Refinery #1 by the base field (the real opening), so the field it mines is the one running dry.
+      const first = refinerySpot(ic.sim, 'me', refId);
+      if (first) isp.placeStructure(ime, rdef, first.x, first.y, true);
+      bp.baseOreCache = null;
+      ic.startPlacement(refId, true);
+      const sug = (ip as unknown as { placement: { suggest: { x: number; y: number } | null } | null }).placement?.suggest ?? null;
+      const fresh = refinerySpot(ic.sim, 'me', refId, undefined, { freshFrom: 12 });
+      const plain = refinerySpot(ic.sim, 'me', refId);
+      check(
+        ic.placingType === refId && !!plain && JSON.stringify(sug) === JSON.stringify(fresh) && JSON.stringify(sug) !== JSON.stringify(plain),
+        `expand: the refinery ghost starts by fresh ore, not the dry field (got ${JSON.stringify(sug)}, fresh ${JSON.stringify(fresh)}, by the dry field ${JSON.stringify(plain)})`,
+      );
+      ic.cancelPlacement();
       bp.harvestSamples = [];
       bp.baseOreCache = null;
     }

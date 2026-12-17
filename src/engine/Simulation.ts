@@ -1795,6 +1795,26 @@ export class Simulation {
   }
 
   /**
+   * canPlaceStructure without the credits check: whether the ground, prerequisites and build zone
+   * take the structure. Placement hints (placementHint.ts) use it so a short purse never reads as
+   * "no room"; affordability stays on the Build button and on BUILD_STRUCTURE itself.
+   */
+  canPlaceStructureIgnoringFunds(
+    playerId: PlayerId,
+    structureTypeId: string,
+    pos: TilePos,
+    unitBlocks?: (unit: Readonly<Entity>) => boolean,
+  ): boolean {
+    const p = this.playersById.get(playerId);
+    if (!p || p.defeated || this.st.phase !== 'running') return false;
+    if (typeof structureTypeId !== 'string' || !hasOwn(p.techTree.structures, structureTypeId)) return false;
+    if (!pos || !isInt(pos.x) || !isInt(pos.y)) return false;
+    const def = p.techTree.structures[structureTypeId];
+    if (def.role === 'construction') return this.findDeployableMcv(p, def, pos.x, pos.y, unitBlocks) !== null;
+    return this.placementError(p, def, pos.x, pos.y, unitBlocks, true) === null;
+  }
+
+  /**
    * Placement preview for the build ghost: overall validity plus which footprint tiles are
    * blocked. `unitBlocks` filters which enemy units count (e.g. only visible ones). null when the
    * player or structure type is unknown.
@@ -2348,6 +2368,9 @@ export class Simulation {
     for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
       const def = this.getUnitDef(u);
       if (!def || !def.weapon || !def.weapon.targets.includes(target.layer)) continue;
+      // SIM_VERSION 61 (polish loop 52): a unit that can never reach the target (a tank told to attack
+      // a ship offshore) keeps its order; it froze at the shore for good, deaf to anyone shooting it.
+      if (!this.canEngage(u, target)) continue;
       u.holdPosition = false;
       u.order = 'attack';
       u.targetId = target.id;
@@ -2579,11 +2602,12 @@ export class Simulation {
     x: number,
     y: number,
     unitBlocks?: (unit: Readonly<Entity>) => boolean,
+    ignoreFunds = false,
   ): string | null {
     if (!def.buildable) return 'Not buildable';
     if (!this.hasCompletedRole(p, 'construction')) return 'Requires Construction Yard';
     if (this.missingPrereqs(p, def.prerequisites).length) return 'Missing prerequisites';
-    if (p.credits < def.cost) return 'Insufficient funds';
+    if (!ignoreFunds && p.credits < def.cost) return 'Insufficient funds';
     const w = def.footprint.w;
     const h = def.footprint.h;
     const fe = this.footprintError(p, x, y, w, h, -1, unitBlocks, def.placement === 'water');
@@ -3000,6 +3024,35 @@ export class Simulation {
    * (ground: passable & no structure; air: in bounds & no structure) and preferably not
    * occupied by another unit.
    */
+  /**
+   * SIM_VERSION 61 (polish loop 52): where a unit produced to `rally` stops. Every unit stopped on the
+   * rally tile itself and a rallied army drew as one sprite. The rally tile when no own unit stands
+   * there or is heading there, else the nearest such free tile within 4 rings in the rally's region;
+   * the rally tile itself when none (or the rally is not valid ground / water for the unit).
+   */
+  private rallySlot(unit: Entity, rally: TilePos): TilePos {
+    const st = this.st;
+    const W = st.width;
+    const at = { x: rally.x, y: rally.y };
+    if (rally.x < 0 || rally.y < 0 || rally.x >= W || rally.y >= st.height) return at;
+    const domain: 'ground' | 'water' | 'any' = unit.layer === 'air' ? 'any' : unit.naval ? 'water' : 'ground';
+    const i0 = rally.y * W + rally.x;
+    if (st.structureGrid[i0] !== 0) return at;
+    if (domain === 'ground' && !isTerrainPassable(st.tiles[i0])) return at;
+    if (domain === 'water' && !isTerrainNavigable(st.tiles[i0])) return at;
+    const taken = new Set<number>();
+    for (const e of st.entities) {
+      if (e === unit || e.kind !== 'unit' || e.hp <= 0 || e.transportId !== null || e.ownerId !== unit.ownerId) continue;
+      if ((e.layer === 'air') !== (domain === 'any')) continue;
+      taken.add(Math.floor(e.y / S) * W + Math.floor(e.x / S));
+      if (e.order === 'move' && e.moveTarget) taken.add(e.moveTarget.y * W + e.moveTarget.x);
+    }
+    if (!taken.has(i0)) return at;
+    const region = this.sameRegion(i0, domain);
+    const accept = (j: number) => !taken.has(j) && (!region || region(j));
+    return this.findFreeTileAround(rally.x, rally.y, 1, 1, domain, 4, taken, accept) ?? at;
+  }
+
   private findFreeTileAround(
     rx: number,
     ry: number,
@@ -3140,7 +3193,7 @@ export class Simulation {
           // SIM_VERSION 57: a rally is not a force move; armed units fight what they meet on the way.
           unit.attackMove = !!udef.weapon && !this.harvesterTypes.has(udef.id);
           unit.attackMoveGoal = null;
-          this.setPath(unit, { x: rally.x, y: rally.y });
+          this.setPath(unit, this.rallySlot(unit, rally));
         }
         p.unitsProduced++;
         e.productionQueue.shift();
@@ -3518,7 +3571,8 @@ export class Simulation {
       // Walked to the end of a path to the target's tile and still out of range: the target is
       // unreachable (findPath returned a partial path). An auto-acquired target is dropped; an
       // ordered one keeps the order but re-paths only on the chase interval, not every tick.
-      if (e.autoTarget) {
+      // SIM_VERSION 61: an ordered target it can never walk to (a ship that sailed offshore) is let go too.
+      if (e.autoTarget || !this.canWalkTo(e, t)) {
         drop();
         return;
       }

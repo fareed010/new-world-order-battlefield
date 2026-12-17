@@ -742,6 +742,45 @@ async function main() {
     assert(a.getSnapshot().status === 'open' && a.getSnapshot().lastError === null, `open, no error (got ${a.getSnapshot().lastError?.code})`);
   });
 
+  await test('polish loop 52: a briefing REJOIN refused with SEAT_IN_USE is retried, not turned into a second seat', async (relay) => {
+    const a = client();
+    const b = client();
+    await a.connect();
+    await b.connect();
+    a.createRoom('A');
+    await settle();
+    const code = a.getSnapshot().lobby!.matchId;
+    b.joinRoom(code, 'B');
+    await settle();
+    const seat = a.getSnapshot().playerId!;
+    const token = a.seatToken()!;
+    assert(seat && token && a.getSnapshot().lobby?.phase === 'waiting', 'setup: a holds a waiting briefing seat with a token');
+    socketOf(a).blackhole = true; // the phone left Wi-Fi: half-open, the relay still counts it alive
+    const a2 = client();
+    const errors: string[] = [];
+    let refused = 0;
+    a2.onMessage((m) => {
+      if (m.type === 'ERROR') errors.push(m.code);
+    });
+    await a2.connect();
+    const sock = socketOf(a2);
+    // The relay's next heartbeat round runs once the first REJOIN has been refused.
+    const realSend = sock.onmessage!;
+    sock.onmessage = (ev) => {
+      const m = JSON.parse(ev.data) as ServerMessage;
+      if (m.type === 'ERROR' && m.code === 'SEAT_IN_USE' && refused++ === 0) queueMicrotask(() => relay.heartbeat());
+      realSend(ev);
+    };
+    a2.rejoinLobby(code, seat, token);
+    await settle(200);
+    assert(refused >= 1, 'setup: the first REJOIN was refused with SEAT_IN_USE');
+    assert(!sock.sent.some((m) => m.type === 'JOIN_ROOM'), `no JOIN_ROOM went out (sent ${sock.sent.map((m) => m.type).join(',')})`);
+    const snap = a2.getSnapshot();
+    assert(snap.playerId === seat && snap.lobby?.matchId === code, `the retry took the old seat back (id ${snap.playerId}, want ${seat})`);
+    assert(snap.lobby.players.length === 2, `no ghost seat beside it (${snap.lobby.players.length} seats)`);
+    assert(!errors.includes('SEAT_IN_USE') && snap.lastError === null, `the refusal was not passed on (errors ${errors.join(',')})`);
+  });
+
   await test('a reconnect socket that never opens is given up after the connect timeout (polish 15)', async () => {
     const { a, seen } = await startMatch({ connectTimeoutMs: 40 });
     const seat = a.getSnapshot().playerId;

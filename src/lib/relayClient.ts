@@ -171,6 +171,12 @@ const MAX_CHAT_LINES = 100;
 const RESUME_ATTEMPTS = 6;
 const RESUME_DELAY_MS = 2000;
 /**
+ * A briefing REJOIN refused with SEAT_IN_USE / RATE_LIMITED (the relay still counts the half-open old
+ * socket as alive) is re-sent this many times, resumeDelayMs apart (~12 s: two heartbeat rounds), before
+ * the refusal is passed on (polish loop 52: it joined as a second seat beside the player's own ghost).
+ */
+const LOBBY_REJOIN_RETRIES = 6;
+/**
  * A mid-match drop keeps redialling (2 s, then 4 s, then every RESUME_MAX_DELAY_FACTOR x 2 s) for as long
  * as the relay may still hold the seat: the disconnect grace plus the parked hold (polish loop 36: it
  * gave up after 5 instant failures, about 10 s, while the relay held the seat for 60 s). Only
@@ -273,6 +279,10 @@ export class RelayClient {
   private lobbyRejoinPending = false;
   /** joinRoom() tried the seat held before a reload first: a refusal joins the room as a new seat. */
   private lobbyJoinFallback: { matchId: string; name: string } | null = null;
+  /** The pending briefing REJOIN (re-sent on SEAT_IN_USE / RATE_LIMITED), its retries left and timer. */
+  private lobbyRejoin: { matchId: string; seat: PlayerId; token: string } | null = null;
+  private lobbyRejoinLeft = 0;
+  private lobbyRejoinTimer: ReturnType<typeof setTimeout> | null = null;
   /** This resume already asked the other tabs whether one of them plays the seat (SEAT_IN_USE). */
   private askedOtherTabs = false;
   /** leaveMatch() during a resume: finish the REJOIN, then LEAVE_ROOM so the relay frees the seat now. */
@@ -867,6 +877,8 @@ export class RelayClient {
 
   disconnect() {
     this.stopResume();
+    this.stopLobbyRejoinRetry();
+    this.lobbyRejoin = null;
     this.resetReplay();
     clearRejoin();
     this.pendingReports = [];
@@ -977,17 +989,22 @@ export class RelayClient {
    * grace and answers WELCOME with the seat id plus the lobby, or REJOIN_FAILED (then join as new).
    */
   rejoinLobby(matchId: string, seat: PlayerId, token: string) {
+    this.stopLobbyRejoinRetry();
+    this.lobbyRejoin = { matchId: matchId.trim().toUpperCase(), seat, token };
+    this.lobbyRejoinLeft = LOBBY_REJOIN_RETRIES;
+    this.sendLobbyRejoin();
+  }
+
+  private sendLobbyRejoin() {
+    const r = this.lobbyRejoin;
+    if (!r) return;
     this.lobbyRejoinPending = true;
-    this.send({
-      type: 'REJOIN',
-      protocolVersion: PROTOCOL_VERSION,
-      contentHash: SIM_CONTENT_HASH,
-      matchId: matchId.trim().toUpperCase(),
-      seat,
-      token,
-      lastTick: -1,
-      submittedThrough: -1,
-    });
+    this.send({ type: 'REJOIN', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: r.matchId, seat: r.seat, token: r.token, lastTick: -1, submittedThrough: -1 });
+  }
+
+  private stopLobbyRejoinRetry() {
+    if (this.lobbyRejoinTimer) clearTimeout(this.lobbyRejoinTimer);
+    this.lobbyRejoinTimer = null;
   }
 
   /**
@@ -1270,6 +1287,8 @@ export class RelayClient {
         }
         this.lobbyRejoinPending = false;
         this.lobbyJoinFallback = null;
+        this.lobbyRejoin = null;
+        this.stopLobbyRejoinRetry();
         this.reconnectToken = msg.reconnectToken ?? null;
         // 'open' here too: onopen skips it while resuming, and a leaveMatch() before WELCOME ends the resume.
         this.update({ status: 'open', playerId: msg.playerId });
@@ -1439,6 +1458,19 @@ export class RelayClient {
         // A refused briefing REJOIN: this connection stays up and the lobby relink joins as a new seat.
         if (this.lobbyRejoinPending) {
           this.lobbyRejoinPending = false;
+          // The seat's old socket still counts as alive on the relay (a phone switching networks), or
+          // the relay asks to slow down: not a lost seat. Re-send on this socket until the relay's
+          // heartbeat drops the old one; only REJOIN_FAILED (or the retries running out) joins as new.
+          const ws = this.ws;
+          if ((msg.code === 'SEAT_IN_USE' || msg.code === 'RATE_LIMITED') && this.lobbyRejoin && ws && this.lobbyRejoinLeft-- > 0) {
+            this.stopLobbyRejoinRetry();
+            this.lobbyRejoinTimer = setTimeout(() => {
+              this.lobbyRejoinTimer = null;
+              if (this.ws === ws && ws.readyState === WebSocket.OPEN && !this.snapshot.lobby) this.sendLobbyRejoin();
+            }, this.resumeDelayMs);
+            return;
+          }
+          this.lobbyRejoin = null;
           const fallback = this.lobbyJoinFallback;
           this.lobbyJoinFallback = null;
           if (fallback && msg.code !== 'PROTOCOL_MISMATCH' && msg.code !== 'VERSION_MISMATCH') {

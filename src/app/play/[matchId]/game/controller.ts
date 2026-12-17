@@ -2103,7 +2103,10 @@ export class GameController {
 
   /** HudSnapshot.refineryRoom, recomputed at most every REFINERY_ROOM_TICKS. */
   private refineryRoom(income: number | null): boolean | null {
-    if (income === null || income >= LOW_INCOME_PER_MIN) return null;
+    // Polish loop 52: while the base field runs dry, the expand goal needs room by FRESH ore (a refinery
+    // by the dry field added nothing and the goal never cleared), so it is checked then too.
+    const fresh = this.expandToFreshOre();
+    if (!fresh && (income === null || income >= LOW_INCOME_PER_MIN)) return null;
     const tick = this.sim.tick;
     const c = this.refineryRoomCache;
     if (c && tick >= c.tick && tick - c.tick < REFINERY_ROOM_TICKS) return c.room;
@@ -2112,10 +2115,19 @@ export class GameController {
     let room: boolean | null = null;
     if (id) {
       const vis = this.sim.getVisibility(this.localNationId);
-      room = refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u)) !== null;
+      room = refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u), this.refineryOpts(fresh)) !== null;
     }
     this.refineryRoomCache = { tick, room };
     return room;
+  }
+
+  /** The base field is running out: a new refinery goes by fresh ore (refinerySpot freshFrom), not the dry field. */
+  private expandToFreshOre(): boolean {
+    return this.baseOre(this.incomePerMin())?.low ?? false;
+  }
+
+  private refineryOpts(fresh: boolean): { freshFrom?: number } {
+    return fresh ? { freshFrom: BASE_ORE_RADIUS_TILES } : {};
   }
 
   /**
@@ -2174,7 +2186,7 @@ export class GameController {
     const me = this.sim.findPlayer(this.localNationId);
     const id = me ? Object.keys(me.techTree.structures).find((k) => me.techTree.structures[k].role === 'refinery' && me.techTree.structures[k].buildable) : undefined;
     const vis = this.sim.getVisibility(this.localNationId);
-    const spot = id ? refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u)) : null;
+    const spot = id ? refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u), this.refineryOpts(true)) : null;
     const min = ore.secondsLeft !== null && ore.secondsLeft > 0 ? Math.max(1, Math.round(ore.secondsLeft / 60)) : null;
     this.audio.oreLow(spot, min !== null ? `Ore near your base runs out in ~${min} min: expand to fresh ore` : undefined);
   }
@@ -2254,14 +2266,19 @@ export class GameController {
     return out.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 2);
   }
 
-  /** An own support power whose structure stands (the wipe counter names it), and the own superweapon once its site stands. */
+  /**
+   * An own damaging support power whose structure stands (the wipe counter names it), and the own
+   * superweapon once its site stands if it damages. Polish loop 52: only strike / damage-over-time
+   * kinds hurt defences; a repair, reveal or spawn power was named as the counter.
+   */
   private strikeOptions(): { power: string | null; superweapon: string | null } {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return { power: null, superweapon: null };
     const stands = (typeId: string) => this.sim.state.entities.some((e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0 && e.typeId === typeId);
-    const sp = me.techTree.supportPowers.find((x) => stands(x.requiresStructure));
+    const damages = (kind: string) => kind === 'strike' || kind === 'damage_over_time';
+    const sp = me.techTree.supportPowers.find((x) => damages(x.kind) && stands(x.requiresStructure));
     const sw = me.techTree.superweapon;
-    return { power: sp?.name ?? null, superweapon: sw && stands(sw.requiresStructure) ? sw.name : null };
+    return { power: sp?.name ?? null, superweapon: sw && damages(sw.kind) && stands(sw.requiresStructure) ? sw.name : null };
   }
 
   private orderHover(): OrderHover | null {
@@ -3391,11 +3408,16 @@ export class GameController {
     this.notice(`Game speed ${next / 100}x`);
   }
 
-  /** Open / close (default: flip) the Controls reference card. */
-  toggleControls(open = !this.controlsOpen, docked = false): void {
-    if (this.controlsOpen === open) return;
+  /**
+   * Open / close (default: flip) the Controls reference card. Polish loop 52: with the newcomer's
+   * docked card up, the default (? / F1, the sidebar '?') opens the full card, as the docked card
+   * says; it closed it. Docking never shrinks a full card that is already open.
+   */
+  toggleControls(open = !this.controlsOpen || this.controlsDocked, docked = false): void {
+    const nextDocked = open && docked && (!this.controlsOpen || this.controlsDocked);
+    if (this.controlsOpen === open && this.controlsDocked === nextDocked) return;
     this.controlsOpen = open;
-    this.controlsDocked = open && docked;
+    this.controlsDocked = nextDocked;
     this.uiListener?.();
   }
 
@@ -3838,6 +3860,9 @@ export class GameController {
     this.attackGroup = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
     this.attackLastHit.clear();
     this.attackKillerInfo.clear();
+    // Polish loop 52: a new push makes the last wipe's lesson stale (Field orders' rebuild line kept it).
+    this.lastAttackLost = 0;
+    this.lastAttackLostReason = null;
     this.following = false;
     this.toggleFollowArmy(true);
     this.followArmy(0);
@@ -4190,7 +4215,11 @@ export class GameController {
     const unitBlocks = (u: Readonly<Entity>) => isEntityVisibleTo(this.sim, vis, this.localNationId, u);
     let spot: TilePos | null = null;
     if (suggest || refinery || this.touchInput) {
-      if (refinery) spot = refinerySpot(this.sim, this.localNationId, typeId, unitBlocks);
+      if (refinery) {
+        const fresh = this.expandToFreshOre();
+        spot = refinerySpot(this.sim, this.localNationId, typeId, unitBlocks, this.refineryOpts(fresh));
+        if (fresh && !spot) this.notice('No fresh ore in reach of your base: a refinery by the dry field adds nothing. Deploy an MCV by a field with ore.');
+      }
       else if (def.role !== 'construction') {
         const lean: SpotLean = def.role === 'defense' ? 'toward' : def.role === 'superweapon' || def.role === 'support' ? 'away' : 'none';
         spot = structureSpot(this.sim, this.localNationId, typeId, { enemy: lean === 'none' ? null : this.enemyDirection().tile, lean, unitBlocks });

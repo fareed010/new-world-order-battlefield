@@ -213,8 +213,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     completed structure); Emergency Repair goes to the hurt entity's tile covering the most hurt own
  *     entities (2+), not the lowest-id one; equal-distance enemy spawns are tie-broken by a hash of the
  *     match seed and both indexes, not the lowest index.
+ * 61: (polish loop 52) an ATTACK skips units that cannot engage the target (no way to walk into range,
+ *     e.g. land units ordered onto a ship offshore; they froze at the shore); a unit produced to a rally
+ *     stops on the nearest tile no own unit holds or heads for (every rallied unit stacked on one tile).
  */
-export const SIM_VERSION = 60;
+export const SIM_VERSION = 61;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

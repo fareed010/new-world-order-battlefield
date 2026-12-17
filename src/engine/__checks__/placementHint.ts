@@ -57,6 +57,16 @@ export function checkPlacementHint(): void {
     if (sim.stateHashParts().join('.') !== before) fail(`seed ${seed}: refinerySpot changed the simulation state`);
     if (!spot) fail(`seed ${seed}: no refinery spot suggested`);
     if (!sim.canPlaceStructure('a', 'refinery', spot)) fail(`seed ${seed}: the suggested spot ${JSON.stringify(spot)} is not valid`);
+    // Polish loop 52: a short purse is not "no room". At 0 credits (or 1 short) the hint gives the
+    // same spot; it returned null and Field orders told a broke player to buy an MCV.
+    const purse = me.credits;
+    for (const c of [0, def.cost - 1]) {
+      me.credits = c;
+      const broke = refinerySpot(sim, 'a', 'refinery');
+      if (!broke || broke.x !== spot.x || broke.y !== spot.y) fail(`seed ${seed}: refinerySpot at ${c} credits is ${JSON.stringify(broke)}, not ${JSON.stringify(spot)}`);
+      if (!structureSpot(sim, 'a', 'barracks')) fail(`seed ${seed}: structureSpot found no barracks spot at ${c} credits`);
+    }
+    me.credits = purse;
     const { w, h } = def.footprint;
     const trip = nearestOreTrip(sim.state, spot.x, spot.y, w, h);
     if (!trip || trip.steps > MEDIUM_ORE_TRIP_TILES) fail(`seed ${seed}: the suggested spot's ore trip is ${trip?.steps ?? 'none'} tiles`);
@@ -112,6 +122,25 @@ export function checkPlacementHint(): void {
     const ycx = x0 + Math.floor(yard.tileW / 2);
     const ycy = y0 + Math.floor(yard.tileH / 2);
     for (let i = 0; i < st.ore.length; i++) if (st.ore[i] > 0) { st.ore[i] = 0; st.tiles[i] = Terrain.Grass; }
+    // Polish loop 52: the base field running dry (a little ore left beside the refinery) and no other
+    // field: the expand BUILD (freshFrom) gives no spot, never one by the dry field; plain does.
+    const dry: number[] = [];
+    for (let dy = -1; dy <= def.footprint.h; dy++)
+      for (let dx = -1; dx <= def.footprint.w; dx++) {
+        const tx = spot.x + dx;
+        const ty = spot.y + dy;
+        const i = ty * st.width + tx;
+        if (dx >= 0 && dy >= 0 && dx < def.footprint.w && dy < def.footprint.h) continue;
+        if (st.structureGrid[i] !== 0 || !isTerrainPassable(st.tiles[i])) continue;
+        st.tiles[i] = Terrain.Ore;
+        st.ore[i] = 50;
+        dry.push(i);
+      }
+    if (!dry.length) fail(`seed ${seed}: setup: no tile beside the refinery for the dry field`);
+    if (!refinerySpot(sim, 'a', 'refinery')) fail(`seed ${seed}: setup: no plain refinery spot by the dry field`);
+    const byDry = refinerySpot(sim, 'a', 'refinery', undefined, { freshFrom: 12 });
+    if (byDry) fail(`seed ${seed}: the expand refinery spot ${JSON.stringify(byDry)} is by the field already mined`);
+    for (const i of dry) { st.ore[i] = 0; st.tiles[i] = Terrain.Grass; }
     // A fresh field toward the map centre, out of the yard's reach, and an outpost structure at the
     // base edge nearest it (the build zone reaches past the yard).
     const sx = ycx < st.width / 2 ? 1 : -1;
@@ -136,6 +165,8 @@ export function checkPlacementHint(): void {
       const exp = refinerySpot(sim, 'a', 'refinery');
       if (sim.stateHashParts().join('.') !== before3) fail(`seed ${seed}: refinerySpot (expansion) changed the simulation state`);
       if (!exp || !sim.canPlaceStructure('a', 'refinery', exp)) fail(`seed ${seed}: no valid expansion refinery spot once the yard's ore ran out (field at ${JSON.stringify(field)}): ${JSON.stringify(exp)}`);
+      const fresh = refinerySpot(sim, 'a', 'refinery', undefined, { freshFrom: 12 });
+      if (!fresh || !sim.canPlaceStructure('a', 'refinery', fresh)) fail(`seed ${seed}: no expand (fresh ore) refinery spot by the new field at ${JSON.stringify(field)}`);
       expansions++;
     }
   }
