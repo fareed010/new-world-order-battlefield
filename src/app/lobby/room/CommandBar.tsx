@@ -167,9 +167,11 @@ export default function CommandBar({
               <button
                 type="button"
                 onClick={() => onFix(firstOther.fix!.target)}
+                aria-label={firstOther.fix.label}
+                title={firstOther.fix.label}
                 className="min-h-[44px] shrink-0 px-2 text-sm font-semibold text-[var(--accent)] hover:underline"
               >
-                Fix
+                {firstOther.fix.short}
               </button>
             )}
             {open && (

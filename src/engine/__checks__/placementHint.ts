@@ -7,7 +7,7 @@
 
 import type { MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
-import { MEDIUM_ORE_TRIP_TILES, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot } from '../placementHint';
+import { MEDIUM_ORE_TRIP_TILES, mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot } from '../placementHint';
 import { AI_PLACEMENT_RADIUS_TILES } from '@/config/ai';
 import { SUBTILES_PER_TILE as S, Terrain, isTerrainPassable } from '../types';
 
@@ -171,5 +171,47 @@ export function checkPlacementHint(): void {
     }
   }
   if (expansions < 3) fail(`only ${expansions} seeds set up the expansion case`);
-  console.log(`placementHint: expansion refinery spot found on ${expansions} seeds; suggested refinery spots are valid, read-only and ore-ward; other structures get a valid spot (defences toward the enemy, the back away from it) and the ghost snaps to a valid one; trips ${trips.join(', ')}`);
+  const mcvSpots = checkMcvDeployRegion();
+  console.log(`placementHint: MCV deploy spots on the MCV's own bank (gbr, ${mcvSpots} sampled); expansion refinery spot found on ${expansions} seeds; suggested refinery spots are valid, read-only and ore-ward; other structures get a valid spot (defences toward the enemy, the back away from it) and the ghost snaps to a valid one; trips ${trips.join(', ')}`);
+}
+
+/**
+ * Polish loop 53: mcvDeploySpot suggested open ground across a river or strait (gbr from 29,10 -> 41,26),
+ * which the MCV cannot drive to. Every suggested spot's MOVE goal (the footprint centre) is in the
+ * MCV's ground region and seals no pocket. Returns how many non-null spots were checked.
+ */
+function checkMcvDeployRegion(): number {
+  const sim = new Simulation({
+    matchId: 'MCVBANK',
+    matchSeed: 3,
+    tickRateHz: 20,
+    inputDelayTicks: 1,
+    mapId: 'gbr',
+    players: [
+      { id: 'a', name: 'A', slot: 0, countryId: 'usa' },
+      { id: 'b', name: 'B', slot: 1, countryId: 'russia' },
+    ],
+  } as MatchConfig);
+  const st = sim.state;
+  const W = st.width;
+  const gc = (sim as unknown as { groundComp: Int32Array }).groundComp;
+  const mcv = st.entities.find((e) => e.ownerId === 'a' && e.typeId === 'mcv');
+  if (!mcv) fail('gbr: no MCV for player a');
+  const def = sim.getPlayer('a').techTree.structures['construction_yard'];
+  const { w, h } = def.footprint;
+  const froms = [{ x: 29, y: 10 }];
+  for (let i = 0; i < W * st.height && froms.length < 120; i += 11) if (isTerrainPassable(st.tiles[i]) && st.structureGrid[i] === 0) froms.push({ x: i % W, y: Math.floor(i / W) });
+  const before = sim.stateHashParts().join('.');
+  let found = 0;
+  for (const from of froms) {
+    const spot = mcvDeploySpot(sim, 'a', 'construction_yard', from, mcv.id);
+    if (!spot) continue;
+    found++;
+    const dest = { x: spot.x + ((w - 1) >> 1), y: spot.y + ((h - 1) >> 1) };
+    if (gc[dest.y * W + dest.x] !== gc[from.y * W + from.x]) fail(`gbr: MCV deploy spot from ${from.x},${from.y} is across water (${dest.x},${dest.y})`);
+    if (sim.wouldSealPocket(spot.x, spot.y, w, h)) fail(`gbr: MCV deploy spot from ${from.x},${from.y} seals a pocket (${spot.x},${spot.y})`);
+  }
+  if (sim.stateHashParts().join('.') !== before) fail('mcvDeploySpot changed the simulation state');
+  if (found < 50) fail(`gbr: only ${found} of ${froms.length} sampled tiles got an MCV deploy spot`);
+  return found;
 }

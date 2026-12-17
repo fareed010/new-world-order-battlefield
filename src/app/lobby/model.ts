@@ -112,7 +112,11 @@ export interface Blocker {
   clause?: string;
   /** True when this blocker is already resolved (kept in the checklist as a ✓ line). */
   done?: boolean;
-  fix?: { label: string; target: FocusTarget };
+  /**
+   * label: the full wording (checklist, aria-label); short: what the one-line command bar shows beside
+   * the summary (polish loop 53: it read 'Fix' and the deploy-ai fix launched the match unannounced).
+   */
+  fix?: { label: string; short: string; target: FocusTarget };
 }
 
 export const DEFAULT_MIN_NATIONS = 2;
@@ -455,8 +459,8 @@ function plural(n: number, one: string, many: string) {
 export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Blocker[] {
   const out: Blocker[] = [];
   const isHost = !!self && lobby.hostId === self.id;
-  if (self && !self.countryId) out.push({ id: 'me-nation', text: 'You have not chosen a nation', clause: 'you have not chosen a nation', fix: { label: 'Choose one', target: 'board' } });
-  if (self && self.countryId && !self.ready) out.push({ id: 'me-ready', text: 'You are not ready yet', clause: 'you are not ready yet', fix: { label: 'Go to Ready', target: 'ready' } });
+  if (self && !self.countryId) out.push({ id: 'me-nation', text: 'You have not chosen a nation', clause: 'you have not chosen a nation', fix: { label: 'Choose one', short: 'Choose nation', target: 'board' } });
+  if (self && self.countryId && !self.ready) out.push({ id: 'me-ready', text: 'You are not ready yet', clause: 'you are not ready yet', fix: { label: 'Go to Ready', short: 'Ready up', target: 'ready' } });
   const others = lobby.players.filter((p) => p.id !== self?.id);
   const noNation = others.filter((p) => p.countryId === null).length;
   if (noNation > 0)
@@ -470,7 +474,7 @@ export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Bloc
       id: 'nations',
       text: `Need at least ${min} nations (${have} now)`,
       clause: `the match needs at least ${min} nations (${have} now)`,
-      fix: isHost ? { label: 'Add AI opponent and deploy', target: 'deploy-ai' } : { label: 'Join another nation', target: 'board' },
+      fix: isHost ? { label: 'Add AI opponent and deploy', short: 'Add AI & deploy', target: 'deploy-ai' } : { label: 'Join another nation', short: 'Join a nation', target: 'board' },
     });
   const spawns = spawnsOf(lobby.settings);
   if (have > spawns)
@@ -478,7 +482,7 @@ export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Bloc
       id: 'spawns',
       text: `Map has ${spawns} spawns for ${have} nations`,
       clause: `the map has ${spawns} spawns for ${have} nations`,
-      ...(isHost ? { fix: { label: 'Change map', target: 'host-map' as const } } : {}),
+      ...(isHost ? { fix: { label: 'Change map', short: 'Change map', target: 'host-map' as const } } : {}),
     });
   for (const p of lobby.players) if (!p.connected) out.push({ id: `offline-${p.id}`, text: `${p.name} is offline` });
   return out;

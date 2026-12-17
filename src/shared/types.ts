@@ -216,8 +216,12 @@ export const PARKED_HOLD_MS = 45_000;
  * 61: (polish loop 52) an ATTACK skips units that cannot engage the target (no way to walk into range,
  *     e.g. land units ordered onto a ship offshore; they froze at the shore); a unit produced to a rally
  *     stops on the nearest tile no own unit holds or heads for (every rallied unit stacked on one tile).
+ * 62: (polish loop 53) canEngage, the auto-acquire filter and the ordered-chase drop ask whether the
+ *     attacker's ground / water region has a tile within weapon range of the target, not whether it can
+ *     walk onto the target's tile (SIM 61 dropped a tank's ATTACK on a boat 2 tiles off its coast and a
+ *     destroyer's on a rifleman on the shore).
  */
-export const SIM_VERSION = 61;
+export const SIM_VERSION = 62;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/pageMetadata';
 import { Suspense } from 'react';
 import SkirmishClient from './SkirmishClient';
 
-export const metadata: Metadata = {
-  title: 'Skirmish',
-  description: 'Single-player battle against AI commanders.',
-};
+export const metadata: Metadata = pageMetadata('Skirmish', 'Single-player battle against AI commanders.');
 
 export default function SkirmishPage() {
   return (

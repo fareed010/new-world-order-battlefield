@@ -1795,6 +1795,27 @@ export class Simulation {
   }
 
   /**
+   * Read-only (polish loop 53): whether tiles a and b lie in the same static ground region (a river
+   * or strait between them makes it false; so does an impassable or off-map tile). For UI hints such
+   * as placementHint's mcvDeploySpot, which cannot read the private component map.
+   */
+  sameGroundRegion(a: TilePos, b: TilePos): boolean {
+    const W = this.st.width;
+    const H = this.st.height;
+    if (a.x < 0 || a.y < 0 || a.x >= W || a.y >= H || b.x < 0 || b.y < 0 || b.x >= W || b.y >= H) return false;
+    const ca = this.groundComp[a.y * W + a.x];
+    return ca >= 0 && ca === this.groundComp[b.y * W + b.x];
+  }
+
+  /**
+   * Read-only (polish loop 53): whether a land structure on (x, y, w, h) would seal a pocket of ground
+   * (the rule placementError and findDeployableMcv apply), for hints that suggest a spot up front.
+   */
+  wouldSealPocket(x: number, y: number, w: number, h: number): boolean {
+    return this.sealsPocket(x, y, w, h);
+  }
+
+  /**
    * canPlaceStructure without the credits check: whether the ground, prerequisites and build zone
    * take the structure. Placement hints (placementHint.ts) use it so a short purse never reads as
    * "no room"; affordability stays on the Build button and on BUILD_STRUCTURE itself.
@@ -3448,7 +3469,39 @@ export class Simulation {
   }
 
   /**
-   * Read-only: can `unit` engage `target` (in weapon range right now, or able to walk to it)?
+   * True when unit `e` can reach a firing spot on target `t` (static components only, so no hashed
+   * state): it can walk to t, or some tile of its own ground / water region lies within `rangeTiles`
+   * of t's closest point (SIM_VERSION 62: a tank shooting a boat moored off the coast, a destroyer
+   * shelling a rifleman on the shore). Bounded scan of the (2R+1)^2 box around t's footprint.
+   */
+  private canReachFiringSpot(e: Entity, t: Entity, rangeTiles: number): boolean {
+    if (this.canWalkTo(e, t)) return true;
+    const comp = e.naval ? this.waterComp : this.groundComp;
+    const W = this.st.width;
+    const H = this.st.height;
+    const sc = comp[Math.floor(e.y / S) * W + Math.floor(e.x / S)];
+    const r = rangeTiles * S + HALF;
+    const r2 = r * r;
+    const tx = Math.floor(t.x / S);
+    const ty = Math.floor(t.y / S);
+    const tw = t.kind === 'structure' ? t.tileW : 1;
+    const th = t.kind === 'structure' ? t.tileH : 1;
+    for (let y = Math.max(0, ty - rangeTiles); y <= Math.min(H - 1, ty + th - 1 + rangeTiles); y++) {
+      for (let x = Math.max(0, tx - rangeTiles); x <= Math.min(W - 1, tx + tw - 1 + rangeTiles); x++) {
+        if (comp[y * W + x] !== sc) continue;
+        const cx = x * S + HALF;
+        const cy = y * S + HALF;
+        const p = this.closestPoint(t, cx, cy);
+        const dx = p.x - cx;
+        const dy = p.y - cy;
+        if (dx * dx + dy * dy <= r2) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Read-only: can `unit` engage `target` (in weapon range right now, or able to reach a firing spot)?
    * Its weapon must hit the target's layer. Used by the AI to skip unreachable targets (a ship or a
    * parked transport for a ground army); acquireTarget applies the same rule.
    */
@@ -3458,7 +3511,7 @@ export class Simulation {
     if (!w || !w.targets.includes(target.layer)) return false;
     const r = w.rangeTiles * S + HALF;
     if (this.distSq(unit as Entity, target as Entity) <= r * r) return true;
-    return this.canWalkTo(unit as Entity, target as Entity);
+    return this.canReachFiringSpot(unit as Entity, target as Entity, w.rangeTiles);
   }
 
   /**
@@ -3482,9 +3535,9 @@ export class Simulation {
       if (this.playersById.get(t.ownerId)?.defeated) continue;
       const d = this.distSq(e, t);
       if (d > range * range) continue;
-      // Out of weapon reach and not walkable to (a ship, a unit across water): chasing it would only
-      // pace the shoreline (and stall an attack-move), so it is not acquired.
-      if (d > reach * reach && !this.canWalkTo(e, t)) continue;
+      // Out of weapon reach and no firing spot it can reach (a ship far offshore, a unit across a wide
+      // strait): chasing it would only pace the shoreline (and stall an attack-move), so it is not acquired.
+      if (d > reach * reach && !this.canReachFiringSpot(e, t, def.weapon.rangeTiles)) continue;
       if (d > sight * sight) {
         const c = this.closestPoint(t, e.x, e.y);
         if (!vis || vis[Math.floor(c.y / S) * W + Math.floor(c.x / S)] !== 2) continue;
@@ -3571,8 +3624,9 @@ export class Simulation {
       // Walked to the end of a path to the target's tile and still out of range: the target is
       // unreachable (findPath returned a partial path). An auto-acquired target is dropped; an
       // ordered one keeps the order but re-paths only on the chase interval, not every tick.
-      // SIM_VERSION 61: an ordered target it can never walk to (a ship that sailed offshore) is let go too.
-      if (e.autoTarget || !this.canWalkTo(e, t)) {
+      // SIM_VERSION 61: an ordered target it can never reach a firing spot on (a ship that sailed far
+      // offshore) is let go too (SIM_VERSION 62: a firing spot, not the target's own tile).
+      if (e.autoTarget || !this.canReachFiringSpot(e, t, w.rangeTiles)) {
         drop();
         return;
       }

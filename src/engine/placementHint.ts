@@ -331,7 +331,8 @@ export function nearestValidSpot(
  * ground for a w x h Construction Yard within `radius` tiles of `from` (the MCV): every footprint tile
  * buildable, no structure on it or on the 1-tile lane around it, no other ground unit on it. Of the
  * nearest such spots, the one beside fresh ore (a field no own refinery already mines) wins, then the
- * shortest harvester trip, then the shortest drive. Null when none. Read-only, like the rest of this file.
+ * shortest harvester trip, then the shortest drive. The spot is on the MCV's own bank and seals no pocket
+ * (polish loop 53). Null when none. Read-only, like the rest of this file.
  */
 export function mcvDeploySpot(sim: Simulation, playerId: PlayerId, typeId: string, from: TilePos, mcvId: number, radius = 18): TilePos | null {
   const st = sim.state;
@@ -359,6 +360,9 @@ export function mcvDeploySpot(sim: Simulation, playerId: PlayerId, typeId: strin
       }
     return true;
   };
+  // Polish loop 53: only spots the MCV can drive to (its MOVE goal, the footprint centre, on its own
+  // bank of any river or strait) and that findDeployableMcv would accept (no sealed pocket).
+  const reachable = (x: number, y: number) => sim.sameGroundRegion(from, { x: x + ((w - 1) >> 1), y: y + ((h - 1) >> 1) });
   const candidates: { x: number; y: number; d: number }[] = [];
   for (let dy = -radius; dy <= radius; dy++)
     for (let dx = -radius; dx <= radius; dx++) {
@@ -370,11 +374,11 @@ export function mcvDeploySpot(sim: Simulation, playerId: PlayerId, typeId: strin
   let best: { x: number; y: number; key: number } | null = null;
   let seen = 0;
   for (const c of candidates) {
-    if (!open(c.x, c.y)) continue;
+    if (!open(c.x, c.y) || !reachable(c.x, c.y)) continue;
     const trip = nearestOreTrip(st, c.x, c.y, w, h, 16);
     const fresh = !!trip && refineries.every((r) => (r.x - trip.ore.x) ** 2 + (r.y - trip.ore.y) ** 2 > 10 * 10);
     const key = (fresh ? 0 : 20) + (trip ? trip.steps : 40) + Math.sqrt(c.d) / 3;
-    if (!best || key < best.key) best = { x: c.x, y: c.y, key };
+    if ((!best || key < best.key) && !sim.wouldSealPocket(c.x, c.y, w, h)) best = { x: c.x, y: c.y, key };
     if (++seen >= MCV_SPOT_CANDIDATES) break;
   }
   return best ? { x: best.x, y: best.y } : null;

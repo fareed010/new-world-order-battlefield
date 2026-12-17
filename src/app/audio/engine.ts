@@ -118,6 +118,8 @@ export interface PlayOpts {
   pan?: number;
   /** Extra linear gain (attenuation). */
   gain?: number;
+  /** Playback-rate multiplier (pitch and speed; e.g. the higher selection blip). Default 1. */
+  rate?: number;
 }
 
 /** Screen-space position of a sound relative to the visible view. */
@@ -471,7 +473,7 @@ export class AudioEngine {
     if (!ctx) return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    if (rule.pitch > 0) src.playbackRate.value = 1 + (Math.random() * 2 - 1) * rule.pitch;
+    src.playbackRate.value = (opts.rate ?? 1) * (rule.pitch > 0 ? 1 + (Math.random() * 2 - 1) * rule.pitch : 1);
     const g = ctx.createGain();
     g.gain.value = rule.gain * (opts.gain ?? 1);
     src.connect(g);

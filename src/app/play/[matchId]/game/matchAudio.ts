@@ -394,6 +394,18 @@ export class MatchAudio {
     this.audio.playSfx('unit_ack', { gain: 0.9 });
   }
 
+  /**
+   * Own units joined the selection (polish loop 53): the order ack, quieter and higher, at most every
+   * 120 ms so a drag-box or a run of clicks does not stutter.
+   */
+  unitSelected(): void {
+    const now = performance.now();
+    if (now - this.lastSelectCueMs < 120) return;
+    this.lastSelectCueMs = now;
+    this.audio.playSfx('unit_ack', { gain: 0.5, rate: 1.35 });
+  }
+  private lastSelectCueMs = -Infinity;
+
   invalidAction(): void {
     this.audio.playUi('ui_error');
   }

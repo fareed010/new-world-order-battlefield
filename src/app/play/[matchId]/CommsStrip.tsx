@@ -8,6 +8,8 @@ import { hasSquadmates } from './game/hudText';
 /** Lines shown at once, and how long a new line stays before it fades (while the input is closed). */
 const VISIBLE_LINES = 5;
 const LINE_VISIBLE_MS = 10_000;
+/** Lines shown at once in the inline (touch) layout, each clamped to two lines. */
+const INLINE_VISIBLE_LINES = 3;
 
 /** In a match, a `{to}` line is always alliance traffic (allied chat and pings fan out per ally; START_MATCH clears lobby lines). */
 export function channelLabel(c: ChatChannel | undefined): string {
@@ -36,6 +38,7 @@ export default function CommsStrip({
   open,
   onClose,
   touch = false,
+  inline = false,
   hasAllies = () => false,
   onAllyChat,
   onGoToPing,
@@ -44,6 +47,11 @@ export default function CommsStrip({
   onClose: () => void;
   /** Coarse pointer: no keyboard hints (the channel chip switches the channel). */
   touch?: boolean;
+  /**
+   * Laid out in the parent's flow (the touch cluster above ARMY / BASE) instead of floating over the
+   * bottom band, where it covered those buttons and the support powers (polish loop 53). Fewer, clamped lines.
+   */
+  inline?: boolean;
   /** Read when the input opens / re-renders: does the local nation have live allies now? */
   hasAllies?: () => boolean;
   /** Send a line to the alliance (fanned out per ally by the controller); 'limited' = held back by the chat limit. */
@@ -76,7 +84,7 @@ export default function CommsStrip({
     relay.sendChat(text, to === 'nation' ? 'nation' : 'all');
     return true;
   };
-  const lines = snap.chat.slice(-VISIBLE_LINES);
+  const lines = snap.chat.slice(-(inline ? INLINE_VISIBLE_LINES : VISIBLE_LINES));
   const fresh = (l: ChatLine) => now - l.receivedAt < LINE_VISIBLE_MS;
   const shown = open ? lines : lines.filter(fresh);
   const anyFresh = lines.some(fresh);
@@ -104,12 +112,19 @@ export default function CommsStrip({
   return (
     // Desktop: bottom-left, clear of the support powers (left) and of the notice toasts, which stack
     // 380 px wide at the battlefield's bottom-right; phones keep it centred (toasts sit at the top there).
-    <div className="pointer-events-none absolute bottom-16 left-1/2 z-10 flex w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 flex-col gap-1 md:left-24 md:w-[clamp(12rem,calc(100%-396px-7rem),28rem)] md:translate-x-0">
+    // Touch (inline): in the bottom-left cluster's flow, above the selection chip and the touch buttons.
+    <div
+      className={
+        inline
+          ? 'pointer-events-none flex w-full max-w-[28rem] flex-col gap-1'
+          : 'pointer-events-none absolute bottom-16 left-1/2 z-10 flex w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 flex-col gap-1 md:left-24 md:w-[clamp(12rem,calc(100%-396px-7rem),28rem)] md:translate-x-0'
+      }
+    >
       <ol role="log" aria-live="polite" aria-label="Match chat" className="flex flex-col gap-0.5">
         {shown.map((l) => (
           <li
             key={l.id}
-            className={`w-fit max-w-full whitespace-normal rounded-none bg-black/70 px-2 py-0.5 font-mono text-[11px] [overflow-wrap:anywhere] ${open ? '' : 'line-clamp-3'} ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
+            className={`w-fit max-w-full whitespace-normal rounded-none bg-black/70 px-2 py-0.5 font-mono text-[11px] [overflow-wrap:anywhere] ${inline ? 'line-clamp-2' : open ? '' : 'line-clamp-3'} ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
           >
             <span className="text-slate-500">[{channelLabel(l.channel)}]</span>{' '}
             {l.fromId === null && l.pingAt && onGoToPing ? (

@@ -1,10 +1,8 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/pageMetadata';
 import PlayHub from '@/app/playhub/PlayHub';
 
-export const metadata: Metadata = {
-  title: 'Play',
-  description: 'Quick play, browse open briefings, create a briefing, join with a code or fight the AI.',
-};
+export const metadata: Metadata = pageMetadata('Play', 'Quick play, browse open briefings, create a briefing, join with a code or fight the AI.');
 
 /** /play: a static segment beside /play/[matchId] (the game); static segments resolve first. */
 export default function PlayPage() {

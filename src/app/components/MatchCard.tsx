@@ -24,7 +24,23 @@ function uplink(myPing: number | null, roomPing: number | null): { text: string;
  * An open briefing (docs/player-flows.md 6.3): map thumb, mode, nations, free seats, host, uplink, age
  * and Join. Never shows a room code (listings have none).
  */
-export default function MatchCard({ match, myPing, busy, onJoin }: { match: OpenMatch; myPing: number | null; busy?: boolean; onJoin: () => void }) {
+export default function MatchCard({
+  match,
+  myPing,
+  busy,
+  onJoin,
+  compact = false,
+}: {
+  match: OpenMatch;
+  myPing: number | null;
+  busy?: boolean;
+  onJoin: () => void;
+  /**
+   * Home (polish loop 53): one fixed-height row (no map thumb), so cards arriving or leaving with the
+   * room list never move the nation picks and Daily operation below.
+   */
+  compact?: boolean;
+}) {
   const map = getMapCatalogEntry(match.mapId);
   const free = Math.max(0, match.maxPlayers - match.humans);
   // Humans who share a nation or have not picked one yet: one filled pip each, so the row reads as seats.
@@ -33,6 +49,30 @@ export default function MatchCard({ match, myPing, busy, onJoin }: { match: Open
   const link = uplink(myPing, match.pingMs);
   const mode = DIPLOMACY_LABELS[match.diplomacy];
   const titleId = `match-${match.listingId}`;
+  if (compact)
+    return (
+      <article aria-labelledby={titleId} className="flex h-16 items-center gap-3 overflow-hidden rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 focus-within:border-[var(--accent)] hover:border-[var(--line-strong)]">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h3 id={titleId} className="truncate text-[14px] font-semibold text-[var(--text-strong)]">
+            {map.name}
+          </h3>
+          <span className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+            {mode} · {match.humans}/{match.maxPlayers}
+            {match.aiNations > 0 ? ` +${match.aiNations} AI` : ''} · Host <span className="uppercase text-[var(--text)]">{match.hostName}</span>
+          </span>
+        </div>
+        <span className={`hidden shrink-0 font-mono text-[11px] tabular-nums min-[400px]:inline ${link.cls}`}>{link.text}</span>
+        <button
+          type="button"
+          onClick={onJoin}
+          disabled={busy}
+          aria-describedby={titleId}
+          className="min-h-[44px] shrink-0 rounded-sm border border-[var(--cta)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)] hover:bg-[var(--cta)] hover:text-[var(--on-cta)] focus-visible:bg-[var(--cta)] focus-visible:text-[var(--on-cta)] disabled:opacity-60"
+        >
+          {busy ? 'Joining…' : 'Join'}
+        </button>
+      </article>
+    );
   return (
     <article aria-labelledby={titleId} className="group bf-ticks flex flex-col overflow-hidden rounded-sm border border-[var(--line)] bg-[var(--panel)] focus-within:border-[var(--accent)] hover:border-[var(--line-strong)]">
       <MapThumb mapId={match.mapId} className="h-28 border-b border-[var(--line)]" />

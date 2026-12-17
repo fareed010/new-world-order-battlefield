@@ -1372,10 +1372,7 @@ export class GameController {
     onWin('keydown', (ev) => this.onKeyDown(ev));
     // The controller answers M while attached; AudioBinder steps aside (src/app/audio/muteKey.ts).
     this.detachFns.push(claimMuteKey());
-    onWin('keyup', (ev) => {
-      this.keys.delete(ev.code);
-      this.mouse.shift = ev.shiftKey;
-    });
+    onWin('keyup', (ev) => this.onKeyUp(ev));
     onWin('blur', () => {
       this.keys.clear();
       this.drag = null;
@@ -3230,6 +3227,14 @@ export class GameController {
     return this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
   }
 
+  private onKeyUp(ev: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>): void {
+    this.keys.delete(ev.code);
+    // macOS fires no keyup for a key let go while Cmd is held (a Cmd+click plain move mid-pan), so
+    // releasing Cmd drops every held pan key (polish loop 53), or the map would drift on its own.
+    if (ev.key === 'Meta') this.keys.clear();
+    this.mouse.shift = ev.shiftKey;
+  }
+
   private onKeyDown(ev: KeyboardEvent): void {
     const t = ev.target as HTMLElement | null;
     // A focused field keeps its keys. A non-text input (the audio panel's volume sliders) still lets
@@ -3587,8 +3592,10 @@ export class GameController {
     if (!live.length) return this.notice(`Group ${n} is empty: Ctrl+${n} assigns the selection`);
     const doubleTap =
       this.lastGroupRecall?.group === n && nowMs - this.lastGroupRecall.atMs <= GROUP_DOUBLE_TAP_MS;
+    const before = new Set(this.selection);
     this.selection.clear();
     for (const e of live) this.selection.add(e.id);
+    this.cueSelection(before);
     if (doubleTap) {
       let sx = 0;
       let sy = 0;
@@ -3615,6 +3622,7 @@ export class GameController {
     // Simple controls (desktop): a left-click on the ground is an order, so with nothing selected it
     // says what to do first (the first few times), as the classic nudge does.
     const nothingToSend = !e && !additive && this.simpleControls && !this.touchInput && this.selection.size === 0;
+    const before = new Set(this.selection);
     if (!additive) this.selection.clear();
     if (hadUnits && !this.simpleControls && this.deselectNudges < DESELECT_NUDGE_LIMIT) {
       this.deselectNudges++;
@@ -3628,10 +3636,27 @@ export class GameController {
     if (additive && e.kind === 'unit' && this.canCommand(e)) {
       if (this.selection.has(e.id)) this.selection.delete(e.id);
       else this.selection.add(e.id);
+      this.cueSelection(before);
       return;
     }
     this.selection.clear();
     this.selection.add(e.id);
+    this.cueSelection(before);
+  }
+
+  /**
+   * Polish loop 53: a short 'reporting' blip when a selection gains own units the seat may command
+   * (not on a clear, nor on inspecting an enemy or a structure), so a tap or box that worked is heard.
+   */
+  private cueSelection(before: ReadonlySet<EntityId>): void {
+    for (const id of this.selection) {
+      if (before.has(id)) continue;
+      const e = this.sim.getEntity(id);
+      if (e && e.kind === 'unit' && this.canCommand(e)) {
+        this.audio.unitSelected();
+        return;
+      }
+    }
   }
 
   private boxSelect(x0: number, y0: number, x1: number, y1: number, additive: boolean): void {
@@ -3650,6 +3675,7 @@ export class GameController {
     // Unarmed units stay in when the box caught nothing else, or with Shift (click them one by one too).
     const combat = additive ? picked : picked.filter((e) => this.isCombatUnit(e));
     const kept = combat.length > 0 ? combat : picked;
+    const before = new Set(this.selection);
     if (!additive) this.selection.clear();
     else {
       // Additive box only mixes with own units the seat may command.
@@ -3659,6 +3685,7 @@ export class GameController {
       }
     }
     for (const e of kept) this.selection.add(e.id);
+    this.cueSelection(before);
   }
 
   /** The local nation's MCV: on the field, queued in one of its factories, or none. */
@@ -3777,8 +3804,10 @@ export class GameController {
       return;
     }
     this.armySeen = true;
+    const before = new Set(this.selection);
     this.selection.clear();
     for (const e of army) this.selection.add(e.id);
+    this.cueSelection(before);
     if (!look) return;
     const pts = army.map((e) => {
       const c = entityCenter(e);
@@ -3954,8 +3983,10 @@ export class GameController {
       return p.x >= 0 && p.y >= 0 && p.x <= this.cam.viewW && p.y <= this.cam.viewH;
     });
     if (!same.length) return;
+    const before = new Set(this.selection);
     this.selection.clear();
     for (const e of same) this.selection.add(e.id);
+    this.cueSelection(before);
   }
 
   /** Selected own units the local seat may command (duty). */

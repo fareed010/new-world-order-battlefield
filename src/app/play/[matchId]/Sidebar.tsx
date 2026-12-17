@@ -994,6 +994,10 @@ function UnitButton({
   // unit still queues and waits for the money.
   const short = u.reason === 'Insufficient funds' && !u.heldBy;
   const coarse = useMedia('(pointer: coarse)');
+  // Polish loop 53: Android Chrome fires contextmenu on a touch long-press; only a mouse right-click
+  // cancels (touch has the − button). Safari's contextmenu is no PointerEvent, so the last
+  // pointerdown's type decides.
+  const lastPointer = useRef<string>('mouse');
   const title = [
     `${u.name} — $${u.cost}${u.exclusive ? ' (exclusive)' : ''}`,
     u.description,
@@ -1009,10 +1013,15 @@ function UnitButton({
       <button
         type="button"
         onClick={canQueue ? (e) => onClick(e.shiftKey ? 5 : 1) : () => onUnavailable(lockText(u.heldBy, u.reason) ?? 'Unavailable')}
+        onPointerDown={(e) => {
+          lastPointer.current = e.pointerType;
+        }}
         onContextMenu={(e) => {
           // Right-click dequeues one (as in C&C).
           e.preventDefault();
-          if (u.cancellable > 0) onCancel();
+          const native = e.nativeEvent as globalThis.PointerEvent;
+          const type = typeof native.pointerType === 'string' && native.pointerType ? native.pointerType : lastPointer.current;
+          if (type === 'mouse' && u.cancellable > 0) onCancel();
         }}
         data-sfx="none"
         aria-disabled={!canQueue || undefined}

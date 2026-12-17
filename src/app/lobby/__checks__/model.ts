@@ -4,6 +4,8 @@
  * for 1–4 seats, mirroring the relay's CLAIM_ROLES rules), the startBlockers order, nationBoard grouping
  * (bloc members missing from COUNTRIES are skipped) and placeError anchors.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { ALL_ROLES, ROLE_PREMIER, ROLE_PRESIDENT, effectiveRoles, maxClaimable } from '@/shared/roles';
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
 import { BLOCS } from '@/config/blocs';
@@ -193,6 +195,12 @@ for (let seats = 1; seats <= 4; seats++) {
   );
   const nations = startBlockers(l, l.players[0]).find((b) => b.id === 'nations');
   check(nations?.fix?.target === 'deploy-ai', 'host fix adds an AI opponent and deploys');
+  // Polish loop 53: the command bar shows the fix's short label, so the deploy-ai button never reads 'Fix'.
+  check(nations?.fix?.short === 'Add AI & deploy', `the deploy-ai fix says it deploys (${nations?.fix?.short})`);
+  {
+    const bar = readFileSync(path.join(__dirname, '../room/CommandBar.tsx'), 'utf8');
+    check(bar.includes('{firstOther.fix.short}') && !/>\s*Fix\s*</.test(bar), 'CommandBar renders the blocker fix label, not a bare Fix');
+  }
   const ai = aiToDeploy(l);
   check(ai.length >= 1 && ai.every((n) => !l.players.some((p) => p.countryId === n.countryId)), 'aiToDeploy adds free nations only');
   check(ai.every((n) => n.difficulty === 'normal'), 'aiToDeploy defaults to Normal AI');

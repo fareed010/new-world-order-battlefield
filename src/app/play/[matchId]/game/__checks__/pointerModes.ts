@@ -84,6 +84,7 @@ type Priv = {
   onWheel(ev: unknown): void;
   lastWheelPanMs: number;
   onKeyDown(ev: unknown): void;
+  onKeyUp(ev: unknown): void;
   onTouchStart(ev: unknown): void;
   onTouchEnd(ev: unknown): void;
   tap(sx: number, sy: number, long: boolean): void;
@@ -871,6 +872,30 @@ async function main() {
     p.onKeyDown(ev('q', 'KeyA'));
     check(kp.keys.has('KeyA') && c.selection.size === 0, 'AZERTY: printed Q on physical KeyA pans (not select-army)');
     kp.keys.clear();
+    // Polish loop 53: macOS sends no keyup for W let go while Cmd is held (Cmd+click mid-pan).
+    p.onKeyDown(ev('w', 'KeyW'));
+    check(kp.keys.has('KeyW'), 'setup: W pans');
+    p.onKeyDown({ ...ev('Meta', 'MetaLeft'), metaKey: true });
+    p.onKeyUp({ key: 'Meta', code: 'MetaLeft', shiftKey: false });
+    check(kp.keys.size === 0, `releasing Cmd drops a pan key whose keyup macOS never sent (${[...kp.keys].join(',')})`);
+    kp.keys.clear();
+    // Polish loop 53: selecting own units plays the select blip; re-selecting the same set does not.
+    {
+      const au = (p as unknown as { audio: { unitSelected(): void } }).audio;
+      const real = au.unitSelected.bind(au);
+      let cues = 0;
+      au.unitSelected = () => {
+        cues++;
+      };
+      c.selection.clear();
+      c.selectArmy();
+      check(c.selection.has(soldier.id) && cues === 1, `selecting the army plays the select cue once (${cues})`);
+      c.selectArmy();
+      check(cues === 1, `re-selecting the same army is silent (${cues})`);
+      c.selection.clear();
+      check(cues === 1, 'clearing the selection is silent');
+      au.unitSelected = real;
+    }
     c.selection.add(soldier.id);
     p.onKeyDown(ev('8', 'Digit8', { ctrlKey: true }));
     const g8 = [...(kp.groups.get(8) ?? [])];

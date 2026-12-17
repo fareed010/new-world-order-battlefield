@@ -1031,18 +1031,21 @@ export function createRelay(options: RelayOptions): Relay {
   /**
    * Display names reach other seats, system chat lines and the public feed: control characters
    * (newlines included), zero-width and bidi-override / isolate characters are removed so a name
-   * cannot break lines or render as someone else's.
+   * cannot break lines or render as someone else's. Blank-looking characters (format and default-
+   * ignorable code points, Hangul fillers, the braille blank) go too, and a name with no visible
+   * letter, digit, punctuation or symbol left falls back to 'Commander' (polish loop 53).
    */
   function sanitizeName(name: unknown): string {
     if (typeof name !== 'string') return 'Commander';
     const clean = name
       .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
       .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+      .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\u3164\u115F\u1160\uFFA0\u2800]/gu, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 24)
       .trim();
-    return clean || 'Commander';
+    return /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : 'Commander';
   }
 
   function addPlayer(room: Room, client: Client, name: string) {

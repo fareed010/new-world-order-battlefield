@@ -1,14 +1,13 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/pageMetadata';
 import { Suspense } from 'react';
 import LobbyClient from './LobbyClient';
 import LobbySkeleton from './LobbySkeleton';
 import './briefing.css';
 
-export const metadata: Metadata = {
-  title: 'Lobby',
-  description: 'Open or join a briefing, take a seat in a nation, claim your roles and get ready.',
+export const metadata: Metadata = pageMetadata('Lobby', 'Open or join a briefing, take a seat in a nation, claim your roles and get ready.', {
   robots: { index: false, follow: false },
-};
+});
 
 export default function LobbyPage() {
   return (

@@ -3490,6 +3490,17 @@ test('M2 review: player names lose control, zero-width and bidi-override charact
   assert(joined.includes('Commander joined'), 'the system line uses the cleaned name');
 });
 
+test('polish loop 53: blank-looking names (Hangul filler, braille blank) fall back to Commander', 3, (relay) => {
+  const a = new TestClient(relay);
+  create(a, '\u3164');
+  eq(a.lastLobby().players[0].name, 'Commander', 'a Hangul filler name is blank');
+  const b = new TestClient(relay);
+  join(b, a.lastLobby().matchId, '\u2800\u00ad\u034f\uffa0');
+  const c = new TestClient(relay);
+  join(c, a.lastLobby().matchId, 'Ada\u3164\u2800Lin');
+  eq(a.lastLobby().players.map((p) => p.name), ['Commander', 'Commander', 'AdaLin'], 'blank characters removed, visible text kept');
+});
+
 test('M2 review: a seat in its disconnect grace does not block desync checks', 3, (relay) => {
   const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
   const b = STATE_HASH_INTERVAL_TICKS;

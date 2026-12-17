@@ -294,6 +294,13 @@
  * so its units stop apart; random-3p/123456789 first diverges at tick 1000). The ATTACK reachability change (units
  * that cannot reach the target skip the order) changes no golden run (checked with the rally reverted).
  * rallyAttack.ts covers both.
+ * Polish loop 53 (SIM_VERSION 62) re-recorded every part on purpose, for an attack bug from SIM 61:
+ * canEngage asked whether the attacker could walk onto the target's own tile, so a tank could not
+ * engage a boat moored just off its coast nor a destroyer a unit on the shore. It now asks whether the
+ * attacker's region has any tile within weapon range of the target (canReachFiringSpot). The AI picks
+ * wave targets with canEngage, so a golden AI wave now takes such a target (random-3p/987654321 first
+ * diverges at tick 4700, and still does with the acquireTarget and chase-drop parts reverted).
+ * rallyAttack.ts covers it.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
@@ -312,12 +319,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49 and 52. */
-const GOLDEN_V1_FINGERPRINT = '4fabd8ad';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52 and 53. */
+const GOLDEN_V1_FINGERPRINT = 'cb0e9393';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49 and 52. */
-const GOLDEN_V2_FINGERPRINT = '4e093ec6';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52 and 53. */
+const GOLDEN_V2_FINGERPRINT = '7d6e6108';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

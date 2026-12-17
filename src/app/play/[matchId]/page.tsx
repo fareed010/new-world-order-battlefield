@@ -1,12 +1,11 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/pageMetadata';
 import { Suspense } from 'react';
 import PlayClient from './PlayClient';
 
-export const metadata: Metadata = {
-  title: 'Battle',
-  description: 'Command your forces in a live lockstep match.',
+export const metadata: Metadata = pageMetadata('Battle', 'Command your forces in a live lockstep match.', {
   robots: { index: false, follow: false },
-};
+});
 
 function PlayFallback() {
   return (

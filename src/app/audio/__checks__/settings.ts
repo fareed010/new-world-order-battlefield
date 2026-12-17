@@ -123,6 +123,15 @@ async function main() {
     assert.equal(letterKey({ key: " ", code: "Space" }), null);
     assert.equal(letterKey({ key: "Escape", code: "Escape" }), null);
     assert.equal(letterKey({ key: "?", code: "Slash" }), null);
+    // Polish loop 53: B (Diplomacy) and P (Quick play) use letterKey too; Persian letters are uncased.
+    assert.equal(letterKey({ key: "и", code: "KeyB" }), "b"); // Russian: B prints и
+    assert.equal(letterKey({ key: "ذ", code: "KeyB" }), "b"); // Persian: B prints ذ
+    assert.equal(letterKey({ key: "з", code: "KeyP" }), "p");
+    const { readFileSync } = await import("node:fs");
+    const canvas = readFileSync(new URL("../../play/[matchId]/GameCanvas.tsx", import.meta.url), "utf8");
+    const play = readFileSync(new URL("../../components/PlayButton.tsx", import.meta.url), "utf8");
+    assert.ok(canvas.includes("letterKey(ev) !== 'b'"), "GameCanvas: B uses letterKey");
+    assert.ok(play.includes("letterKey(e) === 'p'"), "PlayButton: P uses letterKey");
   });
 
   console.log(`audio settings: ${passed} passed`);

@@ -32,6 +32,7 @@ import DiplomacyPanel from './DiplomacyPanel';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
+import { letterKey } from '@/app/audio/muteKey';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
 /**
@@ -71,6 +72,11 @@ const HUD_CHIP = 'w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-sl
  * middle of the base and the selected units.
  */
 const HUD_CHIP_COLUMN = 'w-fit max-w-[min(17rem,calc(100vw-1.5rem))] whitespace-normal rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
+/**
+ * Room the phone's 'Build & command' button needs on the left HUD column's bottom row: its width
+ * (7.5rem, 10.5rem from 380 px) plus a 0.5rem gap (polish loop 53: it covered the superweapon tile).
+ */
+const DRAWER_RESERVE = 'pr-[8rem] min-[380px]:pr-[11rem]';
 
 /** Match clock as m:ss (e.g. 12:34). */
 function formatClock(seconds: number): string {
@@ -429,7 +435,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     if (!diplomacyKeyOn && !diplomacyOffKey) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key.toLowerCase() !== 'b' || ev.isComposing || ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if (letterKey(ev) !== 'b' || ev.isComposing || ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       ev.preventDefault();
@@ -1035,7 +1041,26 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               )}
           </div>
 
-          <div className="mt-auto flex flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
+          <div className="mt-auto flex w-full flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
+            {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; on
+                touch it sits in this column, above everything else in it. */}
+            {commsOn && touch && (
+              <CommsStrip
+                open={chatOpen}
+                touch
+                inline
+                hasAllies={() => ctrl.allyCountryIds().length > 0}
+                onAllyChat={(text) => ctrl.sendAllyChat(text)}
+                onGoToPing={(x, y) => {
+                  ctrl.centerOnTile(x + 0.5, y + 0.5);
+                  canvasRef.current?.focus({ preventScroll: true });
+                }}
+                onClose={() => {
+                  setChatOpen(false);
+                  canvasRef.current?.focus({ preventScroll: true });
+                }}
+              />
+            )}
             {/* The one-tap ATTACK's army (playtest 6): the camera follows it; this chip stops or resumes that. */}
             {!finished && hud.armyFollow && (
               <button
@@ -1100,7 +1125,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 see-through buttons, with the support powers in one row below, so the cluster covers as
                 little of the battlefield (new infantry, attackers at the base edge) as it can. */}
             {touch && !finished && !hud.seat.spectator && (
-              <div className="flex gap-2">
+              // Polish loop 53: wraps instead of clipping a 7th button (ARMY..STOP online with an MCV, 390 px);
+              // as the bottom row it keeps clear of the Build & command button (DRAWER_RESERVE).
+              <div className={`flex max-w-full flex-wrap gap-2 ${drawerAllowed && hud.powers.length === 0 ? DRAWER_RESERVE : ''}`}>
                 {!hud.localDefeated && (
                   <button
                     type="button"
@@ -1202,14 +1229,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               </div>
             )}
             {/* The world keeps running behind the results: no power timers once the match is decided. */}
-            {!finished && (
-              <SupportPowers
-                powers={hud.powers}
-                targeting={hud.powerTargeting}
-                onSelect={(id) => ctrl.togglePowerTargeting(id)}
-                onExplain={(text) => ctrl.explainUnavailable(text)}
-                compact={touch}
-              />
+            {!finished && hud.powers.length > 0 && (
+              <div className={`max-w-full ${drawerAllowed ? DRAWER_RESERVE : ''}`}>
+                <SupportPowers
+                  powers={hud.powers}
+                  targeting={hud.powerTargeting}
+                  onSelect={(id) => ctrl.togglePowerTargeting(id)}
+                  onExplain={(text) => ctrl.explainUnavailable(text)}
+                  compact={touch}
+                />
+              </div>
             )}
           </div>
         </div>
@@ -1225,7 +1254,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onClose={() => ctrl.toggleControls(false)}
           />
         )}
-        {commsOn && (
+        {commsOn && !touch && (
           <CommsStrip
             open={chatOpen}
             touch={touch}
@@ -1554,11 +1583,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onClick={() => setDrawerOpen(true)}
             aria-expanded={drawerOpen}
             aria-controls="command-sidebar"
-            className="absolute bottom-4 right-3 z-20 flex min-h-[48px] flex-col items-end justify-center rounded-sm border border-[#f2b544]/60 bg-[#0d131a]/90 px-4 py-1.5 text-right shadow-lg"
+            aria-label={`Build and command: $${hud.credits.toLocaleString('en-US')}, ${hud.lowPower ? 'low power' : 'power OK'}`}
+            // A fixed width (DRAWER_RESERVE keeps the bottom-left row clear of it); below 380 px a two-line
+            // BUILD / credits block, so it never covers the superweapon tile (polish loop 53, 360x780).
+            className="absolute bottom-4 right-3 z-20 flex min-h-[48px] w-[7.5rem] flex-col items-end justify-center overflow-hidden rounded-sm border border-[#f2b544]/60 bg-[#0d131a]/90 px-2 py-1.5 text-right shadow-lg min-[380px]:w-[10.5rem] min-[380px]:px-3"
           >
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#f2b544]">Build &amp; command</span>
-            <span className="font-mono text-[11px] tabular-nums text-slate-300">
-              ${hud.credits.toLocaleString('en-US')} · {hud.lowPower ? 'low power' : 'power OK'}
+            <span aria-hidden className="whitespace-nowrap font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#f2b544]">
+              Build<span className="max-[379px]:hidden"> &amp; command</span>
+            </span>
+            <span aria-hidden className={`whitespace-nowrap font-mono text-[11px] tabular-nums ${hud.lowPower ? 'text-rose-300' : 'text-slate-300'}`}>
+              ${hud.credits.toLocaleString('en-US')}
+              <span className="max-[379px]:hidden"> · {hud.lowPower ? 'low power' : 'power OK'}</span>
+              {hud.lowPower && <span className="min-[380px]:hidden"> · low</span>}
             </span>
           </button>
           {drawerOpen && (

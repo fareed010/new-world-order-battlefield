@@ -6,6 +6,7 @@ import { relayStore } from '@/lib/relayClient';
 import { cancelQuickPlay, isBusy, quickPlay, quickPlayStore } from '@/lib/quickPlay';
 import { roomList } from '@/lib/roomList';
 import { getProfileSnapshot, getServerProfile, subscribeProfile } from '@/lib/profile';
+import { letterKey } from '@/app/audio/muteKey';
 
 const LABEL = {
   idle: 'PLAY',
@@ -62,7 +63,7 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
     const onKey = (e: KeyboardEvent) => {
       // Key repeat (polish loop 27): holding P clicked the now-busy button and cancelled the search.
       if (e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
-      if (e.key === 'p' || e.key === 'P') {
+      if (letterKey(e) === 'p') {
         // WCAG 2.1.4: single-key shortcuts can be switched off in Settings; and P never fires behind
         // an open dialog, popover or sheet (polish loop 34).
         if (!getProfileSnapshot().prefs.letterShortcuts || dialogOpen(e.target)) return;
