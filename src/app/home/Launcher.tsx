@@ -6,6 +6,7 @@ import { createPrivateBriefing } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
 import PlayButton from '@/app/components/PlayButton';
 import ContinueCard from './ContinueCard';
+import NationPicks from './NationPicks';
 import QuickModes from './QuickModes';
 import OpenMatchesStrip from './OpenMatchesStrip';
 import SquadStrip from './SquadStrip';
@@ -48,6 +49,9 @@ export default function Launcher() {
       </div>
       <ContinueCard />
       <QuickModes />
+      {/* Pick a nation first (polish loop 54): fixed height, above the variable strips, so on a phone the
+          five superpowers are above the fold instead of under a mostly empty Open briefings box. */}
+      <NationPicks />
       <OpenMatchesStrip />
       <SquadStrip />
     </div>

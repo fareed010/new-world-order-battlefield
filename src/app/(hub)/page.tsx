@@ -4,7 +4,6 @@ import { COUNTRY_FACTS, FACTS_SOURCES, HOME_NATION_ORDER, formatGdp } from '@/co
 import { BlocRivalry, FrontStats, HomeLive, NationTally } from '../home/HomeLive';
 import HomeBackdrop from '../home/HomeBackdrop';
 import Launcher from '../home/Launcher';
-import NationPicks from '../home/NationPicks';
 import DailyOperation from '../home/DailyOperation';
 import GlobeStage from '../home/GlobeStage';
 import MenuMusic from '../audio/MenuMusic';
@@ -23,9 +22,8 @@ export default function Home() {
         <HomeBackdrop />
         <div className="relative mx-auto flex w-full max-w-[1360px] flex-col gap-8 px-4 pb-10 pt-4 md:min-h-[calc(100dvh-56px)] md:flex-row md:items-start md:justify-between md:px-8 md:pt-10">
           <div className="flex w-full max-w-[520px] flex-col gap-6">
+            {/* Launcher also holds the nation picks (the five superpowers, each straight into a skirmish). */}
             <Launcher />
-            {/* Pick a nation first: the five superpowers, above the fold, each straight into a skirmish. */}
-            <NationPicks />
             {/* The lower half (M5.3): today's one-click operation and the Campaign of five. */}
             <DailyOperation />
           </div>

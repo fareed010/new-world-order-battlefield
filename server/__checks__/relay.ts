@@ -5742,5 +5742,28 @@ test('polish 44: a throw inside the pace timer is logged, not uncaught; the rela
   assert(late.lastLobby().matchId.length > 0, 'the new room has a code');
 }, { ...PROD_ABUSE, ...FAKE_TIMERS });
 
+test('polish 54: a throw while handling a socket close is contained (it would crash the relay under ws)', 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  // Seat A's transport fails while seat B's close broadcasts the lobby to it.
+  host.ws.send = () => {
+    throw new Error('transport send failed');
+  };
+  const logged: string[] = [];
+  const err = console.error;
+  console.error = (...args: unknown[]) => void logged.push(String(args[0]));
+  try {
+    guest.conn.close();
+  } catch (e) {
+    throw new Error(`conn.close() threw (${e instanceof Error ? e.message : String(e)}): under ws that ends the process`);
+  } finally {
+    console.error = err;
+  }
+  assert(logged.some((l) => l.includes('[relay] close error')), `the throw is logged (${logged.join(' | ')})`);
+  // The relay keeps serving: a new room still opens.
+  const late = new TestClient(relay);
+  create(late, 'Late');
+  eq(late.errors(), [], 'a new room is created after the throw');
+});
+
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

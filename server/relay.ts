@@ -3459,8 +3459,10 @@ export function createRelay(options: RelayOptions): Relay {
       pong() {
         client.alive = true;
       },
+      // Fail-safe like message(): under ws this runs from a socket 'close' listener, where a throw would
+      // be an uncaught exception that ends the process and every match on it.
       close() {
-        closeClient(client);
+        guard('close', () => closeClient(client));
       },
     };
   }

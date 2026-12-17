@@ -1394,6 +1394,34 @@ async function main() {
     }
   }
 
+  // --- Polish loop 54: touch power aim previews first; only a tap on the shown circle fires ---
+  {
+    const pt = p as unknown as { touchInput: boolean; firePowerAt: (sx: number, sy: number) => void };
+    const wasTouch = pt.touchInput;
+    const realFire = pt.firePowerAt;
+    const fired: { x: number; y: number }[] = [];
+    pt.firePowerAt = (x, y) => void fired.push({ x, y });
+    pt.touchInput = true;
+    const sw = me.techTree.superweapon.id;
+    p.powerTarget = sw;
+    p.mouse = { x: 0, y: 0, inside: false };
+    const x0 = Math.floor(yard.x / S) + 8;
+    const y0 = Math.floor(yard.y / S) + 8;
+    const first = gridToScreen(c.cam, x0 + 0.5, y0 + 0.5);
+    p.tap(first.x, first.y, false);
+    check(fired.length === 0 && p.mouse.inside && p.powerTarget === sw, 'touch power: the first tap only shows the blast circle');
+    const far = me.techTree.superweapon.radiusTiles + 3;
+    const moved = gridToScreen(c.cam, x0 + far + 0.5, y0 + 0.5);
+    p.tap(moved.x, moved.y, false);
+    check(fired.length === 0 && p.mouse.x === moved.x && p.mouse.y === moved.y, 'touch power: a tap off the circle moves the aim, no strike');
+    const near = gridToScreen(c.cam, x0 + far + 1.5, y0 + 0.5);
+    p.tap(near.x, near.y, false);
+    check(fired.length === 1 && fired[0].x === moved.x && fired[0].y === moved.y, 'touch power: a tap on the shown circle fires at its centre');
+    pt.firePowerAt = realFire;
+    pt.touchInput = wasTouch;
+    p.powerTarget = null;
+  }
+
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
 }

@@ -93,6 +93,7 @@ interface SeenPlayer {
   unitsLost: number;
   unitsProduced: number;
   structuresLost: number;
+  structuresKilled: number;
   superweaponReady: boolean;
   defeated: boolean;
   allianceId: number;
@@ -121,7 +122,8 @@ export type AlertKind =
   | 'structure_lost'
   | 'ally_attack'
   | 'ally_defeated'
-  | 'enemy_defeated';
+  | 'enemy_defeated'
+  | 'enemy_structure_destroyed';
 export type AlertTone = 'danger' | 'warn' | 'info';
 
 export interface MatchAlert {
@@ -166,6 +168,8 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   ally_attack: { text: 'Ally base under attack', tone: 'warn' },
   ally_defeated: { text: 'Ally defeated', tone: 'danger' },
   enemy_defeated: { text: 'Enemy defeated', tone: 'info' },
+  // Polish loop 54: every own loss was announced, a destroyed enemy building said nothing.
+  enemy_structure_destroyed: { text: 'Enemy building destroyed', tone: 'info' },
 };
 /**
  * Text of a merged alert: one occurrence keeps its own text (e.g. "Rifleman ready"), several become
@@ -175,6 +179,7 @@ const ALERT_PLURAL: Partial<Record<AlertKind, (n: number) => string>> = {
   unit_ready: (n) => `${n} units ready`,
   unit_lost: (n) => `${n} units lost`,
   structure_lost: (n) => `${n} structures lost`,
+  enemy_structure_destroyed: (n) => `${n} enemy buildings destroyed`,
 };
 /** A repeat of the same alert within this window refreshes the existing entry instead of adding one. */
 const ALERT_MERGE_MS = 6_000;
@@ -242,6 +247,7 @@ function snapPlayer(p: PlayerState): SeenPlayer {
     unitsLost: p.unitsLost,
     unitsProduced: p.unitsProduced,
     structuresLost: p.structuresLost,
+    structuresKilled: p.structuresKilled,
     superweaponReady: p.superweaponReady,
     defeated: p.defeated,
     allianceId: p.allianceId,
@@ -677,6 +683,10 @@ export class MatchAudio {
         list.push(s);
         vanishedS.set(s.ownerId, list);
       }
+      // Hostile buildings this nation destroyed since the last frame: only those are credited to it (in
+      // a free-for-all another enemy's kill is not the local player's win).
+      const prevMeKills = me ? this.players.get(me.id)?.structuresKilled : undefined;
+      let myKills = me && prevMeKills !== undefined ? Math.max(0, me.structuresKilled - prevMeKills) : 0;
       for (const [owner, list] of vanishedS) {
         const destroyed = Math.max(0, Math.min(list.length, lostGrowth.get(owner)?.structures ?? 0));
         list.forEach((s, i) => {
@@ -684,6 +694,11 @@ export class MatchAudio {
             if (me && owner === me.id) {
               const name = me.techTree.structures[s.typeId]?.name;
               this.alert('structure_lost', s.cx, s.cy, nowMs, name ? `${name} lost` : undefined);
+            } else if (me && s.audible && myKills > 0 && owner !== NEUTRAL_OWNER_ID && !allied(owner)) {
+              myKills--;
+              const name = sim.findPlayer(owner)?.techTree.structures[s.typeId]?.name;
+              this.alert('enemy_structure_destroyed', s.cx, s.cy, nowMs, name ? `Enemy ${name} destroyed` : undefined);
+              fx.push(() => audio.playUi('ui_notify'));
             }
             if (s.audible) {
               const z = strikeAt(s.cx, s.cy, (Math.max(s.tileW, s.tileH) * SUBTILES_PER_TILE) / 2, owner);

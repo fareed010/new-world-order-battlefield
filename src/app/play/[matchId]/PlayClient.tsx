@@ -14,6 +14,7 @@ import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 import SkirmishEnded from './SkirmishEnded';
 import { regroupOfferCopy } from './game/hudText';
+import { useArmedConfirm } from './useArmedConfirm';
 
 function LoadingBattlefield() {
   return (
@@ -31,6 +32,9 @@ function LoadingBattlefield() {
  */
 const RESUME_S = Math.round((DISCONNECT_GRACE_MS + PARKED_HOLD_MS) / 1000);
 const RESUME_WINDOW = RESUME_S >= 55 && RESUME_S <= 65 ? 'about a minute' : `${RESUME_S} seconds`;
+
+/** Seconds the reconnect screen's Leave stays armed for its confirming second tap. */
+const LEAVE_CONFIRM_S = 5;
 
 const GameCanvas = dynamic(() => import('./GameCanvas'), { ssr: false, loading: LoadingBattlefield });
 
@@ -291,31 +295,40 @@ export default function PlayClient() {
 /** Page reload during an online match: REJOIN with the stored seat; the match renders once REJOINED. */
 function RestoreSeat({ matchId }: { matchId: string }) {
   const router = useRouter();
+  // Polish loop 54: this screen flashes by on every reload; one stray tap must not forfeit the seat.
+  const confirm = useArmedConfirm(LEAVE_CONFIRM_S);
   useEffect(() => {
     getRelay().restoreSeat(matchId);
   }, [matchId]);
   const giveUp = () => {
     getRelay().leaveMatch(); // frees the seat now (after the REJOIN lands) and forgets it
+    // Same notice as leaving from the battlefield (GameCanvas leave()).
+    showToast({ key: 'left-match', title: `You left ${matchId}`, body: 'You forfeited a running battle: it counts as a defeat.', tone: 'info' });
     router.replace('/');
   };
   return (
     <div role="status" aria-live="polite" className="flex h-full items-center justify-center p-6">
-      <div className="w-[min(28rem,100%)] rounded-sm border border-teal-400/40 bg-[#0d131a]/95 p-8 text-center shadow-2xl">
-        <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-teal-300/70">Re-establishing uplink</div>
-        <h1 className="mt-2 font-mono text-xl font-bold uppercase tracking-[0.2em] text-slate-100">Reconnecting to your battle…</h1>
-        <p className="mt-3 text-sm text-slate-400">
-          Your seat in <b className="font-mono text-slate-200">{matchId}</b> is held while the battle goes on (up to {RESUME_WINDOW}). Hang tight, commander.
+      <div className="w-[min(28rem,100%)] rounded-sm border border-l-2 border-[#1f2a36] border-l-[#f2b544] bg-[#0d131a]/95 p-8 text-center shadow-md shadow-black/40">
+        <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-[#f2b544]">Re-establishing uplink</div>
+        <h1 className="mt-2 font-mono text-xl font-bold uppercase tracking-[0.2em] text-[#e6edf3]">Reconnecting to your battle…</h1>
+        <p className="mt-3 text-sm text-[#c4ced8]">
+          Your seat in <b className="font-mono text-[#e6edf3]">{matchId}</b> is held while the battle goes on (up to {RESUME_WINDOW}). Hang tight, commander.
         </p>
-        <div className="mx-auto mt-5 h-1 w-40 overflow-hidden rounded-sm bg-slate-800">
-          <div className="h-full w-1/3 motion-safe:animate-pulse bg-teal-400/80" />
+        <div className="mx-auto mt-5 h-1 w-40 overflow-hidden rounded-sm bg-[#1f2a36]">
+          <div className="h-full w-1/3 motion-safe:animate-pulse bg-[#f2b544]/80" />
         </div>
         <button
           type="button"
-          onClick={giveUp}
-          className="mt-6 rounded-sm border border-slate-600 bg-slate-800/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-slate-300 hover:bg-slate-700"
+          onClick={confirm.armed ? giveUp : confirm.arm}
+          className={`mt-6 min-h-[44px] rounded-sm border px-4 font-mono text-xs uppercase tracking-widest ${
+            confirm.armed
+              ? 'border-rose-400/70 bg-rose-950/60 text-rose-200 hover:bg-rose-950'
+              : 'border-[#2a3846] text-[#c4ced8] hover:border-[#2dd4bf] hover:text-[#e6edf3]'
+          }`}
         >
-          Leave the battle
+          {confirm.armed ? `Tap again to forfeit (counts as a defeat) · ${confirm.left}` : 'Leave the battle'}
         </button>
+        <p className="mt-2 text-xs text-[#c4ced8]/80">Leaving gives up your seat: the battle goes on without you.</p>
       </div>
     </div>
   );

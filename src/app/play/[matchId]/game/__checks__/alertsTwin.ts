@@ -16,7 +16,7 @@
  *   a strike reports what it destroyed ('<Name> hit: destroyed ...', '<Country> <Name> hit your
  *   base: lost ...').
  */
-import { CREDITS_PER_ORE, SUBTILES_PER_TILE, Simulation, entityCenter, type Entity } from '@/engine';
+import { CREDITS_PER_ORE, SUBTILES_PER_TILE, Simulation, Visibility, entityCenter, type Entity } from '@/engine';
 import { applyPct, getCountry } from '@/config/countries';
 import type { MatchConfig } from '@/shared/types';
 import { HARVESTER_IDLE_TICKS, MatchAudio } from '../matchAudio';
@@ -383,6 +383,31 @@ if (unit) {
   }
   const found = a7.alerts.filter((a) => a.text === text);
   check(found.length === 1 && found[0].kind === 'enemy_superweapon' && found[0].tone === 'danger' && found[0].tileX === null, `unseen charging superweapon: one danger alert, no place (${JSON.stringify(found)})`);
+}
+
+// Polish loop 54: a visible enemy building destroyed by this nation is announced (info); one that
+// another nation destroyed (no growth in this nation's structuresKilled) is not credited.
+for (const credited of [true, false]) {
+  const s8 = new Simulation(config);
+  const seen = new Uint8Array(s8.state.width * s8.state.height).fill(Visibility.Visible);
+  (s8 as unknown as { getVisibility: () => Uint8Array }).getVisibility = () => seen;
+  const a8 = new MatchAudio(s8, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }), null);
+  for (let i = 0; i < 3; i++) {
+    s8.step([]);
+    a8.update();
+  }
+  const pa = s8.state.players.find((p) => p.id === 'n-a')!;
+  const pb = s8.state.players.find((p) => p.id === 'n-b')!;
+  const target = s8.state.entities.find((e) => e.ownerId === 'n-b' && e.kind === 'structure' && e.hp > 0)!;
+  s8.step([]);
+  target.hp = 0;
+  pb.structuresLost += 1;
+  if (credited) pa.structuresKilled += 1;
+  a8.update();
+  const name = pb.techTree.structures[target.typeId]?.name;
+  const got = a8.alerts.filter((a) => a.kind === 'enemy_structure_destroyed');
+  if (credited) check(got.length === 1 && got[0].text === `Enemy ${name} destroyed` && got[0].tone === 'info' && got[0].tileX !== null, `enemy building destroyed line (${JSON.stringify(got)})`);
+  else check(got.length === 0, `another nation's kill is not credited (${JSON.stringify(got)})`);
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

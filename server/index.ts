@@ -74,6 +74,11 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 function onConnection(ws: WebSocket, address: string | undefined) {
+  // Guarded: a throw here would come out of the upgrade callback as an uncaught exception.
+  guard('connect', () => wire(ws, address));
+}
+
+function wire(ws: WebSocket, address: string | undefined) {
   const conn = relay.connect(ws, address);
 
   // Malformed frames (bad RSV bits, invalid UTF-8, oversized payload, ...) emit 'error' on the

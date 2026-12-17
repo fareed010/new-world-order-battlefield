@@ -1858,7 +1858,8 @@ export class GameController {
     this.disarmPointer('power');
     this.powerTarget = powerId;
     this.friendlyFireConfirm = null;
-    // Touch: no aim circle until the first tap (never validate against a stale tap position).
+    // Touch: no aim circle until the first tap, which only shows it (never validate against a stale
+    // tap position); a tap on the circle fires.
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
     if (this.strikeIntel().length) this.notice('Enemy HQ is marked in red (last intel): aim there, or scout first');
@@ -3160,6 +3161,7 @@ export class GameController {
 
   /**
    * A touch tap. Placing: the first tap previews the footprint, a second tap on the same tile builds.
+   * Aiming a power: the first tap shows the blast circle, a tap on the circle fires.
    * Otherwise: tap your own unit or building to select it; with units selected, tap ground or an
    * enemy to order them (move / attack); tap elsewhere to clear; press and hold to clear.
    */
@@ -3169,11 +3171,20 @@ export class GameController {
       return;
     }
     if (this.powerTarget) {
-      // The aim circle follows the finger (shown at the tap while aiming continues after a refusal).
+      // Like placement: the first tap shows the blast circle there, a tap on the shown circle fires at
+      // its centre, a tap elsewhere moves it (polish loop 54: one imprecise tap spent a superweapon).
+      const t = screenToTile(this.cam, sx, sy);
+      const aimed = this.mouse.inside ? screenToTile(this.cam, this.mouse.x, this.mouse.y) : null;
+      const reach = Math.max(1, this.powerDef(this.powerTarget)?.radiusTiles ?? 0);
+      if (aimed && Math.max(Math.abs(aimed.x - t.x), Math.abs(aimed.y - t.y)) <= reach) {
+        this.firePowerAt(this.mouse.x, this.mouse.y);
+        return;
+      }
       this.mouse.x = sx;
       this.mouse.y = sy;
       this.mouse.inside = true;
-      this.firePowerAt(sx, sy);
+      this.friendlyFireConfirm = null;
+      this.uiListener?.();
       return;
     }
     if (this.placement) {

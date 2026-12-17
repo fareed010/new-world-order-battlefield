@@ -58,10 +58,27 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
    */
   const live = useRef(false);
   const attempt = useRef(0);
+  /**
+   * Join briefing was pressed while a cancelled join was still finishing (awaitJoin cannot tell two
+   * joins apart, so joins stay serialized): it starts as soon as that one ends (polish loop 54).
+   */
+  const queued = useRef(false);
+  const phaseRef = useRef(phase);
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
   useEffect(() => {
     live.current = true;
+    const attempts = attempt;
     return () => {
       live.current = false;
+      // Hidden mid-join (Back, with the route kept alive): the join is abandoned, so the page must
+      // come back with a live card instead of 'Joining…' with nothing in flight.
+      if (phaseRef.current === 'joining') {
+        attempts.current++;
+        queued.current = false;
+        setPhase(profileExistedAtLoad() ? 'countdown' : 'first');
+      }
     };
   }, []);
 
@@ -69,16 +86,27 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
     const wanted = () => live.current && attempt.current === n;
     const err = await joinAndSeat({ code }, (url) => router.replace(url), { toastErrors: false, stillWanted: wanted });
     started.current = false;
+    if (queued.current) {
+      queued.current = false;
+      void join();
+    }
     return wanted() ? err : null;
   };
 
-  const join = async () => {
-    if (started.current) return;
+  async function join() {
+    if (started.current) {
+      // A cancelled join is still finishing: queue this one instead of ignoring the press.
+      if (!queued.current) {
+        queued.current = true;
+        setPhase('joining');
+      }
+      return;
+    }
     started.current = true;
     setPhase('joining');
     const err = await run(++attempt.current);
     if (err) setPhase({ error: err });
-  };
+  }
 
   /** Retry from the relay-down card: stays on that card (its own "Retrying…" feedback) until it works. */
   const retryJoin = async () => {
@@ -90,10 +118,11 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
 
   /**
    * Stop a join in flight: it is undone if it still lands, and the player gets the Join briefing card
-   * (a new join waits until the cancelled one has finished: `started` stays set until then).
+   * (a new join is queued until the cancelled one has finished: `started` stays set until then).
    */
   const cancelJoin = () => {
     attempt.current++;
+    queued.current = false;
     setPhase('first');
   };
 

@@ -259,6 +259,8 @@ export class AudioEngine {
   private battleHigh = false;
   private lastBattle: MusicId = 'battle_b';
   private unlockListeners = new Set<() => void>();
+  /** preload() requests made while sound was off; fetched once the player turns it on. */
+  private mutedPreload = new Set<AudioId>();
 
   get context(): AudioContext | null {
     return this.ctx;
@@ -302,7 +304,10 @@ export class AudioEngine {
         this.buses[id] = g;
       }
       this.applySettings(true);
-      subscribeAudioSettings(() => this.applySettings(false));
+      subscribeAudioSettings(() => {
+        this.applySettings(false);
+        this.onMusicAudibility();
+      });
       ctx.addEventListener('statechange', () => {
         if (ctx.state === 'running') this.onRunning();
       });
@@ -344,9 +349,21 @@ export class AudioEngine {
   }
 
   private onRunning(): void {
-    // Start a scene requested before the first gesture.
-    if (this.scene !== 'off' && !this.sceneLooper) this.startScene(this.scene);
+    // Start a scene requested before the first gesture (only if it can be heard: sound starts muted,
+    // and a muted menu loop would still download ~1.4 MB and hold ~30 MB of decoded PCM).
+    if (this.scene !== 'off' && !this.sceneLooper && audible('music')) this.startScene(this.scene);
     for (const l of [...this.unlockListeners]) l();
+  }
+
+  /** Music became audible or silent: start the remembered scene, or stop and drop the decoded tracks. */
+  private onMusicAudibility(): void {
+    if (audible('music')) {
+      if (this.scene !== 'off' && !this.sceneLooper && this.running) this.startScene(this.scene);
+    } else if (this.sceneLooper) {
+      this.sceneLooper.stop(0.3);
+      this.sceneLooper = null;
+      this.evictMusic('off');
+    }
   }
 
   /** Called once the context is running (after the first gesture). Returns unsubscribe. */
@@ -412,9 +429,26 @@ export class AudioEngine {
     return p;
   }
 
-  /** Warm a set of sounds: fetch now; decode now if the context exists, else right after unlock. */
+  /**
+   * Warm a set of sounds: fetch now; decode now if the context exists, else right after unlock.
+   * While sound is off (master muted, the default) nothing is fetched until the player turns it on.
+   */
   preload(ids: readonly AudioId[]): void {
     if (typeof window === 'undefined') return;
+    if (!audible('master')) {
+      const first = this.mutedPreload.size === 0;
+      for (const id of ids) this.mutedPreload.add(id);
+      if (first) {
+        const off = subscribeAudioSettings(() => {
+          if (!audible('master')) return;
+          off();
+          const later = [...this.mutedPreload];
+          this.mutedPreload.clear();
+          this.preload(later);
+        });
+      }
+      return;
+    }
     if (this.ctx) {
       for (const id of ids) void this.load(id);
       return;
@@ -443,6 +477,8 @@ export class AudioEngine {
     const bus = opts.bus ?? 'sfx';
     const dest = this.buses[bus];
     if (!ctx || !dest || ctx.state !== 'running') return false;
+    // Silent bus: skip it (no fetch / decode for a sound nobody can hear).
+    if (!audible(bus)) return false;
     const rule = { ...DEFAULT_SFX_RULE, ...SFX_RULES[id] };
     const nowMs = performance.now();
     const last = this.lastSfx.get(id);
@@ -644,7 +680,7 @@ export class AudioEngine {
 
   private startScene(scene: MusicScene): void {
     const dest = this.buses.music;
-    if (!dest || scene === 'off') return;
+    if (!dest || scene === 'off' || !audible('music')) return;
     const next =
       scene === 'menu'
         ? (): AudioId => 'menu_lobby_loop'
@@ -663,7 +699,7 @@ export class AudioEngine {
     this.sceneLooper?.stop(1.2);
     this.sceneLooper = null;
     this.evictMusic('off');
-    if (!this.running) return;
+    if (!this.running || !audible('music')) return;
     void this.load(id).then((buf) => {
       const ctx = this.ctx;
       const dest = this.buses.music;
@@ -686,6 +722,12 @@ export class AudioEngine {
   stopAllLoops(): void {
     for (const key of [...this.loops.keys()]) this.stopLoop(key, 0.3);
   }
+}
+
+/** A bus (and master) is above zero gain: something played on it could be heard. */
+function audible(bus: BusId): boolean {
+  const s = getAudioSettings();
+  return busGain(s, 'master') > 0 && busGain(s, bus) > 0;
 }
 
 /** decodeAudioData as a promise (older Safari's webkitAudioContext only supports callbacks). */

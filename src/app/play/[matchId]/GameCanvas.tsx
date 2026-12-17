@@ -165,6 +165,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
   const isSkirmish = !!bots;
   const finished = hud.phase === 'finished';
+  /** A phone aiming a support power: the HUD steps aside so the map is visible to aim in. */
+  const aimingTouch = touch && !!hud.powerTargeting;
 
   // Service record (docs/player-flows.md 5): once per match id. Leaving or closing the tab before the
   // end writes 'abandoned' (a loss if already defeated); the real outcome replaces it if it comes.
@@ -186,8 +188,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [finished]);
   // Polish loop 37: this page does not own the match's record when another tab holds the seat
   // (SEAT_IN_USE) or the battle ended while away (Regroup / the result owns it): leaving (Leave,
-  // unmount, or closing the tab: polish loop 43) writes no 'abandoned' then.
-  const recordElsewhere = !isSkirmish && (hud.connectionEndedAway || hud.connectionErrorCode === 'SEAT_IN_USE');
+  // unmount, or closing the tab: polish loop 43) writes no 'abandoned' then. Polish loop 54: an
+  // out-of-sync battle is void (its banner tells the player to leave), so leaving it is no defeat.
+  const recordElsewhere = !isSkirmish && (hud.connectionEndedAway || hud.connectionErrorCode === 'SEAT_IN_USE' || hud.desyncTick !== null);
   useEffect(() => {
     if (finished) return;
     const onHide = () => {
@@ -498,6 +501,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     if (!finished && !recordElsewhere) writeRecord(outcome);
     if (!finished && !isSkirmish && !hud.seat.spectator && hud.connectionEndedAway)
       showToast({ key: 'left-match', title: `You left ${config.matchId}`, body: 'The battle ended while you were away.', tone: 'info' });
+    else if (!finished && !isSkirmish && hud.desyncTick !== null)
+      showToast({ key: 'left-match', title: `You left ${config.matchId}`, body: 'The battle went out of sync: not counted against your record.', tone: 'info' });
     // Playtest 7: a forfeit dropped the player on HQ with nothing said. Say what leaving meant.
     else if (!finished && !isSkirmish && !hud.seat.spectator && !connectionLost)
       showToast({
@@ -818,7 +823,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </span>
           {/* Hostile superweapons the player has seen: their charge countdown (polish loop 47). Tap: go to the site. */}
           {/* Unseen sites (siteId null) show too; the chip then has nowhere to go and says so. */}
-          {!finished && hud.enemySuperweapons.map((w) => (
+          {!finished && !aimingTouch && hud.enemySuperweapons.map((w) => (
             <button
               key={w.key}
               type="button"
@@ -914,7 +919,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {hud.powerTargeting && (
               <span className={`${HUD_CHIP} text-pink-200`}>
                 {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} —{' '}
-                {touch ? 'tap a target' : 'left-click a target, right-click / Esc to cancel'}
+                {touch ? 'tap to aim, tap the circle to fire' : 'left-click a target, right-click / Esc to cancel'}
               </span>
             )}
             {/* Touch has no right-click or Esc: a real button cancels placement, attack-move, power aim and tool modes. */}
@@ -1030,12 +1035,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 </button>
               </span>
             )}
-            {/* Desktop twin of the touch hint: how to give the first order (hidden once one was given). */}
-            {!touch && newcomer && !finished && !hud.localDefeated && hud.selection.ownUnits > 0 && !hud.orderGiven &&
+            {/* Desktop twin of the touch hint: how to give the first order (hidden once one was given). One
+                action only, and not while the docked Controls card teaches the full set (polish loop 54). */}
+            {!touch && newcomer && !finished && !hud.localDefeated && hud.selection.ownUnits > 0 && !hud.orderGiven && !hud.controlsOpen &&
               !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && !hud.attackMoveArmed && !hud.pingArmed && (
                 <span role="status" className={`${HUD_CHIP_COLUMN} normal-case tracking-normal text-emerald-200`}>
                   {hud.simpleControls
-                    ? 'Click the ground to attack-move (units fight on the way) · double-click (or Ctrl / Cmd + click) to move without fighting · click an enemy to attack · right-click empty ground to deselect'
+                    ? 'Click the ground to send them · click an enemy to attack (? for more)'
                     : 'Right-click the ground to move · right-click an enemy to attack'}
                 </span>
               )}
@@ -1061,6 +1067,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 }}
               />
             )}
+            {/* Phone aiming a power (polish loop 54, playtest 10: under half the map left to aim in): the
+                cluster steps aside like Field orders does, kept mounted; only the aimed power stays. */}
+            <div className={aimingTouch ? 'hidden' : 'contents'}>
             {/* The one-tap ATTACK's army (playtest 6): the camera follows it; this chip stops or resumes that. */}
             {!finished && hud.armyFollow && (
               <button
@@ -1228,6 +1237,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 )}
               </div>
             )}
+            </div>
             {/* The world keeps running behind the results: no power timers once the match is decided. */}
             {!finished && hud.powers.length > 0 && (
               <div className={`max-w-full ${drawerAllowed ? DRAWER_RESERVE : ''}`}>
@@ -1237,6 +1247,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   onSelect={(id) => ctrl.togglePowerTargeting(id)}
                   onExplain={(text) => ctrl.explainUnavailable(text)}
                   compact={touch}
+                  only={aimingTouch ? hud.powerTargeting : null}
                 />
               </div>
             )}

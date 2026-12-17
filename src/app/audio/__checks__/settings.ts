@@ -134,6 +134,61 @@ async function main() {
     assert.ok(play.includes("letterKey(e) === 'p'"), "PlayButton: P uses letterKey");
   });
 
+  await check("muted by default: unlock() fetches no music and no menu set until sound is turned on (polish 54)", async () => {
+    store.clear();
+    const s = await fresh();
+    const fetched: string[] = [];
+    const node = () => ({
+      gain: { value: 1, setTargetAtTime: () => undefined, setValueAtTime: () => undefined, linearRampToValueAtTime: () => undefined, cancelScheduledValues: () => undefined },
+      threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 },
+      playbackRate: { value: 1 },
+      connect: () => undefined, disconnect: () => undefined, start: () => undefined, stop: () => undefined,
+    });
+    class FakeContext {
+      state = "suspended";
+      currentTime = 0;
+      destination = node();
+      createDynamicsCompressor = node;
+      createGain = node;
+      createBufferSource = node;
+      addEventListener() {}
+      resume() { this.state = "running"; return Promise.resolve(); }
+      suspend() { return Promise.resolve(); }
+      decodeAudioData() { return Promise.reject(new Error("no audio in tests")); }
+    }
+    const prevWindow = g.window;
+    g.window = { addEventListener: () => undefined, AudioContext: FakeContext };
+    g.document = { visibilityState: "visible", hasFocus: () => true, addEventListener: () => undefined };
+    const prevFetch = globalThis.fetch;
+    g.fetch = (url: string) => {
+      fetched.push(String(url));
+      return Promise.resolve({ ok: false });
+    };
+    try {
+      const ENGINE_PATH = require.resolve("../engine");
+      delete require.cache[ENGINE_PATH];
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { getAudio, MENU_PRELOAD } = require("../engine") as typeof import("../engine");
+      const audio = getAudio();
+      audio.preload(MENU_PRELOAD); // MenuMusic on mount
+      audio.setMusicScene("menu");
+      audio.unlock(); // first tap
+      await new Promise((r) => setTimeout(r, 20));
+      audio.playUi("ui_click");
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(audio.running, true, "the context did unlock");
+      assert.equal(fetched.length, 0, `nothing fetched while master is muted (no music, no UI set): ${fetched.join(", ")}`);
+      s.turnSoundOn();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(fetched.some((u) => u.startsWith("/audio/music/")), "turning sound on starts the menu loop");
+      assert.ok(fetched.includes("/audio/sfx/ui_click.mp3"), "and fetches the deferred menu set");
+    } finally {
+      g.window = prevWindow;
+      delete g.document;
+      g.fetch = prevFetch;
+    }
+  });
+
   console.log(`audio settings: ${passed} passed`);
 }
 

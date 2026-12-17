@@ -426,7 +426,12 @@ export class LiveFeed {
     if (this.battlesTimer || this.subscribers.size === 0) return;
     this.battlesTimer = setTimeout(() => {
       this.battlesTimer = null;
-      this.broadcast({ type: 'FEED_BATTLES', serverTime: Date.now(), stats: this.stats(), battles: this.battles() });
+      // A timer callback: an uncaught throw would end the relay process and every match on it.
+      try {
+        this.broadcast({ type: 'FEED_BATTLES', serverTime: Date.now(), stats: this.stats(), battles: this.battles() });
+      } catch (err) {
+        console.error('[relay] feed battles error', err);
+      }
     }, BATTLES_DEBOUNCE_MS);
   }
 
