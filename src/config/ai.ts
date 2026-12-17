@@ -236,6 +236,13 @@ export const AI_ALLY_ASSIST_RADIUS_TILES = 24;
  */
 export const AI_PROPOSE_FROM_THINK = 3;
 /**
+ * After an AI's alliance offer ends unanswered (it expired) the AI waits this many ticks (3 min at
+ * 20 Hz) before it proposes again (SIM_VERSION 63; playtest 11: it re-proposed 2 s after its offer
+ * lapsed, so a player who wanted to stay solo got a toast every minute). A decline has the sim's own
+ * pair cooldown on top.
+ */
+export const AI_REPROPOSE_GAP_TICKS = 3600;
+/**
  * A partner AI (allied with a human-led nation, SIM_VERSION 43; playtest 7: an Easy partner sat on
  * 60+ idle units all match while the player's attacks died alone) keeps this many combat units at
  * home; its waves take every other home unit, and they join a human ally's fight away from its base.

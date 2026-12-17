@@ -13,6 +13,7 @@
  */
 
 import type { Simulation } from '@/engine';
+import { BLOCS } from '@/config/blocs';
 import type { PlayerState } from '@/engine/types';
 import type { PlayerId } from '@/shared/types';
 
@@ -42,6 +43,8 @@ export interface MatchStatsRow {
   commanders: string[];
   /** Final alliance id (lowest index in the group; a solo nation's own index). */
   allianceId: number;
+  /** Starting bloc's name, or null for a nation that started outside any bloc. */
+  blocName?: string | null;
   unitsBuilt: number;
   unitsLost: number;
   unitsKilled: number;
@@ -163,6 +166,7 @@ export function matchStatsRows(
       eliminated: isWinner && p.defeated,
       commanders: st.seats.filter((s) => s.nationIndex === p.index).map((s) => s.name),
       allianceId: p.allianceId,
+      blocName: BLOCS.find((b) => b.id === p.blocId)?.name ?? null,
       unitsBuilt: p.unitsProduced,
       unitsLost: p.unitsLost,
       unitsKilled: p.unitsKilled,
@@ -213,7 +217,9 @@ export function groupMatchStats(rows: readonly MatchStatsRow[], grouped: boolean
   }
   const groups: MatchStatsGroup[] = [...byId.entries()].map(([allianceId, list]) => ({
     allianceId,
-    label: list.length > 1 ? `Alliance: ${list.map((r) => r.countryName).join(', ')}` : `Unaligned: ${list[0].countryName}`,
+    // A lone nation that started in a bloc is named by it (playtest 11: the enemy side of a balanced-blocs
+    // skirmish read "Unaligned: United Kingdom"); only a nation from outside every bloc is unaligned.
+    label: list.length > 1 ? `Alliance: ${list.map((r) => r.countryName).join(', ')}` : `${list[0].blocName ?? 'Unaligned'}: ${list[0].countryName}`,
     isWinner: list.some((r) => r.isWinner),
     rows: list,
   }));
@@ -224,4 +230,14 @@ export function groupMatchStats(rows: readonly MatchStatsRow[], grouped: boolean
 /** Commander names worth showing under a row: hidden when the only seat carries the nation's name. */
 export function shownCommanders(row: Pick<MatchStatsRow, 'name' | 'commanders'>): string[] {
   return row.commanders.length === 1 && row.commanders[0] === row.name ? [] : row.commanders;
+}
+
+/**
+ * The one status tag a scoreboard row shows (playtest 11: a partner that fell before its alliance won
+ * read WINNER and ELIMINATED together). A fallen winner is 'eliminated' (its group header says victory).
+ */
+export function rowStatus(row: Pick<MatchStatsRow, 'isWinner' | 'defeated' | 'eliminated'>): 'winner' | 'eliminated' | 'defeated' | null {
+  if (row.eliminated) return 'eliminated';
+  if (row.isWinner) return 'winner';
+  return row.defeated ? 'defeated' : null;
 }

@@ -22,7 +22,8 @@ export default function Launcher() {
   const [friends, setFriends] = useState(false);
   return (
     <div className="flex w-full max-w-[520px] flex-col gap-4">
-      <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Frontline Command · Theatre open</p>
+      {/* Hidden on phones (playtest 11): the header already names the game, and the line pushed the fifth nation pick under the TabBar. */}
+      <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)] max-sm:hidden">Frontline Command · Theatre open</p>
       <h1 className="text-balance text-[28px] font-bold leading-tight tracking-tight text-[var(--text-strong)] sm:text-4xl">
         {PLAYABLE_COUNT} {PLAYABLE_COUNTRY_IDS.length === 1 ? 'nation' : 'nations'}. One world at war.
       </h1>

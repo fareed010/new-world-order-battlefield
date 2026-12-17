@@ -357,7 +357,7 @@ Nothing new goes in `src/engine`. Nation names, colours and flags come from `src
 
 **Right of the column (desktop) or below it (phone).** The live feed ticker and FrontStats. Below the fold, `#nations` (NationPrimer), as today.
 
-**Phone.** The globe is a 200 px band at the top; the column stacks. PLAY sits sticky above the TabBar only while it is scrolled out of view.
+**Phone.** The globe is a 140 px band at the top; the column stacks (the eyebrow line is hidden and the nation picks run three across, so PLAY, a Last skirmish card and all five picks sit above the TabBar at 390x844). PLAY sits sticky above the TabBar only while it is scrolled out of view.
 
 ### 6.2 Play hub `/play`
 

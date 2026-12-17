@@ -18,7 +18,8 @@ import { compareCommands, type GameCommand, type MatchConfig, type PlayerId } fr
 import { ALL_ROLES, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { unitDuty } from '@/config/roles';
-import { AI_ALLY_ASSIST_RADIUS_TILES, AI_BASE_RADIUS_TILES, AI_DIFFICULTIES, AI_PARTNER_HOME_GUARD, AI_PROPOSE_FROM_THINK } from '@/config/ai';
+import { AI_ALLY_ASSIST_RADIUS_TILES, AI_BASE_RADIUS_TILES, AI_DIFFICULTIES, AI_PARTNER_HOME_GUARD, AI_PROPOSE_FROM_THINK, AI_REPROPOSE_GAP_TICKS } from '@/config/ai';
+import { PROPOSAL_TTL } from '../constants';
 import { Simulation } from '../Simulation';
 import { AIController, aiDiplomacyStance, type AIDifficulty } from '../ai/AIController';
 import type { Entity, PlayerState } from '../types';
@@ -272,6 +273,30 @@ function checkOfferNotJumped(): void {
       if (!sim.isAllied('ai', other)) fail('offer not jumped: after the offer lapsed, the waiting proposal was not accepted');
     }
   }
+}
+
+/**
+ * Playtest 11 (SIM_VERSION 63): an ignored offer lapses and the AI waits AI_REPROPOSE_GAP_TICKS before
+ * it asks again (it re-proposed 2 s after the lapse: a toast every minute for a player staying solo).
+ */
+function checkReproposeGap(): void {
+  const nations: Nation[] = [
+    { id: 'ai', countryId: 'russia', blocId: 'eurasian' },
+    { id: 'h1', countryId: 'china', blocId: 'eurasian' },
+    { id: 'h2', countryId: 'iran', blocId: 'eurasian' },
+  ];
+  const sim = new Simulation(config(5, 'open', nations));
+  const bot = new AIController(sim, 'ai', 'normal');
+  const at: number[] = [];
+  const horizon = 2 * (PROPOSAL_TTL + AI_REPROPOSE_GAP_TICKS) + 1200;
+  while (sim.tick < horizon) {
+    stepBots(sim, [bot], [], (_b, c) => {
+      if (c.type === 'PROPOSE_ALLIANCE') at.push(c.tick);
+    });
+  }
+  if (at.length < 2) fail(`repropose gap: the AI asked ${at.length} time(s) in ${horizon} ticks (it should ask again after the gap)`);
+  for (let i = 1; i < at.length; i++)
+    if (at[i] - at[i - 1] < PROPOSAL_TTL + AI_REPROPOSE_GAP_TICKS) fail(`repropose gap: offers at ticks ${at[i - 1]} and ${at[i]} (gap ${at[i] - at[i - 1]})`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -547,13 +572,14 @@ export function checkAIAlliance(): void {
   checkOneProposalAtATime();
   checkProposalTarget();
   checkOfferNotJumped();
+  checkReproposeGap();
   checkAllyAssist();
   checkPartnerJoinsFight();
   checkRecruitPartnerStaysSmall();
   checkPowerSkipsAllies();
   checkRoleMask();
   checkBlocs();
-  console.log('aiAlliance: no ally damage in AI-vs-AI blocs, open bloc mates ally by think 3, one AI offer at a time (to the weakest), answers, ally assist, partner joins its human ally in a fight, a Recruit partner stays small, power targeting, role mask OK');
+  console.log('aiAlliance: no ally damage in AI-vs-AI blocs, open bloc mates ally by think 3, one AI offer at a time (to the weakest), a lapsed offer is not repeated at once, answers, ally assist, partner joins its human ally in a fight, a Recruit partner stays small, power targeting, role mask OK');
 }
 
 if (process.argv[1]?.endsWith('aiAlliance.ts')) checkAIAlliance();

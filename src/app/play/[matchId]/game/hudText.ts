@@ -91,6 +91,15 @@ export const ATTACK_ORDER_SHORT_TEXT = 'Press ATTACK. Destroy every enemy buildi
  */
 export const ATTACK_READY_UNITS = 10;
 
+/**
+ * Units a strong push needs against `enemyDefences` known defence structures (playtest 11: a guided
+ * 18-unit push died to 7 Gun Turrets on the easiest AI, and the lesson only came after the wipe).
+ * Two more per defence past the first two, at most 24.
+ */
+export function attackReadyUnits(enemyDefences: number): number {
+  return Math.min(24, ATTACK_READY_UNITS + 2 * Math.max(0, enemyDefences - 2));
+}
+
 /** What shot a one-tap ATTACK's units (counted client side from the shots the local nation saw). */
 export interface AttackKiller {
   /** Display name: a unit or structure name, or 'unseen' for shots from the fog. */
@@ -106,7 +115,8 @@ export interface AttackKiller {
 export function killersText(killers: readonly AttackKiller[]): string {
   return killers
     .slice(0, 2)
-    .map((k) => (k.kind === 'unseen' ? `guns in the fog (${k.count})` : `${pluralUnit(k.name, k.count)} (${k.count})`))
+    // Playtest 11: 'Gun Turrets (7)' read as seven turrets; the number is the units lost to them.
+    .map((k) => (k.kind === 'unseen' ? `guns in the fog (${k.count} lost)` : `${k.name} fire (${k.count} lost)`))
     .join(' and ');
 }
 
@@ -156,7 +166,7 @@ export function rebuildArmyWhy(lastLost: number, reason: string | null = null): 
     : REBUILD_ARMY_WHY;
 }
 
-/** HudSnapshot.lastAttackLostReason: 'mostly to Heavy Tanks (14) and Gun Turrets (9). <counter>'. */
+/** HudSnapshot.lastAttackLostReason: 'mostly to Heavy Tank fire (14 lost) and Gun Turret fire (9 lost). <counter>'. */
 export function attackLostReason(killers: readonly AttackKiller[], counter: string): string | null {
   return killers.length ? `mostly to ${killersText(killers)}. ${counter}` : null;
 }
@@ -239,10 +249,19 @@ export function connectionLostCopy(
   endedAway = false,
   canReconnect = false,
   dropped = false,
+  endedOutcome: 'win' | 'loss' | 'draw' | null = null,
 ): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' | 'reconnect' } {
   // Released while away, and the battle then ended (playtest 5: "went on without you" was wrong, and
-  // the player had no way back to the squad): 'regroup' offers Regroup next to Play again.
-  if (endedAway) return { title: 'Battle over', body: 'The battle ended while you were away. Regroup to rejoin your squad in a new briefing.', action: 'regroup' };
+  // the player had no way back to the squad): 'regroup' offers Regroup next to Play again. Playtest 11:
+  // the card gave no result; the relay now says how it ended for this nation.
+  if (endedAway) {
+    const regroupLine = 'Regroup to rejoin your squad in a new briefing.';
+    if (endedOutcome === 'loss')
+      return { title: 'Defeat', body: `You were away too long: your seat was released and the battle ended without you. It counts as a defeat. ${regroupLine}`, action: 'regroup' };
+    if (endedOutcome === 'win') return { title: 'Victory', body: `Your side won the battle while you were away. ${regroupLine}`, action: 'regroup' };
+    if (endedOutcome === 'draw') return { title: 'Draw', body: `The battle ended in a draw while you were away. ${regroupLine}`, action: 'regroup' };
+    return { title: 'Battle over', body: `The battle ended while you were away. ${regroupLine}`, action: 'regroup' };
+  }
   switch (code) {
     case 'REJOIN_FAILED':
       // Playtest 10: the relay says the seat was released and the battle is still running (docs/player-flows.md 7.6).
@@ -343,6 +362,31 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
 export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false, oreLow = false): (typeof LATE_GOALS)[number] | null {
   const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned, oreLow));
   return (incomeLow || oreLow ? open.find((g) => g.key === 'expand') : undefined) ?? open[0] ?? null;
+}
+
+/** Game seconds a shown late goal keeps its place before a different pick may replace it. */
+export const GOAL_HOLD_SECONDS = 20;
+
+/**
+ * The late goal Field orders show, kept steady (playtest 11: the NEXT GOAL row flipped Tech Center ->
+ * Superweapon -> Expand and back as income and the ore forecast wobbled around their thresholds, and
+ * a click meant for one button landed on another). `held`: the goal shown and the game second it
+ * appeared. It stays while it is open and either under construction or younger than
+ * GOAL_HOLD_SECONDS; a finished goal gives way at once.
+ */
+export function heldLateGoal(
+  held: { key: string; since: number } | null,
+  pick: (typeof LATE_GOALS)[number] | null,
+  nowS: number,
+  owned: (id: string) => number,
+  exists: (id: string) => boolean,
+  oreLow: boolean,
+  underway: (id: string) => boolean,
+): (typeof LATE_GOALS)[number] | null {
+  if (!held || !pick || pick.key === held.key) return pick;
+  const g = LATE_GOALS.find((x) => x.key === held.key);
+  if (!g || !exists(g.structure) || g.done(owned, oreLow)) return pick;
+  return underway(g.structure) || nowS - held.since < GOAL_HOLD_SECONDS ? g : pick;
 }
 
 /**
@@ -525,4 +569,48 @@ export function pingEdgeArrow(
 export function queuedToastText(added: number, unitName: string, alreadyQueued: number): string {
   const base = `Queued ${added} ${pluralUnit(unitName, added)}`;
   return alreadyQueued > 0 ? `${base} (${alreadyQueued + added} in the queue)` : base;
+}
+
+/**
+ * Whether the touch battlefield shows 'Tap open ground to set a rally point' (playtest 5: the hint
+ * lived only in the closed drawer). Playtest 11: it stayed after the flag was planted, and showed
+ * beside the placement hint while a structure was being placed. Only for one rally-able factory with
+ * no rally yet, and only while no other tap mode (placing, aiming, an armed order or tool) owns taps.
+ */
+export function showTouchRallyHint(h: {
+  selection: { count: number; canRally: boolean; rallySet: boolean };
+  placing: string | null;
+  powerTargeting: unknown;
+  cursorMode: string;
+  attackMoveArmed: boolean;
+  moveArmed: boolean;
+  pingArmed: boolean;
+}): boolean {
+  return (
+    h.selection.count === 1 &&
+    h.selection.canRally &&
+    !h.selection.rallySet &&
+    !h.placing &&
+    !h.powerTargeting &&
+    h.cursorMode === 'normal' &&
+    !h.attackMoveArmed &&
+    !h.moveArmed &&
+    !h.pingArmed
+  );
+}
+
+/** How long an ordinary alert chip stays up. */
+export const ALERT_VISIBLE_MS = 6_000;
+/** A tappable danger chip ('Base under attack · Tap: go there') on a desktop... */
+export const DANGER_ALERT_VISIBLE_MS = 12_000;
+/** ...and on a phone, where it is easy to miss while looking elsewhere (playtest 11: gone in 5-8 s). */
+export const DANGER_ALERT_TOUCH_VISIBLE_MS = 20_000;
+
+/**
+ * How long an alert chip stays on screen. Danger alerts with a place to go hold longer (until tapped:
+ * the controller drops a chip once it is used), above all on touch screens.
+ */
+export function alertVisibleMs(a: { tone: string; placed: boolean }, touch: boolean): number {
+  if (a.tone !== 'danger' || !a.placed) return ALERT_VISIBLE_MS;
+  return touch ? DANGER_ALERT_TOUCH_VISIBLE_MS : DANGER_ALERT_VISIBLE_MS;
 }

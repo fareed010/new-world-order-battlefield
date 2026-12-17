@@ -26,8 +26,10 @@ export default function NationPicks() {
         </a>
       </div>
       {/* Columns follow the launcher column's width, not the viewport (polish loop 33: at 768 px the
-          column shrinks beside the globe and three columns cut 'United Kingdom' to 'United S…'). */}
-      <div className="grid grid-cols-2 gap-2 @min-[30rem]:grid-cols-3" onPointerLeave={() => setGlobeFocus(null)}>
+          column shrinks beside the globe and three columns cut 'United Kingdom' to 'United S…'). Phones
+          (narrower than sm) use three columns too, names on two lines, so all five picks are above the
+          TabBar (playtest 11: three rows put Iran behind it). */}
+      <div className="grid grid-cols-2 gap-2 max-sm:grid-cols-3 @min-[30rem]:grid-cols-3" onPointerLeave={() => setGlobeFocus(null)}>
         {HOME_PICKS.map((id) => {
           const c = getCountry(id);
           return (
@@ -36,7 +38,9 @@ export default function NationPicks() {
               href={`/skirmish?country=${id}`}
               aria-label={`Play ${c.name} in a skirmish`}
               // A real mouse only (polish loop 36): touch sends no leave until the next tap elsewhere.
-              onPointerEnter={(e) => {
+              // On a move, not on enter (playtest 11): a cursor left resting where a pick appears (back from
+              // a match) faded the live panels to ghost text with no hover meant.
+              onPointerMove={(e) => {
                 if (e.pointerType === 'mouse') setGlobeFocus(id);
               }}
               onFocus={() => setGlobeFocus(id)}

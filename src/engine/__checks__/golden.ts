@@ -301,6 +301,9 @@
  * wave targets with canEngage, so a golden AI wave now takes such a target (random-3p/987654321 first
  * diverges at tick 4700, and still does with the acquireTarget and chase-drop parts reverted).
  * rallyAttack.ts covers it.
+ * Playtest 11 (SIM_VERSION 63) did NOT re-record: an AI waits AI_REPROPOSE_GAP_TICKS after its alliance
+ * offer ends before proposing again. No golden run plays 'open' diplomacy with a lapsing AI offer, so
+ * every part stays byte-identical (checked, not re-recorded). aiAlliance.ts covers it.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden

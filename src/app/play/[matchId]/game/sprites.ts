@@ -51,6 +51,26 @@ function notify(): void {
   for (const l of listeners) l();
 }
 
+/**
+ * Playtest 11 (phone): after a long match and a long hide the GPU dropped the 2D canvases' backing
+ * store; every rasterized sprite drew black, and the same broken canvases came back in a rematch.
+ * True when a cached sprite canvas reports its context lost (Chrome's isContextLost()).
+ */
+export function rasterCacheLost(): boolean {
+  for (const s of sprites.values()) {
+    if (!s) continue;
+    const g = s.canvas.getContext('2d') as (CanvasRenderingContext2D & { isContextLost?: () => boolean }) | null;
+    return !g || g.isContextLost?.() === true;
+  }
+  return false;
+}
+
+/** Forget every rasterized sprite: they are rasterized again from the cached SVG text on next use. */
+export function dropRasterCache(): void {
+  sprites.clear();
+  notify();
+}
+
 /** Subscribe to "something finished loading" (used by the React <img> hook). */
 export function subscribeSprites(cb: () => void): () => void {
   listeners.add(cb);

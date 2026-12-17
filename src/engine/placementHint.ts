@@ -89,7 +89,14 @@ function yardOf(sim: Simulation, playerId: PlayerId): Entity | null {
 }
 
 /** Nearest ore tile to (x, y) by straight-line distance within `radius` (AIController.nearestOre). */
-function nearestOreAround(st: SimState, x: number, y: number, radius: number, skip?: Uint8Array | null): TilePos | null {
+function nearestOreAround(
+  st: SimState,
+  x: number,
+  y: number,
+  radius: number,
+  skip?: Uint8Array | null,
+  lane?: ((tx: number, ty: number) => number) | null,
+): TilePos | null {
   let best: TilePos | null = null;
   let bestD = Infinity;
   for (let dy = -radius; dy <= radius; dy++)
@@ -97,7 +104,9 @@ function nearestOreAround(st: SimState, x: number, y: number, radius: number, sk
       const tx = x + dx;
       const ty = y + dy;
       if (tx < 0 || ty < 0 || tx >= st.width || ty >= st.height || st.ore[ty * st.width + tx] === 0 || skip?.[ty * st.width + tx]) continue;
-      const d = dx * dx + dy * dy;
+      // With a lane: distance plus the tiles toward the enemy (a field on the attack route loses to
+      // a slightly farther one beside or behind the base).
+      const d = lane ? (Math.sqrt(dx * dx + dy * dy) + lane(tx, ty)) ** 2 : dx * dx + dy * dy;
       if (d < bestD) {
         bestD = d;
         best = { x: tx, y: ty };
@@ -126,22 +135,38 @@ function minedOre(sim: Simulation, playerId: PlayerId, radius: number): Uint8Arr
   return mask;
 }
 
+/** refinerySpot options. */
+export interface RefinerySpotOpts {
+  /**
+   * Polish loop 52, the expand order: ore within this many tiles of an own refinery does not count,
+   * and a spot must have a harvester trip to the fresh ore; null when no fresh field is in build range
+   * (never a spot by the field already mined).
+   */
+  freshFrom?: number;
+  /**
+   * Playtest 11: the nearest enemy base. Fields and spots toward it (the attack route) cost more, and
+   * a spot still far out toward it comes back `contested` (an expansion there died at once, twice).
+   */
+  enemy?: TilePos | null;
+}
+
+/** Tiles toward the enemy past the yard at which a refinery spot counts as contested. */
+export const CONTESTED_LANE_TILES = 8;
+
 /**
  * A good spot for a refinery of type `typeId`: of the valid spots nearest the point halfway between
  * the Construction Yard and its nearest ore (the AI's anchor), the one with the shortest harvester
  * trip, then one with a clear 1-tile lane around it and none of the player's own units on it. `unitBlocks` filters which non-own units
  * block (the HUD passes only the visible ones). Null without a yard, ore or a valid spot.
- * `opts.freshFrom` (polish loop 52, the expand order): ore within that many tiles of an own refinery
- * does not count, and a spot must have a harvester trip to the fresh ore; null when no fresh field is
- * in build range (never a spot by the field already mined).
+ * See RefinerySpotOpts for the expand order (freshFrom) and the enemy lean.
  */
 export function refinerySpot(
   sim: Simulation,
   playerId: PlayerId,
   typeId: string,
   unitBlocks?: (unit: Readonly<Entity>) => boolean,
-  opts: { freshFrom?: number } = {},
-): TilePos | null {
+  opts: RefinerySpotOpts = {},
+): (TilePos & { contested: boolean }) | null {
   const st = sim.state;
   const def = sim.findPlayer(playerId)?.techTree.structures[typeId];
   const yard = yardOf(sim, playerId);
@@ -149,8 +174,21 @@ export function refinerySpot(
   const skip = opts.freshFrom !== undefined ? minedOre(sim, playerId, opts.freshFrom) : null;
   const centre = (e: Entity) => ({ x: Math.floor(e.x / S) + Math.floor(e.tileW / 2), y: Math.floor(e.y / S) + Math.floor(e.tileH / 2) });
   const y0 = centre(yard);
-  const atYard = refinerySpotAround(sim, playerId, typeId, def.footprint, y0.x, y0.y, unitBlocks, skip);
-  if (atYard) return atYard;
+  // Tiles toward the enemy past the yard (0 beside or behind the base).
+  let lane: ((tx: number, ty: number) => number) | null = null;
+  if (opts.enemy) {
+    const ex = opts.enemy.x - y0.x;
+    const ey = opts.enemy.y - y0.y;
+    const len = Math.sqrt(ex * ex + ey * ey);
+    if (len > 0) lane = (tx, ty) => Math.max(0, ((tx - y0.x) * ex + (ty - y0.y) * ey) / len);
+  }
+  const done = (spot: TilePos | null) => {
+    if (!spot) return null;
+    const contested = !!lane && lane(spot.x + (def.footprint.w >> 1), spot.y + (def.footprint.h >> 1)) >= CONTESTED_LANE_TILES;
+    return { x: spot.x, y: spot.y, contested };
+  };
+  const atYard = refinerySpotAround(sim, playerId, typeId, def.footprint, y0.x, y0.y, unitBlocks, skip, lane);
+  if (atYard) return done(atYard);
   // Playtest 9 re-run: once the ore by the yard ran out, the Field orders "Expand: build a second
   // Refinery near fresh ore" BUILD found no spot (no ore within reach of the yard) and armed a ghost
   // the player could not see. Try the player's other structures, nearest ore first: the build zone
@@ -160,13 +198,13 @@ export function refinerySpot(
   for (const e of st.entities) {
     if (e === yard || e.kind !== 'structure' || e.ownerId !== playerId || e.hp <= 0 || !e.complete) continue;
     const c = centre(e);
-    const ore = nearestOreAround(st, c.x, c.y, R + 6, skip);
-    if (ore) anchors.push({ x: c.x, y: c.y, d: (ore.x - c.x) ** 2 + (ore.y - c.y) ** 2 });
+    const ore = nearestOreAround(st, c.x, c.y, R + 6, skip, lane);
+    if (ore) anchors.push({ x: c.x, y: c.y, d: (Math.sqrt((ore.x - c.x) ** 2 + (ore.y - c.y) ** 2) + (lane ? lane(ore.x, ore.y) : 0)) ** 2 });
   }
   anchors.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
   for (const a of anchors.slice(0, REFINERY_FALLBACK_ANCHORS)) {
-    const spot = refinerySpotAround(sim, playerId, typeId, def.footprint, a.x, a.y, unitBlocks, skip);
-    if (spot) return spot;
+    const spot = refinerySpotAround(sim, playerId, typeId, def.footprint, a.x, a.y, unitBlocks, skip, lane);
+    if (spot) return done(spot);
   }
   return null;
 }
@@ -184,11 +222,12 @@ function refinerySpotAround(
   yy: number,
   unitBlocks?: (unit: Readonly<Entity>) => boolean,
   skip?: Uint8Array | null,
+  lane?: ((tx: number, ty: number) => number) | null,
 ): TilePos | null {
   const st = sim.state;
   const { w, h } = footprint;
   const R = AI_PLACEMENT_RADIUS_TILES;
-  const ore = nearestOreAround(st, yx, yy, R + 6, skip);
+  const ore = nearestOreAround(st, yx, yy, R + 6, skip, lane);
   if (!ore) return null;
   const ax = Math.floor((yx + ore.x) / 2);
   const ay = Math.floor((yy + ore.y) / 2);
@@ -223,7 +262,8 @@ function refinerySpotAround(
   for (const c of candidates) {
     if (!sim.canPlaceStructureIgnoringFunds(playerId, typeId, c, unitBlocks)) continue;
     const trip = nearestOreTrip(st, c.x, c.y, w, h, 32, skip);
-    const key = (trip ? trip.steps : 99) * 2 + (clear(c.x, c.y) ? 0 : 1);
+    // A tile toward the enemy costs as much as one more step of harvester trip.
+    const key = (trip ? trip.steps : 99) * 2 + (clear(c.x, c.y) ? 0 : 1) + (lane ? 2 * lane(c.x + (w >> 1), c.y + (h >> 1)) : 0);
     if ((trip || !skip) && (!best || key < best.key)) best = { x: c.x, y: c.y, key };
     if (++seen >= REFINERY_SPOT_CANDIDATES) break;
   }
@@ -280,23 +320,37 @@ export function structureSpot(
       candidates.push({ x, y, d: cx * cx + cy * cy });
     }
   candidates.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+  // Playtest 11: a Gun Turret went onto the ore the harvester mined, and a Radar Dome onto the
+  // barracks' rally flag. A clear spot keeps a lane around it, no ore under or beside it, and no
+  // own rally point under it.
+  const rallies = new Set<number>();
+  for (const e of st.entities)
+    if (e.kind === 'structure' && e.ownerId === playerId && e.hp > 0 && e.rallyPoint) rallies.add(e.rallyPoint.y * st.width + e.rallyPoint.x);
   const clear = (x: number, y: number) => {
     for (let ty = y - 1; ty <= y + h; ty++)
       for (let tx = x - 1; tx <= x + w; tx++) {
         if (tx < 0 || ty < 0 || tx >= st.width || ty >= st.height) return false;
-        if (st.structureGrid[ty * st.width + tx] !== 0) return false;
+        const i = ty * st.width + tx;
+        if (st.structureGrid[i] !== 0 || st.ore[i] > 0) return false;
+        if (rallies.has(i) && tx >= x && ty >= y && tx < x + w && ty < y + h) return false;
       }
     return true;
   };
+  const onOre = (x: number, y: number) => {
+    for (let ty = y; ty < y + h; ty++) for (let tx = x; tx < x + w; tx++) if (st.ore[ty * st.width + tx] > 0) return true;
+    return false;
+  };
+  let offOre: TilePos | null = null;
   let fallback: TilePos | null = null;
   let seen = 0;
   for (const c of candidates) {
     if (!sim.canPlaceStructureIgnoringFunds(playerId, typeId, c, opts.unitBlocks)) continue;
     if (clear(c.x, c.y)) return { x: c.x, y: c.y };
+    if (!onOre(c.x, c.y)) offOre ??= { x: c.x, y: c.y };
     fallback ??= { x: c.x, y: c.y };
     if (++seen >= STRUCTURE_SPOT_CANDIDATES) break;
   }
-  return fallback;
+  return offOre ?? fallback;
 }
 
 /** Valid but lane-blocking spots structureSpot looks past for one with a clear lane. */
@@ -334,7 +388,14 @@ export function nearestValidSpot(
  * shortest harvester trip, then the shortest drive. The spot is on the MCV's own bank and seals no pocket
  * (polish loop 53). Null when none. Read-only, like the rest of this file.
  */
-export function mcvDeploySpot(sim: Simulation, playerId: PlayerId, typeId: string, from: TilePos, mcvId: number, radius = 18): TilePos | null {
+export function mcvDeploySpot(
+  sim: Simulation,
+  playerId: PlayerId,
+  typeId: string,
+  from: TilePos,
+  mcvId: number,
+  radius = 18,
+): (TilePos & { fresh: boolean }) | null {
   const st = sim.state;
   const def = sim.findPlayer(playerId)?.techTree.structures[typeId];
   if (!def) return null;
@@ -371,17 +432,19 @@ export function mcvDeploySpot(sim: Simulation, playerId: PlayerId, typeId: strin
       candidates.push({ x, y, d: dx * dx + dy * dy });
     }
   candidates.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
-  let best: { x: number; y: number; key: number } | null = null;
+  let best: { x: number; y: number; key: number; fresh: boolean } | null = null;
   let seen = 0;
   for (const c of candidates) {
     if (!open(c.x, c.y) || !reachable(c.x, c.y)) continue;
     const trip = nearestOreTrip(st, c.x, c.y, w, h, 16);
     const fresh = !!trip && refineries.every((r) => (r.x - trip.ore.x) ** 2 + (r.y - trip.ore.y) ** 2 > 10 * 10);
     const key = (fresh ? 0 : 20) + (trip ? trip.steps : 40) + Math.sqrt(c.d) / 3;
-    if ((!best || key < best.key) && !sim.wouldSealPocket(c.x, c.y, w, h)) best = { x: c.x, y: c.y, key };
+    if ((!best || key < best.key) && !sim.wouldSealPocket(c.x, c.y, w, h)) best = { x: c.x, y: c.y, key, fresh };
     if (++seen >= MCV_SPOT_CANDIDATES) break;
   }
-  return best ? { x: best.x, y: best.y } : null;
+  // `fresh`: the spot is by ore no own refinery mines yet (playtest 11: the caller said 'by fresh ore'
+  // for the open-ground fallback too).
+  return best ? { x: best.x, y: best.y, fresh: best.fresh } : null;
 }
 
 /** Open spots (nearest the MCV first) mcvDeploySpot compares by ore. */

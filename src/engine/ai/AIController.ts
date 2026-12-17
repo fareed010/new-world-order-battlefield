@@ -33,11 +33,12 @@ import {
   AI_PARTNER_JOIN_MIN_UNITS,
   AI_PLACEMENT_RADIUS_TILES,
   AI_PROPOSE_FROM_THINK,
+  AI_REPROPOSE_GAP_TICKS,
   AI_RETARGET_INTERVAL_THINKS,
   type AIDifficulty,
   type DifficultyProfile,
 } from '@/config/ai';
-import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID } from '../constants';
+import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID, PROPOSAL_TTL } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
 import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
@@ -104,6 +105,8 @@ export class AIController {
   private wavesSent = 0;
   /** Sim tick a partner AI last sent spare units to a human ally's fight (-1 = never; SIM_VERSION 43). */
   private lastJoinTick = -1;
+  /** Sim tick this AI's last alliance offer ends (made tick + PROPOSAL_TTL; -1 = none; SIM_VERSION 63). */
+  private offerEndsTick = -1;
   /**
    * Producer id -> what its last rally point was aimed by (stagingKey: base anchor and nearest hostile
    * spawn; SIM_VERSION 58). A new SET_RALLY goes out when that changes (the nation the rally faced
@@ -162,6 +165,7 @@ export class AIController {
     h = hashInt(h, this.wavesSent);
     h = hashInt(h, this.savingSince);
     h = hashInt(h, this.lastJoinTick);
+    h = hashInt(h, this.offerEndsTick);
     const attackers = [...this.attackers].sort((a, b) => a - b);
     h = hashInt(h, attackers.length);
     for (const id of attackers) h = hashInt(h, id);
@@ -257,6 +261,8 @@ export class AIController {
     // an order rotated by the match seed. Before, the lowest index always won: the host got every
     // offer and a guest was left 1 vs 2 in every match.
     for (const q of sim.state.players) if (q !== me && sim.proposalTicksLeft(me.id, q.id) > 0) return;
+    // An offer that just ended (expired, or answered) is not followed by another at once (playtest 11).
+    if (this.offerEndsTick >= 0 && sim.state.tick < this.offerEndsTick + AI_REPROPOSE_GAP_TICKS) return;
     const players = sim.state.players;
     const n = players.length;
     const rot = sim.config.matchSeed >>> 0;
@@ -279,7 +285,10 @@ export class AIController {
         pickRank = rank;
       }
     }
-    if (pick) out.push({ type: 'PROPOSE_ALLIANCE', to: pick.id });
+    if (pick) {
+      out.push({ type: 'PROPOSE_ALLIANCE', to: pick.id });
+      this.offerEndsTick = sim.state.tick + PROPOSAL_TTL;
+    }
   }
 
   // -------------------------------------------------------------------------

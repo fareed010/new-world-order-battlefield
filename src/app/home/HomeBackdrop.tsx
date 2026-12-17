@@ -9,8 +9,8 @@ import { useFeed } from './HomeLive';
 /**
  * The live globe behind the launcher, dimmed (docs/player-flows.md 6.1). With reduced motion it is a
  * still globe (no spin, frozen pulses, redrawn only on changes; polish loop 36: it used to be an empty
- * plate that left a blank 200 px band above PLAY on phones). Phones get a 200 px band
- * (docs/player-flows.md 6.1; PLAY stays above the fold).
+ * plate that left a blank band above PLAY on phones). Phones get a 140 px band
+ * (docs/player-flows.md 6.1; PLAY and all five nation picks stay above the fold, playtest 11).
  */
 export default function HomeBackdrop() {
   const snap = useFeed();
@@ -19,7 +19,7 @@ export default function HomeBackdrop() {
   // Hovering a nation pick turns the globe to it (a jump with reduced motion); brighten the dimmed plate meanwhile.
   const focused = useSyncExternalStore(subscribeGlobeFocus, getGlobeFocus, () => null) !== null;
   return (
-    <div aria-hidden className={`pointer-events-none h-[200px] overflow-hidden opacity-60 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-[62%] md:transition-opacity md:duration-300 ${focused ? 'md:opacity-100' : 'md:opacity-40'}`}>
+    <div aria-hidden className={`pointer-events-none h-[140px] overflow-hidden opacity-60 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-[62%] md:transition-opacity md:duration-300 ${focused ? 'md:opacity-100' : 'md:opacity-40'}`}>
       <div className="flex h-full w-full items-center justify-center [&_canvas]:max-h-full max-md:[&_canvas]:h-full max-md:[&_canvas]:w-auto">
         {/* A small shift only (playtest 8: 55 deg parked the US on the left limb, its label clipped);
             the live panels over the globe fade while a nation is hovered (GlobeStage). */}

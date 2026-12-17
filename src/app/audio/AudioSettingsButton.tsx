@@ -115,7 +115,9 @@ export default function AudioSettingsButton({
           byPointer.current = e.detail > 0;
           if (allMuted && !open) {
             turnSoundOn();
-            showToast({ title: 'Sound on', body: 'Tap the speaker again for volume and mute.', tone: 'info', key: 'sound-toggle', durationMs: 2500 });
+            // Playtest 11: mouse users were told to 'Tap'.
+            const verb = window.matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
+            showToast({ title: 'Sound on', body: `${verb} the speaker again for volume and mute.`, tone: 'info', key: 'sound-toggle', durationMs: 2500 });
             return;
           }
           // Opening the mix is what the 'Sound on' hint asked for: drop it (playtest 8: on phones it
@@ -156,7 +158,11 @@ export default function AudioSettingsButton({
             </button>
           )}
           <AudioMixer idPrefix={panelId} />
-          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">Sound starts off. Unmute Master to hear it{(letterShortcuts || muteKeyClaimed()) && <span className="pointer-coarse:hidden"> (or press M)</span>}. Saved on this device.</p>
+          {/* Playtest 11: 'Sound starts off. Unmute Master' stayed while sound was on. */}
+          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">
+            {allMuted ? 'Sound is off. Unmute Master to hear it' : 'Sound is on. Mute Master to silence it'}
+            {(letterShortcuts || muteKeyClaimed()) && <span className="pointer-coarse:hidden"> (or press M)</span>}. Saved on this device.
+          </p>
         </div>
       )}
     </div>

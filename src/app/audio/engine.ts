@@ -362,7 +362,9 @@ export class AudioEngine {
     } else if (this.sceneLooper) {
       this.sceneLooper.stop(0.3);
       this.sceneLooper = null;
-      this.evictMusic('off');
+      // Keep the current scene's decoded tracks (playtest 11: every re-unmute fetched and decoded the
+      // menu loop again); other scenes' music is still dropped.
+      this.evictMusic(this.scene);
     }
   }
 

@@ -80,3 +80,18 @@ export function nextStallBanner(prev: StallBanner, stalledForMs: number | null, 
   if (prev.visible && nowMs < prev.holdUntilMs) return prev;
   return { visible: false, holdUntilMs: 0 };
 }
+
+/**
+ * The status line for seats the relay parked while the battle goes on (playtest 11: after 'Continue
+ * without them' only a fading chat line said they could come back, then the win landed out of nowhere).
+ * One line for every parked seat, the shortest window first; null when none.
+ */
+export function parkedNotice(seats: readonly { name: string; secondsLeft: number; forfeits: boolean }[]): string | null {
+  if (seats.length === 0) return null;
+  const sorted = [...seats].sort((a, b) => a.secondsLeft - b.secondsLeft);
+  const who = sorted.map((s) => s.name).join(', ');
+  const left = sorted[0].secondsLeft;
+  // A seat whose squadmates fight on only loses its seat; the last seat of a nation forfeits it.
+  const then = seats.some((s) => s.forfeits) ? 'they forfeit' : 'their seat is released';
+  return left > 0 ? `${who} out of contact · can rejoin for ${left}s, then ${then}` : `${who} did not return · ${then}`;
+}

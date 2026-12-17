@@ -50,7 +50,7 @@ export default function Toast({ toast }: { toast: ToastMsg }) {
       <button
         type="button"
         onClick={() => dismissToast(toast.id)}
-        className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-[#94a3b8] hover:text-[#f8fafc]"
+        className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-[#94a3b8] hover:text-[#f8fafc]"
       >
         <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" aria-hidden>
           <path d="M3 3l10 10M13 3 3 13" />

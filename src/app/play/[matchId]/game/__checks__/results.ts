@@ -14,7 +14,7 @@
 import { ABANDON_GRACE, Simulation } from '@/engine';
 import { RELAY_SEAT_ID, type GameCommand, type MatchConfig } from '@/shared/types';
 import { CatchUpFeed, FeedReporter } from '../feedReporter';
-import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, lossReason, matchStatsRows, shownCommanders, winnerNames } from '../results';
+import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, lossReason, matchStatsRows, rowStatus, shownCommanders, winnerNames } from '../results';
 
 let failures = 0;
 let passed = 0;
@@ -103,6 +103,7 @@ const country = (sim: Simulation, id: string) => sim.state.players.find((p) => p
   check(rows.length === 4, 'blocs: one row per nation');
   check(rows[0].isWinner && rows[1].isWinner && !rows[2].isWinner && !rows[3].isWinner, 'blocs: both allies are winners in the scoreboard');
   check(!rows[0].eliminated && rows[1].eliminated, 'blocs: only the destroyed ally is marked eliminated');
+  check(rowStatus(rows[0]) === 'winner' && rowStatus(rows[1]) === 'eliminated' && rowStatus(rows[2]) === 'defeated', 'blocs: one status per row; a fallen winner reads eliminated, not winner too (playtest 11)');
   check(rows[0].isLocal && !rows[1].isLocal, 'blocs: local row');
   check(rows.every((r, i) => r.commanders.length >= 1 && r.color === `#slot${i}`), 'blocs: every nation lists its commanders');
 
@@ -158,6 +159,13 @@ const country = (sim: Simulation, id: string) => sim.state.players.find((p) => p
   const g = groupMatchStats(rows, true);
   check(g[0].label === 'Unaligned: Y' && g[0].isWinner, 'grouping: solo winner first, labelled unaligned');
   check(g[1].label === 'Alliance: X, Z', 'grouping: rows keep index order inside a group');
+  // Playtest 11: a lone nation from a starting bloc is labelled with its bloc, not 'Unaligned'.
+  const blocRows = [
+    { id: 'p', allianceId: 0, isWinner: false, countryName: 'Iran', blocName: 'Eurasian Partnership' },
+    { id: 'q', allianceId: 0, isWinner: false, countryName: 'Brazil', blocName: null },
+    { id: 'u', allianceId: 2, isWinner: true, countryName: 'United Kingdom', blocName: 'Atlantic–Pacific Partnership' },
+  ] as unknown as Parameters<typeof groupMatchStats>[0];
+  check(groupMatchStats(blocRows, true)[0].label === 'Atlantic–Pacific Partnership: United Kingdom', 'grouping: a lone bloc nation is labelled with its starting bloc');
 }
 
 // --- Commander display ------------------------------------------------------------------------------

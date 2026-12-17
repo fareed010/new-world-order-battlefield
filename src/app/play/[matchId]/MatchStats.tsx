@@ -1,6 +1,6 @@
 'use client';
 
-import { bestColumnValues, groupMatchStats, shownCommanders, type MatchStatsRow } from './game/results';
+import { bestColumnValues, groupMatchStats, rowStatus, shownCommanders, type MatchStatsRow } from './game/results';
 
 const COLUMNS: { key: keyof MatchStatsRow; label: string; title: string }[] = [
   { key: 'unitsBuilt', label: 'Units built', title: 'Units produced in factories (starting forces, free harvesters and air drops excluded)' },
@@ -82,6 +82,7 @@ export default function MatchStats({
               )}
               {g.rows.map((r) => {
                 const commanders = shownCommanders(r);
+                const status = rowStatus(r);
                 return (
                   <tr key={r.id} className={`border-b border-slate-800/80 ${r.isLocal ? 'bg-teal-500/5' : ''}`}>
                     <td className="sticky left-0 z-[1] min-w-[8.5rem] max-w-[9.5rem] bg-[#0d131a] py-1.5 pr-3 sm:max-w-none">
@@ -91,9 +92,7 @@ export default function MatchStats({
                         {/* Whole names on phones: wrap instead of "FALCON-…" (playtest 4 batch 2). */}
                         <span className={`min-w-0 max-w-[calc(100%-1rem)] break-words ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{r.name}</span>
                         {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
-                        {r.isWinner && <span className="text-[9px] uppercase text-amber-300">winner</span>}
-                        {r.eliminated && <span className="text-[9px] uppercase text-rose-400">eliminated</span>}
-                        {!r.isWinner && r.defeated && <span className="text-[9px] uppercase text-rose-400">defeated</span>}
+                        {status && <span className={`text-[9px] uppercase ${status === 'winner' ? 'text-amber-300' : 'text-rose-400'}`}>{status}</span>}
                       </span>
                       <span className="text-[10px] text-slate-500">{r.countryName}</span>
                       {commanders.length > 0 && (

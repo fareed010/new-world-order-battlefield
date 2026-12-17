@@ -31,6 +31,7 @@ import {
   type ChatMessage,
   type ClientMessage,
   type CodeStatus,
+  type CodeBriefing,
   type ErrorCode,
   type ErrorMsg,
   type LobbyState,
@@ -67,6 +68,12 @@ export interface RelaySnapshot {
   matchListAt: number | null;
   /** A squadmate regrouped after the match (phase 2): the room to JOIN_ROOM. */
   regroupOffer: { code: string; name: string } | null;
+  /**
+   * The last regroup offer for a finished match, kept after its toast is gone (clearRegroupOffer does not
+   * clear it): the results card still says who waits in a briefing (playtest 11: after the 60 s toast
+   * nothing did). `matchId`: the finished match it belongs to. Cleared once this client moves on.
+   */
+  regroupWaiting: { code: string; name: string; matchId: string | null } | null;
   /** After a page reload: the match whose stored seat is being reclaimed (REJOIN in flight), else null. */
   restoring: string | null;
   /** The match this client deliberately left last (leaveMatch), so its URL says so instead of "Connection lost". */
@@ -76,6 +83,11 @@ export interface RelaySnapshot {
    * with matchEnded): the play page shows "The battle ended while you were away" with Regroup. Else null.
    */
   endedAway: string | null;
+  /**
+   * Seats of the running match the relay parked (out of contact; the battle goes on without them), with
+   * when (Date.now) their rejoin window closes. From each LOBBY_STATE; empty when none.
+   */
+  parked: { id: PlayerId; untilMs: number }[];
 }
 
 /**
@@ -151,9 +163,11 @@ const EMPTY: RelaySnapshot = {
   matchList: null,
   matchListAt: null,
   regroupOffer: null,
+  regroupWaiting: null,
   restoring: null,
   leftMatchId: null,
   endedAway: null,
+  parked: [],
 };
 
 /** How often the client measures its round trip to the relay. */
@@ -1063,11 +1077,11 @@ export class RelayClient {
    * relay's CODE_STATUS, or null when there is no connection, an ERROR (e.g. RATE_LIMITED) or no answer
    * in time; the caller then simply offers the join. Takes no seat.
    */
-  async checkCode(code: string, timeoutMs = 3000): Promise<CodeStatus | null> {
+  async checkCode(code: string, timeoutMs = 3000): Promise<{ status: CodeStatus; briefing: CodeBriefing | null } | null> {
     if (!(await this.ensureConnected(4000))) return null;
     const want = code.trim().toUpperCase();
-    return new Promise<CodeStatus | null>((resolve) => {
-      const done = (v: CodeStatus | null) => {
+    return new Promise<{ status: CodeStatus; briefing: CodeBriefing | null } | null>((resolve) => {
+      const done = (v: { status: CodeStatus; briefing: CodeBriefing | null } | null) => {
         clearTimeout(timer);
         off();
         resolve(v);
@@ -1076,7 +1090,7 @@ export class RelayClient {
       const off = this.onMessage((m) => {
         // The socket was replaced meanwhile (the lobby relinks on load): ask again on the new one.
         if (m.type === 'WELCOME') ask();
-        else if (m.type === 'CODE_STATUS' && m.code === want) done(m.status);
+        else if (m.type === 'CODE_STATUS' && m.code === want) done({ status: m.status, briefing: m.briefing ?? null });
         else if (m.type === 'ERROR' && (m.code === 'RATE_LIMITED' || m.code === 'PROTOCOL_MISMATCH' || m.code === 'VERSION_MISMATCH')) done(null);
       });
       const timer = setTimeout(() => done(null), timeoutMs);
@@ -1346,12 +1360,16 @@ export class RelayClient {
         if (msg.lobby.phase === 'waiting' && this.snapshot.match && this.snapshot.match.matchId !== msg.lobby.matchId) {
           this.stopResume();
           this.tickBuffer = [];
-          this.update({ match: null, waiting: null, desyncTick: null, ...this.adoptFreshId() });
+          this.update({ match: null, waiting: null, desyncTick: null, regroupWaiting: null, ...this.adoptFreshId() });
         }
         // A different room: its chat starts fresh (the server replays recent history after this).
-        this.update(
-          this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby } : { lobby: msg.lobby, chat: [], pings: [] },
-        );
+        {
+          const at = Date.now();
+          const parked = (msg.parked ?? []).map((x) => ({ id: x.id, untilMs: at + x.rejoinMsLeft }));
+          this.update(
+            this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby, parked } : { lobby: msg.lobby, parked, chat: [], pings: [] },
+          );
+        }
         break;
       case 'CHAT_MESSAGE':
         // A system line about this seat ('X reconnected', 'X is back and catching up'): the player has
@@ -1422,7 +1440,7 @@ export class RelayClient {
         this.lastSubmitTick = -1;
         this.resetReplay();
         if (msg.reconnectToken) this.reconnectToken = msg.reconnectToken;
-        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [], restoring: null, endedAway: null });
+        this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [], restoring: null, endedAway: null, regroupWaiting: null });
         if (this.reconnectToken && this.snapshot.playerId) {
           saveRejoin({ matchId: msg.config.matchId, seat: this.snapshot.playerId, token: this.reconnectToken, savedAt: Date.now() });
         }
@@ -1569,7 +1587,11 @@ export class RelayClient {
         break;
       case 'REGROUP_OFFER':
         // The answer to this client's own REGROUP is handled by regroup()'s caller, not offered as a toast.
-        if (!this.regroupPending) this.update({ regroupOffer: { code: msg.code, name: msg.name } });
+        if (!this.regroupPending)
+          this.update({
+            regroupOffer: { code: msg.code, name: msg.name },
+            regroupWaiting: { code: msg.code, name: msg.name, matchId: this.snapshot.match?.matchId ?? this.snapshot.endedAway },
+          });
         // A seat released while away keeps its squad's offer: the finished room may be gone (the last
         // squadmate moved on) by the time the player presses Regroup.
         if (this.finishedSeat?.ended) this.finishedSeat.offer = { code: msg.code, name: msg.name };

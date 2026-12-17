@@ -241,7 +241,8 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
     if (!ok) {
       if (knownOffline) {
         set({ state: 'offline' });
-        showToast({ title: 'Playing offline', body: 'HQ is unreachable: deploying a skirmish against the AI.', tone: 'info' });
+        // No 'Playing offline' toast (playtest 11): the button already said so, and on a phone the toast
+        // sat over Field Orders and the objective at match start.
         navigate(offlineSkirmishUrl(profile));
       } else {
         // The button promised a quick match: never swap it for a skirmish without asking.

@@ -33,7 +33,9 @@ export default function OpenMatchesStrip() {
         </Link>
       </div>
       {list.status === 'offline' ? (
-        <p className={`${LIST_BOX} rounded-sm border border-dashed border-[var(--line)] px-3 py-3 text-sm text-[var(--text-muted)]`}>
+        // A known-down relay is one line (playtest 11: a 136 px dashed box, mostly empty); while HQ may
+        // still answer the box keeps the list's height, so the cards arriving do not move the page.
+        <p className={`${relay.status === 'closed' ? '' : LIST_BOX} rounded-sm border border-dashed border-[var(--line)] px-3 py-3 text-sm text-[var(--text-muted)]`}>
           {/* Same wording as the PLAY button: only a known-down relay turns PLAY into a skirmish. */}
           {relay.status === 'closed' ? 'Uplink offline. PLAY starts a skirmish vs AI.' : 'HQ is not answering yet. Still trying…'}
         </p>

@@ -62,6 +62,7 @@ import {
   type EntityId,
   type GameCommand,
   type MatchConfig,
+  type MatchOutcome,
   type PlayerId,
   type TilePos,
 } from '@/shared/types';
@@ -87,7 +88,7 @@ import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
-import { clampCamera, gridToScreen, gridToWorld, homeCameraY, screenToTile, type Camera } from './iso';
+import { clampCamera, gridToScreen, gridToWorld, homeCameraY, screenToTile, worldToGrid, type Camera } from './iso';
 import {
   POWER_DUTY,
   RALLY_DUTY,
@@ -107,8 +108,8 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
-import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type SpotLean } from '@/engine/placementHint';
-import { ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, stackAlerts } from './hudText';
+import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
+import { LOW_INCOME_PER_MIN, alertVisibleMs, attackReadyUnits, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -119,6 +120,7 @@ import {
   STRIKE_FX_MS,
   deathFxLifetime,
   shotFxLifetime,
+  dropRenderCaches,
   isEntityVisibleTo,
   lastFrameArtPending,
   minimapLayout,
@@ -139,6 +141,7 @@ import {
   structureHitAt,
   unitScreenBox,
 } from './renderer';
+import { dropRasterCache, rasterCacheLost } from './sprites';
 
 /** End-of-match camera ease to the deciding spot. */
 const FINISH_PAN_MS = 900;
@@ -148,6 +151,10 @@ const SHOT_FX_CAP = 240;
 const SELL_PENDING_MAX_TICKS = 200;
 /** Tiles around each own refinery whose ore counts as the base field (HudSnapshot.baseOre). */
 const BASE_ORE_RADIUS_TILES = 12;
+/** A hide at least this long rebuilds the sprite canvases on return (phones evict GPU canvases). */
+const LONG_HIDE_REBUILD_MS = 60_000;
+/** Visible hostile forces within this many tiles of a suggested refinery mark it contested. */
+const CONTESTED_HOSTILE_TILES = 12;
 /** How often (ticks) the HUD re-checks whether a refinery fits near ore (HudSnapshot.refineryRoom). */
 const REFINERY_ROOM_TICKS = 40;
 /** A Field orders drive-and-deploy MCV that never started moving (path blocked) tries to deploy after this many ticks. */
@@ -246,8 +253,10 @@ export interface HudSnapshot {
   attackUnderway?: { live: number; sent: number } | null;
   /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
   lastAttackLost?: number;
-  /** What killed that force and the counter ('mostly to Heavy Tanks (14)… <counter>'), or null when unknown. */
+  /** What killed that force and the counter ('mostly to Heavy Tank fire (14 lost)… <counter>'), or null when unknown. */
   lastAttackLostReason?: string | null;
+  /** Enemy defence structures this nation has seen and not seen destroyed (Field orders size the push by them). */
+  enemyDefences?: number;
   /**
    * Ore left near the own completed refineries (explored tiles), in credits, and the seconds it lasts
    * at the current income (null while income is unknown or zero); `low` below ORE_LOW_SECONDS or a
@@ -286,6 +295,8 @@ export interface HudSnapshot {
   powers: HudPower[];
   /** Power currently being aimed (left-click fires), or null. */
   powerTargeting: string | null;
+  /** Aiming a strike with the enemy HQ out of view: jumpToStrikeIntel() centres on its last-known spot. */
+  strikeIntel: boolean;
   structures: HudStructureButton[];
   unitGroups: HudUnitGroup[];
   placing: string | null;
@@ -324,6 +335,8 @@ export interface HudSnapshot {
     lockedHeldBy: string | null;
     /** One own factory selected and this seat may set its rally point (touch shows a battlefield hint). */
     canRally: boolean;
+    /** That factory already has a rally point (playtest 11: the 'set a rally point' hint stayed after it was set). */
+    rallySet: boolean;
   };
   stalled: boolean;
   bufferedTicks: number;
@@ -350,6 +363,12 @@ export interface HudSnapshot {
    */
   waitingSelfCatchingUp: boolean;
   /**
+   * Other seats the relay parked while the battle goes on (out of contact, may still rejoin), with the
+   * whole seconds left of their rejoin window (playtest 11: after 'Continue without them' nothing said
+   * so, then VICTORY landed out of nowhere). Empty offline, once the match is over, and when none.
+   */
+  parkedSeats: { name: string; secondsLeft: number; forfeits: boolean }[];
+  /**
    * The tick the relay is held on (WAITING.tick) once it has been held for STOP_WAITING_AFTER_MS on
    * the relay's clock (WAITING.blockedMs) and a waited-on seat is not just catching up: "Continue
    * without them" (STOP_WAITING) is then on offer. Else null.
@@ -363,6 +382,10 @@ export interface HudSnapshot {
   connectionErrorCode: string | null;
   /** This seat was released while away and the battle has since ended (offer Regroup on the connection-lost card). */
   connectionEndedAway: boolean;
+  /** With connectionEndedAway: how the battle ended for this nation, when the relay says (playtest 11). */
+  connectionEndedOutcome: MatchOutcome | null;
+  /** A squadmate / opponent who regrouped from this finished match and waits in a briefing (name), else null. */
+  regroupWaiting: string | null;
   /** The automatic resume ran out of time but the seat's secret is kept: the card offers Reconnect. */
   connectionCanReconnect: boolean;
   /** REJOIN_FAILED for a seat released mid-match while the battle goes on (the card says 'dropped'). */
@@ -407,7 +430,7 @@ export interface HudSnapshot {
   finishedCopy: ResultsCopy | null;
   /** Mid-match defeat card copy ("Your alliance fights on" when allies remain); null unless defeated and running. */
   defeatCopy: ResultsCopy | null;
-  /** Visual alerts (newest first, at most HUD_ALERTS, each shown ALERT_VISIBLE_MS): the on-screen twin of the voice cues. */
+  /** Visual alerts (newest first, at most HUD_ALERTS, each shown alertVisibleMs): the on-screen twin of the voice cues. */
   /** `placed`: the alert has a spot on the map (jumpToAlert centres on it). */
   alerts: { id: number; text: string; tone: AlertTone; placed: boolean }[];
   /** Attack-move armed (G): the next left-click orders an attack-move. */
@@ -537,7 +560,6 @@ const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvest
 
 /** Alerts shown in the HUD ticker, and for how long each. */
 const HUD_ALERTS = 3;
-const ALERT_VISIBLE_MS = 6_000;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
 /** Attack-move marker (red) vs a plain move (green). */
@@ -1323,6 +1345,31 @@ export class GameController {
       this.detachFns.push(() => window.removeEventListener(type, fn as EventListener));
     };
 
+    // Playtest 11 (phone): after a long hide the GPU dropped the canvases' backing store and the
+    // battlefield stayed black (a rematch drew untextured): rebuild the art caches when the canvas
+    // context comes back, or on return from a long hide or a lost sprite canvas.
+    const rebuildArt = () => {
+      dropRasterCache();
+      dropRenderCaches();
+      this.ctx = canvas.getContext('2d');
+    };
+    if (rasterCacheLost()) rebuildArt();
+    canvas.addEventListener('contextrestored', rebuildArt);
+    this.detachFns.push(() => canvas.removeEventListener('contextrestored', rebuildArt));
+    let hiddenAt = document.hidden ? performance.now() : null;
+    const onArtVisibility = () => {
+      if (document.hidden) {
+        hiddenAt ??= performance.now();
+        return;
+      }
+      const long = hiddenAt !== null && performance.now() - hiddenAt >= LONG_HIDE_REBUILD_MS;
+      hiddenAt = null;
+      const ctx = this.ctx as (CanvasRenderingContext2D & { isContextLost?: () => boolean }) | null;
+      if (long || rasterCacheLost() || ctx?.isContextLost?.() === true) rebuildArt();
+    };
+    document.addEventListener('visibilitychange', onArtVisibility);
+    this.detachFns.push(() => document.removeEventListener('visibilitychange', onArtVisibility));
+
     // Compatibility mouse events a browser fires after a touch elsewhere (e.g. a minimap tap in the
     // phone drawer that closes on touchend, so the emulated click lands on the battlefield) are
     // ghosts: they cleared the selection with a desktop hint (playtest 5).
@@ -1724,6 +1771,20 @@ export class GameController {
     return this.enemyStarts().filter((t) => vis[t.y * w + t.x] !== 2);
   }
 
+  /**
+   * Centre on the nearest out-of-view enemy HQ marker while aiming a strike (playtest 11: the phone
+   * hint pointed to a red marker it could not reach, with no minimap). The aim stays armed.
+   */
+  jumpToStrikeIntel(): void {
+    const intel = this.strikeIntel();
+    if (!intel.length) return;
+    const c = worldToGrid(this.cam.x, this.cam.y);
+    let best = intel[0];
+    for (const t of intel) if (Math.hypot(t.x - c.x, t.y - c.y) < Math.hypot(best.x - c.x, best.y - c.y)) best = t;
+    this.centerOnTile(best.x + 0.5, best.y + 0.5);
+    this.uiListener?.();
+  }
+
   private drawStrikeIntel(ctx: CanvasRenderingContext2D, now: number): void {
     const intel = this.strikeIntel();
     if (!intel.length) return;
@@ -1862,7 +1923,7 @@ export class GameController {
     // tap position); a tap on the circle fires.
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
-    if (this.strikeIntel().length) this.notice('Enemy HQ is marked in red (last intel): aim there, or scout first');
+    if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap ENEMY HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): aim there, or scout first');
   }
 
   /**
@@ -1927,29 +1988,39 @@ export class GameController {
       radiusTiles: def.radiusTiles,
       kind: def.kind,
       valid: this.powerRefusal(def.kind, t.x, t.y) === null,
-      friendly: this.ownStructuresInBlast(def.kind, t.x, t.y, def.radiusTiles) > 0,
+      ...this.friendlyGhost(def.kind, t.x, t.y, def.radiusTiles),
     };
   }
 
+  private friendlyGhost(kind: string, x: number, y: number, radiusTiles: number): Pick<PowerGhost, 'friendly' | 'friendlyLabel'> {
+    const own = this.ownInBlast(kind, x, y, radiusTiles);
+    if (own.structures + own.units === 0) return { friendly: false };
+    return { friendly: true, friendlyLabel: own.structures > 0 ? 'YOUR BASE IN BLAST' : `YOUR UNITS IN BLAST (${own.units})` };
+  }
+
   /**
-   * Own living structures a damaging power (strike or damage field) aimed at tile (x, y) would hit,
-   * by the sim's own reach test (closest footprint point within the radius). Allies are spared by the
-   * sim, so only the local nation's buildings count.
+   * Own living structures and units a damaging power (strike or damage field) aimed at tile (x, y)
+   * would hit, by the sim's own reach test (closest footprint point within the radius). Allies are
+   * spared by the sim, so only the local nation's own count (units inside a transport are not hit).
    */
-  private ownStructuresInBlast(kind: string, x: number, y: number, radiusTiles: number): number {
-    if (kind !== 'strike' && kind !== 'damage_over_time') return 0;
+  private ownInBlast(kind: string, x: number, y: number, radiusTiles: number): { structures: number; units: number } {
+    const out = { structures: 0, units: 0 };
+    if (kind !== 'strike' && kind !== 'damage_over_time') return out;
     const S = SUBTILES_PER_TILE;
     const cx = x * S + (S >> 1);
     const cy = y * S + (S >> 1);
     const rr = radiusTiles * S * (radiusTiles * S);
-    let n = 0;
     for (const e of this.sim.state.entities) {
-      if (e.kind !== 'structure' || e.hp <= 0 || e.ownerId !== this.localNationId) continue;
-      const px = Math.min(Math.max(cx, e.x), e.x + e.tileW * S - 1);
-      const py = Math.min(Math.max(cy, e.y), e.y + e.tileH * S - 1);
-      if ((px - cx) * (px - cx) + (py - cy) * (py - cy) <= rr) n++;
+      if (e.hp <= 0 || e.ownerId !== this.localNationId) continue;
+      if (e.kind === 'structure') {
+        const px = Math.min(Math.max(cx, e.x), e.x + e.tileW * S - 1);
+        const py = Math.min(Math.max(cy, e.y), e.y + e.tileH * S - 1);
+        if ((px - cx) * (px - cx) + (py - cy) * (py - cy) <= rr) out.structures++;
+      } else if (e.kind === 'unit' && e.transportId === null) {
+        if ((e.x - cx) * (e.x - cx) + (e.y - cy) * (e.y - cy) <= rr) out.units++;
+      }
     }
-    return n;
+    return out;
   }
 
   /** Why a power of `kind` cannot land on tile (x, y), or null when it can (drops need visible open ground). */
@@ -1979,12 +2050,16 @@ export class GameController {
     if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     // Own buildings in the blast: the first click only warns; a second click on the same spot fires.
     const def = this.powerDef(id);
-    const own = def ? this.ownStructuresInBlast(def.kind, t.x, t.y, def.radiusTiles) : 0;
+    const own = def ? this.ownInBlast(def.kind, t.x, t.y, def.radiusTiles) : { structures: 0, units: 0 };
     const c = this.friendlyFireConfirm;
     const confirmed = !!c && c.powerId === id && Math.abs(c.x - t.x) <= 1 && Math.abs(c.y - t.y) <= 1;
-    if (own > 0 && !confirmed) {
+    if (own.structures + own.units > 0 && !confirmed) {
       this.friendlyFireConfirm = { powerId: id, x: t.x, y: t.y };
-      this.refuse(`Your own base is in the blast (${own} ${own === 1 ? 'building' : 'buildings'}): ${this.touchInput ? 'tap' : 'click'} the same spot again to fire anyway`);
+      const what = [
+        own.structures ? `${own.structures} ${own.structures === 1 ? 'building' : 'buildings'}` : '',
+        own.units ? `${own.units} ${own.units === 1 ? 'unit' : 'units'}` : '',
+      ].filter(Boolean).join(' and ');
+      this.refuse(`Your own forces are in the blast (${what}): ${this.touchInput ? 'tap' : 'click'} the same spot again to fire anyway`);
       this.uiListener?.();
       return;
     }
@@ -2124,8 +2199,25 @@ export class GameController {
     return this.baseOre(this.incomePerMin())?.low ?? false;
   }
 
-  private refineryOpts(fresh: boolean): { freshFrom?: number } {
-    return fresh ? { freshFrom: BASE_ORE_RADIUS_TILES } : {};
+  /** A visible hostile structure or armed unit stands within `r` tiles of tile (x, y). */
+  private hostilesNear(x: number, y: number, r: number): boolean {
+    const vis = this.sim.getVisibility(this.localNationId);
+    const S = SUBTILES_PER_TILE;
+    for (const e of this.sim.state.entities) {
+      if (e.hp <= 0 || e.ownerId === NEUTRAL_OWNER_ID || relationOf(this.sim, this.localNationId, e.ownerId) !== 'enemy') continue;
+      if (e.kind === 'unit' && !this.sim.getUnitDef(e)?.weapon) continue;
+      if (!isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
+      const dx = Math.floor(e.x / S) - x;
+      const dy = Math.floor(e.y / S) - y;
+      if (dx * dx + dy * dy <= r * r) return true;
+    }
+    return false;
+  }
+
+  /** refinerySpot options: fresh ore only while the base field runs dry; always lean away from the enemy (playtest 11). */
+  private refineryOpts(fresh: boolean): RefinerySpotOpts {
+    const enemy = this.enemyDirection().tile;
+    return fresh ? { freshFrom: BASE_ORE_RADIUS_TILES, enemy } : { enemy };
   }
 
   /**
@@ -2730,6 +2822,8 @@ export class GameController {
       this.uiListener?.();
       return;
     }
+    // Aiming a support power (playtest 11): the view holds still under the aim instead of sliding with the army.
+    if (this.followCam && this.powerTarget) return;
     // Playtest 9: the view slid under a pointing cursor, so hovering or clicking a target was near
     // impossible. While the mouse is moving over the battlefield or rests on an object, it holds still
     // (still following: it resumes when the cursor leaves the map or rests on open ground).
@@ -3843,8 +3937,18 @@ export class GameController {
    * look at the army. Goes through the normal command path: formation slots, the attack-move marker
    * and the order blip as for G + click.
    */
+  /** Enemy defence structures in fog memory (seen, not seen destroyed): what a push walks into. */
+  private knownEnemyDefences(): number {
+    let n = 0;
+    for (const m of this.memory.values()) {
+      if (m.ownerId === NEUTRAL_OWNER_ID || relationOf(this.sim, this.localNationId, m.ownerId) !== 'enemy') continue;
+      if (this.sim.findPlayer(m.ownerId)?.techTree.structures[m.typeId]?.role === 'defense') n++;
+    }
+    return n;
+  }
+
   /**
-   * Polish loop 43: below ATTACK_READY_UNITS the order asks twice (the E key sent 2 units to die with
+   * Polish loop 43: below attackReadyUnits the order asks twice (the E key sent 2 units to die with
    * no warning; the Field orders button already asked). `confirmed`: the caller already asked.
    */
   attackWithArmy(confirmed = false): void {
@@ -3852,7 +3956,7 @@ export class GameController {
     if (!army.length) return this.selectArmy(); // says where to build some
     const { tile } = this.enemyDirection();
     if (!tile || !this.inMap(tile)) return this.notice('No enemy to attack');
-    if (army.length < ATTACK_READY_UNITS && !confirmed) {
+    if (army.length < attackReadyUnits(this.knownEnemyDefences()) && !confirmed) {
       const now = performance.now();
       if (now > this.attackConfirmUntil) {
         this.attackConfirmUntil = now + 4000;
@@ -4259,8 +4363,12 @@ export class GameController {
     if (suggest || refinery || this.touchInput) {
       if (refinery) {
         const fresh = this.expandToFreshOre();
-        spot = refinerySpot(this.sim, this.localNationId, typeId, unitBlocks, this.refineryOpts(fresh));
-        if (fresh && !spot) this.notice('No fresh ore in reach of your base: a refinery by the dry field adds nothing. Deploy an MCV by a field with ore.');
+        const r = refinerySpot(this.sim, this.localNationId, typeId, unitBlocks, this.refineryOpts(fresh));
+        spot = r;
+        if (fresh && !r) this.notice('No fresh ore in reach of your base: a refinery by the dry field adds nothing. Deploy an MCV by a field with ore.');
+        // Playtest 11: an expansion out toward the enemy died at once, twice ($4,000 lost). Say so first.
+        else if (r && (r.contested || this.hostilesNear(r.x + (def.footprint.w >> 1), r.y + (def.footprint.h >> 1), CONTESTED_HOSTILE_TILES)))
+          this.notice('Contested ground: this ore is toward the enemy. Guard it with a Gun Turret or your army before you build');
       }
       else if (def.role !== 'construction') {
         const lean: SpotLean = def.role === 'defense' ? 'toward' : def.role === 'superweapon' || def.role === 'support' ? 'away' : 'none';
@@ -4529,7 +4637,13 @@ export class GameController {
             this.pendingDeployId = null;
             this.markers.push({ tx: dest.x, ty: dest.y, color: '#86efac', bornMs: performance.now() });
             this.centerOnTile(dest.x, dest.y);
-            this.notice(hasYard ? 'MCV driving to open ground by fresh ore: it deploys there' : 'MCV driving to open ground: it deploys there');
+            this.notice(
+              !hasYard
+                ? 'MCV driving to open ground: it deploys there'
+                : spot.fresh
+                  ? 'MCV driving to open ground by fresh ore: it deploys there'
+                  : 'No fresh ore in reach: MCV driving to the nearest open ground, it deploys there',
+            );
           }
           return;
         }
@@ -4994,7 +5108,9 @@ export class GameController {
     const rank = (t: AlertTone) => (t === 'danger' ? 0 : t === 'warn' ? 1 : 2);
     // Danger first when the ticker is full (a burst of "unit ready" never hides "Base under attack"),
     // then newest first.
-    const list = mergeCombatAlerts(this.audio.alerts.filter((a) => now - a.atMs <= ALERT_VISIBLE_MS))
+    const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const touch = this.touchInput || coarse;
+    const list = mergeCombatAlerts(this.audio.alerts.filter((a) => now - a.atMs <= alertVisibleMs({ tone: a.tone, placed: a.tileX !== null && a.tileY !== null }, touch)))
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
       .sort((a, b) => b.atMs - a.atMs)
@@ -5006,7 +5122,7 @@ export class GameController {
     const sim = this.sim;
     const st = sim.state;
     const relaySnap = this.offline
-      ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus, lastError: null, endedAway: null as string | null }
+      ? { waiting: null, desyncTick: null, status: 'open' as RelayStatus, lastError: null, endedAway: null as string | null, parked: [] as { id: PlayerId; untilMs: number }[], regroupWaiting: null as { name: string; matchId: string | null } | null }
       : getRelay().getSnapshot();
     // Only errors about the link itself shape the connection-lost card (polish loop 38: a stale chat
     // RATE_LIMITED hid Reconnect and claimed the battle went on without this player).
@@ -5055,6 +5171,18 @@ export class GameController {
       waitingFor.length > 0 && silentWaited && typeof waitingMsg?.stallMsLeft === 'number' && this.waitingSeen
         ? Math.max(0, Math.ceil((waitingMsg.stallMsLeft - (performance.now() - this.waitingSeen.atMs)) / 1000))
         : null;
+    const parkedSeats =
+      st.phase === 'running'
+        ? relaySnap.parked
+            .filter((x) => x.id !== this.localSeatId)
+            .map((x) => {
+              const nation = nationOfSeat(this.config, x.id);
+              const name = nation === this.localNationId ? (sim.findSeat(x.id)?.name ?? nameOf(nation)) : nameOf(nation);
+              // A seat with a squadmate still in the fight leaves its nation playing on.
+              const forfeits = !(this.config.seats ?? []).some((o) => o.nationId === nation && o.id !== x.id && !relaySnap.parked.some((q) => q.id === o.id));
+              return { name, secondsLeft: Math.max(0, Math.ceil((x.untilMs - Date.now()) / 1000)), forfeits };
+            })
+        : [];
     const waitingElapsedS = this.stallVisible && this.stalledSinceMs !== null ? Math.floor((performance.now() - this.stalledSinceMs) / 1000) : null;
     // Role gating: read live from sim.state.seats on this pass; only derived booleans/strings leave.
     const roles = this.roles;
@@ -5163,6 +5291,7 @@ export class GameController {
     let rankName: string | null = null;
     let kills = 0;
     let canRally = false;
+    let rallySet = false;
     if (sel.length === 1) {
       const e = sel[0];
       if (e.kind === 'unit') {
@@ -5178,10 +5307,11 @@ export class GameController {
         if (line) hint = `${line} · fires on its own${e.ownerId === this.localNationId && me?.lowPower ? ' · LOW POWER: half rate' : ''}`;
       }
       canRally = e.kind === 'structure' && e.ownerId === this.localNationId && e.complete && !!sim.getStructureDef(e)?.productionQueue && (roles & RALLY_DUTY) !== 0;
+      rallySet = canRally && e.kind === 'structure' && !!e.rallyPoint;
       if (canRally)
         hint = this.touchInput || this.simpleControls
-          ? 'Click/tap the ground to set a rally point · queue units in the sidebar'
-          : 'Right-click the ground to set a rally point · queue units in the sidebar';
+          ? `Click/tap the ground to ${rallySet ? 'move its' : 'set a'} rally point · queue units in the sidebar`
+          : `Right-click the ground to ${rallySet ? 'move its' : 'set a'} rally point · queue units in the sidebar`;
       const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
       if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · right-click it with land units to board, U to unload at the shore`;
       const owner = e.ownerId === this.localNationId ? '' : ` (${nameOf(e.ownerId)})`;
@@ -5347,6 +5477,7 @@ export class GameController {
       refineryRoom: this.refineryRoom(income),
       lastAttackLost: this.lastAttackLost,
       lastAttackLostReason: this.lastAttackLostReason,
+      enemyDefences: this.knownEnemyDefences(),
       baseOre: this.baseOre(income),
       attackUnderway: this.attackUnderway(),
       powerProduced: me?.powerProduced ?? 0,
@@ -5372,6 +5503,7 @@ export class GameController {
       enemySuperweapons: this.enemySuperweapons(tickHz),
       powers,
       powerTargeting: this.powerTarget,
+      strikeIntel: this.strikeIntel().length > 0,
       structures,
       // Barracks first, then War Factory, then the rest by producer cost; cheapest units first in each.
       unitGroups: [...groups.values()]
@@ -5443,6 +5575,7 @@ export class GameController {
         lockedUnits: lockedUnits.length,
         lockedHeldBy: lockedUnits.length ? this.heldByText(unitDutyOf(sim, lockedUnits[0])) : null,
         canRally,
+        rallySet,
       },
       stalled: this.stallVisible,
       bufferedTicks: this.loop.bufferedTicks,
@@ -5454,6 +5587,7 @@ export class GameController {
       waitingElapsedS,
       waitingCatchingUp,
       waitingSelfCatchingUp,
+      parkedSeats,
       stopWaitingTick:
         !this.offline && waitingFor.length > 0 && waitingMsg && this.waitingSeen &&
         typeof waitingMsg.blockedMs === 'number' &&
@@ -5466,6 +5600,8 @@ export class GameController {
       connectionError: connectionErr?.message ?? null,
       connectionErrorCode: connectionErr?.code ?? null,
       connectionEndedAway: relaySnap.endedAway === this.config.matchId,
+      regroupWaiting: relaySnap.regroupWaiting?.matchId === this.config.matchId ? relaySnap.regroupWaiting.name : null,
+      connectionEndedOutcome: relaySnap.endedAway === this.config.matchId ? (relaySnap.lastError?.outcome ?? null) : null,
       connectionDropped: connectionErr?.code === 'REJOIN_FAILED' && connectionErr.dropped === true,
       connectionCanReconnect:
         !this.offline && relaySnap.status === 'closed' && !connectionErr && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
@@ -5498,6 +5634,11 @@ export class GameController {
 
   private landTiles = -1;
   private finishReported = false;
+
+  /** The after-action rows as they stand now (playtest 11: a skirmish left mid-battle got no results). */
+  statsNow(): MatchStatsRow[] {
+    return this.matchStats();
+  }
 
   private matchStats(): MatchStatsRow[] {
     const st = this.sim.state;

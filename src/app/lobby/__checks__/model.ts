@@ -5,6 +5,7 @@
  * (bloc members missing from COUNTRIES are skipped) and placeError anchors.
  */
 import { readFileSync } from 'node:fs';
+import { announce, announcements, clearAnnouncements } from '../ui/LiveRegion';
 import path from 'node:path';
 import { ALL_ROLES, ROLE_PREMIER, ROLE_PRESIDENT, effectiveRoles, maxClaimable } from '@/shared/roles';
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
@@ -345,6 +346,15 @@ for (let seats = 1; seats <= 4; seats++) {
   check(/can change alliances/.test(blocDisclaimer('blocs')) && /can change alliances/.test(blocDisclaimer('open')), 'blocs / open: Presidents can change alliances');
   check(/can change alliances in a match/.test(blocDisclaimer(null)), 'no mode (nation primer): generic wording');
   for (const d of ROOM_DIPLOMACY_SETTINGS) check(blocDisclaimer(d).startsWith('Starting alignment loosely based on present-day agreements; not a judgement.'), `${d}: neutral base text`);
+}
+
+// Playtest 11: the live region kept '2 of 2 commanders ready.' from the last deploy into the next lobby.
+{
+  announce('2 of 2 commanders ready.');
+  announce('Deploying', 'assertive');
+  check(announcements().polite.startsWith('2 of 2'), 'announce: the polite region speaks');
+  clearAnnouncements();
+  check(announcements().polite === '' && announcements().assertive === '', 'clearAnnouncements: a later lobby starts silent');
 }
 
 if (failures) {

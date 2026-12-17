@@ -220,8 +220,10 @@ export const PARKED_HOLD_MS = 45_000;
  *     attacker's ground / water region has a tile within weapon range of the target, not whether it can
  *     walk onto the target's tile (SIM 61 dropped a tank's ATTACK on a boat 2 tiles off its coast and a
  *     destroyer's on a rifleman on the shore).
+ * 63: (playtest 11) an AI whose alliance offer ended waits AI_REPROPOSE_GAP_TICKS before it proposes
+ *     again (it re-proposed 2 s after an ignored offer lapsed); its offer end is in the 'ai' digest.
  */
-export const SIM_VERSION = 62;
+export const SIM_VERSION = 63;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -1139,6 +1141,12 @@ export interface WelcomeMsg {
 export interface LobbyStateMsg {
   type: 'LOBBY_STATE';
   lobby: LobbyState;
+  /**
+   * In a running match: the seats the relay parked (out of contact, the battle goes on without them)
+   * with the ms left of their rejoin window, relative to this message so clock skew does not matter
+   * (playtest 11: only a fading chat line said so, then the win came out of nowhere). Absent when none.
+   */
+  parked?: { id: PlayerId; rejoinMsLeft: number }[];
 }
 
 export interface StartMatchMsg {
@@ -1266,6 +1274,9 @@ export type ErrorCode =
   /** JOIN_LISTED: the listing is unknown, stale, unlisted, started or full (one code: reveals nothing). */
   | 'LISTING_GONE';
 
+/** A seat's result of a finished match: its nation among the winners, beaten, or a draw (no winner). */
+export type MatchOutcome = 'win' | 'loss' | 'draw';
+
 export interface ErrorMsg {
   type: 'ERROR';
   code: ErrorCode;
@@ -1275,6 +1286,8 @@ export interface ErrorMsg {
    * token still proves it for REGROUP {matchId, seat, token}, so the client offers Regroup.
    */
   matchEnded?: true;
+  /** REJOIN_FAILED with matchEnded: how the battle ended for this seat's nation (absent from older relays). */
+  outcome?: MatchOutcome;
   /**
    * REJOIN_FAILED only: the seat proved itself, but it was released while away and the battle is still
    * running without it (playtest 10: the card guessed 'the server may have restarted').
@@ -1487,6 +1500,22 @@ export interface CodeStatusMsg {
   /** The code as checked (trimmed, upper case). */
   code: string;
   status: CodeStatus;
+  /**
+   * With 'OPEN' for a briefing still forming: who invites and what it is, for the invite card
+   * (playtest 11: it showed only 'You have been called up.'). Absent from older relays.
+   */
+  briefing?: CodeBriefing;
+}
+
+/** What an invite card shows about the briefing behind a code (only to a holder of the code). */
+export interface CodeBriefing {
+  /** The host's call sign (sanitised). */
+  hostName: string;
+  mapId: string;
+  /** Seated humans. */
+  humans: number;
+  maxPlayers: number;
+  aiNations: number;
 }
 
 /** REGROUP (phase 2): a squadmate opened room `code` for the next match; accepting is a JOIN_ROOM. */

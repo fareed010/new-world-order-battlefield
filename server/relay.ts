@@ -127,6 +127,7 @@ import {
   type LobbyState,
   type MatchConfig,
   type MatchSeat,
+  type MatchOutcome,
   type OpenMatch,
   type PlayerId,
   type ReportedEvent,
@@ -336,6 +337,11 @@ export const TICK_LOG_FLOOR_BYTES = 512 * 1024;
 export const REPLAY_FREE_TICKS = 400;
 /** A REJOIN with a small gap must submit within this long (plus its per-tick replay allowance). */
 export const REJOIN_SUBMIT_MS = 5000;
+/**
+ * A resuming seat's submission at most this many ticks behind the room's next tick is live play, not
+ * replay (playtest 11): it rejoins the lockstep at once (see Room.lateShift).
+ */
+export const RESUME_LATE_SLACK_TICKS = 20;
 /**
  * A parked seat that REJOINs with a gap longer than this many ticks is not waited on at once (polish
  * loop 43: the others froze while it replayed up to ~1200 ticks): it resumes (Room.resuming) and
@@ -618,6 +624,8 @@ function tokenMatches(held: SeatTokens | undefined, token: string | null): boole
  */
 interface FinishedStub {
   finishedSeats: Map<PlayerId, SeatTokens>;
+  /** Each seat's result (see Room.outcomes). */
+  outcomes: Map<PlayerId, MatchOutcome>;
   /** The squad's regroup room, once someone regrouped. */
   regroupCode: string | null;
   settings: RoomSettings;
@@ -690,6 +698,11 @@ interface Room {
    * (seat id -> its REJOIN token): their fresh connection is in no room, so REGROUP {matchId, seat,
    * token} re-attaches them for regroup once the match is over.
    */
+  /**
+   * Each seat's result once the match is over (match_over: its nation among the winners, or a draw),
+   * so a seat released while away is told how the battle ended (playtest 11: 'Battle over', no result).
+   */
+  outcomes: Map<PlayerId, MatchOutcome>;
   finishedSeats: Map<PlayerId, SeatTokens>;
   /**
    * Human seats of a running match whose socket dropped when they could not be held (their nation was
@@ -745,6 +758,14 @@ interface Room {
    * resuming. checkResuming drops one whose catch-up allowance ran out (polish loop 42).
    */
   resuming: Map<PlayerId, number>;
+  /**
+   * A resuming seat whose first live submission arrived for a tick the room had just broadcast
+   * (playtest 11: it stepped a few ticks behind the seat that paced the room, so every submission was
+   * moot, and checkResuming dropped it every ~7 s): it rejoined at nextTick, and its later
+   * submissions are re-stamped `shift` ticks later. Each empty one shrinks the shift by a tick until
+   * it plays at its own input delay again. `last`: the relay tick it last submitted.
+   */
+  lateShift: Map<PlayerId, { shift: number; last: number }>;
   /**
    * Seats whose last full-replay REJOIN has not been followed by an accepted SUBMIT_COMMANDS. Another
    * full replay from such a seat counts as a stall drop (a REJOIN loop that never plays).
@@ -946,7 +967,11 @@ export function createRelay(options: RelayOptions): Relay {
     syncListing(room);
     if (room.lobby.phase === 'waiting') refreshRoles(room);
     room.lobby.blocPreview = blocPreview(room);
-    broadcast(room, { type: 'LOBBY_STATE', lobby: room.lobby });
+    const parked: { id: PlayerId; rejoinMsLeft: number }[] = [];
+    if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null)
+      for (const [id, away] of room.away)
+        if (away.parkedAt !== undefined) parked.push({ id, rejoinMsLeft: Math.max(0, parkedHoldMs - (now() - away.parkedAt)) });
+    broadcast(room, parked.length > 0 ? { type: 'LOBBY_STATE', lobby: room.lobby, parked } : { type: 'LOBBY_STATE', lobby: room.lobby });
     liveFeed.battlesChanged();
   }
 
@@ -1283,6 +1308,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (room.lobby.phase === 'in_game' && room.feed.finishedAt !== null && room.finishedSeats.size > 0) {
       finishedStubs.set(room.lobby.matchId, {
         finishedSeats: room.finishedSeats,
+        outcomes: room.outcomes,
         regroupCode: room.regroupCode,
         settings: room.lobby.settings,
         names: new Map(room.lobby.players.map((p) => [p.id, p.name] as const)),
@@ -1420,6 +1446,7 @@ export function createRelay(options: RelayOptions): Relay {
   function seatGone(room: Room, seatId: PlayerId, surrender = false) {
     room.away.delete(seatId);
     room.resuming.delete(seatId);
+    room.lateShift.delete(seatId);
     const leaverName = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? 'A player';
 
     if (room.lobby.phase === 'in_game') {
@@ -2222,6 +2249,11 @@ export function createRelay(options: RelayOptions): Relay {
         // flight reads it or a seat still inside its grace may REJOIN (and see the end).
         if (room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
         room.feed.winners = feedWinners(nations, e.winnerId, e.winnerIds ?? []);
+        {
+          const won = new Set<PlayerId>(e.winnerId === null ? [] : [e.winnerId, ...(e.winnerIds ?? [])]);
+          const seats = room.config?.seats ?? room.config?.players.map((p) => ({ id: p.id, nationId: p.id })) ?? [];
+          for (const seat of seats) room.outcomes.set(seat.id, e.winnerId === null ? 'draw' : won.has(seat.nationId) ? 'win' : 'loss');
+        }
         room.feed.winner = room.feed.winners[0] ?? null;
         // Per-nation tally (M5.1; polish loop 21): a battle for every human-led nation and a win for
         // every human-led agreed winner, only for a match that ran TALLY_MIN_MATCH_TICKS and that
@@ -2362,6 +2394,7 @@ export function createRelay(options: RelayOptions): Relay {
       forbiddenAt: new Map(),
       away: new Map(),
       finishedSeats: new Map(),
+      outcomes: new Map(),
       watchSeats: new Map(),
       awayWatchers: new Map(),
       tickLog: [],
@@ -2376,6 +2409,7 @@ export function createRelay(options: RelayOptions): Relay {
       catchUpUntil: new Map(),
       catchUpProgress: new Map(),
       resuming: new Map(),
+      lateShift: new Map(),
       replayIdle: new Set(),
       createdAt: now(),
       serial: roomSerial++,
@@ -2704,6 +2738,17 @@ export function createRelay(options: RelayOptions): Relay {
                 : room.lobby.players.length >= room.lobby.settings.maxPlayers || !hasJoinableSeat(room)
                   ? 'ROOM_FULL'
                   : 'OPEN';
+        if (status === 'OPEN' && room && room.lobby.phase === 'waiting') {
+          const host = room.lobby.players.find((p) => p.id === room.lobby.hostId);
+          const briefing = {
+            hostName: host?.name ?? 'Commander',
+            mapId: room.lobby.settings.mapId,
+            humans: humans(room),
+            maxPlayers: room.lobby.settings.maxPlayers,
+            aiNations: room.lobby.settings.aiNations.length,
+          };
+          return send(ws, { type: 'CODE_STATUS', code, status, briefing });
+        }
         return send(ws, { type: 'CODE_STATUS', code, status });
       }
 
@@ -3022,9 +3067,27 @@ export function createRelay(options: RelayOptions): Relay {
 
       case 'SUBMIT_COMMANDS': {
         if (room.lobby.phase !== 'in_game') return fail(ws, 'WRONG_PHASE', 'Match not running');
-        const tick = msg.tick;
+        let tick = msg.tick;
         if (!Number.isInteger(tick) || !Array.isArray(msg.commands))
           return fail(ws, 'BAD_MESSAGE', 'SUBMIT_COMMANDS needs integer tick and commands[]');
+        const late = room.lateShift.get(client.id);
+        if (late) {
+          // Back from a late resume (Room.lateShift): an empty submission right after the previous
+          // one is skipped and the shift shrinks, so the next one fills its slot.
+          if (msg.commands.length === 0 && late.last === tick + late.shift - 1) {
+            late.shift -= 1;
+            if (late.shift <= 0) room.lateShift.delete(client.id);
+            return;
+          }
+          tick += late.shift;
+          late.last = tick;
+        }
+        // A resuming seat playing live a few ticks behind the room: it is caught up, so its
+        // submission (commands included) goes to the next tick and later ones follow it.
+        if (room.resuming.has(client.id) && tick < room.nextTick && tick >= room.nextTick - RESUME_LATE_SLACK_TICKS) {
+          room.lateShift.set(client.id, { shift: room.nextTick - tick, last: room.nextTick });
+          tick = room.nextTick;
+        }
         // Still replaying after the others went on without it: the past it replays is moot. So is a
         // defeated watcher's late tick (the lockstep no longer waits on it).
         if (tick < room.nextTick && (room.resuming.has(client.id) || isWatcherSeat(room, client.id))) return;
@@ -3166,7 +3229,7 @@ export function createRelay(options: RelayOptions): Relay {
       // proves it, so answer as the matchEnded branch below does and keep the connection for the offer.
       const seat = typeof msg.seat === 'string' ? msg.seat : '';
       if (!tokenMatches(stub.finishedSeats.get(seat), typeof msg.token === 'string' ? msg.token : null)) return refuse();
-      send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'The battle ended while you were away', matchEnded: true });
+      send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'The battle ended while you were away', matchEnded: true, outcome: stub.outcomes.get(seat) });
       if (client.room === null) stub.watchers.set(seat, client);
       const existing = stub.regroupCode === null ? undefined : rooms.get(stub.regroupCode);
       if (existing && existing.lobby.phase === 'waiting') {
@@ -3185,7 +3248,7 @@ export function createRelay(options: RelayOptions): Relay {
     const token = typeof msg.token === 'string' ? msg.token : null;
     /** The battle ended while the seat was away: say so, so the client offers Regroup. */
     const answerMatchEnded = () => {
-      send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'The battle ended while you were away', matchEnded: true });
+      send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'The battle ended while you were away', matchEnded: true, outcome: room.outcomes.get(seat) });
       // A squadmate's regroup reaches this connection too, now or later (it stays roomless meanwhile).
       // awayWatchers is shared with the finished stub if the room is destroyed.
       if (client.room === null) room.awayWatchers.set(seat, client);
@@ -3288,6 +3351,7 @@ export function createRelay(options: RelayOptions): Relay {
     const resume = room.resuming.has(seat) || (wasParked && gap > PARKED_RESUME_GAP_TICKS);
     room.away.delete(seat);
     room.watchSeats.delete(seat); // a later drop records the new token
+    room.lateShift.delete(seat); // the client's ticks map 1:1 again (REJOINED.heldThrough covers the shifted ones)
     if (resume) room.resuming.set(seat, now());
     else if (wasParked) {
       const entry = room.lobby.players.find((p) => p.id === seat);

@@ -7,7 +7,8 @@ import { ROOM_CODE_RE } from '@/lib/invite';
 import { joinAndSeat, offlineSkirmishUrl } from '@/lib/quickPlay';
 import { getRelay } from '@/lib/relayClient';
 import { profileExistedAtLoad, saveProfile } from '@/lib/profile';
-import type { ErrorCode } from '@/shared/types';
+import type { CodeBriefing, ErrorCode } from '@/shared/types';
+import { getMapCatalogEntry } from '@/config/maps/catalog';
 import PlayButton from '@/app/components/PlayButton';
 import CallSignInput from '@/app/identity/CallSignInput';
 import Insignia from '@/app/identity/Insignia';
@@ -36,6 +37,9 @@ function FailureLinks() {
 type Phase = 'countdown' | 'checking' | 'first' | 'joining' | { error: ErrorCode | 'TIMEOUT' | 'OFFLINE' };
 
 const AUTO_JOIN_MS = 1500;
+/** Background retries while HQ is unreachable (same backoff as /lobby): 2 s, doubling, capped at 10 s. */
+const BACKGROUND_RETRY_MIN_MS = 2000;
+const BACKGROUND_RETRY_MAX_MS = 10_000;
 
 /**
  * The invite landing (docs/player-flows.md D8, 7.4) for /join/CODE and /lobby?code=CODE. With a
@@ -50,6 +54,8 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
   const code = rawCode.trim().toUpperCase();
   const valid = ROOM_CODE_RE.test(code);
   const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'countdown' : 'checking'));
+  /** Who invites and what the briefing is (CHECK_CODE), for the Join briefing card; null when unknown. */
+  const [briefing, setBriefing] = useState<CodeBriefing | null>(null);
   const started = useRef(false);
   /**
    * The join in flight is still wanted: false once this page is left (unmounted or hidden) or the
@@ -126,15 +132,34 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
     setPhase('first');
   };
 
+  // HQ unreachable: keep retrying the join in the background, like /lobby, so an invite tapped while
+  // the relay is cold-starting goes through by itself once it is back (playtest 11). The card stays up
+  // between attempts; Retry still tries at once.
+  const offline = typeof phase === 'object' && phase.error === 'OFFLINE';
+  useEffect(() => {
+    if (!offline) return;
+    let delay = BACKGROUND_RETRY_MIN_MS;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      void retryJoin();
+      delay = Math.min(BACKGROUND_RETRY_MAX_MS, delay * 2);
+      timer = setTimeout(tick, delay);
+    };
+    timer = setTimeout(tick, delay);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- retryJoin is stable for this code
+  }, [offline]);
+
   useEffect(() => {
     if (!valid || phase !== 'checking') return;
     let cancelled = false;
     void getRelay()
       .checkCode(code)
-      .then((status) => {
+      .then((res) => {
         if (cancelled) return;
         // No answer (offline, rate limited, an older relay): offer the join; it reports any failure.
-        setPhase(status === null || status === 'OPEN' ? 'first' : { error: status });
+        setBriefing(res?.briefing ?? null);
+        setPhase(res === null || res.status === 'OPEN' ? 'first' : { error: res.status });
       });
     return () => {
       cancelled = true;
@@ -197,6 +222,19 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
         <h1 id="invite-first" className="text-2xl font-bold tracking-tight text-[var(--text-strong)]">
           You have been called up.
         </h1>
+        {/* Playtest 11: the card said nothing about who invited you or to what. */}
+        {briefing && (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-y border-[var(--line)] py-2 text-sm">
+            <dt className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Host</dt>
+            <dd className="min-w-0 truncate text-[var(--text-strong)]">{briefing.hostName}</dd>
+            <dt className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Map</dt>
+            <dd className="text-[var(--text-strong)]">{getMapCatalogEntry(briefing.mapId).name}</dd>
+            <dt className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Players</dt>
+            <dd className="text-[var(--text-strong)]">
+              {briefing.humans} of {briefing.maxPlayers} commanders{briefing.aiNations > 0 ? ` · ${briefing.aiNations} AI ${briefing.aiNations === 1 ? 'nation' : 'nations'}` : ''}
+            </dd>
+          </dl>
+        )}
         <div className="flex items-center gap-3">
           <Insignia callSign={profile.callSign} emblem={profile.emblem} size={48} />
           <div className="min-w-0 flex-1">
@@ -210,6 +248,10 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
         >
           Join briefing
         </button>
+        {/* Playtest 11: after Cancel the card had no way back but the logo. */}
+        <Link href="/" className={FAILURE_LINK}>
+          Not now · Back to HQ
+        </Link>
         <p className="text-xs text-[var(--text-muted)]">Your call sign is stored on this device only. You can change it any time.</p>
       </Panel>,
     );

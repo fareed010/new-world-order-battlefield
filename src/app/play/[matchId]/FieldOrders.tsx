@@ -4,7 +4,7 @@ import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { useArmyKey } from './useArmyKey';
-import { ATTACK_ORDER_SHORT_TEXT, ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
+import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
@@ -108,6 +108,8 @@ export default function FieldOrders({
   mcv = 'field',
   credits = 0,
   incomePerMin = null,
+  elapsedSeconds = 0,
+  enemyDefences = 0,
   refineryRoom = null,
   lastAttackLost = 0,
   lastAttackLostReason = null,
@@ -192,11 +194,17 @@ export default function FieldOrders({
   credits?: number;
   /** Harvest income per minute (null early): low income puts expanding first. */
   incomePerMin?: number | null;
+  /** Match clock in seconds (HudSnapshot.elapsedSeconds): keeps the NEXT GOAL steady (heldLateGoal). */
+  elapsedSeconds?: number;
+  /** HudSnapshot.enemyDefences: known enemy defence structures (the ATTACK size grows with them). */
+  enemyDefences?: number;
 }) {
   const [hidden, setHidden] = useState(false);
   const armyKey = useArmyKey();
   /** Phones: tap the order line to show it whole / collapse it (null = default: one line). */
   const [expandedPref, setExpanded] = useState<boolean | null>(null);
+  /** The NEXT GOAL shown and the game second it appeared (heldLateGoal keeps it steady). */
+  const [heldGoal, setHeldGoal] = useState<{ key: string; since: number } | null>(null);
   // A finished step stays finished (losing the Power Plant later must not un-tick the opening).
   const [ticked] = useState(() => new Set<string>());
   const owned = (id: string) => structures.find((s) => s.id === id)?.owned ?? 0;
@@ -230,14 +238,16 @@ export default function FieldOrders({
   // Opening done but the army is gone (playtest 7: the ATTACK order stayed up after a wipe): rebuild first.
   const rebuild = next === -1 && force === 0;
   // Polish loop 37: ATTACK launched with any army (even one unit) though the wipe lesson says 10+.
-  // Below ATTACK_READY_UNITS it stays clickable but amber, offers Train, and asks for a second tap.
+  // Below attackReadyUnits it stays clickable but amber, offers Train, and asks for a second tap.
   // Playtest 10 (phone): through the whole assault the order still said 'press ATTACK' with a live
   // 'ATTACK (8/10)' button, as if the attack had never started. While it runs, the order follows it.
   const attackRunning = next === -1 && !rebuild && !!attackUnderway && attackUnderway.live > 0;
   // Polish loop 51 (playtest 9: 28 units died in ~70 s with no way out offered): a losing push can be pulled back.
   const recallShown = attackRunning && !!attackUnderway && !!onRecall && attackUnderway.live <= Math.ceil(attackUnderway.sent * RECALL_AT_SHARE);
   const runningWhy = recallShown ? RECALL_WHY : ATTACK_UNDERWAY_WHY;
-  const smallForce = next === -1 && !rebuild && !attackRunning && force < ATTACK_READY_UNITS;
+  // Playtest 11: sized by the enemy defences seen so far (an 18-unit push died to 7 Gun Turrets).
+  const readyAt = attackReadyUnits(enemyDefences);
+  const smallForce = next === -1 && !rebuild && !attackRunning && force < readyAt;
   const [confirmAttack, setConfirmAttack] = useState(false);
   useEffect(() => {
     if (!confirmAttack) return;
@@ -288,7 +298,10 @@ export default function FieldOrders({
   const oreLowNow = oreLow && owned('refinery') > 0;
   const incomeLow = (incomePerMin !== null && incomePerMin < LOW_INCOME_PER_MIN && owned('refinery') > 0) || oreLowNow;
   const oreEarly = oreLowNow && next > STEPS.findIndex((x) => x.key === 'war_factory');
-  const goalPick = next === -1 || oreEarly ? nextLateGoal(owned, (id) => structures.some((x) => x.id === id), incomeLow, oreLowNow) : null;
+  const exists = (id: string) => structures.some((x) => x.id === id);
+  const goalRaw = next === -1 || oreEarly ? nextLateGoal(owned, exists, incomeLow, oreLowNow) : null;
+  const goalPick = heldLateGoal(heldGoal, goalRaw, elapsedSeconds, owned, exists, oreLowNow, building);
+  if ((goalPick?.key ?? null) !== (heldGoal?.key ?? null)) setHeldGoal(goalPick ? { key: goalPick.key, since: elapsedSeconds } : null);
   const lateGoal = next === -1 ? goalPick : goalPick?.key === 'expand' ? goalPick : null;
   /** Phones in the opening: the one line is the expand order while the base ore runs out. */
   const orePhone = next !== -1 && !!lateGoal;
@@ -318,18 +331,25 @@ export default function FieldOrders({
   // Barracks fallback offered 'TRAIN 5 RIFLEMEN' (an infantry army that ticked the step off and lost to
   // tanks). Wait for the factory instead; the Barracks fallback stays for a nation with no factory at all.
   const factoryPick = lineUnit(factoryUnits) ?? cheapest(factoryUnits);
+  // Playtest 11: with money piling up, the surplus and rebuild Train still offered Light Tanks after
+  // Heavy Tanks were unlocked. A big bank buys the factory's strongest main-line unit.
+  const priciest = (list: readonly HudUnitButton[]) =>
+    list.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost > best.cost ? u : best), null);
+  const richPick = credits >= SURPLUS_CREDITS ? (priciest(factoryUnits.filter((u) => u.warhead === 'cannon')) ?? factoryPick) : factoryPick;
   const awaitFactory = !factoryPick && building('war_factory');
   // A refinery with no harvester earns nothing (its free harvester comes once): say so and offer one.
   const noHarvester = owned('refinery') > 0 && harvesters === 0;
   // Playtest 10: with no harvester the army TRAIN buttons spent the last funds below the harvester's
   // price and income stayed at $0. The harvester comes first: no army Train until one is back.
   const trainUnit =
-    !noHarvester && ((next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce) ? (factoryPick ?? (awaitFactory ? null : cheapest(units))) : null;
+    !noHarvester && ((next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce)
+      ? ((rebuild || smallForce ? richPick : factoryPick) ?? (awaitFactory ? null : cheapest(units)))
+      : null;
   // The army step's Train queues what the step still needs (counting combat units already queued),
   // up to 5 per tap (the sim's MAX_BUILD_COUNT; the controller trims it to the queue room).
   const queuedArmy = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued : n), 0);
   // 0 once the queue covers the step: the button turns into a disabled "Training… n queued".
-  const trainCount = smallForce || rebuild ? armyTrainCount(ATTACK_READY_UNITS, force, queuedArmy) : armyTrainCount(ARMY_GOAL, armyCount, queuedArmy);
+  const trainCount = smallForce || rebuild ? armyTrainCount(readyAt, force, queuedArmy) : armyTrainCount(ARMY_GOAL, armyCount, queuedArmy);
   const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
   const harvesterUnit = harvesterButton && harvesterButton.available && harvesterButton.permitted ? harvesterButton : null;
   // Playtest 8: with the Barracks lost too, the War Factory is locked: name what to rebuild first.
@@ -369,14 +389,20 @@ export default function FieldOrders({
     !lowPower &&
     uncommittedCredits(credits, units) - goalSaving >= SURPLUS_CREDITS &&
     (next === -1 || next >= armyStep);
-  const surplusBuild = surplus && owned('war_factory') === 1 ? buildable('war_factory') : null;
+  // Playtest 11: a second War Factory the grid cannot carry drove power LOW (production at half speed),
+  // so the surplus row offers the Power Plant it needs first.
+  const surplusFactoryPower = surplus && owned('war_factory') === 1 && !building('war_factory') && overloads('war_factory');
+  const surplusBuild = surplus && owned('war_factory') === 1 ? (surplusFactoryPower ? buildable('power_plant') : buildable('war_factory')) : null;
+  const factoryPowerUse = -(structures.find((x) => x.id === 'war_factory')?.power ?? 0);
   // The army step (and a small force's or a lost army's ATTACK row) already offers a capped Train: no
   // second copy below (playtest 10: 'Army lost' and 'Surplus' both showed TRAIN 5 LIGHT TANKS).
-  const surplusUnit = surplus && !surplusBuild && !smallForce && !rebuild && owned('war_factory') > 0 && STEPS[next]?.key !== 'army' ? factoryPick : null;
+  const surplusUnit = surplus && !surplusBuild && !smallForce && !rebuild && owned('war_factory') > 0 && STEPS[next]?.key !== 'army' ? richPick : null;
   const surplusCount = surplusTrainCount(queuedArmy);
   const surplusText = `Funds piling up ($${Math.floor(credits).toLocaleString('en-US')}): spend them`;
   const surplusWhy = surplusBuild
-    ? 'A second War Factory trains tanks twice as fast. Press BUILD.'
+    ? surplusFactoryPower
+      ? `A second War Factory trains tanks twice as fast, but it uses ${factoryPowerUse} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Build a Power Plant first: press BUILD.`
+      : 'A second War Factory trains tanks twice as fast. Press BUILD.'
     : surplusUnit
       ? `Unspent money does not fight. Queue more ${pluralUnit(surplusUnit.name, 2)}.`
       : 'Unspent money does not fight: train more units.';
@@ -443,7 +469,7 @@ export default function FieldOrders({
     // Playtest 8: '4/5 ready' beside a tanks-only line read as if the infantry did not count. They do.
     // Playtest 10: 'Infantry from the Barracks count too' beside a locked AFTER WAR FACTORY read as an
     // order with no button. Units already on the field count (infantry included); new ones are tanks.
-    if (s.key === 'army' && awaitFactory) return `${FACTORY_WAIT_HINT} Units you already have count, infantry included: ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
+    if (s.key === 'army' && awaitFactory) return `${FACTORY_WAIT_HINT} Every unit you train counts, infantry included (not your starting squad): ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
     if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
     if (s.key === 'radar' && radar === 'low_power') return 'Radar is built but unpowered: build a Power Plant.';
     // Playtest 6 phone: the minimap is only in the drawer, so 'switch on the minimap' found nothing on screen.
@@ -538,24 +564,31 @@ export default function FieldOrders({
       </button>
     ) : null;
   const surplusAction = surplusBuild ? (
-    actionButton(surplusBuild, 'War Factory', false)
-  ) : surplusUnit && onTrain && surplusCount === 0 ? (
-    <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title="Enough units are queued: each starts when the one before it finishes">
-      Training… {queuedArmy} queued
-    </button>
+    actionButton(surplusBuild, surplusFactoryPower ? 'Power Plant' : 'War Factory', false)
   ) : surplusUnit && onTrain ? (
+    // Playtest 11: the label counted the top-up (5 -> 1 -> 3 -> 4 -> 2) and turned into 'Training...'
+    // as the queue moved, so the rows below jumped and clicks hit ATTACK. One steady label; the count
+    // is in the title, and a full queue only dims it.
     <button
       type="button"
+      disabled={surplusCount === 0}
       onClick={() => onTrain(surplusUnit.id, surplusUnit.producerId, surplusCount)}
-      className={actionClass}
-      title={surplusCount > 1 ? `Train ${surplusCount} ${pluralUnit(surplusUnit.name, surplusCount)} ($${surplusUnit.cost} each)` : `Train ${withArticle(surplusUnit.name)} ($${surplusUnit.cost})`}
+      className={`${actionClass} ${surplusCount === 0 ? 'cursor-not-allowed opacity-60' : ''}`}
+      title={
+        surplusCount === 0
+          ? `${queuedArmy} queued: each starts when the one before it finishes`
+          : `Train ${surplusCount} ${pluralUnit(surplusUnit.name, surplusCount)} ($${surplusUnit.cost} each)`
+      }
     >
-      Train {surplusCount} {pluralUnit(surplusUnit.name, surplusCount)}
+      Train {pluralUnit(surplusUnit.name, 2)}
     </button>
   ) : null;
   // The final order's one tap (polish loop 28): newcomers finished the checklist and stalled at a
   // paragraph that asked for Q, G and a click somewhere off-screen.
-  const smallForceHint = `Small force: train up to ${ATTACK_READY_UNITS} for a strong push`;
+  const smallForceHint =
+    enemyDefences > 2
+      ? `The enemy base has ${enemyDefences} defences: train up to ${readyAt} (your heaviest tanks or artillery) for a strong push`
+      : `Small force: train up to ${readyAt} for a strong push`;
   const amberClass =
     'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-10';
   const attackAction = rebuild ? (
@@ -581,7 +614,7 @@ export default function FieldOrders({
           className={amberClass}
           title={smallForceHint}
         >
-          {confirmAttack ? (touch ? `Only ${force}? Tap again` : `Attack with only ${force}? Click again`) : `Attack (${force}/${ATTACK_READY_UNITS})`}
+          {confirmAttack ? (touch ? `Only ${force}? Tap again` : `Attack with only ${force}? Click again`) : `Attack (${force}/${readyAt})`}
         </button>
       ) : force > 0 ? (
         <button type="button" onClick={onAttack} className={attackClass} title="Send your whole army: it attack-moves there and fights on the way">
@@ -694,6 +727,14 @@ export default function FieldOrders({
               ? stalledActions
               : next === -1 && !lowPower && attackAction
               ? attackAction
+              : next === -1 && attackRunning
+              ? // Playtest 11 (phone): the line says the attack is under way, so a bare BUILD beside it read
+                // as the attack's button. The goal's BUILD names what it builds.
+                (lateBuild && onBuild && !expandNoRoom && !lowPower ? (
+                  <button type="button" onClick={() => onBuild(lateBuild)} className={actionClass} title={lateGoal?.text}>
+                    Build {structures.find((x) => x.id === lateBuild)?.name ?? ''}
+                  </button>
+                ) : null)
               : orePhone && !lowPower && lateGoal
               ? (expandNoRoom ? null : actionButton(lateBuild, lateGoal.text, false))
               : (actionButton(shownBuild, shownText, !lowPower) ?? (!lowPower && next >= 0 ? waitChip(next) : null))}

@@ -21,12 +21,12 @@ import { showToast } from '@/app/toasts/toastStore';
  */
 const OFFLINE_REASON = 'Needs the uplink: see the notice above.';
 
-function Tile({ id, title, copy, wide = false, children }: { id: string; title: string; copy: string; wide?: boolean; children: React.ReactNode }) {
+function Tile({ id, title, copy, children }: { id: string; title: string; copy: string; children: React.ReactNode }) {
   return (
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className={`bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4 ${wide ? 'md:col-span-2' : ''}`}
+      className="bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4"
     >
       <div>
         <h2 id={`${id}-title`} className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
@@ -155,7 +155,8 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             }}
           />
         </Tile>
-        <Tile id="create" wide={createOpen} title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
+        {/* Opens in its own cell (playtest 11: going full width moved it to a new row, leaving a hole beside Join). */}
+        <Tile id="create" title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
           {createOpen ? (
             <CreateRoomCard
               disabled={!connected}
@@ -174,8 +175,8 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
                 // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
                 requestAnimationFrame(() => {
                   document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus({ preventScroll: true });
-                  // Bring the whole form (down to its Open briefing button) into view.
-                  document.getElementById('create')?.scrollIntoView({ block: 'nearest' });
+                  // Bring the form's Open briefing button into view (the least scroll that shows it).
+                  document.getElementById('entry-create')?.scrollIntoView({ block: 'nearest' });
                 });
               }}
               className="min-h-[44px] rounded-sm border border-[var(--line-strong)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-strong)] hover:border-[var(--accent)]"

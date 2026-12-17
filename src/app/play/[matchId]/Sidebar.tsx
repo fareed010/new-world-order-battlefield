@@ -351,10 +351,11 @@ export default function Sidebar({
               type="button"
               onClick={() => onMinimapPoint(0, 0, 1, false)}
               title="The minimap needs a powered Radar Dome"
-              className="flex w-full cursor-not-allowed items-baseline justify-between gap-2 text-left font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest"
+              // Playtest 11 (phone): 32 px tall and cut to 'BUILD A RADAR DO…'. A 40 px target that wraps.
+              className="flex w-full cursor-not-allowed flex-wrap items-center justify-between gap-x-2 text-left font-mono text-[10px] pointer-coarse:min-h-10 pointer-coarse:text-xs uppercase tracking-widest"
             >
               <span className={hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}>Radar offline</span>
-              <span className="truncate text-slate-500">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
+              <span className="text-slate-500">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
             </button>
           ) : !hud.minimapOpen && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center font-mono uppercase">

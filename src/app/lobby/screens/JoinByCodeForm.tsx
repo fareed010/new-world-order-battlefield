@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Button from '../ui/Button';
 import AnchoredError from '../ui/AnchoredError';
 
@@ -40,6 +40,12 @@ export default function JoinByCodeForm({
   const [code, setCode] = useState(() => clean(initialCode));
   // Set by a submit with a short code; cleared by the next edit. Drives the inline error.
   const [tried, setTried] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  /** A short code was submitted: show the error and hand focus back to the box, so typing goes on (playtest 11). */
+  const tooShort = () => {
+    setTried(true);
+    inputRef.current?.focus();
+  };
   const valid = /^[A-Z0-9]{5}$/.test(code);
   const showError = tried && !valid;
   const refused = !showError && error && error.code === code ? error.message : null;
@@ -51,7 +57,7 @@ export default function JoinByCodeForm({
       aria-labelledby={labelledBy ?? 'join-title'}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!valid) return setTried(true);
+        if (!valid) return tooShort();
         if (disabled) return onUnavailable?.();
         if (!busy) onJoin(code);
       }}
@@ -66,6 +72,7 @@ export default function JoinByCodeForm({
           Room code (5 characters)
         </label>
         <input
+          ref={inputRef}
           id="room-code"
           value={code}
           onChange={(e) => {
@@ -96,7 +103,7 @@ export default function JoinByCodeForm({
           className="flex-1"
           // A short code still submits (Enter or click) so the inline error below can explain it.
           unavailable={disabled}
-          onUnavailable={() => (valid ? onUnavailable?.() : setTried(true))}
+          onUnavailable={() => (valid ? onUnavailable?.() : tooShort())}
           busy={busy}
           busyText={`Joining ${code}…`}
           autoFocus={autoFocus}

@@ -77,7 +77,7 @@ export default function AppNav() {
         {/* Sound starts off: say so on phones too ("Sound off", from 375px). "Sound on" keeps its word as well
             (playtest 10: after one tap the button went icon-only, so the state was no longer readable). */}
         <AudioSettingsButton labelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline" mutedLabelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline" />
-        <Link href="/profile" className="flex h-11 w-11 shrink-0 items-center justify-center" aria-label="Your profile">
+        <Link href="/profile" className="flex h-11 w-11 shrink-0 items-center justify-center" aria-label="Your profile" title="Your profile and insignia">
           <Insignia callSign={profile.callSign} emblem={profile.emblem} size={24} />
         </Link>
       </div>

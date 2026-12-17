@@ -8,19 +8,21 @@ import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from 
 import { deriveStats, historyResultLabel, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
-import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, waitingNotice, type StallBanner } from '../waitingNotice';
+import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, waitingNotice, type StallBanner } from '../waitingNotice';
 import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands } from '../armyMarch';
 import { attackEffect } from '../matchup';
 import { orderHoverLabel, shotFxLifetime } from '../renderer';
 import robots from '../../../../robots';
 import sitemap from '../../../../sitemap';
 import { readFileSync } from 'node:fs';
+import { NextRequest } from 'next/server';
+import { proxy, config as proxyConfig } from '@/proxy';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { FACTORY_WAIT_HINT, RECALL_WHY, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, alertVisibleMs, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -215,6 +217,17 @@ function check(cond: unknown, msg: string) {
   // Polish loop 51: two refineries on one drying field are not expanded: the goal comes back.
   check(nextLateGoal(counts({ refinery: 2 }), all, false, true)?.key === 'expand', 'late goal: base ore low reopens expand despite two refineries');
   check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 3 }), all, false, true)?.key === 'expand', 'late goal: base ore low keeps expand open after every other goal');
+  // Playtest 11: a shown goal holds its place for GOAL_HOLD_SECONDS (or while it is being built).
+  {
+    const c = counts({ tech_center: 1, refinery: 1 });
+    const sw = nextLateGoal(counts({ tech_center: 1, refinery: 2 }), all);
+    const exp = nextLateGoal(c, all, true);
+    const idle = () => false;
+    check(heldLateGoal({ key: 'superweapon', since: 100 }, exp, 105, c, all, false, idle)?.key === 'superweapon', 'late goal: a goal shown 5 s ago is not replaced by a wobble');
+    check(heldLateGoal({ key: 'superweapon', since: 100 }, exp, 100 + GOAL_HOLD_SECONDS, c, all, false, idle)?.key === 'expand', 'late goal: after the hold a new pick takes over');
+    check(heldLateGoal({ key: 'superweapon', since: 0 }, exp, 500, c, all, false, (id) => id === 'superweapon_site')?.key === 'superweapon', 'late goal: a goal under construction keeps its place');
+    check(heldLateGoal({ key: 'tech_center', since: 100 }, sw, 101, counts({ tech_center: 1, refinery: 2 }), all, false, idle)?.key === 'superweapon', 'late goal: a finished goal gives way at once');
+  }
 }
 
 // --- Home camera (playtest 3, batch 3): a base in the north corner does not show half a screen of void
@@ -408,7 +421,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { constructingCount: 1, constructing: 0.3 })],
     armyCount: 4, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, units: [rifle], factoryUnits: [],
   }));
-  check(/Units you already have count, infantry included: 4\/5 ready/.test(wait) && !/Infantry from the Barracks count too/.test(wait), 'field orders: the factory wait counts infantry without asking for a Barracks train it does not offer');
+  check(/Every unit you train counts, infantry included \(not your starting squad\): 4\/5 ready/.test(wait) && !/already have/.test(wait) && !/Infantry from the Barracks count too/.test(wait), 'field orders: the factory wait counts trained infantry, says the starting squad does not count (playtest 11), and does not ask for a Barracks train it does not offer');
   // Barracks and War Factory lost, no harvester: name the Barracks first and offer BUILD.
   const lost = render(
     [
@@ -621,7 +634,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/id="playhub-offline"/.test(hub) && (hub.match(/onUnavailable=\{showOfflineNotice\}/g) ?? []).length === 2, 'play hub: one offline notice; Join / Open briefing point at it');
   check(/min-h-\[266px\][^"]*lg:min-h-\[247px\]/.test(read('home', 'DailyOperation.tsx')), 'home: the daily-orders placeholder reserves the orders height (no layout shift)');
   const proxy = readFileSync(join(app, '..', 'proxy.ts'), 'utf8');
-  check(/decodeURIComponent/.test(proxy) && /\/join\/broken-link/.test(proxy) && /matcher: '\/join\/:path\*'/.test(proxy), 'invite: a malformed /join/ URL goes to the branded broken-link card');
+  check(/decodeURIComponent/.test(proxy) && /\/join\/broken-link/.test(proxy) && /matcher: '\/\(\(\?!_next/.test(proxy), 'invite: a malformed /join/ URL goes to the branded broken-link card');
 }
 
 // Polish loop 44: the Attack hover grades the matchup with the sim's own tables.
@@ -681,6 +694,11 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const withRadar = [...done, btn('radar', { owned: 1, name: 'Radar Dome' })];
   const rich = render(withRadar, { credits: 23000, factoryUnits: [tank], units: [tank] });
   check(/Funds piling up \(\$23,000\)/.test(rich) && /Build<span class="sr-only"> War Factory<\/span>/.test(rich), 'field orders: surplus funds suggest a second War Factory');
+  // Playtest 11: with too little spare power the surplus row asks for the Power Plant first, not a War Factory that drives power LOW.
+  const tight = render(withRadar.map((b) => (b.id === 'war_factory' ? { ...b, power: -30 } : b)), { credits: 23000, factoryUnits: [tank], units: [tank], powerSpare: 20 });
+  check(/Funds piling up/.test(tight) && /Build<span class="sr-only"> Power Plant<\/span>/.test(tight) && !/Build<span class="sr-only"> War Factory<\/span>/.test(tight) && /uses 30 power and you have 20 spare/.test(tight), 'field orders: the surplus second War Factory waits for a Power Plant when power is short');
+  const roomy = render(withRadar.map((b) => (b.id === 'war_factory' ? { ...b, power: -30 } : b)), { credits: 23000, factoryUnits: [tank], units: [tank], powerSpare: 40 });
+  check(/Build<span class="sr-only"> War Factory<\/span>/.test(roomy), 'field orders: with power to spare the surplus still offers the second War Factory');
   const rich2 = render(withRadar.map((b) => (b.id === 'war_factory' ? { ...b, owned: 2 } : b)), { credits: 23000, factoryUnits: [tank], units: [tank] });
   check(/Train 5 Light Tanks/.test(rich2), 'field orders: with two factories the surplus trains tanks');
   check(!/Funds piling up/.test(render(withRadar, { credits: 1500, factoryUnits: [tank] })), 'field orders: no surplus nudge with a small bank');
@@ -693,7 +711,17 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/Train 5 Light Tanks/.test(big(0)), 'field orders: surplus trains 5 with an empty queue');
   check(/Train 2 Light Tanks/.test(big(3)) && !/Train 5/.test(big(3)), 'field orders: surplus tops the queue up to 5 (3 queued -> Train 2)');
   const full = big(5);
-  check(/Training… 5 queued/.test(full) && /disabled/.test(full) && !/Train \d/.test(full), 'field orders: 5 queued combat units disable the surplus Train');
+  check(/5 queued/.test(full) && /disabled/.test(full) && !/Train \d/.test(full), 'field orders: 5 queued combat units disable the surplus Train');
+  // Playtest 11: the surplus button keeps one label while the queue moves (the rows below jumped).
+  check([0, 3, 5].every((q) => />Train Light Tanks<\/button>/.test(big(q))), 'field orders: the surplus Train label stays the same as the queue fills');
+  // Playtest 11: a big bank buys the strongest main-line tank once it is unlocked, not Light Tanks.
+  const heavy: HudUnitButton = { ...tank, id: 'heavy_tank', name: 'Heavy Tank', cost: 1200 };
+  const richHeavy = render(twoWf, { credits: 23000, armyCount: 12, factoryUnits: [tank, heavy], units: [tank, heavy] });
+  check(/>Train Heavy Tanks<\/button>/.test(richHeavy), 'field orders: the surplus trains Heavy Tanks once they are unlocked');
+  // Playtest 11: ATTACK is sized by the enemy defences seen (7 Gun Turrets wiped an 18-unit push).
+  check(attackReadyUnits(0) === 10 && attackReadyUnits(2) === 10 && attackReadyUnits(7) === 20 && attackReadyUnits(30) === 24, 'attack size: 2 more per known defence past two, at most 24');
+  const walled = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 7, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {} });
+  check(/Attack \(12\/20\)/.test(walled) && /7 defences/.test(walled), `field orders: 12 units against 7 known defences is a small force (Attack 12/20)`);
   check(surplusTrainCount(0) === 5 && surplusTrainCount(4) === 1 && surplusTrainCount(20) === 0, 'surplus train count: capped by the combat queue');
   // Money already committed to the queue is not surplus.
   check(uncommittedCredits(5000, [{ queued: 5, cost: 600 }]) === 2000, 'uncommitted credits subtract queued cost');
@@ -755,16 +783,16 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/28-unit attack was destroyed/.test(attackWipedText(28)) && !/defences/.test(attackWipedText(28)) && /gather 10\+/.test(attackWipedText(3)), 'wipe notice: names the force, no blind defences guess');
   const turrets: AttackKiller[] = [{ name: 'Gun Turret', count: 9, kind: 'structure', cls: 'structure' }];
   const turretText = attackWipedText(28, turrets, attackCounterText(turrets[0], 'Spy Plane', null));
-  check(/mostly by Gun Turrets \(9\)/.test(turretText) && /Hit the defences first with your Spy Plane/.test(turretText) && !/superweapon/i.test(turretText), `wipe notice: a turret wipe names the turrets and the online power, no superweapon not owned (${turretText})`);
+  check(/mostly by Gun Turret fire \(9 lost\)/.test(turretText) && /Hit the defences first with your Spy Plane/.test(turretText) && !/superweapon/i.test(turretText), `wipe notice: a turret wipe names the turrets and the online power, no superweapon not owned (${turretText})`);
   check(/or your Nuke/.test(attackCounterText(turrets[0], 'Spy Plane', 'Nuke')), 'wipe counter: the superweapon only once its site stands');
   const tanks: AttackKiller[] = [{ name: 'Heavy Tank', count: 14, kind: 'unit', cls: 'heavy' }, { name: 'Gun Turret', count: 6, kind: 'structure', cls: 'structure' }];
   const tankText = attackWipedText(28, tanks, attackCounterText(tanks[0], 'Spy Plane', null));
-  check(/mostly by Heavy Tanks \(14\) and Gun Turrets \(6\)/.test(tankText) && !/defences/.test(tankText) && /Rockets and tank guns beat armour/.test(tankText), `wipe notice: a tank wipe names the tanks and their counter, not the defences (${tankText})`);
+  check(/mostly by Heavy Tank fire \(14 lost\) and Gun Turret fire \(6 lost\)/.test(tankText) && !/defences/.test(tankText) && /Rockets and tank guns beat armour/.test(tankText), `wipe notice: a tank wipe names the tanks and their counter, not the defences (${tankText})`);
   const fog: AttackKiller[] = [{ name: 'unseen', count: 20, kind: 'unseen', cls: null }];
-  check(/guns in the fog \(20\)/.test(attackWipedText(28, fog, attackCounterText(fog[0], null, null))) && /scout/.test(attackCounterText(fog[0], null, null)), 'wipe notice: fogged shooters are not named');
+  check(/guns in the fog \(20 lost\)/.test(attackWipedText(28, fog, attackCounterText(fog[0], null, null))) && /scout/.test(attackCounterText(fog[0], null, null)), 'wipe notice: fogged shooters are not named');
   const reason = attackLostReason(tanks, attackCounterText(tanks[0], null, null));
   const wiped = render(done, { attackArmyCount: 0, lastAttackLost: 28, lastAttackLostReason: reason, units: [tank], factoryUnits: [tank] });
-  check(/fell mostly to Heavy Tanks \(14\)/.test(wiped) && /Rockets and tank guns beat armour/.test(wiped), 'field orders: the rebuild order repeats what killed the last push');
+  check(/fell mostly to Heavy Tank fire \(14 lost\)/.test(wiped) && /Rockets and tank guns beat armour/.test(wiped), 'field orders: the rebuild order repeats what killed the last push');
   // Polish loop 51: a losing ATTACK offers Pull back (at 60% or less of the force left), not before.
   const losing = render(done, { attackArmyCount: 9, attackUnderway: { live: 9, sent: 28 }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
   check(/>Pull back \(9\/28\)</.test(losing) && losing.includes(RECALL_WHY), 'field orders: a losing attack offers Pull back with its reason');
@@ -868,6 +896,56 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/connected \? 'border-\[var\(--accent\)\]/.test(hub), 'play hub: Open Matches reads as paused while offline');
   check(!/<h1 className="sr-only">Profile<\/h1>/.test(read('profile', 'ProfileClient.tsx')) && /<h1 className="text-3xl[^"]*">Profile<\/h1>/.test(read('profile', 'ProfileClient.tsx')), 'profile: a visible Profile title like Play / Matches / Settings');
   check(/<StorageNotice \/>/.test(read('(hub)', 'layout.tsx')) && /strip=\{<StorageNotice \/>\}/.test(read('join', '[code]', 'JoinClient.tsx')), 'blocked storage: the hub and the invite landing say settings will not be kept');
+}
+
+// --- Playtest 11 (batch 3) ---
+{
+  // Rally hint: gone once the flag is planted, and never beside a placement hint or another tap mode.
+  const base = { selection: { count: 1, canRally: true, rallySet: false }, placing: null, powerTargeting: null, cursorMode: 'normal', attackMoveArmed: false, moveArmed: false, pingArmed: false };
+  check(showTouchRallyHint(base), 'rally hint: a factory with no rally gets it');
+  check(!showTouchRallyHint({ ...base, selection: { ...base.selection, rallySet: true } }), 'rally hint: gone once the rally is set');
+  check(!showTouchRallyHint({ ...base, placing: 'power_plant' }), 'rally hint: not beside the placement hint');
+  check(!showTouchRallyHint({ ...base, powerTargeting: 'recon' }) && !showTouchRallyHint({ ...base, cursorMode: 'sell' }), 'rally hint: not while aiming a power or a tool');
+
+  // Alerts: a tappable danger chip outlives an ordinary one, longest on touch.
+  const danger = { tone: 'danger', placed: true };
+  check(alertVisibleMs({ tone: 'info', placed: false }, true) === ALERT_VISIBLE_MS, 'alerts: info chips keep the normal life');
+  check(alertVisibleMs(danger, false) > ALERT_VISIBLE_MS && alertVisibleMs(danger, true) >= 15_000, `alerts: base under attack holds (desktop ${alertVisibleMs(danger, false)} ms, touch ${alertVisibleMs(danger, true)} ms)`);
+  check(alertVisibleMs({ tone: 'danger', placed: false }, true) === ALERT_VISIBLE_MS, 'alerts: a danger alert with nowhere to go keeps the normal life');
+
+  // Parked seats after 'Continue without them': a countdown, then the forfeit.
+  check(parkedNotice([]) === null, 'parked: nothing when no seat is parked');
+  const one = parkedNotice([{ name: 'ANVIL-23', secondsLeft: 32, forfeits: true }]) ?? '';
+  check(/ANVIL-23/.test(one) && /32s/.test(one) && /forfeit/.test(one), `parked: names the seat, the seconds left and the forfeit (${one})`);
+  check(/did not return/.test(parkedNotice([{ name: 'ANVIL-23', secondsLeft: 0, forfeits: true }]) ?? ''), 'parked: at 0 it says they did not return');
+  check(!/forfeit/.test(parkedNotice([{ name: 'ANVIL-23', secondsLeft: 9, forfeits: false }]) ?? 'forfeit'), 'parked: a seat with squadmates fighting on does not forfeit the nation');
+
+  // Released while away: the card names the result.
+  check(connectionLostCopy('REJOIN_FAILED', true, false, false, 'loss').title === 'Defeat' && /counts as a defeat/.test(connectionLostCopy('REJOIN_FAILED', true, false, false, 'loss').body), 'ended away: a loss is called a defeat');
+  check(connectionLostCopy('REJOIN_FAILED', true, false, false, 'win').title === 'Victory', 'ended away: a win is called a victory');
+  check(connectionLostCopy('REJOIN_FAILED', true).title === 'Battle over' && connectionLostCopy('REJOIN_FAILED', true).action === 'regroup', 'ended away: an older relay (no outcome) keeps the plain card');
+}
+
+// --- Playtest 11 (batch 4): hub pages ---
+{
+  const app = join(__dirname, '..', '..', '..', '..');
+  const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
+  const hub = read('playhub', 'PlayHub.tsx');
+  check(!/col-span/.test(hub), 'play hub: an open Create briefing stays in its cell (no full-width row leaving a hole beside Join)');
+  check(/getElementById\('entry-create'\)\?\.scrollIntoView\(\{ block: 'nearest' \}\)/.test(hub), 'play hub: opening the form scrolls just enough to show Open briefing');
+  const joinForm = read('lobby', 'screens/JoinByCodeForm.tsx');
+  const short = joinForm.slice(joinForm.indexOf('const tooShort'), joinForm.indexOf('const valid'));
+  check(/setTried\(true\)/.test(short) && /inputRef\.current\?\.focus\(\)/.test(short) && !/: setTried\(true\)\)|return setTried\(true\)/.test(joinForm), 'join code: a too-short submit puts focus back in the code box');
+  const speaker = read('audio', 'AudioSettingsButton.tsx');
+  check(/pointer: coarse\)'\)\.matches \? 'Tap' : 'Click'/.test(speaker) && !/'Tap the speaker/.test(speaker), 'speaker: the Sound on toast says Click with a mouse, Tap on touch');
+  check(/allMuted \? 'Sound is off\. Unmute Master to hear it' : 'Sound is on\. Mute Master/.test(speaker), 'speaker: the mixer footer fits the current state');
+  // The real proxy: malformed paths anywhere reach a branded page; well-formed ones pass; assets skip it.
+  const to = (path: string) => proxy(new NextRequest(`http://localhost${path}`)).headers.get('location');
+  check(/\/broken-link$/.test(to('/play/%E0%A4%A') ?? '') && !/\/join\//.test(to('/play/%E0%A4%A') ?? ''), 'proxy: a malformed /play/ path goes to the branded Off the map page');
+  check(/\/join\/broken-link$/.test(to('/join/%E0%A4%A') ?? ''), 'proxy: a malformed invite link still goes to the broken-link card');
+  check(to('/play/ABCDE') === null && to('/join/ABCDE') === null, 'proxy: well-formed paths pass through');
+  const matcher = new RegExp(`^${proxyConfig.matcher}$`);
+  check(matcher.test('/play/%E0%A4%A') && matcher.test('/join/x') && matcher.test('/') && !matcher.test('/_next/static/chunks/a.js') && !matcher.test('/icon.svg'), 'proxy: matcher covers page paths, not build assets');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

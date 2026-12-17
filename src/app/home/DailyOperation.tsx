@@ -105,7 +105,7 @@ function OperationBody({
         className="grid grid-cols-[1fr_auto_1fr] items-center gap-2"
         // A real mouse only (polish loop 36): a tap on a tablet sent an emulated mouseenter with no
         // mouseleave until the next tap elsewhere, and the faded live panels looked broken meanwhile.
-        onPointerEnter={(e) => {
+        onPointerMove={(e) => {
           if (e.pointerType === 'mouse') setGlobeFocus(op.countryId);
         }}
         onPointerLeave={() => setGlobeFocus(null)}
@@ -157,27 +157,41 @@ function NationBadge({ name, color, caption, alignEnd }: { name: string; color: 
   );
 }
 
-/** One diamond per superpower: lit once this device has won a match with it. */
+/**
+ * One diamond per superpower: lit once this device has won a match with it. Each diamond opens a
+ * skirmish setup as that nation (playtest 11: they were decoration, so the next goal was not one tap away).
+ */
 function Campaign({ won }: { won: readonly string[] }) {
   const all = won.length === SUPERPOWERS.length;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--line)] px-3 py-2.5">
       <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Campaign of five</span>
-      <ul aria-label="Superpowers you have won with" className="flex items-center gap-2">
+      <ul aria-label="Superpowers you have won with" className="flex items-center gap-0.5">
         {SUPERPOWERS.map((id) => {
           const c = getCountry(id);
           const lit = won.includes(id);
           return (
-            <li key={id} title={`${c.name}: ${lit ? 'won' : 'no win yet'}`} className="flex">
-              <span
-                aria-hidden
-                className={`h-3 w-3 rotate-45 border ${lit ? '' : 'border-dashed'}`}
-                // Unlit: a full-strength hollow outline (polish loop 42: at 55% opacity it fell under 3:1).
-                style={lit ? { background: c.color, borderColor: c.color } : { borderColor: c.color, background: 'transparent' }}
-              />
-              <span className="sr-only">
-                {c.name}: {lit ? 'won' : 'no win yet'}
-              </span>
+            <li key={id} className="flex">
+              <Link
+                href={`/skirmish?country=${id}`}
+                title={`${c.name}: ${lit ? 'won' : 'no win yet'}. Play a skirmish as ${c.name}.`}
+                // A real mouse only, as the nation picks (polish loop 36).
+                onPointerMove={(e) => {
+                  if (e.pointerType === 'mouse') setGlobeFocus(id);
+                }}
+                onPointerLeave={() => setGlobeFocus(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-sm outline-none hover:bg-[rgba(45,212,191,0.10)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-11 pointer-coarse:w-11"
+              >
+                <span
+                  aria-hidden
+                  className={`h-3 w-3 rotate-45 border ${lit ? '' : 'border-dashed'}`}
+                  // Unlit: a full-strength hollow outline (polish loop 42: at 55% opacity it fell under 3:1).
+                  style={lit ? { background: c.color, borderColor: c.color } : { borderColor: c.color, background: 'transparent' }}
+                />
+                <span className="sr-only">
+                  {c.name}: {lit ? 'won' : 'no win yet'}. Play a skirmish as {c.name}.
+                </span>
+              </Link>
             </li>
           );
         })}
@@ -187,7 +201,7 @@ function Campaign({ won }: { won: readonly string[] }) {
       </span>
       {/* Visible, not only in title tooltips (touch never shows those, playtest 5). */}
       <p className="w-full text-[11px] leading-snug text-[var(--text-muted)]">
-        {all ? 'You have won with every superpower.' : 'Win a match with each superpower to light its diamond.'}
+        {all ? 'You have won with every superpower.' : 'Win a match with each superpower to light its diamond. Pick a diamond to play that nation.'}
       </p>
     </div>
   );

@@ -1155,7 +1155,7 @@ async function main() {
     ip.hint = null;
     ip.firePowerAt(onBase.x, onBase.y);
     const ihint = (): string => (ip as Priv).hint?.text ?? 'none';
-    check(!sent.includes('USE_POWER') && ip.powerTarget === swId && /Your own base is in the blast/.test(ihint()), `friendly fire: the first click warns and keeps the aim (hint: ${ihint()})`);
+    check(!sent.includes('USE_POWER') && ip.powerTarget === swId && /Your own forces are in the blast \(\d+ buildings?/.test(ihint()), `friendly fire: the first click warns and keeps the aim (hint: ${ihint()})`);
     ip.firePowerAt(onBase.x, onBase.y);
     check(sent.includes('USE_POWER') && ip.powerTarget === null, 'friendly fire: a second click on the same spot fires');
     // Far from any own building: one click fires.
@@ -1169,6 +1169,23 @@ async function main() {
       check(sent.includes('USE_POWER'), 'friendly fire: a strike away from the base fires on the first click');
     }
     ip.powerTarget = null;
+    // Playtest 11: own units in the blast (no building) warn too: amber ring and a second click.
+    const tank = ic.sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && e.transportId === null);
+    if (tank && !ownNear) {
+      const [ox, oy] = [tank.x, tank.y];
+      tank.x = farTile.x * S + (S >> 1);
+      tank.y = farTile.y * S + (S >> 1);
+      ip.powerTarget = swId;
+      const g = ip.powerGhostAt(far.x, far.y) as { friendly?: boolean; friendlyLabel?: string } | null;
+      check(g?.friendly === true && /YOUR UNITS IN BLAST/.test(g.friendlyLabel ?? ''), `friendly fire: own units in the ring flag it (${g?.friendlyLabel})`);
+      sent.length = 0;
+      ip.hint = null;
+      ip.firePowerAt(far.x, far.y);
+      check(!sent.includes('USE_POWER') && /Your own forces are in the blast \(1 unit\)/.test(ihint()), `friendly fire: own units warn on the first click (hint: ${ihint()})`);
+      tank.x = ox;
+      tank.y = oy;
+      ip.powerTarget = null;
+    } else check(false, 'setup: an own unit and open ground far from the base');
 
     // Playtest 10: Field orders' DEPLOY MCV on a spare MCV (a yard stands) drives it to open ground and
     // deploys it on arrival, even if the selection changed meanwhile.
@@ -1278,7 +1295,7 @@ async function main() {
         army.forEach((u, i) => (u.hp = hp[i]));
         const n = army.length - 1;
         const text = ihint();
-        check(text.includes(`mostly by ${name.slice(0, -1)}`) && text.includes(`(${n})`) && /guns in the fog \(1\)/.test(text) && !/enemy defences/.test(text), `wipe notice: names the visible killer and counts the fogged one apart (${text})`);
+        check(text.includes(`mostly by ${name.slice(0, -1)}`) && text.includes(`fire (${n} lost)`) && /guns in the fog \(1 lost\)/.test(text) && !/enemy defences/.test(text), `wipe notice: names the visible killer and counts the fogged one apart (${text})`);
         check(ap2.lastAttackLost === army.length && !!(ip as unknown as { lastAttackLostReason: string | null }).lastAttackLostReason, 'wipe: the reason is kept for the rebuild order');
         // Polish loop 52: a new one-tap ATTACK clears the last wipe's lesson (it stayed on the rebuild line for good).
         ic.attackWithArmy(true);
@@ -1343,8 +1360,10 @@ async function main() {
       bp.baseOreCache = null;
       ic.startPlacement(refId, true);
       const sug = (ip as unknown as { placement: { suggest: { x: number; y: number } | null } | null }).placement?.suggest ?? null;
-      const fresh = refinerySpot(ic.sim, 'me', refId, undefined, { freshFrom: 12 });
-      const plain = refinerySpot(ic.sim, 'me', refId);
+      // The ghost also leans away from the enemy (playtest 11), as the controller asks.
+      const enemyTile = (ic as unknown as { enemyDirection(): { tile: { x: number; y: number } | null } }).enemyDirection().tile;
+      const fresh = refinerySpot(ic.sim, 'me', refId, undefined, { freshFrom: 12, enemy: enemyTile });
+      const plain = refinerySpot(ic.sim, 'me', refId, undefined, { enemy: enemyTile });
       check(
         ic.placingType === refId && !!plain && JSON.stringify(sug) === JSON.stringify(fresh) && JSON.stringify(sug) !== JSON.stringify(plain),
         `expand: the refinery ghost starts by fresh ore, not the dry field (got ${JSON.stringify(sug)}, fresh ${JSON.stringify(fresh)}, by the dry field ${JSON.stringify(plain)})`,

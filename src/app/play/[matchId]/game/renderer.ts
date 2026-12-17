@@ -61,8 +61,10 @@ export interface PowerGhost {
   radiusTiles: number;
   kind: string;
   valid: boolean;
-  /** Own buildings are inside the blast (a damaging power): the ring turns amber and firing asks twice. */
+  /** Own buildings or units are inside the blast (a damaging power): the ring turns amber and firing asks twice. */
   friendly?: boolean;
+  /** The amber ring's label (default 'YOUR BASE IN BLAST'). */
+  friendlyLabel?: string;
 }
 
 /** Repair/sell tool hover: which own structure a click would affect. */
@@ -347,8 +349,16 @@ const ORE_BUCKETS = [7, 8, 9] as const;
  * mipmaps). Level L is 128 / 2^L px; the pattern transform always maps the texture to 2x2 tiles.
  */
 const TERRAIN_MIP_LEVELS = 4;
-const terrainPatterns = new WeakMap<CanvasRenderingContext2D, (CanvasPattern | null)[]>();
+let terrainPatterns = new WeakMap<CanvasRenderingContext2D, (CanvasPattern | null)[]>();
 const terrainMips = new Map<number, HTMLCanvasElement[]>();
+/**
+ * Drop the canvases and patterns built from sprite art (playtest 11: lost GPU canvases drew black
+ * forever). Call with sprites.dropRasterCache(); everything is rebuilt as the art comes back.
+ */
+export function dropRenderCaches(): void {
+  terrainMips.clear();
+  terrainPatterns = new WeakMap();
+}
 /** Mip level used by the frame being drawn (set in drawTerrainAndFog). */
 let terrainMip = 0;
 
@@ -1670,8 +1680,9 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   const sx = g.x;
   const sy = g.y - lift;
 
-  drawAllyRing(inp, e, g.x, g.y);
   const art = unitArt(e.typeId, e.facing);
+  const box = art ? spriteUnitBox(art, g.x, g.y, air, z) : primitiveUnitBox(e, sx, sy, air, z);
+  drawAllyRing(inp, e, g.x, g.y, box.w);
   const spr = art ? getSprite(art.key, color) : null;
   // Art still loading: draw nothing yet rather than the placeholder dot (playtest 5, reload flash).
   if (!spr && (art ? spritePending(art.key, color) : !manifestReady())) {
@@ -1685,7 +1696,7 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   } else {
     drawUnitPrimitive(inp, e, air, g, sx, sy, color);
   }
-  drawUnitOverlay(inp, e, art ? spriteUnitBox(art, g.x, g.y, air, z) : primitiveUnitBox(e, sx, sy, air, z), sx, selected);
+  drawUnitOverlay(inp, e, box, sx, selected);
 }
 
 function drawUnitSprite(ctx: CanvasRenderingContext2D, spr: Sprite, mirror: boolean, gx: number, gy: number, z: number): void {
@@ -1858,15 +1869,17 @@ function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number
  * Ally ring (design (i)): a light-blue ellipse on the ground under every allied unit. A leaving ally's
  * ring is red and runs down with its leave notice (full at the start, empty when it turns hostile).
  * Playtest 9 (phone): enemy riflemen looked just like your own (same uniforms, same green bars), so
- * enemy units stand on a solid red ring (ENEMY_RING_COLOR); own units get nothing.
+ * enemy units stand on a solid red ring (ENEMY_RING_COLOR); own units get nothing. The ring is as
+ * wide as the unit (`unitW`, its screen box width): playtest 11: a fixed infantry-sized ring hid under
+ * tank sprites, so enemy tanks looked like your own.
  */
-function drawAllyRing(inp: RenderInput, e: Entity, gx: number, gy: number): void {
+function drawAllyRing(inp: RenderInput, e: Entity, gx: number, gy: number, unitW: number): void {
   const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
   if (rel === 'self') return;
   const { ctx } = inp;
   const z = inp.cam.zoom;
-  const rx = 13 * z;
-  const ry = 6.5 * z;
+  const rx = Math.max(13 * z, unitW * 0.6);
+  const ry = rx / 2;
   ctx.save();
   ctx.lineWidth = Math.max(1, 1.5 * z);
   if (rel === 'enemy') {
@@ -2792,7 +2805,7 @@ export function renderFrame(inp: RenderInput): void {
       ctx.font = 'bold 12px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      const label = 'YOUR BASE IN BLAST';
+      const label = pg.friendlyLabel ?? 'YOUR BASE IN BLAST';
       const w = ctx.measureText(label).width + 10;
       ctx.fillStyle = 'rgba(0,0,0,0.75)';
       ctx.fillRect(c.x - w / 2, c.y - ry - 22, w, 18);

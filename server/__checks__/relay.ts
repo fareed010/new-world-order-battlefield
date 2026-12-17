@@ -414,6 +414,8 @@ test('CHECK_CODE (playtest 6): OPEN, ROOM_NOT_FOUND, ROOM_FULL, WRONG_PHASE; no 
   const v = new TestClient(relay);
   // A LIST_MATCHES token per check (a burst of 3): a fresh connection for the later ones.
   eq(check(v, ` ${code.toLowerCase()} `), `${code}:OPEN`, 'open room (code normalised)');
+  // Playtest 11: the invite card says who invites and to what.
+  eq(v.ofType('CODE_STATUS').at(-1)!.briefing, { hostName: 'Host', mapId: host.lastLobby().settings.mapId, humans: 1, maxPlayers: 2, aiNations: 0 }, 'OPEN carries the briefing');
   eq(host.lastLobby().players.length, 1, 'checking takes no seat');
   eq(check(v, 'ZZZZZ'), 'ZZZZZ:ROOM_NOT_FOUND', 'unknown code');
   join(new TestClient(relay), code);
@@ -2679,20 +2681,20 @@ test('polish 39: a seat replaying a reload can be continued without after CATCH_
   eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'shown as not connected while it catches up');
   host.send({ type: 'SUBMIT_COMMANDS', tick: gap + 1, commands: [] });
   eq(host.ticks().at(-1)!.tick, gap + 1, 'not waited on while it catches up');
-  // Its replayed past: ticks already broadcast are dropped silently.
-  back.send({ type: 'SUBMIT_COMMANDS', tick: gap - 10, commands: [] });
-  back.send({ type: 'SUBMIT_COMMANDS', tick: gap + 1, commands: [] });
+  // Its replayed past: ticks already broadcast (more than RESUME_LATE_SLACK_TICKS back) are dropped silently.
+  back.send({ type: 'SUBMIT_COMMANDS', tick: gap - 30, commands: [] });
   eq(back.errors(), [], 'replayed submissions for broadcast ticks are silent');
-  // Caught up: a submission for a tick not yet broadcast puts it back in the lockstep.
-  back.send({ type: 'SUBMIT_COMMANDS', tick: gap + 4, commands: [] });
+  eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'still catching up');
+  // Caught up (playing live, a tick behind the room): it is back in the lockstep from the next tick.
+  back.send({ type: 'SUBMIT_COMMANDS', tick: gap + 1, commands: [] });
   eq(back.errors(), [], 'its live submission is accepted');
   eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, true, 'connected again once caught up');
-  for (let t = gap + 2; t <= gap + 4; t++) host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
-  eq(host.ticks().at(-1)!.tick, gap + 4, 'ticks before its first live submission flush (filled empty)');
-  host.send({ type: 'SUBMIT_COMMANDS', tick: gap + 5, commands: [] });
-  eq(host.ticks().at(-1)!.tick, gap + 4, 'waited on again');
-  back.send({ type: 'SUBMIT_COMMANDS', tick: gap + 5, commands: [] });
-  eq(host.ticks().at(-1)!.tick, gap + 5, 'and the lockstep runs with it');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap + 2, commands: [] });
+  eq(host.ticks().at(-1)!.tick, gap + 2, 'its live submission filled the next tick');
+  host.send({ type: 'SUBMIT_COMMANDS', tick: gap + 3, commands: [] });
+  eq(host.ticks().at(-1)!.tick, gap + 2, 'waited on again');
+  back.send({ type: 'SUBMIT_COMMANDS', tick: gap + 2, commands: [move(1)] });
+  eq(host.ticks().at(-1)!.tick, gap + 3, 'and the lockstep runs with it');
   assert(host.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && /caught up/.test(m.text)), 'everyone is told it is back');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
@@ -2833,6 +2835,60 @@ test('polish 43: a parked seat that REJOINs with a long gap does not freeze the 
   eq(host.ticks().at(-1)!.tick, 1242, 'and the lockstep runs with it');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
+test('playtest 11: a resuming seat playing live a few ticks behind the room rejoins the lockstep (no ~7 s drop loop)', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, 100);
+  guest.close(); // its wifi drops; the battle goes on and the seat is parked
+  advance([host], 101, 101);
+  clock.t += DISCONNECT_GRACE_MS;
+  host.conn.pong();
+  relay.sweep();
+  advance([host], 102, 400);
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], 100, 100));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'setup: the parked seat is reclaimed');
+  eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'setup: resuming, not waited on');
+  // The host paces the room; the returning seat steps a few ticks behind it, so each submission
+  // (its tick + input delay) names a tick the room already broadcast. Before the fix these were
+  // dropped silently and checkResuming dropped the seat every REJOIN_SUBMIT_MS + gap * 3 ms.
+  const nextTick = host.ticks().at(-1)!.tick + 1;
+  back.send({ type: 'SUBMIT_COMMANDS', tick: nextTick - 3, commands: [move(1)] });
+  eq(back.errors(), [], 'its late live submission is accepted');
+  eq(host.lastLobby().players.find((p) => p.id === seat)!.connected, true, 'connected again: it plays live');
+  advance([host], nextTick, nextTick + 1);
+  eq(host.ticks().at(-1)!.tick, nextTick, 'its late commands went to the next tick, and the room waits on it again');
+  assert(
+    host.ticks().at(-1)!.commands.some((c) => c.type === 'MOVE' && c.playerId === seat),
+    'the commands of its first live submission are not lost',
+  );
+  // Its next submission (tick nextTick - 2) carries commands: it lands right after the first.
+  back.send({ type: 'SUBMIT_COMMANDS', tick: nextTick - 2, commands: [move(2)] });
+  eq(back.errors(), [], 'the re-stamped submission is accepted');
+  eq(host.ticks().at(-1)!.tick, nextTick + 1, 'the lockstep runs with it');
+  // Empty submissions shrink the shift back to the normal input delay (each skips one slot).
+  for (let t = nextTick - 1; t < nextTick + 2; t++) back.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  eq(back.errors(), [], 'no "already broadcast" errors while the shift shrinks');
+  advance([host], nextTick + 2, nextTick + 2);
+  eq(host.ticks().at(-1)!.tick, nextTick + 1, 'skipped slots are filled by the next submission, not twice');
+  advance([back], nextTick + 2, nextTick + 2);
+  eq(host.ticks().at(-1)!.tick, nextTick + 2, 'back on its own ticks: submission tick N is relay tick N');
+  eq(back.errors(), [], 'no errors');
+  // Ten seconds later it is still in the battle (the old loop dropped it after ~6 s).
+  for (let i = 0; i < 10; i++) {
+    clock.t += 1000;
+    const from = host.ticks().at(-1)!.tick + 1;
+    advance([host, back], from, from + 19);
+    relay.heartbeat();
+    host.conn.pong();
+    back.conn.pong();
+  }
+  eq(back.ws.readyState, SOCKET_OPEN, 'not dropped as "stopped catching up"');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
 test('polish 42: a defeated watcher whose tab froze does not block the winner\'s match_over or Regroup', 2, (relay) => {
   clock.t = 1_000_000;
   const a = new TestClient(relay, '1.1.1.1');
@@ -2938,6 +2994,7 @@ test('playtest 5: a seat released mid-match whose battle then ended is told so a
   back.send(rejoinMsg(config, seat, tokens[2], lastSeen, lastSeen));
   const err = back.ofType('ERROR');
   eq(err.map((e) => [e.code, e.matchEnded ?? false, e.message]), [['REJOIN_FAILED', true, 'The battle ended while you were away']], 'told the battle ended');
+  eq(err[0].outcome, 'loss', 'playtest 11: and how it ended for its nation (usa won, china lost)');
   const stranger = new TestClient(relay);
   stranger.send(rejoinMsg(config, seat, tokens[0], lastSeen, lastSeen));
   eq(stranger.ofType('ERROR').map((e) => e.matchEnded ?? false), [false], 'a wrong token learns nothing');
@@ -5261,6 +5318,10 @@ test('playtest 6: a stall-dropped seat that comes back after the grace is parked
   eq(flushed.commands.map((x) => x.type), [], 'no SEAT_LEFT yet: the seat is parked');
   eq(a.lastLobby().players.find((p) => p.id === seat)!.connected, false, 'shown out of contact');
   assert(a.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && m.text.includes('can still rejoin')), 'the squad is told it can come back');
+  // Playtest 11: the lobby state carries the rejoin window, so the HUD can count it down.
+  const parkedNow = a.ofType('LOBBY_STATE').at(-1)!.parked ?? [];
+  eq(parkedNow.map((x) => x.id), [seat], 'LOBBY_STATE names the parked seat');
+  assert(parkedNow[0].rejoinMsLeft > 0, `with its rejoin window (${parkedNow[0].rejoinMsLeft} ms)`);
   for (const x of [a, c]) x.send({ type: 'SUBMIT_COMMANDS', tick: d + 6, commands: [] });
   eq(a.ticks().at(-1)!.tick, d + 6, 'not waited on while parked');
   // 50 s after the freeze began (5 s past stall + grace) b wakes up and rejoins.
@@ -5271,6 +5332,7 @@ test('playtest 6: a stall-dropped seat that comes back after the grace is parked
   eq(back.errors(), [], 'the parked seat is reclaimed');
   eq(back.ofType('REJOINED').length, 1, 'REJOINED');
   eq(a.lastLobby().players.find((p) => p.id === seat)!.connected, true, 'shown connected again');
+  eq(a.ofType('LOBBY_STATE').at(-1)!.parked, undefined, 'and no longer parked');
   for (const x of [a, c]) x.send({ type: 'SUBMIT_COMMANDS', tick: d + 7, commands: [] });
   eq(a.ticks().at(-1)!.tick, d + 6, 'lockstep waits on it again');
   back.send({ type: 'SUBMIT_COMMANDS', tick: d + 7, commands: [] });

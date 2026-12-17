@@ -19,6 +19,7 @@ function fail(msg: string): never {
 export function checkPlacementHint(): void {
   const trips: string[] = [];
   let expansions = 0;
+  let leans = 0;
   for (const seed of [7, 11, 23, 99, 123]) {
     const cfg: MatchConfig = {
       matchId: 'ORE',
@@ -106,6 +107,11 @@ export function checkPlacementHint(): void {
         fail(`seed ${seed}: no ${id} spot suggested`);
       }
       if (!sim.canPlaceStructure('a', id, at)) fail(`seed ${seed}: the suggested ${id} spot ${JSON.stringify(at)} is not valid`);
+      // Playtest 11: never on the ore the refinery mines (a Gun Turret sat on the harvester's field).
+      const fp = me.techTree.structures[id].footprint;
+      for (let ty = at.y; ty < at.y + fp.h; ty++)
+        for (let tx = at.x; tx < at.x + fp.w; tx++)
+          if (sim.state.ore[ty * sim.state.width + tx] > 0) fail(`seed ${seed}: the suggested ${id} spot ${JSON.stringify(at)} is on ore (${tx},${ty})`);
     }
     const toward = structureSpot(sim, 'a', 'power_plant', { enemy, lean: 'toward' });
     const away = structureSpot(sim, 'a', 'power_plant', { enemy, lean: 'away' });
@@ -140,7 +146,54 @@ export function checkPlacementHint(): void {
     if (!refinerySpot(sim, 'a', 'refinery')) fail(`seed ${seed}: setup: no plain refinery spot by the dry field`);
     const byDry = refinerySpot(sim, 'a', 'refinery', undefined, { freshFrom: 12 });
     if (byDry) fail(`seed ${seed}: the expand refinery spot ${JSON.stringify(byDry)} is by the field already mined`);
+    // Playtest 11: a spare MCV by the dry field only gets the open-ground fallback, and says so
+    // (fresh: false); the notice read 'by fresh ore'.
+    const mcvAt = mcvDeploySpot(sim, 'a', 'construction_yard', { x: ycx, y: ycy }, -1);
+    if (mcvAt?.fresh) fail(`seed ${seed}: the MCV deploy spot ${JSON.stringify(mcvAt)} claims fresh ore with only the mined field left`);
     for (const i of dry) { st.ore[i] = 0; st.tiles[i] = Terrain.Grass; }
+    // Playtest 11: the expand refinery went out on the route to the enemy and died at once. With a
+    // fresh field on the enemy side and one beside the base, the enemy lean picks the side one; with
+    // only the enemy-side field the spot comes back contested.
+    {
+      // The enemy straight along x (bases sit in corners, so 'beside' is the other axis, into the map).
+      const ux = ycx < st.width / 2 ? 1 : -1;
+      const uy = ycy < st.height / 2 ? 1 : -1;
+      const foe = { x: ycx + ux * 40, y: ycy };
+      const paint = (c: { x: number; y: number }, on: boolean) => {
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const i = (c.y + dy) * st.width + c.x + dx;
+            if (!on) { if (st.tiles[i] === Terrain.Ore) { st.tiles[i] = Terrain.Grass; st.ore[i] = 0; } continue; }
+            if (!isTerrainPassable(st.tiles[i]) || st.structureGrid[i] !== 0) continue;
+            st.tiles[i] = Terrain.Ore;
+            st.ore[i] = 500;
+            n++;
+          }
+        return n;
+      };
+      const towardF = { x: ycx + ux * 15, y: ycy };
+      const side: { x: number; y: number } | null = { x: ycx, y: ycy + uy * 15 };
+      const minesSide = (r: { x: number; y: number } | null) => {
+        const t = r && nearestOreTrip(st, r.x, r.y, def.footprint.w, def.footprint.h);
+        return !!t && Math.hypot(t.ore.x - side.x, t.ore.y - side.y) <= 2;
+      };
+      // Only where the side field alone takes an expansion (no water or cliff in the way).
+      const sideOk = paint(side, true) >= 5 && minesSide(refinerySpot(sim, 'a', 'refinery', undefined, { freshFrom: 12 }));
+      if (sideOk && paint(towardF, true) >= 5) {
+        const lean = refinerySpot(sim, 'a', 'refinery', undefined, { freshFrom: 12, enemy: foe });
+        const leanTrip = lean && nearestOreTrip(st, lean.x, lean.y, def.footprint.w, def.footprint.h);
+        const dSide = leanTrip ? Math.hypot(leanTrip.ore.x - side.x, leanTrip.ore.y - side.y) : 99;
+        if (!lean || dSide > 2) fail(`seed ${seed}: with an enemy-side and a side field the expand spot ${JSON.stringify(lean)} mines ${JSON.stringify(leanTrip?.ore)}, not the side field ${JSON.stringify(side)}`);
+        if (lean.contested) fail(`seed ${seed}: the side expansion ${JSON.stringify(lean)} is flagged contested`);
+        paint(side, false);
+        const out = refinerySpot(sim, 'a', 'refinery', undefined, { freshFrom: 12, enemy: foe });
+        if (out && !out.contested) fail(`seed ${seed}: an expansion only toward the enemy ${JSON.stringify(out)} is not flagged contested`);
+        leans++;
+      }
+      paint(towardF, false);
+      if (side) paint(side, false);
+    }
     // A fresh field toward the map centre, out of the yard's reach, and an outpost structure at the
     // base edge nearest it (the build zone reaches past the yard).
     const sx = ycx < st.width / 2 ? 1 : -1;
@@ -171,8 +224,9 @@ export function checkPlacementHint(): void {
     }
   }
   if (expansions < 3) fail(`only ${expansions} seeds set up the expansion case`);
+  if (leans < 3) fail(`only ${leans} seeds set up the enemy-lean expansion case`);
   const mcvSpots = checkMcvDeployRegion();
-  console.log(`placementHint: MCV deploy spots on the MCV's own bank (gbr, ${mcvSpots} sampled); expansion refinery spot found on ${expansions} seeds; suggested refinery spots are valid, read-only and ore-ward; other structures get a valid spot (defences toward the enemy, the back away from it) and the ghost snaps to a valid one; trips ${trips.join(', ')}`);
+  console.log(`placementHint: MCV deploy spots on the MCV's own bank (gbr, ${mcvSpots} sampled); expansion refinery spot found on ${expansions} seeds (leaning away from the enemy on ${leans}); suggested refinery spots are valid, read-only and ore-ward; other structures get a valid spot (defences toward the enemy, the back away from it) and the ghost snaps to a valid one; trips ${trips.join(', ')}`);
 }
 
 /**
