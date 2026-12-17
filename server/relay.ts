@@ -3183,7 +3183,8 @@ export function createRelay(options: RelayOptions): Relay {
         // A resuming seat playing live a few ticks behind the room: it is caught up, so its
         // submission (commands included) goes to the next tick and later ones follow it.
         if (room.resuming.has(client.id) && tick < room.nextTick && tick >= room.nextTick - RESUME_LATE_SLACK_TICKS) {
-          room.lateShift.set(client.id, { shift: room.nextTick - tick, last: room.nextTick });
+          // Relative to the client's own tick (a seat that kept its shift through a REJOIN may resume late again).
+          room.lateShift.set(client.id, { shift: room.nextTick - msg.tick, last: room.nextTick });
           tick = room.nextTick;
         }
         // Still replaying after the others went on without it: the past it replays is moot. So is a
@@ -3455,7 +3456,10 @@ export function createRelay(options: RelayOptions): Relay {
     const resume = room.resuming.has(seat) || (wasParked && gap > PARKED_RESUME_GAP_TICKS);
     room.away.delete(seat);
     room.watchSeats.delete(seat); // a later drop records the new token
-    room.lateShift.delete(seat); // the client's ticks map 1:1 again (REJOINED.heldThrough covers the shifted ones)
+    // A late-shifted seat keeps its shift (polish loop 64): the client numbers its submissions as
+    // before, so dropping the mapping made its next few ticks 'already broadcast' and the client
+    // skipped them (REJOINED.heldThrough was in relay numbering), losing their orders.
+    const shift = room.lateShift.get(seat)?.shift ?? 0;
     if (resume) room.resuming.set(seat, now());
     else if (wasParked) {
       const entry = room.lobby.players.find((p) => p.id === seat);
@@ -3469,8 +3473,8 @@ export function createRelay(options: RelayOptions): Relay {
     // The new token reaches the client only inside REJOINED: keep the one it presented valid until a
     // later REJOIN proves it has the new one (a lost REJOINED must not cost the seat).
     client.prevToken = token ?? undefined;
-    // Submissions lost with the old socket: empty, so the tick can flush.
-    const through = Math.min(submitted, room.nextTick + MAX_LEAD_TICKS);
+    // Submissions lost with the old socket: empty, so the tick can flush (in relay numbering).
+    const through = Math.min(submitted < 0 ? submitted : submitted + shift, room.nextTick + MAX_LEAD_TICKS);
     for (let t = room.nextTick; t <= through; t++) {
       const subs = room.submissions.get(t) ?? new Map<PlayerId, GameCommand[]>();
       if (!subs.has(seat)) subs.set(seat, []);
@@ -3480,6 +3484,8 @@ export function createRelay(options: RelayOptions): Relay {
     // sim (page reload, lastTick -1) must not submit these again while replaying.
     let heldThrough = room.nextTick - 1;
     while (room.submissions.get(heldThrough + 1)?.has(seat)) heldThrough++;
+    const late = room.lateShift.get(seat);
+    if (late) late.last = Math.max(late.last, heldThrough);
     send(ws, {
       type: 'REJOINED',
       playerId: seat,
@@ -3487,7 +3493,8 @@ export function createRelay(options: RelayOptions): Relay {
       config: room.config,
       lobby: room.lobby,
       nextTick: room.nextTick,
-      heldThrough,
+      // In the client's own numbering (a late-shifted seat's relay tick t is its tick t - shift).
+      heldThrough: heldThrough - shift,
     });
     room.sockets.set(seat, ws);
     client.room = room;

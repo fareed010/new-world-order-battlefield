@@ -186,7 +186,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const allyIds = hud.players.filter((p) => p.relation === 'ally').map((p) => p.id);
     const plan = skirmishSetup ? planSkirmish(skirmishSetup).nations : [];
     const aiDifficulty = (nationId: string) => plan.find((n) => n.id === nationId)?.difficulty ?? undefined;
-    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS, allyIds, aiDifficulty });
+    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS, allyIds, aiDifficulty, operationDay: skirmishSetup?.operation?.day });
     if (!e) return;
     if (result === 'abandoned') record(e);
     else upgradeAbandoned(e);

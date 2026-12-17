@@ -9,10 +9,10 @@ import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { saveProfile } from '@/lib/profile';
 import { SKIRMISH_FORFEIT_AFTER_S, countsForStats, deriveStats, historyResultLabel } from '@/lib/history';
-import { isPinned, pin, remove, unpin } from '@/lib/contacts';
+import { isPinned, pin, remove, restore, unpin } from '@/lib/contacts';
 import { relayStore } from '@/lib/relayClient';
 import { createPrivateBriefing } from '@/lib/quickPlay';
-import { copyInvite } from '@/lib/invite';
+import { copyInvite, requestInviteSheet } from '@/lib/invite';
 import NationEmblem from '@/app/components/NationEmblem';
 import Insignia from '@/app/identity/Insignia';
 import InsigniaEditor from '@/app/identity/InsigniaEditor';
@@ -20,6 +20,7 @@ import CallSignInput from '@/app/identity/CallSignInput';
 import { useContacts, useHistory, useProfile } from '@/app/identity/useProfile';
 import Sheet from '@/app/lobby/ui/Sheet';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
+import { showToast } from '@/app/toasts/toastStore';
 import Segmented from '@/app/lobby/ui/Segmented';
 
 const RESULT_TONE: Record<ReturnType<typeof historyResultLabel>['tone'], string> = {
@@ -77,6 +78,13 @@ export default function ProfileClient() {
     const lobby = relay.lobby?.phase === 'waiting' ? relay.lobby : null;
     if (lobby) return void copyInvite(lobby.matchId, name);
     setConfirmInvite(name);
+  };
+
+  /** Remove at once, with an Undo (a mis-tap next to Copy invite lost a pinned squadmate for good). */
+  const removeContact = (name: string) => {
+    const removed = remove(name);
+    if (!removed) return;
+    showToast({ key: 'contact-removed', title: `Removed ${name}`, tone: 'info', actions: [{ label: 'Undo', onClick: () => restore(removed) }] });
   };
 
   const rows = tab === 'pinned' ? contacts.pinned.map((p) => ({ name: p.name, nation: null as string | null, at: p.pinnedAt })) : contacts.recent.map((r) => ({ name: r.name, nation: r.lastNation, at: r.lastSeen }));
@@ -244,14 +252,18 @@ export default function ProfileClient() {
                     </p>
                   </div>
                   <div className="flex gap-1">
+                    {/* Each button names its contact for screen readers (a list of bare "Remove"s says nothing). */}
                     <button type="button" onClick={() => (pinned ? unpin(r.name) : pin(r.name))} className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]">
                       {pinned ? 'Unpin' : 'Pin'}
+                      <span className="sr-only"> {r.name}</span>
                     </button>
                     <button type="button" onClick={() => void invite(r.name)} className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
                       Copy invite
+                      <span className="sr-only"> for {r.name}</span>
                     </button>
-                    <button type="button" onClick={() => remove(r.name)} className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-dim)] hover:text-[var(--err)]">
+                    <button type="button" onClick={() => removeContact(r.name)} className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-dim)] hover:text-[var(--err)]">
                       Remove
+                      <span className="sr-only"> {r.name}</span>
                     </button>
                   </div>
                 </li>
@@ -282,7 +294,8 @@ export default function ProfileClient() {
           setConfirmInvite(null);
           const code = await createPrivateBriefing(undefined, (url) => router.push(url));
           if (!code) return;
-          await copyInvite(code, name);
+          await copyInvite(code, name, { quietFail: true });
+          requestInviteSheet(code);
           router.push('/lobby');
         }}
       />

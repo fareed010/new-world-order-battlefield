@@ -20,7 +20,7 @@ export default function SpendLog({
   return (
     <div className="space-y-1.5 border-b border-slate-700/80 px-3 py-1.5">
       {queued.length > 0 && (
-        <div aria-label="Production queues">
+        <div role="group" aria-label="Production queues">
           <div className="font-mono text-[9px] uppercase tracking-widest text-slate-400">Queues</div>
           <ul className="mt-0.5 space-y-0.5">
             {queued.map((q) => (
@@ -56,7 +56,7 @@ export default function SpendLog({
         </div>
       )}
       {hud.spendLog.length > 0 && (
-        <div aria-label="Spend log">
+        <div role="group" aria-label="Spend log">
           <div className="font-mono text-[9px] uppercase tracking-widest text-slate-400">Spend log</div>
           <ol className="mt-0.5 space-y-px">
             {hud.spendLog.slice(0, 5).map((e) => (

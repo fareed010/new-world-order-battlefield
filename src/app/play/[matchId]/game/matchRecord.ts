@@ -14,7 +14,8 @@ export function buildHistoryEntry(
    * aiDifficulty: an AI nation's difficulty when the config does not carry it (skirmish: the setup
    * rows); online AI nations use their `aiDifficulty` (default 'normal', as LocalAIDriver).
    */
-  opts: { skirmish: boolean; result: MatchResult; durationS: number; allyIds?: readonly PlayerId[]; aiDifficulty?: (nationId: PlayerId) => AIDifficultyId | undefined },
+  /** operationDay: the Daily operation's UTC day when the match was launched as it. */
+  opts: { skirmish: boolean; result: MatchResult; durationS: number; allyIds?: readonly PlayerId[]; aiDifficulty?: (nationId: PlayerId) => AIDifficultyId | undefined; operationDay?: number },
 ): HistoryEntry | null {
   const nationId = nationOfSeat(config, seatId);
   const mine = config.players.find((p) => p.id === nationId);
@@ -41,6 +42,7 @@ export function buildHistoryEntry(
     opponents: config.players.filter((p) => p.id !== nationId && !allyIds.has(p.id)).map(nation),
     ...(allies.length ? { allies } : {}),
     squad: opts.skirmish ? [] : seatNames(nationId).filter((n) => n !== config.seats?.find((s) => s.id === seatId)?.name),
+    ...(opts.operationDay !== undefined ? { operationDay: opts.operationDay } : {}),
   };
 }
 

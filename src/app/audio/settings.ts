@@ -143,8 +143,11 @@ export function setPlayInBackground(on: boolean): void {
   for (const l of listeners) l();
 }
 
+/** Levels back to their defaults; the master mute stays as it is (polish loop 64: Reset muted a playing match). */
 export function resetAudioSettings(): void {
-  settings = DEFAULT_SETTINGS;
+  load();
+  const muted = settings.master.muted;
+  settings = { ...DEFAULT_SETTINGS, master: { ...DEFAULT_SETTINGS.master, muted } };
   background = false;
   save();
   try {

@@ -87,7 +87,7 @@ export default function SupportPowers({ powers: all, targeting, onSelect, onExpl
           : p.ready
             ? 'Ready'
             : !p.online
-              ? // Tiles are narrow: a short name for the building ("Radar", "SW Site") stays readable (the
+              ? // Tiles are narrow: a short name for the building ("Radar", "SW") stays readable (the
                 // full name is in the tooltip and the aria-label; polish loop 27 desktop read "AIRFI…",
                 // playtest 6 phone "SUPERWEA…").
                 requiresTileLabel(p.requires)
@@ -112,7 +112,7 @@ export default function SupportPowers({ powers: all, targeting, onSelect, onExpl
                   ? onExplain?.(`${p.name}: build ${withArticle(p.requires)} first`)
                   : onSelect(p.id)
             }
-            className={`group relative flex ${compact ? 'h-14 w-[3.6rem] bg-slate-950/70' : 'h-14 w-14 bg-slate-950/85'} flex-col items-center justify-center rounded-lg border font-mono shadow-lg transition ${
+            className={`group relative flex ${compact ? 'h-14 w-16 bg-slate-950/70' : 'h-14 w-16 bg-slate-950/85'} flex-col items-center justify-center rounded-lg border font-mono shadow-lg transition ${
               held
                 ? 'border-slate-800 opacity-50 grayscale'
                 : aiming
@@ -131,7 +131,8 @@ export default function SupportPowers({ powers: all, targeting, onSelect, onExpl
                 opacity: p.online ? 1 : 0.25,
               }}
             />
-            {/* The small icon on desktop too: the 56 px tile also holds the name and the status line. */}
+            {/* The small icon on desktop too: the 64 px tile also holds the name and the status line
+                (polish loop 64: 56 px cut 'Airstrike' and 'Airfield'). */}
             <PowerIcon power={p} active={!held && (p.ready || aiming)} small />
             {/* Name the power on the tile (playtest 5 touch; polish loop 27 desktop too). */}
             <span className={`relative max-w-full truncate px-0.5 text-[10px] font-semibold uppercase leading-tight ${p.superweapon ? 'text-rose-200' : 'text-slate-100'}`}>

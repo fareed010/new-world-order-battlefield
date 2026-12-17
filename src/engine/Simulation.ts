@@ -783,7 +783,7 @@ export class Simulation {
 
   private cmdVetoProposal(player: PlayerState, cmd: VetoProposalCommand): void {
     // A member serving its leave notice cannot be pulled into anything, so it has no veto (polish loop 31).
-    if (this.st.diplomacy === 'locked' || this.groupSize(player.allianceId) < 2 || player.leaveAtTick >= 0) return;
+    if (this.st.diplomacy === 'locked' || this.liveGroupSize(player.allianceId) < 2 || player.leaveAtTick >= 0) return;
     const lead = this.leadOf(player);
     const other = this.proposalTarget(cmd.to);
     if (!other || other.allianceId === lead.allianceId) return;
@@ -796,7 +796,7 @@ export class Simulation {
   private cmdLeaveAlliance(player: PlayerState): void {
     const st = this.st;
     if (st.diplomacy === 'locked' || player.leaveAtTick >= 0) return;
-    if (this.groupSize(player.allianceId) < 2 || st.tick < player.joinedTick + MIN_MEMBERSHIP) return;
+    if (this.liveGroupSize(player.allianceId) < 2 || st.tick < player.joinedTick + MIN_MEMBERSHIP) return;
     player.leaveAtTick = st.tick + LEAVE_NOTICE;
     this.sweepProposals(); // a leaving lead's proposals die with the notice
   }
@@ -886,7 +886,7 @@ export class Simulation {
   /** Nations with a live proposal to or from `id`'s lead that a member of `id`'s group may veto. */
   vetoableWith(id: PlayerId): PlayerId[] {
     const p = this.nationById(id);
-    if (!p || this.st.diplomacy === 'locked' || p.defeated || p.leaveAtTick >= 0 || this.groupSize(p.allianceId) < 2) return [];
+    if (!p || this.st.diplomacy === 'locked' || p.defeated || p.leaveAtTick >= 0 || this.liveGroupSize(p.allianceId) < 2) return [];
     const lead = this.leadOf(p);
     const out: PlayerId[] = [];
     for (const q of this.st.players) {
@@ -902,7 +902,7 @@ export class Simulation {
     if (this.st.diplomacy === 'locked') return 'locked';
     if (!p || p.defeated) return 'defeated';
     if (p.leaveAtTick >= 0) return 'leaving';
-    if (this.groupSize(p.allianceId) < 2) return 'solo';
+    if (this.liveGroupSize(p.allianceId) < 2) return 'solo';
     // The command runs on a later tick; compare with the tick it would run at the earliest.
     return this.st.tick + 1 < p.joinedTick + MIN_MEMBERSHIP ? 'min_membership' : null;
   }

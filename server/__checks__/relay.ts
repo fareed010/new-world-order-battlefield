@@ -652,7 +652,7 @@ test('per-seat submit budget: an id / byte flood is dropped, a split one passes 
   const fed: TickMsg[] = Array.from({ length: 40 }, (_, i) => ({ type: 'TICK', tick: i, commands: [] }));
   const loop = new LockstepLoop(sim, {
     drainTicks: () => fed.splice(0),
-    submit: (tick, commands) => sent.push({ tick, commands }),
+    submit: (tick, commands) => void sent.push({ tick, commands }),
     ack: () => {},
   }, guest.id);
   for (let i = 0; i < 35; i++) {
@@ -2921,6 +2921,49 @@ test('playtest 11: a resuming seat playing live a few ticks behind the room rejo
     back.conn.pong();
   }
   eq(back.ws.readyState, SOCKET_OPEN, 'not dropped as "stopped catching up"');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish 64: a late-shifted seat that drops and REJOINs keeps its numbering: its next orders reach a TICK', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const seat = guest.id;
+  const d = config.inputDelayTicks;
+  advance(cs, d, 100);
+  guest.close();
+  advance([host], 101, 101);
+  clock.t += DISCONNECT_GRACE_MS;
+  host.conn.pong();
+  relay.sweep();
+  advance([host], 102, 400);
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, tokens[1], 100, 100));
+  eq(back.errors(), [], 'setup: the parked seat is reclaimed');
+  const nextTick = host.ticks().at(-1)!.tick + 1;
+  // Late by 3: its client tick nextTick - 3 is relay tick nextTick (lateShift 3).
+  back.send({ type: 'SUBMIT_COMMANDS', tick: nextTick - 3, commands: [move(1)] });
+  advance([host], nextTick, nextTick);
+  eq(host.ticks().at(-1)!.tick, nextTick, 'setup: the shifted submission was broadcast');
+  // Its socket drops before its next submission; it REJOINs at once.
+  const token = back.ofType('REJOINED')[0].reconnectToken;
+  back.close();
+  const again = new TestClient(relay);
+  again.send(rejoinMsg(config, seat, token, nextTick, nextTick - 3));
+  eq(again.errors(), [], 'the REJOIN is accepted');
+  const rejoined = again.ofType('REJOINED')[0];
+  eq([rejoined.nextTick, rejoined.heldThrough], [nextTick + 1, nextTick - 3], 'heldThrough is in the client\'s own numbering');
+  // The client submits its next ticks (it skips only through heldThrough): their orders are not lost.
+  again.send({ type: 'SUBMIT_COMMANDS', tick: nextTick - 2, commands: [move(2)] });
+  again.send({ type: 'SUBMIT_COMMANDS', tick: nextTick - 1, commands: [move(3)] });
+  eq(again.errors(), [], 'no "already broadcast" errors');
+  advance([host], nextTick + 1, nextTick + 2);
+  const ticks = host.ticks().filter((m) => m.tick > nextTick);
+  eq(ticks.map((m) => m.tick), [nextTick + 1, nextTick + 2], 'the lockstep runs with it');
+  eq(
+    ticks.map((m) => m.commands.filter((c) => c.type === 'MOVE' && c.playerId === seat).map((c) => c.seq)),
+    [[2], [3]],
+    'its orders after the REJOIN reach a TICK',
+  );
 }, { ...PROD_ABUSE, ...NO_PACING });
 
 test('polish 42: a defeated watcher whose tab froze does not block the winner\'s match_over or Regroup', 2, (relay) => {

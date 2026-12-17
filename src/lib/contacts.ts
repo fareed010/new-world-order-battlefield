@@ -78,9 +78,31 @@ export function unpin(name: string) {
   store.update((c) => ({ ...c, pinned: c.pinned.filter((p) => !same(p.name, name)) }));
 }
 
-/** Forget a name everywhere. */
-export function remove(name: string) {
-  store.update((c) => ({ recent: c.recent.filter((r) => !same(r.name, name)), pinned: c.pinned.filter((p) => !same(p.name, name)) }));
+/** What remove() took out, with each entry's list position, for restore() (an Undo). */
+export interface RemovedContact {
+  recent: { entry: RecentContact; index: number } | null;
+  pinned: { entry: PinnedContact; index: number } | null;
+}
+
+/** Forget a name everywhere. Returns what was removed (null when the name was not listed). */
+export function remove(name: string): RemovedContact | null {
+  const c = store.get();
+  const ri = c.recent.findIndex((r) => same(r.name, name));
+  const pi = c.pinned.findIndex((p) => same(p.name, name));
+  if (ri < 0 && pi < 0) return null;
+  store.update((cur) => ({ recent: cur.recent.filter((r) => !same(r.name, name)), pinned: cur.pinned.filter((p) => !same(p.name, name)) }));
+  return { recent: ri < 0 ? null : { entry: c.recent[ri], index: ri }, pinned: pi < 0 ? null : { entry: c.pinned[pi], index: pi } };
+}
+
+/** Undo a remove(): each entry goes back where it was, unless the name is listed there again by now. */
+export function restore(removed: RemovedContact) {
+  const insert = <T extends { name: string }>(list: T[], back: { entry: T; index: number } | null, max: number): T[] => {
+    if (!back || list.some((x) => same(x.name, back.entry.name))) return list;
+    const next = [...list];
+    next.splice(Math.min(back.index, next.length), 0, back.entry);
+    return next.slice(0, max);
+  };
+  store.update((c) => ({ recent: insert(c.recent, removed.recent, RECENT_MAX), pinned: insert(c.pinned, removed.pinned, PINNED_MAX) }));
 }
 
 /** Seen in a match (other humans only; the caller filters out the local player). */

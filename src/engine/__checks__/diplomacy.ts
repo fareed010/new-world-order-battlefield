@@ -697,8 +697,45 @@ function survivorReallies(): Scenario {
   };
 }
 
+/**
+ * Open, 4 nations (polish loop 64): a survivor whose only ally fell has no living partner, so it is
+ * solo for leaving and vetoing too: LEAVE_ALLIANCE is dropped (it locked the survivor out of new
+ * alliances for the rejoin cooldown and gained nothing) and the panel offers it no Veto.
+ */
+function survivorNoLeave(): Scenario {
+  const T = 10 + MIN_MEMBERSHIP;
+  return {
+    name: 'survivor-no-leave',
+    nations: 4,
+    diplomacy: 'open',
+    events: {
+      5: { cmds: [[0, propose(1)]] },
+      10: { cmds: [[1, respond(0, true)]], expect: (sim) => expectGroups(sim, '0,0,2,3', 'allied') },
+      20: { poke: kill(1), expect: (sim) => eq('n1 defeated', P(sim, 1).defeated, true) },
+      [T - 1]: { expect: (sim) => eq('leaveBlock(survivor)', sim.leaveBlock(id(0)), 'solo') },
+      [T]: {
+        cmds: [[0, leave], [2, propose(0)]],
+        expect: (sim) => {
+          eq('leaveAtTick after LEAVE_ALLIANCE', P(sim, 0).leaveAtTick, -1);
+          eq('proposalBlock(0,3) after LEAVE_ALLIANCE', sim.proposalBlock(id(0), id(3)), null);
+          eq('E(2,0)', E(sim, 2, 0), T + PROPOSAL_TTL);
+          eq('vetoableWith(survivor)', sim.vetoableWith(id(0)).join(','), '');
+        },
+      },
+      [T + 1]: {
+        cmds: [[0, veto(2)]],
+        expect: (sim) => {
+          eq("E(2,0) after the survivor's veto", E(sim, 2, 0), T + PROPOSAL_TTL);
+          eq("C(0,2) after the survivor's veto", C(sim, 0, 2), 0);
+        },
+      },
+      [T + 2]: { cmds: [[0, respond(2, true)]], expect: (sim) => expectGroups(sim, '0,0,0,3', 'the survivor accepted a new ally') },
+    },
+  };
+}
+
 export function checkDiplomacy(): void {
-  const scenarios = [proposals(), noGroupMerge(), leaving(), noCollusion(), defeatDuringNotice(), leavingAllyNoSharedWin(), defeatedLead(), locked(), leaverNoVeto(), survivorReallies()];
+  const scenarios = [proposals(), noGroupMerge(), leaving(), noCollusion(), defeatDuringNotice(), leavingAllyNoSharedWin(), defeatedLead(), locked(), leaverNoVeto(), survivorReallies(), survivorNoLeave()];
   for (const s of scenarios) runTwice(s);
   console.log(`diplomacy: ${scenarios.map((s) => s.name).join(', ')} ok (each in order and shuffled)`);
 }

@@ -36,7 +36,11 @@ import { SkirmishHost } from './SkirmishHost';
 export interface LockstepTransport {
   /** Remove and return all TICK messages received since the last call. */
   drainTicks(): TickMsg[];
-  submit(tick: number, commands: GameCommandInput[]): void;
+  /**
+   * Send this client's submission for `tick`. False = the transport dropped it unsent (the relay
+   * already holds that tick, or it is long broadcast): its commands go back to the front of the queue.
+   */
+  submit(tick: number, commands: GameCommandInput[]): boolean | void;
   ack(tick: number, checksum: number, parts: number[]): void;
 }
 
@@ -171,7 +175,9 @@ export class LockstepLoop {
     // The lockstep contract first (every peer waits on this submission), presentation last: a
     // throwing HUD hook must never cost a tick's submission (polish loop 43).
     const commands = this.pending.splice(0, this.submissionSize());
-    this.transport.submit(next.tick + sim.config.inputDelayTicks, commands);
+    if (this.transport.submit(next.tick + sim.config.inputDelayTicks, commands) === false && commands.length > 0) {
+      this.pending.unshift(...commands);
+    }
     const rec = sim.getStateHash(next.tick);
     if (rec) this.transport.ack(rec.tick, rec.hash, rec.parts);
     if (!this.onStepped) return;

@@ -16,7 +16,12 @@ export default function IdentityChip() {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+      if (!root.current || root.current.contains(e.target as Node)) return;
+      // Blur first so the call sign input commits its draft while still attached: closing unmounts
+      // it before the click moves focus, and a detached node's blur never reaches React (polish loop 64).
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && root.current.contains(active)) active.blur();
+      setOpen(false);
     };
     window.addEventListener('pointerdown', onDown);
     return () => window.removeEventListener('pointerdown', onDown);

@@ -86,7 +86,13 @@ export default function MatchCard({
         <h3 id={titleId} className="text-[15px] font-semibold text-[var(--text-strong)]">
           {map.name}
         </h3>
-        <div className="flex flex-wrap items-center gap-1" aria-label={`${match.humans} of ${match.maxPlayers} commanders, ${free} seat${free === 1 ? '' : 's'} free`}>
+        {/* aria-label is ignored on a plain div (polish loop 64): the row is read from this text. */}
+        <span className="sr-only">
+          {`${match.humans} of ${match.maxPlayers} commanders, ${free} seat${free === 1 ? '' : 's'} free`}
+          {match.aiNations > 0 ? `, ${match.aiNations} AI` : ''}
+          {match.nations.some(isCountryId) ? `. Nations: ${match.nations.filter(isCountryId).map((c) => getCountry(c).name).join(', ')}` : ''}
+        </span>
+        <div className="flex flex-wrap items-center gap-1" aria-hidden>
           {match.nations.map((c) =>
             isCountryId(c) ? (
               <span key={c} title={getCountry(c).name}>

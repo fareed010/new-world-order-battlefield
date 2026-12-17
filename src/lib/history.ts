@@ -68,6 +68,11 @@ export interface HistoryEntry {
   allies?: Array<{ name: string; countryId: CountryId; ai: boolean }>;
   /** Other humans on my side / in my match (online). */
   squad: string[];
+  /**
+   * The UTC day of the Daily operation this match was launched as (polish loop 64: one won after
+   * 00:00 UTC never counted, since `at` is the end time). Absent for other matches and older records.
+   */
+  operationDay?: number;
 }
 
 const RESULTS: readonly MatchResult[] = ['win', 'loss', 'draw', 'abandoned'];
@@ -106,6 +111,7 @@ function validEntry(raw: unknown): HistoryEntry | null {
     opponents,
     ...(allies.length ? { allies } : {}),
     squad: Array.isArray(raw.squad) ? raw.squad.map((s) => str(s, 24)).filter((s): s is string => !!s).slice(0, 8) : [],
+    ...(Number.isSafeInteger(raw.operationDay) && (raw.operationDay as number) >= 0 ? { operationDay: raw.operationDay as number } : {}),
   };
 }
 

@@ -1053,7 +1053,7 @@ export class GameController {
       ? new SkirmishHost(this.sim, localSeatId, bots)
       : {
           drainTicks: () => relay.drainTicks(),
-          submit: (tick, commands) => relay.send({ type: 'SUBMIT_COMMANDS', tick, commands }),
+          submit: (tick, commands) => relay.submitCommands(tick, commands),
           ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
         };
     this.loop = new LockstepLoop(this.sim, transport, localSeatId);

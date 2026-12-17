@@ -12,7 +12,7 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { nationOfSeat, type MatchConfig, type TickMsg } from '@/shared/types';
+import { nationOfSeat, type GameCommandInput, type MatchConfig, type TickMsg } from '@/shared/types';
 import { ALL_ROLES } from '@/shared/roles';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { Simulation } from '../Simulation';
@@ -62,7 +62,12 @@ function checkNationOfSeat(): void {
   if (nationOfSeat({}, 'p-alpha') !== 'p-alpha') fail('identity: without seats a seat id is its nation id');
 }
 
-function checkSkirmishStamping(): void {
+/**
+ * `refuseFirst` (polish loop 64): the transport drops the first submission that carries commands
+ * unsent (submit returns false, as the relay client does for a tick the relay already holds). Its
+ * commands go back to the queue and reach the next submission instead of being lost.
+ */
+function checkSkirmishStamping(refuseFirst = false): void {
   const config: MatchConfig = {
     matchId: 'IDENTITY',
     matchSeed: 4242,
@@ -83,7 +88,15 @@ function checkSkirmishStamping(): void {
       seen.push(...t);
       return t;
     },
-    submit: host.submit.bind(host),
+    submit: (tick: number, commands: GameCommandInput[]): boolean => {
+      if (refuseFirst && commands.length > 0) {
+        refuseFirst = false;
+        host.submit(tick, []);
+        return false;
+      }
+      host.submit(tick, commands);
+      return true;
+    },
     ack: host.ack.bind(host),
   };
   const loop = new LockstepLoop(sim, transport, 'human');
@@ -179,7 +192,8 @@ export function checkIdentity(): void {
   checkNoLegacyIdentity();
   checkNationOfSeat();
   checkSkirmishStamping();
+  checkSkirmishStamping(true);
   checkSkirmishSlowFrames();
   checkSkirmishSpeed();
-  console.log('identity: localSeatId/localNationId split, seat stamping in skirmish');
+  console.log('identity: localSeatId/localNationId split, seat stamping in skirmish, refused submissions requeued');
 }

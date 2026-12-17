@@ -264,7 +264,7 @@ function checkReloadReplay(run: OnlineRun): void {
         if (out.length > 2) [out[out.length - 1], out[out.length - 2]] = [out[out.length - 2], out[out.length - 1]];
         return out;
       },
-      submit: (tick) => submitted.push(tick),
+      submit: (tick) => void submitted.push(tick),
       ack: (tick, hash, parts) => acks.push({ tick, hash, parts: [...parts] }),
     },
     'seat-h2',

@@ -253,8 +253,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     shook at the leash edge forever against a parked target, searching A* every few ticks); an idle
  *     unit keeps its existing post when it fights again (the post crept a tile or two forward per
  *     fight); a queued MOVE replaces the automatic walk back to the post instead of going after it.
+ * 72: (polish loop 64) LEAVE_ALLIANCE and VETO_PROPOSAL count only living members: a survivor whose
+ *     only ally was defeated is solo, so it can neither leave (which locked it out of new alliances
+ *     for the rejoin cooldown) nor veto.
  */
-export const SIM_VERSION = 71;
+export const SIM_VERSION = 72;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -1214,9 +1217,12 @@ export interface RejoinedMsg {
   /** The next tick the relay will broadcast. */
   nextTick: Tick;
   /**
-   * The relay holds this seat's submissions for every tick up to here (>= nextTick - 1). A client
-   * that replays the history from tick 0 must not submit ticks <= heldThrough again (the relay
-   * would refuse them as already submitted / already broadcast).
+   * The relay holds this seat's submissions for every tick up to here, in the client's own
+   * submission numbering (>= nextTick - 1, except for a late-shifted seat whose submissions the
+   * relay stamps a few ticks later: there it can be lower). The client must not submit ticks <=
+   * heldThrough again (the relay would refuse them as already submitted / already broadcast), and
+   * must submit every later one (polish loop 64: skipping through nextTick - 1 lost a shifted
+   * seat's orders).
    */
   heldThrough?: Tick;
 }

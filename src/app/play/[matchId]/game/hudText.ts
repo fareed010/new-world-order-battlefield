@@ -609,7 +609,7 @@ export function mergeCombatAlerts<T extends { kind: string }>(alerts: readonly T
 }
 
 /** Short building names that fit a 56 px support-power tile (the full name is in its tooltip / label). */
-const TILE_SHORT_NAMES: Readonly<Record<string, string>> = { 'Superweapon Site': 'SW Site', 'Construction Yard': 'Yard' };
+const TILE_SHORT_NAMES: Readonly<Record<string, string>> = { 'Superweapon Site': 'SW', 'Construction Yard': 'Yard' };
 /** A support-power tile's 'needs ...' line: a short name, else the building's first word ("Radar", "Airfield"). */
 export function requiresTileLabel(structureName: string): string {
   return TILE_SHORT_NAMES[structureName] ?? structureName.split(' ')[0];

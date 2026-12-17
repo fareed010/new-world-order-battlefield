@@ -23,7 +23,7 @@ export default function TeammateList({
   const local = hud.teammates.find((t) => t.isLocal);
   const others = hud.teammates.filter((t) => !t.isLocal);
   return (
-    <div className="space-y-1 border-b border-slate-700/80 px-3 py-1.5" aria-label="Command staff">
+    <div className="space-y-1 border-b border-slate-700/80 px-3 py-1.5" role="group" aria-label="Command staff">
       <div className="flex flex-wrap items-center gap-1">
         <span className="mr-0.5 font-mono text-[10px] uppercase tracking-widest text-slate-400">Your post</span>
         <RoleBadges roles={hud.seat.spectator || !local ? [] : local.badges} />
@@ -74,7 +74,7 @@ export default function TeammateList({
         </ul>
       )}
       {hud.claimable.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1 pt-0.5" aria-label="Vacant roles">
+        <div className="flex flex-wrap items-center gap-1 pt-0.5" role="group" aria-label="Vacant roles">
           {hud.claimable.map((c) =>
             c.ready ? (
               <button

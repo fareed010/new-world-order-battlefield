@@ -97,6 +97,12 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
   check(plainLoss.operation === null, 'a plain skirmish loss mentions no operation');
   const notRecorded = operationResultLines([entry('m5', 'abandoned')], 'm5', tag);
   check(notRecorded.operation === null && notRecorded.campaign === null, 'an abandoned record gives no lines');
+  // Polish loop 64: launched as the operation before 00:00 UTC, won after it.
+  const pastMidnight = { ...entry('m6', 'win', op.countryId, (day + 1) * DAY_MS + 12 * 60_000), operationDay: day };
+  check(operationCompleted(op, [pastMidnight]), 'a win past 00:00 UTC completes the operation it was launched as');
+  check(!operationCompleted(dailyOperation(day + 1), [pastMidnight]), 'and not the next day\'s');
+  const lateLine = operationResultLines([pastMidnight], 'm6', tag);
+  check(lateLine.operation === `Operation ${op.codename} complete.`, `the results card says so (${lateLine.operation})`);
 }
 
 if (failures) {

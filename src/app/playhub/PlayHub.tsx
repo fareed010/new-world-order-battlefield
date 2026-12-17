@@ -107,6 +107,17 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
     const code = await createPrivateBriefing(settings, (url) => router.push(url), reopen ? { reopen } : {});
     setCreating(false);
     if (!code) return;
+    // The relay falls back to a fresh code when it cannot honour the old one (taken, or this address
+    // is out of lookup tokens): say so, or the host trusts the old invite the card just promised.
+    if (reopen && code !== reopen) {
+      showToast({
+        key: 'reopen-new-code',
+        title: `Room ${reopen} could not be reopened`,
+        body: `Share the new invite for ${code}: the old link will not find it.`,
+        tone: 'warning',
+        durationMs: 10_000,
+      });
+    }
     requestInviteSheet(code);
     router.push('/lobby');
   };

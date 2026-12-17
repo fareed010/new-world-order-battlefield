@@ -70,6 +70,20 @@ async function main() {
     assert.equal(b.getAudioSettings().master.muted, true);
   });
 
+  await check("reset restores levels but keeps sound on (polish 64: Reset muted everything)", async () => {
+    store.clear();
+    const s = await fresh();
+    s.turnSoundOn();
+    s.updateBus("music", { volume: 0.1, muted: true });
+    s.updateBus("master", { volume: 0.3 });
+    s.resetAudioSettings();
+    const cur = s.getAudioSettings();
+    assert.equal(cur.master.muted, false);
+    assert.equal(cur.master.volume, s.DEFAULT_SETTINGS.master.volume);
+    assert.deepEqual(cur.music, s.DEFAULT_SETTINGS.music);
+    assert.equal((await fresh()).getAudioSettings().master.muted, false);
+  });
+
   await check("one tap turns sound on (playtest 7: phones had to find Master in the mixer)", async () => {
     store.clear();
     const s = await fresh();

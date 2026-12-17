@@ -119,6 +119,8 @@ interface WinLike {
   /** Absent in hand-built records (tests); history entries always carry it. */
   mapId?: string;
   allies?: ReadonlyArray<{ countryId: CountryId }>;
+  /** The Daily operation's day it was launched as (a win past 00:00 UTC still counts for that day). */
+  operationDay?: number;
 }
 
 /** True when the local history holds the operation's win (same UTC day, nation and rival). */
@@ -129,7 +131,7 @@ export function operationCompleted(op: DailyOperation, history: readonly WinLike
     (e) =>
       e.result === 'win' &&
       e.countryId === op.countryId &&
-      utcDay(e.at) === op.day &&
+      (e.operationDay ?? utcDay(e.at)) === op.day &&
       e.opponents.length === 1 &&
       e.opponents[0].countryId === op.rivalId &&
       (e.allies?.length ?? 0) === 0 &&

@@ -339,7 +339,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(pluralUnit('Light Tank', 5) === 'Light Tanks' && pluralUnit('Rifleman', 5) === 'Riflemen' && pluralUnit('Recon Buggy', 2) === 'Recon Buggies', 'plural unit names');
   check(pluralUnit('Light Tank', 1) === 'Light Tank' && pluralUnit('Artillery', 3) === 'Artillery', 'plural: one, and uncountable names');
   // Support-power tiles: the needed building fits the tile.
-  check(requiresTileLabel('Superweapon Site') === 'SW Site' && requiresTileLabel('Radar Dome') === 'Radar' && requiresTileLabel('Airfield') === 'Airfield', 'power tile: short building names');
+  check(requiresTileLabel('Superweapon Site') === 'SW' && requiresTileLabel('Radar Dome') === 'Radar' && requiresTileLabel('Airfield') === 'Airfield', 'power tile: short building names');
   check(requiresTileLabel('Construction Yard').length <= 8 && requiresTileLabel('Superweapon Site').length <= 8, 'power tile: no label over 8 characters');
 }
 

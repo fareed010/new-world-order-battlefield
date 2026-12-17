@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
 import { createPrivateBriefing } from '@/lib/quickPlay';
-import { copyInvite } from '@/lib/invite';
+import { copyInvite, requestInviteSheet } from '@/lib/invite';
 import Insignia from '@/app/identity/Insignia';
 import { useContacts } from '@/app/identity/useProfile';
 
@@ -29,7 +29,8 @@ export default function SquadStrip() {
     const code = await createPrivateBriefing(undefined, (url) => router.push(url));
     setBusy(false);
     if (!code) return;
-    await copyInvite(code, name);
+    await copyInvite(code, name, { quietFail: true });
+    requestInviteSheet(code);
     router.push('/lobby');
   };
   return (

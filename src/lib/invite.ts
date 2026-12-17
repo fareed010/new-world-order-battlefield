@@ -20,9 +20,14 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** Copy the room's invite link; the toast names the friend when copied from contacts. */
-export async function copyInvite(code: string, friend?: string): Promise<boolean> {
+/**
+ * Copy the room's invite link; the toast names the friend when copied from contacts. `quietFail`: no
+ * toast when the copy fails (the caller opens the lobby's InviteSheet, whose Copy runs in a fresh
+ * gesture: a copy after network waits fails on Safari / Firefox, polish loop 64).
+ */
+export async function copyInvite(code: string, friend?: string, opts: { quietFail?: boolean } = {}): Promise<boolean> {
   const ok = await copyText(inviteUrl(code));
+  if (!ok && opts.quietFail) return false;
   showToast(
     ok
       ? { title: friend ? `Invite link for ${friend} copied` : 'Invite link copied', body: 'Send it any way you like. It opens this briefing.', tone: 'ok' }

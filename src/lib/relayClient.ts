@@ -36,6 +36,7 @@ import {
   type CodeBriefing,
   type ErrorCode,
   type ErrorMsg,
+  type GameCommandInput,
   type LobbyState,
   type MapPingMessage,
   type MatchConfig,
@@ -951,6 +952,16 @@ export class RelayClient {
     this.update({ ...EMPTY, status: 'closed' });
   }
 
+  /**
+   * Send one lockstep submission. False when it is dropped here as already held or moot (see send):
+   * the caller keeps its commands for the next submission instead of losing them (polish loop 64).
+   */
+  submitCommands(tick: number, commands: GameCommandInput[]): boolean {
+    const moot = tick <= this.skipSubmitThrough || (this.lastTickSeen >= 0 && tick < this.lastTickSeen - RESUME_LATE_SLACK_TICKS);
+    this.send({ type: 'SUBMIT_COMMANDS', tick, commands });
+    return !moot;
+  }
+
   send(msg: ClientMessage) {
     // Counted even when the socket is down: on REJOIN the relay treats lost submissions as empty.
     if (msg.type === 'SUBMIT_COMMANDS') this.lastSubmitTick = Math.max(this.lastSubmitTick, msg.tick);
@@ -1384,12 +1395,12 @@ export class RelayClient {
         // through heldThrough: the replayed past is not submitted or acked again (polish loop 30: a
         // parked seat's resume re-submitted every replayed tick, hundreds of 'already broadcast'
         // errors, and opened ack entries that never complete). A reload resets these below.
-        this.skipSubmitThrough = Math.max(this.skipSubmitThrough, msg.nextTick - 1, msg.heldThrough ?? msg.nextTick - 1);
+        this.skipSubmitThrough = Math.max(this.skipSubmitThrough, msg.heldThrough ?? msg.nextTick - 1);
         this.skipAckBefore = Math.max(this.skipAckBefore, msg.nextTick);
         if (restoring) {
           // Page reload: the relay resends every tick from 0 (lastTick -1). The play page rebuilds the
           // sim from this config and replays them; the past's submissions and acks are not resent.
-          const held = Math.max(msg.nextTick - 1, msg.heldThrough ?? msg.nextTick - 1);
+          const held = msg.heldThrough ?? msg.nextTick - 1;
           this.tickBuffer = [];
           this.lastTickSeen = -1;
           this.lastSubmitTick = held;
