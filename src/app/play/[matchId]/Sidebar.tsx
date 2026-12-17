@@ -340,10 +340,16 @@ export default function Sidebar({
       <div className={`border-b border-slate-700/80 p-2 ${after}`}>
         <div className={`relative rounded-sm bg-black ring-1 ring-slate-700 ${compactRadar ? 'px-2 py-1.5' : 'p-1'}`}>
           {compactRadar ? (
-            <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest">
+            // Playtest 10: the strip sits where the minimap was, and a click on it did nothing. It says why.
+            <button
+              type="button"
+              onClick={() => onMinimapPoint(0, 0, 1, false)}
+              title="The minimap needs a powered Radar Dome"
+              className="flex w-full cursor-not-allowed items-baseline justify-between gap-2 text-left font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest"
+            >
               <span className={hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}>Radar offline</span>
               <span className="truncate text-slate-500">{hud.radar === 'low_power' ? 'Low power' : 'Build a Radar Dome'}</span>
-            </div>
+            </button>
           ) : !hud.minimapOpen && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center font-mono uppercase">
               <span className={`text-xs tracking-widest ${hud.radar === 'low_power' ? 'motion-safe:animate-pulse text-rose-400' : 'text-slate-500'}`}>
@@ -556,6 +562,8 @@ export default function Sidebar({
           const collapsed = g.producerCount === 0 && g.units.every((u) => u.queued === 0 && !u.heldBy);
           const producer = hud.structures.find((s) => s.id === g.producerType);
           const lock = producer && !producer.available && producer.reason?.startsWith('Requires ') ? producer.reason : null;
+          // Placed but not finished: say so rather than 'none' (or the old 'x1' while every unit was locked).
+          const producerBuilding = g.producerCount === 0 && (producer?.constructing ?? null) !== null;
           // Polish loop 36: a factory with nothing queued while the money for a unit sits in the bank
           // says so (the queue ran dry after Field orders and nothing on screen told the newcomer).
           const buildable = g.units.filter((u) => u.permitted && !u.heldBy && u.producerId !== null && (u.available || u.reason === 'Insufficient funds'));
@@ -573,7 +581,9 @@ export default function Sidebar({
                     Idle
                   </span>
                 ) : (
-                  <span className="tracking-normal">{g.producerCount > 0 ? `×${g.producerCount}` : 'none'}</span>
+                  <span className="tracking-normal">
+                    {g.producerCount > 0 ? `×${g.producerCount}` : producerBuilding ? `building ${Math.round((producer?.constructing ?? 0) * 100)}%` : 'none'}
+                  </span>
                 )}
               </h3>
               {collapsed ? (
@@ -581,8 +591,16 @@ export default function Sidebar({
                   <summary className="flex min-h-[32px] cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-[11px] leading-snug text-slate-400 hover:text-slate-200 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
                     <LockGlyph className="h-3 w-3 shrink-0 text-slate-500" />
                     <span className="min-w-0 flex-1">
-                      Build {/^[aeiou]/i.test(g.producerName) ? 'an' : 'a'} {g.producerName} to unlock {g.units.length} unit{g.units.length === 1 ? '' : 's'}
-                      {lock && <span className="text-slate-500"> · needs {shortReason(lock)}</span>}
+                      {producerBuilding ? (
+                        <>
+                          {g.producerName} under construction: {g.units.length} unit{g.units.length === 1 ? '' : 's'} unlock when it is done
+                        </>
+                      ) : (
+                        <>
+                          Build {/^[aeiou]/i.test(g.producerName) ? 'an' : 'a'} {g.producerName} to unlock {g.units.length} unit{g.units.length === 1 ? '' : 's'}
+                          {lock && <span className="text-slate-500"> · needs {shortReason(lock)}</span>}
+                        </>
+                      )}
                     </span>
                     <span aria-hidden className="font-mono text-[10px] text-slate-500 group-open:rotate-90">›</span>
                   </summary>
@@ -888,7 +906,7 @@ function StructureButton({
       onClick={locked ? () => onUnavailable(why ?? 'Unavailable') : onClick}
       aria-disabled={locked || undefined}
       title={title}
-      className={`group relative flex h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
+      className={`group relative flex min-h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
         active
           ? 'border-amber-300 bg-amber-500/20'
           : usable && ring
@@ -926,7 +944,8 @@ function StructureButton({
         )}
       </div>
       <div className="relative">
-        <div className={`truncate text-[11px] leading-tight ${locked ? 'text-slate-400' : 'text-slate-200'}`}>{s.name}</div>
+        {/* Wraps (playtest 10): a 390 px drawer cut long names to 'Mobile Construction Ve…'. */}
+        <div className={`break-words text-[11px] leading-tight ${locked ? 'text-slate-400' : 'text-slate-200'}`}>{s.name}</div>
         {s.heldBy ? (
           <HeldBy text={s.heldBy} />
         ) : reasonShown && s.reason ? (
@@ -992,7 +1011,7 @@ function UnitButton({
         data-sfx="none"
         aria-disabled={!canQueue || undefined}
         title={title}
-        className={`relative flex h-16 w-full flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
+        className={`relative flex min-h-16 w-full flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
           canQueue
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
             : 'cursor-not-allowed border-slate-800 bg-slate-900/60'
@@ -1019,7 +1038,7 @@ function UnitButton({
           </span>
         </div>
         <div className={`relative ${u.cancellable > 0 ? 'pr-6' : ''}`}>
-          <div className={`truncate text-[11px] leading-tight ${canQueue ? 'text-slate-200' : 'text-slate-400'}`}>{u.name}</div>
+          <div className={`break-words text-[11px] leading-tight ${canQueue ? 'text-slate-200' : 'text-slate-400'}`}>{u.name}</div>
           {u.heldBy ? (
             <HeldBy text={u.heldBy} />
           ) : reasonShown && u.reason ? (

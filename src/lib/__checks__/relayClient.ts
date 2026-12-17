@@ -503,6 +503,10 @@ async function main() {
     assert(a2.getSnapshot().lastError === null, `no error (got ${a2.getSnapshot().lastError?.message})`);
     assert(loadRejoin(matchId)?.token === (a2 as unknown as { reconnectToken: string }).reconnectToken, 'the rotated token is stored');
     assert(seen.b.some((m) => m.type === 'CHAT_MESSAGE' && m.text === 'A reconnected'), 'b sees the reconnect');
+    // Playtest 10: the line names the seat it is about, and that seat's own chat leaves it out.
+    assert(seen2.some((m) => m.type === 'CHAT_MESSAGE' && m.text === 'A reconnected' && m.aboutId === seat), 'the reconnect line names its seat (aboutId)');
+    assert(!a2.getSnapshot().chat.some((l) => / (reconnected|is back and catching up|joined)$/.test(l.text)), `a2 does not read its own reconnect (chat: ${a2.getSnapshot().chat.map((l) => l.text).join(' | ')})`);
+    assert(b.getSnapshot().chat.some((l) => l.text === 'A reconnected'), 'b keeps the line in its chat');
   }, { tickPacing: false });
 
   let now = 1_000_000;

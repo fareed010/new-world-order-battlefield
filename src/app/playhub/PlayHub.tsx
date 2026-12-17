@@ -93,29 +93,25 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
           id="playhub-offline"
           role="status"
           tabIndex={-1}
-          className="flex flex-col gap-3 rounded-sm border border-[var(--warn)]/60 bg-[var(--panel)] p-4 outline-none focus:ring-2 focus:ring-[var(--warn)] sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-1 rounded-sm border border-[var(--warn)]/60 bg-[var(--panel)] p-4 outline-none focus:ring-2 focus:ring-[var(--warn)]"
         >
-          <div>
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--warn)]">Uplink offline</p>
-            <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
-              Can&apos;t reach HQ right now, so joining and opening briefings are paused. A skirmish vs AI works offline.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => router.push(offlineSkirmishUrl())}
-            className="min-h-[44px] shrink-0 rounded-sm bg-[var(--cta)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
-          >
-            Play vs AI
-          </button>
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--warn)]">Uplink offline</p>
+          {/* No button of its own (playtest 10: PLAY vs AI above, this and Quick skirmish were three
+              stacked buttons doing the same thing): the hero PLAY already starts the offline skirmish. */}
+          <p className="text-[13px] text-[var(--text-muted)]">
+            Can&apos;t reach HQ right now, so joining and opening briefings are paused. PLAY vs AI above starts a skirmish offline.
+          </p>
         </div>
       )}
       {/* items-start: an open briefing form never stretches its neighbour into a tall empty tile. */}
       <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
         <Tile id="browse" title="Browse matches" copy="Open briefings other commanders listed. Pick one and join.">
+          {/* Offline it reads as paused (the list needs the uplink); still a link: Matches explains why. */}
           <Link
             href="/matches"
-            className="flex min-h-[44px] items-center justify-center rounded-sm border border-[var(--accent)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+            className={`flex min-h-[44px] items-center justify-center rounded-sm border font-mono text-[12px] font-semibold uppercase tracking-[0.16em] ${
+              connected ? 'border-[var(--accent)] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
+            }`}
           >
             Open Matches
           </Link>

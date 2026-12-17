@@ -82,7 +82,11 @@ export interface RelaySnapshot {
  * A chat line, stamped with when it was said in this browser's clock (Date.now): the relay's
  * serverTime corrected by the measured clock offset, so a skewed local clock does not hide or pin it.
  */
-export type ChatLine = ChatMessage & { receivedAt: number };
+export type ChatLine = ChatMessage & {
+  receivedAt: number;
+  /** A map ping's system line: the pinged tile, so the line can take the player there. */
+  pingAt?: { x: number; y: number };
+};
 
 /** A received map ping, stamped with the local receive time (performance.now) for fading. */
 export interface MapPingEntry extends MapPingMessage {
@@ -1331,6 +1335,9 @@ export class RelayClient {
         );
         break;
       case 'CHAT_MESSAGE':
+        // A system line about this seat ('X reconnected', 'X is back and catching up'): the player has
+        // its own banners for that (playtest 10: it read its own events in the third person).
+        if (msg.fromId === null && msg.aboutId !== undefined && msg.aboutId === this.snapshot.playerId) break;
         if (this.snapshot.lobby?.matchId) {
           const receivedAt = this.localTimeOf(msg.serverTime);
           // An alliance line goes out once per ally channel, so the sender's own seats get a copy per
@@ -1363,6 +1370,7 @@ export class RelayClient {
           text: `${msg.name} marked the map${typeof msg.channel === 'object' ? ' for the alliance' : ''}`,
           serverTime: msg.serverTime,
           channel: msg.channel,
+          pingAt: { x: msg.x, y: msg.y },
         };
         this.update({ pings, chat: [...this.snapshot.chat, line].slice(-MAX_CHAT_LINES) });
         break;

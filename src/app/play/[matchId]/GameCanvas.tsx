@@ -10,7 +10,6 @@ import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@
 import { showToast } from '@/app/toasts/toastStore';
 import { record, upgradeAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type MatchResult } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
-import { saveProfile } from '@/lib/profile';
 import { touchRecent } from '@/lib/contacts';
 import { getCountry, isCountryId } from '@/config/countries';
 import { buildHistoryEntry, matchHumans } from './game/matchRecord';
@@ -510,30 +509,31 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // tapping a locked tile (or a finished build) visibly answers.
   // The chip Space jumps to (the controller's Space key uses the same pick): only it says 'or Space'.
   const spaceAlertId = spaceAlertTarget(hud.alerts)?.id;
-  const drawerNotice =
-    hud.roleHint || hud.alerts.length > 0 ? (
-      <div role="status" className="flex flex-col items-stretch gap-1 border-b border-slate-700/80 bg-black/40 px-2 py-1.5 font-mono text-[11px] normal-case tracking-normal">
-        {hud.roleHint && <span className="rounded-sm border border-amber-400/60 bg-black/90 px-2 py-1 text-center text-amber-200">{hud.roleHint}</span>}
-        {hud.alerts.slice(0, 1).map((a) => (
-          <span
-            key={a.id}
-            className={`rounded-sm border bg-black/90 px-2 py-1 text-center uppercase tracking-widest ${
-              a.tone === 'danger' ? 'border-rose-400/60 text-rose-200' : a.tone === 'warn' ? 'border-amber-400/60 text-amber-200' : 'border-sky-400/50 text-sky-200'
-            }`}
-          >
-            {a.text}
-          </span>
-        ))}
-      </div>
-    ) : null;
-  // Playtest 8: Rematch / Next challenge opened at the last speed (a Ruthless AI at 2x wiped the base
-  // by 7:00). A match started from the results card runs at 1x; ] still speeds it up.
-  const normalSpeed = () => saveProfile({ prefs: { skirmishSpeedPct: 100 } });
+  // Playtest 10 (phone): a notice row appearing at the top of the open drawer pushed every build tile
+  // down 40 px, and a tap meant for Gun Turret started a Refinery. The row always holds its one-line
+  // slot (empty or not), so the tiles below never move.
+  const drawerAlert = hud.roleHint ? { id: -1, text: hud.roleHint, tone: 'role' as const } : (hud.alerts[0] ?? null);
+  const drawerNotice = (
+    <div role="status" className="flex h-10 shrink-0 items-center border-b border-slate-700/80 bg-black/40 px-2 font-mono text-[11px] normal-case tracking-normal">
+      {drawerAlert && (
+        <span
+          key={drawerAlert.id}
+          title={drawerAlert.text}
+          className={`w-full truncate rounded-sm border bg-black/90 px-2 py-1 text-center ${
+            drawerAlert.tone === 'role'
+              ? 'border-amber-400/60 text-amber-200'
+              : `uppercase tracking-widest ${drawerAlert.tone === 'danger' ? 'border-rose-400/60 text-rose-200' : drawerAlert.tone === 'warn' ? 'border-amber-400/60 text-amber-200' : 'border-sky-400/50 text-sky-200'}`
+          }`}
+        >
+          {drawerAlert.text}
+        </span>
+      )}
+    </div>
+  );
   const rematch = skirmishSetup
     ? () => {
         if (!finished) writeRecord(outcome);
         endSkirmish();
-        normalSpeed();
         // The same nations again (random rows pinned to what they drew), kept out of the saved setup
         // so the skirmish screen still says 'random'.
         router.replace(startSkirmish({ ...pinSkirmishCountries(skirmishSetup, config), oneOff: true }));
@@ -570,7 +570,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const rematchHarder = harderSetup
     ? () => {
         endSkirmish();
-        normalSpeed();
         router.replace(startSkirmish(harderSetup));
       }
     : undefined;
@@ -578,7 +577,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ? () => {
         if (!finished) writeRecord(outcome);
         endSkirmish();
-        normalSpeed();
         router.replace(startSkirmish(easierSetup));
       }
     : undefined;
@@ -733,7 +731,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Newcomers get the Controls card once per device, a few seconds in. Not on touch screens: there it
   // covers the base while the player is already tapping, and the touch hint chip plus Field orders
   // already teach the gestures (the '?' button still opens it).
-  const autoControls = newcomer && !touch && !finished && !hud.localDefeated && !hud.catchUp && hud.elapsedSeconds >= CONTROLS_AUTO_OPEN_S;
+  // Playtest 10: an emulated phone reported no coarse pointer, and the card opened mid-placement over
+  // the green outline the orders asked the player to tap. Phone-sized screens never get it, and it
+  // waits while a placement is armed.
+  const autoControls =
+    newcomer && !touch && !narrow && !hud.placing && !finished && !hud.localDefeated && !hud.catchUp && hud.elapsedSeconds >= CONTROLS_AUTO_OPEN_S;
   // The auto-opened card is a small essentials card docked in the bottom-right corner of the
   // battlefield, clear of the base and the build ground around it, so the newcomer can keep building
   // while reading it; '?' / F1 opens the full card centred as before.
@@ -759,12 +761,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const shown = elapsedS - dockedAt.current;
     if (shown >= CONTROLS_DOCKED_MAX_S || (orderGiven && shown >= CONTROLS_DOCKED_MIN_S)) ctrl.toggleControls(false);
   }, [controlsDocked, elapsedS, orderGiven, ctrl]);
-  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect);
+  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect, hud.connectionDropped);
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
   const waiting = !finished && !isSkirmish && (hud.waitingFor.length > 0 || hud.stalled);
   const waitingText = waiting
-    ? waitingNotice({ names: hud.waitingFor, elapsedS: hud.waitingElapsedS, stallS: hud.waitingStallS, graceS: hud.waitingGraceS, catchingUp: hud.waitingCatchingUp })
+    ? waitingNotice({ names: hud.waitingFor, elapsedS: hud.waitingElapsedS, stallS: hud.waitingStallS, graceS: hud.waitingGraceS, catchingUp: hud.waitingCatchingUp, selfCatchingUp: hud.waitingSelfCatchingUp })
     : null;
   // "Continue without them" (the controller offers it once the relay has held the battle long enough).
   const stopWaitingTick = waitingText ? hud.stopWaitingTick : null;
@@ -809,12 +811,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {hud.speedPct !== 100 && <span className={hud.speedPct > 100 ? 'text-amber-300' : 'text-sky-300'}> · {hud.speedPct / 100}x</span>}
           </span>
           {/* Hostile superweapons the player has seen: their charge countdown (polish loop 47). Tap: go to the site. */}
+          {/* Unseen sites (siteId null) show too; the chip then has nowhere to go and says so. */}
           {!finished && hud.enemySuperweapons.map((w) => (
             <button
-              key={w.siteId}
+              key={w.key}
               type="button"
               onClick={() => ctrl.jumpToEnemySite(w.siteId)}
-              title={`${w.country} ${w.name}: go to the site`}
+              title={w.siteId === null ? `${w.country} ${w.name}: site not found yet` : `${w.country} ${w.name}: go to the site`}
               className={`pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-rose-500/70 bg-rose-950/80 px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest text-rose-200 hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''} ${
                 w.ready || w.secondsLeft < 30 ? 'motion-safe:animate-pulse' : ''
               }`}
@@ -826,7 +829,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {/* Phones while placing (playtest 8): the orders line steps aside so the HUD stack leaves the
               base ground free to tap; kept mounted, so its ticks and Hide choice survive. */}
           {showOrders && !finished && !hud.localDefeated && (
-            <div className={touch && hud.placing ? 'hidden' : 'contents'}>
+            // Playtest 10 (phone): aiming a support power, the orders, banner, CANCEL and alerts left under half
+            // the map to aim in. The orders step aside then too.
+            <div className={touch && (hud.placing || hud.powerTargeting) ? 'hidden' : 'contents'}>
             <FieldOrders
               structures={hud.structures}
               units={hud.unitGroups.flatMap((g) => g.units)}
@@ -845,6 +850,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               simple={simple}
               lowPower={hud.lowPower}
               powerSpare={hud.powerProduced - hud.powerConsumed + hud.powerPending}
+              lastAttackLost={hud.lastAttackLost ?? 0}
+              attackUnderway={hud.attackUnderway ?? null}
               mcv={hud.mcv}
               credits={hud.credits}
               incomePerMin={hud.incomePerMin}
@@ -942,7 +949,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               {/* Phones: at most two chips (playtest 7: the stack covered a quarter of the screen). */}
               {/* Only the chip Space goes to says so (polish loop 37: every placed chip promised Space). */}
               {/* While placing, one (playtest 8: placing hint, CANCEL and two chips reached y=255). */}
-              {(touch ? hud.alerts.slice(0, hud.placing ? 1 : 2) : hud.alerts).map((a) => {
+              {/* Aiming a support power, one too (playtest 10: the stack reached y=265 on a 844 px phone). */}
+              {(touch ? hud.alerts.slice(0, hud.placing || hud.powerTargeting ? 1 : 2) : hud.alerts).map((a) => {
                 const cls = `rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
                   a.tone === 'danger'
                     ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
@@ -992,7 +1000,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 Polish loop 48: one briefing chip (short objective over a short tip, one X) as wide as the
                 screen allows; the separate objective and 17rem tip chips stacked to ~27% of a 390x844 phone. */}
             {touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
-              <span className="pointer-events-auto flex w-fit max-w-[calc(100vw-1.5rem)] items-start gap-1 whitespace-normal rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5 normal-case tracking-normal text-slate-300">
+              // Playtest 10 (844x390): the 40 px X made a one-line chip two lines tall with the X sitting low.
+              // Centred, with negative margins so the touch target no longer sets the chip's height.
+              <span className="pointer-events-auto flex w-fit max-w-[calc(100vw-1.5rem)] items-center gap-1 whitespace-normal rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5 normal-case tracking-normal text-slate-300">
                 <span className="flex flex-col py-0.5">
                   {!finished && !hud.localDefeated && hud.elapsedSeconds < MISSION_SECONDS && (
                     <span role="status" className="text-[#f2b544]">
@@ -1005,7 +1015,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   type="button"
                   onClick={() => setTouchTipClosed(true)}
                   aria-label="Close briefing"
-                  className="-my-0.5 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center font-mono text-sm text-slate-400 active:text-slate-100"
+                  className="-my-2.5 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center font-mono text-sm text-slate-400 active:text-slate-100"
                 >
                   ✕
                 </button>
@@ -1046,11 +1056,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
             {/* Touch: what is selected, on the battlefield (the drawer is usually closed), with a quick clear. */}
             {touch && !finished && hud.selection.count > 0 && (
-              <button
-                type="button"
-                onClick={() => ctrl.clearSelection()}
-                aria-label={`${hud.selection.count} selected. Clear selection`}
-                className="pointer-events-auto flex min-h-10 max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-emerald-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-emerald-200 active:bg-emerald-950"
+              // Playtest 10 (phone): the whole chip was the clear button, so touching the info dropped the
+              // army. The info is a status line; only the ✕ clears.
+              <div
+                role="status"
+                className="pointer-events-auto flex min-h-10 max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-emerald-400/60 bg-black/85 pl-3 font-mono text-xs font-semibold uppercase tracking-widest text-emerald-200"
               >
                 {/* Playtest 7: '6 SELECTED' hid what the group is and how worn it is (the drawer had it). */}
                 <span className="min-w-0 truncate normal-case tracking-normal">{hud.selection.label || `${hud.selection.count} selected`}</span>
@@ -1067,8 +1077,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     {conditionText(hud.selection)}
                   </span>
                 )}
-                <span aria-hidden className="shrink-0 text-slate-400">✕</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => ctrl.clearSelection()}
+                  aria-label="Clear selection"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center border-l border-emerald-400/30 text-slate-400 active:bg-emerald-950"
+                >
+                  <span aria-hidden>✕</span>
+                </button>
+              </div>
             )}
             {/* Touch: the rally hint lived only in the closed drawer (playtest 5). */}
             {touch && !finished && hud.selection.count === 1 && hud.selection.canRally && (
@@ -1211,6 +1228,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             touch={touch}
             hasAllies={() => ctrl.allyCountryIds().length > 0}
             onAllyChat={(text) => ctrl.sendAllyChat(text)}
+            onGoToPing={(x, y) => {
+              ctrl.centerOnTile(x + 0.5, y + 0.5);
+              canvasRef.current?.focus({ preventScroll: true });
+            }}
             onClose={() => {
               setChatOpen(false);
               canvasRef.current?.focus({ preventScroll: true });
@@ -1235,7 +1256,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   ? hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S && !hud.localDefeated
                     ? 'Ends this skirmish and counts as a loss: it cannot be resumed.'
                     : 'Ends this skirmish: it cannot be resumed.'
-                  : 'Forfeits your seat: you cannot rejoin a running online match.'}
+                  : // Playtest 10: the defeat was only said in the toast after leaving.
+                    hud.localDefeated
+                    ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online match.'
+                    : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online match.'}
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button

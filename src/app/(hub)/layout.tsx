@@ -2,6 +2,7 @@ import '../lobby/briefing.css';
 import AppNav from '../shell/AppNav';
 import TabBar from '../shell/TabBar';
 import SkipLink from '../shell/SkipLink';
+import StorageNotice from '../shell/StorageNotice';
 
 /**
  * The hub shell (docs/player-flows.md sections 3 and 8): Home, Play, Matches, Profile and Settings
@@ -13,6 +14,7 @@ export default function HubLayout({ children }: LayoutProps<'/'>) {
     <div className="briefing hub flex min-h-dvh flex-1 flex-col">
       <SkipLink />
       <AppNav />
+      <StorageNotice />
       <main id="content" tabIndex={-1} className="flex flex-1 flex-col pb-[calc(64px+env(safe-area-inset-bottom))] focus:outline-none md:pb-0">
         {children}
       </main>

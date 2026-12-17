@@ -221,7 +221,7 @@ export default function ControlsCard({
             <span className="font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">Simple controls</span>
             <span className="ml-2 text-[#c4ced8]">Left-click the ground or an enemy to give orders</span>
           </span>
-          <span className={`font-mono text-[10px] uppercase tracking-widest ${simple ? 'text-[#2dd4bf]' : 'text-[#7b8a99]'}`}>{simple ? 'On' : 'Off'}</span>
+          <span aria-hidden className={`font-mono text-[10px] uppercase tracking-widest ${simple ? 'text-[#2dd4bf]' : 'text-[#7b8a99]'}`}>{simple ? 'On' : 'Off'}</span>
         </button>
       )}
     </section>

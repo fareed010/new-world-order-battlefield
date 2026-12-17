@@ -257,6 +257,8 @@ export class MatchAudio {
   private players = new Map<PlayerId, SeenPlayer>();
   private proposals: Int32Array | null = null;
   private announcedSites = new Set<number>();
+  /** Hostile nations whose superweapon was announced (site seen, or charging unseen). */
+  private announcedOwners = new Set<PlayerId>();
   private stalled = false;
   private seatRoles = -1;
   private attackedAtMs = -Infinity;
@@ -580,6 +582,7 @@ export class MatchAudio {
           const owner = sim.findPlayer(e.ownerId);
           if (owner && owner.techTree.superweapon.requiresStructure === e.typeId) {
             this.announcedSites.add(e.id);
+            this.announcedOwners.add(e.ownerId);
             if (!first) {
               fx.push(() => audio.say('enemy_superweapon_detected'));
               this.alert('enemy_superweapon', c.x, c.y, nowMs);
@@ -588,6 +591,20 @@ export class MatchAudio {
         }
       }
       if (mine || (e.kind === 'structure' && me && e.ownerId !== NEUTRAL_OWNER_ID && allied(e.ownerId))) hp.set(e.id, e.hp);
+    }
+
+    // Playtest 10: an unseen enemy site charged and fired with no warning. As in the classics, a hostile
+    // superweapon that starts charging (its owner has a finished site) is announced at once, seen or
+    // not; the place is only known once the site is seen (then the alert above carries it).
+    if (me) {
+      for (const p of st.players) {
+        if (p.defeated || allied(p.id) || !(p.superweaponCharge > 0 || p.superweaponReady) || this.announcedOwners.has(p.id)) continue;
+        this.announcedOwners.add(p.id);
+        if (first) continue;
+        const text = `${p.techTree.country.name} ${p.techTree.superweapon.name} detected`;
+        fx.push(() => audio.say('enemy_superweapon_detected'));
+        this.alert('enemy_superweapon', null, null, nowMs, text);
+      }
     }
 
     // --- superweapon strikes resolved this update (their kills are reported below) ---------------

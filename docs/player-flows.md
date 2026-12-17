@@ -394,7 +394,7 @@ Nothing new goes in `src/engine`. Nation names, colours and flags come from `src
 - **DogTag panel:** Insignia 128 px, call sign (inline rename), "Edit insignia" (InsigniaEditor in a Sheet), and a "Commissioned <date>" line.
 - **ServiceRecord:** Matches, Wins, Win rate, Current streak and Best streak as mono stat cells, plus "Favourite nation" with its NationEmblem and name from config.
   - With zero matches: "No service record yet. PLAY to start one."
-- **HistoryTable:** the last 20 entries, with columns result (WIN / LOSS / DRAW / ABANDONED stencil, coloured teal/amber/neutral/neutral), nation, map, mode, duration and opponents. Phones show a 2-line row layout instead.
+- **HistoryTable:** the last 20 entries, with columns result (WIN / LOSS / DRAW stencil, coloured teal/amber/neutral; a left battle reads FORFEIT in amber when it counts as a loss, LEFT EARLY in neutral when it does not), nation, map, mode, duration and opponents. Phones show a 2-line row layout instead.
 - **Contacts:** tabs Recent and Pinned. Each row has Insignia (call-sign-only), name, last nation and last seen, and the actions Pin/Unpin, "Copy invite" and Remove.
   - "Copy invite" when not in a room creates a private room first. It confirms with "Create a private briefing and copy the link?" and then copies.
 - **Privacy note:** "Stored on this device only." A link goes to Settings → Local data.

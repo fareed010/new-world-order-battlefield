@@ -148,7 +148,7 @@ export default function PlayClient() {
     if (otherTabLive === 'asking' && !snap.lastError) return <LoadingBattlefield />;
     if (otherTabLive === true && !snap.restoring) {
       return (
-        <Screen kicker="Seat in use" title="Playing in another tab" tone="warn">
+        <Screen kicker="Seat in use" title="Playing in another tab" tone="warn" newBattle={false}>
           <p>
             Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
             Switch to that tab to keep playing; you can close this one (it leaves your seat alone).
@@ -230,6 +230,7 @@ export default function PlayClient() {
         kicker={elsewhere ? 'Seat in use' : 'Uplink lost'}
         title={refused ? 'Seat released' : elsewhere ? 'Playing in another tab' : gaveUp ? 'Could not reconnect' : 'Connection lost'}
         tone={elsewhere ? 'warn' : 'err'}
+        newBattle={!elsewhere}
         extraAction={
           rejoinStored ? (
             <button type="button" onClick={() => getRelay().restoreSeat(matchId)} className={errorBtn.outline}>
@@ -334,6 +335,7 @@ function Screen({
   title,
   tone,
   extraAction = null,
+  newBattle = true,
   children,
 }: {
   kicker: string;
@@ -341,6 +343,11 @@ function Screen({
   tone: 'err' | 'warn';
   /** An action before the standard ones (e.g. Try again). */
   extraAction?: ReactNode;
+  /**
+   * Offer Play / Enter a code. Off while this seat is live in another tab (playtest 10: Play led to
+   * a hub whose PLAY was refused with 'You are in a battle in another tab', a circle).
+   */
+  newBattle?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -353,13 +360,17 @@ function Screen({
           actions={
             <>
               {extraAction}
-              <Link href="/play" className={errorBtn.primary}>
-                Play
-              </Link>
-              <Link href="/play#join" className={errorBtn.outline}>
-                Enter a code
-              </Link>
-              <HqLink />
+              {newBattle && (
+                <>
+                  <Link href="/play" className={errorBtn.primary}>
+                    Play
+                  </Link>
+                  <Link href="/play#join" className={errorBtn.outline}>
+                    Enter a code
+                  </Link>
+                </>
+              )}
+              <HqLink primary={!newBattle && !extraAction} />
             </>
           }
         >

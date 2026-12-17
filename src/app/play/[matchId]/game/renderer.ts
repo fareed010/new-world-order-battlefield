@@ -61,6 +61,8 @@ export interface PowerGhost {
   radiusTiles: number;
   kind: string;
   valid: boolean;
+  /** Own buildings are inside the blast (a damaging power): the ring turns amber and firing asks twice. */
+  friendly?: boolean;
 }
 
 /** Repair/sell tool hover: which own structure a click would affect. */
@@ -776,6 +778,9 @@ const POWER_COLORS: Record<string, string> = {
   reveal: '#38bdf8',
   repair: '#4ade80',
 };
+
+/** A damaging power aimed over the player's own buildings (warning amber, unlike any power colour). */
+const FRIENDLY_FIRE_COLOR = '#facc15';
 
 function powerColor(kind: string): string {
   return POWER_COLORS[kind] ?? '#f472b6';
@@ -2775,7 +2780,27 @@ export function renderFrame(inp: RenderInput): void {
   drawPowerZones(inp);
   drawStrikeImpact(inp);
   if (inp.placement) drawPlacement(inp, inp.placement, range);
-  if (inp.powerGhost) drawPowerCircle(inp, inp.powerGhost.x, inp.powerGhost.y, inp.powerGhost.radiusTiles, inp.powerGhost.valid ? powerColor(inp.powerGhost.kind) : '#f87171', true);
+  if (inp.powerGhost) {
+    const pg = inp.powerGhost;
+    const friendly = pg.valid && pg.friendly === true;
+    drawPowerCircle(inp, pg.x, pg.y, pg.radiusTiles, friendly ? FRIENDLY_FIRE_COLOR : pg.valid ? powerColor(pg.kind) : '#f87171', !friendly);
+    if (friendly) {
+      const c = gridToScreen(inp.cam, pg.x + 0.5, pg.y + 0.5);
+      const ry = pg.radiusTiles * 16 * Math.SQRT2 * inp.cam.zoom;
+      const ctx = inp.ctx;
+      ctx.save();
+      ctx.font = 'bold 12px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const label = 'YOUR BASE IN BLAST';
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillRect(c.x - w / 2, c.y - ry - 22, w, 18);
+      ctx.fillStyle = FRIENDLY_FIRE_COLOR;
+      ctx.fillText(label, c.x, c.y - ry - 6);
+      ctx.restore();
+    }
+  }
   drawRallyPoints(inp);
   drawMarkers(inp);
 

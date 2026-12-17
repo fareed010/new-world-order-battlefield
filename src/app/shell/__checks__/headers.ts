@@ -12,6 +12,10 @@ const topBar = read('lobby/shell/TopBar.tsx');
 const uplink = read('lobby/shell/UplinkStatus.tsx');
 const cases: [string, boolean][] = [
   ['TopBar shows the call-sign chip outside a room (/join, lobby landing)', /\{!room && <IdentityChip \/>\}/.test(topBar)],
+  [
+    'TopBar outside a room: labelled sound chip before the call-sign chip, as in the hub header (playtest 10)',
+    /\{!room && \(\s*<div className="flex md:order-1">\s*<AudioSettingsButton\s+labelClassName="hidden[^"]*min-\[375px\]:inline"\s+mutedLabelClassName="hidden[^"]*min-\[375px\]:inline"\s*\/>\s*<\/div>\s*\)\}\s*\{!room && <IdentityChip \/>\}/.test(topBar),
+  ],
   ['TopBar wordmark link is named "Frontline Command", not just "HQ"', /aria-label=\{room \? 'Frontline Command[^']*' : 'Frontline Command'\}/.test(topBar)],
   ['lobby uplink uses the hub square dot, not the round glyph', !/[●◌⊘]/.test(uplink) && /h-2 w-2 shrink-0/.test(uplink)],
   ['lobby uplink never dials the relay itself', !/getRelay|keepUplink|connect\(/.test(uplink)],

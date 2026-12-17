@@ -5,7 +5,7 @@
  *   abandoned after SKIRMISH_FORFEIT_AFTER_S and an abandoned online match do (forfeits).
  */
 import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from '../iso';
-import { deriveStats, type HistoryEntry } from '@/lib/history';
+import { deriveStats, historyResultLabel, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { buildHistoryEntry } from '../matchRecord';
 import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, waitingNotice, type StallBanner } from '../waitingNotice';
@@ -18,9 +18,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import FieldOrders, { FACTORY_WAIT_HINT, UNDERWAY_PREFIX } from '../../FieldOrders';
+import FieldOrders, { FACTORY_WAIT_HINT, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { REBUILD_ARMY_TEXT, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, uncommittedCredits, withArticle } from '../hudText';
+import { ATTACK_ORDER_SHORT_TEXT, REBUILD_ARMY_TEXT, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -152,6 +152,12 @@ function check(cond: unknown, msg: string) {
   check(waitingNotice({ names: ['A'], elapsedS: 0, stallS: 0, graceS: null }).detail === "Not responding · the battle goes on in 15s if they don't return", 'stall: at 0 s the grace still counts on');
   check(waitingNotice({ names: [], elapsedS: 2, stallS: null, graceS: null }).title === 'Waiting for commanders… · 2s', 'stall: unnamed wait blames no one (playtest 9)');
   check(!/server/i.test(waitingNotice({ names: [], elapsedS: 0, stallS: null, graceS: null }).title), 'stall: an unnamed wait never says server (playtest 9)');
+  {
+    // Playtest 10: the reconnected player replaying its own gap is told it is catching up.
+    const self = waitingNotice({ names: [], elapsedS: 4, stallS: null, graceS: null, selfCatchingUp: true });
+    check(self.title === 'Catching up…' && !/waiting for/i.test(self.title) && /while you were away/.test(self.detail ?? ''), `stall: self catching up (${self.title})`);
+    check(/Waiting for B/.test(waitingNotice({ names: ['B'], elapsedS: 4, stallS: 10, graceS: null, selfCatchingUp: true }).title), 'stall: a named other seat still leads');
+  }
   check(waitingNotice({ names: ['A'], elapsedS: 0.5, stallS: null, graceS: null }).title === 'Waiting for A…', 'stall: no 0s counter');
   // Playtest 6: a reconnected player replaying the match is "catching up", never "Not responding".
   const catching = waitingNotice({ names: ['PALADIN-59'], elapsedS: 2, stallS: null, graceS: null, catchingUp: true });
@@ -398,7 +404,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { constructingCount: 1, constructing: 0.3 })],
     armyCount: 4, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, units: [rifle], factoryUnits: [],
   }));
-  check(/Infantry from the Barracks count too: 4\/5 ready/.test(wait), 'field orders: the factory wait says infantry count toward the army step');
+  check(/Units you already have count, infantry included: 4\/5 ready/.test(wait) && !/Infantry from the Barracks count too/.test(wait), 'field orders: the factory wait counts infantry without asking for a Barracks train it does not offer');
   // Barracks and War Factory lost, no harvester: name the Barracks first and offer BUILD.
   const lost = render(
     [
@@ -467,6 +473,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/select your army \(Q\)/.test(render(done)), 'field orders: without ATTACK the manual steps stay');
   // Polish loop 41: the one-tap order (what every newcomer sees) still says how to win.
   check(/to win/.test(oneTap) && /to win/.test(attackOrderText('north', false, true, false, true)), 'field orders: the one-tap ATTACK order says how to win');
+  {
+    // Playtest 10 (phone): the collapsed strip clamps to two lines (~90 chars at 390 px); the win rule must fit in them.
+    check(ATTACK_ORDER_SHORT_TEXT.length <= 56 && /ATTACK/.test(ATTACK_ORDER_SHORT_TEXT) && /to win/.test(ATTACK_ORDER_SHORT_TEXT), 'field orders: the phone one-tap order fits two lines with the win rule');
+    const t = attackOrderText('north-west', true, false, false, true);
+    check(t.indexOf('to win') < t.indexOf('gathers first'), `field orders: the one-tap order gives the win rule before the gather note (${t})`);
+    // The phone strip renders the short form while collapsed (render() is the desktop+phone markup).
+    check(oneTap.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: the collapsed phone strip shows the short one-tap order');
+  }
   check(missionText('north-east') === 'Objective: destroy every enemy building and MCV. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
   check(missionText(null) === 'Objective: destroy every enemy building and MCV.', 'mission line: no direction when unknown');
   check(missionText('south', ['south', 'east']) === 'Objective: destroy every enemy building and MCV. Enemy HQs: south, east.', 'mission line: several enemies list every HQ (playtest 9)');
@@ -688,6 +702,141 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const turret = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 1 }), btn('barracks', { owned: 1 }), btn('gun_turret')], { armyCount: 0 });
   check(/Tanks shrug it off/.test(turret), 'field orders: the Gun Turret step warns that tanks shrug it off');
   check(/Press BUILD: the green outline faces the enemy/.test(turret), 'field orders: the turret BUILD starts on a suggested spot');
+}
+
+
+// --- Playtest 10: Field Orders: harvester first when broke, no double-counted pending power, attack under way ---
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const unit = (over: Partial<HudUnitButton>): HudUnitButton => ({
+    id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: 7,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0, ...over,
+  });
+  const tank = unit({});
+  const harv = unit({ id: 'harvester', name: 'Harvester', matchup: null, warhead: null, harvester: true, cost: 1288, available: false, reason: 'Insufficient funds' });
+  const done = [
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 3, power: 100, name: 'Power Plant' }),
+    btn('refinery', { owned: 1, name: 'Ore Refinery' }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+    btn('war_factory', { owned: 1, name: 'War Factory' }),
+    btn('radar', { owned: 1, name: 'Radar Dome' }),
+  ];
+  const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(createElement(FieldOrders, { structures, armyCount: 5, radar: 'online', enemyDirection: 'west', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onSell: () => {}, powerSpare: 200, ...over }));
+  // Issue 2: no harvester, $1,130 against a $1,288 harvester: no army TRAIN, a SELL for cash instead.
+  const broke = render(done, { harvesters: 0, credits: 1130, attackArmyCount: 3, units: [tank, harv], factoryUnits: [tank, harv] });
+  check(/No harvester and only \$1,130: sell a building to afford one \(\$1,288\)/.test(broke), 'field orders: no harvester and too poor says to sell for one');
+  check(/Sell<span class="sr-only"> a building for cash/.test(broke) && !/Train \d+ Light Tank/.test(broke), 'field orders: broke with no harvester offers SELL, never an army TRAIN');
+  check(!/Build<span class="sr-only"> War Factory/.test(broke), 'field orders: with a War Factory standing it never offers another one for the harvester');
+  const canAfford = render(done, { harvesters: 0, credits: 3000, attackArmyCount: 3, units: [tank, { ...harv, available: true, reason: undefined }], factoryUnits: [tank] });
+  check(/No harvester: train one at the War Factory/.test(canAfford) && /Train<span class="sr-only"> Harvester/.test(canAfford) && !/Train \d+ Light Tank/.test(canAfford), 'field orders: no harvester with funds: TRAIN harvester, no army TRAIN');
+  // Issue 4: the Superweapon Site under construction: its draw is already in powerSpare, so no power-first prompt.
+  const withTc = [...done, btn('tech_center', { owned: 1, name: 'Tech Center', power: -100 })];
+  const sw = btn('superweapon_site', { name: 'Superweapon Site', power: -200, constructing: 0.2, constructingCount: 1 });
+  const building = render([...withTc, sw], { powerSpare: 110, attackArmyCount: 12 });
+  check(/Build a Superweapon Site/.test(building) && /Under construction…/.test(building) && !/Build<span class="sr-only"> Power Plant/.test(building), 'field orders: a site under construction asks for no Power Plant (pending power counted once)');
+  const notYet = render([...withTc, { ...sw, constructing: null, constructingCount: 0 }], { powerSpare: 110, attackArmyCount: 12 });
+  check(/Build a Power Plant first: a Superweapon Site uses 200 power and you have 110 spare/.test(notYet), 'field orders: before placing it, a short grid still asks for power first');
+  // Issue 11: while the one-tap ATTACK runs, the order follows it (no 'press ATTACK', no live Attack (8/10)).
+  const running = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10 }, units: [tank], factoryUnits: [tank], credits: 500 });
+  check(running.includes(attackUnderwayText(8, 10, 'west')) && !/press ATTACK/.test(running) && !/Attack \(8\/10\)/.test(running) && !/>Attack</.test(running), 'field orders: attack under way replaces the ATTACK order and button');
+  check(/Attack \(8\/10\)/.test(render(done, { attackArmyCount: 8, attackUnderway: null, units: [tank], factoryUnits: [tank] })), 'field orders: once it is over, ATTACK is back');
+  // Issue 8: a big force wiped: the lesson is the defences, not 'gather 10+'.
+  check(/broke on the enemy defences/.test(rebuildArmyWhy(28)) && !/gather 10\+/.test(rebuildArmyWhy(28)) && /gather 10\+/.test(rebuildArmyWhy(4)), 'rebuild lesson: a 28-unit wipe points at the defences');
+  check(/28-unit attack was destroyed by the enemy defences/.test(attackWipedText(28)) && /gather 10\+/.test(attackWipedText(3)), 'wipe notice: names the force and the defences when it was big');
+  const wiped = render(done, { attackArmyCount: 0, lastAttackLost: 28, units: [tank], factoryUnits: [tank] });
+  check(/broke on the enemy defences/.test(wiped), 'field orders: the rebuild order after a big wipe explains the defences');
+}
+
+
+// --- Playtest 10 batch 2: pings, dropped card, Field Orders surplus / rows, profile labels, chips ---
+{
+  // 1. An off-screen map ping gets an edge arrow pointing at it; on screen, none.
+  check(pingEdgeArrow(500, 300, 1000, 600) === null, 'ping arrow: none while the ping is on screen');
+  const left = pingEdgeArrow(-400, 300, 1000, 600);
+  check(!!left && Math.abs(left.x - 28) < 1e-6 && Math.abs(left.y - 300) < 1e-6 && Math.abs(Math.abs(left.angle) - Math.PI) < 1e-6, 'ping arrow: off the left edge, on the left edge pointing left');
+  const corner = pingEdgeArrow(5000, 5000, 1000, 600);
+  check(!!corner && corner.x <= 1000 - 28 + 1e-6 && corner.y <= 600 - 28 + 1e-6 && corner.angle > 0 && corner.angle < Math.PI / 2, 'ping arrow: far down-right stays inside the view, pointing down-right');
+  const ctl = readFileSync(join(__dirname, '..', 'controller.ts'), 'utf8');
+  check(/const ping = this\.latestPing\(\);\s*if \(ping && \(!a \|\| ping\.receivedAt > a\.atMs\)\) this\.centerOnTile\(ping\.x/.test(ctl), 'Space: a map ping newer than the latest alert is where Space goes');
+  const comms = readFileSync(join(__dirname, '..', '..', 'CommsStrip.tsx'), 'utf8');
+  check(/l\.pingAt && onGoToPing \? \(\s*\/\/[^\n]*\n\s*<button/.test(comms), 'comms: a map ping line is a button that goes there');
+  const relayClientSrc = readFileSync(join(__dirname, '..', '..', '..', '..', '..', 'lib', 'relayClient.ts'), 'utf8');
+  check(/pingAt: \{ x: msg\.x, y: msg\.y \}/.test(relayClientSrc), 'relay client: a ping system line carries its tile');
+  // 2. Dropped while the battle goes on: plain words, no server-restart guess.
+  const dropped = connectionLostCopy('REJOIN_FAILED', false, false, true);
+  check(dropped.title === 'Dropped from the battle' && /You were dropped from the battle/.test(dropped.body) && !/restart/.test(dropped.body), 'connection lost: a dropped seat is told plainly, no server restart');
+  check(/restarted/.test(connectionLostCopy('REJOIN_FAILED').body), 'connection lost: an unexplained refusal keeps the cautious copy');
+  // 10. Profile: a left battle says whether it counted.
+  const left1: HistoryEntry = { id: 'skirmish-a', endedAt: 0, mode: 'skirmish', result: 'abandoned', durationS: 90, countryId: 'usa', mapId: 'm', opponents: [] } as unknown as HistoryEntry;
+  check(historyResultLabel(left1).label === 'LEFT EARLY' && historyResultLabel(left1).tone === 'dim', 'profile: a skirmish left early reads LEFT EARLY');
+  check(historyResultLabel({ ...left1, durationS: 1200 }).label === 'FORFEIT' && historyResultLabel({ ...left1, durationS: 1200 }).tone === 'loss', 'profile: a skirmish left late reads FORFEIT (a loss)');
+  // 11. The multi-train toast names the queue total when some were queued already.
+  check(queuedToastText(4, 'Light Tank', 0) === 'Queued 4 Light Tanks' && queuedToastText(4, 'Light Tank', 4) === 'Queued 4 Light Tanks (8 in the queue)', 'train toast: names the queue total');
+  // 12. Phone selection chip: only the ✕ clears.
+  const gcSrc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
+  check(!/selected\. Clear selection/.test(gcSrc) && /aria-label="Clear selection"\s*className="flex h-10 w-10/.test(gcSrc), 'selection chip: the info is not a clear button; the ✕ is (40x40)');
+  // 3. Know the nations has an expand cue.
+  const primer = readFileSync(join(__dirname, '..', '..', '..', '..', 'lobby', 'screens', 'NationPrimer.tsx'), 'utf8');
+  check(/Show \{nations\} nations \+/.test(primer) && /\[&::-webkit-details-marker\]:hidden/.test(primer), 'Know the nations: the summary draws its own open cue');
+  // 4 / 9. Field Orders: no surplus while saving for the shown goal; one Train; compact extra rows.
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const tank: HudUnitButton = {
+    id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: 7,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, permitted: true, heldBy: null, cancellable: 0,
+  };
+  const late = [
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 3, name: 'Power Plant' }),
+    btn('refinery', { owned: 1, name: 'Ore Refinery' }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+    btn('war_factory', { owned: 2, name: 'War Factory' }),
+    btn('radar', { owned: 1, name: 'Radar Dome' }),
+    btn('tech_center', { owned: 1, name: 'Tech Center' }),
+    btn('superweapon_site', { name: 'Superweapon Site', cost: 5000, available: false, reason: 'Insufficient funds' }),
+  ];
+  const render = (over: Record<string, unknown>) =>
+    renderToStaticMarkup(createElement(FieldOrders, { structures: late, armyCount: 12, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onDeployMcv: () => {}, powerSpare: 300, units: [tank], factoryUnits: [tank], ...over }));
+  const saving = render({ credits: 3500 });
+  check(/Build a Superweapon Site/.test(saving) && !/Funds piling up/.test(saving), 'field orders: no surplus nag while saving for the $5,000 goal');
+  check(/Funds piling up/.test(render({ credits: 9000 })), 'field orders: well past the goal\'s price, the surplus row is back');
+  const lost = render({ credits: 9000, armyCount: 0, attackArmyCount: 0 });
+  check(new Set(lost.match(/<button[^>]*>Train \d+[^<]*<\/button>/g) ?? []).size === 1 && !/Funds piling up/.test(lost), 'field orders: army lost + surplus shows one TRAIN and no second surplus row');
+  const all = render({ credits: 9000, mcv: 'field' });
+  check(/Spare MCV/.test(all) && /Next goal/.test(all) && /Surplus/.test(all), 'setup: attack, surplus, spare MCV and next goal all show');
+  // Only the first extra row keeps its paragraph; the Spare MCV one moves to the hover title.
+  check(!all.includes(`<span class="block text-[11px] text-[#7b8a99]">DEPLOY drives it`) && /title="DEPLOY drives it/.test(all), 'field orders: the later extra rows are one line (explanation in the title)');
+}
+
+// --- Playtest 10: source-level guards for phone HUD fixes without a DOM harness ---
+{
+  const gc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
+  check(/newcomer && !touch && !narrow && !hud\.placing/.test(gc), 'controls card: never auto-opens on a phone-sized screen or during a placement');
+  check(/const drawerNotice = \(\s*<div role="status" className="flex h-10 shrink-0/.test(gc), 'drawer: the notice row always holds a fixed one-line slot (the build grid never jumps)');
+  check(/touch && \(hud\.placing \|\| hud\.powerTargeting\) \? 'hidden'/.test(gc) && /hud\.placing \|\| hud\.powerTargeting \? 1 : 2/.test(gc), 'phone: aiming a power hides the orders and keeps one alert chip');
+  const sb = readFileSync(join(__dirname, '..', '..', 'Sidebar.tsx'), 'utf8');
+  check(/onClick=\{\(\) => onMinimapPoint\(0, 0, 1, false\)\}/.test(sb), 'sidebar: a click on the Radar offline strip says why the minimap does not work');
+}
+
+// --- Playtest 10 (batch 4): hub pages ---
+{
+  const app = join(__dirname, '..', '..', '..', '..');
+  const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
+  const hub = read('playhub', 'PlayHub.tsx');
+  const notice = hub.slice(hub.indexOf('id="playhub-offline"'), hub.indexOf('items-start'));
+  check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second Play vs AI button (the hero PLAY is the one)');
+  check(/connected \? 'border-\[var\(--accent\)\]/.test(hub), 'play hub: Open Matches reads as paused while offline');
+  check(!/<h1 className="sr-only">Profile<\/h1>/.test(read('profile', 'ProfileClient.tsx')) && /<h1 className="text-3xl[^"]*">Profile<\/h1>/.test(read('profile', 'ProfileClient.tsx')), 'profile: a visible Profile title like Play / Matches / Settings');
+  check(/<StorageNotice \/>/.test(read('(hub)', 'layout.tsx')) && /strip=\{<StorageNotice \/>\}/.test(read('join', '[code]', 'JoinClient.tsx')), 'blocked storage: the hub and the invite landing say settings will not be kept');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

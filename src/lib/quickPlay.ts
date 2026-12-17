@@ -186,6 +186,9 @@ export function startSkirmish(setup: SkirmishSetup): string {
     showToast({ title: `Left briefing ${lobby.matchId} to start a skirmish`, tone: 'info' });
   }
   if (!setup.oneOff) saveSetup(setup);
+  // Every new skirmish starts at 1x (playtest 8: a rematch at 2x; playtest 10: a fresh skirmish from the
+  // setup screen too, with only a small '2X' on the timer). A reload of the same match keeps its speed.
+  saveProfile({ prefs: { skirmishSpeedPct: 100 } });
   const s = createSkirmish(setup);
   return `/play/${encodeURIComponent(s.config.matchId)}`;
 }

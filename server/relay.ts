@@ -1197,8 +1197,8 @@ export function createRelay(options: RelayOptions): Relay {
    * Post a chat line. fromId null = system notice. Without `to` (channel 'all') it joins the room's
    * history and goes to everyone; otherwise it goes only to the seats in `to` (not kept in history).
    */
-  function postChat(room: Room, fromId: PlayerId | null, text: string, name = '', channel?: ChatChannel, to?: readonly PlayerId[]) {
-    const msg: ChatMessage = { type: 'CHAT_MESSAGE', id: room.nextChatId++, fromId, name, text, serverTime: now() };
+  function postChat(room: Room, fromId: PlayerId | null, text: string, name = '', channel?: ChatChannel, to?: readonly PlayerId[], aboutId?: PlayerId) {
+    const msg: ChatMessage = { type: 'CHAT_MESSAGE', id: room.nextChatId++, fromId, name, text, serverTime: now(), ...(aboutId !== undefined ? { aboutId } : {}) };
     if (!to) {
       room.chat.push(msg);
       if (room.chat.length > CHAT_HISTORY) room.chat.splice(0, room.chat.length - CHAT_HISTORY);
@@ -1206,6 +1206,11 @@ export function createRelay(options: RelayOptions): Relay {
     }
     msg.channel = channel;
     sendTo(room, to, msg);
+  }
+
+  /** A system line about one seat (ChatMessage.aboutId): that seat's own client leaves it out. */
+  function postAbout(room: Room, aboutId: PlayerId, text: string) {
+    postChat(room, null, text, '', undefined, undefined, aboutId);
   }
 
   /** Send to the given seats of a room (those with an open socket), once each. */
@@ -1349,7 +1354,7 @@ export function createRelay(options: RelayOptions): Relay {
     // the grace expiry leaves the seat and destroys the room.
     room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken, address: client.address });
     const name = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
-    postChat(room, null, `${name} lost connection`);
+    postAbout(room, client.id, `${name} lost connection`);
     // Pending ack comparisons may have been waiting only on this seat.
     for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
   }
@@ -1398,7 +1403,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (p) p.connected = false;
     broadcastLobby(room);
     const secs = Math.round(parkedHoldMs / 1000);
-    postChat(room, null, `${p?.name ?? 'A player'} is out of contact: the battle goes on, and they can still rejoin for ${secs} s`);
+    postAbout(room, id, `${p?.name ?? 'A player'} is out of contact: the battle goes on, and they can still rejoin for ${secs} s`);
     for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
     reevaluateFeed(room);
     flushTicks(room);
@@ -1446,7 +1451,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (room.sockets.size === 0 && room.away.size === 0) return destroyRoom(room);
     broadcastLobby(room);
     const leaver = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? leaverName;
-    postChat(room, null, `${leaver} left`);
+    postAbout(room, seatId, `${leaver} left`);
 
     if (room.lobby.phase === 'waiting') maybeStartMatch(room);
     else if (room.lobby.phase === 'in_game') {
@@ -1741,7 +1746,7 @@ export function createRelay(options: RelayOptions): Relay {
     const entry = room.lobby.players.find((p) => p.id === id);
     if (entry) entry.connected = true;
     broadcastLobby(room);
-    postChat(room, null, `${entry?.name ?? 'A player'} caught up and is back in the battle`);
+    postAbout(room, id, `${entry?.name ?? 'A player'} caught up and is back in the battle`);
   }
 
   /**
@@ -1769,7 +1774,7 @@ export function createRelay(options: RelayOptions): Relay {
       now() - room.heldSince >= CATCH_UP_STOP_WAITING_AFTER_MS ? lockstepIds(room).filter((id) => silent(id) && isCatching(id)) : [];
     if (!waited.length && !catching.length) return;
     const names = [...waited, ...catching].map((id) => room.lobby.players.find((p) => p.id === id)?.name ?? 'a player');
-    postChat(room, null, `${name} chose to continue without ${names.join(', ')}`);
+    postAbout(room, client.id, `${name} chose to continue without ${names.join(', ')}`);
     for (const id of catching) {
       const entry = room.lobby.players.find((p) => p.id === id);
       if (entry) entry.connected = false;
@@ -2512,7 +2517,7 @@ export function createRelay(options: RelayOptions): Relay {
     // History first (to the joiner only), then announce them to everyone. Earlier comers' join/leave
     // lines are left out (playtest 6: a stranger saw a list of other strangers coming and going).
     for (const c of room.chat) if (!(c.fromId === null && / (joined|left)$/.test(c.text))) send(client.ws, c);
-    postChat(room, null, `${name} joined`);
+    postAbout(room, client.id, `${name} joined`);
   }
 
   /** REGROUP (phase 2): after the finish, one fresh waiting room per finished room, offered to its humans. */
@@ -3211,7 +3216,14 @@ export function createRelay(options: RelayOptions): Relay {
       }
     } else {
       const away = room.away.get(seat);
-      if (!tokenMatches(away, token) && !watcherToken()) return refuse();
+      if (!tokenMatches(away, token) && !watcherToken()) {
+        // Playtest 10: a seat released mid-match (grace / parking over) proves itself with its kept
+        // token: say plainly that it was dropped and the battle goes on, not a vague refusal.
+        if (room.feed.finishedAt === null && tokenMatches(room.finishedSeats.get(seat), token)) {
+          return send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'You were dropped from the battle: it went on without you', dropped: true });
+        }
+        return refuse();
+      }
     }
     // Validate everything before touching the old connection: a refused REJOIN never costs a seat.
     const lastTick = msg.lastTick;
@@ -3325,7 +3337,7 @@ export function createRelay(options: RelayOptions): Relay {
     pumpReplay(room, seat);
     if (wasParked) broadcastLobby(room);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
-    postChat(room, null, resume ? `${name} is back and catching up` : `${name} reconnected`);
+    postAbout(room, seat, resume ? `${name} is back and catching up` : `${name} reconnected`);
     flushTicks(room);
   }
 
@@ -3376,7 +3388,7 @@ export function createRelay(options: RelayOptions): Relay {
     send(ws, { type: 'WELCOME', playerId: seat, reconnectToken: client.token });
     broadcastLobby(room);
     for (const c of room.chat) send(ws, c);
-    postChat(room, null, `${entry.name} reconnected`);
+    postAbout(room, seat, `${entry.name} reconnected`);
     maybeStartMatch(room);
   }
 

@@ -20,6 +20,7 @@ import RemovedScreen from './screens/RemovedScreen';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { useLobbyAudio } from './useLobbyAudio';
 import InviteLanding from '@/app/join/InviteLanding';
+import { ROOM_CODE_RE } from '@/lib/invite';
 import { offlineSkirmishUrl } from '@/lib/quickPlay';
 
 /** Background reconnect while the relay is down: first try after this, doubling up to the max. */
@@ -243,6 +244,16 @@ export default function LobbyClient() {
         }
       >
         <RoomScreen lobby={held} playerId={session.heldPlayerId ?? snap.playerId} chat={snap.chat} connected={false} frozen />
+      </LobbyShell>
+    );
+  }
+
+  // A malformed invite code is broken whether or not HQ answers (playtest 10: relay down, /lobby?code=ab
+  // read "Can't reach HQ to join AB" and led to a dead end once the relay was back).
+  if (inviteCode !== null && !lobby && !ROOM_CODE_RE.test(inviteCode.trim().toUpperCase())) {
+    return (
+      <LobbyShell topBar={topBar(null)}>
+        <InviteLanding rawCode={inviteCode} />
       </LobbyShell>
     );
   }

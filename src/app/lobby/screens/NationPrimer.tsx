@@ -10,13 +10,19 @@ import Stencil from '../ui/Stencil';
 /** "Know the nations": the board's grouping with each nation's intel. Content renders only when opened. */
 export default function NationPrimer() {
   const [open, setOpen] = useState(false);
+  const nations = primerGroups().reduce((n, g) => n + g.ids.length, 0);
   return (
     <details
-      className="bf-ticks rounded-sm border border-[var(--line)] bg-[var(--panel)]"
+      className="group bf-ticks rounded-sm border border-[var(--line)] bg-[var(--panel)]"
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
     >
-      <summary className="flex min-h-[52px] cursor-pointer items-center px-4 text-sm font-semibold text-[var(--text-strong)]">
-        Know the nations
+      {/* Playtest 10: 'flex' hides the browser's disclosure marker, so the panel read as a plain heading. */}
+      <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-semibold text-[var(--text-strong)] [&::-webkit-details-marker]:hidden">
+        <span>Know the nations</span>
+        <span aria-hidden className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--accent)]">
+          <span className="group-open:hidden">Show {nations} nations +</span>
+          <span className="hidden group-open:inline">Hide −</span>
+        </span>
       </summary>
       {open && (
         <div className="flex flex-col gap-5 px-4 pb-4">

@@ -1269,6 +1269,11 @@ export interface ErrorMsg {
    */
   matchEnded?: true;
   /**
+   * REJOIN_FAILED only: the seat proved itself, but it was released while away and the battle is still
+   * running without it (playtest 10: the card guessed 'the server may have restarted').
+   */
+  dropped?: true;
+  /**
    * The request this refuses, where a client waits on that answer (protocol 29, polish loop 46): REGROUP
    * refusals and the lobby-action rate limit; since protocol 30 every room move's refusal (ROOM_MOVE_TYPES). regroup() ignores any other ERROR (a chat RATE_LIMITED
    * arriving in the regroup window failed it though the socket had moved).
@@ -1299,6 +1304,12 @@ export interface ChatMessage {
   serverTime: number;
   /** Absent = 'all' (M2.8). Only 'all' lines are kept in the room's history. */
   channel?: ChatChannel;
+  /**
+   * System lines (fromId null) about one seat ('X joined', 'X reconnected', 'X is back and catching
+   * up'...): that seat. Its own client leaves the line out (playtest 10: a player read its own
+   * connection events in the third person). Absent from older relays.
+   */
+  aboutId?: PlayerId;
 }
 
 /** A forwarded map ping (M2.8; render-only). */

@@ -61,8 +61,9 @@ export function attackOrderText(
 ): string {
   // Playtest 7 (phone): next to the ATTACK button the manual steps read as a contradiction and took 7 lines.
   // Polish loop 41: the win condition stays (the one-tap branch is the one every newcomer sees).
+  // Playtest 10 (phone): the win rule comes before the gather note, so the two-line collapsed strip keeps it.
   if (oneTap && !remnants)
-    return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press ATTACK. Your army gathers first, then goes in together. ${WIN_CONDITION_TEXT}`;
+    return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press ATTACK. ${WIN_CONDITION_TEXT} Your army gathers first, then goes in together.`;
   const select = touch ? 'tap ARMY to select your army' : `select your army (${armyKey})`;
   const send = touch ? 'then tap there' : simple ? 'then click there (they fight on the way)' : 'press G, then click there (attack-move: they fight on the way)';
   if (remnants) {
@@ -76,19 +77,39 @@ export function attackOrderText(
 }
 
 /**
+ * The one-tap attack order on the phone's collapsed two-line Orders strip (about 31 characters a line
+ * at 390 px). Playtest 10: the long form ended in an ellipsis before the win rule; tapping the strip
+ * still shows the long form with the HQ direction.
+ */
+export const ATTACK_ORDER_SHORT_TEXT = 'Press ATTACK. Destroy every enemy building to win.';
+
+/**
  * Trained combat units for a strong push (polish loop 37): the one-tap ATTACK stays amber and asks
  * for a second tap below this, so the guided path teaches the wipe lesson before the wipe.
  */
 export const ATTACK_READY_UNITS = 10;
 
-/** The one-tap ATTACK's whole force died (playtest 7: a big wipe with no word and no lesson). */
-export function attackWipedText(): string {
+/**
+ * The one-tap ATTACK's whole force died (playtest 7: a big wipe with no word and no lesson). `lost`:
+ * how many it sent. Playtest 10: 28 units were wiped and the lesson still said 'gather 10+'. A force
+ * that was already big enough lost to the defences, so the lesson is about those.
+ */
+export function attackWipedText(lost = 0): string {
+  if (lost >= ATTACK_READY_UNITS)
+    return `Your ${lost}-unit attack was destroyed by the enemy defences: strike them first with a support power or the superweapon, add heavier tanks, then attack again`;
   return `Your attack force was destroyed: rebuild with more tanks and gather ${ATTACK_READY_UNITS}+ units before the next push`;
 }
 
 /** Field orders once the army is gone after the opening: rebuild before the next push. */
 export const REBUILD_ARMY_TEXT = 'Army lost: train a new force';
 export const REBUILD_ARMY_WHY = `Mix tanks with infantry and gather ${ATTACK_READY_UNITS}+ units before you attack again.`;
+
+/** The rebuild order's why: after a big force was wiped (`lastLost` units), the lesson is the defences, not the count. */
+export function rebuildArmyWhy(lastLost: number): string {
+  return lastLost >= ATTACK_READY_UNITS
+    ? `Your last push (${lastLost} units) broke on the enemy defences. Rebuild with heavier tanks, and hit the turrets with a support power or the superweapon before you go in.`
+    : REBUILD_ARMY_WHY;
+}
 
 /**
  * Field orders without a Construction Yard: the next real step (playtest 4 batch 2: "Deploy your MCV"
@@ -158,7 +179,8 @@ export function regroupOfferCopy(match: Pick<MatchConfig, 'seats'> | null, me: P
 /**
  * The connection-lost card's title, line and main action, in player words (playtest 3: no "relay",
  * "grace period" or "roles"). `code` is the relay's last error code, if any; `endedAway`: the seat was
- * released while away and the match has since ended. `action`: 'regroup' offers Regroup, 'reload' when
+ * released while away and the match has since ended; `dropped`: released while away and the battle is
+ * still running. `action`: 'regroup' offers Regroup, 'reload' when
  * only a page reload helps (a new version: Play again would fail the same way), 'none' when the
  * battle goes on in another tab (Play again would start a second match here), 'play' otherwise.
  */
@@ -166,12 +188,21 @@ export function connectionLostCopy(
   code: string | null,
   endedAway = false,
   canReconnect = false,
+  dropped = false,
 ): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' | 'reconnect' } {
   // Released while away, and the battle then ended (playtest 5: "went on without you" was wrong, and
   // the player had no way back to the squad): 'regroup' offers Regroup next to Play again.
   if (endedAway) return { title: 'Battle over', body: 'The battle ended while you were away. Regroup to rejoin your squad in a new briefing.', action: 'regroup' };
   switch (code) {
     case 'REJOIN_FAILED':
+      // Playtest 10: the relay says the seat was released and the battle is still running (docs/player-flows.md 7.6).
+      if (dropped) {
+        return {
+          title: 'Dropped from the battle',
+          body: 'You were dropped from the battle: you were away too long, and it went on without you.',
+          action: 'play',
+        };
+      }
       // Playtest 8: after a server restart the match is gone too; the refusal cannot say which, so
       // the copy does not blame the player.
       return {
@@ -270,8 +301,12 @@ export function expandNoRoomWhy(mcvOnField: boolean): string {
     : 'No fresh ore in reach of your base. Train an MCV at the War Factory, drive it to a field with ore and deploy it there.';
 }
 
-/** Income per minute below which Field orders put expanding first (a fresh base earns $2,000+). */
-export const LOW_INCOME_PER_MIN = 1200;
+/**
+ * Income per minute below which Field orders put expanding first. A fresh base earns $4,000+; playtest 10
+ * saw it halve to $2,200 by 7:30 as the base field thinned and the expand goal only came at $550 (11:14),
+ * with no funds left to expand. Below half of a fresh base, expanding comes first.
+ */
+export const LOW_INCOME_PER_MIN = 2000;
 /** Banked funds above which Field orders suggest spending them (a second War Factory, more tanks). */
 export const SURPLUS_CREDITS = 3000;
 
@@ -385,4 +420,38 @@ export function trackFunds(t: FundsTrack, credits: number, quiet: boolean): Fund
     quiet,
     chip: show ? { delta: c && Math.sign(c.delta) === Math.sign(d) ? c.delta + d : d, n: (c?.n ?? 0) + 1 } : quiet ? null : c,
   };
+}
+
+/**
+ * Where to draw the edge arrow for a map ping at screen point (x, y) in a viewW x viewH view: null
+ * when the ping is on screen, else a point `margin` inside the edge on the line from the view's centre
+ * toward it, and the arrow's angle (radians, pointing at the ping). Playtest 10: an ally's ping off
+ * screen (no radar, so no minimap) left only a chat line.
+ */
+export function pingEdgeArrow(
+  x: number,
+  y: number,
+  viewW: number,
+  viewH: number,
+  margin = 28,
+): { x: number; y: number; angle: number } | null {
+  if (x >= 0 && y >= 0 && x <= viewW && y <= viewH) return null;
+  const cx = viewW / 2;
+  const cy = viewH / 2;
+  const dx = x - cx;
+  const dy = y - cy;
+  const hw = Math.max(1, cx - margin);
+  const hh = Math.max(1, cy - margin);
+  const t = Math.min(dx === 0 ? Infinity : hw / Math.abs(dx), dy === 0 ? Infinity : hh / Math.abs(dy));
+  return { x: cx + dx * t, y: cy + dy * t, angle: Math.atan2(dy, dx) };
+}
+
+/**
+ * The toast after a multi-unit Train: how many were added and, when some of the type were already
+ * queued, how many are queued in all (playtest 10: 'Queued 4 Light Tanks' beside 'Training… 6 queued'
+ * read as a wrong count).
+ */
+export function queuedToastText(added: number, unitName: string, alreadyQueued: number): string {
+  const base = `Queued ${added} ${pluralUnit(unitName, added)}`;
+  return alreadyQueued > 0 ? `${base} (${alreadyQueued + added} in the queue)` : base;
 }

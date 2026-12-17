@@ -8,7 +8,7 @@ import { getCountry } from '@/config/countries';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { saveProfile } from '@/lib/profile';
-import { SKIRMISH_FORFEIT_AFTER_S, countsForStats, deriveStats, type HistoryEntry } from '@/lib/history';
+import { SKIRMISH_FORFEIT_AFTER_S, countsForStats, deriveStats, historyResultLabel } from '@/lib/history';
 import { isPinned, pin, remove, unpin } from '@/lib/contacts';
 import { relayStore } from '@/lib/relayClient';
 import { createPrivateBriefing } from '@/lib/quickPlay';
@@ -22,11 +22,11 @@ import Sheet from '@/app/lobby/ui/Sheet';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import Segmented from '@/app/lobby/ui/Segmented';
 
-const RESULT: Record<HistoryEntry['result'], { label: string; cls: string }> = {
-  win: { label: 'WIN', cls: 'text-[var(--accent)]' },
-  loss: { label: 'LOSS', cls: 'text-[var(--cta)]' },
-  draw: { label: 'DRAW', cls: 'text-[var(--text-muted)]' },
-  abandoned: { label: 'ABANDONED', cls: 'text-[var(--text-dim)]' },
+const RESULT_TONE: Record<ReturnType<typeof historyResultLabel>['tone'], string> = {
+  win: 'text-[var(--accent)]',
+  loss: 'text-[var(--cta)]',
+  draw: 'text-[var(--text-muted)]',
+  dim: 'text-[var(--text-dim)]',
 };
 
 function duration(s: number) {
@@ -83,7 +83,7 @@ export default function ProfileClient() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8 md:py-10">
-      <h1 className="sr-only">Profile</h1>
+      <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Profile</h1>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <Panel title="Dog tag" id="dogtag">
           <div className="flex items-center gap-4">
@@ -127,7 +127,7 @@ export default function ProfileClient() {
           )}
           {stats.matches > 0 && uncounted > 0 && (
             <p className="text-xs text-[var(--text-muted)]">
-              {uncounted} skirmish{uncounted === 1 ? '' : 'es'} left in the first {SKIRMISH_FORFEIT_AFTER_S / 60} minutes not counted. Leaving later counts as a loss.
+              {uncounted} skirmish{uncounted === 1 ? '' : 'es'} left in the first {SKIRMISH_FORFEIT_AFTER_S / 60} minutes not counted (LEFT EARLY). Leaving later counts as a loss (FORFEIT).
             </p>
           )}
           <div className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-3">
@@ -180,8 +180,11 @@ export default function ProfileClient() {
               {history.slice(0, 20).map((e) => (
                 // Phone: result · nation · time / mode · Map: name / opponents, in fixed columns so rows line up.
                 <tr key={e.id} className="max-md:grid max-md:grid-cols-[6.5rem_minmax(0,1fr)_auto] max-md:gap-x-3 max-md:py-2">
-                  <td className={`py-2 font-mono text-[11px] font-semibold tracking-[0.14em] ${RESULT[e.result].cls}`}>
-                    {e.result === 'win' && e.allies?.length ? 'ALLIED WIN' : RESULT[e.result].label}
+                  <td
+                    className={`py-2 font-mono text-[11px] font-semibold tracking-[0.14em] ${RESULT_TONE[historyResultLabel(e).tone]}`}
+                    title={e.result === 'abandoned' ? (countsForStats(e) ? 'Left the battle: counted as a loss' : 'Left in the first minutes: not counted') : undefined}
+                  >
+                    {historyResultLabel(e).label}
                   </td>
                   <td className="py-2 text-[var(--text-strong)]">
                     <span className="flex items-center gap-1.5">

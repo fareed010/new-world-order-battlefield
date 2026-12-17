@@ -31,6 +31,7 @@ import {
   LockstepLoop,
   SKIRMISH_SPEEDS_PCT,
   MAX_BUILD_COUNT,
+  MAX_PRODUCTION_QUEUE,
   MAX_QUEUED_PER_SEAT,
   MAX_UNITS_PER_COMMAND,
   MCV_UNIT_ID,
@@ -105,8 +106,8 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
-import { nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type SpotLean } from '@/engine/placementHint';
-import { ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pluralUnit, spaceAlertTarget, stackAlerts } from './hudText';
+import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type SpotLean } from '@/engine/placementHint';
+import { ATTACK_READY_UNITS, LOW_INCOME_PER_MIN, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -144,6 +145,8 @@ const FINISH_PAN_MS = 900;
 const SHOT_FX_CAP = 240;
 /** How often (ticks) the HUD re-checks whether a refinery fits near ore (HudSnapshot.refineryRoom). */
 const REFINERY_ROOM_TICKS = 40;
+/** A Field orders drive-and-deploy MCV that never started moving (path blocked) tries to deploy after this many ticks. */
+const DRIVE_DEPLOY_START_TICKS = 40;
 /** Longest the art cover waits for sprites (a slow or failed load then shows the placeholders). */
 const ART_WAIT_MAX_MS = 4000;
 
@@ -231,6 +234,13 @@ export interface HudSnapshot {
    * mined out, Field orders' "Expand: build a second Refinery" BUILD armed a ghost with nowhere to go.
    */
   refineryRoom: boolean | null;
+  /**
+   * The one-tap ATTACK is still on its way or fighting (playtest 10: Orders kept saying 'press ATTACK'
+   * through the assault): units alive of those sent. Null when no attack is running.
+   */
+  attackUnderway?: { live: number; sent: number } | null;
+  /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
+  lastAttackLost?: number;
   powerProduced: number;
   powerConsumed: number;
   /** Net power of own structures still under construction (+ producers, - consumers): not in the grid yet. */
@@ -256,7 +266,8 @@ export interface HudSnapshot {
    * with their charge countdown (polish loop 47: after 'Enemy superweapon detected' the defender had
    * no idea how long it had). siteId: jumpToEnemySite.
    */
-  enemySuperweapons: { siteId: number; name: string; country: string; secondsLeft: number; ready: boolean }[];
+  /** `siteId` null: the site has not been seen (playtest 10: an unseen site fired with no warning); no place to go. */
+  enemySuperweapons: { key: string; siteId: number | null; name: string; country: string; secondsLeft: number; ready: boolean }[];
   /** Left HUD: support powers then the superweapon. */
   powers: HudPower[];
   /** Power currently being aimed (left-click fires), or null. */
@@ -319,6 +330,12 @@ export interface HudSnapshot {
   /** Every waited-on seat reconnected and is replaying the match (WAITING.catchingUp). */
   waitingCatchingUp: boolean;
   /**
+   * This seat is the one being waited on while it replays its gap after a rejoin (WAITING names it in
+   * catchingUp, or the relay is held on a tick well ahead of the local sim). Playtest 10: the
+   * reconnected player read 'Waiting for commanders…' as if the other side lagged.
+   */
+  waitingSelfCatchingUp: boolean;
+  /**
    * The tick the relay is held on (WAITING.tick) once it has been held for STOP_WAITING_AFTER_MS on
    * the relay's clock (WAITING.blockedMs) and a waited-on seat is not just catching up: "Continue
    * without them" (STOP_WAITING) is then on offer. Else null.
@@ -334,6 +351,8 @@ export interface HudSnapshot {
   connectionEndedAway: boolean;
   /** The automatic resume ran out of time but the seat's secret is kept: the card offers Reconnect. */
   connectionCanReconnect: boolean;
+  /** REJOIN_FAILED for a seat released mid-match while the battle goes on (the card says 'dropped'). */
+  connectionDropped: boolean;
   /**
    * After a page reload the sim is rebuilt from tick 0 and fast-forwards through the relay's history:
    * progress (0..100) and how much match time is still to replay; null when playing live.
@@ -530,6 +549,8 @@ const FOLLOW_CLUSTER_TILES = 8;
 /** Classic controls: shown when a left-click on empty ground drops a unit selection. */
 export const DESELECT_NUDGE = 'Selection cleared · right-click the ground to move (or turn on Simple controls in ?)';
 const DESELECT_NUDGE_LIMIT = 3;
+/** Simple controls: a left-click on empty ground with nothing selected (playtest 10: it did nothing, silently). */
+export const SELECT_FIRST_NUDGE = 'Select units first: click one or drag a box around them, then click the ground to send them';
 
 const EDGE_SCROLL_PX = 14;
 const PAN_SPEED = 900; // world px / s at zoom 1
@@ -617,6 +638,8 @@ const SPEND_LOG_MAX = 8;
 const ROLE_HINT_MS = 3_000;
 /** A wiped one-tap attack's lesson stays longer than a passing hint (playtest 7 re-run: 3 s in the middle of a fight was easy to miss). */
 const ATTACK_WIPED_HINT_MS = 9_000;
+/** After a followed attack is wiped out, the camera heads home this long after the notice. */
+const WIPE_RETURN_DELAY_MS = 2_500;
 /** Second click on the last Construction Yard in sell mode must come within this window. */
 const SELL_YARD_CONFIRM_MS = 3_000;
 /** The sell tool's first click on the last Construction Yard (a second click within SELL_YARD_CONFIRM_MS sells it). */
@@ -688,6 +711,11 @@ export class GameController {
   private minimapCanvas: HTMLCanvasElement | null = null;
   private mode: CursorMode = 'normal';
   private powerTarget: string | null = null;
+  /**
+   * Playtest 10: a superweapon aimed at the player's own base fired at once and razed it. A damaging
+   * power whose blast covers own buildings asks for a second click on the same spot; this is that spot.
+   */
+  private friendlyFireConfirm: { powerId: string; x: number; y: number } | null = null;
   /** G armed attack-move: the next left-click on the ground issues MOVE with attackMove. */
   private attackMoveArmed = false;
   /**
@@ -696,6 +724,8 @@ export class GameController {
    * BASE, alerts) stops it, detected by the camera no longer being where the follow left it.
    */
   private attackGroup: EntityId[] = [];
+  /** Size of the last one-tap ATTACK force that was wiped out (HudSnapshot.lastAttackLost; 0: none). */
+  private lastAttackLost = 0;
   private following = false;
   /**
    * A one-tap ATTACK still gathering short of the enemy (playtest 7: tanks raced ahead and the army
@@ -715,10 +745,22 @@ export class GameController {
   /** Until when (performance.now) a second E sends a small force (below ATTACK_READY_UNITS). */
   private attackConfirmUntil = 0;
   private followCam: { x: number; y: number } | null = null;
+  /**
+   * The followed army was wiped out: the camera returns to base at `atMs` unless the player moved it
+   * first (playtest 10, phone: the view stayed parked on empty fog at the enemy border for a minute).
+   */
+  private wipeReturn: { atMs: number; cam: { x: number; y: number } } | null = null;
   /** A Deploy order for a moving MCV: STOP went out, deploySelected runs once it is idle (afterStep). */
   private pendingDeployId: EntityId | null = null;
+  /**
+   * Field orders' DEPLOY MCV drove the MCV to open ground (playtest 10: in the base it failed with 'No
+   * room'): it deploys once it stops there, whatever is selected by then. `moved`: it has left `sinceTick`'s spot.
+   */
+  private driveDeploy: { id: EntityId; sinceTick: number; moved: boolean } | null = null;
   /** Times the classic-controls "right-click to move" nudge was shown (DESELECT_NUDGE_LIMIT). */
   private deselectNudges = 0;
+  /** Times the Simple-controls "select units first" nudge was shown (DESELECT_NUDGE_LIMIT). */
+  private selectFirstNudges = 0;
   /** One-shot map ping armed by the Ping button (touch has no Alt+click). */
   private pingArmed = false;
   /**
@@ -866,7 +908,8 @@ export class GameController {
           ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
         };
     this.loop = new LockstepLoop(this.sim, transport, localSeatId);
-    // A skirmish starts at the last speed the player picked (online stays at 100: setSpeedPct ignores it).
+    // A reloaded skirmish keeps the speed picked in it (startSkirmish resets it to 1x for every new match;
+    // online stays at 100: setSpeedPct ignores it).
     if (this.offline) this.loop.setSpeedPct(loadProfile().prefs.skirmishSpeedPct);
     this.dipPrev = takeDiplomacySnapshot(this.sim);
     this.loop.onStepped = (_tick, commands) => this.afterStep(commands);
@@ -998,6 +1041,17 @@ export class GameController {
       else if (u.order === 'idle') {
         this.pendingDeployId = null;
         this.deploySelected();
+      }
+    }
+    if (this.driveDeploy !== null) {
+      const d = this.driveDeploy;
+      const u = this.sim.getEntity(d.id);
+      if (!u || u.hp <= 0 || u.ownerId !== this.localNationId) this.driveDeploy = null;
+      else if (u.order !== 'idle') d.moved = true;
+      else if (d.moved || this.sim.state.tick - d.sinceTick > DRIVE_DEPLOY_START_TICKS) {
+        this.driveDeploy = null;
+        if (!this.tryDeployAt(u)) this.refuse('No room to deploy here: move the MCV to open ground');
+        this.uiListener?.();
       }
     }
     if (this.finishTick === null && this.sim.state.phase === 'finished') {
@@ -1528,6 +1582,7 @@ export class GameController {
         );
     }
     this.followArmy(dt);
+    this.returnHomeAfterWipe();
     const vis = this.viewVisibility();
     this.observeStrikes(now, vis);
     this.memory.update(this.sim, vis);
@@ -1769,6 +1824,7 @@ export class GameController {
     if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     this.disarmPointer('power');
     this.powerTarget = powerId;
+    this.friendlyFireConfirm = null;
     // Touch: no aim circle until the first tap (never validate against a stale tap position).
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
@@ -1831,7 +1887,35 @@ export class GameController {
     if (!def) return null;
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return null;
-    return { x: t.x, y: t.y, radiusTiles: def.radiusTiles, kind: def.kind, valid: this.powerRefusal(def.kind, t.x, t.y) === null };
+    return {
+      x: t.x,
+      y: t.y,
+      radiusTiles: def.radiusTiles,
+      kind: def.kind,
+      valid: this.powerRefusal(def.kind, t.x, t.y) === null,
+      friendly: this.ownStructuresInBlast(def.kind, t.x, t.y, def.radiusTiles) > 0,
+    };
+  }
+
+  /**
+   * Own living structures a damaging power (strike or damage field) aimed at tile (x, y) would hit,
+   * by the sim's own reach test (closest footprint point within the radius). Allies are spared by the
+   * sim, so only the local nation's buildings count.
+   */
+  private ownStructuresInBlast(kind: string, x: number, y: number, radiusTiles: number): number {
+    if (kind !== 'strike' && kind !== 'damage_over_time') return 0;
+    const S = SUBTILES_PER_TILE;
+    const cx = x * S + (S >> 1);
+    const cy = y * S + (S >> 1);
+    const rr = radiusTiles * S * (radiusTiles * S);
+    let n = 0;
+    for (const e of this.sim.state.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0 || e.ownerId !== this.localNationId) continue;
+      const px = Math.min(Math.max(cx, e.x), e.x + e.tileW * S - 1);
+      const py = Math.min(Math.max(cy, e.y), e.y + e.tileH * S - 1);
+      if ((px - cx) * (px - cx) + (py - cy) * (py - cy) <= rr) n++;
+    }
+    return n;
   }
 
   /** Why a power of `kind` cannot land on tile (x, y), or null when it can (drops need visible open ground). */
@@ -1859,6 +1943,18 @@ export class GameController {
     if (!this.inMap(t)) return;
     // Paused (aimed before the pause): keep the aim, so the click after P fires it.
     if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
+    // Own buildings in the blast: the first click only warns; a second click on the same spot fires.
+    const def = this.powerDef(id);
+    const own = def ? this.ownStructuresInBlast(def.kind, t.x, t.y, def.radiusTiles) : 0;
+    const c = this.friendlyFireConfirm;
+    const confirmed = !!c && c.powerId === id && Math.abs(c.x - t.x) <= 1 && Math.abs(c.y - t.y) <= 1;
+    if (own > 0 && !confirmed) {
+      this.friendlyFireConfirm = { powerId: id, x: t.x, y: t.y };
+      this.refuse(`Your own base is in the blast (${own} ${own === 1 ? 'building' : 'buildings'}): ${this.touchInput ? 'tap' : 'click'} the same spot again to fire anyway`);
+      this.uiListener?.();
+      return;
+    }
+    this.friendlyFireConfirm = null;
     this.powerTarget = null;
     if (!this.issue({ type: 'USE_POWER', powerId: id, target: { x: t.x, y: t.y } })) return;
     this.audio.powerFired();
@@ -2176,7 +2272,9 @@ export class GameController {
         }
       }
       this.sellYardArm = null;
+      const queue = e.complete ? [...e.productionQueue] : [];
       if (!this.issue({ type: 'SELL', structureId: e.id })) return;
+      if (queue.length) this.moveSoldQueue(e, queue);
       this.selection.delete(e.id);
       this.markers.push({ tx, ty, color: '#fbbf24', bornMs: performance.now() });
       if (lastYard) {
@@ -2187,6 +2285,40 @@ export class GameController {
         this.uiListener?.();
       }
     }
+  }
+
+  /**
+   * Playtest 10: selling one of two War Factories silently dropped its whole queue (the sim refunds the
+   * unit in progress and drops the unpaid rest). The queue moves to the same kind of producer with the
+   * shortest queue (queued again, paid as each starts); without one, the HUD says it was cancelled.
+   */
+  private moveSoldQueue(sold: Entity, queue: readonly string[]): void {
+    const name = this.sim.getStructureDef(sold)?.name ?? 'Factory';
+    let to: Entity | null = null;
+    for (const o of this.sim.state.entities) {
+      if (o === sold || o.kind !== 'structure' || o.hp <= 0 || !o.complete || o.ownerId !== sold.ownerId || o.typeId !== sold.typeId) continue;
+      if (!to || o.productionQueue.length < to.productionQueue.length) to = o;
+    }
+    if (!to) {
+      this.notice(`${name} sold: its queue of ${queue.length} was cancelled (the unit in production refunded)`);
+      return;
+    }
+    let room = MAX_PRODUCTION_QUEUE - to.productionQueue.length;
+    let moved = 0;
+    for (let i = 0; i < queue.length && room > 0; ) {
+      let n = 1;
+      while (i + n < queue.length && queue[i + n] === queue[i] && n < MAX_BUILD_COUNT && n < room) n++;
+      if (!this.issue({ type: 'BUILD_UNIT', producerId: to.id, unitTypeId: queue[i], count: n })) break;
+      moved += n;
+      room -= n;
+      i += n;
+    }
+    const lost = queue.length - moved;
+    this.notice(
+      lost > 0
+        ? `${name} sold: ${moved} queued ${moved === 1 ? 'unit' : 'units'} moved to your other ${name}, ${lost} cancelled (no room)`
+        : `${name} sold: its queue (${moved}) moved to your other ${name}`,
+    );
   }
 
   private panCamera(dtMs: number): void {
@@ -2222,6 +2354,15 @@ export class GameController {
       if (e && e.hp > 0 && e.ownerId === this.localNationId && e.transportId === null) out.push(e);
     }
     return out;
+  }
+
+  /** HudSnapshot.attackUnderway: the one-tap ATTACK's force is marching, gathering or fighting. */
+  private attackUnderway(): { live: number; sent: number } | null {
+    if (!this.attackGroup.length || this.finishTick !== null) return null;
+    const live = this.liveAttackGroup();
+    if (!live.length) return null;
+    if (!this.march && !this.goIn && live.every((e) => e.order === 'idle')) return null;
+    return { live: live.length, sent: this.attackGroup.length };
   }
 
   private armyFollowState(): 'following' | 'idle' | null {
@@ -2334,12 +2475,29 @@ export class GameController {
   private noticeAttackWiped(): void {
     if (!this.attackGroup.length || this.finishTick !== null) return;
     if (this.attackGroup.some((id) => (this.sim.getEntity(id)?.hp ?? 0) > 0)) return;
+    this.lastAttackLost = this.attackGroup.length;
     this.attackGroup = [];
     this.march = null;
     this.goIn = null;
+    // Still riding along (the camera is where the follow left it): head home once the notice has landed.
+    if (this.following && this.followCam && this.cam.x === this.followCam.x && this.cam.y === this.followCam.y)
+      this.wipeReturn = { atMs: performance.now() + WIPE_RETURN_DELAY_MS, cam: { x: this.cam.x, y: this.cam.y } };
     this.following = false;
     this.followCam = null;
-    this.notice(attackWipedText(), ATTACK_WIPED_HINT_MS);
+    this.notice(attackWipedText(this.lastAttackLost), ATTACK_WIPED_HINT_MS);
+  }
+
+  /** See wipeReturn. Any camera move by the player in the meantime cancels it. */
+  private returnHomeAfterWipe(): void {
+    const r = this.wipeReturn;
+    if (!r) return;
+    if (this.cam.x !== r.cam.x || this.cam.y !== r.cam.y || this.following) {
+      this.wipeReturn = null;
+      return;
+    }
+    if (performance.now() < r.atMs) return;
+    this.wipeReturn = null;
+    this.centerOnHome();
   }
 
   /** Ease the camera after the followed army's centre (see attackGroup). */
@@ -2811,7 +2969,12 @@ export class GameController {
       // A tap on the ghost builds it (a suggested spot is one tap); a tap elsewhere moves the ghost there.
       const g = this.mouse.inside ? this.currentGhost() : null;
       const next = screenToTile(this.cam, sx, sy);
-      if (g && next.x >= g.x && next.y >= g.y && next.x < g.x + g.w && next.y < g.y + g.h) {
+      // Playtest 10: a 1x1 ghost snapped a tile off the finger (the tapped tile was not buildable), so a
+      // second tap on the same spot only moved it again. A tap on the tile the ghost was aimed from
+      // builds the snapped (valid) ghost, as a tap on its outline does.
+      const aimed = this.mouse.inside ? screenToTile(this.cam, this.mouse.x, this.mouse.y) : null;
+      const sameSpot = !!g && g.ok && !!aimed && aimed.x === next.x && aimed.y === next.y;
+      if (g && (sameSpot || (next.x >= g.x && next.y >= g.y && next.x < g.x + g.w && next.y < g.y + g.h))) {
         this.tryPlace(false);
         return;
       }
@@ -2965,9 +3128,12 @@ export class GameController {
     } else if (k === ' ') {
       // Jump to the alert the HUD's first 'Click or Space: go there' chip names (the same spot a click
       // on it goes to); with no chip on screen (faded), the latest alert that has a place.
+      // A map ping newer than that alert wins (playtest 10: an ally's ping off-screen could not be found).
       const chip = spaceAlertTarget(this.hudAlerts());
-      const a = chip ? null : this.latestPlacedAlert();
-      if (chip) this.jumpToAlert(chip.id);
+      const a = chip ? (this.audio.alerts.find((x) => x.id === chip.id) ?? null) : this.latestPlacedAlert();
+      const ping = this.latestPing();
+      if (ping && (!a || ping.receivedAt > a.atMs)) this.centerOnTile(ping.x + 0.5, ping.y + 0.5);
+      else if (chip) this.jumpToAlert(chip.id);
       else if (a) this.centerOnTile(a.tileX! + 0.5, a.tileY! + 0.5);
       else this.notice('No alerts yet (Space jumps to the latest one)');
       ev.preventDefault();
@@ -3042,7 +3208,8 @@ export class GameController {
   }
 
   /** Centre the camera on a remembered hostile superweapon site (the enemy countdown chip). */
-  jumpToEnemySite(siteId: number): void {
+  jumpToEnemySite(siteId: number | null): void {
+    if (siteId === null) return this.notice('Enemy superweapon site not found yet: scout their base to find it');
     const m = this.memory.get(siteId);
     if (m) this.centerOnTile(m.x / SUBTILES_PER_TILE + m.tileW / 2, m.y / SUBTILES_PER_TILE + m.tileH / 2);
   }
@@ -3058,16 +3225,26 @@ export class GameController {
       const owner = this.sim.findPlayer(m.ownerId);
       if (!owner || owner.defeated || seesAsOwn(this.sim, this.localNationId, owner.id)) continue;
       seenOwners.add(owner.id);
-      const left = Math.max(0, owner.superweaponChargeTicks - owner.superweaponCharge);
-      out.push({
-        siteId: id,
-        name: owner.techTree.superweapon.name,
-        country: owner.techTree.country.name,
-        secondsLeft: Math.ceil((left * (owner.lowPower ? 2 : 1)) / tickHz),
-        ready: owner.superweaponReady,
-      });
+      out.push(this.enemySuperweapon(owner, id, tickHz));
+    }
+    // Hostile superweapons charging at a site not seen yet: the countdown still shows (as in the classics).
+    for (const owner of this.sim.state.players) {
+      if (seenOwners.has(owner.id) || owner.defeated || seesAsOwn(this.sim, this.localNationId, owner.id)) continue;
+      if (owner.superweaponCharge > 0 || owner.superweaponReady) out.push(this.enemySuperweapon(owner, null, tickHz));
     }
     return out;
+  }
+
+  private enemySuperweapon(owner: PlayerState, siteId: number | null, tickHz: number): HudSnapshot['enemySuperweapons'][number] {
+    const left = Math.max(0, owner.superweaponChargeTicks - owner.superweaponCharge);
+    return {
+      key: siteId === null ? `nation-${owner.id}` : `site-${siteId}`,
+      siteId,
+      name: owner.techTree.superweapon.name,
+      country: owner.techTree.country.name,
+      secondsLeft: Math.ceil((left * (owner.lowPower ? 2 : 1)) / tickHz),
+      ready: owner.superweaponReady,
+    };
   }
 
   /** Centre the camera on an alert's spot (clicking / tapping an alert, the twin of Space). */
@@ -3213,10 +3390,17 @@ export class GameController {
     // Classic controls: a left-click on empty ground drops the selection. A newcomer who meant to
     // move gets told how (the first few times only, playtest 4 batch 2).
     const hadUnits = !e && !additive && this.selectedOwnUnits().length > 0;
+    // Simple controls (desktop): a left-click on the ground is an order, so with nothing selected it
+    // says what to do first (the first few times), as the classic nudge does.
+    const nothingToSend = !e && !additive && this.simpleControls && !this.touchInput && this.selection.size === 0;
     if (!additive) this.selection.clear();
-    if (hadUnits && this.deselectNudges < DESELECT_NUDGE_LIMIT) {
+    if (hadUnits && !this.simpleControls && this.deselectNudges < DESELECT_NUDGE_LIMIT) {
       this.deselectNudges++;
       this.notice(DESELECT_NUDGE);
+    }
+    if (nothingToSend && this.selectFirstNudges < DESELECT_NUDGE_LIMIT) {
+      this.selectFirstNudges++;
+      this.notice(SELECT_FIRST_NUDGE);
     }
     if (!e) return;
     if (additive && e.kind === 'unit' && this.canCommand(e)) {
@@ -3945,10 +4129,14 @@ export class GameController {
     if (space.room <= 0) return this.refuse(space.cap === 'seat' ? `Queue full: ${MAX_QUEUED_PER_SEAT} per commander` : 'Queue full');
     const want = Math.max(1, Math.min(MAX_BUILD_COUNT, Math.floor(count)));
     const n = Math.min(want, space.room);
+    // Playtest 10 (phone): 'Queued 4 Light Tanks' beside 'Training… 6 queued' read as a wrong count.
+    // The toast also names how many of the type are now in the queue in all.
+    let before = 0;
+    for (const q of this.sim.getProductionQueues(me.id)) for (const u of q.queue) if (u === unitTypeId) before++;
     if (!this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: n })) return;
     this.audio.unitQueued(me.credits < def.cost);
     if (n < want) this.notice(`Queued ${n} (queue full)`);
-    else if (n > 1) this.notice(`Queued ${n} ${pluralUnit(def.name, n)}`);
+    else if (n > 1) this.notice(queuedToastText(n, def.name, before));
   }
 
   /**
@@ -3999,8 +4187,57 @@ export class GameController {
     }
     this.selection.clear();
     this.selection.add(mcv.id);
-    this.centerOnTile(Math.floor(mcv.x / SUBTILES_PER_TILE), Math.floor(mcv.y / SUBTILES_PER_TILE));
+    const at = { x: Math.floor(mcv.x / SUBTILES_PER_TILE), y: Math.floor(mcv.y / SUBTILES_PER_TILE) };
+    // Playtest 10: the spare MCV (a yard already stands) deployed inside the base, or failed there with
+    // 'No room'. A spare one drives to open ground by fresh ore; a last MCV deploys where it stands when it can.
+    const me = this.sim.findPlayer(this.localNationId);
+    const yardId = me?.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
+    const hasYard =
+      !!yardId && this.sim.state.entities.some((e) => e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId && e.typeId === yardId);
+    const canHere = !!yardId && mcv.order === 'idle' && this.deployFootprint(mcv) !== null;
+    if (yardId && mcv.order === 'idle' && (hasYard || !canHere) && mayPlaceStructure(this.roles, me!.techTree.structures[yardId])) {
+      const spot = mcvDeploySpot(this.sim, this.localNationId, yardId, at, mcv.id);
+      const def = me!.techTree.structures[yardId];
+      if (spot) {
+        const dest = { x: spot.x + Math.floor((def.footprint.w - 1) / 2), y: spot.y + Math.floor((def.footprint.h - 1) / 2) };
+        if (dest.x !== at.x || dest.y !== at.y) {
+          if (this.issue({ type: 'MOVE', unitIds: [mcv.id], target: dest })) {
+            this.driveDeploy = { id: mcv.id, sinceTick: this.sim.state.tick, moved: false };
+            this.pendingDeployId = null;
+            this.markers.push({ tx: dest.x, ty: dest.y, color: '#86efac', bornMs: performance.now() });
+            this.centerOnTile(dest.x, dest.y);
+            this.notice(hasYard ? 'MCV driving to open ground by fresh ore: it deploys there' : 'MCV driving to open ground: it deploys there');
+          }
+          return;
+        }
+      }
+    }
+    this.centerOnTile(at.x, at.y);
     this.deploySelected();
+  }
+
+  /** The Construction Yard footprint an idle MCV can unpack into where it stands (centred first), else null. */
+  private deployFootprint(u: Entity): TilePos | null {
+    const me = this.sim.findPlayer(this.localNationId);
+    const yardId = me?.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
+    if (!me || !yardId) return null;
+    const def = me.techTree.structures[yardId];
+    const ux = Math.floor(u.x / SUBTILES_PER_TILE);
+    const uy = Math.floor(u.y / SUBTILES_PER_TILE);
+    // Try the centred footprint first, then every other footprint that still covers the MCV.
+    const candidates: TilePos[] = [{ x: ux - Math.floor((def.footprint.w - 1) / 2), y: uy - Math.floor((def.footprint.h - 1) / 2) }];
+    for (let dy = 0; dy < def.footprint.h; dy++) for (let dx = 0; dx < def.footprint.w; dx++) candidates.push({ x: ux - dx, y: uy - dy });
+    return candidates.find((c) => this.sim.canPlaceStructure(me.id, yardId, c)) ?? null;
+  }
+
+  /** Deploy an idle MCV where it stands; false when no footprint fits. */
+  private tryDeployAt(u: Entity): boolean {
+    const me = this.sim.findPlayer(this.localNationId);
+    const yardId = me?.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
+    const pos = this.deployFootprint(u);
+    if (!yardId || !pos) return false;
+    this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: yardId, position: pos });
+    return true;
   }
 
   /** Deploy a selected MCV into the construction structure (3x3 around it); a moving one stops first. */
@@ -4030,19 +4267,7 @@ export class GameController {
     }
     for (const u of this.selectedOwnUnits()) {
       if (u.typeId !== MCV_UNIT_ID || u.order !== 'idle') continue;
-      const ux = Math.floor(u.x / SUBTILES_PER_TILE);
-      const uy = Math.floor(u.y / SUBTILES_PER_TILE);
-      // Try the centred footprint first, then every other footprint that still covers the MCV.
-      const cx = ux - Math.floor((def.footprint.w - 1) / 2);
-      const cy = uy - Math.floor((def.footprint.h - 1) / 2);
-      const candidates: TilePos[] = [{ x: cx, y: cy }];
-      for (let dy = 0; dy < def.footprint.h; dy++)
-        for (let dx = 0; dx < def.footprint.w; dx++) candidates.push({ x: ux - dx, y: uy - dy });
-      const pos = candidates.find((c) => this.sim.canPlaceStructure(me.id, yardId, c));
-      if (pos) {
-        this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: yardId, position: pos });
-        return;
-      }
+      if (this.tryDeployAt(u)) return;
     }
     this.refuse('No room to deploy here: move the MCV to open ground');
   }
@@ -4299,7 +4524,13 @@ export class GameController {
       .pings.filter((p) => now - p.receivedAt < PING_TTL_MS);
   }
 
-  /** Pulsing amber markers with the sender's name on the battlefield for live map pings. */
+  /** The latest map ping received this match (Space can jump there; online only). */
+  private latestPing(): MapPingEntry | null {
+    if (this.offline) return null;
+    return getRelay().getSnapshot().pings.at(-1) ?? null;
+  }
+
+  /** Pulsing amber markers with the sender's name on the battlefield for live map pings; an edge arrow when off-screen. */
   private drawPings(ctx: CanvasRenderingContext2D, now: number): void {
     const pings = this.livePings(now);
     if (!pings.length) return;
@@ -4312,6 +4543,33 @@ export class GameController {
       const c = gridToScreen(this.cam, p.x + 0.5, p.y + 0.5);
       const phase = (age % 1000) / 1000;
       const fade = Math.max(0, 1 - age / PING_TTL_MS);
+      const edge = pingEdgeArrow(c.x, c.y, this.cam.viewW, this.cam.viewH);
+      if (edge) {
+        // Off-screen (playtest 10): an amber arrow on the edge pointing at it, with the sender's name.
+        ctx.save();
+        ctx.translate(edge.x, edge.y);
+        ctx.rotate(edge.angle);
+        ctx.fillStyle = `rgba(242,181,68,${(0.55 + 0.45 * (1 - phase)) * fade})`;
+        ctx.strokeStyle = `rgba(0,0,0,${0.7 * fade})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-8, -9);
+        ctx.lineTo(-8, 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        const label = `${p.name} · Space`;
+        const w = ctx.measureText(label).width + 8;
+        const lx = Math.min(this.cam.viewW - w / 2 - 4, Math.max(w / 2 + 4, edge.x - Math.cos(edge.angle) * 26));
+        const ly = Math.min(this.cam.viewH - 12, Math.max(20, edge.y - Math.sin(edge.angle) * 22));
+        ctx.fillStyle = `rgba(0,0,0,${0.7 * fade})`;
+        ctx.fillRect(lx - w / 2, ly - 11, w, 15);
+        ctx.fillStyle = `rgba(242,181,68,${fade})`;
+        ctx.fillText(label, lx, ly);
+        continue;
+      }
       ctx.strokeStyle = `rgba(242,181,68,${((1 - phase) * 0.8 + 0.2) * fade})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -4466,6 +4724,10 @@ export class GameController {
     const waitingCatchingUp =
       waitingFor.length > 0 &&
       (waitingMsg?.waitingFor ?? []).filter((id) => id !== this.localSeatId).every((id) => catchingIds.has(id));
+    const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    const waitingSelfCatchingUp =
+      !!waitingMsg &&
+      ((waitingMsg.waitingFor.includes(this.localSeatId) && catchingIds.has(this.localSeatId)) || waitingMsg.tick - sim.tick > hz);
     const waitingStallS =
       waitingFor.length > 0 && silentWaited && typeof waitingMsg?.stallMsLeft === 'number' && this.waitingSeen
         ? Math.max(0, Math.ceil((waitingMsg.stallMsLeft - (performance.now() - this.waitingSeen.atMs)) / 1000))
@@ -4541,7 +4803,8 @@ export class GameController {
           g = {
             producerType: def.producedBy,
             producerName: me.techTree.structures[def.producedBy]?.name ?? def.producedBy,
-            producerCount: queues.filter((q) => q.producerTypeId === def.producedBy).length,
+            // Finished producers only (playtest 10: a War Factory at 58% read 'x1' while every unit stayed locked).
+            producerCount: ownedByType.get(def.producedBy) ?? 0,
             units: [],
           };
           groups.set(def.producedBy, g);
@@ -4759,6 +5022,8 @@ export class GameController {
       credits: this.finalCredits ?? me?.credits ?? 0,
       incomePerMin: income,
       refineryRoom: this.refineryRoom(income),
+      lastAttackLost: this.lastAttackLost,
+      attackUnderway: this.attackUnderway(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
       powerPending: me ? this.pendingPower(me) : 0,
@@ -4863,6 +5128,7 @@ export class GameController {
       waitingStallS,
       waitingElapsedS,
       waitingCatchingUp,
+      waitingSelfCatchingUp,
       stopWaitingTick:
         !this.offline && waitingFor.length > 0 && waitingMsg && this.waitingSeen &&
         typeof waitingMsg.blockedMs === 'number' &&
@@ -4875,6 +5141,7 @@ export class GameController {
       connectionError: connectionErr?.message ?? null,
       connectionErrorCode: connectionErr?.code ?? null,
       connectionEndedAway: relaySnap.endedAway === this.config.matchId,
+      connectionDropped: connectionErr?.code === 'REJOIN_FAILED' && connectionErr.dropped === true,
       connectionCanReconnect:
         !this.offline && relaySnap.status === 'closed' && !connectionErr && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
       catchUp: this.catchUpProgress(),

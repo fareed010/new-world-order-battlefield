@@ -91,3 +91,23 @@ export function localStore<T>(key: string, fallback: () => T, validate: (raw: un
 }
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+let blocked: boolean | null = null;
+/**
+ * The browser refuses localStorage (site data blocked, a SecurityError getter, a full quota): nothing
+ * set through localStore survives a reload. Probed once per page; false on the server.
+ */
+export function storageBlocked(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (blocked === null) {
+    try {
+      const probe = 'rts.storage-probe';
+      window.localStorage.setItem(probe, '1');
+      window.localStorage.removeItem(probe);
+      blocked = false;
+    } catch {
+      blocked = true;
+    }
+  }
+  return blocked;
+}

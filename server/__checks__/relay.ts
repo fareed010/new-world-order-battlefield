@@ -5338,6 +5338,11 @@ test('playtest 6: a parked seat leaves (SEAT_LEFT) once PARKED_HOLD_MS runs out;
   const late = new TestClient(relay);
   late.send(rejoinMsg(config, seat, tokens[1], d - 1, -1));
   eq(late.errors(), ['REJOIN_FAILED'], 'too late now');
+  // Playtest 10: the proven seat is told it was dropped and the battle goes on (not 'server restarted?').
+  eq(late.ofType('ERROR').map((e) => [e.code, e.dropped ?? false, e.matchEnded ?? false]), [['REJOIN_FAILED', true, false]], 'told it was dropped (the battle is live)');
+  const stranger = new TestClient(relay);
+  stranger.send(rejoinMsg(config, seat, 'not-the-token', d - 1, -1));
+  eq(stranger.ofType('ERROR').map((e) => [e.code, e.dropped ?? false]), [['REJOIN_FAILED', false]], 'a wrong token learns nothing (no dropped flag)');
   // The last human (vs AI nations only): its grace still ends the room as before.
   a.close();
   clock.t += DISCONNECT_GRACE_MS;

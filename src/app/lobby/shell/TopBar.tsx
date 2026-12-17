@@ -38,7 +38,7 @@ export default function TopBar({
   const router = useRouter();
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[rgba(4,7,11,0.92)] backdrop-blur">
-      <div className="mx-auto flex h-[52px] w-full max-w-[1360px] items-center gap-2 px-2 sm:gap-3 sm:px-6">
+      <div className={`mx-auto flex h-[52px] w-full max-w-[1360px] items-center px-2 sm:gap-3 sm:px-6 ${room ? 'gap-2' : 'gap-1'}`}>
         <Link
           href="/"
           onClick={(e) => {
@@ -47,7 +47,11 @@ export default function TopBar({
             setHq(true);
           }}
           aria-label={room ? 'Frontline Command: back to HQ (leaves this briefing)' : 'Frontline Command'}
-          className="flex min-h-[44px] min-w-[44px] items-center gap-2 whitespace-nowrap font-mono text-[13px] font-bold tracking-[0.1em] text-[var(--text-strong)] min-[400px]:tracking-[0.2em]"
+          className={`flex min-h-[44px] min-w-[44px] items-center gap-2 whitespace-nowrap font-mono font-bold text-[var(--text-strong)] ${
+            // Outside a room phones also fit the uplink word and the labelled sound chip: tighter type
+            // until sm (measured at 360 / 375 / 390 / 414 px, playtest 10).
+            room ? 'text-[13px] tracking-[0.1em] min-[400px]:tracking-[0.2em]' : 'shrink-0 text-[11px] tracking-[0.04em] min-[390px]:text-[12px] sm:text-[13px] sm:tracking-[0.2em]'
+          }`}
         >
           {/* The hub's wordmark (AppNav): outlined diamond, mono type, so every header carries one brand mark. */}
           <span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--cta)]" />
@@ -58,8 +62,19 @@ export default function TopBar({
         </Link>
         <span className="flex-1" />
         <UplinkStatus status={status} pingMs={pingMs} />
+        {/* Outside a room (the /join landing) the order and labels match the hub header (AppNav): on
+            phones the labelled sound chip, then the identity; from md the identity, then sound (playtest
+            10: an invited player on a phone saw a bare crossed speaker after the avatar). */}
+        {!room && (
+          <div className="flex md:order-1">
+            <AudioSettingsButton
+              labelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline"
+              mutedLabelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline"
+            />
+          </div>
+        )}
         {!room && <IdentityChip />}
-        <AudioSettingsButton />
+        {room && <AudioSettingsButton />}
         {room && (
           <>
             {room.isHost ? (

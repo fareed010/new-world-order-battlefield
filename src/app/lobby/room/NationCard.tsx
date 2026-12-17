@@ -345,9 +345,13 @@ export default function NationCard({
 
             {!n.isMine && n.seatCount > 0 && partnerOn && <p className="text-sm text-[var(--text)]">Partner: {partnerLabel(n.partner)}</p>}
 
-            <details className="rounded-sm border border-[var(--line)] bg-[var(--panel-solid)]">
-              <summary className="flex min-h-[44px] cursor-pointer items-center px-3 text-sm font-semibold text-[var(--text-strong)]">
-                Intel: passives, units, superweapon
+            <details className="group rounded-sm border border-[var(--line)] bg-[var(--panel-solid)]">
+              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-semibold text-[var(--text-strong)] [&::-webkit-details-marker]:hidden">
+                <span>Intel: passives, units, superweapon</span>
+                <span aria-hidden className="font-mono text-xs text-[var(--accent)]">
+                  <span className="group-open:hidden">Show +</span>
+                  <span className="hidden group-open:inline">Hide −</span>
+                </span>
               </summary>
               <div className="px-3 pb-3">
                 <NationIntel countryId={n.countryId} />

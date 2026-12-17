@@ -38,6 +38,7 @@ export default function CommsStrip({
   touch = false,
   hasAllies = () => false,
   onAllyChat,
+  onGoToPing,
 }: {
   open: boolean;
   onClose: () => void;
@@ -47,6 +48,8 @@ export default function CommsStrip({
   hasAllies?: () => boolean;
   /** Send a line to the alliance (fanned out per ally by the controller); 'limited' = held back by the chat limit. */
   onAllyChat?: (text: string) => 'sent' | 'none' | 'limited';
+  /** A map ping's line was clicked / tapped: centre the battlefield on that tile. */
+  onGoToPing?: (x: number, y: number) => void;
 }) {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [text, setText] = useState('');
@@ -109,7 +112,18 @@ export default function CommsStrip({
             className={`w-fit max-w-full whitespace-normal rounded-none bg-black/70 px-2 py-0.5 font-mono text-[11px] [overflow-wrap:anywhere] ${open ? '' : 'line-clamp-3'} ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
           >
             <span className="text-slate-500">[{channelLabel(l.channel)}]</span>{' '}
-            {l.fromId === null ? l.text : (
+            {l.fromId === null && l.pingAt && onGoToPing ? (
+              // Playtest 10: an ally's ping off-screen (no radar, so no minimap) could not be found.
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onGoToPing(l.pingAt!.x, l.pingAt!.y)}
+                className="pointer-events-auto text-left underline decoration-dotted underline-offset-2 hover:text-amber-200 pointer-coarse:min-h-8"
+              >
+                {l.text} · {touch ? 'tap' : 'click or Space'}: go there
+              </button>
+            ) : l.fromId === null ? l.text : (
               <>
                 <span className="text-sky-300">{l.name}:</span> {l.text}
               </>

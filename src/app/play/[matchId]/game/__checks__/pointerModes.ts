@@ -561,6 +561,25 @@ async function main() {
     check(!fp.following, 'a camera move by the player stops the follow');
     c.toggleFollowArmy(true);
     check(fp.following, 'the Watch army chip follows again');
+    // Playtest 10 (phone): a followed army wiped out left the view parked on empty fog. It heads home.
+    {
+      const wp = p as unknown as { followCam: unknown; wipeReturn: { atMs: number } | null; noticeAttackWiped(): void; returnHomeAfterWipe(): void };
+      fp.followArmy(16);
+      const group = fp.attackGroup.map((id) => c.sim.getEntity(id)!).filter(Boolean);
+      const hps = group.map((e) => e.hp);
+      for (const e of group) e.hp = 0;
+      wp.noticeAttackWiped();
+      check(!fp.following && wp.wipeReturn !== null, 'wiped while following: a return home is pending');
+      const parked = { x: c.cam.x, y: c.cam.y };
+      wp.returnHomeAfterWipe();
+      check(c.cam.x === parked.x && c.cam.y === parked.y, 'wiped: the camera waits for the notice before heading home');
+      wp.wipeReturn!.atMs = 0;
+      wp.returnHomeAfterWipe();
+      const homeAt = { x: c.cam.x, y: c.cam.y };
+      c.centerOnHome();
+      check(homeAt.x === c.cam.x && homeAt.y === c.cam.y && (homeAt.x !== parked.x || homeAt.y !== parked.y), 'wiped: the camera returns to base');
+      group.forEach((e, i) => (e.hp = hps[i]));
+    }
     c.toggleFollowArmy(false);
     c.selection.clear();
   }
@@ -651,6 +670,16 @@ async function main() {
   check(p.pick(empty.x, empty.y) === null, 'setup: empty ground to click');
   (p as unknown as { clickSelect(sx: number, sy: number, additive: boolean): void }).clickSelect(empty.x, empty.y, false);
   check(c.selection.size === 0 && hintText() === DESELECT_NUDGE, `classic deselect on the ground says how to move (hint: ${hintText()})`);
+  // Playtest 10: Simple controls, nothing selected, a left-click on the ground said nothing.
+  {
+    const { SELECT_FIRST_NUDGE } = await import('../controller');
+    c.setSimpleControls(true);
+    c.selection.clear();
+    p.hint = null;
+    (p as unknown as { clickSelect(sx: number, sy: number, additive: boolean): void }).clickSelect(empty.x, empty.y, false);
+    check(hintText() === SELECT_FIRST_NUDGE, `simple controls: an empty-ground click with nothing selected says to select units first (hint: ${hintText()})`);
+    c.setSimpleControls(false);
+  }
 
   // --- Polish loop 21: wheel / trackpad camera, middle-drag pan, R / V tools ---
   const { wheelIntent } = await import('../controller');
@@ -1036,6 +1065,126 @@ async function main() {
         p.markers.length > before && !!m && m.color === '#f87171' && m.tx === mid.x && m.ty === mid.y,
         `the ATTACK marker is on the structure's middle tile ${mid.x},${mid.y} (got ${m && `${m.tx},${m.ty}`}, corner ${Math.floor(enemy.x / S)},${Math.floor(enemy.y / S)})`,
       );
+    }
+  }
+
+  // --- Playtest 10: a superweapon aimed at the own base warns first; a second click fires ---
+  {
+    const ic = new GameController({ ...cfg, matchId: 'SKIRMISH-FF', players: [{ ...cfg.players[0], countryId: 'iran' }, cfg.players[1]] }, 'me', [{ playerId: 'ai', difficulty: 'easy' }]);
+    const ip = ic as unknown as Priv & { powerGhostAt(sx: number, sy: number): { friendly?: boolean; valid: boolean } | null; loop: { issue: (cmd: { type: string }) => boolean } };
+    const iyard = ic.sim.state.entities.find((e) => e.ownerId === 'me' && e.typeId === 'construction_yard')!;
+    const swId = ic.sim.getPlayer('me').techTree.superweapon.id;
+    const sent: string[] = [];
+    ip.loop.issue = (cmd) => (sent.push(cmd.type), true);
+    ip.powerTarget = swId;
+    const onBase = gridToScreen(ic.cam, Math.floor(iyard.x / S) + 1.5, Math.floor(iyard.y / S) + 1.5);
+    check(ip.powerGhostAt(onBase.x, onBase.y)?.friendly === true, 'friendly fire: the aim ring over the own yard is flagged');
+    ip.hint = null;
+    ip.firePowerAt(onBase.x, onBase.y);
+    const ihint = (): string => (ip as Priv).hint?.text ?? 'none';
+    check(!sent.includes('USE_POWER') && ip.powerTarget === swId && /Your own base is in the blast/.test(ihint()), `friendly fire: the first click warns and keeps the aim (hint: ${ihint()})`);
+    ip.firePowerAt(onBase.x, onBase.y);
+    check(sent.includes('USE_POWER') && ip.powerTarget === null, 'friendly fire: a second click on the same spot fires');
+    // Far from any own building: one click fires.
+    sent.length = 0;
+    ip.powerTarget = swId;
+    const far = gridToScreen(ic.cam, ic.sim.state.width - 3.5, ic.sim.state.height - 3.5);
+    const farTile = { x: ic.sim.state.width - 4, y: ic.sim.state.height - 4 };
+    const ownNear = ic.sim.state.entities.some((e) => e.ownerId === 'me' && e.kind === 'structure' && Math.abs(e.x / S - farTile.x) < 20 && Math.abs(e.y / S - farTile.y) < 20);
+    if (!ownNear) {
+      ip.firePowerAt(far.x, far.y);
+      check(sent.includes('USE_POWER'), 'friendly fire: a strike away from the base fires on the first click');
+    }
+    ip.powerTarget = null;
+
+    // Playtest 10: Field orders' DEPLOY MCV on a spare MCV (a yard stands) drives it to open ground and
+    // deploys it on arrival, even if the selection changed meanwhile.
+    for (let i = 0; i < 12; i++) ic.sim.step([]);
+    const spare = ic.sim.state.entities.find((e) => e.ownerId === 'me' && e.typeId === 'mcv' && e.hp > 0);
+    if (!spare) throw new Error('setup: Iran starts with a spare MCV');
+    const cmds: { type: string; target?: { x: number; y: number } }[] = [];
+    (ip.loop as unknown as { issue: (cmd: { type: string; target?: { x: number; y: number } }) => boolean }).issue = (cmd) => (cmds.push(cmd), true);
+    ic.deployMcvNow();
+    const mv = cmds.find((m) => m.type === 'MOVE');
+    check(!!mv && !cmds.some((m) => m.type === 'BUILD_STRUCTURE'), `spare MCV: DEPLOY drives it to open ground first (sent ${cmds.map((m) => m.type).join(',')})`);
+    if (mv?.target) {
+      spare.x = mv.target.x * S + (S >> 1);
+      spare.y = mv.target.y * S + (S >> 1);
+      spare.order = 'move';
+      const after = (ip as unknown as { afterStep(c: readonly unknown[]): void }).afterStep.bind(ip);
+      after([]);
+      ic.selection.clear();
+      spare.order = 'idle';
+      after([]);
+      check(cmds.some((m) => m.type === 'BUILD_STRUCTURE'), `spare MCV: it deploys on arrival (sent ${cmds.map((m) => m.type).join(',')}, hint ${ihint()})`);
+    }
+
+    // Playtest 10: selling one of two War Factories moves its queue to the other one.
+    const isp = ic.sim as unknown as SimPriv;
+    const ime = ic.sim.getPlayer('me');
+    const wfDef = ime.techTree.structures.war_factory;
+    const x0 = Math.floor(iyard.x / S);
+    const y0 = Math.floor(iyard.y / S);
+    const wfs: Entity[] = [];
+    for (let r = 4; r <= 14 && wfs.length < 2; r++)
+      for (let dy = -r; dy <= r && wfs.length < 2; dy++)
+        for (let dx = -r; dx <= r && wfs.length < 2; dx++)
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && isp.footprintError(ime, x0 + dx, y0 + dy, wfDef.footprint.w, wfDef.footprint.h, -1) === null)
+            wfs.push(isp.placeStructure(ime, wfDef, x0 + dx, y0 + dy, true));
+    const unitId = ime.techTree.unitIds.find((id) => ime.techTree.units[id].producedBy === 'war_factory' && ime.techTree.units[id].weapon)!;
+    const wfAt = gridToScreen(ic.cam, Math.floor(wfs[0].x / S) + 1.5, Math.floor(wfs[0].y / S) + 1.5);
+    const soldWf = ip.pick(wfAt.x, wfAt.y)!;
+    const otherWf = wfs.find((w) => w !== soldWf)!;
+    check(wfs.includes(soldWf), 'setup: a War Factory under the click');
+    soldWf.productionQueue.push(unitId, unitId, unitId, unitId);
+    soldWf.productionSeats.push(0, 0, 0, 0);
+    cmds.length = 0;
+    ic.armSell();
+    const ap = ip as unknown as { applyTool(sx: number, sy: number): void };
+    ap.applyTool(wfAt.x, wfAt.y);
+    const moved = cmds.filter((m) => m.type === 'BUILD_UNIT') as unknown as { producerId: number; count: number }[];
+    check(
+      cmds[0]?.type === 'SELL' && moved.length === 1 && moved[0].producerId === otherWf.id && moved[0].count === 4,
+      `sell: the sold War Factory's 4 queued units move to the other one (sent ${JSON.stringify(cmds)})`,
+    );
+
+    // Playtest 10 (phone): a 1x1 ghost snapped a tile off the finger; a second tap on the same spot builds it.
+    {
+      (ic as unknown as { exitCursorMode(): void }).exitCursorMode();
+      const tp = ip as unknown as { touchInput: boolean; currentGhost(): { ok: boolean; x: number; y: number } | null };
+      tp.touchInput = true;
+      const bdef = ime.techTree.structures.barracks;
+      outer: for (let r = 4; r <= 14; r++)
+        for (let dy = -r; dy <= r; dy++)
+          for (let dx = -r; dx <= r; dx++)
+            if (Math.max(Math.abs(dx), Math.abs(dy)) === r && isp.footprintError(ime, x0 + dx, y0 + dy, bdef.footprint.w, bdef.footprint.h, -1) === null) {
+              isp.placeStructure(ime, bdef, x0 + dx, y0 + dy, true);
+              break outer;
+            }
+      ic.sim.getPlayer('me').credits = 10000;
+      ic.startPlacement('gun_turret');
+      let found: { sx: number; sy: number } | null = null;
+      for (let dy = -12; dy <= 12 && !found; dy++)
+        for (let dx = -12; dx <= 12 && !found; dx++) {
+          const tx = x0 + dx;
+          const ty = y0 + dy;
+          if (ic.sim.getPlacementPreview('me', 'gun_turret', { x: tx, y: ty })?.ok) continue;
+          const at = gridToScreen(ic.cam, tx + 0.5, ty + 0.5);
+          ip.mouse = { x: at.x, y: at.y, inside: true };
+          const g = tp.currentGhost();
+          if (g && g.ok && (g.x !== tx || g.y !== ty)) found = { sx: at.x, sy: at.y };
+        }
+      if (!found) check(false, 'setup: a tile whose 1x1 ghost snaps off the finger');
+      else {
+        ip.mouse = { x: 0, y: 0, inside: false };
+        cmds.length = 0;
+        ip.tap(found.sx, found.sy, false);
+        check(!cmds.some((m) => m.type === 'BUILD_STRUCTURE') && ic.placingType === 'gun_turret', 'turret: the first tap off the outline only moves the ghost');
+        ip.tap(found.sx, found.sy, false);
+        check(cmds.some((m) => m.type === 'BUILD_STRUCTURE'), `turret: a second tap on the same spot builds the snapped ghost (sent ${cmds.map((m) => m.type).join(',')})`);
+      }
+      tp.touchInput = false;
+      ic.cancelPlacement();
     }
   }
 

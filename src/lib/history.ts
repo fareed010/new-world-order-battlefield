@@ -145,6 +145,18 @@ export function countsForStats(e: HistoryEntry): boolean {
   return !(e.mode === 'skirmish' && e.result === 'abandoned' && e.durationS < SKIRMISH_FORFEIT_AFTER_S);
 }
 
+/**
+ * The Recent operations result label (playtest 10: a skirmish left at 1:30 and one left at 20:00 both
+ * read 'ABANDONED', though only the second counts as a loss). `tone`: 'loss' when it counts against
+ * the record, 'dim' when it does not count.
+ */
+export function historyResultLabel(e: HistoryEntry): { label: string; tone: 'win' | 'loss' | 'draw' | 'dim' } {
+  if (e.result === 'win') return { label: e.allies?.length ? 'ALLIED WIN' : 'WIN', tone: 'win' };
+  if (e.result === 'loss') return { label: 'LOSS', tone: 'loss' };
+  if (e.result === 'draw') return { label: 'DRAW', tone: 'draw' };
+  return countsForStats(e) ? { label: 'FORFEIT', tone: 'loss' } : { label: 'LEFT EARLY', tone: 'dim' };
+}
+
 /** Stats over newest-first entries. Streaks count consecutive wins (counted abandoned matches break them; draws too). */
 export function deriveStats(all: readonly HistoryEntry[]): ServiceStats {
   const entries = all.filter(countsForStats);

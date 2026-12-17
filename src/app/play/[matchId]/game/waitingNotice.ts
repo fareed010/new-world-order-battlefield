@@ -22,6 +22,8 @@ export interface WaitingNoticeInput {
   catchingUp?: boolean;
   /** Seconds of disconnect grace a stall-dropped seat gets before the battle goes on (relay default). */
   dropGraceS?: number;
+  /** This player reconnected and is the one replaying to catch up (see HudSnapshot.waitingSelfCatchingUp). */
+  selfCatchingUp?: boolean;
 }
 
 export interface WaitingNotice {
@@ -29,8 +31,11 @@ export interface WaitingNotice {
   detail: string | null;
 }
 
-export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = false, dropGraceS = Math.round(DISCONNECT_GRACE_MS / 1000) }: WaitingNoticeInput): WaitingNotice {
+export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = false, dropGraceS = Math.round(DISCONNECT_GRACE_MS / 1000), selfCatchingUp = false }: WaitingNoticeInput): WaitingNotice {
   const held = elapsedS !== null && elapsedS >= 1 ? ` · ${Math.floor(elapsedS)}s` : '';
+  // Playtest 10: the player who is behind (back from a freeze or drop, replaying its gap) is told so,
+  // not 'Waiting for commanders…', which read as if the other side lagged.
+  if (names.length === 0 && selfCatchingUp) return { title: 'Catching up…', detail: 'Replaying what happened while you were away' };
   // No names yet: the relay names the waited-on seats after about 1 s. A short stall before that is
   // almost always a slow or hidden player, so the wording blames no one (playtest 9: "Waiting for
   // server…" blamed the relay for a frozen opponent). A lost uplink has its own reconnecting banner.

@@ -365,5 +365,25 @@ if (unit) {
   check(reports.at(-1) === `${country} ${swB} hit your base: lost ${yardName}`, `hostile strike report (${JSON.stringify(reports)})`);
 }
 
+// Playtest 10: an enemy superweapon charging at a site never seen is announced at once (no place).
+{
+  const s7 = new Simulation(config);
+  const a7 = new MatchAudio(s7, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }), null);
+  for (let i = 0; i < 3; i++) {
+    s7.step([]);
+    a7.update();
+  }
+  const pb = s7.state.players.find((p) => p.id === 'n-b')!;
+  const text = `${getCountry(pb.countryId).name} ${pb.techTree.superweapon.name} detected`;
+  check(!a7.alerts.some((a) => a.text === text), 'setup: no enemy superweapon yet');
+  for (let i = 0; i < 2; i++) {
+    s7.step([]);
+    pb.superweaponCharge = 10 + i; // as if its (unseen) site were charging
+    a7.update();
+  }
+  const found = a7.alerts.filter((a) => a.text === text);
+  check(found.length === 1 && found[0].kind === 'enemy_superweapon' && found[0].tone === 'danger' && found[0].tileX === null, `unseen charging superweapon: one danger alert, no place (${JSON.stringify(found)})`);
+}
+
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);
