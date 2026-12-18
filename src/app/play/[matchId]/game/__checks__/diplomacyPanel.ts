@@ -177,6 +177,7 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(has(eh, 'left', 'Charlie AI has left the alliance'), `H sees departure: ${show(eh)}`);
   check(has(drain(vc), 'left', 'You left the alliance'), 'C sees its own departure');
   check(row(C, H).reason?.startsWith('Rejoin cooldown'), `rejoin cooldown reason: ${row(C, H).reason}`);
+  check(/no new one with anyone/.test(row(C, H).reason ?? ''), `rejoin cooldown says it covers every nation (playtest 13): ${row(C, H).reason}`);
 
   // Expiry and withdraw (pair cooldown with B is long over).
   step([[H, { type: 'PROPOSE_ALLIANCE', to: B }]]);

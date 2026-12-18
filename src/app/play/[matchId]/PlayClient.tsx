@@ -8,7 +8,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { askSeatLiveElsewhere, getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat } from '@/lib/quickPlay';
 import { dismissToast, showToast } from '@/app/toasts/toastStore';
-import { isSkirmishMatchId, loadSkirmish } from '@/lib/skirmish';
+import { isSkirmishMatchId, loadSkirmish, pinSkirmishCountries, skirmishSetupQuery } from '@/lib/skirmish';
 import { DISCONNECT_GRACE_MS, PARKED_HOLD_MS, nationOfSeat } from '@/shared/types';
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
@@ -170,6 +170,10 @@ export default function PlayClient() {
     const s = loadSkirmish(matchId);
     if (!s) {
       return <SkirmishEnded />;
+    }
+    // Playtest 13: a reload after the Victory card restarted the same skirmish at 0:00.
+    if (s.finished) {
+      return <SkirmishEnded finished={s.finished} setupHref={s.setup ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(s.setup, s.config))}` : '/skirmish'} />;
     }
     return <GameCanvas key={s.config.matchId} config={s.config} seatId={s.playerId} bots={s.bots} skirmishSetup={s.setup} />;
   }
@@ -383,6 +387,7 @@ function RejoinRefused({ matchId, error, endedAway, seen }: { matchId: string; e
       kicker={endedAway ? 'Battle over' : 'Uplink lost'}
       title={copy.title}
       tone={endedAway || error.gone ? 'warn' : 'err'}
+      extraPrimary={copy.action === 'regroup'}
       extraAction={
         copy.action === 'regroup' ? (
           <button type="button" onClick={regroup} disabled={regrouping} className={errorBtn.primary}>
@@ -472,6 +477,7 @@ function Screen({
   title,
   tone,
   extraAction = null,
+  extraPrimary = false,
   newBattle = true,
   children,
 }: {
@@ -480,6 +486,8 @@ function Screen({
   tone: 'err' | 'warn';
   /** An action before the standard ones (e.g. Try again). */
   extraAction?: ReactNode;
+  /** `extraAction` is the card's one primary (Regroup): Play drops to an outline (playtest 13: two yellow buttons). */
+  extraPrimary?: boolean;
   /**
    * Offer Play / Enter a code. Off while this seat is live in another tab (playtest 10: Play led to
    * a hub whose PLAY was refused with 'You are in a battle in another tab', a circle).
@@ -499,7 +507,7 @@ function Screen({
               {extraAction}
               {newBattle && (
                 <>
-                  <Link href="/play" className={errorBtn.primary}>
+                  <Link href="/play" className={extraPrimary ? errorBtn.outline : errorBtn.primary}>
                     Play
                   </Link>
                   <Link href="/play#join" className={errorBtn.outline}>

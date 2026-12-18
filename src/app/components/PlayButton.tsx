@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
-import { cancelQuickPlay, isBusy, quickPlay, quickPlayStore } from '@/lib/quickPlay';
+import { PLAY_VS_AI, cancelQuickPlay, isBusy, quickPlay, quickPlayStore } from '@/lib/quickPlay';
 import { roomList } from '@/lib/roomList';
 import { getProfileSnapshot, getServerProfile, subscribeProfile } from '@/lib/profile';
 import { letterKey } from '@/app/audio/muteKey';
@@ -14,7 +14,7 @@ const LABEL = {
   searching: 'Finding a briefing…',
   joined: 'Deploying…',
   // The sub-line already says 'Uplink offline': a short label stays on one line on phones.
-  offline: 'PLAY vs AI',
+  offline: PLAY_VS_AI,
   error: 'PLAY',
 } as const;
 
@@ -100,7 +100,7 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
         aria-busy={busy || undefined}
         className={`relative flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-sm bg-[var(--cta)] px-4 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] ${className}`}
       >
-        {busy ? (qp.state === 'connecting' ? 'Linking…' : 'Searching…') : offline ? 'Play offline' : 'Play'}
+        {busy ? (qp.state === 'connecting' ? 'Linking…' : 'Searching…') : offline ? PLAY_VS_AI : 'Play'}
         {busy && <span aria-hidden className="bf-pulse absolute inset-x-0 bottom-0 h-px bg-[var(--on-cta)]" />}
       </button>
     );

@@ -12,9 +12,10 @@ import { useProfile } from '@/app/identity/useProfile';
 /**
  * Pick up where you left off (docs/player-flows.md 6.1), in priority order: a running match on this tab
  * ("Rejoin battle"), a waiting briefing ("Back to briefing CODE"), else the last skirmish ("Rematch").
- * Hidden when there is nothing to continue.
+ * Hidden when there is nothing to continue. `rematch={false}` (Play and Matches, playtest 13: only Home
+ * said you still held a briefing) shows only a running battle or a waiting briefing.
  */
-export default function ContinueCard() {
+export default function ContinueCard({ rematch = true }: { rematch?: boolean }) {
   const router = useRouter();
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const profile = useProfile();
@@ -30,7 +31,7 @@ export default function ContinueCard() {
   } else if (snap.lobby?.phase === 'waiting') {
     const code = snap.lobby.matchId;
     line = { kicker: 'Briefing waiting', title: `Room ${code} · ${snap.lobby.players.length} commander${snap.lobby.players.length === 1 ? '' : 's'}`, action: `Back to briefing`, go: () => router.push('/lobby') };
-  } else if (profile.lastSkirmish) {
+  } else if (rematch && profile.lastSkirmish) {
     const s = profile.lastSkirmish;
     // Partner AIs and the alliance mode too (playtest 4: "Iran vs 1 AI" hid a partner and the mode).
     const partners = s.mode && s.mode !== 'ffa' ? (s.partners?.length ?? 0) : 0;
@@ -50,7 +51,7 @@ export default function ContinueCard() {
   }
   if (!line) return null;
   return (
-    <section aria-label="Continue" className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
+    <section aria-label="Continue" data-continue={line.kicker} className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
       <div className="min-w-0 flex-1">
         <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent)]">{line.kicker}</p>
         <p className="truncate text-sm font-semibold text-[var(--text-strong)]">{line.title}</p>

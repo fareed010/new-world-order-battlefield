@@ -33,7 +33,7 @@ export default function TabBar() {
                 {key ? (
                   <span className="flex h-11 w-11 flex-col items-center justify-center gap-0.5 rounded-sm border border-[var(--cta)] text-[var(--cta)]">
                     <NavIcon id={item.icon} className="h-[20px] w-[20px]" />
-                    <span className="text-[9px] leading-none">{item.label}</span>
+                    <span className="text-[10px] leading-none">{item.label}</span>
                   </span>
                 ) : (
                   <>

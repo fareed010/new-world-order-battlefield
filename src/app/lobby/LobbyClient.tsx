@@ -179,12 +179,18 @@ export default function LobbyClient() {
   const self = findMe(lobby, snap.playerId);
   const connected = snap.status === 'open' && !!snap.playerId;
   const err = snap.lastError;
-  const leave = () => lobbyActions.leaveRoom();
+  // Where the page goes once the room is gone (playtest 13: 'Leave for HQ' landed on /play, because
+  // the no-room redirect below replaced the router.push('/') it raced).
+  const [leaveTo, setLeaveTo] = useState<'/' | '/play'>('/play');
+  const leave = (to: '/' | '/play' = '/play') => {
+    setLeaveTo(to);
+    lobbyActions.leaveRoom();
+  };
   // The menu loop fades out while the battlefield loads.
   const deployingNow =
     !!snap.match && (snap.match.matchId !== session.redirected || session.deploying === snap.match.matchId);
 
-  const topBar = (room: { code: string; isHost: boolean; listed: boolean } | null) => (
+  const topBar = (room: { code: string; isHost: boolean; listed: boolean; alone?: boolean } | null) => (
     <>
       <TopBar status={snap.status} pingMs={snap.pingMs} room={room} onLeave={leave} />
       <MenuMusic scene={deployingNow ? 'off' : 'menu'} />
@@ -211,7 +217,7 @@ export default function LobbyClient() {
   if (match && (match.matchId !== session.redirected || session.deploying === match.matchId)) {
     return (
       <LobbyShell topBar={topBar(null)}>
-        <DeployingOverlay lobby={snap.lobby ?? session.heldLobby} />
+        <DeployingOverlay lobby={snap.lobby ?? session.heldLobby} playerId={snap.playerId ?? session.heldPlayerId} />
       </LobbyShell>
     );
   }
@@ -298,7 +304,7 @@ export default function LobbyClient() {
   // 8. Room.
   if (lobby && self) {
     return (
-      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed })} statusLink fill>
+      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed, alone: lobby.players.length === 1 })} statusLink fill>
         <RoomScreen lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} frozen={false} />
       </LobbyShell>
     );
@@ -326,20 +332,20 @@ export default function LobbyClient() {
       </LobbyShell>
     );
   }
-  return <LeaveForPlay />;
+  return <LeaveForPlay to={leaveTo} />;
 }
 
 /** Join failures the invite landing (/lobby?code=…) explains on its own card. */
 const INVITE_JOIN_ERRORS: ReadonlySet<string> = new Set(['ROOM_NOT_FOUND', 'WRONG_PHASE', 'ROOM_FULL', 'KICKED']);
 
-function LeaveForPlay() {
+function LeaveForPlay({ to = '/play' }: { to?: '/' | '/play' }) {
   const router = useRouter();
   useEffect(() => {
-    router.replace('/play');
-  }, [router]);
+    router.replace(to);
+  }, [router, to]);
   return (
     <p role="status" className="p-8 font-mono text-xs uppercase tracking-[0.14em] text-[var(--text-muted)]">
-      Back to Play…
+      {to === '/' ? 'Back to HQ…' : 'Back to Play…'}
     </p>
   );
 }

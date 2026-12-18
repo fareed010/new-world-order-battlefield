@@ -128,3 +128,15 @@ export function goInBands(units: ReadonlyArray<{ id: number; speed: number }>, d
   }
   return bands;
 }
+
+/**
+ * The notice when the march goes in. Playtest 13 (phone): hit by a probe at its own base, the army
+ * regrouped on its own centre and a few seconds later read 'Army gathered', as if it had reached the
+ * standoff point short of the enemy. After a regroup it says that instead.
+ */
+export function marchGoInText(n: number, underFire: boolean, regrouped: boolean): string {
+  const units = `${n} unit${n === 1 ? '' : 's'}`;
+  if (underFire) return `Under fire: all ${units} attacking now`;
+  if (regrouped) return `Regrouped after contact: ${units} attacking together`;
+  return `Army gathered short of the enemy: ${units} attacking together`;
+}

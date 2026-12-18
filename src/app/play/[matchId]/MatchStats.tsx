@@ -72,7 +72,7 @@ export default function MatchStats({
             {/* Polish loop 63: the column definitions were only in title tooltips (never shown on touch
                 or to the keyboard), and the best value in a column only had a colour. */}
             <caption className="sr-only">
-              Match statistics. {COLUMNS.map((c) => `${c.label}: ${c.title}.`).join(' ')} A triangle marks the best value in each column.
+              Match statistics. {COLUMNS.map((c) => `${c.label}: ${c.title}.`).join(' ')} A star marks the best value in each column (fewest for losses).
             </caption>
             <thead>
               <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wider text-slate-400">
@@ -124,8 +124,9 @@ export default function MatchStats({
                         return (
                           <td key={c.key} className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${top ? 'font-semibold text-amber-200' : 'text-slate-300'}`}>
                             {top && (
+                              // Playtest 13: '▲ 26' on Units lost (lower is better there) read as an increase.
                               <span aria-hidden className="mr-1 text-[9px]">
-                                ▲
+                                ★
                               </span>
                             )}
                             {formatCell(r, c.key)}

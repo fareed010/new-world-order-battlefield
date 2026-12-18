@@ -4,10 +4,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, isSkirmishMatchId, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, isSkirmishMatchId, markSkirmishFinished, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { operationResultLines } from '@/app/home/operations';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
-import { joinAndSeat, quickPlay, quickPlayStore, isBusy, startSkirmish } from '@/lib/quickPlay';
+import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
 import { record, upgradeAbandoned, voidAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type MatchResult } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
@@ -23,7 +23,7 @@ import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrde
 import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
-import { MISSION_SECONDS, TOUCH_TIP_TEXT, conditionText, connectionLostCopy, desyncCopy, missionShortText, missionText, remnantLiveText, remnantText, showTouchRallyHint, spaceAlertTarget } from './game/hudText';
+import { MISSION_SECONDS, TOUCH_TIP_TEXT, conditionText, connectionLostCopy, desyncCopy, missionShortText, missionText, enemySuperweaponReadyText, remnantLiveText, remnantText, showTouchRallyHint, spaceAlertTarget } from './game/hudText';
 import MatchStats from './MatchStats';
 import Sidebar from './Sidebar';
 import HudErrorBoundary from './HudErrorBoundary';
@@ -192,6 +192,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     else upgradeAbandoned(e);
   };
   useEffect(() => {
+    if (finished && isSkirmish && outcome !== 'abandoned') markSkirmishFinished(config.matchId, outcome, hud.elapsedSeconds);
     if (finished) writeRecord(outcome);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per finish (record() dedupes by match id)
   }, [finished]);
@@ -504,7 +505,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         if (ctrl.isDisposed && !l.finished && !l.recordElsewhere) writeRecord(l.outcome, l.elapsedSeconds);
         // A skirmish left by any route (browser Back included) is over: drop its stored setup, so a
         // later visit to its URL shows "Skirmish ended" instead of silently restarting it from 0:00.
-        if (ctrl.isDisposed && isSkirmish) clearSkirmish(config.matchId);
+        // A finished one keeps its result (playtest 13: a reload restarted it), unless Leave cleared it.
+        if (ctrl.isDisposed && isSkirmish && !l.finished) clearSkirmish(config.matchId);
       }, 0);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only; reads the latest values through the ref
@@ -638,6 +640,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const playAgain = () => {
     if (!finished) writeRecord(outcome);
     void quickPlay((url) => router.push(url));
+  };
+  const regroupVoid = () => {
+    if (regrouping || !voidLeader) return;
+    setRegrouping(true);
+    const leading = voidLeader === seatId;
+    // A pending wait stops once the player has left this battle's page (Back to HQ, Play again).
+    const stillHere = () => window.location.pathname.startsWith(`/play/${encodeURIComponent(config.matchId)}`);
+    void regroupVoidBattle(config.matchId, leading, (url) => router.push(url), stillHere).then((ok) => {
+      if (ok || !stillHere()) return;
+      setRegrouping(false);
+      if (!leading)
+        showToast({ key: 'regroup', title: 'Room not reopened yet', body: `${voidLeaderName ?? 'Your host'} has not reopened ${config.matchId}. Press REGROUP to keep waiting, or ask for a new invite.`, tone: 'info' });
+    });
   };
   const regroup = () => {
     if (regrouping) return;
@@ -831,7 +846,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const shown = elapsedS - dockedAt.current;
     if (shown >= CONTROLS_DOCKED_MAX_S || (orderGiven && shown >= CONTROLS_DOCKED_MIN_S)) ctrl.toggleControls(false);
   }, [controlsDocked, elapsedS, orderGiven, ctrl]);
-  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect, hud.connectionDropped, hud.connectionEndedOutcome, hud.connectionGone);
+  // A void battle (relay restart) with friends in it: Regroup reopens the room for the same commanders.
+  const voidLeader = !isSkirmish && hud.connectionGone ? voidRegroupLeader(config.seats, seatId) : null;
+  const voidLeaderName = voidLeader ? (config.seats?.find((s) => s.id === voidLeader)?.name ?? 'your host') : null;
+  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect, hud.connectionDropped, hud.connectionEndedOutcome, hud.connectionGone, false, voidLeader !== null);
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
   const waiting = !finished && !isSkirmish && (hud.waitingFor.length > 0 || hud.stalled);
@@ -900,6 +918,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               Enemy {w.name} {w.ready ? 'ready' : formatClock(w.secondsLeft)}
               {/* Playtest 12: a red timer alone gave no way to answer it; the Lance razed the base at 8:45. */}
               <span className="block text-left text-[10px] normal-case tracking-normal text-rose-200/80">
+                {/* Playtest 13: a bare READY for 2.5 minutes, then one strike razed 7 structures. Say when it can fire. */}
+                {w.ready && <span className="block font-semibold text-rose-100">{enemySuperweaponReadyText(w.holdUntilSeconds)}</span>}
                 {w.siteId === null ? 'Scout to find its site, then destroy it' : `Destroy its site to stop it · ${touch ? 'tap' : 'click'} to look`}
               </span>
             </button>
@@ -918,6 +938,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               armyCount={hud.armyCount}
               attackArmyCount={hud.attackArmyCount}
               attackArmyStrength={hud.attackArmyStrength}
+              attackArmyInfantry={hud.attackArmyInfantry}
+              attackArmySiege={hud.attackArmySiege}
               harvesters={hud.harvesters}
               harvestersStalled={hud.harvestersStalled}
               onShowHarvester={() => ctrl.showStalledHarvester()}
@@ -933,6 +955,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               lastAttackLost={hud.lastAttackLost ?? 0}
               wipedPushMax={hud.wipedPushMax ?? 0}
               lastAttackLostReason={hud.lastAttackLostReason ?? null}
+              lastAttackLostToDefences={hud.lastAttackLostToDefences ?? false}
               attackUnderway={hud.attackUnderway ?? null}
               onRecall={() => ctrl.recallArmy()}
               oreLow={hud.baseOre?.low ?? false}
@@ -1013,6 +1036,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} —{' '}
                 {touch ? 'tap to aim, tap the circle to fire' : 'left-click a target, right-click / Esc to cancel'}
               </span>
+            )}
+            {/* Desktop aiming with the enemy HQ out of view (playtest 13: radar offline, the red mark was off
+                screen and the minimap dark): the same camera jump the phone has beside Cancel. */}
+            {!touch && hud.powerTargeting && hud.strikeIntel && !finished && (
+              <button
+                type="button"
+                onClick={() => ctrl.jumpToStrikeIntel()}
+                aria-label="Look at the enemy HQ (last intel)"
+                className="pointer-events-auto flex min-h-[28px] items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-rose-200 hover:bg-rose-950"
+              >
+                Enemy HQ
+              </button>
             )}
             {/* Touch has no right-click or Esc: a real button cancels placement, attack-move, power aim and tool modes. */}
             {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.moveArmed || hud.pingArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
@@ -1626,6 +1661,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     ]
                 : lostCopy.action === 'none'
                   ? [{ label: 'Back to HQ', onClick: leave, primary: true }]
+                  : lostCopy.action === 'reopen'
+                  ? [
+                      {
+                        label: voidLeader === seatId ? 'Regroup' : regrouping ? `Waiting for ${voidLeaderName}…` : 'Regroup',
+                        onClick: regroupVoid,
+                        primary: true,
+                        busy: regrouping && voidLeader === seatId,
+                      },
+                      { label: 'Play again', onClick: playAgain, busy: isBusy(qp.state) },
+                      { label: 'Back to HQ', onClick: leave },
+                    ]
                   : lostCopy.action === 'regroup'
                     ? [
                         { label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: true, busy: regrouping },

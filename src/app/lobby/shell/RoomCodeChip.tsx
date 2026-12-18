@@ -12,10 +12,15 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-/** Room code with Copy code and Invite (opens the InviteSheet; in the ⋯ menu on phones). */
-export default function RoomCodeChip({ code }: { code: string }) {
+/**
+ * Room code with Copy code and Invite (opens the InviteSheet; in the ⋯ menu on phones). `offline`:
+ * the uplink is down and the room may not survive it (playtest 13: links shared then were dead), so
+ * both are off, as Edit and comms are.
+ */
+export default function RoomCodeChip({ code, offline = false }: { code: string; offline?: boolean }) {
   const iconBtn =
-    'flex h-11 w-11 items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[rgba(148,163,184,0.08)] hover:text-[var(--text-strong)]';
+    'flex h-11 w-11 items-center justify-center rounded-sm text-[var(--text-muted)] hover:bg-[rgba(148,163,184,0.08)] hover:text-[var(--text-strong)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
+  const why = offline ? 'Offline: invite once the uplink is back' : undefined;
   return (
     <div className="flex items-center gap-0.5 rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] pl-2">
       <span className="hidden pr-1 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] sm:inline">Room</span>
@@ -27,6 +32,8 @@ export default function RoomCodeChip({ code }: { code: string }) {
       <button
         type="button"
         className={iconBtn}
+        disabled={offline}
+        title={why}
         onClick={async () => announce((await copy(code)) ? 'Room code copied' : 'Could not copy the room code')}
       >
         <svg aria-hidden viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
@@ -35,7 +42,7 @@ export default function RoomCodeChip({ code }: { code: string }) {
         </svg>
         <span className="sr-only">Copy code</span>
       </button>
-      <button type="button" className={`${iconBtn} max-sm:hidden`} onClick={openInviteSheet}>
+      <button type="button" className={`${iconBtn} max-sm:hidden`} disabled={offline} title={why} onClick={openInviteSheet}>
         <svg aria-hidden viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
           <circle cx="18" cy="5" r="3" />
           <circle cx="6" cy="12" r="3" />

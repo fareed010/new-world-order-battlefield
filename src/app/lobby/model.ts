@@ -645,8 +645,11 @@ export function settingsSummary(settings: RoomSettings): string[] {
  * nations' levels when it has some, else the level 'Add AI & deploy' would pick (`deployDifficulty`).
  */
 export function roomSummaryLine(settings: RoomSettings, deployDifficulty: string): string {
-  const levels = settings.aiNations.length ? [...new Set(settings.aiNations.map((n) => aiDifficultyLabel(n.difficulty)))].join('/') : aiDifficultyLabel(deployDifficulty);
-  return `${getMapCatalogEntry(settings.mapId).name} · ${DIPLOMACY_LABELS[settings.diplomacy]} · AI: ${levels}`;
+  // Playtest 13: with no AI nations 'AI: Regular' read as an AI already coming (Room orders said AI: 0).
+  const ai = settings.aiNations.length
+    ? `AI: ${[...new Set(settings.aiNations.map((n) => aiDifficultyLabel(n.difficulty)))].join('/')}`
+    : `No AI (Add AI & deploy: ${aiDifficultyLabel(deployDifficulty)})`;
+  return `${getMapCatalogEntry(settings.mapId).name} · ${DIPLOMACY_LABELS[settings.diplomacy]} · ${ai}`;
 }
 
 /** Countries the host may add as AI nations: playable, not joined by humans, not already AI. */
@@ -726,6 +729,20 @@ export function slotOrder(lobby: LobbyState): Array<{ countryId: CountryId; slot
   return [...joinedNations(lobby)]
     .map(([countryId, slot]) => ({ countryId, slot, seats: lobby.players.filter((p) => p.countryId === countryId).length }))
     .sort((a, b) => a.slot - b.slot);
+}
+
+/**
+ * How the local nation `mine` will see `countryId` when the match starts (playtest 13: DEPLOYING showed
+ * slot colours while the match showed you green / enemy red). Allies are nations that start in the
+ * same bloc group (blocPreview), as the sim allies them at tick 0; everyone else is an enemy.
+ */
+export function deployRelation(lobby: LobbyState, mine: CountryId | null, countryId: CountryId): 'self' | 'ally' | 'enemy' {
+  if (mine !== null && countryId === mine) return 'self';
+  const p = lobby.blocPreview;
+  if (!p || mine === null || p.solo.includes(mine) || p.solo.includes(countryId)) return 'enemy';
+  const blocOfNation = (id: CountryId) => p.nations.find((n) => n.countryId === id)?.blocId ?? null;
+  const a = blocOfNation(mine);
+  return a !== null && a === blocOfNation(countryId) ? 'ally' : 'enemy';
 }
 
 const BLOC_DISCLAIMER_BASE = 'Starting alignment loosely based on present-day agreements; not a judgement.';

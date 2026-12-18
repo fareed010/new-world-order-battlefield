@@ -347,18 +347,33 @@ export function structureSpot(
     for (let ty = y; ty < y + h; ty++) for (let tx = x; tx < x + w; tx++) if (st.ore[ty * st.width + tx] > 0) return true;
     return false;
   };
+  // Playtest 13 (phone): the yard's tower crane rises over the rows just behind (north of) it, and the
+  // first Power Plant's outline sat there, the crane drawn through it. Such a spot is a last resort
+  // among the clear ones.
+  const yardX = Math.floor(yard.x / S);
+  const yardY = Math.floor(yard.y / S);
+  const underCrane = (x: number, y: number) =>
+    x <= yardX + yard.tileW && x + w > yardX && y <= yardY - 1 && y + h > yardY - YARD_CRANE_ROWS;
+  let craneClear: TilePos | null = null;
   let offOre: TilePos | null = null;
   let fallback: TilePos | null = null;
   let seen = 0;
   for (const c of candidates) {
     if (!sim.canPlaceStructureIgnoringFunds(playerId, typeId, c, opts.unitBlocks)) continue;
-    if (clear(c.x, c.y)) return { x: c.x, y: c.y };
-    if (!onOre(c.x, c.y)) offOre ??= { x: c.x, y: c.y };
-    fallback ??= { x: c.x, y: c.y };
+    if (clear(c.x, c.y)) {
+      if (!underCrane(c.x, c.y)) return { x: c.x, y: c.y };
+      craneClear ??= { x: c.x, y: c.y };
+    } else {
+      if (!onOre(c.x, c.y)) offOre ??= { x: c.x, y: c.y };
+      fallback ??= { x: c.x, y: c.y };
+    }
     if (++seen >= STRUCTURE_SPOT_CANDIDATES) break;
   }
-  return offOre ?? fallback;
+  return craneClear ?? offOre ?? fallback;
 }
+
+/** Rows behind (north of) the Construction Yard its sprite's tower crane draws over (structureSpot avoids them). */
+export const YARD_CRANE_ROWS = 3;
 
 /** Valid but lane-blocking spots structureSpot looks past for one with a clear lane. */
 const STRUCTURE_SPOT_CANDIDATES = 64;

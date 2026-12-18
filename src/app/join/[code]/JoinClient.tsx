@@ -1,21 +1,25 @@
 'use client';
 
-import { use, useSyncExternalStore } from 'react';
+import { use } from 'react';
 import { browser } from 'react-dom';
-import { relayStore } from '@/lib/relayClient';
-import LobbyShell from '@/app/lobby/shell/LobbyShell';
-import TopBar from '@/app/lobby/shell/TopBar';
+import HubFrame from '@/app/shell/HubFrame';
 import StorageNotice from '@/app/shell/StorageNotice';
 import InviteLanding from '../InviteLanding';
 
+/**
+ * Playtest 13: the hub's own frame (top nav, phone TabBar), not the lobby's TopBar, so the header
+ * does not jump between /join and every other hub page and a phone keeps its TabBar.
+ */
 export default function JoinClient({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);
   use(browser('The invite landing reads the local profile and talks to the relay.'));
-  const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   return (
-    <LobbyShell topBar={<TopBar status={snap.status} pingMs={snap.pingMs} />} strip={<StorageNotice />}>
-      <InviteLanding rawCode={safeDecode(code)} />
-    </LobbyShell>
+    <HubFrame>
+      <StorageNotice />
+      <div className="mx-auto flex w-full max-w-[1360px] flex-1 flex-col px-3 py-4 sm:px-6">
+        <InviteLanding rawCode={safeDecode(code)} />
+      </div>
+    </HubFrame>
   );
 }
 

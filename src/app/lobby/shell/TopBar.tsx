@@ -27,8 +27,9 @@ export default function TopBar({
 }: {
   status: RelayStatus;
   pingMs: number | null;
-  room?: { code: string; isHost: boolean; listed: boolean } | null;
-  onLeave?: () => void;
+  /** `alone`: the only commander in the room, so leaving closes it (playtest 13). */
+  room?: { code: string; isHost: boolean; listed: boolean; alone?: boolean } | null;
+  onLeave?: (to?: '/' | '/play') => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -36,6 +37,8 @@ export default function TopBar({
   useDismiss(menu, () => setMenu(false), menuRef);
   const [hq, setHq] = useState(false);
   const router = useRouter();
+  // Playtest 13: while the uplink is down the room may be gone when it returns, so no invites.
+  const offline = status !== 'open';
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[rgba(4,7,11,0.92)] backdrop-blur">
       <div className={`mx-auto flex h-[52px] w-full max-w-[1360px] items-center px-2 sm:gap-3 sm:px-6 ${room ? 'gap-2' : 'gap-1'}`}>
@@ -93,11 +96,13 @@ export default function TopBar({
                 {room.listed ? 'Public' : 'Invite only'}
               </span>
             )}
-            <RoomCodeChip code={room.code} />
+            <RoomCodeChip code={room.code} offline={offline} />
             <button
               type="button"
               onClick={openInviteSheet}
-              className="hidden min-h-[36px] rounded-sm border border-[var(--accent)] px-3 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)] lg:block"
+              disabled={offline}
+              title={offline ? 'Offline: invite once the uplink is back' : undefined}
+              className="hidden min-h-[36px] rounded-sm border border-[var(--accent)] px-3 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent lg:block"
             >
               Invite
             </button>
@@ -127,13 +132,14 @@ export default function TopBar({
                   <button
                     type="button"
                     autoFocus
+                    disabled={offline}
                     onClick={() => {
                       setMenu(false);
                       openInviteSheet();
                     }}
-                    className="min-h-[44px] w-full rounded-sm px-3 text-left text-sm text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
+                    className="min-h-[44px] w-full rounded-sm px-3 text-left text-sm text-[var(--text-strong)] hover:bg-[var(--panel-raised)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    Invite
+                    {offline ? 'Invite (offline)' : 'Invite'}
                   </button>
                   {room.isHost && (
                     <button
@@ -168,7 +174,7 @@ export default function TopBar({
       <ConfirmDialog
         open={confirm}
         title="Leave this briefing?"
-        body="Your seat and role claims are released."
+        body={room?.alone ? 'You are the only one here, so the briefing closes and its invite link stops working.' : 'Your seat and role claims are released.'}
         confirmLabel="Leave"
         cancelLabel="Stay"
         danger
@@ -181,13 +187,18 @@ export default function TopBar({
       <ConfirmDialog
         open={hq}
         title="Leave this briefing for HQ?"
-        body="Your seat is released. You can rejoin with the invite link while the briefing is open."
+        body={
+          room?.alone
+            ? 'You are the only one here, so the briefing closes and its invite link stops working.'
+            : 'Your seat is released. You can rejoin with the invite link while the briefing is open.'
+        }
         confirmLabel="Leave for HQ"
         cancelLabel="Stay"
         onCancel={() => setHq(false)}
         onConfirm={() => {
           setHq(false);
-          onLeave?.();
+          // The lobby's no-room redirect goes to HQ too (it went to /play and won the race).
+          onLeave?.('/');
           router.push('/');
         }}
       />

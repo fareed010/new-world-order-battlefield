@@ -151,7 +151,7 @@ function OperationBody({
 function NationBadge({ name, color, caption, alignEnd }: { name: string; color: string; caption: string; alignEnd?: boolean }) {
   return (
     <span className={`flex min-w-0 flex-col gap-0.5 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-2.5 py-2 ${alignEnd ? 'items-end text-right' : ''}`}>
-      <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--text-dim)]">{caption}</span>
+      <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--text-dim)]">{caption}</span>
       <span className={`flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-[var(--text-strong)] ${alignEnd ? 'flex-row-reverse' : ''}`}>
         <span aria-hidden className="h-2.5 w-2.5 shrink-0 rotate-45" style={{ background: color }} />
         <span className="truncate">{name}</span>

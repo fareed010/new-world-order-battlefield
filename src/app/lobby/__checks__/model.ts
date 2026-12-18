@@ -32,7 +32,9 @@ import {
   lostRoomOffer,
   roomSummaryLine,
   settingsApplied,
+  deployRelation,
 } from '../model';
+import { displaySlot } from '@/app/components/slotColors';
 import { ERROR_COPY, placeError } from '../errors';
 import { DIPLOMACY_LABELS, blocDisclaimer } from '../model';
 import { ROOM_DIPLOMACY_SETTINGS } from '@/shared/types';
@@ -399,7 +401,7 @@ for (let seats = 1; seats <= 4; seats++) {
   check(lostRoomOffer(null, held.hostId) === null && lostRoomOffer(held, null)?.settings === null, 'lostRoomOffer: nothing held, nothing offered; no seat id, no reopen');
   // Polish loop 62: the solo host's room shows the map, the mode and the AI level it would deploy with.
   const line = roomSummaryLine(held.settings, 'normal');
-  check(line.includes(' · AI: ') && /Seasoned$/.test(line) === (held.settings.aiNations.length === 0), `room summary line (${line})`);
+  check(held.settings.aiNations.length === 0 ? line.endsWith(' · No AI (Add AI & deploy: Seasoned)') : line.includes(' · AI: '), `room summary line: no AI nations reads 'No AI', not 'AI: Seasoned' (${line})`);
   const withAi = roomSummaryLine({ ...held.settings, aiNations: [{ countryId: 'germany', difficulty: 'easy' }, { countryId: 'russia', difficulty: 'hard' }] } as typeof held.settings, 'normal');
   check(withAi.endsWith('AI: Recruit/Ruthless'), `room summary uses the room's AI levels (${withAi})`);
   check(difficultyLevels(['normal', 'normal']) === 'Seasoned' && difficultyLevels(['easy', 'hard', 'easy']) === 'Recruit/Ruthless', 'difficulty levels: distinct labels in roster order');
@@ -412,6 +414,28 @@ for (let seats = 1; seats <= 4; seats++) {
   const hub = readFileSync(path.join(app, 'playhub', 'PlayHub.tsx'), 'utf8');
   check(/set\(\{ lostRoom: lost \}\);\s*if \(lost && window\.location\.pathname\.startsWith\('\/lobby'\)\) return;/.test(actions), 'room lost from the lobby: no toast over the Play page (its notice explains it)');
   check(/id="playhub-lost-room"/.test(hub) && /void create\(settings, code\)/.test(hub) && /Reopen room/.test(hub), 'Play page: the lost-room notice offers Reopen room with the old settings');
+}
+
+// --- playtest 13: DEPLOYING wears the match's colours (you / ally / enemy, or your nation first) ---
+{
+  const l = lobby([player('a', { countryId: 'usa', slot: 1 }), player('b', { countryId: 'russia', slot: 0 })], {
+    blocPreview: {
+      cap: 2,
+      nations: [
+        { countryId: 'usa', slot: 1, blocId: 'atlantic_pacific' },
+        { countryId: 'russia', slot: 0, blocId: 'eurasian' },
+        { countryId: 'uk', slot: 2, blocId: 'atlantic_pacific' },
+        { countryId: 'japan', slot: 3, blocId: 'atlantic_pacific' },
+      ],
+      solo: ['japan'],
+    },
+  });
+  check(deployRelation(l, 'usa', 'usa') === 'self' && deployRelation(l, 'usa', 'russia') === 'enemy', 'deploy relation: own nation self, other bloc enemy');
+  check(deployRelation(l, 'usa', 'uk') === 'ally' && deployRelation(l, 'usa', 'japan') === 'enemy', 'deploy relation: same starting bloc ally, solo over the cap enemy');
+  check(deployRelation({ ...l, blocPreview: null }, 'usa', 'uk') === 'enemy', 'deploy relation: free-for-all, everyone else enemy');
+  check(displaySlot(1, 1) === 0 && displaySlot(0, 1) === 1 && displaySlot(2, 1) === 2 && displaySlot(1, undefined) === 1, 'display slot: own nation wears slot 0, swapped with its holder');
+  const overlay = readFileSync(path.join(__dirname, '..', 'screens', 'DeployingOverlay.tsx'), 'utf8');
+  check(/RELATION_COLORS\[rel\]/.test(overlay) && /displaySlot\(slot, mySlot\)/.test(overlay), 'DEPLOYING colours nations as the match will, not by raw lobby slot');
 }
 
 if (failures) {

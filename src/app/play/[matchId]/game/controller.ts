@@ -59,6 +59,7 @@ import {
   STOP_WAITING_AFTER_MS,
   CATCH_UP_STOP_WAITING_AFTER_MS,
   TICK_RATE_HZ,
+  isAIDifficultyId,
   nationOfSeat,
   type DesyncMsg,
   type DiplomacyMode,
@@ -80,13 +81,14 @@ import {
 } from './diplomacy';
 import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, type ClaimableRole, type RoleKey, type SpendEntry, type TeammateRow } from './staff';
 import { hpCondition, slotColor } from './colors';
+import { displaySlot } from '@/app/components/slotColors';
 import { CatchUpFeed, FeedReporter } from './feedReporter';
 import { FogMemory } from './fogMemory';
 import { nextStallBanner, parkedSeatForfeits, type StallBanner } from './waitingNotice';
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
-import { GATHER_RADIUS_TILES, GO_IN_MAX_DELAY_S, anyArrived, followFocus, gatherPoint, gatherReady, goInBands } from './armyMarch';
+import { GATHER_RADIUS_TILES, GO_IN_MAX_DELAY_S, anyArrived, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from './armyMarch';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
@@ -111,8 +113,9 @@ import {
 } from './roleGate';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
+import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
-import { LOW_INCOME_PER_MIN, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
+import { LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -275,6 +278,8 @@ export interface HudSnapshot {
   wipedPushMax?: number;
   /** What killed that force and the counter ('mostly to Heavy Tank fire (14 lost)… <counter>'), or null when unknown. */
   lastAttackLostReason?: string | null;
+  /** The last wiped push fell mostly to defence structures (its counter says 'bring artillery'; playtest 13). */
+  lastAttackLostToDefences?: boolean;
   /** Enemy defence structures this nation has seen and not seen destroyed (Field orders size the push by them). */
   /** Known enemy defence structures; null while no enemy building has been seen (unscouted). */
   enemyDefences?: number | null;
@@ -315,7 +320,20 @@ export interface HudSnapshot {
    * no idea how long it had). siteId: jumpToEnemySite.
    */
   /** `siteId` null: the site has not been seen (playtest 10: an unseen site fired with no warning); no place to go. */
-  enemySuperweapons: { key: string; siteId: number | null; name: string; country: string; secondsLeft: number; ready: boolean }[];
+  enemySuperweapons: {
+    key: string;
+    siteId: number | null;
+    name: string;
+    country: string;
+    secondsLeft: number;
+    ready: boolean;
+    /**
+     * Playtest 13: an AI that holds a charged superweapon (DifficultyProfile.superweaponFromTick) showed a
+     * bare READY for 2.5 minutes, then razed the base. The match second from which it may fire while that
+     * is still ahead, else null (it can fire at any moment once ready).
+     */
+    holdUntilSeconds: number | null;
+  }[];
   /** Left HUD: support powers then the superweapon. */
   powers: HudPower[];
   /** Power currently being aimed (left-click fires), or null. */
@@ -550,6 +568,10 @@ export interface HudSnapshot {
   attackArmyCount: number;
   /** Their strength (unitStrength summed; playtest 12): what the ready check and attackReadyUnits measure. */
   attackArmyStrength: number;
+  /** How many of them are infantry (playtest 13: 8 Light Tanks + 6 Riflemen were told 'Mostly infantry'). */
+  attackArmyInfantry: number;
+  /** How many of them fire siege shells (the he_shell warhead: Artillery and its kin), playtest 13. */
+  attackArmySiege: number;
   /**
    * The local nation's living harvesters (units of a refinery's free-unit type, aboard or not): Field
    * orders warns when a refinery stands with none (income has stopped).
@@ -825,6 +847,8 @@ export class GameController {
   private attackGroupStrength = 0;
   /** What killed the last wiped one-tap ATTACK and its counter (HudSnapshot.lastAttackLostReason). */
   private lastAttackLostReason: string | null = null;
+  /** HudSnapshot.lastAttackLostToDefences. */
+  private lastAttackLostToDefences = false;
   /**
    * Polish loop 51: the last hostile shooter of each attackGroup unit, as a killer key (see armyHit),
    * and each key's display entry. Presentation only: counted from the fx shots the local nation saw.
@@ -1036,6 +1060,8 @@ export class GameController {
   private readonly colorByOwner = new Map<PlayerId, string>();
   /** Nations played by skirmish bots (no declared AI seat), for the DiplomacyPanel's AI policy hint. */
   private readonly skirmishAiNations: ReadonlySet<PlayerId>;
+  /** The superweapon hold (DifficultyProfile.superweaponFromTick) of each AI nation, skirmish bot or online AI seat. */
+  private readonly aiSuperweaponFromTick = new Map<PlayerId, number>();
   /** Replaying the relay's tick history after a page-reload rejoin (presentation hooks muted). */
   private catchingUp = false;
 
@@ -1047,6 +1073,9 @@ export class GameController {
     this.offline = !!bots;
     // Skirmish bots play through implicit seats; their nations' AI policy is shown in the DiplomacyPanel.
     this.skirmishAiNations = new Set((bots ?? []).map((b) => this.sim.nationOfSeat(b.playerId)?.id ?? b.playerId));
+    for (const b of bots ?? []) this.aiSuperweaponFromTick.set(this.sim.nationOfSeat(b.playerId)?.id ?? b.playerId, AI_DIFFICULTIES[b.difficulty]?.superweaponFromTick ?? 0);
+    for (const p of config.players)
+      if (p.control === 'ai') this.aiSuperweaponFromTick.set(p.id, AI_DIFFICULTIES[isAIDifficultyId(p.aiDifficulty) ? p.aiDifficulty : 'normal'].superweaponFromTick);
     const relay = getRelay();
     // Skirmish: an in-process host plays the relay's role and runs the AI seats.
     const transport: LockstepTransport = bots
@@ -1129,9 +1158,7 @@ export class GameController {
    * red, the enemy marker colour (polish loop 59: every online guest in slot 1 commanded red units).
    */
   private displaySlot(slot: number): number {
-    const mine = this.sim.state.players.find((p) => p.id === this.localNationId)?.slot;
-    if (mine === undefined || mine === 0) return slot;
-    return slot === mine ? 0 : slot === 0 ? mine : slot;
+    return displaySlot(slot, this.sim.state.players.find((p) => p.id === this.localNationId)?.slot);
   }
 
   /** Rasterize every unit sprite each nation can field, in its current colour (own nation first). */
@@ -1542,7 +1569,12 @@ export class GameController {
       this.pinch = null;
       this.drag = null;
     });
-    onWin('mousemove', (ev) => this.onMouseMove(ev));
+    // Playtest 13 (phone): a tap on a HUD chip (BASE, ARMY) fires an emulated mousemove at the chip, and
+    // it dragged the placement outline under the chip. Canvas touches send none (touchstart prevents
+    // them), so emulated mouse events after a touch are only ever from the HTML HUD.
+    onWin('mousemove', (ev) => {
+      if (!ghost()) this.onMouseMove(ev);
+    });
     onWin('mouseup', (ev) => {
       if (!ghost()) this.onMouseUp(ev);
     });
@@ -1931,7 +1963,33 @@ export class GameController {
     ctx.textAlign = 'center';
     for (const t of intel) {
       const c = gridToScreen(this.cam, t.x + 0.5, t.y + 0.5);
-      if (c.x < -120 || c.y < -60 || c.x > this.cam.viewW + 120 || c.y > this.cam.viewH + 60) continue;
+      // Off screen (playtest 13: radar offline, so no minimap either): a red arrow on the view's edge.
+      const edge = pingEdgeArrow(c.x, c.y, this.cam.viewW, this.cam.viewH, 36);
+      if (edge) {
+        ctx.save();
+        ctx.translate(edge.x, edge.y);
+        ctx.rotate(edge.angle);
+        ctx.fillStyle = `rgba(248,113,113,${0.6 + 0.4 * (1 - phase)})`;
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(-9, -10);
+        ctx.lineTo(-9, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        const label = 'ENEMY HQ';
+        const lw = ctx.measureText(label).width + 8;
+        const lx = Math.min(this.cam.viewW - lw / 2 - 4, Math.max(lw / 2 + 4, edge.x - Math.cos(edge.angle) * 30));
+        const ly = Math.min(this.cam.viewH - 12, Math.max(20, edge.y - Math.sin(edge.angle) * 24));
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(lx - lw / 2, ly - 11, lw, 15);
+        ctx.fillStyle = '#f87171';
+        ctx.fillText(label, lx, ly);
+        continue;
+      }
       ctx.strokeStyle = `rgba(248,113,113,${0.55 + 0.4 * (1 - phase)})`;
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
@@ -2058,7 +2116,7 @@ export class GameController {
     // tap position); a tap on the circle fires.
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
-    if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap ENEMY HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): aim there, or scout first');
+    if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap ENEMY HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): follow the red arrow or press ENEMY HQ to look there, or scout first');
   }
 
   /**
@@ -2332,7 +2390,7 @@ export class GameController {
 
   /** The base field is running out: a new refinery goes by fresh ore (refinerySpot freshFrom), not the dry field. */
   private expandToFreshOre(): boolean {
-    return this.baseOre(this.incomePerMin())?.low ?? false;
+    return this.baseOre(this.steadyIncomePerMin())?.low ?? false;
   }
 
   /** A visible hostile structure or armed unit stands within `r` tiles of tile (x, y). */
@@ -2394,14 +2452,16 @@ export class GameController {
     const credits = Math.floor((ore * CREDITS_PER_ORE * me.techTree.economy.harvestYieldPct) / 100);
     this.baseOrePeak = Math.max(this.baseOrePeak, credits);
     const secondsLeft = income !== null && income > 0 ? Math.round((credits * 60) / income) : null;
-    const low = credits === 0 || (secondsLeft !== null && secondsLeft < ORE_LOW_SECONDS) || credits * 4 < this.baseOrePeak;
+    // Playtest 13: a refinery whose field lies past the radius (or not yet explored) read 0 credits and
+    // 'used up' before its first harvest. Empty only counts once ore was seen there.
+    const low = (credits === 0 && this.baseOrePeak > 0) || (secondsLeft !== null && secondsLeft < ORE_LOW_SECONDS) || credits * 4 < this.baseOrePeak;
     return { credits, secondsLeft, low };
   }
 
   /** One warn alert when the base ore forecast turns low (re-armed once it is plentiful again); Space goes to a refinery spot. */
   private watchBaseOre(): void {
     if (this.finishTick !== null || this.sim.state.phase !== 'running') return;
-    const ore = this.baseOre(this.incomePerMin());
+    const ore = this.baseOre(this.steadyIncomePerMin());
     if (!ore) return;
     if (!ore.low) {
       if (ore.secondsLeft !== null && ore.secondsLeft >= 2 * ORE_LOW_SECONDS) this.oreLowWarned = false;
@@ -2415,6 +2475,19 @@ export class GameController {
     const spot = id ? refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u), this.refineryOpts(true)) : null;
     const min = ore.secondsLeft !== null && ore.secondsLeft > 0 ? Math.max(1, Math.round(ore.secondsLeft / 60)) : null;
     this.audio.oreLow(spot, min !== null ? `Ore near your base runs out in ~${min} min: expand to fresh ore` : undefined);
+  }
+
+  /**
+   * Harvest income over a full minute of harvesting, else null (the base ore forecast). Playtest 13:
+   * the first unload over a 10 s window read as ~$4,000/min, so the field 'ran out' in under 4 minutes
+   * at 0:58 and the Expand order came before the first real harvest; the estimate jumped 8 min -> <1 min.
+   */
+  private steadyIncomePerMin(): number | null {
+    const a = this.harvestSamples[0];
+    const b = this.harvestSamples.at(-1);
+    const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
+    if (!a || !b || a.harvested <= 0 || b.tick - a.tick < 55 * hz) return null;
+    return this.incomePerMin();
   }
 
   /** Harvest income per minute over the sampled window (at least 10 s of game time), else null. */
@@ -2882,11 +2955,7 @@ export class GameController {
     if (!sent) return;
     this.goIn = later.length ? { target: m.target, bands: later, ids: live.map((e) => e.id), hp: new Map(live.map((e) => [e.id, e.hp])) } : null;
     this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
-    this.notice(
-      hit && !m.regrouped
-        ? `Under fire: all ${live.length} unit${live.length === 1 ? '' : 's'} attacking now`
-        : `Army gathered: ${live.length} unit${live.length === 1 ? '' : 's'} attacking together`,
-    );
+    this.notice(marchGoInText(live.length, hit && !m.regrouped, !!m.regrouped));
   }
 
   /** See advanceMarch: pull a strung-out march together on its centre, then go in from there. */
@@ -3033,6 +3102,7 @@ export class GameController {
     const strike = this.strikeOptions();
     const counter = attackCounterText(killers[0], strike.power, strike.superweapon, this.lastAttackLost);
     this.lastAttackLostReason = attackLostReason(killers, counter);
+    this.lastAttackLostToDefences = killers[0]?.kind === 'structure';
     this.attackGroup = [];
     this.march = null;
     this.goIn = null;
@@ -3850,6 +3920,10 @@ export class GameController {
       country: owner.techTree.country.name,
       secondsLeft: Math.ceil((left * (owner.lowPower ? 2 : 1)) / tickHz),
       ready: owner.superweaponReady,
+      holdUntilSeconds: (() => {
+        const from = this.aiSuperweaponFromTick.get(owner.id) ?? 0;
+        return from > this.sim.tick ? Math.ceil(from / tickHz) : null;
+      })(),
     };
   }
 
@@ -4168,6 +4242,18 @@ export class GameController {
     return n;
   }
 
+  private siegeCount(units: readonly Entity[]): number {
+    let n = 0;
+    for (const u of units) if (this.sim.getUnitDef(u)?.weapon?.warhead === 'he_shell') n++;
+    return n;
+  }
+
+  private infantryCount(units: readonly Entity[]): number {
+    let n = 0;
+    for (const u of units) if (this.sim.getUnitDef(u)?.category === 'infantry') n++;
+    return n;
+  }
+
   private isCombatUnit(e: Entity): boolean {
     return e.kind === 'unit' && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon;
   }
@@ -4209,9 +4295,13 @@ export class GameController {
       const c = entityCenter(e);
       return { x: c.x / SUBTILES_PER_TILE, y: c.y / SUBTILES_PER_TILE };
     });
+    // Playtest 13: on a phone the bottom band (command chips, PARADROP / RALLY tiles) and the top bar
+    // cover the map, so a unit there counts as unseen.
+    const top = Math.min(56, this.cam.viewH * 0.1);
+    const bottom = this.cam.viewH - Math.min(220, this.cam.viewH * 0.3);
     const seen = pts.filter((p) => {
       const at = gridToScreen(this.cam, p.x, p.y);
-      return at.x >= 0 && at.y >= 0 && at.x <= this.cam.viewW && at.y <= this.cam.viewH;
+      return at.x >= 0 && at.y >= top && at.x <= this.cam.viewW && at.y <= bottom;
     }).length;
     if (seen * 2 > pts.length) return;
     const mx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
@@ -4286,8 +4376,8 @@ export class GameController {
         // Playtest 12: 33 units, 29 of them Riflemen, read as ready and died to one Gun Turret.
         return this.notice(
           army.length >= readyAt
-            ? `Mostly infantry (strength ${shownStrength(strength)} of ${readyAt}): add tanks, or press E again to attack`
-            : `Only ${army.length} ${army.length === 1 ? 'unit' : 'units'}: press E again to attack`,
+            ? `${mostlyInfantry(army.length, this.infantryCount(army)) ? 'Mostly infantry' : 'Too light'} (strength ${shownStrength(strength)} of ${readyAt}): add ${mostlyInfantry(army.length, this.infantryCount(army)) ? 'tanks' : 'heavier tanks or artillery'}, or press E again to attack`
+            : `Strength ${shownStrength(strength)} of ${readyAt}: train more, or press E again to attack`,
         );
       }
     }
@@ -4337,6 +4427,7 @@ export class GameController {
     // Polish loop 52: a new push makes the last wipe's lesson stale (Field orders' rebuild line kept it).
     this.lastAttackLost = 0;
     this.lastAttackLostReason = null;
+    this.lastAttackLostToDefences = false;
     this.following = false;
     this.toggleFollowArmy(true);
     this.followArmy(0);
@@ -5656,8 +5747,17 @@ export class GameController {
   // HUD snapshot (polled every 250 ms)
   // -------------------------------------------------------------------------
 
+  /** performance.now() when the skirmish was paused (alert chips hold while paused), else null. */
+  private alertsPausedAt: number | null = null;
+
   private hudAlerts(): HudSnapshot['alerts'] {
-    const now = performance.now();
+    const wall = performance.now();
+    if (this.pausedNow) this.alertsPausedAt ??= wall;
+    else if (this.alertsPausedAt !== null) {
+      this.audio.resumeAlerts(this.alertsPausedAt, wall);
+      this.alertsPausedAt = null;
+    }
+    const now = this.alertsPausedAt ?? wall;
     const rank = (t: AlertTone) => (t === 'danger' ? 0 : t === 'warn' ? 1 : 2);
     // Danger first when the ticker is full (a burst of "unit ready" never hides "Base under attack"),
     // then newest first.
@@ -6036,9 +6136,10 @@ export class GameController {
       lastAttackLost: this.lastAttackLost,
       wipedPushMax: this.wipedPushMax,
       lastAttackLostReason: this.lastAttackLostReason,
+      lastAttackLostToDefences: this.lastAttackLostToDefences,
       enemyDefences: this.knownEnemyDefences(),
       enemyBuildingsKnown: this.knownEnemyBuildings(),
-      baseOre: this.baseOre(income),
+      baseOre: this.baseOre(this.steadyIncomePerMin()),
       attackUnderway: this.attackUnderway(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
@@ -6113,7 +6214,7 @@ export class GameController {
       armyCount: this.trainedArmyCount(),
       ...(() => {
         const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
-        return { attackArmyCount: army.length, attackArmyStrength: this.armyStrength(army) };
+        return { attackArmyCount: army.length, attackArmyStrength: this.armyStrength(army), attackArmyInfantry: this.infantryCount(army), attackArmySiege: this.siegeCount(army) };
       })(),
       harvesters: this.harvesterCount(),
       harvestersStalled: this.stalledHarvesters(),

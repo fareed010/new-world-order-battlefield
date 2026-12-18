@@ -23,6 +23,7 @@ import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
 import type { SfxId } from '@/app/audio/catalog';
+import { holdAlertsForPause, pluralUnit } from './hudText';
 
 /** Map a subtile position to the current screen (camera) position. */
 export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
@@ -229,9 +230,11 @@ function countryName(id: CountryId): string {
   return isCountryId(id) ? getCountry(id).name : 'Enemy';
 }
 
+/** Playtest 13: '2 Ore Refinerys'; the HUD's own plural rules ('2 Ore Refineries', '2 Power Plants'). */
 function plural(n: number, name: string): string {
   if (n === 1) return name;
-  return `${n} ${/(s|ss|x|ch|sh)$/i.test(name) ? name : name + 's'}`;
+  // 'Barracks' is its own plural.
+  return `${n} ${/s$/i.test(name) ? name : pluralUnit(name, n)}`;
 }
 
 /**
@@ -314,6 +317,11 @@ export class MatchAudio {
   /** Recent alerts, oldest first (read by the controller for the HUD ticker / minimap / Space). */
   get alerts(): readonly MatchAlert[] {
     return this.alertLog;
+  }
+
+  /** The skirmish resumed after a pause from `pausedAtMs`: the chips' clocks skip the pause (holdAlertsForPause). */
+  resumeAlerts(pausedAtMs: number, resumedAtMs: number): void {
+    holdAlertsForPause(this.alertLog, pausedAtMs, resumedAtMs);
   }
 
   /**

@@ -98,7 +98,7 @@ There is one route group, `src/app/(hub)/`. Its layout renders the shell. Moving
 | `/profile` | `src/app/(hub)/profile/page.tsx` (new) | Identity, service record, history, contacts. |
 | `/settings` | `src/app/(hub)/settings/page.tsx` (new) | Identity, audio mixer, gameplay preferences, local data. |
 | `/skirmish` | `src/app/(hub)/skirmish/page.tsx` (moved) | Custom skirmish setup. Defaults come from the profile. |
-| `/join/[code]` | `src/app/join/[code]/page.tsx` (new, outside the hub) | Invite landing (D8). |
+| `/join/[code]` | `src/app/join/[code]/page.tsx` (new, in the hub frame: nav + TabBar) | Invite landing (D8). |
 | `/lobby` | `src/app/lobby/page.tsx` (unchanged location) | The room. With no room and no `?code`, it redirects client-side to `/play`. With `?code=`, it runs the InviteLanding behaviour. |
 | `/play/[matchId]` | unchanged | The game: no shell, redesigned results. |
 
@@ -325,7 +325,7 @@ src/app/lobby/room/InviteSheet.tsx       + copy link (/join/CODE), navigator.sha
 src/app/lobby/room/QuickPlayWait.tsx     + searching banner + D7 countdown
 src/app/lobby/room/CommandBar.tsx        ~ one primary action; "Your nation: Germany · Change"; quick-play rooms show only READY/UNREADY + Leave
 src/app/lobby/room/StartChecklist.tsx    ~ uses lobby.minNations; host action "Add AI opponent and deploy"
-src/app/lobby/screens/RoomScreen.tsx     ~ "Show full briefing" toggle: collapsed by default in quick-play rooms, when maxSeatsPerNation==1, and while the host is alone in the room
+src/app/lobby/screens/RoomScreen.tsx     ~ "Show full briefing" toggle: every room starts collapsed (simple roster + Ready); the full board opens on demand (playtest 13)
 src/app/lobby/screens/EntryScreen.tsx    ~ removed from routing (kept components JoinByCodeForm, CreateRoomCard reused by PlayHub)
 src/app/lobby/model.ts                   ~ minNations typed
 src/app/play/[matchId]/ResultsOverlay.tsx + extracted from GameCanvas.tsx 158-195 (section 6.6)
@@ -461,7 +461,7 @@ errors: RATE_LIMITED → toast "Hold on a second" (button disabled 2 s); PROTOCO
 
 ### 7.3 Custom briefing
 
-PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch → `/lobby`. The full briefing is shown, with InviteSheet auto-opened once.
+PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch → `/lobby`. The simple roster is shown (the full briefing behind "Show full briefing", for host and invited guests alike), with InviteSheet auto-opened once.
 
 ### 7.4 Invite link (D8)
 

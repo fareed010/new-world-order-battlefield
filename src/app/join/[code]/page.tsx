@@ -9,10 +9,10 @@ export const metadata: Metadata = pageMetadata('Join briefing', 'You were invite
   robots: { index: false, follow: false },
 });
 
-/** /join/CODE: the short invite link (docs/player-flows.md D8). Outside the hub shell, like the lobby. */
+/** /join/CODE: the short invite link (docs/player-flows.md D8), in the hub frame (JoinClient). */
 export default function JoinPage({ params }: { params: Promise<{ code: string }> }) {
   return (
-    <div className="briefing flex min-h-dvh flex-1 flex-col">
+    <div className="flex min-h-dvh flex-1 flex-col">
       <Suspense fallback={null}>
         <JoinClient params={params} />
       </Suspense>

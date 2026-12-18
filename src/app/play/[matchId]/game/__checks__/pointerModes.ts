@@ -929,6 +929,20 @@ async function main() {
       check(cues === 1, 'clearing the selection is silent');
       au.unitSelected = real;
     }
+    // Playtest 13: the touch ARMY button looks at an army hidden under the phone's bottom chips / tiles.
+    {
+      const sx = soldier.x / S;
+      const sy = soldier.y / S;
+      c.centerOnTile(sx, sy);
+      for (let i = 0; i < 400 && gridToScreen(c.cam, sx, sy).y < c.cam.viewH - 60; i++) c.cam.y -= 4;
+      const hidden = gridToScreen(c.cam, sx, sy).y;
+      check(hidden >= c.cam.viewH - 64 && hidden <= c.cam.viewH, `setup: the soldier sits in the bottom HUD band (y ${hidden.toFixed(0)})`);
+      c.selection.clear();
+      c.selectArmy(true);
+      const after = gridToScreen(c.cam, sx, sy).y;
+      check(c.selection.has(soldier.id) && after < c.cam.viewH - 180, `touch ARMY centres on an army under the bottom HUD (y ${after.toFixed(0)} of ${c.cam.viewH})`);
+      c.selection.clear();
+    }
     c.selection.add(soldier.id);
     p.onKeyDown(ev('8', 'Digit8', { ctrlKey: true }));
     const g8 = [...(kp.groups.get(8) ?? [])];
@@ -1451,7 +1465,15 @@ async function main() {
       const fast = bp.baseOre(Math.max(1, idle?.credits ?? 1));
       check(!!fast && fast.secondsLeft !== null && fast.secondsLeft <= 60 && fast.low, `ore forecast: a minute of ore left is low (${JSON.stringify(fast)})`);
       bp.baseOreCache = null;
+      // Playtest 13: no forecast from a short window or before the first harvest (one unload over 10 s
+      // read as a field running dry at 0:58).
       bp.harvestSamples = [{ tick: 0, harvested: 0 }, { tick: 400, harvested: 10_000_000 }];
+      const early = bp.audio.alerts.filter((a) => a.kind === 'ore_low').length;
+      bp.watchBaseOre();
+      bp.baseOreCache = null;
+      check(bp.audio.alerts.filter((a) => a.kind === 'ore_low').length === early && !(ic as unknown as { expandToFreshOre(): boolean }).expandToFreshOre(), 'ore forecast: a 20 s window from the first harvest raises no ore-low alert and no expand');
+      bp.baseOreCache = null;
+      bp.harvestSamples = [{ tick: 0, harvested: 700 }, { tick: 1200, harvested: 10_000_000 }];
       const before = bp.audio.alerts.filter((a) => a.kind === 'ore_low').length;
       bp.watchBaseOre();
       bp.baseOreCache = null;

@@ -286,7 +286,8 @@ export default function Sidebar({
           ref={backRef}
           type="button"
           onClick={drawer.onClose}
-          className="flex min-h-[44px] items-center justify-between border-b border-slate-700/80 bg-black/40 px-3 font-mono text-[11px] uppercase tracking-[0.18em] text-slate-300 hover:text-white"
+          // Playtest 13 (phone): it scrolled away with the list, leaving only the thin map strip to close the drawer.
+          className="sticky top-0 z-10 flex min-h-[44px] shrink-0 items-center justify-between border-b border-slate-700/80 bg-slate-950 px-3 font-mono text-[11px] uppercase tracking-[0.18em] text-slate-300 hover:text-white"
         >
           <span>Back to battlefield</span>
           <span aria-hidden="true">→</span>
@@ -333,7 +334,7 @@ export default function Sidebar({
       {drawer?.open && drawer.notice}
 
       {/* Header: commander + country */}
-      <div className="flex items-center gap-2 border-b border-slate-700/80 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 border-b border-slate-700/80 px-3 py-2">
         <span className="h-3 w-3 rounded-sm ring-1 ring-black" style={{ background: hud.playerColor }} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-slate-100">{hud.playerName}</div>
@@ -347,7 +348,7 @@ export default function Sidebar({
             title={hud.passiveDetail ? `${hud.countryName}\n${hud.passiveDetail}` : undefined}
           >
             {hud.countryName}
-            {hud.passiveName && <span className="text-slate-400"> · {hud.passiveName}</span>}
+            {hud.passiveName && !drawer && <span className="text-slate-400"> · {hud.passiveName}</span>}
           </div>
         </div>
         <button
@@ -369,6 +370,15 @@ export default function Sidebar({
             ?
           </button>
         )}
+        {/* Phone drawer (playtest 13): beside BASE and ? the passives wrapped to 4 lines: full width below. */}
+        {drawer && hud.passiveName && (
+          <div
+            className="mt-0.5 w-full break-words font-mono text-[10px] pointer-coarse:text-xs uppercase leading-snug tracking-wide text-slate-400"
+            title={hud.passiveDetail ?? undefined}
+          >
+            {hud.passiveName}
+          </div>
+        )}
       </div>
 
       {/* Command staff: the local seat's roles and the nation's other seats (shared nations only). */}
@@ -386,23 +396,29 @@ export default function Sidebar({
           </span>
           <FundsFigure credits={hud.credits} quiet={!!hud.catchUp} />
         </div>
-        {hud.incomePerMin !== null && (
-          <div className="-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-400" title="Harvest income over the last minute of game time">
+        {/* Playtest 13 (phone drawer): every row above the build list keeps one fixed line (truncated, the
+            full text in its title), so the cards never move between seeing one and tapping it. */}
+        {hud.incomePerMin !== null ? (
+          <div className="-mt-1 truncate text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-400" title="Harvest income over the last minute of game time">
             ≈ ${hud.incomePerMin.toLocaleString('en-US')}/min income
           </div>
-        )}
+        ) : drawer ? (
+          <div aria-hidden className="invisible -mt-1 font-mono text-[10px] pointer-coarse:text-xs">&nbsp;</div>
+        ) : null}
         {/* Polish loop 51: the base field ran dry with no warning before income fell. */}
         {/* Phone drawer (playtest 12): the line keeps its row while hidden, so the cards below never jump. */}
         {hud.baseOre && hud.baseOre.secondsLeft !== null && (hud.baseOre.low || hud.baseOre.secondsLeft < 2 * ORE_LOW_SECONDS) ? (
-          <div className={`-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${hud.baseOre.low ? 'text-amber-300' : 'text-slate-400'}`} title="Ore left near your refineries at the current income: expand to fresh ore before it runs out">
+          <div className={`-mt-1 text-right font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${drawer ? 'truncate' : ''} ${hud.baseOre.low ? 'text-amber-300' : 'text-slate-400'}`} title={`${oreLeftText(hud.baseOre.secondsLeft, hud.baseOre.credits)}: ore left near your refineries at the current income; expand to fresh ore before it runs out`}>
             {oreLeftText(hud.baseOre.secondsLeft, hud.baseOre.credits)}
           </div>
-        ) : drawer && hud.incomePerMin !== null ? (
+        ) : drawer ? (
           <div aria-hidden className="invisible -mt-1 font-mono text-[10px] pointer-coarse:text-xs">&nbsp;</div>
         ) : null}
         <div>
           {/* Phone drawer: two lines reserved, so the 'when ... finishes' line coming and going never moves the cards. */}
-          <div className={`font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${drawer ? 'min-h-[2lh]' : ''}`}>
+          {/* Playtest 13: a wrapped grid line plus a wrapped pending line grew past the two reserved lines,
+              and the cards jumped 48 px when the building finished. In the drawer: exactly two lines. */}
+          <div className={`font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest ${drawer ? 'h-[2lh] overflow-hidden' : ''}`} title={drawer ? [powerLine.grid, powerLine.pending].filter(Boolean).join('\n') : undefined}>
             <div className="flex items-baseline justify-between gap-2">
               <span className="flex shrink-0 items-center gap-1.5 text-slate-400">
                 <SpriteImg keys="icons/power" className="h-4 w-5 object-contain" />
@@ -411,7 +427,7 @@ export default function Sidebar({
               {/* Wraps only between terms, never inside one ('-30' / 'building)', playtest 12). */}
               <span
                 title={hud.lowPower ? 'Low power: production and construction at half speed, defences fire at half rate, radar offline' : undefined}
-                className={`min-w-0 text-right normal-case tracking-normal ${hud.lowPower ? 'motion-safe:animate-pulse text-rose-400' : 'text-emerald-300'}`}
+                className={`min-w-0 text-right normal-case tracking-normal ${drawer ? 'truncate' : ''} ${hud.lowPower ? 'motion-safe:animate-pulse text-rose-400' : 'text-emerald-300'}`}
               >
                 {powerLine.grid.split(' · ').map((term, i) => (
                   <span key={i} className="whitespace-nowrap">
@@ -422,7 +438,7 @@ export default function Sidebar({
               </span>
             </div>
             {powerLine.pending && (
-              <div className="text-right normal-case tracking-normal text-slate-400">{powerLine.pending}</div>
+              <div className={`text-right normal-case tracking-normal text-slate-400 ${drawer ? 'truncate' : ''}`}>{powerLine.pending}</div>
             )}
           </div>
           <div
@@ -502,7 +518,9 @@ export default function Sidebar({
           />
         </div>
         {/* Faction legend: the minimap dot color of each player; allies carry a pip (backlog M3.3). */}
-        <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-400">
+        {/* Playtest 13: 'Nations · you/ally/enemy' + Diplomacy + 'Colours: You/Ally/Enemy' ran past the 300 px
+            sidebar's edge. The chip names the colour mode, so the heading drops its copy; the row may wrap. */}
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-y-1 font-mono text-[10px] pointer-coarse:text-xs uppercase tracking-widest text-slate-400">
           {/* Playtest 7: China was red on Home and blue here. The dots are seat (team) colours, picked
               per lobby slot so two seats never share one: say so where they are read. */}
           {/* Playtest 12: the heading said 'team colours' while You/Ally/Enemy colours were on. */}
@@ -513,7 +531,8 @@ export default function Sidebar({
                 : 'Dots show team colours for this battle (by lobby slot), not the nation colours used on Home and in menus.'
             }
           >
-            Nations<span className="normal-case tracking-normal text-slate-400"> · {hud.relationColors ? 'you/ally/enemy' : 'team colours'}</span>
+            Nations
+            {!onRelationColors && <span className="normal-case tracking-normal text-slate-400"> · {hud.relationColors ? 'you/ally/enemy' : 'team colours'}</span>}
           </span>
           {hud.diplomacy && onDiplomacy && (
             <button
@@ -554,7 +573,8 @@ export default function Sidebar({
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: RELATION_COLORS.enemy }} />
                 </span>
               )}
-              {hud.relationColors ? 'Colours: You/Ally/Enemy' : 'Colours: Team'}
+              <span className="sr-only">Colours: </span>
+              {hud.relationColors ? 'You/Ally/Enemy' : 'Team colours'}
             </button>
           )}
         </div>
@@ -1148,7 +1168,8 @@ function UnitButton({
             )}
           </span>
         </div>
-        <div className={`relative ${u.cancellable > 0 ? 'pr-6' : ''}`}>
+        {/* Touch: the − badge's room is always kept, so a name does not rewrap (and the row resize) as a queue empties. */}
+        <div className={`relative ${u.cancellable > 0 || coarse ? 'pr-6' : ''}`}>
           <div className={`break-words text-[11px] leading-tight ${canQueue ? 'text-slate-200' : 'text-slate-400'}`}>{u.name}</div>
           {u.heldBy ? (
             <HeldBy text={u.heldBy} />

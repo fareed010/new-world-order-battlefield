@@ -160,6 +160,8 @@ export interface SkirmishSession {
   bots: SkirmishBot[];
   /** The setup this session was built from (for a rematch with the same settings). */
   setup?: SkirmishSetup;
+  /** Set when the battle ended (playtest 13): a reload shows the result instead of restarting at 0:00. */
+  finished?: { result: 'win' | 'loss' | 'draw'; durationS: number };
 }
 
 export function isSkirmishMatchId(matchId: string): boolean {
@@ -429,6 +431,17 @@ export function loadSkirmish(matchId: string): SkirmishSession | null {
     return s?.config?.matchId === matchId && Array.isArray(s.bots) ? s : null;
   } catch {
     return null;
+  }
+}
+
+/** Record a skirmish's end on its stored session, so a reload of its URL shows the result. */
+export function markSkirmishFinished(matchId: string, result: 'win' | 'loss' | 'draw', durationS: number): void {
+  const s = loadSkirmish(matchId);
+  if (!s || s.finished) return;
+  try {
+    sessionStorage.setItem(STORAGE_PREFIX + matchId, JSON.stringify({ ...s, finished: { result, durationS: Math.max(0, Math.floor(durationS)) } }));
+  } catch {
+    /* storage unavailable */
   }
 }
 

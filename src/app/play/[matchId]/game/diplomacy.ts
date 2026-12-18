@@ -43,8 +43,13 @@ export function proposeReason(sim: Simulation, fromId: PlayerId, toId: PlayerId,
       const me = sim.findPlayer(fromId);
       const lead = sim.allianceLeadId(toId);
       const them = lead ? sim.findPlayer(lead) : undefined;
-      const until = Math.max(me?.rejoinCooldownUntil ?? 0, them?.rejoinCooldownUntil ?? 0);
-      return `Rejoin cooldown: ${secondsOf(until - sim.tick)}s`;
+      const mine = me?.rejoinCooldownUntil ?? 0;
+      const until = Math.max(mine, them?.rejoinCooldownUntil ?? 0);
+      // Playtest 13: after leaving one alliance every PROPOSE (an AI never allied with too) read only
+      // 'Rejoin cooldown: 180s', as if it were about that one partner. The cooldown covers everyone.
+      return mine >= until
+        ? `Rejoin cooldown: ${secondsOf(until - sim.tick)}s (you left an alliance: no new one with anyone until then)`
+        : `Rejoin cooldown: ${secondsOf(until - sim.tick)}s (they left an alliance: no new one until then)`;
     }
     case 'pair_cooldown': {
       const lead = sim.allianceLeadId(toId) ?? toId;
@@ -520,7 +525,7 @@ export function diplomacyEvents(
   for (let x = 0; x < n; x++) if (x !== L && allied(prev, x, L) && !allied(next, x, L)) gone.push(x);
   if (gone.length) {
     const selfLeft = prev.nations[L].leaveAtTick >= 0 && next.nations[L].leaveAtTick < 0;
-    if (selfLeft) out.push({ kind: 'left', key: 'dip-leave-self', title: 'You left the alliance', body: 'Rejoin cooldown: 180s.', tone: 'warning' });
+    if (selfLeft) out.push({ kind: 'left', key: 'dip-leave-self', title: 'You left the alliance', body: 'Rejoin cooldown: no new alliance with anyone for 180s.', tone: 'warning' });
     else
       for (const x of gone)
         out.push({

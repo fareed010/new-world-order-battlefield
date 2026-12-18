@@ -66,12 +66,13 @@ export default function RoomScreen({
   // Quick-play and one-seat briefings start collapsed (docs/player-flows.md 7.2): wait panel + roster.
   // Playtest 12: so does a host still alone in the room. The full board opened on role CLAIMs, a
   // 'close nation' toggle, bloc treaty history and intel before Ready up; the roster says what is
-  // needed (share the code, Ready up). It opens in full once a second commander joins.
+  // needed (share the code, Ready up).
+  // Playtest 13: every room starts collapsed. A friend arriving from an invite link (and the host the
+  // moment they joined) got the dense Nation Board while quick play got the simple roster; the full
+  // briefing is one tap away ('Show full briefing') and stays open once chosen.
   const quick = lobby.settings.quickPlay;
   const alone = !!self && lobby.players.length === 1;
-  const collapsible = quick || lobby.settings.maxSeatsPerNation === 1 || alone;
-  const [fullChosen, setFull] = useState(!collapsible);
-  const full = fullChosen || !collapsible;
+  const [full, setFull] = useState(false);
   const [tab, setTab] = useState<Tab>('nations');
   const [sheet, setSheet] = useState(false);
   const [expandNation, setExpandNation] = useState<string | null>(null);
@@ -175,7 +176,7 @@ export default function RoomScreen({
       <InviteSheet lobby={lobby} isHost={isHost} />
     </>
   );
-  const toggle = collapsible && (
+  const toggle = (
     <button
       type="button"
       aria-expanded={full}
@@ -212,11 +213,12 @@ export default function RoomScreen({
             {!quick && alone && (
               // Playtest 12: the one next step for a host on their own (the roles and bloc stay in the full briefing).
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <p className="flex-1 text-sm text-[var(--text-muted)]">Send friends the invite link or room code, then Ready up (on your own: Ready up, then Add AI &amp; deploy). Everything else is optional.</p>
+                <p className="flex-1 text-sm text-[var(--text-muted)]">On your own? Press Add AI &amp; deploy. Playing with friends? Send them the invite link or room code, then Ready up. Everything else is optional.</p>
                 <button
                   type="button"
                   onClick={openInviteSheet}
-                  className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-strong)] hover:border-[var(--accent)]"
+                  disabled={frozen || !connected}
+                  className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-strong)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Invite friends
                 </button>

@@ -116,19 +116,29 @@ export const ATTACK_ORDER_SHORT_TEXT = 'Press ATTACK. Destroy every enemy buildi
  */
 export const ATTACK_READY_UNITS = 10;
 
+/**
+ * The strength (unitStrength summed) a strong push needs against a base with up to two known defences.
+ * Playtest 13: 10 Light Tanks and 6 Riflemen (strength 14.6) read as ready and were wiped by a Recruit
+ * base (one Gun Turret and its 6-8 defenders). In headless replays of Recruit bases at 11:00 (China map,
+ * 4-7 seeds each) 10 Light Tanks + 6 Riflemen won 2 of 4 and 12 Light Tanks 2 of 3, while 14 Light Tanks,
+ * 13 + 6 Riflemen and 10 + 4 Artillery (strength 17-20) won every time: 16 splits them.
+ */
+export const ATTACK_READY_STRENGTH = 16;
+
 /** Extra units asked for while no enemy building has been seen (polish loop 58): its turrets are unknown, not zero. */
 export const UNSCOUTED_EXTRA_UNITS = 4;
 
 /**
  * Units a strong push needs against `enemyDefences` known defence structures (playtest 11: a guided
  * 18-unit push died to 7 Gun Turrets on the easiest AI, and the lesson only came after the wipe).
- * Two more per defence past the first two, at most 24. `null`: the enemy base is unscouted, so a
- * cautious ATTACK_READY_UNITS + UNSCOUTED_EXTRA_UNITS (polish loop 58: 'Attack (10/10)' went green
+ * Two more per defence past the first two, at most ATTACK_READY_CAP. `null`: the enemy base is unscouted, so a
+ * cautious ATTACK_READY_STRENGTH + UNSCOUTED_EXTRA_UNITS (polish loop 58: 'Attack (10/10)' went green
  * against a base nobody had seen). Playtest 12: measured in strength (unitStrength), not head count;
  * `wipedPushMax` is the strength of the biggest wiped push.
  */
 export function attackReadyUnits(enemyDefences: number | null, wipedPushMax = 0): number {
-  const base = enemyDefences === null ? ATTACK_READY_UNITS + UNSCOUTED_EXTRA_UNITS : Math.min(24, ATTACK_READY_UNITS + 2 * Math.max(0, enemyDefences - 2));
+  const base =
+    enemyDefences === null ? ATTACK_READY_STRENGTH + UNSCOUTED_EXTRA_UNITS : Math.min(ATTACK_READY_CAP, ATTACK_READY_STRENGTH + 2 * Math.max(0, enemyDefences - 2));
   // Playtest 12: after an 18-unit push was wiped, the orders asked for 'Attack (8/10)' again. A push
   // that size already failed: ask for more than the biggest one lost (capped).
   return wipedPushMax > 0 ? Math.max(base, Math.min(WIPED_PUSH_CAP, wipedPushMax + WIPED_PUSH_EXTRA)) : base;
@@ -144,6 +154,14 @@ export function attackReadyUnits(enemyDefences: number | null, wipedPushMax = 0)
  */
 export function unitStrength(cost: number, infantry: boolean): number {
   return infantry ? cost / 1000 : cost / 500;
+}
+
+/** At most this strength is asked for by known defences alone (a wiped push can ask for up to WIPED_PUSH_CAP). */
+export const ATTACK_READY_CAP = 28;
+
+/** More than half the force is infantry (the not-ready line blames infantry only then; playtest 13). */
+export function mostlyInfantry(units: number, infantry: number): boolean {
+  return infantry * 2 > units;
 }
 
 /** The shown strength (whole points, rounded down so 9.8 never reads as a ready 10). */
@@ -165,10 +183,12 @@ export function strengthTrainCount(readyAt: number, strength: number, queuedStre
  * The small force's line (playtest 12): a big but infantry-heavy army is told why it is not ready (it
  * has the numbers, not the strength); a small one is told to train.
  */
-export function smallForceText(units: number, strength: number, readyAt: number, enemyDefences: number | null): string {
+export function smallForceText(units: number, strength: number, readyAt: number, enemyDefences: number | null, infantry = units): string {
   const s = shownStrength(strength);
-  if (units >= readyAt)
+  if (units >= readyAt && mostlyInfantry(units, infantry))
     return `Mostly infantry: strength ${s} of ${readyAt}. Turrets cut infantry down and shrug off rifle fire. Add tanks for a strong push`;
+  // Playtest 13: 8 Light Tanks and 6 Riflemen were told 'Mostly infantry'.
+  if (units >= readyAt) return `Too light: strength ${s} of ${readyAt}. Light tanks and infantry melt under turret fire. Add heavier tanks or artillery for a strong push`;
   if (enemyDefences === null) return `${UNSCOUTED_TEXT}. Scout it, or train up to strength ${readyAt} for a strong push`;
   if (enemyDefences > 2) return `The enemy base has ${enemyDefences} defences: train up to strength ${readyAt} (your heaviest tanks or artillery) for a strong push`;
   return `Small force (strength ${s} of ${readyAt}): train tanks for a strong push`;
@@ -249,6 +269,18 @@ export function rebuildArmyWhy(lastLost: number, reason: string | null = null): 
   return lastLost >= ATTACK_READY_UNITS
     ? `Your last push (${lastLost} units) was destroyed. Rebuild with heavier tanks and scout the target before you go in.`
     : REBUILD_ARMY_WHY;
+}
+
+/**
+ * The enemy superweapon chip's warning once it is charged (playtest 13: a bare READY from 9:24, then a
+ * strike at 12:02 razed 7 structures). `holdUntilSeconds`: an AI's hold (superweaponFromTick) still
+ * ahead, as a match second; null: it can fire now.
+ */
+export function enemySuperweaponReadyText(holdUntilSeconds: number | null): string {
+  if (holdUntilSeconds === null) return 'Can strike at any moment';
+  const m = Math.floor(holdUntilSeconds / 60);
+  const sec = holdUntilSeconds % 60;
+  return `Expect a strike from ${m}:${String(sec).padStart(2, '0')}`;
 }
 
 /** HudSnapshot.lastAttackLostReason: 'mostly to Heavy Tank fire (14 lost) and Gun Turret fire (9 lost). <counter>'. */
@@ -338,7 +370,9 @@ export function connectionLostCopy(
   gone = false,
   /** endedAway after a reload of a battle this tab saw end (playtest 12): no 'while you were away'. */
   seen = false,
-): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' | 'reconnect' } {
+  /** Other humans were in the battle (voidRegroupLeader): a void battle offers Regroup ('reopen'). */
+  squad = false,
+): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' | 'reconnect' | 'reopen' } {
   // Released while away, and the battle then ended (playtest 5: "went on without you" was wrong, and
   // the player had no way back to the squad): 'regroup' offers Regroup next to Play again. Playtest 11:
   // the card gave no result; the relay now says how it ended for this nation.
@@ -368,6 +402,14 @@ export function connectionLostCopy(
       }
       // Polish loop 56: the relay has no such match (it restarted or was redeployed): no one's fault.
       // Playtest 12: say the battle is void, so nobody fears a loss on their record.
+      if (gone && squad) {
+        // Playtest 13: friends from a private room had only PLAY AGAIN (a random quick match).
+        return {
+          title: 'Battle called off',
+          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Regroup to reopen the room with the same commanders, or head back to HQ.',
+          action: 'reopen',
+        };
+      }
       if (gone) {
         return {
           title: 'Battle called off',
@@ -755,6 +797,18 @@ export function alertVisibleMs(a: { tone: string; placed: boolean }, touch: bool
  * it merges (playtest 12: with Repeat on, 'N UNITS READY' counted up to 50 and never left the screen).
  */
 export const INFO_ALERT_MAX_MS = 10_000;
+
+/**
+ * Alert chips time out on match time, not wall time (playtest 13, phone: a 'Base under attack · Tap: go
+ * there' chip vanished while the skirmish was paused, so the tap hit the refinery behind it). On resume
+ * the time spent paused is added to each chip's clock; a chip raised during the pause starts at resume.
+ */
+export function holdAlertsForPause(alerts: Iterable<{ atMs: number; firstAtMs: number }>, pausedAtMs: number, resumedAtMs: number): void {
+  for (const a of alerts) {
+    a.atMs += Math.max(0, resumedAtMs - Math.max(pausedAtMs, a.atMs));
+    a.firstAtMs += Math.max(0, resumedAtMs - Math.max(pausedAtMs, a.firstAtMs));
+  }
+}
 
 /** Whether an alert chip is on screen now: alertVisibleMs from its latest occurrence, info at most INFO_ALERT_MAX_MS. */
 export function alertShown(a: { tone: string; placed: boolean; atMs: number; firstAtMs: number }, nowMs: number, touch: boolean): boolean {

@@ -11,15 +11,18 @@ export default function SlotGlyph({
   size = 14,
   hollow = false,
   label,
+  color: colorOverride,
   className = '',
 }: {
   slot: number;
+  /** Paint the slot's shape in this colour instead (e.g. the match's you / ally / enemy colour). */
+  color?: string;
   size?: number;
   hollow?: boolean;
   label?: string | true;
   className?: string;
 }) {
-  const color = slot >= 0 ? slotColor(slot) : '#64748B';
+  const color = colorOverride ?? (slot >= 0 ? slotColor(slot) : '#64748B');
   const glyph = slot >= 0 ? slotGlyph(slot) : 'ring';
   const poly = glyphPolygon(glyph);
   const fill = hollow ? 'none' : color;

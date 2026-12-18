@@ -5,9 +5,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RoomSettings } from '@/shared/types';
 import { relayStore } from '@/lib/relayClient';
-import { awaitReopen, createPrivateBriefing, joinAndSeat, joinCodeErrorCopy, joinErrorToast, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { PLAY_VS_AI, awaitReopen, createPrivateBriefing, joinAndSeat, joinCodeErrorCopy, joinErrorToast, offlineSkirmishUrl } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
 import PlayButton from '@/app/components/PlayButton';
+import ContinueCard from '@/app/home/ContinueCard';
 import CreateRoomCard from '@/app/lobby/screens/CreateRoomCard';
 import JoinByCodeForm from '@/app/lobby/screens/JoinByCodeForm';
 import NationPrimer from '@/app/lobby/screens/NationPrimer';
@@ -59,6 +60,8 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
     ? `Last: ${last.ai.length} AI, ${difficultyLevels(last.ai.map((o) => o.difficulty))}, ${getMapCatalogEntry(last.mapId).name}. One click.`
     : null;
   const connected = relay.status !== 'closed';
+  // Already holding a briefing (the Continue card above says so): the create form starts folded.
+  const holding = relay.lobby?.phase === 'waiting';
   /** Join / Create briefing pressed while offline: point at the one offline notice instead of repeating it. */
   const showOfflineNotice = () => {
     const el = document.getElementById('playhub-offline');
@@ -72,7 +75,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
       title: 'Uplink offline',
       body: "Can't reach HQ right now. Play a skirmish vs AI, or try again in a moment.",
       tone: 'warning',
-      actions: [{ label: 'Play vs AI', onClick: () => router.push(offlineSkirmishUrl()) }],
+      actions: [{ label: PLAY_VS_AI, onClick: () => router.push(offlineSkirmishUrl()) }],
     });
   // Home's CODE card links to /play#join: put the cursor in the code box.
   useEffect(() => {
@@ -104,7 +107,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
 
   const create = async (settings: Partial<RoomSettings>, reopen?: string) => {
     setCreating(true);
-    const code = await createPrivateBriefing(settings, (url) => router.push(url), reopen ? { reopen } : {});
+    const code = await createPrivateBriefing(settings, (url) => router.push(url), reopen ? { reopen, invite: false } : { invite: false });
     setCreating(false);
     if (!code) return;
     // The relay falls back to a fresh code when it cannot honour the old one (taken, or this address
@@ -117,8 +120,10 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
         tone: 'warning',
         durationMs: 10_000,
       });
+      requestInviteSheet(code);
     }
-    requestInviteSheet(code);
+    // Playtest 13: the room opens on the roster and Ready up; INVITE FRIENDS is one tap away there
+    // (the sheet opened by itself covered the Ready bar on a phone).
     router.push('/lobby');
   };
 
@@ -130,6 +135,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
         <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Play</h1>
       </div>
       <PlayButton shortcut />
+      <ContinueCard rematch={false} />
       {lostRoom && (
         <div
           id="playhub-lost-room"
@@ -241,7 +247,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
         </Tile>
         {/* Opens in its own cell (playtest 11: going full width moved it to a new row, leaving a hole beside Join). */}
         <Tile id="create" title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
-          {createOpen ? (
+          {createOpen && !holding ? (
             <CreateRoomCard
               disabled={!connected}
               unavailableReason={OFFLINE_REASON}

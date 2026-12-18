@@ -44,6 +44,9 @@ export const quickPlayStore = {
 };
 const IDLE: QuickPlaySnapshot = { state: 'idle', coolUntil: 0 };
 
+/** The one label for the offline PLAY (hero, nav, Matches, invite / relay-down screens; playtest 13 found three). */
+export const PLAY_VS_AI = 'Play vs AI';
+
 export const isBusy = (s: QuickPlayState) => s === 'connecting' || s === 'searching';
 
 /**
@@ -266,7 +269,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
   const relay = getRelay();
   const profile = loadProfile();
   const connected = relay.getSnapshot().status === 'open' && !!relay.getSnapshot().playerId;
-  // The button already read "PLAY vs AI (offline)": the player chose the offline skirmish (D9).
+  // The button already read "PLAY vs AI": the player chose the offline skirmish (D9).
   const knownOffline = relay.getSnapshot().status === 'closed';
   if (!connected) {
     set({ state: 'connecting' });
@@ -285,7 +288,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
           body: 'Online play is unreachable right now. Try again, or play a skirmish against the AI.',
           tone: 'warning',
           key: 'offline-play',
-          actions: [{ label: 'Play vs AI', onClick: () => navigate(offlineSkirmishUrl(loadProfile())) }],
+          actions: [{ label: PLAY_VS_AI, onClick: () => navigate(offlineSkirmishUrl(loadProfile())) }],
         });
       }
       set({ state: 'idle' });
@@ -412,7 +415,7 @@ export async function joinAndSeat(
 export async function createPrivateBriefing(
   settings: Partial<RoomSettings> = { listed: false },
   navigate?: (url: string) => void,
-  opts: { force?: boolean; reopen?: string } = {},
+  opts: { force?: boolean; reopen?: string; invite?: boolean } = {},
 ): Promise<string | null> {
   const relay = getRelay();
   const held = opts.force ? null : waitingBriefing();
@@ -421,7 +424,8 @@ export async function createPrivateBriefing(
     confirmLeaveBriefing(held, go, 'Leave and create', () =>
       void createPrivateBriefing(settings, navigate, { ...opts, force: true }).then((code) => {
         if (!code) return;
-        requestInviteSheet(code);
+        // invite: false = Create briefing (playtest 13: the sheet covered Ready up on a phone).
+        if (opts.invite !== false) requestInviteSheet(code);
         go('/lobby');
       }),
     );
@@ -434,7 +438,7 @@ export async function createPrivateBriefing(
       title: 'Uplink offline',
       body: 'Could not reach HQ. Try again, or PLAY vs AI.',
       tone: 'warning',
-      actions: [{ label: 'Play vs AI', onClick: () => go(offlineSkirmishUrl(loadProfile())) }],
+      actions: [{ label: PLAY_VS_AI, onClick: () => go(offlineSkirmishUrl(loadProfile())) }],
     });
     return null;
   }
@@ -472,4 +476,40 @@ export async function awaitReopen(
     await new Promise((resolve) => setTimeout(resolve, interval));
   }
   return false;
+}
+
+/**
+ * A battle the relay lost to a restart (void, 'Battle called off'): who reopens its room. Every client
+ * holds the same MatchConfig, so all of them pick the same seat: the first human seat. Null when no
+ * other human was in it (nobody to regroup with). Playtest 13: two friends from a private room had
+ * only PLAY AGAIN (a random quick match) and had to set up a new room by hand.
+ */
+export function voidRegroupLeader(seats: ReadonlyArray<{ id: string; kind: string }> | undefined, me: string): string | null {
+  const humans = (seats ?? []).filter((s) => s.kind === 'human');
+  if (!humans.some((s) => s.id === me) || humans.length < 2) return null;
+  return humans[0].id;
+}
+
+/**
+ * Regroup after a void battle: the leader reopens the room under the battle's code (the relay keeps no
+ * trace of it after a restart, polish loop 62's CREATE_ROOM `reopen`), the others wait for that code to
+ * open and join it. Resolves false when it did not happen (the toast or the caller says why).
+ */
+export async function regroupVoidBattle(
+  code: string,
+  leader: boolean,
+  navigate: (url: string) => void,
+  stillWanted: () => boolean = () => true,
+): Promise<boolean> {
+  if (leader) {
+    const got = await createPrivateBriefing({ listed: false }, navigate, { force: true, reopen: code });
+    if (!got) return false;
+    if (got !== code)
+      showToast({ key: 'reopen-new-code', title: `Room ${code} could not be reopened`, body: `Share the new invite for ${got}: your squad will not find the old code.`, tone: 'warning', durationMs: 10_000 });
+    requestInviteSheet(got);
+    navigate('/lobby');
+    return true;
+  }
+  if (!(await awaitReopen(code, { stillWanted }))) return false;
+  return (await joinAndSeat({ code }, navigate, { stillWanted })) === null;
 }

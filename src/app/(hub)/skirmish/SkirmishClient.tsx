@@ -17,6 +17,7 @@ import {
   parseSkirmishQuery,
   planSkirmish,
   skirmishModeBlockedReason,
+  skirmishSetupQuery,
   type SkirmishMode,
   type SkirmishOpponent,
   type SkirmishPlanNation,
@@ -199,10 +200,14 @@ export default function SkirmishClient() {
   const [opponents, setOpponents] = useState<SkirmishOpponent[]>(initial.opponents);
   const [mode, setMode] = useState<SkirmishMode>(initial.mode);
   const [partners, setPartners] = useState<SkirmishOpponent[]>(initial.partners);
+  // Playtest 13: the URL kept the old daily-op setup while the page changed, so a refresh or a shared
+  // link brought it back. The query follows what is on screen (replaceState, below).
+  const stateQuery = skirmishSetupQuery({ countryId: countryId as CountryId, mapId, opponents, mode, partners });
   // The route may be kept alive (Cache Components): follow a later query too (only what it carries).
+  // A query this page wrote itself already matches the state.
   const [seenQuery, setSeenQuery] = useState(query);
-  if (query !== seenQuery) {
-    setSeenQuery(query);
+  if (query !== seenQuery) setSeenQuery(query);
+  if (query !== seenQuery && query !== stateQuery) {
     const q = parseSkirmishQuery((k) => searchParams.get(k));
     const next = withQuery({ countryId, mapId, opponents, mode, partners }, q);
     setCountryId(next.countryId);
@@ -211,6 +216,10 @@ export default function SkirmishClient() {
     setMode(next.mode);
     setPartners(next.partners);
   }
+  useEffect(() => {
+    if (window.location.pathname !== '/skirmish' || window.location.search.slice(1) === stateQuery) return;
+    window.history.replaceState(null, '', `/skirmish?${stateQuery}`);
+  }, [stateQuery]);
   const [starting, setStarting] = useState(false);
   // Cache Components keeps this route's state alive (hidden) after Start navigates away, so CHANGE SETUP
   // would come back to a stuck "Deploying…" button. Hiding the route runs effect cleanups: reset there.
@@ -257,6 +266,13 @@ export default function SkirmishClient() {
   const sideEdge = 1 + allies > foes;
   // Every spawn taken: the advice must not ask for an Add the disabled buttons block (polish loop 43).
   const seatsFull = aiCount >= maxOpponents;
+  // Playtest 13: a second '+ Partner nation' in Balanced blocs joined the other side ('PARTNER 2'
+  // tagged ENEMY). A partner that would not start on the player's side is not offered.
+  const partnerFits =
+    playedMode === 'open' ||
+    planSkirmish({ playerName: '', countryId, ...roster, partners: [...shownPartners, { countryId: 'random', difficulty: 'normal' }], mode }).nations.find(
+      (n) => n.kind === 'partner' && n.row === shownPartners.length,
+    )?.start === 'ally';
   const fullTitle = seatsFull ? `This map has ${map.maxPlayers} spawns: all taken` : undefined;
   const modeLabel = SKIRMISH_MODES.find((m) => m.id === playedMode)!.label;
   // Polish loop 62: the default level steps up with wins, so the start bar names the levels it will play.
@@ -360,7 +376,7 @@ export default function SkirmishClient() {
                 <span className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-slate-100">
                   {m.label}
                   {m.id === 'ffa' && initial.newcomer && (
-                    <span className="rounded-sm bg-amber-500/20 px-1 font-mono text-[9px] uppercase tracking-wider text-amber-200">New? Start here</span>
+                    <span className="rounded-sm bg-amber-500/20 px-1 font-mono text-[10px] uppercase tracking-wider text-amber-200">New? Start here</span>
                   )}
                 </span>
                 <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">{blocked ?? m.hint}</span>
@@ -381,13 +397,6 @@ export default function SkirmishClient() {
                 ? ' · everyone starts alone; open the Diplomacy panel in the match to propose alliances.'
                 : ` · ${allies === 0 ? 'no starting allies' : `${allies} AI ${allies === 1 ? 'ally' : 'allies'}`}, alliance cap ${plan.cap}.`}
             </p>
-            {unevenSides && (
-              <p className={sideEdge ? 'text-teal-200/90' : 'text-amber-300/90'}>
-                {sideEdge
-                  ? `Sides are ${unevenSides}: your side has the numbers, an easier fight. ${seatsFull ? 'Remove a partner nation, or pick a map with more spawns, for even sides.' : 'Add an AI nation for even sides.'}`
-                  : `Sides are ${unevenSides}: you are outnumbered, a harder fight. ${seatsFull ? 'Remove an AI for even sides.' : 'Add a partner nation or remove an AI for even sides.'}`}
-              </p>
-            )}
             <p className="text-slate-400">
               Starting alignment loosely based on present-day agreements; not a judgement.
               {playedMode === 'locked' ? ' Alliances are locked for this match.' : ' Presidents can change alliances in the match.'}
@@ -460,8 +469,13 @@ export default function SkirmishClient() {
               {playedMode !== 'ffa' && (
                 <button
                   type="button"
-                  disabled={seatsFull}
-                  title={fullTitle ?? 'A partner country played as a whole AI nation. It joins the side with fewer nations.'}
+                  disabled={seatsFull || !partnerFits}
+                  title={
+                    fullTitle ??
+                    (partnerFits
+                      ? 'A partner country played as a whole AI nation. It joins the side with fewer nations.'
+                      : `Your side is as big as it can start (alliance cap ${plan.cap}): another partner would join the enemy. Use + Add AI for more opponents.`)
+                  }
                   onClick={() => setPartners((l) => [...l.slice(0, shownPartners.length), { countryId: 'random', difficulty: shown.at(-1)?.difficulty ?? 'normal' }])}
                   className="rounded-sm border border-emerald-500/50 px-2 py-0.5 pointer-coarse:min-h-10 pointer-coarse:px-3 font-mono text-[10px] uppercase tracking-widest text-emerald-200 enabled:hover:bg-emerald-500/15 disabled:opacity-40"
                 >
@@ -505,6 +519,14 @@ export default function SkirmishClient() {
               );
             })}
           </ul>
+          {/* Below the rows (playtest 13): above them, this line coming and going moved the rows under the pointer. */}
+          {unevenSides && (
+            <p className={`mt-2 text-[11px] ${sideEdge ? 'text-teal-200/90' : 'text-amber-300/90'}`}>
+              {sideEdge
+                ? `Sides are ${unevenSides}: your side has the numbers, an easier fight. ${seatsFull ? 'Remove a partner nation, or pick a map with more spawns, for even sides.' : 'Add an AI nation for even sides.'}`
+                : `Sides are ${unevenSides}: you are outnumbered, a harder fight. ${seatsFull ? 'Remove an AI for even sides.' : 'Add a partner nation or remove an AI for even sides.'}`}
+            </p>
+          )}
           <p className="mt-2 text-[11px] text-slate-400">
             AI commanders play every country from data, issue the same commands as players and know where your base is.
           </p>
@@ -513,13 +535,16 @@ export default function SkirmishClient() {
 
       {/* Sticky so the start button is always one tap away (above the phone tab bar, 4rem). */}
       <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex items-center justify-between gap-3 border-t border-slate-700/80 bg-[#070b10]/95 px-4 py-3 backdrop-blur md:bottom-0">
-        {/* Phones: nation over battlefield + AI count (two short lines), so the AI count is never cut off. */}
+        {/* Phones: nation, AI count and mode, then the map (three short lines), so nothing is cut off. */}
         <p className="flex min-w-0 flex-col text-sm leading-tight text-slate-300 sm:block sm:truncate">
           <span className="truncate font-semibold text-slate-100">{isCountryId(countryId) ? getCountry(countryId).name : 'Random'}</span>
           <span className="truncate text-xs sm:text-sm">
             <span className="hidden sm:inline"> · </span>
-            {aiCount} AI{levels ? ` (${levels})` : ''} · {modeLabel} · {map.name}
+            {aiCount} AI{levels ? ` (${levels})` : ''} · {modeLabel}
+            <span className="hidden sm:inline"> · {map.name}</span>
           </span>
+          {/* Playtest 13 (390 px): the map name was cut to 'C…' at the end of the second line: its own line. */}
+          <span className="truncate text-xs sm:hidden">{map.name}</span>
         </p>
         <button
           type="button"

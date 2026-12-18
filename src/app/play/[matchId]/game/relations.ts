@@ -14,16 +14,12 @@
 
 import { LEAVE_NOTICE, NEUTRAL_OWNER_ID, type Simulation } from '@/engine';
 import { TICK_RATE_HZ, type PlayerId } from '@/shared/types';
+import { RELATION_COLORS, type RelationColour } from '@/app/components/slotColors';
 
-export type Relation = 'self' | 'ally' | 'leaving' | 'enemy';
+export type Relation = RelationColour;
 
 /** Own / ally / enemy palette for the relation colour toggle (C). Neutral keeps its grey. */
-export const RELATION_COLORS: Readonly<Record<Relation, string>> = {
-  self: '#22c55e',
-  ally: '#38bdf8',
-  leaving: '#f59e0b',
-  enemy: '#ef4444',
-};
+export { RELATION_COLORS };
 /** Ring under allied entities and the legend pip. */
 export const ALLY_RING_COLOR = '#7dd3fc';
 /** Countdown ring around a leaving ally's entities. */

@@ -45,6 +45,9 @@ export default function CommandBar({
   const checklistRef = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), checklistRef);
   const firstOther = blockers.find((b) => b.id !== 'me-ready' && b.id !== 'me-nation');
+  // Playtest 13: a host alone in a briefing has one obvious step, Add AI & deploy (it readies them
+  // too), offered before they ready up and never next to an amber warning.
+  const soloFix = r.total === 1 && !searching ? blockers.find((b) => b.id === 'nations' && b.fix?.target === 'deploy-ai')?.fix : undefined;
   const counts = `${r.ready} of ${r.total} ready · ${r.nations} ${r.nations === 1 ? 'nation' : 'nations'}${r.aiNations ? ` (${r.aiNations} AI)` : ''}`;
 
   let summary: ReactNode;
@@ -67,6 +70,20 @@ export default function CommandBar({
           {counts}
         </span>
       );
+      if (soloFix) {
+        primary = (
+          <Button variant="primary" size="lg" onClick={() => onFix(soloFix.target)} title={soloFix.label} className="w-full sm:w-auto">
+            {soloFix.short}
+          </Button>
+        );
+        // Ready up stays for a host waiting on invited friends.
+        secondary = (
+          <Button id="ready" variant="outline" busy={pending} busyText="Readying…" onClick={onPrimary} className="whitespace-nowrap">
+            Ready up
+          </Button>
+        );
+        break;
+      }
       primary = (
         <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="w-full sm:w-auto">
           Ready up
@@ -98,6 +115,11 @@ export default function CommandBar({
         <span>
           <span aria-hidden className="text-[var(--ok)]">✓ </span>
           Standing by. Searching for commanders…
+        </span>
+      ) : soloFix && firstOther?.id === 'nations' ? (
+        <span>
+          <span aria-hidden className="text-[var(--ok)]">✓ </span>
+          Standing by. Invite a friend, or add an AI opponent
         </span>
       ) : (
         <span className="text-[var(--warn)]">

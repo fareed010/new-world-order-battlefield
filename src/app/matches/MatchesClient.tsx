@@ -4,12 +4,12 @@ import { useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
 import { roomList } from '@/lib/roomList';
-import { createPrivateBriefing, offlineSkirmishUrl } from '@/lib/quickPlay';
-import { requestInviteSheet } from '@/lib/invite';
+import { PLAY_VS_AI, createPrivateBriefing, offlineSkirmishUrl } from '@/lib/quickPlay';
 import MatchCard from '@/app/components/MatchCard';
 import PlayButton from '@/app/components/PlayButton';
 import { useJoinListed } from '@/app/components/useJoinListed';
 import { LiveBattles } from '@/app/home/HomeLive';
+import ContinueCard from '@/app/home/ContinueCard';
 import MatchFilters, { type Filters } from './MatchFilters';
 
 const secondary =
@@ -42,6 +42,7 @@ export default function MatchesClient() {
           {list.status === 'ready' ? `${shown.length} shown · refreshes every 5 s` : list.status === 'offline' ? 'Uplink offline' : 'Scanning…'}
         </p>
       </div>
+      <ContinueCard rematch={false} />
       <MatchFilters value={filters} onChange={setFilters} />
 
       {list.status === 'offline' ? (
@@ -53,7 +54,7 @@ export default function MatchesClient() {
               onClick={() => router.push(offlineSkirmishUrl())}
               className="min-h-[44px] rounded-sm bg-[var(--cta)] px-4 font-mono text-[12px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
             >
-              PLAY vs AI (offline)
+              {PLAY_VS_AI}
             </button>
             <button type="button" onClick={() => roomList.refresh()} className={secondary}>
               Retry
@@ -81,10 +82,10 @@ export default function MatchesClient() {
               disabled={creating}
               onClick={async () => {
                 setCreating(true);
-                const code = await createPrivateBriefing({ listed: true }, (url) => router.push(url));
+                const code = await createPrivateBriefing({ listed: true }, (url) => router.push(url), { invite: false });
                 setCreating(false);
                 if (!code) return;
-                requestInviteSheet(code);
+                // A listed room: commanders find it in Matches; Invite is one tap away in the room.
                 router.push('/lobby');
               }}
               className={secondary}

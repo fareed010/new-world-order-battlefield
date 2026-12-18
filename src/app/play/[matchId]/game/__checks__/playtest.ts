@@ -7,9 +7,12 @@
 import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from '../iso';
 import { deriveStats, historyResultLabel, withoutAbandoned, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
+import { strikeReportText } from '../matchAudio';
+import { createSkirmish, loadSkirmish, markSkirmishFinished } from '@/lib/skirmish';
 import { buildHistoryEntry } from '../matchRecord';
 import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, waitingNotice, type StallBanner } from '../waitingNotice';
-import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands } from '../armyMarch';
+import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from '../armyMarch';
+import { voidRegroupLeader } from '@/lib/quickPlay';
 import { attackEffect } from '../matchup';
 import { TOUCH, mouseRows } from '../../ControlsCard';
 import { buildTileGestureHint, powerLineText } from '../hudText';
@@ -22,9 +25,10 @@ import { proxy, config as proxyConfig } from '@/proxy';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import FieldOrders, { FACTORY_WAIT_HINT, HARVESTER2_TEXT, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayText } from '../../FieldOrders';
+import FieldOrders, { ARMY_WAIT_TEXT, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { ALERT_VISIBLE_MS, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
+import { enemySuperweaponReadyText } from '../hudText';
+import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
 
 let failures = 0;
 let passed = 0;
@@ -366,7 +370,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Every open structure step up to the army step going up: the army step is the order.
   const all = render([
     btn('construction_yard', { owned: 1 }),
-    btn('power_plant', { owned: 1 }),
+    btn('power_plant', { owned: 2 }),
     btn('refinery', { owned: 2 }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { constructingCount: 1, constructing: 0.5 }),
@@ -392,7 +396,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const tank = (ok: boolean) => unit('light_tank', 'Light Tank', 'cannon', ok, 600);
   const base = [
     btn('construction_yard', { owned: 1 }),
-    btn('power_plant', { owned: 1 }),
+    btn('power_plant', { owned: 2 }),
     btn('refinery', { owned: 2 }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
@@ -434,7 +438,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0,
   };
   const wait = renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2,
-    structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { constructingCount: 1, constructing: 0.3 })],
+    structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { constructingCount: 1, constructing: 0.3 })],
     armyCount: 4, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, units: [rifle], factoryUnits: [],
   }));
   check(/Every unit you train counts, infantry included \(not your starting squad\): 4\/5 ready/.test(wait) && !/already have/.test(wait) && !/Infantry from the Barracks count too/.test(wait), 'field orders: the factory wait counts trained infantry, says the starting squad does not count (playtest 11), and does not ask for a Barracks train it does not offer');
@@ -614,9 +618,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const wiped = render({ attackArmyCount: 0 });
   check(wiped.includes(REBUILD_ARMY_TEXT) && /Train 5 Light Tanks/.test(wiped) && !/>Attack</.test(wiped), 'field orders: no live army shows the rebuild order with Train');
   const seven = render({ attackArmyCount: 7 });
-  check(/Attack \(7\/10\)/.test(seven) && /Train 3 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack (7/10) with Train 3');
-  const twelve = render({ attackArmyCount: 12 });
-  check(/>Attack</.test(twelve) && !/\/10\)/.test(twelve), 'field orders: 10+ live units show the plain Attack');
+  check(/Attack \(7\/16\)/.test(seven) && /Train 5 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack (7/16) with Train 5 (at most 5 a tap)');
+  const twelve = render({ attackArmyCount: 18 });
+  check(/>Attack</.test(twelve) && !/\/16\)/.test(twelve), 'field orders: strength 16+ shows the plain Attack');
   // Playtest 12: 29 Riflemen and 4 Light Tanks (33 units) read as ready and died to one repaired Gun
   // Turret on Recruit. The ready check measures strength (a Light Tank 1.4, a Rifleman 0.1).
   {
@@ -624,31 +628,43 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const rifle = unitStrength(100, true);
     const strength = 29 * rifle + 4 * lt.strength;
     check(Math.abs(strength - 8.5) < 1e-9 && shownStrength(9.9999) === 9 && shownStrength(10) === 10, `strength: 29 Riflemen + 4 Light Tanks is 8.5 (${strength})`);
-    const infantry = render({ attackArmyCount: 33, attackArmyStrength: strength, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/Attack \(8\/10\)/.test(infantry) && /Mostly infantry: strength 8 of 10/.test(infantry) && /Train 2 Light Tanks/.test(infantry), `field orders: 33 mostly-infantry units are not ready: amber Attack (8/10), why, and Train 2 Light Tanks`);
-    const armour = render({ attackArmyCount: 18, attackArmyStrength: 10 * rifle + 8 * lt.strength, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/>Attack</.test(armour) && !/\/10\)/.test(armour), 'field orders: 8 Light Tanks and 10 Riflemen (strength 12.2) show the plain Attack');
+    const infantry = render({ attackArmyCount: 33, attackArmyStrength: strength, attackArmyInfantry: 29, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
+    check(/Attack \(8\/16\)/.test(infantry) && /Mostly infantry: strength 8 of 16/.test(infantry) && /Train 5 Light Tanks/.test(infantry), `field orders: 33 mostly-infantry units are not ready: amber Attack (8/16), why, and Train 5 Light Tanks`);
+    const armour = render({ attackArmyCount: 19, attackArmyStrength: 6 * rifle + 13 * lt.strength, attackArmyInfantry: 6, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
+    check(/>Attack</.test(armour) && !/\/16\)/.test(armour), 'field orders: 13 Light Tanks and 6 Riflemen (strength 18.8) show the plain Attack');
+    // Playtest 13: 10 Light Tanks + 6 Riflemen (strength 14.6) read as ready (14) and were wiped by
+    // Recruit; with 16 units the not-ready line blamed infantry though most of the force was tanks.
+    const light = render({ attackArmyCount: 16, attackArmyStrength: 6 * rifle + 10 * lt.strength, attackArmyInfantry: 6, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
+    check(/Attack \(14\/16\)/.test(light) && /Too light: strength 14 of 16/.test(light) && !/Mostly infantry/.test(light), 'field orders: 10 Light Tanks + 6 Riflemen are not ready, and the line says too light, not mostly infantry');
+    check(attackReadyUnits(null) > 10 * lt.strength + 6 * rifle && attackReadyUnits(1) > 10 * lt.strength + 6 * rifle, 'attack size: the wiped 10 Light Tanks + 6 Riflemen push is below the ready bar, scouted or not');
     check(strengthTrainCount(10, 8.5, 0, 1.4) === 2 && strengthTrainCount(10, 8.5, 1.4, 1.4) === 1 && strengthTrainCount(10, 8.5, 2.8, 1.4) === 0 && strengthTrainCount(30, 0, 0, 1.4) === 5, 'strength train count: what is missing, counting the queue, at most 5');
     // Playtest 12 (wording): 'gather 10+ before you push' right after a 13-unit push was wiped.
     const rockets: AttackKiller[] = [{ name: 'Rocket Trooper', count: 9, kind: 'unit', cls: 'none' }];
     const after13 = attackCounterText(rockets[0], null, null, 13);
     check(!/10\+/.test(after13) && /full strength/.test(after13) && /10\+/.test(attackCounterText(rockets[0], null, null, 4)), `wipe counter: a push bigger than 10 is not told to gather 10+ (${after13})`);
   }
+  // Playtest 13: 'ATTACK (12/14)' then 'Attack with only 11? Click again': the confirm uses the button's figure.
+  {
+    const lt = { ...tank, cost: 700, strength: unitStrength(700, false) };
+    const src = readFileSync(join(__dirname, '..', '..', 'FieldOrders.tsx'), 'utf8');
+    check(!/only \$\{force\}/i.test(src) && /Attack at \$\{shownStrength\(strength\)\}\/\$\{readyAt\}\? Click again/.test(src), 'field orders: the small-force confirm repeats the strength figure, not the unit count');
+    check(/Attack \(12\/16\)/.test(render({ attackArmyCount: 11, attackArmyStrength: 12.3, units: [lt], factoryUnits: [lt] })), 'field orders: strength 12.3 with 11 units reads Attack (12/16)');
+  }
   // Phones: the small-force Train shortcut sits beside the amber ATTACK, on its own row.
   const phone = render({ attackArmyCount: 5, touch: true }).split('aria-labelledby')[0];
-  check(/flex-wrap/.test(phone) && /Train 5 Light Tanks/.test(phone) && /Attack \(5\/10\)/.test(phone), 'field orders: phone small force has Train and the amber Attack on a row');
+  check(/flex-wrap/.test(phone) && /Train 5 Light Tanks/.test(phone) && /Attack \(5\/16\)/.test(phone), 'field orders: phone small force has Train and the amber Attack on a row');
   // Playtest 8: the spare starting MCV is suggested once the opening is done (not when there is none).
-  const spare = render({ attackArmyCount: 12, mcv: 'field', onDeployMcv: () => {} });
+  const spare = render({ attackArmyCount: 20, mcv: 'field', onDeployMcv: () => {} });
   check(spare.includes('Deploy your spare MCV') && />Deploy MCV</.test(spare), 'field orders: a spare MCV on the field is suggested with Deploy MCV');
-  check(!render({ attackArmyCount: 12, mcv: 'none', onDeployMcv: () => {} }).includes('spare MCV'), 'field orders: no spare-MCV line without an MCV');
+  check(!render({ attackArmyCount: 20, mcv: 'none', onDeployMcv: () => {} }).includes('spare MCV'), 'field orders: no spare-MCV line without an MCV');
   {
     const queuedTank = { ...tank, queued: 5 };
-    const more = render({ attackArmyCount: 4, units: [queuedTank], factoryUnits: [queuedTank] });
+    const more = render({ attackArmyCount: 10, units: [queuedTank], factoryUnits: [queuedTank] });
     check(/>Train 1 more Light Tank</.test(more), `field orders: after Train 5 the rest reads 'Train 1 more' (playtest 12: 'Train 1 Light Tank' looked like the tap had queued one)`);
   }
-  check(!render({ attackArmyCount: 12, mcv: 'field', mcvDeploying: true, onDeployMcv: () => {} }).includes('spare MCV'), 'field orders: the spare-MCV row goes once DEPLOY MCV sent it (playtest 12)');
+  check(!render({ attackArmyCount: 20, mcv: 'field', mcvDeploying: true, onDeployMcv: () => {} }).includes('spare MCV'), 'field orders: the spare-MCV row goes once DEPLOY MCV sent it (playtest 12)');
   // Playtest 8 (phone): the 2-line clamp sits on an inner span, not on the 40 px touch button.
-  const phoneLine = render({ attackArmyCount: 12, touch: true }).split('aria-labelledby')[0];
+  const phoneLine = render({ attackArmyCount: 20, touch: true }).split('aria-labelledby')[0];
   check(!/<button[^>]*line-clamp-2/.test(phoneLine) && /<span class="line-clamp-2 break-words">/.test(phoneLine), 'field orders: phone order clamp is on an inner span');
 }
 
@@ -749,7 +765,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const twoWf = withRadar.map((b) => (b.id === 'war_factory' ? { ...b, owned: 2 } : b));
   const big = (queued: number, over: Record<string, unknown> = {}) => {
     const t = { ...tank, queued };
-    return render(twoWf, { credits: 23000, armyCount: 12, factoryUnits: [t], units: [t], ...over });
+    return render(twoWf, { credits: 23000, armyCount: 20, factoryUnits: [t], units: [t], ...over });
   };
   // Polish loop 61: 5 per War Factory (two factories: 10), so the second factory gets a batch too.
   check(/Train 10 Light Tanks/.test(big(0)), 'field orders: surplus trains 5 per War Factory with an empty queue (2 factories: 10)');
@@ -757,7 +773,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/Train 5 Light Tanks/.test(big(5)) && !/disabled/.test(big(5)), 'polish loop 61: 5 queued with two War Factories leaves the surplus Train enabled');
   const full = big(10);
   check(/10 queued/.test(full) && /disabled/.test(full) && !/Train \d/.test(full), 'field orders: 5 queued per factory disables the surplus Train');
-  const oneWf = (queued: number) => render(withRadar.map((b) => (b.id === 'war_factory' ? { ...b, constructingCount: 1 } : b)), { credits: 23000, armyCount: 12, factoryUnits: [{ ...tank, queued }], units: [{ ...tank, queued }] });
+  const oneWf = (queued: number) => render(withRadar.map((b) => (b.id === 'war_factory' ? { ...b, constructingCount: 1 } : b)), { credits: 23000, armyCount: 20, factoryUnits: [{ ...tank, queued }], units: [{ ...tank, queued }] });
   check(/Train 2 Light Tanks/.test(oneWf(3)) && /5 queued/.test(oneWf(5)) && /disabled/.test(oneWf(5)), 'field orders: one War Factory still tops up to 5');
   // Playtest 11: the surplus button keeps one label while the queue moves (the rows below jumped).
   check([0, 3, 10].every((q) => />Train Light Tanks<\/button>/.test(big(q))), 'field orders: the surplus Train label stays the same as the queue fills');
@@ -765,14 +781,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // With Repeat available, two War Factories (or a full queue) get 'Keep training' (Repeat) instead.
   const keep = (queued: number, over: Record<string, unknown> = {}, wf = twoWf, repeat = false) => {
     const t = { ...tank, queued, repeat };
-    return render(wf, { credits: 15000, armyCount: 12, factoryUnits: [t], units: [t], onToggleRepeat: () => {}, ...over });
+    return render(wf, { credits: 15000, armyCount: 20, factoryUnits: [t], units: [t], onToggleRepeat: () => {}, ...over });
   };
   const keep5 = keep(5);
   check(/Funds piling up \(\$15,000\)/.test(keep5) && />Keep training Light Tanks<\/button>/.test(keep5) && !/<button[^>]*disabled[^>]*>Keep training/.test(keep5), 'polish loop 61: two factories, $15k and 5 queued: an enabled Keep training (Repeat) button');
   check(keep5.includes(REPEAT_WHY), 'polish loop 61: Keep training says what Repeat does');
   const oneFull = keep(5, {}, withRadar.map((b) => (b.id === 'war_factory' ? { ...b, constructingCount: 1 } : b)));
   check(/>Keep training Light Tanks<\/button>/.test(oneFull) && !/>Train Light Tanks<\/button>/.test(oneFull), 'polish loop 61: one factory with a full queue offers Keep training, not a greyed-out Train');
-  check(/>Train Light Tanks<\/button>/.test(keep(0, {}, withRadar.map((b) => (b.id === 'war_factory' ? { ...b, constructingCount: 1 } : b)))), 'polish loop 61: one factory with room still offers the Train batch');
+  check(/>Train Light Tanks<\/button>/.test(keep(0, { credits: 5000 }, withRadar.map((b) => (b.id === 'war_factory' ? { ...b, constructingCount: 1 } : b)))), 'polish loop 61: one factory with room still offers the Train batch');
   const repeating = keep(10, { credits: 10000 }, twoWf, true);
   check(/Repeat on/.test(repeating) && !/>Keep training/.test(repeating), 'polish loop 61: with Repeat already on, the surplus row says so');
   const overflow = keep(10, { credits: 20000 }, twoWf, true);
@@ -786,18 +802,32 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(JSON.stringify(spreadQueue([{ queued: 3, room: 2 }, { queued: 4, room: 1 }], 10, 5)) === '[2,1]', 'spread: never past a queue\'s room');
   // Playtest 11: a big bank buys the strongest main-line tank once it is unlocked, not Light Tanks.
   const heavy: HudUnitButton = { ...tank, id: 'heavy_tank', name: 'Heavy Tank', cost: 1200 };
-  const richHeavy = render(twoWf, { credits: 23000, armyCount: 12, factoryUnits: [tank, heavy], units: [tank, heavy] });
+  const richHeavy = render(twoWf, { credits: 23000, armyCount: 20, factoryUnits: [tank, heavy], units: [tank, heavy] });
   check(/>Train Heavy Tanks<\/button>/.test(richHeavy), 'field orders: the surplus trains Heavy Tanks once they are unlocked');
   // Playtest 11: ATTACK is sized by the enemy defences seen (7 Gun Turrets wiped an 18-unit push).
-  check(attackReadyUnits(0) === 10 && attackReadyUnits(2) === 10 && attackReadyUnits(7) === 20 && attackReadyUnits(30) === 24, 'attack size: 2 more per known defence past two, at most 24');
+  check(attackReadyUnits(0) === 16 && attackReadyUnits(2) === 16 && attackReadyUnits(7) === 26 && attackReadyUnits(30) === 28, 'attack size: 2 more per known defence past two, at most 28');
   const walled = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 7, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {} });
-  check(/Attack \(12\/20\)/.test(walled) && /7 defences/.test(walled), `field orders: 12 units against 7 known defences is a small force (Attack 12/20)`);
+  check(/Attack \(12\/26\)/.test(walled) && /7 defences/.test(walled), `field orders: 12 units against 7 known defences is a small force (Attack 12/26)`);
+  // Playtest 13 (phone): a small force with the capped Train full ('Training… 5 queued') banked $96k:
+  // the surplus row still offers a War Factory, or Keep training (Repeat) once there are two.
+  {
+    const qt = { ...tank, queued: 5, strength: 1.4 };
+    const smallRich = (wf: HudStructureButton[], touch: boolean) =>
+      render(wf, { credits: 34000, armyCount: 7, attackArmyCount: 7, attackArmyStrength: 7, factoryUnits: [qt], units: [qt], onToggleRepeat: () => {}, touch });
+    const one = smallRich(withRadar, false);
+    check(/Attack \(7\/16\)/.test(one) && /Funds piling up \(\$34,000\)/.test(one) && /Build<span class="sr-only"> War Factory<\/span>/.test(one), 'field orders: small force with $34k: the surplus row offers a second War Factory');
+    const two = smallRich(twoWf, false).split('aria-labelledby')[1];
+    check(/>Keep training Light Tanks<\/button>/.test(two) && (two.match(/>Train \d/g) ?? []).length <= 1, 'field orders: small force, two factories, $34k: Keep training (Repeat), no second Train');
+    const phoneOne = smallRich(withRadar, true).split('aria-labelledby')[0];
+    const phoneTwo = smallRich(twoWf, true).split('aria-labelledby')[0];
+    check(/>Build War Factory<\/button>/.test(phoneOne) && />Keep training Light Tanks<\/button>/.test(phoneTwo), 'field orders: phone small-force row carries the surplus War Factory / Keep training');
+  }
   // Polish loop 58: an unscouted base is not a base with no defences (Attack 10/10 went green unseen).
-  check(attackReadyUnits(null) === 14, 'attack size: an unscouted enemy base asks for 14');
+  check(attackReadyUnits(null) === 20, 'attack size: an unscouted enemy base asks for 20');
   // Playtest 12: after an 18-unit push was wiped, the orders asked for 'Attack (8/10)' again.
-  check(attackReadyUnits(0, 18) === 23 && attackReadyUnits(7, 13) === 20 && attackReadyUnits(0, 40) === 30, 'attack size: more than the biggest wiped push (capped at 30)');
+  check(attackReadyUnits(0, 18) === 23 && attackReadyUnits(7, 13) === 26 && attackReadyUnits(0, 40) === 30, 'attack size: more than the biggest wiped push (capped at 30)');
   const unseen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: null, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
-  check(/Attack \(12\/14\)/.test(unseen) && /Enemy base unscouted: expect turrets/.test(unseen) && />Scout<\/button>/.test(unseen), 'field orders: an unscouted base keeps 12 units amber (12/14) and offers Scout');
+  check(/Attack \(12\/20\)/.test(unseen) && /Enemy base unscouted: expect turrets/.test(unseen) && />Scout<\/button>/.test(unseen), 'field orders: an unscouted base keeps 12 units amber (12/20) and offers Scout');
   const seen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 0, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
   check(!/unscouted/.test(seen) && !/>Scout<\/button>/.test(seen), 'field orders: no Scout once the enemy base has been seen');
   check(surplusTrainCount(0) === 5 && surplusTrainCount(4) === 1 && surplusTrainCount(20) === 0, 'surplus train count: capped by the combat queue');
@@ -862,7 +892,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(attackUnderwayText(8, 10, 'west', 0) === attackUnderwayText(8, 10, 'west'), 'attack under way: no known building left reads as before');
   const leftRun = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10 }, enemyBuildingsKnown: 2, units: [tank], factoryUnits: [tank], credits: 500 });
   check(leftRun.includes('2 enemy buildings spotted to the west: 8 of 10 units pushing in'), 'field orders: the running ATTACK says how many enemy buildings are spotted (polish loop 61: not "left", the count rises as the base is revealed)');
-  check(/Attack \(8\/10\)/.test(render(done, { attackArmyCount: 8, attackUnderway: null, units: [tank], factoryUnits: [tank] })), 'field orders: once it is over, ATTACK is back');
+  check(/Attack \(8\/16\)/.test(render(done, { attackArmyCount: 8, attackUnderway: null, units: [tank], factoryUnits: [tank] })), 'field orders: once it is over, ATTACK is back');
   // Issue 8 / polish loop 51: a big force wiped: the lesson names what killed it (never a blind 'defences' guess).
   check(!/defences/.test(rebuildArmyWhy(28)) && !/gather 10\+/.test(rebuildArmyWhy(28)) && /gather 10\+/.test(rebuildArmyWhy(4)), 'rebuild lesson: a 28-unit wipe with no killer known guesses no cause');
   check(/28-unit attack was destroyed/.test(attackWipedText(28)) && !/defences/.test(attackWipedText(28)) && /gather 10\+/.test(attackWipedText(3)), 'wipe notice: names the force, no blind defences guess');
@@ -949,7 +979,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     btn('superweapon_site', { name: 'Superweapon Site', cost: 5000, available: false, reason: 'Insufficient funds' }),
   ];
   const render = (over: Record<string, unknown>) =>
-    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures: late, armyCount: 12, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onDeployMcv: () => {}, powerSpare: 300, units: [tank], factoryUnits: [tank], ...over }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures: late, armyCount: 20, radar: 'online', enemyDirection: 'east', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onDeployMcv: () => {}, powerSpare: 300, units: [tank], factoryUnits: [tank], ...over }));
   const saving = render({ credits: 3500 });
   check(/Build a Superweapon Site/.test(saving) && !/Funds piling up/.test(saving), 'field orders: no surplus nag while saving for the $5,000 goal');
   check(/Funds piling up/.test(render({ credits: 9000 })), 'field orders: well past the goal\'s price, the surplus row is back');
@@ -980,7 +1010,25 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second Play vs AI button (the hero PLAY is the one)');
   check(/connected \? 'border-\[var\(--accent\)\]/.test(hub), 'play hub: Open Matches reads as paused while offline');
   check(!/<h1 className="sr-only">Profile<\/h1>/.test(read('profile', 'ProfileClient.tsx')) && /<h1 className="text-3xl[^"]*">Profile<\/h1>/.test(read('profile', 'ProfileClient.tsx')), 'profile: a visible Profile title like Play / Matches / Settings');
-  check(/<StorageNotice \/>/.test(read('(hub)', 'layout.tsx')) && /strip=\{<StorageNotice \/>\}/.test(read('join', '[code]', 'JoinClient.tsx')), 'blocked storage: the hub and the invite landing say settings will not be kept');
+  check(/<StorageNotice \/>/.test(read('(hub)', 'layout.tsx')) && /<StorageNotice \/>/.test(read('join', '[code]', 'JoinClient.tsx')), 'blocked storage: the hub and the invite landing say settings will not be kept');
+  // Playtest 13: /join wore the lobby TopBar (no nav, header jumped, no phone TabBar).
+  check(/<HubFrame>/.test(read('join', '[code]', 'JoinClient.tsx')) && !/import TopBar/.test(read('join', '[code]', 'JoinClient.tsx')), '/join uses the hub frame (nav + TabBar), not the lobby TopBar');
+  // Playtest 13: three offline PLAY labels (PLAY vs AI / Play offline / PLAY vs AI (offline)).
+  for (const f of [['components', 'PlayButton.tsx'], ['matches', 'MatchesClient.tsx'], ['lobby', 'screens', 'RelayDownScreen.tsx']])
+    check(!/Play offline|vs AI \(offline\)/i.test(read(...f).replace(/\/\*[\s\S]*?\*\//g, '')), `one offline PLAY label (PLAY_VS_AI) in ${f.join('/')}`);
+  // Playtest 13: Play and Matches say you still hold a briefing (only Home did).
+  check(/<ContinueCard rematch=\{false\} \/>/.test(hub) && /<ContinueCard rematch=\{false\} \/>/.test(read('matches', 'MatchesClient.tsx')), 'Play and Matches show the waiting-briefing card');
+  // Playtest 13: Create briefing opens the room on the roster and Ready up, not under the invite sheet.
+  check(/createPrivateBriefing\(settings, [^\n]*invite: false/.test(hub) && /invite: false/.test(read('matches', 'MatchesClient.tsx')), 'Create briefing does not auto-open the invite sheet');
+  // Playtest 13: a lone host gets Add AI & deploy before Ready up, and no amber warning beside it.
+  {
+    const bar = read('lobby', 'room', 'CommandBar.tsx');
+    check(/const soloFix = r\.total === 1/.test(bar) && /soloFix && firstOther\?\.id === 'nations'/.test(bar), 'lobby: a lone host has one step, Add AI & deploy, without a warning');
+  }
+  // Playtest 13: no invite / copy code / share while the uplink is down.
+  check(/<RoomCodeChip code=\{room\.code\} offline=\{offline\} \/>/.test(read('lobby', 'shell', 'TopBar.tsx')) && /open=\{isOpen && linked\}/.test(read('lobby', 'room', 'InviteSheet.tsx')), 'lobby: invites are off while the uplink is down');
+  // Playtest 13: the reloaded 'Battle over' card had Regroup and Play both filled yellow.
+  check(/extraPrimary=\{copy\.action === 'regroup'\}/.test(read('play', '[matchId]', 'PlayClient.tsx')) && /extraPrimary \? errorBtn\.outline : errorBtn\.primary/.test(read('play', '[matchId]', 'PlayClient.tsx')), 'battle over: Regroup is the one primary, Play is an outline');
 }
 
 // --- Playtest 11 (batch 3) ---
@@ -1122,7 +1170,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const harv = unit({ id: 'harvester', name: 'Harvester', matchup: null, warhead: null, harvester: true, cost: 1400 });
   const base = [
     btn('construction_yard', { owned: 1 }),
-    btn('power_plant', { owned: 1, name: 'Power Plant' }),
+    btn('power_plant', { owned: 2, name: 'Power Plant' }),
     btn('refinery', { owned: 1, name: 'Ore Refinery' }),
     btn('barracks', { owned: 1 }),
     btn('gun_turret', { owned: 1 }),
@@ -1146,11 +1194,193 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(new RegExp(`${REFINERY2_TEXT}</span><span class="sr-only"> \\(next\\)`).test(two) && /Build<span class="sr-only"> Build a second Ore Refinery/.test(two), 'field orders: then a second Ore Refinery with BUILD');
   const noRoom = render(btn('war_factory', { owned: 1, name: 'War Factory' }), { harvesters: 2, armyCount: 5, refineryRoom: false });
   check(!new RegExp(`${REFINERY2_TEXT}</span><span class="sr-only"> \\(next\\)`).test(noRoom), 'field orders: no refinery room by ore skips the second-refinery step');
+  // Playtest 13: at 0:10 (income $0, no Power Plant) refineryRoom was false and the step ticked for good.
+  {
+    const start = renderToStaticMarkup(
+      createElement(FieldOrders, { structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { name: 'Power Plant' }), btn('refinery', { name: 'Ore Refinery' })], harvesters: 0, armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, refineryRoom: false, onBuild: () => {} }),
+    );
+    check(new RegExp(`${REFINERY2_TEXT}</span><span class="sr-only"></span>`).test(start) && !new RegExp(`${REFINERY2_TEXT}</span><span class="sr-only"> \\(done\\)`).test(start), 'field orders: at the start (no refinery, no room answer yet) the second-refinery step is not ticked');
+  }
   // A veteran who never chose starts folded: the chip is there, and pulses on urgent advice.
   const folded = render(btn('war_factory', { owned: 1, name: 'War Factory' }), { initialHidden: true });
   check(/Orders ›/.test(folded) && !/Field orders<\/h2>/.test(folded) && /Show field orders"/.test(folded), 'field orders: initialHidden renders the Orders chip, not nothing');
   const urgent = render(btn('war_factory', { owned: 1, name: 'War Factory' }), { initialHidden: true, harvesters: 0 });
   check(/Show field orders \(urgent advice\)/.test(urgent) && /animate-pulse/.test(urgent), 'field orders: the folded chip pulses with no harvester');
+}
+
+// --- Playtest 13 (batch 1): rebuild Train follows the advice, queued harvester, phone attack line ---
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const unit = (over: Partial<HudUnitButton>): HudUnitButton => ({
+    id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 700, available: true, producerId: 7,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0, strength: 1.4, ...over,
+  });
+  const tank = unit({});
+  const art = unit({ id: 'artillery', name: 'Artillery', warhead: 'he_shell', cost: 900, strength: 1.8 });
+  const done = [
+    btn('construction_yard', { owned: 1 }),
+    btn('power_plant', { owned: 2, power: 100, name: 'Power Plant' }),
+    btn('refinery', { owned: 2, name: 'Ore Refinery' }),
+    btn('barracks', { owned: 1 }),
+    btn('gun_turret', { owned: 1 }),
+    btn('war_factory', { owned: 1, name: 'War Factory' }),
+    btn('radar', { owned: 1, name: 'Radar Dome' }),
+  ];
+  const render = (over: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      createElement(FieldOrders, { harvesters: 2, structures: done, armyCount: 5, radar: 'online', enemyDirection: 'west', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, credits: 1000, ...over }),
+    );
+  const reason = 'mostly to Gun Turret fire (9 lost). Bring artillery to outrange the defences. Artillery and tank guns beat buildings.';
+  // Issue 2: the wipe's counter says 'Bring artillery', so the rebuild Train offers Artillery once it is unlocked.
+  const wiped = render({ attackArmyCount: 0, lastAttackLost: 16, lastAttackLostReason: reason, lastAttackLostToDefences: true, units: [tank, art], factoryUnits: [tank, art] });
+  check(/Train 5 Artillery/.test(wiped) && !/Train 5 Light Tanks/.test(wiped), 'field orders: a push wiped by turrets rebuilds with Artillery (the advice names it)');
+  // Then a mix: with 5 Artillery queued the next tap adds tanks (no all-artillery army, weak up close).
+  const mixed = render({ attackArmyCount: 0, lastAttackLost: 16, lastAttackLostReason: reason, lastAttackLostToDefences: true, units: [tank, { ...art, queued: 5 }], factoryUnits: [tank, { ...art, queued: 5 }] });
+  check(/Train \d+ more Light Tanks?/.test(mixed), 'field orders: with Artillery queued, the rebuild Train adds tanks');
+  // Artillery locked: the line says what to bring until then (it matches the button).
+  const lockedArt = { ...art, available: false, reason: 'Requires Radar Dome' };
+  const locked = render({ attackArmyCount: 0, lastAttackLost: 16, lastAttackLostReason: reason, lastAttackLostToDefences: true, units: [tank, lockedArt], factoryUnits: [tank, lockedArt] });
+  check(/Train 5 Light Tanks/.test(locked) && /Artillery needs a Radar Dome: until then, bring more Light Tanks than last time/.test(locked), 'field orders: with Artillery locked the rebuild line names the Light Tanks its Train gives');
+  // Not wiped by defences: tanks as before.
+  check(/Train 5 Light Tanks/.test(render({ attackArmyCount: 0, lastAttackLost: 16, units: [tank, art], factoryUnits: [tank, art] })), 'field orders: a wipe by units still rebuilds with tanks');
+  // Issue 7: a harvester in the queue is on its way: no 'sell a building' while it builds.
+  const harv = unit({ id: 'harvester', name: 'Harvester', matchup: null, warhead: null, harvester: true, cost: 1288, available: false, reason: 'Insufficient funds', queued: 1 });
+  const training = render({ harvesters: 0, credits: 85, attackArmyCount: 3, units: [tank, harv], factoryUnits: [tank, harv], onSell: () => {} });
+  check(training.includes(HARVESTER_IN_PRODUCTION) && !/sell a building to afford/.test(training) && !/Sell<span class="sr-only"> a building for cash/.test(training) && /Training… 1 queued/.test(training), 'field orders: a queued harvester reads as in production, with no SELL');
+  // Issue 11 (phone): the running attack's line leads with direction and progress, beside reinforcements.
+  check(attackUnderwayShortText(11, 13, 'west') === 'Attacking west: 11 of 13 units in', `attack short line: ${attackUnderwayShortText(11, 13, 'west')}`);
+  const tech = btn('tech_center', { name: 'Tech Center' });
+  const marching = renderToStaticMarkup(
+    createElement(FieldOrders, { harvesters: 2, structures: [...done, tech], armyCount: 13, radar: 'online', enemyDirection: 'west', touch: true, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, credits: 9000, attackArmyCount: 11, attackUnderway: { live: 11, sent: 13 }, enemyBuildingsKnown: 8, units: [tank], factoryUnits: [tank], powerSpare: 300 }),
+  ).split('aria-labelledby')[0];
+  check(marching.includes('Attacking west: 11 of 13 units in') && />Train Light Tanks<\/button>/.test(marching) && !/>Build [A-Z]/.test(marching), 'field orders (phone): attack line shows progress, its button reinforces (no unrelated BUILD)');
+  // Issue 12 (phone): expanded, the text keeps most of the row and buttons wrap below.
+  const src = readFileSync(join(__dirname, '..', '..', 'FieldOrders.tsx'), 'utf8');
+  check(/phoneArmyRow \|\| phoneStepSurplus \|\| expanded \? 'flex-wrap'/.test(src) && /expanded \? 'min-w-\[45%\]'/.test(src), 'field orders (phone): an expanded order wraps its buttons below the text');
+  // Issue 9 (phone): the attack row wraps and the confirm labels stay short.
+  check(/flex w-full flex-wrap justify-end gap-1\.5/.test(src) && !/'Mostly infantry\? Tap again'/.test(src), 'field orders (phone): the Train / confirm / Scout row wraps, short confirm labels');
+  // Issue 5: the stalled harvester line and the Expand goal agree when no refinery fits by fresh ore.
+  const stalled = render({ attackArmyCount: 20, harvestersStalled: 1, refineryRoom: false, mcv: 'field', units: [tank], factoryUnits: [tank] });
+  check(/if the ore nearby is used up: drive your MCV to a field with ore/.test(stalled) && !/build a Refinery by fresh ore/.test(stalled), 'field orders: no refinery room: the stalled harvester line says to drive the MCV, as the Expand goal does');
+  // Issue 6: a held AI superweapon says when it can strike; once free, that it can strike any moment.
+  check(enemySuperweaponReadyText(720) === 'Expect a strike from 12:00' && /any moment/.test(enemySuperweaponReadyText(null)), 'enemy superweapon chip: ready says when it can fire');
+  const gc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
+  check(/enemySuperweaponReadyText\(w\.holdUntilSeconds\)/.test(gc), 'enemy superweapon chip: renders the strike warning');
+  // Issue 8 (phone): the emulated mousemove of a HUD chip tap never moves the placement outline.
+  const ctrlSrc = readFileSync(join(__dirname, '..', 'controller.ts'), 'utf8');
+  check(/onWin\('mousemove', \(ev\) => \{\s*if \(!ghost\(\)\) this\.onMouseMove\(ev\);/.test(ctrlSrc), 'controller: emulated (post-touch) mousemove is ignored, so a HUD chip tap keeps the placement outline');
+}
+
+// --- Playtest 13 (batch 2): source-level guards for UI fixes without a DOM harness ---
+{
+  const app = join(__dirname, '..', '..', '..', '..');
+  const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
+  const side = read('play', '[matchId]', 'Sidebar.tsx');
+  check(/drawer \? 'h-\[2lh\] overflow-hidden' : ''/.test(side) && !/min-h-\[2lh\]/.test(side), 'drawer: the power block is exactly two lines (a wrapped pending line moved the cards 48 px)');
+  check(/u\.cancellable > 0 \|\| coarse \? 'pr-6'/.test(side), 'drawer: a touch tile keeps the cancel badge room, so names do not rewrap as a queue empties');
+  check(!/\? 'Colours: You\/Ally\/Enemy' :/.test(side) && /flex flex-wrap items-center justify-between gap-y-1 font-mono/.test(side), 'sidebar: the Nations header fits (short Colours chip, row may wrap)');
+  const room = read('lobby', 'screens', 'RoomScreen.tsx');
+  check(/const \[full, setFull\] = useState\(false\)/.test(room) && !/collapsible/.test(room), 'lobby: every room (invite guests too) starts on the simple roster');
+  const top = read('lobby', 'shell', 'TopBar.tsx');
+  check(/onLeave\?\.\('\/'\)/.test(top) && /room\?\.alone/.test(top), 'lobby: Leave for HQ goes to HQ, and a solo host is told the briefing closes');
+  check(/<LeaveForPlay to=\{leaveTo\} \/>/.test(read('lobby', 'LobbyClient.tsx')), 'lobby: the no-room redirect follows where Leave asked to go');
+  const sk = read('(hub)', 'skirmish', 'SkirmishClient.tsx');
+  check(/window\.history\.replaceState\(null, '', `\/skirmish\?\$\{stateQuery\}`\)/.test(sk), 'skirmish setup: the URL follows the choices on the page');
+  check(/disabled=\{seatsFull \|\| !partnerFits\}/.test(sk) && sk.indexOf('{unevenSides && (') > sk.indexOf('</ul>'), "skirmish setup: no partner that would start as an enemy; the sides line sits below the AI rows");
+}
+
+// --- Playtest 13: strike report plurals ('2 Ore Refinerys') ---
+{
+  const t = strikeReportText({ friendly: false, by: 'United Kingdom Tempest Salvo', structures: new Map([['Ore Refinery', 2], ['Barracks', 2], ['Power Plant', 3], ['War Factory', 1]]), units: 1 });
+  check(t === 'United Kingdom Tempest Salvo hit your base: lost 2 Ore Refineries, 2 Barracks, 3 Power Plants, War Factory, 1 unit', `strike report plurals (${t})`);
+}
+
+// --- Playtest 13: a finished skirmish reloaded shows its result (it restarted at 0:00) ---------------
+{
+  const store = new Map<string, string>();
+  const g = globalThis as unknown as { sessionStorage?: unknown };
+  const prev = g.sessionStorage;
+  g.sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+  const s = createSkirmish({ playerName: 'Test', countryId: 'china', mapId: 'chn', opponents: [{ countryId: 'united_kingdom', difficulty: 'easy' }] });
+  check(!loadSkirmish(s.config.matchId)?.finished, 'skirmish: a fresh session is not finished');
+  markSkirmishFinished(s.config.matchId, 'win', 1407.6);
+  const after = loadSkirmish(s.config.matchId);
+  check(after?.finished?.result === 'win' && after.finished.durationS === 1407 && after.config.matchSeed === s.config.matchSeed, 'skirmish: the end is stored on the session');
+  // SkirmishEnded imports the hub shell's CSS (no render here): its title reads the stored result.
+  const endedSrc = readFileSync(join(__dirname, '..', '..', 'SkirmishEnded.tsx'), 'utf8');
+  check(/RESULT_TITLE\[finished\.result\]/.test(endedSrc) && /setupHref/.test(endedSrc), 'skirmish: the ended card names the result and links the same setup');
+  const playSrc = readFileSync(join(__dirname, '..', '..', 'PlayClient.tsx'), 'utf8');
+  check(/if \(s\.finished\)/.test(playSrc), 'play page: a finished skirmish session renders the result card, not a new battle');
+  g.sessionStorage = prev;
+}
+
+// --- Playtest 13 fix batch 3 ------------------------------------------------------------------------
+{
+  const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const unit = (over: Partial<HudUnitButton>): HudUnitButton => ({
+    id: 'light_tank', name: 'Light Tank', description: '', matchup: 'x', warhead: 'cannon', harvester: false, cost: 600, available: true, producerId: 7,
+    exclusive: false, queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: true, heldBy: null, cancellable: 0, ...over,
+  });
+  const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures, armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, onTrain: () => {}, ...over }));
+  const phone = (html: string) => html.split('Field orders</h2>')[0];
+  // Issue 2: the no-yard order with no MCV offers TRAIN MCV.
+  const mcvUnit = unit({ id: 'mcv', name: 'Mobile Construction Vehicle', matchup: null, warhead: null, cost: 3000 });
+  const noYard = [
+    btn('power_plant', { owned: 2, available: false, reason: 'Requires Construction Yard' }),
+    btn('war_factory', { owned: 1, available: false, reason: 'Requires Construction Yard' }),
+    btn('tech_center', { owned: 1, available: false, reason: 'Requires Construction Yard' }),
+  ];
+  const yardLost = render(noYard, { mcv: 'none', units: [mcvUnit] });
+  check(/Build an MCV at your War Factory/.test(yardLost) && />Train MCV<\/button>/.test(yardLost), 'playtest 13: no yard and no MCV: the order offers TRAIN MCV');
+  check(/disabled=""[^>]*>Train MCV/.test(render(noYard, { mcv: 'none', units: [{ ...mcvUnit, available: false, reason: 'Insufficient funds' }] })), 'playtest 13: TRAIN MCV is disabled when it cannot be afforded');
+  // Issue 4: the army step waiting for the War Factory says so plainly; the count reads 'trained'.
+  const opening = [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 })];
+  const wfGoing = render([...opening, btn('war_factory', { constructingCount: 1, constructing: 0.3 })], { touch: true, units: [unit({ id: 'rifleman', name: 'Rifleman', warhead: 'small_arms', cost: 100 })], factoryUnits: [] });
+  check(phone(wfGoing).includes(ARMY_WAIT_TEXT) && /0\/5 trained/.test(phone(wfGoing)), `playtest 13: the phone army line waits for the War Factory in plain words (${phone(wfGoing).replace(/<[^>]+>/g, ' ').slice(0, 160)})`);
+  // Re-run (phone): the army step with 5 tanks queued and $30k banked showed only a disabled
+  // 'Training… 5 queued'; the phone line now carries the surplus War Factory as the desktop list does.
+  {
+    const qt = unit({ id: 'light_tank', name: 'Light Tank', warhead: 'cannon', cost: 700, queued: 5 });
+    const armyStepRich = render([...opening, btn('war_factory', { owned: 1, name: 'War Factory' })], { touch: true, credits: 30000, armyCount: 1, powerSpare: 200, units: [qt], factoryUnits: [qt] });
+    check(/0?\d\/5 trained/.test(phone(armyStepRich)) && />Build War Factory<\/button>/.test(phone(armyStepRich)), `playtest 13 re-run: phone army step with $30k banked offers the surplus War Factory (${phone(armyStepRich).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 200)})`);
+  }
+  // Issue 5: the second Power Plant comes right after the War Factory, before the second Refinery.
+  const afterWf = render([...opening.map((b) => (b.id === 'power_plant' ? { ...b, owned: 1 } : b.id === 'refinery' ? { ...b, owned: 1 } : b)), btn('war_factory', { owned: 1 })], { harvesters: 1 });
+  check(/Build a second Power Plant<\/span><span class="sr-only"> \(next\)/.test(afterWf), 'playtest 13: the second Power Plant is the order once the War Factory stands');
+  // ...and low power with a plant going up says it is under construction.
+  const lowBuilding = render([...opening.map((b) => (b.id === 'power_plant' ? { ...b, owned: 1, constructingCount: 1, constructing: 0.2 } : b))], { lowPower: true, touch: true });
+  check(lowBuilding.includes(POWER_LOW_UNDERWAY) && !/Power low: build a Power Plant/.test(lowBuilding), 'playtest 13: low power with a plant going up says it is under construction');
+  // Issue 3: a big bank offers Keep training (Repeat) at once with one War Factory.
+  const done = [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { owned: 1, constructingCount: 1 }), btn('radar', { owned: 1 })];
+  const tank = unit({});
+  const rich = render(done, { radar: 'online', enemyDirection: 'east', armyCount: 20, credits: 15000, units: [tank], factoryUnits: [tank], onToggleRepeat: () => {}, onAttack: () => {} });
+  check(/>Keep training Light Tanks<\/button>/.test(rich), 'playtest 13: $15k banked with one War Factory: Keep training (Repeat) at once');
+}
+// Issue 6: after a regroup the go-in notice does not claim the army gathered short of the enemy.
+check(/^Regrouped after contact/.test(marchGoInText(16, false, true)) && !/gathered/.test(marchGoInText(16, false, true)), 'playtest 13: a regrouped march says it regrouped, not that it gathered');
+check(/short of the enemy/.test(marchGoInText(16, false, false)) && /^Under fire/.test(marchGoInText(3, true, false)), 'playtest 13: the standoff gather and under-fire notices');
+// Issue 8: alert chips hold while paused.
+{
+  const a = { tone: 'danger', placed: true, atMs: 1_000, firstAtMs: 1_000 };
+  const during = { tone: 'danger', placed: true, atMs: 5_000, firstAtMs: 5_000 };
+  holdAlertsForPause([a, during], 3_000, 60_000);
+  check(a.atMs === 58_000 && alertShown(a, 60_000 + 10_000, false) && !alertShown(a, 60_000 + 12_000, false), `playtest 13: a chip raised before a 57 s pause keeps its remaining 10 s (${a.atMs})`);
+  check(during.atMs === 60_000, `playtest 13: a chip raised during the pause starts at resume (${during.atMs})`);
+}
+// Issue 11: a void battle with friends offers Regroup; all clients agree who reopens the room.
+{
+  const seats = [{ id: 'ai-1', kind: 'ai' }, { id: 'p-a', kind: 'human' }, { id: 'p-b', kind: 'human' }];
+  check(voidRegroupLeader(seats, 'p-a') === 'p-a' && voidRegroupLeader(seats, 'p-b') === 'p-a', 'playtest 13: both friends pick the same regroup leader');
+  check(voidRegroupLeader([{ id: 'p-a', kind: 'human' }, { id: 'ai-1', kind: 'ai' }], 'p-a') === null, 'playtest 13: alone with AIs there is no squad to regroup');
+  const g = connectionLostCopy('REJOIN_FAILED', false, false, false, null, true, false, true);
+  check(g.action === 'reopen' && /Regroup/.test(g.body) && /void/i.test(g.body), `playtest 13: a void battle with friends offers Regroup (${g.action})`);
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

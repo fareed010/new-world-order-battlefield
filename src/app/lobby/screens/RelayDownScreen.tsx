@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import Panel from '../ui/Panel';
+import { PLAY_VS_AI } from '@/lib/quickPlay';
 
 // The hub's offline buttons (/matches 'Uplink offline'): uppercase mono, CTA first, outlined secondaries.
 const BTN = 'flex min-h-[44px] items-center justify-center rounded-sm px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.16em]';
@@ -17,7 +18,7 @@ const RETRY_FEEDBACK_MS = 1200;
  * shows "Retrying…" for a moment, then "Still unreachable (attempt N)" if this screen is still up (a
  * successful reconnect replaces the screen). `context` names what the player was trying to do, e.g.
  * the invite code, so an invite link does not lose its meaning. Wording and buttons match the hub's
- * offline states ('Uplink offline', PLAY vs AI (offline), Retry); "Back to HQ" is the way out, since
+ * offline states ('Uplink offline', PLAY vs AI, Retry); "Back to HQ" is the way out, since
  * these screens sit outside the hub navigation.
  */
 export default function RelayDownScreen({
@@ -58,11 +59,11 @@ export default function RelayDownScreen({
         <div className="flex flex-wrap gap-2">
           {onOffline ? (
             <button type="button" onClick={onOffline} className={BTN_PRIMARY}>
-              PLAY vs AI (offline)
+              {PLAY_VS_AI}
             </button>
           ) : (
             <Link href="/skirmish" className={BTN_PRIMARY}>
-              PLAY vs AI (offline)
+              {PLAY_VS_AI}
             </Link>
           )}
           <button type="button" onClick={retry} disabled={working} aria-busy={working || undefined} className={BTN_SECONDARY}>

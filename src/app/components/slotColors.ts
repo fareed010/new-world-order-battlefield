@@ -19,6 +19,25 @@ export function slotColor(slot: number): string {
   return SLOT_COLORS[((slot % SLOT_COLORS.length) + SLOT_COLORS.length) % SLOT_COLORS.length];
 }
 
+/**
+ * The slot whose team colour a nation wears in a match, seen by the local nation `mine` (its own
+ * slot, undefined for a spectator): the local nation always wears slot 0's colour, swapped with
+ * whoever holds slot 0. Shared by the match renderer and the DEPLOYING screen (playtest 13).
+ */
+export function displaySlot(slot: number, mine: number | undefined): number {
+  if (mine === undefined || mine === 0) return slot;
+  return slot === mine ? 0 : slot === 0 ? mine : slot;
+}
+
+/** Own / ally / enemy palette for the match's relation colour mode (C key), also used by DEPLOYING. */
+export type RelationColour = 'self' | 'ally' | 'leaving' | 'enemy';
+export const RELATION_COLORS: Readonly<Record<RelationColour, string>> = {
+  self: '#22c55e',
+  ally: '#38bdf8',
+  leaving: '#f59e0b',
+  enemy: '#ef4444',
+};
+
 export const GLYPH_IDS = ['circle', 'square', 'triangle', 'diamond', 'hexagon', 'star', 'cross', 'ring'] as const;
 export type GlyphId = (typeof GLYPH_IDS)[number];
 

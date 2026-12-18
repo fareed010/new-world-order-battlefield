@@ -180,7 +180,8 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
         <button
           type="button"
           onClick={openInviteSheet}
-          className="min-h-[52px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-strong)] hover:border-[var(--accent)]"
+          disabled={frozen}
+          className="min-h-[52px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-strong)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
         >
           Invite a friend
         </button>

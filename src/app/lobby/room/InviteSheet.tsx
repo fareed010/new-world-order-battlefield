@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { LobbyState } from '@/shared/types';
 import { copyInvite, inviteUrl, shareInvite, takeInviteSheetRequest } from '@/lib/invite';
+import { relayStore } from '@/lib/relayClient';
 import Insignia from '@/app/identity/Insignia';
 import { useContacts } from '@/app/identity/useProfile';
 import Sheet from '../ui/Sheet';
@@ -33,6 +34,8 @@ const store = {
  */
 export default function InviteSheet({ lobby, isHost }: { lobby: LobbyState; isHost: boolean }) {
   const isOpen = useSyncExternalStore(store.subscribe, store.get, store.server);
+  // Playtest 13: no invite while the uplink is down (the room may not survive it); the sheet closes.
+  const linked = useSyncExternalStore(relayStore.subscribe, () => relayStore.getSnapshot().status === 'open', () => true);
   const contacts = useContacts();
   const code = lobby.matchId;
   useEffect(() => {
@@ -45,7 +48,7 @@ export default function InviteSheet({ lobby, isHost }: { lobby: LobbyState; isHo
   const url = typeof window === 'undefined' ? '' : inviteUrl(code);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   return (
-    <Sheet open={isOpen} onClose={() => setOpen(false)} title="Invite to briefing" titleId="invite-title">
+    <Sheet open={isOpen && linked} onClose={() => setOpen(false)} title="Invite to briefing" titleId="invite-title">
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="invite-link" className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">

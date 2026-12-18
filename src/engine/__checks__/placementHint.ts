@@ -7,7 +7,7 @@
 
 import type { MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
-import { MEDIUM_ORE_TRIP_TILES, mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot } from '../placementHint';
+import { MEDIUM_ORE_TRIP_TILES, YARD_CRANE_ROWS, mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot } from '../placementHint';
 import { AI_PLACEMENT_RADIUS_TILES } from '@/config/ai';
 import { SUBTILES_PER_TILE as S, Terrain, isTerrainPassable } from '../types';
 
@@ -87,6 +87,13 @@ export function checkPlacementHint(): void {
     const enemyYard = sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === 'b')!;
     const enemy = { x: Math.floor(enemyYard.x / S), y: Math.floor(enemyYard.y / S) };
     const dist = (p: { x: number; y: number }) => Math.hypot(p.x - enemy.x, p.y - enemy.y);
+    // Playtest 13: the first Power Plant's outline sat in the rows behind the yard, under its tower crane.
+    {
+      const pp = structureSpot(sim, 'a', 'power_plant');
+      const fp = me.techTree.structures['power_plant'].footprint;
+      if (pp && pp.x <= x0 + yard.tileW && pp.x + fp.w > x0 && pp.y <= y0 - 1 && pp.y + fp.h > y0 - YARD_CRANE_ROWS)
+        fail(`seed ${seed}: the first Power Plant spot ${JSON.stringify(pp)} is under the yard's crane (yard at ${x0},${y0})`);
+    }
     me.credits = 100_000;
     const put = (id: string, at: { x: number; y: number }) =>
       (sim as unknown as { placeStructure: (p: unknown, d: unknown, x: number, y: number, complete: boolean) => void }).placeStructure(me, me.techTree.structures[id], at.x, at.y, true);
