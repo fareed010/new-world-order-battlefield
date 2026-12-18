@@ -178,8 +178,21 @@ function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, 
           ✕
         </button>
       )}
-      {/* The selected level's help, inline (a title tooltip never shows on touch). */}
-      <span className="w-full pl-[4.5rem] text-[11px] text-slate-400">{ally ? ALLY_HINTS[value.difficulty] : DIFFICULTIES.find((d) => d.id === value.difficulty)?.hint}</span>
+      {/* The selected level's help, inline (a title tooltip never shows on touch). Polish loop 69: every
+          hint (enemy and ally) is stacked in one grid cell and only the chosen one is visible, so the row
+          keeps the tallest hint's height and picking a level never moves the rows below. */}
+      <span className="grid w-full pl-[4.5rem] text-[11px] text-slate-400" data-hint-stack>
+        {[false, true].flatMap((asAlly) =>
+          DIFFICULTIES.map((d) => {
+            const shown = asAlly === !!ally && d.id === value.difficulty;
+            return (
+              <span key={`${asAlly ? 'ally' : 'enemy'}-${d.id}`} aria-hidden={!shown || undefined} className={`col-start-1 row-start-1${shown ? '' : ' invisible'}`}>
+                {asAlly ? ALLY_HINTS[d.id] : d.hint}
+              </span>
+            );
+          }),
+        )}
+      </span>
       {note && <span className="w-full pl-[4.5rem] text-[11px] text-slate-400">{note}</span>}
     </li>
   );

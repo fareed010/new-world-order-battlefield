@@ -5,7 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RoomSettings } from '@/shared/types';
 import { relayStore } from '@/lib/relayClient';
-import { PLAY_VS_AI, awaitReopen, createPrivateBriefing, joinAndSeat, joinCodeErrorCopy, joinErrorToast, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { PLAY_VS_AI, askBeforeJoinLeaves, awaitReopen, createPrivateBriefing, joinAndSeat, joinCodeErrorCopy, joinErrorToast, offlineSkirmishUrl } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
 import PlayButton from '@/app/components/PlayButton';
 import ContinueCard from '@/app/home/ContinueCard';
@@ -231,7 +231,9 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             onUnavailable={showOfflineNotice}
             busy={joining}
             error={joinError}
-            onJoin={async (code) => {
+            onJoin={async function onJoin(code: string, force = false): Promise<void> {
+              // Polish loop 69: joining another room drops the briefing this tab waits in; ask first.
+              if (!force && askBeforeJoinLeaves({ code }, (url) => router.push(url), () => void onJoin(code, true))) return;
               setJoining(true);
               setJoinError(null);
               const err = await joinAndSeat({ code }, (url) => router.push(url), { toastErrors: false });

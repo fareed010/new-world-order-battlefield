@@ -180,6 +180,13 @@ export interface RelayOptions {
   /** LIST_MATCHES bucket (docs/player-flows.md 4.3): capacity, and ms per refilled token. */
   listRateLimit?: { capacity: number; refillMs: number };
   /**
+   * Polish loop 69: LIST_MATCHES and QUICK_PLAY read a memoised view of the listings, rebuilt only
+   * once something changed and at most once per this many ms (each request scanned and sorted every
+   * listed room, so a few dozen addresses could stall the relay). Defaults to LIST_CACHE_MS; 0 =
+   * rebuilt on every change (tests that read the list right after a change).
+   */
+  listCacheMs?: number;
+  /**
    * Inbound budget of every connection (polish loop 62): frames and bytes, each a burst then a
    * per-second refill. A connection past either is terminated before its frame is parsed. Defaults to
    * INBOUND_FRAME_LIMIT / INBOUND_BYTE_LIMIT; null turns it off (offline harnesses that drive whole
@@ -446,7 +453,14 @@ export interface Relay {
   mirrorSeats(matchId: string): RoleSeat[] | null;
   /** Bytes and ticks held in an in-game room's tick log (tests), or null when there is no such room. */
   tickLogStats(matchId: string): { bytes: number; ticks: number; nextTick: number } | null;
+  /** How many times the listings view was rebuilt (tests: LIST_MATCHES must not scan every room per request). */
+  readonly listingScans: number;
 }
+
+/** Polish loop 69: least ms between two rebuilds of the listings view while it changes. */
+export const LIST_CACHE_MS = 500;
+/** The listings view is rebuilt after this long even with no change seen (a missed invalidation heals). */
+const LIST_CACHE_MAX_AGE_MS = 5000;
 
 const MAX_PLAYERS_CAP = 8;
 /** Number of distinct roles (bits of ALL_ROLES). */
@@ -882,6 +896,7 @@ export function createRelay(options: RelayOptions): Relay {
   let totalTickLogBytes = 0;
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
+  const listCacheMs = options.listCacheMs ?? LIST_CACHE_MS;
   const inboundLimit = options.inboundLimit === undefined ? { frames: INBOUND_FRAME_LIMIT, bytes: INBOUND_BYTE_LIMIT } : options.inboundLimit;
   /** When an inbound-budget termination was last logged (one line per HANDLER_ERROR_LOG_MS). */
   let inboundLoggedAt = Number.NEGATIVE_INFINITY;
@@ -2588,13 +2603,18 @@ export function createRelay(options: RelayOptions): Relay {
 
   /** Keep the listing map in step with the room: listed while waiting and `listed`, else not. */
   function syncListing(room: Room) {
+    // Any change to a listed room (seats, host, nations, connection) can change the public list.
+    if (room.listingId !== null) listingsDirty = true;
     const want = room.lobby.phase === 'waiting' && room.lobby.settings.listed && rooms.has(room.lobby.matchId);
     if (want && room.listingId === null) {
       let id: string;
       do id = randomBytes(6).toString('base64url');
       while (listings.has(id));
       room.listingId = id;
+      room.lobby.listingId = id;
       listings.set(id, room);
+      listingsDirty = true;
+      listedSinceView.push(room);
     } else if (!want) unlist(room);
   }
 
@@ -2602,6 +2622,8 @@ export function createRelay(options: RelayOptions): Relay {
     if (room.listingId === null) return;
     listings.delete(room.listingId);
     room.listingId = null;
+    room.lobby.listingId = null;
+    listingsDirty = true;
   }
 
   /** Seated humans (connected or not; a waiting room drops leavers at once). */
@@ -2684,20 +2706,42 @@ export function createRelay(options: RelayOptions): Relay {
     };
   }
 
-  /** The public list: open listed rooms with this content, one per host address, at most MAX_LISTED_MATCHES. */
-  function listMatches(): OpenMatch[] {
-    const out: OpenMatch[] = [];
+  /**
+   * Polish loop 69: the open listings, memoised. `matches` is the public list (one per host address, at
+   * most MAX_LISTED_MATCHES); `quick` every open room QUICK_PLAY may seat a stranger in, best first.
+   * Rebuilt only when a listed room changed (listingsDirty), and then at most once per listCacheMs.
+   */
+  let listingsDirty = true;
+  let listView: { at: number; matches: OpenMatch[]; quick: Room[] } | null = null;
+  /** Rooms listed since the view was built: QUICK_PLAY considers them too (a new quick room fills at once). */
+  let listedSinceView: Room[] = [];
+  let listingScans = 0;
+  function listingView(): { matches: OpenMatch[]; quick: Room[] } {
+    const t = now();
+    const age = listView ? t - listView.at : -1;
+    if (listView && age >= 0 && age < LIST_CACHE_MAX_AGE_MS && (!listingsDirty || age < listCacheMs)) return listView;
+    listingScans++;
+    listingsDirty = false;
+    listedSinceView = [];
+    const open = [...listings.values()].filter(openListing).sort(byListingOrder);
+    const matches: OpenMatch[] = [];
     const hosts = new Set<string>();
-    for (const room of [...listings.values()].filter(openListing).sort(byListingOrder)) {
+    for (const room of open) {
       const addr = hostAddress(room);
       if (addr !== undefined) {
         if (hosts.has(addr)) continue;
         hosts.add(addr);
       }
-      out.push(openMatch(room));
-      if (out.length >= MAX_LISTED_MATCHES) break;
+      matches.push(openMatch(room));
+      if (matches.length >= MAX_LISTED_MATCHES) break;
     }
-    return out;
+    listView = { at: t, matches, quick: open.filter((r) => r.lobby.settings.quickPlay || hostPicked(r)) };
+    return listView;
+  }
+
+  /** The public list: open listed rooms with this content, one per host address, at most MAX_LISTED_MATCHES. */
+  function listMatches(): OpenMatch[] {
+    return listingView().matches;
   }
 
   /** LIST_MATCHES bucket: refills one token per refillMs up to capacity. */
@@ -2983,9 +3027,12 @@ export function createRelay(options: RelayOptions): Relay {
         // (byListingOrder), so PLAY never leaves a player alone while a listed briefing has a free seat.
         // A custom room qualifies only once its host has picked a nation: an idle host who never sets
         // up would park quick players in a briefing that never starts.
-        const best = [...listings.values()]
-          .filter((r) => openListing(r) && r !== client.room && !isKicked(r, client) && !ownGhost(r) && anyoneHome(r) && (r.lobby.settings.quickPlay || hostPicked(r)))
-          .sort(byListingOrder)[0];
+        // Polish loop 69: the memoised candidates (re-checked, as the view may be up to listCacheMs old)
+        // plus the rooms listed since it was built, never a scan of every listed room per request.
+        const fits = (r: Room) =>
+          openListing(r) && r !== client.room && !isKicked(r, client) && !ownGhost(r) && anyoneHome(r) && (r.lobby.settings.quickPlay || hostPicked(r));
+        const fromView = listingView().quick.find(fits);
+        const best = [...(fromView ? [fromView] : []), ...listedSinceView.filter(fits)].sort(byListingOrder)[0];
         if (best) return admit(best, client, name);
         const room = newRoom(
           client,
@@ -3820,6 +3867,9 @@ export function createRelay(options: RelayOptions): Relay {
     heartbeat,
     sweep,
     tickLogStats,
+    get listingScans() {
+      return listingScans;
+    },
     get roomCount() {
       return rooms.size;
     },

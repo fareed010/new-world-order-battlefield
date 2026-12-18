@@ -6,6 +6,9 @@
  *   npm run map:generate -- RUS --players 6 --size 160 --mainland --balanced-ore --name Russia
  *   npm run map:generate -- CHN --players 6 --balanced-ore --name China
  *   npm run map:generate -- IRN --players 6 --balanced-ore --name Iran
+ * Polish loop 69: the four-spawn maps (aus, bra, deu, gbr, jpn, usa) had their base fields'
+ * amountPerTile rescaled in place with the --balanced-ore formula (terrain unchanged); regenerate
+ * them with --balanced-ore.
  */
 import type { MapDefinition } from './types';
 import type { CountryMapId } from './catalog';

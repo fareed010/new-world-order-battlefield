@@ -240,6 +240,25 @@ function confirmLeaveBriefing(lobby: LobbyState, navigate: (url: string) => void
   });
 }
 
+/**
+ * Polish loop 69: JOIN_LISTED and JOIN_ROOM also make the relay leave the current room, so the Join
+ * buttons (a MatchCard, Join with code) ask first like PLAY and Create briefing. True when a waiting
+ * briefing is held and the toast took over (the caller stops; `onLeave` runs on 'Leave and join').
+ * Joining the held briefing itself never asks. Kept out of joinAndSeat: the regroup and invite paths
+ * call it on purpose.
+ */
+export function askBeforeJoinLeaves(
+  target: { listingId: string } | { code: string },
+  navigate: (url: string) => void,
+  onLeave: () => void,
+): boolean {
+  const held = waitingBriefing();
+  if (!held) return false;
+  if ('code' in target ? held.matchId === target.code.trim().toUpperCase() : held.listingId === target.listingId) return false;
+  confirmLeaveBriefing(held, navigate, 'Leave and join', onLeave);
+  return true;
+}
+
 /** 7.1: the PLAY action. `navigate` is the router push. */
 export async function quickPlay(navigate: (url: string) => void, opts: { force?: boolean } = {}): Promise<void> {
   if (isBusy(snap.state) || Date.now() < snap.coolUntil) return;

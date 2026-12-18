@@ -28,6 +28,12 @@ export const HOME_ORE_DIST = 10;
 export const HOME_ORE_TOTAL = 1000;
 /** Procedural map: extra ore fields land at least this many tiles from every spawn (SIM_VERSION 75). */
 export const EXTRA_ORE_MIN_SPAWN_TILES = 16;
+/**
+ * Procedural map: extra ore field centres land at least this many tiles from every base field's
+ * centre (SIM_VERSION 76): radius 2 (reach sqrt 6) + radius 3 (reach sqrt 12) + a clear tile, so an
+ * extra never joins a home field into one bigger blob.
+ */
+export const EXTRA_ORE_MIN_HOME_FIELD_TILES = 7;
 
 const CHAR_TO_TERRAIN: Readonly<Record<string, number>> = {
   [MAP_TILE_CHARS.WATER]: Terrain.Water,
@@ -188,11 +194,14 @@ export function generateMap(prng: Mulberry32, width: number, height: number): Ge
   // Extra fields keep clear of every base (an extra beside one spawn doubled that base's ore); a roll
   // that lands too close is re-rolled a bounded number of times, then the field is left out.
   const minD2 = EXTRA_ORE_MIN_SPAWN_TILES * EXTRA_ORE_MIN_SPAWN_TILES;
+  const minHomeD2 = EXTRA_ORE_MIN_HOME_FIELD_TILES * EXTRA_ORE_MIN_HOME_FIELD_TILES;
   for (let k = 0; k < 4; k++) {
     for (let attempt = 0; attempt < 8; attempt++) {
       const ox = cx + prng.range(-14, 14);
       const oy = cy + prng.range(-14, 14);
       if (spawns.some((sp) => (sp.x - ox) * (sp.x - ox) + (sp.y - oy) * (sp.y - oy) < minD2)) continue;
+      // SIM_VERSION 76: 16 tiles from a spawn on the line to its home field was only 6 from that field.
+      if (homeFields.some((h) => (h.x - ox) * (h.x - ox) + (h.y - oy) * (h.y - oy) < minHomeD2)) continue;
       paintOre(ox, oy, 2, 30, 60);
       break;
     }

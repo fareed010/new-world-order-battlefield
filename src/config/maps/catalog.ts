@@ -43,12 +43,12 @@ export const DEFAULT_MAP_ID: MapId = RANDOM_MAP_ID;
  * `npm run map:generate` rewrites the entry it regenerates; test:determinism fails on a stale one.
  */
 export const MAP_CONTENT_DIGESTS: Readonly<Record<CountryMapId, string>> = Object.freeze({
-  aus: '6290d38a',
-  jpn: 'b0165162',
-  deu: 'aa25a4e3',
-  usa: '6090e338',
-  gbr: '94dc1fbc',
-  bra: 'b07a2f20',
+  aus: '3dce7c66',
+  jpn: '5f2ee5e8',
+  deu: '7223f2e2',
+  usa: '1979de38',
+  gbr: 'ec297ad7',
+  bra: 'd31a2503',
   rus: 'dda752e9',
   chn: 'a12b1e6b',
   irn: 'a2bc986e',

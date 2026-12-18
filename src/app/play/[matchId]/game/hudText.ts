@@ -504,7 +504,7 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
     key: 'expand',
     structure: 'refinery',
     text: 'Expand: build a second Refinery near fresh ore',
-    why: 'The ore near your base runs out. A second refinery by another field keeps funds coming.',
+    why: 'The ore near your base runs out. A refinery by another field keeps funds coming.',
     done: (owned, oreLow) => owned('refinery') >= 2 && !oreLow,
   },
   {
@@ -573,6 +573,16 @@ export function oreLeftText(secondsLeft: number, credits?: number): string {
  * The expand goal when no refinery fits in reach of ore (playtest 9 re-run: every field near the base
  * was mined out and BUILD armed a ghost with nowhere to go). `mcvOnField`: the nation has an MCV out.
  */
+/**
+ * Polish loop 69: the expand goal's headline by situation. 'Build a second Refinery' was shown to a
+ * player who already had two or three on a drying field, and with no room for one it still said build
+ * while its own why (and the stalled-harvester notice) said train or drive an MCV.
+ */
+export function expandGoalText(noRoom: boolean, mcvOnField: boolean, refineries: number): string {
+  if (noRoom) return mcvOnField ? 'Expand: deploy your MCV by fresh ore' : 'Expand: train an MCV for fresh ore';
+  return refineries >= 2 ? 'Expand: build a Refinery by fresh ore' : 'Expand: build a second Refinery near fresh ore';
+}
+
 export function expandNoRoomWhy(mcvOnField: boolean): string {
   return mcvOnField
     ? 'No fresh ore in reach of your base. Drive your MCV to a field with ore, deploy it there, then build the refinery beside it.'

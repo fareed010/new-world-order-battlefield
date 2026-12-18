@@ -149,7 +149,7 @@ import {
   unitScreenBox,
 } from './renderer';
 import { dropRasterCache, rasterCacheLost } from './sprites';
-import { derrickOrder, isDerrick, nearestDerrickByWalk, type DerrickOrder } from './derrick';
+import { derrickOrder, homeDerrick, nearestDerrickByWalk, type DerrickOrder } from './derrick';
 import { FLING_WINDOW_MS, anchoredCamera, decayFling, flingVelocity, type TouchSample } from './touchCamera';
 
 /** End-of-match camera ease to the deciding spot. */
@@ -2367,6 +2367,8 @@ export class GameController {
     }
     if (!to) return;
     const w = gridToWorld(to.x, to.y);
+    // A fling's drift is not 'the player moved the camera': it would cancel the ease at once.
+    this.fling = null;
     this.finishMoment = { fromX: this.cam.x, fromY: this.cam.y, toX: w.x, toY: w.y, startMs: performance.now(), setX: this.cam.x, setY: this.cam.y };
   }
 
@@ -3210,11 +3212,20 @@ export class GameController {
     }
   }
 
+  /**
+   * Every programmatic camera jump (minimap, BASE / ARMY chips, alerts, H, centring) goes through here:
+   * it stops a touch fling (polish loop 69: the camera jumped, then drifted up to ~300 px away) and clamps.
+   */
+  private jumpCamera(x: number, y: number): void {
+    this.fling = null;
+    this.cam.x = x;
+    this.cam.y = y;
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
   centerOnTile(tx: number, ty: number): void {
     const w = gridToWorld(tx, ty);
-    this.cam.x = w.x;
-    this.cam.y = w.y;
-    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    this.jumpCamera(w.x, w.y);
   }
 
   /** Centre on the construction yard if any, else the spawn (off-centre in a map corner, see homeCameraY). */
@@ -3232,9 +3243,7 @@ export class GameController {
   private centerOnBase(tx: number, ty: number): void {
     const { width, height } = this.sim.state;
     const w = gridToWorld(tx, ty);
-    this.cam.x = w.x;
-    this.cam.y = homeCameraY(w.y, this.cam, width, height);
-    clampCamera(this.cam, width, height);
+    this.jumpCamera(w.x, homeCameraY(w.y, this.cam, width, height));
   }
 
   // -------------------------------------------------------------------------
@@ -3510,6 +3519,7 @@ export class GameController {
 
   /** Set the zoom, keeping the world point under screen point (sx, sy) fixed. */
   private zoomAround(sx: number, sy: number, zoom: number): void {
+    this.fling = null;
     const before = { x: (sx - this.cam.viewW / 2) / this.cam.zoom + this.cam.x, y: (sy - this.cam.viewH / 2) / this.cam.zoom + this.cam.y };
     this.cam.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
     this.cam.x = before.x - (sx - this.cam.viewW / 2) / this.cam.zoom;
@@ -5292,8 +5302,11 @@ export class GameController {
     const engineers = this.ownCommandableUnits((e) => !!this.sim.getUnitDef(e)?.canCapture);
     if (!engineers.length) return this.notice('No Engineer to capture the Oil Derrick');
     const st = this.sim.state;
-    const derricks = st.entities.filter((e) => isDerrick(e) && e.ownerId === NEUTRAL_OWNER_ID);
-    const pick = nearestDerrickByWalk(st.tiles, st.width, st.height, engineers, derricks);
+    // Polish loop 69: only the home derrick, as last seen (never one by another base, never a fog read).
+    const me = this.sim.findPlayer(this.localNationId);
+    const home = me ? homeDerrick(st.entities, me.spawn) : null;
+    if (!home || this.derrickSeenOwner(home) !== NEUTRAL_OWNER_ID) return this.notice('The Oil Derrick near your base is not neutral');
+    const pick = nearestDerrickByWalk(st.tiles, st.width, st.height, engineers, [home]);
     if (!pick) return this.notice('No Oil Derrick your Engineer can reach');
     if (!this.issue({ type: 'ATTACK', unitIds: [pick.engineer.id], targetId: pick.derrick.id })) return;
     const before = new Set(this.selection);
@@ -5303,6 +5316,19 @@ export class GameController {
     const c = entityCenter(pick.derrick);
     this.markers.push({ tx: Math.floor(c.x / SUBTILES_PER_TILE), ty: Math.floor(c.y / SUBTILES_PER_TILE), color: '#38bdf8', bornMs: performance.now() });
     this.notice('Engineer sent to capture the Oil Derrick');
+  }
+
+  /** The owner of a tech building as the player last saw it: live when own / allied, else the fog memory (never seen = neutral). */
+  private derrickSeenOwner(e: Readonly<Entity>): string {
+    if (seesAsOwn(this.sim, this.localNationId, e.ownerId)) return e.ownerId;
+    return this.memory.get(e.id)?.ownerId ?? NEUTRAL_OWNER_ID;
+  }
+
+  /** HudSnapshot.derrickOrder (polish loop 68/69). */
+  private derrickRow(): DerrickOrder {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return null;
+    return derrickOrder(this.sim.state.entities, this.localNationId, (e) => !!this.sim.getUnitDef(e)?.canCapture, me.spawn, (e) => this.derrickSeenOwner(e));
   }
 
   deployMcvNow(): void {
@@ -5832,9 +5858,7 @@ export class GameController {
       return true;
     }
     const L = minimapLayout(this.sim.state, cssW);
-    this.cam.x = mx / L.k + L.minX;
-    this.cam.y = my / L.k;
-    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    this.jumpCamera(mx / L.k + L.minX, my / L.k);
     // Redraw now so the viewport box tracks the pointer instead of waiting for the 250 ms HUD tick.
     if (this.minimapCanvas?.isConnected) this.drawMinimap(this.minimapCanvas);
     return false;
@@ -6318,7 +6342,7 @@ export class GameController {
       harvestersStalled: this.stalledHarvesters(),
       mcv: this.mcvStatus(),
       mcvDeploying: this.driveDeploy !== null || this.pendingDeployId !== null,
-      derrickOrder: derrickOrder(this.sim.state.entities, this.localNationId, (e) => !!this.sim.getUnitDef(e)?.canCapture),
+      derrickOrder: this.derrickRow(),
       ...(() => {
         const d = this.enemyDirection();
         return { enemyDirection: d.dir, enemyDirections: d.all, enemyRemnantsOnly: d.remnants };

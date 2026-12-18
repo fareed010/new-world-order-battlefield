@@ -694,12 +694,15 @@ function checkDifficultyHintsMatchProfiles(): void {
 /**
  * Polish loop 57 (SIM_VERSION 65): Ruthless (hard) sits above Seasoned (normal). Mirror countries, sides
  * swapped: with all-in waves every 30 s and an early second War Factory / Airfield, Ruthless won 0 of 8.
+ * Polish loop 69 (SIM_VERSION 76): eight seeds (16 games), not four. Four sat on the edge at 5 of 8,
+ * and one of those wins came from seed 1's extra ore field joining slot 0's home field (the unfair
+ * start SIM 76 removes). Ruthless wins 10 of 16 both before and after that map fix.
  */
 function checkNormalBelowHard(): string {
   let hardWins = 0;
   let games = 0;
   const cs = ['usa', 'russia', 'china', 'iran', 'united_kingdom'];
-  for (const seed of [1, 2, 3, 4]) {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     for (const flip of [false, true]) {
       const diffs = flip ? (['normal', 'hard'] as const) : (['hard', 'normal'] as const);
       const sim = new Simulation({

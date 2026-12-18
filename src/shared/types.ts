@@ -270,8 +270,14 @@ export const PARKED_HOLD_MS = 45_000;
  *     HOME_ORE_DIST tiles from its spawn, and
  *     scales it to the same HOME_ORE_TOTAL (bases started with 2-3x different home ore), and its extra
  *     fields land at least EXTRA_ORE_MIN_SPAWN_TILES from every spawn.
+ * 76: (polish loop 69) the procedural map's extra ore fields also land at least
+ *     EXTRA_ORE_MIN_HOME_FIELD_TILES from every base field's centre (an extra 16 tiles from a spawn
+ *     could touch its home field, so harvesters saw one field of up to 2.4x the home ore); the
+ *     four-spawn country maps (aus, bra, deu, gbr, jpn, usa) scale each base field's amountPerTile
+ *     as --balanced-ore does, so every spawn's home ore matches within 1% (Brazil's slot 0, the
+ *     skirmish human, had 900 against 1150).
  */
-export const SIM_VERSION = 75;
+export const SIM_VERSION = 76;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -718,6 +724,12 @@ export interface LobbyState {
    * when the nation's last seat leaves. Ignored (and cleared) while partnerMode is 'off'.
    */
   partners: Partial<Record<CountryId, PartnerId>>;
+  /**
+   * The room's own listing id while it is listed (polish loop 69), so a member's Matches page shows
+   * that card as 'Your briefing' instead of a stranger's room with Join. Members already hold the code.
+   * Absent or null while unlisted.
+   */
+  listingId?: string | null;
 }
 
 export interface BlocPreview {

@@ -168,14 +168,14 @@
       "x": 109,
       "y": 65,
       "tiles": 18,
-      "amountPerTile": 500,
+      "amountPerTile": 610,
       "nearSlot": 1
     },
     {
       "x": 64,
       "y": 26,
       "tiles": 19,
-      "amountPerTile": 500,
+      "amountPerTile": 580,
       "nearSlot": 2
     },
     {

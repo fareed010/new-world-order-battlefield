@@ -6,7 +6,7 @@ import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/cont
 import { useArmyKey } from './useArmyKey';
 import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type DerrickOrder } from './game/derrick';
 import { MCV_UNIT_ID } from '@/engine/constants';
-import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
+import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
@@ -431,6 +431,9 @@ export default function FieldOrders({
   const latePrereqText = latePrereq && lateButton ? `Build a ${latePrereq.name} first: the ${lateButton.name} needs one.` : null;
   const expandNoRoom = lateGoal?.key === 'expand' && refineryRoom === false && !latePowerFirst && !latePrereq;
   const lateWhy = lateGoal ? (latePrereqText ?? (expandNoRoom ? expandNoRoomWhy(mcv === 'field') : lateGoal.why)) : null;
+  // The goal's headline: the expand goal names what to do now (no room: the MCV route, as its why and the
+  // stalled-harvester notice say; two refineries already: not 'a second').
+  const lateText = !lateGoal ? '' : lateGoal.key === 'expand' ? expandGoalText(expandNoRoom, mcv === 'field', owned('refinery')) : lateGoal.text;
   // The order on screen: on low power the Power Plant comes first (the phone line says so too).
   const shownBuild = hidden || noYard ? null : lowPower ? buildable('power_plant') : next === -1 ? (expandNoRoom ? null : lateBuild) : stepBuild(next);
   // Army step: a combat unit that can be queued now.
@@ -926,7 +929,7 @@ export default function FieldOrders({
             : orePhone && lateGoal
               ? building(lateGoal.structure) && lateButton
                 ? `${UNDERWAY_PREFIX} ${lateButton.name}…`
-                : lateGoal.text
+                : lateText
               : allUnderway && underwayNames.length > 0
               ? `${UNDERWAY_PREFIX} ${[...new Set(underwayNames)].join(' and ')}…`
               : STEPS[next].key === 'army' && awaitFactory && !trainUnit
@@ -943,7 +946,7 @@ export default function FieldOrders({
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
   // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
   const phoneProgress = !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && !orePhone && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained` : '';
-  const phoneHint = noYard ? deploy : noRefinery ? refineryHint : stalled ? stalledHint : noHarvester || lowPower ? null : rebuild ? rebuildWhy : attackRunning ? runningWhy : smallForce ? `${smallForceHint}.` : next === -1 ? ([spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateGoal.text}. ${latePowerFirst ? 'Build a Power Plant first: it needs more power than you have spare.' : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
+  const phoneHint = noYard ? deploy : noRefinery ? refineryHint : stalled ? stalledHint : noHarvester || lowPower ? null : rebuild ? rebuildWhy : attackRunning ? runningWhy : smallForce ? `${smallForceHint}.` : next === -1 ? ([spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? 'Build a Power Plant first: it needs more power than you have spare.' : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
   // Phones, small force (playtest 8): the Train shortcut sits beside the amber ATTACK on a row of its
   // own; on one line the confirm label squeezed the order text to 12 px.
   const phoneArmyRow = !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && smallForce && !!attackAction;
@@ -1042,12 +1045,12 @@ export default function FieldOrders({
                 // match it: reinforcements (they join the next ATTACK, as the line's hint says) come first,
                 // and the goal's BUILD, which names what it builds, only when there is nothing to train.
                 (keepTrainAction ?? (lateBuild && onBuild && !expandNoRoom && !lowPower ? (
-                  <button type="button" onClick={() => onBuild(lateBuild)} className={actionClass} title={lateGoal?.text}>
+                  <button type="button" onClick={() => onBuild(lateBuild)} className={actionClass} title={lateText || undefined}>
                     Build {structures.find((x) => x.id === lateBuild)?.name ?? ''}
                   </button>
                 ) : null))
               : orePhone && !lowPower && lateGoal
-              ? (expandNoRoom ? null : actionButton(lateBuild, lateGoal.text, false))
+              ? (expandNoRoom ? null : actionButton(lateBuild, lateText, false))
               : phoneStepSurplus
               ? (
                   <>
@@ -1213,10 +1216,10 @@ export default function FieldOrders({
             <li className={extraClass('goal')} title={fullRow('goal') || goalState ? undefined : goalWhy}>
               <span className="min-w-0">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Next goal</span>
-                <span className="block font-semibold">{lateGoal.text}</span>
+                <span className="block font-semibold">{lateText}</span>
               </span>
               {fullRow('goal') && <span className="block text-[11px] text-[#7b8a99]">{goalState ?? goalWhy}</span>}
-              {lateBuild && onBuild && !expandNoRoom && <span className={fullRow('goal') ? 'mt-1 block' : 'shrink-0'}>{actionButton(lateBuild, latePowerFirst ? 'Power Plant' : latePrereq ? latePrereq.name : lateGoal.text, false)}</span>}
+              {lateBuild && onBuild && !expandNoRoom && <span className={fullRow('goal') ? 'mt-1 block' : 'shrink-0'}>{actionButton(lateBuild, latePowerFirst ? 'Power Plant' : latePrereq ? latePrereq.name : lateText, false)}</span>}
               {/* Compact, the goal's state still shows (under construction, power or a prerequisite first): it changes what BUILD does. */}
               {!fullRow('goal') && goalState && <span className="block w-full text-[11px] text-[#7b8a99]">{goalState}</span>}
             </li>

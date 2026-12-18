@@ -188,7 +188,7 @@ function eq<T>(actual: T, expected: T, msg: string): void {
  * grace (a dropped socket leaves at once, as before) and no lobby token bucket (they send many lobby
  * mutations back to back). The M2.8 cases pass the production values explicitly (PROD_ABUSE).
  */
-const LEGACY_ABUSE: Partial<RelayOptions> = { disconnectGraceMs: 0, lobbyRateLimit: { capacity: 1e9, windowMs: 1 }, inboundLimit: null };
+const LEGACY_ABUSE: Partial<RelayOptions> = { disconnectGraceMs: 0, lobbyRateLimit: { capacity: 1e9, windowMs: 1 }, inboundLimit: null, listCacheMs: 0 };
 /** Cases that drive hundreds of ticks synchronously (no wall clock passes): no tick pacing. */
 const NO_PACING: Partial<RelayOptions> = { tickPacing: false };
 
@@ -3835,12 +3835,19 @@ test('L2: a host lists the room; the entry has no code, no matchId and no player
   host.send({ type: 'PING', clientTime: 0, rttMs: 44 });
   setListed(host, true);
   eq(host.lastLobby().settings.listed, true, 'everyone sees Public');
-  eq(Object.keys(host.lastLobby()).includes('listingId'), false, 'LobbyState never carries the listing id');
+  // Polish loop 69: members (who already hold the code) see their own listing id, so their Matches page
+  // marks that card 'Your briefing'. The list itself still never carries the code.
   const viewer = new TestClient(relay);
   listReq(viewer);
   const list = lastList(viewer);
   eq(list.length, 1, 'one listing');
   const m = list[0];
+  eq([host.lastLobby().listingId, guest.lastLobby().listingId], [m.listingId, m.listingId], 'members see their own listing id');
+  setListed(host, false);
+  eq(host.lastLobby().listingId, null, 'unlisted: the members\' listing id is cleared');
+  setListed(host, true);
+  listReq(viewer);
+  eq(host.lastLobby().listingId === lastList(viewer)[0].listingId && host.lastLobby().listingId !== m.listingId, true, 're-listed: the new id, not the old one');
   eq(
     [m.mapId, m.diplomacy, m.quickPlay, m.humans, m.maxPlayers, m.hostName, m.aiNations, m.pingMs],
     [host.lastLobby().settings.mapId, 'off', false, 2, 4, 'Host', 0, 40],
@@ -4001,6 +4008,27 @@ test('L10: the list is capped at 24 entries and one per host address', 2, (relay
     relay2.dispose();
   }
 });
+
+test('polish 69: LIST_MATCHES and QUICK_PLAY read a memoised listings view, not a scan of every room per request', 2, (relay) => {
+  clock.t = 12_000_000;
+  for (let i = 0; i < 60; i++) create(new TestClient(relay, `10.9.${i >> 8}.${(i & 255) + 1}`), `H${i}`, { listed: true });
+  const viewer = new TestClient(relay, '10.8.0.1');
+  listReq(viewer);
+  const first = relay.listingScans;
+  listReq(viewer);
+  listReq(viewer);
+  eq([relay.listingScans - first, viewer.ofType('MATCH_LIST').length], [0, 3], 'nothing changed: three lists, no rescan');
+  // Quick players each pick from the view (re-checked), not from a fresh scan of all 60 rooms.
+  const qs = Array.from({ length: 2 }, (_, i) => new TestClient(relay, `10.7.0.${i + 1}`));
+  for (const [i, q] of qs.entries()) quickPlay(q, `Q${i}`);
+  eq(relay.listingScans - first, 0, 'QUICK_PLAYs within the cache window: no rescan');
+  eq(qs[1].lastLobby().matchId, qs[0].lastLobby().matchId, 'a quick room opened since the view was built is filled at once');
+  viewer.drain();
+  clock.t += 2000;
+  listReq(viewer);
+  eq(relay.listingScans - first, 1, 'after a change and the cache window: one rebuild');
+  eq([lastList(viewer)[0].quickPlay, lastList(viewer)[0].humans], [true, 2], 'the rebuilt list leads with the new quick room and its two players');
+}, { ...PROD_ABUSE, listCacheMs: 500 });
 
 test('L11: QUICK_PLAY creates a listed quick room; later quick players fill it, then a new one opens', 2, (relay) => {
   const qs = Array.from({ length: 5 }, () => new TestClient(relay));

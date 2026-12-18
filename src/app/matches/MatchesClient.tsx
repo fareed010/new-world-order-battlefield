@@ -20,7 +20,9 @@ export default function MatchesClient() {
   const router = useRouter();
   const list = useSyncExternalStore(roomList.subscribe, roomList.getSnapshot, roomList.getServerSnapshot);
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
-  const { busy, join } = useJoinListed();
+  const { busy, join, mine } = useJoinListed();
+  // Polish loop 69: already waiting in a briefing, the empty state leads back to it (Create would ask to leave it).
+  const holding = relay.lobby?.phase === 'waiting';
   const [filters, setFilters] = useState<Filters>({ mode: 'all', mapId: 'all', hasRoom: true });
   const [creating, setCreating] = useState(false);
   const shown = list.matches.filter(
@@ -81,6 +83,7 @@ export default function MatchesClient() {
               type="button"
               disabled={creating}
               onClick={async () => {
+                if (holding) return router.push('/lobby');
                 setCreating(true);
                 const code = await createPrivateBriefing({ listed: true }, (url) => router.push(url), { invite: false });
                 setCreating(false);
@@ -90,7 +93,7 @@ export default function MatchesClient() {
               }}
               className={secondary}
             >
-              {creating ? 'Creating…' : 'Create briefing'}
+              {holding ? 'Back to briefing' : creating ? 'Creating…' : 'Create briefing'}
             </button>
           </div>
         </div>
@@ -98,7 +101,7 @@ export default function MatchesClient() {
         <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {shown.map((m) => (
             <li key={m.listingId}>
-              <MatchCard match={m} myPing={relay.pingMs} busy={busy === m.listingId} onJoin={() => void join(m.listingId)} />
+              <MatchCard match={m} myPing={relay.pingMs} busy={busy === m.listingId} mine={mine(m.listingId)} onJoin={() => void join(m.listingId)} />
             </li>
           ))}
         </ul>

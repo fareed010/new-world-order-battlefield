@@ -20,7 +20,7 @@ import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/ty
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { Terrain } from '../types';
-import { EXTRA_ORE_MIN_SPAWN_TILES, HOME_ORE_TOTAL, generateMap } from '../map';
+import { HOME_ORE_DIST, HOME_ORE_RADIUS, HOME_ORE_TOTAL, generateMap, loadMapDefinition } from '../map';
 import { MAP_HEIGHT, MAP_WIDTH } from '../constants';
 import { Mulberry32 } from '../prng';
 
@@ -124,14 +124,70 @@ function checkFiveNationStart(mapId: CountryMapId): void {
 /**
  * Polish loop 68 (SIM_VERSION 75): the procedural ('random') map gives every spawn the same home ore.
  * A random field radius of 2 or 3 gave seed 4242 $9,450 / $27,725 / $8,800 / $8,875 within 14 tiles.
+ * Polish loop 69 (SIM_VERSION 76): measured as the 8-connected ore blob that holds each home field
+ * (what a harvester treats as one field), not a window round the spawn: an extra field 16 tiles from
+ * the spawn sat 6 tiles from the home field and merged with it (seed 99: 1000 / 2374 ore).
  */
 function checkRandomMapHomeOre(): void {
-  // Home field tiles (radius 3, HOME_ORE_DIST from the spawn) sit within sqrt(170) tiles; an extra
-  // field (radius 2, centre at least EXTRA_ORE_MIN_SPAWN_TILES away) starts beyond 16 - sqrt(6).
-  const reach2 = 176;
-  if ((EXTRA_ORE_MIN_SPAWN_TILES - 2.45) ** 2 <= reach2) fail('random map check: EXTRA_ORE_MIN_SPAWN_TILES too small for the home ore window');
-  for (const seed of [1, 7, 99, 4242, 12345, 2024]) {
+  const seeds = Array.from({ length: 300 }, (_, i) => i + 1).concat([4242, 12345, 2024]);
+  for (const seed of seeds) {
     const m = generateMap(new Mulberry32(seed), MAP_WIDTH, MAP_HEIGHT);
+    const totals = m.spawns.map((s) => {
+      const cx = Math.floor(m.width / 2);
+      const cy = Math.floor(m.height / 2);
+      const len = Math.max(1, Math.floor(Math.sqrt((cx - s.x) ** 2 + (cy - s.y) ** 2)));
+      const hx = s.x + Math.trunc(((cx - s.x) * HOME_ORE_DIST) / len);
+      const hy = s.y + Math.trunc(((cy - s.y) * HOME_ORE_DIST) / len);
+      // Flood the 8-connected ore blob from the home field's ore tiles (radius HOME_ORE_RADIUS).
+      const seen = new Uint8Array(m.tiles.length);
+      const stack: number[] = [];
+      for (let dy = -HOME_ORE_RADIUS; dy <= HOME_ORE_RADIUS; dy++) {
+        for (let dx = -HOME_ORE_RADIUS; dx <= HOME_ORE_RADIUS; dx++) {
+          const x = hx + dx;
+          const y = hy + dy;
+          if (x < 0 || y < 0 || x >= m.width || y >= m.height) continue;
+          const i = y * m.width + x;
+          if (m.tiles[i] === Terrain.Ore && !seen[i]) {
+            seen[i] = 1;
+            stack.push(i);
+          }
+        }
+      }
+      let tot = 0;
+      while (stack.length) {
+        const i = stack.pop()!;
+        tot += m.ore[i];
+        const x = i % m.width;
+        const y = (i - x) / m.width;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= m.width || ny >= m.height) continue;
+            const j = ny * m.width + nx;
+            if (m.tiles[j] === Terrain.Ore && !seen[j]) {
+              seen[j] = 1;
+              stack.push(j);
+            }
+          }
+        }
+      }
+      return tot;
+    });
+    if (totals.some((t) => t !== HOME_ORE_TOTAL)) fail(`random map seed ${seed}: the ore blob round each home field differs by spawn: ${totals.join(' / ')} (want ${HOME_ORE_TOTAL} each)`);
+  }
+  console.log(`maps: random map home ore blob ${HOME_ORE_TOTAL} at every spawn (${seeds.length} seeds)`);
+}
+
+/**
+ * Polish loop 69: the four-spawn country maps give every spawn the same home ore (within 2%). Only the
+ * six-spawn theatres were generated with --balanced-ore; Brazil gave slot 0 (always the skirmish
+ * human) 900 home ore against 1150 for the AIs.
+ */
+function checkCountryMapHomeOre(): void {
+  const reach2 = 16 * 16;
+  for (const id of COUNTRY_MAP_IDS) {
+    const m = loadMapDefinition(getMapDefinition(id));
     const totals = m.spawns.map((s) => {
       let tot = 0;
       for (let i = 0; i < m.tiles.length; i++) {
@@ -142,15 +198,18 @@ function checkRandomMapHomeOre(): void {
       }
       return tot;
     });
-    if (totals.some((t) => t !== HOME_ORE_TOTAL)) fail(`random map seed ${seed}: home ore within sqrt(${reach2}) tiles differs by spawn: ${totals.join(' / ')} (want ${HOME_ORE_TOTAL} each)`);
+    const lo = Math.min(...totals);
+    const hi = Math.max(...totals);
+    if ((hi - lo) * 50 > hi) fail(`${id}: home ore within 16 tiles differs by more than 2% between spawns: ${totals.join(' / ')}`);
   }
-  console.log(`maps: random map home ore ${HOME_ORE_TOTAL} at every spawn (6 seeds)`);
+  console.log(`maps: country maps home ore within 2% at every spawn (${COUNTRY_MAP_IDS.length} maps)`);
 }
 
 export function checkMaps(): void {
   checkCatalogAndData();
   checkTheatres();
   checkRandomMapHomeOre();
+  checkCountryMapHomeOre();
   for (const id of THEATRE_MAP_IDS) checkFiveNationStart(id);
   console.log('maps: PASS (catalog == data, reachability, fairness, naval access, 5-nation starts)');
 }

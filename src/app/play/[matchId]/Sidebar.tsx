@@ -940,12 +940,24 @@ function thumbClass(name: string, reasonShown: boolean): string {
   return reasonShown ? THUMB_SMALL_CLASS : name.length > THUMB_NAME_MAX ? THUMB_LONG_NAME_CLASS : THUMB_CLASS;
 }
 
+/**
+ * Polish loop 69: every build tile has one fixed height whatever it shows (queued count, % chip,
+ * locked reason, held-by line). A tile that grew or shrank by a line moved every row below it
+ * between seeing a card and tapping it (phone drawer: a tap on Artillery landed on Harvester).
+ * Budget: padding 12 + top row 16/20 + two name lines 27.5 + two status lines 25/30.
+ */
+export const TILE_HEIGHT_CLASS = 'h-[5.25rem] pointer-coarse:h-[5.75rem]';
+/** The top row (queued count, % chip, DEF badge, a locked tile's dimmed price): always this tall. */
+export const TILE_TOP_ROW_CLASS = 'relative flex h-4 pointer-coarse:h-5 shrink-0 items-start justify-between gap-1';
+/** The price / lock reason / held-by line: a fixed two-line slot, bottom-aligned. */
+export const TILE_STATUS_SLOT_CLASS = 'flex h-[2lh] flex-col justify-end overflow-hidden font-mono text-[10px] pointer-coarse:text-xs leading-tight';
+
 /** Why a build tile is locked, short enough for the tile ("Requires Power Plant"); null when usable. */
 function lockText(heldBy: string | null | undefined, reason: string | null | undefined): string | null {
   return heldBy ?? reason ?? null;
 }
 
-function StructureButton({
+export function StructureButton({
   s,
   active,
   suggested = false,
@@ -1010,7 +1022,8 @@ function StructureButton({
       onClick={locked ? () => onUnavailable(why ?? 'Unavailable') : onClick}
       aria-disabled={locked || undefined}
       title={title}
-      className={`group relative flex min-h-16 flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
+      data-build-tile=""
+      className={`group relative flex ${TILE_HEIGHT_CLASS} flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
         active
           ? 'border-amber-300 bg-amber-500/20'
           : usable && ring
@@ -1032,7 +1045,7 @@ function StructureButton({
         className={`${thumbClass(s.name, reasonShown)}${locked ? ' opacity-50 grayscale' : ''}`}
         fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(s.name)}</span>}
       />
-      <div className="relative flex items-start justify-between gap-1">
+      <div className={TILE_TOP_ROW_CLASS}>
         {/* A locked tile's two-line reason replaces its price line: the price moves up here, dimmed. */}
         {/* Playtest 12: the DEF badge sat top-right over the art; it goes on the left, after a locked tile's price. */}
         <span className="flex items-center gap-1">
@@ -1052,7 +1065,8 @@ function StructureButton({
       </div>
       <div className="relative">
         {/* Wraps (playtest 10): a 390 px drawer cut long names to 'Mobile Construction Ve…'. */}
-        <div className={`break-words text-[11px] leading-tight ${locked ? 'text-slate-400' : 'text-slate-200'}`}>{s.name}</div>
+        <div className={`line-clamp-2 break-words text-[11px] leading-tight ${locked ? 'text-slate-400' : 'text-slate-200'}`}>{s.name}</div>
+        <div className={TILE_STATUS_SLOT_CLASS}>
         {s.heldBy ? (
           <HeldBy text={s.heldBy} />
         ) : reasonShown && s.reason ? (
@@ -1069,12 +1083,13 @@ function StructureButton({
             )}
           </div>
         )}
+        </div>
       </div>
     </button>
   );
 }
 
-function UnitButton({
+export function UnitButton({
   u,
   color,
   onClick,
@@ -1148,7 +1163,8 @@ function UnitButton({
         data-sfx="none"
         aria-disabled={!canQueue || undefined}
         title={title}
-        className={`relative flex min-h-16 w-full flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
+        data-build-tile=""
+        className={`relative flex ${TILE_HEIGHT_CLASS} w-full flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors ${
           canQueue
             ? 'border-slate-600 bg-slate-800/80 hover:border-slate-400 hover:bg-slate-700/80'
             : 'cursor-not-allowed border-slate-800 bg-slate-900/60'
@@ -1161,7 +1177,7 @@ function UnitButton({
           className={`${thumbClass(u.name, reasonShown)}${canQueue ? '' : ' opacity-50 grayscale'}`}
           fallback={reasonShown ? null : <span className={INITIALS_FALLBACK_CLASS}>{initials(u.name)}</span>}
         />
-        <div className="relative flex items-start justify-between gap-1">
+        <div className={TILE_TOP_ROW_CLASS}>
           {reasonShown ? <span className="font-mono text-[10px] pointer-coarse:text-xs leading-none text-slate-400">${u.cost}</span> : <span />}
           <span className="flex gap-1">
             {u.exclusive && <span className="font-mono text-[10px] pointer-coarse:text-xs text-amber-300">★</span>}
@@ -1176,7 +1192,8 @@ function UnitButton({
         </div>
         {/* Touch: the − badge's room is always kept, so a name does not rewrap (and the row resize) as a queue empties. */}
         <div className={`relative ${u.cancellable > 0 || coarse ? 'pr-6' : ''}`}>
-          <div className={`break-words text-[11px] leading-tight ${canQueue ? 'text-slate-200' : 'text-slate-400'}`}>{u.name}</div>
+          <div className={`line-clamp-2 break-words text-[11px] leading-tight ${canQueue ? 'text-slate-200' : 'text-slate-400'}`}>{u.name}</div>
+          <div className={TILE_STATUS_SLOT_CLASS}>
           {u.heldBy ? (
             <HeldBy text={u.heldBy} />
           ) : reasonShown && u.reason ? (
@@ -1187,6 +1204,7 @@ function UnitButton({
               {short && canQueue && <span className="font-sans text-[10px] pointer-coarse:text-xs text-rose-300/80"> · waits for funds</span>}
             </div>
           )}
+          </div>
         </div>
       </button>
       {/* Touch (polish loop 57): the corner badge took a quarter of a phone tile, so a plain tap there

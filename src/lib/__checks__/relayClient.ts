@@ -24,7 +24,9 @@ import { type ClientMessage, type ServerMessage } from '@/shared/types';
 import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
 import { RelayClient, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
-import { quickPlay } from '../quickPlay';
+import { askBeforeJoinLeaves, quickPlay } from '../quickPlay';
+import { readFileSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
 import { dismissAllToasts, toastStore } from '@/app/toasts/toastStore';
 import { lobbyActions, lobbySessionStore } from '@/app/lobby/useLobbyActions';
 
@@ -1125,6 +1127,54 @@ async function main() {
     toast.actions!.find((a) => a.label === 'Leave and quick play')!.onClick();
     await settle(80);
     assert(sent.includes('LEAVE_ROOM') && sent.includes('QUICK_PLAY'), `confirming leaves then quick plays (${sent})`);
+    relay.send = realSend;
+    dismissAllToasts();
+    relay.disconnect();
+  });
+
+  await test('polish 69: Join on a card or a code while hosting a waiting briefing asks first and sends no JOIN until confirmed', async () => {
+    const relay = getRelay();
+    await relay.connect();
+    relay.createRoom('Host', { listed: true });
+    await settle();
+    const own = relay.getSnapshot().lobby;
+    assert(own?.phase === 'waiting', 'hosting a waiting briefing');
+    assert(typeof own.listingId === 'string' && own.listingId.length > 0, `members see their room's listingId (${own.listingId})`);
+    const other = client();
+    await other.connect();
+    other.createRoom('Other');
+    await settle();
+    const otherCode = other.getSnapshot().lobby?.matchId;
+    assert(otherCode && otherCode !== own.matchId, 'another room exists');
+    const sent: string[] = [];
+    const realSend = relay.send.bind(relay);
+    relay.send = ((m: ClientMessage) => {
+      sent.push(m.type);
+      return realSend(m);
+    }) as typeof relay.send;
+    const navigated: string[] = [];
+    let left = 0;
+    dismissAllToasts();
+    assert(!askBeforeJoinLeaves({ code: own.matchId.toLowerCase() }, (u) => navigated.push(u), () => left++), 'the held briefing\'s own code never asks');
+    assert(!askBeforeJoinLeaves({ listingId: own.listingId! }, (u) => navigated.push(u), () => left++), 'the held briefing\'s own card never asks');
+    assert(askBeforeJoinLeaves({ code: otherCode }, (u) => navigated.push(u), () => left++), 'another code asks first');
+    await settle();
+    assert(!sent.includes('JOIN_ROOM') && !sent.includes('LEAVE_ROOM'), `nothing sent before the player chose (${sent})`);
+    const toast = toastStore.getSnapshot().find((t) => t.key === 'leave-briefing');
+    assert(toast && toast.title.includes(own.matchId), `a toast names the briefing (${toast?.title})`);
+    dismissAllToasts();
+    assert(askBeforeJoinLeaves({ listingId: 'AAAAAAAA' }, (u) => navigated.push(u), () => left++), 'another card asks first');
+    const t2 = toastStore.getSnapshot().find((t) => t.key === 'leave-briefing')!;
+    t2.actions!.find((a) => a.label === 'Leave and join')!.onClick();
+    await settle();
+    assert(left === 1 && sent.includes('LEAVE_ROOM') && !sent.includes('JOIN_LISTED'), `Leave and join leaves, then hands back to the caller (${sent}, ${left})`);
+    // The two UI callers check before they join (the regroup / invite paths call joinAndSeat directly).
+    const app = joinPath(__dirname, '..', '..', 'app');
+    for (const f of [joinPath(app, 'components', 'useJoinListed.ts'), joinPath(app, 'playhub', 'PlayHub.tsx')]) {
+      const src = readFileSync(f, 'utf8');
+      const ask = src.indexOf('askBeforeJoinLeaves(');
+      assert(ask > 0 && ask < src.indexOf('await joinAndSeat('), `${f}: asks before joinAndSeat`);
+    }
     relay.send = realSend;
     dismissAllToasts();
     relay.disconnect();

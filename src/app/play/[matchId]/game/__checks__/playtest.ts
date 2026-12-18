@@ -27,8 +27,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { ARMY_WAIT_TEXT, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
+import { StructureButton, UnitButton, TILE_HEIGHT_CLASS, TILE_STATUS_SLOT_CLASS, TILE_TOP_ROW_CLASS } from '../../Sidebar';
 import { FLING_STOP_PX_S, anchoredCamera, decayFling, flingVelocity } from '../touchCamera';
-import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickOrder, isDerrick, nearestDerrickByWalk } from '../derrick';
+import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickOrder as derrickOrderFor, homeDerrick, isDerrick, nearestDerrickByWalk } from '../derrick';
 import { Simulation as DerrickSim } from '@/engine';
 import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
@@ -929,12 +930,27 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Polish loop 51: base ore running low puts expanding first, in the opening too (as an extra row).
   const opening = done.filter((b) => b.id !== 'radar');
   const early = render(opening, { radar: 'no_radar', attackArmyCount: 6, oreLow: true, units: [tank], factoryUnits: [tank] });
-  check(/Build a Radar/.test(early) && /Next goal/.test(early) && /Expand: build a second Refinery/.test(early), 'field orders: base ore low shows the expand goal during the opening, beside the open step');
-  check(!/Expand: build a second Refinery/.test(render(opening, { radar: 'no_radar', attackArmyCount: 6, units: [tank], factoryUnits: [tank] })), 'field orders: no expand row in the opening while the ore lasts');
+  check(/Build a Radar/.test(early) && /Next goal/.test(early) && /Expand: build a Refinery by fresh ore/.test(early), 'field orders: base ore low shows the expand goal during the opening, beside the open step');
+  check(!/Expand: build a/.test(render(opening, { radar: 'no_radar', attackArmyCount: 6, units: [tank], factoryUnits: [tank] })), 'field orders: no expand row in the opening while the ore lasts');
   const earlyPhone = render(opening, { radar: 'no_radar', attackArmyCount: 6, oreLow: true, touch: true, units: [tank], factoryUnits: [tank] });
-  check(/Expand: build a second Refinery/.test(earlyPhone.split('aria-labelledby')[0]), 'field orders: the phone line is the expand order while the base ore runs out');
+  check(/Expand: build a Refinery by fresh ore/.test(earlyPhone.split('aria-labelledby')[0]), 'field orders: the phone line is the expand order while the base ore runs out');
   const twoDry = [...done.filter((b) => b.id !== 'refinery'), btn('refinery', { owned: 2, name: 'Ore Refinery' }), btn('tech_center', { owned: 1, name: 'Tech Center' }), btn('superweapon_site', { name: 'Superweapon Site', cost: 5000 })];
-  check(/Expand: build a second Refinery/.test(render(twoDry, { attackArmyCount: 12, oreLow: true, units: [tank], factoryUnits: [tank] })), 'field orders: two refineries on a drying field still get the expand goal');
+  const twoDryHtml = render(twoDry, { attackArmyCount: 12, oreLow: true, units: [tank], factoryUnits: [tank] });
+  check(/Expand: build a Refinery by fresh ore/.test(twoDryHtml), 'field orders: two refineries on a drying field still get the expand goal');
+  // Polish loop 69: never 'a second' Refinery to a player who has two; no room: the MCV route, as the why says.
+  for (const touchOn of [false, true]) {
+    const html = render(twoDry, { attackArmyCount: 12, oreLow: true, touch: touchOn, units: [tank], factoryUnits: [tank] });
+    check(!/second/i.test(html), `field orders: two refineries + ore low never says 'second' (${touchOn ? 'phone' : 'desktop'})`);
+  }
+  for (const mcvState of ['field', 'none'] as const) {
+    const html = render(twoDry, { attackArmyCount: 12, oreLow: true, refineryRoom: false, mcv: mcvState, units: [tank], factoryUnits: [tank] });
+    const want = mcvState === 'field' ? 'Expand: deploy your MCV by fresh ore' : 'Expand: train an MCV for fresh ore';
+    check(html.includes(want) && !/build a (second )?Refinery/i.test(html), `field orders: no room for a refinery: the headline is the MCV route (${mcvState})`);
+  }
+  {
+    const sk = readFileSync(join(__dirname, '..', '..', '..', '..', '(hub)', 'skirmish', 'SkirmishClient.tsx'), 'utf8');
+    check(/data-hint-stack/.test(sk) && /\[false, true\]\.flatMap/.test(sk) && /col-start-1 row-start-1\$\{shown \? '' : ' invisible'\}/.test(sk), 'skirmish: every AI hint (enemy and ally) is stacked in one cell, so picking a level never moves the rows below');
+  }
   check(oreLeftText(200) === '~3 min of ore left near your base' && ORE_LOW_SECONDS >= 180, 'ore forecast: the sidebar line in minutes');
   check(oreLeftText(0, 0) === 'Ore near your base is used up' && oreLeftText(0) === 'Ore near your base is used up', `ore forecast: an empty base field says used up (${oreLeftText(0, 0)})`);
   check(oreLeftText(30, 400) === '<1 min of ore left near your base', `ore forecast: under a minute reads <1 min (${oreLeftText(30, 400)})`);
@@ -1438,9 +1454,24 @@ check(/short of the enemy/.test(marchGoInText(16, false, false)) && /^Under fire
     ],
   });
   const canCap = (e: Parameters<typeof isDerrick>[0]) => !!sim.getUnitDef(e)?.canCapture;
+  const spawnOf = (id: string) => sim.state.players.find((p) => p.id === id)!.spawn;
+  // Full knowledge (this check sees everything): the live owner.
+  const derrickOrder = (ents: typeof sim.state.entities, id: string, cap: typeof canCap) => derrickOrderFor(ents, id, cap, spawnOf(id), (e) => e.ownerId);
   check(derrickOrder(sim.state.entities, 'n-0', canCap) === 'open', 'derrick: open at the start (an Engineer and a neutral derrick)');
   const engineers = sim.state.entities.filter((e) => e.kind === 'unit' && e.ownerId === 'n-0' && canCap(e));
-  const derricks = sim.state.entities.filter((e) => isDerrick(e) && e.ownerId === DERRICK_NEUTRAL);
+  const home0 = homeDerrick(sim.state.entities, spawnOf('n-0'));
+  const derricks = home0 ? [home0] : [];
+  check(!!home0 && home0.ownerId === DERRICK_NEUTRAL, 'derrick: the spawn has a neutral home derrick (the nearest one)');
+  // Polish loop 69: an enemy holds the home derrick. Seen: no row (never a derrick by another base).
+  // Unseen (fog): the row still reads as the player last saw it, so no capture leaks through the fog.
+  if (home0) {
+    const taken = sim.state.entities.map((e) => (e.id === home0.id ? { ...e, ownerId: 'n-1' } : e));
+    check(derrickOrderFor(taken, 'n-0', canCap, spawnOf('n-0'), (e) => e.ownerId) === null, 'derrick: an enemy holds the home derrick: no row, though other derricks are neutral');
+    check(derrickOrderFor(taken, 'n-0', canCap, spawnOf('n-0'), () => DERRICK_NEUTRAL) === 'open', 'derrick: a capture under fog does not change the row (judged by what was seen)');
+  }
+  const ctrlSrc = readFileSync(join(__dirname, '..', 'controller.ts'), 'utf8');
+  const capture = ctrlSrc.slice(ctrlSrc.indexOf('  captureDerrick(): void {'), ctrlSrc.indexOf('  private derrickSeenOwner('));
+  check(/homeDerrick\(st\.entities, me\.spawn\)/.test(capture) && /this\.derrickSeenOwner\(home\) !== NEUTRAL_OWNER_ID\) return this\.notice/.test(capture) && /nearestDerrickByWalk\([^)]*\[home\]\)/.test(capture), 'derrick: Capture only targets the home derrick as last seen, and sends no order otherwise');
   const pick = nearestDerrickByWalk(sim.state.tiles, sim.state.width, sim.state.height, engineers, derricks);
   check(engineers.length === 1 && !!pick, `derrick: the starting Engineer has a derrick in walking reach (${engineers.length} engineers, ${derricks.length} derricks)`);
   if (pick) {
@@ -1490,6 +1521,79 @@ check(/short of the enemy/.test(marchGoInText(16, false, false)) && /^Under fire
   const ctrl = readFileSync(join(__dirname, '..', 'controller.ts'), 'utf8');
   check(/ev\.touches\.length === 1\) \{\s*this\.pinch = null;/.test(ctrl) && /moved: true \};/.test(ctrl), 'touch: the finger left after a pinch pans on');
   check(/this\.fling = null;/.test(ctrl) && /!reducedMotionNow\(\)\) this\.fling = flingVelocity/.test(ctrl), 'touch: a touch catches the fling, reduced motion skips it');
+  // Polish loop 69: a programmatic jump (minimap, BASE / ARMY, alerts, H, finish camera) stops the fling.
+  const body = (sig: RegExp) => {
+    const m = sig.exec(ctrl);
+    if (!m) return '';
+    const from = m.index + m[0].length;
+    return ctrl.slice(from, ctrl.indexOf('\n  }\n', from));
+  };
+  check(/^\s*this\.fling = null;/.test(body(/private jumpCamera\(x: number, y: number\): void \{/)), 'touch: jumpCamera stops a fling first');
+  for (const [name, sig] of [
+    ['centerOnTile', /\n  centerOnTile\(tx: number, ty: number\): void \{/],
+    ['centerOnBase', /private centerOnBase\(tx: number, ty: number\): void \{/],
+    ['minimapJump', /\n  minimapJump\(mx: number, my: number, cssW: number, shift = false\): boolean \{/],
+  ] as const) {
+    const b = body(sig);
+    check(/this\.jumpCamera\(/.test(b) && !/this\.cam\.[xy] = /.test(b), `touch: ${name} moves the camera through jumpCamera (a fling never drifts it off the spot)`);
+  }
+  check(/this\.fling = null;\s*this\.finishMoment = \{/.test(ctrl), 'touch: the finish camera stops a fling (its drift read as the player taking over)');
+  check(/private zoomAround\([^)]*\): void \{\s*this\.fling = null;/.test(ctrl), 'touch: zooming stops a fling');
+  check((ctrl.match(/this\.cam\.x = /g) ?? []).length === 4, 'touch: only jumpCamera, the finish ease, zoomAround and the touch pan set the camera directly');
+}
+
+// --- Polish loop 69: build tiles keep one height in every state (rows below never move) ---
+{
+  const unit = (over: Partial<HudUnitButton>): HudUnitButton => ({
+    id: 'artillery', name: 'Mobile Construction Vehicle', description: '', matchup: null, warhead: null, harvester: false, cost: 900,
+    available: true, producerId: 7 as HudUnitButton['producerId'], exclusive: false, queued: 0, progress: null, waitingForFunds: false,
+    repeat: false, permitted: true, heldBy: null, cancellable: 0, ...over,
+  });
+  const struct = (over: Partial<HudStructureButton>): HudStructureButton => ({
+    id: 'radar', name: 'Missile Emplacement Long', description: '', cost: 1000, available: true, footprint: '2x2', power: -40,
+    defence: null, constructing: null, constructingCount: 0, owned: 0, permitted: true, heldBy: null, ...over,
+  });
+  const noop = () => {};
+  const unitStates: Record<string, HudUnitButton> = {
+    idle: unit({}),
+    queued: unit({ queued: 3, progress: 0.4, cancellable: 3 }),
+    locked: unit({ available: false, producerId: null, reason: 'Requires Radar Dome and a very long prerequisite' }),
+    short: unit({ available: false, reason: 'Insufficient funds' }),
+    held: unit({ permitted: false, heldBy: 'Held by Someone (Quartermaster)' }),
+  };
+  const structStates: Record<string, HudStructureButton> = {
+    idle: struct({}),
+    constructing: struct({ constructing: 0.5, constructingCount: 1 }),
+    locked: struct({ available: false, reason: 'Requires Radar Dome' }),
+    short: struct({ available: false, reason: 'Insufficient funds' }),
+    defence: struct({ defence: 'Range 7' }),
+    held: struct({ permitted: false, heldBy: 'Held by Someone (Engineer)' }),
+  };
+  const tileShape = (html: string) => {
+    const tag = /<button[^>]*data-build-tile=""[^>]*>/.exec(html)?.[0] ?? '';
+    const cls = /class="([^"]*)"/.exec(tag)?.[1] ?? '';
+    return {
+      fixed: cls.includes(TILE_HEIGHT_CLASS) && !/\bmin-h-/.test(cls),
+      topRow: html.split(`class="${TILE_TOP_ROW_CLASS}"`).length - 1,
+      slot: html.split(`class="${TILE_STATUS_SLOT_CLASS}"`).length - 1,
+      clamp: /class="line-clamp-2 break-words/.test(html),
+    };
+  };
+  for (const [name, u] of Object.entries(unitStates)) {
+    const t = tileShape(renderToStaticMarkup(createElement(UnitButton, { u, color: '#fff', onClick: noop, onCancel: noop, onUnavailable: noop, onToggleRepeat: noop })));
+    check(t.fixed && t.topRow === 1 && t.slot === 1 && t.clamp, `build tile (unit, ${name}): fixed height, reserved top row, 2-line name clamp and 2-line status slot (${JSON.stringify(t)})`);
+  }
+  for (const [name, s] of Object.entries(structStates)) {
+    const t = tileShape(renderToStaticMarkup(createElement(StructureButton, { s, active: false, color: '#fff', powerBalance: 100, onClick: noop, onUnavailable: noop })));
+    check(t.fixed && t.topRow === 1 && t.slot === 1 && t.clamp, `build tile (structure, ${name}): fixed height, reserved top row, 2-line name clamp and 2-line status slot (${JSON.stringify(t)})`);
+  }
+  // The fixed height covers the tallest content: padding 12 + top row + 2 name lines (11px x 1.25) + 2 status lines.
+  const rem = (c: string, coarse: boolean) => {
+    const m = coarse ? /pointer-coarse:h-\[([\d.]+)rem\]/.exec(c) : /(?:^| )h-\[([\d.]+)rem\]/.exec(c);
+    return m ? Number(m[1]) * 16 : 0;
+  };
+  check(rem(TILE_HEIGHT_CLASS, false) >= 12 + 16 + 2 * 11 * 1.25 + 2 * 10 * 1.25, 'build tile: the fine-pointer height fits the tallest state');
+  check(rem(TILE_HEIGHT_CLASS, true) >= 12 + 20 + 2 * 11 * 1.25 + 2 * 12 * 1.25, 'build tile: the touch height fits the tallest state');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);
