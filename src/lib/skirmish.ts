@@ -462,6 +462,19 @@ export function holdSkirmishMounted(matchId: string): () => void {
   };
 }
 
+/**
+ * The 'Skirmish over' card for a stored session (or none): what PlayClient shows on a reload and
+ * GameCanvas on a cached route shown again (polish loop 67: Forward back to a finished skirmish said
+ * 'You left this skirmish' and dropped its result).
+ */
+export function skirmishEndedCard(s: Pick<SkirmishSession, 'finished' | 'setup' | 'config'> | null): {
+  finished?: SkirmishSession['finished'];
+  setupHref: string;
+} {
+  if (!s?.finished) return { setupHref: '/skirmish' };
+  return { finished: s.finished, setupHref: s.setup ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(s.setup, s.config))}` : '/skirmish' };
+}
+
 /** The play page shows the 'Skirmish over' card instead of the battlefield (playtest 13, polish loop 66). */
 export function showsSkirmishResult(s: Pick<SkirmishSession, 'finished' | 'config'>): boolean {
   return !!s.finished && !mountedSkirmishes.has(s.config.matchId);

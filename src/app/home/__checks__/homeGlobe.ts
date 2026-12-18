@@ -77,6 +77,14 @@ check('nation cards: every card has a GDP cell, "N/A" (never "pending") while un
   }
 });
 
+check('nation cards line up across a row: subgrid rows, the Play chip out of the title row (polish loop 67)', () => {
+  const page = readFileSync(path.join(__dirname, '../../(hub)/page.tsx'), 'utf8');
+  assert(/row-span-5 grid grid-rows-subgrid/.test(page), 'each nation card spans five subgrid rows');
+  assert(!/mt-auto flex flex-col gap-1\.5 border-t/.test(page), 'the IN GAME block is not pushed down by mt-auto (it sits at its row top)');
+  const header = page.slice(page.indexOf('<h3 id={`nation-${id}`}'), page.indexOf('<dl '));
+  assert(!/href=\{`\/skirmish\?country=/.test(header), 'the Play chip is not in the title row (titles wrapped beside it)');
+});
+
 check('globe.json is the buildGlobe output', () => {
   const onDisk = readFileSync(path.join(process.cwd(), 'public/geo/globe.json'), 'utf8').trim();
   assert(onDisk === JSON.stringify(buildGlobe()), 'public/geo/globe.json is stale: run npm run globe:build');

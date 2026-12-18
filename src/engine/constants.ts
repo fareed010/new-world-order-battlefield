@@ -29,6 +29,7 @@ export const NEVER_HIT_TICK = -(1 << 30);
  * A superweapon strike (armour ignored) deals at most this percent of a structure's max hp (SIM_VERSION
  * 73): 2200 damage removed every building in the circle, Construction Yard included, in one hit. A
  * full-hp yard survives on about 40%; damaged buildings still fall. Support-power strikes are unchanged.
+ * SIM_VERSION 74: superweapon damage fields too (per tick, a share of the cap over the field's run).
  */
 export const SUPERWEAPON_STRUCTURE_MAX_PCT = 60;
 /** A full 0 -> maxHp repair costs this percent of the structure's cost. */

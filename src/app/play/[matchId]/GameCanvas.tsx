@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, holdSkirmishMounted, isSkirmishMatchId, markSkirmishFinished, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, holdSkirmishMounted, isSkirmishMatchId, loadSkirmish, markSkirmishFinished, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { operationResultLines } from '@/app/home/operations';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
@@ -838,6 +838,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // with ? / F1 is not docked and stays until closed.
   const dockedAt = useRef<number | null>(null);
   const controlsDocked = hud.controlsDocked;
+  // Polish loop 67: phone-sized screens never get the docked card, also after a resize or rotation into
+  // the narrow layout (it stayed docked over the BUILD & COMMAND button).
+  useEffect(() => {
+    if (narrow && controlsDocked) ctrl.toggleControls(false);
+  }, [narrow, controlsDocked, ctrl]);
   const elapsedS = hud.elapsedSeconds;
   const orderGiven = hud.orderGiven;
   useEffect(() => {
@@ -871,9 +876,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       : null;
 
   if (skirmishEnded) {
+    // Polish loop 67: a finished skirmish shown again from the route cache (browser Forward) keeps its
+    // result and Same setup, as a reload shows them; only a skirmish left mid-battle says 'You left'.
+    const card = skirmishEndedCard(isSkirmish ? loadSkirmish(config.matchId) : null);
     return (
       <div className="fixed inset-0">
-        <SkirmishEnded left />
+        <SkirmishEnded {...card} left={!card.finished} />
       </div>
     );
   }
@@ -957,6 +965,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               powerSpare={hud.powerProduced - hud.powerConsumed + hud.powerPending}
               lastAttackLost={hud.lastAttackLost ?? 0}
               wipedPushMax={hud.wipedPushMax ?? 0}
+              enemyArmySeen={hud.enemyArmySeen ?? 0}
               lastAttackLostReason={hud.lastAttackLostReason ?? null}
               lastAttackLostToDefences={hud.lastAttackLostToDefences ?? false}
               attackUnderway={hud.attackUnderway ?? null}

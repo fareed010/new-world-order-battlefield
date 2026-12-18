@@ -261,8 +261,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     yard's own water body (they could spawn in a ford-cut river pocket and never move); superweapon
  *     strikes deal at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's max hp; leaving an alliance
  *     sets a rejoin cooldown only against the former partners, not against every nation.
+ * 74: (polish loop 67) superweapon damage fields also cap a structure at SUPERWEAPON_STRUCTURE_MAX_PCT
+ *     of its max hp over the field's run (Iran's field removed every building, full-hp yard included);
+ *     the strike cap is keyed on the superweapon, not on ignoresArmor.
  */
-export const SIM_VERSION = 73;
+export const SIM_VERSION = 74;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

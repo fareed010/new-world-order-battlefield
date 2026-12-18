@@ -115,7 +115,7 @@ import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shar
 import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
-import { LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
+import { ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -276,6 +276,8 @@ export interface HudSnapshot {
   lastAttackLost?: number;
   /** The strength of the biggest one-tap ATTACK force wiped out this match (0: none): the next push asks for more. */
   wipedPushMax?: number;
+  /** Strength (unitStrength summed) of enemy combat units seen in the last ENEMY_ARMY_SEEN_SECONDS (polish loop 67). */
+  enemyArmySeen?: number;
   /** What killed that force and the counter ('mostly to Heavy Tank fire (14 lost)… <counter>'), or null when unknown. */
   lastAttackLostReason?: string | null;
   /** The last wiped push fell mostly to defence structures (its counter says 'bring artillery'; playtest 13). */
@@ -843,6 +845,9 @@ export class GameController {
   private lastAttackLost = 0;
   /** HudSnapshot.wipedPushMax (never reset by a new push): the strength of the biggest wiped push. */
   private wipedPushMax = 0;
+  /** Enemy combat units seen (polish loop 67): their strength and the tick they were last seen. Display only. */
+  private seenEnemyArmy = new Map<EntityId, { strength: number; tick: number }>();
+  private seenEnemyArmyTick = -1;
   /** The strength of the one-tap ATTACK's force when it was sent (armyStrength). */
   private attackGroupStrength = 0;
   /** What killed the last wiped one-tap ATTACK and its counter (HudSnapshot.lastAttackLostReason). */
@@ -1832,6 +1837,7 @@ export class GameController {
     const vis = this.viewVisibility();
     this.observeStrikes(now, vis);
     this.memory.update(this.sim, vis);
+    this.updateSeenEnemyArmy(vis);
     this.pruneSelection();
     if (this.deathFx.length) this.deathFx = this.deathFx.filter((f) => now - f.bornMs < deathFxLifetime(f));
     if (this.strikeFx.length) this.strikeFx = this.strikeFx.filter((f) => now - f.bornMs < STRIKE_FX_MS);
@@ -4254,6 +4260,34 @@ export class GameController {
     return n;
   }
 
+  /**
+   * Polish loop 67: the ATTACK ready bar only learned the enemy army's size from a wiped push. Remember
+   * each enemy combat unit seen (strength, last tick seen); forget the dead and the long unseen.
+   */
+  private updateSeenEnemyArmy(vis: Uint8Array): void {
+    const tick = this.sim.state.tick;
+    if (tick === this.seenEnemyArmyTick) return;
+    this.seenEnemyArmyTick = tick;
+    for (const e of this.sim.state.entities) {
+      if (e.hp <= 0 || !this.isCombatUnit(e) || e.ownerId === NEUTRAL_OWNER_ID) continue;
+      if (relationOf(this.sim, this.localNationId, e.ownerId) !== 'enemy' || !isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
+      const def = this.sim.getUnitDef(e);
+      if (def) this.seenEnemyArmy.set(e.id, { strength: unitStrength(def.cost, def.category === 'infantry'), tick });
+    }
+    const stale = ENEMY_ARMY_SEEN_SECONDS * TICK_RATE_HZ;
+    for (const [id, seen] of this.seenEnemyArmy) {
+      const e = this.sim.getEntity(id);
+      if (!e || e.hp <= 0 || tick - seen.tick > stale || tick < seen.tick) this.seenEnemyArmy.delete(id);
+    }
+  }
+
+  /** HudSnapshot.enemyArmySeen: the remembered enemy army's strength (polish loop 67). */
+  private enemyArmyStrength(): number {
+    let n = 0;
+    for (const seen of this.seenEnemyArmy.values()) n += seen.strength;
+    return n;
+  }
+
   private isCombatUnit(e: Entity): boolean {
     return e.kind === 'unit' && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon;
   }
@@ -4367,7 +4401,7 @@ export class GameController {
     if (!army.length) return this.selectArmy(); // says where to build some
     const { tile } = this.enemyDirection();
     if (!tile || !this.inMap(tile)) return this.notice('No enemy to attack');
-    const readyAt = attackReadyUnits(this.knownEnemyDefences(), this.wipedPushMax);
+    const readyAt = attackReadyUnits(this.knownEnemyDefences(), this.wipedPushMax, this.enemyArmyStrength());
     const strength = this.armyStrength(army);
     if (strength < readyAt && !confirmed) {
       const now = performance.now();
@@ -6135,6 +6169,7 @@ export class GameController {
       refineryRoom: this.refineryRoom(income),
       lastAttackLost: this.lastAttackLost,
       wipedPushMax: this.wipedPushMax,
+      enemyArmySeen: this.enemyArmyStrength(),
       lastAttackLostReason: this.lastAttackLostReason,
       lastAttackLostToDefences: this.lastAttackLostToDefences,
       enemyDefences: this.knownEnemyDefences(),

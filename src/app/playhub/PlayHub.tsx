@@ -256,23 +256,41 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
               onCreate={(s) => void create(s)}
               primary={false}
             />
-          ) : (
+          ) : holding ? (
+            // Polish loop 67: already hosting a waiting briefing, the form never opened and the click did
+            // nothing visible. Lead back to that briefing instead.
             <button
               type="button"
-              aria-expanded={false}
-              onClick={() => {
-                setCreateOpen(true);
-                // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
-                requestAnimationFrame(() => {
-                  document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus({ preventScroll: true });
-                  // Bring the form's Create briefing button into view (the least scroll that shows it).
-                  document.getElementById('entry-create')?.scrollIntoView({ block: 'nearest' });
-                });
-              }}
-              className="min-h-[44px] rounded-sm border border-[var(--line-strong)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-strong)] hover:border-[var(--accent)]"
+              onClick={() => router.push('/lobby')}
+              className="min-h-[44px] rounded-sm border border-[var(--accent)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
             >
-              Set up a briefing
+              Back to briefing {relay.lobby?.matchId}
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-expanded={false}
+                aria-disabled={!connected}
+                onClick={() => {
+                  // Polish loop 67: offline it looked fully active and opened a form that could not create.
+                  if (!connected) return showOfflineNotice();
+                  setCreateOpen(true);
+                  // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
+                  requestAnimationFrame(() => {
+                    document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus({ preventScroll: true });
+                    // Bring the form's Create briefing button into view (the least scroll that shows it).
+                    document.getElementById('entry-create')?.scrollIntoView({ block: 'nearest' });
+                  });
+                }}
+                className={`min-h-[44px] rounded-sm border font-mono text-[12px] font-semibold uppercase tracking-[0.16em] ${
+                  connected ? 'border-[var(--line-strong)] text-[var(--text-strong)] hover:border-[var(--accent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
+                }`}
+              >
+                Set up a briefing
+              </button>
+              {!connected && <p className="min-h-4 text-xs text-[var(--warn)]">{OFFLINE_REASON}</p>}
+            </>
           )}
         </Tile>
       </div>

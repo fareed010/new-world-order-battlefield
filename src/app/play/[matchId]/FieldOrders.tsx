@@ -181,6 +181,7 @@ export default function FieldOrders({
   refineryRoom = null,
   lastAttackLost = 0,
   wipedPushMax = 0,
+  enemyArmySeen = 0,
   lastAttackLostReason = null,
   lastAttackLostToDefences = false,
   attackUnderway = null,
@@ -205,6 +206,8 @@ export default function FieldOrders({
   lastAttackLost?: number;
   /** HudSnapshot.wipedPushMax: the biggest push wiped this match (the next strong push asks for more). */
   wipedPushMax?: number;
+  /** HudSnapshot.enemyArmySeen: strength of the enemy combat units seen recently (the next strong push outnumbers it). */
+  enemyArmySeen?: number;
   /** HudSnapshot.lastAttackLostReason: what killed that force and its counter (the rebuild order repeats it). */
   lastAttackLostReason?: string | null;
   /** HudSnapshot.lastAttackLostToDefences: the wipe's counter said 'bring artillery', so the rebuild Train offers it. */
@@ -348,7 +351,7 @@ export default function FieldOrders({
   const recallShown = attackRunning && !!attackUnderway && !!onRecall && attackUnderway.live <= Math.ceil(attackUnderway.sent * RECALL_AT_SHARE);
   const runningWhy = recallShown ? RECALL_WHY : ATTACK_UNDERWAY_WHY;
   // Playtest 11: sized by the enemy defences seen so far (an 18-unit push died to 7 Gun Turrets).
-  const readyAt = attackReadyUnits(enemyDefences, wipedPushMax);
+  const readyAt = attackReadyUnits(enemyDefences, wipedPushMax, enemyArmySeen);
   const strength = attackArmyStrength ?? force;
   const smallForce = next === -1 && !rebuild && !attackRunning && strength < readyAt;
   const [confirmAttack, setConfirmAttack] = useState(false);
@@ -838,7 +841,7 @@ export default function FieldOrders({
   const rebuildWhy =
     rebuildArmyWhy(lastAttackLost, lastAttackLostReason) +
     (lastAttackLostToDefences && siegeLocked && trainUnit ? ` ${siegeLocked.name} ${siegeLocked.reason?.replace(/^Requires /, 'needs a ')}: until then, bring more ${pluralUnit(trainUnit.name, 2)} than last time.` : '');
-  const smallForceHint = smallForceText(force, strength, readyAt, enemyDefences, attackArmyInfantry);
+  const smallForceHint = smallForceText(force, strength, readyAt, enemyDefences, attackArmyInfantry, enemyArmySeen);
   // Playtest 12: a big infantry army has the numbers but not the strength: the confirm says which.
   // Playtest 13: only when most of it is infantry (8 Light Tanks + 6 Riflemen read 'Mostly infantry?').
   const manyWeak = force >= readyAt;

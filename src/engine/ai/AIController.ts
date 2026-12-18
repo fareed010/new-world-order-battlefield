@@ -119,6 +119,11 @@ export class AIController {
    * refinery under rifle fire) made no progress for minutes and was never retargeted.
    */
   private readonly progress = new Map<number, { targetId: number; hp: number; sinceTick: number }>();
+  /**
+   * Enemy structures this AI has seen (a footprint tile in full vision at a think; polish loop 67). Its
+   * powers aim only at these: a tile explored once while empty hid nothing built there later.
+   */
+  private readonly seenStructures = new Set<number>();
   /** Structures whose crew the below-reserve vital rule started (SIM_VERSION 59): kept on up to 70% hp. */
   private readonly vitalCrews = new Set<number>();
   /** Structure the build-order reserve currently saves for, and the tick saving began (SIM_VERSION 36). */
@@ -178,6 +183,12 @@ export class AIController {
     const progress = [...this.progress].sort((a, b) => a[0] - b[0]);
     h = hashInt(h, progress.length);
     for (const [id, p] of progress) h = hashInt(hashInt(hashInt(hashInt(h, id), p.targetId), p.hp), p.sinceTick);
+    // Polish loop 67, only once any is seen: runs before then hash as before.
+    if (this.seenStructures.size) {
+      const seen = [...this.seenStructures].sort((a, b) => a - b);
+      h = hashInt(hashInt(h, 0x5353), seen.length);
+      for (const id of seen) h = hashInt(h, id);
+    }
     return finalizeHash(h);
   }
 
@@ -194,6 +205,7 @@ export class AIController {
     if (seat && !seat.active) return [];
     const roles: RoleMask = seat ? seat.roles : ALL_ROLES;
     const out: LocalCommand[] = [];
+    this.noteSeenStructures(me);
     if (roles === 0) return out;
     if (roles & ROLE_PRESIDENT) this.diplomacy(me, out);
     const own = sim.state.entities.filter((e) => e.ownerId === me.id && e.hp > 0 && e.transportId === null);
@@ -1303,6 +1315,28 @@ export class AIController {
   // Support powers / superweapon
   // -------------------------------------------------------------------------
 
+  /**
+   * Polish loop 67: remember enemy structures with a footprint tile in full vision (2) now; forget the
+   * dead and those no longer enemies. Explored-once tiles (1) say nothing about what was built later.
+   */
+  private noteSeenStructures(me: PlayerState): void {
+    const sim = this.sim;
+    const vis = sim.getVisibility(me.id);
+    const W = sim.state.width;
+    for (const id of [...this.seenStructures]) {
+      const e = sim.getEntity(id);
+      if (!e || !this.isEnemy(me, e)) this.seenStructures.delete(id);
+    }
+    for (const e of sim.state.entities) {
+      if (e.kind !== 'structure' || this.seenStructures.has(e.id) || !this.isEnemy(me, e)) continue;
+      const tx = Math.floor(e.x / S);
+      const ty = Math.floor(e.y / S);
+      let seen = false;
+      for (let y = ty; y < ty + e.tileH && !seen; y++) for (let x = tx; x < tx + e.tileW && !seen; x++) seen = vis[y * W + x] === 2;
+      if (seen) this.seenStructures.add(e.id);
+    }
+  }
+
   private usePowers(me: PlayerState, own: Entity[], anchor: TilePos, out: LocalCommand[]): void {
     const sim = this.sim;
     const tree = me.techTree;
@@ -1314,15 +1348,10 @@ export class AIController {
       x: Math.floor(e.x / S) + (e.kind === 'structure' ? e.tileW >> 1 : 0),
       y: Math.floor(e.y / S) + (e.kind === 'structure' ? e.tileH >> 1 : 0),
     });
-    const vis = sim.getVisibility(me.id);
-    const W = sim.state.width;
-    // Polish loop 66: only structures on tiles this AI has explored (the honesty rule acquireTarget
-    // follows); a superweapon landed on a base it had never scouted, always on the player's core.
-    const explored = (e: Entity) => {
-      const t = tileOf(e);
-      return vis[t.y * W + t.x] >= 1;
-    };
-    const enemyStructures = sim.state.entities.filter((e) => e.kind === 'structure' && this.isEnemy(me, e) && explored(e));
+    // Polish loop 66: only structures this AI knows of (the honesty rule acquireTarget follows); a
+    // superweapon landed on a base it had never scouted, always on the player's core. Polish loop 67:
+    // known means seen (seenStructures), not standing on a tile explored once.
+    const enemyStructures = sim.state.entities.filter((e) => e.kind === 'structure' && this.seenStructures.has(e.id) && this.isEnemy(me, e));
     const ownUnits = own.filter((e) => e.kind === 'unit');
     // Allied nations' live entities: a damaging power never lands on a cluster next to them.
     const alliedNear = sim.state.entities.filter((e) => e.hp > 0 && e.transportId === null && isFriendlyOther(sim, me.id, e.ownerId));
@@ -1395,7 +1424,7 @@ export class AIController {
           // Reinforce the attack front, else the staging point: the nearest visible open tile to it
           // (the sim refuses rock, water and structures; SIM_VERSION 18), or skip this think.
           const lead = own.find((e) => this.attackers.has(e.id));
-          target = this.nearestOpenVisible(lead ? tileOf(lead) : this.stagingPoint(me, anchor), vis);
+          target = this.nearestOpenVisible(lead ? tileOf(lead) : this.stagingPoint(me, anchor), sim.getVisibility(me.id));
           break;
         }
       }

@@ -785,3 +785,18 @@ export function lostRoomOffer(held: LobbyState | null, heldPlayerId: string | nu
 export function lobbyStateSettles(pending: string | null, sentSettings: Partial<RoomSettings> | null, server: RoomSettings): boolean {
   return pending !== 'settings' || sentSettings === null || settingsApplied(server, sentSettings);
 }
+
+/** A leave's chosen destination, kept with the room it was chosen in (see leaveDestination). */
+export interface LeaveChoice {
+  to: '/' | '/play';
+  matchId: string | null;
+}
+
+/**
+ * Where the lobby goes once the room is gone (polish loop 67). 'Leave for HQ' applies only to the room
+ * it was pressed in: the cached lobby route kept '/' for later room losses, which skipped the Play
+ * page's lost-room notice and its rejoin of the host's reopened room. `lastRoom`: the room just gone.
+ */
+export function leaveDestination(choice: LeaveChoice | null, lastRoom: string | null): '/' | '/play' {
+  return choice && choice.matchId === lastRoom ? choice.to : '/play';
+}

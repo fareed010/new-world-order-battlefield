@@ -1537,6 +1537,7 @@ export class Simulation {
       h = hashInt(hashInt(hashInt(h, z.kind === 'reveal' ? 1 : 2), this.strHash(z.ownerId)), z.x);
       h = hashInt(hashInt(hashInt(hashInt(h, z.y), z.radiusTiles), z.damagePerTick), z.untilTick);
       if (z.ignoresArmor) h = hashInt(h, 0x4941); // SIM_VERSION 57; only when set
+      if (z.superweaponTicks !== undefined) h = hashInt(hashInt(h, 0x5357), z.superweaponTicks); // SIM_VERSION 74; only when set
     }
     const zones = finalizeHash(h);
     h = HASH_SEED;
@@ -4687,7 +4688,7 @@ export class Simulation {
     const tree = player.techTree;
     const isSuper = cmd.powerId === tree.superweapon.id;
     const def: PowerEffect & { id: string; ignoresArmor?: boolean } = isSuper ? tree.superweapon : tree.supportPowers.find((sp) => sp.id === cmd.powerId)!;
-    if (!this.applyPowerEffect(player, def, cmd.target)) return; // invalid target: nothing spent
+    if (!this.applyPowerEffect(player, def, cmd.target, isSuper)) return; // invalid target: nothing spent
     if (isSuper) {
       player.superweaponCharge = 0;
       player.superweaponReady = false;
@@ -4702,7 +4703,7 @@ export class Simulation {
    * Alliances (design (d)): strikes and damage zones (support powers and superweapon alike) never
    * hurt allied nations (the damage() guard); the firer's own units are still hit, as before alliances.
    */
-  private applyPowerEffect(p: PlayerState, fx: PowerEffect & { id: string; ignoresArmor?: boolean }, t: TilePos): boolean {
+  private applyPowerEffect(p: PlayerState, fx: PowerEffect & { id: string; ignoresArmor?: boolean }, t: TilePos, isSuper: boolean): boolean {
     const ignoreArmor = fx.ignoresArmor === true;
     const st = this.st;
     const W = st.width;
@@ -4719,8 +4720,9 @@ export class Simulation {
         for (const e of st.entities) {
           if (e.hp <= 0 || e.transportId !== null || !inRadius(e, fx.radiusTiles)) continue;
           // Own units are hit as before alliances; damage() spares allied nations. SIM_VERSION 73: a
-          // superweapon strike takes at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's max hp.
-          const dmg = ignoreArmor && e.kind === 'structure' ? Math.min(fx.damage, applyPct(e.maxHp, SUPERWEAPON_STRUCTURE_MAX_PCT)) : fx.damage;
+          // superweapon strike takes at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's max hp
+          // (SIM_VERSION 74: keyed on the superweapon, not on ignoresArmor).
+          const dmg = isSuper && e.kind === 'structure' ? Math.min(fx.damage, applyPct(e.maxHp, SUPERWEAPON_STRUCTURE_MAX_PCT)) : fx.damage;
           this.damage(e, dmg, null, p.id, ignoreArmor);
         }
         break;
@@ -4736,6 +4738,8 @@ export class Simulation {
           untilTick: st.tick + fx.durationTicks,
           powerId: fx.id,
           ...(ignoreArmor ? { ignoresArmor: true } : {}),
+          // Ticks it damages: this one through untilTick (updateZones drops it after untilTick's hit).
+          ...(isSuper && fx.kind === 'damage_over_time' ? { superweaponTicks: fx.durationTicks + 1 } : {}),
         });
         break;
       case 'spawn': {
@@ -4794,7 +4798,13 @@ export class Simulation {
         const dx = cp.x - cx;
         const dy = cp.y - cy;
         if (dx * dx + dy * dy > rr * rr) continue;
-        this.damage(e, z.damagePerTick, null, z.ownerId, z.ignoresArmor === true); // damage() spares allied nations
+        // SIM_VERSION 74: a superweapon field takes at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's
+        // max hp over its whole run, like a superweapon strike (Iran's field removed full-hp yards).
+        const dmg =
+          z.superweaponTicks !== undefined && e.kind === 'structure'
+            ? Math.min(z.damagePerTick, Math.max(1, Math.floor(applyPct(e.maxHp, SUPERWEAPON_STRUCTURE_MAX_PCT) / Math.max(1, z.superweaponTicks))))
+            : z.damagePerTick;
+        this.damage(e, dmg, null, z.ownerId, z.ignoresArmor === true); // damage() spares allied nations
       }
     }
     this.zones = this.zones.filter((z) => z.untilTick > st.tick);

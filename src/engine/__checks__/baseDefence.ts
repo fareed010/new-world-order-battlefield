@@ -188,10 +188,10 @@ function checkRallyAttackMove(): void {
 }
 
 /**
- * A damaging superweapon fired at a Construction Yard's centre. Damage zones destroy a full-hp yard.
- * Strikes (polish loop 66, SIM_VERSION 73) deal at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's
- * max hp: a full-hp yard survives on the rest (one hit wiped whole bases, yard included), one already
- * down to that share falls.
+ * A damaging superweapon fired at a Construction Yard's centre. Strikes (polish loop 66, SIM_VERSION 73)
+ * and damage fields (polish loop 67, SIM_VERSION 74) deal at most SUPERWEAPON_STRUCTURE_MAX_PCT of a
+ * structure's max hp: a full-hp yard survives on the rest (one hit wiped whole bases, yard included), one
+ * already down to that share falls to a strike.
  */
 function checkSuperweaponKillsYard(): void {
   for (const id of COUNTRY_IDS) {
@@ -222,8 +222,12 @@ function checkSuperweaponKillsYard(): void {
       step([{ playerId: p.id, type: 'USE_POWER', powerId: sw.id, target }]);
       const span = sw.kind === 'damage_over_time' ? sw.durationTicks + 2 : 2;
       for (let t = 0; t < span && yard.hp > 0; t++) step();
-      if (sw.kind === 'strike' && !damaged) {
-        if (yard.hp !== yard.maxHp - cap) fail(`${id}: ${sw.name} left a full-hp Construction Yard on ${yard.hp}/${yard.maxHp} (expected ${yard.maxHp - cap})`);
+      // Polish loop 67 (SIM_VERSION 74): a full-hp yard survives every damaging superweapon, damage
+      // fields included (Iran's field removed it); a strike takes exactly the cap.
+      if (!damaged) {
+        if (yard.hp <= 0 || yard.hp < yard.maxHp - cap) fail(`${id}: ${sw.name} took a full-hp Construction Yard to ${yard.hp}/${yard.maxHp} (at most ${cap} damage allowed)`);
+        if (sw.kind === 'strike' && yard.hp !== yard.maxHp - cap) fail(`${id}: ${sw.name} left a full-hp Construction Yard on ${yard.hp}/${yard.maxHp} (expected ${yard.maxHp - cap})`);
+        if (sw.kind === 'damage_over_time' && yard.hp === yard.maxHp) fail(`${id}: ${sw.name} did not damage the Construction Yard at all`);
       } else if (yard.hp > 0) {
         fail(`${id}: ${sw.name} left a ${damaged ? `${SUPERWEAPON_STRUCTURE_MAX_PCT}%` : 'full'}-hp Construction Yard on ${yard.hp}/${yard.maxHp}`);
       }
@@ -236,5 +240,5 @@ export function checkBaseDefence(): void {
   checkHintedSiteAlerts();
   checkRallyAttackMove();
   checkSuperweaponKillsYard();
-  console.log('baseDefence: PASS (chase refreshed while the attacker fires, hinted site alerts factory exits, rally attack-move, damage zones destroy a yard, strikes are capped per structure)');
+  console.log('baseDefence: PASS (chase refreshed while the attacker fires, hinted site alerts factory exits, rally attack-move, superweapon strikes and fields are capped per structure)');
 }

@@ -6,6 +6,8 @@
  *   MCV at its war factory to rebuild;
  * - the AI never fires a damaging superweapon onto its own siege army.
  * Polish loop 66: damaging powers aim only at enemy structures on tiles the AI has explored.
+ * Polish loop 67: ... only at structures it has seen (a tile explored once while empty hides what is
+ * built there later under fog).
  * Polish loop 15 (SIM_VERSION 18):
  * - a spawn power aimed at a staging point on rock moves to the nearest open visible tile and fires;
  * - a hard AI saves the full price of its next structure (the 5000-credit superweapon site)
@@ -179,10 +181,21 @@ function checkNoYard(): void {
   if (mcvs !== 1) fail(`an AI without a yard queued ${mcvs} MCVs (expected exactly 1)`);
 }
 
-/** Marks every tile explored for `owner` (polish loop 66: AI powers aim only at scouted structures). */
-function scoutAll(sim: Simulation, owner: string): void {
+/** Marks every tile explored for `owner` (fogged, as after a scout passed by while it was empty). */
+function exploreAll(sim: Simulation, owner: string): void {
   const vis = sim.getVisibility(owner);
   for (let i = 0; i < vis.length; i++) if (vis[i] === 0) vis[i] = 1;
+}
+
+/**
+ * `ai` sees the tiles `at` keeps right now and notes the enemy structures there (polish loop 67: AI
+ * powers aim only at structures seen); the next sim tick fogs the tiles again.
+ */
+function spot(sim: Simulation, ai: AIController, owner: string, at: (x: number, y: number) => boolean = () => true): void {
+  const vis = sim.getVisibility(owner);
+  const W = sim.state.width;
+  for (let i = 0; i < vis.length; i++) if (at(i % W, Math.floor(i / W))) vis[i] = 2;
+  (ai as unknown as { noteSeenStructures: (me: PlayerState) => void }).noteSeenStructures(sim.getPlayer(owner));
 }
 
 function checkNoSelfStrike(): void {
@@ -195,9 +208,10 @@ function checkNoSelfStrike(): void {
   const tanks: Entity[] = [];
   for (let k = 0; k < 6; k++) tanks.push(priv.spawnUnitNear(b, tankDef, yardA));
   b.superweaponCharge = b.superweaponChargeTicks - 1;
-  scoutAll(sim, 'b');
+  const ai = new AIController(sim, 'b', 'hard');
+  spot(sim, ai, 'b');
   const lostBefore = b.unitsLost;
-  drive(sim, new AIController(sim, 'b', 'hard'), 200);
+  drive(sim, ai, 200);
   if (b.unitsLost !== lostBefore) fail(`the AI's own power killed ${b.unitsLost - lostBefore} of its siege tanks`);
   if (tanks.some((u) => u.hp * 2 < u.maxHp)) fail('the AI fired a damaging power onto its own siege army');
 }
@@ -216,8 +230,9 @@ function checkSeasonedHoldsSuperweapon(): void {
     placeNear(sim, priv, b, b.techTree.superweapon.requiresStructure, yardOf(sim, 'b'));
     priv.st.tick = tick;
     b.superweaponCharge = b.superweaponChargeTicks - 1;
-    scoutAll(sim, 'b');
-    const cmds = drive(sim, new AIController(sim, 'b', difficulty), 200);
+    const ai = new AIController(sim, 'b', difficulty);
+    spot(sim, ai, 'b');
+    const cmds = drive(sim, ai, 200);
     return cmds.some((c) => c.type === 'USE_POWER' && c.powerId === b.techTree.superweapon.id);
   };
   if (fired('normal', from - 400)) fail('Seasoned fired its superweapon before superweaponFromTick');
@@ -245,10 +260,21 @@ function checkPowersNeedScouting(): void {
   const ai = new AIController(sim, 'b', 'hard');
   const swFired = (cmds: GameCommand[]) => cmds.some((c) => c.type === 'USE_POWER' && c.powerId === b.techTree.superweapon.id);
   if (swFired(drive(sim, ai, 200))) fail('the AI fired its superweapon at a base it has never scouted');
-  // Scouted: the yard's tiles are explored (fogged), as after a scout passed by.
-  for (let y = Math.floor(yardA.y / S) - 2; y < Math.floor(yardA.y / S) + yardA.tileH + 2; y++)
-    for (let x = Math.floor(yardA.x / S) - 2; x < Math.floor(yardA.x / S) + yardA.tileW + 2; x++) if (vis[y * W + x] === 0) vis[y * W + x] = 1;
-  if (!swFired(drive(sim, ai, 200))) fail('the AI never fired its superweapon at a scouted base');
+  // Polish loop 67: explored (fogged) is not seen. The whole map explored while the AI never saw a
+  // building there (an early wave passed an empty area, the base went up later under fog): no target.
+  exploreAll(sim, 'b');
+  if (swFired(drive(sim, ai, 200))) fail('the AI fired its superweapon at structures on explored tiles it never saw');
+  // Seen once (a scout looked at the yard): now a target, also after the tiles fog over again.
+  const yx = Math.floor(yardA.x / S);
+  const yy = Math.floor(yardA.y / S);
+  spot(sim, ai, 'b', (x, y) => x >= yx && x < yx + yardA.tileW && y >= yy && y < yy + yardA.tileH);
+  const seen = (ai as unknown as { seenStructures: Set<number> }).seenStructures;
+  if (!seen.has(yardA.id)) fail('the AI did not note the enemy yard it saw');
+  // A building put up later on explored, fogged ground is not known until it is seen.
+  const later = placeNear(sim, priv, sim.getPlayer('a'), 'power_plant', yardA);
+  const after = drive(sim, ai, 60);
+  if (seen.has(later.id)) fail('the AI noted a structure built under fog on tiles it had only explored');
+  if (!swFired([...after, ...drive(sim, ai, 200)])) fail('the AI never fired its superweapon at a base it has seen');
 }
 
 function checkSpawnPowerOffRock(): void {

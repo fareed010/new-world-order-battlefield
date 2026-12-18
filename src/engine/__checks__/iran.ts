@@ -210,7 +210,7 @@ function checkDustFrontVision(): void {
   if (!sim.getPowerZones().some((z) => z.kind === 'damage_over_time' && z.ownerId === ir.id)) fail('no dust zone after firing');
   if (sim.getVisibility(ir.id)[i] !== 2) fail('the dust zone does not reveal its target to the firer');
   // Playtest 4 (SIM_VERSION 24): the field is a real payoff. Repairs stop under it (before, a repairing
-  // 2000 hp yard out-healed 4/tick and took no damage at all), and 8/tick for 240 ticks takes most of it.
+  // 2000 hp yard out-healed 4/tick and took no damage at all), and the field takes a large share of it.
   const sw = ir.techTree.superweapon;
   if (sw.kind !== 'damage_over_time') fail('Plateau Dust Front must be damage_over_time');
   const hp0 = yard.hp;
@@ -220,7 +220,10 @@ function checkDustFrontVision(): void {
     sim.step([]);
     if (yard.hp > before) fail(`the yard was repaired under the dust field (tick ${sim.tick}: ${before} -> ${yard.hp})`);
   }
-  if (hp0 - yard.hp < 1000) fail(`the dust field barely hurt the yard (${hp0} -> ${yard.hp})`);
+  // Polish loop 67 (SIM_VERSION 74): a superweapon field takes at most SUPERWEAPON_STRUCTURE_MAX_PCT of a
+  // structure's max hp over its run (it removed full-hp yards): still a real dent, never the whole yard.
+  if (hp0 - yard.hp < (yard.maxHp * 2) / 5) fail(`the dust field barely hurt the yard (${hp0} -> ${yard.hp})`);
+  if (yard.hp <= 0) fail('the dust field destroyed a near-full Construction Yard');
   if (!yard.repairing) fail('the repair order was dropped instead of paused');
 }
 

@@ -88,9 +88,30 @@ function NationCard({ id }: { id: (typeof HOME_NATION_ORDER)[number] }) {
     <>
       <div className="flex items-center gap-2.5">
         <span className="h-3.5 w-3.5 shrink-0 rotate-45" style={{ background: c.color }} />
-        <h3 id={`nation-${id}`} className="text-lg font-semibold text-slate-50">
+        <h3 id={`nation-${id}`} className="text-lg font-semibold leading-tight text-slate-50">
           {c.name}
         </h3>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-xs">
+        <Fact label="Capital" value={f.capital} />
+        <Fact label="Population" value={f.population} mono />
+        {/* Every card has a GDP cell (playtest 6: an empty slot looked broken). A nation without a
+            sourced figure would show "N/A" (formatGdp), as docs/country-facts.md specifies. */}
+        <Fact label="GDP" value={formatGdp(f.gdp)} mono />
+        <Fact label="Land" value={f.landArea} mono />
+      </dl>
+      <p className="text-xs leading-relaxed text-slate-300">{f.terrain}</p>
+      <div className="flex flex-col gap-1.5 border-t border-[#1F2A36] pt-2">
+        <span className="text-[10px] uppercase tracking-[0.14em] text-slate-400">In game</span>
+        <span className="text-[13px] font-semibold text-slate-100">
+          {c.passives.map((p) => p.name).join(' · ')}
+          {unique ? ` · ${unique}` : ''}
+        </span>
+        <span className="text-xs leading-snug text-slate-400">Grounded in: {f.groundedIn}</span>
+      </div>
+      {/* Polish loop 67: the chip sat beside the title, so 'United States' and 'United Kingdom' wrapped and
+          their rows started lower than the other cards'. In the footer row the title keeps one line. */}
+      <div className="flex items-end justify-end">
         {playable ? (
           // Stretched link: the whole card stays clickable, and the facts below stay readable to screen readers.
           <Link
@@ -109,26 +130,11 @@ function NationCard({ id }: { id: (typeof HOME_NATION_ORDER)[number] }) {
           </span>
         )}
       </div>
-      <dl className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 text-xs">
-        <Fact label="Capital" value={f.capital} />
-        <Fact label="Population" value={f.population} mono />
-        {/* Every card has a GDP cell (playtest 6: an empty slot looked broken). A nation without a
-            sourced figure would show "N/A" (formatGdp), as docs/country-facts.md specifies. */}
-        <Fact label="GDP" value={formatGdp(f.gdp)} mono />
-        <Fact label="Land" value={f.landArea} mono />
-      </dl>
-      <p className="text-xs leading-relaxed text-slate-300">{f.terrain}</p>
-      <div className="mt-auto flex flex-col gap-1.5 border-t border-[#1F2A36] pt-2">
-        <span className="text-[10px] uppercase tracking-[0.14em] text-slate-400">In game</span>
-        <span className="text-[13px] font-semibold text-slate-100">
-          {c.passives.map((p) => p.name).join(' · ')}
-          {unique ? ` · ${unique}` : ''}
-        </span>
-        <span className="text-xs leading-snug text-slate-400">Grounded in: {f.groundedIn}</span>
-      </div>
     </>
   );
-  const card = 'relative flex flex-col gap-2.5 rounded-sm border border-[#1F2A36] bg-[#0D131A]/80 p-4';
+  // Polish loop 67: subgrid rows (header / facts / terrain / in game / footer) line up across a grid
+  // row, so every card's facts and IN GAME divider sit at the same height.
+  const card = 'relative row-span-5 grid grid-rows-subgrid gap-2.5 rounded-sm border border-[#1F2A36] bg-[#0D131A]/80 p-4';
   return (
     <article
       key={id}

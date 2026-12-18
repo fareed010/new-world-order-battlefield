@@ -2822,10 +2822,11 @@ test('polish 59: every human of a 2-human match drops at once: the seats are hel
   eq(relay.tickLogStats(config.matchId), null, 'the room ends once the hold runs out');
   const late = new TestClient(relay);
   late.send(rejoinMsg(config, b.id, tokens[1], 39, 39));
+  // Polish loop 67: the proven seat is told it was away too long (dropped), not that the battle is gone.
   eq(
-    late.ofType('ERROR').map((e) => [e.code, e.gone ?? false, /restart/.test(e.message)]),
-    [['REJOIN_FAILED', true, false]],
-    'a REJOIN after that is told the battle is gone, with no restart guess',
+    late.ofType('ERROR').map((e) => [e.code, e.dropped ?? false, e.gone ?? false, /restart/.test(e.message), /away too long/.test(e.message)]),
+    [['REJOIN_FAILED', true, false, false, true]],
+    'a REJOIN after that is told it was away too long, with no restart guess',
   );
 }, { ...PROD_ABUSE, ...NO_PACING });
 
@@ -3285,9 +3286,13 @@ test('M2.8: a lone human against AI nations: the room survives a drop and the se
   back.send(rejoinMsg(config, seat, token, config.inputDelayTicks - 1, config.inputDelayTicks - 1));
   eq([back.errors(), back.id], [[], seat], 'reclaimed');
   back.close();
+  // Polish loop 67: held (lockstep frozen) for the grace and the parked hold, as long as the client redials.
   clock.t += DISCONNECT_GRACE_MS;
   relay.heartbeat();
-  eq(relay.roomCount, 0, 'nobody came back: the room is gone after the grace');
+  eq(relay.roomCount, 1, 'still held after the plain grace');
+  clock.t += PARKED_HOLD_MS;
+  relay.heartbeat();
+  eq(relay.roomCount, 0, 'nobody came back: the room is gone after the grace and the hold');
 }, PROD_ABUSE);
 
 test('polish 5: a defeated seat whose socket drops is not held (no 15 s stall for the survivors)', 3, (relay) => {
@@ -3352,9 +3357,9 @@ test('polish 5: a seat in its grace can still REJOIN after the last other seat l
   back.send({ type: 'SUBMIT_COMMANDS', tick: t + 2, commands: [] });
   eq(back.ticks().at(-1)?.tick, t + 2, 'lockstep goes on for the rejoined seat');
   back.close();
-  clock.t += DISCONNECT_GRACE_MS;
+  clock.t += DISCONNECT_GRACE_MS + PARKED_HOLD_MS;
   relay.heartbeat();
-  eq(relay.roomCount, 0, 'destroyed once the last held seat expires');
+  eq(relay.roomCount, 0, 'destroyed once the last held seat expires (grace + hold: polish loop 67)');
 }, PROD_ABUSE);
 
 // ---------------------------------------------------------------------------
@@ -5506,20 +5511,75 @@ test('playtest 6: a parked seat leaves (SEAT_LEFT) once PARKED_HOLD_MS runs out;
   const stranger = new TestClient(relay);
   stranger.send(rejoinMsg(config, seat, 'not-the-token', d - 1, -1));
   eq(stranger.ofType('ERROR').map((e) => [e.code, e.dropped ?? false, e.gone ?? false]), [['REJOIN_FAILED', false, false]], 'a wrong token learns nothing (no dropped or gone flag)');
-  // The last human (vs AI nations only): its grace still ends the room as before.
+  // Polish loop 67: the last human (vs AI nations only) is held, lockstep frozen, for the grace plus the
+  // parked hold (the client redials that long). Its room ended with the plain grace, and the REJOIN
+  // inside the client's budget was told the server had restarted.
+  const lastSeat = a.id;
   a.close();
   clock.t += DISCONNECT_GRACE_MS;
   relay.sweep();
-  eq(relay.tickLogStats(config.matchId), null, 'the room is gone');
+  assert(relay.tickLogStats(config.matchId) !== null, 'the lone human is still held after the plain grace');
+  eq(relay.tickLogStats(config.matchId)!.nextTick, next + 1, 'no tick runs while the lone human is away');
+  clock.t += PARKED_HOLD_MS - 5000;
+  relay.sweep();
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, lastSeat, tokens[0], next, next));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'REJOINED inside grace + hold');
+  const backToken = back.ofType('REJOINED')[0].reconnectToken;
+  // Away past grace + hold too: now the room goes.
+  back.close();
+  clock.t += DISCONNECT_GRACE_MS + PARKED_HOLD_MS;
+  relay.sweep();
+  eq(relay.tickLogStats(config.matchId), null, 'the room is gone after grace + hold');
+  // A late REJOIN with the seat's token is told it was away too long (dropped), not 'server restarted'.
+  const lateLast = new TestClient(relay);
+  lateLast.send(rejoinMsg(config, lastSeat, backToken, next, next));
+  eq(
+    lateLast.ofType('ERROR').map((e) => [e.code, e.dropped ?? false, e.gone ?? false, /away too long/.test(e.message)]),
+    [['REJOIN_FAILED', true, false, true]],
+    'a seat of an abandoned match is told it was away too long',
+  );
+  const lateStranger = new TestClient(relay);
+  lateStranger.send(rejoinMsg(config, lastSeat, 'not-the-token', next, next));
+  eq(lateStranger.ofType('ERROR').map((e) => [e.code, e.dropped ?? false]), [['REJOIN_FAILED', false]], 'a wrong token learns nothing about the abandoned match');
   // Polish loop 56: a REJOIN to a match the relay does not have (a restart or redeploy) says so, not
   // 'away too long'.
   const restarted = new TestClient(relay);
-  restarted.send(rejoinMsg(config, seat, tokens[1], d - 1, -1));
+  const unknownCode = config.matchId === 'ZZZZZ' ? 'YYYYY' : 'ZZZZZ';
+  restarted.send({ ...rejoinMsg(config, seat, tokens[1], d - 1, -1), matchId: unknownCode });
   eq(
     restarted.ofType('ERROR').map((e) => [e.code, e.gone ?? false, /no longer running/.test(e.message), /away too long/.test(e.message)]),
     [['REJOIN_FAILED', true, true, false]],
     'a REJOIN to a match the relay no longer has says the battle is gone',
   );
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+test('polish loop 67: the last active human beside a defeated watcher is held (lockstep frozen), not parked behind the spectator', 2, (relay) => {
+  clock.t = 1_000_000;
+  const a = new TestClient(relay, '1.1.1.1');
+  const b = new TestClient(relay, '2.2.2.2');
+  const tokenB = b.ofType('WELCOME')[0].reconnectToken;
+  create(a, 'A', { maxPlayers: 4, aiNations: [{ countryId: 'china', difficulty: 'easy' }] });
+  join(b, a.lastLobby().matchId, 'B');
+  a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  for (const c of [a, b]) c.send({ type: 'SET_READY', ready: true });
+  const config = a.ofType('START_MATCH')[0].config;
+  const d = config.inputDelayTicks;
+  advance([a, b], d, d + 9);
+  // a's nation is defeated: a only watches. b, the only active human, then drops past its grace.
+  for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  const seatB = b.id;
+  b.close();
+  clock.t += DISCONNECT_GRACE_MS + 1000;
+  relay.sweep();
+  eq(a.ofType('LOBBY_STATE').flatMap((m) => (m.parked ?? []).map((p) => p.id)), [], 'the last active human is not parked behind a watcher (the AI would play on)');
+  assert(relay.tickLogStats(config.matchId) !== null, 'the room is held');
+  clock.t += PARKED_HOLD_MS - 10_000;
+  relay.sweep();
+  const back = new TestClient(relay, '2.2.2.2');
+  back.send(rejoinMsg(config, seatB, tokenB, -1, d + 9));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'REJOINED inside grace + hold');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
 test('playtest 6: a quick-play joiner does not get the join/leave history of earlier strangers', 2, (relay) => {
@@ -6035,6 +6095,31 @@ test('polish 62: CREATE_ROOM reopen brings a lost room back under its old code a
       c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'X', reopen: bad });
       assert(/^[A-HJ-NP-Z2-9]{5}$/.test(c.lastLobby().matchId) && c.lastLobby().matchId !== String(bad).toUpperCase(), `bad reopen ${String(bad)} gets a random code`);
     }
+  } finally {
+    fresh.dispose();
+  }
+});
+
+// Polish loop 67: once the host reopened the lost room under its old code, a guest still redialling the
+// match got 'away too long' (no gone flag), so it never found the reopened room.
+test('polish 67: after a restart and a reopen under the old code, a guest REJOIN to the old match is told it is gone', 2, (relay) => {
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const code = config.matchId;
+  const guestSeat = cs[1].id;
+  relay.dispose(); // the relay restarts: every room is gone
+  const fresh = createRelay({ minPlayers: 2, ...LEGACY_ABUSE, ...ALL_DEFINED });
+  try {
+    const host2 = new TestClient(fresh);
+    host2.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'Host', reopen: code });
+    eq(host2.lastLobby().matchId, code, 'reopened under the old code');
+    const guest = new TestClient(fresh);
+    guest.send(rejoinMsg(config, guestSeat, tokens[1], 10, 10));
+    eq(
+      guest.ofType('ERROR').map((e) => [e.code, e.gone ?? false, /away too long/.test(e.message)]),
+      [['REJOIN_FAILED', true, false]],
+      'the guest is told the battle is gone (void / reopen flow), not away too long',
+    );
+    eq(host2.lastLobby().players.length, 1, 'the reopened briefing is untouched');
   } finally {
     fresh.dispose();
   }

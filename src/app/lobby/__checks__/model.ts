@@ -13,6 +13,7 @@ import { BLOCS } from '@/config/blocs';
 import { joinCodeErrorCopy } from '@/lib/quickPlay';
 import { PLAYABLE_COUNTRY_IDS, isCountryId } from '@/config/countries';
 import {
+  leaveDestination,
   chatChannels,
   claimOptions,
   commandSubState,
@@ -436,6 +437,16 @@ for (let seats = 1; seats <= 4; seats++) {
   check(displaySlot(1, 1) === 0 && displaySlot(0, 1) === 1 && displaySlot(2, 1) === 2 && displaySlot(1, undefined) === 1, 'display slot: own nation wears slot 0, swapped with its holder');
   const overlay = readFileSync(path.join(__dirname, '..', 'screens', 'DeployingOverlay.tsx'), 'utf8');
   check(/RELATION_COLORS\[rel\]/.test(overlay) && /displaySlot\(slot, mySlot\)/.test(overlay), 'DEPLOYING colours nations as the match will, not by raw lobby slot');
+}
+
+// Polish loop 67: 'Leave for HQ' in room A stuck in the cached lobby route, so a later lost room B went
+// to HQ and skipped the Play page's lost-room notice and reopen rejoin.
+{
+  check(leaveDestination({ to: '/', matchId: 'AAAAA' }, 'AAAAA') === '/', 'leave: Leave for HQ goes to HQ for the room it was pressed in');
+  check(leaveDestination({ to: '/', matchId: 'AAAAA' }, 'BBBBB') === '/play', 'leave: a later lost room B goes to /play after Leave for HQ in room A');
+  check(leaveDestination(null, 'BBBBB') === '/play' && leaveDestination({ to: '/play', matchId: 'BBBBB' }, 'BBBBB') === '/play', 'leave: the default and plain Leave room go to /play');
+  const client = readFileSync(path.join(__dirname, '..', 'LobbyClient.tsx'), 'utf8');
+  check(/leaveDestination\(leaveChoice, /.test(client) && !/useState<'\/' \| '\/play'>/.test(client), 'LobbyClient: the leave destination is kept with its room (no bare leaveTo state)');
 }
 
 if (failures) {

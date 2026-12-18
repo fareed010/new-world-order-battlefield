@@ -219,6 +219,11 @@ export interface PowerZone {
   powerId?: string;
   /** A superweapon field: damage is not cut by armour (SIM_VERSION 57; hashed when set). */
   ignoresArmor?: boolean;
+  /**
+   * A superweapon's field (SIM_VERSION 74; hashed when set): the ticks it damages. A structure takes at most
+   * SUPERWEAPON_STRUCTURE_MAX_PCT of its max hp over the run (damagePerTick is cut to that share).
+   */
+  superweaponTicks?: number;
 }
 
 /** Render-only record of a power that just fired (flash / marker). */

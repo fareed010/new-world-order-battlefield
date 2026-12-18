@@ -136,13 +136,27 @@ export const UNSCOUTED_EXTRA_UNITS = 4;
  * against a base nobody had seen). Playtest 12: measured in strength (unitStrength), not head count;
  * `wipedPushMax` is the strength of the biggest wiped push.
  */
-export function attackReadyUnits(enemyDefences: number | null, wipedPushMax = 0): number {
-  const base =
+export function attackReadyUnits(enemyDefences: number | null, wipedPushMax = 0, enemyArmySeen = 0): number {
+  const defences =
     enemyDefences === null ? ATTACK_READY_STRENGTH + UNSCOUTED_EXTRA_UNITS : Math.min(ATTACK_READY_CAP, ATTACK_READY_STRENGTH + 2 * Math.max(0, enemyDefences - 2));
   // Playtest 12: after an 18-unit push was wiped, the orders asked for 'Attack (8/10)' again. A push
   // that size already failed: ask for more than the biggest one lost (capped).
-  return wipedPushMax > 0 ? Math.max(base, Math.min(WIPED_PUSH_CAP, wipedPushMax + WIPED_PUSH_EXTRA)) : base;
+  const base = wipedPushMax > 0 ? Math.max(defences, Math.min(WIPED_PUSH_CAP, wipedPushMax + WIPED_PUSH_EXTRA)) : defences;
+  // Polish loop 67: 12 Light Tanks read 'Attack (16/16)' with 30+ enemy units on screen. Outnumber
+  // the enemy army seen recently (capped like a wiped push).
+  return enemyArmySeen > 0 ? Math.max(base, Math.min(WIPED_PUSH_CAP, armySeenReadyAt(enemyArmySeen))) : base;
 }
+
+/** The strength asked for against `enemyArmySeen` (polish loop 67): a quarter more than the enemy army seen. */
+export function armySeenReadyAt(enemyArmySeen: number): number {
+  return Math.ceil(enemyArmySeen * ENEMY_ARMY_MARGIN - 1e-9);
+}
+
+/** A strong push brings this much more strength than the enemy army seen (polish loop 67). */
+export const ENEMY_ARMY_MARGIN = 1.25;
+
+/** Enemy units seen within this many seconds count towards the ATTACK's ready bar (polish loop 67). */
+export const ENEMY_ARMY_SEEN_SECONDS = 90;
 
 /**
  * How much one combat unit adds to the one-tap ATTACK's strength, which attackReadyUnits is measured in
@@ -183,8 +197,12 @@ export function strengthTrainCount(readyAt: number, strength: number, queuedStre
  * The small force's line (playtest 12): a big but infantry-heavy army is told why it is not ready (it
  * has the numbers, not the strength); a small one is told to train.
  */
-export function smallForceText(units: number, strength: number, readyAt: number, enemyDefences: number | null, infantry = units): string {
+export function smallForceText(units: number, strength: number, readyAt: number, enemyDefences: number | null, infantry = units, enemyArmySeen = 0): string {
   const s = shownStrength(strength);
+  // Polish loop 67: the enemy army seen sets the bar, so say so (not 'small force' against defences).
+  const armySets = enemyArmySeen > 0 && readyAt === Math.min(WIPED_PUSH_CAP, armySeenReadyAt(enemyArmySeen)) && readyAt > attackReadyUnits(enemyDefences);
+  if (armySets)
+    return `Enemy army seen: about strength ${shownStrength(enemyArmySeen)}. Train up to strength ${readyAt} for a strong push`;
   if (units >= readyAt && mostlyInfantry(units, infantry))
     return `Mostly infantry: strength ${s} of ${readyAt}. Turrets cut infantry down and shrug off rifle fire. Add tanks for a strong push`;
   // Playtest 13: 8 Light Tanks and 6 Riflemen were told 'Mostly infantry'.

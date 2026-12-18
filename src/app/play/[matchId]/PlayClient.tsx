@@ -8,7 +8,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { askSeatLiveElsewhere, getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat } from '@/lib/quickPlay';
 import { dismissToast, showToast } from '@/app/toasts/toastStore';
-import { isSkirmishMatchId, loadSkirmish, pinSkirmishCountries, showsSkirmishResult, skirmishSetupQuery } from '@/lib/skirmish';
+import { isSkirmishMatchId, loadSkirmish, showsSkirmishResult, skirmishEndedCard } from '@/lib/skirmish';
 import { DISCONNECT_GRACE_MS, PARKED_HOLD_MS, nationOfSeat } from '@/shared/types';
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
@@ -174,7 +174,7 @@ export default function PlayClient() {
     // Playtest 13: a reload after the Victory card restarted the same skirmish at 0:00. Polish loop 66:
     // only a fresh open shows the card; the battle that just finished here keeps its results overlay.
     if (s.finished && showsSkirmishResult(s)) {
-      return <SkirmishEnded finished={s.finished} setupHref={s.setup ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(s.setup, s.config))}` : '/skirmish'} />;
+      return <SkirmishEnded {...skirmishEndedCard(s)} />;
     }
     return <GameCanvas key={s.config.matchId} config={s.config} seatId={s.playerId} bots={s.bots} skirmishSetup={s.setup} />;
   }

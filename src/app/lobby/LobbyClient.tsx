@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { getRelay, peekLobbySeat, relayStore, RELAY_URL } from '@/lib/relayClient';
 import { loadProfile } from '@/lib/profile';
 import { TERMINAL_CODES, placeError } from './errors';
-import { me as findMe, minNations } from './model';
+import { leaveDestination, me as findMe, minNations, type LeaveChoice } from './model';
 import { dismissToast, lobbyActions, reconnectNow, showToast, useLobbySession } from './useLobbyActions';
 import LobbyShell from './shell/LobbyShell';
 import TopBar from './shell/TopBar';
@@ -181,9 +181,14 @@ export default function LobbyClient() {
   const err = snap.lastError;
   // Where the page goes once the room is gone (playtest 13: 'Leave for HQ' landed on /play, because
   // the no-room redirect below replaced the router.push('/') it raced).
-  const [leaveTo, setLeaveTo] = useState<'/' | '/play'>('/play');
+  // Polish loop 67: kept with the room it was chosen in (leaveDestination), so a later lost room in
+  // this cached route still goes to /play.
+  const [leaveChoice, setLeaveChoice] = useState<LeaveChoice | null>(null);
+  const [lastRoom, setLastRoom] = useState<string | null>(null);
+  if (lobby && lobby.matchId !== lastRoom) setLastRoom(lobby.matchId);
+  const leaveTo = leaveDestination(leaveChoice, lobby?.matchId ?? lastRoom);
   const leave = (to: '/' | '/play' = '/play') => {
-    setLeaveTo(to);
+    setLeaveChoice({ to, matchId: lobby?.matchId ?? lastRoom });
     lobbyActions.leaveRoom();
   };
   // The menu loop fades out while the battlefield loads.

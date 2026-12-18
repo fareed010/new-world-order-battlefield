@@ -8,7 +8,7 @@ import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from 
 import { deriveStats, historyResultLabel, withoutAbandoned, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { strikeReportText } from '../matchAudio';
-import { createSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, showsSkirmishResult } from '@/lib/skirmish';
+import { createSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, showsSkirmishResult, skirmishEndedCard } from '@/lib/skirmish';
 import { buildHistoryEntry } from '../matchRecord';
 import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, waitingNotice, type StallBanner } from '../waitingNotice';
 import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from '../armyMarch';
@@ -826,6 +826,15 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(attackReadyUnits(null) === 20, 'attack size: an unscouted enemy base asks for 20');
   // Playtest 12: after an 18-unit push was wiped, the orders asked for 'Attack (8/10)' again.
   check(attackReadyUnits(0, 18) === 23 && attackReadyUnits(7, 13) === 26 && attackReadyUnits(0, 40) === 30, 'attack size: more than the biggest wiped push (capped at 30)');
+  // Polish loop 67: 12 Light Tanks (strength 16.8) read 'Attack (16/16)' with a 30-strength enemy army on screen.
+  check(attackReadyUnits(0, 0, 30) === 30 && attackReadyUnits(0, 0, 8) === 16 && attackReadyUnits(0, 0, 20) === 25 && attackReadyUnits(0, 0, 60) === 30, 'attack size: a quarter more than the enemy army seen (capped at 30)');
+  check(attackReadyUnits(0, 0, 30) > 16, 'attack size: 16 strength against 30 seen enemy strength is not ready');
+  {
+    const armySeen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, attackArmyStrength: 16.8, enemyDefences: 0, enemyArmySeen: 30, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {} });
+    check(!/Attack \(16\/16\)/.test(armySeen) && /Attack \(16\/30\)/.test(armySeen) && /Enemy army seen: about strength 30\. Train up to strength 30/.test(armySeen), 'field orders: 16 strength against a 30-strength enemy army seen stays amber and says why');
+    const noArmy = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, attackArmyStrength: 16.8, enemyDefences: 0, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {} });
+    check(!/Attack \(16\//.test(noArmy) && !/Enemy army seen/.test(noArmy), 'field orders: with no enemy army seen 16.8 strength is ready (unchanged)');
+  }
   const unseen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: null, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
   check(/Attack \(12\/20\)/.test(unseen) && /Enemy base unscouted: expect turrets/.test(unseen) && />Scout<\/button>/.test(unseen), 'field orders: an unscouted base keeps 12 units amber (12/20) and offers Scout');
   const seen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 0, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
@@ -1102,6 +1111,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const hub = read('playhub', 'PlayHub.tsx');
   check(!/col-span/.test(hub), 'play hub: an open Create briefing stays in its cell (no full-width row leaving a hole beside Join)');
   check(/getElementById\('entry-create'\)\?\.scrollIntoView\(\{ block: 'nearest' \}\)/.test(hub), 'play hub: opening the form scrolls just enough to show Create briefing');
+  // Polish loop 67: Set up a briefing did nothing while hosting one, and looked active while offline.
+  check(/\) : holding \? \(/.test(hub) && /Back to briefing \{relay\.lobby\?\.matchId\}/.test(hub) && /router\.push\('\/lobby'\)/.test(hub), 'play hub: while hosting a briefing the create tile leads back to it');
+  check(/if \(!connected\) return showOfflineNotice\(\);/.test(hub) && /\{!connected && <p[^>]*>\{OFFLINE_REASON\}<\/p>\}/.test(hub) && /aria-disabled=\{!connected\}/.test(hub), 'play hub: offline, Set up a briefing reads as paused, says why, and points at the notice');
   // Playtest 12: the create button said "Open briefing", next to "Open briefings" (joinable rooms) and "Open matches".
   const createCard = read('lobby', 'screens/CreateRoomCard.tsx');
   // Polish loop 62: no second 'create-title' heading inside the Create briefing tile.
@@ -1314,6 +1326,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/RESULT_TITLE\[finished\.result\]/.test(endedSrc) && /setupHref/.test(endedSrc), 'skirmish: the ended card names the result and links the same setup');
   const playSrc = readFileSync(join(__dirname, '..', '..', 'PlayClient.tsx'), 'utf8');
   check(/if \(s\.finished && showsSkirmishResult\(s\)\)/.test(playSrc), 'play page: a finished skirmish session renders the result card, not a new battle');
+  // Polish loop 67: a finished session with a disposed controller (cached route shown again by Forward)
+  // gives the same result card as a reload, not 'You left this skirmish'.
+  const card = skirmishEndedCard(after);
+  check(card.finished?.result === 'win' && card.setupHref.startsWith('/skirmish?'), 'skirmish: the ended card for a finished session carries the result and Same setup');
+  check(skirmishEndedCard({ ...s, finished: undefined }).finished === undefined && skirmishEndedCard(null).finished === undefined && skirmishEndedCard(null).setupHref === '/skirmish', 'skirmish: no session or an unfinished one: no result, New skirmish');
+  check(/<SkirmishEnded \{\.\.\.skirmishEndedCard\(s\)\} \/>/.test(playSrc), 'play page: the reload card comes from skirmishEndedCard');
+  const endedCanvas = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
+  check(/skirmishEndedCard\(isSkirmish \? loadSkirmish\(config\.matchId\) : null\)/.test(endedCanvas) && /left=\{!card\.finished\}/.test(endedCanvas) && !/<SkirmishEnded left \/>/.test(endedCanvas), 'game canvas: a disposed finished skirmish shows its result card (not You left)');
   check(after !== null && showsSkirmishResult(after), 'skirmish: a fresh open of a finished session shows the result card');
   // Polish loop 66: the battle that just finished in this page keeps its results overlay when a relay
   // snapshot change re-renders the page (it was swapped for the 'Skirmish over' card without a reload).
@@ -1329,6 +1349,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(showsSkirmishResult(rerender!), 'skirmish: after the battlefield unmounts (Back, reload) the result card shows');
   const canvasSrc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
   check(/holdSkirmishMounted\(config\.matchId\)/.test(canvasSrc), 'game canvas: holds its skirmish as mounted');
+  check(/if \(narrow && controlsDocked\) ctrl\.toggleControls\(false\);/.test(canvasSrc), 'game canvas: a resize into the narrow layout closes the docked Controls card');
   g.sessionStorage = prev;
 }
 

@@ -909,6 +909,12 @@ export function createRelay(options: RelayOptions): Relay {
   const rooms = new Map<string, Room>();
   /** Finished rooms that are gone, by match id, while a seat may still regroup from them (FINISHED_STUB_MS). */
   const finishedStubs = new Map<string, FinishedStub>();
+  /**
+   * Unfinished matches destroyed after their last seat was released (polish loop 67), by match id, for
+   * FINISHED_STUB_MS: a late REJOIN with the seat's kept token is told it was away too long (dropped),
+   * not that the server restarted (gone).
+   */
+  const abandonedStubs = new Map<string, { seats: Map<PlayerId, SeatTokens>; expiresAt: number }>();
   /** Listed waiting rooms by listing id (docs/player-flows.md 4.3). */
   const listings = new Map<string, Room>();
   let roomSerial = 0;
@@ -1424,6 +1430,8 @@ export function createRelay(options: RelayOptions): Relay {
         watchers: room.awayWatchers,
         expiresAt: now() + FINISHED_STUB_MS,
       });
+    } else if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null && room.finishedSeats.size > 0) {
+      abandonedStubs.set(room.lobby.matchId, { seats: room.finishedSeats, expiresAt: now() + FINISHED_STUB_MS });
     }
     if (room.waitingTimer) waitingTimers.clear(room.waitingTimer);
     clearTickLog(room);
@@ -1542,24 +1550,26 @@ export function createRelay(options: RelayOptions): Relay {
 
   /**
    * A seat whose grace ran out mid-match is parked (see parkedHoldMs) only while the battle is still
-   * on, another human seat is connected and playing (a lone human's room still ends with its grace),
-   * and the seat is not a REJOIN loop (stall-dropped twice, or idle since a full replay).
+   * on, another human seat is connected and playing (a defeated watcher does not count: polish loop 67,
+   * the AI ran over the last active player's base with only a spectator there), and the seat is not a
+   * REJOIN loop (stall-dropped twice, or idle since a full replay).
    */
   function canPark(room: Room, id: PlayerId): boolean {
     if (parkedHoldMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return false;
     if (room.seatLeft.has(id) || (room.stallDrops.get(id) ?? 0) >= 2 || room.replayIdle.has(id)) return false;
-    return connectedIds(room).some((other) => other !== id && !room.away.has(other) && room.sockets.has(other));
+    return lockstepIds(room).some((other) => other !== id && !room.away.has(other) && room.sockets.has(other));
   }
 
   /**
-   * A running, unfinished match with two or more human seats still in it (not left, not defeated), all
-   * of them inside their disconnect grace (polish loop 59). A solo human against AI keeps the plain
-   * grace.
+   * A running, unfinished match whose human seats still in it (not left, not defeated) are all inside
+   * their disconnect grace (polish loop 59). Polish loop 67: one such seat is enough (a lone human
+   * against AI, or the last active player beside watchers): nobody waits on the frozen lockstep, and
+   * its room was destroyed after the plain grace while the client kept redialling for grace + hold.
    */
   function allHumansAway(room: Room): boolean {
     if (room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return false;
     const humans = (room.seatRoles ?? []).filter((s) => s.kind === 'human' && s.active && !room.seatLeft.has(s.id) && !room.defeated.has(String(s.nation)));
-    return humans.length >= 2 && humans.every((s) => room.away.has(s.id));
+    return humans.length >= 1 && humans.every((s) => room.away.has(s.id));
   }
 
   function parkSeat(room: Room, id: PlayerId, away: AwaySeat) {
@@ -2747,6 +2757,16 @@ export function createRelay(options: RelayOptions): Relay {
     return stub;
   }
 
+  /** The abandoned-match marker for `matchId` unless it has expired (then it is dropped). */
+  function liveAbandoned(matchId: string): { seats: Map<PlayerId, SeatTokens>; expiresAt: number } | undefined {
+    const a = abandonedStubs.get(matchId);
+    if (a && now() >= a.expiresAt) {
+      abandonedStubs.delete(matchId);
+      return undefined;
+    }
+    return a;
+  }
+
   /** A fresh private briefing with a finished match's settings, opened by `client`. */
   function openRegroupRoom(client: Client, name: string, settings: RoomSettings): Room {
     // The squad's briefing is private (a quick-play match's settings say listed + quickPlay, which would
@@ -3356,6 +3376,7 @@ export function createRelay(options: RelayOptions): Relay {
     const matchId = (typeof msg.matchId === 'string' ? msg.matchId : '').trim().toUpperCase();
     const room = rooms.get(matchId);
     const stub = room ? undefined : liveStub(matchId);
+    const abandoned = room || stub ? undefined : liveAbandoned(matchId);
     // The room-code miss gate (keyed by address, so shared by a household, school or LAN) only
     // applies when the token does not prove a seat (polish loop 34): a co-located guesser must not
     // be able to keep a real player out of their own seat. Without a valid token the answer is the
@@ -3365,6 +3386,7 @@ export function createRelay(options: RelayOptions): Relay {
       const token = typeof msg.token === 'string' ? msg.token : null;
       if (token === null || seat === '') return false;
       if (stub) return tokenMatches(stub.finishedSeats.get(seat), token);
+      if (abandoned) return tokenMatches(abandoned.seats.get(seat), token);
       if (!room) return false;
       const live = clientById(seat);
       return (
@@ -3375,6 +3397,11 @@ export function createRelay(options: RelayOptions): Relay {
       );
     })();
     if (!provenSeat && lookupBlocked(client)) return fail(ws, 'RATE_LIMITED', LOOKUP_RATE_LIMITED);
+    if (abandoned && provenSeat) {
+      // Polish loop 67: every seat was away past its grace and hold, so the match was closed: say so
+      // (away too long), not 'no longer running' (which reads as a server restart).
+      return send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: 'You were away too long, so the battle was closed', dropped: true });
+    }
     if (!room && !stub) {
       spendLookupMiss(client);
       // Polish loop 56: no such match on this relay (a restart or redeploy ended it for everyone). It
@@ -3605,6 +3632,10 @@ export function createRelay(options: RelayOptions): Relay {
       if (rooms.get(room.lobby.matchId) !== room) return refuse();
     }
     const entry = room.lobby.players.find((p) => p.id === seat);
+    // Polish loop 67: no trace of the seat here. The code now names a briefing (a host reopened a room
+    // lost to a relay restart under its old code), not the match this seat played: answer as for a lost
+    // match (gone), so the client runs the void / reopen flow and finds the reopened room.
+    if (!entry && !room.away.has(seat)) return send(ws, { type: 'ERROR', code: 'REJOIN_FAILED', message: REJOIN_GONE_MESSAGE, gone: true });
     if (!entry || room.kicked.has(seat) || !tokenMatches(room.away.get(seat), token)) return refuse();
     if (client.room) leaveRoom(client);
     if (rooms.get(room.lobby.matchId) !== room) return refuse();
@@ -3754,6 +3785,7 @@ export function createRelay(options: RelayOptions): Relay {
   function sweep() {
     // Per room, so one room that throws cannot skip the others.
     for (const id of [...finishedStubs.keys()]) guard('sweep', () => liveStub(id));
+    for (const id of [...abandonedStubs.keys()]) guard('sweep', () => liveAbandoned(id));
     for (const room of [...rooms.values()]) guard('sweep', () => expireAway(room));
     for (const room of [...rooms.values()]) guard('sweep', () => checkStall(room));
     for (const room of [...rooms.values()]) guard('sweep', () => checkResuming(room));
