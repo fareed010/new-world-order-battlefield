@@ -105,6 +105,9 @@ import {
   CONSTRUCTION_YARD_BUILD_RADIUS_TILES,
   REPAIR_COST_PCT,
   REPAIR_HP_PERMILLE,
+  REPAIR_UNDER_FIRE_TICKS,
+  NEVER_HIT_TICK,
+  SUPERWEAPON_STRUCTURE_MAX_PCT,
   REPAIR_INTERVAL_TICKS,
   SELL_REFUND_PCT,
   SELL_INTERVAL,
@@ -916,7 +919,8 @@ export class Simulation {
   /**
    * Runs right after the commands of every tick:
    * 1. drop proposals with expiry <= tick, involving defeated nations, or otherwise no longer valid;
-   * 2. apply due leaves in index order: the nation becomes solo with a rejoin cooldown, its group is
+   * 2. apply due leaves in index order: the nation becomes solo with a rejoin cooldown against its former
+   *    partners (a pair cooldown; SIM_VERSION 73), its group is
    *    re-canonicalised and its proposals are cleared;
    * 3. abandonment (index order): a non-defeated nation with no active seat gets
    *    abandonedAtTick = tick (once); at tick >= abandonedAtTick + ABANDON_GRACE it is defeated
@@ -930,9 +934,11 @@ export class Simulation {
     let changed = false;
     for (const p of st.players) {
       if (p.defeated || p.leaveAtTick < 0 || st.tick < p.leaveAtTick) continue;
+      // SIM_VERSION 73: the rejoin cooldown holds only between the leaver and its former partners (it
+      // blocked every nation, AIs never allied with included). rejoinCooldownUntil stays 0.
+      for (const q of st.players) if (q !== p && q.allianceId === p.allianceId) this.setPairCooldown(p, q, st.tick + REJOIN_COOLDOWN);
       this.detachFromGroup(p);
       p.leaveAtTick = -1;
-      p.rejoinCooldownUntil = st.tick + REJOIN_COOLDOWN;
       p.alliancesLeft++;
       for (let k = 0; k < n; k++) {
         st.proposalExpiry[p.index * n + k] = 0;
@@ -2423,6 +2429,8 @@ export class Simulation {
       const was = e.repairing;
       e.repairing = false;
       if (!depots || e.hp <= 0 || e.hp >= e.maxHp || !this.parkedForRepair(e) || e.transportId !== null) continue;
+      // SIM_VERSION 73: not while under fire (the bank paid for the attacker's damage until the unit died).
+      if (this.st.tick - e.lastHitTick < REPAIR_UNDER_FIRE_TICKS) continue;
       const list = depots.get(e.ownerId);
       if (!list || !this.inRepairDepotReach(e, list)) continue;
       const p = this.playersById.get(e.ownerId);
@@ -2964,6 +2972,7 @@ export class Simulation {
       captureBy: null,
       captureProgress: 0,
       kills: 0,
+      lastHitTick: NEVER_HIT_TICK,
       rank: 0,
       category: null,
       order: 'idle',
@@ -3132,8 +3141,10 @@ export class Simulation {
     const fy = ry + rh;
     const axis = fx - fy;
     const hasStructure = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < st.height && st.structureGrid[y * W + x] !== 0;
-    // Ground units stay in the producer's walkable region (never across a river from it).
-    const home = domain === 'ground' && rx >= 0 && ry >= 0 && rx < W && ry < st.height ? this.groundComp[ry * W + rx] : -1;
+    // Units stay in the producer's own region: ground units never exit across a river from it, ships
+    // never into a river pocket a ford cuts off from the yard's water body.
+    const comp = domain === 'water' ? this.waterComp : this.groundComp;
+    const home = domain !== 'any' && rx >= 0 && ry >= 0 && rx < W && ry < st.height ? comp[ry * W + rx] : -1;
     let hidden: TilePos | null = null;
     for (let d = 1; d <= EXIT_MAX_RING; d++) {
       let best: TilePos | null = null;
@@ -3148,7 +3159,7 @@ export class Simulation {
           if (st.structureGrid[i] !== 0 || occupied.has(i)) continue;
           if (domain === 'ground' && !isTerrainPassable(st.tiles[i])) continue;
           if (domain === 'water' && !isTerrainNavigable(st.tiles[i])) continue;
-          if (home >= 0 && this.groundComp[i] !== home) continue;
+          if (home >= 0 && comp[i] !== home) continue;
           if (hasStructure(x + 1, y) || hasStructure(x, y + 1) || hasStructure(x + 1, y + 1)) {
             if (!hidden) hidden = { x, y };
             continue;
@@ -3979,6 +3990,7 @@ export class Simulation {
     if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return;
     const wasAlive = t.hp > 0;
     t.hp -= Math.max(1, ignoreArmor ? dmg : applyPct(dmg, 100 - t.armor));
+    t.lastHitTick = this.st.tick;
     if (wasAlive && t.hp > 0) {
       // Still standing: an idle unit (and its idle neighbours) answers a hostile unit's fire.
       // Neighbours also answer when t cannot shoot back itself (a shelled harvester, MCV, engineer, or
@@ -4706,8 +4718,10 @@ export class Simulation {
       case 'strike':
         for (const e of st.entities) {
           if (e.hp <= 0 || e.transportId !== null || !inRadius(e, fx.radiusTiles)) continue;
-          // Own units are hit as before alliances; damage() spares allied nations.
-          this.damage(e, fx.damage, null, p.id, ignoreArmor);
+          // Own units are hit as before alliances; damage() spares allied nations. SIM_VERSION 73: a
+          // superweapon strike takes at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's max hp.
+          const dmg = ignoreArmor && e.kind === 'structure' ? Math.min(fx.damage, applyPct(e.maxHp, SUPERWEAPON_STRUCTURE_MAX_PCT)) : fx.damage;
+          this.damage(e, dmg, null, p.id, ignoreArmor);
         }
         break;
       case 'damage_over_time':

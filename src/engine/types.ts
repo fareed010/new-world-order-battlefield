@@ -133,6 +133,8 @@ export interface Entity {
   // --- units ------------------------------------------------------------
   /** Enemy units/structures this unit destroyed. */
   kills: number;
+  /** Tick this entity last took damage (NEVER_HIT_TICK = never); home repair waits REPAIR_UNDER_FIRE_TICKS after it (SIM_VERSION 73). */
+  lastHitTick: number;
   /** Veterancy rank index into VETERANCY_RANKS (0 = Rookie). */
   rank: number;
   category: UnitCategory | null;

@@ -240,6 +240,8 @@ export interface RelayOptions {
    * clearTimeout; tests that drive a fake clock pass their own.
    */
   timers?: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
+  /** Timer for the repeating WAITING notice (polish loop 66). Defaults to setTimeout / clearTimeout. */
+  waitingTimers?: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
   /**
    * Shortest match (in ticks) whose agreed result enters the public per-nation tally. Defaults to
    * TALLY_MIN_MATCH_TICKS; tally mechanics tests lower it.
@@ -384,8 +386,18 @@ export const MAX_CATCH_UP_MS = 5 * 60_000;
 /** A replay is written while the socket's send buffer is under this; above it, it resumes later. */
 export const REPLAY_LOW_WATER_BYTES = 1024 * 1024;
 const REPLAY_POLL_MS = 25;
-/** A socket whose unsent bytes exceed this is not reading: it is terminated (heartbeat, broadcast). */
+/**
+ * A socket running a REJOIN replay whose unsent bytes exceed this is not reading: it is terminated
+ * (heartbeat, broadcast, its next frame). It keeps this cap until the replay is done and its buffer
+ * has drained below SEND_BUFFER_CAP_IDLE.
+ */
 export const SEND_BUFFER_CAP = 4 * 1024 * 1024;
+/**
+ * The same cap for every other socket (polish loop 66): 4 MB per socket times 64 sockets per address
+ * let a client that never reads hold about 250 MB of relay memory per address. A reading client stays
+ * far below it (a tick frame is at most MAX_COMMAND_BYTES_PER_TICK per seat).
+ */
+export const SEND_BUFFER_CAP_IDLE = 1024 * 1024;
 /** A connection's handler errors are logged at most once per this window (polish loop 58)... */
 export const HANDLER_ERROR_LOG_MS = 60_000;
 /** ...and the socket is dropped after this many: a well-formed client never makes a handler throw. */
@@ -685,7 +697,7 @@ interface Room {
   /** First tick a desync was detected at (null = in sync so far). */
   firstDesyncTick: Tick | null;
   desyncCount: number;
-  waitingTimer: NodeJS.Timeout | null;
+  waitingTimer: unknown;
   /** Pending flush of a submitted tick held back by the wall-clock pace (see PACE_SLACK_TICKS). */
   paceTimer: unknown;
   /**
@@ -745,8 +757,10 @@ interface Room {
    * Human seats of a running match whose socket dropped when they could not be held (their nation was
    * defeated, or the seat had already left and was only watching) -> their REJOIN token: a REJOIN
    * with it reattaches the connection as a watcher (in room.sockets, never waited on; polish loop 26).
+   * `since`: when it dropped. A room whose last socket was such a watcher stays up for the disconnect
+   * grace after it (polish loop 66: one blip destroyed the running battle and its 'Keep watching' view).
    */
-  watchSeats: Map<PlayerId, SeatTokens>;
+  watchSeats: Map<PlayerId, SeatTokens & { since: number }>;
   /**
    * Roomless connections of seats released while away whose REJOIN was answered "the battle ended"
    * (seat id -> its connection): they get this room's REGROUP_OFFER like the seats still connected.
@@ -854,6 +868,10 @@ export function createRelay(options: RelayOptions): Relay {
   const submitBudget = options.submitBudget ?? { ids: MAX_COMMAND_IDS_PER_TICK, bytes: MAX_COMMAND_BYTES_PER_TICK };
   const tallyMinMatchTicks = Math.max(0, Math.floor(options.tallyMinMatchTicks ?? TALLY_MIN_MATCH_TICKS));
   const timers = options.timers ?? {
+    set: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clear: (h: unknown) => clearTimeout(h as NodeJS.Timeout),
+  };
+  const waitingTimers = options.waitingTimers ?? {
     set: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clear: (h: unknown) => clearTimeout(h as NodeJS.Timeout),
   };
@@ -988,6 +1006,7 @@ export function createRelay(options: RelayOptions): Relay {
   const liveFeed = new LiveFeed(
     () => [...rooms.values()].map(feedView),
     () => clients.size,
+    (ws) => !overCap(ws),
   );
 
   // ---------------------------------------------------------------------------
@@ -1000,12 +1019,26 @@ export function createRelay(options: RelayOptions): Relay {
    * terminated here: send() runs mid-handler, and terminate() may close the seat synchronously.
    */
   function send(ws: RelaySocket, msg: ServerMessage) {
-    if (ws.readyState === SOCKET_OPEN && unsent(ws) <= SEND_BUFFER_CAP) ws.send(JSON.stringify(msg));
+    if (ws.readyState === SOCKET_OPEN && !overCap(ws)) ws.send(JSON.stringify(msg));
   }
 
   function broadcast(room: Room, msg: ServerMessage) {
     const data = JSON.stringify(msg);
-    for (const ws of room.sockets.values()) if (ws.readyState === SOCKET_OPEN && unsent(ws) <= SEND_BUFFER_CAP) ws.send(data);
+    for (const ws of room.sockets.values()) if (ws.readyState === SOCKET_OPEN && !overCap(ws)) ws.send(data);
+  }
+
+  /** Sockets with a REJOIN replay running (room.replays), and those still draining one (SEND_BUFFER_CAP). */
+  const replaying = new WeakSet<RelaySocket>();
+  const replayCap = new WeakSet<RelaySocket>();
+
+  /** Whether `ws` holds more unsent bytes than its cap (SEND_BUFFER_CAP while replaying, else SEND_BUFFER_CAP_IDLE). */
+  function overCap(ws: RelaySocket): boolean {
+    const n = unsent(ws);
+    if (n <= SEND_BUFFER_CAP_IDLE) {
+      if (!replaying.has(ws)) replayCap.delete(ws);
+      return false;
+    }
+    return n > (replayCap.has(ws) ? SEND_BUFFER_CAP : SEND_BUFFER_CAP_IDLE);
   }
 
   /** The room move being handled (protocol 30): every refusal sent to its socket meanwhile answers it. */
@@ -1322,7 +1355,7 @@ export function createRelay(options: RelayOptions): Relay {
     const data = JSON.stringify(msg);
     for (const id of new Set(ids)) {
       const ws = room.sockets.get(id);
-      if (ws && ws.readyState === SOCKET_OPEN) ws.send(data);
+      if (ws && ws.readyState === SOCKET_OPEN && !overCap(ws)) ws.send(data);
     }
   }
 
@@ -1392,7 +1425,7 @@ export function createRelay(options: RelayOptions): Relay {
         expiresAt: now() + FINISHED_STUB_MS,
       });
     }
-    if (room.waitingTimer) clearTimeout(room.waitingTimer);
+    if (room.waitingTimer) waitingTimers.clear(room.waitingTimer);
     clearTickLog(room);
     clearPaceTimer(room);
     unlist(room);
@@ -1449,7 +1482,7 @@ export function createRelay(options: RelayOptions): Relay {
       // A defeated (or already released) seat watching the rest of the match: a REJOIN may bring the
       // view back after a blip, as a watcher the lockstep never waits on.
       if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null && seat?.kind === 'human' && (room.seatLeft.has(client.id) || room.defeated.has(String(seat.nation)))) {
-        room.watchSeats.set(client.id, { token: client.token, prevToken: client.prevToken });
+        room.watchSeats.set(client.id, { token: client.token, prevToken: client.prevToken, since: now() });
       }
       return leaveRoom(client);
     }
@@ -1464,8 +1497,20 @@ export function createRelay(options: RelayOptions): Relay {
     for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
   }
 
+  /** A watcher seat (see watchSeats) of the running match that dropped less than the grace ago. */
+  function watcherInGrace(room: Room): boolean {
+    if (graceMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return false;
+    for (const w of room.watchSeats.values()) if (now() - w.since < graceMs) return true;
+    return false;
+  }
+
   /** Seats whose disconnect grace ran out leave (heartbeat; also checked before a REJOIN). */
   function expireAway(room: Room) {
+    // Polish loop 66: a room kept up only for a dropped watcher's grace goes once that grace is over.
+    if (room.sockets.size === 0 && room.away.size === 0 && room.lobby.phase === 'in_game' && !watcherInGrace(room)) {
+      destroyRoom(room);
+      return;
+    }
     for (const [id, away] of [...room.away]) {
       if (away.parkedAt !== undefined) {
         // Once the battle is over a parked seat has nothing to rejoin: it is released (Regroup instead).
@@ -1569,7 +1614,9 @@ export function createRelay(options: RelayOptions): Relay {
     }
     // Seats still inside their reconnect grace keep the room alive (expireAway destroys it after
     // the last one expires: that seatGone call reaches here with `away` empty).
-    if (room.sockets.size === 0 && room.away.size === 0) return destroyRoom(room);
+    // A watcher seat that just dropped keeps it for its grace too (polish loop 66), so a REJOIN brings
+    // its view back; expireAway destroys the room after.
+    if (room.sockets.size === 0 && room.away.size === 0 && !watcherInGrace(room)) return destroyRoom(room);
     broadcastLobby(room);
     const leaver = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? leaverName;
     postAbout(room, seatId, `${leaver} left`);
@@ -1754,6 +1801,8 @@ export function createRelay(options: RelayOptions): Relay {
       const commands = filterTick(room, room.nextTick, sorted);
       room.submissions.delete(room.nextTick);
       broadcastTick(room, { type: 'TICK', tick: room.nextTick, commands });
+      // Polish loop 66: broadcastTick may terminate an over-cap socket and so destroy the room.
+      if (rooms.get(room.lobby.matchId) !== room) return;
       room.nextTick += 1;
       advanced = true;
       // A room that fell behind the pace (blocked on a seat, a slow loader) gets at most
@@ -1960,7 +2009,7 @@ export function createRelay(options: RelayOptions): Relay {
         continue;
       }
       if (ws.readyState !== SOCKET_OPEN) continue;
-      if (unsent(ws) > SEND_BUFFER_CAP) stuck.push(ws);
+      if (overCap(ws)) stuck.push(ws);
       else ws.send(data);
     }
     // After the loop: terminate() closes the seat (dropRoom), which may flush and broadcast again.
@@ -2040,6 +2089,7 @@ export function createRelay(options: RelayOptions): Relay {
     const { ws } = r;
     const done = () => {
       room.replays.delete(seat);
+      replaying.delete(r.ws); // keeps SEND_BUFFER_CAP until its buffer drains (overCap)
       if (room.feed.finishedAt !== null && room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
     };
     if (rooms.get(room.lobby.matchId) !== room || room.sockets.get(seat) !== ws || ws.readyState !== SOCKET_OPEN) return done();
@@ -2135,11 +2185,14 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function armWaitingNotice(room: Room) {
-    if (room.waitingTimer) clearTimeout(room.waitingTimer);
+    if (room.waitingTimer) waitingTimers.clear(room.waitingTimer);
+    room.waitingTimer = null;
+    // Polish loop 66: a room destroyed meanwhile (e.g. during a flush) re-armed this forever.
+    if (rooms.get(room.lobby.matchId) !== room) return;
     const tick = room.nextTick;
-    room.waitingTimer = setTimeout(() => {
+    room.waitingTimer = waitingTimers.set(() => {
       room.waitingTimer = null;
-      if (room.lobby.phase !== 'in_game' || room.nextTick !== tick) return;
+      if (rooms.get(room.lobby.matchId) !== room || room.lobby.phase !== 'in_game' || room.nextTick !== tick) return;
       guard('waiting notice', () => notifyWaiting(room, tick));
       armWaitingNotice(room);
     }, WAITING_NOTICE_MS);
@@ -3502,6 +3555,8 @@ export function createRelay(options: RelayOptions): Relay {
     const prev = room.replays.get(seat);
     if (prev?.timer) clearTimeout(prev.timer);
     room.replays.set(seat, { ws, sentThrough: lastTick, timer: null });
+    replaying.add(ws);
+    replayCap.add(ws);
     // A real replay (a reload rebuilds the whole match) gives the client time to replay its gap before
     // it must submit again; a small gap gets only a short allowance.
     // The room's stall clock is left alone (the seat itself is exempt while it catches up), and a
@@ -3615,7 +3670,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (client.closed) return;
         // A peer that sends but never reads (its send buffer is past the cap) is dropped before its
         // frame is handled (polish loop 27: a PING flood queued megabytes of PONGs).
-        if (unsent(ws) > SEND_BUFFER_CAP) return ws.terminate();
+        if (overCap(ws)) return ws.terminate();
         // Inbound budget (polish loop 62): checked before JSON.parse, so a frame flood costs no parse.
         if (!takeInbound(client, data.length)) {
           const t = now();
@@ -3682,7 +3737,7 @@ export function createRelay(options: RelayOptions): Relay {
     sweep();
     for (const c of clients) {
       // A peer that does not read (its send buffer only grows) is dropped like a silent one.
-      if (!c.alive || unsent(c.ws) > SEND_BUFFER_CAP) {
+      if (!c.alive || overCap(c.ws)) {
         c.ws.terminate();
         continue;
       }
@@ -3706,7 +3761,7 @@ export function createRelay(options: RelayOptions): Relay {
 
   function dispose() {
     for (const room of rooms.values()) {
-      if (room.waitingTimer) clearTimeout(room.waitingTimer);
+      if (room.waitingTimer) waitingTimers.clear(room.waitingTimer);
       clearPaceTimer(room);
       for (const r of room.replays.values()) if (r.timer) clearTimeout(r.timer);
     }

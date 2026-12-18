@@ -5,6 +5,7 @@
  * - an AI that lost its construction yard and MCV keeps producing from its factories and queues an
  *   MCV at its war factory to rebuild;
  * - the AI never fires a damaging superweapon onto its own siege army.
+ * Polish loop 66: damaging powers aim only at enemy structures on tiles the AI has explored.
  * Polish loop 15 (SIM_VERSION 18):
  * - a spawn power aimed at a staging point on rock moves to the nearest open visible tile and fires;
  * - a hard AI saves the full price of its next structure (the 5000-credit superweapon site)
@@ -178,6 +179,12 @@ function checkNoYard(): void {
   if (mcvs !== 1) fail(`an AI without a yard queued ${mcvs} MCVs (expected exactly 1)`);
 }
 
+/** Marks every tile explored for `owner` (polish loop 66: AI powers aim only at scouted structures). */
+function scoutAll(sim: Simulation, owner: string): void {
+  const vis = sim.getVisibility(owner);
+  for (let i = 0; i < vis.length; i++) if (vis[i] === 0) vis[i] = 1;
+}
+
 function checkNoSelfStrike(): void {
   const { sim, priv } = make('russia');
   const b = sim.getPlayer('b');
@@ -188,6 +195,7 @@ function checkNoSelfStrike(): void {
   const tanks: Entity[] = [];
   for (let k = 0; k < 6; k++) tanks.push(priv.spawnUnitNear(b, tankDef, yardA));
   b.superweaponCharge = b.superweaponChargeTicks - 1;
+  scoutAll(sim, 'b');
   const lostBefore = b.unitsLost;
   drive(sim, new AIController(sim, 'b', 'hard'), 200);
   if (b.unitsLost !== lostBefore) fail(`the AI's own power killed ${b.unitsLost - lostBefore} of its siege tanks`);
@@ -208,12 +216,39 @@ function checkSeasonedHoldsSuperweapon(): void {
     placeNear(sim, priv, b, b.techTree.superweapon.requiresStructure, yardOf(sim, 'b'));
     priv.st.tick = tick;
     b.superweaponCharge = b.superweaponChargeTicks - 1;
+    scoutAll(sim, 'b');
     const cmds = drive(sim, new AIController(sim, 'b', difficulty), 200);
     return cmds.some((c) => c.type === 'USE_POWER' && c.powerId === b.techTree.superweapon.id);
   };
   if (fired('normal', from - 400)) fail('Seasoned fired its superweapon before superweaponFromTick');
   if (!fired('normal', from)) fail('Seasoned never fired its superweapon after superweaponFromTick');
   if (!fired('hard', 2000)) fail('Ruthless held its charged superweapon');
+}
+
+/**
+ * Polish loop 66: the AI aims damaging powers only at enemy structures on tiles it has explored (the
+ * honesty rule acquireTarget follows); its superweapon landed on bases it had never scouted.
+ */
+function checkPowersNeedScouting(): void {
+  const { sim, priv } = make('russia');
+  const b = sim.getPlayer('b');
+  placeNear(sim, priv, b, b.techTree.superweapon.requiresStructure, yardOf(sim, 'b'));
+  const yardA = yardOf(sim, 'a');
+  const vis = sim.getVisibility('b');
+  const W = sim.state.width;
+  for (const e of sim.state.entities) {
+    if (e.ownerId !== 'a' || e.kind !== 'structure') continue;
+    const i = (Math.floor(e.y / S) + (e.tileH >> 1)) * W + Math.floor(e.x / S) + (e.tileW >> 1);
+    if (vis[i] !== 0) fail('setup: the AI has already explored a structure of its enemy');
+  }
+  b.superweaponCharge = b.superweaponChargeTicks - 1;
+  const ai = new AIController(sim, 'b', 'hard');
+  const swFired = (cmds: GameCommand[]) => cmds.some((c) => c.type === 'USE_POWER' && c.powerId === b.techTree.superweapon.id);
+  if (swFired(drive(sim, ai, 200))) fail('the AI fired its superweapon at a base it has never scouted');
+  // Scouted: the yard's tiles are explored (fogged), as after a scout passed by.
+  for (let y = Math.floor(yardA.y / S) - 2; y < Math.floor(yardA.y / S) + yardA.tileH + 2; y++)
+    for (let x = Math.floor(yardA.x / S) - 2; x < Math.floor(yardA.x / S) + yardA.tileW + 2; x++) if (vis[y * W + x] === 0) vis[y * W + x] = 1;
+  if (!swFired(drive(sim, ai, 200))) fail('the AI never fired its superweapon at a scouted base');
 }
 
 function checkSpawnPowerOffRock(): void {
@@ -1623,6 +1658,7 @@ export function checkAIRules(): void {
   checkUnengageableIntruder();
   checkNoYard();
   checkNoSelfStrike();
+  checkPowersNeedScouting();
   checkSpawnPowerOffRock();
   checkSavesForSuperweapon();
   checkReserveAcrossProducers();

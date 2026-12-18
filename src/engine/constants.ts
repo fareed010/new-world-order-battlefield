@@ -18,6 +18,19 @@ export const CONSTRUCTION_YARD_BUILD_RADIUS_TILES = 8;
 /** Repair: every REPAIR_INTERVAL_TICKS restore REPAIR_HP_PERMILLE/1000 of maxHp (min 1). */
 export const REPAIR_INTERVAL_TICKS = 5;
 export const REPAIR_HP_PERMILLE = 10;
+/**
+ * Home repair skips a unit hit within this many ticks (3 s; SIM_VERSION 73): an attacker's damage was
+ * paid back from the owner's bank until the unit died (an idle base bled thousands of credits).
+ */
+export const REPAIR_UNDER_FIRE_TICKS = 60;
+/** Entity.lastHitTick of an entity never hit (far before any tick, so no window test matches it). */
+export const NEVER_HIT_TICK = -(1 << 30);
+/**
+ * A superweapon strike (armour ignored) deals at most this percent of a structure's max hp (SIM_VERSION
+ * 73): 2200 damage removed every building in the circle, Construction Yard included, in one hit. A
+ * full-hp yard survives on about 40%; damaged buildings still fall. Support-power strikes are unchanged.
+ */
+export const SUPERWEAPON_STRUCTURE_MAX_PCT = 60;
 /** A full 0 -> maxHp repair costs this percent of the structure's cost. */
 export const REPAIR_COST_PCT = 25;
 /** Selling a completed structure refunds this percent of its cost, scaled by remaining hp. */

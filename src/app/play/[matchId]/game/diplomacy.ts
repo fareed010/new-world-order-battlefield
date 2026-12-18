@@ -13,7 +13,7 @@
  * the HUD only receives display strings and booleans.
  */
 
-import { aiDiplomacyStance, type AIDiplomacyStance, type DiplomacyBlock, type LeaveBlock, type Simulation } from '@/engine';
+import { REJOIN_COOLDOWN, aiDiplomacyStance, type AIDiplomacyStance, type DiplomacyBlock, type LeaveBlock, type Simulation } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import { ROLE_ORDER, ROLE_PRESIDENT, ROLE_TITLES, type RoleMask } from '@/shared/roles';
 import { TICK_RATE_HZ, type GameCommand, type PlayerId } from '@/shared/types';
@@ -52,8 +52,10 @@ export function proposeReason(sim: Simulation, fromId: PlayerId, toId: PlayerId,
         : `Rejoin cooldown: ${secondsOf(until - sim.tick)}s (they left an alliance: no new one until then)`;
     }
     case 'pair_cooldown': {
+      // Polish loop 66: a leave now sets this pair cooldown (with the former partners only), as does a
+      // declined or withdrawn offer.
       const lead = sim.allianceLeadId(toId) ?? toId;
-      return `Cooldown: ${secondsOf(sim.pairCooldownTicks(fromId, lead))}s`;
+      return `Cooldown: ${secondsOf(sim.pairCooldownTicks(fromId, lead))}s (after a recent leave or declined offer between you)`;
     }
     case 'both_grouped':
       return 'Both sides are in alliances (alliances never merge)';
@@ -525,7 +527,7 @@ export function diplomacyEvents(
   for (let x = 0; x < n; x++) if (x !== L && allied(prev, x, L) && !allied(next, x, L)) gone.push(x);
   if (gone.length) {
     const selfLeft = prev.nations[L].leaveAtTick >= 0 && next.nations[L].leaveAtTick < 0;
-    if (selfLeft) out.push({ kind: 'left', key: 'dip-leave-self', title: 'You left the alliance', body: 'Rejoin cooldown: no new alliance with anyone for 180s.', tone: 'warning' });
+    if (selfLeft) out.push({ kind: 'left', key: 'dip-leave-self', title: 'You left the alliance', body: `No new alliance with your former partners for ${secondsOf(REJOIN_COOLDOWN)}s; you may approach any other nation now.`, tone: 'warning' });
     else
       for (const x of gone)
         out.push({

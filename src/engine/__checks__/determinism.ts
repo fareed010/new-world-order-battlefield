@@ -34,13 +34,14 @@
  * - theatre maps: catalog == data, reachability, fairness, naval access, 5-nation starts on distinct spawns on RUS/CHN/IRN (maps.ts, backlog M5.4),
  * - river banks: no formation slot across a river, harvesters keep to the refinery nearer on foot (riverBanks.ts, polish loop 25),
  *   MOVE onto / LOAD / UNLOAD at a narrow river keep to the group's bank (riverBanks.ts, polish loop 26),
+ * - home repair waits while the unit is under fire (homeRepair.ts, polish loop 66),
  * - sell-and-fire: a superweapon cannot fire in the tick its site is sold (sellFire.ts, polish loop 26),
  * - base defence: a chase is refreshed while the attacker keeps firing, a hinted Superweapon Site alerts
- *   the factory exits, rally-bound units attack-move, every superweapon destroys a yard (baseDefence.ts, polish loop 46),
+ *   the factory exits, rally-bound units attack-move, every superweapon destroys a yard (baseDefence.ts, polish loop 46; strikes capped per structure, polish loop 66),
  * - threat targeting: auto targets that cannot hit back yield to armed attackers, defences prefer armed units,
  *   no A* toward a walled-in refinery, AI defenders attack-move and are recalled (threatTargets.ts, polish loop 30),
  * - A* budget: a 200-unit MOVE and a 200-unit chase stay within PATH_SEARCHES_PER_TICK searches per tick (pathBudget.ts, polish loop 41); an attack-moving unit that switches to attack, or a chaser that drops a harmless auto target for its attacker, heads for its target at once (polish loops 42, 43),
- * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25/27/28/30/32/34/36/41/42/43/44/46/48/49/52/53/56/62, playtest 9 and backlog F1) is reproduced exactly.
+ * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25/27/28/30/32/34/36/41/42/43/44/46/48/49/52/53/56/62/66, playtest 9 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
  */
@@ -81,6 +82,7 @@ import { checkSkirmishModes } from './skirmishModes';
 import { checkMaps } from './maps';
 import { checkRemnants } from './remnants';
 import { checkRiverBanks } from './riverBanks';
+import { checkHomeRepair } from './homeRepair';
 import { checkSellFire } from './sellFire';
 import { checkBaseDefence } from './baseDefence';
 import { checkThreatTargets } from './threatTargets';
@@ -355,6 +357,7 @@ checkSkirmishModes();
 checkMaps();
 checkRemnants();
 checkRiverBanks();
+checkHomeRepair();
 checkSellFire();
 checkBaseDefence();
 checkThreatTargets();

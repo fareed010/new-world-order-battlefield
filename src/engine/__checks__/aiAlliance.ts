@@ -500,6 +500,9 @@ function checkPowerSkipsAllies(): void {
     // c's only structure is its yard (its starting units are removed, so nothing fights); b's units stand beside it.
     for (const e of sim.state.entities) if (e.ownerId === 'c' && e.kind === 'unit') e.hp = 0;
     if (withAllies) for (let k = 0; k < 3; k++) priv(sim).spawnUnitNear(b, b.techTree.units.rifleman, yardC);
+    // Polish loop 66: AI powers aim only at structures on explored tiles; c's base counts as scouted.
+    const vis = sim.getVisibility('a');
+    for (let i = 0; i < vis.length; i++) if (vis[i] === 0) vis[i] = 1;
     const ai = new AIController(sim, 'a', 'hard');
     let fired = false;
     for (let t = 0; t < 120; t++) {

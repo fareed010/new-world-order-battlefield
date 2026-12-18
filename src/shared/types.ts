@@ -256,8 +256,13 @@ export const PARKED_HOLD_MS = 45_000;
  * 72: (polish loop 64) LEAVE_ALLIANCE and VETO_PROPOSAL count only living members: a survivor whose
  *     only ally was defeated is solo, so it can neither leave (which locked it out of new alliances
  *     for the rejoin cooldown) nor veto.
+ * 73: (polish loop 66) home repair skips a unit hit in the last REPAIR_UNDER_FIRE_TICKS (an attacker's
+ *     damage was paid back from the bank until the unit died); a Naval Yard's ships exit only into the
+ *     yard's own water body (they could spawn in a ford-cut river pocket and never move); superweapon
+ *     strikes deal at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's max hp; leaving an alliance
+ *     sets a rejoin cooldown only against the former partners, not against every nation.
  */
-export const SIM_VERSION = 72;
+export const SIM_VERSION = 73;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

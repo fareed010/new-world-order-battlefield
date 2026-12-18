@@ -347,6 +347,13 @@
  * weapon range (it shook at the leash edge forever against a parked target). The kept post changes the
  * three deu-4p runs from tick 4200; the random-3p runs stay byte-identical (the acquire and queued-MOVE
  * fixes alone change no run: checked). guardLeash.ts (checkGuardLeash) covers them.
+ * Polish loop 66 (SIM_VERSION 73) re-recorded on purpose, for an AI fog cheat: AIController aimed its
+ * damaging and reveal powers at the densest enemy structure cluster with no visibility check, so it hit
+ * bases it had never scouted. It now counts only enemy structures on tiles it has explored (the rule
+ * acquireTarget already follows). Every run changes when the first support power is aimed (tick 4000
+ * on random-3p, 4200 on deu-4p). The other SIM 73 changes (home repair under fire, capped superweapon
+ * strikes, naval yard exits, pair-only rejoin cooldown) change no run: checked with the AI change
+ * alone reverted. aiRules.ts (checkPowersNeedScouting) covers it.
  *
  * Re-record (ONLY when a backlog step says the golden run is regenerated):
  *   npx tsx src/engine/__checks__/determinism.ts --record-golden
@@ -365,12 +372,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59, 61, 62 and 63. */
-const GOLDEN_V1_FINGERPRINT = '77ea769c';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59, 61, 62, 63 and 66. */
+const GOLDEN_V1_FINGERPRINT = 'fdb670fe';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59, 61, 62 and 63. */
-const GOLDEN_V2_FINGERPRINT = 'e6c1034d';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59, 61, 62, 63 and 66. */
+const GOLDEN_V2_FINGERPRINT = '7ff1a9ab';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

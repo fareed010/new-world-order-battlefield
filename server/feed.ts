@@ -341,10 +341,17 @@ export class LiveFeed {
   private nationBattles = new Map<string, number>();
   private nationWins = new Map<string, number>();
   private battlesTimer: NodeJS.Timeout | null = null;
+  /**
+   * Stats and battles of the last FEED_BATTLES (or null after a new subscription): an unchanged list is
+   * not pushed again (polish loop 66: every lobby PING update pushed the same list to every homepage).
+   */
+  private lastBattlesKey: string | null = null;
 
+  /** `canSend`: false for a socket past the relay's send-buffer cap (polish loop 66: feed sends skipped it). */
   constructor(
     private readonly rooms: () => Iterable<FeedRoomView>,
     private readonly onlineCount: () => number,
+    private readonly canSend: (ws: RelaySocket) => boolean = () => true,
   ) {}
 
   get viewerCount(): number {
@@ -357,6 +364,7 @@ export class LiveFeed {
     if (this.subscribers.has(ws)) return;
     const schema = negotiateFeedSchema(requestedSchema);
     this.subscribers.set(ws, schema);
+    this.lastBattlesKey = null;
     this.send(ws, schema, { type: 'FEED_SNAPSHOT', serverTime: Date.now(), stats: this.stats(), battles: this.battles(), events: this.recent });
   }
 
@@ -428,7 +436,12 @@ export class LiveFeed {
       this.battlesTimer = null;
       // A timer callback: an uncaught throw would end the relay process and every match on it.
       try {
-        this.broadcast({ type: 'FEED_BATTLES', serverTime: Date.now(), stats: this.stats(), battles: this.battles() });
+        const stats = this.stats();
+        const battles = this.battles();
+        const key = JSON.stringify([stats, battles]);
+        if (key === this.lastBattlesKey) return;
+        this.lastBattlesKey = key;
+        this.broadcast({ type: 'FEED_BATTLES', serverTime: Date.now(), stats, battles });
       } catch (err) {
         console.error('[relay] feed battles error', err);
       }
@@ -525,7 +538,7 @@ export class LiveFeed {
   }
 
   private send(ws: RelaySocket, schema: number, msg: FeedServerMsg): void {
-    const valid = ws.readyState === SOCKET_OPEN ? checked(msg) : null;
+    const valid = ws.readyState === SOCKET_OPEN && this.canSend(ws) ? checked(msg) : null;
     if (valid) ws.send(JSON.stringify(encodeFeedMessage(valid, schema)));
   }
 
@@ -536,7 +549,7 @@ export class LiveFeed {
     // Encode once per schema version in use.
     const data = new Map<number, string>();
     for (const [ws, schema] of this.subscribers) {
-      if (ws.readyState !== SOCKET_OPEN) continue;
+      if (ws.readyState !== SOCKET_OPEN || !this.canSend(ws)) continue;
       let json = data.get(schema);
       if (json === undefined) data.set(schema, (json = JSON.stringify(encodeFeedMessage(valid, schema))));
       ws.send(json);

@@ -8,7 +8,7 @@ import { clampCamera, worldToGrid, gridToWorld, homeCameraY, type Camera } from 
 import { deriveStats, historyResultLabel, withoutAbandoned, type HistoryEntry } from '@/lib/history';
 import { restrictCallSign } from '@/lib/callSign';
 import { strikeReportText } from '../matchAudio';
-import { createSkirmish, loadSkirmish, markSkirmishFinished } from '@/lib/skirmish';
+import { createSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, showsSkirmishResult } from '@/lib/skirmish';
 import { buildHistoryEntry } from '../matchRecord';
 import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, waitingNotice, type StallBanner } from '../waitingNotice';
 import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from '../armyMarch';
@@ -1313,7 +1313,22 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const endedSrc = readFileSync(join(__dirname, '..', '..', 'SkirmishEnded.tsx'), 'utf8');
   check(/RESULT_TITLE\[finished\.result\]/.test(endedSrc) && /setupHref/.test(endedSrc), 'skirmish: the ended card names the result and links the same setup');
   const playSrc = readFileSync(join(__dirname, '..', '..', 'PlayClient.tsx'), 'utf8');
-  check(/if \(s\.finished\)/.test(playSrc), 'play page: a finished skirmish session renders the result card, not a new battle');
+  check(/if \(s\.finished && showsSkirmishResult\(s\)\)/.test(playSrc), 'play page: a finished skirmish session renders the result card, not a new battle');
+  check(after !== null && showsSkirmishResult(after), 'skirmish: a fresh open of a finished session shows the result card');
+  // Polish loop 66: the battle that just finished in this page keeps its results overlay when a relay
+  // snapshot change re-renders the page (it was swapped for the 'Skirmish over' card without a reload).
+  const fresh = createSkirmish({ playerName: 'Test', countryId: 'china', mapId: 'chn', opponents: [{ countryId: 'united_kingdom', difficulty: 'easy' }] });
+  const release = holdSkirmishMounted(fresh.config.matchId);
+  const releaseStrict = holdSkirmishMounted(fresh.config.matchId);
+  markSkirmishFinished(fresh.config.matchId, 'loss', 641);
+  const rerender = loadSkirmish(fresh.config.matchId);
+  check(rerender !== null && !!rerender.finished && !showsSkirmishResult(rerender), 'skirmish: a re-render after the finish keeps the mounted battlefield and its results');
+  releaseStrict();
+  check(!showsSkirmishResult(rerender!), 'skirmish: one release of two holds keeps the battlefield');
+  release();
+  check(showsSkirmishResult(rerender!), 'skirmish: after the battlefield unmounts (Back, reload) the result card shows');
+  const canvasSrc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
+  check(/holdSkirmishMounted\(config\.matchId\)/.test(canvasSrc), 'game canvas: holds its skirmish as mounted');
   g.sessionStorage = prev;
 }
 

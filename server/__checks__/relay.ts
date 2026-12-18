@@ -91,6 +91,7 @@ import {
   REPLAY_STALL_MS_PER_TICK,
   REPLAY_PROGRESS_GRACE_MS,
   SEND_BUFFER_CAP,
+  SEND_BUFFER_CAP_IDLE,
   INBOUND_FRAME_LIMIT,
   SOLO_TICK_HISTORY_BYTE_CAP,
   TICK_LOG_FLOOR_BYTES,
@@ -6050,6 +6051,150 @@ test('polish 62: reopen attempts spend lookup-miss tokens (no better an oracle t
   c.send({ type: 'CHECK_CODE', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, code: 'QQQQQ' });
   assert(c.errors().includes('RATE_LIMITED'), 'and its CHECK_CODE lookups are rate limited too');
 }, { ...PROD_ABUSE, listRateLimit: { capacity: 1e9, refillMs: 1 } });
+
+// --- Polish loop 66 ---
+
+test('polish 66: a defeated solo watcher who blips keeps the battle; REJOIN inside the grace is a watcher, then the room goes', 1, (relay) => {
+  clock.t = 1_000_000;
+  const host = new TestClient(relay);
+  const token = host.ofType('WELCOME')[0].reconnectToken;
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'china', difficulty: 'easy' }, { countryId: 'russia', difficulty: 'easy' }] });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  host.send({ type: 'SET_READY', ready: true });
+  const config = host.ofType('START_MATCH')[0].config;
+  const seat = host.id;
+  const d = config.inputDelayTicks;
+  for (let t = d; t <= d + 4; t++) host.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+  const lastSeen = host.ticks().at(-1)!.tick;
+  host.send({ type: 'REPORT_EVENT', events: [{ kind: 'player_defeated', playerId: 'n-usa' }] });
+  host.close();
+  eq(relay.roomCount, 1, 'the running battle survives its defeated watcher\'s blip');
+  clock.t += DISCONNECT_GRACE_MS - 1000;
+  relay.sweep();
+  eq(relay.roomCount, 1, 'still up inside the grace');
+  const back = new TestClient(relay);
+  back.send(rejoinMsg(config, seat, token, lastSeen, lastSeen));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'REJOINED as a watcher');
+  const token2 = back.ofType('REJOINED')[0].reconnectToken;
+  back.close();
+  clock.t += DISCONNECT_GRACE_MS + 1;
+  relay.sweep();
+  eq(relay.roomCount, 0, 'the room goes once the watcher\'s grace is over');
+  const late = new TestClient(relay);
+  late.send(rejoinMsg(config, seat, token2, lastSeen, lastSeen));
+  eq(late.errors(), ['REJOIN_FAILED'], 'a REJOIN after the grace is refused');
+}, { ...PROD_ABUSE, ...NO_PACING });
+
+{
+  // Polish loop 66: a room destroyed inside a paced flush (its last socket terminated over the send cap)
+  // re-armed its WAITING notice every second forever, past dispose().
+  const waiting = new Map<number, () => void>();
+  let nextWaiting = 0;
+  const waitingTimers = {
+    set: (fn: () => void) => {
+      waiting.set(++nextWaiting, fn);
+      return nextWaiting;
+    },
+    clear: (h: unknown) => void waiting.delete(h as number),
+  };
+  test('polish 66: a room destroyed during a paced flush leaves no WAITING timer behind', 2, (relay) => {
+    clock.t = 1_000_000;
+    paceTimers.reset();
+    const a = new TestClient(relay, '1.1.1.1');
+    const b = new TestClient(relay, '2.2.2.2');
+    create(a);
+    join(b, a.lastLobby().matchId);
+    a.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+    b.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+    a.send({ type: 'SET_READY', ready: true });
+    b.send({ type: 'SET_READY', ready: true });
+    const config = a.ofType('START_MATCH')[0].config;
+    for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: 'n-usa', winnerIds: ['n-usa'] }] });
+    b.send({ type: 'LEAVE_ROOM' });
+    const d = config.inputDelayTicks;
+    for (let t = d; t < d + 10; t++) a.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+    Object.assign(a.ws, { bufferedAmount: SEND_BUFFER_CAP + 1 }); // a stops reading
+    clock.t += 1000;
+    paceTimers.run();
+    eq([relay.roomCount, a.ws.readyState], [0, SOCKET_CLOSED], 'setup: the over-cap socket was terminated and the room destroyed');
+    for (let k = 0; k < 3 && waiting.size > 0; k++) for (const [h, fn] of [...waiting]) {
+      waiting.delete(h);
+      fn();
+    }
+    eq(waiting.size, 0, 'no WAITING notice re-arms on the destroyed room');
+  }, { ...PROD_ABUSE, ...FAKE_TIMERS, waitingTimers, tickPacing: true });
+  eq(waiting.size, 0, 'polish 66: no WAITING timer outlives dispose');
+}
+
+/** Runs `body` with setTimeout captured (the feed's debounced FEED_BATTLES); `run` fires what is queued. */
+function withFeedTimers(body: (run: () => void) => void): void {
+  const real = globalThis.setTimeout;
+  const queued: (() => void)[] = [];
+  globalThis.setTimeout = ((fn: () => void) => {
+    queued.push(fn);
+    return 0;
+  }) as unknown as typeof setTimeout;
+  try {
+    body(() => {
+      for (const fn of queued.splice(0)) fn();
+    });
+  } finally {
+    globalThis.setTimeout = real;
+  }
+}
+const feedBattles = (c: TestClient) => c.ws.inbox.filter((m) => (m as { type: string }).type === 'FEED_BATTLES');
+const NO_WAITING_TIMERS: Partial<RelayOptions> = { waitingTimers: { set: () => 0, clear: () => {} } };
+
+test('polish 66: lobby PING updates push no unchanged FEED_BATTLES; a real change still does', 2, (relay) => {
+  clock.t = 1_000_000;
+  withFeedTimers((run) => {
+    const viewer = new TestClient(relay, '9.9.9.9');
+    viewer.send({ type: 'SUBSCRIBE_FEED', schema: 2 });
+    const host = new TestClient(relay, '1.1.1.1');
+    create(host);
+    run();
+    const base = feedBattles(viewer).length;
+    eq(base, 1, 'a new lobby (openLobbies) is pushed once');
+    for (let i = 0; i < 6; i++) {
+      clock.t += 2000;
+      host.drain();
+      host.send({ type: 'PING', clientTime: 1, rttMs: 40 + (i % 2) * 30 });
+      assert(host.ofType('LOBBY_STATE').length === 1, 'setup: the ping change rebroadcast the lobby');
+      run();
+    }
+    eq(feedBattles(viewer).length - base, 0, 'no FEED_BATTLES for lobby ping changes');
+    create(new TestClient(relay, '2.2.2.2'));
+    run();
+    eq(feedBattles(viewer).length - base, 1, 'another lobby is pushed');
+  });
+}, { ...PROD_ABUSE, ...NO_WAITING_TIMERS });
+
+test('polish 66: a feed subscriber past the idle send cap gets no more feed messages and is dropped', 2, (relay) => {
+  clock.t = 1_000_000;
+  withFeedTimers((run) => {
+    const viewer = new TestClient(relay, '9.9.9.9');
+    viewer.send({ type: 'SUBSCRIBE_FEED', schema: 2 });
+    const reader = new TestClient(relay, '9.9.9.8');
+    reader.send({ type: 'SUBSCRIBE_FEED', schema: 2 });
+    Object.assign(viewer.ws, { bufferedAmount: SEND_BUFFER_CAP_IDLE + 1 }); // well under the 4 MB replay cap
+    create(new TestClient(relay, '1.1.1.1'));
+    run();
+    eq([feedBattles(viewer).length, feedBattles(reader).length], [0, 1], 'nothing more is queued to the stuck subscriber');
+    relay.heartbeat();
+    eq([viewer.ws.readyState, reader.ws.readyState], [SOCKET_CLOSED, SOCKET_OPEN], 'the heartbeat drops it');
+  });
+}, { ...PROD_ABUSE, ...NO_WAITING_TIMERS });
+
+test('polish 66: chat to a nation (sendTo) skips a seat past the send cap', 2, (relay) => {
+  clock.t = 1_000_000;
+  const { cs } = startNations(relay, ['usa', 'usa', 'germany']);
+  const [a, b] = cs;
+  Object.assign(b.ws, { bufferedAmount: SEND_BUFFER_CAP_IDLE + 1 });
+  b.drain();
+  a.send({ type: 'CHAT', text: 'hold the bridge', channel: 'nation' });
+  eq(b.ofType('CHAT_MESSAGE').length, 0, 'no CHAT_MESSAGE queued past the cap');
+  eq(a.ofType('CHAT_MESSAGE').map((m) => m.text), ['hold the bridge'], 'the sender still gets its own line');
+}, { ...PROD_ABUSE, ...NO_PACING, ...NO_WAITING_TIMERS });
 
 console.log(`relay checks: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

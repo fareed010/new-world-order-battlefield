@@ -446,6 +446,28 @@ export function markSkirmishFinished(matchId: string, result: 'win' | 'loss' | '
 }
 
 /**
+ * Skirmishes whose battlefield is mounted in this page (polish loop 66). The play page shows the stored
+ * result card only when a finished session is opened afresh (a reload, Back): the battle that just
+ * finished here keeps its after-action report even though its session is now marked finished.
+ */
+const mountedSkirmishes = new Map<string, number>();
+
+/** Hold a skirmish's battlefield as mounted; call the returned release on unmount. */
+export function holdSkirmishMounted(matchId: string): () => void {
+  mountedSkirmishes.set(matchId, (mountedSkirmishes.get(matchId) ?? 0) + 1);
+  return () => {
+    const n = (mountedSkirmishes.get(matchId) ?? 0) - 1;
+    if (n > 0) mountedSkirmishes.set(matchId, n);
+    else mountedSkirmishes.delete(matchId);
+  };
+}
+
+/** The play page shows the 'Skirmish over' card instead of the battlefield (playtest 13, polish loop 66). */
+export function showsSkirmishResult(s: Pick<SkirmishSession, 'finished' | 'config'>): boolean {
+  return !!s.finished && !mountedSkirmishes.has(s.config.matchId);
+}
+
+/**
  * Forget a skirmish session (Leave / Back to HQ / Change setup): a reload or browser Back to its URL
  * then shows "Skirmish ended" instead of restarting the battle.
  */

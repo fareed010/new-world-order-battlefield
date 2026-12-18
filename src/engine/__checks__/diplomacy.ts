@@ -8,7 +8,7 @@
  * - decline cooldown, cancel cooldown, veto by a non-lead (and not by an outsider);
  * - `expiry == tick` is unusable;
  * - the leave notice (MIN_MEMBERSHIP, asymmetric fire: the victim may fire, the leaver may not),
- *   the leave itself and the rejoin cooldown;
+ *   the leave itself and the rejoin cooldown (polish loop 66: only against the former partners);
  * - the no-collusion refusal at N=5 with 2 defeated (PROPOSE refused, a live proposal swept);
  * - defeat during the notice freezes membership (and the frozen member shares the win);
  * - an ally serving its leave notice when the last enemy falls is no shared win (the match goes on);
@@ -386,7 +386,14 @@ function leaving(): Scenario {
         expect: (sim) => {
           expectGroups(sim, '0,1,2,3', 'leave applied');
           eq('leaveAtTick reset', P(sim, 1).leaveAtTick, -1);
-          eq('rejoinCooldownUntil', P(sim, 1).rejoinCooldownUntil, leaveAt + REJOIN_COOLDOWN);
+          // Polish loop 66 (SIM_VERSION 73): the rejoin cooldown is a pair cooldown with the former partners only.
+          eq('rejoinCooldownUntil', P(sim, 1).rejoinCooldownUntil, 0);
+          eq('pair cooldown leaver/old ally', sim.pairCooldownTicks(id(1), id(0)), REJOIN_COOLDOWN);
+          eq('pair cooldown old ally/leaver', sim.pairCooldownTicks(id(0), id(1)), REJOIN_COOLDOWN);
+          eq('no pair cooldown leaver/outsider', sim.pairCooldownTicks(id(1), id(3)), 0);
+          eq('block leaver -> old ally', sim.proposalBlock(id(1), id(0)), 'pair_cooldown');
+          eq('block leaver -> outsider', sim.proposalBlock(id(1), id(3)), null);
+          eq('block outsider -> leaver', sim.proposalBlock(id(2), id(1)), null);
           eq('alliancesLeft n1', P(sim, 1).alliancesLeft, 1);
           eq('alliancesLeft n0', P(sim, 0).alliancesLeft, 0);
           if (!sim.isHostile(id(1), id(0)) || !sim.isHostile(id(0), id(1))) fail('not mutually hostile after the leave');
@@ -394,24 +401,27 @@ function leaving(): Scenario {
       },
       [leaveAt + 10]: {
         cmds: [
+          [1, propose(0)],
+          [0, propose(1)],
           [1, propose(3)],
-          [3, propose(1)],
         ],
         expect: (sim) => {
-          eq('E(1,3) in rejoin cooldown', E(sim, 1, 3), 0);
-          eq('E(3,1) in rejoin cooldown', E(sim, 3, 1), 0);
+          eq('E(1,0) in rejoin cooldown', E(sim, 1, 0), 0);
+          eq('E(0,1) in rejoin cooldown', E(sim, 0, 1), 0);
+          // The leaver may approach a nation it was never allied with at once (it was blocked for 180 s).
+          eq('E(1,3) to an outsider at once', E(sim, 1, 3), leaveAt + 10 + PROPOSAL_TTL);
           expectGroups(sim, '0,1,2,3', 'rejoin cooldown');
         },
       },
-      [leaveAt + REJOIN_COOLDOWN - 1]: { cmds: [[1, propose(3)]], expect: (sim) => eq('E(1,3) one tick early', E(sim, 1, 3), 0) },
+      [leaveAt + REJOIN_COOLDOWN - 1]: { cmds: [[1, propose(0)]], expect: (sim) => eq('E(1,0) one tick early', E(sim, 1, 0), 0) },
       [leaveAt + REJOIN_COOLDOWN]: {
-        cmds: [[1, propose(3)]],
-        expect: (sim) => eq('E(1,3) after the rejoin cooldown', E(sim, 1, 3), leaveAt + REJOIN_COOLDOWN + PROPOSAL_TTL),
+        cmds: [[1, propose(0)]],
+        expect: (sim) => eq('E(1,0) after the rejoin cooldown', E(sim, 1, 0), leaveAt + REJOIN_COOLDOWN + PROPOSAL_TTL),
       },
       [leaveAt + REJOIN_COOLDOWN + 1]: {
-        cmds: [[3, respond(1, true)]],
+        cmds: [[0, respond(1, true)]],
         expect: (sim) => {
-          expectGroups(sim, '0,1,2,1', 'rejoined');
+          expectGroups(sim, '0,0,2,3', 'rejoined');
           eq('alliancesFormed n1', P(sim, 1).alliancesFormed, 1);
         },
       },

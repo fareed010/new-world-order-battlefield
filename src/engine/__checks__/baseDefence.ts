@@ -7,12 +7,14 @@
  *   standing at the Barracks / War Factory exits (they were 8.7-8.9 tiles out, past BASE_ALERT_TILES 8).
  * - A unit leaving its factory for a rally point walks as attack-move: it fires back on the way.
  * - Every damaging superweapon destroys a full-hp Construction Yard with a centred hit (armour 30 cut
- *   the best one to ~60% of a yard before).
+ *   the best one to ~60% of a yard before). Polish loop 66: a strike takes at most
+ *   SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's max hp, so a full-hp yard survives a strike.
  */
 
 import type { GameCommand, MatchConfig, PlayerId } from '@/shared/types';
-import { COUNTRY_IDS, COUNTRIES } from '@/config/countries';
+import { COUNTRY_IDS, COUNTRIES, applyPct } from '@/config/countries';
 import { Simulation } from '../Simulation';
+import { SUPERWEAPON_STRUCTURE_MAX_PCT } from '../constants';
 import { structureSpot } from '../placementHint';
 import { SUBTILES_PER_TILE as S, Terrain, type Entity, type PlayerState } from '../types';
 
@@ -185,35 +187,47 @@ function checkRallyAttackMove(): void {
   if (unit.lastFireTick < 0) fail(`a rally-bound unit under fire never fired back (hp ${unit.hp}, order ${unit.order})`);
 }
 
-/** Each damaging superweapon fired at a full-hp Construction Yard's centre destroys it. */
+/**
+ * A damaging superweapon fired at a Construction Yard's centre. Damage zones destroy a full-hp yard.
+ * Strikes (polish loop 66, SIM_VERSION 73) deal at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's
+ * max hp: a full-hp yard survives on the rest (one hit wiped whole bases, yard included), one already
+ * down to that share falls.
+ */
 function checkSuperweaponKillsYard(): void {
   for (const id of COUNTRY_IDS) {
     const sw = COUNTRIES[id].superweapon;
     if (sw.kind === 'spawn' || !COUNTRIES[id].playable) continue;
-    const sim = makeSim(5, [id, 'usa']);
-    const p = sim.getPlayer('n-0');
-    const q = sim.getPlayer('n-1');
-    const pr = sim as unknown as SimPriv;
-    let yard = sim.state.entities.find((e) => e.ownerId === q.id && e.kind === 'structure' && q.techTree.structures[e.typeId]?.role === 'construction');
-    if (!yard) {
-      const yd = q.techTree.structures['construction_yard'];
-      const s = openSpot(sim, q, yd.footprint.w, yd.footprint.h, 0, 0);
-      yard = pr.placeStructure(q, yd, s.x, s.y, true);
+    for (const damaged of sw.kind === 'strike' ? [false, true] : [false]) {
+      const sim = makeSim(5, [id, 'usa']);
+      const p = sim.getPlayer('n-0');
+      const q = sim.getPlayer('n-1');
+      const pr = sim as unknown as SimPriv;
+      let yard = sim.state.entities.find((e) => e.ownerId === q.id && e.kind === 'structure' && q.techTree.structures[e.typeId]?.role === 'construction');
+      if (!yard) {
+        const yd = q.techTree.structures['construction_yard'];
+        const s = openSpot(sim, q, yd.footprint.w, yd.footprint.h, 0, 0);
+        yard = pr.placeStructure(q, yd, s.x, s.y, true);
+      }
+      const cap = applyPct(yard.maxHp, SUPERWEAPON_STRUCTURE_MAX_PCT);
+      yard.hp = damaged ? cap : yard.maxHp;
+      const siteDef = p.techTree.structures[sw.requiresStructure];
+      const s = openSpot(sim, p, siteDef.footprint.w, siteDef.footprint.h, 0, 4);
+      pr.placeStructure(p, siteDef, s.x, s.y, true);
+      p.superweaponCharge = p.superweaponChargeTicks - 1;
+      const step = stepper(sim);
+      step();
+      step();
+      if (!sim.isPowerReady(p.id, sw.id)) fail(`${id}: superweapon did not charge`);
+      const target = { x: Math.floor(yard.x / S) + (yard.tileW >> 1), y: Math.floor(yard.y / S) + (yard.tileH >> 1) };
+      step([{ playerId: p.id, type: 'USE_POWER', powerId: sw.id, target }]);
+      const span = sw.kind === 'damage_over_time' ? sw.durationTicks + 2 : 2;
+      for (let t = 0; t < span && yard.hp > 0; t++) step();
+      if (sw.kind === 'strike' && !damaged) {
+        if (yard.hp !== yard.maxHp - cap) fail(`${id}: ${sw.name} left a full-hp Construction Yard on ${yard.hp}/${yard.maxHp} (expected ${yard.maxHp - cap})`);
+      } else if (yard.hp > 0) {
+        fail(`${id}: ${sw.name} left a ${damaged ? `${SUPERWEAPON_STRUCTURE_MAX_PCT}%` : 'full'}-hp Construction Yard on ${yard.hp}/${yard.maxHp}`);
+      }
     }
-    yard.hp = yard.maxHp;
-    const siteDef = p.techTree.structures[sw.requiresStructure];
-    const s = openSpot(sim, p, siteDef.footprint.w, siteDef.footprint.h, 0, 4);
-    pr.placeStructure(p, siteDef, s.x, s.y, true);
-    p.superweaponCharge = p.superweaponChargeTicks - 1;
-    const step = stepper(sim);
-    step();
-    step();
-    if (!sim.isPowerReady(p.id, sw.id)) fail(`${id}: superweapon did not charge`);
-    const target = { x: Math.floor(yard.x / S) + (yard.tileW >> 1), y: Math.floor(yard.y / S) + (yard.tileH >> 1) };
-    step([{ playerId: p.id, type: 'USE_POWER', powerId: sw.id, target }]);
-    const span = sw.kind === 'damage_over_time' ? sw.durationTicks + 2 : 2;
-    for (let t = 0; t < span && yard.hp > 0; t++) step();
-    if (yard.hp > 0) fail(`${id}: ${sw.name} left a full-hp Construction Yard on ${yard.hp}/${yard.maxHp}`);
   }
 }
 
@@ -222,5 +236,5 @@ export function checkBaseDefence(): void {
   checkHintedSiteAlerts();
   checkRallyAttackMove();
   checkSuperweaponKillsYard();
-  console.log('baseDefence: PASS (chase refreshed while the attacker fires, hinted site alerts factory exits, rally attack-move, superweapons destroy a yard)');
+  console.log('baseDefence: PASS (chase refreshed while the attacker fires, hinted site alerts factory exits, rally attack-move, damage zones destroy a yard, strikes are capped per structure)');
 }

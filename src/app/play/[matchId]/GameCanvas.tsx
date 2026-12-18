@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, isSkirmishMatchId, markSkirmishFinished, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, holdSkirmishMounted, isSkirmishMatchId, markSkirmishFinished, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { operationResultLines } from '@/app/home/operations';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
@@ -191,6 +191,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     if (result === 'abandoned') record(e);
     else upgradeAbandoned(e);
   };
+  // While this battlefield is mounted, the play page keeps it (and its results) after the session is
+  // marked finished below (polish loop 66: a relay snapshot re-render swapped in the 'Skirmish over' card).
+  useEffect(() => (isSkirmish ? holdSkirmishMounted(config.matchId) : undefined), [isSkirmish, config.matchId]);
   useEffect(() => {
     if (finished && isSkirmish && outcome !== 'abandoned') markSkirmishFinished(config.matchId, outcome, hud.elapsedSeconds);
     if (finished) writeRecord(outcome);

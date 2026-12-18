@@ -10,6 +10,8 @@
  * - a rifleman on the east bank boarding a hovercraft in the river boards within a few seconds,
  *   never walking round to the west bank;
  * - UNLOAD of four riders there lands them all on one bank (they alternated between the banks).
+ * Polish loop 66: a ship from a coastal Naval Yard on DEU spawns in the yard's own water body, never in
+ * a 1-tile river pocket a ford cuts off from the sea (it could never move again), and sails on a MOVE.
  */
 
 import type { GameCommand, MatchConfig, TilePos } from '@/shared/types';
@@ -311,7 +313,42 @@ function checkPushOut(): string {
   return 'push-out stays on its bank';
 }
 
+/** Polish loop 66: the naval3 scenario on DEU (yard at (29,33), power plant at (33,31)). */
+export function checkNavalExit(): string {
+  const sim = make('deu');
+  const st = sim.state;
+  const W = st.width;
+  const sp = sim as unknown as SimPriv & { waterComp: Int32Array };
+  const pa = sim.getPlayer('n-0')!;
+  pa.credits = 100000;
+  sp.placeStructure(pa, pa.techTree.structures['power_plant'], 33, 31, true);
+  sim.step([]);
+  let seq = 0;
+  const cmd = (c: Record<string, unknown>) => ({ ...c, playerId: 'n-0', seq: seq++, tick: sim.tick + 1 }) as unknown as GameCommand;
+  sim.step([cmd({ type: 'BUILD_STRUCTURE', structureTypeId: 'naval_yard', position: { x: 29, y: 33 } })]);
+  const yard = st.entities.find((e) => e.typeId === 'naval_yard' && e.ownerId === 'n-0');
+  if (!yard) fail('naval exit: the naval yard at (29,33) was not placed');
+  for (let i = 0; i < 400 && !yard.complete; i++) sim.step([]);
+  if (!yard.complete) fail('naval exit: the naval yard did not complete');
+  sim.step([cmd({ type: 'BUILD_UNIT', producerId: yard.id, unitTypeId: 'gunboat' })]);
+  let ship: Entity | undefined;
+  for (let i = 0; i < 1200 && !ship; i++) {
+    sim.step([]);
+    ship = st.entities.find((e) => e.typeId === 'gunboat' && e.ownerId === 'n-0');
+  }
+  if (!ship) fail('naval exit: no gunboat was produced');
+  const yardComp = sp.waterComp[33 * W + 29];
+  const at = Math.floor(ship.y / S) * W + Math.floor(ship.x / S);
+  if (sp.waterComp[at] !== yardComp) fail(`naval exit: gunboat spawned at (${at % W},${Math.floor(at / W)}) in water region ${sp.waterComp[at]}, yard is in ${yardComp}`);
+  sim.step([cmd({ type: 'MOVE', unitIds: [ship.id], target: { x: 20, y: 33 } })]);
+  for (let i = 0; i < 400; i++) sim.step([]);
+  const tx = Math.floor(ship.x / S);
+  const ty = Math.floor(ship.y / S);
+  if (Math.abs(tx - 20) + Math.abs(ty - 33) > 3) fail(`naval exit: gunboat did not sail to (20,33), it is at (${tx},${ty})`);
+  return 'naval yard exit stays in its water body';
+}
+
 export function checkRiverBanks(): void {
-  const out = [checkFormation('gbr'), checkFormation('chn'), checkRefinery('rus'), checkRefinery('deu'), checkRiverOrders('gbr'), checkRiverOrders('deu'), checkPushOut()];
+  const out = [checkNavalExit(), checkFormation('gbr'), checkFormation('chn'), checkRefinery('rus'), checkRefinery('deu'), checkRiverOrders('gbr'), checkRiverOrders('deu'), checkPushOut()];
   console.log(`riverBanks: ${out.join(', ')} ok`);
 }

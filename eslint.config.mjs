@@ -17,6 +17,18 @@ const eslintConfig = defineConfig([
             "JSXOpeningElement[name.name=/^(div|span|p)$/]:has(> JSXAttribute[name.name='aria-label']):not(:has(> JSXAttribute[name.name='role']))",
           message: "aria-label is ignored on a generic element: use sr-only text or add a role",
         },
+        {
+          // Polish loop 66: a switch named by state text that flips with it ('Public' / 'Invite only',
+          // 'On' / 'Off') reads wrong ("Invite only, switch, off" for a private room).
+          selector:
+            "JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='role'][value.value='switch'])) > JSXExpressionContainer > ConditionalExpression",
+          message: "a switch's name must not change with its state: give it a fixed aria-label and wrap the state word in <span aria-hidden>",
+        },
+        {
+          selector:
+            "JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='role'][value.value='switch'])) > JSXText[value=/^\\s*(On|Off|Public|Invite only)\\s*$/i]",
+          message: "a switch's name must not contain its state word: give it a fixed aria-label and wrap the state word in <span aria-hidden>",
+        },
       ],
     },
   },

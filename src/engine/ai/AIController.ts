@@ -1310,11 +1310,19 @@ export class AIController {
       ...tree.supportPowers.map((p) => ({ id: p.id, kind: p.kind, radiusTiles: p.radiusTiles })),
       { id: tree.superweapon.id, kind: tree.superweapon.kind, radiusTiles: tree.superweapon.radiusTiles },
     ];
-    const enemyStructures = sim.state.entities.filter((e) => e.kind === 'structure' && this.isEnemy(me, e));
     const tileOf = (e: Entity): TilePos => ({
       x: Math.floor(e.x / S) + (e.kind === 'structure' ? e.tileW >> 1 : 0),
       y: Math.floor(e.y / S) + (e.kind === 'structure' ? e.tileH >> 1 : 0),
     });
+    const vis = sim.getVisibility(me.id);
+    const W = sim.state.width;
+    // Polish loop 66: only structures on tiles this AI has explored (the honesty rule acquireTarget
+    // follows); a superweapon landed on a base it had never scouted, always on the player's core.
+    const explored = (e: Entity) => {
+      const t = tileOf(e);
+      return vis[t.y * W + t.x] >= 1;
+    };
+    const enemyStructures = sim.state.entities.filter((e) => e.kind === 'structure' && this.isEnemy(me, e) && explored(e));
     const ownUnits = own.filter((e) => e.kind === 'unit');
     // Allied nations' live entities: a damaging power never lands on a cluster next to them.
     const alliedNear = sim.state.entities.filter((e) => e.hp > 0 && e.transportId === null && isFriendlyOther(sim, me.id, e.ownerId));
@@ -1342,7 +1350,6 @@ export class AIController {
       }
       return hot;
     };
-    const vis = sim.getVisibility(me.id);
     // Seasoned holds its superweapon (playtest 12): no strike before superweaponFromTick.
     const swHeld = sim.tick < this.profile.superweaponFromTick;
     for (const p of powers) {

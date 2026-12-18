@@ -155,7 +155,7 @@ If a live j→i proposal exists, this counts as accepting it. Otherwise set `pro
 
 **`updateDiplomacy()`** runs right after commands in `step`:
 1. Clear proposals with `expiry ≤ tick` and proposals that involve defeated nations.
-2. Apply due leaves in index order: the nation becomes solo, `rejoinCooldownUntil = tick + REJOIN_COOLDOWN`, the group is re-canonicalised, its proposals are cleared, and alliancesLeft is incremented.
+2. Apply due leaves in index order: the nation becomes solo with a pair cooldown of REJOIN_COOLDOWN against each former partner (polish loop 66, SIM_VERSION 73; before, `rejoinCooldownUntil = tick + REJOIN_COOLDOWN` blocked it from allying with anyone, and the field now stays 0), the group is re-canonicalised, its proposals are cleared, and alliancesLeft is incremented.
 3. Abandonment:
    - A nation with no active seat (human or AI) gets `abandonedAtTick = tick`, if it is still -1.
    - When `tick ≥ abandonedAtTick + ABANDON_GRACE`, the nation is defeated through the existing path, and its structures become neutral husks.

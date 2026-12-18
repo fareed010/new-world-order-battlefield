@@ -138,7 +138,7 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   eb = drain(vb);
   check(has(eh, 'declined', 'Bravo AI declined your proposal'), `H sees decline: ${show(eh)}`);
   check(has(eb, 'declined', 'You declined Commander'), `B sees own decline: ${show(eb)}`);
-  check(!row(H, B).canPropose && row(H, B).reason === `Cooldown: ${DECLINE_COOLDOWN / 20}s`, `decline cooldown reason: ${row(H, B).reason}`);
+  check(!row(H, B).canPropose && row(H, B).reason?.startsWith(`Cooldown: ${DECLINE_COOLDOWN / 20}s`) === true, `decline cooldown reason: ${row(H, B).reason}`);
 
   // Propose to C; C declines first, then H proposes again later... C's first answer is a decline too.
   // To show acceptance, answer C's first proposal from the policy, then accept a second one.
@@ -176,8 +176,9 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   eh = drain(vh);
   check(has(eh, 'left', 'Charlie AI has left the alliance'), `H sees departure: ${show(eh)}`);
   check(has(drain(vc), 'left', 'You left the alliance'), 'C sees its own departure');
-  check(row(C, H).reason?.startsWith('Rejoin cooldown'), `rejoin cooldown reason: ${row(C, H).reason}`);
-  check(/no new one with anyone/.test(row(C, H).reason ?? ''), `rejoin cooldown says it covers every nation (playtest 13): ${row(C, H).reason}`);
+  // Polish loop 66: the rejoin cooldown holds only between the leaver and its former partners.
+  check(row(C, H).reason?.startsWith('Cooldown: 180s') === true && /recent leave/.test(row(C, H).reason ?? ''), `rejoin cooldown reason: ${row(C, H).reason}`);
+  check(!/cooldown/i.test(row(C, B).reason ?? ''), `the leaver may approach a nation it was never allied with (${row(C, B).reason})`);
 
   // Expiry and withdraw (pair cooldown with B is long over).
   step([[H, { type: 'PROPOSE_ALLIANCE', to: B }]]);
