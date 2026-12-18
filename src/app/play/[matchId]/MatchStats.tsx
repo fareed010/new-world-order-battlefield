@@ -2,6 +2,7 @@
 
 import { useState, type UIEvent } from 'react';
 import { bestColumnValues, groupMatchStats, rowStatus, shownCommanders, type MatchStatsRow } from './game/results';
+import { splitAiName } from '@/shared/aiNames';
 
 const COLUMNS: { key: keyof MatchStatsRow; label: string; title: string }[] = [
   { key: 'unitsBuilt', label: 'Units built', title: 'Units produced in factories (starting forces, free harvesters and air drops excluded)' },
@@ -100,18 +101,25 @@ export default function MatchStats({
                 {g.rows.map((r) => {
                   const commanders = shownCommanders(r);
                   const status = rowStatus(r);
+                  // Polish loop 68: an AI's call sign is the name; its level goes on the country line
+                  // ('Japan · Recruit partner AI'), so the name no longer wraps to three lines.
+                  const { callSign, level } = splitAiName(r.name);
                   return (
                     <tr key={r.id} className={`border-b border-slate-800/80 ${r.isLocal ? 'bg-teal-500/5' : ''}`}>
-                      <td className="sticky left-0 z-[1] min-w-[8.5rem] max-w-[9.5rem] bg-[#0d131a] py-1.5 pr-3 sm:max-w-none">
-                        {/* Wraps the tags under the name on phones instead of cutting the name off. */}
+                      {/* The sticky cell is opaque (it covers the numbers when scrolled), so the local row's
+                          tint is painted into it too, or 'you' was not highlighted where the name is. */}
+                      <td className={`sticky left-0 z-[1] min-w-[8.5rem] max-w-[9.5rem] py-1.5 pr-3 sm:max-w-none ${r.isLocal ? 'bg-[#0f1d20]' : 'bg-[#0d131a]'}`}>
+                        {/* The dot stays beside the name; only the tags wrap under it on phones. */}
                         <span className="flex flex-wrap items-center gap-x-2 text-slate-100">
-                          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
-                          {/* Whole names on phones: wrap instead of "FALCON-…" (playtest 4 batch 2). */}
-                          <span className={`min-w-0 max-w-[calc(100%-1rem)] break-words ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{r.name}</span>
+                          <span className="flex min-w-0 flex-1 flex-nowrap items-start gap-2">
+                            <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
+                            {/* Whole names on phones: wrap instead of "FALCON-…" (playtest 4 batch 2). */}
+                            <span className={`min-w-0 flex-1 break-words ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{callSign}</span>
+                          </span>
                           {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
                           {status && <span className={`text-[9px] uppercase ${status === 'winner' ? 'text-amber-300' : 'text-rose-400'}`}>{status}</span>}
                         </span>
-                        <span className="text-[10px] text-slate-400">{r.countryName}</span>
+                        <span className="text-[10px] text-slate-400">{level ? `${r.countryName} · ${level}` : r.countryName}</span>
                         {commanders.length > 0 && (
                           <span className="block max-w-[16rem] truncate text-[10px] text-slate-400" title={`Commanders: ${commanders.join(', ')}`}>
                             <span className="sr-only">Commanders: </span>

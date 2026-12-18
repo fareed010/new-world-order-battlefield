@@ -17,7 +17,8 @@
  */
 
 import type { AIDifficulty, SkirmishBot } from '@/engine';
-import { PLAYABLE_COUNTRY_IDS, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { getMapCatalogEntry, isMapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
@@ -49,6 +50,51 @@ export const SKIRMISH_MODES: ReadonlyArray<{ id: SkirmishMode; label: string; hi
   { id: 'blocs', label: 'Starting blocs', hint: 'Start allied with your real-world bloc, even if the sides are uneven. Alliances can change.', diplomacy: 'blocs' },
   { id: 'locked', label: 'Locked blocs', hint: 'Start in your bloc; alliances can never change.', diplomacy: 'locked' },
 ];
+
+/**
+ * Home's AI partner card link (polish loop 68: the cards were dead ends): a skirmish with that partner
+ * beside you. A bloc partner opens Starting blocs as the bloc's first superpower; a non-aligned one
+ * (no bloc) opens Open diplomacy with your current nation. Partners are dropped in free-for-all, so
+ * the mode is always in the link. Built from BLOCS, never from country names.
+ */
+export function partnerSkirmishHref(partnerId: CountryId): string {
+  const bloc = BLOCS.find((b) => b.partners.includes(partnerId));
+  const q = new URLSearchParams();
+  q.set('partners', `${partnerId}:normal`);
+  q.set('mode', bloc ? 'blocs' : 'open');
+  if (bloc?.superpowers[0]) q.set('country', bloc.superpowers[0]);
+  return `/skirmish?${q.toString().replace(/%3A/g, ':')}`;
+}
+
+/** The fields of a stored last skirmish (lib/profile LastSkirmish) that its summary reads. */
+export interface SkirmishSummarySource {
+  countryId: CountryId;
+  mapId: string;
+  ai: ReadonlyArray<{ difficulty: string }>;
+  mode?: SkirmishMode;
+  partners?: ReadonlyArray<{ difficulty: string }>;
+}
+
+/**
+ * One line for a stored skirmish: 'Iran vs 2 AI + 2 partner AI · Recruit · Balanced blocs · Procedural
+ * theatre'. Partners count only outside free-for-all (they are dropped there). Shared by Home's Continue
+ * card and the Play hub's Quick skirmish (polish loop 68: the hub left out partners and the mode, so
+ * 'One click' started an alliance match the copy never mentioned). `levels` adds the AI levels.
+ */
+export function lastSkirmishSummary(s: SkirmishSummarySource, opts: { levels?: boolean } = {}): string {
+  const allied = s.mode !== undefined && s.mode !== 'ffa';
+  const partners = allied ? (s.partners ?? []) : [];
+  const mode = allied ? (SKIRMISH_MODES.find((m) => m.id === s.mode)?.label ?? null) : null;
+  const map = getMapCatalogEntry(s.mapId).name;
+  return [
+    `${getCountry(s.countryId).name} vs ${s.ai.length} AI${partners.length ? ` + ${partners.length} partner AI` : ''}`,
+    opts.levels ? difficultyLevels([...s.ai, ...partners].map((o) => o.difficulty)) : null,
+    mode,
+    /theatre$/i.test(map) ? map : `${map} theatre`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 /** Partner countries that can join a skirmish as whole AI nations (defined, not playable, design (e) Role 2). */
 export const SKIRMISH_PARTNER_IDS: readonly CountryId[] = [...BLOCS.flatMap((b) => b.partners), ...NONALIGNED_PARTNERS].filter(

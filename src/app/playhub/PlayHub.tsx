@@ -16,8 +16,7 @@ import MenuMusic from '@/app/audio/MenuMusic';
 import { showToast } from '@/app/toasts/toastStore';
 import { lobbyActions, useLobbySession } from '@/app/lobby/useLobbyActions';
 import { useProfile } from '@/app/identity/useProfile';
-import { difficultyLevels } from '@/config/aiLabels';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { lastSkirmishSummary } from '@/lib/skirmish';
 
 /**
  * Shown on Join / Create briefing while the relay is unreachable (they need it; a skirmish does not).
@@ -57,7 +56,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
   // Polish loop 62: Quick skirmish replays the last setup, whose AI level may have stepped up: say which.
   const last = useProfile().lastSkirmish;
   const lastCopy = last?.ai.length
-    ? `Last: ${last.ai.length} AI, ${difficultyLevels(last.ai.map((o) => o.difficulty))}, ${getMapCatalogEntry(last.mapId).name}. One click.`
+    ? `Last: ${lastSkirmishSummary(last, { levels: true })}. One click.`
     : null;
   const connected = relay.status !== 'closed';
   // Already holding a briefing (the Continue card above says so): the create form starts folded.

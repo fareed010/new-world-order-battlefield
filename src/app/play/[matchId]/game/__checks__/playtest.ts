@@ -27,6 +27,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { ARMY_WAIT_TEXT, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
+import { FLING_STOP_PX_S, anchoredCamera, decayFling, flingVelocity } from '../touchCamera';
+import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickOrder, isDerrick, nearestDerrickByWalk } from '../derrick';
+import { Simulation as DerrickSim } from '@/engine';
+import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
 import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
 
@@ -1417,6 +1421,75 @@ check(/short of the enemy/.test(marchGoInText(16, false, false)) && /^Under fire
   check(voidRegroupLeader([{ id: 'p-a', kind: 'human' }, { id: 'ai-1', kind: 'ai' }], 'p-a') === null, 'playtest 13: alone with AIs there is no squad to regroup');
   const g = connectionLostCopy('REJOIN_FAILED', false, false, false, null, true, false, true);
   check(g.action === 'reopen' && /Regroup/.test(g.body) && /void/i.test(g.body), `playtest 13: a void battle with friends offers Regroup (${g.action})`);
+}
+
+// --- Polish 68: the free Engineer and the Oil Derrick -------------------------------------------
+{
+  check(derrickIncomePerMin() === 450 && /\+\$450\/min/.test(DERRICK_ORDER_TEXT), `derrick: +$450/min from the config (${DERRICK_ORDER_TEXT})`);
+  const sim = new DerrickSim({
+    matchId: 'DERRICK',
+    matchSeed: 4242,
+    tickRateHz: 20,
+    inputDelayTicks: 1,
+    mapId: 'random',
+    players: [
+      { id: 'n-0', name: 'A', slot: 0, countryId: 'iran' },
+      { id: 'n-1', name: 'B', slot: 1, countryId: 'usa' },
+    ],
+  });
+  const canCap = (e: Parameters<typeof isDerrick>[0]) => !!sim.getUnitDef(e)?.canCapture;
+  check(derrickOrder(sim.state.entities, 'n-0', canCap) === 'open', 'derrick: open at the start (an Engineer and a neutral derrick)');
+  const engineers = sim.state.entities.filter((e) => e.kind === 'unit' && e.ownerId === 'n-0' && canCap(e));
+  const derricks = sim.state.entities.filter((e) => isDerrick(e) && e.ownerId === DERRICK_NEUTRAL);
+  const pick = nearestDerrickByWalk(sim.state.tiles, sim.state.width, sim.state.height, engineers, derricks);
+  check(engineers.length === 1 && !!pick, `derrick: the starting Engineer has a derrick in walking reach (${engineers.length} engineers, ${derricks.length} derricks)`);
+  if (pick) {
+    let seq = 0;
+    sim.step([{ seq: seq++, tick: sim.tick + 1, playerId: 'n-0', type: 'ATTACK', unitIds: [pick.engineer.id], targetId: pick.derrick.id } as never]);
+    check(derrickOrder(sim.state.entities, 'n-0', canCap) === 'enroute', 'derrick: the sent Engineer reads as on its way');
+    for (let t = 0; t < 3000 && derrickOrder(sim.state.entities, 'n-0', canCap) !== 'captured'; t++) sim.step([]);
+    check(derrickOrder(sim.state.entities, 'n-0', canCap) === 'captured', `derrick: the Engineer captures the nearest derrick (${pick.steps} steps away)`);
+  }
+  const noEngineer = sim.state.entities.filter((e) => !(e.kind === 'unit' && e.ownerId === 'n-1' && canCap(e)));
+  check(derrickOrder(noEngineer, 'n-1', canCap) === null, 'derrick: no row once the Engineer is gone');
+  const btn = (id: string, owned: number): HudStructureButton => ({
+    id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
+    constructing: null, constructingCount: 0, owned, permitted: true, heldBy: null,
+  });
+  const orders = (plant: number, derrick: 'open' | 'enroute' | 'captured' | null) =>
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 1, structures: [btn('construction_yard', 1), btn('power_plant', plant)], armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false, onBuild: () => {}, derrick, onCaptureDerrick: () => {} }));
+  const before = orders(0, 'open');
+  const after = orders(1, 'open');
+  check(!before.includes('Oil Derrick') && after.includes('Capture the Oil Derrick with your Engineer') && />Capture</.test(after), 'derrick: the optional row with Capture shows after the first Power Plant');
+  check(orders(1, 'enroute').includes(DERRICK_ENROUTE_TEXT) && !/>Capture</.test(orders(1, 'enroute')), 'derrick: on its way, no second Capture');
+  check(!orders(1, 'captured').includes('Oil Derrick') && !orders(1, null).includes('Oil Derrick'), 'derrick: the row goes once captured or with no Engineer');
+  check(mouseRows(false).some(([k]) => /derrick/i.test(k)) && TOUCH.some(([k]) => /derrick/i.test(k)), 'derrick: the Controls card says how to capture');
+}
+
+// --- Polish 68: touch camera (two-finger pan, fling) ---------------------------------------------
+{
+  // Two fingers moved together 100 px right at zoom 1: the anchor follows, so the camera moves 100 left.
+  const anchor = { x: 500, y: 300 };
+  const start = anchoredCamera(anchor, { x: 200, y: 150 }, 1, 400, 300);
+  const moved = anchoredCamera(anchor, { x: 300, y: 150 }, 1, 400, 300);
+  check(start.x === 500 && moved.x === 400 && moved.y === start.y, `touch: a two-finger drag pans (${JSON.stringify({ start, moved })})`);
+  const zoomed = anchoredCamera(anchor, { x: 300, y: 150 }, 2, 400, 300);
+  check(zoomed.x === 450, 'touch: zoom keeps the anchor under the midpoint');
+  // A 600 px/s flick, sampled every 16 ms.
+  const samples = Array.from({ length: 10 }, (_, i) => ({ x: i * 9.6, y: 0, t: 1000 + i * 16 }));
+  const v = flingVelocity(samples, 1144);
+  check(!!v && Math.round(v.vx) === 600 && v.vy === 0, `touch: fling velocity from the last 80 ms (${JSON.stringify(v)})`);
+  check(flingVelocity(samples, 1144 + 200) === null, 'touch: a finger held still before release does not fling');
+  let f = v;
+  let frames = 0;
+  while (f && frames < 1000) {
+    f = decayFling(f, 16);
+    frames++;
+  }
+  check(f === null && frames > 10 && frames < 200, `touch: the fling slows to a stop under ${FLING_STOP_PX_S} px/s (${frames} frames)`);
+  const ctrl = readFileSync(join(__dirname, '..', 'controller.ts'), 'utf8');
+  check(/ev\.touches\.length === 1\) \{\s*this\.pinch = null;/.test(ctrl) && /moved: true \};/.test(ctrl), 'touch: the finger left after a pinch pans on');
+  check(/this\.fling = null;/.test(ctrl) && /!reducedMotionNow\(\)\) this\.fling = flingVelocity/.test(ctrl), 'touch: a touch catches the fling, reduced motion skips it');
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

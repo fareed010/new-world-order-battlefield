@@ -4,6 +4,7 @@ import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { useArmyKey } from './useArmyKey';
+import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type DerrickOrder } from './game/derrick';
 import { MCV_UNIT_ID } from '@/engine/constants';
 import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
 
@@ -171,6 +172,8 @@ export default function FieldOrders({
   powerSpare = null,
   mcv = 'field',
   mcvDeploying = false,
+  derrick = null,
+  onCaptureDerrick,
   credits = 0,
   incomePerMin = null,
   elapsedSeconds = 0,
@@ -284,6 +287,10 @@ export default function FieldOrders({
   mcv?: 'field' | 'queued' | 'none';
   /** HudSnapshot.mcvDeploying: DEPLOY MCV was pressed and the MCV is on its way (the spare-MCV row goes). */
   mcvDeploying?: boolean;
+  /** HudSnapshot.derrickOrder: the optional Oil Derrick row (polish loop 68), shown after the first Power Plant. */
+  derrick?: DerrickOrder;
+  /** One-tap Capture: the Engineer with the shortest walk heads for the nearest neutral Oil Derrick. */
+  onCaptureDerrick?: () => void;
   /** Banked funds: a large bank gets a 'spend it' suggestion (playtest 9: $23,000 unspent by 9:30). */
   credits?: number;
   /** Harvest income per minute (null early): low income puts expanding first. */
@@ -948,7 +955,10 @@ export default function FieldOrders({
   // the desktop list offers the surplus War Factory there, so the phone line carries it too.
   const phoneStepSurplus = surplusShown && !!surplusAction && next >= 0 && STEPS[next]?.key === 'army' && !lowPower && !orePhone;
   const goalShown = !!lateGoal && !noYard;
-  const extras = [surplusShown ? 'surplus' : null, spareMcv ? 'mcv' : null, goalShown ? 'goal' : null].filter((x): x is string => x !== null);
+  // Polish loop 68: the free Engineer and the Oil Derrick were never mentioned. An optional row once the
+  // first Power Plant stands; it goes once the derrick is taken or no Engineer is left.
+  const derrickShown = (derrick === 'open' || derrick === 'enroute') && done[0] && !noYard;
+  const extras = [derrickShown ? 'derrick' : null, surplusShown ? 'surplus' : null, spareMcv ? 'mcv' : null, goalShown ? 'goal' : null].filter((x): x is string => x !== null);
   const fullRow = (k: string) => extras[0] === k;
   /** The goal's state when it changes what BUILD does (else null), and its plain explanation. */
   const goalState = !lateGoal
@@ -1155,6 +1165,22 @@ export default function FieldOrders({
                   {keepTrainAction}
                   {attackAction}
                   {scoutAction}
+                </span>
+              )}
+            </li>
+          )}
+          {derrickShown && (
+            <li className={extraClass('derrick')} title={fullRow('derrick') ? undefined : DERRICK_ORDER_WHY}>
+              <span className="min-w-0">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Optional</span>
+                <span className="block font-semibold">{derrick === 'enroute' ? DERRICK_ENROUTE_TEXT : DERRICK_ORDER_TEXT}</span>
+              </span>
+              {fullRow('derrick') && <span className="block text-[11px] text-[#7b8a99]">{DERRICK_ORDER_WHY}</span>}
+              {derrick === 'open' && onCaptureDerrick && (
+                <span className={fullRow('derrick') ? 'mt-1 block' : 'shrink-0'}>
+                  <button type="button" onClick={onCaptureDerrick} className={actionClass} title="Selects your Engineer and sends it to the nearest Oil Derrick">
+                    Capture
+                  </button>
                 </span>
               )}
             </li>

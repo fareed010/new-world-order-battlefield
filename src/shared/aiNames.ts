@@ -15,3 +15,12 @@ export function aiDisplayName(n: number, difficulty: string, partner = false): s
   const level = aiDifficultyLabel(difficulty);
   return `${sign} · ${level ? `${level} ` : ''}${partner ? 'partner AI' : 'AI'}`;
 }
+
+/**
+ * Splits an aiDisplayName into its call sign and level ('Rampart', 'Recruit partner AI'); any other
+ * name comes back whole with level null. Narrow lists show the call sign and put the level elsewhere.
+ */
+export function splitAiName(name: string): { callSign: string; level: string | null } {
+  const m = /^(.+?) · ((?:\S+ )?(?:partner )?AI)$/.exec(name);
+  return m ? { callSign: m[1], level: m[2] } : { callSign: name, level: null };
+}

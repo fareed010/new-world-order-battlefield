@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
 import { COUNTRY_FACTS, FACTS_SOURCES, HOME_NATION_ORDER, formatGdp } from '@/config/countryFacts';
-import { BlocRivalry, FrontStats, HomeLive, NationTally } from '../home/HomeLive';
+import { LivePanels } from '../home/HomeLive';
+import { partnerSkirmishHref } from '@/lib/skirmish';
 import HomeBackdrop from '../home/HomeBackdrop';
 import Launcher from '../home/Launcher';
 import DailyOperation from '../home/DailyOperation';
@@ -30,10 +31,7 @@ export default function Home() {
           </div>
           {/* Fades back while a nation pick turns the globe, so the globe is the picture (playtest 5). */}
           <GlobeStage className="flex w-full max-w-[460px] flex-col gap-4 md:mt-24">
-            <FrontStats />
-            <NationTally />
-            <HomeLive />
-            <BlocRivalry />
+            <LivePanels />
           </GlobeStage>
         </div>
       </section>
@@ -59,7 +57,7 @@ export default function Home() {
             <div className="mt-4 flex flex-col gap-1">
               <h3 className="text-xl font-semibold text-slate-100">AI partners: fight beside you in skirmish</h3>
               {/* Visible, not only in a title tooltip (polish loop 37: touch and keyboard never saw it). */}
-              <p className="text-[13px] leading-snug text-slate-400">Pick one with + Partner nation in a skirmish. Not yet nations you command.</p>
+              <p className="text-[13px] leading-snug text-slate-400">Fight beside one from its card, or add one with + Partner nation in a skirmish. Not yet nations you command.</p>
             </div>
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
               {partnerNations.map((id) => (
@@ -123,11 +121,15 @@ function NationCard({ id }: { id: (typeof HOME_NATION_ORDER)[number] }) {
             Play<span className="sr-only"> {c.name}</span> →
           </Link>
         ) : (
-          // Playtest 7: 'In development' read as unfinished, yet these nations fight in every
-          // skirmish with a partner (Random partner draws from them). Say what they are.
-          <span className="ml-auto rounded-sm border border-slate-600 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
-            AI partner
-          </span>
+          // Polish loop 68: a partner card was a dead end ('AI partner' chip); it now opens a skirmish
+          // with that partner beside you (stretched link, like the playable cards). The dashed frame
+          // still sets partners apart.
+          <Link
+            href={partnerSkirmishHref(id)}
+            className="ml-auto inline-flex min-h-10 items-center rounded-sm border border-slate-500 px-3 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-200 outline-none after:absolute after:inset-0 after:content-['']"
+          >
+            Fight beside<span className="sr-only"> {c.name}</span> →
+          </Link>
         )}
       </div>
     </>
@@ -143,7 +145,7 @@ function NationCard({ id }: { id: (typeof HOME_NATION_ORDER)[number] }) {
         playable
           ? `${card} transition-colors hover:border-[var(--accent)] has-[a:focus-visible]:border-[var(--accent)] has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[var(--accent)]`
           : // Dashed frame, not opacity: dimming the whole card took its small text below 4.5:1 (playtest 3).
-            `${card} border-dashed`
+            `${card} border-dashed transition-colors hover:border-slate-400 has-[a:focus-visible]:border-slate-300 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-slate-300`
       }
     >
       {body}

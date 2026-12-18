@@ -214,6 +214,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Right-click ally | Move alongside it |
 | Shift + right-click | Queue waypoints |
 | Right-click (factory selected) | Set its rally point |
+| Right-click derrick (Engineer selected) | Capture it: +$450/min |
 | Right-click minimap | Send selected units there (needs radar) |
 | Shift + click | Keep placing structures |
 | Shift + click a build button | Queue 5 of that unit |
@@ -241,14 +242,15 @@ map for your side).
 
 | Gesture | Action |
 |---|---|
-| Drag | Move the map |
-| Pinch | Zoom |
+| Drag | Move the map (flick to glide) |
+| Pinch | Zoom (two fingers also pan) |
 | Tap unit | Select it |
 | Double-tap unit | Select its type on screen |
 | Hold, then drag | Box-select units |
 | Tap ground / enemy | Attack-move or attack |
 | MOVE, then tap ground | Move (retreat, no fighting) |
 | Tap ground (factory selected) | Set its rally point |
+| Tap derrick (Engineer selected) | Capture it: +$450/min |
 | Hold | Clear selection |
 | Tap a structure card, then tap the map twice | Place a structure (the first tap shows where it goes, the second builds it) |
 | Tap power, tap target | Fire a support power |

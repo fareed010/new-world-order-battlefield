@@ -20,6 +20,15 @@ export interface GeneratedMap {
 /** Map JSON ore amounts (per tile) are divided by this to get engine ore units per tile. */
 export const MAP_ORE_DIVISOR = 10;
 
+/** Procedural map: radius of every base's own ore field (SIM_VERSION 75; was a random 2 or 3). */
+export const HOME_ORE_RADIUS = 3;
+/** Procedural map: tiles from a spawn to the centre of its own ore field (SIM_VERSION 75). */
+export const HOME_ORE_DIST = 10;
+/** Procedural map: ore units in every base's own field ($25,000 at CREDITS_PER_ORE 25; SIM_VERSION 75). */
+export const HOME_ORE_TOTAL = 1000;
+/** Procedural map: extra ore fields land at least this many tiles from every spawn (SIM_VERSION 75). */
+export const EXTRA_ORE_MIN_SPAWN_TILES = 16;
+
 const CHAR_TO_TERRAIN: Readonly<Record<string, number>> = {
   [MAP_TILE_CHARS.WATER]: Terrain.Water,
   [MAP_TILE_CHARS.LAND]: Terrain.Grass,
@@ -60,6 +69,13 @@ export function loadMapDefinition(def: MapDefinition): GeneratedMap {
   }
   const spawns = [...def.spawns].sort((a, b) => a.slot - b.slot).map((s) => ({ x: s.x, y: s.y }));
   return { width, height, tiles, ore, spawns };
+}
+
+/** Integer square root (floor), no floating point. */
+function isqrt(n: number): number {
+  let r = 0;
+  while ((r + 1) * (r + 1) <= n) r++;
+  return r;
 }
 
 export function spawnPoints(width: number, height: number): TilePos[] {
@@ -157,16 +173,49 @@ export function generateMap(prng: Mulberry32, width: number, height: number): Ge
       }
     }
   };
+  // SIM_VERSION 75: every base field has the same radius and (below) the same total. A random radius of
+  // 2 or 3 gave bases about 13 or 29 tiles, so one start had a third of another's home ore.
+  const homeFields: TilePos[] = [];
   for (const s of spawns) {
-    const ox = s.x + Math.trunc(((cx - s.x) * 4) / 10);
-    const oy = s.y + Math.trunc(((cy - s.y) * 4) / 10);
-    paintOre(ox, oy, prng.range(2, 3), 30, 60);
+    // HOME_ORE_DIST tiles towards the centre (corner bases sat 14 tiles from their field, edge bases 10).
+    const len = Math.max(1, isqrt((cx - s.x) * (cx - s.x) + (cy - s.y) * (cy - s.y)));
+    const ox = s.x + Math.trunc(((cx - s.x) * HOME_ORE_DIST) / len);
+    const oy = s.y + Math.trunc(((cy - s.y) * HOME_ORE_DIST) / len);
+    homeFields.push({ x: ox, y: oy });
+    paintOre(ox, oy, HOME_ORE_RADIUS, 30, 60);
   }
   paintOre(cx, cy, 4, 50, 90);
+  // Extra fields keep clear of every base (an extra beside one spawn doubled that base's ore); a roll
+  // that lands too close is re-rolled a bounded number of times, then the field is left out.
+  const minD2 = EXTRA_ORE_MIN_SPAWN_TILES * EXTRA_ORE_MIN_SPAWN_TILES;
   for (let k = 0; k < 4; k++) {
-    const ox = cx + prng.range(-14, 14);
-    const oy = cy + prng.range(-14, 14);
-    paintOre(ox, oy, 2, 30, 60);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const ox = cx + prng.range(-14, 14);
+      const oy = cy + prng.range(-14, 14);
+      if (spawns.some((sp) => (sp.x - ox) * (sp.x - ox) + (sp.y - oy) * (sp.y - oy) < minD2)) continue;
+      paintOre(ox, oy, 2, 30, 60);
+      break;
+    }
+  }
+  // Fair starts: scale each base field's tiles so its total is exactly HOME_ORE_TOTAL (the remainder
+  // goes one unit at a time to the first tiles in row order). Edge skips and clipping by the base
+  // clearing still vary the tile count; the total does not.
+  const hr2 = HOME_ORE_RADIUS * HOME_ORE_RADIUS + HOME_ORE_RADIUS;
+  for (const f of homeFields) {
+    const idx: number[] = [];
+    for (let dy = -HOME_ORE_RADIUS; dy <= HOME_ORE_RADIUS; dy++) {
+      for (let dx = -HOME_ORE_RADIUS; dx <= HOME_ORE_RADIUS; dx++) {
+        const x = f.x + dx;
+        const y = f.y + dy;
+        if (dx * dx + dy * dy > hr2 || !inB(x, y)) continue;
+        const i = y * width + x;
+        if (tiles[i] === Terrain.Ore) idx.push(i);
+      }
+    }
+    if (!idx.length) continue;
+    const per = Math.floor(HOME_ORE_TOTAL / idx.length);
+    const rem = HOME_ORE_TOTAL - per * idx.length;
+    for (let n = 0; n < idx.length; n++) ore[idx[n]] = per + (n < rem ? 1 : 0);
   }
 
   return { width, height, tiles, ore, spawns };

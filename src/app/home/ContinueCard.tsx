@@ -2,11 +2,10 @@
 
 import { useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import { getCountry } from '@/config/countries';
 import { theatreName } from './feedFormat';
 import { relayStore } from '@/lib/relayClient';
 import { offlineSkirmishUrl } from '@/lib/quickPlay';
-import { SKIRMISH_MODES } from '@/lib/skirmish';
+import { lastSkirmishSummary } from '@/lib/skirmish';
 import { useProfile } from '@/app/identity/useProfile';
 
 /**
@@ -32,19 +31,10 @@ export default function ContinueCard({ rematch = true }: { rematch?: boolean }) 
     const code = snap.lobby.matchId;
     line = { kicker: 'Briefing waiting', title: `Room ${code} · ${snap.lobby.players.length} commander${snap.lobby.players.length === 1 ? '' : 's'}`, action: `Back to briefing`, go: () => router.push('/lobby') };
   } else if (rematch && profile.lastSkirmish) {
-    const s = profile.lastSkirmish;
     // Partner AIs and the alliance mode too (playtest 4: "Iran vs 1 AI" hid a partner and the mode).
-    const partners = s.mode && s.mode !== 'ffa' ? (s.partners?.length ?? 0) : 0;
-    const mode = s.mode && s.mode !== 'ffa' ? SKIRMISH_MODES.find((m) => m.id === s.mode)?.label : null;
     line = {
       kicker: 'Last skirmish',
-      title: [
-        `${getCountry(s.countryId).name} vs ${s.ai.length} AI${partners ? ` + ${partners} partner AI` : ''}`,
-        mode,
-        theatreName(s.mapId),
-      ]
-        .filter(Boolean)
-        .join(' · '),
+      title: lastSkirmishSummary(profile.lastSkirmish),
       action: 'Rematch',
       go: () => router.push(offlineSkirmishUrl()),
     };

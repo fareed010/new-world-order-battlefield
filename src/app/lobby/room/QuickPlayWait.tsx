@@ -6,9 +6,7 @@ import { useProfile } from '@/app/identity/useProfile';
 import { lobbyActions } from '../useLobbyActions';
 import { openInviteSheet } from './InviteSheet';
 import { getRelay } from '@/lib/relayClient';
-
-const AUTO_AFTER_S = 45;
-const COUNTDOWN_S = 10;
+import { AUTO_AFTER_S, AUTO_TRACK_INIT, COUNTDOWN_S, autoCountdown, nextAutoTrack } from './autoDeploy';
 
 /**
  * When the local seat started waiting in each briefing: survives a remount (someone joins, then leaves)
@@ -55,7 +53,8 @@ function clock(s: number) {
 export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbyState; self: LobbyPlayer; frozen: boolean }) {
   const profile = useProfile();
   const isHost = lobby.hostId === self.id;
-  const [elapsed, setElapsed] = useState(0);
+  // Wait start and the last 1 s clock tick (ms); null until the effect has read the stored start.
+  const [clockMs, setClockMs] = useState<{ start: number; now: number } | null>(null);
   const [keepWaiting, setKeepWaitingState] = useState(() => keptWaiting.has(lobby.matchId) || storedEntry(lobby.matchId).keep);
   const setKeepWaiting = () => {
     keptWaiting.add(lobby.matchId);
@@ -72,7 +71,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
     // Back from company (someone joined, then left): never skip straight past the 10 s countdown.
     start = Math.max(start, Date.now() - AUTO_AFTER_S * 1000);
     storeEntry(lobby.matchId, start);
-    const tick = () => setElapsed(Math.floor((Date.now() - start) / 1000));
+    const tick = () => setClockMs({ start, now: Date.now() });
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
@@ -81,8 +80,14 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
   // A briefing opened with Regroup waits for the squad: no auto-deploy countdown there.
   const squad = getRelay().isSquadBriefing(lobby.matchId);
   const auto = profile.prefs.autoDeployAlone && !keepWaiting && canDeploy && !squad;
-  const left = AUTO_AFTER_S + COUNTDOWN_S - elapsed;
-  const counting = auto && elapsed >= AUTO_AFTER_S;
+  const elapsed = clockMs ? Math.max(0, Math.floor((clockMs.now - clockMs.start) / 1000)) : 0;
+  // When auto-deploy last became possible (polish loop 68: after second 55 it deployed at once).
+  const [autoTrack, setAutoTrack] = useState(AUTO_TRACK_INIT);
+  if (clockMs) {
+    const next = nextAutoTrack(autoTrack, auto, clockMs.now);
+    if (next !== autoTrack) setAutoTrack(next);
+  }
+  const { counting, left } = clockMs ? autoCountdown(clockMs.start, clockMs.now, autoTrack) : { counting: false, left: COUNTDOWN_S };
   // The countdown deploys once per briefing (polish loop 43: a refused attempt retried every 6 s for
   // as long as the briefing stayed open); a manual Deploy click may still retry.
   const autoFired = useRef(false);

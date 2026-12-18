@@ -20,7 +20,8 @@ export function checkPlacementHint(): void {
   const trips: string[] = [];
   let expansions = 0;
   let leans = 0;
-  for (const seed of [7, 11, 23, 99, 123]) {
+  // SIM_VERSION 75: seeds 5, 42, 64, 3 added (the balanced home fields set up fewer enemy-lean cases).
+  for (const seed of [7, 11, 23, 99, 123, 5, 42, 64, 3]) {
     const cfg: MatchConfig = {
       matchId: 'ORE',
       matchSeed: seed,

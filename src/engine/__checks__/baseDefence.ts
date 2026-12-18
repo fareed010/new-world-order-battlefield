@@ -62,7 +62,7 @@ function openSpot(sim: Simulation, p: PlayerState, w: number, h: number, margin:
             ok = tx >= 0 && ty >= 0 && tx < W && ty < st.height && st.tiles[ty * W + tx] === Terrain.Grass && st.structureGrid[ty * W + tx] === 0;
         if (ok) return { x, y };
       }
-  fail('no open spot');
+  fail(`no open spot (${w}x${h} margin ${margin} rMin ${rMin} west ${west} east ${east} seed spawn ${p.spawn.x},${p.spawn.y})`);
 }
 
 /** Artillery 9 tiles east of a Superweapon Site shells it; light tanks 7 tiles west must reach and kill it. */
@@ -163,7 +163,7 @@ function checkRallyAttackMove(): void {
   const pr = sim as unknown as SimPriv;
   const def = p.techTree.structures['war_factory'];
   if (!def) fail('no war_factory blueprint');
-  const spot = openSpot(sim, p, def.footprint.w, def.footprint.h, 6, 4);
+  const spot = openSpot(sim, p, def.footprint.w, def.footprint.h, 5, 4); // SIM_VERSION 75: margin 5 (the nearer home ore field left no 6-tile clearing on seed 3)
   const wf = pr.placeStructure(p, def, spot.x, spot.y, true);
   const step = stepper(sim);
   const rally = { x: Math.max(0, spot.x - 20), y: spot.y };
@@ -227,11 +227,49 @@ function checkSuperweaponKillsYard(): void {
       if (!damaged) {
         if (yard.hp <= 0 || yard.hp < yard.maxHp - cap) fail(`${id}: ${sw.name} took a full-hp Construction Yard to ${yard.hp}/${yard.maxHp} (at most ${cap} damage allowed)`);
         if (sw.kind === 'strike' && yard.hp !== yard.maxHp - cap) fail(`${id}: ${sw.name} left a full-hp Construction Yard on ${yard.hp}/${yard.maxHp} (expected ${yard.maxHp - cap})`);
-        if (sw.kind === 'damage_over_time' && yard.hp === yard.maxHp) fail(`${id}: ${sw.name} did not damage the Construction Yard at all`);
+        // Polish loop 68 (SIM_VERSION 75): a field's per-tick shares add up to exactly the cap (or to
+        // damagePerTick over the run when that is lower); floored even shares dealt 30-56%.
+        if (sw.kind === 'damage_over_time') {
+          const want = yard.maxHp - Math.min(cap, sw.damagePerTick * (sw.durationTicks + 1));
+          if (yard.hp !== want) fail(`${id}: ${sw.name} left a full-hp Construction Yard on ${yard.hp}/${yard.maxHp} (expected ${want})`);
+        }
       } else if (yard.hp > 0) {
         fail(`${id}: ${sw.name} left a ${damaged ? `${SUPERWEAPON_STRUCTURE_MAX_PCT}%` : 'full'}-hp Construction Yard on ${yard.hp}/${yard.maxHp}`);
       }
     }
+  }
+}
+
+/**
+ * Polish loop 68 (SIM_VERSION 75): a superweapon damage field takes a small building (Power Plant)
+ * down by exactly the cap too; the floored even share dealt Iran's field 32% to a 750 hp plant.
+ */
+function checkFieldCapOnSmallStructures(): void {
+  for (const id of COUNTRY_IDS) {
+    const sw = COUNTRIES[id].superweapon;
+    if (sw.kind !== 'damage_over_time' || !COUNTRIES[id].playable) continue;
+    const sim = makeSim(5, [id, 'usa']);
+    const p = sim.getPlayer('n-0');
+    const q = sim.getPlayer('n-1');
+    const pr = sim as unknown as SimPriv;
+    const plantDef = Object.values(q.techTree.structures).find((d) => d.role === 'power');
+    if (!plantDef) fail(`${id}: usa has no power structure`);
+    const ps = openSpot(sim, q, plantDef.footprint.w, plantDef.footprint.h, 1, 7);
+    const plant = pr.placeStructure(q, plantDef, ps.x, ps.y, true);
+    const cap = applyPct(plant.maxHp, SUPERWEAPON_STRUCTURE_MAX_PCT);
+    const siteDef = p.techTree.structures[sw.requiresStructure];
+    const s = openSpot(sim, p, siteDef.footprint.w, siteDef.footprint.h, 0, 4);
+    pr.placeStructure(p, siteDef, s.x, s.y, true);
+    p.superweaponCharge = p.superweaponChargeTicks - 1;
+    const step = stepper(sim);
+    step();
+    step();
+    if (!sim.isPowerReady(p.id, sw.id)) fail(`${id}: superweapon did not charge`);
+    const target = { x: Math.floor(plant.x / S) + (plant.tileW >> 1), y: Math.floor(plant.y / S) + (plant.tileH >> 1) };
+    step([{ playerId: p.id, type: 'USE_POWER', powerId: sw.id, target }]);
+    for (let t = 0; t < sw.durationTicks + 2 && plant.hp > 0; t++) step();
+    const want = plant.maxHp - Math.min(cap, sw.damagePerTick * (sw.durationTicks + 1));
+    if (plant.hp !== want) fail(`${id}: ${sw.name} left a full-hp ${plantDef.name} on ${plant.hp}/${plant.maxHp} (expected ${want})`);
   }
 }
 
@@ -240,5 +278,6 @@ export function checkBaseDefence(): void {
   checkHintedSiteAlerts();
   checkRallyAttackMove();
   checkSuperweaponKillsYard();
+  checkFieldCapOnSmallStructures();
   console.log('baseDefence: PASS (chase refreshed while the attacker fires, hinted site alerts factory exits, rally attack-move, superweapon strikes and fields are capped per structure)');
 }

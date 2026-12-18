@@ -79,6 +79,24 @@ export function useFeed(): FeedSnapshot {
 }
 
 /**
+ * Home's right column. Polish loop 68: with the feed offline FrontStats, NationTally and BlocRivalry
+ * showed about 600px of dashes over the globe; then only HomeLive (its empty state explains the outage)
+ * stays. 'connecting' keeps every panel so the first paint does not shift.
+ */
+export function LivePanels() {
+  const offline = useFeed().status === 'offline';
+  if (offline) return <HomeLive />;
+  return (
+    <>
+      <FrontStats />
+      <NationTally />
+      <HomeLive />
+      <BlocRivalry />
+    </>
+  );
+}
+
+/**
  * Home's live section (docs/player-flows.md 6.1): the feed ticker plus a link to Matches. The
  * battlefield list moved to /matches ("Live battles").
  */

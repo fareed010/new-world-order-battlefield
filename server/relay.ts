@@ -1535,17 +1535,24 @@ export function createRelay(options: RelayOptions): Relay {
           continue;
         }
       }
-      room.away.delete(id);
       if (!rooms.has(room.lobby.matchId)) return;
-      if (room.lobby.phase === 'in_game') {
-        // Its fresh connection can still REGROUP the squad with the seat's token once the match is over,
-        // also when the grace ran out mid-match and the battle then ended without it (playtest 5: a seat
-        // dropped for being away had no way back to its squad).
-        room.finishedSeats.set(id, { token: away.token, prevToken: away.prevToken });
-        if (room.feed.finishedAt !== null && room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
-      }
-      seatGone(room, id);
+      releaseSeat(room, id, away);
     }
+  }
+
+  /**
+   * An away seat leaves the match for good (grace or parked hold over, or a REJOIN loop). Its token is
+   * kept in finishedSeats so its fresh connection can still REGROUP the squad and REJOIN learns how the
+   * battle ended (playtest 5: a seat dropped for being away had no way back to its squad; polish loop 68:
+   * the stall-loop paths skipped this, so their seat got 'away too long', no Regroup and no stub).
+   */
+  function releaseSeat(room: Room, id: PlayerId, away: AwaySeat | undefined) {
+    room.away.delete(id);
+    if (room.lobby.phase === 'in_game' && away) {
+      room.finishedSeats.set(id, { token: away.token, prevToken: away.prevToken });
+      if (room.feed.finishedAt !== null && room.replays.size === 0 && room.away.size === 0) clearTickLog(room);
+    }
+    seatGone(room, id);
   }
 
   /**
@@ -1863,8 +1870,7 @@ export function createRelay(options: RelayOptions): Relay {
       // not held for another REJOIN, it leaves now.
       if (drops >= 1 && room.away.has(id) && rooms.get(room.lobby.matchId) === room) {
         log(`[relay] STALL room=${room.lobby.matchId} seat=${id}: stalled again without submitting, seat left`);
-        room.away.delete(id);
-        seatGone(room, id);
+        releaseSeat(room, id, room.away.get(id));
       }
     }
   }
@@ -3508,8 +3514,7 @@ export function createRelay(options: RelayOptions): Relay {
           live.ws.terminate();
         }
         if (rooms.get(room.lobby.matchId) === room && room.away.has(seat)) {
-          room.away.delete(seat);
-          seatGone(room, seat);
+          releaseSeat(room, seat, room.away.get(seat));
         }
         return refuse();
       }

@@ -14,6 +14,9 @@
 import { ABANDON_GRACE, Simulation } from '@/engine';
 import { RELAY_SEAT_ID, type GameCommand, type MatchConfig } from '@/shared/types';
 import { CatchUpFeed, FeedReporter } from '../feedReporter';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { aiDisplayName, splitAiName } from '@/shared/aiNames';
 import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, lossReason, matchStatsRows, rowStatus, shownCommanders, winnerNames } from '../results';
 
 let failures = 0;
@@ -257,6 +260,20 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(best.get('harvested') === 500, 'scoreboard: the top harvester highlighted');
   const tied = bestColumnValues([row('a', 2, 2, 0), row('b', 2, 2, 0)], ['unitsKilled', 'unitsLost'] as const, (k) => k === 'unitsLost');
   check(Number.isNaN(tied.get('unitsKilled')) && Number.isNaN(tied.get('unitsLost')), 'scoreboard: a full tie highlights nobody');
+}
+
+// Polish loop 68: AI names in the results table and the sidebar Nations list show the call sign as the
+// name (a long 'Sentinel · Recruit partner AI' wrapped to three lines under its colour dot, and two
+// columns cut every name off); the level moves to the country line / title.
+{
+  const n = splitAiName(aiDisplayName(4, 'easy', true));
+  check(n.callSign === 'Sentinel' && n.level === 'Recruit partner AI', `splitAiName: call sign and level (${JSON.stringify(n)})`);
+  check(splitAiName('A · B').level === null && splitAiName('FROSTBITE').callSign === 'FROSTBITE', 'splitAiName: a human name stays whole');
+  const dir = path.join(__dirname, '..', '..');
+  const stats = readFileSync(path.join(dir, 'MatchStats.tsx'), 'utf8');
+  check(/splitAiName\(r\.name\)/.test(stats) && /flex-nowrap items-start/.test(stats) && /r\.isLocal \? 'bg-\[#0f1d20\]'/.test(stats), 'MatchStats: call sign beside a non-wrapping dot, local row tint in the sticky name cell');
+  const side = readFileSync(path.join(dir, 'Sidebar.tsx'), 'utf8');
+  check(!/oneCol/.test(side) && /<ul className="mt-1 grid grid-cols-1 gap-y-0.5" aria-label="Players">/.test(side) && /aria-label="Players"/.test(side) && /splitAiName\(p\.name\)/.test(side), 'Sidebar: one row per nation, AI call sign as the name');
 }
 
 console.log(`results: ${passed} passed, ${failures} failed`);

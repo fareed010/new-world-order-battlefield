@@ -11,6 +11,7 @@ import { ALL_ROLES, ROLE_PREMIER, ROLE_PRESIDENT, effectiveRoles, maxClaimable }
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
 import { BLOCS } from '@/config/blocs';
 import { joinCodeErrorCopy } from '@/lib/quickPlay';
+import { lastSkirmishSummary } from '@/lib/skirmish';
 import { PLAYABLE_COUNTRY_IDS, isCountryId } from '@/config/countries';
 import {
   leaveDestination,
@@ -38,6 +39,7 @@ import {
 import { displaySlot } from '@/app/components/slotColors';
 import { ERROR_COPY, placeError } from '../errors';
 import { DIPLOMACY_LABELS, blocDisclaimer } from '../model';
+import { AUTO_AFTER_S, AUTO_TRACK_INIT, COUNTDOWN_S, autoCountdown, nextAutoTrack, type AutoTrack } from '../room/autoDeploy';
 import { ROOM_DIPLOMACY_SETTINGS } from '@/shared/types';
 import { aiDisplayName } from '@/shared/aiNames';
 import { difficultyLevels } from '@/config/aiLabels';
@@ -447,6 +449,50 @@ for (let seats = 1; seats <= 4; seats++) {
   check(leaveDestination(null, 'BBBBB') === '/play' && leaveDestination({ to: '/play', matchId: 'BBBBB' }, 'BBBBB') === '/play', 'leave: the default and plain Leave room go to /play');
   const client = readFileSync(path.join(__dirname, '..', 'LobbyClient.tsx'), 'utf8');
   check(/leaveDestination\(leaveChoice, /.test(client) && !/useState<'\/' \| '\/play'>/.test(client), 'LobbyClient: the leave destination is kept with its room (no bare leaveTo state)');
+}
+
+// Polish loop 68: quick-play auto-deploy fired at once (no countdown) when it became possible after
+// second 55: the uplink came back, a nation was picked, or the setting was turned on.
+{
+  // Drives QuickPlayWait's clock (a tick a second) with `auto` per second; returns the deploy second
+  // and how many seconds of visible countdown came just before it.
+  const run = (autoAt: (s: number) => boolean) => {
+    const start = 1_000_000;
+    let track: AutoTrack = AUTO_TRACK_INIT;
+    let visible = 0;
+    for (let sec = 0; sec <= 200; sec++) {
+      const now = start + sec * 1000;
+      track = nextAutoTrack(track, autoAt(sec), now);
+      const { counting, left } = autoCountdown(start, now, track);
+      if (counting && left <= 0) return { at: sec, visible };
+      visible = counting && left > 0 ? visible + 1 : 0;
+    }
+    return { at: -1, visible };
+  };
+  const plain = run(() => true);
+  check(plain.at === AUTO_AFTER_S + COUNTDOWN_S && plain.visible === COUNTDOWN_S, `auto-deploy: a plain wait deploys at ${AUTO_AFTER_S + COUNTDOWN_S} s after a ${COUNTDOWN_S} s countdown (got ${JSON.stringify(plain)})`);
+  const relink = run((sec) => sec < 20 || sec >= 70); // uplink lost (frozen) from 20 s to 70 s
+  check(relink.at === 70 + COUNTDOWN_S && relink.visible === COUNTDOWN_S, `auto-deploy: back from a lost uplink at 70 s it counts down the full ${COUNTDOWN_S} s first (got ${JSON.stringify(relink)})`);
+  const midway = run((sec) => sec < 50 || sec >= 52); // the link drops mid-countdown
+  check(midway.at === 52 + COUNTDOWN_S && midway.visible === COUNTDOWN_S, `auto-deploy: a drop mid-countdown restarts the countdown (got ${JSON.stringify(midway)})`);
+  const never = run(() => false);
+  check(never.at === -1, 'auto-deploy: never deploys while auto-deploy is not possible');
+  const view = readFileSync(path.join(__dirname, '..', 'room', 'QuickPlayWait.tsx'), 'utf8');
+  check(/autoCountdown\(/.test(view) && /nextAutoTrack\(/.test(view) && !/elapsed >= AUTO_AFTER_S/.test(view), 'QuickPlayWait: the countdown comes from autoCountdown / nextAutoTrack');
+}
+
+// Polish loop 68: the Play hub's Quick skirmish line left out partner AIs and the alliance mode; it and
+// Home's Continue card now share lastSkirmishSummary.
+{
+  const blocs = { countryId: 'iran' as const, mapId: 'random', ai: [{ difficulty: 'easy' }, { difficulty: 'easy' }], mode: 'balanced' as const, partners: [{ difficulty: 'easy' }, { difficulty: 'normal' }] };
+  const line = lastSkirmishSummary(blocs, { levels: true });
+  check(/^Iran vs 2 AI \+ 2 partner AI · .*Recruit.* · Balanced blocs · .+theatre$/i.test(line), `summary: partners, levels and mode (${line})`);
+  const ffa = lastSkirmishSummary({ ...blocs, mode: 'ffa' });
+  check(!/partner|Free-for-all/.test(ffa) && /^Iran vs 2 AI · /.test(ffa), `summary: free-for-all drops partners and the mode (${ffa})`);
+  const appDir = path.join(__dirname, '..', '..');
+  const hub = readFileSync(path.join(appDir, 'playhub', 'PlayHub.tsx'), 'utf8');
+  const cont = readFileSync(path.join(appDir, 'home', 'ContinueCard.tsx'), 'utf8');
+  check(/lastSkirmishSummary\(last, \{ levels: true \}\)/.test(hub) && /lastSkirmishSummary\(/.test(cont) && !/last\.ai\.length/.test(hub), 'Play hub and Continue card build the line with lastSkirmishSummary');
 }
 
 if (failures) {

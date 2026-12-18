@@ -973,6 +973,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               oreLow={hud.baseOre?.low ?? false}
               mcv={hud.mcv}
               mcvDeploying={hud.mcvDeploying}
+              derrick={hud.derrickOrder}
+              onCaptureDerrick={() => {
+                ordersUsed();
+                ctrl.captureDerrick();
+              }}
               credits={hud.credits}
               incomePerMin={hud.incomePerMin}
               elapsedSeconds={hud.elapsedSeconds}

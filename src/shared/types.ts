@@ -264,8 +264,14 @@ export const PARKED_HOLD_MS = 45_000;
  * 74: (polish loop 67) superweapon damage fields also cap a structure at SUPERWEAPON_STRUCTURE_MAX_PCT
  *     of its max hp over the field's run (Iran's field removed every building, full-hp yard included);
  *     the strike cap is keyed on the superweapon, not on ignoresArmor.
+ * 75: (polish loop 68) a superweapon damage field's per-tick structure share is
+ *     floor(cap*(k+1)/T) - floor(cap*k/T), so the run adds up to exactly the cap (the floored even
+ *     share dealt 30-56% instead of 60%); the procedural map paints every base field with radius 3,
+ *     HOME_ORE_DIST tiles from its spawn, and
+ *     scales it to the same HOME_ORE_TOTAL (bases started with 2-3x different home ore), and its extra
+ *     fields land at least EXTRA_ORE_MIN_SPAWN_TILES from every spawn.
  */
-export const SIM_VERSION = 74;
+export const SIM_VERSION = 75;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

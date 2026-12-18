@@ -149,6 +149,8 @@ import {
   unitScreenBox,
 } from './renderer';
 import { dropRasterCache, rasterCacheLost } from './sprites';
+import { derrickOrder, isDerrick, nearestDerrickByWalk, type DerrickOrder } from './derrick';
+import { FLING_WINDOW_MS, anchoredCamera, decayFling, flingVelocity, type TouchSample } from './touchCamera';
 
 /** End-of-match camera ease to the deciding spot. */
 const FINISH_PAN_MS = 900;
@@ -589,6 +591,8 @@ export interface HudSnapshot {
   mcv: 'field' | 'queued' | 'none';
   /** Field orders' DEPLOY MCV was pressed and the MCV is on its way or unpacking (playtest 12: the row stayed). */
   mcvDeploying: boolean;
+  /** Field orders' Oil Derrick row (polish loop 68): open, Engineer sent, captured, or null (nothing to do). */
+  derrickOrder: DerrickOrder;
   /**
    * Screen compass direction (e.g. 'north-east') from the local start to the nearest enemy start
    * still in the match, or null. Start locations are in every client's config (display only).
@@ -980,7 +984,11 @@ export class GameController {
   private touch: { x0: number; y0: number; x: number; y: number; t0: number; moved: boolean; box?: boolean } | null = null;
   /** Last single click / tap on an own unit (double-click: select its type on screen). */
   private lastUnitClick: { id: EntityId; atMs: number } | null = null;
-  private pinch: { dist: number; zoom: number } | null = null;
+  /** Two-finger pinch: start distance and zoom, and the world point under the start midpoint (pan + zoom together). */
+  private pinch: { dist: number; zoom: number; anchor: { x: number; y: number } } | null = null;
+  /** One-finger pan samples (the last FLING_WINDOW_MS set the fling) and the running fling, screen px/s (render-only). */
+  private touchSamples: TouchSample[] = [];
+  private fling: { vx: number; vy: number } | null = null;
   /** The last input was a touch: no edge scrolling from a stale "pointer" position. */
   private touchInput = false;
   /** performance.now() of the last touchstart / touchend anywhere (ghost-mouse guard). */
@@ -1815,6 +1823,14 @@ export class GameController {
 
     if (!this.catchingUp) this.reportFeedEvents();
     this.panCamera(dt);
+    if (this.fling && dt > 0) {
+      // Render-only fling (polish loop 68): the map keeps the finger's direction (the camera moves the
+      // other way) and slows by FLING_DECAY_PER_16MS a frame.
+      this.cam.x -= (this.fling.vx * dt) / 1000 / this.cam.zoom;
+      this.cam.y -= (this.fling.vy * dt) / 1000 / this.cam.zoom;
+      clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+      this.fling = decayFling(this.fling, dt);
+    }
     this.observeStep();
     // Playtest 7: a skirmish silently started at the last speed picked (2x after a fast win), so a
     // newcomer's Next Challenge opened rushed. Say it once when the clock starts.
@@ -3511,10 +3527,16 @@ export class GameController {
     ev.preventDefault();
     this.touchInput = true;
     this.canvas?.focus();
+    // A new touch catches a fling (polish loop 68).
+    this.fling = null;
+    this.touchSamples = [];
     if (ev.touches.length >= 2) {
       const a = this.touchPoint(ev.touches[0]);
       const b = this.touchPoint(ev.touches[1]);
-      this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.cam.zoom };
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const anchor = { x: (mx - this.cam.viewW / 2) / this.cam.zoom + this.cam.x, y: (my - this.cam.viewH / 2) / this.cam.zoom + this.cam.y };
+      this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.cam.zoom, anchor };
       this.touch = null;
       // A second finger cancels a box-select in progress (it would stay drawn: no touchend ends it).
       this.drag = null;
@@ -3530,7 +3552,13 @@ export class GameController {
       const a = this.touchPoint(ev.touches[0]);
       const b = this.touchPoint(ev.touches[1]);
       const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-      this.zoomAround((a.x + b.x) / 2, (a.y + b.y) / 2, (this.pinch.zoom * d) / this.pinch.dist);
+      // Polish loop 68: zoom, then keep the start anchor under the current midpoint, so moving both
+      // fingers together pans (zoomAround alone kept the map still).
+      this.cam.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (this.pinch.zoom * d) / this.pinch.dist));
+      const at = anchoredCamera(this.pinch.anchor, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, this.cam.zoom, this.cam.viewW, this.cam.viewH);
+      this.cam.x = at.x;
+      this.cam.y = at.y;
+      clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
       return;
     }
     const t = this.touch;
@@ -3556,6 +3584,9 @@ export class GameController {
       this.cam.x -= (p.x - t.x) / this.cam.zoom;
       this.cam.y -= (p.y - t.y) / this.cam.zoom;
       clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+      const now = performance.now();
+      this.touchSamples.push({ x: p.x, y: p.y, t: now });
+      while (this.touchSamples.length > 2 && now - this.touchSamples[0].t > FLING_WINDOW_MS) this.touchSamples.shift();
     }
     t.x = p.x;
     t.y = p.y;
@@ -3564,14 +3595,25 @@ export class GameController {
   private onTouchEnd(ev: TouchEvent): void {
     ev.preventDefault();
     if (this.pinch) {
-      // A pinch never ends in a tap, even when one finger lifts first.
+      // A pinch never ends in a tap, even when one finger lifts first. Polish loop 68: the finger left
+      // down pans on (it did nothing until every finger lifted).
+      this.drag = null;
+      this.touchSamples = [];
+      if (ev.touches.length === 1) {
+        this.pinch = null;
+        const p = this.touchPoint(ev.touches[0]);
+        this.touch = { x0: p.x, y0: p.y, x: p.x, y: p.y, t0: performance.now(), moved: true };
+        return;
+      }
       if (ev.touches.length === 0) this.pinch = null;
       this.touch = null;
-      this.drag = null;
       return;
     }
     const t = this.touch;
     this.touch = null;
+    // A pan released while moving flings on and slows down (skipped under reduced motion).
+    if (t?.moved && !t.box && ev.touches.length === 0 && !reducedMotionNow()) this.fling = flingVelocity(this.touchSamples, performance.now());
+    this.touchSamples = [];
     if (t?.box && this.drag) {
       const d = this.drag;
       this.drag = null;
@@ -5242,6 +5284,27 @@ export class GameController {
   }
 
   /** One-tap Deploy (Field Orders, no yard): select the nation's MCV, centre on it and deploy it. */
+  /**
+   * Field orders' Capture (polish loop 68): selects the own Engineer with the shortest walk to a neutral
+   * Oil Derrick and sends it to capture (the right-click capture order: ATTACK on the tech building).
+   */
+  captureDerrick(): void {
+    const engineers = this.ownCommandableUnits((e) => !!this.sim.getUnitDef(e)?.canCapture);
+    if (!engineers.length) return this.notice('No Engineer to capture the Oil Derrick');
+    const st = this.sim.state;
+    const derricks = st.entities.filter((e) => isDerrick(e) && e.ownerId === NEUTRAL_OWNER_ID);
+    const pick = nearestDerrickByWalk(st.tiles, st.width, st.height, engineers, derricks);
+    if (!pick) return this.notice('No Oil Derrick your Engineer can reach');
+    if (!this.issue({ type: 'ATTACK', unitIds: [pick.engineer.id], targetId: pick.derrick.id })) return;
+    const before = new Set(this.selection);
+    this.selection.clear();
+    this.selection.add(pick.engineer.id);
+    this.cueSelection(before);
+    const c = entityCenter(pick.derrick);
+    this.markers.push({ tx: Math.floor(c.x / SUBTILES_PER_TILE), ty: Math.floor(c.y / SUBTILES_PER_TILE), color: '#38bdf8', bornMs: performance.now() });
+    this.notice('Engineer sent to capture the Oil Derrick');
+  }
+
   deployMcvNow(): void {
     const mcv = this.sim.state.entities.find(
       (e) => e.kind === 'unit' && e.hp > 0 && e.typeId === MCV_UNIT_ID && e.ownerId === this.localNationId && e.transportId === null,
@@ -6255,6 +6318,7 @@ export class GameController {
       harvestersStalled: this.stalledHarvesters(),
       mcv: this.mcvStatus(),
       mcvDeploying: this.driveDeploy !== null || this.pendingDeployId !== null,
+      derrickOrder: derrickOrder(this.sim.state.entities, this.localNationId, (e) => !!this.sim.getUnitDef(e)?.canCapture),
       ...(() => {
         const d = this.enemyDirection();
         return { enemyDirection: d.dir, enemyDirections: d.all, enemyRemnantsOnly: d.remnants };

@@ -3,6 +3,7 @@
 import { useArmyKey } from './useArmyKey';
 import { WIN_ROW_TEXT, modKey } from './game/hudText';
 import { useIsMac } from './useMedia';
+import { derrickIncomePerMin } from './game/derrick';
 
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 export const MOUSE: ReadonlyArray<readonly [string, string]> = [
@@ -13,6 +14,8 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click ally', 'Move alongside it'],
   ['Shift + right-click', 'Queue waypoints'],
   ['Right-click (factory selected)', 'Set its rally point'],
+  // Polish loop 68: the free Engineer and the Oil Derricks were never explained.
+  ['Right-click derrick (Engineer selected)', `Capture it: +$${derrickIncomePerMin()}/min`],
   ['Right-click minimap', 'Send selected units there (needs radar)'],
   ['Shift + click', 'Keep placing structures'],
   // The sidebar's build button, not a unit on the map (playtest 6).
@@ -70,8 +73,8 @@ export function mouseRows(simple: boolean, mac = false): ReadonlyArray<readonly 
 }
 /** Touch reference (phones / tablets). */
 export const TOUCH: ReadonlyArray<readonly [string, string]> = [
-  ['Drag', 'Move the map'],
-  ['Pinch', 'Zoom'],
+  ['Drag', 'Move the map (flick to glide)'],
+  ['Pinch', 'Zoom (two fingers also pan)'],
   ['Tap unit', 'Select it'],
   ['Double-tap unit', 'Select its type on screen'],
   ['Hold, then drag', 'Box-select units'],
@@ -80,6 +83,7 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Tap ground / enemy', 'Attack-move or attack'],
   ['MOVE, then tap ground', 'Move (retreat, no fighting)'],
   ['Tap ground (factory selected)', 'Set its rally point'],
+  ['Tap derrick (Engineer selected)', `Capture it: +$${derrickIncomePerMin()}/min`],
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],
   ['Tap power, tap target', 'Fire a support power'],

@@ -4800,11 +4800,16 @@ export class Simulation {
         if (dx * dx + dy * dy > rr * rr) continue;
         // SIM_VERSION 74: a superweapon field takes at most SUPERWEAPON_STRUCTURE_MAX_PCT of a structure's
         // max hp over its whole run, like a superweapon strike (Iran's field removed full-hp yards).
-        const dmg =
-          z.superweaponTicks !== undefined && e.kind === 'structure'
-            ? Math.min(z.damagePerTick, Math.max(1, Math.floor(applyPct(e.maxHp, SUPERWEAPON_STRUCTURE_MAX_PCT) / Math.max(1, z.superweaponTicks))))
-            : z.damagePerTick;
-        this.damage(e, dmg, null, z.ownerId, z.ignoresArmor === true); // damage() spares allied nations
+        // SIM_VERSION 75: tick k of T takes floor(cap*(k+1)/T) - floor(cap*k/T), so the shares add up to
+        // exactly the cap (flooring an even share dropped up to 70% of it on a long field).
+        let dmg = z.damagePerTick;
+        if (z.superweaponTicks !== undefined && e.kind === 'structure') {
+          const T = Math.max(1, z.superweaponTicks);
+          const k = Math.min(T - 1, Math.max(0, T - 1 - (z.untilTick - st.tick)));
+          const cap = applyPct(e.maxHp, SUPERWEAPON_STRUCTURE_MAX_PCT);
+          dmg = Math.min(dmg, Math.floor((cap * (k + 1)) / T) - Math.floor((cap * k) / T));
+        }
+        if (dmg > 0) this.damage(e, dmg, null, z.ownerId, z.ignoresArmor === true); // damage() spares allied nations
       }
     }
     this.zones = this.zones.filter((z) => z.untilTick > st.tick);

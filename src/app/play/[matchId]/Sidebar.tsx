@@ -14,6 +14,7 @@ import type { RoleKey } from './game/staff';
 import SpendLog from './SpendLog';
 import TeammateList from './TeammateList';
 import { useIsMac, useMedia } from './useMedia';
+import { splitAiName } from '@/shared/aiNames';
 
 /** Padlock glyph for controls another seat holds (role gating). */
 function LockGlyph({ className = 'h-3 w-3' }: { className?: string }) {
@@ -186,8 +187,6 @@ export default function Sidebar({
   const consumedPct = (hud.powerConsumed / powerMax) * 100;
   const balance = hud.powerProduced - hud.powerConsumed;
   const swPct = hud.superweapon.total > 0 ? Math.floor((hud.superweapon.charge / hud.superweapon.total) * 100) : 0;
-  /** Up to four nations: one full-width row each (wrapping rather than cutting names off). */
-  const oneCol = hud.players.length <= 4;
 
   const minimapPoint = (ev: PointerEvent<HTMLCanvasElement>) => {
     const r = ev.currentTarget.getBoundingClientRect();
@@ -579,15 +578,19 @@ export default function Sidebar({
           )}
         </div>
         {/* Up to four nations get a full-width row each, so name, difficulty and nation stay readable. */}
-        <ul className={`mt-1 grid gap-x-2 gap-y-0.5 ${oneCol ? 'grid-cols-1' : 'grid-cols-2'}`} aria-label="Players">
+        {/* Polish loop 68: one row per nation at any count. Two columns above four nations cut every
+            name and country off ('Bastion · Recru… Chi…'); an AI shows its call sign here, with the
+            level in the title and for screen readers. */}
+        <ul className="mt-1 grid grid-cols-1 gap-y-0.5" aria-label="Players">
           {hud.players.map((p) => {
             const tag =
               p.relation === 'self' ? 'you' : p.relation === 'ally' ? 'ally' : p.relation === 'leaving' ? 'leaving alliance' : null;
+            const { callSign, level } = splitAiName(p.name);
             return (
               <li
                 key={p.id}
                 title={`${p.name} — ${p.countryName}${tag ? ` (${tag})` : ''}${p.defeated ? ' (defeated)' : ''}`}
-                className={`flex min-w-0 items-center gap-1 font-mono text-[10px] pointer-coarse:text-xs ${oneCol ? 'flex-wrap' : ''} ${p.defeated ? 'text-slate-400 line-through' : 'text-slate-300'}`}
+                className={`flex min-w-0 flex-wrap items-center gap-x-1 font-mono text-[10px] leading-tight pointer-coarse:text-xs ${p.defeated ? 'text-slate-400 line-through' : 'text-slate-300'}`}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black" style={{ background: p.color }} />
                 {p.relation === 'ally' && (
@@ -600,7 +603,10 @@ export default function Sidebar({
                     role="img"
                   />
                 )}
-                <span className={oneCol ? 'min-w-0 break-words' : 'truncate'}>{p.name}</span>
+                <span className="min-w-0 break-words">
+                  {callSign}
+                  {level && <span className="sr-only"> · {level}</span>}
+                </span>
                 {/* The strikethrough is visual only (polish loop 63). */}
                 {p.defeated && <span className="sr-only"> (defeated)</span>}
                 {/* Which dot is you: in-match colours are team colours, not the menus' nation colours. */}
@@ -612,7 +618,7 @@ export default function Sidebar({
                 ) : p.leavingInS !== null ? (
                   <span className="shrink-0 tabular-nums text-rose-400">{p.leavingInS}s</span>
                 ) : (
-                  <span className={`${oneCol ? 'min-w-0 break-words' : 'truncate'} text-slate-400`}>{p.countryName}</span>
+                  <span className="min-w-0 break-words text-slate-400">{p.countryName}</span>
                 )}
               </li>
             );

@@ -20,6 +20,9 @@ import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/ty
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { Terrain } from '../types';
+import { EXTRA_ORE_MIN_SPAWN_TILES, HOME_ORE_TOTAL, generateMap } from '../map';
+import { MAP_HEIGHT, MAP_WIDTH } from '../constants';
+import { Mulberry32 } from '../prng';
 
 /** The M5.4 theatres: every superpower on its own spawn. */
 const THEATRE_MAP_IDS: readonly CountryMapId[] = ['rus', 'chn', 'irn'];
@@ -118,9 +121,36 @@ function checkFiveNationStart(mapId: CountryMapId): void {
   );
 }
 
+/**
+ * Polish loop 68 (SIM_VERSION 75): the procedural ('random') map gives every spawn the same home ore.
+ * A random field radius of 2 or 3 gave seed 4242 $9,450 / $27,725 / $8,800 / $8,875 within 14 tiles.
+ */
+function checkRandomMapHomeOre(): void {
+  // Home field tiles (radius 3, HOME_ORE_DIST from the spawn) sit within sqrt(170) tiles; an extra
+  // field (radius 2, centre at least EXTRA_ORE_MIN_SPAWN_TILES away) starts beyond 16 - sqrt(6).
+  const reach2 = 176;
+  if ((EXTRA_ORE_MIN_SPAWN_TILES - 2.45) ** 2 <= reach2) fail('random map check: EXTRA_ORE_MIN_SPAWN_TILES too small for the home ore window');
+  for (const seed of [1, 7, 99, 4242, 12345, 2024]) {
+    const m = generateMap(new Mulberry32(seed), MAP_WIDTH, MAP_HEIGHT);
+    const totals = m.spawns.map((s) => {
+      let tot = 0;
+      for (let i = 0; i < m.tiles.length; i++) {
+        if (m.tiles[i] !== Terrain.Ore) continue;
+        const x = i % m.width;
+        const y = (i - x) / m.width;
+        if ((x - s.x) * (x - s.x) + (y - s.y) * (y - s.y) <= reach2) tot += m.ore[i];
+      }
+      return tot;
+    });
+    if (totals.some((t) => t !== HOME_ORE_TOTAL)) fail(`random map seed ${seed}: home ore within sqrt(${reach2}) tiles differs by spawn: ${totals.join(' / ')} (want ${HOME_ORE_TOTAL} each)`);
+  }
+  console.log(`maps: random map home ore ${HOME_ORE_TOTAL} at every spawn (6 seeds)`);
+}
+
 export function checkMaps(): void {
   checkCatalogAndData();
   checkTheatres();
+  checkRandomMapHomeOre();
   for (const id of THEATRE_MAP_IDS) checkFiveNationStart(id);
   console.log('maps: PASS (catalog == data, reachability, fairness, naval access, 5-nation starts)');
 }

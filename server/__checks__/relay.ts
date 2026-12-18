@@ -4606,6 +4606,48 @@ test('polish 17: a seat that REJOINs after every stall drop but never submits le
   assert(rejoins >= 1, 'setup: the griefer did REJOIN');
 }, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
 
+test('polish 68: a seat released by the stall loop keeps its token: REJOIN learns the battle ended and REGROUP works', 2, (relay) => {
+  clock.t = 1_000_000;
+  paceTimers.reset();
+  const { cs, tokens, config } = startNations(relay, ['usa', 'germany']);
+  const [host, griefer] = cs;
+  const seat = griefer.id;
+  const d = config.inputDelayTicks;
+  advance([host], d, d + 2);
+  let token = tokens[1];
+  let current = griefer;
+  let left = false;
+  const start = clock.t;
+  while (clock.t - start < 4 * STALL_MS && !left) {
+    clock.t += 1000;
+    relay.heartbeat();
+    host.conn.pong();
+    if (current.ws.readyState === SOCKET_OPEN) current.conn.pong();
+    else {
+      const back = new TestClient(relay);
+      const nextTick = relay.tickLogStats(config.matchId)!.nextTick;
+      back.send(rejoinMsg(config, seat, token, nextTick - 1, d - 1));
+      const ok = back.ofType('REJOINED')[0];
+      if (ok) {
+        token = ok.reconnectToken;
+        current = back;
+      }
+    }
+    left = host.ticks().some((m) => m.commands.some((c) => c.type === 'SEAT_LEFT' && (c as { seat?: string }).seat === seat));
+  }
+  assert(left, 'setup: the stall-looping seat left');
+  host.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  const late = new TestClient(relay);
+  late.send(rejoinMsg(config, seat, token, d, d));
+  const err = late.ofType('ERROR');
+  eq(err.map((e) => [e.code, e.matchEnded ?? false, e.message]), [['REJOIN_FAILED', true, 'The battle ended while you were away']], 'told the battle ended, not away too long');
+  eq(err[0].outcome, 'loss', 'and how it ended for its nation');
+  const fresh = new TestClient(relay);
+  fresh.send({ type: 'REGROUP', matchId: config.matchId, seat, token });
+  eq(fresh.errors(), [], 'the released seat regroups with its token');
+  eq(fresh.lastLobby().phase, 'waiting', 'into a fresh briefing');
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
+
 // --- Polish loop 18 ---
 
 test('polish 18: a seat that full-replay REJOINs every cooldown without submitting leaves within 2 stall periods', 2, (relay) => {
