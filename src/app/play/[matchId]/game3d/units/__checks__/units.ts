@@ -8,7 +8,7 @@ import { Kit, PART, type Lod, type P3 } from '../kit';
 import { buildModel } from '../batch';
 import { MODELS } from '../models';
 import type { UnitModel } from '../models/model';
-import { checkMotion } from './motion';
+import { checkFooting, checkMotion } from './motion';
 import { checkWreck } from './wrecks';
 
 /** Most triangles a model may use close up, at middle distance and far away. */
@@ -50,6 +50,7 @@ assert.deepEqual(stale, [], `models for units that do not exist: ${stale.join(',
 for (const [id, unit] of types) {
   const m = MODELS[id];
   checkMotion(id, unit, m);
+  checkFooting(id, unit, m);
   checkWreck(id, m);
   if (unit.weapon) assert.ok(m.muzzles.length > 0, `${id} has a weapon but no muzzle`);
   const inside = (p: P3) => Math.hypot(...p) <= m.radius * 1.6;

@@ -4,10 +4,12 @@
  */
 
 import assert from 'node:assert/strict';
+import { Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { headingOf } from '@/engine/drive';
 import type { UnitDefinition } from '@/config/units';
 import type { Frame, ModuleContext } from '../../contract';
+import { pointOnUnit } from '../../unitPoint';
 import type { UnitModel } from '../models/model';
 import { MAX_ROLL, UnitRig } from '../rig';
 
@@ -17,7 +19,43 @@ const DT = 1 / 60;
 /** Share of the way a unit may slide sideways. Hulls drift on water, aircraft in the air. */
 const MAX_SLIDE: Readonly<Record<UnitDefinition['category'], number>> = { infantry: 0.07, vehicle: 0.075, naval: 0.13, aircraft: 0.18 };
 
+/** Rolling ground, up to about 25 degrees steep. */
+const hills = { ...{ normalAt: () => undefined, waterLevel: -9 }, heightAt: (x: number, z: number) => 0.21 * Math.sin(x * 1.5) * Math.cos(z * 1.3) + 0.06 * Math.sin(z * 2.9 + x) };
+/** Farthest a wheel or the end of a track may hang above the ground, in tiles. */
+const MAX_GAP = 0.03;
+
 const flat = { heightAt: () => 0, normalAt: () => undefined, waterLevel: 0 };
+
+/** On a slope every corner of the running gear stays on the ground, standing and at full speed. */
+export function checkFooting(id: string, def: UnitDefinition, model: UnitModel): void {
+  if (model.motion !== 'wheeled' && model.motion !== 'tracked') return;
+  const rig = new UnitRig(model, 1);
+  const e = { id: 1, x: 0, y: 0, prevX: 0, prevY: 0, heading: 0, facing: 0, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'move', drive: null, naval: false, layer: 'ground', kind: 'unit' } as unknown as Entity;
+  const frame = { dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: true, state: { tick: 0 }, view: { mode: 'command', followId: null }, sim: {}, sees: () => true };
+  const ctx = { terrain: hills, modules: {} } as unknown as ModuleContext;
+  const [l, w] = [model.stance[0] * model.scale, model.stance[1] * model.scale];
+  const [at, out] = [new Vector3(), new Vector3()];
+  let worst = 0;
+  for (let i = 0; i < 60 * 14; i++) {
+    if (i % 3 === 0) {
+      frame.state.tick++;
+      [e.prevX, e.prevY] = [e.x, e.y];
+      // Drives in a wide arc for ten seconds, then stands.
+      const turn = (i / 600) * 5;
+      if (i < 600) [e.x, e.y] = [e.x + Math.round(def.speed * Math.cos(turn)), e.y + Math.round(def.speed * Math.sin(turn))];
+      e.heading = headingOf(Math.cos(turn) * 1000, Math.sin(turn) * 1000);
+    }
+    frame.alpha = (i % 3) / 3;
+    frame.nowMs += DT * 1000;
+    rig.update(e, frame as unknown as Frame, ctx);
+    for (const a of [-l, l]) for (const b of [-w, w]) {
+      pointOnUnit(at.set(a, 0, b), null, 0, 0, rig.pose, out);
+      worst = Math.max(worst, out.y - hills.heightAt(out.x, out.z));
+    }
+  }
+  if (process.env.VERBOSE) console.log(id.padEnd(20), `corner off the ground by ${worst.toFixed(3)}`);
+  assert.ok(worst < MAX_GAP, `${id}: a wheel hangs ${worst.toFixed(3)} tiles above a slope: see stand() in rig.ts`);
+}
 
 export function checkMotion(id: string, def: UnitDefinition, model: UnitModel): void {
   const S = SUBTILES_PER_TILE;

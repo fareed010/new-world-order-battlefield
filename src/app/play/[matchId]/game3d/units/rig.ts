@@ -57,6 +57,11 @@ const TELEPORT = 2.5;
  */
 export const MAX_ROLL: Partial<Record<UnitModel['motion'], number>> = { tracked: 0.075, wheeled: 0.17 };
 
+/** How eagerly a hull takes on the slope under it, per second. */
+const SETTLE = 24;
+/** Metres of air under the middle of a hull. */
+const BELLY = 0.4;
+
 /** A new unit's pose on its way out of the works. */
 const exit: GuidedPose = { x: 0, y: null, z: 0, yaw: 0 };
 
@@ -386,17 +391,17 @@ export class UnitRig {
       return;
     }
     const [l, w] = [model.stance[0] * model.scale, model.stance[1] * model.scale];
-    const front = terrain.heightAt(pose.x + c * l, pose.z + s * l);
-    const back = terrain.heightAt(pose.x - c * l, pose.z - s * l);
-    const right = terrain.heightAt(pose.x - s * w, pose.z + c * w);
-    const left = terrain.heightAt(pose.x + s * w, pose.z - c * w);
-    const k = this.fresh ? 1 : 1 - Math.exp(-14 * dt);
-    this.slopePitch = lerp(this.slopePitch, Math.atan2(front - back, 2 * l), k);
-    this.slopeRoll = lerp(this.slopeRoll, Math.atan2(left - right, 2 * w), k);
+    const fr = terrain.heightAt(pose.x + c * l - s * w, pose.z + s * l + c * w);
+    const fl = terrain.heightAt(pose.x + c * l + s * w, pose.z + s * l - c * w);
+    const br = terrain.heightAt(pose.x - c * l - s * w, pose.z - s * l + c * w);
+    const bl = terrain.heightAt(pose.x - c * l + s * w, pose.z - s * l - c * w);
+    const k = this.fresh ? 1 : 1 - Math.exp(-SETTLE * dt);
+    this.slopePitch = lerp(this.slopePitch, Math.atan2(fr + fl - br - bl, 4 * l), k);
+    this.slopeRoll = lerp(this.slopeRoll, Math.atan2(fl + bl - fr - br, 4 * w), k);
     pose.pitch = this.slopePitch;
     pose.roll = this.slopeRoll;
-    // Over a crest the hull bridges it; in a dip it hangs on its ends.
-    pose.y = Math.max((front + back) / 2, (front + back + left + right + terrain.heightAt(pose.x, pose.z) * 2) / 6);
+    // It stands on its four corners; only a crest higher than its belly lifts it off them.
+    pose.y = Math.max((fr + fl + br + bl) / 4, terrain.heightAt(pose.x, pose.z) - BELLY * model.scale);
     const gain = dt > 0 ? clamp((this.speed - was) / dt, -6, 6) : 0;
     const rough = frame.reducedMotion ? 0 : clamp(Math.abs(this.speed), 0, 2) * 0.006;
     const at = this.left * 1.7 + this.seed * 50;
