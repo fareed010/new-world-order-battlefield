@@ -104,7 +104,7 @@ function Briefing() {
       </section>
       <div
         data-home-actions
-        className="max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(64px+env(safe-area-inset-bottom))] max-md:z-30 max-md:border-t max-md:border-[var(--line)] max-md:bg-[var(--panel-solid)] max-md:p-2 short:max-md:static short:max-md:border-0 short:max-md:bg-transparent short:max-md:p-0"
+        className="short:beside:-order-1 stacked:fixed stacked:inset-x-0 stacked:bottom-[calc(var(--tabbar)+env(safe-area-inset-bottom))] stacked:z-30 stacked:border-t stacked:border-[var(--line)] stacked:bg-[var(--panel-solid)] stacked:p-2 short:stacked:static short:stacked:border-0 short:stacked:bg-transparent short:stacked:p-0"
       >
         {open || !next ? (
           <LaunchButton

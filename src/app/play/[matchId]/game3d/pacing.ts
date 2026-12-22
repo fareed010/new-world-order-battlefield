@@ -29,6 +29,8 @@ const WINDOW_MS = 1200;
 /** Frames further apart than this are a hidden tab or a stall: the window starts over. */
 const HITCH_MS = 250;
 const SLOW_WINDOWS = 2;
+/** Share of a capped rate that still counts as keeping up with it. */
+const CAP_SLACK = 0.8;
 /** Quick windows before a step back up. Each time that turns out too much soon after, the next wait is three times as long. */
 const QUICK_WINDOWS = 8;
 const PATIENCE_GROWTH = 3;
@@ -41,6 +43,7 @@ export class Pacer {
   private readonly gaps: number[] = [];
   private span = 0;
   private lastMs = -1;
+  private cap: number | null = null;
   private slow = 0;
   private quick = 0;
   private patience = QUICK_WINDOWS;
@@ -61,11 +64,16 @@ export class Pacer {
     return this.judgedMs >= TELLING_MS && this.struggledMs > this.judgedMs / 2;
   }
 
-  /** One drawn frame. `settled` = nothing is loading or flying in. True when the effort changed. */
-  frame(nowMs: number, settled: boolean): boolean {
+  /**
+   * One drawn frame. `settled` = nothing is loading or flying in. `cap` = the most frames a second that are asked for
+   * now, null for all the screen shows. True when the effort changed.
+   */
+  frame(nowMs: number, settled: boolean, cap: number | null = null): boolean {
     const gap = nowMs - this.lastMs;
     this.lastMs = nowMs;
-    if (!settled || gap <= 0 || gap > HITCH_MS) {
+    const recapped = cap !== this.cap;
+    this.cap = cap;
+    if (!settled || recapped || gap <= 0 || gap > HITCH_MS) {
       this.gaps.length = this.span = 0;
       return false;
     }
@@ -80,7 +88,9 @@ export class Pacer {
       this.sinceRaise = null;
       this.patience = QUICK_WINDOWS;
     }
-    if (middle > 1000 / this.slowFps) {
+    // Held to less than a quick machine shows, the frames tell only of slowness.
+    const held = cap !== null && cap * CAP_SLACK < this.slowFps;
+    if (middle > 1000 / (held ? cap * CAP_SLACK : this.slowFps)) {
       this.quick = 0;
       if (++this.slow < SLOW_WINDOWS || this.step === EFFORTS.length - 1) return false;
       this.slow = 0;
@@ -90,6 +100,7 @@ export class Pacer {
       return true;
     }
     this.slow = 0;
+    if (held) return false;
     if (this.step === 0 || ++this.quick < this.patience) return false;
     this.quick = 0;
     this.step--;

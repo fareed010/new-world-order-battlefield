@@ -630,7 +630,7 @@ export default function SkirmishClient() {
       </section>
 
       {/* Sticky so the start button is always one tap away (above the phone tab bar, 4rem). */}
-      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex items-center justify-between gap-3 border-t border-[var(--line)] bg-[var(--panel-solid)] px-4 py-3 md:-mx-8 md:bottom-0 md:px-8">
+      <div className="sticky bottom-[calc(var(--tabbar)+env(safe-area-inset-bottom))] z-10 -mx-4 flex items-center justify-between gap-3 border-t border-[var(--line)] bg-[var(--panel-solid)] px-4 py-3 short:max-md:py-1.5 md:-mx-8 md:bottom-0 md:px-8">
         {/* Phones: nation, AI count and mode, then the map (three short lines), so nothing is cut off. */}
         <p className="flex min-w-0 flex-col text-sm leading-tight text-[var(--text)] sm:block sm:truncate">
           <span className="truncate font-semibold text-[var(--text-strong)]">{isCountryId(countryId) ? getCountry(countryId).name : 'Random'}</span>

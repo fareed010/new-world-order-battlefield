@@ -4,6 +4,19 @@
    does: `short:` pairs with `sm:` so HUD panels pick the phone layout from the same rule. */
 @custom-variant short (@media (max-height: 520px));
 
+/* Home's first screen: panels beside the globe, or one under the other. A phone held sideways has the
+   width for the first and not the height for the second. Every window is one or the other. */
+@custom-variant beside {
+  @media (min-width: 48rem), (min-width: 36rem) and (max-height: 520px) {
+    @slot;
+  }
+}
+@custom-variant stacked {
+  @media (max-width: 35.99rem), (max-width: 47.99rem) and (min-height: 521px) {
+    @slot;
+  }
+}
+
 /* The full match HUD (play/[matchId]/hud): the opposite of NARROW_QUERY in hud/hudLayout.ts. */
 @custom-variant wide (@media (min-width: 1024px) and (min-height: 600px));
 

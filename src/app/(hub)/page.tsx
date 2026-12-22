@@ -29,11 +29,11 @@ export default function Home() {
           two buttons. Phones stack globe, row and nation, with the buttons docked above the tab bar. */}
       <div className="relative isolate">
       {/* Between the panels the pointer reaches the Earth behind them. */}
-      <section className="pointer-events-none mx-auto grid w-full max-w-[1360px] grid-cols-1 gap-x-10 gap-y-4 px-4 pt-3 md:min-h-[calc(100dvh-56px)] md:grid-cols-2 lg:grid-cols-[440px_minmax(0,1fr)] md:grid-rows-[minmax(320px,1fr)_auto_auto] md:px-8 md:py-6">
+      <section className="pointer-events-none mx-auto grid w-full max-w-[1360px] grid-cols-1 gap-x-10 gap-y-4 px-4 pt-3 beside:min-h-[calc(100dvh-56px)] short:beside:min-h-0 beside:grid-cols-2 lg:grid-cols-[440px_minmax(0,1fr)] beside:grid-rows-[minmax(320px,1fr)_auto_auto] beside:px-8 beside:py-6 short:beside:grid-rows-[clamp(110px,calc(100dvh-236px),200px)_auto_1fr] short:beside:gap-x-6 short:beside:gap-y-2 short:beside:px-4 short:beside:py-3">
         <h1 className="sr-only">Frontline Command: choose a nation and play</h1>
-        <GlobePicker className="h-[232px] md:col-start-2 md:row-start-1 md:h-auto" />
-        <NationRow className="pointer-events-auto md:col-start-2 md:row-start-2" />
-        <div className="pointer-events-none flex flex-col gap-5 [&>*]:pointer-events-auto md:col-start-1 md:row-span-3 md:row-start-1 lg:pt-[7vh] short:pt-0">
+        <GlobePicker className="h-[232px] beside:col-start-2 beside:row-start-1 beside:h-auto" />
+        <NationRow className="pointer-events-auto beside:col-start-2 beside:row-start-2" />
+        <div className="pointer-events-none flex flex-col gap-5 [&>*]:pointer-events-auto beside:col-start-1 beside:row-span-3 beside:row-start-1 lg:pt-[7vh] short:pt-0">
           <ContinueCard />
           <CampaignBriefing>
             <NationDossier />
@@ -43,7 +43,7 @@ export default function Home() {
           <OpenMatchesStrip />
           <MoreWays />
         </div>
-        <DailyOperation className="pointer-events-auto md:col-start-2 md:row-start-3" />
+        <DailyOperation className="pointer-events-auto beside:col-start-2 beside:row-start-3 short:self-start" />
       </section>
       </div>
       <WarToday />

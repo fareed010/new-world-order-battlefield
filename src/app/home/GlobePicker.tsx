@@ -33,7 +33,7 @@ export default function GlobePicker({ className = '' }: { className?: string }) 
   return (
     <div className={className}>
       <WarEarth
-        className="absolute inset-x-0 top-0 -z-10 h-[300px] md:h-full"
+        className="absolute inset-x-0 top-0 -z-10 h-[300px] beside:h-full short:beside:h-[240px]"
         box={box}
         mode={touring ? 'battlefield' : mode}
         nation={plan.nation}
@@ -45,9 +45,9 @@ export default function GlobePicker({ className = '' }: { className?: string }) 
         onBattlefield={touring ? campaign.chooseMap : plan.chooseField}
         battles={battles}
       />
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[180px] -z-10 h-[121px] bg-gradient-to-b from-transparent to-[var(--bg)] md:bottom-0 md:top-auto md:h-40" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[180px] -z-10 h-[121px] bg-gradient-to-b from-transparent to-[var(--bg)] beside:bottom-0 beside:top-auto beside:h-40 short:beside:bottom-auto short:beside:top-[120px] short:beside:h-[121px]" />
       {/* Text beside the globe reads on a calm sky. */}
-      <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 -z-10 hidden w-1/2 bg-gradient-to-r from-[var(--bg)] from-60% to-transparent md:block" />
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 -z-10 hidden w-1/2 bg-gradient-to-r from-[var(--bg)] from-60% to-transparent beside:block" />
       <div className="pointer-events-none relative h-full">
       <div ref={box} className="absolute inset-0" />
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3">
@@ -63,7 +63,7 @@ export default function GlobePicker({ className = '' }: { className?: string }) 
             className="pointer-events-auto flex min-h-11 shrink-0 items-center gap-2 rounded-sm border border-[var(--line-strong)] bg-[var(--panel)] px-3 text-[13px] font-semibold text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--text-strong)]"
           >
             <Glyph id="sound" className="h-4 w-4" />
-            Turn on sound
+            <span className="short:beside:sr-only">Turn on sound</span>
           </button>
         )}
       </div>

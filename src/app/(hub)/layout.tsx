@@ -15,7 +15,7 @@ export default function HubLayout({ children }: LayoutProps<'/'>) {
       <SkipLink />
       <AppNav />
       <StorageNotice />
-      <main id="content" tabIndex={-1} className="flex flex-1 flex-col pb-[calc(64px+env(safe-area-inset-bottom))] focus:outline-none md:pb-0">
+      <main id="content" tabIndex={-1} className="flex flex-1 flex-col pb-[calc(var(--tabbar)+env(safe-area-inset-bottom))] focus:outline-none md:pb-0">
         {children}
       </main>
       <TabBar />

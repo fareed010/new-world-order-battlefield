@@ -168,6 +168,16 @@ html:has(.briefing.hub:not([style*='display: none'])) {
   scrollbar-gutter: stable;
 }
 
+/* Height of the phone's TabBar, for all that is docked above it. */
+.briefing.hub {
+  --tabbar: 64px;
+}
+@media (max-height: 520px) {
+  .briefing.hub {
+    --tabbar: 44px;
+  }
+}
+
 /* Hub pages: keyboard focus never lands under the sticky top nav (48 px phone, 56 px desktop) or the
    phone's fixed 64 px TabBar (WCAG 2.4.11): scrolling into view keeps this much clear at each edge. */
 html:has(.briefing.hub:not([style*='display: none'])) {

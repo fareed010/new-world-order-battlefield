@@ -10,6 +10,9 @@ const DIR = '/geo/earth';
 const DETAIL_WIDTH: Readonly<Record<Quality, number>> = { low: 2048, medium: 2048, high: 4096 };
 const DAY: Readonly<Record<Quality, string>> = { low: 'day-4k.webp', medium: 'day-4k.webp', high: 'day.webp' };
 
+/** Width the picture of the lit side is brought down to; undefined = as it comes. On a phone the whole globe is a few hundred pixels wide. */
+const DAY_WIDTH: Readonly<Record<Quality, number | undefined>> = { low: 2048, medium: undefined, high: undefined };
+
 export interface EarthTextures {
   day: Texture;
   night: Texture;
@@ -62,7 +65,7 @@ export async function loadEarth(renderer: WebGLRenderer, quality: Quality, signa
   const names = ['day', 'night', 'clouds', 'normals', 'ocean'] as const;
   const files = small ? names.map((n) => `${n === 'normals' ? 'normal' : n}-1k.webp`) : [DAY[size === 'whole' ? 'medium' : quality], 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp'];
   const loaded = await Promise.allSettled(
-    files.map((f, i) => loadPicture(renderer, `${DIR}/${f}`, { color: i < 2, grey: names[i] === 'clouds' || names[i] === 'ocean', wrap: true, width: i === 0 ? undefined : names[i] === 'clouds' || small ? width : plain }, signal)),
+    files.map((f, i) => loadPicture(renderer, `${DIR}/${f}`, { color: i < 2, grey: names[i] === 'clouds' || names[i] === 'ocean', wrap: true, width: i === 0 ? (small ? undefined : DAY_WIDTH[quality]) : names[i] === 'clouds' || small ? width : plain }, signal)),
   );
   const failed = loaded.find((r) => r.status === 'rejected');
   if (failed) {

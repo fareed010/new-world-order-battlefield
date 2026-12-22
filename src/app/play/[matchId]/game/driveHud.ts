@@ -68,7 +68,8 @@ export function drawDriveHud(inp: DriveHudInput): void {
   drawCompass(inp);
   drawBlocked(inp);
   drawVitals(inp, unit, sim);
-  if (inp.mayDrive) drawAbility(inp);
+  // On a touch screen its button says the same.
+  if (inp.mayDrive && !inp.touch) drawAbility(inp);
   if (!inp.touch) drawKeys(inp, unit);
   ctx.restore();
 }
@@ -253,12 +254,12 @@ function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simu
 }
 
 /** The unit's ability over its vitals: ready, working (time left) or on its way back. */
-function drawAbility({ ctx, w, h, pilot, touch, pad }: DriveHudInput): void {
+function drawAbility({ ctx, w, h, pilot, pad }: DriveHudInput): void {
   const a = pilot.ability();
   if (!a) return;
   const width = w < 640 ? 170 : 230;
   const x = w - width - (w < 640 ? 8 : 20);
-  const y = touch ? 134 : h - 132;
+  const y = h - 132;
   const on = a.left > 0;
   const color = on ? WARN : a.wait > 0 ? DIM : READY;
   const share = on ? (a.left * TICK_RATE_HZ) / a.def.durationTicks : 1 - (a.wait * TICK_RATE_HZ) / a.def.cooldownTicks;
@@ -266,15 +267,11 @@ function drawAbility({ ctx, w, h, pilot, touch, pad }: DriveHudInput): void {
   ctx.fillRect(x, y, width, 44);
   ctx.fillStyle = color;
   ctx.fillRect(x, y, 3, 44);
-  let tx = x + 14;
-  if (!touch) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(tx, y + 7, 18, 18);
-    text(ctx, pad ? PAD.ability.name : 'Q', tx + 9, y + 16.5, color, 12);
-    tx += 27;
-  }
-  text(ctx, a.def.name, tx, y + 16, a.wait > 0 && !on ? DIM : INK, 13, 'left');
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x + 14, y + 7, 18, 18);
+  text(ctx, pad ? PAD.ability.name : 'Q', x + 23, y + 16.5, color, 12);
+  text(ctx, a.def.name, x + 41, y + 16, a.wait > 0 && !on ? DIM : INK, 13, 'left');
   text(ctx, on ? `${a.left.toFixed(1)} s` : a.wait > 0 ? `${Math.ceil(a.wait)} s` : 'READY', x + width - 12, y + 16, color, 12, 'right');
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
   ctx.fillRect(x + 14, y + 33, width - 26, 4);

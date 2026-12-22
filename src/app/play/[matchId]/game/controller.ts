@@ -52,6 +52,7 @@ import {
 import { AIRLIFT } from '@/config/supportPowers';
 import { WORLD_MAP_ID } from '@/config/maps/catalog';
 import { CLIMB_MS, FINALE_MS, Finale } from './finale';
+import { FrameLimit, frameRate } from './frameLimit';
 import { HighlightLog, type Highlights } from './highlights';
 import { VictoryBanner } from './victoryBanner';
 import { defeatCopy, finishedCopy, matchStatsRows, type MatchStatsRow, type ResultsCopy } from './results';
@@ -701,6 +702,8 @@ function mostCommonType(list: readonly Entity[]): Entity {
 const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD', 'STOP']);
 /** Mouse events this soon after a touch are the browser's emulation of that touch: ignored. */
 const GHOST_MOUSE_MS = 800;
+/** Phones show three pixels to one of the page: marks and names drawn at two look the same and take less than half the memory. */
+const MAX_CANVAS_RATIO = 2;
 /** How often the enemy-remnant markers are recomputed. */
 const REMNANT_REFRESH_MS = 250;
 /** The placement ghost snaps to a valid spot this many tiles from the pointer (playtest 9). */
@@ -906,6 +909,8 @@ export class GameController {
 
   readonly cam: Camera = { x: 0, y: 0, zoom: 1, viewW: 800, viewH: 600 };
   private dpr = 1;
+  private readonly frameLimit = new FrameLimit();
+  private phone: { readonly matches: boolean } = { matches: false };
   /** Globe, command, third and first person, and the 3D view they need. */
   readonly views: ViewControl;
 
@@ -1671,6 +1676,7 @@ export class GameController {
     this.detach();
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.phone = window.matchMedia('(pointer: coarse)');
     const on = <K extends keyof HTMLElementEventMap>(
       target: HTMLElement,
       type: K,
@@ -1788,6 +1794,9 @@ export class GameController {
 
     const frame = (now: number) => {
       this.rafId = requestAnimationFrame(frame);
+      const fps = this.frameRate(now);
+      if (!this.frameLimit.due(now, fps)) return;
+      if (this.views.battle) this.views.battle.frameCap = fps;
       this.frame(now);
     };
     this.rafId = requestAnimationFrame(frame);
@@ -1915,7 +1924,7 @@ export class GameController {
     const parent = canvas.parentElement ?? canvas;
     const w = Math.max(1, parent.clientWidth);
     const h = Math.max(1, parent.clientHeight);
-    this.dpr = window.devicePixelRatio || 1;
+    this.dpr = Math.min(MAX_CANVAS_RATIO, window.devicePixelRatio || 1);
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h}px`;
     canvas.width = Math.round(w * this.dpr);
@@ -2048,6 +2057,13 @@ export class GameController {
   private pictureMs(): number {
     const now = performance.now();
     return this.finale?.at(now) ?? now;
+  }
+
+  /** Pictures a second to draw now; null = as many as the screen shows. */
+  private frameRate(now: number): number | null {
+    const { pilot, battle } = this.views;
+    const busy = !!pilot || !!battle?.flying || !!this.touch || !!this.pinch || !!this.fling || this.finalePlaying || this.catchingUp || this.worldPending;
+    return frameRate(this.phone.matches, busy, now - this.lastTouchMs);
   }
 
   private frame(now: number): void {

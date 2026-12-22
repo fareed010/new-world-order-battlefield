@@ -45,6 +45,8 @@ export class BattleView implements GroundProjection {
   /** Where the driven unit's gun points; the pilot writes it. */
   readonly aim = new Vector3();
   private readonly pacer: Pacer;
+  /** The most frames a second the match asks for now (game/frameLimit.ts); null = all the screen shows. */
+  frameCap: number | null = null;
   private loaded = false;
 
   constructor(opts: BattleViewOptions) {
@@ -111,7 +113,7 @@ export class BattleView implements GroundProjection {
   }
 
   render(input: WorldInput, drive: DriveState | null): void {
-    if (this.pacer.frame(input.nowMs, this.loaded && !this.flying)) this.world.setEffort(this.pacer.effort);
+    if (this.pacer.frame(input.nowMs, this.loaded && !this.flying, this.frameCap)) this.world.setEffort(this.pacer.effort);
     this.world.render(input, drive);
     this.eye.copy(this.world.camera.position);
     const { mode, lookYaw, lookPitch } = this.world.view;

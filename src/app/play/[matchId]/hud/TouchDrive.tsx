@@ -42,7 +42,7 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
   return (
     <>
     {!view.wholeMap && <MapDisc views={views} />}
-    <div className="pointer-events-none absolute inset-x-5 bottom-6 z-20 flex items-end justify-between">
+    <div className="pointer-events-none absolute inset-x-5 bottom-6 z-20 short:bottom-3 flex items-end justify-between">
       <div
         role="application"
         aria-label="Drive"

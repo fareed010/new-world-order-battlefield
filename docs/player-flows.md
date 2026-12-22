@@ -359,7 +359,7 @@ One question per area: which nation, and which of two buttons. Everything else i
 
 **Desktop (md and up).** Dossier, buttons and MoreWays on the left; globe, row and daily operation on the right, in one screen. On short screens the buttons move to the top.
 
-**Phone.** Globe (232 px), row, dossier. The two buttons are docked above the TabBar, and toasts sit above them.
+**Phone.** Globe (232 px), row, dossier. The two buttons are docked above the TabBar, and toasts sit above them. Held sideways (at most 520 px high), the two buttons and the dossier stand left of a small globe and the row, and the TabBar is one line of 44 px.
 
 ### 6.2 Play hub `/play`
 

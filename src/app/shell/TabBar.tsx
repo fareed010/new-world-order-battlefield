@@ -6,7 +6,7 @@ import { NAV_ITEMS } from './navItems';
 import NavIcon from './NavIcons';
 
 /**
- * Phone tab bar (< md): equal cells, 64 px plus the safe area.
+ * Phone tab bar (< md): equal cells, 64 px plus the safe area, or one line of 44 px on a phone held sideways (--tabbar).
  */
 export default function TabBar() {
   const pathname = usePathname() ?? '/';
@@ -15,7 +15,7 @@ export default function TabBar() {
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--line)] bg-[var(--panel-solid)] pb-[env(safe-area-inset-bottom)] md:hidden"
     >
-      <ul className="grid h-16 grid-cols-4">
+      <ul className="grid h-[var(--tabbar)] grid-cols-4">
         {NAV_ITEMS.map((item) => {
           const active = item.match(pathname);
           return (
@@ -23,7 +23,7 @@ export default function TabBar() {
               <Link
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex flex-1 flex-col items-center justify-center gap-1 text-[12px] font-semibold ${
+                className={`relative flex flex-1 flex-col items-center justify-center gap-1 short:flex-row short:gap-2 text-[12px] font-semibold ${
                   active ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'
                 }`}
               >
