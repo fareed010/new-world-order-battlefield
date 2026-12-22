@@ -18,6 +18,7 @@ import {
   SphereGeometry,
   Vector2,
   Vector3,
+  Vector4,
   type WebGLRenderTarget,
 } from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
@@ -27,6 +28,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import type { Frame, Module3D, ModuleContext, ModuleFactory } from '../contract';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { AirPass } from './airPass';
+import { Mist } from './mist';
 import { cloudNoise } from './noise';
 import { FittedSunShadow } from './shadow';
 import { airColor, hourAt, sunAt, sunColor, type Air } from './sun';
@@ -45,6 +47,26 @@ const SKY_LEVEL = 0.34;
 /** How strongly the white glare near the horizon is held back. */
 const SOFTEN = 0.55;
 const MOON = new Color(0.5, 0.64, 1);
+
+const DOME_HEAD = /* glsl */ `
+uniform float fade;
+uniform sampler2D tBands;
+uniform vec4 lowHaze; // colour, and how far the view is at eye level
+uniform vec3 lowGlow;
+uniform float lowDrift;`;
+/** The film-friendly sky, and bands of haze low in it, so land and sky meet in depth and not on a line. */
+const DOME_END = /* glsl */ `
+  vec3 c = min( gl_FragColor.rgb, vec3( 40.0 ) ) * fade;
+  float peak = max( c.r, max( c.g, c.b ) );
+  if ( peak < 8.0 ) c /= 1.0 + ${SOFTEN.toFixed(3)} * peak;
+  if ( lowHaze.a > 0.0 ) {
+    vec3 way = normalize( vWorldPosition - cameraPosition );
+    float up = max( way.y, 0.0 );
+    float band = textureLod( tBands, vec2( way.x * 0.7 + way.z * 0.4 + lowDrift, up * 6.0 ), 1.0 ).r;
+    float s = max( dot( way, normalize( vSunDirection ) ), 0.0 );
+    c = mix( c, lowHaze.rgb + lowGlow * ( 0.12 * pow( s, 4.0 ) + 0.3 * pow( s, 32.0 ) ), clamp( exp( -up * 13.0 ) * ( 0.35 + 1.1 * band ), 0.0, 0.9 ) * lowHaze.a );
+  }
+  gl_FragColor.rgb = c;`;
 
 const NIGHT_FRAGMENT = /* glsl */ `
 varying vec3 vDirection;
@@ -77,9 +99,11 @@ class DaySky implements Module3D {
   private readonly probeScene = new Scene();
   private readonly pmrem: PMREMGenerator;
   private readonly noise = cloudNoise();
+  private readonly mist: Mist;
   private readonly air: AirPass | null;
   private readonly bloom: UnrealBloomPass | null;
   private readonly fade = { value: 1 };
+  private readonly low = { fade: this.fade, tBands: { value: this.noise }, lowHaze: { value: new Vector4() }, lowGlow: { value: new Color() }, lowDrift: { value: 0 } };
   private readonly sunDir = new Vector3();
   private readonly lit = new Vector3();
   private readonly probed = new Vector3();
@@ -117,8 +141,8 @@ class DaySky implements Module3D {
     u.cloudDensity.value = 0.5;
     u.cloudSpeed.value = 0.00001;
     this.dome.material.onBeforeCompile = (shader) => {
-      shader.uniforms.fade = this.fade;
-      shader.fragmentShader = `uniform float fade;\n${shader.fragmentShader.replace(/}\s*$/, '  vec3 c = min( gl_FragColor.rgb, vec3( 40.0 ) ) * fade;\n  float peak = max( c.r, max( c.g, c.b ) );\n  if ( peak < 8.0 ) c /= 1.0 + SOFTEN * peak;\n  gl_FragColor.rgb = c;\n}'.replace('SOFTEN', SOFTEN.toFixed(3)))}`;
+      Object.assign(shader.uniforms, this.low);
+      shader.fragmentShader = `${DOME_HEAD}\n${shader.fragmentShader.replace(/}\s*$/, `${DOME_END}\n}`)}`;
     };
     this.dome.scale.setScalar(1000);
     this.dome.frustumCulled = false;
@@ -145,8 +169,10 @@ class DaySky implements Module3D {
     scene.fog = this.haze;
 
     this.pmrem = new PMREMGenerator(renderer);
-    this.air = quality === 'low' ? null : new AirPass(camera, ctx.sceneDepth, this.noise, quality === 'high');
+    this.mist = new Mist(ctx, this.noise);
+    this.air = quality === 'low' ? null : new AirPass(camera, ctx.sceneDepth, this.noise, this.mist.seen, new Vector2(ctx.width, ctx.height), quality === 'high');
     this.bloom = quality === 'low' ? null : new UnrealBloomPass(new Vector2(256, 256), 0.2, 0.5, 2.2);
+    this.object.add(this.mist.mesh);
     this.passes = [this.air, this.bloom].filter((p) => p !== null);
     this.setSun(this.fixedHour ?? hourAt(Math.max(0, ctx.state.tick) / TICK_RATE_HZ));
   }
@@ -155,6 +181,7 @@ class DaySky implements Module3D {
     if (this.bloom) this.bloom.enabled = level < 1;
     this.air?.occlude(level < 1);
     this.lean = level > 1;
+    this.mist.lighten(level);
     const size = Math.min(SHADOW_MAP[this.ctx.quality], this.ctx.renderer.capabilities.maxTextureSize / 2) / (this.lean ? 2 : 1);
     if (this.shadow.mapSize.x === size) return;
     this.shadow.mapSize.setScalar(size);
@@ -219,6 +246,9 @@ class DaySky implements Module3D {
       .multiplyScalar(GROUND_BOUNCE);
     const fade = this.fade.value;
     const stars = this.night.material.uniforms.stars;
+    const low = this.low.lowHaze.value;
+    const eyeLevel = low.w;
+    low.w = 0;
     this.fade.value = this.skyScale;
     u.showSunDisc.value = stars.value = 0;
     this.probeScene.add(this.dome, this.night, this.ground);
@@ -227,6 +257,7 @@ class DaySky implements Module3D {
     const next = this.pmrem.fromScene(this.probeScene, 0, 1, 3000);
     this.object.add(this.dome, this.night);
     this.fade.value = fade;
+    low.w = eyeLevel;
     u.showSunDisc.value = stars.value = 1;
     scene.environment = next.texture;
     scene.environmentIntensity = MathUtils.lerp(1.5, 0.8, this.ctx.env.daylight);
@@ -265,6 +296,18 @@ class DaySky implements Module3D {
     this.haze.color.b += 0.075 * night;
     this.haze.density = (1 - space) * (0.0052 / (1 + view.altitude * 0.06));
 
+    this.mist.update(frame, this.haze.color, this.haze.density, this.tint.copy(this.sun.color).multiplyScalar(this.sun.intensity), this.time);
+    const eyeLevel = this.mist.amount * (1 - space);
+    this.low.lowHaze.value.set(this.haze.color.r, this.haze.color.g, this.haze.color.b, eyeLevel);
+    this.low.lowGlow.value.copy(this.tint);
+    this.low.lowDrift.value = this.time * 0.0006;
+    if (this.air) {
+      this.air.haze.copy(this.haze.color);
+      this.air.glow.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.11);
+      this.air.layer.x = this.ctx.terrain.waterLevel;
+      this.air.layer.w = eyeLevel;
+    }
+
     // Ground nearest to the eye is straight below; shadows end where a wide view gets too coarse for them.
     const height = Math.max(0.3, camera.position.y - this.ctx.terrain.heightAt(camera.position.x, camera.position.z));
     this.shadow.from = height < 6 ? 0.1 : height * 0.55;
@@ -285,6 +328,7 @@ class DaySky implements Module3D {
     this.ground.material.dispose();
     this.probe?.dispose();
     this.pmrem.dispose();
+    this.mist.dispose();
     this.noise.dispose();
     for (const p of this.passes) p.dispose();
   }
