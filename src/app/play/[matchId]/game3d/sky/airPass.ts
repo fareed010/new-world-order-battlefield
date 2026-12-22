@@ -84,6 +84,7 @@ uniform float time;
 uniform vec4 weather; // water on the ground, snow on the ground, rain, sand in the air
 uniform vec3 lit; // what a white sheet lying in the open looks like now
 uniform vec3 zenith;
+uniform vec3 unseen; // light on the picture of unexplored country
 uniform int lamps;
 uniform vec4 lampAt[ LAMPS ];
 uniform vec4 lampWay[ LAMPS ];
@@ -165,7 +166,12 @@ void main() {
     float dim = 1.0 - smoothstep( 1.2, 3.0, max( color.r, max( color.g, color.b ) ) );
     // Nothing of the shape of hidden country may show through the mist on it.
     // Off the map there is nothing to hide.
-    float open = max( smoothstep( 0.08, 0.46, textureLod( seen, w.xz / size, 0.0 ).r ), smoothstep( 5.0, 12.0, length( max( max( -w.xz, w.xz - size ), 0.0 ) ) ) );
+    // From above, the country round the map is part of the same picture as what nobody has explored.
+    float outside = length( max( max( -w.xz, w.xz - size ), 0.0 ) );
+    float sight = textureLod( seen, w.xz / size, 0.0 ).r * ( 1.0 - smoothstep( 0.0, 8.0, outside ) * ( 1.0 - layer.w ) );
+    float open = max( smoothstep( 0.08, 0.46, sight ), smoothstep( 5.0, 12.0, outside ) * layer.w );
+    // Seen from above, country out of sight stands back: 0 = in sight or at eye level.
+    float hidden = ( 1.0 - smoothstep( 0.55, 0.95, sight ) ) * ( 1.0 - layer.w );
     float known = mix( 1.0, open, layer.w );
     dim *= known;
     vec2 q = ( w.xz + slant * w.y - clouds.xy ) / 150.0;
@@ -229,13 +235,13 @@ void main() {
         float cover = smoothstep( 1.06 - weather.y * 0.46, 1.2 - weather.y * 0.46, spots + 0.35 * rest - 0.05 ) * rest * land * mix( 1.0, 0.2, body );
         float shade = clamp( grey( color.rgb ) / ( grey( lit ) * 0.15 + 1e-4 ), 0.38, 1.0 );
         vec3 snow = lit * mix( vec3( 0.4, 0.5, 0.68 ), vec3( 0.68, 0.71, 0.76 ), shade ) * shade * ( 0.86 + 0.2 * spots );
-        color.rgb = mix( color.rgb, snow, cover * 0.92 * clear );
+        color.rgb = mix( color.rgb, snow * mix( 1.0, 0.5, hidden ), cover * 0.92 * clear );
       }
       if ( weather.w > 0.01 ) {
         // Sand runs over the ground in streamers.
         vec2 q = vec2( dot( w.xz, vec2( 0.81, 0.586 ) ), dot( w.xz, vec2( -0.586, 0.81 ) ) );
         float stream = texture2D( tNoise, vec2( q.x / 34.0 - time * 0.13, q.y / 5.0 ) ).r * texture2D( tNoise, vec2( q.x / 13.0 - time * 0.3, q.y / 2.6 + 0.4 ) ).r;
-        color.rgb = mix( color.rgb, haze, smoothstep( 0.27, 0.5, stream ) * weather.w * low * land * 0.34 * smoothstep( 1.0, 5.0, away ) * open );
+        color.rgb = mix( color.rgb, haze, smoothstep( 0.27, 0.5, stream ) * weather.w * low * land * 0.34 * smoothstep( 1.0, 5.0, away ) * open * ( 1.0 - 0.7 * hidden ) * mix( 0.5, 1.0, layer.w ) );
       }
       if ( lamps > 0 ) {
         float own = grey( color.rgb );
@@ -268,6 +274,14 @@ void main() {
       color.rgb = mix( color.rgb, haze + glow * ( 0.25 * pow( s, 4.0 ) + 0.6 * pow( s, 32.0 ) ), a );
     }
     color.rgb = mix( color.rgb, drawn, min( texture2D( tCover, vUv ).a, 1.0 ) );
+    // Grass and leaves in sight keep a natural green, so what stands on them is what catches the eye.
+    float leaf = max( color.g - max( color.r, color.b ), 0.0 );
+    color.rgb += leaf * vec3( 0.16, -0.3, 0.1 ) * ( 1.0 - layer.w );
+    if ( hidden > 0.0 ) {
+      // What was explored once shows no darker than the picture under it: in low light it needs the same grade.
+      vec3 known = max( mix( vec3( grey( color.rgb ) ), color.rgb, 1.45 ), 0.0 ) * min( 1.0, grey( unseen ) * 1.3 );
+      color.rgb = mix( color.rgb, mix( color.rgb * unseen, known, smoothstep( 0.08, 0.46, sight ) ), hidden );
+    }
   }
   // Beams in the air, denser in rain, snow and dust.
   if ( lamps > 0 ) {
@@ -318,6 +332,8 @@ export class AirPass extends Pass {
   /** What a white sheet in the open looks like now, and the sky overhead. */
   readonly lit = new Color();
   readonly zenith = new Color();
+  /** What the picture of unexplored country is multiplied by. */
+  readonly unseen = new Color(1, 1, 1);
   readonly time = { value: 0 };
   private readonly pixel = new Vector2();
   private readonly sun = new Vector3(0, 1, 0);
@@ -374,6 +390,7 @@ export class AirPass extends Pass {
         weather: { value: this.weather },
         lit: { value: this.lit },
         zenith: { value: this.zenith },
+        unseen: { value: this.unseen },
         lamps: lamps.count,
         lampAt: { value: lamps.at },
         lampWay: { value: lamps.way },

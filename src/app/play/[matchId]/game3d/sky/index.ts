@@ -30,6 +30,7 @@ import type { Frame, Module3D, ModuleContext, ModuleFactory } from '../contract'
 import { TICK_RATE_HZ } from '@/shared/types';
 import { AirPass } from './airPass';
 import { Fall } from './fall';
+import { meter, unseenGain, type Metered } from './grade';
 import { Lamps } from './lamps';
 import { Mist } from './mist';
 import { cloudNoise } from './noise';
@@ -61,8 +62,8 @@ const SAND = new Color(0.66, 0.47, 0.27);
 const STORM_S = 13;
 const FLASH_S = 0.22;
 
-/** How much brighter the picture and the light of the sky are at midnight in the view from above. */
-const NIGHT_LIFT = { exposure: 0.6, sky: 1.1 } as const;
+/** How much brighter the light of the sky is at midnight in the view from above. */
+const NIGHT_LIFT = 1.1;
 
 const DOME_HEAD = /* glsl */ `
 uniform float fade;
@@ -137,6 +138,7 @@ class DaySky implements Module3D {
   private readonly closed = new Color();
   private readonly zenith = new Color();
   private readonly open = new Color();
+  private readonly metered: Metered = { exposure: 1, sky: 1 };
   private readonly weather: Weather = { cloud: 0, rain: 0, snow: 0, dust: 0, wet: 0, lying: 0 };
   private readonly firstHour: number;
   private castLit = -1;
@@ -333,10 +335,9 @@ class DaySky implements Module3D {
     this.setSun(this.fixedHour ?? hourAt(seconds, this.firstHour));
     const { weather } = this;
     if (!frame.reducedMotion) this.time += dt;
-    // A commander reads the whole field at a glance, by night too: the picture from above is lifted.
+    // A commander reads the whole field at a glance, by night too: the light from above is lifted.
     const { env } = this.ctx;
     this.lift += ((view.mode === 'command' ? 1 - env.daylight : 0) - this.lift) * (frame.reducedMotion ? 1 : 1 - Math.exp(-3 * dt));
-    this.ctx.renderer.toneMappingExposure = MathUtils.lerp(1.75 + 0.15 * this.shut, 0.95 + 0.38 * this.shut, env.daylight) * (1 + NIGHT_LIFT.exposure * this.lift);
 
     const space = MathUtils.clamp(view.globeBlend, 0, 1);
     this.fade.value = (1 - space) * this.skyScale;
@@ -365,10 +366,21 @@ class DaySky implements Module3D {
     this.haze.color.lerp(this.tint.copy(this.closed).multiplyScalar(0.92), 0.9 * this.low.shut.value.w);
     this.haze.density = (1 - space) * (hazeOf(weather) / (1 + view.altitude * 0.06));
     const flash = frame.reducedMotion || weather.rain < 0.6 ? 0 : this.lightning(seconds) * (1 - space);
-    this.ctx.scene.environmentIntensity = MathUtils.lerp(2, 0.8, this.ctx.env.daylight) * (1 + NIGHT_LIFT.sky * this.lift) * (1 + flash * MathUtils.lerp(7, 0.5, this.ctx.env.daylight));
-    this.haze.color.addScalar(flash * 0.2);
-
+    this.ctx.scene.environmentIntensity = MathUtils.lerp(2, 0.8, env.daylight) * (1 + NIGHT_LIFT * this.lift);
     this.openLight(night);
+    // Metered before the lightning, which is there to be seen.
+    const { exposure, sky } = meter(this.open, env.daylight, this.shut, 1 - this.mist.amount, space, this.metered);
+    this.ctx.renderer.toneMappingExposure = exposure;
+    if (sky > 1) {
+      this.ctx.scene.environmentIntensity *= sky;
+      this.openLight(night);
+    }
+    if (this.air) unseenGain(this.open, env.daylight, this.air.unseen);
+    if (flash > 0) {
+      this.ctx.scene.environmentIntensity *= 1 + flash * MathUtils.lerp(7, 0.5, env.daylight);
+      this.haze.color.addScalar(flash * 0.2);
+      this.openLight(night);
+    }
     this.mist.update(frame, this.haze.color, this.open, this.haze.density, this.tint.copy(this.sun.color).multiplyScalar(this.sun.intensity), this.time);
     const eyeLevel = this.mist.amount * (1 - space);
     this.low.lowHaze.value.set(this.haze.color.r, this.haze.color.g, this.haze.color.b, eyeLevel);
