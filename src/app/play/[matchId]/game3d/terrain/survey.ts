@@ -1,6 +1,7 @@
 /** The slow part of building the ground: pictures read, heights shaped, cover decided. Done in a worker (survey.worker.ts). */
 
 import { drawBorders, type Borders } from './borders';
+import { cutBeds, type Beds } from './beds';
 import type { Climate } from './climate';
 import { buildCover, type Cover } from './cover';
 import { Heightfield, type ReliefSource, type TileGrid } from './heightfield';
@@ -27,6 +28,7 @@ export interface Survey {
   /** Without its functions, which cannot leave a worker: see revive(). */
   readonly field: Heightfield;
   readonly cover: Cover;
+  readonly beds: readonly (Beds | null)[];
 }
 
 function reliefOf({ mapId, map }: SurveyJob, { height, around }: MapImagery): ReliefSource {
@@ -50,7 +52,8 @@ export async function survey(job: SurveyJob): Promise<Survey> {
   const field = new Heightfield(gridOf(job, borders, homes, relief, imagery), relief, seed);
   const cover = buildCover(field, climate, relief, satellite, seed);
   const country = planCountry(field, homes, job.living, (node) => cover.splat[node * 4 + 2], borders.abroad, seed);
-  return { imagery, borders, country, cover, field: { ...field, grid: null } as unknown as Heightfield };
+  const beds = cutBeds(field, seed);
+  return { imagery, borders, country, cover, beds, field: { ...field, grid: null } as unknown as Heightfield };
 }
 
 /** The surveyed ground as the living thing again. */

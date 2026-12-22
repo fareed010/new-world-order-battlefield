@@ -154,7 +154,7 @@ async function main() {
     const fetched: string[] = [];
     const node = () => ({
       gain: { value: 1, setTargetAtTime: () => undefined, setValueAtTime: () => undefined, linearRampToValueAtTime: () => undefined, cancelScheduledValues: () => undefined },
-      threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 },
+      Q: { value: 0 }, threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 },
       playbackRate: { value: 1 }, frequency: { value: 0, setTargetAtTime: () => undefined },
       connect: () => undefined, disconnect: () => undefined, start: () => undefined, stop: () => undefined,
     });
@@ -165,6 +165,7 @@ async function main() {
       createDynamicsCompressor = node;
       createGain = node;
       createBiquadFilter = node;
+      createWaveShaper = node;
       createBufferSource = node;
       addEventListener() {}
       resume() { this.state = "running"; return Promise.resolve(); }

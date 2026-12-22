@@ -4,7 +4,7 @@
  *
  * Heights are nodes on a regular grid (NODES_PER_TILE per tile) that reaches PAD tiles beyond the map; from
  * there the hinterland (hinterland.ts) carries on. Every query reads the same triangles the mesh draws, except on
- * crags, where crags.ts draws beds of rock round them.
+ * crags, where beds.ts draws beds of rock round them.
  */
 
 import type { Vector3 } from 'three';
@@ -22,7 +22,7 @@ const MAX_GRADE = 0.23;
 const SEABED = -1.7;
 const RIVERBED = -0.42;
 const FORDBED = -0.075;
-/** Share of rock where the beds of crags.ts end. Drivable ground has less. */
+/** Share of rock where the beds of beds.ts end. Drivable ground has less. */
 export const BED_RIM = 0.5;
 /** Tiles over which the ground round a building runs out into the open country. */
 const BANK = 2.1;
@@ -73,6 +73,10 @@ export class Heightfield {
   readonly rock: Float32Array;
   /** What the crags add to `heights`. */
   readonly mass: Float32Array;
+  /** How much of that is broken rock heaped against the walls. */
+  readonly scree: Float32Array;
+  /** Top of the rock that beds.ts put at each node; -Infinity where there is none. */
+  readonly tread: Float32Array;
   readonly beach: Float32Array;
   /** 1 in and beside a river, and in and beside a ford, fading out with distance. */
   readonly river: Float32Array;
@@ -101,6 +105,8 @@ export class Heightfield {
     this.shore = new Float32Array(n);
     this.rock = new Float32Array(n);
     this.mass = new Float32Array(n);
+    this.scree = new Float32Array(n);
+    this.tread = new Float32Array(n).fill(-Infinity);
     this.beach = new Float32Array(n);
     this.river = new Float32Array(n);
     this.ford = new Float32Array(n);
@@ -149,7 +155,7 @@ export class Heightfield {
   }
 
   private shape(relief: ReliefSource): readonly Crossing[] {
-    const { nx, nz, seed, heights, shore, rock, mass, beach, river, ford } = this;
+    const { nx, nz, seed, heights, shore, rock, mass, scree, beach, river, ford } = this;
     const { width, height, tiles, streams } = this.grid;
     const n = nx * nz;
     const wet = new Float32Array(n);
@@ -249,7 +255,8 @@ export class Heightfield {
           let h = lerp(beachRise, Math.max(beachRise * 0.8, land[p]), inland);
           h += inland * (0.035 * noise2(x * 1.1, z * 1.1, seed + 8) + 0.012 * noise2(x * 3.7, z * 3.7, seed + 9));
           h = Math.max(h, beachRise * 0.8);
-          mass[p] = this.crag(x, z, rock[p]);
+          scree[p] = this.talus(x, z, rock[p]);
+          mass[p] = Math.max(scree[p], this.crag(x, z, rock[p]));
           heights[p] = Math.max(Math.min(h, 0.16), h - this.benches(x, z, this.quarry[p]) * smoothstep(0.3, 1.2, s)) + mass[p];
           rock[p] = smoothstep(-0.12, 0.3, rock[p]);
         } else {
@@ -360,27 +367,36 @@ export class Heightfield {
     return false;
   }
 
-  /** Height of a node of the ground mesh. Under the beds of crags.ts it stays down, or its slopes would stick out of their faces. */
+  /** Height of a node of the ground mesh. Under the beds of beds.ts it stays down, or its slopes would stick out of their faces. */
   groundUnder(node: number): number {
     const h = this.heights[node];
-    return this.rock[node] > BED_RIM ? Math.min(h, Math.max(0.03, h - this.mass[node])) : h;
+    return this.rock[node] > BED_RIM ? Math.min(h, Math.max(0.03, h - this.mass[node] + this.scree[node])) : h;
   }
 
-  /**
-   * Height a rock tile adds: a bank of rubble, a wall, and a crest broken into blocks and gaps. crags.ts cuts it
-   * into beds.
-   */
+  /** 0 where the walls come down to the open ground, 1 where they are buried in what fell off them. */
+  private fallen(x: number, z: number): number {
+    return smoothstep(-0.35, 0.45, noise2(x * 0.75, z * 0.75, this.seed + 15));
+  }
+
+  /** Height of the scree at the foot of a crag: fans that lean on the walls, with bare rock between them. */
+  private talus(x: number, z: number, cover: number): number {
+    if (cover < 0) return 0;
+    const fan = this.fallen(x, z);
+    return smoothstep(-0.12, 0.5 + 0.2 * fan, cover) * smoothstep(0, 0.06, cover) * (0.07 + 0.42 * fan + 0.03 * noise2(x * 4.1, z * 4.1, this.seed + 17));
+  }
+
+  /** Height of the rock itself: a wall, and a crest broken into blocks and gaps. beds.ts cuts it into beds. */
   private crag(x: number, z: number, cover: number): number {
     if (cover < 0) return 0;
     const { seed } = this;
-    const rubble = smoothstep(0, 0.3, cover) * (0.16 + 0.1 * noise2(x * 1.6, z * 1.6, seed + 15));
-    const wall = smoothstep(0.16, 0.56, cover + 0.07 * noise2(x * 2.7, z * 2.7, seed + 16));
+    const foot = 0.17 + 0.14 * this.fallen(x, z);
+    const wall = smoothstep(foot, foot + 0.34, cover + 0.07 * noise2(x * 2.7, z * 2.7, seed + 16));
     const core = smoothstep(0.3, 1.2, cover);
     const rise = noise2(x * 0.29, z * 0.29, seed + 12);
     const block = noise2(x * 0.95 + z * 0.4, z * 0.7 - x * 0.3, seed + 11);
-    const gap = smoothstep(0.2, 0, Math.abs(noise2(x * 0.55, z * 0.55, seed + 19)));
-    const h = wall * (0.7 + 0.3 * rise + 0.4 * block - 0.35 * gap) + core * (0.75 + 0.7 * rise + 0.7 * block - 0.3 * gap);
-    return Math.max(rubble, h) + wall * 0.03 * noise2(x * 5.1, z * 5.1, seed + 14);
+    const tooth = noise2(x * 1.9 - z * 0.8, z * 1.7 + x * 0.6, seed + 18);
+    const gap = smoothstep(0.22, 0, Math.abs(noise2(x * 0.55, z * 0.55, seed + 19)));
+    return wall * (0.72 + 0.28 * rise + 0.3 * block + 0.2 * tooth - 0.35 * gap) + core * (0.7 + 0.7 * rise + 0.6 * block + 0.35 * tooth - 0.35 * gap);
   }
 
   private findTops(): Float32Array {

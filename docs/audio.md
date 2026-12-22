@@ -123,6 +123,30 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 - **First person**: `setSurroundings` shuts the world out by the seat's `enclosed`; the own engine is heard past that filter, through the hull.
 - **Music** (`setBattleHeat`): fighting in sight opens a low-pass and raises the level; when it is fierce the tense track fades in at once.
 
+## The mix, measured
+
+`npm run test:sound` renders 76 s of a real AI battle (from above, first person, third person, then a barrage of 22 reports a second) through `AudioEngine`, `MatchAudio` and `Soundstage` on an `OfflineAudioContext`, with announcer lines and alerts on a script. It takes about 15 s, needs Chrome and no server, and fails when a limit in `scripts/sound/check.ts` is broken. `--out=<file.wav>` keeps the mix, `--loud` sets every volume to 100 %, `--battle=` picks another battle.
+
+**These are numbers, not ears.** They find clipping, buried speech and sources out of proportion. Nobody has yet listened to the result: whether the ducking pumps, the voice sounds natural or the music pleases needs a person with headphones and one with laptop speakers.
+
+| At default volumes | before | after | limit |
+|---|---|---|---|
+| Whole mix | -16.8 LUFS | -17.4 LUFS | -22 to -8 |
+| True peak | -1.7 dBTP | -1.9 dBTP | -1 |
+| True peak, all volumes 100 % | 0.0 dBTP, 1 sample clipped | -0.5 dBTP, none | 0 |
+| Worst spoken line (speech intelligibility index, 0..1) | 0.25 | 0.48 | 0.4 |
+| Music under the battle, barrage | 18 LU | 9 LU | 16 |
+
+The loudness of the world and the music includes the ducking under a script that talks far more than a match does. What keeps the balance, all in `engine.ts`:
+
+- While a line plays, alerts drop by 4 dB, the battlefield by 12 dB and the music by 11 dB, starting 90 ms before the first word. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
+- The voice is lifted by 4 dB around 3 kHz, and four lines recorded 1 to 3 dB quieter than the rest are brought level.
+- `ui_error`, `ui_notify`, `ui_power_ready` and `ui_confirm` are raised by 3 to 6 dB; in a barrage they were under the guns.
+- Battle music is raised by 5 dB; the menu loop is unchanged.
+- After the limiter a soft ceiling rounds off the first milliseconds of a blast that the limiter lets through.
+
+Known to drown at times, by design: `money_tick` and `casing`.
+
 ## Regenerating an asset
 
 1. Use the ElevenLabs Creative flow above (or any flow). Call `creative_get_model_guide` for the model first.

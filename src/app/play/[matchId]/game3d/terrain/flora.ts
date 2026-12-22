@@ -19,7 +19,7 @@ import { Terrain as Tile, type Entity } from '@/engine';
 import type { Frame, Quality } from '../contract';
 import { PLANTS, type Climate, type Plant } from './climate';
 import type { Cover } from './cover';
-import { surfaceAt } from './crags';
+import { surfaceAt } from './beds';
 import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, fbm, noise2, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
@@ -364,7 +364,7 @@ export class Flora {
   settle({ i0, j0, i1, j1 }: NodeArea): void {
     const { field } = this;
     const [x0, z0, x1, z1] = [field.nodeX(i0), field.nodeX(j0), field.nodeX(i1), field.nodeX(j1)];
-    const heightAt = (x: number, z: number) => surfaceAt(field, x, z, this.seed);
+    const heightAt = (x: number, z: number) => surfaceAt(field, x, z);
     for (const k of this.kinds) k.scatter.settle(x0, z0, x1, z1, heightAt);
   }
 
@@ -450,10 +450,10 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
         if (!kind) continue;
         const [lo, hi] = SIZE[kind];
         const snowy = cover.splat[q * 4 + 2] > 110 ? 1 : 0;
-        const y = surfaceAt(field, x, z, seed);
+        const y = surfaceAt(field, x, z);
         const kept = beside(x, z) ? GARDEN : 1;
         // On rock only where a tread is broad enough to hold a root.
-        if (t === Tile.Rock && [-0.24, 0.24].some((d) => Math.abs(surfaceAt(field, x + d, z, seed) - y) > 0.12 || Math.abs(surfaceAt(field, x, z + d, seed) - y) > 0.12)) continue;
+        if (t === Tile.Rock && [-0.24, 0.24].some((d) => Math.abs(surfaceAt(field, x + d, z) - y) > 0.12 || Math.abs(surfaceAt(field, x, z + d) - y) > 0.12)) continue;
         out[kind].add(x, y - (t === Tile.Rock ? 0.03 : 0), z, lo + (hi - lo) * size * size * kept, yaw, clamp01(tint) * 0.98 + snowy + (SHEDS.has(kind) ? 2 : 0));
       }
     }

@@ -7,7 +7,8 @@ import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
 import { climateOf } from './climate';
-import { Crags, surfaceAt } from './crags';
+import { crestAt } from './beds';
+import { Crags } from './crags';
 import { Craters } from './craters';
 import { landTexture, macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
 import { Flora, loadFoliage } from './flora';
@@ -65,7 +66,6 @@ class Battlefield implements Terrain {
   constructor(
     private readonly ctx: ModuleContext,
     private readonly parts: Parts,
-    private readonly seed: number,
   ) {
     const { ground, water, hinterland, tracks, flora, crags, stones, ore, litter, furniture } = parts;
     if (parts.shared.uCharted.value) this.picture = parts.shared.uMacro.value;
@@ -81,7 +81,7 @@ class Battlefield implements Terrain {
     const { field, furniture } = this.parts;
     let top = furniture.topAt(x, z);
     // Ledges stand out from the point below them.
-    for (let k = 0; k < 4; k++) top = Math.max(top, surfaceAt(field, x + LEDGE * ((k & 2) - 1), z + LEDGE * ((k & 1) * 2 - 1), this.seed));
+    for (let k = 0; k < 4; k++) top = Math.max(top, crestAt(field, x + LEDGE * ((k & 2) - 1), z + LEDGE * ((k & 1) * 2 - 1)));
     return top;
   }
 
@@ -172,7 +172,7 @@ class Battlefield implements Terrain {
     ground.reshape(area);
     reshade(field, area, shape);
     reheight(field, area, shared.uHeights.value as DataTexture);
-    for (const part of [flora, crags, stones, ore, furniture]) part.settle(area);
+    for (const part of [crags, flora, stones, ore, furniture]) part.settle(area);
   }
 
   dispose(): void {
@@ -200,7 +200,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     loadDetail(quality, anisotropy),
     loadFoliage(anisotropy),
   ]);
-  const { imagery, borders, cover, country: places } = ground;
+  const { imagery, borders, cover, beds, country: places } = ground;
   const { field, relief } = revive(job, ground);
   await breathe();
 
@@ -234,12 +234,12 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     hinterland: await part(() => new Hinterland(field, relief, climate, shared, detail)),
     tracks: await part(() => new Tracks(field, shared, places.homes.built)),
     flora: await part(() => new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad, places, living.bounds === 'hedge')),
-    crags: await part(() => new Crags(field, climate, shared, { detail, splat }, seed)),
+    crags: await part(() => new Crags(field, climate, shared, { detail, splat }, beds, seed)),
     stones: await part(() => new Stones(field, climate, cover, shared, detail.albedo, quality, seed)),
     ore: await part(() => new Ore(field, shared, quality, seed)),
     litter: await part(() => new Litter(field, climate, shared, splat, quality)),
     furniture: await part(() => new Furniture(field, cover, living, places, shared, quality, seed)),
     craters,
     textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, use, ...(around ? [around] : [])],
-  }, seed);
+  });
 }

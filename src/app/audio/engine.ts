@@ -11,7 +11,8 @@
  * - If a file fails to load or decode, a few key cues fall back to the synthesized sounds.
  * - SFX: per-sound concurrency caps, throttles, small random pitch variation, optional pan/attenuation.
  * - Voice: one line at a time from a priority queue; stale low-priority lines are dropped, repeats
- *   are throttled, and music is ducked while a line plays.
+ *   are throttled, and while a line plays music, effects and most of all the battlefield step back.
+ * Levels are set by measurement: `npm run test:sound` renders a battle through this file and reads the mix.
  * - Music: scenes ('menu' loop, 'battle' alternating tracks) with crossfades, plus one-shot stings. In battle it
  *   opens up with the fighting (setBattleHeat).
  */
@@ -61,11 +62,11 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   harvester_unload: { cap: 2, throttleMs: 1500, pitch: 0.04, gain: 0.6 },
   ui_click: { cap: 3, throttleMs: 40, pitch: 0.03 },
   ui_hover: { cap: 2, throttleMs: 70, pitch: 0.04, gain: 0.35 },
-  ui_confirm: { cap: 2, throttleMs: 120, pitch: 0.02 },
-  ui_error: { cap: 1, throttleMs: 250, pitch: 0 },
-  ui_notify: { cap: 1, throttleMs: 400, pitch: 0 },
+  ui_confirm: { cap: 2, throttleMs: 120, pitch: 0.02, gain: 1.4 },
+  ui_error: { cap: 1, throttleMs: 250, pitch: 0, gain: 1.6 },
+  ui_notify: { cap: 1, throttleMs: 400, pitch: 0, gain: 2 },
   ui_deploy: { cap: 1, throttleMs: 2000, pitch: 0 },
-  ui_power_ready: { cap: 1, throttleMs: 1000, pitch: 0 },
+  ui_power_ready: { cap: 1, throttleMs: 1000, pitch: 0, gain: 1.8 },
   ui_unready: { cap: 1, throttleMs: 400, pitch: 0 },
   ui_alliance_broken: { cap: 1, throttleMs: 1000, pitch: 0 },
   money_tick: { cap: 1, throttleMs: 450, pitch: 0.05, gain: 0.35 },
@@ -119,6 +120,8 @@ const SHUT_LEVEL = 0.6;
 /** Battle music with nothing going on: held back and dull; it opens up as the fighting does. */
 const CALM_MUSIC_HZ = 750;
 const CALM_MUSIC_LEVEL = 0.5;
+/** Battle music has guns to stand beside; the menu loop has silence. */
+const BATTLE_MUSIC_GAIN = 1.8;
 /** Heat from which the tense track takes over at once instead of at the end of the calm one, at most this often. */
 const TENSE_AT = 0.6;
 const TENSE_OFF = 0.25;
@@ -148,11 +151,30 @@ const DEFAULT_VOICE_REPEAT_MS = 8_000;
 const VOICE_STALE_MS = [0, 12_000, 7_000, 4_000, 3_000, 2_500];
 const VOICE_QUEUE_MAX = 4;
 /** Music level while a voice line plays. */
-const DUCK_LEVEL = 0.35;
-/** Effects level while a voice line plays (keeps the announcer intelligible in big fights). */
-const SFX_DUCK_LEVEL = 0.7;
+const DUCK_LEVEL = 0.28;
+/** Effects level while a voice line plays, and what is left of the battlefield on top of that: guns and speech share the same treble. */
+const SFX_DUCK_LEVEL = 0.6;
+const WORLD_DUCK_LEVEL = 0.42;
+/** The world steps back before the first word (s). */
+const VOICE_LEAD_S = 0.09;
+/** Consonants, which gunfire covers first, are lifted. */
+const VOICE_PRESENCE = { hz: 3000, q: 0.6, db: 4 } as const;
+/** Lines recorded quieter than the rest (which are at -17.5 LUFS), brought up to them. */
+const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, structure_captured: 1.4, structure_lost: 1.36, insufficient_funds: 1.13 };
 /** Hard ceiling on simultaneous one-shot effects across all sounds (large battles). */
 const SFX_TOTAL_CAP = 24;
+
+/** Untouched below the knee, never over the top. */
+const CEILING = { knee: 0.74, top: 0.82 } as const;
+function ceilingCurve(): Float32Array<ArrayBuffer> {
+  const { knee, top } = CEILING;
+  const half = 2048;
+  return Float32Array.from({ length: half * 2 + 1 }, (_, i) => {
+    const v = (i - half) / half;
+    const a = Math.abs(v);
+    return a <= knee ? v : Math.sign(v) * (knee + (top - knee) * Math.tanh((a - knee) / (top - knee)));
+  });
+}
 
 /** Synth fallbacks when the file for a cue cannot be loaded. */
 const SYNTH_FALLBACK: Partial<Record<AudioId, SynthKind>> = {
@@ -316,6 +338,8 @@ export class AudioEngine {
   /** Battlefield sounds, before the sfx bus: level, then the hull the listener sits in. */
   private worldIn: GainNode | null = null;
   private worldFilter: BiquadFilterNode | null = null;
+  private worldDuck: GainNode | null = null;
+  private voiceIn: BiquadFilterNode | null = null;
   private musicTone: BiquadFilterNode | null = null;
   private musicLevel: GainNode | null = null;
   private ear: Ear | null = null;
@@ -388,7 +412,11 @@ export class AudioEngine {
       limiter.ratio.value = 12;
       limiter.attack.value = 0.003;
       limiter.release.value = 0.25;
-      limiter.connect(ctx.destination);
+      // Its attack lets the first milliseconds of a blast through: those are rounded off instead of clipped.
+      const ceiling = ctx.createWaveShaper();
+      ceiling.curve = ceilingCurve();
+      limiter.connect(ceiling);
+      ceiling.connect(ctx.destination);
       this.master = ctx.createGain();
       this.master.connect(limiter);
       this.duck = ctx.createGain();
@@ -403,7 +431,15 @@ export class AudioEngine {
       this.worldFilter = ctx.createBiquadFilter();
       this.worldFilter.type = 'lowpass';
       this.worldFilter.frequency.value = OPEN_HZ;
-      this.worldFilter.connect(this.buses.sfx!);
+      this.voiceIn = ctx.createBiquadFilter();
+      this.voiceIn.type = 'peaking';
+      this.voiceIn.frequency.value = VOICE_PRESENCE.hz;
+      this.voiceIn.Q.value = VOICE_PRESENCE.q;
+      this.voiceIn.gain.value = VOICE_PRESENCE.db;
+      this.voiceIn.connect(this.buses.voice!);
+      this.worldDuck = ctx.createGain();
+      this.worldDuck.connect(this.buses.sfx!);
+      this.worldFilter.connect(this.worldDuck);
       this.worldIn = ctx.createGain();
       this.worldIn.connect(this.worldFilter);
       this.musicLevel = ctx.createGain();
@@ -733,7 +769,7 @@ export class AudioEngine {
     // Full level on screen (d <= ~1.2), fading out over roughly one more screen.
     const att = d <= 1.2 ? 1 - d * 0.15 : Math.max(0, 0.82 - (d - 1.2) * 0.7);
     if (att < 0.06) return false;
-    return this.playSfx(id, { pan: Math.max(-1, Math.min(1, nx)) * 0.75, gain: att * extraGain });
+    return this.playSfx(id, { bus: 'world', pan: Math.max(-1, Math.min(1, nx)) * 0.75, gain: att * extraGain });
   }
 
   /** UI-bus sound (clicks, hovers, confirms). */
@@ -795,7 +831,7 @@ export class AudioEngine {
     this.speaking = true;
     void this.load(next.id).then((buf) => {
       const ctx = this.ctx;
-      const dest = this.buses.voice;
+      const dest = this.voiceIn;
       const stale = performance.now() - next.atMs > (VOICE_STALE_MS[next.priority] ?? 3000) + 1500;
       if (!ctx || !dest || stale) {
         this.speaking = false;
@@ -812,24 +848,28 @@ export class AudioEngine {
       }
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(dest);
+      const g = ctx.createGain();
+      g.gain.value = VOICE_GAIN[next.id] ?? 1;
+      src.connect(g).connect(dest);
       this.setDuck(true);
       src.onended = () => {
         src.disconnect();
+        g.disconnect();
         setTimeout(() => {
           this.speaking = false;
           this.pumpVoice();
         }, 180);
       };
-      src.start();
+      src.start(ctx.currentTime + VOICE_LEAD_S);
     });
   }
 
   private setDuck(on: boolean): void {
     const ctx = this.ctx;
-    if (!ctx || !this.duck || !this.sfxDuck) return;
+    if (!ctx || !this.duck || !this.sfxDuck || !this.worldDuck) return;
     this.duck.gain.setTargetAtTime(on ? DUCK_LEVEL : 1, ctx.currentTime, on ? 0.06 : 0.35);
-    this.sfxDuck.gain.setTargetAtTime(on ? SFX_DUCK_LEVEL : 1, ctx.currentTime, on ? 0.05 : 0.3);
+    this.sfxDuck.gain.setTargetAtTime(on ? SFX_DUCK_LEVEL : 1, ctx.currentTime, on ? 0.04 : 0.3);
+    this.worldDuck.gain.setTargetAtTime(on ? WORLD_DUCK_LEVEL : 1, ctx.currentTime, on ? 0.04 : 0.3);
   }
 
   // -------------------------------------------------------------------------
@@ -887,7 +927,8 @@ export class AudioEngine {
     if (!ctx || !musicTone || !musicLevel) return;
     const h = this.scene === 'battle' ? Math.sqrt(this.battleHeat) : 1;
     musicTone.frequency.setTargetAtTime(OPEN_HZ * (CALM_MUSIC_HZ / OPEN_HZ) ** (1 - h), ctx.currentTime, slowness);
-    musicLevel.gain.setTargetAtTime(CALM_MUSIC_LEVEL + (1 - CALM_MUSIC_LEVEL) * h, ctx.currentTime, slowness);
+    const full = this.scene === 'battle' ? BATTLE_MUSIC_GAIN : 1;
+    musicLevel.gain.setTargetAtTime(full * (CALM_MUSIC_LEVEL + (1 - CALM_MUSIC_LEVEL) * h), ctx.currentTime, slowness);
   }
 
   private startScene(scene: MusicScene): void {

@@ -14,7 +14,7 @@ import { Terrain as Tile } from '@/engine';
 import type { Frame, Quality } from '../contract';
 import type { Climate } from './climate';
 import type { Cover } from './cover';
-import { surfaceAt } from './crags';
+import { surfaceAt } from './beds';
 import { BED_RIM, NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { fbm, noise2, randomFrom } from './noise';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
@@ -59,7 +59,7 @@ export class Stones {
   private readonly scree: Scatter | null = null;
   private readonly disposables: { dispose(): void }[] = [];
 
-  constructor(private readonly field: Heightfield, climate: Climate, cover: Cover, shared: SharedUniforms, albedo: DataArrayTexture, quality: Quality, private readonly seed: number) {
+  constructor(private readonly field: Heightfield, climate: Climate, cover: Cover, shared: SharedUniforms, albedo: DataArrayTexture, quality: Quality, seed: number) {
     const { width, height } = field.grid;
     const placed = placeBoulders(field, cover, seed);
     const broken = placeScree(field, seed);
@@ -80,9 +80,9 @@ export class Stones {
   }
 
   settle({ i0, j0, i1, j1 }: NodeArea): void {
-    const { field, seed } = this;
+    const { field } = this;
     const [x0, z0, x1, z1] = [field.nodeX(i0), field.nodeX(j0), field.nodeX(i1), field.nodeX(j1)];
-    const heightAt = (x: number, z: number) => surfaceAt(field, x, z, seed);
+    const heightAt = (x: number, z: number) => surfaceAt(field, x, z);
     this.boulders?.settle(x0, z0, x1, z1, heightAt, BOULDER_SINK);
     this.scree?.settle(x0, z0, x1, z1, heightAt, BOULDER_SINK);
   }
@@ -156,7 +156,7 @@ function placeBoulders(field: Heightfield, cover: Cover, seed: number): Placemen
         const yaw = rnd() * 6.283;
         const look = rnd();
         if (field.heightAt(x, z) < -0.05 || field.normalAt(x, z, normal).y < 0.8) continue;
-        out.add(x, surfaceAt(field, x, z, seed) - size * BOULDER_SINK, z, size, yaw, look);
+        out.add(x, surfaceAt(field, x, z) - size * BOULDER_SINK, z, size, yaw, look);
       }
     }
   }
@@ -180,7 +180,7 @@ function placeScree(field: Heightfield, seed: number): Placements {
   const out = new Placements();
   const rnd = randomFrom(seed + 707);
   const normal = new Vector3();
-  const { nx, rock } = field;
+  const { nx, rock, mass, scree } = field;
   const { width, height, tiles } = field.grid;
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i] !== Tile.Rock) continue;
@@ -189,11 +189,12 @@ function placeScree(field: Heightfield, seed: number): Placements {
       const z = Math.floor(i / width) - 0.45 + rnd() * 1.9;
       const [keep, big, yaw, look] = [rnd(), rnd(), rnd() * 6.283, rnd()];
       if (x < 0 || z < 0 || x >= width || z >= height) continue;
-      const share = rock[Math.round((z + PAD) * NODES_PER_TILE) * nx + Math.round((x + PAD) * NODES_PER_TILE)];
-      if (share > BED_RIM || keep > 0.04 + share * 3 || field.heightAt(x, z) < 0.02 || field.normalAt(x, z, normal).y < 0.5) continue;
+      const node = Math.round((z + PAD) * NODES_PER_TILE) * nx + Math.round((x + PAD) * NODES_PER_TILE);
+      const share = Math.min(BED_RIM, rock[node]);
+      if (mass[node] > scree[node] + 0.02 || keep > 0.04 + share * 3 || field.heightAt(x, z) < 0.02 || field.normalAt(x, z, normal).y < 0.3) continue;
       const inside = tiles[Math.floor(z) * width + Math.floor(x)] === Tile.Rock;
-      const size = 0.022 + big ** 4 * (inside ? 0.16 : 0.07) + 0.05 * share;
-      out.add(x, surfaceAt(field, x, z, seed) - size * BOULDER_SINK, z, size, yaw, look);
+      const size = 0.024 + big ** 5 * (inside ? 0.17 : 0.07) + 0.1 * share * look;
+      out.add(x, surfaceAt(field, x, z) - size * BOULDER_SINK, z, size, yaw, look);
     }
   }
   return out;
