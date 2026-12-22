@@ -25,6 +25,11 @@ const STRIKE_MS = 2600;
 /** cos of the edge of a beam, wide enough to drive by. */
 const BEAM = Math.cos(0.44);
 const ROUND = -2;
+/** Seconds after its last move until a parked vehicle has put its headlights out, and how long they take to go. */
+const PARKED_S = 4;
+const DIM_S = 1.2;
+/** Glow of the air in a beam seen from above, where it lies over the ground it lights. */
+const AIR_FROM_ABOVE = 0.2;
 
 interface Flare {
   x: number;
@@ -48,6 +53,8 @@ export class Lamps {
   private readonly projection = new Matrix4();
   private readonly ball = new Sphere();
   private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+  /** Where each vehicle stood when it last moved, and when. */
+  private readonly moved = new Map<number, { x: number; y: number; at: number }>();
   private readonly tint = new Color();
   private readonly eye = new Vector3();
 
@@ -64,6 +71,7 @@ export class Lamps {
     this.count.value = 0;
     if (dark <= 0.01 || this.limit === 0 || frame.view.globeBlend >= 1) {
       this.flares.length = 0;
+      this.moved.clear();
       return;
     }
     const { camera, view } = frame;
@@ -77,7 +85,8 @@ export class Lamps {
     const room = this.limit - brief;
     for (let i = 0; i < frame.structures.length; i++) this.floodlight(frame.structures[i], dark, brief, brief + Math.ceil(room * 0.45));
     const from = this.count.value;
-    for (let i = 0; i < frame.units.length; i++) this.headlight(frame, frame.units[i], dark, from);
+    for (let i = 0; i < frame.units.length; i++) this.headlight(frame, frame.units[i], dark, from, above ? AIR_FROM_ABOVE : 1, time);
+    if (this.moved.size > frame.units.length * 2 + 64) this.moved.clear();
   }
 
   private floodlight(e: Entity, dark: number, from: number, to: number): void {
@@ -90,7 +99,16 @@ export class Lamps {
     this.put(from, to, x, y, z, 2.6 + Math.max(e.tileW, e.tileH) * 0.6, 0, -1, 0, ROUND, 1.15 * dark, 0.86 * dark, 0.52 * dark, 0.5);
   }
 
-  private headlight(frame: Frame, e: Entity, dark: number, from: number): void {
+  /** 1 on the move, 0 when it has been parked for a while. */
+  private awake(e: Entity, time: number): number {
+    const last = this.moved.get(e.id);
+    if (!last) this.moved.set(e.id, { x: e.x, y: e.y, at: time });
+    else if (last.x !== e.x || last.y !== e.y) [last.x, last.y, last.at] = [e.x, e.y, time];
+    else return Math.min(1, Math.max(0, (PARKED_S + DIM_S - (time - last.at)) / DIM_S));
+    return 1;
+  }
+
+  private headlight(frame: Frame, e: Entity, dark: number, from: number, air: number, time: number): void {
     const { units } = this.ctx.modules;
     const kind = units?.anchors(e.typeId)?.motion;
     if (!kind || kind === 'foot' || kind === 'jet' || kind === 'ship' || e.transportId !== null) return;
@@ -98,14 +116,16 @@ export class Lamps {
     const size = units!.sizeOf(e.typeId);
     if (!size || !units!.pose(e.id, p)) return;
     const flies = kind === 'helicopter';
+    const on = flies || e.id === frame.view.followId ? 1 : this.awake(e, time);
+    if (on <= 0) return;
     const [cy, sy] = [Math.cos(p.yaw), Math.sin(p.yaw)];
     const ahead = size.radius * 0.72;
     const down = (flies ? -0.75 : -0.12) + (flies ? 0 : Math.sin(p.pitch));
     const l = Math.hypot(1, down);
     // Its own beam would hang as a white veil right before the eyes of whoever sits behind it.
     const own = frame.view.mode === 'first' && e.id === frame.view.followId;
-    const k = dark * (flies ? 5 : 3.6);
-    this.put(from, this.limit, p.x + cy * ahead, p.y + (flies ? 0 : Math.max(0.12, size.height * 0.42)) + Math.sin(p.pitch) * ahead, p.z + sy * ahead, flies ? 8 : 7, cy / l, down / l, sy / l, BEAM, 1.0 * k, 0.92 * k, 0.74 * k, own ? 0 : 1);
+    const k = on * dark * (flies ? 5 : 3.6);
+    this.put(from, this.limit, p.x + cy * ahead, p.y + (flies ? 0 : Math.max(0.12, size.height * 0.42)) + Math.sin(p.pitch) * ahead, p.z + sy * ahead, flies ? 8 : 7, cy / l, down / l, sy / l, BEAM, 1.0 * k, 0.92 * k, 0.74 * k, own ? 0 : air);
   }
 
   /** Shots, deaths and flares: they come first, and nobody else gets their places. */

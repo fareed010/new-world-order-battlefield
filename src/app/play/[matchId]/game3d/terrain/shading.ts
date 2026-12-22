@@ -139,12 +139,23 @@ vec3 satellite(vec2 p) {
   vec3 wide = textureLod(uAround, (p / uSize + (uAroundSpan - 1.0) * 0.5) / uAroundSpan, 0.0).rgb;
   return mix(own, mix(wide, own, inside), uCharted);
 }
-// Country known only from the satellite picture.
+// Soft lumps a twentieth of a tile wide, fixed to the world (0..1): which leaves go first, and what grows on unknown land.
+float clump(vec3 at) {
+  vec3 p = at * 21.0;
+  vec3 q = p + 1.7 * sin(p.yzx * 0.53 + vec3(0.0, 2.1, 4.2)) + 0.8 * sin(p.zxy * 1.9);
+  return clamp(0.5 + 0.21 * (sin(q.x) + sin(q.y * 1.13 + 1.0) + sin(q.z * 0.91 + 2.0)), 0.02, 0.98);
+}
+// Country known only from the satellite picture: in the same weather as the rest, under a haze.
 vec3 chart(vec2 p) {
   vec3 c = satellite(p);
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.5);
   c *= 0.42 / max(0.42, max(c.r, max(c.g, c.b)));
-  return mix(UNSEEN, c * (0.05 + 0.33 * uDaylight) + UNSEEN * 0.6, uCharted);
+  // The picture is blurred this close: lumps of wood and scrub on dry land, none on the sea.
+  float dry = smoothstep(-0.01, 0.03, max(c.r, c.g) - c.b * 0.9);
+  c *= 1.0 + dry * (0.55 * clump(vec3(p * 0.16, 0.0)) + 0.35 * clump(vec3(p * 0.055, 3.0)) - 0.45);
+  c = mix(c, vec3(0.4, 0.43, 0.48), dry * uSnow * 0.7);
+  c = c * (0.05 + 0.33 * uDaylight) + UNSEEN * 0.6;
+  return mix(UNSEEN, mix(c, uMist * 0.35, 0.14), uCharted);
 }
 // Foreign country: there to see, not to play on.
 vec3 foreign(vec3 color, vec2 p) {
@@ -154,11 +165,14 @@ vec3 foreign(vec3 color, vec2 p) {
 vec3 fogOfWar(vec3 color, float seen, vec2 p) {
   // Off the map there is nothing to discover: the picture from above, the country itself from eye level.
   float beyond = smoothstep(0.0, ${PAD.toFixed(1)}, offMap(p));
-  vec3 far = mix(chart(p), color, uAtEyeLevel);
+  vec3 unknown = chart(p);
+  vec3 far = mix(unknown, color, uAtEyeLevel);
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
   vec3 explored = mix(vec3(grey), color, 0.3) * mix(vec3(0.42, 0.45, 0.5), vec3(0.72, 0.76, 0.82), uAtEyeLevel);
+  // From above never darker than what nobody has seen, or a black line would run between the two.
+  explored = max(explored, unknown * (1.0 - uAtEyeLevel));
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));
-  return mix(mix(mix(chart(p), uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
+  return mix(mix(mix(unknown, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }
 // Wood goes or stays by the whole tree: one whose trunk, at foot, stands between the eye and the unit it rides with is gone.
 float standing(vec2 foot) {
@@ -184,12 +198,6 @@ float unveiled(vec3 at) {
     left = min(left, mix(1.0, max(smoothstep(0.3, 0.8, gap), smoothstep(1.0, 1.1, t)), uQuarry.w));
   }
   return left;
-}
-// Which of the leaves go first: whole clumps of them, fixed to the plant (0..1). Take the cut edge from its own steepness.
-float clump(vec3 at) {
-  vec3 p = at * 21.0;
-  vec3 q = p + 1.7 * sin(p.yzx * 0.53 + vec3(0.0, 2.1, 4.2)) + 0.8 * sin(p.zxy * 1.9);
-  return clamp(0.5 + 0.21 * (sin(q.x) + sin(q.y * 1.13 + 1.0) + sin(q.z * 0.91 + 2.0)), 0.02, 0.98);
 }
 #define sieve() ( fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))))
 `;
