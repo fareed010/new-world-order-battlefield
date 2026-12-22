@@ -8,14 +8,19 @@
  * Instance attributes (batch.ts):
  *   iA  turret yaw, barrel pitch, recoil in metres, rotor and radar angle   (soldiers: twist, aim pitch, -, -)
  *   iB  distance rolled left, right, steering angle, load 0..1            (soldiers: clip row, clip row, mix, -)
- *   iC  hull sway: pitch, roll, heave in metres; damage 0..1
- *   iD  packed team colour, camouflage index, seed 0..1, marking light 0..1
+ *   iC  hull sway: pitch, roll, heave in metres; damage 0..1, or for a wreck WRECK.* plus how solid it still is
+ *   iD  packed team colour, camouflage index (+ FOE), seed 0..1, marking light 0..1 (wreck: glowing heat, -1 = not burnt)
  */
 
-import { MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
+import { MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type Vector2, type WebGLProgramParametersWithUniforms } from 'three';
 import { CAMO_COUNT, camoUniforms } from './camo';
 import { instrumentUniforms, INSTRUMENT_GLSL } from './instruments';
 import { FINISH, HELM_TILT, PART } from './kit';
+
+/** What of a dead machine an instance shows; its opacity (0..1) is added to it. */
+export const WRECK = { whole: 2, hull: 4, turret: 6 } as const;
+/** Added to the camouflage index of an enemy. */
+export const FOE = 32;
 
 const VERTEX_PARS = /* glsl */ `
 attribute vec4 aColor;
@@ -67,6 +72,20 @@ void moveParts(inout vec3 p, inout vec3 n) {
   }
 #endif
   int part = int(aInfo.x + 0.5);
+  float harm = iC.w;
+  if (iC.w > 1.5) {
+    harm = iD.w < 0.0 ? 0.0 : 1.0;
+    int shows = int(iC.w * 0.5) * 2;
+    bool ofTurret = part >= ${PART.turret} && part <= ${PART.barrel};
+    bool gone = (shows == ${WRECK.hull} && ofTurret) || (shows == ${WRECK.turret} && !ofTurret) || int(aInfo.y + 0.5) == ${FINISH.blur};
+#ifdef UNIT_SHADOW
+    gone = gone || fract(iC.w * 0.5) * 2.0 < 0.4;
+#endif
+    if (gone) {
+      p = vec3(0.0, uSwayY, 0.0);
+      return;
+    }
+  }
 #ifdef UNIT_SHADOW
   // The blur of a spinning rotor throws no shadow.
   if (int(aInfo.y + 0.5) == ${FINISH.blur}) {
@@ -75,7 +94,7 @@ void moveParts(inout vec3 p, inout vec3 n) {
   }
 #endif
   float torn = aInfo.z;
-  if ((torn > 0.5 && torn < 1.5 && iC.w > 0.5) || (torn > 1.5 && iC.w > 0.75)) {
+  if ((torn > 0.5 && torn < 1.5 && harm > 0.5) || (torn > 1.5 && harm > 0.75)) {
     p = vec3(0.0, uSwayY, 0.0);
     return;
   }
@@ -158,6 +177,8 @@ uniform vec3 uShapes[${CAMO_COUNT}];
 /** Metres per camouflage blotch, panel size in metres, panel line strength, dust height in metres. */
 uniform vec4 uLook;
 uniform float uTime;
+/** How strongly outlines carry a colour, and whether it is the enemy's red (1, at eye level) or the nation's (0). */
+uniform vec2 uEdge;
 float unitRough, unitMetal, unitOpen, unitHeight;
 vec3 unitGlow;
 ${INSTRUMENT_GLSL}
@@ -198,6 +219,16 @@ void shadeUnit(inout vec3 c) {
 #endif
   float damage = vUnit.y;
   int nation = int(vUnit.z + 0.5);
+  bool foe = nation >= ${FOE};
+  if (foe) nation -= ${FOE};
+  bool wreck = damage > 1.5;
+  float heat = 0.0;
+  if (wreck) {
+    float solid = fract(damage * 0.5) * 2.0;
+    if (solid < 0.985 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > solid) discard;
+    heat = max(vTeam.a, 0.0);
+    damage = vTeam.a < 0.0 ? 0.0 : 1.0;
+  }
   float seed = vUnit.w;
   vec3 n = normalize(vObjN);
   vec3 a = abs(n);
@@ -293,6 +324,17 @@ void shadeUnit(inout vec3 c) {
     float ember = worse * burnt * smoothstep(0.68, 0.9, s.g) * smoothstep(0.42, 0.75, grain.a * 0.6 + grain.b * 0.4);
     unitGlow += vec3(2.6, 0.5, 0.05) * ember * (0.65 + 0.35 * sin(uTime * 5.0 + s.a * 30.0 + seed * 50.0));
   }
+  if (wreck && damage > 0.5) {
+    // Burnt out: soot, bare scaled steel and rust, glowing where the fire still sits.
+    float scale = smoothstep(0.35, 0.65, grime.r * 0.55 + grain.a * 0.45);
+    vec3 ash = mix(vec3(0.018, 0.016, 0.015), vec3(0.085, 0.072, 0.062), scale);
+    ash = mix(ash, vec3(0.12, 0.05, 0.022), smoothstep(0.5, 0.72, grain.b * 0.6 + grime.a * 0.4) * 0.75);
+    c = mix(ash, c * 0.35, 0.22 * smoothstep(0.45, 0.7, grime.a));
+    unitRough = 0.93;
+    unitMetal = 0.12;
+    float hot = smoothstep(0.74 - heat * 0.14, 0.92 - heat * 0.1, grime.b * 0.8 + grain.a * 0.2);
+    unitGlow += vec3(1.5, 0.24, 0.02) * hot * heat * heat * (0.7 + 0.3 * sin(uTime * 6.0 + grime.a * 40.0 + seed * 50.0));
+  } else if (wreck) c *= finish == ${FINISH.team} ? 0.3 : 0.72;
 #ifdef UNIT_DISSOLVES
   // Fire went over it: smoked paint, rust where the steel came through.
   float sooty = smoothstep(0.3, 0.62, grime.r * 0.6 + grain.a * 0.4);
@@ -310,9 +352,18 @@ void shadeUnit(inout vec3 c) {
     unitRough = 0.3;
     unitMetal = 0.0;
   }
-  if (finish == ${FINISH.teamLight}) unitGlow += vTeam.rgb * vTeam.a * 5.0;
-  if (finish == ${FINISH.heat}) unitGlow += vec3(1.6, 0.42, 0.1) * vTeam.a * 0.7 * (0.6 + 0.4 * grime.a);
+  if (finish == ${FINISH.teamLight} && !wreck) unitGlow += vTeam.rgb * vTeam.a * 5.0;
+  if (finish == ${FINISH.heat} && !wreck) unitGlow += vec3(1.6, 0.42, 0.1) * vTeam.a * 0.7 * (0.6 + 0.4 * grime.a);
   c *= mix(0.55, 1.0, lit);
+#ifndef UNIT_DISSOLVES
+  if (!wreck && finish != ${FINISH.blur}) {
+    // Outlines catch the colour of their side; the marking panels are retroreflective cloth.
+    float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0) * mix(0.3, 1.0, smoothstep(0.02, 0.14, px));
+    vec3 side = mix(vTeam.rgb, foe ? vec3(1.0, 0.07, 0.03) : vTeam.rgb * 0.25, uEdge.y);
+    unitGlow += side * rim * uEdge.x;
+    if (finish == ${FINISH.team}) unitGlow += vTeam.rgb * uEdge.x * 0.4;
+  }
+#endif
 }
 
 // Bend the normal by a height in metres, from its slope across the screen.
@@ -358,6 +409,7 @@ const { tones, shapes } = camoUniforms();
 export interface SharedUniforms {
   noise: DataTexture;
   time: IUniform<number>;
+  edge: IUniform<Vector2>;
   /** The picture is multisampled, so coverage can stand in for transparency. */
   coverage: boolean;
 }
@@ -372,6 +424,7 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
     uShapes: { value: shapes },
     uLook: { value: [input.look.blotch, input.look.panel, input.look.panelStrength, input.look.dust] },
     uTime: shared.time,
+    uEdge: shared.edge,
     ...instrumentUniforms,
     uTilesPerMetre: { value: input.scale },
     ...(input.bones ? { uBones: { value: input.bones } } : {}),

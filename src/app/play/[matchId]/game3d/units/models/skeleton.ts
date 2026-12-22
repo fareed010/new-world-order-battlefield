@@ -134,19 +134,20 @@ export interface ClipSpec {
 
 export function bakeSkeleton(
   figure: Figure,
-  clips: { idle: ClipSpec; walk: ClipSpec; run: ClipSpec; aim: ClipSpec; fire: ClipSpec; hold?: ClipSpec; shot?: ClipSpec; reload?: ClipSpec },
+  clips: { idle: ClipSpec; walk: ClipSpec; run: ClipSpec; aim: ClipSpec; fire: ClipSpec; hold?: ClipSpec; shot?: ClipSpec; reload?: ClipSpec; back?: ClipSpec; front?: ClipSpec; heap?: ClipSpec },
   pace: { walkStride: number; runStride: number; fireSeconds: number },
 ): Skeleton {
-  const names = (['idle', 'walk', 'run', 'aim', 'fire', 'hold', 'shot', 'reload'] as const).filter((c) => clips[c]);
+  const names = (['idle', 'walk', 'run', 'aim', 'fire', 'hold', 'shot', 'reload', 'back', 'front', 'heap'] as const).filter((c) => clips[c]);
   const rows = names.reduce((n, c) => n + clips[c]!.frames, 0);
   const data = new Float32Array(rows * BONES * 3 * 4);
   const placed = {} as Record<(typeof names)[number], Clip>;
   let row = 0;
+  const once: readonly string[] = ['fire', 'shot', 'reload', 'back', 'front', 'heap'];
   for (const name of names) {
     const { frames, pose } = clips[name]!;
     placed[name] = { row, frames };
     for (let i = 0; i < frames; i++, row++)
-      solve(figure, pose(i / (name === 'fire' || name === 'shot' || name === 'reload' ? frames - 1 : frames))).forEach((m, b) => {
+      solve(figure, pose(i / (once.includes(name) ? frames - 1 : frames))).forEach((m, b) => {
         const e = m.elements;
         // Three rows of the matrix, a texel each.
         for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) data[(row * BONES * 3 + b * 3 + r) * 4 + c] = e[c * 4 + r];

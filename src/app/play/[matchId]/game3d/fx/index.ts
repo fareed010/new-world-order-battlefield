@@ -11,6 +11,7 @@ import { pointOnUnit } from '../unitPoint';
 import type { WarheadId } from '@/config/units';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
 import { AbilityFx } from './abilities';
+import { playAftermath } from './aftermath';
 import { bulletHit, burstSize, explode, muzzle } from './blasts';
 import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
@@ -80,6 +81,8 @@ class BattleFx implements Module3D {
       this.repeatAt = st.now + this.show.every;
       this.play(this.show.name);
     }
+    const wrecks = this.ctx.modules.units?.aftermath;
+    if (wrecks) for (let i = 0; i < wrecks.length; i++) playAftermath(st, wrecks[i], frame.dt);
     this.burnOn(frame);
     st.end(frame);
   }
@@ -262,6 +265,7 @@ class BattleFx implements Module3D {
       st.scorch(x, z, span * 0.85, 26, 1);
       return;
     }
+    if (this.ctx.modules.units?.mourns?.(d)) return;
     const was = this.movers.at(x, z);
     const build = d.air ? 'aircraft' : (was?.build ?? (st.isWater(x, z) ? 'ship' : 'wheels'));
     const yaw = was?.yaw ?? rand() * 6.28;

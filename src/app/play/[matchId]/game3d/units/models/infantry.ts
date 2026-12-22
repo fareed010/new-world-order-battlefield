@@ -3,6 +3,7 @@
 import type { Vector3 } from 'three';
 import type { Kit, P3 } from '../kit';
 import type { Loading, UnitModel } from './model';
+import { falls } from './falls';
 import { BONE, RUN_STEP, WALK_STEP, bakeSkeleton, type Figure, type Pose } from './skeleton';
 
 /** Larger than life beside vehicles (0.108), so soldiers read from the command view. */
@@ -548,6 +549,7 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
       hold: { frames: 24, pose: (t) => held(wave(t) * 0.003, 0) },
       shot: { frames: 32, pose: (t) => held(0, burst(t), d.spent ? { loose: { by: POUCH } } : d.spin ? { loose: { by: [0, 0, 0], roll: t * d.spin } } : {}) },
       ...(loading ? { reload: { frames: 60, pose: (t: number) => held(0, 0, loading.pose(t)) } } : {}),
+      ...falls(aimed(0, 0), FIGURE.hip[1]),
     },
     { walkStride: 1.5, runStride: 3.0, fireSeconds: d.fireSeconds },
   );

@@ -504,6 +504,15 @@ export class UnitRig {
     return this.loading >= 0 ? 'reload' : this.sinceFire < fireSeconds ? 'shot' : 'hold';
   }
 
+  /** Hold a clip that runs once at 0..1 of its length. */
+  play(clip: Clip, at: number): void {
+    const f = clamp(at, 0, 1) * (clip.frames - 1);
+    const i = Math.min(clip.frames - 2, Math.floor(f));
+    this.rowA = clip.row + i;
+    this.rowB = this.rowA + 1;
+    this.rowMix = f - i;
+  }
+
   private show(clip: Clip, at: number): void {
     const f = at * clip.frames;
     const i = Math.floor(f);

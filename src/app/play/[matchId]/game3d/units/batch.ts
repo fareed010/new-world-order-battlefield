@@ -8,7 +8,7 @@ import { BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh } from '
 import { Kit, type Lod } from './kit';
 import type { UnitModel } from './models/model';
 import type { UnitRig } from './rig';
-import type { UnitMaterials } from './shader';
+import { FOE, type UnitMaterials } from './shader';
 
 const START_CAPACITY = 32;
 const EXTRA = ['iA', 'iB', 'iC', 'iD'] as const;
@@ -19,7 +19,9 @@ export interface Drawn {
   /** 0xrrggbb. */
   team: number;
   nation: number;
-  /** 0 = whole, 1 = destroyed. */
+  /** At war with the player. */
+  foe: boolean;
+  /** 0 = whole, 1 = destroyed; a wreck: see WRECK in shader.ts. */
   damage: number;
   load: number;
   light: number;
@@ -125,7 +127,7 @@ class Layer {
     if (boned) b.setXYZW(i, rig.rowA, rig.rowB, rig.rowMix, d.load);
     else b.setXYZW(i, rig.left, rig.right, rig.steer, d.load);
     c.setXYZW(i, rig.swayPitch, rig.swayRoll, rig.heave, d.damage);
-    e.setXYZW(i, d.team, d.nation, rig.seed, d.light);
+    e.setXYZW(i, d.team, d.nation + (d.foe ? FOE : 0), rig.seed, d.light);
   }
 
   dispose(): void {

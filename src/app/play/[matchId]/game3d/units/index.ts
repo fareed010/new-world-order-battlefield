@@ -3,10 +3,10 @@
  * kit.ts builds geometry, models/ describes the machines, rig.ts moves them, batch.ts and shader.ts draw them.
  */
 
-import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector3 } from 'three';
+import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector2, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import type { Frame, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
+import type { Aftermath, DeathFx, Frame, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
@@ -17,6 +17,7 @@ import type { UnitModel } from './models/model';
 import { noiseTexture } from './noise';
 import { UnitRig } from './rig';
 import { unitMaterials, type SharedUniforms } from './shader';
+import { Wrecks, type Cause } from './wrecks';
 
 /** Smallest radius on screen, in pixels, that gets the close-up and the middle model. */
 const LOD_PX: Readonly<Record<Quality, readonly [number, number]>> = { low: [200, 48], medium: [150, 34], high: [110, 26] };
@@ -29,6 +30,12 @@ const FORGET_FRAMES = 30;
 /** Share of its health a unit must lose at once for pieces to come off, and how far from a death its unit may stand, in tiles. */
 const CHIPPED = 0.035;
 const DEATH_REACH = 0.8;
+/** A shot this long before a death may have been its cause, in milliseconds. */
+const KILLING_MS = 700;
+/** Soot hides detail, and a tank in two pieces is drawn twice: wrecks turn to coarser models this much sooner. */
+const WRECK_CARE = 0.55;
+/** How strongly outlines show whose a unit is: from high above, and at eye level. */
+const EDGE = { above: 0.5, eye: 0.22 } as const;
 
 /** UnitAnchors plus where a vessel cuts and churns the water (bow, then stern), in model space. */
 export interface NavalAnchors extends UnitAnchors {
@@ -36,6 +43,7 @@ export interface NavalAnchors extends UnitAnchors {
 }
 
 interface Held extends Drawn {
+  id: EntityId;
   batch: UnitBatch;
   /** Where the simulation last had it, in tiles, and its health. */
   x: number;
@@ -58,14 +66,20 @@ export class Units implements UnitVisuals {
   private readonly viewProjection = new Matrix4();
   private readonly ball = new Sphere();
   private readonly debris: Debris;
+  private readonly wrecks: Wrecks;
+  /** Deaths seen, and those shown here. */
   private readonly mourned = new WeakSet<object>();
+  private readonly shown = new WeakSet<object>();
+  /** Pixels a tile covers at one tile's distance, this frame. */
+  private pxAtOne = 0;
   private frameNo = 0;
   private disposed = false;
 
   constructor(private readonly ctx: ModuleContext) {
-    this.shared = { noise: noiseTexture(), time: { value: 0 }, coverage: ctx.quality !== 'low' };
+    this.shared = { noise: noiseTexture(), time: { value: 0 }, edge: { value: new Vector2() }, coverage: ctx.quality !== 'low' };
     this.debris = new Debris(ctx, this.shared);
     this.object.add(this.debris.object);
+    this.wrecks = new Wrecks(ctx, (d, count, force) => this.debris.throw(this.source(d), count, force));
     this.ready = this.prepare();
   }
 
@@ -151,6 +165,14 @@ export class Units implements UnitVisuals {
     return this.held.get(id)?.rig;
   }
 
+  get aftermath(): readonly Readonly<Aftermath>[] {
+    return this.wrecks.events;
+  }
+
+  mourns(death: DeathFx): boolean {
+    return this.shown.has(death);
+  }
+
   update(frame: Frame): void {
     const { ctx } = this;
     this.frameNo++;
@@ -159,11 +181,14 @@ export class Units implements UnitVisuals {
     this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.viewProjection);
     const eye = camera.position;
-    const pxAtOne = (frame.viewH * Math.min(frame.dpr, 1.5) * camera.projectionMatrix.elements[5]) / 2;
-    const [near, middle] = LOD_PX[ctx.quality];
+    this.pxAtOne = (frame.viewH * Math.min(frame.dpr, 1.5) * camera.projectionMatrix.elements[5]) / 2;
     const inside = frame.view.mode === 'first' ? frame.view.followId : null;
     const above = frame.view.mode === 'command' ? MathUtils.smoothstep(eye.y - ctx.terrain.waterLevel, GROW.from, GROW.to) : 0;
     const night = 1 - ctx.env.daylight;
+    const eyeLevel = frame.view.mode === 'command' ? 0 : 1;
+    // By night the light is low and the same glow says more.
+    this.shared.edge.value.set(MathUtils.lerp(EDGE.above, EDGE.eye, eyeLevel) * (1 - night * 0.6), eyeLevel);
+    this.wrecks.begin();
 
     for (let i = 0; i < frame.units.length; i++) {
       const e = frame.units[i];
@@ -173,6 +198,7 @@ export class Units implements UnitVisuals {
       rig.update(e, frame, ctx);
       const { model } = rig;
       h.nation = this.nation(e.ownerId, frame);
+      h.foe = frame.relationOf(e.ownerId) === 'enemy';
       if (h.hp - e.hp > e.maxHp * CHIPPED && !frame.reducedMotion) this.debris.throw(this.source(h), 1 + Math.round(Math.min(3, ((h.hp - e.hp) / e.maxHp) * 9)), 1);
       h.hp = e.hp;
       h.x = e.x / SUBTILES_PER_TILE;
@@ -183,33 +209,67 @@ export class Units implements UnitVisuals {
       if (h.inside && frame.view.sight > 0) continue;
       if (h.inside) readInstruments(frame, e, rig, Math.max(ctx.terrain.waterLevel, ctx.terrain.heightAt(rig.pose.x, rig.pose.z)), model.turret !== null && model.eyeOn === undefined);
       h.grow = 1 + above * ((model.motion === 'foot' ? GROW.foot : GROW.machine) - 1);
-      const r = model.radius * model.scale * h.grow;
-      this.ball.center.set(rig.pose.x, rig.pose.y + r * 0.3, rig.pose.z);
-      this.ball.radius = r;
-      const onScreen = h.inside || this.frustum.intersectsSphere(this.ball);
-      if (!onScreen) {
-        this.ball.radius = r + SHADOW_MARGIN;
-        if (!this.frustum.intersectsSphere(this.ball)) continue;
-      }
+      const seen = this.inPicture(h);
+      if (seen === null) continue;
       h.team = this.team(frame.colorOf(e.ownerId));
       h.damage = 1 - Math.max(0, e.hp) / Math.max(1, e.maxHp);
       h.load = e.cargoCapacity > 0 ? e.cargo / e.cargoCapacity : 0;
       const blink = frame.reducedMotion ? 0.7 : Math.max(0, Math.sin(frame.nowMs * 0.0042 + rig.seed * 6.3)) ** 6;
       h.light = 0.3 + night * 0.25 + blink * 0.45;
-      const px = (r * pxAtOne) / Math.max(0.05, eye.distanceTo(this.ball.center));
-      const lod: Lod = px > near ? 0 : px > middle ? 1 : 2;
-      h.batch.add(h, lod, onScreen);
+      h.batch.add(h, this.detail(eye), seen);
     }
-    for (const b of this.batches.values()) b.flush();
     for (const d of frame.fx.deaths) {
       if (d.size === 'large' || this.mourned.has(d)) continue;
       this.mourned.add(d);
-      if (frame.nowMs - d.bornMs > 500 || frame.reducedMotion) continue;
+      if (frame.nowMs - d.bornMs > 500) continue;
       const h = this.fallen(d.x / SUBTILES_PER_TILE, d.y / SUBTILES_PER_TILE);
-      if (h) this.debris.throw(this.source(h), 8, 1.9);
+      if (!h) continue;
+      this.shown.add(d);
+      const id = h.id;
+      this.held.delete(id);
+      if (!frame.reducedMotion) this.debris.throw(this.source(h), 8, 1.9);
+      this.wrecks.add(h, this.cause(id, frame), frame);
     }
+    this.wrecks.update(frame, this.showWreck);
+    for (const b of this.batches.values()) b.flush();
     this.debris.update(frame);
     if (this.frameNo % FORGET_FRAMES === 0) for (const [id, h] of this.held) if (this.frameNo - h.rig.seenFrame > FORGET_FRAMES) this.held.delete(id);
+  }
+
+  /** Whether a unit is in the picture, only throws a shadow into it, or (null) neither. Leaves its bounds in `ball`. */
+  private inPicture(h: Held): boolean | null {
+    const { model, pose } = h.rig;
+    const r = model.radius * model.scale * h.grow;
+    this.ball.center.set(pose.x, pose.y + r * 0.3, pose.z);
+    this.ball.radius = r;
+    if (h.inside || this.frustum.intersectsSphere(this.ball)) return true;
+    this.ball.radius = r + SHADOW_MARGIN;
+    return this.frustum.intersectsSphere(this.ball) ? false : null;
+  }
+
+  /** Level of detail for what `inPicture` measured. */
+  private detail(eye: Vector3, care = 1): Lod {
+    const px = (this.ball.radius * this.pxAtOne * care) / Math.max(0.05, eye.distanceTo(this.ball.center));
+    const [near, middle] = LOD_PX[this.ctx.quality];
+    return px > near ? 0 : px > middle ? 1 : 2;
+  }
+
+  private readonly showWreck = (d: Drawn): void => {
+    const h = d as Held;
+    const seen = this.inPicture(h);
+    if (seen !== null) h.batch.add(h, this.detail(this.ctx.camera.position, WRECK_CARE), seen);
+  };
+
+  /** The last shot at a unit, if the player saw both ends of it. */
+  private cause(id: EntityId, frame: Frame): Cause | null {
+    let last: Cause | null = null;
+    for (const s of frame.fx.shots ?? []) {
+      if (s.targetId !== id || frame.nowMs - s.bornMs > KILLING_MS || frame.shotSight(s) !== 3) continue;
+      const [dx, dz] = [s.toX - s.fromX, s.toY - s.fromY];
+      const d = Math.hypot(dx, dz) || 1;
+      last = { warhead: s.warhead, dx: dx / d, dz: dz / d };
+    }
+    return last;
   }
 
   /** The unit that stood here until now. */
@@ -225,7 +285,7 @@ export class Units implements UnitVisuals {
     return best;
   }
 
-  private source({ rig, nation }: Held): Source {
+  private source({ rig, nation }: Drawn): Source {
     const { model, pose } = rig;
     return { motion: model.motion, scale: model.scale, radius: model.radius * model.scale, nation, x: pose.x, y: pose.y, z: pose.z };
   }
@@ -235,7 +295,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { batch, x: 0, z: 0, hp: e.hp, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
+      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
       this.held.set(e.id, h);
     }
     return h;

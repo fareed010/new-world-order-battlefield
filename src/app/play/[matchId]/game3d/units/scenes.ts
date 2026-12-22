@@ -8,7 +8,7 @@
  * With bare=1 the scene sets the camera: `turn` (degrees around, 0 = from the front), `tilt` (degrees above), `far` (tiles),
  * `up` (height looked at), `side` (shift right).
  * `inside=1`: from inside one unit, looking `aim` degrees off the bow and `pitch` degrees up (`sight=1`: through its sight).
- * `act=move|course|fire|hit|die|aim|idle` (course: a loop with bends, a corner and a turn about; hit: pieces fly off; die: again every 5 s), `rate=40` (ticks between shots), `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
+ * `act=move|course|fire|hit|die|aim|idle` (course: a loop with bends, a corner and a turn about; hit: pieces fly off; die: again every `every` ticks; with module=units,sky,fx also the fire), `rate=40` (ticks between shots), `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
  */
 
 import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, Vector3, type Texture } from 'three';
@@ -23,6 +23,7 @@ import { noiseTexture } from './noise';
 
 const CENTRE = 64;
 const TICKS_PER_SECOND = 20;
+const START = 1000;
 const COURSE = [[2, 0], [3, 1], [3, 2.5], [0, 2.5], [3, 2.5], [0, 0]] as const;
 const COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#eab308', '#f97316'];
 
@@ -137,22 +138,24 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     getUnitDef: (e: Entity) => defs.get(e.typeId),
     findPlayer: (id: string) => ({ countryId: COUNTRY_IDS[Number(id)] }),
   };
-  let tick = 1000;
+  let tick = START;
   let owed = 0;
   let view: Frame | null = null;
   const speed = num('speed', name === 'march' ? 12 : 20);
   const age = q.get('age');
 
   const deaths: DeathFx[] = [];
+  /** Ticks between one death and the next. */
+  const every = num('every', 100);
   let shown = entities;
   let leg = 0;
   const step = () => {
     tick++;
-    if (act === 'die' && tick % 100 === 40) {
+    if (act === 'die' && (tick - START) % every === 40) {
       for (const e of entities) deaths.push({ x: e.x, y: e.y, size: 'small', tileW: 1, tileH: 1, air: e.layer === 'air', bornMs: performance.now() });
       shown = [];
     }
-    if (tick % 100 === 0) {
+    if ((tick - START) % every === 0) {
       shown = entities;
       deaths.length = 0;
     }
@@ -241,6 +244,10 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
       for (const t of new Set(list.map((l) => l.typeId))) units.warm(t);
     }),
     anchors: (t) => units.anchors(t),
+    get aftermath() {
+      return units.aftermath;
+    },
+    mourns: (d) => units.mourns(d),
     pose: (id, out) => units.pose(id, out),
     sizeOf: (t) => units.sizeOf(t),
     update(frame) {
@@ -251,7 +258,9 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
       }
       view ??= Object.create(frame, {
         units: { get: () => shown },
-        fx: { value: { deaths } },
+        fx: { value: { deaths, shots: [] } },
+        structures: { value: [] },
+        relationOf: { value: (id: string) => (q.get('foe') === '1' || Number(id) % 2 === 1 ? 'enemy' : 'self') },
         seesPoint: { value: () => true },
         sim: { value: sim },
         sees: { value: () => true },

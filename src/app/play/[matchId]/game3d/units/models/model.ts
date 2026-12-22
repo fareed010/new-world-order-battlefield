@@ -30,6 +30,10 @@ export interface Skeleton {
   shot?: Clip;
   reload?: Clip;
   loading?: Loading;
+  /** Going down for good: onto the back, onto the face, in a heap. */
+  back?: Clip;
+  front?: Clip;
+  heap?: Clip;
   /** Metres covered by one cycle. */
   walkStride: number;
   runStride: number;

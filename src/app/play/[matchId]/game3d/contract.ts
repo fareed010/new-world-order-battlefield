@@ -240,7 +240,25 @@ export interface UnitPose {
   barrelPitch: number;
 }
 
+/**
+ * What a dying unit does to the air round it, this frame. Lasting: `fire`, `jet` (ammunition burning off, straight up),
+ * `trail` (smoke behind something falling), `founder` (water closing over a ship). Once: `blast`, `crash` (into the
+ * ground), `rocket` (one of its own goes off wild), `thud` (dust under something heavy).
+ */
+export interface Aftermath {
+  kind: 'fire' | 'jet' | 'trail' | 'founder' | 'blast' | 'crash' | 'rocket' | 'thud';
+  x: number;
+  y: number;
+  z: number;
+  /** Radius in tiles. */
+  size: number;
+}
+
 export interface UnitVisuals extends Module3D {
+  /** What the wrecks in sight are up to this frame. */
+  readonly aftermath?: readonly Readonly<Aftermath>[];
+  /** Whether this module shows the end of the unit that died there, so nobody else needs to. */
+  mourns?(death: DeathFx): boolean;
   anchors(typeId: string): UnitAnchors | undefined;
   /** Pose drawn this frame, written to `out`; false when the unit is not drawn. */
   pose(id: EntityId, out: UnitPose): boolean;
