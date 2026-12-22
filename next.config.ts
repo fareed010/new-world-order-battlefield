@@ -13,6 +13,15 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/favicon.ico", destination: "/icon.svg" }];
   },
+  // The battlefield's pictures are megabytes and change with a release at most: play from the browser's copy,
+  // and look for a newer one in the background.
+  async headers() {
+    const kept = [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }];
+    return [
+      { source: "/terrain/:file*", headers: kept },
+      { source: "/geo/:file*", headers: kept },
+    ];
+  },
   turbopack: {
     // A 3D render module that does not compile would answer every page that reaches it with a 500.
     // In development its import() rejects instead, and World3D switches off that module alone and logs why.

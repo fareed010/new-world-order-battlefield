@@ -8,6 +8,7 @@ import type { GroundProjection, Point } from '../game/iso';
 import { commandDistance } from './commandCamera';
 import type { DriveState, MapState, Quality, RayHit, ViewState } from './contract';
 import type { WorldInput } from './frame';
+import { Pacer } from './pacing';
 import { World3D } from './World3D';
 
 export { hasWebGL2 } from './World3D';
@@ -24,10 +25,8 @@ export interface BattleViewOptions {
 
 /** Beyond this much of the Earth, the ground is a picture: nothing on it can be pointed at. */
 const GLOBE_FROM = 0.4;
-const SLOW_FPS = 42;
-const RESOLUTION = { least: 0.5, step: 0.85, settleMs: 1600 } as const;
-/** Frames further apart than this are a hidden tab or a stall, not a slow GPU. */
-const HITCH_MS = 250;
+/** Below this the picture gives way. Whoever asks for High wants every frame the screen shows. */
+const SLOW_FPS: Readonly<Record<Quality, number>> = { low: 42, medium: 42, high: 48 };
 /** Farthest ground point the crosshair looks for, in tiles. */
 const AIM_REACH = 60;
 
@@ -42,14 +41,14 @@ export class BattleView implements GroundProjection {
   readonly look = new Vector3();
   /** Where the driven unit's gun points; the pilot writes it. */
   readonly aim = new Vector3();
-  private resolution = 1;
-  private lastMs = -1;
-  private spanMs = 0;
-  private spanFrames = 0;
+  private readonly pacer: Pacer;
+  private loaded = false;
 
   constructor(opts: BattleViewOptions) {
     this.world = new World3D({ ...opts, onContextLost: opts.onFailed });
+    this.pacer = new Pacer(SLOW_FPS[opts.quality]);
     this.ready = this.world.ready.then(() => {
+      this.loaded = true;
       if (this.world.failures.has('terrain') || this.world.failures.has('camera')) opts.onFailed();
     });
   }
@@ -80,25 +79,15 @@ export class BattleView implements GroundProjection {
   }
 
   render(input: WorldInput, drive: DriveState | null): void {
-    this.pace(input.nowMs);
+    if (this.pacer.frame(input.nowMs, this.loaded && !this.flying)) this.world.setEffort(this.pacer.effort);
     this.world.render(input, drive);
     this.eye.copy(this.world.camera.position);
     this.world.camera.getWorldDirection(this.look);
   }
 
-  /** Lower the resolution while frames come too slowly. It never goes back up in a match, so it cannot flicker. */
-  private pace(nowMs: number): void {
-    const gap = nowMs - this.lastMs;
-    this.lastMs = nowMs;
-    if (gap <= 0 || gap > HITCH_MS) return;
-    this.spanMs += gap;
-    this.spanFrames++;
-    if (this.spanMs < RESOLUTION.settleMs) return;
-    const fps = (this.spanFrames * 1000) / this.spanMs;
-    this.spanMs = this.spanFrames = 0;
-    if (fps >= SLOW_FPS || this.resolution <= RESOLUTION.least) return;
-    this.resolution = Math.max(RESOLUTION.least, this.resolution * RESOLUTION.step);
-    this.world.setResolution(this.resolution);
+  /** The steps by which this match had to give way (pacing.ts). */
+  get effortStep(): number {
+    return this.pacer.step;
   }
 
   // GroundProjection ---------------------------------------------------------

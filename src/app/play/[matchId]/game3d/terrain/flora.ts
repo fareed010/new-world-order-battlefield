@@ -23,7 +23,7 @@ import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfi
 import { clamp01, fbm, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
-import { NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, type SharedUniforms } from './shading';
+import { NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
 
 /** Height range of each plant in tiles, and how near a vehicle must pass to flatten it. */
@@ -53,7 +53,7 @@ export async function loadFoliage(anisotropy: number): Promise<Texture> {
   texture.generateMipmaps = true;
   texture.anisotropy = Math.min(4, anisotropy);
   texture.needsUpdate = true;
-  return texture;
+  return uploadOnce(texture);
 }
 
 /** Thin leaves would fade out in small mipmaps: raise their alpha with the mip level. */
@@ -106,7 +106,7 @@ export class Flora {
       const models = plantGeometry(p);
       this.disposables.push(...models);
       const tall = SIZE[p][1] > 0.8;
-      const scatter = new Scatter(placed[p], width, height, models, this.material, this.depth, tall ? NEAR[quality] : NEAR[quality] * 0.6, tall ? FAR[quality] : FAR[quality] * 0.35);
+      const scatter = new Scatter(placed[p], width, height, models, this.material, this.depth, tall ? NEAR[quality] : NEAR[quality] * 0.6, tall ? FAR[quality] : FAR[quality] * 0.35, tall);
       this.kinds.push({ scatter, crush: SIZE[p][2] });
       this.object.add(scatter.object);
     }

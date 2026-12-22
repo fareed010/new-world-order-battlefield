@@ -31,7 +31,9 @@ import { cloudNoise } from './noise';
 import { FittedSunShadow } from './shadow';
 import { airColor, hourAt, sunAt, sunColor, type Air } from './sun';
 
-const SHADOW_MAP: Readonly<Record<ModuleContext['quality'], number>> = { low: 1024, medium: 2048, high: 4096 };
+const SHADOW_MAP: Readonly<Record<ModuleContext['quality'], number>> = { low: 1024, medium: 1536, high: 2048 };
+/** From this height on (tiles), shadows are drawn every other frame: nothing there moves far in between. */
+const CALM_HEIGHT = 9;
 /** The light moves in steps this small (radians), and the light from the sky follows in larger ones. */
 const SUN_STEP = 0.002;
 const PROBE_STEP = 0.03;
@@ -86,6 +88,9 @@ class DaySky implements Module3D {
   private probe: WebGLRenderTarget | null = null;
   private skyScale = 1;
   private time = 0;
+  private turn = false;
+  /** The machine is slow: small shadow maps, every other frame. */
+  private lean = false;
 
   constructor(
     private readonly ctx: ModuleContext,
@@ -140,10 +145,22 @@ class DaySky implements Module3D {
     scene.fog = this.haze;
 
     this.pmrem = new PMREMGenerator(renderer);
-    this.air = quality === 'low' ? null : new AirPass(camera, this.noise, quality === 'high');
+    this.air = quality === 'low' ? null : new AirPass(camera, ctx.sceneDepth, this.noise, quality === 'high');
     this.bloom = quality === 'low' ? null : new UnrealBloomPass(new Vector2(256, 256), 0.2, 0.5, 2.2);
     this.passes = [this.air, this.bloom].filter((p) => p !== null);
     this.setSun(this.fixedHour ?? hourAt(Math.max(0, ctx.state.tick) / TICK_RATE_HZ));
+  }
+
+  lighten(level: 0 | 1 | 2): void {
+    if (this.bloom) this.bloom.enabled = level < 1;
+    this.air?.occlude(level < 1);
+    this.lean = level > 1;
+    const size = Math.min(SHADOW_MAP[this.ctx.quality], this.ctx.renderer.capabilities.maxTextureSize / 2) / (this.lean ? 2 : 1);
+    if (this.shadow.mapSize.x === size) return;
+    this.shadow.mapSize.setScalar(size);
+    // Made again at the new size on its next use.
+    this.shadow.map?.dispose();
+    this.shadow.map = null;
   }
 
   /** Hold the clock at a local hour (null lets it run with the match again). */
@@ -252,6 +269,8 @@ class DaySky implements Module3D {
     const height = Math.max(0.3, camera.position.y - this.ctx.terrain.heightAt(camera.position.x, camera.position.z));
     this.shadow.from = height < 6 ? 0.1 : height * 0.55;
     this.shadow.to = Math.min(420, Math.max(45, height * 4.5));
+    this.shadow.autoUpdate = height < (this.lean ? 0 : CALM_HEIGHT);
+    this.shadow.needsUpdate = (this.turn = !this.turn) && space < 1;
   }
 
   dispose(): void {

@@ -7,7 +7,7 @@
  * grows clockwise seen from above, so a mesh modelled facing +X is turned with `rotation.y = -yaw`.
  */
 
-import type { Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import type { Object3D, PerspectiveCamera, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Entity, PowerEvent, PowerZone, SimState, Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
@@ -181,6 +181,8 @@ export interface Module3D {
   readonly ready?: Promise<void>;
   /** Post passes run between the scene and tone mapping, in module order. */
   readonly passes?: readonly Pass[];
+  /** Leave costly extras out (1), and more of them (2), or bring them back (0): the machine cannot keep up. */
+  lighten?(level: 0 | 1 | 2): void;
   /** Called once per rendered frame. Must not allocate in hot paths. */
   update(frame: Frame): void;
   /** Free every geometry, material, texture, target and listener the module created. */
@@ -300,6 +302,8 @@ export interface ModuleContext {
   readonly quality: Quality;
   readonly reducedMotion: boolean;
   readonly env: Environment;
+  /** Depth of the scene, for post passes. */
+  readonly sceneDepth: Texture;
   /** Tiles at load time, for building geometry (Frame.state is the live one). */
   readonly state: MapState;
   /** Always there: a flat stand-in when the terrain module is missing or broken. */

@@ -22,7 +22,6 @@ import {
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import {
   MODULE_NAMES,
   type DriveState,
@@ -42,6 +41,8 @@ import {
 } from './contract';
 import { FlatTerrain } from './flatTerrain';
 import { FrameBuilder, type WorldInput } from './frame';
+import type { Effort } from './pacing';
+import { ScenePass } from './scenePass';
 
 type Loader<N extends ModuleName> = () => Promise<ModuleExports<N>>;
 export type ModuleLoaders = { readonly [N in ModuleName]?: Loader<N> };
@@ -81,8 +82,8 @@ export interface WorldStats {
   cpuMs: number;
 }
 
-const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.5, high: 2 };
-const MSAA_SAMPLES: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 4 };
+const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.25, high: 1.5 };
+const MSAA_SAMPLES: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 2 };
 
 /** A point nearer than this to the camera's plane (tiles) has no place on the screen. */
 const IN_FRONT = 0.05;
@@ -116,6 +117,7 @@ export class World3D {
 
   private readonly frame: FrameBuilder;
   private readonly composer: EffectComposer;
+  private readonly picture: ScenePass;
   private readonly fallbackTerrain: FlatTerrain;
   private readonly resizer: ResizeObserver;
   private readonly ctx: ModuleContext;
@@ -125,7 +127,7 @@ export class World3D {
   private width = 0;
   private height = 0;
   private disposed = false;
-  private resolution = 1;
+  private effort: Effort = { resolution: 1, lighten: 0 };
   private fpsFrames = 0;
   private fpsSince = -1;
 
@@ -133,7 +135,7 @@ export class World3D {
     const { quality, state } = opts;
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'display:block;width:100%;height:100%';
-    // The composer's own target is multisampled; the canvas only receives the finished picture.
+    // The scene's own target is multisampled; the canvas only receives the finished picture.
     this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = AgXToneMapping;
@@ -142,8 +144,9 @@ export class World3D {
     this.renderer.info.autoReset = false;
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
 
-    this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: MSAA_SAMPLES[quality] }));
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false }));
+    this.picture = new ScenePass(this.scene, this.camera, MSAA_SAMPLES[quality]);
+    this.composer.addPass(this.picture);
     this.composer.addPass(new OutputPass());
 
     this.frame = new FrameBuilder(this.camera, this.view, quality);
@@ -161,6 +164,7 @@ export class World3D {
       quality,
       reducedMotion: opts.reducedMotion,
       env: this.env,
+      sceneDepth: this.picture.depth,
       state,
       modules: this.modules,
       get terrain() {
@@ -249,7 +253,7 @@ export class World3D {
     const { clientWidth, clientHeight } = this.opts.container;
     const w = Math.max(1, clientWidth);
     const h = Math.max(1, clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[this.opts.quality]) * this.resolution;
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[this.opts.quality]) * this.effort.resolution;
     if (w === this.width && h === this.height && dpr === this.renderer.getPixelRatio()) return;
     this.width = w;
     this.height = h;
@@ -261,10 +265,11 @@ export class World3D {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Render at a share of the full pixel ratio (a slow machine keeps its frame rate). */
-  setResolution(share: number): void {
-    if (share === this.resolution) return;
-    this.resolution = share;
+  /** Draw less than everything, so a slow machine keeps its frame rate. */
+  setEffort(effort: Effort): void {
+    this.effort = effort;
+    this.picture.setSamples(effort.lighten > 1 ? 0 : MSAA_SAMPLES[this.opts.quality]);
+    for (const name of MODULE_NAMES) this.modules[name]?.lighten?.(effort.lighten);
     this.resize();
   }
 

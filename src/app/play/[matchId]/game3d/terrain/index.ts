@@ -11,7 +11,7 @@ import { Flora, loadFoliage } from './flora';
 import { Ground } from './ground';
 import { Heightfield, WATER_LEVEL, type TileGrid } from './heightfield';
 import { loadImagery, measuredRelief, syntheticRelief } from './relief';
-import { heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
+import { uploadOnce, heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
 import { Stones } from './stones';
 import { TileTexture, type Site } from './tileTexture';
 import { Water } from './water';
@@ -29,7 +29,7 @@ interface Parts {
 }
 
 /** Brightness of unexplored country seen from the ground, against the haze on the horizon. */
-const MIST = 0.9;
+const MIST = 0.97;
 
 class Battlefield implements Terrain {
   readonly object = new Group();
@@ -74,7 +74,7 @@ class Battlefield implements Terrain {
     const sites = tiles.takeSites();
     const buildingsAppeared = sites.length > 0;
     if (buildingsAppeared) this.level(sites);
-    ground.update(frame);
+    ground.update(frame, env.sunDirection);
     flora.update(frame, tiles, buildingsAppeared);
     stones.update(frame, tiles, buildingsAppeared);
   }
@@ -125,8 +125,8 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   const tiles = new TileTexture(state, borders.tiles);
   const heights = heightTexture(field);
   const shape = nodeTexture(field, cover.shape);
-  const splat = nodeTexture(field, cover.splat);
-  const macro = macroTexture(field, cover, climate, imagery.satellite?.bitmap ?? null, anisotropy);
+  const splat = uploadOnce(nodeTexture(field, cover.splat));
+  const macro = uploadOnce(macroTexture(field, cover, climate, imagery.satellite?.bitmap ?? null, anisotropy));
   const abroad = new DataTexture(borders.abroad, state.width, state.height, RedFormat);
   abroad.magFilter = LinearFilter;
   abroad.minFilter = LinearMipmapLinearFilter;

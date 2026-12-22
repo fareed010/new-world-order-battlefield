@@ -1,14 +1,12 @@
 /** Post pass over the finished scene: drifting cloud shadows and, at high quality, ambient occlusion. */
 
 import {
-  DepthTexture,
   HalfFloatType,
   LinearFilter,
   Matrix4,
   NoBlending,
   RedFormat,
   ShaderMaterial,
-  UnsignedIntType,
   Vector2,
   Vector3,
   Vector4,
@@ -109,6 +107,7 @@ const NO_FILTER = { depthTest: false, depthWrite: false, blending: NoBlending } 
 export class AirPass extends Pass {
   /** Cloud drift x, z in tiles; shadow strength 0..1; noise level above which there is cloud. */
   readonly clouds = new Vector4(0, 0, 0.6, 0.55);
+  private occluding = true;
   private readonly slant = new Vector2();
   private readonly inverse = new Matrix4();
   private readonly texel = new Vector2();
@@ -119,11 +118,12 @@ export class AirPass extends Pass {
 
   constructor(
     private readonly camera: PerspectiveCamera,
+    sceneDepth: Texture,
     noise: Texture,
     withOcclusion: boolean,
   ) {
     super();
-    const depth = { tDepth: { value: null }, unproject: { value: this.inverse } };
+    const depth = { tDepth: { value: sceneDepth }, unproject: { value: this.inverse } };
     this.target = withOcclusion ? new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RedFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }) : null;
     this.occlusion = withOcclusion
       ? new ShaderMaterial({ ...NO_FILTER, vertexShader: VERTEX, fragmentShader: OCCLUSION, uniforms: { ...depth, texel: { value: this.texel }, focal: { value: 1 }, radius: { value: 0.55 } } })
@@ -134,7 +134,7 @@ export class AirPass extends Pass {
       vertexShader: VERTEX,
       fragmentShader: COMPOSITE,
       uniforms: {
-        tDepth: { value: null },
+        tDepth: { value: sceneDepth },
         unproject: { value: this.inverse },
         tDiffuse: { value: null },
         tNoise: { value: noise },
@@ -146,6 +146,15 @@ export class AirPass extends Pass {
       },
     });
     this.quad = new FullScreenQuad(this.composite);
+  }
+
+  /** Drop or bring back the ambient occlusion, if it was built. */
+  occlude(on: boolean): void {
+    if (!this.occlusion || on === this.occluding) return;
+    this.occluding = on;
+    if (on) this.composite.defines.OCCLUSION = '';
+    else delete this.composite.defines.OCCLUSION;
+    this.composite.needsUpdate = true;
   }
 
   /** Clouds stand high along the sun's direction, so shadows shift with height on the ground. */
@@ -162,20 +171,15 @@ export class AirPass extends Pass {
   }
 
   override render(renderer: WebGLRenderer, writeBuffer: WebGLRenderTarget, readBuffer: WebGLRenderTarget): void {
-    // The composer's buffers come without a readable depth; give both one the first time they pass through.
-    keepDepth(writeBuffer);
-    keepDepth(readBuffer);
     this.inverse.copy(this.camera.projectionMatrixInverse);
-    if (this.occlusion && this.target) {
+    if (this.occlusion && this.target && this.occluding) {
       const u = this.occlusion.uniforms;
-      u.tDepth.value = readBuffer.depthTexture;
       u.focal.value = this.camera.projectionMatrix.elements[5] / 2;
       this.quad.material = this.occlusion;
       renderer.setRenderTarget(this.target);
       this.quad.render(renderer);
     }
     const u = this.composite.uniforms;
-    u.tDepth.value = readBuffer.depthTexture;
     u.tDiffuse.value = readBuffer.texture;
     this.quad.material = this.composite;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
@@ -188,11 +192,4 @@ export class AirPass extends Pass {
     this.composite.dispose();
     this.quad.dispose();
   }
-}
-
-function keepDepth(target: WebGLRenderTarget): void {
-  if (target.depthTexture) return;
-  target.depthTexture = new DepthTexture(target.width, target.height, UnsignedIntType);
-  // Rebuilds the framebuffer on its next use, with the depth texture attached.
-  target.dispose();
 }

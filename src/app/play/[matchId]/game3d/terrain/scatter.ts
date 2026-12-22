@@ -4,6 +4,7 @@
  */
 
 import {
+  BufferAttribute,
   DynamicDrawUsage,
   Frustum,
   Group,
@@ -65,6 +66,44 @@ interface Level {
   pose: InstancedBufferAttribute;
 }
 
+interface Joined {
+  attributes: Record<string, BufferAttribute>;
+  index: BufferAttribute;
+  ranges: readonly { start: number; count: number }[];
+  /** What each level throws a shadow with: something simpler than itself. */
+  shadows: readonly { start: number; count: number }[];
+}
+
+/** Both models in one set of buffers, so a mesh can draw either by its range. */
+function joined(a: BufferGeometry, b: BufferGeometry): Joined {
+  const attributes: Record<string, BufferAttribute> = {};
+  for (const [name, one] of Object.entries(a.attributes)) {
+    const two = b.attributes[name];
+    const array = new Float32Array((one.count + two.count) * one.itemSize);
+    [one, two].forEach((from, k) => {
+      for (let i = 0; i < from.count; i++) for (let c = 0; c < from.itemSize; c++) array[((k ? one.count : 0) + i) * from.itemSize + c] = from.getComponent(i, c);
+    });
+    attributes[name] = new BufferAttribute(array, one.itemSize);
+  }
+  const offset = a.attributes.position.count;
+  const faces = (g: BufferGeometry, from: number) => Array.from({ length: (g.index ?? g.attributes.position).count }, (_, i) => (g.index ? g.index.getX(i) : i) + from);
+  const [first, second] = [faces(a, 0), faces(b, offset)];
+  // Half the leaves of a distant crown throw much the same shadow: every other pair of triangles.
+  const sparse = second.filter((_, i) => Math.floor(i / 6) % 2 === 0);
+  return {
+    attributes,
+    index: new BufferAttribute(new Uint32Array([...first, ...second, ...sparse]), 1),
+    ranges: [
+      { start: 0, count: first.length },
+      { start: first.length, count: second.length },
+    ],
+    shadows: [
+      { start: first.length, count: second.length },
+      { start: first.length + second.length, count: sparse.length },
+    ],
+  };
+}
+
 export class Scatter {
   readonly object = new Group();
   readonly count: number;
@@ -91,6 +130,8 @@ export class Scatter {
     depthMaterial: Material,
     private readonly nearReach: number,
     private readonly farReach: number,
+    /** Whether copies beyond `nearReach` throw shadows. */
+    farShadows = true,
   ) {
     const { data, count } = placements;
     this.count = count;
@@ -118,10 +159,12 @@ export class Scatter {
       const z = (Math.floor(c / this.across) + 0.5) * CELL;
       this.spheres.push(new Sphere(new Vector3(x, (low + high) / 2, z), Math.hypot(CELL / 2, CELL / 2, (high - low) / 2) + MARGIN));
     }
-    this.levels = models.map((model) => {
+    const both = joined(models[0], models[1]);
+    this.levels = models.map((_, level) => {
       const geometry = new InstancedBufferGeometry();
-      for (const [name, attribute] of Object.entries(model.attributes)) geometry.setAttribute(name, attribute);
-      geometry.setIndex(model.index);
+      for (const [name, attribute] of Object.entries(both.attributes)) geometry.setAttribute(name, attribute);
+      geometry.setIndex(both.index);
+      geometry.setDrawRange(both.ranges[level].start, both.ranges[level].count);
       const place = new InstancedBufferAttribute(new Float32Array(Math.max(1, count) * 4), 4).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
       const pose = new InstancedBufferAttribute(new Float32Array(Math.max(1, count) * 4), 4).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
       geometry.setAttribute('place', place);
@@ -130,8 +173,11 @@ export class Scatter {
       const mesh = new Mesh(geometry, material);
       mesh.customDepthMaterial = depthMaterial;
       mesh.frustumCulled = false;
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = level === 0 || farShadows;
+      mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
+      mesh.onBeforeShadow = () => geometry.setDrawRange(both.shadows[level].start, both.shadows[level].count);
+      mesh.onAfterShadow = () => geometry.setDrawRange(both.ranges[level].start, both.ranges[level].count);
       this.object.add(mesh);
       return { mesh, place, pose };
     });

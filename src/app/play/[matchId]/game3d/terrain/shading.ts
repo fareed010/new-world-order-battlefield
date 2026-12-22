@@ -180,6 +180,16 @@ export function patchMaterial(material: Material, key: string, patch: (shader: W
 
 const DETAIL_SIZE: Readonly<Record<Quality, number>> = { low: 512, medium: 1024, high: 1024 };
 
+/** Let go of a texture's pixels once they are on the graphics card; only for textures that never change again. */
+export function uploadOnce<T extends Texture>(texture: T): T {
+  texture.onUpdate = () => {
+    const picture = texture.image as ImageBitmap | { data: unknown };
+    if ('close' in picture) picture.close();
+    else picture.data = null;
+  };
+  return texture;
+}
+
 async function fetchBitmap(url: string): Promise<ImageBitmap> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
@@ -212,7 +222,7 @@ export async function loadDetail(quality: Quality, anisotropy: number): Promise<
     texture.generateMipmaps = true;
     texture.anisotropy = Math.min(8, anisotropy);
     texture.needsUpdate = true;
-    return texture;
+    return uploadOnce(texture);
   };
   const [albedo, relief] = await Promise.all([build(''), build('_nh')]);
   albedo.colorSpace = SRGBColorSpace;

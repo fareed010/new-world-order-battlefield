@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore, type RefObject } from 'react';
 import { reducedMotionNow } from '@/app/shell/motion';
 import type { GameController } from './game/controller';
-import { graphics, graphicsQuality, type GraphicsChoice } from './game/graphics';
+import { graphics, graphicsQuality, rememberEffort, type GraphicsChoice } from './game/graphics';
 import type { BattleView } from './game3d/BattleView';
 
 /**
@@ -23,6 +23,7 @@ export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElem
       if (!live) return;
       live = false;
       ctrl.dropWorld();
+      if (battle) rememberEffort(choice, battle.effortStep);
       battle?.dispose();
     };
     ctrl.awaitWorld();

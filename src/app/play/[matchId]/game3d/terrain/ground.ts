@@ -10,7 +10,12 @@ const CHUNK_TILES = 16;
 const CHUNK = CHUNK_TILES * NODES_PER_TILE;
 const STRIDES = [1, 2, 4, 8];
 /** Largest height error on screen, in pixels, before a chunk takes a finer level. */
-const MAX_ERROR_PX = 2.4;
+const MAX_ERROR_PX = 3.6;
+/** Largest height error, in tiles, of the ground as it throws shadows: a shadow's edge hides more than the eye does. */
+const SHADOW_ERROR = 0.07;
+const SHADOW_ERROR_FAR = 0.0025;
+/** From here on a shadow's texels are wider than the third level's steps. */
+const SHADOW_FAR = 28;
 const SKIRT = 0.7;
 
 interface Chunk {
@@ -21,6 +26,11 @@ interface Chunk {
   radius: number;
   /** Largest height error of each level. */
   error: number[];
+  level: number;
+  /** Steepest slope between two nodes. */
+  steep: number;
+  /** From the eye to its near side. */
+  distance: number;
 }
 
 export interface GroundTextures {
@@ -100,7 +110,17 @@ export class Ground {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     this.object.add(mesh);
-    this.chunks.push({ i0, j0, mesh, center, radius, error: STRIDES.map((s) => this.levelError(i0, j0, s)) });
+    const chunk: Chunk = { i0, j0, mesh, center, radius, error: STRIDES.map((s) => this.levelError(i0, j0, s)), level: 0, steep: this.steepest(i0, j0), distance: 0 };
+    this.chunks.push(chunk);
+    // The shadow map draws every chunk around the view twice: it takes the coarsest level that keeps the hills' outline.
+    mesh.onBeforeShadow = () => {
+      let level = STRIDES.length - 1;
+      const slack = Math.max(SHADOW_ERROR, chunk.distance * SHADOW_ERROR_FAR);
+      const finest = chunk.distance > SHADOW_FAR ? 2 : 1;
+      while (level > finest && chunk.error[level] > slack) level--;
+      this.show(chunk, Math.max(level, chunk.level));
+    };
+    mesh.onAfterShadow = () => this.show(chunk, chunk.level);
   }
 
   /** Follow a change of the heightfield. */
@@ -111,7 +131,20 @@ export class Ground {
       this.fill(position.array as Float32Array, c.i0, c.j0);
       position.needsUpdate = true;
       c.error = STRIDES.map((s) => this.levelError(c.i0, c.j0, s));
+      c.steep = this.steepest(c.i0, c.j0);
     }
+  }
+
+  private steepest(i0: number, j0: number): number {
+    const { heights: h, nx } = this.field;
+    let most = 0;
+    for (let j = j0; j < j0 + CHUNK; j++)
+      for (let i = i0; i < i0 + CHUNK; i++) {
+        const p = j * nx + i;
+        const [dx, dz] = [h[p + 1] - h[p], h[p + nx] - h[p]];
+        most = Math.max(most, dx * dx + dz * dz);
+      }
+    return Math.sqrt(most) * NODES_PER_TILE;
   }
 
   /** Write a chunk's vertices; returns its lowest and highest point. */
@@ -163,15 +196,24 @@ export class Ground {
     return worst;
   }
 
-  update({ camera, viewH }: Frame): void {
+  update({ camera, viewH }: Frame, sun: Readonly<Vector3>): void {
+    // Only slopes that turn away from the sun throw a shadow: under a high sun, the crags alone.
+    const climb = (sun.y / Math.max(0.01, Math.hypot(sun.x, sun.z))) * 0.95;
     const pxAtOne = viewH / (2 * Math.tan((camera.fov * Math.PI) / 360));
     for (const c of this.chunks) {
       const d = Math.max(0.5, c.center.distanceTo(camera.position) - c.radius);
       let level = STRIDES.length - 1;
       while (level > 0 && (c.error[level] * pxAtOne) / d > MAX_ERROR_PX) level--;
-      const r = this.ranges[level];
-      c.mesh.geometry.setDrawRange(r.start, r.count);
+      c.level = level;
+      c.distance = d;
+      c.mesh.castShadow = c.steep > climb;
+      this.show(c, level);
     }
+  }
+
+  private show(c: Chunk, level: number): void {
+    const r = this.ranges[level];
+    c.mesh.geometry.setDrawRange(r.start, r.count);
   }
 
   dispose(): void {
