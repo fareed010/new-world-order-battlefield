@@ -56,6 +56,8 @@ export interface ViewState {
   lookPitch: number;
   /** Magnified sight, 'third' and 'first': 0 = plain eyes, 1 = full magnification. */
   sight: number;
+  /** Circle this place instead of hanging over the logical camera, 'command' only: tiles, and radians from it to the camera. */
+  orbit?: { x: number; z: number; yaw: number; reach: number; rise: number } | null;
   /** Ground point the camera looks at. */
   focusX: number;
   focusZ: number;

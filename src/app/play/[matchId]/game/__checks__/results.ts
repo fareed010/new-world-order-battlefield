@@ -17,6 +17,8 @@ import { CatchUpFeed, FeedReporter } from '../feedReporter';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { aiDisplayName, splitAiName } from '@/shared/aiNames';
+import { FINALE_MS, Finale } from '../finale';
+import { HighlightLog, defeatTip, highlightCards, personalChallenge } from '../highlights';
 import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, lossReason, matchStatsRows, rowStatus, shownCommanders, winnerNames } from '../results';
 
 let failures = 0;
@@ -274,6 +276,56 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(/splitAiName\(r\.name\)/.test(stats) && /flex-nowrap items-start/.test(stats) && /r\.isLocal \? 'bg-\[#0f1d20\]'/.test(stats), 'MatchStats: call sign beside a non-wrapping dot, local row tint in the sticky name cell');
   const players = readFileSync(path.join(dir, 'hud', 'PlayersDrawer.tsx'), 'utf8');
   check(/<ul aria-label="Players"/.test(players) && /splitAiName\(/.test(players) && !/grid-cols-2/.test(players), 'Players drawer: one row per nation, AI call sign as the name');
+}
+
+// Loop 43: the results card names the best kill, the longest shot and the driven kills, from a real simulated shot.
+{
+  const { sim, step } = makeSim(false);
+  const [me, foe] = sim.state.players;
+  const log = new HighlightLog(sim, me.id, me.id);
+  const S = 256;
+  const gun = sim.state.entities.find((e) => e.ownerId === me.id && e.kind === 'unit' && sim.getUnitDef(e)?.weapon)!;
+  const prey = sim.state.entities.find((e) => e.ownerId === foe.id && e.kind === 'unit')!;
+  for (const e of sim.state.entities) if (e.kind === 'unit' && e !== gun && e !== prey) e.hp = 0;
+  step();
+  log.afterStep();
+  prey.x = prey.prevX = gun.x + 3 * S;
+  prey.y = prey.prevY = gun.y;
+  prey.hp = 1;
+  gun.order = 'attack';
+  gun.targetId = prey.id;
+  for (let i = 0; i < 200 && gun.kills === 0; i++) {
+    step();
+    log.afterStep();
+  }
+  const { best, longest, driven } = log.result;
+  const name = sim.getUnitDef(prey)!.name;
+  check(gun.kills === 1 && best?.victim === name && best.unit === sim.getUnitDef(gun)!.name, `highlights: the kill is named (${JSON.stringify(best)})`);
+  check(!!longest && longest.tiles >= 1 && longest.tiles <= 8 && driven === 0, 'highlights: the shot has its length, and nobody drove');
+  check(highlightCards(log.result).some((c) => c.label === 'Your driven kills' && c.value === '0'), 'highlights: driven kills are shown at nought, to invite');
+  check(highlightCards({ best: null, longest: null, driven: 0, drove: false }).length === 0, 'highlights: a match without a kill shows none');
+  check(personalChallenge({ ...log.result, driven: 5 }).includes('10 driven kills'), 'challenge: one step beyond what was reached');
+  const row = matchStatsRows(sim, me.id, color, 1000);
+  check(defeatTip({ ...row[0], structuresBuilt: 0 }, row, log.result).includes('MCV'), 'tip: no building at all');
+  check(defeatTip({ ...row[0], structuresBuilt: 5, harvested: 1000 }, [row[0], { ...row[1], harvested: 9000 }], log.result).includes('refinery'), 'tip: out-earned');
+}
+
+// Loop 43: the picture's clock slows for the last explosion, never runs back, and has caught up before the results show.
+for (const skipAt of [Infinity, 1200]) {
+  let climbs = 0;
+  const finale = new Finale(1000, { x: 4, y: 4 }, 0, true, () => climbs++);
+  const view = { globeBlend: 0 } as Parameters<Finale['step']>[1];
+  let [last, back, slowest] = [1000, false, 0];
+  for (let t = 1000; t <= 1000 + FINALE_MS; t += 16) {
+    if (t - 1000 >= skipAt) finale.skip();
+    const seen = finale.tell(t);
+    back ||= seen < last;
+    slowest = Math.max(slowest, t - seen);
+    last = seen;
+    finale.step(t, view);
+  }
+  check(!back && slowest > 700 && finale.at(5000) === 5000, `finale: slows by ${Math.round(slowest)} ms and catches up${skipAt < Infinity ? ' when skipped' : ''}`);
+  check(climbs === 1 && view.orbit === null, 'finale: rises once, and lets go of the explosion');
 }
 
 console.log(`results: ${passed} passed, ${failures} failed`);

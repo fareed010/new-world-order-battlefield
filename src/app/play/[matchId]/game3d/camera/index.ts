@@ -22,8 +22,8 @@ const FIRST_FOV = 58;
 const THIRD_SIGHT_FOV = 27;
 const FIRST_SIGHT_FOV = 15;
 
-/** Seconds a flight between two views takes. */
-const FLIGHT_S = { toUnit: 0.95, betweenUnits: 0.6, toCommand: 0.9, eye: 0.42 } as const;
+/** Seconds a flight between two views takes, on the picture's own clock: slow when the match ends (toOrbit), then fast. */
+const FLIGHT_S = { toUnit: 0.95, betweenUnits: 0.6, toCommand: 0.9, eye: 0.42, toOrbit: 0.6, fromOrbit: 1.6 } as const;
 /** How fast the command camera catches up with panning and zooming (per second). */
 const COMMAND_EASE = 13;
 const NEAR_PLANE = { command: 0.1, unit: 0.03 } as const;
@@ -83,6 +83,7 @@ class Rig implements CameraRig {
   private readonly floorAt = (x: number, z: number): number => this.floor(x, z);
   private sight = 0;
   private snapNext = true;
+  private orbiting = false;
   // Eased copy of the logical camera.
   private x = 0;
   private z = 0;
@@ -115,12 +116,19 @@ class Rig implements CameraRig {
     this.snapNext = false;
 
     if (this.mode !== null && (mode !== this.mode || (rides && view.followId !== this.followId))) this.depart(camera, mode);
+    const orbit = rides ? null : (view.orbit ?? null);
+    if (this.mode !== null && !!orbit !== this.orbiting) {
+      this.depart(camera, mode);
+      this.flightS = orbit ? FLIGHT_S.toOrbit : FLIGHT_S.fromOrbit;
+    }
+    this.orbiting = !!orbit;
     if (snap) this.flight = 1;
     this.mode = mode;
     this.followId = view.followId;
 
     this.hover(frame, snap);
     if (rides) this.ride(frame, mode === 'first', snap);
+    else if (orbit) this.circle(frame, orbit);
 
     this.flight = Math.min(1, this.flight + dt / this.flightS);
     if (this.flight < 1) {
@@ -202,6 +210,16 @@ class Rig implements CameraRig {
     this.fov = COMMAND_FOV;
     view.focusX = this.x;
     view.focusZ = this.z;
+  }
+
+  /** Round a place at a steady height over it, never through a hill. */
+  private circle({ view }: Frame, { x, z, yaw, reach, rise }: NonNullable<Frame['view']['orbit']>): void {
+    const ground = this.floor(x, z);
+    this.at.set(x + Math.cos(yaw) * reach, ground + rise, z + Math.sin(yaw) * reach);
+    this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 1.5);
+    this.aimAt(this.ahead.set(x, ground + 0.7, z));
+    view.focusX = x;
+    view.focusZ = z;
   }
 
   private aimAt(target: Vector3): void {

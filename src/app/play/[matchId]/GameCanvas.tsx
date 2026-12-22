@@ -15,6 +15,9 @@ import { useHistory } from '@/app/identity/useProfile';
 import { touchRecent } from '@/lib/contacts';
 import { getCountry, isCountryId } from '@/config/countries';
 import { buildHistoryEntry, matchHumans } from './game/matchRecord';
+import NationEmblem from '@/app/components/NationEmblem';
+import MatchHighlights from './MatchHighlights';
+import { defeatTip, highlightCards, personalChallenge } from './game/highlights';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders from './FieldOrders';
 import ControlsCard from './ControlsCard';
@@ -61,6 +64,7 @@ import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 const HUD_INTERVAL_MS = 250;
 /** The end-of-match beat before the results card (wall clock; skipped by any click or key). */
 const FINISH_HOLD_MS = 2500;
+const FINISH_DEAF_MS = 700;
 
 export interface GameCanvasProps {
   config: MatchConfig;
@@ -299,16 +303,32 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }
   useEffect(() => {
     if (!holding) return;
-    const end = () => setHolding(false);
-    const t = setTimeout(end, FINISH_HOLD_MS);
-    window.addEventListener('keydown', end);
-    window.addEventListener('pointerdown', end);
+    const since = performance.now();
+    const end = () => {
+      ctrl.skipFinale();
+      setHolding(false);
+    };
+    // The trigger or a steering key of a battle just won is no wish to skip its end.
+    const skip = (ev: Event) => {
+      if ((ev instanceof KeyboardEvent && ev.repeat) || performance.now() - since < FINISH_DEAF_MS) return;
+      end();
+    };
+    const svg = emblemRef.current?.querySelector('svg');
+    ctrl.raiseBanner(svg ? new XMLSerializer().serializeToString(svg) : null);
+    const t = setTimeout(end, ctrl.finaleMs || FINISH_HOLD_MS);
+    window.addEventListener('keydown', skip);
+    window.addEventListener('pointerdown', skip);
     return () => {
       clearTimeout(t);
-      window.removeEventListener('keydown', end);
-      window.removeEventListener('pointerdown', end);
+      window.removeEventListener('keydown', skip);
+      window.removeEventListener('pointerdown', skip);
     };
-  }, [holding]);
+  }, [holding, ctrl]);
+  const emblemRef = useRef<HTMLSpanElement>(null);
+  const viewBattlefield = () => {
+    ctrl.backToField();
+    setDismissedResults(true);
+  };
   const resultsTitle = hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw');
   const resultsTone = hud.finishedCopy?.tone ?? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral');
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
@@ -480,7 +500,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // B toggles the Players drawer, with the same text-field / button guards as Enter.
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
-  const hudFolded = !finished && !!hud.view && (riding || hud.view.kind === 'globe' || hud.view.opening);
+  const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || hud.view.kind === 'globe' || hud.view.opening);
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
   const modalUp = backConfirmShown || connectionLost || showDefeat || !!forfeit || chatOpen || hud.desyncTick !== null || (hud.controlsOpen && !hud.controlsDocked);
   useEffect(() => {
@@ -519,7 +539,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       ev.stopPropagation();
       // The same as the Keep watching button (polish loop 37: Esc left the view on the fogged ex-base).
       if (showDefeat) keepWatching();
-      else setDismissedResults(true);
+      else {
+        ctrl.backToField();
+        setDismissedResults(true);
+      }
       canvasRef.current?.focus({ preventScroll: true });
     };
     window.addEventListener('keydown', onKey, true);
@@ -722,7 +745,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     : null;
   // Polish loop 63: the Daily operation and Campaign of five pay off on the results card, not only at HQ.
   const opLines = isSkirmish && finished ? operationResultLines(history, config.matchId, skirmishSetup?.operation) : null;
-  const resultLeads = [opLines?.operation, opLines?.campaign, nextChallengeLine].filter((l): l is string => !!l);
+  const resultLeads = [opLines?.operation, opLines?.campaign, nextChallengeLine ?? (finished && hud.isWinner ? personalChallenge(ctrl.highlights) : null)].filter((l): l is string => !!l);
+  const highlights = finished || showDefeat ? <MatchHighlights cards={highlightCards(ctrl.highlights)} /> : null;
+  const tip = hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights) : null;
+  const heldFor = `${Math.floor(hud.elapsedSeconds / 60)}:${String(hud.elapsedSeconds % 60).padStart(2, '0')}`;
   const roster = humans.map((h) => ({ name: h.name, country: isCountryId(h.countryId) ? getCountry(h.countryId).name : '' }));
   const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
     allianceAlive
@@ -1013,7 +1039,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {hud.view?.firstRide && !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.localDefeated && (
           <FirstRide name={hud.view.firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
-        {hudFolded && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
+        {hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
           <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} nextId={repeatGoal} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
@@ -1728,14 +1754,29 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         {finished && holding && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" role="status" aria-live="assertive">
+          <div
+            className={`pointer-events-none absolute inset-0 z-20 flex flex-col items-center ${ctrl.finaleMs ? 'justify-end bg-gradient-to-t from-black/70 via-transparent via-35% to-transparent pb-[7vh]' : 'justify-center'}`}
+            role="status"
+            aria-live="assertive"
+          >
             <div
               className={`outcome-in border-y bg-black/55 px-10 py-4 text-4xl font-bold shadow-lg shadow-black/40 sm:text-6xl ${
-                resultsTone === 'win' ? 'border-[#2dd4bf]/60 text-[#2dd4bf]' : resultsTone === 'loss' ? 'border-[#f87171]/60 text-[#f87171]' : 'border-slate-400/60 text-slate-200'
+                resultsTone === 'win' ? 'border-[#2dd4bf]/60 text-[#2dd4bf]' : resultsTone === 'loss' ? 'border-slate-300/50 text-slate-100' : 'border-slate-400/60 text-slate-200'
               }`}
             >
               {resultsTitle}
             </div>
+            {ctrl.finaleMs > 0 && (
+              <>
+                <p className="mt-3 text-base text-slate-100 sm:text-lg">{resultsTone === 'loss' ? `You held for ${heldFor}` : `Won in ${heldFor}`}</p>
+                <p className="mt-1 text-xs text-slate-300">{touch ? 'Tap to skip' : 'Press any key to skip'}</p>
+              </>
+            )}
+            {ctrl.victor && (
+              <span ref={emblemRef} hidden>
+                <NationEmblem nation={ctrl.victor} color="#f7fafc" size={256} />
+              </span>
+            )}
           </div>
         )}
 
@@ -1747,13 +1788,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             body={hud.finishedCopy?.body ?? ''}
             recordLine={recordLine}
             roster={roster}
-            actions={endActions('View battlefield', () => setDismissedResults(true))}
-            lead={resultLeads.map((l) => (
-              <p key={l} className="mt-2 text-sm font-semibold text-[#2dd4bf]">
-                {l}
-              </p>
-            ))}
+            actions={endActions('View battlefield', viewBattlefield)}
+            lead={
+              <>
+                {tip && <p className="mt-2 text-sm text-[#e6edf3]">{tip}</p>}
+                {resultLeads.map((l) => (
+                  <p key={l} className="mt-2 text-sm font-semibold text-[#2dd4bf]">
+                    {l}
+                  </p>
+                ))}
+              </>
+            }
           >
+            {highlights}
             {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
           </ResultsOverlay>
         )}
@@ -1798,11 +1845,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             roster={roster}
             actions={endActions('Keep watching', keepWatching)}
             lead={
-              allianceAlive && (
+              tip ? <p className="mt-2 text-sm text-[#e6edf3]">{tip}</p> : allianceAlive && (
                 <p className="mt-2 text-sm font-semibold text-[#2dd4bf]">Stay to share the win if your allies hold. Leaving now counts as a defeat.</p>
               )
             }
           >
+            {highlights}
             {hud.matchStats && (
               <MatchStats rows={hud.matchStats} durationSeconds={defeatAt ?? hud.elapsedSeconds} label="Fell at" grouped={hud.statsGrouped} />
             )}

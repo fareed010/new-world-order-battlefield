@@ -53,6 +53,9 @@ import {
   landingSpot,
 } from '@/engine';
 import { AIRLIFT } from '@/config/supportPowers';
+import { CLIMB_MS, FINALE_MS, Finale } from './finale';
+import { HighlightLog, type Highlights } from './highlights';
+import { VictoryBanner } from './victoryBanner';
 import { defeatCopy, finishedCopy, matchStatsRows, type MatchStatsRow, type ResultsCopy } from './results';
 import { getRelay, loadRejoin, PING_TTL_MS, type MapPingEntry, type RelayStatus } from '@/lib/relayClient';
 import { loadProfile, saveProfile } from '@/lib/profile';
@@ -1123,6 +1126,10 @@ export class GameController {
    */
   private finishMoment: { fromX: number; fromY: number; toX: number; toY: number; startMs: number; setX: number; setY: number } | null = null;
   private finishLive = false;
+  /** The end of the match in 3D, from the deciding explosion up to the globe. */
+  private finale: Finale | null = null;
+  private banner: VictoryBanner | null = null;
+  private readonly highlightLog: HighlightLog;
   /** Local nation's creditsHarvested once per game second, the last 60 s (the HUD income rate). */
   private harvestSamples: { tick: number; harvested: number }[] = [];
   /** Enemy remnants (no structures left), recomputed at most every REMNANT_REFRESH_MS. */
@@ -1202,6 +1209,7 @@ export class GameController {
     this.dipPrev = takeDiplomacySnapshot(this.sim);
     this.loop.onStepped = (_tick, commands) => this.afterStep(commands);
     this.memory = new FogMemory(this.localNationId);
+    this.highlightLog = new HighlightLog(this.sim, this.localNationId, localSeatId);
     this.views = new ViewControl({
       sim: this.sim,
       seatId: localSeatId,
@@ -1248,7 +1256,7 @@ export class GameController {
       {
         // Presentation only (never read by the sim): explosions, scorch marks, hit flashes.
         destroyed: (x, y, size, tileW, tileH, air, ownerId) => {
-          const now = performance.now();
+          const now = this.pictureMs();
           this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: now });
           if (size === 'large' && ownerId) this.lastStructureDeath = { x, y, ownerId };
           // Polish loop 49: a building falling on screen punches the view (smaller than a superweapon's).
@@ -1261,10 +1269,10 @@ export class GameController {
             }
           }
         },
-        hit: (id) => this.hitFlash.set(id, performance.now()),
-        completed: (x, y, tileW, tileH) => this.completeFx.push({ x, y, tileW, tileH, bornMs: performance.now() }),
-        promoted: (id) => this.promoteFx.set(id, performance.now()),
-        income: (x, y, amount) => this.incomeFx.push({ x, y, amount, bornMs: performance.now() }),
+        hit: (id) => this.hitFlash.set(id, this.pictureMs()),
+        completed: (x, y, tileW, tileH) => this.completeFx.push({ x, y, tileW, tileH, bornMs: this.pictureMs() }),
+        promoted: (id) => this.promoteFx.set(id, this.pictureMs()),
+        income: (x, y, amount) => this.incomeFx.push({ x, y, amount, bornMs: this.pictureMs() }),
         shot: (shooter, target) => {
           this.armyHit(shooter, target);
           const at = entityCenter(target);
@@ -1419,6 +1427,7 @@ export class GameController {
         this.uiListener?.();
       }
     }
+    if (this.finishTick === null) this.highlightLog.afterStep();
     if (this.finishTick === null && this.sim.state.phase === 'finished') {
       this.finishTick = this.sim.state.tick;
       this.finalStats = this.matchStats();
@@ -2015,13 +2024,21 @@ export class GameController {
     this.uiListener?.();
   }
 
+  /** The clock of the 3D picture, which runs slow at the end of the match. */
+  private pictureMs(): number {
+    const now = performance.now();
+    return this.finale?.at(now) ?? now;
+  }
+
   private frame(now: number): void {
+    const seen = this.finale?.tell(now) ?? now;
     const target = this.replayTarget();
     if (target >= 0) this.catchUpFrame(target);
     // A finished or paused skirmish has no peers to keep in step with: freeze it (clock, production,
     // funds, AI). Pausing only decides whether the client steps; the sim and its AI are untouched.
     else if (this.offline && this.worldPending) this.loop.resetPacing();
-    else if (!(this.offline && (this.finishTick !== null || this.paused))) this.loop.update(now);
+    // While the end of the match plays, what is left of it moves on, as slow as the picture.
+    else if (!(this.offline && ((this.finishTick !== null && !this.finalePlaying) || this.paused))) this.loop.update(this.offline ? seen : now);
     if (this.catchingUp && this.replayTarget() < 0) this.finishCatchUp();
     if (this.repeatTypes.size && now - this.repeatCheckMs >= REPEAT_CHECK_MS) {
       this.repeatCheckMs = now;
@@ -2068,19 +2085,19 @@ export class GameController {
     this.followArmy(dt);
     this.returnHomeAfterWipe();
     const vis = this.viewVisibility();
-    this.observeStrikes(now, vis);
+    this.observeStrikes(seen, vis);
     this.memory.update(this.sim, vis);
     this.updateSeenEnemyArmy(vis);
     this.pruneSelection();
-    if (this.deathFx.length) this.deathFx = this.deathFx.filter((f) => now - f.bornMs < deathFxLifetime(f));
-    if (this.strikeFx.length) this.strikeFx = this.strikeFx.filter((f) => now - f.bornMs < STRIKE_FX_MS);
-    if (this.completeFx.length) this.completeFx = this.completeFx.filter((f) => now - f.bornMs < COMPLETE_FX_MS);
+    if (this.deathFx.length) this.deathFx = this.deathFx.filter((f) => seen - f.bornMs < deathFxLifetime(f));
+    if (this.strikeFx.length) this.strikeFx = this.strikeFx.filter((f) => seen - f.bornMs < STRIKE_FX_MS);
+    if (this.completeFx.length) this.completeFx = this.completeFx.filter((f) => seen - f.bornMs < COMPLETE_FX_MS);
     const reducedMotion = reducedMotionNow();
     this.stepFinishMoment(now, reducedMotion);
-    if (this.shotFx.length) this.shotFx = this.shotFx.filter((f) => now - f.bornMs < shotFxLifetime(f, reducedMotion));
-    if (this.incomeFx.length) this.incomeFx = this.incomeFx.filter((f) => now - f.bornMs < INCOME_FX_MS);
-    for (const [id, at] of this.hitFlash) if (now - at >= HIT_FLASH_MS) this.hitFlash.delete(id);
-    for (const [id, at] of this.promoteFx) if (now - at >= PROMOTE_FX_MS) this.promoteFx.delete(id);
+    if (this.shotFx.length) this.shotFx = this.shotFx.filter((f) => seen - f.bornMs < shotFxLifetime(f, reducedMotion));
+    if (this.incomeFx.length) this.incomeFx = this.incomeFx.filter((f) => seen - f.bornMs < INCOME_FX_MS);
+    for (const [id, at] of this.hitFlash) if (seen - at >= HIT_FLASH_MS) this.hitFlash.delete(id);
+    for (const [id, at] of this.promoteFx) if (seen - at >= PROMOTE_FX_MS) this.promoteFx.delete(id);
     if (this.markers.length && now - this.markers[0].bornMs > MARKER_LIFETIME_MS) {
       this.markers = this.markers.filter((m) => now - m.bornMs < MARKER_LIFETIME_MS);
     }
@@ -2092,6 +2109,7 @@ export class GameController {
     const orderHover = this.views.commanding ? this.orderHover() : null;
     this.updateCursor(orderHover);
     this.views.frame(now, dt, this.loop.renderAlpha);
+    if (battle) this.finale?.step(now, battle.view);
     const input: RenderInput = {
       ctx,
       dpr: this.dpr,
@@ -2120,7 +2138,7 @@ export class GameController {
       incomeFx: this.incomeFx,
       strikeFx: this.strikeFx,
       reducedMotion,
-      nowMs: now,
+      nowMs: seen,
     };
     if (battle) {
       battle.render(input, pilot?.driving ? pilot.drive : null);
@@ -2129,12 +2147,15 @@ export class GameController {
         this.drawPilot(ctx, now);
         drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z });
       }
-      else if (this.views.commanding) renderOverlay(input);
+      else if (this.views.commanding && !this.finalePlaying) renderOverlay(input);
       else {
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         ctx.clearRect(0, 0, this.cam.viewW, this.cam.viewH);
+        if (this.finale && battle.overGlobe) {
+          this.banner?.draw(ctx, (out) => battle.earthSeat(out), { w: this.cam.viewW, h: this.cam.viewH, nowMs: reducedMotion ? 0 : now, spread: this.finale.spread(now), won: this.finale.won });
+        }
       }
-      if (!this.views.commanding) return;
+      if (!this.views.commanding || this.finalePlaying) return;
     } else renderFrame(input);
     if (!battle && !this.artReady) {
       this.artWaitFrom ??= now;
@@ -2876,6 +2897,7 @@ export class GameController {
       const loser = st.players.find((p) => p.defeated && ((st.winnerMask >> p.index) & 1) === 0 && p.id !== this.localNationId) ?? st.players.find((p) => p.defeated);
       if (loser) to = { x: loser.spawn.x + 0.5, y: loser.spawn.y + 0.5 };
     }
+    if (to && this.views.battle && !reducedMotionNow()) return this.startFinale(this.views.battle, to);
     // Watching from orbit, the player comes down to the deciding spot.
     if (this.views.away) return this.views.toCommand(to);
     if (!to) return;
@@ -2884,6 +2906,54 @@ export class GameController {
     // A fling's drift is not 'the player moved the camera': it would cancel the ease at once.
     this.fling = null;
     this.finishMoment = { fromX: this.cam.x, fromY: this.cam.y, toX: w.x - off.x, toY: w.y - off.y, startMs: performance.now(), setX: this.cam.x, setY: this.cam.y };
+  }
+
+  private startFinale(battle: BattleView, spot: { x: number; y: number }): void {
+    const { eye } = battle;
+    const st = this.sim.state;
+    this.views.standOver(spot);
+    const won = ((st.winnerMask >> (this.sim.findPlayer(this.localNationId)?.index ?? 0)) & 1) === 1;
+    this.fling = null;
+    this.finale = new Finale(performance.now(), spot, Math.atan2(eye.z - spot.y, eye.x - spot.x), won, () => this.views.riseOverCountry(spot, CLIMB_MS));
+  }
+
+  private get finalePlaying(): boolean {
+    return this.finale?.playing(performance.now()) ?? false;
+  }
+
+  /** How long the results wait for the end of the match to play out; 0 = there is nothing in 3D to wait for. */
+  get finaleMs(): number {
+    return this.finale ? FINALE_MS : 0;
+  }
+
+  /** The nation whose colours go up at the end: the player's own if it won, else the winner. */
+  get victor(): string | null {
+    const { players, winnerMask } = this.sim.state;
+    const winners = players.filter((p) => ((winnerMask >> p.index) & 1) === 1);
+    return (winners.find((p) => p.id === this.localNationId) ?? winners[0])?.techTree.country.id ?? null;
+  }
+
+  /** The picture of the winner's emblem, for the banner over the country. */
+  raiseBanner(emblemSvg: string | null): void {
+    if (this.finale && !this.banner && this.victor) this.banner = new VictoryBanner(this.config.mapId, this.victor, emblemSvg);
+  }
+
+  /** The results are wanted now: the rest goes on behind them. */
+  skipFinale(): void {
+    this.finale?.skip();
+  }
+
+  /** From the results back down to the battlefield, over the place that decided it. */
+  backToField(): void {
+    const { finale } = this;
+    if (!finale) return;
+    if (this.views.battle) this.views.battle.view.orbit = null;
+    this.finale = this.banner = null;
+    this.views.toCommand(finale.spot);
+  }
+
+  get highlights(): Highlights {
+    return this.highlightLog.result;
   }
 
   /** Eases the camera to the finish spot over FINISH_PAN_MS (a jump with reduced motion); the player's own pan ends it. */
@@ -3056,7 +3126,7 @@ export class GameController {
       warhead: w.warhead,
       splashTiles: w.splashTiles,
       damage: w.damage,
-      bornMs: performance.now(),
+      bornMs: this.pictureMs(),
     });
   }
 

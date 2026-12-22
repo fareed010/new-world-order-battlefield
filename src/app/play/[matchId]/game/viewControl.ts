@@ -171,6 +171,8 @@ interface Flight {
   ms: number;
   /** Ground point to come down on (null = the own base). */
   over: { x: number; y: number } | null;
+  /** Ground point it leaves from, to drift from there to `over` as the view widens. */
+  start?: { x: number; y: number };
   opening: boolean;
 }
 
@@ -377,7 +379,9 @@ export class ViewControl {
     // Zoom is a ratio, so equal times cover equal ratios; ease at both ends.
     const k = t * t * t * (t * (t * 6 - 15) + 10);
     this.host.cam.zoom = f.from * (f.to / f.from) ** k;
-    this.goOver(f.over);
+    if (!f.start || !f.over) return this.goOver(f.over);
+    const wide = (1 / this.host.cam.zoom - 1 / f.from) / (1 / f.to - 1 / f.from);
+    this.host.centerOnTile(f.start.x + (f.over.x - f.start.x) * wide, f.start.y + (f.over.y - f.start.y) * wide);
   }
 
   // -------------------------------------------------------------------------
@@ -436,6 +440,23 @@ export class ViewControl {
       cam.zoom = this.battleZoom;
       this.goOver(over);
     } else this.flight = { from: cam.zoom, to: this.battleZoom, startMs: performance.now(), ms: RETURN_MS, over, opening: false };
+  }
+
+  /** The end of the match, first picture: the command view over the deciding place, wherever the player was. */
+  standOver(at: { x: number; y: number }): void {
+    this.leave();
+    this.flight = null;
+    this.host.cam.zoom = this.battleZoom;
+    this.host.centerOnTile(at.x, at.y);
+  }
+
+  /** Up from there until the Earth is round and the country of the battle still large. */
+  riseOverCountry(from: { x: number; y: number }, ms: number): void {
+    if (!this.battle) return;
+    const { cam, sim } = this.host;
+    const over = { x: sim.state.width / 2, y: sim.state.height / 2 };
+    this.flight = { from: cam.zoom, to: this.battle.roundZoom(cam.viewW, cam.viewH), startMs: performance.now(), ms, over, start: from, opening: false };
+    this.host.changed();
   }
 
   setMode(mode: PilotMode): void {

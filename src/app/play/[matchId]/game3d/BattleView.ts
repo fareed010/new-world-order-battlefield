@@ -81,6 +81,16 @@ export class BattleView implements GroundProjection {
     return commandDistance({ viewH, zoom: 1 }, Math.PI / 4) / distance;
   }
 
+  /** Zoom of the logical camera nearest to the ground at which the Earth is a whole sphere. */
+  roundZoom(viewW: number, viewH: number): number {
+    const { globe } = this.world.modules;
+    const whole = this.globeZoom(viewW, viewH);
+    const height = commandDistance({ viewH, zoom: 1 }, Math.PI / 4);
+    let zoom = whole;
+    while (globe && zoom < whole * 8 && globe.blendAt(height / (zoom * 1.05)) >= 1) zoom *= 1.05;
+    return zoom;
+  }
+
   /** The camera is on its way from one view to another. */
   get flying(): boolean {
     return this.world.modules.camera?.flying ?? false;
