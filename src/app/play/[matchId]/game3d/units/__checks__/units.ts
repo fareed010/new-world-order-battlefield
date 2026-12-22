@@ -7,6 +7,7 @@ import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { Kit, PART, SEEN_BY, type Lod, type P3 } from '../kit';
 import { MODELS } from '../models';
 import type { UnitModel } from '../models/model';
+import { checkMotion } from './motion';
 
 /** Most triangles a model may use close up, at middle distance and far away. */
 const BUDGET: readonly number[] = [50_000, 6_000, 1_300];
@@ -46,6 +47,7 @@ assert.deepEqual(stale, [], `models for units that do not exist: ${stale.join(',
 
 for (const [id, unit] of types) {
   const m = MODELS[id];
+  checkMotion(id, unit, m);
   if (unit.weapon) assert.ok(m.muzzles.length > 0, `${id} has a weapon but no muzzle`);
   const inside = (p: P3) => Math.hypot(...p) <= m.radius * 1.6;
   for (const p of [...m.muzzles, m.eye, ...(m.wake ?? [])]) assert.ok(inside(p), `${id}: anchor ${p.join(', ')} is far outside the model`);

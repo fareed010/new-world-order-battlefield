@@ -58,6 +58,12 @@ mat4 pose(int i) {
 #endif
 
 void moveParts(inout vec3 p, inout vec3 n) {
+#if defined(UNIT_SHADOW) && defined(UNIT_DISSOLVES)
+  if (iD.w < 0.4) {
+    p = vec3(0.0);
+    return;
+  }
+#endif
   int part = int(aInfo.x + 0.5);
 #ifdef UNIT_SHADOW
   // The blur of a spinning rotor throws no shadow.
@@ -182,6 +188,9 @@ void shadeUnit(inout vec3 c) {
 #ifndef UNIT_COVERAGE
   if (finish == ${FINISH.blur}) discard;
 #endif
+#ifdef UNIT_DISSOLVES
+  if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vTeam.a) discard;
+#endif
   float damage = vUnit.y;
   int nation = int(vUnit.z + 0.5);
   float seed = vUnit.w;
@@ -279,6 +288,12 @@ void shadeUnit(inout vec3 c) {
     float ember = worse * burnt * smoothstep(0.68, 0.9, s.g) * smoothstep(0.42, 0.75, grain.a * 0.6 + grain.b * 0.4);
     unitGlow += vec3(2.6, 0.5, 0.05) * ember * (0.65 + 0.35 * sin(uTime * 5.0 + s.a * 30.0 + seed * 50.0));
   }
+#ifdef UNIT_DISSOLVES
+  // Fire went over it: smoked paint, rust where the steel came through.
+  float sooty = smoothstep(0.3, 0.62, grime.r * 0.6 + grain.a * 0.4);
+  c = mix(c * 0.72, mix(vec3(0.03, 0.026, 0.023), vec3(0.105, 0.045, 0.02), smoothstep(0.45, 0.7, grain.b)), sooty * 0.6);
+  unitRough = mix(unitRough, 0.9, sooty);
+#endif
   if (finish == ${FINISH.glass}) {
     // Coated glass: a dark pane that catches the sky at a slant.
     float slant = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
@@ -322,6 +337,8 @@ export interface UnitShaderInput {
   swayY: number;
   look: UnitLook;
   bones: DataTexture | null;
+  /** Marking light fades the whole thing out instead (debris). */
+  dissolves?: boolean;
 }
 
 const { tones, shapes } = camoUniforms();
@@ -347,8 +364,8 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
     uTilesPerMetre: { value: input.scale },
     ...(input.bones ? { uBones: { value: input.bones } } : {}),
   };
-  const defines = input.bones ? { UNIT_BONES: '' } : {};
-  const key = `unit${input.bones ? '-bones' : ''}${shared.coverage ? '-coverage' : ''}`;
+  const defines = { ...(input.bones ? { UNIT_BONES: '' } : {}), ...(input.dissolves ? { UNIT_DISSOLVES: '' } : {}) };
+  const key = `unit${input.bones ? '-bones' : ''}${input.dissolves ? '-dissolves' : ''}${shared.coverage ? '-coverage' : ''}`;
 
   const surface = new MeshStandardMaterial();
   surface.alphaToCoverage = shared.coverage;

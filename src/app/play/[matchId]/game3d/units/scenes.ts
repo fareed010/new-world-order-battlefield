@@ -7,20 +7,21 @@
  *
  * With bare=1 the scene sets the camera: `turn` (degrees around, 0 = from the front), `tilt` (degrees above), `far` (tiles),
  * `up` (height looked at), `side` (shift right).
- * `act=move|fire|aim|idle`, `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
+ * `act=move|course|fire|hit|die|aim|idle` (course: a loop with bends, a corner and a turn about; hit: pieces fly off; die: again every 5 s), `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
  */
 
 import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, Vector3, type Texture } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
 import { BASE_UNITS } from '@/config/units';
-import type { Frame, ModuleContext, UnitVisuals } from '../contract';
+import type { DeathFx, Frame, ModuleContext, UnitVisuals } from '../contract';
 import { Units } from './index';
 import { MODELS } from './models';
 import { noiseTexture } from './noise';
 
 const CENTRE = 64;
 const TICKS_PER_SECOND = 20;
+const COURSE = [[2, 0], [3, 1], [3, 2.5], [0, 2.5], [3, 2.5], [0, 0]] as const;
 const COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#eab308', '#f97316'];
 
 interface Extra {
@@ -118,7 +119,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     const [x, y] = [(CENTRE + l.x) * SUBTILES_PER_TILE, (CENTRE + l.z) * SUBTILES_PER_TILE];
     const e: Partial<Entity> = {
       id: l.id, kind: 'unit', typeId: l.typeId, ownerId: String(l.nation), x, y, prevX: x, prevY: y, tileW: 1, tileH: 1, hp: Math.round((l.hp ?? 1) * 1000), maxHp: 1000,
-      layer: def === 'aircraft' ? 'air' : 'ground', naval: def === 'naval', facing: l.facing, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle',
+      layer: def === 'aircraft' ? 'air' : 'ground', naval: def === 'naval', facing: l.facing, heading: l.facing * 32, drive: null, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle',
       cargo: 70, cargoCapacity: l.typeId === 'harvester' ? 100 : 0,
     };
     return e as Entity;
@@ -138,11 +139,35 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const speed = num('speed', name === 'march' ? 12 : 20);
   const age = q.get('age');
 
+  const deaths: DeathFx[] = [];
+  let shown = entities;
+  let leg = 0;
   const step = () => {
     tick++;
+    if (act === 'die' && tick % 100 === 40) {
+      for (const e of entities) deaths.push({ x: e.x, y: e.y, size: 'small', tileW: 1, tileH: 1, air: e.layer === 'air', bornMs: performance.now() });
+      shown = [];
+    }
+    if (tick % 100 === 0) {
+      shown = entities;
+      deaths.length = 0;
+    }
     for (const e of entities) {
       e.prevX = e.x;
       e.prevY = e.y;
+      if (act === 'hit' && tick % 40 === 20) e.hp = e.hp < 400 ? 1000 : e.hp - 150;
+      if (act === 'course') {
+        // Every entity drives the same loop from where it started.
+        const [tx, tz] = COURSE[leg];
+        const l = list[e.id - 1];
+        const [dx, dy] = [(CENTRE + l.x + tx) * SUBTILES_PER_TILE - e.x, (CENTRE + l.z + tz) * SUBTILES_PER_TILE - e.y];
+        const d = Math.hypot(dx, dy);
+        const go = Math.min(1, speed / Math.max(d, 1));
+        e.x += dx * go;
+        e.y += dy * go;
+        if (d > 0) e.heading = Math.round((Math.atan2(dy, dx) / (Math.PI * 2)) * 256) & 255;
+        if (go === 1 && e.id === entities.length) leg = (leg + 1) % COURSE.length;
+      }
       if (act === 'move') {
         const yaw = (e.facing * Math.PI) / 4;
         e.x += Math.cos(yaw) * speed;
@@ -160,7 +185,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const place = (frame: Frame) => {
     if (real.modules.camera) return;
     const first = entities[0];
-    const follow = single && act === 'move';
+    const follow = single && (act === 'move' || (act === 'course' && !q.has('far')));
     const [cx, cz] = follow ? [(first.prevX + (first.x - first.prevX) * (view?.alpha ?? 1)) / SUBTILES_PER_TILE, (first.prevY + (first.y - first.prevY) * (view?.alpha ?? 1)) / SUBTILES_PER_TILE] : [CENTRE, CENTRE];
     const r = single ? single.radius * single.scale : 6;
     const foot = single?.motion === 'foot' || single?.motion === 'walker';
@@ -195,7 +220,9 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
         step();
       }
       view ??= Object.create(frame, {
-        units: { value: entities },
+        units: { get: () => shown },
+        fx: { value: { deaths } },
+        seesPoint: { value: () => true },
         sim: { value: sim },
         sees: { value: () => true },
         colorOf: { value: (id: string) => COLORS[Number(id) % COLORS.length] },

@@ -6,7 +6,7 @@
 import { MathUtils, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
-import { facingYaw, type Frame, type ModuleContext, type UnitPose } from '../contract';
+import type { Frame, ModuleContext, UnitPose } from '../contract';
 import type { Clip, UnitModel } from './models/model';
 
 const { clamp, degToRad, lerp } = MathUtils;
@@ -17,18 +17,47 @@ const AIR_HEIGHT = 1.6;
 /** A gun stays on its last target this long, then swings home. */
 const HOLD_AIM_S = 2.5;
 const FADE_S = 0.18;
+/** Radians per step of Entity.heading. */
+const HEADING_YAW = TAU / 256;
 
 /** Turn rates in radians per second, and how eagerly a hull closes on its heading. */
 const TURN: Readonly<Record<UnitModel['motion'], readonly [number, number]>> = {
-  tracked: [3.2, 7],
-  wheeled: [3.6, 6],
-  foot: [9, 12],
-  walker: [4.5, 8],
-  helicopter: [3, 4],
-  jet: [2.8, 4],
-  ship: [1.5, 2.6],
-  hover: [2.2, 3],
+  tracked: [4.2, 9],
+  wheeled: [5.5, 10],
+  foot: [9, 14],
+  walker: [5, 10],
+  helicopter: [3.4, 5],
+  jet: [3.2, 5],
+  ship: [2.4, 4],
+  hover: [2.8, 4],
 };
+
+/**
+ * The simulation turns and stops on the spot; a machine rolls the way it points. Seconds to gather speed, seconds to
+ * close a gap to the simulated place, seconds to be nudged sideways onto it, and tiles it may fall behind.
+ */
+const FOLLOW: Readonly<Record<UnitModel['motion'], readonly [number, number, number, number]>> = {
+  tracked: [0.16, 0.22, 0.9, 0.7],
+  wheeled: [0.18, 0.22, 0.9, 0.85],
+  foot: [0.07, 0.12, 0.4, 0.35],
+  walker: [0.12, 0.16, 0.6, 0.5],
+  helicopter: [0.3, 0.32, 0.6, 0.9],
+  jet: [0.3, 0.32, 0.8, 0.9],
+  ship: [0.4, 0.35, 1.2, 0.8],
+  hover: [0.3, 0.32, 0.8, 0.8],
+};
+/** A unit that fell behind makes up the ground at this many times its speed. */
+const CATCH_UP = 1.3;
+/** A jump farther than this is a new place, not a drive. */
+const TELEPORT = 2.5;
+
+/**
+ * Metres the running gear may turn in one frame: just under half the way to the next link or wheel nut. Any more and
+ * the eye sees it stand still or run backwards.
+ */
+export const MAX_ROLL: Partial<Record<UnitModel['motion'], number>> = { tracked: 0.075, wheeled: 0.17 };
+
+/** A new unit's pose on its way out of the works. */
 
 /** Shortest way from angle a to b. */
 function turnTo(a: number, b: number): number {
@@ -64,7 +93,14 @@ export class UnitRig {
   private fresh = true;
   private lastX = 0;
   private lastZ = 0;
-  private speed = 0;
+  /** Tiles per second along the hull, as drawn; and as the follower wants it. */
+  speed = 0;
+  private drive = 0;
+  /** Way the unit is going, in radians; null when it stands. */
+  private travel: number | null = null;
+  private yawStep = 0;
+  /** Its speed when last on the move. */
+  private cruise = 1;
   private turnRate = 0;
   private slopePitch = 0;
   private slopeRoll = 0;
@@ -103,25 +139,28 @@ export class UnitRig {
     this.shouldered = model.eyeOn === 'head' && frame.view.mode === 'first' && frame.view.followId === e.id;
     const { dt } = frame;
     const driven = frame.drive?.unitId === e.id ? frame.drive : null;
-    pose.x = driven ? driven.x : (e.prevX + (e.x - e.prevX) * frame.alpha) / SUBTILES_PER_TILE;
-    pose.z = driven ? driven.z : (e.prevY + (e.y - e.prevY) * frame.alpha) / SUBTILES_PER_TILE;
+    if (this.fresh) {
+      this.fireTick = e.lastFireTick;
+      if (e.lastFireTick >= 0) this.sinceFire = (frame.state.tick - e.lastFireTick) / TICK_RATE_HZ;
+    }
+    if (driven) {
+      pose.x = driven.x;
+      pose.z = driven.z;
+      this.drive = Math.max(0, this.speed);
+    } else this.follow(e, frame.alpha, dt);
     if (this.fresh) {
       this.lastX = pose.x;
       this.lastZ = pose.z;
-      this.fireTick = e.lastFireTick;
-      if (e.lastFireTick >= 0) this.sinceFire = (frame.state.tick - e.lastFireTick) / TICK_RATE_HZ;
     }
     const [dx, dz] = [pose.x - this.lastX, pose.z - this.lastZ];
     this.lastX = pose.x;
     this.lastZ = pose.z;
 
-    // Speed in tiles per second along the hull.
     const was = this.speed;
-    const now = driven
-      ? dt > 0 ? (dx * Math.cos(driven.yaw) + dz * Math.sin(driven.yaw)) / dt : was
-      : (Math.hypot(e.x - e.prevX, e.y - e.prevY) / SUBTILES_PER_TILE) * TICK_RATE_HZ;
-    this.speed = this.fresh ? now : lerp(was, now, 1 - Math.exp(-9 * dt));
-    const moving = Math.abs(now) > 0.05;
+    const hull = driven ? driven.yaw : pose.yaw;
+    const now = dt > 0 ? (dx * Math.cos(hull) + dz * Math.sin(hull)) / dt : was;
+    this.speed = this.fresh ? 0 : lerp(was, now, 1 - Math.exp(-14 * dt));
+    const moving = driven ? Math.abs(now) > 0.05 : e.x !== e.prevX || e.y !== e.prevY || this.drive > 0.12;
 
     if (e.lastFireTick !== this.fireTick) {
       this.fireTick = e.lastFireTick;
@@ -137,11 +176,66 @@ export class UnitRig {
     if (model.motion === 'helicopter' || model.motion === 'jet') this.fly(frame, ctx);
     else if (model.motion === 'ship' || model.motion === 'hover') this.float(frame, ctx);
     else this.stand(frame, ctx, was);
-    if (model.skeleton) this.step(dx, dz, dt, moving, aiming, frame.reducedMotion);
+    if (model.skeleton) this.step(dx, dz, dt, aiming, frame.reducedMotion);
     this.fresh = false;
   }
 
   // -------------------------------------------------------------------------
+
+  /**
+   * Bring the drawn unit to where the simulation has it, moving only the way it points: it pulls away, rounds corners,
+   * pivots before it drives back, and rolls to a stop. On a straight it stands exactly on its simulated place.
+   */
+  private follow(e: Entity, alpha: number, dt: number): void {
+    const { pose } = this;
+    const x = (e.prevX + (e.x - e.prevX) * alpha) / SUBTILES_PER_TILE;
+    const z = (e.prevY + (e.y - e.prevY) * alpha) / SUBTILES_PER_TILE;
+    let gx = x - pose.x;
+    let gz = z - pose.z;
+    if (this.fresh || Math.hypot(gx, gz) > TELEPORT) {
+      pose.x = x;
+      pose.z = z;
+      this.travel = null;
+      return;
+    }
+    const vx = ((e.x - e.prevX) / SUBTILES_PER_TILE) * TICK_RATE_HZ;
+    const vz = ((e.y - e.prevY) / SUBTILES_PER_TILE) * TICK_RATE_HZ;
+    const [gather, close, nudge, slack] = FOLLOW[this.model.motion];
+    if (vx !== 0 || vz !== 0) this.cruise = Math.hypot(vx, vz);
+    if (e.drive) {
+      // Somebody steers it, backwards too: its heading and place come straight from the controls.
+      const k = 1 - Math.exp(-dt / 0.06);
+      pose.x += gx * k;
+      pose.z += gz * k;
+      this.drive = Math.hypot(vx, vz);
+      this.travel = null;
+      return;
+    }
+    const [c, s] = [Math.cos(pose.yaw), Math.sin(pose.yaw)];
+    const [wx, wz] = [gx / close + vx, gz / close + vz];
+    const want = Math.hypot(wx, wz);
+    this.travel = want > 0.25 ? Math.atan2(wz, wx) : null;
+    const ahead = gx * c + gz * s;
+    // Slow into the turn, or the hull would swing wide of the corner.
+    const facing = want > 0 ? Math.max(0, (wx * c + wz * s) / want) : 1;
+    const goal = Math.min(want, this.cruise * CATCH_UP) * facing * facing;
+    this.drive = lerp(this.drive, goal, 1 - Math.exp(-dt / (goal > this.drive ? gather : gather * 0.4)));
+    const still = vx === 0 && vz === 0;
+    const step = still ? Math.min(this.drive * dt, Math.max(0, ahead)) : this.drive * dt;
+    const k = 1 - Math.exp(-dt / (still ? nudge * 0.4 : nudge));
+    const side = (gz * c - gx * s) * k;
+    // Overshot a little while stopping: ease back.
+    const back = still && ahead < 0 ? ahead * k : 0;
+    pose.x += c * (step + back) - s * side;
+    pose.z += s * (step + back) + c * side;
+    gx = x - pose.x;
+    gz = z - pose.z;
+    const behind = Math.hypot(gx, gz);
+    if (behind > slack) {
+      pose.x += gx * (1 - slack / behind);
+      pose.z += gz * (1 - slack / behind);
+    }
+  }
 
   /** Where the gun points; true while there is something to aim at. Never at what the fog hides. */
   private aim(e: Entity, frame: Frame, ctx: ModuleContext): boolean {
@@ -169,15 +263,17 @@ export class UnitRig {
     const { model, pose } = this;
     // Whoever has no turret faces the target once standing.
     const facesTarget = aiming && !moving && model.turret === null;
-    const goal = drivenYaw ?? (facesTarget ? Math.atan2(this.aimZ - pose.z, this.aimX - pose.x) : facingYaw(e.facing));
+    const goal = drivenYaw ?? (facesTarget ? Math.atan2(this.aimZ - pose.z, this.aimX - pose.x) : (this.travel ?? e.heading * HEADING_YAW));
     if (this.fresh) {
       pose.yaw = goal;
+      this.yawStep = 0;
       return;
     }
     const [rate, eager] = TURN[model.motion];
     const d = turnTo(pose.yaw, goal);
     const step = drivenYaw !== null ? d : clamp(d * (1 - Math.exp(-eager * frame.dt)), -rate * frame.dt, rate * frame.dt);
     pose.yaw = (pose.yaw + step) % TAU;
+    this.yawStep = step;
     if (frame.dt > 0) this.turnRate = lerp(this.turnRate, step / frame.dt, 1 - Math.exp(-6 * frame.dt));
   }
 
@@ -219,7 +315,8 @@ export class UnitRig {
 
   /** The shot rocks the hull away from where the gun points. */
   private kick(): void {
-    const k = degToRad(this.model.kick) * 9;
+    // Pushes the spring below to a peak of about `kick` degrees.
+    const k = degToRad(this.model.kick) * 17;
     this.pitchV += Math.cos(this.pose.turretYaw) * k;
     this.rollV -= Math.sin(this.pose.turretYaw) * k;
   }
@@ -227,10 +324,12 @@ export class UnitRig {
   private roll(dx: number, dz: number, dt: number): void {
     const { model, pose } = this;
     const ahead = (dx * Math.cos(pose.yaw) + dz * Math.sin(pose.yaw)) / model.scale;
-    const turn = this.turnRate * dt * model.stance[1];
-    this.left += ahead + turn;
-    this.right += ahead - turn;
-    const lock = model.motion === 'wheeled' ? clamp(this.turnRate * 0.32, -0.5, 0.5) : 0;
+    const turn = this.yawStep * model.stance[1];
+    const most = MAX_ROLL[model.motion] ?? Infinity;
+    this.left += clamp(ahead + turn, -most, most);
+    this.right += clamp(ahead - turn, -most, most);
+    // The front wheels point where the nose is going: the tighter the bend, the further over.
+    const lock = model.motion === 'wheeled' ? clamp(this.turnRate / Math.max(0.6, Math.abs(this.speed)), -1, 1) * 0.55 * (this.speed < -0.05 ? -1 : 1) : 0;
     this.steer = lerp(this.steer, lock, 1 - Math.exp(-8 * dt));
   }
 
@@ -333,11 +432,14 @@ export class UnitRig {
   // Gait
   // -------------------------------------------------------------------------
 
-  private step(dx: number, dz: number, dt: number, moving: boolean, aiming: boolean, calm: boolean): void {
+  private step(dx: number, dz: number, dt: number, aiming: boolean, calm: boolean): void {
     const s = this.model.skeleton!;
-    const metres = (dx * Math.cos(this.pose.yaw) + dz * Math.sin(this.pose.yaw)) / this.model.scale;
+    const along = (dx * Math.cos(this.pose.yaw) + dz * Math.sin(this.pose.yaw)) / this.model.scale;
     const pace = Math.abs(this.speed);
-    const next: Gait = this.shouldered ? (this.sinceFire < s.fireSeconds ? 'fire' : 'aim') : moving || pace > 0.15 ? (pace > 0.72 ? 'run' : 'walk') : this.sinceFire < s.fireSeconds ? 'fire' : aiming ? 'aim' : 'idle';
+    // Turning on the spot takes steps too.
+    const pivots = pace < 0.15 && Math.abs(this.turnRate) > 0.8;
+    const metres = pivots ? along + Math.abs(this.yawStep) * this.model.radius * 0.45 : along;
+    const next: Gait = this.shouldered ? (this.sinceFire < s.fireSeconds ? 'fire' : 'aim') : pivots || pace > 0.15 ? (pace > 0.72 ? 'run' : 'walk') : this.sinceFire < s.fireSeconds ? 'fire' : aiming ? 'aim' : 'idle';
     if (next !== this.gait) {
       this.fadeFrom = this.rowMix > 0.5 ? this.rowB : this.rowA;
       // Stepping from walk to run keeps the foot that is down.

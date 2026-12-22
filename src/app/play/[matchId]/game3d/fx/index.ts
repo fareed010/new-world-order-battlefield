@@ -127,6 +127,8 @@ class BattleFx implements Module3D {
     out.set(x, this.stage.ground(x, z) + Math.max(0.25, s.fromUp / UP_PX_PER_TILE), z);
   }
   private barrel = 0;
+  /** The shot meets a unit: its pieces come from the units module, in its own paint. */
+  private onUnit = false;
   private shooterType: string | null = null;
 
   /** Where it strikes, into `to`: the target's body, or the near wall of a building. */
@@ -135,7 +137,8 @@ class BattleFx implements Module3D {
     const x = s.toX / SUBTILES_PER_TILE;
     const z = s.toY / SUBTILES_PER_TILE;
     const target = frame.sim.getEntity(s.targetId);
-    if (target && units?.pose(s.targetId, this.pose)) {
+    this.onUnit = !!target && !!units?.pose(s.targetId, this.pose);
+    if (this.onUnit) {
       this.to.set(this.pose.x + spread() * 0.12, this.pose.y + 0.18, this.pose.z + spread() * 0.12);
       return;
     }
@@ -169,6 +172,7 @@ class BattleFx implements Module3D {
     const dy = (by - ay) / reach;
     const dz = (bz - az) / reach;
     const flies = seesGun && seesHit && !st.calm;
+    const chunks = this.onUnit ? 0 : 1;
     switch (warhead) {
       case 'small_arms': {
         for (let i = 0; i < 3; i++) {
@@ -195,7 +199,7 @@ class BattleFx implements Module3D {
             st.smoke(ax + (bx - ax) * k, ay + (by - ay) * k, az + (bz - az) * k, 0, 0, 0, 0.02, 0.09, 0.7, 0.75, 0.16);
           }
         }
-        if (seesHit) st.later(st.calm ? 0 : reach / 34, () => explode(st, bx, by, bz, burstSize(damage), { debris: 3, scorch: 14, smoke: 0.35, fireball: false }));
+        if (seesHit) st.later(st.calm ? 0 : reach / 34, () => explode(st, bx, by, bz, burstSize(damage), { debris: 3 * chunks, scorch: 14, smoke: 0.35, fireball: false }));
         return;
       }
       case 'ap_rocket': {
@@ -204,7 +208,7 @@ class BattleFx implements Module3D {
           muzzle(st, ax, ay, az, dx, dy, dz, 0.3, false);
           for (let i = 0; i < st.many(6); i++) st.smoke(ax - dx * 0.1, ay, az - dz * 0.1, -dx * between(0.6, 3) + spread() * 0.5, spread() * 0.3 + 0.1, -dz * between(0.6, 3) + spread() * 0.5, 0.06, between(0.25, 0.45), between(0.6, 1.4), 0.75, 0.4, 0.3);
         }
-        const hit = () => explode(st, bx, by, bz, burstSize(damage) * 1.1, { debris: 4, scorch: 14, smoke: 0.45, fireball: false, air: by - st.ground(bx, bz) > 0.8 });
+        const hit = () => explode(st, bx, by, bz, burstSize(damage) * 1.1, { debris: 4 * chunks, scorch: 14, smoke: 0.45, fireball: false, air: by - st.ground(bx, bz) > 0.8 });
         if (flies) {
           const b = st.bodies.launch('missile', st.now, life, 1, ax, ay, az, bx, by, bz);
           b.arc = reach * between(0.03, 0.09);
@@ -220,7 +224,7 @@ class BattleFx implements Module3D {
           muzzle(st, ax, ay, az, dx, dy + 0.45, dz, 0.75, true);
           st.shake(ax, ay, az, 0.35);
         }
-        const hit = () => explode(st, bx, by, bz, burstSize(damage) * 1.35, { debris: 6, scorch: 20, smoke: 0.6, earth: true });
+        const hit = () => explode(st, bx, by, bz, burstSize(damage) * 1.35, { debris: 6 * chunks, scorch: 20, smoke: 0.6, earth: true });
         if (flies) {
           const b = st.bodies.launch('shell', st.now, life, 1.3, ax, ay, az, bx, by, bz);
           b.arc = reach * 0.26;
@@ -263,12 +267,12 @@ class BattleFx implements Module3D {
         return;
       case 'aircraft': {
         const top = was?.y ?? y + 1.6;
-        explode(st, x, top, z, 0.5, { debris: 6, scorch: 0, smoke: 0.7, air: true });
+        explode(st, x, top, z, 0.5, { debris: 0, scorch: 0, smoke: 0.7, air: true });
         const ex = x + Math.cos(yaw) * 1.7;
         const ez = z + Math.sin(yaw) * 1.7;
         const ey = st.ground(ex, ez);
         const crash = () => {
-          explode(st, ex, ey, ez, 0.75, { debris: 9, scorch: 24, smoke: 1.4 });
+          explode(st, ex, ey, ez, 0.75, { debris: 0, scorch: 24, smoke: 1.4 });
           this.ignite(ex, ey + 0.05, ez, 0.3, 14);
         };
         if (st.calm) return crash();
@@ -280,11 +284,11 @@ class BattleFx implements Module3D {
         return;
       }
       case 'ship':
-        explode(st, x, y + 0.15, z, 0.9, { debris: 10, smoke: 1.6 });
+        explode(st, x, y + 0.15, z, 0.9, { debris: 0, smoke: 1.6 });
         this.ignite(x, y + 0.05, z, 0.4, 9);
         return;
       default: {
-        explode(st, x, y + 0.12, z, 0.68, { debris: 9, scorch: 26, smoke: 1.3 });
+        explode(st, x, y + 0.12, z, 0.68, { debris: 0, scorch: 26, smoke: 1.3 });
         const hulk = st.bodies.launch('hulk', st.now, 24, build === 'tracks' ? 1.08 : 0.86, x, y, z, x, y, z);
         hulk.level = true;
         hulk.sink = 3;

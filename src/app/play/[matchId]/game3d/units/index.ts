@@ -4,11 +4,12 @@
  */
 
 import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector3 } from 'three';
-import type { Entity } from '@/engine';
+import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Frame, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
+import { Debris, type Source } from './debris';
 import type { Lod } from './kit';
 import { FALLBACK_MODEL, MODELS } from './models';
 import type { UnitModel } from './models/model';
@@ -24,6 +25,9 @@ const SHADOW_MARGIN = 2.5;
 const GROW = { foot: 1.5, machine: 1.2, from: 9, to: 24 } as const;
 /** Frames a rig outlives the last sight of its unit. */
 const FORGET_FRAMES = 30;
+/** Share of its health a unit must lose at once for pieces to come off, and how far from a death its unit may stand, in tiles. */
+const CHIPPED = 0.035;
+const DEATH_REACH = 0.8;
 
 /** UnitAnchors plus where a vessel cuts and churns the water (bow, then stern), in model space. */
 export interface NavalAnchors extends UnitAnchors {
@@ -32,6 +36,10 @@ export interface NavalAnchors extends UnitAnchors {
 
 interface Held extends Drawn {
   batch: UnitBatch;
+  /** Where the simulation last had it, in tiles, and its health. */
+  x: number;
+  z: number;
+  hp: number;
 }
 
 export class Units implements UnitVisuals {
@@ -48,11 +56,15 @@ export class Units implements UnitVisuals {
   private readonly frustum = new Frustum();
   private readonly viewProjection = new Matrix4();
   private readonly ball = new Sphere();
+  private readonly debris: Debris;
+  private readonly mourned = new WeakSet<object>();
   private frameNo = 0;
   private disposed = false;
 
   constructor(private readonly ctx: ModuleContext) {
     this.shared = { noise: noiseTexture(), time: { value: 0 }, coverage: ctx.quality !== 'low' };
+    this.debris = new Debris(ctx, this.shared);
+    this.object.add(this.debris.object);
     this.ready = this.prepare();
   }
 
@@ -159,6 +171,11 @@ export class Units implements UnitVisuals {
       rig.seenFrame = this.frameNo;
       rig.update(e, frame, ctx);
       const { model } = rig;
+      h.nation = this.nation(e.ownerId, frame);
+      if (h.hp - e.hp > e.maxHp * CHIPPED && !frame.reducedMotion) this.debris.throw(this.source(h), 1 + Math.round(Math.min(3, ((h.hp - e.hp) / e.maxHp) * 9)), 1);
+      h.hp = e.hp;
+      h.x = e.x / SUBTILES_PER_TILE;
+      h.z = e.y / SUBTILES_PER_TILE;
       // Through the sight nothing of the own machine is in the picture; the models leave out what is in the way of the plain eye.
       h.inside = e.id === inside;
       if (h.inside && frame.view.sight > 0) continue;
@@ -172,7 +189,6 @@ export class Units implements UnitVisuals {
         if (!this.frustum.intersectsSphere(this.ball)) continue;
       }
       h.team = this.team(frame.colorOf(e.ownerId));
-      h.nation = this.nation(e.ownerId, frame);
       h.damage = 1 - Math.max(0, e.hp) / Math.max(1, e.maxHp);
       h.load = e.cargoCapacity > 0 ? e.cargo / e.cargoCapacity : 0;
       const blink = frame.reducedMotion ? 0.7 : Math.max(0, Math.sin(frame.nowMs * 0.0042 + rig.seed * 6.3)) ** 6;
@@ -182,7 +198,33 @@ export class Units implements UnitVisuals {
       h.batch.add(h, lod, onScreen);
     }
     for (const b of this.batches.values()) b.flush();
+    for (const d of frame.fx.deaths) {
+      if (d.size === 'large' || this.mourned.has(d)) continue;
+      this.mourned.add(d);
+      if (frame.nowMs - d.bornMs > 500 || frame.reducedMotion) continue;
+      const h = this.fallen(d.x / SUBTILES_PER_TILE, d.y / SUBTILES_PER_TILE);
+      if (h) this.debris.throw(this.source(h), 8, 1.9);
+    }
+    this.debris.update(frame);
     if (this.frameNo % FORGET_FRAMES === 0) for (const [id, h] of this.held) if (this.frameNo - h.rig.seenFrame > FORGET_FRAMES) this.held.delete(id);
+  }
+
+  /** The unit that stood here until now. */
+  private fallen(x: number, z: number): Held | null {
+    let best: Held | null = null;
+    let least = DEATH_REACH;
+    for (const h of this.held.values()) {
+      const d = Math.hypot(h.x - x, h.z - z);
+      if (h.rig.seenFrame === this.frameNo || d >= least) continue;
+      least = d;
+      best = h;
+    }
+    return best;
+  }
+
+  private source({ rig, nation }: Held): Source {
+    const { model, pose } = rig;
+    return { motion: model.motion, scale: model.scale, radius: model.radius * model.scale, nation, x: pose.x, y: pose.y, z: pose.z };
   }
 
   private hold(e: Entity): Held {
@@ -190,7 +232,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { batch, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
+      h = { batch, x: 0, z: 0, hp: e.hp, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
       this.held.set(e.id, h);
     }
     return h;
@@ -212,6 +254,7 @@ export class Units implements UnitVisuals {
     this.disposed = true;
     for (const b of this.batches.values()) b.dispose();
     this.batches.clear();
+    this.debris.dispose();
     this.held.clear();
     this.shared.noise.dispose();
   }
