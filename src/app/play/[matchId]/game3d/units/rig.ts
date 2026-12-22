@@ -19,7 +19,7 @@ const AIR_HEIGHT = 1.6;
 const HOLD_AIM_S = 2.5;
 const FADE_S = 0.18;
 /** Radians per step of Entity.heading. */
-const HEADING_YAW = TAU / 256;
+export const HEADING_YAW = TAU / 256;
 
 /** Turn rates in radians per second, and how eagerly a hull closes on its heading. */
 const TURN: Readonly<Record<UnitModel['motion'], readonly [number, number]>> = {
@@ -49,6 +49,8 @@ const FOLLOW: Readonly<Record<UnitModel['motion'], readonly [number, number, num
 };
 /** A unit that fell behind makes up the ground at this many times its speed. */
 const CATCH_UP = 1.3;
+/** Tracks and wheels do not go sideways: how fast a standing hull may shift, in tiles per second, and the share of its drive. */
+const SCRUB = { still: 0.03, rolling: 0.35 } as const;
 /** A jump farther than this is a new place, not a drive. */
 const TELEPORT = 2.5;
 
@@ -102,6 +104,8 @@ export class UnitRig {
   /** Where it is drawn, off its simulated place (tiles). */
   asideX = 0;
   asideZ = 0;
+  /** The enemy its gun follows before the first shot. */
+  watches: number | null = null;
   /** What an aircraft does while the simulation holds it still, and which of LAYERS it flies at. Null for all others. */
   readonly flight: Flight | null;
   layer = 0;
@@ -110,6 +114,7 @@ export class UnitRig {
   rowB = 0;
   rowMix = 0;
 
+  private readonly rolls: boolean;
   private fresh = true;
   private lastX = 0;
   private lastZ = 0;
@@ -156,6 +161,7 @@ export class UnitRig {
   ) {
     this.seed = (Math.imul(id, 0x9e3779b1) >>> 0) / 0xffffffff;
     this.gaitTime = this.seed * 5;
+    this.rolls = model.motion === 'tracked' || model.motion === 'wheeled';
     const flyer = flyerOf(model.motion);
     this.flight = flyer && new Flight(flyer, this.seed);
   }
@@ -284,7 +290,11 @@ export class UnitRig {
     const still = vx === 0 && vz === 0;
     const step = still ? Math.min(this.drive * dt, Math.max(0, ahead)) : this.drive * dt;
     const k = 1 - Math.exp(-dt / (still ? nudge * 0.4 : nudge));
-    const side = (gz * c - gx * s) * k;
+    let side = (gz * c - gx * s) * k;
+    if (still && this.rolls) {
+      const most = (SCRUB.still + SCRUB.rolling * this.drive) * dt;
+      side = clamp(side, -most, most);
+    }
     // Overshot a little while stopping: ease back.
     const back = still && ahead < 0 ? ahead * k : 0;
     pose.x += c * (step + back) - s * side;
@@ -307,14 +317,19 @@ export class UnitRig {
       return true;
     }
     const recent = e.lastFireTick >= 0 && frame.state.tick - e.lastFireTick < 3 * TICK_RATE_HZ;
-    const id = recent ? e.lastFireTargetId : e.order === 'attack' ? e.targetId : null;
-    const t = id === null ? undefined : frame.sim.getEntity(id);
-    if (t && t.hp > 0 && frame.sees(t)) {
+    // Soldiers look where they walk until they stand.
+    const watches = this.model.turret || (e.x === e.prevX && e.y === e.prevY) ? this.watches : null;
+    const alive = (id: number | null) => {
+      const t = id === null ? undefined : frame.sim.getEntity(id);
+      return t && t.hp > 0 && frame.sees(t) ? t : null;
+    };
+    const t = (e.order === 'attack' ? alive(e.targetId) : null) ?? (recent ? alive(e.lastFireTargetId) : null) ?? alive(watches);
+    if (t) {
       const building = t.kind === 'structure';
       this.aimX = building ? t.x / SUBTILES_PER_TILE + t.tileW / 2 : (t.prevX + (t.x - t.prevX) * frame.alpha) / SUBTILES_PER_TILE;
       this.aimZ = building ? t.y / SUBTILES_PER_TILE + t.tileH / 2 : (t.prevY + (t.y - t.prevY) * frame.alpha) / SUBTILES_PER_TILE;
       this.aimY = Math.max(ctx.terrain.heightAt(this.aimX, this.aimZ), t.naval ? ctx.terrain.waterLevel : -Infinity) + (t.layer === 'air' ? AIR_HEIGHT : building ? 0.4 : 0.15);
-      const flown = t.layer === 'air' ? drawn?.(t.id) : null;
+      const flown = building ? null : drawn?.(t.id);
       if (flown) [this.aimX, this.aimY, this.aimZ] = [flown.x, flown.y + 0.15, flown.z];
       this.aimLeft = HOLD_AIM_S;
     } else this.aimLeft -= frame.dt;
@@ -367,10 +382,12 @@ export class UnitRig {
       pose.turretYaw = yaw;
       pose.barrelPitch = pitch;
     } else {
-      const rate = twists ? 9 : 3.4;
+      // Shots leave with the simulation's clock: a gun they find on its way whips round.
+      const late = aiming && this.sinceFire < 0.4 && frame.drive === null;
+      const rate = (twists ? 9 : 3.4) * (late ? 4 : 1);
       const step = turnTo(pose.turretYaw, yaw);
       const own = frame.drive !== null || (watched && !aiming);
-      const k = 1 - Math.exp(-(own ? 22 : 8) * frame.dt);
+      const k = 1 - Math.exp(-(own || late ? 22 : 8) * frame.dt);
       pose.turretYaw += own ? step * k : clamp(step * k, -rate * frame.dt, rate * frame.dt);
       pose.barrelPitch = lerp(pose.barrelPitch, pitch, k);
     }

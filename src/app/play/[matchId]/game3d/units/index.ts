@@ -6,7 +6,7 @@
 import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector2, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import type { Aftermath, DeathFx, Frame, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
+import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
 import { breathe, inSlices, offThread } from '../offthread';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
@@ -20,6 +20,7 @@ import { FALLBACK_MODEL, MODELS } from './models';
 import type { UnitModel } from './models/model';
 import { noiseTexture } from './noise';
 import { UnitRig } from './rig';
+import { Room, type Body } from './room';
 import { unitMaterials, type SharedUniforms } from './shader';
 import { Wrecks, type Cause } from './wrecks';
 
@@ -38,10 +39,11 @@ const DEATH_REACH = 0.8;
 const KILLING_MS = 700;
 /** Soot hides detail, and a tank in two pieces is drawn twice: wrecks turn to coarser models this much sooner. */
 const WRECK_CARE = 0.55;
-/** Share of a unit's radius friends keep free round it, how fast they part, and how far from its place one is drawn at most, in tiles. */
-const BODY = 0.72;
+/** How fast aircraft on one station part. */
 const ROOM_RATE = 2.2;
-const ASIDE = 0.6;
+/** A gun follows the nearest enemy from this far beyond its range, in tiles, and looks round for one this often, in seconds. */
+const WATCH = 2;
+const LOOK_ROUND_S = 0.25;
 /** Aircraft whose rotors or wings would meet fly at different heights: how near that is, as a share of both radii. */
 const CROSSING = 1.02;
 /** An aircraft that is shot at throws flares, at most this often, in seconds; every second jet also as it breaks off a run. */
@@ -63,7 +65,15 @@ interface Held extends Drawn {
   hp: number;
   /** When it last threw flares, in seconds. */
   flared: number;
+  /** When it next looks round for an enemy, in seconds. */
+  looks: number;
 }
+
+/** It is exactly where somebody takes it. */
+const steered = (e: Entity, frame: Frame): boolean => e.transportId !== null || e.id === frame.drive?.unitId || !!e.drive;
+
+/** Only asked whether there is one. */
+const exit: GuidedPose = { x: 0, y: null, z: 0, yaw: 0 };
 
 export class Units implements UnitVisuals {
   readonly object = new Group();
@@ -82,6 +92,9 @@ export class Units implements UnitVisuals {
   private readonly debris: Debris;
   private readonly wrecks: Wrecks;
   private readonly flares = new Flares();
+  private readonly room = new Room();
+  /** What stands for each of frame.units, in the same order. */
+  private readonly rows: Held[] = [];
   /** Shots that have already drawn flares or been let past. */
   private readonly dodged = new WeakSet<object>();
   /** Deaths seen, and those shown here. */
@@ -182,6 +195,11 @@ export class Units implements UnitVisuals {
     return s;
   }
 
+  /** The box a type's hull stands in. */
+  bodyOf(typeId: string): Body {
+    return this.batch(typeId).body;
+  }
+
   /** Build a type before its first unit appears. */
   warm(typeId: string): void {
     this.batch(typeId);
@@ -217,17 +235,18 @@ export class Units implements UnitVisuals {
     this.shared.edge.value.set(MathUtils.lerp(EDGE.above, EDGE.eye, eyeLevel) * (1 - night * 0.6), eyeLevel);
     this.wrecks.begin();
 
+    this.placeAll(frame);
+
     for (let i = 0; i < frame.units.length; i++) {
       const e = frame.units[i];
-      const h = this.hold(e);
+      const h = this.rows[i];
       const { rig } = h;
       rig.seenFrame = this.frameNo;
-      this.giveRoom(h, e, frame);
+      if (rig.flight) this.spread(h, e, frame);
       rig.update(e, frame, ctx, this.whereDrawn);
       if (rig.flight?.breaking && h.id % 2 === 0) this.flare(h, frame);
       const { model } = rig;
       h.nation = this.nation(e.ownerId, frame);
-      h.foe = frame.relationOf(e.ownerId) === 'enemy';
       if (h.hp - e.hp > e.maxHp * CHIPPED && !frame.reducedMotion) this.debris.throw(this.source(h), 1 + Math.round(Math.min(3, ((h.hp - e.hp) / e.maxHp) * 9)), 1);
       h.hp = e.hp;
       h.x = e.x / SUBTILES_PER_TILE;
@@ -286,29 +305,63 @@ export class Units implements UnitVisuals {
     this.flares.drop(pose, Math.cos(pose.yaw) * speed, Math.sin(pose.yaw) * speed, now);
   }
 
-  /**
-   * The simulation lets friends stand in one spot; here they stand beside each other. Only the picture moves. On the
-   * ground enemies stay exactly where they are, for the player shoots at them; aircraft of either side spread out over
-   * the room sizeOf() gives them, and at different heights where that is not enough.
-   */
-  private giveRoom(h: Held, e: Entity, frame: Frame): void {
+  /** Give everybody on the ground a place of its own before anybody is drawn, and guns something to watch. */
+  private placeAll(frame: Frame): void {
+    const { rows, room } = this;
+    rows.length = frame.units.length;
+    room.begin();
+    for (let i = 0; i < rows.length; i++) {
+      const e = frame.units[i];
+      const h = this.hold(e);
+      rows[i] = h;
+      h.foe = frame.relationOf(e.ownerId) === 'enemy';
+      const { rig } = h;
+      const held = steered(e, frame);
+      if (rig.flight) continue;
+      room.add(e, rig, h.batch.body, h.foe, held || !!this.ctx.modules.structures?.guide?.(e.id, exit), rig.seenFrame === 0);
+      if (frame.nowMs * 0.001 >= h.looks) {
+        h.looks = frame.nowMs * 0.001 + LOOK_ROUND_S * (0.8 + rig.seed * 0.4);
+        rig.watches = held ? null : this.nearestFoe(e, frame);
+      }
+    }
+    room.settle(frame.dt);
+  }
+
+  /** The enemy in sight that the simulation will let it shoot at next: the nearest its weapon can hit. */
+  private nearestFoe(e: Entity, frame: Frame): EntityId | null {
+    const weapon = frame.sim.getUnitDef(e)?.weapon;
+    if (!weapon) return null;
+    let best: EntityId | null = null;
+    let least = ((weapon.rangeTiles + WATCH) * SUBTILES_PER_TILE) ** 2;
+    for (const list of [frame.units, frame.structures]) for (const o of list) {
+      const building = o.kind === 'structure';
+      const dx = o.x + (building ? o.tileW * SUBTILES_PER_TILE * 0.5 : 0) - e.x;
+      const dy = o.y + (building ? o.tileH * SUBTILES_PER_TILE * 0.5 : 0) - e.y;
+      const d = dx * dx + dy * dy;
+      if (d >= least || o.ownerId === e.ownerId || !weapon.targets.includes(o.layer) || !frame.sim.isHostile(e.ownerId, o.ownerId)) continue;
+      least = d;
+      best = o.id;
+    }
+    return best;
+  }
+
+  /** Aircraft of either side spread out over the room sizeOf() gives them, and fly at different heights where that is not enough. */
+  private spread(h: Held, e: Entity, frame: Frame): void {
     const { rig } = h;
     const { model } = rig;
-    const flyer = flyerOf(model.motion);
-    if ((h.foe && !flyer) || e.transportId !== null || e.id === frame.drive?.unitId || e.drive) {
+    if (steered(e, frame)) {
       rig.asideX = rig.asideZ = rig.layer = 0;
       return;
     }
     const [x, z] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
     const own = model.radius * model.scale;
-    const share = flyer ? 1 : BODY;
     let [px, pz] = [0, 0];
     /** Heights taken by aircraft it would touch. */
     let taken = 0;
     for (const o of this.held.values()) {
-      if (o === h || (!flyer && o.foe) || o.rig.seenFrame < this.frameNo - 1 || (o.rig.flight === null) !== (flyer === null)) continue;
-      const room = (own + o.rig.model.radius * o.rig.model.scale) * share;
-      if (flyer && o.id < h.id && Math.hypot(rig.pose.x - o.rig.pose.x, rig.pose.z - o.rig.pose.z) < room * CROSSING) taken |= 1 << o.rig.layer;
+      if (o === h || o.rig.flight === null || o.rig.seenFrame < this.frameNo - 1) continue;
+      const room = own + o.rig.model.radius * o.rig.model.scale;
+      if (o.id < h.id && Math.hypot(rig.pose.x - o.rig.pose.x, rig.pose.z - o.rig.pose.z) < room * CROSSING) taken |= 1 << o.rig.layer;
       const [dx, dz] = [x + rig.asideX - o.x - o.rig.asideX, z + rig.asideZ - o.z - o.rig.asideZ];
       if (Math.abs(dx) >= room || Math.abs(dz) >= room) continue;
       const d = Math.hypot(dx, dz);
@@ -328,7 +381,7 @@ export class Units implements UnitVisuals {
     rig.asideX = rig.asideX * back + px * ROOM_RATE * dt;
     rig.asideZ = rig.asideZ * back + pz * ROOM_RATE * dt;
     const far = Math.hypot(rig.asideX, rig.asideZ);
-    const most = flyer ? STATION[flyer] : ASIDE;
+    const most = STATION[rig.flight!.kind];
     if (far > most) {
       rig.asideX *= most / far;
       rig.asideZ *= most / far;
@@ -394,7 +447,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
+      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
       this.held.set(e.id, h);
     }
     return h;

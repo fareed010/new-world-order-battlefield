@@ -5,9 +5,10 @@
  */
 
 import { BufferAttribute, BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh } from 'three';
-import { FINISH, Kit, type Lod } from './kit';
+import { FINISH, Kit, PART, type Lod } from './kit';
 import type { UnitModel } from './models/model';
 import type { UnitRig } from './rig';
+import type { Body } from './room';
 import { FOE, type UnitMaterials } from './shader';
 
 const START_CAPACITY = 32;
@@ -41,6 +42,25 @@ function parted(g: BufferGeometry): { solid: BufferAttribute; blur: BufferAttrib
   if (!blur.length) return { solid: index, blur: null };
   const of = (list: number[]) => new BufferAttribute(new Uint32Array(list), 1);
   return { solid: of(solid), blur: of(blur) };
+}
+
+/** What a soldier takes up: his shoulders and the weapon before him, in metres. */
+const SOLDIER = 0.55;
+/** Parts that reach over what stands beside the machine. */
+const ALOFT: ReadonlySet<number> = new Set([PART.turret, PART.mount, PART.barrel, PART.rotorMain, PART.rotorTail, PART.radar]);
+
+/** The box a model's hull stands in. */
+function bodyOf({ motion, scale }: UnitModel, g: BufferGeometry): Body {
+  if (motion === 'foot') return { long: SOLDIER * scale, wide: SOLDIER * scale, ahead: 0 };
+  const { position, aInfo } = g.attributes;
+  let [back, front, wide] = [Infinity, -Infinity, 0];
+  for (let i = 0; i < position.count; i++) {
+    if (ALOFT.has(aInfo.getX(i))) continue;
+    back = Math.min(back, position.getX(i));
+    front = Math.max(front, position.getX(i));
+    wide = Math.max(wide, Math.abs(position.getZ(i)));
+  }
+  return { long: ((front - back) / 2) * scale, wide: wide * scale, ahead: ((front + back) / 2) * scale };
 }
 
 class Layer {
@@ -183,6 +203,7 @@ export class UnitBatch {
   /** The model from within, built when a player first boards one. */
   private own: Layer | null = null;
   private readonly near: BufferGeometry;
+  readonly body: Body;
 
   constructor(
     readonly model: UnitModel,
@@ -191,6 +212,7 @@ export class UnitBatch {
   ) {
     const [near, middle, far] = shapes;
     this.near = near;
+    this.body = bodyOf(model, far);
     this.layers = [near, middle, far].map((g) => new Layer(this.object, g, materials));
     this.nearShadow = new Layer(this.object, middle, materials);
   }

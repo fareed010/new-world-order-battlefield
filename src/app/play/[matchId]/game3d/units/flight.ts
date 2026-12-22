@@ -53,7 +53,7 @@ export class Flight {
   private bearing: number | null = null;
 
   constructor(
-    private readonly kind: Flyer,
+    readonly kind: Flyer,
     seed: number,
   ) {
     this.phase = seed * TAU;
