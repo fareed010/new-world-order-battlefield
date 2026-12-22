@@ -8,14 +8,16 @@ relative links resolve.
 
 | Document | Status | Contents |
 |---|---|---|
-| [player-guide.md](player-guide.md) | Current | How to start a match, the five nations and partners, roles, diplomacy and alliance modes, AI difficulties, maps, winning and the remnant surrender rule, sound defaults, controls. |
+| [player-guide.md](player-guide.md) | Current | How to start a match, the first ten minutes, the four views, the five nations and partners, roles, diplomacy and alliance modes, AI difficulties, maps, winning and the remnant surrender rule, sound defaults, controls. |
 
 ## For developers
 
 | Document | Status | Contents |
 |---|---|---|
-| [developer-guide.md](developer-guide.md) | Current | Architecture, determinism rules, versioning (SIM_VERSION, content hash, protocol, feed schema), the checks, common changes, relay environment. |
+| [developer-guide.md](developer-guide.md) | Current | Architecture, the 3D battlefield, determinism rules, versioning (SIM_VERSION, content hash, protocol, feed schema), the checks, common changes, relay environment. |
 | [release-checklist.md](release-checklist.md) | Current procedure | Pre-release checks (`npm run preflight`), versions and golden, relay deploy configuration, environment variables, deploy order, content and audio checks, browser smoke tests, the last release record. |
+| [loops/00-contract.md](loops/00-contract.md) | Current contract | The 3D battlefield: architecture, world space, drawing budget, fog rule, working rules. The numbered files beside it are the work plans it was built from. |
+| [loops/credits.md](loops/credits.md) | Current reference | Sources, licences and attributions of map, terrain and globe data. |
 | [superpowers-design.md](superpowers-design.md) | Current design | Nations, seats, roles, alliances and diplomacy: data model, commands, permissions, alliance semantics, Iran and partners, blocs, AI, relay, HUD, hashing. |
 | [superpowers-backlog.md](superpowers-backlog.md) | Plan with progress | The implementation steps M1-M5 and the playtest fun gaps (F), with acceptance criteria and what was done. |
 | [feed-schema.md](feed-schema.md) | Current contract | The public live feed (FEED_SNAPSHOT, FEED_EVENT, FEED_BATTLES): versions, negotiation, compatibility, privacy, field tables. |

@@ -52,7 +52,7 @@ export function attackUnderwayShortText(live: number, sent: number, enemyDirecti
 }
 /** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
-export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next ATTACK once this one is over.';
+export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next attack once this one is over.';
 /** Polish loop 51: the Pull back offer shows once this share or less of the force is left. */
 export const RECALL_AT_SHARE = 0.6;
 export const RECALL_WHY = 'Losing this fight: bring the survivors home to repair and regroup.';
@@ -564,7 +564,7 @@ export default function FieldOrders({
     ? `Your funds stop without one. ${prereqHeldText('refinery')}`
     : refineryPre
     ? `Your funds stop without one. Build a ${refineryPre.name} first, then the Ore Refinery.`
-    : 'Your funds stop without one. Press BUILD: the green outline is a good spot next to ore.';
+    : 'Your funds stop without one. Press Build: the green outline is a good spot next to ore.';
   // Playtest 9: funds piled up to $23,000 while one War Factory trained. A large bank once the army is
   // under way gets a way to spend it: a second War Factory, else a batch of tanks.
   const armyStep = STEPS.findIndex((x) => x.key === 'army');
@@ -614,8 +614,8 @@ export default function FieldOrders({
   const factoryGain = repeatOverflow ? 'A third War Factory trains tanks half as fast again' : 'A second War Factory trains tanks twice as fast';
   const surplusWhy = surplusBuild
     ? surplusFactoryPower
-      ? `${factoryGain}, but it uses ${factoryPowerUse} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Build a Power Plant first: press BUILD.`
-      : `${factoryGain}. Press BUILD.`
+      ? `${factoryGain}, but it uses ${factoryPowerUse} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Build a Power Plant first: press Build.`
+      : `${factoryGain}. Press Build.`
     : surplusUnit
       ? `Unspent money does not fight. Queue more ${pluralUnit(surplusUnit.name, 2)}.`
       : 'Unspent money does not fight: train more units.';
@@ -686,24 +686,24 @@ export default function FieldOrders({
     const want = stepStructure(i);
     const wantBtn = want ? structures.find((x) => x.id === want) : undefined;
     if (wantBtn && want && !building(want) && overloads(want) && buildable('power_plant'))
-      return `Build a Power Plant first: a ${wantBtn.name} uses ${-wantBtn.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Press BUILD.`;
+      return `Build a Power Plant first: a ${wantBtn.name} uses ${-wantBtn.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Press Build.`;
     if (want && !building(want) && overloads(want) && baseHeld && !building('power_plant')) return `${s.why} It would put the base on low power: ask ${dutyHolder(baseHeld)} for a Power Plant first.`;
     // The step's own BUILD button arms placement directly (playtest 5: the text sent players to the sidebar).
-    const pick = stepBuild(i) && onBuild ? 'Press BUILD' : 'Pick its build card';
+    const pick = stepBuild(i) && onBuild ? 'Press Build' : 'Pick its build card';
     // Playtest 9: BUILD starts every structure's ghost on a valid suggested spot (the turret's faces the enemy).
     if (s.structure === 'gun_turret')
       return stepBuild(i) && onBuild
-        ? `${s.why} Press BUILD: the green outline faces the enemy. ${touch ? 'Tap' : 'Click'} it to build.`
+        ? `${s.why} Press Build: the green outline faces the enemy. ${touch ? 'Tap' : 'Click'} it to build.`
         : `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} on the side facing the enemy.`;
     // Playtest 5: a refinery placed on the far side of the base sent its harvester on a long detour.
     // Polish loop 43: BUILD starts the ghost on the best ore-ward spot and the ghost shows the trip.
     if (s.structure === 'refinery')
       return stepBuild(i) && onBuild
-        ? `${s.why} Press BUILD: the green outline is a good spot next to ore. ${touch ? 'Tap' : 'Click'} it to build (a short trip means faster income).`
+        ? `${s.why} Press Build: the green outline is a good spot next to ore. ${touch ? 'Tap' : 'Click'} it to build (a short trip means faster income).`
         : `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} between your base and the nearest ore field (short harvester trips).`;
     if (s.structure)
       return stepBuild(i) && onBuild
-        ? `${s.why} Press BUILD: the green outline is a free spot. ${touch ? 'Tap' : 'Click'} it to build.`
+        ? `${s.why} Press Build: the green outline is a free spot. ${touch ? 'Tap' : 'Click'} it to build.`
         : `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} near your base.`;
     // Playtest 8: '4/5 ready' beside a tanks-only line read as if the infantry did not count. They do.
     // Playtest 10: 'Infantry from the Barracks count too' beside a locked AFTER WAR FACTORY read as an
@@ -811,7 +811,7 @@ export default function FieldOrders({
     ) : null;
   // Playtest 13: with no refinery room by fresh ore the Expand goal said 'Drive your MCV to a field with
   // ore' while this said 'build a Refinery by fresh ore': both now give the same way out.
-  const stalledHint = `Funds stop until it reaches ore. If your buildings wall it in, ${baseHeld ? `ask ${dutyHolder(baseHeld)} to sell` : `press SELL and ${touch ? 'tap' : 'click'}`} one in the way; ${
+  const stalledHint = `Funds stop until it reaches ore. If your buildings wall it in, ${baseHeld ? `ask ${dutyHolder(baseHeld)} to sell` : `press Sell and ${touch ? 'tap' : 'click'}`} one in the way; ${
     refineryRoom === false && mcvHeld ? `if the ore nearby is used up, ask ${dutyHolder(mcvHeld)} to take an MCV to fresh ore.` : refineryRoom !== false && structureHeld('refinery') ? `if the ore nearby is used up, ask ${dutyHolder(structureHeld('refinery'))} for a Refinery by fresh ore.` : refineryRoom === false ? `if the ore nearby is used up: ${expandNoRoomWhy(mcv === 'field').replace(/^No fresh ore in reach of your base\. (.)/, (_m, c: string) => c.toLowerCase())}` : 'if the ore nearby is used up, build a Refinery by fresh ore.'
   }`;
   const harvesterAction = harvesterQueued ? (
@@ -903,8 +903,8 @@ export default function FieldOrders({
         className={`${actionClass} ${keepTrainCount === 0 ? 'cursor-not-allowed opacity-60' : ''}`}
         title={
           keepTrainCount === 0
-            ? `${queuedArmy} queued: they join the next ATTACK`
-            : `Train ${keepTrainCount} ${pluralUnit(keepTrainUnit.name, keepTrainCount)} ($${keepTrainUnit.cost} each): they join the next ATTACK`
+            ? `${queuedArmy} queued: they join the next attack`
+            : `Train ${keepTrainCount} ${pluralUnit(keepTrainUnit.name, keepTrainCount)} ($${keepTrainUnit.cost} each): they join the next attack`
         }
       >
         Train {pluralUnit(keepTrainUnit.name, 2)}
@@ -1111,7 +1111,7 @@ export default function FieldOrders({
               : next === -1 && attackRunning
               ? // Playtest 11 (phone): the line says the attack is under way, so a bare BUILD beside it read
                 // as the attack's button. Playtest 13: BUILD POWER PLANT beside the attack line still did not
-                // match it: reinforcements (they join the next ATTACK, as the line's hint says) come first,
+                // match it: reinforcements (they join the next attack, as the line's hint says) come first,
                 // and the goal's BUILD, which names what it builds, only when there is nothing to train.
                 (keepTrainAction ?? (lateBuild && onBuild && !expandNoRoom && !lowPower ? (
                   <button type="button" onClick={() => onBuild(lateBuild)} className={actionClass} title={lateText || undefined}>
@@ -1162,7 +1162,7 @@ export default function FieldOrders({
               {harvesterQueued
                 ? 'It rolls out of the War Factory and starts harvesting on its own: no need to sell anything.'
                 : harvesterBroke && !baseHeld
-                ? `Income is stopped. Press SELL and ${touch ? 'tap' : 'click'} a building you can spare (a Gun Turret or a Barracks)${harvesterHeld ? `: ${dutyHolder(harvesterHeld)} trains the harvester` : ', then train the harvester'}.`
+                ? `Income is stopped. Press Sell and ${touch ? 'tap' : 'click'} a building you can spare (a Gun Turret or a Barracks)${harvesterHeld ? `: ${dutyHolder(harvesterHeld)} trains the harvester` : ', then train the harvester'}.`
                 : 'Your refinery earns nothing without one: funds stay frozen until a harvester is back.'}
             </span>
             {harvesterAction && <span className="mt-1 block">{harvesterAction}</span>}

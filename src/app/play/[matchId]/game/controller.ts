@@ -3708,7 +3708,7 @@ export class GameController {
       this.attackGroup = [];
       this.following = false;
       this.followCam = null;
-      this.notice(tile ? `Attack stalled: ${n} waiting. Train more, then press ATTACK to push on` : `Attack over: ${n} standing by`, ATTACK_WIPED_HINT_MS);
+      this.notice(tile ? `Attack stalled: ${n} waiting. Train more, then press Attack to push on` : `Attack over: ${n} standing by`, ATTACK_WIPED_HINT_MS);
       this.uiListener?.();
       return;
     }

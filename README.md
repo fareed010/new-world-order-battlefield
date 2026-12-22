@@ -1,6 +1,7 @@
 # Frontline Command
 
-A browser real-time strategy game with deterministic lockstep multiplayer. Pick one of five superpowers (United
+A browser real-time strategy game on a 3D Earth, with deterministic lockstep multiplayer. Start on the globe, command a
+country's battlefield from above, or drive any unit in third or first person. Pick one of five superpowers (United
 States, China, United Kingdom, Russia, Iran), share a nation with up to three friends in separate roles, form
 and break alliances, or play a skirmish against the AI offline.
 
@@ -17,6 +18,8 @@ npm install
 npm run server   # terminal 1: the WebSocket relay on ws://localhost:8080
 npm run dev      # terminal 2: the Next.js app on http://localhost:3000
 ```
+
+The battlefield is drawn with three.js and needs WebGL2; without it the game falls back to a 2D map.
 
 Open http://localhost:3000 and press Play vs AI, or Quick match for an online game. To test an online match alone, start the relay with
 `MIN_PLAYERS=1 npm run server`, or add an AI nation in the room. Skirmish vs AI (`/skirmish`) needs no relay at
@@ -65,6 +68,8 @@ Before finishing any change, run `npm run typecheck`, `npm run lint`, `npm run t
 
 - `src/engine` is pure TypeScript: no React or Next.js imports, no `Math.random()` (seeded PRNG only), integer
   math and deterministic iteration order.
+- The 3D view (`src/app/play/[matchId]/game3d`) only draws the simulation. Nothing it computes flows back, and it never shows
+  what fog of war hides.
 - React never holds unit positions, health or tick counters; it renders the lobby and a throttled HUD.
 - Country data lives in `src/config`; the simulation never branches on a country name.
 - Clients send commands, never coordinates. Bump `PROTOCOL_VERSION` for wire changes and `SIM_VERSION` for

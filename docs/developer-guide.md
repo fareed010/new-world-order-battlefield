@@ -11,7 +11,9 @@ a change. Start with the [README](../README.md) for setup; the [docs index](READ
 | `src/config` | Data: countries, partner grants, blocs, units, structures, support powers, roles and duties, AI tables, veterancy, maps | Country stats and traits live only here. The simulation never branches on a country name. |
 | `src/shared` | Wire types and constants shared by the client and the relay (`types.ts`), roles (`roles.ts`), the content hash, the feed schema | Imported by both `src` and `server`. |
 | `server` | The standalone WebSocket relay (`relay.ts`, started by `index.ts`), the public feed (`feed.ts`) | Never imports `react` or `next`. Deployed separately from Vercel (Fly.io or Railway). |
-| `src/app` | Next.js pages: home, `/play`, `/matches`, `/profile`, `/settings`, `/skirmish`, `/lobby`, `/join/[code]`, the game at `/play/[matchId]` | React holds lobby and HUD state only, refreshed on a throttled pass (250 ms). The canvas game is loaded with `ssr: false`. |
+| `src/app` | Next.js pages: home, `/play`, `/matches`, `/profile`, `/settings`, `/skirmish`, `/lobby`, `/join/[code]`, the game at `/play/[matchId]` | React holds lobby and HUD state only, refreshed on a throttled pass (250 ms). The game is loaded with `ssr: false`. |
+| `src/app/play/[matchId]/game` | The match on the client: `controller.ts` (input, selection, orders), `viewControl.ts` and `pilot.ts` (globe, command view, riding), HUD text, and `renderer.ts`, the 2D battlefield | No React. |
+| `src/app/play/[matchId]/game3d` | The 3D battlefield, drawn with three.js (WebGL2) | See "The 3D battlefield" below. |
 | `src/lib` | Framework-free client helpers: relay client, feed client, profile, history, skirmish planning (`skirmish.ts`) | |
 
 **Networking model: deterministic lockstep.** Clients send commands (`MOVE`, `BUILD_STRUCTURE`,
@@ -26,6 +28,24 @@ to the outlier.
 - integer or fixed-point math for anything that is simulated or hashed; no float physics;
 - deterministic iteration order: arrays and index order, never `Map`/`Set` iteration in hashed paths;
 - no wall-clock time; everything is measured in ticks (`TICK_RATE_HZ` = 20).
+
+### The 3D battlefield
+
+`game3d/` is a renderer of the simulation and nothing more: no camera, height or float value reaches `src/engine`, only
+commands do. The full contract, with the drawing budget, is [loops/00-contract.md](loops/00-contract.md).
+
+- `World3D.ts` owns the renderer, scene, camera and post chain and runs seven modules: `terrain/`, `structures/`, `units/`,
+  `camera/`, `sky/`, `globe/` and `fx/`. Each implements `update(frame)` and `dispose()` from `contract.ts`. A module that
+  throws is switched off and the others carry on.
+- Modules never import each other or the game's own code; `game3d/__checks__/imports.ts` fails if one does.
+- `frame.ts` turns the match into the `Frame` that modules read, and is the one place that applies fog of war. Never read
+  `SimState` around it, or hidden enemies show.
+- `heightAt(x, z)` from the terrain is the only source of ground height. 1 unit is 1 tile, X east, Z south, Y up.
+- `pacing.ts` lowers the drawing effort when frames come slowly. `BattleView.ts` is what `GameController` draws through.
+- **2D fallback:** `useBattleWorld.ts` keeps the 2D canvas (`game/renderer.ts`) without WebGL2, when 3D cannot be built, or
+  when the player picks 2D. The HUD and orders work on both, so try a HUD or input change in both.
+- Work on one module at a time in `/dev3d` (development only; parameters in `src/app/dev3d/params.ts`) and take pictures
+  with `npm run shot`. In a match, the console has `window.__game`.
 
 ## 2. Nations, seats, roles and alliances (engine model)
 
@@ -74,12 +94,17 @@ Run all five before finishing a change:
 | `npm run typecheck` | `tsc --noEmit` for the app and for `server/` (its own tsconfig). |
 | `npm run lint` | ESLint (Next.js config). |
 | `npm run test:determinism` | `src/engine/__checks__/determinism.ts`: the golden baseline, every map, and the engine scenario checks next to it (alliances, diplomacy, seats, roles, guardrails, online AI, partners, Iran, tone, defences, skirmish modes, maps, remnants, …). |
-| `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). |
+| `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the 3D modules (import rules, fog, terrain budget, models), the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). |
 | `npm run build` | `next build` (runs `sprites:manifest` first). |
 
-`npm run test:online3d` is not part of these: it needs Chrome and the dev server, and takes just under a minute.
-Nor is `npm run test:soak`: three whole matches in one tab, about four and a half minutes. Run it after changes to the 3D view, the results or anything that lives as long as a match.
-Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
+While working, `npm run check:all` runs the first four side by side, much faster than one after another.
+
+Two browser tests are not part of these; both need Chrome and the dev server.
+
+`npm run test:soak` plays three whole matches in one tab, about four and a half minutes. Run it after changes to the 3D
+view, the results or anything that lives as long as a match.
+
+`npm run test:online3d` takes just under a minute. Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
 each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails
 on differing state hashes, a match slower than real time, a unit left driven, or an enemy drawn that the nation
 cannot see. Run it after touching the relay, the lockstep loop, direct control or fog (`-- --shots=dir` keeps pictures).

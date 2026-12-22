@@ -117,7 +117,7 @@ export function attackOrderText(
   // Polish loop 41: the win condition stays (the one-tap branch is the one every newcomer sees).
   // Playtest 10 (phone): the win rule comes before the gather note, so the two-line collapsed strip keeps it.
   if (oneTap && !remnants)
-    return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press ATTACK. ${WIN_CONDITION_TEXT} Your army gathers first, then goes in together.`;
+    return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press Attack. ${WIN_CONDITION_TEXT} Your army gathers first, then goes in together.`;
   const select = touch ? 'tap Army to select your army' : `select your army (${armyKey})`;
   const send = touch ? 'then tap there' : simple ? 'then click there (they fight on the way)' : 'press G, then click there (attack-move: they fight on the way)';
   if (remnants) {
@@ -135,7 +135,7 @@ export function attackOrderText(
  * at 390 px). Playtest 10: the long form ended in an ellipsis before the win rule; tapping the strip
  * still shows the long form with the HQ direction.
  */
-export const ATTACK_ORDER_SHORT_TEXT = 'Press ATTACK. Destroy every enemy building to win.';
+export const ATTACK_ORDER_SHORT_TEXT = 'Press Attack. Destroy every enemy building to win.';
 
 /**
  * Trained combat units for a strong push (polish loop 37): the one-tap ATTACK stays amber and asks
@@ -282,7 +282,7 @@ export function attackCounterText(top: AttackKiller | undefined, readyPower: str
   }
   // Playtest 12: 'gather 10+ before you push' after a 13-unit push. A push that size already failed:
   // the next one needs the strength the ATTACK button asks for.
-  if (lost >= ATTACK_READY_UNITS) return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and push again once ATTACK shows full strength.`;
+  if (lost >= ATTACK_READY_UNITS) return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and push again once Attack shows full strength.`;
   return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and gather ${ATTACK_READY_UNITS}+ before you push.`;
 }
 
@@ -538,7 +538,7 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
     key: 'superweapon',
     structure: 'superweapon_site',
     text: 'Build a Superweapon Site',
-    why: 'It charges a strike that can wreck an enemy base. BUILD puts it at the back of your base; keep your army near it, enemies go for it first.',
+    why: 'It charges a strike that can wreck an enemy base. Build puts it at the back of your base; keep your army near it, enemies go for it first.',
     done: (owned) => owned('superweapon_site') > 0,
   },
 ];

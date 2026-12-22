@@ -513,13 +513,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!/Harvester idle/.test(render(done, { harvesters: 1, harvestersStalled: 0 })), 'field orders: no stall warning while harvesting');
   // Playtest 7 batch 2: next to the ATTACK button the order says what the button does.
   const oneTap = render(done, { onAttack: () => {} });
-  check(/press ATTACK/.test(oneTap) && !/select your army \(Q\)/.test(oneTap), 'field orders: with ATTACK the text matches the one tap');
+  check(/press Attack/.test(oneTap) && !/select your army \(Q\)/.test(oneTap), 'field orders: with ATTACK the text matches the one tap');
   check(/select your army \(Q\)/.test(render(done)), 'field orders: without ATTACK the manual steps stay');
   // Polish loop 41: the one-tap order (what every newcomer sees) still says how to win.
   check(/to win/.test(oneTap) && /to win/.test(attackOrderText('north', false, true, false, true)), 'field orders: the one-tap ATTACK order says how to win');
   {
     // Playtest 10 (phone): the collapsed strip clamps to two lines (~90 chars at 390 px); the win rule must fit in them.
-    check(ATTACK_ORDER_SHORT_TEXT.length <= 56 && /ATTACK/.test(ATTACK_ORDER_SHORT_TEXT) && /to win/.test(ATTACK_ORDER_SHORT_TEXT), 'field orders: the phone one-tap order fits two lines with the win rule');
+    check(ATTACK_ORDER_SHORT_TEXT.length <= 56 && /Attack/.test(ATTACK_ORDER_SHORT_TEXT) && /to win/.test(ATTACK_ORDER_SHORT_TEXT), 'field orders: the phone one-tap order fits two lines with the win rule');
     const t = attackOrderText('north-west', true, false, false, true);
     check(t.indexOf('to win') < t.indexOf('gathers first'), `field orders: the one-tap order gives the win rule before the gather note (${t})`);
     // The phone strip renders the short form while collapsed (render() is the desktop+phone markup).
@@ -860,7 +860,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // The Gun Turret step says it does not stop tanks.
   const turret = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret')], { armyCount: 0 });
   check(/Tanks shrug it off/.test(turret), 'field orders: the Gun Turret step warns that tanks shrug it off');
-  check(/Press BUILD: the green outline faces the enemy/.test(turret), 'field orders: the turret BUILD starts on a suggested spot');
+  check(/Press Build: the green outline faces the enemy/.test(turret), 'field orders: the turret BUILD starts on a suggested spot');
 }
 
 
@@ -903,7 +903,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/Build a Power Plant first: a Superweapon Site uses 200 power and you have 110 spare/.test(notYet), 'field orders: before placing it, a short grid still asks for power first');
   // Issue 11: while the one-tap ATTACK runs, the order follows it (no 'press ATTACK', no live Attack (8/10)).
   const running = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10 }, units: [tank], factoryUnits: [tank], credits: 500 });
-  check(running.includes(attackUnderwayText(8, 10, 'west')) && !/press ATTACK/.test(running) && !/Attack \(8\/10\)/.test(running) && !/>Attack</.test(running), 'field orders: attack under way replaces the ATTACK order and button');
+  check(running.includes(attackUnderwayText(8, 10, 'west')) && !/press Attack/.test(running) && !/Attack \(8\/10\)/.test(running) && !/>Attack</.test(running), 'field orders: attack under way replaces the ATTACK order and button');
   // Playtest 12: a 3-minute mop-up said only '58 of 86 units pushing to the west'. What is left comes first.
   check(attackUnderwayText(58, 86, 'west', 3) === '3 enemy buildings spotted to the west: 58 of 86 units pushing in', `attack under way: buildings left first (${attackUnderwayText(58, 86, 'west', 3)})`);
   check(/^Enemy base destroyed: 58 of 86 units hunting their last units to the west$/.test(attackUnderwayText(58, 86, 'west', 0, true)), 'attack under way: base gone, the army hunts the last units');

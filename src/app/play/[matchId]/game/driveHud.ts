@@ -304,8 +304,8 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
   ctx.font = `500 12px ${FONT}`;
   const labels = keys.map(([, l]) => ctx.measureText(l).width);
   const room = (n: number) => keys.slice(0, n).reduce((a, _, i) => a + widths[i] + 6 + labels[i] + gap, -gap);
-  // What a driver knows after a minute goes first.
-  for (const known of [k.look, k.sight, k.view]) {
+  // The view buttons at the top show their own keys, so those go first; how to shoot goes last.
+  for (const known of [k.view, k.out, k.sight, k.look]) {
     if (room(keys.length) <= w - 540) break;
     const i = keys.findIndex(([key]) => key === known);
     if (i < 0) continue;
