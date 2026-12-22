@@ -1,0 +1,403 @@
+/** The Earth itself: ground, clouds, capitals, space behind and air in front. Shared by the battle and EarthView. */
+
+import {
+  AddEquation,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  CustomBlending,
+  DataTexture,
+  FrontSide,
+  Group,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  MathUtils,
+  Matrix4,
+  Mesh,
+  OneFactor,
+  ShaderMaterial,
+  SrcAlphaFactor,
+  Vector2,
+  Vector3,
+  Vector4,
+  ZeroFactor,
+  type IUniform,
+  type PerspectiveCamera,
+  type Texture,
+  type WebGLRenderer,
+} from 'three';
+import type { PlayableCountryId } from '@/config/countries';
+import type { Quality } from '../contract';
+import { loadEarth, loadMapPicture, type EarthTextures } from './assets';
+import type { Stages } from './handover';
+import { BORDER_REACH_KM, MAX_NATIONS, NATIONS, loadNations, type NationField } from './nations';
+import { geoDirection, localToGeo, type Place } from './place';
+import {
+  AIR_FRAGMENT,
+  AIR_VERTEX,
+  CLOUD_FRAGMENT,
+  EARTH_VERTEX,
+  PIN_FRAGMENT,
+  PIN_VERTEX,
+  SPACE_FRAGMENT,
+  SPACE_VERTEX,
+  SURFACE_FRAGMENT,
+} from './shaders';
+
+/** Irradiance of the sun, matching the battlefield's sunlight. */
+const SUN_POWER = 4.8;
+/** In Earth radii. The air is about three times too deep, so its rim reads at screen size. */
+const CLOUD_HEIGHT = 0.0035;
+const AIR_SCALE = 0.0036;
+const AIR_TOP = 7;
+/** One turn of the cloud layer over the ground, seconds. */
+const CLOUD_TURN_S = 5400;
+const SPOKES: Readonly<Record<Quality, number>> = { low: 96, medium: 144, high: 192 };
+const PIN_PX = 26;
+/** Drawn after everything on the battlefield, in this order. */
+const ORDER = { space: 900, ground: 901, clouds: 902, pins: 903, air: 904 };
+
+const NATION_TINT = new Color(0x4cc0ff);
+const CHOSEN_TINT = new Color(0xffb038);
+const REST = 0.42;
+
+export interface EarthOptions {
+  place: Place;
+  /** Fetch this map's own satellite picture for its patch. */
+  mapId: string | null;
+  quality: Quality;
+}
+
+type Uniforms = Record<string, IUniform>;
+
+export class Earth {
+  readonly object = new Group();
+  /** Direction to the sun in the local frame. Set before update(). */
+  readonly sun = new Vector3(0, 1, 0);
+  readonly ready: Promise<void>;
+  nations: NationField | null = null;
+
+  private readonly abort = new AbortController();
+  private readonly shared: Uniforms;
+  private readonly surface: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly cloudLayer: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly pins: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  private readonly space: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly air: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly placeholder = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  private readonly owned: Texture[] = [];
+  private readonly glow = Array.from({ length: MAX_NATIONS }, () => new Vector4(NATION_TINT.r, NATION_TINT.g, NATION_TINT.b, REST));
+  private readonly unproject = new Matrix4();
+  private readonly viewport = new Vector2(1, 1);
+  private readonly eye = new Vector3();
+  private readonly tint = new Color();
+  private time = 0;
+  private chosen: PlayableCountryId | null = null;
+  private hovered: PlayableCountryId | null = null;
+
+  constructor(
+    private readonly renderer: WebGLRenderer,
+    private readonly opts: EarthOptions,
+  ) {
+    const { place, quality } = opts;
+    const u = <T>(value: T): IUniform<T> => ({ value });
+    this.placeholder.needsUpdate = true;
+    this.shared = {
+      toGeo: u(localToGeo(place.lon, place.lat)),
+      centre: u(new Vector2(place.lon, Math.asinh(Math.tan(place.lat)))),
+      halfMap: u(new Vector2(place.width / 2, place.height / 2)),
+      radius: u(place.radius),
+      tilesPerRadian: u(place.tilesPerRadian),
+      bend: u(1),
+      sun: u(this.sun),
+      sunPower: u(SUN_POWER),
+      clouds: u<Texture>(this.placeholder),
+      drift: u(0),
+      cloudAmount: u(1),
+      glow: u(this.glow),
+      borders: u(1),
+      time: u(0),
+      viewport: u(this.viewport),
+      unproject: u(this.unproject),
+    };
+
+    const sheet = sheetGeometry(place, SPOKES[quality]);
+    const layer = { transparent: true, depthTest: false, depthWrite: false, fog: false, side: FrontSide } as const;
+    this.surface = new Mesh(
+      sheet,
+      new ShaderMaterial({
+        ...layer,
+        name: 'earth-ground',
+        vertexShader: EARTH_VERTEX,
+        fragmentShader: SURFACE_FRAGMENT,
+        uniforms: {
+          ...this.shared,
+          lift: u(0),
+          day: u<Texture>(this.placeholder),
+          night: u<Texture>(this.placeholder),
+          normals: u<Texture>(this.placeholder),
+          ocean: u<Texture>(this.placeholder),
+          patchMap: u<Texture>(this.placeholder),
+          borderDistance: u<Texture>(this.placeholder),
+          borderOwner: u<Texture>(this.placeholder),
+          hasPatch: u(0),
+          matchTone: u(1),
+          cover: u(1),
+          reachKm: u(BORDER_REACH_KM),
+        },
+      }),
+    );
+    this.cloudLayer = new Mesh(
+      sheet,
+      new ShaderMaterial({
+        ...layer,
+        name: 'earth-clouds',
+        vertexShader: EARTH_VERTEX,
+        fragmentShader: CLOUD_FRAGMENT,
+        uniforms: { ...this.shared, lift: u(place.radius * CLOUD_HEIGHT) },
+      }),
+    );
+    this.pins = new Mesh(
+      pinGeometry(),
+      new ShaderMaterial({ ...layer, name: 'earth-capitals', vertexShader: PIN_VERTEX, fragmentShader: PIN_FRAGMENT, uniforms: { ...this.shared, pinSize: u(PIN_PX) } }),
+    );
+    const screen = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    this.space = new Mesh(
+      screen,
+      new ShaderMaterial({
+        ...layer,
+        name: 'earth-space',
+        vertexShader: SPACE_VERTEX,
+        fragmentShader: SPACE_FRAGMENT,
+        uniforms: { ...this.shared, amount: u(1), pixel: u(0.001), eye: u(new Vector3()), overGround: u(1), ground: u(1), cover: u(1) },
+      }),
+    );
+    this.air = new Mesh(
+      screen,
+      new ShaderMaterial({
+        ...layer,
+        name: 'earth-air',
+        // What lies behind dims by the air's transparency, and the light the air scatters adds to it.
+        blending: CustomBlending,
+        blendEquation: AddEquation,
+        blendSrc: OneFactor,
+        blendDst: SrcAlphaFactor,
+        // The picture itself stays opaque, or the page behind the canvas would show through the air.
+        blendSrcAlpha: ZeroFactor,
+        blendDstAlpha: OneFactor,
+        vertexShader: AIR_VERTEX,
+        fragmentShader: AIR_FRAGMENT,
+        uniforms: { ...this.shared, eye: u(this.eye), clearance: u(new Vector2()), ground: u(1), scale: u(place.radius * AIR_SCALE), amount: u(1) },
+      }),
+    );
+    for (const name of ['space', 'surface', 'cloudLayer', 'pins', 'air'] as const) {
+      const mesh = this[name];
+      mesh.renderOrder = { space: ORDER.space, surface: ORDER.ground, cloudLayer: ORDER.clouds, pins: ORDER.pins, air: ORDER.air }[name];
+      mesh.frustumCulled = false;
+      this.object.add(mesh);
+    }
+    this.object.position.set(place.width / 2, 0, place.height / 2);
+    this.pins.visible = false;
+    this.ready = this.load();
+  }
+
+  private async load(): Promise<void> {
+    const { signal } = this.abort;
+    const { mapId, quality } = this.opts;
+    try {
+      const [pictures, nations] = await Promise.all([
+        loadEarth(this.renderer, quality, signal),
+        loadNations(signal),
+        mapId === null ? null : loadMapPicture(this.renderer, mapId, quality, signal).then((t) => this.setPatch(t)),
+      ]);
+      if (signal.aborted) {
+        for (const t of Object.values(pictures) as Texture[]) t.dispose();
+        nations.dispose();
+        return;
+      }
+      this.nations = nations;
+      this.setPictures(pictures);
+    } catch (e) {
+      if (!signal.aborted) throw e;
+    }
+  }
+
+  private setPatch(t: Texture): void {
+    if (this.abort.signal.aborted) return t.dispose();
+    this.owned.push(t);
+    this.renderer.initTexture(t);
+    this.surface.material.uniforms.patchMap.value = t;
+    this.surface.material.uniforms.hasPatch.value = 1;
+  }
+
+  private setPictures(t: EarthTextures): void {
+    this.owned.push(...Object.values(t));
+    // On the graphics card now, not in the frame that first climbs to the globe.
+    for (const picture of Object.values(t)) this.renderer.initTexture(picture);
+    const u = this.surface.material.uniforms;
+    u.day.value = t.day;
+    u.night.value = t.night;
+    u.normals.value = t.normals;
+    u.ocean.value = t.ocean;
+    this.shared.clouds.value = t.clouds;
+    u.borderDistance.value = this.nations!.distance;
+    u.borderOwner.value = this.nations!.owner;
+    this.pins.visible = true;
+  }
+
+  /** Light a nation up: the chosen one in gold, the one under the pointer brighter. */
+  highlight(chosen: PlayableCountryId | null, hovered: PlayableCountryId | null = null): void {
+    this.chosen = chosen;
+    this.hovered = hovered;
+  }
+
+  /** Height of the ground the flat picture lies on. */
+  setGround(y: number): void {
+    this.object.position.y = y;
+  }
+
+  update(camera: PerspectiveCamera, stages: Readonly<Stages>, dt: number, still: boolean): void {
+    const { place } = this.opts;
+    const s = this.shared;
+    if (!still) this.time += dt;
+    s.time.value = this.time % 1000;
+    s.drift.value = ((this.time / CLOUD_TURN_S) % 1) * Math.PI * 2;
+    s.bend.value = stages.bend;
+    s.cloudAmount.value = stages.clouds;
+    s.borders.value = stages.space;
+    this.renderer.getDrawingBufferSize(this.viewport);
+    // Rays from the eye in world axes; the camera's own position drops out.
+    this.unproject.copy(camera.matrixWorld).setPosition(0, 0, 0).multiply(camera.projectionMatrixInverse);
+
+    const ground = this.surface.material.uniforms;
+    ground.cover.value = stages.cover;
+    ground.matchTone.value = stages.bend;
+    this.surface.visible = stages.cover > 0;
+    this.cloudLayer.visible = stages.clouds > 0;
+    this.pins.visible = this.nations !== null && stages.space > 0;
+    const behind = this.space.material.uniforms;
+    this.space.visible = stages.cover > 0;
+    behind.amount.value = stages.space;
+    // A sheet that is still flat ends in a horizon far enough away to look it.
+    const sea = place.radius / Math.max(stages.bend, 0.02);
+    this.eyeFrom(camera, sea, behind.eye.value as Vector3);
+    const out = (behind.eye.value as Vector3).length();
+    behind.ground.value = sea;
+    behind.overGround.value = (out - sea) * (out + sea);
+    behind.cover.value = MathUtils.smoothstep(stages.cover, 0.2, 1);
+    this.space.material.uniforms.pixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.viewport.y;
+
+    this.air.visible = stages.bend > 0.01;
+    if (this.air.visible) {
+      const a = this.air.material.uniforms;
+      const r = place.radius / stages.bend;
+      const scale = place.radius * AIR_SCALE;
+      const top = r + scale * AIR_TOP;
+      const d = this.eyeFrom(camera, r, this.eye).length();
+      a.ground.value = r;
+      a.amount.value = Math.min(1, stages.bend * 3);
+      // The factored form keeps its digits when the sphere is still nearly flat.
+      (a.clearance.value as Vector2).set((d - r) * (d + r), (d - top) * (d + top));
+    }
+
+    const ease = still ? 1 : 1 - Math.exp(-8 * dt);
+    for (let i = 0; i < NATIONS.length; i++) {
+      const id = NATIONS[i].id;
+      const g = this.glow[i];
+      const chosen = id === this.chosen;
+      this.tint.copy(chosen ? CHOSEN_TINT : NATION_TINT);
+      g.x += (this.tint.r - g.x) * ease;
+      g.y += (this.tint.g - g.y) * ease;
+      g.z += (this.tint.b - g.z) * ease;
+      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : REST) - g.w) * ease;
+    }
+  }
+
+  /** The camera as seen from the centre of a sphere that touches the map centre. */
+  private eyeFrom(camera: PerspectiveCamera, radius: number, out: Vector3): Vector3 {
+    out.copy(camera.position).sub(this.object.position);
+    out.y += radius;
+    return out;
+  }
+
+  dispose(): void {
+    this.abort.abort();
+    this.surface.geometry.dispose();
+    this.pins.geometry.dispose();
+    this.space.geometry.dispose();
+    for (const m of [this.surface, this.cloudLayer, this.pins, this.space, this.air]) m.material.dispose();
+    for (const t of this.owned) t.dispose();
+    this.nations?.dispose();
+    this.placeholder.dispose();
+  }
+}
+
+/** Directions from the Earth's centre in rings around the map centre: a tile apart on the map, wider beyond. */
+function sheetGeometry(place: Place, spokes: number): BufferGeometry {
+  const corner = Math.min(2.2, (Math.hypot(place.width, place.height) * 0.55) / place.tilesPerRadian);
+  const fine = Math.max(1.6, (Math.PI * 2 * place.width * 0.5) / spokes / 2) / place.radius;
+  const coarse = Math.PI / 110;
+  const angles: number[] = [];
+  for (let a = Math.min(fine, coarse), step = a; a < Math.PI; a += step) {
+    angles.push(a);
+    if (a > corner) step = Math.min(coarse, step * 1.12);
+  }
+  angles.push(Math.PI);
+  const position = [0, 1, 0];
+  const faces: number[] = [];
+  for (let r = 0; r < angles.length; r++) {
+    for (let s = 0; s < spokes; s++) {
+      const way = (s / spokes) * Math.PI * 2;
+      position.push(Math.sin(angles[r]) * Math.cos(way), Math.cos(angles[r]), Math.sin(angles[r]) * Math.sin(way));
+      const i = 1 + r * spokes + s;
+      const next = 1 + r * spokes + ((s + 1) % spokes);
+      if (r === 0) faces.push(0, next, i);
+      else faces.push(i - spokes, next, i, i - spokes, next - spokes, next);
+    }
+  }
+
+  // Faces across the meridian opposite the map are drawn once for each end of the flat sheet.
+  const toGeo = localToGeo(place.lon, place.lat);
+  const at = new Vector3();
+  const turns: number[] = [];
+  for (let i = 0; i < position.length; i += 3) {
+    at.fromArray(position, i).applyMatrix3(toGeo);
+    const turn = Math.atan2(-at.z, at.x) - place.lon;
+    turns.push(turn - Math.PI * 2 * Math.round(turn / (Math.PI * 2)));
+  }
+  const side: number[] = turns.map(() => 0);
+  const index: number[] = [];
+  for (let f = 0; f < faces.length; f += 3) {
+    const corners = faces.slice(f, f + 3);
+    const t = corners.map((i) => turns[i]);
+    if (Math.max(...t) - Math.min(...t) <= Math.PI) {
+      index.push(...corners);
+      continue;
+    }
+    for (const end of [-1, 1]) {
+      for (const i of corners) {
+        index.push(side.length);
+        side.push(end);
+        position.push(position[i * 3], position[i * 3 + 1], position[i * 3 + 2]);
+      }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  g.setAttribute('side', new BufferAttribute(new Float32Array(side), 1));
+  g.setIndex(index);
+  return g;
+}
+
+function pinGeometry(): InstancedBufferGeometry {
+  const g = new InstancedBufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const geo = new Float32Array(NATIONS.length * 3);
+  const at = new Vector3();
+  NATIONS.forEach(({ capital }, i) => geoDirection(capital[0], capital[1], at).toArray(geo, i * 3));
+  g.setAttribute('geo', new InstancedBufferAttribute(geo, 3));
+  g.setAttribute('nation', new InstancedBufferAttribute(Float32Array.from(NATIONS.keys()), 1));
+  g.instanceCount = NATIONS.length;
+  return g;
+}

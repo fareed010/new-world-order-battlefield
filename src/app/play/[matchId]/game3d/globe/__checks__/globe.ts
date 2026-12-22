@@ -1,0 +1,79 @@
+/**
+ * The globe's geometry and hand-over: `npx tsx 'src/app/play/[matchId]/game3d/globe/__checks__/globe.ts'`.
+ * Pure maths and data; the pictures themselves are judged by eye on /dev3d.
+ */
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Matrix3, Vector3 } from 'three';
+import { COUNTRY_MAP_IDS, getMapCatalogEntry } from '@/config/maps/catalog';
+import { EARTH_RADIUS_M, metresPerTile, tileToLonLat } from '@/config/maps/georef';
+import { DISSOLVED, blendAt, handoverRange, stagesAt, type Stages } from '../handover';
+import { NATIONS, NationField, type NationOutlines } from '../nations';
+import { geoDirection, localToGeo, lonLatOf, placeOf } from '../place';
+
+const close = (a: number, b: number, tolerance: number, what: string) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a}, expected ${b}`);
+const v = new Vector3();
+
+for (const id of COUNTRY_MAP_IDS) {
+  const { size } = getMapCatalogEntry(id);
+  const place = placeOf(size, size, (x, y) => tileToLonLat(id, x, y));
+
+  // True scale: a tile at the map centre is as large on the sphere as on the ground.
+  close((place.radius * metresPerTile(id, size / 2)) / EARTH_RADIUS_M, 1, 1e-6, `${id}: radius`);
+
+  // The frames: the map centre is straight up, a tile east of it lies to +X, a tile south to +Z.
+  const toLocal = new Matrix3().copy(localToGeo(place.lon, place.lat)).transpose();
+  const local = (x: number, y: number) => {
+    const [lon, lat] = tileToLonLat(id, x, y);
+    return geoDirection(lon, lat, v).applyMatrix3(toLocal).multiplyScalar(place.radius).clone();
+  };
+  const centre = local(size / 2, size / 2);
+  close(centre.y, place.radius, 1e-6, `${id}: centre is up`);
+  const east = local(size / 2 + 1, size / 2);
+  close(east.x, 1, 0.01, `${id}: a tile east`);
+  close(east.z, 0, 0.02, `${id}: a tile east stays level`);
+  const south = local(size / 2, size / 2 + 1);
+  close(south.z, 1, 0.02, `${id}: a tile south`);
+  close(south.x, 0, 0.01, `${id}: a tile south stays level`);
+
+  // The hand-over: nothing at battlefield height, monotone, done above.
+  const range = handoverRange(place);
+  assert.ok(range.to > range.from * 1.5, `${id}: hand-over is too abrupt`);
+  assert.equal(blendAt(range, 0), 0);
+  assert.equal(blendAt(range, range.from), 0);
+  assert.equal(blendAt(range, range.to * 1.01), 1);
+  let last = 0;
+  for (let i = 1; i <= 50; i++) {
+    const b = blendAt(range, range.from + ((range.to - range.from) * i) / 50);
+    assert.ok(b > last && b - last < 0.1, `${id}: blend steps from ${last} to ${b}`);
+    last = b;
+  }
+}
+
+// The sheet bends only once it hides the battlefield: until then both show the same flat ground.
+const stages: Stages = { cover: 0, bend: 0, space: 0, clouds: 0 };
+for (let b = 0; b <= 1; b += 0.01) {
+  stagesAt(b, stages);
+  if (stages.bend > 0 || stages.space > 0) assert.equal(stages.cover, 1, `blend ${b}: bends while the battlefield shows`);
+}
+assert.deepEqual({ ...stagesAt(0, stages) }, { cover: 0, bend: 0, space: 0, clouds: 0 });
+assert.deepEqual({ ...stagesAt(1, stages) }, { cover: 1, bend: 1, space: 1, clouds: 1 });
+assert.equal(stagesAt(DISSOLVED, stages).bend, 0);
+
+for (const [lon, lat] of [[51.4, 35.7], [-179.5, 66], [0, 0], [139.7, -35.3]]) {
+  const [x, y] = lonLatOf(geoDirection(lon, lat, v));
+  close(x, lon, 1e-9, 'longitude round trip');
+  close(y, lat, 1e-9, 'latitude round trip');
+}
+
+// Borders: every capital lies in its own nation, both sides of the antimeridian are Russia, the sea is nobody's.
+const field = new NationField(JSON.parse(readFileSync('public/geo/nations.json', 'utf8')) as NationOutlines);
+for (const n of NATIONS) assert.equal(field.at(n.capital[0], n.capital[1])?.id, n.id, `${n.iso3}: its capital is outside its border`);
+assert.equal(field.at(-175, 66)?.iso3, 'RUS');
+assert.equal(field.at(177, 67)?.iso3, 'RUS');
+assert.equal(field.at(-150, 65)?.iso3, 'USA');
+assert.equal(field.at(-30, 0), null);
+field.dispose();
+
+console.log('globe checks passed');

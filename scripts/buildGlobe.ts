@@ -1,8 +1,9 @@
 /**
- * Build public/geo/globe.json, the homepage globe's geometry (src/app/home/Globe.tsx).
+ * Build public/geo/globe.json, the homepage globe's geometry (src/app/home/Globe.tsx), and
+ * public/geo/nations.json, the playable nations' borders in finer detail for the 3D Earth (game3d/globe).
  *
- *   npm run globe:build            write public/geo/globe.json
- *   npm run globe:build -- --check exit 1 if the file on disk differs from a fresh build
+ *   npm run globe:build            write both files
+ *   npm run globe:build -- --check exit 1 if a file on disk differs from a fresh build
  *
  * Source: Natural Earth 1:110m via world-atlas (land-110m, countries-110m). Coordinates are rounded
  * to 0.1 degree and consecutive duplicates dropped, which keeps the file near 120 kB.
@@ -15,6 +16,9 @@
  *             (superpowers and partners alike), in COUNTRY_IDS order
  *   capitals  [lon, lat] per ISO alpha-3, copied from COUNTRY_FACTS.capitalLonLat
  *
+ * nations.json: outline rings per ISO alpha-3 of the playable nations, Natural Earth 1:50m rounded to
+ * 0.02 degree. Rings under 0.15 degree across are dropped.
+ *
  * Fully deterministic: same inputs, byte-identical output.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -24,7 +28,7 @@ import type { MultiLineString, MultiPolygon, Polygon, Position } from 'geojson';
 import countries from 'i18n-iso-countries';
 import { feature, mesh } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
-import { COUNTRIES } from '../src/config/countries';
+import { COUNTRIES, PLAYABLE_COUNTRY_IDS } from '../src/config/countries';
 import { COUNTRY_FACTS } from '../src/config/countryFacts';
 
 const require = createRequire(import.meta.url);
@@ -40,17 +44,17 @@ export interface GlobeJson {
 }
 
 const OUT = path.join(process.cwd(), 'public/geo/globe.json');
+const NATIONS_OUT = path.join(process.cwd(), 'public/geo/nations.json');
 
 /** Land rings shorter than this (after rounding) are dropped. */
 const MIN_LAND_RING = 6;
 
-const r1 = (v: number) => Math.round(v * 10) / 10;
-
-/** Round to 0.1 degree and drop consecutive duplicates. */
-function simplify(pts: readonly Position[]): Ring {
+/** Round to 1 / `perDegree` degrees and drop consecutive duplicates. */
+function simplify(pts: readonly Position[], perDegree = 10): Ring {
+  const round = (v: number) => Math.round(Math.round(v * perDegree) * (100 / perDegree)) / 100;
   const out: Ring = [];
   for (const p of pts) {
-    const q: [number, number] = [r1(p[0]), r1(p[1])];
+    const q: [number, number] = [round(p[0]), round(p[1])];
     const last = out[out.length - 1];
     if (last && last[0] === q[0] && last[1] === q[1]) continue;
     out.push(q);
@@ -89,7 +93,7 @@ export function buildGlobe(): GlobeJson {
   const ctry = loadTopo('countries-110m.json');
   const ctryObj = ctry.objects.countries as GeometryCollection;
   const border = mesh(ctry, ctryObj, (a, b) => a !== b) as MultiLineString;
-  const borders = border.coordinates.map(simplify).filter((l) => l.length >= 2);
+  const borders = border.coordinates.map((l) => simplify(l)).filter((l) => l.length >= 2);
 
   const byNumeric = new Map<string, Polygon | MultiPolygon>();
   for (const f of feature(ctry, ctryObj).features) {
@@ -114,18 +118,43 @@ export function buildGlobe(): GlobeJson {
   return { land, lakes, borders, countries: outlines, capitals };
 }
 
+export function buildNations(): Record<string, Ring[]> {
+  const topo = loadTopo('countries-50m.json');
+  const shapes = new Map(feature(topo, topo.objects.countries as GeometryCollection).features.map((f) => [String(f.id), f.geometry]));
+  const out: Record<string, Ring[]> = {};
+  for (const id of PLAYABLE_COUNTRY_IDS) {
+    const { iso3 } = COUNTRY_FACTS[id];
+    const geom = shapes.get(countries.alpha3ToNumeric(iso3) ?? '');
+    if (!geom) throw new Error(`buildGlobe: ${iso3} (${id}) not found in world-atlas countries-50m`);
+    out[iso3] = polygons(geom as Polygon | MultiPolygon)
+      .map((poly) => simplify(poly[0], 50))
+      .filter((r) => {
+        const lats = r.map((p) => p[1]);
+        return r.length >= 4 && Math.max(...lats) - Math.min(...lats) >= 0.15;
+      });
+  }
+  return out;
+}
+
 function main() {
   const json = JSON.stringify(buildGlobe());
+  const nations = JSON.stringify(buildNations());
   if (process.argv.includes('--check')) {
     const onDisk = readFileSync(OUT, 'utf8').trim();
     if (onDisk !== json) {
       console.error('public/geo/globe.json is stale: run npm run globe:build');
       process.exit(1);
     }
-    console.log('globe.json up to date');
+    if (readFileSync(NATIONS_OUT, 'utf8').trim() !== nations) {
+      console.error('public/geo/nations.json is stale: run npm run globe:build');
+      process.exit(1);
+    }
+    console.log('globe.json and nations.json up to date');
     return;
   }
   writeFileSync(OUT, json + '\n');
+  writeFileSync(NATIONS_OUT, nations + '\n');
+  console.log(`wrote ${path.relative(process.cwd(), NATIONS_OUT)}: ${nations.length} bytes`);
   const g = JSON.parse(json) as GlobeJson;
   console.log(
     `wrote ${path.relative(process.cwd(), OUT)}: ${g.land.length} land rings, ${g.lakes.length} lakes, ${g.borders.length} borders, countries ${Object.keys(g.countries).join(' ')}`,
