@@ -1781,6 +1781,32 @@ async function main() {
     both.gc.dispose();
   }
 
+  // The Orders panel's Build with the 3D view far from the base: the outline waits at the base and the camera
+  // stops there. Its place on the screen, still far outside the picture, scrolled the view away as if a
+  // pointer were held at the edge.
+  {
+    const far = new GameController({ ...cfg, matchId: 'SKIRMISH-FARBUILD' }, 'me', []);
+    const fp = far as unknown as Priv & { ghostTile: { x: number; y: number } | null; panCamera(ms: number): void };
+    far.sim.step([]);
+    far.setViewSize(1600, 900);
+    far.cam.projection = {
+      toScreen: (tx: number, ty: number) => ({ x: 800 + tx * 40, y: -3000 + ty * 40 }),
+      toGrid: (sx: number, sy: number) => ({ x: (sx - 800) / 40, y: (sy + 3000) / 40 }),
+      pxPerTile: () => 40,
+      unitSize: () => null,
+      roofOf: () => 1,
+    };
+    fp.onMouseMove({ clientX: 100, clientY: 400, target: null, shiftKey: false });
+    const doc = g.document;
+    g.document = { ...(doc as object | undefined), hasFocus: () => true };
+    far.startPlacement('power_plant', true);
+    const [x, y] = [far.cam.x, far.cam.y];
+    for (let i = 0; i < 100; i++) fp.panCamera(50);
+    check(fp.ghostTile !== null && far.cam.x === x && far.cam.y === y, `build from afar: the view drifts away from the outline (${far.cam.x - x}, ${far.cam.y - y})`);
+    g.document = doc;
+    far.dispose();
+  }
+
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
   process.exit(failures ? 1 : 0);
 }

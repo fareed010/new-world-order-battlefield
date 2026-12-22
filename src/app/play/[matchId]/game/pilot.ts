@@ -56,6 +56,13 @@ const LEAD_LEARN = 0.35;
 /** Radians off the crosshair and tiles beyond the weapon's range within which a moving target gets a lead mark. */
 const LEAD_ANGLE = 0.3;
 const LEAD_BEYOND = 2;
+/** A driven unit turned aside by a wall shows the way it goes from this speed (subtiles per tick) and this angle (radians). */
+const SLIDE_FROM = 4;
+const SLIDE_ANGLE = 0.35;
+/** Held against a wall for this many ticks it is told the way round: these headings (of 256) are tried, this far ahead. */
+const STUCK_TICKS = 16;
+const WAY_ANGLES = [40, 64, 90];
+const WAY_TICKS = 40;
 /** The jolt (radians) of running somebody over. */
 const CRUSH_KICK = 0.02;
 
@@ -158,6 +165,11 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private courseX = 0;
   private courseY = 0;
   private courseOf: EntityId | null = null;
+  /** Held against something it cannot pass: the side that leads on (-1 left, 1 right, 0 neither). Null = not stuck. */
+  blocked: -1 | 0 | 1 | null = null;
+  private stuckTicks = 0;
+  /** The way it is really going while a wall turns it aside, as world yaw. */
+  private slideYaw: number | null = null;
   readonly sighted: Sighted = { entity: null, range: 0, inRange: false, canHit: true, cover: null };
   /** DriveState for the renderer, reused every frame. */
   readonly drive: { unitId: EntityId; x: number; z: number; yaw: number; aim: Aim };
@@ -406,9 +418,39 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.offX += this.next.x - before.x;
     this.offY += this.next.y - before.y;
     if (Math.hypot(this.offX, this.offY) > CORRECTION_MAX * SUBTILES_PER_TILE) this.offX = this.offY = 0;
+    const [mx, my] = [pose.x - before.x, pose.y - before.y];
+    const { throttle } = this.sent;
+    this.slideYaw = null;
+    if (this.driving && throttle !== 0 && Math.hypot(mx, my) > SLIDE_FROM) {
+      const way = Math.atan2(my * throttle, mx * throttle);
+      if (Math.abs(turnBetween(pose.heading * HEADING_YAW, way)) > SLIDE_ANGLE) this.slideYaw = way;
+    }
+    this.lookForWay(u, pose, this.driving && throttle !== 0 && mx === 0 && my === 0);
     this.prev = { x: before.x, y: before.y };
     this.next = { x: pose.x, y: pose.y };
     this.nextHeading = pose.heading;
+  }
+
+  /** Pressed against a wall for a while: which side leads past it, tried out with the simulation's own steps. */
+  private lookForWay(u: Entity, pose: DrivePose, stuck: boolean): void {
+    this.stuckTicks = stuck ? this.stuckTicks + 1 : 0;
+    if (this.stuckTicks < STUCK_TICKS) {
+      this.blocked = null;
+      return;
+    }
+    if (this.stuckTicks % STUCK_TICKS !== 0) return;
+    const { state } = this.host.sim;
+    const { throttle } = this.sent;
+    this.blocked = 0;
+    for (const off of WAY_ANGLES) {
+      for (const side of [1, -1] as const) {
+        let at = pose;
+        for (let t = 1; t <= WAY_TICKS; t++) at = predictDrive(state, u, (pose.heading + side * throttle * off) & 255, throttle, at, state.tick + t);
+        if (Math.hypot(at.x - pose.x, at.y - pose.y) < SUBTILES_PER_TILE * 1.5) continue;
+        this.blocked = side;
+        return;
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -429,7 +471,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     d.x = x - this.lateX;
     d.z = z - this.lateZ;
     // Whoever has no turret looks where the player looks while standing, without waiting for the network.
-    const goal = this.driving && !this.keepsHull(u) && this.sent.throttle === 0 ? this.lookYaw : this.nextHeading * HEADING_YAW;
+    const goal = this.driving && !this.keepsHull(u) && this.sent.throttle === 0 ? this.lookYaw : (this.slideYaw ?? this.nextHeading * HEADING_YAW);
     d.yaw = turnBetween(0, d.yaw + this.swing(turnBetween(d.yaw, goal), dt, u));
     this.sightAhead(u);
   }

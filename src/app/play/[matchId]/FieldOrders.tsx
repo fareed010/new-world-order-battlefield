@@ -124,7 +124,8 @@ const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: O
     key: 'harvester2',
     text: HARVESTER2_TEXT,
     why: 'Each harvester trip brings in about $500: two harvesters double your income.',
-    done: (s) => s.harvesters >= 2,
+    // An army outranks it: the orders move on to the war.
+    done: (s) => s.harvesters >= 2 || s.armyCount >= ARMY_GOAL,
   },
   {
     key: 'army',

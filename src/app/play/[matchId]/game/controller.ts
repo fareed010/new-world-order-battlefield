@@ -103,7 +103,7 @@ import { drawDriveHud, drawRideMarker } from './driveHud';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
-import { CHOICE_MS, ViewControl, type Landmark, type ViewKind } from './viewControl';
+import { CHOICE_MS, ViewControl, type Course, type Landmark, type ViewKind } from './viewControl';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
 import { cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab, type DeckTab } from './buildDeck';
@@ -237,6 +237,8 @@ const REPEAT_CHECK_MS = 500;
 const REPEAT_QUEUE_LENGTH = 2;
 /** Ticks a repeat BUILD_UNIT is given to land (input delay plus relay latency) before that producer is topped up again. */
 const REPEAT_SETTLE_TICKS = 40;
+/** A newcomer is asked to build first; after this long the ride is offered all the same. */
+const FIRST_RIDE_AT_LATEST_S = 40;
 /** A structure refused for funds (startPlacement) is saved for by repeat for this many ticks (polish loop 58). */
 const REPEAT_REFUSAL_HOLD_TICKS = TICK_RATE_HZ * 45;
 
@@ -1206,11 +1208,13 @@ export class GameController {
       order: (cmd, spoken) => (spoken ? this.issue(cmd) : this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd)),
       stepBuild: () => this.stepDeck(),
       closeBuild: () => this.releaseDeck(),
+      buildNext: () => this.buildNext(),
+      baseBegun: () => this.baseBegun(),
       release: (unitId) => {
         if (this.sim.state.phase === 'running' && !this.catchingUp) this.loop.issue({ type: 'RELEASE_UNIT', unitId });
       },
       landmarks: () => this.landmarks(),
-      answerAlert: () => this.answerAlert(),
+      alertPlace: () => this.alertPlace(),
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       selectedUnits: () => this.selectedOwnUnits(),
       driveable: () => this.ownCommandableUnits(() => true),
@@ -1905,8 +1909,14 @@ export class GameController {
       this.centerOnTile(tile.x, tile.y);
       at = gridToScreen(this.cam, tile.x, tile.y);
     }
+    this.pointAt(at);
+  }
+
+  /** Take a place on the battlefield for the pointer until it really moves; only a real pointer scrolls at the edge. */
+  private pointAt(at: Point): void {
     this.mouse.x = at.x;
     this.mouse.y = at.y;
+    this.mouse.moved = false;
   }
 
   // -------------------------------------------------------------------------
@@ -2148,7 +2158,7 @@ export class GameController {
     if (cache.tick >= 0 && tick >= cache.tick && tick - cache.tick < 10) return cache.marks;
     const marks: Landmark[] = [];
     const yard = this.sim.state.entities.find((e) => e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction');
-    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', color: '#7ef0c1', far: false });
+    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', color: '#7ef0c1', far: false, weight: 1 });
     const pilot = this.views.pilot;
     let seen: { x: number; y: number } | null = null;
     let nearest = Infinity;
@@ -2159,25 +2169,32 @@ export class GameController {
       if (d < nearest) [seen, nearest] = [at, d];
     }
     const { tile, remnants } = this.enemyDirection();
-    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', color: '#ff6b5e', far: true });
-    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, label: remnants ? 'LAST ENEMIES' : 'ENEMY HQ', color: '#ff6b5e', far: true });
+    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', color: '#ff6b5e', far: true, weight: 3 });
+    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, label: remnants ? 'LAST ENEMIES' : 'ENEMY HQ', color: '#ff6b5e', far: true, weight: 4 });
     const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
-    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', color: '#f2b544', far: true });
+    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', color: '#f2b544', far: true, weight: 5 });
     const event = currentMapEvent(this.sim);
     const spot = event && eventTile(event, pilot ? { x: pilot.drive.x, y: pilot.drive.z } : event);
-    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), color: EVENT_COLOR, far: true });
+    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), color: EVENT_COLOR, far: true, weight: 2 });
     this.landmarkCache = { tick, marks };
     return marks;
   }
 
-  /** From a unit, the globe or the command view: over to the latest attack on the own side. */
-  private answerAlert(): boolean {
+  /** The latest attack on the own side or event, for whoever is on a unit or over the globe. */
+  private alertPlace(): Course | null {
     const own = this.alertOnRider();
     const chip = spaceAlertTarget(this.hudAlerts().filter((x) => x.id !== own?.id));
     const a = chip ? this.audio.alerts.find((x) => x.id === chip.id) : own ? null : this.latestPlacedAlert();
-    if (!a || a.tileX === null || a.tileY === null) return false;
-    this.views.toCommand({ x: a.tileX + 0.5, y: a.tileY + 0.5 });
-    return true;
+    return a && a.tileX !== null && a.tileY !== null ? this.placeOf(a, a.tileX, a.tileY) : null;
+  }
+
+  /** An alert's place, named: an event on the map is where its nearest prize is now. */
+  private placeOf(a: MatchAlert, x: number, y: number): Course {
+    const event = a.kind === 'event_prize' ? currentMapEvent(this.sim) : null;
+    if (!event) return { x: x + 0.5, y: y + 0.5, label: 'the attack' };
+    const p = this.views.pilot?.drive;
+    const at = eventTile(event, p ? { x: p.x, y: p.z } : event);
+    return { x: at.x + 0.5, y: at.y + 0.5, label: `the ${MAP_EVENTS[event.kind].name}` };
   }
 
   /** The latest attack, when it is the one the ridden unit is in. */
@@ -2247,6 +2264,7 @@ export class GameController {
       touch,
       marks: this.views.compass(),
       mayDrive: !!unit && this.canCommand(unit),
+      course: this.views.course ? { label: this.views.course.label, on: true } : ((to) => to && { label: to.label, on: false })(this.views.courseAhead()),
       nextName: next ? (this.sim.getUnitDef(next)?.name ?? null) : null,
       unitMarks: this.unitMarks.marks,
       nationId: this.localNationId,
@@ -2602,6 +2620,18 @@ export class GameController {
       this.explainUnavailable(card.item.heldBy ?? card.item.reason ?? 'Unavailable');
     }
     this.uiListener?.();
+  }
+
+  /** The building Field orders ask for next, put up at the base without leaving the unit. */
+  private buildNext(): void {
+    if (this.repeatGoal) this.pickDeckCard(this.repeatGoal);
+    else this.stepDeck();
+  }
+
+  private baseBegun(): boolean {
+    const own = this.sim.state.entities.filter((e) => e.kind === 'structure' && e.ownerId === this.localNationId && e.hp > 0);
+    const yard = own.some((e) => this.sim.getStructureDef(e)?.role === 'construction');
+    return !yard || own.length > 1 || this.sim.tick > FIRST_RIDE_AT_LATEST_S * this.sim.config.tickRateHz;
   }
 
   private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
@@ -3360,7 +3390,7 @@ export class GameController {
       }
     }
     // A pointer position from before the window shrank is not at the edge.
-    const pointerInView = this.mouse.x <= this.cam.viewW && this.mouse.y <= this.cam.viewH;
+    const pointerInView = this.mouse.x >= -1 && this.mouse.y >= -1 && this.mouse.x <= this.cam.viewW && this.mouse.y <= this.cam.viewH;
     if ((this.mouse.inside || this.mouse.overHud) && pointerInView && this.mouse.moved && !this.touchInput && !this.drag?.active && document.hasFocus()) {
       const band = this.mouse.overHud ? EDGE_SCROLL_OVER_HUD_PX : EDGE_SCROLL_PX;
       if (this.mouse.x < band) dx -= 1;
@@ -4554,7 +4584,10 @@ export class GameController {
   jumpToAlert(id: number): void {
     const a = this.audio.alerts.find((x) => x.id === id);
     if (!a || a.tileX === null || a.tileY === null) return;
-    this.views.toCommand({ x: a.tileX + 0.5, y: a.tileY + 0.5 });
+    const at = this.placeOf(a, a.tileX, a.tileY);
+    // Whoever is on a unit stays in the seat: it drives there.
+    if (this.views.pilot?.unit) this.views.driveTo(at);
+    else this.views.toCommand(at);
   }
 
   /**
@@ -5506,9 +5539,7 @@ export class GameController {
       const tx = spot.x + Math.floor((def.footprint.w - 1) / 2) + 0.5;
       const ty = spot.y + Math.floor((def.footprint.h - 1) / 2) + 0.5;
       this.frameSuggestion(spot, def.footprint.w, def.footprint.h, refinery);
-      const at = gridToScreen(this.cam, tx, ty);
-      this.mouse.x = at.x;
-      this.mouse.y = at.y;
+      this.pointAt(gridToScreen(this.cam, tx, ty));
       this.mouse.inside = true;
       // The 3D camera is still on its way there: hold the outline to its tile until the pointer moves.
       this.ghostTile = this.cam.projection ? { x: tx, y: ty } : null;

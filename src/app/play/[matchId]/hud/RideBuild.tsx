@@ -1,6 +1,7 @@
 'use client';
 
 import type { GameController, HudSnapshot } from '../game/controller';
+import { withArticle } from '../game/hudText';
 import { DECK_TABS, deckCards } from '../game/buildDeck';
 import { DeckCards, DeckTabs } from './BuildDeck';
 import { DECK_W } from './hudLayout';
@@ -18,7 +19,10 @@ function underWay(hud: HudSnapshot): { id: string; name: string; left: number }[
 }
 
 /** Money and the queues in the corner of a ridden unit's view; Z opens the cards. */
-export function RideQueue({ hud }: { hud: HudSnapshot }) {
+export function RideQueue({ hud, nextId }: { hud: HudSnapshot; nextId: string | null }) {
+  const queue = underWay(hud);
+  const next = hud.structures.find((s) => s.id === nextId);
+  const ask = next && next.constructing === null && next.available ? next : null;
   return (
     <div className="pointer-events-none absolute left-4 top-3 z-[6] flex flex-col items-start gap-1 text-[13px]">
       <p className="flex h-9 items-center gap-3 border border-[var(--line)] bg-black/65 px-3">
@@ -27,7 +31,13 @@ export function RideQueue({ hud }: { hud: HudSnapshot }) {
           <KeyCap k="Z" /> Build
         </span>
       </p>
-      {underWay(hud).slice(0, 3).map((b) => (
+      {ask && (
+        <p role="status" className="flex h-8 items-center gap-2 border border-[var(--cta)] bg-black/70 px-2.5 text-[13px] font-medium text-[var(--text-strong)]">
+          <KeyCap k="B" className="text-[var(--cta)]" /> Build {withArticle(ask.name)}
+        </p>
+      )}
+      {hud.lowPower && <p className="flex h-6 items-center bg-black/60 px-2.5 text-[12px] font-medium text-[var(--warn)]">Low power: build a Power Plant</p>}
+      {queue.slice(0, 3).map((b) => (
         <p key={b.id} className="flex h-6 items-center gap-2 bg-black/60 px-2.5 text-[12px] text-[var(--text)]">
           {b.name} <span className="font-mono tabular-nums text-[var(--accent)]">{clock(b.left)}</span>
         </p>

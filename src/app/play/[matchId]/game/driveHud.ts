@@ -4,7 +4,7 @@ import { MCV_UNIT_ID, type Entity, type Simulation } from '@/engine';
 import { TICK_RATE_HZ, type PlayerId } from '@/shared/types';
 import { PAD } from './gamepad';
 import { drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
-import { DIM, FONT, HOSTILE, INK, PANEL, READY, SHADOW, WARN, text } from './hudInk';
+import { DIM, FONT, HOSTILE, INK, PANEL, READY, SHADOW, WARN, line, text } from './hudInk';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
 
@@ -30,6 +30,8 @@ export interface DriveHudInput extends GunHudInput {
   cargo: number;
   /** The unit E goes to. */
   nextName: string | null;
+  /** Where the unit drives by itself (`on`), or would with R. */
+  course: { label: string; on: boolean } | null;
   sees(e: Readonly<Entity>): boolean;
   /** The unit may be steered by this player. */
   mayDrive: boolean;
@@ -64,6 +66,7 @@ export function drawDriveHud(inp: DriveHudInput): void {
   drawHits(inp);
   drawTarget(inp);
   drawCompass(inp);
+  drawBlocked(inp);
   drawVitals(inp, unit, sim);
   if (inp.mayDrive) drawAbility(inp);
   if (!inp.touch) drawKeys(inp, unit);
@@ -153,10 +156,8 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
     const x = at(b);
     if (x !== null) text(ctx, label, x, y + 11, b % 90 === 0 ? INK : DIM, b % 90 === 0 ? 13 : 11);
   }
-  const named: number[] = [];
   for (const m of marks) {
-    // A named place out of the strip waits at the edge it lies beyond.
-    const x = at(m.bearing) ?? (m.label ? cx + Math.sign(((m.bearing - heading + 540) % 360) - 180) * (width / 2 - 44) : null);
+    const x = at(m.bearing);
     if (x === null) continue;
     ctx.fillStyle = m.color;
     ctx.beginPath();
@@ -164,11 +165,6 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
     ctx.lineTo(x - 5, y + height + 9);
     ctx.lineTo(x + 5, y + height + 9);
     ctx.fill();
-    if (!m.label) continue;
-    // Names that would run into each other go one under the other.
-    const row = named.filter((n) => Math.abs(n - x) < 100).length;
-    named.push(x);
-    text(ctx, m.tiles === null ? m.label : `${m.label} ${m.tiles}`, x, y + height + 16 + row * 13, m.color, 11);
   }
   ctx.restore();
   ctx.fillStyle = INK;
@@ -177,6 +173,59 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
   ctx.lineTo(cx - 5, y - 5);
   ctx.lineTo(cx + 5, y - 5);
   ctx.fill();
+  drawPlaces(ctx, marks, x0, width, y + height + 17, heading, at);
+}
+
+/** Names under the strip: beside its ends for what lies off it, with an arrow the way to turn; a name with no room is left out. */
+function drawPlaces(ctx: CanvasRenderingContext2D, marks: readonly CompassMark[], x0: number, width: number, y: number, heading: number, at: (bearing: number) => number | null): void {
+  const taken: (readonly [number, number])[][] = [[], []];
+  const turned = { left: false, right: false };
+  const say = (m: CompassMark) => (m.tiles === null ? m.label : `${m.label} ${m.tiles}`);
+  ctx.font = `600 11px ${FONT}`;
+  for (const m of [...marks].sort((a, b) => b.weight - a.weight)) {
+    if (!m.label) continue;
+    const x = at(m.bearing);
+    if (x === null) {
+      const side = ((m.bearing - heading + 540) % 360) - 180 < 0 ? 'left' : 'right';
+      if (turned[side]) continue;
+      turned[side] = true;
+      const wide = ctx.measureText(say(m)).width;
+      const from = side === 'left' ? x0 : x0 + width;
+      const d = side === 'left' ? 1 : -1;
+      taken[0].push(side === 'left' ? [from, from + wide + 14] : [from - wide - 14, from]);
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = m.color;
+      ctx.beginPath();
+      ctx.moveTo(from, y);
+      ctx.lineTo(from + 8 * d, y - 5);
+      ctx.lineTo(from + 8 * d, y + 5);
+      ctx.fill();
+      text(ctx, say(m), from + 13 * d, y, m.color, 11, side);
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    const half = ctx.measureText(say(m)).width / 2 + 5;
+    const mid = Math.max(x0 + half, Math.min(x0 + width - half, x));
+    const row = taken.findIndex((r) => r.every(([a, b]) => mid + half < a || mid - half > b));
+    if (row < 0) continue;
+    taken[row].push([mid - half, mid + half]);
+    text(ctx, say(m), mid, y + row * 13, m.color, 11);
+  }
+}
+
+/** Held against a wall: the way round it. */
+function drawBlocked({ ctx, w, h, pilot, nowMs, reducedMotion }: DriveHudInput): void {
+  const { blocked } = pilot;
+  if (blocked === null) return;
+  const y = h / 2 + 96;
+  if (blocked === 0) return text(ctx, 'BLOCKED: BACK UP', w / 2, y, WARN, 15);
+  text(ctx, `BLOCKED: GO ${blocked < 0 ? 'LEFT' : 'RIGHT'}`, w / 2, y, WARN, 15);
+  const x = w / 2 + blocked * (96 + (reducedMotion ? 0 : 6 * Math.sin(nowMs / 130)));
+  line(ctx, WARN, 3, () => {
+    ctx.moveTo(x - 7 * blocked, y - 8);
+    ctx.lineTo(x + 3 * blocked, y);
+    ctx.lineTo(x - 7 * blocked, y + 8);
+  });
 }
 
 function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simulation): void {
@@ -228,7 +277,7 @@ function drawAbility({ ctx, w, h, pilot, touch, pad }: DriveHudInput): void {
   ctx.fillRect(x + 14, y + 33, (width - 26) * Math.max(0, Math.min(1, share)), 4);
 }
 
-function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, cargo, pad }: DriveHudInput, unit: Entity): void {
+function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pad }: DriveHudInput, unit: Entity): void {
   const armed = !!sim.getUnitDef(unit)?.weapon;
   const k = pad
     ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, next: PAD.next.name, out: PAD.command.name }
@@ -240,6 +289,7 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, cargo, pad }: Dri
     [k.view, pilot.mode === 'third' ? 'first person' : 'command'],
     ...(unit.typeId === MCV_UNIT_ID ? ([['F', 'deploy']] as const) : []),
     ...(cargo ? ([['U', `unload ${cargo}`]] as const) : []),
+    ...(mayDrive && course && !pad ? ([['R', course.on ? 'take the wheel' : `drive to ${course.label.toLowerCase()}`]] as const) : []),
     ...(nextName ? ([[k.next, `next: ${nextName}`]] as const) : []),
     [k.out, 'command'],
   ];
@@ -248,7 +298,9 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, cargo, pad }: Dri
   const widths = keys.map(([k]) => ctx.measureText(k).width);
   ctx.font = `500 12px ${FONT}`;
   const labels = keys.map(([, l]) => ctx.measureText(l).width);
-  const total = keys.reduce((a, _, i) => a + widths[i] + 6 + labels[i] + gap, -gap);
+  const room = (n: number) => keys.slice(0, n).reduce((a, _, i) => a + widths[i] + 6 + labels[i] + gap, -gap);
+  while (keys.length > 3 && room(keys.length) > w - 540) keys.splice(-2, 1);
+  const total = room(keys.length);
   if (total > w - 540) return;
   let x = w / 2 - total / 2;
   const y = h - 26;

@@ -14,7 +14,7 @@ import { PadReader, curve } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
 import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
-import { CONTROL_GRACE_TICKS, Pilot, type PilotHost, type PilotMode } from './pilot';
+import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { afterLoss, bestRide, inTrouble, type RideOption } from './rideChoice';
 import { SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 
@@ -77,6 +77,15 @@ export interface Landmark {
   label: string;
   color: string;
   far: boolean;
+  /** Which name stays where two would touch, and which one to drive to first: the higher. */
+  weight: number;
+}
+
+/** A place the ridden unit drives to by itself. */
+export interface Course {
+  x: number;
+  y: number;
+  label: string;
 }
 
 export interface CompassMark {
@@ -85,10 +94,20 @@ export interface CompassMark {
   label: string;
   /** Distance to name, in tiles. */
   tiles: number | null;
+  weight: number;
 }
 
+/** A place this far (radians) off the look is not the one meant when the unit is told to drive on by itself. */
+const COURSE_ANGLE = 0.6;
+/** It has arrived this near (tiles), and takes the wheel again this many ticks after its player's last shot. */
+const COURSE_NEAR = 3;
+const COURSE_RESUME_TICKS = 20;
+/** Seconds without a look around after which the view turns with the road, and how fast it does. */
+const COURSE_LOOK_S = 1.5;
+const COURSE_LOOK_RATE = 1.6;
+
 /** Keys that give orders to a selection or to the whole army. */
-const ARMY_KEYS: ReadonlySet<string> = new Set(['q', 'x', 'h', 'r', 't', 'n', 'j', 'k', 'l']);
+const ARMY_KEYS: ReadonlySet<string> = new Set(['q', 'x', 'h', 't', 'n', 'j', 'k', 'l']);
 
 export interface ViewHost {
   readonly sim: Simulation;
@@ -104,14 +123,18 @@ export interface ViewHost {
   order(cmd: LocalCommand, spoken: boolean): boolean;
   /** Z: open the build cards for the number keys, or go to the next tab. */
   stepBuild(): void;
+  /** B: put up the building the base needs next, from the seat. */
+  buildNext(): void;
+  /** A newcomer may be asked to ride: the first building is under way, or nothing can be built. */
+  baseBegun(): boolean;
   /** Close them; false when they were not open. */
   closeBuild(): boolean;
   /** Queue RELEASE_UNIT, also while the match is paused. */
   release(unitId: EntityId): void;
   /** The own base, a base under attack, and what is known of the enemy's. */
   landmarks(): readonly Landmark[];
-  /** Go to the latest attack; false when there is none. */
-  answerAlert(): boolean;
+  /** Where the latest attack or event is, or null. */
+  alertPlace(): Course | null;
   sees(e: Readonly<Entity>): boolean;
   selectedUnits(): Entity[];
   /** Every own unit this seat may drive, in id order. */
@@ -167,6 +190,10 @@ export class ViewControl {
   /** The ridden unit was lost: where to go next, the first one by itself when the time is up. */
   fallen: { fromMs: number; untilMs: number; options: readonly RideOption[] } | null = null;
   readonly squad: Squad;
+  /** The ridden unit drives there by itself; steering takes the wheel back. */
+  course: Course | null = null;
+  private courseTick = 0;
+  private lookedMs = 0;
   /** The whole map in place of the surroundings (with radar). */
   wholeMap = false;
   private helped: { tick: number; unit: Entity | null } = { tick: -1, unit: null };
@@ -329,6 +356,7 @@ export class ViewControl {
     was?.release();
     this.land();
     this.fallen = null;
+    this.course = null;
     this.pilot = new Pilot(this.pilotHost, this.battle, unit, mode, this.battle.aim);
     this.told.low = hullLow(unit);
     if (was) this.pilot.lookPitch = was.lookPitch;
@@ -337,7 +365,12 @@ export class ViewControl {
       this.ridden.clear();
       this.host.closeBuild();
     }
-    if (!hasRidden.get()) hasRidden.set(true);
+    if (!hasRidden.get()) {
+      hasRidden.set(true);
+      // The first look goes to where something is up, not to wherever the unit was parked.
+      const goal = this.goal();
+      if (goal) this.pilot.lookYaw = Math.atan2(goal.y - this.pilot.drive.z, goal.x - this.pilot.drive.x);
+    }
     this.ridden.add(unit.id);
     this.host.select(unit.id);
     // A key still down belongs to the unit just left: it must be pressed again to steer this one.
@@ -382,7 +415,7 @@ export class ViewControl {
     this.squad.dismiss();
     this.host.closeBuild();
     this.pilot = null;
-    this.fallen = null;
+    this.fallen = this.course = null;
     this.held.clear();
     this.stick = this.look = null;
     this.wheel = 0;
@@ -458,15 +491,32 @@ export class ViewControl {
     return unit;
   }
 
-  next(): void {
-    const to = this.nextUnit();
-    if (!to) return this.host.notice('No other unit to drive');
+  /** E: the next unit; with Shift, the nearest one of the next type. */
+  next(otherType = false): void {
+    const to = otherType ? this.nextType() : this.nextUnit();
+    if (!to) return this.host.notice(otherType ? 'No other kind of unit to drive' : 'No other unit to drive');
     this.enter(to, this.pilot?.mode ?? 'third');
+  }
+
+  /** The nearest unit of the type after the ridden one's, armed types first, in a fixed order. */
+  private nextType(): Entity | null {
+    const { sim } = this.host;
+    const p = this.pilot;
+    if (!p?.unit) return null;
+    const units = this.host.driveable();
+    const rank = (typeId: string) => {
+      const def = units.find((e) => e.typeId === typeId);
+      return def && sim.getUnitDef(def)?.weapon ? 0 : 1;
+    };
+    const types = [...new Set(units.map((e) => e.typeId))].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+    const at = types.indexOf(p.unit.typeId);
+    const type = types[(at + 1) % types.length];
+    return type === p.unit.typeId ? null : this.bestRide(units.filter((e) => e.typeId === type), p.drive.x, p.drive.z);
   }
 
   /** The unit a player who has never ridden one is asked to take, from the command view; null = nothing to ask. */
   firstRide(): Entity | null {
-    if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running') return null;
+    if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running' || !this.host.baseBegun()) return null;
     const units = this.host.driveable().filter((e) => this.host.sim.getUnitDef(e)?.weapon);
     const same = units.find((e) => e.id === this.offered);
     if (same) return same;
@@ -495,8 +545,98 @@ export class ViewControl {
     const to = this.trouble();
     if (to) {
       this.enter(to, this.pilot?.mode ?? 'third');
-      this.host.notice(`You now have the ${this.pilot?.name}`);
-    } else if (!this.host.answerAlert()) this.host.notice('No attack to answer right now');
+      return this.host.notice(`You now have the ${this.pilot?.name}`);
+    }
+    const at = this.host.alertPlace();
+    if (!at) return this.host.notice('No attack or event to go to right now');
+    if (this.pilot) this.driveTo(at);
+    else this.toCommand(at);
+  }
+
+  /** The place R drives to from here: the one the player looks at, else the weightiest. */
+  courseAhead(): Course | null {
+    const p = this.pilot;
+    if (!p?.unit) return null;
+    let best: Landmark | null = null;
+    let least = COURSE_ANGLE;
+    for (const l of this.host.landmarks()) {
+      const off = Math.abs(turnBetween(p.lookYaw, Math.atan2(l.y - p.drive.z, l.x - p.drive.x)));
+      if (off < least) [best, least] = [l, off];
+    }
+    return best ?? this.goal();
+  }
+
+  /** What is most worth going to: an attack, the enemy's base, an event. */
+  private goal(): Landmark | null {
+    return this.host.landmarks().reduce<Landmark | null>((a, l) => (l.label !== 'BASE' && (!a || l.weight > a.weight) ? l : a), null);
+  }
+
+  /** R: the unit drives on by itself, or the player takes the wheel back. */
+  toggleCourse(): void {
+    if (this.course) {
+      this.stopCourse();
+      return this.host.notice('You have the wheel');
+    }
+    const to = this.courseAhead();
+    if (to) this.driveTo(to);
+    else this.host.notice('Nowhere known to drive to yet');
+  }
+
+  /** Send the ridden unit to a place and stay in it: look round, shoot and build on the way. */
+  driveTo(at: Course): void {
+    const p = this.pilot;
+    if (!p?.unit || this.fallen || this.suspended) return;
+    this.course = { x: at.x, y: at.y, label: at.label };
+    if (!this.sendOff()) {
+      this.course = null;
+      return;
+    }
+    this.lookedMs = 0;
+    this.host.notice(`Driving to ${at.label.toLowerCase()} by itself: steer to take over`);
+    this.host.changed();
+  }
+
+  private sendOff(): boolean {
+    const p = this.pilot;
+    const { course } = this;
+    if (!p || !course) return false;
+    const { width, height } = this.host.sim.state;
+    const target = { x: Math.max(0, Math.min(width - 1, Math.floor(course.x))), y: Math.max(0, Math.min(height - 1, Math.floor(course.y))) };
+    p.release();
+    this.courseTick = this.host.sim.tick;
+    return this.host.order({ type: 'MOVE', unitIds: [p.unitId], target }, true);
+  }
+
+  private stopCourse(): void {
+    const p = this.pilot;
+    if (!this.course || !p) return;
+    this.course = null;
+    if (!p.driving) this.host.order({ type: 'STOP', unitIds: [p.unitId] }, false);
+    this.host.changed();
+  }
+
+  /** On its way by itself: there yet, taken over, or to be sent on after a stop to shoot. */
+  private followCourse(p: Pilot): void {
+    const { course } = this;
+    const u = p.unit;
+    if (!course || !u) return;
+    if (Math.hypot(p.ahead, p.side) >= 0.2) {
+      this.course = null;
+      this.host.changed();
+      return;
+    }
+    const left = Math.hypot(course.x - u.x / SUBTILES_PER_TILE, course.y - u.y / SUBTILES_PER_TILE);
+    if (left <= COURSE_NEAR) {
+      this.host.notice(`Arrived: ${course.label.toLowerCase()}. You have the wheel`);
+      return this.stopCourse();
+    }
+    const { tick } = this.host.sim;
+    if (p.trigger || p.sight) this.courseTick = tick;
+    else if (tick - this.courseTick > COURSE_RESUME_TICKS + this.host.lag() && (p.driving || u.order === 'idle')) {
+      // Standing still on its own orders long after it was sent: as near as the ground allows.
+      if (!p.driving && u.lastFireTick < this.courseTick - 200 && left < 8) return this.stopCourse();
+      this.sendOff();
+    }
   }
 
   /** An order to the units around the ridden one. */
@@ -545,6 +685,7 @@ export class ViewControl {
       return;
     }
     if (p.afterStep(nowMs)) {
+      this.followCourse(p);
       this.squad.afterStep(p.drive);
       return;
     }
@@ -618,6 +759,8 @@ export class ViewControl {
       return;
     }
     pilot.frame(dtMs / 1000, alpha);
+    if (this.course && nowMs - this.lookedMs > COURSE_LOOK_S * 1000 && !pilot.trigger && !pilot.sight)
+      pilot.turn(turnBetween(pilot.lookYaw, pilot.drive.yaw) * (1 - Math.exp((-dtMs / 1000) * COURSE_LOOK_RATE)), 0);
     view.lookYaw = pilot.lookYaw;
     view.lookPitch = pilot.shownPitch;
     view.sight = pilot.sight ? (pilot.mode === 'first' ? this.sightStrength(pilot) : 1) : 0;
@@ -728,9 +871,9 @@ export class ViewControl {
       if (marks.length >= COMPASS_ENEMIES) break;
       if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null || !sim.isHostile(nationId, e.ownerId) || !this.host.sees(e)) continue;
       const [ex, ey] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
-      if (Math.hypot(ex - x, ey - z) <= COMPASS_REACH) marks.push({ bearing: bearing(ex, ey), color: '#ff6b5e', label: '', tiles: null });
+      if (Math.hypot(ex - x, ey - z) <= COMPASS_REACH) marks.push({ bearing: bearing(ex, ey), color: '#ff6b5e', label: '', tiles: null, weight: 0 });
     }
-    for (const l of this.host.landmarks()) marks.push({ bearing: bearing(l.x, l.y), color: l.color, label: l.label, tiles: l.far ? Math.round(Math.hypot(l.x - x, l.y - z)) : null });
+    for (const l of this.host.landmarks()) marks.push({ bearing: bearing(l.x, l.y), color: l.color, label: l.label, tiles: l.far ? Math.round(Math.hypot(l.x - x, l.y - z)) : null, weight: l.weight });
     return marks;
   }
 
@@ -818,12 +961,14 @@ export class ViewControl {
       if (!this.host.closeBuild()) this.leave();
     } else if (ev.key === 'Tab') this.toggleMap();
     else if (letter === 'z') this.host.stepBuild();
+    else if (letter === 'b') this.host.buildNext();
     else if (letter === 'v') this.cycle();
-    else if (letter === 'e') this.next();
+    else if (letter === 'e') this.next(ev.shiftKey);
     else if (letter === 'o') this.toggleGlobe();
     else if (letter === 'q') this.useAbility();
     else if (ev.code === 'Space') p.trigger = true;
     else if (letter === 'g') this.help();
+    else if (letter === 'r') this.toggleCourse();
     else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
     // Sound, pause, help, speed, and the unit's own deploy and unload work from here too.
     else return false;
@@ -902,6 +1047,7 @@ export class ViewControl {
     if (!p) return false;
     if (this.suspended || this.fallen) return true;
     if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 2) this.onPad = false;
+    this.lookedMs = performance.now();
     const k = MOUSE_TURN * this.sightTurn(p);
     p.turn(ev.movementX * k, -ev.movementY * k);
     return true;

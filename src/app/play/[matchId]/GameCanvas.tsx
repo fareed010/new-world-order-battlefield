@@ -1013,7 +1013,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <FirstRide name={hud.view.firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {hudFolded && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
-          <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+          <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} nextId={repeatGoal} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
         <div className={hudFolded ? 'hidden' : 'contents'}>

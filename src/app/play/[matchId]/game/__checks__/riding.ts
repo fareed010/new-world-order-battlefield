@@ -189,6 +189,20 @@ async function main(): Promise<void> {
   run(3);
   check(views.squad.order === 'hold' && mate.holdPosition, 'hold here does not hold');
 
+  // R: the unit drives on by itself with its player in the seat, and gives the wheel back when steered.
+  place(lead, bx + 2, by + 3);
+  run(2);
+  views.driveTo({ x: bx + 9.5, y: by + 3.5, label: 'the test' });
+  run(12);
+  check(views.pilot?.unitId === lead.id && views.course !== null && lead.order === 'move', 'the unit does not drive on by itself');
+  press('w');
+  run(3);
+  check(views.course === null && lead.drive?.throttle === 1, 'steering does not take the wheel back');
+  keys.onKeyUp(event('w'));
+  views.driveTo({ x: bx + 9.5, y: by + 3.5, label: 'the test' });
+  run(160);
+  check(views.course === null && Math.hypot(lead.x / S - bx - 9.5, lead.y / S - by - 3.5) < 4, 'the unit does not arrive by itself, or never says so');
+
   // Build from the seat: the card's number puts the building up at the base, and Esc closes the cards, not the ride.
   const plants = () => sim.state.entities.filter((e) => e.ownerId === 'me' && e.typeId === 'power_plant').length;
   if (!sim.state.entities.some((e) => e.ownerId === 'me' && e.kind === 'structure')) c.deployMcvNow();
@@ -199,6 +213,11 @@ async function main(): Promise<void> {
   check(plants() === 1, 'a building ordered from a unit does not go up');
   press('Escape');
   check(views.pilot?.unitId === lead.id && !c.releaseDeck(), 'Esc with the build cards up leaves the unit');
+
+  // Esc with the Controls card up closes the card, not the ride.
+  press('?');
+  press('Escape');
+  check(views.pilot?.unitId === lead.id && !(c as unknown as { controlsOpen: boolean }).controlsOpen, 'Esc with the controls card up leaves the unit, or leaves the card up');
 
   // G: into the own unit being shot at.
   distant.lastHitTick = sim.tick;
@@ -213,11 +232,6 @@ async function main(): Promise<void> {
   const options = views.fallen?.options ?? [];
   check(options.length === 2 && new Set(options.map((o) => o.id)).size === 2, 'the choice after a loss is not the units left');
   press('2');
-  // Esc with the Controls card up closes the card, not the ride.
-  press('?');
-  press('Escape');
-  check(views.pilot?.unitId === lead.id && !(c as unknown as { controlsOpen: boolean }).controlsOpen, 'Esc with the controls card up leaves the unit, or leaves the card up');
-
   check(views.mourning, 'a key pressed as the unit fell already chose');
   await new Promise((r) => setTimeout(r, 500));
   press('2');
