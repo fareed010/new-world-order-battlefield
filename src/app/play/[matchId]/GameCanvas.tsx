@@ -502,7 +502,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
   const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || hud.view.kind === 'globe' || hud.view.opening);
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
-  const modalUp = backConfirmShown || connectionLost || showDefeat || !!forfeit || chatOpen || hud.desyncTick !== null || (hud.controlsOpen && !hud.controlsDocked);
+  const modalUp = backConfirmShown || connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit || chatOpen || hud.desyncTick !== null || (hud.controlsOpen && !hud.controlsDocked);
   useEffect(() => {
     ctrl.views.suspend(modalUp);
   }, [ctrl, modalUp]);

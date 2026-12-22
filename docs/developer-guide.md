@@ -78,6 +78,7 @@ Run all five before finishing a change:
 | `npm run build` | `next build` (runs `sprites:manifest` first). |
 
 `npm run test:online3d` is not part of these: it needs Chrome and the dev server, and takes just under a minute.
+Nor is `npm run test:soak`: three whole matches in one tab, about four and a half minutes. Run it after changes to the 3D view, the results or anything that lives as long as a match.
 Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
 each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails
 on differing state hashes, a match slower than real time, a unit left driven, or an enemy drawn that the nation
