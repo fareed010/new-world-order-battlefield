@@ -4,9 +4,11 @@
  */
 
 import { Vector3 } from 'three';
+import type { EntityId } from '@/shared/types';
+import type { DrawnPlace } from '../game/drawnAt';
 import type { GroundProjection, Point } from '../game/iso';
 import { commandDistance } from './commandCamera';
-import type { DriveState, EarthSeat, MapState, Quality, RayHit, UnitMotion, ViewState } from './contract';
+import type { DriveState, EarthSeat, MapState, Quality, RayHit, UnitMotion, UnitPose, ViewState } from './contract';
 import type { WorldInput } from './frame';
 import { Pacer } from './pacing';
 import { World3D } from './World3D';
@@ -39,6 +41,7 @@ export class BattleView implements GroundProjection {
   private readonly screen: Point = { x: 0, y: 0 };
   private readonly grid: Point = { x: 0, y: 0 };
   private readonly spot = new Vector3();
+  private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
   private readonly hit: RayHit = { x: 0, y: 0, z: 0, distance: 0 };
   readonly eye = new Vector3();
   readonly look = new Vector3();
@@ -153,6 +156,16 @@ export class BattleView implements GroundProjection {
     const { camera, terrain } = this.world;
     const d = this.spot.set(tx, terrain.heightAt(tx, ty), ty).distanceTo(camera.position);
     return (this.world.canvas.clientHeight * camera.projectionMatrix.elements[5]) / (2 * Math.max(0.1, d));
+  }
+
+  unitAt(id: EntityId, out: DrawnPlace): boolean {
+    // From orbit the armies on the globe stand for the units, which keep their last pose.
+    if (this.overGlobe || !this.world.modules.units?.pose(id, this.pose)) return false;
+    const { x, y, z } = this.pose;
+    out.x = x;
+    out.y = z;
+    out.up = Math.max(0, y - this.heightAt(x, z));
+    return true;
   }
 
   unitSize(typeId: string): { radius: number; height: number } | null {

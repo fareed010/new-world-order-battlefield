@@ -44,6 +44,7 @@ export const attackHelicopter: UnitModel = {
   eyeOn: 'hull',
   boom: [2.0, 0.7],
   stance: [3, 1.4],
+  parked: [0.071, 0.13],
   swayY: 1.6,
   radius: 8.2,
   look: { blotch: 1.3, panel: 0.95, panelStrength: 0.6, dust: 0 },

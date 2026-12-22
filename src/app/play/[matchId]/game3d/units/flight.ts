@@ -1,8 +1,8 @@
 /**
  * How aircraft pass the time. The simulation holds them still in the air; here a jet flies rounds over its place and
  * attack runs at its target, and a helicopter drifts on its station and weaves while it fires. Only the picture moves,
- * and never farther from the simulated place than REACH, which sizeOf() in index.ts counts as part of the aircraft:
- * a click or a shot at what is drawn meets what is simulated.
+ * and never farther from the simulated place than PATTERN and STATION allow. Clicks and guns meet what is drawn: they ask
+ * game/drawnAt.ts where that is.
  */
 
 import { MathUtils } from 'three';
@@ -16,7 +16,6 @@ export const flyerOf = (motion: string): Flyer | null => (motion === 'helicopter
 /** Farthest a flight pattern carries an aircraft off its station, and its station off the simulated place, in tiles. */
 export const PATTERN: Readonly<Record<Flyer, number>> = { helicopter: 0.2, jet: 0.62 };
 export const STATION: Readonly<Record<Flyer, number>> = { helicopter: 0.42, jet: 0.12 };
-export const REACH = (f: Flyer): number => PATTERN[f] + STATION[f];
 
 /** Aircraft too near each other to pass at one height fly at these, in tiles off the usual one. */
 export const LAYERS = [0, 0.23, 0.46, -0.22] as const;

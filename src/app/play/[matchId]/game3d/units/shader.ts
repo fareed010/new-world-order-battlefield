@@ -500,7 +500,7 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position);\nvec3 unusedNormal = vec3(0.0, 1.0, 0.0);\nmoveParts(transformed, unusedNormal);');
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position);\nvec3 unusedNormal = vec3(0.0, 1.0, 0.0);\nmoveParts(transformed, unusedNormal);\n// Aircraft: iB.z is how far the rotors have stopped, and slow blades leave no blur.\ntransformed *= step(iB.z, 0.5);');
   };
   return { surface, shadow, blur };
 }

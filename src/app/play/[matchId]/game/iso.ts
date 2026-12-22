@@ -21,6 +21,7 @@
  */
 
 import { TILE_H, TILE_W, commandPitch, worldToGrid } from '../game3d/commandCamera';
+import type { DrawsUnits } from './drawnAt';
 
 export { PX_PER_TILE, TILE_H, TILE_W, commandDistance, commandPitch, worldToGrid } from '../game3d/commandCamera';
 
@@ -39,7 +40,7 @@ export interface Insets {
  * How the 3D battlefield maps the ground to the screen (CSS px). Always an answer: a point behind the camera
  * lies far off the screen on its own side, and above the horizon the ground is that of the horizon.
  */
-export interface GroundProjection {
+export interface GroundProjection extends DrawsUnits {
   toScreen(tx: number, ty: number, up?: number): Point;
   toGrid(sx: number, sy: number): Point;
   /** Screen px that one tile, facing the camera, covers at this ground point. */

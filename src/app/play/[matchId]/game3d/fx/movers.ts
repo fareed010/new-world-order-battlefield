@@ -188,7 +188,8 @@ export class Movers {
     const { st } = this;
     const y = st.ground(m.x, m.z);
     const high = m.y - y;
-    if (high > 3) return;
+    // On its wheels the rotor is running down.
+    if (high > 3 || high < 0.05) return;
     const a = rand() * Math.PI * 2;
     const r = between(0.25, 0.55);
     const x = m.x + Math.cos(a) * r;

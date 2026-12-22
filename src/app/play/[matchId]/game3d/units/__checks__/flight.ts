@@ -8,16 +8,34 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { commandPitch, type Camera } from '../../../game/iso';
 import { unitOnScreen } from '../../../game/renderer';
+import { drawnAt, type DrawsUnits } from '../../../game/drawnAt';
+import { Pilot, type Vec3 } from '../../../game/pilot';
+import { BattleView } from '../../BattleView';
 import type { Frame, ModuleContext, UnitPose } from '../../contract';
+import { BERTH_REACH } from '../landing';
 import { Units } from '../index';
 
 const DT = 1 / 60;
 const S = SUBTILES_PER_TILE;
-/** pilot.ts: share of a unit's radius within which a driver's look meets it, and the height it looks for aircraft at. */
+/** pilot.ts: share of a unit's radius within which a driver's look meets it. */
 const MET = 0.75;
-const AIR_UP = 1.6;
 
 const terrain = { heightAt: () => 0, normalAt: (_x: number, _z: number, out: Vector3) => out.set(0, 1, 0), waterLevel: 0 };
+
+/** The match's own answer to where a unit is drawn, over these units. */
+function viewOf(units: Units, heightAt: (x: number, z: number) => number): DrawsUnits & { heightAt(x: number, z: number): number } {
+  return Object.create(BattleView.prototype, {
+    overGlobe: { value: false }, world: { value: { modules: { units }, terrain: { heightAt, waterLevel: -1 } } },
+    pose: { value: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 } },
+  }) as BattleView;
+}
+
+/** Where a driver's gun aims to hit it. */
+function aimedAt(view: ReturnType<typeof viewOf>, e: Entity): Vec3 {
+  const out = { x: 0, y: 0, z: 0 };
+  Pilot.prototype.middle.call({ eyes: view, drawn: { x: 0, y: 0, up: 0 } } as unknown as Pilot, e, out);
+  return out;
+}
 
 interface Seen {
   /** Share of frames in which a click on, and a gun at, the drawn body finds the simulated unit. */
@@ -47,12 +65,13 @@ export function watch(typeId: string, count: number, fights: boolean, foe: boole
   camera.updateMatrixWorld();
   const frame = {
     dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: false, state: { tick: 0 }, units: list, viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null },
-    fx: { shots: [], deaths: [] }, sees: () => true, relationOf: () => (foe ? 'enemy' : 'self'), colorOf: () => '#ffffff', sim: { getEntity: () => target, findPlayer: () => undefined },
+    structures: [], fx: { shots: [], deaths: [] }, sees: () => true, relationOf: () => (foe ? 'enemy' : 'self'), colorOf: () => '#ffffff', sim: { getEntity: () => target, findPlayer: () => undefined, getUnitDef: () => undefined },
   };
   const [px, zoom] = [60, 1];
   const pitch = commandPitch(zoom);
   const toScreen = (x: number, y: number, up = 0) => ({ x: x * px, y: (y * Math.sin(pitch) - up * Math.cos(pitch)) * px });
-  const cam = { x: 0, y: 0, zoom, viewW: 1600, viewH: 900, projection: { toScreen, pxPerTile: () => px, unitSize: (t: string) => units.sizeOf(t) ?? null } } as unknown as Camera;
+  const view = viewOf(units, terrain.heightAt);
+  const cam = { x: 0, y: 0, zoom, viewW: 1600, viewH: 900, projection: { unitAt: view.unitAt!.bind(view), toScreen, pxPerTile: () => px, unitSize: (t: string) => units.sizeOf(t) ?? null } } as unknown as Camera;
   const poses = list.map((): UnitPose => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 }));
   const { radius } = units.sizeOf(typeId)!;
   const hull = units.rig.bind(units);
@@ -80,13 +99,14 @@ export function watch(typeId: string, count: number, fights: boolean, foe: boole
       out.off = Math.max(out.off, (Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180) / Math.PI);
     }
     if (i < 60 * 8) continue;
-    const { box } = unitOnScreen(cam, list[0], 10, 10);
     const own = hull(1)!.model.radius * hull(1)!.model.scale;
     poses.forEach((p, k) => {
       n++;
+      const { box } = unitOnScreen(cam, list[k], 10, 10);
       const at = toScreen(p.x, p.z, p.y + 0.15);
+      const aim = aimedAt(view, list[k]);
       if (at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h) out.clicked++;
-      if (Math.hypot(p.x - 10, p.y + 0.15 - AIR_UP, p.z - 10) <= radius * MET) out.met++;
+      if (Math.hypot(p.x - aim.x, p.y + 0.15 - aim.y, p.z - aim.z) <= radius * MET) out.met++;
       out.pace += Math.hypot(p.x - was[k][0], p.z - was[k][1]) / DT;
       out.far = Math.max(out.far, Math.hypot(p.x - 10, p.z - 10));
       for (let j = 0; j < k; j++) if (Math.hypot(p.x - poses[j].x, p.z - poses[j].z) < own * 1.6) out.apart = Math.min(out.apart, Math.abs(p.y - poses[j].y));
@@ -96,6 +116,107 @@ export function watch(typeId: string, count: number, fights: boolean, foe: boole
   return { ...out, clicked: out.clicked / n, met: out.met / n, pace: out.pace / n };
 }
 
+/** Idle helicopters by their airfield: down on the ground with still rotors and room between them, up on orders, by the way they are drawn. */
+function checkLanding(): void {
+  const width = 40;
+  // A gentle slope, water to the south and a building on their station.
+  const heightAt = (x: number, z: number) => (z > 14 ? -2 : x * 0.05);
+  // A thin fence runs through the station of the third.
+  const fenced = (x: number) => Math.abs(x - 10.5) < 0.1;
+  const ground = { heightAt, solidAt: (x: number, z: number) => heightAt(x, z) + (fenced(x) ? 0.2 : 0), normalAt: terrain.normalAt, waterLevel: -1 };
+  const ctx = { terrain: ground, modules: {}, state: { players: [] }, env: { daylight: 1 }, quality: 'low', camera: new PerspectiveCamera(), veils: [] } as unknown as ModuleContext;
+  const units = new Units(ctx);
+  const make = (id: number, x: number): Entity => ({
+    id, kind: 'unit', typeId: 'attack_helicopter', ownerId: 'a', category: 'aircraft', layer: 'air', x: x * S, y: 10 * S, prevX: x * S, prevY: 10 * S, hp: 100, maxHp: 100, heading: 0, facing: 0, drive: null, transportId: null, naval: false,
+    lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle', cargo: 0, cargoCapacity: 0,
+  }) as unknown as Entity;
+  const near = [make(1, 10), make(2, 10), make(3, 10.5)];
+  const away = make(4, 30);
+  const all = [...near, away];
+  const airfield = { id: 50, kind: 'structure', typeId: 'airfield', ownerId: 'a', complete: true, hp: 1, x: 9 * S, y: 7 * S, tileW: 3, tileH: 2 } as unknown as Entity;
+  const structureGrid = new Int32Array(width * width);
+  for (let z = 7; z < 9; z++) for (let x = 9; x < 12; x++) structureGrid[z * width + x] = 50;
+  const camera = new PerspectiveCamera();
+  const frame = {
+    dt: DT, alpha: 0, nowMs: 0, drive: null as unknown, reducedMotion: false, state: { tick: 0, width, height: width, tiles: new Uint8Array(width * width), structureGrid }, units: all, structures: [airfield], viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null },
+    fx: { shots: [], deaths: [] }, sees: () => true, seesPoint: () => true, relationOf: () => 'self', colorOf: () => '#ffffff', sim: { getEntity: (id: number) => all.find((e) => e.id === id), findPlayer: () => undefined, getUnitDef: () => ({ producedBy: 'airfield' }) },
+  };
+  const view = viewOf(units, heightAt);
+  const place = { x: 0, y: 0, up: 0 };
+  const at = (e: Entity) => ({ ...drawnAt(view, e, 1, place) });
+  const last = new Map<number, { x: number; y: number; up: number }>();
+  let fastest = 0;
+  const run = (seconds: number, each?: () => void) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      if (i % 3 === 0) {
+        frame.state.tick++;
+        for (const e of all) [e.prevX, e.prevY] = [e.x, e.y];
+        each?.();
+      }
+      frame.alpha = (i % 3) / 3;
+      frame.nowMs += DT * 1000;
+      units.update(frame as unknown as Frame);
+      for (const e of all) {
+        const [p, was] = [at(e), last.get(e.id)];
+        if (was) fastest = Math.max(fastest, Math.hypot(p.x - was.x, p.y - was.y, p.up - was.up) / DT);
+        last.set(e.id, p);
+      }
+    }
+  };
+  const pitch = commandPitch(1);
+  const toScreen = (x: number, y: number, up = 0) => ({ x: x * 60, y: (y * Math.sin(pitch) - (heightAt(x, y) + up) * Math.cos(pitch)) * 60 });
+  const cam = { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900, projection: { unitAt: view.unitAt!.bind(view), toScreen, pxPerTile: () => 60, unitSize: (t: string) => units.sizeOf(t) ?? null } } as unknown as Camera;
+  const rotor = (e: Entity) => units.rig(e.id)!.rotor;
+
+  run(2);
+  for (const e of all) assert.ok(at(e).up > 1.2, `helicopter ${e.id} is ${at(e).up.toFixed(2)} tiles up before it had time to settle`);
+  run(22);
+  for (const e of near) {
+    const p = at(e);
+    assert.ok(p.up < 0.03, `idle helicopter ${e.id} beside its airfield is still ${p.up.toFixed(2)} tiles up`);
+    assert.equal(rotor(e), 0, `the rotor of parked helicopter ${e.id} still turns`);
+    assert.ok(Math.hypot(p.x - e.x / S, p.y - e.y / S) < BERTH_REACH + 0.2, `helicopter ${e.id} landed ${Math.hypot(p.x - e.x / S, p.y - e.y / S).toFixed(2)} tiles from its place`);
+    assert.equal(structureGrid[Math.floor(p.y) * width + Math.floor(p.x)], 0, `helicopter ${e.id} landed in a building`);
+    assert.ok(Math.abs(p.x - 10.5) > 0.35, `helicopter ${e.id} landed on a fence`);
+    const { box, ground: ring } = unitOnScreen(cam, e, e.x / S, e.y / S);
+    const seen = toScreen(p.x, p.y, 0.15);
+    assert.ok(seen.x > box.x && seen.x < box.x + box.w && seen.y > box.y && seen.y < box.y + box.h, `a click on parked helicopter ${e.id} misses it`);
+    assert.ok(Math.hypot(ring.x - toScreen(p.x, p.y).x, ring.y - toScreen(p.x, p.y).y) < 1, `the ring of parked helicopter ${e.id} lies beside it`);
+    assert.ok(Math.abs(aimedAt(view, e).y - heightAt(p.x, p.y) - 0.15) < 0.03, 'a gun aims over a parked helicopter');
+    for (const o of near) if (o.id < e.id) assert.ok(Math.hypot(p.x - at(o).x, p.y - at(o).y) > 1.12, `the rotors of parked helicopters ${o.id} and ${e.id} meet`);
+  }
+  assert.ok(at(away).up > 1.2, 'a helicopter far from any airfield of its own landed');
+
+  // An order: off the ground before it moves off, then where the simulation has it.
+  const [mover, hurt, ridden] = near;
+  const from = at(mover);
+  fastest = 0;
+  mover.order = 'move';
+  let slid = 0;
+  run(5, () => {
+    mover.x += 41;
+    const p = at(mover);
+    if (p.up < 0.1) slid = Math.max(slid, Math.hypot(p.x - from.x, p.y - from.y));
+  });
+  assert.ok(slid < 0.15, `it slides ${slid.toFixed(2)} tiles over the ground as it takes off`);
+  assert.ok(at(mover).up > 1.2 && Math.hypot(at(mover).x - mover.x / S, at(mover).y - mover.y / S) < 1, 'it does not catch up with its orders');
+  assert.ok(fastest < 8, `it jumps: ${fastest.toFixed(1)} tiles a second`);
+  assert.ok(at(hurt).up < 0.03, 'an order to one gets another up');
+
+  hurt.hp -= 10;
+  run(2.5);
+  assert.ok(at(hurt).up > 1, 'a hit does not get it off the ground');
+
+  // Somebody takes the controls: it rises from where it stood.
+  fastest = 0;
+  frame.drive = { unitId: ridden.id, x: ridden.x / S, z: ridden.y / S, yaw: 0, aim: { x: 20, y: 0, z: 10 } };
+  run(4);
+  const p = at(ridden);
+  assert.ok(p.up > 1.2 && Math.hypot(p.x - ridden.x / S, p.y - ridden.y / S) < 0.05, 'a driver does not get it off the ground');
+  assert.ok(fastest < 6, `it jumps to its driver: ${fastest.toFixed(1)} tiles a second`);
+  units.dispose();
+}
+
 export function checkFlight(): void {
   for (const type of ['attack_helicopter', 'talon_vtol'])
     for (const [count, fights] of [[1, false], [1, true], [4, false], [4, true]] as const)
@@ -103,10 +224,11 @@ export function checkFlight(): void {
         const s = watch(type, count, fights, foe);
         const name = `${count} ${foe ? 'enemy' : 'own'} ${type} ${fights ? 'fighting' : 'waiting'}`;
         if (process.env.VERBOSE) console.log(name.padEnd(44), Object.entries(s).map(([k, v]) => `${k} ${v.toFixed(2)}`).join('  '));
-        assert.ok(s.clicked > 0.97, `${name}: a click on the drawn body misses it in ${((1 - s.clicked) * 100).toFixed(0)}% of frames: see REACH in flight.ts and sizeOf in index.ts`);
+        assert.ok(s.clicked > 0.97, `${name}: a click on the drawn body misses it in ${((1 - s.clicked) * 100).toFixed(0)}% of frames: see unitAt in BattleView.ts and unitOnScreen in renderer.ts`);
         assert.ok(s.met > 0.97, `${name}: a driver's gun on the drawn body misses it in ${((1 - s.met) * 100).toFixed(0)}% of frames`);
         assert.ok(s.apart > 0.15, `${name}: two fly through each other (${s.apart.toFixed(2)} tiles apart in height): see LAYERS in flight.ts`);
         assert.ok(s.pace > (type === 'talon_vtol' ? 0.6 : 0.03), `${name}: hangs still (${s.pace.toFixed(2)} tiles a second)`);
         assert.ok(s.off < 45, `${name}: fires ${s.off.toFixed(0)} degrees off its nose`);
       }
+  checkLanding();
 }

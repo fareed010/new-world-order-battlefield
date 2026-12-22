@@ -5,7 +5,8 @@
 
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import { AIR_UP, meetsBox, type PilotEyes } from './pilot';
+import { drawnAt, type DrawnPlace } from './drawnAt';
+import { meetsBox, type PilotEyes } from './pilot';
 import { relationOf } from './relations';
 import type { Point } from './iso';
 
@@ -43,6 +44,8 @@ export class UnitMarks {
   private walls: Entity[] = [];
   private lastMs = 0;
 
+  private readonly drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
+
   constructor(private readonly eyes: MarkEyes) {}
 
   draw(inp: MarkInput): void {
@@ -59,8 +62,7 @@ export class UnitMarks {
       if (e.kind !== 'unit' || e.id === inp.riddenId) continue;
       const rel = relationOf(sim, inp.nationId, e.ownerId);
       const enemy = rel === 'enemy';
-      const x = (e.prevX + (e.x - e.prevX) * inp.alpha) / SUBTILES_PER_TILE;
-      const z = (e.prevY + (e.y - e.prevY) * inp.alpha) / SUBTILES_PER_TILE;
+      const { x, y: z, up: base } = drawnAt(eyes, e, inp.alpha, this.drawn);
       const far = Math.hypot(x - eye.x, z - eye.z);
       const inReach = count < MOST && e.hp > 0 && e.transportId === null && far <= (enemy ? REACH.enemy : REACH.friend) && inp.sees(e);
       if (!inReach) {
@@ -69,7 +71,6 @@ export class UnitMarks {
       }
       count++;
       const height = eyes.unitSize(e.typeId)?.height ?? 0.5;
-      const base = e.layer === 'air' ? AIR_UP : 0;
       const want = this.covered(x, eyes.heightAt(x, z) + base + height * 0.8, z) ? 0 : 1;
       const was = this.shown.get(e.id) ?? 0;
       const a = want > was ? Math.min(want, was + step) : Math.max(want, was - step);

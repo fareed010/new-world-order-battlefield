@@ -21,6 +21,7 @@ import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
 import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
+import { AIR_UP, type DrawnPlace } from './drawnAt';
 import { PX_PER_TILE, commandPitch, stretchY, facingScreenAngle, gridToScreen, gridTransform, type Camera, type GroundProjection, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 import { firstSprite, getSprite, manifestReady, prewarmSprites, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
@@ -810,19 +811,21 @@ export function unitScreenBox(e: Readonly<Entity>, gx: number, gy: number, z: nu
   return primitiveUnitBox(e, gx, air ? gy - AIR_OFFSET * z : gy, air, z);
 }
 
-/** Aircraft fly this high in the 3D world (tiles). */
-const AIR_UP_TILES = 1.6;
 const UNKNOWN_SIZE = { radius: 0.4, height: 0.4 };
 
-/** A unit at grid point (tx, ty): the ground under it, the middle of its body and the box around it. */
+const drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
+
+/** A unit the simulation has at grid point (tx, ty): the ground under it as drawn, the middle of its body and the box around it. */
 export function unitOnScreen(cam: Camera, e: Readonly<Entity>, tx: number, ty: number): { ground: Point; body: Point; box: ScreenBox } {
-  const ground = gridToScreen(cam, tx, ty);
-  const air = e.layer === 'air';
   const view = cam.projection;
+  const air = e.layer === 'air';
+  if (view?.unitAt?.(e.id, drawn)) [tx, ty] = [drawn.x, drawn.y];
+  else drawn.up = air ? AIR_UP : 0;
+  const ground = gridToScreen(cam, tx, ty);
   if (!view) return { ground, body: { x: ground.x, y: ground.y - (air ? AIR_OFFSET * cam.zoom : 0) }, box: unitScreenBox(e, ground.x, ground.y, cam.zoom) };
   const { radius, height } = view.unitSize(e.typeId) ?? UNKNOWN_SIZE;
   const px = view.pxPerTile(tx, ty);
-  const base = air ? view.toScreen(tx, ty, AIR_UP_TILES) : ground;
+  const base = air ? view.toScreen(tx, ty, drawn.up) : ground;
   const pitch = commandPitch(cam.zoom);
   const halfW = Math.max(6, radius * px * 0.8);
   const up = Math.max(6, (height * Math.cos(pitch) + radius * 0.55 * Math.sin(pitch)) * px);
@@ -2494,8 +2497,8 @@ function drawPromoteFx(inp: RenderInput): void {
     if (!e || e.hp <= 0 || e.transportId !== null || !entityVisible(inp, e)) continue;
     const t = age / PROMOTE_FX_MS;
     const lp = lerpPosition(e, inp.alpha);
-    const p = gridToScreen(cam, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE);
-    if (e.layer === 'air') p.y = unitOnScreen(cam, e, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE).body.y;
+    const { ground: p, body } = unitOnScreen(cam, e, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE);
+    if (e.layer === 'air') [p.x, p.y] = [body.x, body.y];
     const s = Math.max(0.8, z);
     const w = 10 * s;
     const h = 5 * s;
@@ -2566,14 +2569,14 @@ function drawOrderLines(inp: RenderInput): void {
     const e = sim.getEntity(id);
     if (!e || e.kind !== 'unit' || e.ownerId !== inp.localNationId) continue;
     const p = lerpPosition(e, inp.alpha);
-    let prev = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
+    let prev = unitOnScreen(cam, e, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE).ground;
     if (e.order === 'attack' && e.targetId !== null && !e.autoTarget) {
       const t = sim.getEntity(e.targetId);
       if (t && isEntityVisibleTo(sim, inp.vis, inp.localNationId, t)) {
         const tc =
           t.kind === 'structure'
             ? gridToScreen(cam, t.x / SUBTILES_PER_TILE + t.tileW / 2, t.y / SUBTILES_PER_TILE + t.tileH / 2)
-            : gridToScreen(cam, t.x / SUBTILES_PER_TILE, t.y / SUBTILES_PER_TILE);
+            : unitOnScreen(cam, t, t.x / SUBTILES_PER_TILE, t.y / SUBTILES_PER_TILE).ground;
         if (!frameView || screenBoxInView(frameView, prev.x, prev.y, tc.x, tc.y, 4)) {
           ctx.strokeStyle = 'rgba(248,113,113,0.7)';
           ctx.beginPath();

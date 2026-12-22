@@ -9,7 +9,7 @@ import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { DIM, HOSTILE, INK, READY, SHADOW, WARN, line, text } from './hudInk';
 import type { Point } from './iso';
-import { turnBetween, type Pilot } from './pilot';
+import { turnBetween, type Pilot, type Vec3 } from './pilot';
 
 const HIT_MS = 260;
 const KILL_MS = 620;
@@ -258,16 +258,16 @@ function drum({ ctx, w, h, pilot, explored }: GunHudInput, r: number, most: numb
 }
 
 const spot: Point = { x: 0, y: 0 };
+const mid: Vec3 = { x: 0, y: 0, z: 0 };
 
 /** The seeker's box round its target. */
 function lockBox(inp: GunHudInput, maxW: number, maxH: number): void {
   const { ctx, w, h, pilot, sim } = inp;
   const { entity: e, canHit, inRange, cover } = pilot.sighted;
   if (!e) return;
-  const half = e.kind === 'structure' ? 0.5 : 0;
-  const x = (e.prevX + (e.x - e.prevX) * inp.alpha) / SUBTILES_PER_TILE + e.tileW * half;
-  const z = (e.prevY + (e.y - e.prevY) * inp.alpha) / SUBTILES_PER_TILE + e.tileH * half;
-  if (!inp.markAt(x, z, e.layer === 'air' ? 1.7 : 0.25, spot)) return;
+  pilot.middle(e, mid);
+  const { x, z } = mid;
+  if (!inp.markAt(x, z, e.kind === 'structure' ? 0.25 : mid.y - inp.heightAt(x, z), spot)) return;
   const s = Math.max(18, Math.min(maxH * 0.8, inp.pxPerTile(x, z) * (e.kind === 'structure' ? Math.max(e.tileW, e.tileH) * 0.6 : 0.42)));
   if (Math.abs(spot.x - w / 2) > maxW || Math.abs(spot.y - h / 2) > maxH) return;
   const locked = canHit && inRange && !cover;
@@ -408,9 +408,8 @@ export function drawLead(inp: GunHudInput): void {
   const e = lead.entity;
   if (!e || !inp.markAt(lead.x, lead.z, lead.y - inp.heightAt(lead.x, lead.z), spot)) return;
   const [lx, ly] = [spot.x, spot.y];
-  const x = (e.prevX + (e.x - e.prevX) * inp.alpha) / SUBTILES_PER_TILE;
-  const z = (e.prevY + (e.y - e.prevY) * inp.alpha) / SUBTILES_PER_TILE;
-  if (!inp.markAt(x, z, lead.y - inp.heightAt(lead.x, lead.z), spot)) return;
+  pilot.middle(e, mid);
+  if (!inp.markAt(mid.x, mid.z, lead.y - inp.heightAt(lead.x, lead.z), spot)) return;
   const off = Math.hypot(lx - spot.x, ly - spot.y);
   if (off < 7) return;
   // Through a sight, only what is in the glass.

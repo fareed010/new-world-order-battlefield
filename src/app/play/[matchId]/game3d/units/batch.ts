@@ -180,7 +180,7 @@ class Layer {
     if (rig.model.motion === 'foot') a.setXYZW(i, turretYaw, barrelPitch, rig.risesAhead, rig.risesRight);
     else a.setXYZW(i, turretYaw, barrelPitch, rig.recoil, rig.spin);
     if (boned) b.setXYZW(i, rig.rowA, rig.rowB, rig.rowMix, d.load);
-    else b.setXYZW(i, rig.left, rig.right, rig.steer, d.load);
+    else b.setXYZW(i, rig.left, rig.right, rig.flight ? 1 - rig.rotor : rig.steer, d.load);
     c.setXYZW(i, rig.swayPitch, rig.swayRoll, rig.heave, d.damage);
     e.setXYZW(i, d.team, d.nation + (d.foe ? FOE : 0), rig.seed, d.light);
   }

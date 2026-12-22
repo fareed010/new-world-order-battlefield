@@ -76,6 +76,8 @@ export interface UnitModel {
   boom: readonly [number, number];
   /** Half the length and width that rest on the ground, for slopes. */
   stance: readonly [number, number];
+  /** An aircraft on its wheels, tail down: radians nose up, and metres its origin sinks. */
+  parked?: readonly [number, number];
   /** Height the hull sways about. */
   swayY: number;
   /** Bounding radius and height. */

@@ -5,14 +5,15 @@
 
 import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector2, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
-import type { EntityId, PlayerId } from '@/shared/types';
+import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
 import { breathe, inSlices, offThread } from '../offthread';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
 import { Flares } from './flares';
-import { LAYERS, REACH, STATION, flyerOf } from './flight';
+import { LAYERS, STATION } from './flight';
+import { Landing } from './landing';
 import { readInstruments } from './instruments';
 import type { Lod } from './kit';
 import { forge, geometryOf, type Shape } from './forge';
@@ -48,6 +49,9 @@ const LOOK_ROUND_S = 0.25;
 const CROSSING = 1.02;
 /** An aircraft that is shot at throws flares, at most this often, in seconds; every second jet also as it breaks off a run. */
 const FLARE_REST_S = 5;
+/** How fast a helicopter's station moves over to where it lands, and back, in tiles per second; and how long after a shot it stays up. */
+const APPROACH = 0.9;
+const GUNS_COLD_S = 6;
 /** How strongly outlines show whose a unit is: from high above, and at eye level. */
 const EDGE = { above: 0.5, eye: 0.22 } as const;
 
@@ -67,6 +71,8 @@ interface Held extends Drawn {
   flared: number;
   /** When it next looks round for an enemy, in seconds. */
   looks: number;
+  /** Helicopters only. */
+  landing: Landing | null;
 }
 
 /** It is exactly where somebody takes it. */
@@ -188,12 +194,10 @@ export class Units implements UnitVisuals {
     return true;
   }
 
-  /** The room an aircraft flies about in belongs to it, or a click on it would miss. */
   sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined {
     let s = this.sizes.get(typeId);
     const model = MODELS[typeId];
-    const flyer = model ? flyerOf(model.motion) : null;
-    if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale + (flyer ? REACH(flyer) * 0.9 : 0), height: model.eye[1] * model.scale * 1.08 + (flyer ? LAYERS[1] : 0) }));
+    if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale, height: model.eye[1] * model.scale * 1.08 }));
     return s;
   }
 
@@ -244,7 +248,10 @@ export class Units implements UnitVisuals {
       const h = this.rows[i];
       const { rig } = h;
       rig.seenFrame = this.frameNo;
-      if (rig.flight) this.spread(h, e, frame);
+      if (rig.flight) {
+        this.settle(h, e, frame);
+        this.spread(h, e, frame);
+      }
       rig.update(e, frame, ctx, this.whereDrawn);
       if (rig.flight?.breaking && h.id % 2 === 0) this.flare(h, frame);
       const { model } = rig;
@@ -347,6 +354,24 @@ export class Units implements UnitVisuals {
     return best;
   }
 
+  /** Let a helicopter nobody needs go down near its airfield, and get it up again. */
+  private settle(h: Held, e: Entity, frame: Frame): void {
+    const { landing, rig } = h;
+    if (!landing) return;
+    const still = e.x === e.prevX && e.y === e.prevY;
+    const watched = frame.view.followId === e.id && frame.view.mode !== 'command' && frame.view.mode !== 'globe';
+    const cold = e.lastFireTick < 0 || frame.state.tick - e.lastFireTick > GUNS_COLD_S * TICK_RATE_HZ;
+    const free = still && cold && e.order === 'idle' && e.targetId === null && e.hp >= h.hp && !watched && !steered(e, frame);
+    landing.update(e, free, frame, this.ctx.terrain, (x, z, room) => {
+      for (const o of this.held.values()) {
+        const b = o === h || o.rig.seenFrame < this.frameNo - 1 ? null : o.landing?.berth;
+        if (b && Math.hypot(b.x - x, b.z - z) < room) return true;
+      }
+      return false;
+    });
+    rig.berth = landing.berth;
+  }
+
   /** Aircraft of either side spread out over the room sizeOf() gives them, and fly at different heights where that is not enough. */
   private spread(h: Held, e: Entity, frame: Frame): void {
     const { rig } = h;
@@ -357,11 +382,19 @@ export class Units implements UnitVisuals {
     }
     const [x, z] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
     const own = model.radius * model.scale;
+    if (rig.berth) {
+      const [dx, dz] = [rig.berth.x - x - rig.asideX, rig.berth.z - z - rig.asideZ];
+      const k = Math.min(1, (APPROACH * frame.dt) / Math.max(1e-6, Math.hypot(dx, dz)));
+      rig.asideX += dx * k;
+      rig.asideZ += dz * k;
+      return;
+    }
+    const was = Math.hypot(rig.asideX, rig.asideZ);
     let [px, pz] = [0, 0];
     /** Heights taken by aircraft it would touch. */
     let taken = 0;
     for (const o of this.held.values()) {
-      if (o === h || o.rig.flight === null || o.rig.seenFrame < this.frameNo - 1) continue;
+      if (o === h || o.rig.flight === null || o.rig.berth || o.rig.seenFrame < this.frameNo - 1) continue;
       const room = own + o.rig.model.radius * o.rig.model.scale;
       if (o.id < h.id && Math.hypot(rig.pose.x - o.rig.pose.x, rig.pose.z - o.rig.pose.z) < room * CROSSING) taken |= 1 << o.rig.layer;
       const [dx, dz] = [x + rig.asideX - o.x - o.rig.asideX, z + rig.asideZ - o.z - o.rig.asideZ];
@@ -383,7 +416,7 @@ export class Units implements UnitVisuals {
     rig.asideX = rig.asideX * back + px * ROOM_RATE * dt;
     rig.asideZ = rig.asideZ * back + pz * ROOM_RATE * dt;
     const far = Math.hypot(rig.asideX, rig.asideZ);
-    const most = STATION[rig.flight!.kind];
+    const most = Math.max(STATION[rig.flight!.kind], was - APPROACH * dt);
     if (far > most) {
       rig.asideX *= most / far;
       rig.asideZ *= most / far;
@@ -449,7 +482,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
+      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, landing: batch.model.motion === 'helicopter' ? new Landing() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
       this.held.set(e.id, h);
     }
     return h;

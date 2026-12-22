@@ -6,8 +6,9 @@
 import { MathUtils, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
-import type { Frame, GuidedPose, ModuleContext, UnitPose } from '../contract';
+import type { Frame, GuidedPose, ModuleContext, Terrain, UnitPose } from '../contract';
 import { Flight, LAYERS, flyerOf } from './flight';
+import type { Berth } from './landing';
 import type { Clip, UnitModel } from './models/model';
 
 const { clamp, degToRad, lerp } = MathUtils;
@@ -53,6 +54,14 @@ const CATCH_UP = 1.3;
 const SCRUB = { still: 0.03, rolling: 0.35 } as const;
 /** A jump farther than this is a new place, not a drive. */
 const TELEPORT = 2.5;
+
+/**
+ * Landing: seconds down from cruising height and up again, seconds for the rotor to run up and to stop, how near its
+ * berth it starts down (tiles), and how high it must be, as shares of the climb, to begin moving off and to move freely.
+ */
+const LAND = { down: 3, up: 1.3, runUp: 0.7, stop: 6, near: 0.15, loose: [0.08, 0.4] } as const;
+/** One that has just left the ground may be this far behind its simulated place, in tiles, and makes that up at this many tiles per second. */
+const LATE = { most: 4.4, back: 1.6 } as const;
 
 /**
  * Metres the running gear may turn in one frame: just under half the way to the next link or wheel nut. Any more and
@@ -124,6 +133,19 @@ export class UnitRig {
   /** What an aircraft does while the simulation holds it still, and which of LAYERS it flies at. Null for all others. */
   readonly flight: Flight | null;
   layer = 0;
+  /** Where a helicopter is to land or stands; null = it flies. */
+  berth: Berth | null = null;
+  /** 0 = on the ground, 1 = at its height. */
+  airborne = 1;
+  /** Share of its full speed the rotor turns at. */
+  rotor = 1;
+  /** Height it would fly at. */
+  private flown = 0;
+  /** Tiles it may be behind for having taken off late, and how far off a driver's place it still is. */
+  private late = 0;
+  private driven = false;
+  private offX = 0;
+  private offZ = 0;
   /** Bone texture rows and the share of the second. */
   rowA = 0;
   rowB = 0;
@@ -209,9 +231,17 @@ export class UnitRig {
       this.fireTick = e.lastFireTick;
       if (e.lastFireTick >= 0) this.sinceFire = (frame.state.tick - e.lastFireTick) / TICK_RATE_HZ;
     }
+    const [fromX, fromZ] = [pose.x, pose.z];
+    const loose = this.flight ? this.loose : 1;
+    this.late = loose < 1 && !this.berth ? LATE.most : Math.max(0, this.late - LATE.back * dt);
     if (driven) {
-      pose.x = driven.x;
-      pose.z = driven.z;
+      // Whoever takes the controls of a parked helicopter lifts off from where it stands.
+      if (!this.driven && !this.fresh && this.airborne < 1) [this.offX, this.offZ] = [pose.x - driven.x, pose.z - driven.z];
+      const keep = Math.exp(-2.5 * loose * dt);
+      this.offX *= keep;
+      this.offZ *= keep;
+      pose.x = driven.x + this.offX;
+      pose.z = driven.z + this.offZ;
       this.drive = Math.max(0, this.speed);
       this.flight?.rest();
     } else {
@@ -223,12 +253,18 @@ export class UnitRig {
       }
       this.follow(e, frame.alpha, dt);
       if (flight) {
-        const holds = e.x === e.prevX && e.y === e.prevY && !frame.reducedMotion && !this.ridden(e, frame) && !e.drive;
+        const holds = !this.berth && e.x === e.prevX && e.y === e.prevY && !frame.reducedMotion && !this.ridden(e, frame) && !e.drive;
         flight.update(dt, holds, this.bearing, e.lastFireTick !== this.fireTick);
         pose.x += flight.x;
         pose.z += flight.z;
+        if (loose < 1 && !this.fresh) {
+          pose.x = lerp(fromX, pose.x, loose);
+          pose.z = lerp(fromZ, pose.z, loose);
+        }
       }
+      this.offX = this.offZ = 0;
     }
+    this.driven = driven !== null;
     if (this.fresh) {
       this.lastX = pose.x;
       this.lastZ = pose.z;
@@ -271,6 +307,15 @@ export class UnitRig {
   private ridden(e: Entity, frame: Frame): boolean {
     return frame.drive?.unitId === e.id || (frame.view.followId === e.id && frame.view.mode !== 'command' && frame.view.mode !== 'globe');
   }
+  /** 0 = held by the ground, 1 = free to move off. */
+  private get loose(): number {
+    return MathUtils.smoothstep(this.airborne, LAND.loose[0], LAND.loose[1]);
+  }
+
+  private get overBerth(): boolean {
+    return this.berth !== null && Math.hypot(this.pose.x - this.berth.x, this.pose.z - this.berth.z) < LAND.near;
+  }
+
   /** Of its target; null when there is none. */
   private bearing: number | null = null;
 
@@ -286,7 +331,7 @@ export class UnitRig {
     const z = (e.prevY + (e.y - e.prevY) * alpha) / SUBTILES_PER_TILE + this.asideZ;
     let gx = x - pose.x;
     let gz = z - pose.z;
-    if (this.fresh || Math.hypot(gx, gz) > TELEPORT) {
+    if (this.fresh || Math.hypot(gx, gz) > TELEPORT + this.late) {
       pose.x = x;
       pose.z = z;
       this.travel = null;
@@ -294,11 +339,12 @@ export class UnitRig {
     }
     const vx = ((e.x - e.prevX) / SUBTILES_PER_TILE) * TICK_RATE_HZ;
     const vz = ((e.y - e.prevY) / SUBTILES_PER_TILE) * TICK_RATE_HZ;
-    const [gather, close, nudge, slack] = FOLLOW[this.model.motion];
+    const [gather, close, nudge, tight] = FOLLOW[this.model.motion];
+    const slack = tight + this.late;
     if (vx !== 0 || vz !== 0) this.cruise = Math.hypot(vx, vz);
     if (e.drive) {
       // Somebody steers it, backwards too: its heading and place come straight from the controls.
-      const k = 1 - Math.exp(-dt / 0.06);
+      const k = 1 - Math.exp(-dt / (0.06 + this.late * 0.25));
       pose.x += gx * k;
       pose.z += gz * k;
       this.drive = Math.hypot(vx, vz);
@@ -369,7 +415,8 @@ export class UnitRig {
     // Whoever has no turret faces the target once standing.
     const facesTarget = aiming && !moving && model.turret === null;
     const nose = drivenYaw === null && this.flight ? this.flight.nose(aiming ? this.bearing : null) : null;
-    const goal = drivenYaw ?? nose ?? (facesTarget ? Math.atan2(this.aimZ - pose.z, this.aimX - pose.x) : (this.travel ?? e.heading * HEADING_YAW));
+    // Over its berth it keeps the way it came in.
+    const goal = drivenYaw ?? nose ?? (this.flight && this.overBerth ? pose.yaw : null) ?? (facesTarget ? Math.atan2(this.aimZ - pose.z, this.aimX - pose.x) : (this.travel ?? e.heading * HEADING_YAW));
     if (this.fresh) {
       pose.yaw = goal;
       this.yawStep = 0;
@@ -379,7 +426,8 @@ export class UnitRig {
     const d = turnTo(pose.yaw, goal);
     // On the belly it takes a while to shuffle round.
     const most = rate * frame.dt * (this.low > 1 ? 0.15 : 1);
-    const step = drivenYaw !== null ? d : clamp(d * (1 - Math.exp(-eager * frame.dt)), -most, most);
+    const held = this.flight ? this.loose : 1;
+    const step = drivenYaw !== null ? d * (held < 1 ? 1 - Math.exp(-6 * held * frame.dt) : 1) : held * clamp(d * (1 - Math.exp(-eager * frame.dt)), -most, most);
     pose.yaw = (pose.yaw + step) % TAU;
     this.yawStep = step;
     if (frame.dt > 0) this.turnRate = lerp(this.turnRate, step / frame.dt, 1 - Math.exp(-6 * frame.dt));
@@ -492,6 +540,20 @@ export class UnitRig {
       this.heave = this.shouldered ? (model.skeleton?.hold ? 0 : (model.crouch ?? 0)) + stride : 0;
       return;
     }
+    pose.y = this.footing(terrain, dt);
+    pose.pitch = this.slopePitch;
+    pose.roll = this.slopeRoll;
+    const gain = dt > 0 ? clamp((this.speed - was) / dt, -6, 6) : 0;
+    const rough = frame.reducedMotion ? 0 : clamp(Math.abs(this.speed), 0, 2) * 0.006;
+    const at = this.left * 1.7 + this.seed * 50;
+    this.spring(gain * 0.014 + Math.sin(at) * rough, clamp(this.turnRate * this.speed, -4, 4) * -0.016 + Math.sin(at * 0.73 + 2) * rough, dt);
+    this.heave = Math.sin(at * 1.31) * rough * 0.9;
+  }
+
+  /** Feel for the slope under the four corners it stands on; the height it stands at. */
+  private footing(terrain: Terrain, dt: number): number {
+    const { model, pose } = this;
+    const [c, s] = [Math.cos(pose.yaw), Math.sin(pose.yaw)];
     const [l, w] = [model.stance[0] * model.scale, model.stance[1] * model.scale];
     const fr = terrain.heightAt(pose.x + c * l - s * w, pose.z + s * l + c * w);
     const fl = terrain.heightAt(pose.x + c * l + s * w, pose.z + s * l - c * w);
@@ -500,15 +562,8 @@ export class UnitRig {
     const k = this.fresh ? 1 : 1 - Math.exp(-SETTLE * dt);
     this.slopePitch = lerp(this.slopePitch, Math.atan2(fr + fl - br - bl, 4 * l), k);
     this.slopeRoll = lerp(this.slopeRoll, Math.atan2(fl + bl - fr - br, 4 * w), k);
-    pose.pitch = this.slopePitch;
-    pose.roll = this.slopeRoll;
     // It stands on its four corners; only a crest higher than its belly lifts it off them.
-    pose.y = Math.max((fr + fl + br + bl) / 4, terrain.heightAt(pose.x, pose.z) - BELLY * model.scale);
-    const gain = dt > 0 ? clamp((this.speed - was) / dt, -6, 6) : 0;
-    const rough = frame.reducedMotion ? 0 : clamp(Math.abs(this.speed), 0, 2) * 0.006;
-    const at = this.left * 1.7 + this.seed * 50;
-    this.spring(gain * 0.014 + Math.sin(at) * rough, clamp(this.turnRate * this.speed, -4, 4) * -0.016 + Math.sin(at * 0.73 + 2) * rough, dt);
-    this.heave = Math.sin(at * 1.31) * rough * 0.9;
+    return Math.max((fr + fl + br + bl) / 4, terrain.heightAt(pose.x, pose.z) - BELLY * model.scale);
   }
 
   private fly(frame: Frame, ctx: ModuleContext, was: number, flight: Flight, ridden: boolean): void {
@@ -528,14 +583,28 @@ export class UnitRig {
     this.effort = lerp(this.effort, pull, 1 - Math.exp(-3 * dt));
     // A pattern dives in time with its runs; whoever still flies towards its target drops while it fires.
     this.dive = lerp(this.dive, ridden ? 0 : flight.weight > 0.5 ? flight.dive : this.sinceFire < 1.6 ? calm : 0, 1 - Math.exp(-4 * dt));
-    pose.y = this.fresh ? goal : lerp(pose.y, goal - this.dive * (jet ? 0.05 : 0.08) - this.effort * 0.03 * (1 - flight.weight), 1 - Math.exp(-2.6 * dt));
+    this.flown = this.fresh ? goal : lerp(this.flown, goal - this.dive * (jet ? 0.05 : 0.08) - this.effort * 0.03 * (1 - flight.weight), 1 - Math.exp(-2.6 * dt));
+    if (this.berth && this.airborne === 0) this.rotor = Math.max(0, this.rotor - dt / LAND.stop);
+    else this.rotor = Math.min(1, this.rotor + dt / LAND.runUp);
+    if (this.overBerth && flight.weight < 0.05) this.airborne = Math.max(0, this.airborne - dt / LAND.down);
+    else if (this.rotor > 0.5) this.airborne = Math.min(1, this.airborne + dt / LAND.up);
+    const up = this.airborne * this.airborne * (3 - 2 * this.airborne);
+    pose.y = this.flown;
+    let [restPitch, restRoll] = [0, 0];
+    if (up < 1) {
+      const [noseUp, lower] = model.parked ?? [0, 0];
+      pose.y = lerp(this.footing(terrain, dt) - lower * model.scale, this.flown, up);
+      [restPitch, restRoll] = [this.slopePitch + noseUp, this.slopeRoll];
+    }
     const k = this.fresh ? 1 : 1 - Math.exp(-3 * dt);
     const fast = clamp(this.speed / 3, 0, 1.2);
     // A helicopter slides the way it leans.
     const drift = jet ? 0 : (flight.vz * c - flight.vx * s) * 0.9;
-    pose.pitch = lerp(pose.pitch, degToRad(jet ? 1.5 : -11) * fast - degToRad(jet ? 9 : 5) * this.dive - this.effort * (jet ? 0.01 : 0.035) + Math.sin(t * 0.7) * 0.012 * calm, k);
-    pose.roll = lerp(pose.roll, clamp(this.turnRate * (jet ? 0.42 : 0.24) + drift, jet ? -1.05 : -0.75, jet ? 1.05 : 0.75) + Math.sin(t * 0.6 + 1) * 0.02 * calm, k);
-    this.spin = (this.spin + dt * 38) % (TAU * 60);
+    const leans = degToRad(jet ? 1.5 : -11) * fast - degToRad(jet ? 9 : 5) * this.dive - this.effort * (jet ? 0.01 : 0.035) + Math.sin(t * 0.7) * 0.012 * calm;
+    pose.pitch = lerp(pose.pitch, lerp(restPitch, leans, up), k);
+    const banks = clamp(this.turnRate * (jet ? 0.42 : 0.24) + drift, jet ? -1.05 : -0.75, jet ? 1.05 : 0.75) + Math.sin(t * 0.6 + 1) * 0.02 * calm;
+    pose.roll = lerp(pose.roll, lerp(restRoll, banks, up), k);
+    this.spin = (this.spin + dt * 38 * this.rotor) % (TAU * 60);
     this.spring(0, 0, dt);
   }
 

@@ -12,6 +12,7 @@ import type { EntityId, PlayerId } from '@/shared/types';
 import type { UnitMotion } from '../game3d/contract';
 import { HANDLING } from '../game3d/handling';
 import { flightS } from '../game3d/shotPath';
+import { drawnAt, type DrawnPlace, type DrawsUnits } from './drawnAt';
 import { Gunnery } from './gunnery';
 
 const TAU = Math.PI * 2;
@@ -41,8 +42,8 @@ const REPEAT_TICKS = 20;
 /** Seconds without a key, a shot or the sight after which the unit looks after itself again. */
 const IDLE_RELEASE_S = 4;
 
-/** How high aircraft fly, in tiles. */
-export const AIR_UP = 1.6;
+/** The middle of an aircraft over its lowest point, in tiles. */
+const BELLY_UP = 0.15;
 /** Looking at the sky: the aim is this far out along the look. */
 const SKY_AIM = 40;
 /** Tiles a target may stand behind the ground in front of it and still be the one meant. */
@@ -73,7 +74,7 @@ export interface Vec3 {
 }
 
 /** What the pilot asks of the 3D view (BattleView). */
-export interface PilotEyes {
+export interface PilotEyes extends DrawsUnits {
   readonly eye: Readonly<Vec3>;
   readonly look: Readonly<Vec3>;
   groundAhead(): number | null;
@@ -591,14 +592,23 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     lead.inRange = Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z) <= weapon.rangeTiles + 0.5;
   }
 
-  private middle(e: Entity, out: Vec3): void {
-    const half = e.kind === 'structure' ? 0.5 : 0;
-    out.x = e.x / SUBTILES_PER_TILE + e.tileW * half;
-    out.z = e.y / SUBTILES_PER_TILE + e.tileH * half;
-    const up = e.kind === 'structure' ? this.eyes.roofOf(e.typeId) * 0.5 : e.layer === 'air' ? AIR_UP : (this.eyes.unitSize(e.typeId)?.height ?? 0.4) * 0.55;
+  /** The middle of an entity as it is drawn: what the player aims at. */
+  middle(e: Entity, out: Vec3): void {
+    let up: number;
+    if (e.kind === 'structure') {
+      out.x = e.x / SUBTILES_PER_TILE + e.tileW * 0.5;
+      out.z = e.y / SUBTILES_PER_TILE + e.tileH * 0.5;
+      up = this.eyes.roofOf(e.typeId) * 0.5;
+    } else {
+      const at = drawnAt(this.eyes, e, 1, this.drawn);
+      out.x = at.x;
+      out.z = at.y;
+      up = at.up + (e.layer === 'air' ? BELLY_UP : (this.eyes.unitSize(e.typeId)?.height ?? 0.4) * 0.55);
+    }
     out.y = this.eyes.heightAt(out.x, out.z) + up;
   }
 
+  private readonly drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
   private readonly centre: Vec3 = { x: 0, y: 0, z: 0 };
 
   /** Distance along the look at which it meets this entity (generously), or null. */
