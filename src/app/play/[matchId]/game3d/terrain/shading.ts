@@ -160,6 +160,14 @@ vec3 fogOfWar(vec3 color, float seen, vec2 p) {
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));
   return mix(mix(mix(chart(p), uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }
+// Wood goes or stays by the whole tree: one whose trunk, at foot, stands between the eye and the unit it rides with is gone.
+float standing(vec2 foot) {
+  if (uRider.w < 0.5) return 1.0;
+  vec2 way = uRider.xz - cameraPosition.xz;
+  float t = dot(foot - cameraPosition.xz, way) / max(dot(way, way), 0.01);
+  float gap = distance(foot, cameraPosition.xz + way * clamp(t, 0.0, 1.0));
+  return max(smoothstep(0.24, 0.36, gap), smoothstep(0.9, 1.05, t));
+}
 // How much of a leaf at a world point is left standing: nothing right before the eye, and a gap towards the unit it rides with.
 float unveiled(vec3 at) {
   if (uRider.w < 0.5) return 1.0;
@@ -176,6 +184,12 @@ float unveiled(vec3 at) {
     left = min(left, mix(1.0, max(smoothstep(0.3, 0.8, gap), smoothstep(1.0, 1.1, t)), uQuarry.w));
   }
   return left;
+}
+// Which of the leaves go first: whole clumps of them, fixed to the plant (0..1). Take the cut edge from its own steepness.
+float clump(vec3 at) {
+  vec3 p = at * 21.0;
+  vec3 q = p + 1.7 * sin(p.yzx * 0.53 + vec3(0.0, 2.1, 4.2)) + 0.8 * sin(p.zxy * 1.9);
+  return clamp(0.5 + 0.21 * (sin(q.x) + sin(q.y * 1.13 + 1.0) + sin(q.z * 0.91 + 2.0)), 0.02, 0.98);
 }
 #define sieve() ( fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))))
 `;

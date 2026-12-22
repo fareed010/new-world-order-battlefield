@@ -124,6 +124,7 @@ export class Flora {
     attribute vec2 leaf;
     varying vec2 vLeaf;
     varying vec4 vLook;
+    varying float vTree;
     varying vec3 vAt;
     ${TILE_GLSL}
     ${PLACE_GLSL}
@@ -147,16 +148,23 @@ export class Flora {
         vertexHead: Flora.vertexHead,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);',
-          begin_vertex: 'vec3 transformed = plantPoint(position);\nvAt = transformed;\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, step(2.0, pose.y));',
+          begin_vertex: 'vec3 transformed = plantPoint(position);\nvAt = transformed;\nvTree = standing(place.xz);\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, step(2.0, pose.y));',
         },
-        fragmentHead: `varying vec2 vLeaf;\nvarying vec4 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
+        fragmentHead: `varying vec2 vLeaf;\nvarying float vTree;\nvarying vec4 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
             ${leafAlpha(0.08)}
             // A card seen along its edge is a blade no leaf has: it thins out before that.
             float turned = abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition)));
-            if (min(unveiled(vAt), mix(1.0, smoothstep(0.08, 0.32, turned), step(0.001, vLeaf.x) * (1.0 - step(0.5, vMapUv.y) * step(0.5, vMapUv.x) * step(vMapUv.x, 0.75)))) < sieve()) discard;
+            float wood = step(0.5, vMapUv.y) * step(0.5, vMapUv.x) * step(vMapUv.x, 0.75);
+            if (mix(1.0, smoothstep(0.08, 0.32, turned), step(0.001, vLeaf.x) * (1.0 - wood)) < sieve()) discard;
+            float stand = mix(unveiled(vAt), vTree, wood);
+            if (stand < 1.0) {
+              // From the half on nothing is left: a few leaves in the way are worse than none.
+              float left = smoothstep(0.45, 1.0, stand) - clump(vAt);
+              diffuseColor.a *= smoothstep(0.0, 1.0, 0.5 + left / max(fwidth(left), 0.001));
+            }
             // Every plant its own green: darker, yellower or duller.
             diffuseColor.rgb *= mix(vec3(0.44, 0.78, 0.4), vec3(0.84, 1.02, 0.46), vLook.x);
             // What sheds its leaves stands thin and brown in the snow.
