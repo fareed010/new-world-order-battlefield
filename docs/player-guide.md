@@ -235,8 +235,10 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Click / drag (globe) | Fly down to that place or army / turn the Earth |
 | WASD (riding) | Drive the way you look |
 | Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
-| E (riding) | Next unit |
-| G (riding) | Take over the unit under fire, or go to the latest attack |
+| E / Shift + E (riding) | Next unit / next kind of unit |
+| R (riding) | Drive on by itself to the place you look at; steer to take over |
+| B (riding) | Put up the building your base needs next |
+| G (riding) | Take over the unit under fire, or drive to the latest attack or event |
 | 1 / 2 / 3 (riding) | Squad: follow me / attack my target / hold here |
 | Z (riding) | Build without leaving the unit: number keys pick |
 | Tab (riding) | Whole map or close up (needs radar) |
