@@ -9,12 +9,15 @@
  *   npm run check:all -- --jobs=4     at most 4 processes at once (default: 6)
  *   npm run check:all -- --only=det   only parts whose name contains 'det'
  *   npm run check:all -- --times      also print every part's duration
+ *
+ * One run at a time per machine: a second one queues until the first ends (processLock.ts).
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { acquireLock } from './processLock';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'node_modules', '.bin');
@@ -67,6 +70,7 @@ const run = (p: Part) =>
   });
 
 async function main(): Promise<void> {
+  await acquireLock('check', ([pid]) => console.log(`waiting for another check:all (pid ${pid}) to finish`));
   const t0 = performance.now();
   const queue = [...parts];
   await Promise.all(Array.from({ length: jobs }, async () => {

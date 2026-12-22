@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
     return [{ source: "/favicon.ico", destination: "/icon.svg" }];
   },
   turbopack: {
+    // A 3D render module that does not compile would answer every page that reaches it with a 500.
+    // In development its import() rejects instead, and World3D switches off that module alone and logs why.
+    ignoreIssue: process.env.NODE_ENV === "development" ? [{ path: /game3d\/(terrain|structures|units|camera|sky|globe|fx)\// }] : [],
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
