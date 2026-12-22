@@ -6,7 +6,7 @@
  * Vertex attributes (kit.ts): aColor rgb + bevelled edge; aSurf roughness, metalness, camouflage, occlusion; aInfo part,
  * finish, torn-off stage, torso share; aRig pivot + parameter, or bone, bone, weight.
  * Instance attributes (batch.ts):
- *   iA  turret yaw, barrel pitch, recoil in metres, rotor and radar angle   (soldiers: twist, aim pitch, -, -)
+ *   iA  turret yaw, barrel pitch, recoil in metres, rotor and radar angle   (soldiers: twist, aim pitch, how the ground rises ahead, and to the right)
  *   iB  distance rolled left, right, steering angle, load 0..1            (soldiers: clip row, clip row, mix, -)
  *   iC  hull sway: pitch, roll, heave in metres; damage 0..1, or for a wreck WRECK.* plus how solid it still is
  *   iD  packed team colour, camouflage index (+ FOE), seed 0..1, marking light 0..1 (wreck: glowing heat, -1 = not burnt)
@@ -64,6 +64,13 @@ mat4 pose(int i) {
 }
 #endif
 
+#ifdef UNIT_FOOT
+// Whoever stands on a slope has one leg longer than the other, and whoever lies on it lies along it.
+float onSlope(vec3 p) {
+  return iC.w > 1.5 ? 0.0 : dot(iA.zw, p.xz) * (1.0 - smoothstep(0.45, 1.0, p.y));
+}
+#endif
+
 void moveParts(inout vec3 p, inout vec3 n) {
 #if defined(UNIT_SHADOW) && defined(UNIT_DISSOLVES)
   if (iD.w < 0.4) {
@@ -109,6 +116,9 @@ void moveParts(inout vec3 p, inout vec3 n) {
     turn(n.x, n.y, iA.y * upper);
     turnAbout(p.x, p.z, uTurret.x, uTurret.z, iA.x * upper);
     turn(n.x, n.z, iA.x * upper);
+#ifdef UNIT_FOOT
+    p.y += onSlope(p);
+#endif
   }
 #endif
   if (part == ${PART.barrel}) p.x -= iA.z;
@@ -401,6 +411,8 @@ export interface UnitShaderInput {
   swayY: number;
   look: UnitLook;
   bones: DataTexture | null;
+  /** On foot: iA.zw is how the ground rises ahead and to the right, in metres per metre. */
+  foot?: boolean;
   /** Marking light fades the whole thing out instead (debris). */
   dissolves?: boolean;
 }
@@ -429,8 +441,8 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
     uTilesPerMetre: { value: input.scale },
     ...(input.bones ? { uBones: { value: input.bones } } : {}),
   };
-  const defines = { ...(input.bones ? { UNIT_BONES: '' } : {}), ...(input.dissolves ? { UNIT_DISSOLVES: '' } : {}) };
-  const key = `unit${input.bones ? '-bones' : ''}${input.dissolves ? '-dissolves' : ''}`;
+  const defines = { ...(input.bones ? { UNIT_BONES: '' } : {}), ...(input.foot ? { UNIT_FOOT: '' } : {}), ...(input.dissolves ? { UNIT_DISSOLVES: '' } : {}) };
+  const key = `unit${input.bones ? '-bones' : ''}${input.foot ? '-foot' : ''}${input.dissolves ? '-dissolves' : ''}`;
 
   const surface = new MeshStandardMaterial();
   surface.defines = { ...surface.defines, ...defines };

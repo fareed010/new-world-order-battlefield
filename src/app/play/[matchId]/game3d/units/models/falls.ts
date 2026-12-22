@@ -16,7 +16,8 @@ function letGo({ handR, handL, ...p }: Loose): Pose {
 
 const mix3 = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-function between(a: Pose, b: Pose, t: number): Pose {
+/** Part of the way from one pose to another. */
+export function between(a: Pose, b: Pose, t: number): Pose {
   return {
     hips: mix3(a.hips, b.hips, t),
     hipTurn: mix3(a.hipTurn, b.hipTurn, t),
@@ -30,6 +31,7 @@ function between(a: Pose, b: Pose, t: number): Pose {
     footL: mix3(a.footL, b.footL, t),
     toeR: a.toeR + (b.toeR - a.toeR) * t,
     toeL: a.toeL + (b.toeL - a.toeL) * t,
+    elbows: (a.elbows ?? 0) + ((b.elbows ?? 0) - (a.elbows ?? 0)) * t,
   };
 }
 

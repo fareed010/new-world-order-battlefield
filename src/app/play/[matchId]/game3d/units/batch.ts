@@ -177,7 +177,8 @@ class Layer {
     m[o + 15] = 1;
     const [a, b, c, e] = this.extras;
     const boned = rig.model.skeleton !== undefined;
-    a.setXYZW(i, turretYaw, barrelPitch, rig.recoil, rig.spin);
+    if (rig.model.motion === 'foot') a.setXYZW(i, turretYaw, barrelPitch, rig.risesAhead, rig.risesRight);
+    else a.setXYZW(i, turretYaw, barrelPitch, rig.recoil, rig.spin);
     if (boned) b.setXYZW(i, rig.rowA, rig.rowB, rig.rowMix, d.load);
     else b.setXYZW(i, rig.left, rig.right, rig.steer, d.load);
     c.setXYZW(i, rig.swayPitch, rig.swayRoll, rig.heave, d.damage);

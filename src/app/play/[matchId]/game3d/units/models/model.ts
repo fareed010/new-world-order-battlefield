@@ -30,6 +30,16 @@ export interface Skeleton {
   shot?: Clip;
   reload?: Clip;
   loading?: Loading;
+  /** The run bent low, in step with `run`. */
+  dash?: Clip;
+  /** From standing with the weapon up to one knee (half way) and, for whoever has a `prone`, on to the belly. */
+  down?: Clip;
+  kneel?: Clip;
+  kneelShot?: Clip;
+  prone?: Clip;
+  proneShot?: Clip;
+  /** How far kneeling and lying lower the muzzle, in metres. */
+  sinks?: readonly [number, number];
   /** Going down for good: onto the back, onto the face, in a heap. */
   back?: Clip;
   front?: Clip;

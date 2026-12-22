@@ -50,6 +50,8 @@ export interface Pose {
   footL: P3;
   toeR: number;
   toeL: number;
+  /** 1 = the elbows reach for the ground instead of hanging beside the chest. */
+  elbows?: number;
 }
 
 const rotation = ([yaw, pitch, roll]: Turn): Quaternion => new Quaternion().setFromEuler(new Euler(roll, -yaw, pitch, 'YZX'));
@@ -76,6 +78,8 @@ function along(a: Vector3, b: Vector3, front: Vector3): Quaternion {
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y)));
 }
 
+const PROPPED = new Vector3();
+
 function solve(f: Figure, p: Pose): Matrix4[] {
   const out: Matrix4[] = [];
   const hipTurn = rotation(p.hipTurn);
@@ -96,7 +100,7 @@ function solve(f: Figure, p: Pose): Matrix4[] {
     const right = s > 0;
     const shoulder = new Vector3(f.shoulder[0], f.shoulder[1], f.shoulder[2] * s).applyMatrix4(out[BONE.chest]);
     const grip = new Vector3(...(right ? p.gripR : p.gripL)).applyQuaternion(weaponTurn).add(weapon);
-    const pole = new Vector3(-0.35, -1, s * 0.75).applyQuaternion(chestTurn);
+    const pole = new Vector3(-0.35, -1, s * 0.75).applyQuaternion(chestTurn).lerp(PROPPED.set(-0.15, -1, s * 0.45), p.elbows ?? 0);
     // The palm, not the wrist, closes on the grip.
     const target = grip.clone();
     let arm = bend(shoulder, target, f.shoulder[1] - f.elbow, f.elbow - f.wrist, pole);
@@ -132,22 +136,27 @@ export interface ClipSpec {
   pose: (t: number) => Pose;
 }
 
+/** Clips every figure has, and those only some have. */
+const ALWAYS = ['idle', 'walk', 'run', 'aim', 'fire'] as const;
+const EXTRA = ['hold', 'shot', 'reload', 'back', 'front', 'heap', 'dash', 'down', 'kneel', 'kneelShot', 'prone', 'proneShot'] as const;
+/** These play through once instead of going round. */
+const ONCE: ReadonlySet<string> = new Set(['fire', 'shot', 'reload', 'back', 'front', 'heap', 'down', 'kneelShot', 'proneShot']);
+
 export function bakeSkeleton(
   figure: Figure,
-  clips: { idle: ClipSpec; walk: ClipSpec; run: ClipSpec; aim: ClipSpec; fire: ClipSpec; hold?: ClipSpec; shot?: ClipSpec; reload?: ClipSpec; back?: ClipSpec; front?: ClipSpec; heap?: ClipSpec },
+  clips: Record<(typeof ALWAYS)[number], ClipSpec> & Partial<Record<(typeof EXTRA)[number], ClipSpec>>,
   pace: { walkStride: number; runStride: number; fireSeconds: number },
 ): Skeleton {
-  const names = (['idle', 'walk', 'run', 'aim', 'fire', 'hold', 'shot', 'reload', 'back', 'front', 'heap'] as const).filter((c) => clips[c]);
+  const names = [...ALWAYS, ...EXTRA].filter((c) => clips[c]);
   const rows = names.reduce((n, c) => n + clips[c]!.frames, 0);
   const data = new Float32Array(rows * BONES * 3 * 4);
   const placed = {} as Record<(typeof names)[number], Clip>;
   let row = 0;
-  const once: readonly string[] = ['fire', 'shot', 'reload', 'back', 'front', 'heap'];
   for (const name of names) {
     const { frames, pose } = clips[name]!;
     placed[name] = { row, frames };
     for (let i = 0; i < frames; i++, row++)
-      solve(figure, pose(i / (once.includes(name) ? frames - 1 : frames))).forEach((m, b) => {
+      solve(figure, pose(i / (ONCE.has(name) ? frames - 1 : frames))).forEach((m, b) => {
         const e = m.elements;
         // Three rows of the matrix, a texel each.
         for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) data[(row * BONES * 3 + b * 3 + r) * 4 + c] = e[c * 4 + r];

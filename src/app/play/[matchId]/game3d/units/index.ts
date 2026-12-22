@@ -146,7 +146,7 @@ export class Units implements UnitVisuals {
       const [t, u] = [model.turret ?? [0, 0, 0], model.trunnion];
       b = new UnitBatch(
         model,
-        unitMaterials(this.shared, { scale: model.scale, turret: new Vector3(...t), trunnion: new Vector3(...u), swayY: model.swayY, look: model.look, bones: model.skeleton?.bones ?? null }),
+        unitMaterials(this.shared, { scale: model.scale, turret: new Vector3(...t), trunnion: new Vector3(...u), swayY: model.swayY, look: model.look, bones: model.skeleton?.bones ?? null, foot: model.motion === 'foot' }),
         shapes?.map(geometryOf),
       );
       this.batches.set(typeId, b);
@@ -181,6 +181,8 @@ export class Units implements UnitVisuals {
     const h = this.held.get(id);
     if (!h || h.rig.seenFrame !== this.frameNo) return false;
     Object.assign(out, h.rig.pose);
+    // The muzzle of a kneeling or lying soldier is that much lower.
+    out.y -= h.rig.sunk * h.rig.model.scale;
     out.pitch += h.rig.swayPitch;
     out.roll += h.rig.swayRoll;
     return true;

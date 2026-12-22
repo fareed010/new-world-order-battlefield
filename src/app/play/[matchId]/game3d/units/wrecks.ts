@@ -443,7 +443,8 @@ export class Wrecks {
     const clip = (thrown || Math.random() > 0.3 ? (facing > 0 ? s.front : s.back) : s.heap) ?? s.heap;
     if (!clip) return;
     if (calm) return rig.play(clip, 1);
-    const seconds = thrown ? 0.85 : between(0.75, 1);
+    // Whoever was down already has less far to fall.
+    const [begin, seconds] = [clamp(rig.low * 0.36, 0, 0.72), thrown ? 0.85 : between(0.75, 1)];
     let up = 0;
     let vy = thrown ? between(1.5, 2.3) : 0;
     const push = thrown ? between(0.6, 1.2) : 0.12;
@@ -452,7 +453,7 @@ export class Wrecks {
     const [yaw0, twist, nod] = [pose.yaw, pose.turretYaw, pose.barrelPitch];
     let landed = false;
     w.move = (dt) => {
-      const t = clamp(w.age / seconds, 0, 1);
+      const t = clamp(begin + w.age / seconds, 0, 1);
       rig.play(clip, t);
       pose.yaw = yaw0 + turn * MathUtils.smoothstep(t, 0, 0.7);
       pose.turretYaw = twist * (1 - t);

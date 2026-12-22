@@ -19,6 +19,10 @@ const FRIEND = 0.6;
 const ENEMY = { foot: 0.75, machine: 0.55 } as const;
 /** Air left between two, in tiles: nearer than this they no longer drift back to their places. */
 const GAP = 0.05;
+/** The same between two soldiers: room to lie down beside each other. */
+const SPACING = 0.17;
+/** Seconds a soldier forgoes that after a hull came near: then every bit of ground counts. */
+const HEMMED_S = 4;
 /** How fast they part (per second of overlap), the most in tiles per second, and how fast one with room again returns. */
 const PART = { foot: 14, machine: 5 } as const;
 const FASTEST = { foot: 2.6, machine: 0.9 } as const;
@@ -89,6 +93,7 @@ export class Room {
 
   settle(dt: number): void {
     if (this.anyFirst) for (let i = 0; i < FIRST_ROUNDS; i++) this.round(0, true);
+    for (let i = 0; i < this.count; i++) this.places[i].rig.hemmed -= dt;
     this.round(dt, false);
   }
 
@@ -126,9 +131,10 @@ export class Room {
   /** Push two apart the shortest way out: along or across one of the hulls. */
   private part(a: Place, b: Place): void {
     const mixed = a.foot !== b.foot;
+    const gap = a.foot && b.foot && a.rig.hemmed <= 0 && b.rig.hemmed <= 0 ? SPACING : GAP;
     // Half of the way ahead goes to the length, the other half moves the middle.
     const [la, lb] = [mixed && !a.foot && a.moving ? AHEAD / 2 : 0, mixed && !b.foot && b.moving ? AHEAD / 2 : 0];
-    const reach = (mixed ? AHEAD + 1 : 0) + a.body.long + Math.abs(a.body.ahead) + b.body.long + Math.abs(b.body.ahead) + GAP * 2;
+    const reach = (mixed ? AHEAD + 1 : 0) + a.body.long + Math.abs(a.body.ahead) + b.body.long + Math.abs(b.body.ahead) + gap * 2;
     let dx = b.x + b.rig.asideX - a.x - a.rig.asideX;
     if (dx > reach || dx < -reach) return;
     let dz = b.z + b.rig.asideZ - a.z - a.rig.asideZ;
@@ -146,7 +152,7 @@ export class Room {
       const o = k < 2 ? a : b;
       const [x, z] = k % 2 ? [o.cos, o.sin] : [-o.sin, o.cos];
       const along = dx * x + dz * z;
-      const deep = half(a, la, x, z) + half(b, lb, x, z) + GAP - Math.abs(along);
+      const deep = half(a, la, x, z) + half(b, lb, x, z) + gap - Math.abs(along);
       if (deep <= 0) return;
       if (deep >= least) continue;
       least = deep;
@@ -156,7 +162,8 @@ export class Room {
       uz = z * side;
     }
     a.near = b.near = true;
-    const deep = least - GAP / 2;
+    if (mixed) a.rig.hemmed = b.rig.hemmed = HEMMED_S;
+    const deep = least - gap / 2;
     if (deep <= 0) return;
     // A machine only steers round soldiers who cannot get out of its way.
     const [ga, gb] = [mixed && !a.foot && !stuck(b) ? 0 : a.gives, mixed && !b.foot && !stuck(a) ? 0 : b.gives];

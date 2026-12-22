@@ -8,10 +8,10 @@
  * With bare=1 the scene sets the camera: `turn` (degrees around, 0 = from the front), `tilt` (degrees above), `far` (tiles),
  * `up` (height looked at), `side` (shift right).
  * `inside=1`: from inside one unit, looking `aim` degrees off the bow and `pitch` degrees up (`sight=1`: through its sight).
- * `act=move|course|fire|hit|die|aim|idle` (course: a loop with bends, a corner and a turn about; hit: pieces fly off; die: again every `every` ticks; with module=units,sky,fx also the fire), `rate=40` (ticks between shots), `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
+ * `low=1|2` (under fire, holding), `slope=0.3` (ground rising away). `act=move|course|fire|hit|die|aim|idle` (course: a loop with bends, a corner and a turn about; hit: pieces fly off; die: again every `every` ticks; with module=units,sky,fx also the fire), `rate=40` (ticks between shots), `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
  */
 
-import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, Vector3, type Texture } from 'three';
+import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, RepeatWrapping, Vector3, type Texture } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
@@ -45,7 +45,7 @@ const categories = new Map<string, string>([
 const defs = new Map<string, UnitDefinition>([...Object.values(BASE_UNITS), ...Object.values(COUNTRIES).flatMap((c) => c.exclusiveUnits)].map((u) => [u.id, u]));
 const homes = new Map(COUNTRY_IDS.flatMap((id, i) => COUNTRIES[id].exclusiveUnits.map((u): [string, number] => [u.id, i])));
 
-function ground(): Mesh<PlaneGeometry, MeshStandardMaterial> {
+function ground(slope: number): Mesh<PlaneGeometry, MeshStandardMaterial> {
   const map: Texture = noiseTexture();
   map.wrapS = map.wrapT = RepeatWrapping;
   map.repeat.set(90, 90);
@@ -60,6 +60,7 @@ function ground(): Mesh<PlaneGeometry, MeshStandardMaterial> {
   const m = new Mesh(new PlaneGeometry(160, 160), material);
   m.rotation.x = -Math.PI / 2;
   m.position.set(CENTRE, 0, CENTRE);
+  if (slope) m.quaternion.premultiply(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(-0.8 * slope, 1, -0.6 * slope).normalize()));
   m.receiveShadow = true;
   return m;
 }
@@ -97,14 +98,16 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const single = MODELS[name];
   const act = q.get('act') ?? (name === 'march' ? 'move' : 'idle');
   const nationParam = COUNTRY_IDS.findIndex((id) => id === q.get('nation'));
-  const list: Extra[] = single
+  const list: Extra[] = single && q.has('squad')
+    ? Array.from({ length: num('squad', 6) }, (_, i) => ({ id: i + 1, typeId: name, x: (i % 3) * 0.02, z: 0, facing: 0, nation: nationParam >= 0 ? nationParam : COUNTRY_IDS.indexOf('iran') }))
+    : single
     ? [{ id: 1, typeId: name, x: 0, z: 0, facing: 0, nation: nationParam >= 0 ? nationParam : (homes.get(name) ?? COUNTRY_IDS.indexOf('iran')), hp: num('hp', 1) }]
     : name === 'lineup'
       ? lineup(q.get('only'))
       : formation(num('n', 200));
 
   const flat = {
-    heightAt: () => 0,
+    heightAt: (x: number, z: number) => (x - CENTRE) * num('slope', 0) * 0.8 + (z - CENTRE) * num('slope', 0) * 0.6,
     normalAt: (_x: number, _z: number, out: Vector3) => out.set(0, 1, 0),
     raycast: () => false,
     waterLevel: 0,
@@ -114,7 +117,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   };
   const ctx: ModuleContext = Object.create(real, { terrain: { value: flat } });
   const units = new Units(ctx);
-  const floor = ground();
+  const floor = ground(num('slope', 0));
   const object = new Group();
   object.add(units.object, floor);
 
@@ -123,7 +126,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     const [x, y] = [(CENTRE + l.x) * SUBTILES_PER_TILE, (CENTRE + l.z) * SUBTILES_PER_TILE];
     const e: Partial<Entity> = {
       id: l.id, kind: 'unit', typeId: l.typeId, ownerId: String(l.nation), x, y, prevX: x, prevY: y, tileW: 1, tileH: 1, hp: Math.round((l.hp ?? 1) * 1000), maxHp: 1000,
-      layer: def === 'aircraft' ? 'air' : 'ground', naval: def === 'naval', facing: l.facing, heading: l.facing * 32, drive: null, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle',
+      layer: def === 'aircraft' ? 'air' : 'ground', naval: def === 'naval', holdPosition: num('low', 0) === 2, facing: l.facing, heading: l.facing * 32, drive: null, transportId: null, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle',
       cooldown: 0, cargo: 70, cargoCapacity: l.typeId === 'harvester' ? 100 : 0,
     };
     return e as Entity;
@@ -163,6 +166,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
       e.cooldown = Math.max(0, e.cooldown - 1);
       e.prevX = e.x;
       e.prevY = e.y;
+      if (num('low', 0) === 1) e.hp = e.hp < 995 ? 1000 : e.hp - 1;
       if (act === 'hit' && tick % 40 === 20) e.hp = e.hp < 400 ? 1000 : e.hp - 150;
       if (act === 'course') {
         // Every entity drives the same loop from where it started.
@@ -191,7 +195,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
       }
     }
   };
-  if (act !== 'idle') for (let i = 0; i < 2; i++) step();
+  if (act !== 'idle' || q.has('low')) for (let i = 0; i < 2; i++) step();
 
   const inside = single && q.get('inside') === '1';
   const eyes: ViewState = { mode: 'first', followId: 1, lookYaw: 0, lookPitch: MathUtils.degToRad(num('pitch', 0)), sight: num('sight', 0), focusX: CENTRE, focusZ: CENTRE, altitude: 1, globeBlend: 0 };

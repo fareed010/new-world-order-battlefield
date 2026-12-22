@@ -13,6 +13,7 @@ import { standUp } from '../../unitPoint';
 import { checkCrowd } from './crowd';
 import { checkFlight } from './flight';
 import { checkFooting, checkMotion } from './motion';
+import { checkStance } from './stance';
 import { checkWreck } from './wrecks';
 
 /** Most triangles a model may use close up, at middle distance and far away. */
@@ -87,6 +88,7 @@ for (const [id, unit] of types) {
   const m = MODELS[id];
   checkMotion(id, unit, m);
   checkFooting(id, unit, m);
+  checkStance(id, m);
   checkWreck(id, m);
   if (unit.weapon) assert.ok(m.muzzles.length > 0, `${id} has a weapon but no muzzle`);
   const inside = (p: P3) => Math.hypot(...p) <= m.radius * 1.6;

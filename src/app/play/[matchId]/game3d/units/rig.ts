@@ -76,7 +76,20 @@ function turnTo(a: number, b: number): number {
 
 const normal = new Vector3();
 
-type Gait = 'idle' | 'walk' | 'run' | 'aim' | 'fire' | 'hold' | 'shot' | 'reload';
+type Gait = 'idle' | 'walk' | 'run' | 'aim' | 'fire' | 'hold' | 'shot' | 'reload' | 'dash' | 'down' | 'kneel' | 'kneelShot' | 'prone' | 'proneShot';
+/** Gaits whose clip runs once with the shot. */
+const SHOTS: ReadonlySet<Gait> = new Set(['fire', 'shot', 'kneelShot', 'proneShot']);
+const STRIDES: ReadonlySet<Gait> = new Set(['walk', 'run', 'dash']);
+
+/**
+ * Soldiers who are hit keep low this long, in seconds; whoever is told to hold his ground lies down after standing
+ * still for `settles`. How fast they go down and get up, in stances (standing, kneeling, lying) per second.
+ */
+const LOW = { shy: 6, settles: 1.2, down: 2, up: 4.5 } as const;
+/** Lying down, the ground under the chest leaves the weapon little play: radians up and down, and to the sides. */
+const PRONE_PLAY = [0.07, 0.3] as const;
+/** Half the way between the places where a soldier feels for the slope, in tiles. */
+const FEEL = 0.05;
 
 /** How far a carried weapon trails the look, as a share of the turn, how fast it catches up, and the most it lags in radians. */
 const SWAY = { share: 0.32, back: 8, most: 0.075 } as const;
@@ -104,6 +117,8 @@ export class UnitRig {
   /** Where it is drawn, off its simulated place (tiles). */
   asideX = 0;
   asideZ = 0;
+  /** Seconds for which it stands closer to its own kind, because a hull needs the room (room.ts). */
+  hemmed = 0;
   /** The enemy its gun follows before the first shot. */
   watches: number | null = null;
   /** What an aircraft does while the simulation holds it still, and which of LAYERS it flies at. Null for all others. */
@@ -113,6 +128,17 @@ export class UnitRig {
   rowA = 0;
   rowB = 0;
   rowMix = 0;
+
+  /** 0 = on his feet, 1 = on a knee, 2 = on his belly. */
+  low = 0;
+  /** How far that lowers the muzzle, in metres. */
+  sunk = 0;
+  /** How the ground under a soldier rises ahead and to the right, in metres per metre. */
+  risesAhead = 0;
+  risesRight = 0;
+  private hp = Infinity;
+  private sinceHurt = 100;
+  private stood = 0;
 
   private readonly rolls: boolean;
   private fresh = true;
@@ -226,6 +252,7 @@ export class UnitRig {
       this.kick();
     } else this.sinceFire += dt;
 
+    if (model.skeleton?.down) this.duck(e, moving, driven !== null || this.ridden(e, frame), dt);
     const aiming = this.aim(e, frame, ctx, drawn);
     // From the simulated place, or the runs would swing about with the aircraft that flies them.
     this.bearing = aiming ? Math.atan2(this.aimZ - e.y / SUBTILES_PER_TILE, this.aimX - e.x / SUBTILES_PER_TILE) : null;
@@ -350,7 +377,9 @@ export class UnitRig {
     }
     const [rate, eager] = TURN[model.motion];
     const d = turnTo(pose.yaw, goal);
-    const step = drivenYaw !== null ? d : clamp(d * (1 - Math.exp(-eager * frame.dt)), -rate * frame.dt, rate * frame.dt);
+    // On the belly it takes a while to shuffle round.
+    const most = rate * frame.dt * (this.low > 1 ? 0.15 : 1);
+    const step = drivenYaw !== null ? d : clamp(d * (1 - Math.exp(-eager * frame.dt)), -most, most);
     pose.yaw = (pose.yaw + step) % TAU;
     this.yawStep = step;
     if (frame.dt > 0) this.turnRate = lerp(this.turnRate, step / frame.dt, 1 - Math.exp(-6 * frame.dt));
@@ -370,6 +399,11 @@ export class UnitRig {
       pitch = clamp(Math.atan2(this.aimY - height, Math.max(flat, 0.3)) + lob, degToRad(model.elevation[0]), degToRad(model.elevation[1]));
       // The gun is mounted on the hull: take the slope out where it matters.
       pitch -= pose.pitch * Math.cos(yaw) - pose.roll * Math.sin(yaw);
+      if (this.low > 1) {
+        const lies = this.low - 1;
+        pitch = lerp(pitch, clamp(pitch - Math.atan(this.risesAhead), -PRONE_PLAY[0], PRONE_PLAY[0]), lies);
+        yaw = lerp(yaw, clamp(yaw, -PRONE_PLAY[1], PRONE_PLAY[1]), lies);
+      }
     } else if (watched && model.turret && !model.eyeOn) {
       // Somebody looks out of its hatch without steering it: the turret comes round with the look, or its lid would be in the way.
       yaw = turnTo(pose.yaw, frame.view.lookYaw);
@@ -448,6 +482,12 @@ export class UnitRig {
     const [c, s] = [Math.cos(pose.yaw), Math.sin(pose.yaw)];
     if (model.motion === 'foot' || model.motion === 'walker') {
       pose.y = terrain.heightAt(pose.x, pose.z);
+      if (model.motion === 'foot') {
+        const k = this.fresh ? 1 : 1 - Math.exp(-SETTLE * 0.5 * dt);
+        const rise = (x: number, z: number) => clamp((terrain.heightAt(pose.x + x * FEEL, pose.z + z * FEEL) - terrain.heightAt(pose.x - x * FEEL, pose.z - z * FEEL)) / (2 * FEEL), -0.7, 0.7);
+        this.risesAhead = lerp(this.risesAhead, rise(c, s), k);
+        this.risesRight = lerp(this.risesRight, rise(-s, c), k);
+      }
       const stride = this.shouldered && !frame.reducedMotion ? Math.sin(this.walked * TAU * 2) * 0.012 * clamp(Math.abs(this.speed) * 2, 0, 1) : 0;
       this.heave = this.shouldered ? (model.skeleton?.hold ? 0 : (model.crouch ?? 0)) + stride : 0;
       return;
@@ -534,6 +574,27 @@ export class UnitRig {
   // Gait
   // -------------------------------------------------------------------------
 
+  /** Go down on a knee under fire, or on the belly to hold the ground, and get up to move. `upright`: somebody steers or looks out of him. */
+  private duck(e: Entity, moving: boolean, upright: boolean, dt: number): void {
+    const s = this.model.skeleton!;
+    this.sinceHurt = e.hp < this.hp && this.hp !== Infinity ? 0 : this.sinceHurt + dt;
+    this.hp = e.hp;
+    this.stood = moving ? 0 : this.stood + dt;
+    const holds = e.holdPosition && (this.fresh || this.stood > LOW.settles);
+    const goal = upright || moving ? 0 : holds ? (s.prone ? 2 : 1) : this.sinceHurt < LOW.shy ? 1 : 0;
+    this.low = this.fresh ? goal : this.low < goal ? Math.min(goal, this.low + LOW.down * dt) : Math.max(goal, this.low - LOW.up * dt);
+    const [knee, belly] = s.sinks ?? [0, 0];
+    this.sunk = this.low <= 1 ? knee * this.low : lerp(knee, belly, this.low - 1);
+  }
+
+  /** What a soldier who is down, or on the way there, is at; null while he stands. */
+  private lowered(): Gait | null {
+    if (this.low === 0) return null;
+    if (this.low !== 1 && this.low !== 2) return 'down';
+    const shoots = this.sinceFire < this.model.skeleton!.fireSeconds;
+    return this.low === 1 ? (shoots ? 'kneelShot' : 'kneel') : shoots ? 'proneShot' : 'prone';
+  }
+
   private step(dx: number, dz: number, dt: number, aiming: boolean, calm: boolean): void {
     const s = this.model.skeleton!;
     const along = (dx * Math.cos(this.pose.yaw) + dz * Math.sin(this.pose.yaw)) / this.model.scale;
@@ -541,23 +602,24 @@ export class UnitRig {
     // Turning on the spot takes steps too.
     const pivots = pace < 0.15 && Math.abs(this.turnRate) > 0.8;
     const metres = pivots ? along + Math.abs(this.yawStep) * this.model.radius * 0.45 : along;
-    const next: Gait = this.shouldered ? this.handle(dt) : pivots || pace > 0.15 ? (pace > 0.72 ? 'run' : 'walk') : this.sinceFire < s.fireSeconds ? 'fire' : aiming ? 'aim' : 'idle';
+    const next: Gait = this.shouldered ? this.handle(dt) : (this.lowered() ?? (pivots || pace > 0.15 ? (pace > 0.72 ? (s.dash && this.sinceHurt < LOW.shy ? 'dash' : 'run') : 'walk') : this.sinceFire < s.fireSeconds ? 'fire' : aiming ? 'aim' : 'idle'));
     if (next !== this.gait) {
       this.fadeFrom = this.rowMix > 0.5 ? this.rowB : this.rowA;
       // Stepping from walk to run keeps the foot that is down.
-      const both = (next === 'run' || next === 'walk') && (this.gait === 'run' || this.gait === 'walk');
+      const both = STRIDES.has(next) && STRIDES.has(this.gait);
       if (!both) this.gaitTime = next === 'idle' ? this.seed * 5 : 0;
       this.gait = next;
       this.fade = this.fresh ? 1 : 0;
     }
     if (this.shouldered) this.walked += metres / s.walkStride;
-    this.fade = Math.min(1, this.fade + dt / (next === 'fire' || next === 'shot' ? 0.06 : FADE_S));
+    this.fade = Math.min(1, this.fade + dt / (SHOTS.has(next) ? 0.06 : FADE_S));
     let at: number;
-    if (next === 'run' || next === 'walk') {
-      this.walked += metres / (next === 'run' ? s.runStride : s.walkStride);
+    if (STRIDES.has(next)) {
+      this.walked += metres / (next === 'walk' ? s.walkStride : s.runStride);
       at = this.walked + this.seed;
     } else if (next === 'reload') at = Math.min(0.999, this.loading / s.loading!.seconds);
-    else if (next === 'fire' || next === 'shot') at = Math.min(0.999, this.sinceFire / s.fireSeconds);
+    else if (next === 'down') at = Math.min(0.999, this.low / (s.prone ? 2 : 1));
+    else if (SHOTS.has(next)) at = Math.min(0.999, this.sinceFire / s.fireSeconds);
     else {
       this.gaitTime += calm ? 0 : dt;
       at = this.gaitTime / (next === 'idle' ? 5 : 3);
