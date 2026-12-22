@@ -239,6 +239,11 @@ prizes. New skirmishes have these events; online the host can switch **Map event
   fallen. Your alliance fights on." while the match continues.
 - If nobody is left, the match is a draw.
 
+**Medals and driver rank.** The results card and your profile show what you have earned: twelve medals, a driver rank
+(Cadet to Ace) from the kills you make while driving, and mastery of each unit type (3, 10 and 25 driven kills). They
+come from what happened in your battles, never expire, change nothing in a battle, and stay on this device. Clearing
+the match history in Settings clears them too.
+
 ## 8. Sound
 
 - Sound starts **muted**. Turn it on with the speaker button or **M** (in a match too). Your choice is saved.

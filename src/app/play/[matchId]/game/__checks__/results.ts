@@ -18,6 +18,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { aiDisplayName, splitAiName } from '@/shared/aiNames';
 import { FINALE_MS, Finale } from '../finale';
+import { battleAwards, drivenKills, driverRank, emptyCareer, emptyTally, medalProgress, validCareer, withBattle, type BattleTally } from '@/lib/career';
+import type { HistoryEntry } from '@/lib/history';
 import { HighlightLog, defeatTip, highlightCards, personalChallenge } from '../highlights';
 import { allianceFightsOn, bestColumnValues, defeatCopy, finishedCopy, groupMatchStats, lossReason, matchStatsRows, rowStatus, shownCommanders, winnerNames } from '../results';
 
@@ -303,11 +305,70 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(gun.kills === 1 && best?.victim === name && best.unit === sim.getUnitDef(gun)!.name, `highlights: the kill is named (${JSON.stringify(best)})`);
   check(!!longest && longest.tiles >= 1 && longest.tiles <= 8 && driven === 0, 'highlights: the shot has its length, and nobody drove');
   check(highlightCards(log.result).some((c) => c.label === 'Your driven kills' && c.value === '0'), 'highlights: driven kills are shown at nought, to invite');
-  check(highlightCards({ best: null, longest: null, driven: 0, drove: false }).length === 0, 'highlights: a match without a kill shows none');
+  check(highlightCards({ best: null, longest: null, driven: 0, drove: false, tally: emptyTally() }).length === 0, 'highlights: a match without a kill shows none');
   check(personalChallenge({ ...log.result, driven: 5 }).includes('10 driven kills'), 'challenge: one step beyond what was reached');
+  const tallied = log.result.tally.units[gun.typeId];
+  check(tallied?.kills === 1 && tallied.driven === 0 && log.result.tally.tiles === 0, 'tally: a kill nobody drove goes to the army alone');
   const row = matchStatsRows(sim, me.id, color, 1000);
   check(defeatTip({ ...row[0], structuresBuilt: 0 }, row, log.result).includes('MCV'), 'tip: no building at all');
   check(defeatTip({ ...row[0], structuresBuilt: 5, harvested: 1000 }, [row[0], { ...row[1], harvested: 9000 }], log.result).includes('refinery'), 'tip: out-earned');
+}
+
+// Loop 60: a unit really driven to a kill counts its road and its kill; the same unit flown by Airlift adds no road.
+for (const armed of [true, false]) {
+  const { sim } = makeSim(false);
+  const [me, foe] = sim.state.players;
+  const log = new HighlightLog(sim, me.id, me.id);
+  const S = 256;
+  const gun = sim.state.entities.find((e) => e.ownerId === me.id && e.kind === 'unit' && sim.getUnitDef(e)?.category === 'vehicle' && sim.getUnitDef(e)?.weapon)!;
+  const prey = sim.state.entities.find((e) => e.ownerId === foe.id && e.kind === 'unit' && e.typeId === 'mcv')!;
+  for (const e of sim.state.entities) if (e.kind === 'unit' && e !== gun && e !== prey) e.hp = 0;
+  const step = (command: object) => {
+    sim.step([{ playerId: me.id, seq: 0, tick: sim.tick + 1, ...command } as unknown as GameCommand]);
+    log.afterStep();
+  };
+  const from = { x: gun.x, y: gun.y };
+  for (let i = 0; i < 40; i++) step({ type: 'DRIVE', unitId: gun.id, heading: 0, throttle: 1 });
+  const road = log.result.tally.tiles;
+  const crow = Math.hypot(gun.x - from.x, gun.y - from.y) / S;
+  check(crow > 1 && road > crow - 1.5 && road < crow * 1.5 + 1, `tally: the road driven is the road moved (${road} for ${crow.toFixed(1)})`);
+  prey.x = prey.prevX = gun.x + 3 * S;
+  prey.y = prey.prevY = gun.y;
+  prey.hp = 1;
+  if (armed) prey.typeId = 'heavy_tank';
+  for (let i = 0; i < 80 && gun.kills === 0; i++) step({ type: 'FIRE_AT', unitId: gun.id, aim: prey.id });
+  const { tally } = log.result;
+  check(gun.kills === 1 && tally.units[gun.typeId]?.driven === 1 && tally.longShot >= 2, `tally: the driven kill is counted (${JSON.stringify(tally)})`);
+  const times = Math.floor(sim.getUnitDef(prey)!.cost / sim.getUnitDef(gun)!.cost);
+  check(times >= 2 && tally.upset === (armed ? times : 0), `tally: only an armed victim is against the odds (${tally.upset} of ${times})`);
+  gun.x = gun.prevX = from.x + 12 * S;
+  step({ type: 'DRIVE', unitId: gun.id, heading: 0, throttle: 0 });
+  check(tally.tiles <= road + 1, 'tally: a flight is not a drive');
+}
+
+// Loop 60: the driving record adds each battle once, however often it is reported, and names what is new.
+{
+  const entry = (id: string, result: HistoryEntry['result'], more: Partial<HistoryEntry> = {}): HistoryEntry => ({
+    id, at: 1, mode: 'skirmish', mapId: id, countryId: 'usa', result, durationS: 600, opponents: [{ name: 'AI', countryId: 'china', ai: true, difficulty: 'easy' }], squad: [], ...more,
+  });
+  const tank = (driven: number, kills = driven): BattleTally => ({ units: { light_tank: { name: 'Light Tank', category: 'vehicle', kills, driven } }, tiles: driven * 10, longShot: 3, upset: 0 });
+  const none = emptyCareer();
+  const left = withBattle(none, { entry: entry('a', 'abandoned'), tally: tank(4, 6), base: { structuresBuilt: 9, structuresLost: 1 } }, 5);
+  const done = withBattle(left, { entry: entry('a', 'win'), tally: tank(11, 14), base: { structuresBuilt: 9, structuresLost: 1 } }, 9);
+  const again = withBattle(done, { entry: entry('a', 'win'), tally: tank(2, 3), base: { structuresBuilt: 9, structuresLost: 1 } }, 12);
+  check(drivenKills(none) === 0 && drivenKills(left) === 4 && drivenKills(done) === 11 && drivenKills(again) === 11 && again.units.light_tank.kills === 14 && again.tiles === 110, 'career: a battle reported three times counts once, at its fullest');
+  check(!left.medals.victory && !!done.medals.victory && !!done.medals.hot_seat && !done.medals.unbroken && done.medals.first_trigger?.at === 5 && again.medals.victory?.at === 9, 'career: medals come from the real result, once, and keep their day');
+  const won = battleAwards(done, 'a')!;
+  check(won.promoted && won.rank.name === 'Senior Driver' && won.units[0].level.name === 'Skilled' && won.units[0].raised && won.medals.length === 3, `career: the results card names the medals, the rank and the mastery (${JSON.stringify(won)})`);
+  const next = withBattle(done, { entry: entry('b', 'win', { opponents: [{ name: 'AI', countryId: 'china', ai: true, difficulty: 'hard' }] }), tally: tank(1), base: { structuresBuilt: 5, structuresLost: 0 } }, 20);
+  const b = battleAwards(next, 'b')!;
+  check(!b.promoted && !b.units[0].raised && b.medals.join() === 'unbroken,ruthless', `career: only what is new is told (${b.medals.join()})`);
+  check(battleAwards(withBattle(next, { entry: entry('c', 'loss'), tally: emptyTally(), base: { structuresBuilt: 4, structuresLost: 3 } }, 30), 'c') === null, 'career: a battle that earned nothing says nothing');
+  check(medalProgress('five_fronts', next)?.have === 2 && medalProgress('hot_seat', next) === null, 'career: progress only where it adds up over battles');
+  check(driverRank(0).name === 'Cadet' && driverRank(150).next === null, 'career: the first and the last rank');
+  check(JSON.stringify(validCareer(JSON.parse(JSON.stringify(next)))) === JSON.stringify(next), 'career: survives a reload unchanged');
+  const bad = validCareer({ units: { x: { name: 3 }, y: { name: 'Y', category: 'vehicle', kills: -4, driven: 1e99 } }, tiles: 'far', medals: { victory: true, fake: { at: 1, match: 'z' } }, battles: [null, 7] });
+  check(!!bad && drivenKills(bad) === 0 && bad.tiles === 0 && !Object.keys(bad.medals).length && !bad.battles.length, 'career: damaged storage reads as nothing earned');
 }
 
 // Loop 43: the picture's clock slows for the last explosion, never runs back, and has caught up before the results show.

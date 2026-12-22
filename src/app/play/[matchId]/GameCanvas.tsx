@@ -11,13 +11,15 @@ import { campaignProgress, followingBattle } from '@/lib/campaign';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
-import { record, upgradeAbandoned, voidAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type MatchResult } from '@/lib/history';
-import { useHistory } from '@/app/identity/useProfile';
+import { record, upgradeAbandoned, voidAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type HistoryEntry, type MatchResult } from '@/lib/history';
+import { battleAwards, countBattle } from '@/lib/career';
+import { useCareer, useHistory } from '@/app/identity/useProfile';
 import { touchRecent } from '@/lib/contacts';
 import { getCountry, isCountryId } from '@/config/countries';
 import { buildHistoryEntry, matchHumans } from './game/matchRecord';
 import NationEmblem from '@/app/components/NationEmblem';
 import MatchHighlights from './MatchHighlights';
+import ServiceAwards from './ServiceAwards';
 import { defeatTip, highlightCards, personalChallenge } from './game/highlights';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders from './FieldOrders';
@@ -213,15 +215,23 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // end writes 'abandoned' (a loss if already defeated); the real outcome replaces it if it comes.
   const outcome: MatchResult = finished ? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'draw') : hud.localDefeated ? 'loss' : 'abandoned';
   const history = useHistory();
-  const writeRecord = (result: MatchResult, durationS: number = hud.elapsedSeconds) => {
+  const careerNow = useCareer();
+  const historyEntry = (result: MatchResult, durationS: number) => {
     // A skirmish closed within its first seconds was never really played: keep it out of Recent
     // operations (stats already skip skirmishes abandoned early).
-    if (result === 'abandoned' && isSkirmish && durationS < SKIRMISH_RECORD_MIN_S) return;
+    if (result === 'abandoned' && isSkirmish && durationS < SKIRMISH_RECORD_MIN_S) return null;
     const allyIds = hud.players.filter((p) => p.relation === 'ally').map((p) => p.id);
     const plan = skirmishSetup ? planSkirmish(skirmishSetup).nations : [];
     const aiDifficulty = (nationId: string) => plan.find((n) => n.id === nationId)?.difficulty ?? undefined;
-    const e = buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS, allyIds, aiDifficulty, operationDay: skirmishSetup?.operation?.day });
+    return buildHistoryEntry(config, seatId, { skirmish: isSkirmish, result, durationS, allyIds, aiDifficulty, operationDay: skirmishSetup?.operation?.day });
+  };
+  const writeCareer = (e: HistoryEntry | null) => {
+    if (e) countBattle(e, ctrl.highlights.tally, ctrl.statsNow().find((row) => row.isLocal) ?? { structuresBuilt: 0, structuresLost: 0 });
+  };
+  const writeRecord = (result: MatchResult, durationS: number = hud.elapsedSeconds) => {
+    const e = historyEntry(result, durationS);
     if (!e) return;
+    writeCareer(e);
     if (result === 'abandoned') record(e);
     else upgradeAbandoned(e);
   };
@@ -246,6 +256,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Polish loop 58: so is a battle the relay no longer runs (restart / redeploy: connectionGone).
   const recordElsewhere =
     !isSkirmish && (hud.connectionEndedAway || hud.connectionErrorCode === 'SEAT_IN_USE' || hud.desyncTick !== null || hud.connectionGone);
+  const fallen = !finished && hud.localDefeated && !recordElsewhere;
+  useEffect(() => {
+    // The Defeat card shows what was earned. The history waits: allies may still win the battle.
+    if (fallen) writeCareer(historyEntry('loss', hud.elapsedSeconds));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per defeat (a battle counted again adds only what is new)
+  }, [fallen]);
   const serverDropped = !isSkirmish && !finished && hud.connectionGone;
   useEffect(() => {
     // An 'abandoned' a pagehide wrote before a reload is void too.
@@ -756,7 +772,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Polish loop 63: the Daily operation and Campaign of five pay off on the results card, not only at HQ.
   const opLines = isSkirmish && finished ? operationResultLines(history, config.matchId, skirmishSetup?.operation) : null;
   const resultLeads = [opLines?.operation, opLines?.campaign, nextChallengeLine ?? (finished && hud.isWinner ? personalChallenge(ctrl.highlights) : null)].filter((l): l is string => !!l);
-  const highlights = finished || showDefeat ? <MatchHighlights cards={highlightCards(ctrl.highlights)} /> : null;
+  const awards = <ServiceAwards awards={battleAwards(careerNow, config.matchId)} />;
+  const highlights = finished || showDefeat ? (
+    <>
+      {awards}
+      <MatchHighlights cards={highlightCards(ctrl.highlights)} />
+    </>
+  ) : null;
   const tip = hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights) : null;
   const heldFor = `${Math.floor(hud.elapsedSeconds / 60)}:${String(hud.elapsedSeconds % 60).padStart(2, '0')}`;
   const roster = humans.map((h) => ({ name: h.name, country: isCountryId(h.countryId) ? getCountry(h.countryId).name : '' }));
@@ -1846,6 +1868,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               { label: 'Back to HQ', onClick: () => navigateAway(exitHref) },
             ]}
           >
+            {awards}
             <MatchStats rows={forfeit.stats} durationSeconds={forfeit.seconds} label="Left at" grouped={hud.statsGrouped} />
           </ResultsOverlay>
         )}

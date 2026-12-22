@@ -17,6 +17,7 @@ import NationEmblem from '@/app/components/NationEmblem';
 import Insignia from '@/app/identity/Insignia';
 import InsigniaEditor from '@/app/identity/InsigniaEditor';
 import CallSignInput from '@/app/identity/CallSignInput';
+import { DriverRank, MedalCase } from './DrivingRecord';
 import { useContacts, useHistory, useProfile } from '@/app/identity/useProfile';
 import Sheet from '@/app/lobby/ui/Sheet';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
@@ -166,6 +167,15 @@ export default function ProfileClient() {
               </select>
             </label>
           </div>
+        </Panel>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+        <Panel title="Driver rank" id="driver">
+          <DriverRank />
+        </Panel>
+        <Panel title="Medals" id="medals">
+          <MedalCase />
         </Panel>
       </div>
 

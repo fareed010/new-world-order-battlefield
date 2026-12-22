@@ -6,6 +6,7 @@
 
 import { SUBTILES_PER_TILE, entityCenter, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
+import { emptyTally, type BattleTally } from '@/lib/career';
 import type { MatchStatsRow } from './results';
 
 export interface Kill {
@@ -24,6 +25,8 @@ export interface Highlights {
   driven: number;
   /** This seat drove a unit at some time. */
   drove: boolean;
+  /** What the battle adds to the driving record. */
+  tally: BattleTally;
 }
 
 interface Seen {
@@ -36,6 +39,9 @@ interface Seen {
   y: number;
   entity: Entity;
 }
+
+/** A driven unit that moves further than this in a tick was carried (Airlift), not driven. */
+const CARRIED = 1;
 
 /** A kill whose target is not known goes to what fell nearest to the shooter, within this many tiles. */
 const NEAR = 16;
@@ -50,7 +56,8 @@ export class HighlightLog {
   private readonly seen = new Map<EntityId, Seen>();
   private readonly fallen: Seen[] = [];
   private readonly scorers: { by: Seen; count: number; target: EntityId | null }[] = [];
-  readonly result: Highlights = { best: null, longest: null, driven: 0, drove: false };
+  readonly result: Highlights = { best: null, longest: null, driven: 0, drove: false, tally: emptyTally() };
+  private road: { id: EntityId; x: number; y: number; tiles: number } | null = null;
 
   constructor(
     private readonly sim: Simulation,
@@ -85,13 +92,34 @@ export class HighlightLog {
       }
       seen.delete(id);
     }
-    const drivenId = sim.drivenUnitOf(this.seatId)?.id;
-    if (drivenId !== undefined) this.result.drove = true;
+    const driven = sim.drivenUnitOf(this.seatId);
+    const drivenId = driven?.id;
+    if (driven) {
+      this.result.drove = true;
+      this.drive(driven);
+    }
     for (const { by, count, target } of scorers) this.score(by, count, target, by.entity.id === drivenId);
+  }
+
+  private drive(unit: Entity): void {
+    const at = entityCenter(unit);
+    const [x, y] = [at.x / SUBTILES_PER_TILE, at.y / SUBTILES_PER_TILE];
+    const road = (this.road ??= { id: unit.id, x, y, tiles: 0 });
+    const step = road.id === unit.id ? Math.hypot(x - road.x, y - road.y) : 0;
+    if (step < CARRIED) road.tiles += step;
+    [road.id, road.x, road.y] = [unit.id, x, y];
+    this.result.tally.tiles = Math.floor(road.tiles);
   }
 
   private score(by: Seen, count: number, target: EntityId | null, driven: boolean): void {
     const { result } = this;
+    const { tally } = result;
+    const shooter = this.sim.getUnitDef(by.entity);
+    if (shooter) {
+      const u = (tally.units[by.entity.typeId] ??= { name: shooter.name, category: shooter.category, kills: 0, driven: 0 });
+      u.kills += count;
+      if (driven) u.driven += count;
+    }
     if (driven) result.driven += count;
     let victim: Seen | null = null;
     let least = NEAR;
@@ -109,6 +137,10 @@ export class HighlightLog {
       tiles: Math.round(Math.hypot(victim.x - by.x, victim.y - by.y)),
       driven,
     };
+    if (driven) {
+      tally.longShot = Math.max(tally.longShot, kill.tiles);
+      if (victim.entity.kind === 'unit' && what?.weapon && shooter?.cost) tally.upset = Math.max(tally.upset, Math.floor(kill.cost / shooter.cost));
+    }
     if (!result.best || kill.cost > result.best.cost) result.best = kill;
     if (!result.longest || kill.tiles > result.longest.tiles) result.longest = kill;
   }
