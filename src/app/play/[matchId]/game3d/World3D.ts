@@ -43,6 +43,7 @@ import { FlatTerrain } from './flatTerrain';
 import { FrameBuilder, type WorldInput } from './frame';
 import type { Effort } from './pacing';
 import { ScenePass } from './scenePass';
+import { Soundstage } from './soundstage';
 
 type Loader<N extends ModuleName> = () => Promise<ModuleExports<N>>;
 export type ModuleLoaders = { readonly [N in ModuleName]?: Loader<N> };
@@ -120,6 +121,7 @@ export class World3D {
   private readonly picture: ScenePass;
   private readonly fallbackTerrain: FlatTerrain;
   private readonly resizer: ResizeObserver;
+  private sound: Soundstage | null;
   private readonly ctx: ModuleContext;
   private readonly rayHit: RayHit = { x: 0, y: 0, z: 0, distance: 0 };
   private readonly rayDir = new Vector3();
@@ -176,6 +178,11 @@ export class World3D {
     this.resizer = new ResizeObserver(() => this.resize());
     this.resizer.observe(opts.container);
     this.resize();
+    this.sound = new Soundstage({
+      modules: this.modules,
+      groundAt: (x, z) => Math.max(this.terrain.heightAt(x, z), this.terrain.waterLevel),
+      wind: this.env,
+    });
     this.ready = this.load(opts.modules ?? ALL_MODULES);
   }
 
@@ -292,10 +299,22 @@ export class World3D {
         this.fail(name, e);
       }
     }
+    this.hearFrame(frame);
     this.renderer.info.reset();
     this.composer.render(frame.dt);
     this.measure(t0);
   }
+
+  private hearFrame(frame: Frame): void {
+    try {
+      this.sound?.update(frame, this.modules.camera?.flying ?? false);
+    } catch (e) {
+      console.error('[world3d] sound switched off:', e);
+      this.sound?.dispose();
+      this.sound = null;
+    }
+  }
+
   private lastDevicePixelRatio = window.devicePixelRatio || 1;
 
   private measure(t0: number): void {
@@ -378,6 +397,7 @@ export class World3D {
     if (this.disposed) return;
     this.disposed = true;
     this.resizer.disconnect();
+    this.sound?.dispose();
     for (const name of [...MODULE_NAMES].reverse()) this.unload(name);
     this.fallbackTerrain.dispose();
     disposeTree(this.scene);

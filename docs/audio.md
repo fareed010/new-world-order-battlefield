@@ -114,6 +114,15 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 
 `playUi` skips `ui_notify` for 300 ms after `ui_deploy`, `ui_power_ready`, `ui_unready` or `ui_alliance_broken`: the toast about the same event would play it on top.
 
+## Sound in the 3D world
+
+`game3d/soundstage.ts` runs after every 3D frame. It moves the listener (`AudioEngine.setEar`) to the camera and plays only what `Frame` lets the local nation see. The 2D view has no listener and keeps the old screen-position panning.
+
+- **Placement** (`src/app/audio/space.ts`): level by distance (each sound's `REACH` in `engine.ts` is where it is half as loud), a low-pass that closes with distance and, for a rider, behind the head, stereo side, and the delay of sound at 42 tiles a second. From above, the near field reaches as far as the ground in mid-screen, so a general hears the fight he looks at.
+- **Made in code** (`recipes.ts`): engines, tracks, tyres, rotor, jet, ship, water, lift fans, hydraulics, wind, steps, ricochet, bullet crack, shell whistle, hull hits, reloads, cases. Buffers are made when first heard, so a muted game makes none. `running.ts` says which unit uses which, how pitch and level follow speed, and how enclosed its seat is.
+- **First person**: `setSurroundings` shuts the world out by the seat's `enclosed`; the own engine is heard past that filter, through the hull.
+- **Music** (`setBattleHeat`): fighting in sight opens a low-pass and raises the level; when it is fierce the tense track fades in at once.
+
 ## Regenerating an asset
 
 1. Use the ElevenLabs Creative flow above (or any flow). Call `creative_get_model_guide` for the model first.

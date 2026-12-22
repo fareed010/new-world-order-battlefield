@@ -1,0 +1,404 @@
+/**
+ * What the 3D camera hears. World3D runs it after every frame: it puts the listener where the camera is, keeps
+ * the engines, rotors and wind around it running, and plays footsteps, impacts, ricochets, shells coming down and
+ * the reload of the gun in the player's hands. Reports of guns and explosions of the dead come from
+ * game/matchAudio.ts. It reads only what Frame lets the local nation see, so nothing hidden is heard.
+ */
+
+import { Vector3 } from 'three';
+import { getAudio, type AudioEngine } from '@/app/audio/engine';
+import { footfallOf, runningOf, type Running } from '@/app/audio/running';
+import { doppler, hear, type Ear, type Heard } from '@/app/audio/space';
+import { RunningVoice, WorldLoop, loopBuffers } from '@/app/audio/worldLoop';
+import { drivenWeapon } from '@/config/driving';
+import { SUBTILES_PER_TILE, type Entity } from '@/engine';
+import { TICK_RATE_HZ, type EntityId } from '@/shared/types';
+import type { Frame, ModuleTypes, ShotFx, UnitPose } from './contract';
+
+/** Engines heard at once: the loudest ones. */
+const VOICES = 9;
+/** Loops follow the world this often. */
+const EVERY_MS = 33;
+/** A battle whose clock stands still this long is paused or over: it falls silent. */
+const STILL_MS = 400;
+/** Near field of a rider (tiles), and the share of the camera's distance that is near field for a general. */
+const RIDER_NEAR = 0.8;
+const GENERAL_NEAR = { shots: 1, engines: 0.72 } as const;
+/** How fast an engine picks up and dies down (per second). */
+const REV_UP = 4;
+const REV_DOWN = 1.6;
+/** Engines under the announcer and the guns: one's own machine, others heard by a rider, and the hum a general gets. */
+const ENGINE_LEVEL = { own: 0.42, near: 0.5, general: 0.26 } as const;
+/** Tiles from the ear within which feet are followed. */
+const FEET_WITHIN = 9;
+/** Tiles off its path at which a passing bullet cracks. */
+const CRACK_WITHIN = 1.6;
+const RICOCHET_CHANCE = 0.3;
+/** Flight of a shot, as game3d/fx draws it. */
+const flightS = (s: ShotFx, reach: number): number => {
+  switch (s.warhead) {
+    case 'small_arms':
+      return reach / 42;
+    case 'cannon':
+      return reach / 34;
+    case 'ap_rocket':
+      return 0.14 + reach * 0.05;
+    case 'he_shell':
+      return 0.34 + reach * 0.045;
+  }
+};
+/** Pauses between shots from this long (ticks) are a reload one hears, so long (ticks) before the gun is ready. */
+const RELOAD_FROM = { reload: 28, breech: 18 } as const;
+const RELOAD_LEAD = { reload: 15, breech: 17 } as const;
+/** A quicker hand weapon gets a fresh magazine once in so many bursts. */
+const MAGAZINE = 8;
+
+interface Voice {
+  id: EntityId;
+  running: Running;
+  sound: RunningVoice;
+  work: number;
+  distance: number;
+  yaw: number | null;
+  /** Still among the loudest. */
+  kept: boolean;
+}
+interface Feet {
+  x: number;
+  z: number;
+  walked: number;
+  seen: number;
+}
+interface Candidate {
+  e: Entity;
+  running: Running;
+  gain: number;
+}
+
+export interface SoundstageWorld {
+  readonly modules: Readonly<Partial<ModuleTypes>>;
+  groundAt(x: number, z: number): number;
+  readonly wind: { readonly windX: number; readonly windZ: number };
+}
+
+export class Soundstage {
+  private readonly audio: AudioEngine = getAudio();
+  private readonly ear: Ear = { x: 0, y: 0, z: 0, rightX: 1, rightZ: 0, lookX: 0, lookY: 0, lookZ: 1, near: 1, back: 0 };
+  /** Where the ear is, with a near field for engines. */
+  private readonly engineEar: Ear = { ...this.ear };
+  private readonly look = new Vector3();
+  private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+  private readonly heard: Heard = { gain: 0, pan: 0, cutoffHz: 0, delayS: 0 };
+  private readonly voices: Voice[] = [];
+  private readonly candidates: Candidate[] = [];
+  private readonly feet = new Map<EntityId, Feet>();
+  private wind: WorldLoop | null = null;
+  private lastMs = 0;
+  private tick = -1;
+  private tickMs = 0;
+  private shotMs = -Infinity;
+  private camX = 0;
+  private camZ = 0;
+  private rush = 0;
+  private feetSweep = 0;
+  /** The followed unit's last shot whose reload has not been heard yet. */
+  private toReload = -1;
+  private lastOwnShot = -1;
+  private bursts = 0;
+  private ownId: EntityId | null = null;
+
+  constructor(private readonly world: SoundstageWorld) {}
+
+  update(frame: Frame, flying: boolean): void {
+    const { audio } = this;
+    const { view, nowMs } = frame;
+    const riding = view.mode === 'third' || view.mode === 'first';
+    this.listen(frame, riding);
+    if (frame.state.tick !== this.tick) {
+      this.tick = frame.state.tick;
+      this.tickMs = nowMs;
+    }
+    const live = nowMs - this.tickMs < STILL_MS && frame.state.phase === 'running';
+    if (!audio.worldAudible) {
+      this.silence();
+      this.shotMs = nowMs;
+      return;
+    }
+    const own = riding && view.followId !== null ? (frame.sim.getEntity(view.followId) ?? null) : null;
+    this.shots(frame, own, riding);
+    this.reload(frame, own);
+    if (live) this.footsteps(frame, own);
+    if (nowMs - this.lastMs < EVERY_MS) return;
+    const dt = Math.min(0.1, (nowMs - this.lastMs) / 1000);
+    this.lastMs = nowMs;
+    const inside = this.enclosure(frame, own, flying);
+    audio.setSurroundings(inside, 1 - view.globeBlend);
+    this.engines(frame, own, inside, live, riding, dt);
+    this.blow(frame, own, live, riding, dt);
+  }
+
+  private listen(frame: Frame, riding: boolean): void {
+    const { ear, engineEar, look } = this;
+    const { camera, view } = frame;
+    const m = camera.matrixWorld.elements;
+    camera.getWorldDirection(look);
+    const level = Math.hypot(m[0], m[2]) || 1;
+    ear.x = m[12];
+    ear.y = m[13];
+    ear.z = m[14];
+    ear.rightX = m[0] / level;
+    ear.rightZ = m[2] / level;
+    ear.lookX = look.x;
+    ear.lookY = look.y;
+    ear.lookZ = look.z;
+    ear.back = riding ? 1 : 0;
+    const off = Math.hypot(ear.x - view.focusX, ear.y - this.world.groundAt(view.focusX, view.focusZ), ear.z - view.focusZ);
+    ear.near = riding ? RIDER_NEAR : off * GENERAL_NEAR.shots;
+    Object.assign(engineEar, ear);
+    if (!riding) engineEar.near = off * GENERAL_NEAR.engines;
+    this.audio.setEar(ear, this.groundAt);
+  }
+  private readonly groundAt = (x: number, z: number): number => this.world.groundAt(x, z);
+
+  /** How shut in the listener is: behind the eyes of whoever sits in a machine. */
+  private enclosure(frame: Frame, own: Entity | null, flying: boolean): number {
+    if (!own || frame.view.mode !== 'first' || flying) return 0;
+    const def = frame.sim.getUnitDef(own);
+    return (def && runningOf(own.typeId, def)?.enclosed) || 0;
+  }
+
+  // -------------------------------------------------------------------------
+  // Loops
+  // -------------------------------------------------------------------------
+
+  private engines(frame: Frame, own: Entity | null, inside: number, live: boolean, riding: boolean, dt: number): void {
+    const { voices, candidates, heard, engineEar } = this;
+    candidates.length = 0;
+    if (live)
+      for (const e of frame.units) {
+        if (e.transportId !== null) continue;
+        const def = frame.sim.getUnitDef(e);
+        const running = def && runningOf(e.typeId, def);
+        if (!running) continue;
+        const x = e.x / SUBTILES_PER_TILE;
+        const z = e.y / SUBTILES_PER_TILE;
+        if (!hear(engineEar, x, this.world.groundAt(x, z), z, running.reach, heard)) continue;
+        // A voice that sounds already is kept unless another is clearly louder.
+        const gain = e === own ? 2 : heard.gain * (voices.some((v) => v.id === e.id) ? 1.6 : 1);
+        if (candidates.length === VOICES && gain <= candidates[VOICES - 1].gain) continue;
+        let at = candidates.length;
+        while (at > 0 && candidates[at - 1].gain < gain) at--;
+        candidates.splice(at, 0, { e, running, gain });
+        if (candidates.length > VOICES) candidates.pop();
+      }
+    for (const v of voices) v.kept = false;
+    for (const { e, running } of candidates) {
+      const within = e === own && inside > 0;
+      let v = voices.find((o) => o.id === e.id);
+      if (v && v.sound.inside !== within) {
+        // In or out of the hatch: the same engine, now on the other side of the armour.
+        v.sound.stop();
+        const sound = this.start(e, running, within);
+        if (!sound) continue;
+        v.sound = sound;
+      }
+      if (!v) {
+        const sound = this.start(e, running, within);
+        if (!sound) continue;
+        v = { id: e.id, running, sound, work: 0, distance: -1, yaw: null, kept: true };
+        voices.push(v);
+      }
+      v.kept = true;
+      this.run(frame, e, v, e === own, within, inside, riding, dt);
+    }
+    for (let i = voices.length - 1; i >= 0; i--) {
+      if (voices[i].kept) continue;
+      voices[i].sound.stop();
+      voices.splice(i, 1);
+    }
+  }
+
+  private start(e: Entity, running: Running, inside: boolean): RunningVoice | null {
+    const { audio } = this;
+    const out = audio.worldOutput(inside);
+    const buffers = loopBuffers(audio, running.layers.map((l) => l.sound));
+    return out && buffers && audio.context ? new RunningVoice(audio.context, out, buffers, running, inside, (e.id * 0.618) % 1) : null;
+  }
+
+  private run(frame: Frame, e: Entity, v: Voice, isOwn: boolean, within: boolean, inside: number, riding: boolean, dt: number): void {
+    const { pose, heard, engineEar } = this;
+    if (!this.world.modules.units?.pose(e.id, pose)) {
+      pose.x = e.x / SUBTILES_PER_TILE;
+      pose.z = e.y / SUBTILES_PER_TILE;
+      pose.y = this.world.groundAt(pose.x, pose.z);
+    }
+    const top = Math.max(1, frame.sim.getUnitDef(e)?.speed ?? 1);
+    const speed = Math.min(1, Math.hypot(e.x - e.prevX, e.y - e.prevY) / top);
+    // Turning on the spot works an engine as well.
+    const turning = v.yaw === null || dt <= 0 ? 0 : Math.min(0.4, Math.abs(wrap(pose.yaw - v.yaw)) / dt / 3);
+    v.yaw = pose.yaw;
+    const wanted = Math.max(speed, turning);
+    v.work += (wanted - v.work) * Math.min(1, dt * (wanted > v.work ? REV_UP : REV_DOWN));
+    hear(engineEar, pose.x, pose.y + 0.2, pose.z, v.running.reach, heard);
+    const d = Math.hypot(pose.x - engineEar.x, pose.y - engineEar.y, pose.z - engineEar.z);
+    const bend = riding && !isOwn && v.distance >= 0 && dt > 0 ? doppler((v.distance - d) / dt) : 1;
+    v.distance = d;
+    if (within) {
+      // Felt through the seat: all of the low end, less of the rest the better it is shut.
+      heard.gain = 1;
+      heard.pan = 0;
+      heard.cutoffHz = 5200 - 3900 * inside;
+    }
+    v.sound.update(heard, isOwn ? ENGINE_LEVEL.own : riding ? ENGINE_LEVEL.near : ENGINE_LEVEL.general, v.work, speed, bend);
+  }
+
+  /** Wind: over open ground, stronger with height and with one's own speed. */
+  private blow(frame: Frame, own: Entity | null, live: boolean, riding: boolean, dt: number): void {
+    const { audio, ear } = this;
+    const run = Math.hypot(ear.x - this.camX, ear.z - this.camZ);
+    this.camX = ear.x;
+    this.camZ = ear.z;
+    const pace = dt > 0 && run < 3 ? run / dt : 0;
+    this.rush += (Math.min(1, pace / 5) - this.rush) * Math.min(1, dt * 3);
+    if (!this.wind) {
+      const out = audio.worldOutput(false);
+      const buffers = loopBuffers(audio, ['wind']);
+      if (!out || !buffers || !audio.context) return;
+      this.wind = new WorldLoop(audio.context, out, buffers, 0.3);
+    }
+    const { windX, windZ } = this.world.wind;
+    const breeze = Math.min(1, Math.hypot(windX, windZ) / 2);
+    const high = own?.layer === 'air' ? 0.5 : riding ? 0 : Math.min(1, frame.view.altitude / 60);
+    const level = live ? 0.05 + 0.1 * breeze + 0.16 * high + (riding ? 0.4 * this.rush : 0) : 0;
+    this.wind.set(0, level, 0.85 + 0.35 * high + (riding ? 0.4 * this.rush : 0));
+  }
+
+  // -------------------------------------------------------------------------
+  // Feet, shots, reloads
+  // -------------------------------------------------------------------------
+
+  private footsteps(frame: Frame, own: Entity | null): void {
+    const { ear, feet, pose } = this;
+    const { nowMs } = frame;
+    for (const e of frame.units) {
+      const x = e.x / SUBTILES_PER_TILE;
+      const z = e.y / SUBTILES_PER_TILE;
+      if (e.transportId !== null || Math.abs(x - ear.x) + Math.abs(z - ear.z) > FEET_WITHIN) continue;
+      const def = frame.sim.getUnitDef(e);
+      const foot = def && footfallOf(e.typeId, def);
+      if (!foot || !this.world.modules.units?.pose(e.id, pose)) continue;
+      const f = feet.get(e.id);
+      if (!f) {
+        feet.set(e.id, { x: pose.x, z: pose.z, walked: 0, seen: nowMs });
+        continue;
+      }
+      const run = Math.hypot(pose.x - f.x, pose.z - f.z);
+      f.x = pose.x;
+      f.z = pose.z;
+      f.seen = nowMs;
+      if (run > 1) continue;
+      f.walked += run;
+      if (f.walked < foot.stride) continue;
+      f.walked %= foot.stride;
+      this.audio.playInWorld(foot.sound, pose.x, pose.z, 0, { gain: foot.level * (e === own ? 0.8 : 1) });
+    }
+    if (nowMs < this.feetSweep) return;
+    this.feetSweep = nowMs + 1000;
+    for (const [id, f] of feet) if (nowMs - f.seen > 1000) feet.delete(id);
+  }
+
+  private shots(frame: Frame, own: Entity | null, riding: boolean): void {
+    let latest = this.shotMs;
+    for (const s of frame.fx.shots) {
+      if (s.bornMs <= this.shotMs) continue;
+      latest = Math.max(latest, s.bornMs);
+      if (frame.shotSight(s) & 2) this.lands(frame, s, own, riding);
+    }
+    this.shotMs = latest;
+  }
+
+  /** The far end of a shot whose target can be seen. */
+  private lands(frame: Frame, s: ShotFx, own: Entity | null, riding: boolean): void {
+    const { audio, ear } = this;
+    const [ax, az, bx, bz] = [s.fromX / SUBTILES_PER_TILE, s.fromY / SUBTILES_PER_TILE, s.toX / SUBTILES_PER_TILE, s.toY / SUBTILES_PER_TILE];
+    const target = frame.sim.getEntity(s.targetId);
+    const up = target?.layer === 'air' ? 1.6 : 0.2;
+    const reach = Math.hypot(bx - ax, bz - az);
+    const flight = flightS(s, reach);
+    const def = target?.kind === 'unit' ? frame.sim.getUnitDef(target) : undefined;
+    const hard = !target || target.kind === 'structure' || (def !== undefined && def.category !== 'infantry');
+    if (s.warhead === 'small_arms') {
+      if (hard && Math.random() < RICOCHET_CHANCE) audio.playInWorld('ricochet', bx, bz, up, { delayS: flight + Math.random() * 0.15 });
+    } else {
+      // A bigger shell, a deeper and louder burst.
+      const size = Math.min(1, s.damage / 90);
+      audio.playInWorld('explosion_small', bx, bz, up, { delayS: flight, gain: 0.35 + 0.55 * size, rate: 1.3 - 0.45 * size });
+    }
+    // The whistle is over just as the shell lands.
+    if (s.warhead === 'he_shell') audio.playInWorld('whistle', bx, bz, 1, { rate: Math.max(0.8, 0.8 / flight) });
+    if (!riding) return;
+    if (own && s.targetId === own.id) {
+      if (hard) audio.playInWorld('hull', bx, bz, up, { delayS: flight, rate: 1.35 - 0.6 * Math.min(1, s.damage / 90), gain: 0.5 + 0.5 * Math.min(1, s.damage / 60) });
+      return;
+    }
+    if (own && s.shooterId === own.id) return;
+    // Past the ear: how near its path comes, and where.
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = Math.max(0, Math.min(1, ((ear.x - ax) * dx + (ear.z - az) * dz) / Math.max(0.01, reach * reach)));
+    const [px, pz] = [ax + dx * t, az + dz * t];
+    if (t > 0.15 && Math.hypot(px - ear.x, pz - ear.z) < CRACK_WITHIN) audio.playInWorld('crack', px, pz, 0.4, { delayS: flight * t });
+  }
+
+  /** The gun in the player's hands is loaded again. */
+  private reload(frame: Frame, own: Entity | null): void {
+    if (own?.id !== this.ownId) {
+      this.ownId = own?.id ?? null;
+      this.lastOwnShot = own?.lastFireTick ?? -1;
+      this.toReload = -1;
+    }
+    const def = own && frame.sim.getUnitDef(own);
+    if (!own || !def?.weapon) return;
+    const weapon = frame.drive?.unitId === own.id ? drivenWeapon(def.weapon) : def.weapon;
+    const x = own.x / SUBTILES_PER_TILE;
+    const z = own.y / SUBTILES_PER_TILE;
+    if (own.lastFireTick > this.lastOwnShot) {
+      this.lastOwnShot = this.toReload = own.lastFireTick;
+      this.bursts++;
+      if (weapon.warhead === 'small_arms' && frame.view.mode === 'first') this.audio.playSfx('casing', { delayS: 0.32, pan: 0.35 });
+    }
+    if (this.toReload < 0) return;
+    const sound = weapon.warhead === 'small_arms' || def.category === 'infantry' ? 'reload' : 'breech';
+    const heardNow = weapon.cooldownTicks >= RELOAD_FROM[sound] || (def.category === 'infantry' && this.bursts % MAGAZINE === 0);
+    if (!heardNow) {
+      this.toReload = -1;
+      return;
+    }
+    if (own.cooldown > RELOAD_LEAD[sound]) return;
+    this.toReload = -1;
+    // Within the hull it is right beside the listener; from behind the unit it is out there.
+    if (frame.view.mode === 'first') this.audio.playSfx(sound, { gain: 0.9, rate: rateToFit(sound, own.cooldown) });
+    else this.audio.playInWorld(sound, x, z, 0.3, { gain: 0.6, rate: rateToFit(sound, own.cooldown) });
+  }
+
+  // -------------------------------------------------------------------------
+
+  private silence(): void {
+    for (const v of this.voices) v.sound.stop();
+    this.voices.length = 0;
+    this.wind?.stop();
+    this.wind = null;
+  }
+
+  dispose(): void {
+    this.silence();
+    this.audio.setEar(null);
+  }
+}
+
+/** Play the reload so that it ends as the gun is ready (`left` ticks from now). */
+function rateToFit(sound: keyof typeof RELOAD_LEAD, left: number): number {
+  const lasts = sound === 'reload' ? 0.7 : 0.8;
+  return Math.max(0.9, Math.min(1.4, lasts / Math.max(0.1, left / TICK_RATE_HZ)));
+}
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

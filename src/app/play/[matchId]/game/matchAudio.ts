@@ -209,8 +209,13 @@ export const HARVESTER_IDLE_TICKS = 300;
 /** 'units_attack' only when no own (non-harvester) unit was hit for this long before. */
 const UNITS_HIT_QUIET_MS = 10_000;
 
-/** Base attacked within this window keeps the battle music on the tense track. */
+/** Base attacked within this window keeps the battle music tense. */
 const INTENSITY_HOLD_MS = 30_000;
+/** Battle heat (0..1, for the music): what a shot, a hit on an own unit and a loss in sight add, and how it dies down. */
+const HEAT = { shot: 0.025, perDamage: 1 / 2500, hit: 0.03, unitLost: 0.08, structureLost: 0.2, fadeTicks: 260, tense: 0.7 } as const;
+/** Tiles above the ground a sound comes from: an aircraft, anything else. */
+const AIR_UP = 1.6;
+const LOW_UP = 0.25;
 /** Delay from a launch / shot to its impact sound. */
 const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
@@ -295,6 +300,7 @@ export class MatchAudio {
   /** Own harvesters with no ore to go to: the tick the stall began (-1 once alerted for this stall). */
   private harvesterIdleSince = new Map<number, number>();
   private superweaponAtMs = -Infinity;
+  private heat = 0;
   private ended = false;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   /** Ring buffer of recent alerts, oldest first (recorded even when sound is muted). */
@@ -405,8 +411,11 @@ export class MatchAudio {
     if (t) this.fxSink.shot(e, t);
   }
 
-  private at(subX: number, subY: number, air = false): ScreenPos {
-    return this.screenOf(subX, subY, air);
+  /** A sound of the battlefield at a place: around the 3D camera, or by where it is on the 2D screen. */
+  private playAt(id: SfxId, subX: number, subY: number, air = false, gain = 1): void {
+    const { audio } = this;
+    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, { gain });
+    else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
   }
 
   // -------------------------------------------------------------------------
@@ -534,7 +543,10 @@ export class MatchAudio {
         }
         if (audible) this.trackHit(e, seenHp, first);
         if (!first && e.lastFireTick > prevTick && (e.lastFireTargetId !== null || e.lastFireAim)) {
-          if (audible) fx.push(() => this.weapon(e));
+          if (audible) {
+            this.heat += HEAT.shot + (sim.getUnitDef(e)?.weapon?.damage ?? 0) * HEAT.perDamage;
+            fx.push(() => this.weapon(e));
+          }
           this.shotFx(e);
         }
         // An unload that just ended paid its cargo (Simulation: unloading -> seek, cargo -> 0).
@@ -569,7 +581,7 @@ export class MatchAudio {
           } else if (e.cargoCapacity > 0) this.harvesterIdleSince.delete(e.id);
           const prevU = this.units.get(e.id);
           if (!first && prevU && prevU.harvestState !== 'unloading' && e.harvestState === 'unloading') {
-            fx.push(() => audio.playSfxAt('harvester_unload', this.at(e.x, e.y)));
+            fx.push(() => this.playAt('harvester_unload', e.x, e.y));
           }
           if (!first && prevU && prevU.ownerId === e.ownerId && e.rank > prevU.rank) {
             const rankName = VETERANCY_RANKS[e.rank]?.name;
@@ -586,7 +598,10 @@ export class MatchAudio {
         if (audible) this.trackHit(e, seenHp, first);
         // Base defences (backlog F1) fire like units.
         if (!first && e.lastFireTick > prevTick && e.lastFireTargetId !== null) {
-          if (audible) fx.push(() => this.defenceWeapon(e, c));
+          if (audible) {
+            this.heat += HEAT.shot;
+            fx.push(() => this.defenceWeapon(e, c));
+          }
           this.shotFx(e);
         }
         if (!mine && me && e.ownerId !== NEUTRAL_OWNER_ID && allied(e.ownerId) && !allyHit.has(e.ownerId)) {
@@ -612,7 +627,7 @@ export class MatchAudio {
           }
           if (!first && !prevS && !e.complete) {
             fx.push(() => {
-              audio.playSfxAt('construction_place', this.at(c.x, c.y));
+              this.playAt('construction_place', c.x, c.y);
               audio.say('building');
             });
           }
@@ -724,6 +739,7 @@ export class MatchAudio {
               fx.push(() => audio.playUi('ui_notify'));
             }
             if (s.audible) {
+              this.heat += HEAT.structureLost;
               const z = strikeAt(s.cx, s.cy, (Math.max(s.tileW, s.tileH) * SUBTILES_PER_TILE) / 2, owner);
               if (z) {
                 const name = sim.findPlayer(owner)?.techTree.structures[s.typeId]?.name ?? 'Structure';
@@ -731,8 +747,8 @@ export class MatchAudio {
               }
               this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false, owner);
               fx.push(() => {
-                audio.playSfxAt('building_collapse', this.at(s.cx, s.cy));
-                audio.playSfxAt('explosion_large', this.at(s.cx, s.cy), 0.8);
+                this.playAt('building_collapse', s.cx, s.cy);
+                this.playAt('explosion_large', s.cx, s.cy, false, 0.8);
               });
             }
           } else if (me && owner === me.id && i === destroyed) {
@@ -760,10 +776,11 @@ export class MatchAudio {
           } else this.alert('unit_lost', u.x, u.y, nowMs);
         }
         if (u.audible && !boarded) {
+          this.heat += HEAT.unitLost;
           const z = strikeAt(u.x, u.y, SUBTILES_PER_TILE / 2, u.ownerId);
           if (z) z.units++;
           this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air);
-          fx.push(() => audio.playSfxAt('explosion_small', this.at(u.x, u.y, u.air)));
+          fx.push(() => this.playAt('explosion_small', u.x, u.y, u.air));
         }
       }
     }
@@ -794,7 +811,7 @@ export class MatchAudio {
           // The damage lands on this tick (with its death blasts): the boom plays now, not 2.4 s later
           // over empty ground (polish loop 47).
           if (ev.kind === 'strike' || ev.kind === 'damage_over_time') {
-            fx.push(() => audio.playSfxAt('explosion_large', this.at(sx, sy), 1.2));
+            fx.push(() => this.playAt('explosion_large', sx, sy, false, 1.2));
           }
           if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
           continue;
@@ -802,12 +819,12 @@ export class MatchAudio {
         if (ev.kind === 'strike') {
           if (seen) {
             fx.push(() => {
-              audio.playSfxAt('aircraft_flyby', this.at(sx, sy, true));
-              audio.playSfxAt('explosion_large', this.at(sx, sy));
+              this.playAt('aircraft_flyby', sx, sy, true);
+              this.playAt('explosion_large', sx, sy);
             });
           }
         } else if (ev.kind === 'spawn') {
-          if (seen) fx.push(() => audio.playSfxAt('aircraft_flyby', this.at(sx, sy, true)));
+          if (seen) fx.push(() => this.playAt('aircraft_flyby', sx, sy, true));
           if (local) this.later(STRIKE_DELAY_MS, () => audio.say('reinforcements'));
         }
       }
@@ -960,6 +977,7 @@ export class MatchAudio {
         if (!ownStructureHit) fx.push(() => audio.playSfx('alarm'));
       }
       this.unitHitAtMs = nowMs;
+      this.heat += HEAT.hit;
     }
     if (!first && harvesterHit) {
       this.alert('harvester_attack', harvesterAt?.x ?? null, harvesterAt?.y ?? null, nowMs);
@@ -987,10 +1005,10 @@ export class MatchAudio {
       }
     }
 
-    // Battle music: prefer the tense track while the base is under fire or a superweapon is live.
-    audio.setBattleIntensity(
-      nowMs - this.attackedAtMs < INTENSITY_HOLD_MS || !!me?.superweaponReady || nowMs - this.superweaponAtMs < 2 * INTENSITY_HOLD_MS,
-    );
+    // Battle music rises with the fighting in sight, and stays tense while the base is under fire or a superweapon is live.
+    this.heat = Math.min(1, this.heat) * Math.exp(-Math.max(1, st.tick - prevTick) / HEAT.fadeTicks);
+    const tense = nowMs - this.attackedAtMs < INTENSITY_HOLD_MS || !!me?.superweaponReady || nowMs - this.superweaponAtMs < 2 * INTENSITY_HOLD_MS;
+    audio.setBattleHeat(tense ? Math.max(HEAT.tense, this.heat) : this.heat);
 
     // Commit.
     this.units = units;
@@ -1019,7 +1037,7 @@ export class MatchAudio {
   private defenceWeapon(e: Entity, c: { x: number; y: number }): void {
     const w = this.sim.getStructureDef(e)?.weapon;
     if (!w) return;
-    this.audio.playSfxAt(w.warhead === 'small_arms' ? 'weapon_vehicle_mg' : 'weapon_rocket', this.at(c.x, c.y));
+    this.playAt(w.warhead === 'small_arms' ? 'weapon_vehicle_mg' : 'weapon_rocket', c.x, c.y);
   }
 
   private weapon(e: Entity): void {
@@ -1034,13 +1052,13 @@ export class MatchAudio {
     else if (w.cooldownTicks <= 16) id = 'weapon_vehicle_mg';
     else id = 'weapon_tank_cannon';
     const air = e.layer === 'air';
-    this.audio.playSfxAt(id, this.at(e.x, e.y, air));
-    // Splash weapons: impact at the target.
-    if (w.splashTiles >= 1) {
+    this.playAt(id, e.x, e.y, air);
+    // Splash weapons: impact at the target (in 3D, game3d/soundstage.ts plays every impact as its shell lands).
+    if (w.splashTiles >= 1 && !this.audio.placed) {
       const t = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
       const c = t ? entityCenter(t) : e.lastFireAim;
       if (c) {
-        this.later(IMPACT_DELAY_MS, () => this.audio.playSfxAt('explosion_small', this.at(c.x, c.y), 0.8));
+        this.later(IMPACT_DELAY_MS, () => this.playAt('explosion_small', c.x, c.y, false, 0.8));
       }
     }
   }

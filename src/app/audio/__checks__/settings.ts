@@ -155,7 +155,7 @@ async function main() {
     const node = () => ({
       gain: { value: 1, setTargetAtTime: () => undefined, setValueAtTime: () => undefined, linearRampToValueAtTime: () => undefined, cancelScheduledValues: () => undefined },
       threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 },
-      playbackRate: { value: 1 },
+      playbackRate: { value: 1 }, frequency: { value: 0, setTargetAtTime: () => undefined },
       connect: () => undefined, disconnect: () => undefined, start: () => undefined, stop: () => undefined,
     });
     class FakeContext {
@@ -164,6 +164,7 @@ async function main() {
       destination = node();
       createDynamicsCompressor = node;
       createGain = node;
+      createBiquadFilter = node;
       createBufferSource = node;
       addEventListener() {}
       resume() { this.state = "running"; return Promise.resolve(); }
