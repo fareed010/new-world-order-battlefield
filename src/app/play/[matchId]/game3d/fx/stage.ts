@@ -574,13 +574,13 @@ export class Stage {
       const x = b.was.x + dx * k;
       const y = b.was.y + dy * k;
       const z = b.was.z + dz * k;
-      if (b.trail === 'rocket') this.smoke(x, y, z, spread() * 0.12, spread() * 0.1, spread() * 0.12, 0.035, between(0.16, 0.28), between(0.7, 1.5), 0.78, 0.5, 0.35);
+      if (b.trail === 'rocket') this.smoke(x, y, z, spread() * 0.12, spread() * 0.1, spread() * 0.12, 0.035 * b.size, between(0.16, 0.28) * b.size, between(0.7, 1.5) * b.size, 0.78, 0.5, 0.35);
       else if (b.trail === 'shell') this.smoke(x, y, z, 0, 0, 0, 0.025, 0.09, 0.45, 0.7, 0.2);
       else if (b.trail === 'contrail') this.smoke(x, y, z, 0, 0, 0, 0.05, 0.2, 1.5, 0.9, 0.1);
       else if (b.trail === 'burning') this.smoke(x, y, z, spread() * 0.3, spread() * 0.3, spread() * 0.3, 0.12, between(0.4, 0.75), between(1.2, 2.4), 0.09, 0.7, 0.85);
       else this.smoke(x, y, z, 0, 0, 0, 0.04 * b.size, 0.14 * b.size, 0.8, 0.2, 0.45, 0.4);
     }
-    if (b.trail === 'rocket') this.glow(b.at.x - dx * 0.3, b.at.y - dy * 0.3, b.at.z - dz * 0.3, 0.22, 0.05, 7, 3.4, 1.1);
+    if (b.trail === 'rocket') this.glow(b.at.x - dx * 0.3, b.at.y - dy * 0.3, b.at.z - dz * 0.3, 0.22 * b.size, 0.05, 7, 3.4, 1.1);
   };
 
   dispose(): void {

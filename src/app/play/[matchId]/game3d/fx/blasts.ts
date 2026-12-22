@@ -20,6 +20,9 @@ export interface BlastLook {
   fireball?: boolean;
   /** Earth thrown up in a fan (shells into the ground). */
   earth?: boolean;
+  /** Share of the dust that rolls out along the ground, and of the sparks. */
+  skirt?: number;
+  sparks?: number;
 }
 
 /** Fireball radius of a hit, by the damage it does: a tank round is a burst, a siege shell a blast. */
@@ -33,14 +36,14 @@ export function burstSize(damage: number): number {
  * smoke that the fire leaves behind, and embers drifting down. `s` = fireball radius in tiles.
  */
 export function explode(st: Stage, x: number, y: number, z: number, s: number, look: BlastLook = {}): void {
-  const { debris = 6, scorch = 20, smoke = 1, air = false, earth = false, fireball = true } = look;
+  const { debris = 6, scorch = 20, smoke = 1, air = false, earth = false, fireball = true, skirt: dust = 1, sparks = 1 } = look;
   const calm = st.calm ? 0.35 : 1;
   st.blasted(x, y, z, s, air);
   const water = !air && st.isWater(x, z);
   const floor = air ? -1e3 : y - 0.1;
   st.light(x, y + s * 0.9 + 0.5, z, 5 + s * 8, 26 * s, 0.32 + s * 0.2, 1, 0.55, 0.24);
   if (water) st.splash(x, z, s * 1.5);
-  if (!air) skirt(st, x, z, s * calm, water ? 0.35 : fireball ? 0.62 : 0.42);
+  if (!air && dust > 0) skirt(st, x, z, s * calm, (water ? 0.35 : fireball ? 0.62 : 0.42) * dust);
 
   // Smoke: born inside the fire and lit by it, then dark, climbing in the fire's wake.
   const column = smoke > 0 ? st.many((9 + 10 * s) * smoke) : 0;
@@ -100,7 +103,7 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
 
   st.glow(x, y + s * 0.35, z, s * 3.4, 0.16, 1.7, 1, 0.45);
   st.glow(x, y + s * 0.35, z, s * 1.1, 0.09, 9, 6.6, 3.8);
-  st.sparks(x, y + s * 0.2, z, 16 + 22 * s, (3.6 + s * 2.2) * calm, 0.9);
+  st.sparks(x, y + s * 0.2, z, (16 + 22 * s) * sparks, (3.6 + s * 2.2) * calm, 0.9);
   if (fireball) st.embers(x, y + s * 0.4, z, 10 + 26 * s, s, 2.4 * Math.sqrt(s) * calm);
   if (fireball && !air && !water && smoke >= 0.6) smoulder(st, x, y, z, s);
   if (earth && !water) fountain(st, x, y, z, s);
@@ -216,30 +219,6 @@ export function muzzle(st: Stage, x: number, y: number, z: number, dx: number, d
     st.smoke(x + dx * 0.05, y, z + dz * 0.05, dx * v + spread() * s * 0.7, dy * v + spread() * s * 0.5, dz * v + spread() * s * 0.7, s * 0.14, s * between(0.45, 0.8), between(0.5, 1.3), 0.62, big ? 0.42 : 0.22, big ? 0.3 : 0);
   }
   if (big && y - st.ground(x, z) < 0.6) st.dust(x + dx * 0.35, z + dz * 0.35, 7, s * 0.5, s * 0.42, 1.1, 0.35);
-}
-
-/** Bullets striking: sparks off metal, dust off the ground. */
-export function bulletHit(st: Stage, x: number, y: number, z: number): void {
-  st.sparks(x, y, z, 5, 1.8, 0.3, 0.7);
-  st.glow(x, y, z, 0.1, 0.05, 6, 3.6, 1.5);
-  if (st.isWater(x, z)) st.splash(x, z, 0.16);
-  else {
-    const c = st.dustAt(x, z);
-    const [r, g, b] = [c.r, c.g, c.b];
-    for (let i = 0; i < st.many(3); i++) {
-      const s = st.seed(PUFF, x + spread() * 0.08, y, z + spread() * 0.08, between(0.35, 0.8), 0.04, between(0.14, 0.26));
-      s.vy = between(0.4, 1.1);
-      s.vx = spread() * 0.4;
-      s.vz = spread() * 0.4;
-      s.drag = 3;
-      s.r = r;
-      s.g = g;
-      s.b = b;
-      s.alpha = 0.5;
-      s.ground = y - 0.2;
-      st.emit();
-    }
-  }
 }
 
 /** A racing ring on the ground plus the air it pushes. */

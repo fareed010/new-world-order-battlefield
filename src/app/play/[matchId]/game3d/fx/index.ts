@@ -4,24 +4,26 @@
  */
 
 import { Vector3, type Object3D } from 'three';
-import { MUZZLE_REVEAL_ID, SUBTILES_PER_TILE, type PowerZone } from '@/engine';
+import { MUZZLE_REVEAL_ID, SUBTILES_PER_TILE, type Entity, type PowerZone } from '@/engine';
 import { COUNTRIES } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
-import { STRIKE_WARNING_S } from '../shotPath';
-import { pointOnUnit } from '../unitPoint';
+import { STRIKE_WARNING_S, flightS } from '../shotPath';
 import type { WarheadId } from '@/config/units';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
 import { AbilityFx } from './abilities';
 import { playAftermath } from './aftermath';
 import { Atmosphere } from './atmosphere';
-import { bulletHit, burstSize, explode, muzzle } from './blasts';
+import { burstSize, explode, muzzle } from './blasts';
+import { boreOf, launcherBore, leadOf, lobOf, trueUp } from './bore';
+import { bulletHit, burst, type Surface } from './impacts';
 import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
-import { SPARK } from './particles';
+import { PUFF, SPARK } from './particles';
 import { Field, playPower, type FieldStyle } from './powers';
 import { Prizes } from './prizes';
 import { between, rand, spread } from './random';
+import { lookOf } from './rounds';
 import { Stage } from './stage';
 
 /** Events older than this when first seen (the module was still loading) are not replayed. */
@@ -60,6 +62,9 @@ class BattleFx implements Module3D {
   private readonly shows: ShowField[] = [];
   private readonly from = new Vector3();
   private readonly to = new Vector3();
+  /** Which way the gun at `from` points; no length = along the flight. */
+  private readonly bore = new Vector3();
+  private barrels = 1;
   private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
   private startMs = -1;
   private focus = { x: 0, z: 0 };
@@ -144,17 +149,19 @@ class BattleFx implements Module3D {
   // Weapons
   // -------------------------------------------------------------------------
 
-  /** World position of the gun that fired, into `from`. */
+  /** The gun that fired: its mouth into `from`, its bore into `bore`. */
   private gun(s: ShotFx): void {
     const { units, structures } = this.ctx.modules;
     const out = this.from;
-    if (structures?.muzzle(s.shooterId, out)) return;
+    this.bore.set(0, 0, 0);
+    this.barrels = 1;
+    if ((this.walled = !!structures?.muzzle(s.shooterId, out))) return;
     const e = this.shooterType;
     const a = e ? units?.anchors(e) : undefined;
     const p = this.pose;
     if (a && a.muzzles.length > 0 && units!.pose(s.shooterId, p)) {
-      const held = a.eyeOn === 'head';
-      pointOnUnit(a.muzzles[this.barrel++ % a.muzzles.length], a.hasTurret || held ? a.turretPivot : null, p.turretYaw, held ? p.barrelPitch : 0, p, out);
+      this.barrels = a.muzzles.length;
+      boreOf(a, this.barrel++, p, out, this.bore);
       return;
     }
     const x = s.fromX / SUBTILES_PER_TILE;
@@ -162,10 +169,11 @@ class BattleFx implements Module3D {
     out.set(x, this.stage.ground(x, z) + Math.max(0.25, s.fromUp / UP_PX_PER_TILE), z);
   }
   private barrel = 0;
+  /** The gun belongs to a building. */
+  private walled = false;
   /** The shot meets a unit: its pieces come from the units module, in its own paint. */
   private onUnit = false;
-  /** The shot meets steel or concrete, which rounds glance off. */
-  private onArmour = false;
+  private surface: Surface = 'earth';
   private shooterType: string | null = null;
 
   /** Where it strikes, into `to`: the target's body, or the near wall of a building. */
@@ -174,7 +182,7 @@ class BattleFx implements Module3D {
     const x = s.toX / SUBTILES_PER_TILE;
     const z = s.toY / SUBTILES_PER_TILE;
     const target = frame.sim.getEntity(s.targetId);
-    this.onArmour = target?.kind === 'structure' || (target?.kind === 'unit' && frame.sim.getUnitDef(target)?.armorClass === 'heavy');
+    this.surface = this.surfaceOf(frame, target);
     this.onUnit = !!target && !!units?.pose(s.targetId, this.pose);
     if (this.onUnit) {
       this.to.set(this.pose.x + spread() * 0.12, this.pose.y + 0.18, this.pose.z + spread() * 0.12);
@@ -189,6 +197,14 @@ class BattleFx implements Module3D {
     this.to.x += (dx / d) * back + spread() * 0.2;
     this.to.z += (dz / d) * back + spread() * 0.2;
     this.to.y = this.stage.ground(x, z) + (structures?.heightOf(target.typeId) ?? 1) * between(0.25, 0.6);
+  }
+
+  private surfaceOf(frame: Frame, target: Entity | undefined): Surface {
+    if (target?.kind === 'structure') return 'concrete';
+    if (target?.kind !== 'unit') return 'earth';
+    if (target.layer === 'air') return 'air';
+    const armour = frame.sim.getUnitDef(target)?.armorClass;
+    return armour === 'heavy' ? 'steel' : armour === 'light' ? 'plate' : 'earth';
   }
 
   private shot(frame: Frame, s: ShotFx): void {
@@ -210,69 +226,116 @@ class BattleFx implements Module3D {
     const dy = (by - ay) / reach;
     const dz = (bz - az) / reach;
     const flies = seesGun && seesHit && !st.calm;
-    const chunks = this.onUnit ? 0 : 1;
+    const debris = this.onUnit ? 0 : 1;
+    const { bore, surface } = this;
+    if (this.walled && warhead === 'ap_rocket') launcherBore(dx, dy, dz, bore);
+    else trueUp(bore, dx, dy, dz);
+    const { x: ux, y: uy, z: uz } = bore;
+    const look = lookOf(warhead, damage, this.barrels);
     if (seesGun) this.atmosphere.shot(ax, az, warhead !== 'small_arms');
-    switch (warhead) {
-      case 'small_arms': {
-        const hard = this.onArmour;
-        for (let i = 0; i < 3; i++) {
-          const wait = i * 0.075;
+    switch (look.kind) {
+      case 'bullets': {
+        const [r, g, b] = look.tint;
+        const flight = flightS(warhead, reach);
+        for (let i = 0; i < (st.calm ? 1 : look.count); i++) {
+          const wait = i * look.gap;
           const ox = spread() * 0.12;
           const oy = spread() * 0.07;
           const oz = spread() * 0.12;
-          if (seesGun) st.later(st.calm ? 0 : wait, () => muzzle(st, ax, ay, az, dx, dy, dz, 0.17, false));
-          if (flies) st.tracer(ax, ay, az, bx + ox, by + oy, bz + oz, 42, 0.9, 0.012, 7, 4.6, 1.7, wait);
-          if (seesHit) st.later(st.calm ? 0 : wait + reach / 42, () => bulletHit(st, bx + ox, by + oy, bz + oz));
-          if (flies && hard && rand() < 0.3) st.later(wait + reach / 42, () => this.atmosphere.ricochet(bx + ox, by + oy, bz + oz, dx, dz));
-          if (st.calm) break;
+          if (seesGun) st.later(wait, () => muzzle(st, ax, ay, az, ux, uy, uz, look.flash, false));
+          if (flies) st.tracer(ax, ay, az, bx + ox, by + oy, bz + oz, reach / flight, look.length, look.width, r, g, b, wait);
+          if (seesHit) st.later(st.calm ? 0 : wait + flight, () => bulletHit(st, bx + ox, by + oy, bz + oz, dx, dz, look.hit, surface));
+          if (flies && (surface === 'steel' || surface === 'concrete') && rand() < 0.3) st.later(wait + flight, () => this.atmosphere.ricochet(bx + ox, by + oy, bz + oz, dx, dz));
         }
+        if (flies && look.vapour > 0) this.vapour(reach, flight, look.vapour);
         return;
       }
-      case 'cannon': {
+      case 'shot': {
         if (seesGun) {
-          muzzle(st, ax, ay, az, dx, dy, dz, 0.55, true);
-          st.shake(ax, ay, az, 0.22);
+          muzzle(st, ax, ay, az, ux, uy, uz, look.flash, true);
+          st.shake(ax, ay, az, look.flash * 0.4);
         }
+        const flight = flightS(warhead, reach);
         if (flies) {
-          st.tracer(ax, ay, az, bx, by, bz, 34, 1.5, 0.022, 10, 5.2, 1.8);
-          for (let i = 0; i < st.many(reach * 2.5); i++) {
-            const k = rand();
-            st.smoke(ax + (bx - ax) * k, ay + (by - ay) * k, az + (bz - az) * k, 0, 0, 0, 0.02, 0.09, 0.7, 0.75, 0.16);
-          }
+          const [r, g, b] = look.tint;
+          st.tracer(ax, ay, az, bx, by, bz, reach / flight, look.length, look.width, r, g, b);
+          this.vapour(reach, flight, look.vapour);
         }
-        if (seesHit) st.later(st.calm ? 0 : reach / 34, () => explode(st, bx, by, bz, burstSize(damage), { debris: 3 * chunks, scorch: 14, smoke: 0.35, fireball: false }));
+        if (seesHit) st.later(st.calm ? 0 : flight, () => burst(st, bx, by, bz, dx, dy, dz, burstSize(damage), surface, { debris: 3 * debris, scorch: 14, smoke: 0.35, fireball: false }));
         return;
       }
-      case 'ap_rocket': {
-        const life = 0.14 + reach * 0.05;
+      case 'missile': {
+        const life = flightS(warhead, reach);
         if (seesGun) {
-          muzzle(st, ax, ay, az, dx, dy, dz, 0.3, false);
-          for (let i = 0; i < st.many(6); i++) st.smoke(ax - dx * 0.1, ay, az - dz * 0.1, -dx * between(0.6, 3) + spread() * 0.5, spread() * 0.3 + 0.1, -dz * between(0.6, 3) + spread() * 0.5, 0.06, between(0.25, 0.45), between(0.6, 1.4), 0.75, 0.4, 0.3);
+          muzzle(st, ax, ay, az, ux, uy, uz, 0.3 * look.size, false);
+          this.backblast(ax, ay, az, ux, uy, uz, look.size, 6);
         }
-        const hit = () => explode(st, bx, by, bz, burstSize(damage) * 1.1, { debris: 4 * chunks, scorch: 14, smoke: 0.45, fireball: false, air: by - st.ground(bx, bz) > 0.8 });
+        const hit = () => burst(st, bx, by, bz, dx, dy, dz, burstSize(damage) * 1.1, surface, { debris: 4 * debris, scorch: 14, smoke: 0.45, fireball: false, air: by - st.ground(bx, bz) > 0.8 });
         if (flies) {
-          const b = st.bodies.launch('missile', st.now, life, 1, ax, ay, az, bx, by, bz);
-          b.arc = reach * between(0.03, 0.09);
-          b.sway = spread() * reach * 0.12;
+          const b = st.bodies.launch('missile', st.now, life, look.size, ax, ay, az, bx, by, bz);
+          const on = leadOf(reach);
+          b.lead.set(ax + ux * on, ay + uy * on, az + uz * on);
+          b.bends = true;
           b.trail = 'rocket';
           b.onEnd = hit;
         } else if (seesHit) st.later(st.calm ? 0 : life, hit);
         return;
       }
-      case 'he_shell': {
-        const life = 0.34 + reach * 0.045;
-        if (seesGun) {
-          muzzle(st, ax, ay, az, dx, dy + 0.45, dz, 0.75, true);
-          st.shake(ax, ay, az, 0.35);
+      case 'shell':
+      case 'salvo': {
+        const life = flightS(warhead, reach);
+        const rockets = look.kind === 'salvo';
+        const count = look.kind === 'salvo' && !st.calm ? look.count : 1;
+        const arc = lobOf(bore, Math.hypot(bx - ax, bz - az), by - ay);
+        for (let i = 0; i < count; i++) {
+          const wait = look.kind === 'salvo' ? i * look.gap : 0;
+          // The first one does the damage; the others fall round it.
+          const tx = i === 0 ? bx : bx + spread() * 1.1;
+          const tz = i === 0 ? bz : bz + spread() * 1.1;
+          const ty = i === 0 ? by : st.ground(tx, tz) + 0.1;
+          const size = burstSize(damage) * (i === 0 ? 1.35 : 0.8);
+          const on = i === 0 ? surface : 'earth';
+          const hit = () => burst(st, tx, ty, tz, dx, dy, dz, size, on, { debris: 6 * debris, scorch: 20, smoke: i === 0 ? 0.6 : 0.35 });
+          st.later(wait, () => {
+            if (seesGun) {
+              muzzle(st, ax, ay, az, ux, uy, uz, rockets ? 0.4 : 0.75, !rockets);
+              if (rockets) this.backblast(ax, ay, az, ux, uy, uz, 1.5, 8);
+              else st.shake(ax, ay, az, 0.35);
+            }
+            if (!flies) return;
+            const b = st.bodies.launch(rockets ? 'missile' : 'shell', st.now, life, 1.3, ax, ay, az, tx, ty, tz);
+            b.arc = arc;
+            b.trail = rockets ? 'rocket' : 'shell';
+            b.onEnd = hit;
+          });
+          if (!flies && seesHit) st.later(st.calm ? 0 : wait + life, hit);
         }
-        const hit = () => explode(st, bx, by, bz, burstSize(damage) * 1.35, { debris: 6 * chunks, scorch: 20, smoke: 0.6, earth: true });
-        if (flies) {
-          const b = st.bodies.launch('shell', st.now, life, 1.3, ax, ay, az, bx, by, bz);
-          b.arc = reach * 0.26;
-          b.trail = 'shell';
-          b.onEnd = hit;
-        } else if (seesHit) st.later(st.calm ? 0 : life, hit);
       }
+    }
+  }
+
+  /** Air a fast round has torn, hanging along its path for a moment: `flight` seconds from the gun to the hit. */
+  private vapour(reach: number, flight: number, alpha: number): void {
+    const { stage: st, from, to } = this;
+    const n = st.many(reach * 14);
+    for (let i = 0; i < n; i++) {
+      const k = (i + rand()) / n;
+      const p = st.seed(PUFF, from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, from.z + (to.z - from.z) * k, between(0.35, 0.7), 0.045, between(0.07, 0.1));
+      p.delay = k * flight;
+      p.r = p.g = p.b = 0.7;
+      p.alpha = alpha;
+      p.wind = 0.6;
+      p.spin = spread();
+      st.emit();
+    }
+  }
+
+  /** What a rocket leaves behind it as it goes. */
+  private backblast(x: number, y: number, z: number, ux: number, uy: number, uz: number, size: number, n: number): void {
+    const st = this.stage;
+    for (let i = 0; i < st.many(n); i++) {
+      const v = -between(0.6, 3) * size;
+      st.smoke(x - ux * 0.1, y - uy * 0.1, z - uz * 0.1, ux * v + spread() * 0.5, uy * v + spread() * 0.3 + 0.1, uz * v + spread() * 0.5, 0.06, between(0.25, 0.45) * size, between(0.6, 1.4), 0.75, 0.4, 0.3);
     }
   }
 
@@ -454,10 +517,14 @@ class BattleFx implements Module3D {
   play(name: string, x = this.focus.x, z = this.focus.z): void {
     const st = this.stage;
     const y = st.ground(x, z);
-    const lane = (warhead: WarheadId, off: number, length: number) => {
+    const lane = (warhead: WarheadId, off: number, length: number, damage = warhead === 'he_shell' ? 90 : 55, surface: Surface = 'earth', barrels = 1) => {
+      const up = warhead === 'he_shell' ? 0.7 : 0;
+      this.bore.set(Math.cos(up), Math.sin(up), 0);
+      this.surface = surface;
+      this.barrels = barrels;
       this.from.set(x - length / 2, st.ground(x - length / 2, z + off) + 0.35, z + off);
       this.to.set(x + length / 2, st.ground(x + length / 2, z + off) + 0.15, z + off);
-      this.fire(warhead, warhead === 'he_shell' ? 90 : 55, true, true);
+      this.fire(warhead, damage, true, true);
     };
     const die = (size: DeathFx['size'], tiles: number, air: boolean) => this.death({ x: x * SUBTILES_PER_TILE, y: z * SUBTILES_PER_TILE, size, tileW: tiles, tileH: tiles, air, bornMs: 0 });
     const own: Readonly<Record<string, () => void>> = {
@@ -465,6 +532,16 @@ class BattleFx implements Module3D {
       cannon: () => lane('cannon', 0, 5),
       ap_rocket: () => lane('ap_rocket', 0, 6),
       he_shell: () => lane('he_shell', 0, 9),
+      arsenal: () => {
+        lane('small_arms', -3, 5, 15, 'earth');
+        lane('small_arms', -2, 5, 20, 'concrete');
+        lane('small_arms', -1, 5, 70, 'steel');
+        lane('cannon', 0, 5, 40, 'plate');
+        lane('cannon', 1, 5, 95, 'steel');
+        lane('ap_rocket', 2, 5, 25, 'earth');
+        lane('ap_rocket', 3, 5, 50, 'concrete');
+        lane('he_shell', 4.5, 7, 85, 'earth', 2);
+      },
       explosion: () => explode(st, x, y, z, 0.8, { debris: 10 }),
       vehicle_death: () => die('small', 1, false),
       aircraft_death: () => die('small', 1, true),
@@ -487,7 +564,7 @@ class BattleFx implements Module3D {
 }
 
 const POWERS = [...Object.values(COUNTRIES).map((c) => c.superweapon), ...Object.values(SUPPORT_POWERS)];
-const SHOWS = ['small_arms', 'cannon', 'ap_rocket', 'he_shell', 'explosion', 'vehicle_death', 'aircraft_death', 'building_death', 'completed', ...POWERS.map((p) => p.id)];
+const SHOWS = ['small_arms', 'cannon', 'ap_rocket', 'he_shell', 'arsenal', 'explosion', 'vehicle_death', 'aircraft_death', 'building_death', 'completed', ...POWERS.map((p) => p.id)];
 
 export function create(ctx: ModuleContext): Module3D {
   return new BattleFx(ctx, null);

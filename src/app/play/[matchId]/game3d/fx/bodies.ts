@@ -18,6 +18,7 @@ import {
   type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { bendAt } from './bore';
 import { rand, spread } from './random';
 
 export type Shape = 'missile' | 'shell' | 'bomb' | 'debris' | 'parachute' | 'jet' | 'transport' | 'drone' | 'hulk' | 'airframe';
@@ -178,6 +179,9 @@ export class Body {
   readonly b = new Vector3();
   arc = 0;
   sway = 0;
+  /** It starts towards this point and bends from there to `b`; `arc` and `sway` are then left out. */
+  readonly lead = new Vector3();
+  bends = false;
   /** Loose: velocity. */
   readonly v = new Vector3();
   readonly at = new Vector3();
@@ -238,7 +242,7 @@ export class Bodies {
     b.trail = null;
     b.owed = 0;
     b.arc = b.sway = b.sink = 0;
-    b.level = b.loose = false;
+    b.level = b.loose = b.bends = false;
     b.onEnd = null;
     b.turn.set(0, 0, 0);
     b.spin.set(0, 0, 0);
@@ -306,6 +310,7 @@ export class Bodies {
   }
 
   private pathAt(b: Body, t: number, out: Vector3): Vector3 {
+    if (b.bends) return bendAt(b.a, b.lead, b.b, t, out);
     out.lerpVectors(b.a, b.b, t);
     out.y += b.arc * 4 * t * (1 - t);
     if (b.sway !== 0) {

@@ -9,6 +9,7 @@ import { CELL, BattleHeat } from '../heat';
 import { CLOUDLIT, FLAT, PUFF, type Seed } from '../particles';
 import { Shimmer } from '../shimmer';
 import type { Stage } from '../stage';
+import './firing';
 
 const SIZE = 80;
 const DT = 1 / 30;
