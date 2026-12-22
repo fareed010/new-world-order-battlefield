@@ -395,7 +395,11 @@ export function refinery(k: Kit): void {
     k.bar([x, Y + 0.17, 0.62], [x, Y + 0.17, 0.88], 0.085, P.pale, 14);
     for (const z of [0.67, 0.83]) k.box(x, Y, z, 0.14, 0.1, 0.03, P.concrete);
     k.box(x, Y + 0.255, 0.75, 0.04, 0.03, 0.04, P.dark);
-    for (const z of [0.62, 0.88]) k.at(x, Y + 0.17, z, z < 0.75 ? Math.PI : 0, () => k.poly(Array.from({ length: 14 }, (_, i): P3 => [Math.cos((i / 14) * Math.PI * 2) * 0.085, Math.sin((i / 14) * Math.PI * 2) * 0.085, 0]), P.pale));
+    for (const z of [0.62, 0.88]) k.at(x, Y + 0.17, z, z < 0.75 ? Math.PI : 0, () => {
+      // Dished ends.
+      const dish = [[0, 0.085], [0.012, 0.079], [0.024, 0.058], [0.031, 0.028], [0.033, 0]] as const;
+      for (let i = 0; i + 1 < dish.length; i++) k.bar([0, 0, dish[i][0]], [0, 0, dish[i + 1][0]], dish[i][1], P.enamel, 14, dish[i + 1][1]);
+    });
   }
   k.at(0.88, 0, 0.945, 0, () => sign(k, 'flammable', 0, Y + 0.02, 0.36, P.red, P.mark));
 

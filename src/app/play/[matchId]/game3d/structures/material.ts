@@ -6,7 +6,7 @@
 
 import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector4, type DataArrayTexture, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
 import { MAX_WOUNDS } from './damage';
-import { LAYER, LAYER_COUNT, MAX_LAMPS, MAX_PARTS, MOTION, REPEAT, ROLE, type Kit, type LayerName } from './kit';
+import { EDGE_REACH, KIND, LAYER, LAYER_COUNT, MAX_LAMPS, MAX_PARTS, MOTION, REPEAT, ROLE, type Kit, type LayerName } from './kit';
 import { AWAY, BARREL_UP, FLIGHT_S, HOP, KICK, MECHANISMS, THRUST } from './silo';
 import { SHADE_TOP, TEXTURE_MEAN } from './textures';
 
@@ -32,6 +32,7 @@ const repeats = Object.keys(LAYER).map((n) => REPEAT[n as LayerName].toFixed(3))
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 aTint;
 attribute vec4 aMat;
+attribute vec4 aEdge;  // place on its face 0..1, half the face's size (kit.ts)
 attribute vec4 iTeam;  // owner colour, row of its holes
 attribute vec4 iState; // build line, damage, light, dim
 attribute vec4 iAnim;  // yaw, pitch, recoil, door
@@ -42,7 +43,7 @@ uniform highp sampler2D uStyles;
 const float ST_REPEAT[${LAYER_COUNT}] = float[${LAYER_COUNT}](${repeats.join(', ')});
 uniform vec4 uPartA[${MAX_PARTS}];
 uniform vec4 uPartB[${MAX_PARTS}];
-varying vec2 vTexUv;
+varying vec4 vTexUv; // texture, then the place on the face from its middle, in tiles
 varying vec3 vLocal;
 flat varying vec4 vMat;
 flat varying vec4 vState;
@@ -138,7 +139,7 @@ void stPlace(inout vec3 p, inout vec3 n, out vec3 tint, out float layer, out vec
   st = uv;
   if (iSize.w > 0.5) { p.xz = vec2(-p.z, p.x); n.xz = vec2(-n.z, n.x); }
   if (iSize.xyz != vec3(1.0)) {
-    st *= vec2(abs(n.x) > abs(n.z) ? iSize.z : iSize.x, abs(n.y) > 0.95 ? iSize.z : max(iSize.y, abs(n.y) * (abs(n.x) > abs(n.z) ? iSize.x : iSize.z)));
+    if (int(aMat.y + 0.5) != ${KIND.window}) st *= vec2(abs(n.x) > abs(n.z) ? iSize.z : iSize.x, abs(n.y) > 0.95 ? iSize.z : max(iSize.y, abs(n.y) * (abs(n.x) > abs(n.z) ? iSize.x : iSize.z)));
     p = p * iSize.xyz;
     n = normalize(n / iSize.xyz);
   }
@@ -208,13 +209,13 @@ const CUTS = /* glsl */ `
     if (wire < mix(0.44, 0.0, step(0.6, veil))) discard;
     if (veil > 0.6 && fract(dot(floor(gl_FragCoord.xy), vec2(0.5, 0.25))) > 0.3) discard;
   }
-  if (stKind == 4 && texture(uColor, vec3(vTexUv, vMat.x)).a < 0.5) discard;
+  if (stKind == 4 && texture(uColor, vec3(vTexUv.xy, vMat.x)).a < 0.5) discard;
 `;
 
 const FRAGMENT_HEAD = /* glsl */ `
 precision highp sampler2DArray;
 uniform sampler2DArray uColor;
-varying vec2 vTexUv;
+varying vec4 vTexUv;
 varying vec3 vLocal;
 flat varying vec4 vMat;
 flat varying vec4 vState;
@@ -229,10 +230,133 @@ uniform sampler2DArray uShade;
 uniform float uNight;
 uniform float uTime;
 uniform vec4 uLamps[${MAX_LAMPS}];
-flat varying vec2 vSpan;
+flat varying vec4 vSpan; // footprint, half the size of the face
 varying vec3 vLocalNormal;
 varying vec4 vPaint;
 flat varying vec4 vSeed;
+`;
+
+/**
+ * A window drawn on one rectangle: the ray is followed into the wall to the reveal, the frame, and the room behind
+ * the panes, with whatever hangs in front of it. vPaint holds half the opening's size and its panes / 16 (props.ts).
+ */
+const WINDOW = /* glsl */ `
+  if (stWindow) {
+    const float SET_BACK = 0.018;
+    vec2 size = vPaint.xy * 2.0;
+    float panes = max(1.0, floor(vPaint.z * 16.0 + 0.5));
+    vec3 right = vec3(stN.z, 0.0, -stN.x);
+    vec3 eye = inverseTransformDirection(-normalize(vViewPosition), viewMatrix);
+    vec3 ray = vec3(dot(eye, right), eye.y, max(-dot(eye, stN), 0.03));
+    vec2 p = vTexUv.xy * size;
+    vec2 q = p + ray.xy / ray.z * SET_BACK;
+    float own = stHash(vec3(vMat.w, vSeed.x * 91.0, floor(vMat.w * 0.37)));
+    float use = fract(own * 17.31);
+    stMetal = 0.0;
+    vec2 past = max(-q, q - size);
+    if (max(past.x, past.y) > 0.0) {
+      // The sides of the opening.
+      bool upright = past.x / abs(ray.x) > past.y / abs(ray.y);
+      stSide = upright ? right * -sign(ray.x) : vec3(0.0, -sign(ray.y), 0.0);
+      stBase = vec3(0.34, 0.32, 0.29) * (0.75 + 0.4 * stPatch) * (upright ? 0.7 : ray.y > 0.0 ? 0.4 : 0.85);
+      stRough = 0.9;
+    } else {
+      float soft = stPixel * 0.7 + 0.0004;
+      vec2 rim = min(q, size - q);
+      float wide = size.x / panes;
+      float bar = abs(fract(q.x / wide + 0.5) - 0.5) * wide;
+      float frame = 1.0 - smoothstep(0.0075 - soft, 0.0075 + soft, min(rim.x, rim.y));
+      frame = max(frame, 1.0 - smoothstep(0.0035 - soft, 0.0035 + soft, bar));
+      if (size.y > 0.11) frame = max(frame, 1.0 - smoothstep(0.0035 - soft, 0.0035 + soft, abs(q.y - size.y * 0.7)));
+
+      vec3 low = vec3(-0.07, -0.1, 0.0);
+      vec3 high = vec3(size + vec2(0.07, 0.05), 0.26);
+      vec3 way = ray + vec3(0.00001);
+      vec3 far = (mix(low, high, step(0.0, way)) - vec3(q, 0.0)) / way;
+      float run = min(far.x, min(far.y, far.z));
+      vec3 at = vec3(q, 0.0) + way * run;
+      vec3 room = mix(vec3(0.34, 0.33, 0.29), vec3(0.24, 0.3, 0.3), step(0.6, fract(own * 5.7)));
+      if (run == far.y) room = way.y > 0.0 ? vec3(0.5) + 2.0 * step(abs(fract(at.z * 9.0) - 0.5), 0.12) * step(abs(at.x - size.x * 0.5), 0.04) : vec3(0.12, 0.09, 0.07);
+      else if (run == far.z) {
+        // Lockers, shelves and boards along the back wall.
+        float cell = floor((at.x + own) * 22.0);
+        float tall = low.y + 0.06 + 0.12 * stHash(vec3(cell, own * 40.0, 1.0));
+        if (at.y < tall) room *= 0.25 + 0.5 * stHash(vec3(cell, own * 40.0, 2.0));
+      }
+      vec3 glow = room * (0.55 + 0.6 * smoothstep(low.y, high.y, at.y));
+      room *= 0.09 + 0.7 * exp(-at.z * 8.0);
+
+      // Blinds and curtains hang just behind the glass.
+      vec3 cloth = vec3(0.0);
+      float hung = 0.0;
+      if (use < 0.42) {
+        float drop = size.y * (0.18 + 0.6 * fract(use * 29.0));
+        hung = smoothstep(-soft, soft, q.y - (size.y - drop));
+        float slat = fract(q.y * 105.0);
+        cloth = vec3(0.4, 0.385, 0.34) * mix(0.55 + 0.6 * slat, 0.85, clamp(stPixel * 160.0, 0.0, 1.0));
+      } else if (use < 0.68) {
+        float open = size.x * (0.26 + 0.12 * fract(use * 41.0));
+        hung = smoothstep(open - soft, open + soft, abs(q.x - size.x * 0.5) + 0.004 * sin(q.y * 60.0));
+        cloth = mix(vec3(0.33, 0.3, 0.24), vec3(0.16, 0.2, 0.17), step(0.5, fract(own * 9.1))) * (0.75 + 0.3 * sin(q.x * 520.0) * (1.0 - clamp(stPixel * 170.0, 0.0, 1.0)));
+      }
+      room = mix(room, cloth * 0.7, hung);
+      glow = mix(glow, cloth * 1.1, hung);
+      // Dust in the corners of the panes.
+      float dust = smoothstep(0.03, 0.0, min(rim.x, rim.y)) * stPatch * 0.5 + 0.06 * stGrain;
+      room = mix(room, vec3(0.2, 0.18, 0.15), dust * 0.6);
+
+      stPane = 1.0 - frame;
+      if (stDamage > 0.3 && stHash(vec3(vMat.w, floor(q.x / wide), 7.0)) < stDamage) {
+        // Blown out, but for the shards still in the frame.
+        float shard = smoothstep(0.35, 0.3, stNoise(vec3(q * 90.0, own * 9.0)) + min(rim.x, rim.y) * 14.0 - 0.15);
+        stPane *= shard;
+        room = mix(room * 0.35, room, shard);
+      }
+      stBase = mix(room, vec3(0.05, 0.056, 0.06), frame);
+      stRough = mix(0.5, 0.06 + 0.12 * dust, stPane);
+      stRoom = own > 0.42 ? glow * mix(vec3(1.0, 0.66, 0.32), vec3(0.75, 0.88, 1.0), step(0.86, own)) * (0.55 + 0.5 * own) : vec3(0.02);
+      #if NUM_DIR_LIGHTS > 0
+        // The wall's own shadow on the glass.
+        vec3 sun = inverseTransformDirection(directionalLights[0].direction, viewMatrix);
+        float into = dot(sun, stN);
+        if (into > 0.02) {
+          vec2 from = q + vec2(dot(sun, right), sun.y) / into * SET_BACK;
+          vec2 off = max(-from, from - size);
+          stBase *= 1.0 - 0.6 * smoothstep(-soft, soft, max(off.x, off.y));
+        }
+      #endif
+      stBase *= 0.55 + 0.45 * smoothstep(0.0, 0.03, size.y - q.y);
+    }
+  }
+`;
+
+/** Edges of boxes: rounded, chipped through paint to primer and steel, knocked pale on masonry, dirty just behind. */
+const WEAR = /* glsl */ `
+    float slim = min(vSpan.z, vSpan.w);
+    if (slim > 0.004 && stPixel < 0.02) {
+      float close = 1.0 - smoothstep(0.006, 0.02, stPixel);
+      vec2 in2 = vSpan.zw - abs(vTexUv.zw);
+      // The foot of a wall stands in the ground.
+      float edge = stWall && vTexUv.w < 0.0 ? in2.x : min(in2.x, in2.y);
+      if (edge < min(0.03, slim * 1.3)) {
+        float radius = min(0.005, slim * 0.35);
+        float inside = max(0.0, radius - edge);
+        stLift = -inside * inside / (2.0 * radius) * close;
+        float knocks = stNoise(stPos * 24.0) * 0.55 + stGrain * 0.45;
+        float worn = smoothstep(0.0, 0.1, knocks - 0.5 - edge / min(0.03, slim * 1.2)) * close;
+        bool masonry = stLayer == 0 || stLayer == 4 || stLayer == 12;
+        if (masonry) {
+          stBase = mix(stBase, stBase * 1.25 + vec3(0.05, 0.047, 0.042), worn * 0.7);
+          stLift -= worn * 0.0012;
+        } else if (stLayer == 1 || stLayer == 2 || stLayer == 5 || stLayer == 6) {
+          float halo = smoothstep(-0.12, 0.2, knocks - 0.48 - edge / min(0.045, slim * 2.0)) * close;
+          stBase = mix(stBase, vec3(0.16, 0.07, 0.032) * (0.7 + 0.6 * stGrain), halo * 0.28);
+          stBase = mix(stBase, vec3(0.3, 0.29, 0.275) * (0.7 + 0.5 * stGrain), worn * 0.7);
+          stRough = mix(stRough, 0.5, worn);
+          stMetal = mix(stMetal, 0.6, worn);
+        }
+      }
+    }
 `;
 
 /** Replaces map_fragment: colour, wear, damage. */
@@ -242,28 +366,49 @@ const COLOUR = /* glsl */ `
   float stDamage = vState.y;
   vec3 stN = normalize(vLocalNormal);
   if (!gl_FrontFacing) stN = -stN;
-  vec4 stTex = texture(uColor, vec3(vTexUv, vMat.x));
-  vec3 stBump = texture(uSurface, vec3(vTexUv, vMat.x)).xyz;
+  vec4 stTex = texture(uColor, vec3(vTexUv.xy, vMat.x));
+  vec3 stBump = texture(uSurface, vec3(vTexUv.xy, vMat.x)).xyz;
   vec3 stBase = stTex.rgb * (vPaint.rgb * ${(1 / TEXTURE_MEAN).toFixed(4)});
   float stRough = clamp(stBump.b * 0.75 + 0.3, 0.1, 1.0);
   float stMetal = stLayer == 5 || stLayer == 7 || stKind == 7 ? 0.45 : 0.0;
   bool stGlass = stKind == 1;
   bool stLamp = stKind == 2 || stKind == 3;
   bool stWall = abs(stN.y) < 0.5;
+  bool stWindow = stKind == ${KIND.window} && gl_FrontFacing;
   vec3 stPos = vLocal + vSeed.x * vec3(3.1, 0.0, 5.7);
 
   // Weather: broad patches, rain streaks down walls, dirt near the ground, stains on hard standing.
   float stPatch = stNoise(stPos * 2.3) * 0.6 + stNoise(stPos * 7.0) * 0.4;
   float stGrain = stNoise(stPos * 31.0);
-  if (!stLamp && !stGlass) {
+  // How much of the pixel is a window pane, the light of the room behind it, and the side of the reveal it shows.
+  float stPane = 0.0;
+  vec3 stRoom = vec3(0.0);
+  vec3 stSide = vec3(0.0);
+  // Relief the photos do not have: rounded edges, chips.
+  float stLift = 0.0;
+  float stPixel = max(length(dFdx(vLocal)), length(dFdy(vLocal)));
+  ${WINDOW}
+  if (!stLamp && !stGlass && !stWindow) {
     stBase *= 0.8 + 0.34 * stPatch;
+    // Each piece came from its own batch and weathered its own way.
+    if (stKind != 6) stBase *= 0.92 + 0.16 * stHash(vec3(vMat.w, vMat.w * 0.37, 2.0));
     if (stWall) {
       float along = abs(stN.x) > abs(stN.z) ? stPos.z : stPos.x;
-      float streak = stNoise(vec3(along * 26.0, stPos.y * 1.6, 3.0)) * stNoise(vec3(along * 7.0, stPos.y * 0.9, 9.0));
-      stBase *= 1.0 - 0.55 * smoothstep(0.28, 0.75, streak);
+      float run = stNoise(vec3(along * 26.0, stPos.y * 1.6, 3.0));
+      float streak = run * stPatch;
+      stBase *= 1.0 - 0.5 * smoothstep(0.28, 0.75, streak);
+      float down = vSpan.w - vTexUv.w;
+      float reach = 0.02 + 0.32 * stPatch;
+      if (vSpan.w > 0.05 && down < reach && stPixel < 0.02) {
+        // Rain brings the dirt of the edge above down the face, most of it near the top.
+        stBase = mix(stBase, stBase * vec3(0.42, 0.36, 0.3), smoothstep(0.42, 0.8, run) * smoothstep(reach, 0.0, down) * 0.75);
+      }
       float splash = 1.0 - smoothstep(0.03, 0.2 + 0.12 * stPatch, vLocal.y);
       stBase = mix(stBase, vec3(0.17, 0.13, 0.09) * (0.7 + stGrain * 0.5), splash * (vLocal.y < -0.02 ? 0.25 : 0.5));
     } else if (stKind == 6) {
+      // Grit gathers where the sweeper does not reach: along walls and round whatever stands there.
+      float nook = smoothstep(0.05, 0.42, texture(uShade, vec3(vLocal.xz / vSpan.xy + 0.5, vSeed.y)).r * ${SHADE_TOP.toFixed(1)} - vLocal.y);
+      stBase = mix(stBase, vec3(0.135, 0.108, 0.078) * (0.7 + 0.6 * stGrain), nook * (0.25 + 0.5 * stPatch));
       float oil = smoothstep(0.62, 0.8, stNoise(stPos * 4.6 + 11.0)) * 0.55;
       float dust = smoothstep(0.35, 0.8, stNoise(stPos * 1.7 + 4.0)) * 0.35;
       stBase = mix(stBase, vec3(0.2, 0.16, 0.115), dust);
@@ -272,10 +417,11 @@ const COLOUR = /* glsl */ `
     } else if (vLocal.y > 0.3) {
       stBase = mix(stBase, vec3(0.19, 0.165, 0.13), 0.22 * stPatch);
     }
+    ${WEAR}
   }
 
   // Contact shade from the type's height map.
-  float stAround = texture(uShade, vec3(vLocal.xz / vSpan + 0.5, vSeed.y)).r * ${SHADE_TOP.toFixed(1)};
+  float stAround = texture(uShade, vec3(vLocal.xz / vSpan.xy + 0.5, vSeed.y)).r * ${SHADE_TOP.toFixed(1)};
   float stShade = 1.0 - 0.62 * clamp((stAround - max(vLocal.y, 0.0)) * 1.3, 0.0, 1.0) * (stN.y < -0.5 ? 1.0 : 0.95);
 
   // Damage: soot everywhere little by little, black round the holes and up the wall above them, bars left in the edge.
@@ -297,6 +443,8 @@ const COLOUR = /* glsl */ `
     stRough = mix(stRough, 0.95, soot);
     stMetal *= 1.0 - soot;
     stLit *= 1.0 - soot;
+    stPane *= 1.0 - soot;
+    stRoom *= 1.0 - soot;
   }
 
   // Fresh work under the build line is bare concrete and primer; a burnt-out floor is not fresh work.
@@ -316,17 +464,19 @@ const COLOUR = /* glsl */ `
   if (stGlass && gl_FrontFacing) {
     // Coated glass: mostly mirror, a little uneven.
     stRough = 0.06 + 0.1 * stPatch;
-    stMetal = 0.72;
-    stBase = mix(vec3(0.16, 0.21, 0.25), vec3(0.3, 0.37, 0.42), stPatch);
+    stMetal = 0.6;
+    stBase = mix(vec3(0.09, 0.115, 0.13), vec3(0.24, 0.3, 0.33), stPatch * 0.6 + 0.4 * stHash(vec3(vMat.w, 3.0, vSeed.x)));
   }
   diffuseColor.rgb = stBase * mix(1.0, stShade, 0.55);
 `;
 
 /** Replaces normal_fragment_maps: tangent-space detail from the array, framed by screen derivatives. */
 const NORMALS = /* glsl */ `
-  if (!stGlass && !stLamp && stKind != 5) {
+  if (stWindow) {
+    if (stSide != vec3(0.0)) normal = normalize((viewMatrix * vec4(stSide, 0.0)).xyz);
+  } else if (!stGlass && !stLamp && stKind != 5) {
     vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
-    vec2 st0 = dFdx(vTexUv), st1 = dFdy(vTexUv);
+    vec2 st0 = dFdx(vTexUv.xy), st1 = dFdy(vTexUv.xy);
     vec3 q1perp = cross(q1, normal), q0perp = cross(normal, q0);
     vec3 T = q1perp * st0.x + q0perp * st1.x;
     vec3 B = q1perp * st0.y + q0perp * st1.y;
@@ -334,6 +484,11 @@ const NORMALS = /* glsl */ `
     float k = det == 0.0 ? 0.0 : inversesqrt(det);
     vec2 m = (stBump.xy * 2.0 - 1.0) * (1.0 - stFresh * 0.7) * (stLayer == 12 ? 0.22 : stLayer == 6 ? 0.45 : 1.0);
     normal = normalize(T * (m.x * k) + B * (m.y * k) + normal * sqrt(max(0.05, 1.0 - dot(m, m))));
+    if (stLift != 0.0) {
+      vec3 r0 = cross(q1, normal), r1 = cross(normal, q0);
+      float area = dot(q0, r0);
+      normal = normalize(abs(area) * normal - sign(area) * (dFdx(stLift) * r0 + dFdy(stLift) * r1));
+    }
   }
 `;
 
@@ -353,6 +508,11 @@ const LIGHTS = /* glsl */ `
       sum += L.w * face / (0.05 + r2 * 2.2) * smoothstep(1.5, 0.2, sqrt(r2));
     }
     reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.82, 0.58) * sum * stGlow * 0.55 * stShade;
+  }
+  if (stPane > 0.0) {
+    // Double glazing: two panes mirror more than the one the light model knows.
+    reflectedLight.indirectSpecular *= 1.0 + 1.6 * stPane;
+    totalEmissiveRadiance += stRoom * stPane * stGlow;
   }
   if (stGlass) {
     float pick = stHash(vec3(vMat.w, vSeed.x * 91.0, floor(vMat.w * 0.37)));
@@ -392,7 +552,8 @@ const DIM = /* glsl */ `
 `;
 
 const VARYINGS = /* glsl */ `
-  vTexUv = stUv;
+  vec2 stHalf = aEdge.zw * aEdge.zw * ${EDGE_REACH.toFixed(1)};
+  vTexUv = vec4(stUv, (aEdge.xy * 2.0 - 1.0) * stHalf);
   vMat = vec4(stLayerIn, aMat.yzw);
   vState = iState;
   vScar = iTeam.w;
@@ -418,7 +579,7 @@ export function typeMaterials(kit: Kit, shared: SharedUniforms): TypeMaterials {
   surface.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     Object.assign(s.uniforms, shared, own);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}\nvarying vec3 vLocalNormal;\nvarying vec4 vPaint;\nflat varying vec4 vSeed;\nflat varying vec2 vSpan;`)
+      .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}\nvarying vec3 vLocalNormal;\nvarying vec4 vPaint;\nflat varying vec4 vSeed;\nflat varying vec4 vSpan;`)
       .replace(
         '#include <beginnormal_vertex>',
         `vec3 stPosition = position;
@@ -431,8 +592,8 @@ export function typeMaterials(kit: Kit, shared: SharedUniforms): TypeMaterials {
         vLocalNormal = objectNormal;
         vPaint = aTint.a > 0.99 ? vec4(iTeam.rgb, 1.0) : vec4(stTint, 0.0);
         vSeed = vec4(iClock.z, mod(iClock.w, ${STYLE_STEP}.0), iAnim.z, 0.0);
-        vSpan = vec2(floor(iFit.w / 8.0), mod(iFit.w, 8.0));
-        ${VARYINGS}`,
+        ${VARYINGS}
+        vSpan = vec4(floor(iFit.w / 8.0), mod(iFit.w, 8.0), stHalf);`,
       )
       .replace('#include <begin_vertex>', 'vec3 transformed = stPosition;');
     s.fragmentShader = s.fragmentShader

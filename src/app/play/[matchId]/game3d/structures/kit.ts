@@ -43,7 +43,7 @@ export const REPEAT: Readonly<Record<LayerName, number>> = {
   panel: 0.6,
   corrugated: 0.36,
   asphalt: 0.8,
-  brick: 0.3,
+  brick: 0.19,
   plate: 0.5,
   paint: 0.42,
   tread: 0.22,
@@ -58,7 +58,7 @@ export const REPEAT: Readonly<Record<LayerName, number>> = {
 };
 
 /** How the shader treats a surface. */
-export const KIND = { solid: 0, glass: 1, lamp: 2, beacon: 3, decal: 4, fence: 5, ground: 6, metal: 7, raw: 8, bay: 9, weld: 10 } as const;
+export const KIND = { solid: 0, glass: 1, lamp: 2, beacon: 3, decal: 4, fence: 5, ground: 6, metal: 7, raw: 8, bay: 9, weld: 10, window: 11 } as const;
 export type KindName = keyof typeof KIND;
 
 /**
@@ -128,8 +128,14 @@ interface Buffers {
   uv: number[];
   tint: number[];
   mat: number[];
+  /** Where on its face, and half that face's size: only on boxes, whose edges wear. */
+  edge: number[];
 }
-const buffers = (): Buffers => ({ position: [], normal: [], uv: [], tint: [], mat: [] });
+const buffers = (): Buffers => ({ position: [], normal: [], uv: [], tint: [], mat: [], edge: [] });
+
+/** Half the longest side a box can have, in tiles, for `Buffers.edge`. */
+export const EDGE_REACH = 3;
+const CORNERS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
 export type P3 = readonly [number, number, number];
 type P2 = readonly [number, number];
@@ -145,7 +151,7 @@ export type Level = 0 | 1 | 2 | 3;
 export const LEVELS: readonly Level[] = [0, 1, 2, 3];
 /** The coarsest level that still has its small fittings. */
 export const FITTED: Level = 1;
-const LEAST: Readonly<Record<Level, number>> = { 0: 0, 1: 0.016, 2: 0.03, 3: 0.085 };
+const LEAST: Readonly<Record<Level, number>> = { 0: 0, 1: 0.016, 2: 0.032, 3: 0.1 };
 /** The same for bars, which a lattice or a web of ribs is made of: many thin ones still make a pattern. */
 const THIN: Readonly<Record<Level, number>> = { ...LEAST, 1: 0.0075 };
 /** Edge bevels narrower than this are left out. */
@@ -275,7 +281,7 @@ export class Kit {
 
   // --- primitives -----------------------------------------------------------
 
-  private vertex(p: Vector3, n: Vector3, u: number, v: number, m: Surface): void {
+  private vertex(p: Vector3, n: Vector3, u: number, v: number, m: Surface, corner?: P2, half?: P2): void {
     const o = this.out;
     this.t.copy(p).applyMatrix4(this.matrix);
     this.s.copy(n).transformDirection(this.matrix);
@@ -288,6 +294,10 @@ export class Kit {
     const c = (x: number) => Math.round(Math.sqrt(Math.min(1, x)) * 255);
     o.tint.push(c(m.tint.r), c(m.tint.g), c(m.tint.b), this.loft ? ROLE.loft : m.team ? 255 : ROLE[m.role]);
     o.mat.push(LAYER[m.layer], KIND[m.kind], this.part, this.seed);
+    // Square root again: small faces need the finer steps.
+    const e = (x: number) => Math.round(Math.sqrt(Math.min(1, x / EDGE_REACH)) * 255);
+    if (corner && half) o.edge.push(corner[0] * 255, corner[1] * 255, e(half[0]), e(half[1]));
+    else o.edge.push(0, 0, 0, 0);
   }
 
   /** Flat convex polygon, counter-clockwise seen from outside, textured by its own plane. */
@@ -299,7 +309,7 @@ export class Kit {
     this.face(points, m, uvs);
   }
 
-  private face(points: readonly P3[], m: Surface, uvs?: readonly P2[]): void {
+  private face(points: readonly P3[], m: Surface, uvs?: readonly P2[], worn = false): void {
     const [p0, p1, p2] = points;
     this.a.set(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
     this.b.set(p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]);
@@ -309,10 +319,11 @@ export class Kit {
     else u.crossVectors(UP, n).normalize();
     const v = new Vector3().crossVectors(n, u);
     const q = new Vector3();
+    const half: P2 | undefined = worn ? [this.a.length() / 2, this.b.set(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]).length() / 2] : undefined;
     const emit = (i: number) => {
       q.set(...points[i]);
       const uv = uvs?.[i];
-      this.vertex(q, n, uv ? uv[0] : q.dot(u), uv ? uv[1] : q.dot(v), m);
+      this.vertex(q, n, uv ? uv[0] : q.dot(u), uv ? uv[1] : q.dot(v), m, CORNERS[i], half);
     };
     for (let i = 1; i + 1 < points.length; i++) {
       emit(0);
@@ -331,17 +342,18 @@ export class Kit {
     const c = wanted < BEVEL[this.level] ? 0 : wanted;
     const bottom = this.level > FITTED ? false : (opts.bottom ?? y > 0.12);
     const [x0, x1, y0, y1, z0, z1] = [x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2];
-    const f = (pts: readonly P3[], s: Surface) => this.face(pts, s);
-    f([[x0 + c, y1, z1 - c], [x1 - c, y1, z1 - c], [x1 - c, y1, z0 + c], [x0 + c, y1, z0 + c]], top);
+    // The bevels themselves have no edges to wear.
+    const f = (pts: readonly P3[], s: Surface, worn = false) => this.face(pts, s, undefined, worn);
+    f([[x0 + c, y1, z1 - c], [x1 - c, y1, z1 - c], [x1 - c, y1, z0 + c], [x0 + c, y1, z0 + c]], top, true);
     if (bottom) f([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], m);
     // From afar a thin plate is its two broad faces.
     const [slimX, slimY, slimZ] = [w < least, h < least, d < least];
     if (slimY) return;
-    if (!slimX) f([[x0 + c, y0, z1], [x1 - c, y0, z1], [x1 - c, y1 - c, z1], [x0 + c, y1 - c, z1]], m);
-    if (!slimX) f([[x1 - c, y0, z0], [x0 + c, y0, z0], [x0 + c, y1 - c, z0], [x1 - c, y1 - c, z0]], m);
+    if (!slimX) f([[x0 + c, y0, z1], [x1 - c, y0, z1], [x1 - c, y1 - c, z1], [x0 + c, y1 - c, z1]], m, true);
+    if (!slimX) f([[x1 - c, y0, z0], [x0 + c, y0, z0], [x0 + c, y1 - c, z0], [x1 - c, y1 - c, z0]], m, true);
     if (slimZ) return;
-    f([[x1, y0, z1 - c], [x1, y0, z0 + c], [x1, y1 - c, z0 + c], [x1, y1 - c, z1 - c]], m);
-    f([[x0, y0, z0 + c], [x0, y0, z1 - c], [x0, y1 - c, z1 - c], [x0, y1 - c, z0 + c]], m);
+    f([[x1, y0, z1 - c], [x1, y0, z0 + c], [x1, y1 - c, z0 + c], [x1, y1 - c, z1 - c]], m, true);
+    f([[x0, y0, z0 + c], [x0, y0, z1 - c], [x0, y1 - c, z1 - c], [x0, y1 - c, z0 + c]], m, true);
     if (!c) return;
     f([[x0 + c, y1 - c, z1], [x1 - c, y1 - c, z1], [x1 - c, y1, z1 - c], [x0 + c, y1, z1 - c]], m);
     f([[x1 - c, y1 - c, z0], [x0 + c, y1 - c, z0], [x0 + c, y1, z0 + c], [x1 - c, y1, z0 + c]], m);
@@ -369,13 +381,14 @@ export class Kit {
     const u = new Vector3().crossVectors(Math.abs(dir.y) > 0.9 ? EAST : UP, dir).normalize();
     const v = new Vector3().crossVectors(dir, u);
     const smooth = sides > 4;
+    const slope = smooth && len > 1e-6 ? (radius - endRadius) / len : 0;
     const p = new Vector3();
     const n = new Vector3();
     const put = (k: number, end: boolean, face: number) => {
       const ang = ((k + (smooth ? 0 : 0.5)) / sides) * Math.PI * 2;
       const na = smooth ? ang : ((face + 1) / sides) * Math.PI * 2;
       const r = end ? endRadius : radius;
-      n.copy(u).multiplyScalar(Math.cos(na)).addScaledVector(v, Math.sin(na));
+      n.copy(u).multiplyScalar(Math.cos(na)).addScaledVector(v, Math.sin(na)).addScaledVector(dir, slope).normalize();
       p.copy(end ? b : a).addScaledVector(u, Math.cos(ang) * r).addScaledVector(v, Math.sin(ang) * r);
       this.vertex(p, n, (k / sides) * Math.PI * 2 * radius, end ? len : 0, m);
     };
@@ -513,7 +526,10 @@ export class Kit {
   /** Stuffed bag lying along X: an oval section drawn in at both ends. */
   pillow(x: number, y: number, z: number, w: number, h: number, d: number, m: Surface): void {
     if (this.level > FITTED) return this.box(x, y, z, w, h, d, m);
-    const rings = [[-0.5, 0.35], [-0.36, 0.95], [0.36, 0.95], [0.5, 0.35]] as const;
+    // Up close it is round, slack in the middle and gathered at its sewn ends.
+    const rings: readonly P2[] = this.level ? [[-0.5, 0.35], [-0.36, 0.95], [0.36, 0.95], [0.5, 0.35]] : [[-0.5, 0.42], [-0.44, 0.78], [-0.3, 0.98], [0.3, 0.98], [0.44, 0.78], [0.5, 0.42]];
+    const last = rings.length - 1;
+    this.seed = (this.seed * 73 + 41) & 255;
     const n = this.level ? 6 : 8;
     const p = new Vector3();
     const v = new Vector3();
@@ -521,10 +537,10 @@ export class Kit {
       const a = ((i + 0.5) / n) * Math.PI * 2;
       const [f, r] = rings[j];
       p.set(x + f * w, y + h / 2 + (Math.sin(a) * r * h) / 1.9, z + (Math.cos(a) * r * d) / 1.9);
-      v.set((j === 0 ? -0.7 : j === 3 ? 0.7 : f * 0.6), Math.sin(a), Math.cos(a)).normalize();
+      v.set(j === 0 ? -1.1 : j === last ? 1.1 : f * (this.level ? 0.6 : 1.6 * Math.abs(f)), Math.sin(a), Math.cos(a)).normalize();
       this.vertex(p, v, f * w, (a / 6.28) * (h + d) * 1.6, m);
     };
-    for (let j = 0; j < 3; j++) {
+    for (let j = 0; j < last; j++) {
       for (let i = 0; i < n; i++) {
         put(j, i + 1);
         put(j, i);
@@ -534,7 +550,7 @@ export class Kit {
         put(j + 1, i + 1);
       }
     }
-    for (const j of [0, 3]) for (let i = 1; i + 1 < n; i++) for (const q of j ? [0, i, i + 1] : [0, i + 1, i]) put(j, q);
+    for (const j of [0, last]) for (let i = 1; i + 1 < n; i++) for (const q of j ? [0, i, i + 1] : [0, i + 1, i]) put(j, q);
   }
 
   /** `extrude` of a plate `thick` deep, its outline's origin at (x, y, z). */
@@ -552,6 +568,7 @@ export class Kit {
     g.setAttribute('uv', new Float32BufferAttribute(b.uv, 2));
     g.setAttribute('aTint', new Uint8BufferAttribute(b.tint, 4, true));
     g.setAttribute('aMat', new Uint8BufferAttribute(b.mat, 4));
+    g.setAttribute('aEdge', new Uint8BufferAttribute(b.edge, 4, true));
     return g;
   }
 

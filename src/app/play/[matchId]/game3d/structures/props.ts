@@ -1,5 +1,6 @@
 /** Paints and repeated fittings the structure models are assembled from. */
 
+import { Color } from 'three';
 import { FITTED, STENCIL_ROWS, surface, type Kit, type P3, type Stencil, type Surface } from './kit';
 
 export const PAINT = {
@@ -9,6 +10,8 @@ export const PAINT = {
   panelDark: surface('panel', '#78786f'),
   plaster: surface('plaster', '#c9c4b6', { role: 'walls' }),
   whiteWall: surface('plaster', '#dcdad2'),
+  /** Smooth precast sills, lintels and door frames. */
+  cast: surface('plaster', '#a5a095'),
   white: surface('paint', '#dcdad2'),
   brick: surface('brick', '#8a5a45'),
   slab: surface('concrete', '#9a958a', { kind: 'ground', role: 'ground' }),
@@ -26,6 +29,8 @@ export const PAINT = {
   dark: surface('paint', '#33373a'),
   black: surface('paint', '#191b1c'),
   pale: surface('paint', '#c6c8c4'),
+  /** The same without scratches, for small curved ends. */
+  enamel: surface('flat', '#c6c8c4'),
   olive: surface('paint', '#5a6045', { role: 'field' }),
   sand: surface('paint', '#a59572', { role: 'field' }),
   yellow: surface('paint', '#c4921b'),
@@ -130,17 +135,21 @@ export function sides(k: Kit, x: number, z: number, w: number, d: number, build:
   }
 }
 
-/** Glazed opening with a frame, sill and mullions. */
-export function window3(k: Kit, x: number, y: number, w: number, h: number, panes = 2, frame: Surface = P.dark): void {
+/** What the window shader (material.ts) reads as a colour: the opening's size and its panes. */
+const opening = (w: number, h: number, panes: number): Surface => ({ ...surface('flat', '#000000', { kind: 'window' }), tint: new Color(w / 2, h / 2, panes / 16) });
+
+/**
+ * Glazed opening. Its reveal, frame, panes and the room behind them are drawn by the shader on one flat
+ * rectangle, as deep as they would be; only the sill and the lintel stand out of the wall.
+ */
+export function window3(k: Kit, x: number, y: number, w: number, h: number, panes = 2): void {
   if (k.level > FITTED) return k.poly([[x - w / 2, y, 0.008], [x + w / 2, y, 0.008], [x + w / 2, y + h, 0.008], [x - w / 2, y + h, 0.008]], P.glass);
-  k.box(x, y, 0.002, w, h, 0.006, P.glass, { bottom: false });
-  const t = 0.012;
+  const [t, z] = [0.012, 0.005];
+  k.poly([[x - w / 2, y, z], [x + w / 2, y, z], [x + w / 2, y + h, z], [x - w / 2, y + h, z]], opening(w, h, panes), [[0, 0], [1, 0], [1, 1], [0, 1]]);
   k.detail(() => {
-    k.box(x, y - t, 0.012, w + 2 * t, t, 0.024, frame);
-    k.box(x, y + h, 0.01, w + 2 * t, t, 0.02, frame);
-    k.box(x - w / 2 - t / 2, y, 0.01, t, h, 0.02, frame);
-    k.box(x + w / 2 + t / 2, y, 0.01, t, h, 0.02, frame);
-    for (let i = 1; i < panes; i++) k.box(x - w / 2 + (w * i) / panes, y, 0.008, t * 0.6, h, 0.012, frame);
+    k.box(x, y - t, 0.011, w + 2.4 * t, t, 0.022, P.cast, { bottom: true });
+    k.box(x, y + h, 0.005, w + 2.4 * t, t, 0.01, P.cast, { bottom: true });
+    for (const s of [-1, 1]) k.box(x + (s * (w + t * 0.7)) / 2, y, 0.004, t * 0.7, h, 0.008, P.cast);
   });
 }
 
@@ -153,14 +162,24 @@ export function windows(k: Kit, x: number, y: number, length: number, n: number,
 
 /** Steel personnel door with a step, canopy and lamp. */
 export function door(k: Kit, x: number, y = PAD, m: Surface = P.team): void {
-  k.box(x, y, 0.006, 0.12, 0.2, 0.012, m);
+  // Proud of the plinth, which runs on behind it.
+  k.box(x, y, 0.01, 0.12, 0.2, 0.02, m);
   k.box(x, y + 0.225, 0.045, 0.19, 0.012, 0.09, P.dark);
   k.detail(() => {
-    k.box(x - 0.066, y, 0.01, 0.012, 0.21, 0.02, P.dark);
-    k.box(x + 0.066, y, 0.01, 0.012, 0.21, 0.02, P.dark);
-    k.box(x + 0.04, y + 0.09, 0.016, 0.012, 0.03, 0.012, P.galvanised);
+    // The leaf sits deep in its frame: dark gap all round, a pressed panel, kick plate, hinges and a lever.
+    for (const s of [-1, 1]) {
+      k.box(x + s * 0.068, y, 0.019, 0.016, 0.216, 0.038, P.cast);
+      k.box(x + s * 0.0585, y, 0.0205, 0.003, 0.2, 0.002, P.black);
+    }
+    k.box(x, y + 0.2, 0.019, 0.152, 0.018, 0.038, P.cast, { bottom: true });
+    k.box(x, y + 0.197, 0.0205, 0.12, 0.003, 0.002, P.black);
+    k.box(x, y + 0.004, 0.0205, 0.108, 0.03, 0.002, P.galvanised);
+    k.box(x, y + 0.045, 0.0205, 0.08, 0.055, 0.003, m);
+    for (const h of [0.03, 0.1, 0.17]) k.box(x - 0.054, y + h, 0.022, 0.008, 0.016, 0.005, P.dark);
+    k.box(x + 0.046, y + 0.092, 0.0215, 0.01, 0.026, 0.004, P.dark);
+    k.box(x + 0.038, y + 0.104, 0.027, 0.026, 0.005, 0.005, P.galvanised);
     k.box(x, y, 0.04, 0.18, 0.014, 0.08, P.concrete);
-    k.box(x, y + 0.12, 0.013, 0.06, 0.05, 0.004, P.glass);
+    k.box(x, y + 0.12, 0.021, 0.06, 0.05, 0.004, P.glass);
     k.box(x, y + 0.2, 0.05, 0.05, 0.014, 0.03, P.lamp);
   });
 }
