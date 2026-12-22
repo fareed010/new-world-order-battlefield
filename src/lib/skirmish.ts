@@ -21,7 +21,7 @@ import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } fr
 import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
-import { getMapCatalogEntry, isMapId } from '@/config/maps/catalog';
+import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isMapId, type MapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
 
@@ -441,6 +441,17 @@ export function skirmishPlayers(setup: SkirmishSetup, plan: SkirmishPlan): { pla
     if (n.kind !== 'human') bots.push({ playerId: n.id, difficulty: n.difficulty! });
   }
   return { players, bots };
+}
+
+/** The next battlefield with room for everyone in this setup: a new challenge is fought somewhere else. */
+export function nextBattlefield(setup: SkirmishSetup): MapId {
+  const seats = setup.opponents.length + (setup.partners?.length ?? 0);
+  const at = MAP_CATALOG.findIndex((m) => m.id === setup.mapId);
+  for (let i = 1; i <= MAP_CATALOG.length; i++) {
+    const m = MAP_CATALOG[(at + i) % MAP_CATALOG.length];
+    if (m.id !== RANDOM_MAP_ID && m.id !== WORLD_MAP_ID && m.maxPlayers > seats) return m.id;
+  }
+  return MAP_CATALOG[at]?.id ?? RANDOM_MAP_ID;
 }
 
 /** Build a skirmish session (seats clamped to the map's spawn count) and store it. A player's `first` is fought by day in clear weather. */

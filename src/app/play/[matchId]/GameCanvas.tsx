@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextBattlefield, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { operationResultLines } from '@/app/home/operations';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
@@ -637,7 +638,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // shared victory, so watching comes first and no 'easier AI' rematch is offered yet.
   const allianceAlive = !finished && !!hud.defeatCopy?.eliminated;
   const easierSetup = skirmishSetup && lost && !allianceAlive && enemyRows.some((o) => o.difficulty !== 'easy') ? stepRows(skirmishSetup, -1) : null;
-  const harderSetup = skirmishSetup && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? stepRows(skirmishSetup, 1) : null;
+  const harderSetup = skirmishSetup && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? { ...stepRows(skirmishSetup, 1), mapId: nextBattlefield(skirmishSetup) } : null;
   const DIFF_LABEL = AI_DIFFICULTY_LABEL;
   const uniformDifficulty = (opps: ReadonlyArray<{ difficulty: keyof typeof DIFF_LABEL }>) =>
     opps.length > 0 && opps.every((o) => o.difficulty === opps[0].difficulty) ? DIFF_LABEL[opps[0].difficulty] : null;
@@ -735,7 +736,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       : isSkirmish
       ? [
           ...(rematchHarder
-            ? [{ label: nextLabel ? `Next challenge: ${nextLabel} AI` : 'Next challenge: harder AI', onClick: rematchHarder, primary: true, launches: true }]
+            ? [{ label: `Next challenge: ${nextLabel ?? 'harder'} AI in ${getMapCatalogEntry(harderSetup!.mapId).name}`, onClick: rematchHarder, primary: true, launches: true }]
             : []),
           ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder, launches: true }] : []),
           ...(rematchEasier && easierSetup
