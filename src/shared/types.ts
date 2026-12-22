@@ -332,6 +332,7 @@ export type AIDifficultyId = (typeof AI_DIFFICULTY_IDS)[number];
 export function isAIDifficultyId(v: unknown): v is AIDifficultyId {
   return (AI_DIFFICULTY_IDS as readonly unknown[]).includes(v);
 }
+/** The least a match plans ahead; the relay takes more for far-away players (inputDelayFor in server/relay.ts). */
 export const DEFAULT_INPUT_DELAY_TICKS = 3;
 /**
  * Max commands in one SUBMIT_COMMANDS. The server rejects larger submissions (it then records
@@ -811,7 +812,7 @@ export interface MatchConfig {
   /** Seed for the deterministic PRNG (uint32). */
   matchSeed: number;
   tickRateHz: number;
-  /** Commands are scheduled this many ticks in the future to hide latency. */
+  /** Commands are scheduled this many ticks in the future to hide latency; fixed at the start, from the pings then. */
   inputDelayTicks: number;
   /** Map id from src/config/maps/catalog.ts ('random' = procedural from matchSeed). */
   mapId: string;

@@ -96,6 +96,8 @@ import {
   SOLO_TICK_HISTORY_BYTE_CAP,
   TICK_LOG_FLOOR_BYTES,
   createRelay,
+  inputDelayFor,
+  MAX_INPUT_DELAY_TICKS,
   type Relay,
   type RelayConnection,
   type RelayOptions,
@@ -480,6 +482,18 @@ test('lobby leave: host transfer, empty room destroyed', 2, (relay) => {
   assert(guest.ofType('CHAT_MESSAGE').some((m) => m.fromId === null && m.text === 'Host left'), 'leave notice');
   guest.send({ type: 'LEAVE_ROOM' });
   eq(relay.roomCount, 0, 'room destroyed when empty');
+});
+
+test('start: the input delay covers the slowest seat\'s round trip', 2, (relay) => {
+  eq([[null, null], [40, 95], [100, null], [120, 20], [350, 20], [9000, 20]].map(inputDelayFor), [3, 3, 3, 4, 8, MAX_INPUT_DELAY_TICKS], 'ticks per round trip');
+  const { host, guest } = lobbyOfTwo(relay);
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  guest.send({ type: 'PING', clientTime: 0, rttMs: 350 });
+  host.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SET_READY', ready: true });
+  eq(host.ofType('START_MATCH')[0].config.inputDelayTicks, 8, 'the far seat sets it for everyone');
+  eq(host.ofType('TICK').length, 8, 'as many ticks are pre-filled');
 });
 
 test('start: needs minPlayers; START_MATCH config and pre-filled delay ticks', 2, (relay) => {

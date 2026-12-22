@@ -11,26 +11,16 @@
  * pages when the network goes quiet. Prints window.__stats and every console error. At most two shots
  * run at once; a third waits. Exits 1 when the page fails or is not ready within 45 s.
  */
-import { spawn } from 'node:child_process';
-import { mkdirSync, openSync, readFileSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright-core';
+import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
 import { acquireLock } from './processLock';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 3100;
-const ORIGIN = `http://localhost:${PORT}`;
 const TIMEOUT_MS = 45_000;
-const SERVER_START_MS = 60_000;
 /** World3D measures its frame rate over half a second. */
 const STATS_MS = 700;
-/** The dev server's messages that patch, refresh or reload an open page. */
-const HOT_UPDATE = /"type":"(turbopack-message|reloadPage|serverComponentChanges|clientChanges|serverOnlyChanges)"/;
-const LOG_DIR = process.env.SHOT_LOG_DIR ?? path.join(os.tmpdir(), 'multiplayer-dev3d');
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const flag = (name: string) => {
   const arg = process.argv.find((a) => a.startsWith(`--${name}=`));
   return arg?.slice(name.length + 3);
@@ -41,47 +31,9 @@ function usage(message: string): never {
   process.exit(2);
 }
 
-async function answers(): Promise<boolean> {
-  try {
-    await fetch(`${ORIGIN}/icon.svg`, { signal: AbortSignal.timeout(5000) });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function ensureServer(): Promise<void> {
-  if (await answers()) return;
-  const release = await acquireLock('devServer');
-  try {
-    if (await answers()) return;
-    mkdirSync(LOG_DIR, { recursive: true });
-    const log = path.join(LOG_DIR, 'next-dev.log');
-    const fd = openSync(log, 'w');
-    const child = spawn(path.join(ROOT, 'node_modules', '.bin', 'next'), ['dev', '-p', String(PORT)], { cwd: ROOT, detached: true, stdio: ['ignore', fd, fd] });
-    child.unref();
-    let ended = false;
-    child.on('exit', () => (ended = true));
-    console.log(`started the dev server on ${ORIGIN} (pid ${child.pid}, log ${log})`);
-    for (const until = Date.now() + SERVER_START_MS; Date.now() < until; await sleep(300)) {
-      if (await answers()) return;
-      if (ended) break;
-    }
-    throw new Error(`the dev server did not start:\n${readFileSync(log, 'utf8').split('\n').slice(-20).join('\n')}`);
-  } finally {
-    await release();
-  }
-}
-
 async function shoot(browser: Browser, url: string, out: string, size: { width: number; height: number }): Promise<boolean> {
   const page = await browser.newPage({ viewport: size });
-  // A file another agent saves must not refresh or reload the page mid-shot.
-  await page.routeWebSocket(/\/_next\//, (ws) => {
-    const server = ws.connectToServer();
-    server.onMessage((m) => {
-      if (!HOT_UPDATE.test(String(m).slice(0, 200))) ws.send(m);
-    });
-  });
+  await ignoreHotUpdates(page);
   const errors: string[] = [];
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
@@ -132,7 +84,7 @@ async function main(): Promise<void> {
   }, TIMEOUT_MS + wait);
   let ok = false;
   try {
-    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+    browser = await chromium.launch({ channel: 'chrome', headless: true, args: GPU_ARGS });
     ok = await shoot(browser, `${ORIGIN}${urlPath}`, out, { width: Number(size[1]), height: Number(size[2]) });
   } finally {
     clearTimeout(guard);

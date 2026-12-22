@@ -37,6 +37,7 @@ all.
 | `npm run test:relay` | Relay checks with fake sockets, the lobby model, feed schema, homepage, audio, HUD checks and the docs check. |
 | `npm run check:all` | Typecheck, lint, test:determinism and test:relay as parallel processes: the same checks, much faster. One run at a time per machine; a second one queues. |
 | `npm run shot` | Screenshot a page in headless Chrome, e.g. `npm run shot -- '/dev3d?map=irn&view=third&t=120' out.png` (`--size=WxH`, `--wait=ms`, `--eval=js`). `/dev3d` is the 3D workbench (development only); its URL parameters are listed in `src/app/dev3d/params.ts`. |
+| `npm run test:online3d` | Two headless Chromes and an AI play one online 3D match through the real relay over a slow, uneven line: drive, shoot, fall, reload, cut line, alliance, win (`--delay=150`, `--jitter=50`, `--shots=dir`). Just under a minute; not part of `check:all`. |
 | `npm run docs:check` | The docs check alone: docs match the code, links resolve, tone rules hold. |
 | `npm run preflight` | Release preflight: the release rules, then typecheck, lint, test:determinism, test:relay and build in one command (`-- --static`, `-- --skip-build`, `-- --bail`, `-- --production`); see [docs/release-checklist.md](docs/release-checklist.md). |
 | `npm run map:generate` | Generate a country map (see `src/config/maps/index.ts` for the commands used). |

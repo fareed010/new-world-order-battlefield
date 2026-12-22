@@ -144,6 +144,22 @@ import {
   MAP_PING_MAX_COORD,
 } from '../src/shared/types';
 
+/** The relay never plans further ahead than this: beyond it a match slows down rather than answer later still. */
+export const MAX_INPUT_DELAY_TICKS = 10;
+/** On top of the round trip: a frame until the page runs a tick, and a message that comes a little late. */
+const INPUT_DELAY_MARGIN_MS = 50;
+
+/**
+ * How many ticks ahead commands are scheduled, from the round trips the seats reported (null = not yet).
+ * A page answers tick N with its commands for N + delay, so a delay shorter than the slowest round trip
+ * holds the whole match back: 3 ticks over a 300 ms line gave 9 ticks a second instead of 20.
+ */
+export function inputDelayFor(pingsMs: readonly (number | null)[]): number {
+  const worst = Math.max(0, ...pingsMs.map((ms) => ms ?? 0));
+  const ticks = Math.ceil(((worst + INPUT_DELAY_MARGIN_MS) * TICK_RATE_HZ) / 1000);
+  return Math.min(MAX_INPUT_DELAY_TICKS, Math.max(DEFAULT_INPUT_DELAY_TICKS, ticks));
+}
+
 export interface RelayOptions {
   /** Minimum nations (and so players) before a match may start (1..8). */
   minPlayers: number;
@@ -1739,7 +1755,7 @@ export function createRelay(options: RelayOptions): Relay {
       matchId: room.lobby.matchId,
       matchSeed: randomInt(0, 2 ** 32 - 1) >>> 0,
       tickRateHz: TICK_RATE_HZ,
-      inputDelayTicks: DEFAULT_INPUT_DELAY_TICKS,
+      inputDelayTicks: inputDelayFor(room.lobby.players.map((p) => p.pingMs)),
       mapId: room.lobby.settings.mapId,
       contentHash: SIM_CONTENT_HASH,
       players: nationList,

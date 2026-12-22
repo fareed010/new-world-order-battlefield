@@ -77,6 +77,12 @@ Run all five before finishing a change:
 | `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). |
 | `npm run build` | `next build` (runs `sprites:manifest` first). |
 
+`npm run test:online3d` is not part of these: it needs Chrome and the dev server, and takes just under a minute.
+Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
+each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails
+on differing state hashes, a match slower than real time, a unit left driven, or an enemy drawn that the nation
+cannot see. Run it after touching the relay, the lockstep loop, direct control or fog (`-- --shots=dir` keeps pictures).
+
 `npm run docs:check` runs the docs check alone. It fails when a document drifts from the code: a nation, mode,
 difficulty, map, role, key or timing missing from the player guide; a trait missing from the fact sheet; an npm
 script missing from the README; a broken relative link; or wording that breaks the tone rules (real politicians'
