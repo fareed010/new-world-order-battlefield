@@ -212,6 +212,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | O | Out to the globe and back |
 | WASD (riding) | Drive the way you look |
 | E (riding) | Next unit |
+| Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
 | G (riding) | Go to the latest attack |
 | B | Players and diplomacy |
 | H | Centre on base |
@@ -256,6 +257,11 @@ With Simple controls on (units or a factory selected):
 | Right-click ground | Deselect |
 
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
+Fighting well from the driver's seat: hit a vehicle in its flank (+15%) or rear (+45%); its hull turns slower than
+its gun. Stand still for a second until the brackets close round the crosshair (+12%). Use **Q** when you are
+hit: soldiers sprint, scouts dash, tanks and ships lay smoke, artillery digs in, aircraft drop flares, and engineers,
+harvesters, MCVs and transports repair themselves and the vehicles, ships and buildings around them.
+
 map for your side).
 
 ### Touch (phones and tablets)
