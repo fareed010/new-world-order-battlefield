@@ -380,7 +380,9 @@ export class Stage {
   end(frame: Frame): void {
     const { now } = this;
     this.bodies.update(now, frame.dt, this.leaveTrail);
-    this.particles.flush();
+    this.particles.flush(now);
+    this.marks.trim(now);
+    this.tracks.trim(now);
     for (const l of this.lamps) {
       const t = l.life > 0 ? (now - l.born) / l.life : 1;
       l.light.intensity = t < 1 ? l.power * (1 - t) * (1 - t) : 0;

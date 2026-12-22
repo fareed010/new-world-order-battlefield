@@ -127,6 +127,7 @@ export class DevBattle {
       toUp: target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2,
       warhead: weapon.warhead,
       splashTiles: weapon.splashTiles,
+      damage: weapon.damage,
       bornMs: performance.now(),
     });
   }

@@ -179,6 +179,7 @@ export interface ShotFx {
   toUp: number;
   warhead: WarheadId;
   splashTiles: number;
+  damage: number;
   bornMs: number;
 }
 interface ShotStyle {

@@ -10,7 +10,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { pointOnUnit } from '../unitPoint';
 import type { WarheadId } from '@/config/units';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
-import { bulletHit, explode, muzzle } from './blasts';
+import { bulletHit, burstSize, explode, muzzle } from './blasts';
 import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
 import { SPARK } from './particles';
@@ -156,11 +156,11 @@ class BattleFx implements Module3D {
     this.shooterType = frame.sim.getEntity(s.shooterId)?.typeId ?? null;
     this.gun(s);
     this.mark(frame, s);
-    this.fire(s.warhead, s.splashTiles, (sight & 1) !== 0, (sight & 2) !== 0);
+    this.fire(s.warhead, s.damage, (sight & 1) !== 0, (sight & 2) !== 0);
   }
 
   /** One shot between `from` and `to`. */
-  private fire(warhead: WarheadId, splash: number, seesGun: boolean, seesHit: boolean): void {
+  private fire(warhead: WarheadId, damage: number, seesGun: boolean, seesHit: boolean): void {
     const st = this.stage;
     const { x: ax, y: ay, z: az } = this.from;
     const { x: bx, y: by, z: bz } = this.to;
@@ -195,7 +195,7 @@ class BattleFx implements Module3D {
             st.smoke(ax + (bx - ax) * k, ay + (by - ay) * k, az + (bz - az) * k, 0, 0, 0, 0.02, 0.09, 0.7, 0.75, 0.16);
           }
         }
-        if (seesHit) st.later(st.calm ? 0 : reach / 34, () => explode(st, bx, by, bz, 0.42, { debris: 4, scorch: 14, smoke: 0.6 }));
+        if (seesHit) st.later(st.calm ? 0 : reach / 34, () => explode(st, bx, by, bz, burstSize(damage), { debris: 3, scorch: 14, smoke: 0.35, fireball: false }));
         return;
       }
       case 'ap_rocket': {
@@ -204,7 +204,7 @@ class BattleFx implements Module3D {
           muzzle(st, ax, ay, az, dx, dy, dz, 0.3, false);
           for (let i = 0; i < st.many(6); i++) st.smoke(ax - dx * 0.1, ay, az - dz * 0.1, -dx * between(0.6, 3) + spread() * 0.5, spread() * 0.3 + 0.1, -dz * between(0.6, 3) + spread() * 0.5, 0.06, between(0.25, 0.45), between(0.6, 1.4), 0.75, 0.4, 0.3);
         }
-        const hit = () => explode(st, bx, by, bz, 0.5, { debris: 5, scorch: 14, smoke: 0.7, air: by - st.ground(bx, bz) > 0.8 });
+        const hit = () => explode(st, bx, by, bz, burstSize(damage) * 1.1, { debris: 4, scorch: 14, smoke: 0.45, fireball: false, air: by - st.ground(bx, bz) > 0.8 });
         if (flies) {
           const b = st.bodies.launch('missile', st.now, life, 1, ax, ay, az, bx, by, bz);
           b.arc = reach * between(0.03, 0.09);
@@ -220,7 +220,7 @@ class BattleFx implements Module3D {
           muzzle(st, ax, ay, az, dx, dy + 0.45, dz, 0.75, true);
           st.shake(ax, ay, az, 0.35);
         }
-        const hit = () => explode(st, bx, by, bz, 0.72 + splash * 0.1, { debris: 7, scorch: 20, smoke: 1, earth: true });
+        const hit = () => explode(st, bx, by, bz, burstSize(damage) * 1.35, { debris: 6, scorch: 20, smoke: 0.6, earth: true });
         if (flies) {
           const b = st.bodies.launch('shell', st.now, life, 1.3, ax, ay, az, bx, by, bz);
           b.arc = reach * 0.26;
@@ -411,7 +411,7 @@ class BattleFx implements Module3D {
     const lane = (warhead: WarheadId, off: number, length: number) => {
       this.from.set(x - length / 2, st.ground(x - length / 2, z + off) + 0.35, z + off);
       this.to.set(x + length / 2, st.ground(x + length / 2, z + off) + 0.15, z + off);
-      this.fire(warhead, warhead === 'he_shell' ? 1 : 0, true, true);
+      this.fire(warhead, warhead === 'he_shell' ? 90 : 55, true, true);
     };
     const die = (size: DeathFx['size'], tiles: number, air: boolean) => this.death({ x: x * SUBTILES_PER_TILE, y: z * SUBTILES_PER_TILE, size, tileW: tiles, tileH: tiles, air, bornMs: 0 });
     const own: Readonly<Record<string, () => void>> = {

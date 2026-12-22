@@ -14,13 +14,20 @@ export interface BlastLook {
   smoke?: number;
   /** Fire only: no dust off the ground (in the air). */
   air?: boolean;
+  /** Something burns: a rolling fireball. Without it a shell bursts in a flash, sparks and a puff of dust. */
+  fireball?: boolean;
   /** Earth thrown up in a fan (shells into the ground). */
   earth?: boolean;
 }
 
+/** Fireball radius of a hit, by the damage it does: a tank round is a burst, a siege shell a blast. */
+export function burstSize(damage: number): number {
+  return Math.min(0.5, 0.13 + Math.sqrt(Math.max(0, damage)) * 0.021);
+}
+
 /** A layered explosion: flash, fireball, sparks, debris, dust ring, smoke. `s` = fireball radius in tiles. */
 export function explode(st: Stage, x: number, y: number, z: number, s: number, look: BlastLook = {}): void {
-  const { debris = 6, scorch = 20, smoke = 1, air = false, earth = false } = look;
+  const { debris = 6, scorch = 20, smoke = 1, air = false, earth = false, fireball = true } = look;
   const calm = st.calm ? 0.35 : 1;
   const water = !air && st.isWater(x, z);
   st.light(x, y + s * 0.7 + 0.2, z, 5 + s * 8, 26 * s, 0.45 + s * 0.15, 1, 0.55, 0.22);
@@ -52,13 +59,13 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
     st.emit();
   }
 
-  const fire = st.many(16 + 14 * s);
+  const fire = st.many(fireball ? 16 + 14 * s : 6);
   for (let i = 0; i < fire; i++) {
     const a = rand() * Math.PI * 2;
     const up = rand();
     const v = s * between(1.2, 4.6) * calm;
     const core = s * (st.calm ? 0.6 : 0.15) * rand();
-    const p = st.seed(PUFF, x + Math.cos(a) * core, y + rand() * s * 0.2, z + Math.sin(a) * core, between(0.55, 1.15) * (0.75 + s * 0.4), s * 0.22, s * between(0.55, 0.95));
+    const p = st.seed(PUFF, x + Math.cos(a) * core, y + rand() * s * 0.2, z + Math.sin(a) * core, fireball ? between(0.55, 1.15) * (0.75 + s * 0.4) : between(0.16, 0.3), s * 0.22, s * between(0.55, 0.95));
     p.vx = Math.cos(a) * v * (1 - up * 0.5);
     p.vz = Math.sin(a) * v * (1 - up * 0.5);
     p.vy = v * up * 0.95 + s * 0.4;
@@ -75,8 +82,8 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
     st.emit();
   }
 
-  st.glow(x, y + s * 0.3, z, s * 3, 0.13, 3.4, 2.3, 1.2);
-  st.glow(x, y + s * 0.3, z, s * 1.3, 0.16, 9, 6.2, 3.4);
+  st.glow(x, y + s * 0.3, z, s * 2.2, 0.12, 2.2, 1.5, 0.8);
+  st.glow(x, y + s * 0.3, z, s * 0.9, 0.11, 8, 5.4, 2.9);
   st.sparks(x, y + s * 0.2, z, 14 + 18 * s, (3.2 + s * 1.6) * calm, 0.9);
   if (earth && !water) fountain(st, x, y, z, s);
   if (scorch > 0 && !air) st.scorch(x, z, s * 1.35, scorch);

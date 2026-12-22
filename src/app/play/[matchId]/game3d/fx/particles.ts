@@ -97,6 +97,8 @@ void main() {
   vec3 up = vec3( viewMatrix[ 0 ][ 1 ], viewMatrix[ 1 ][ 1 ], viewMatrix[ 2 ][ 1 ] );
   vec3 toEye = cameraPosition - p;
   float away = length( toEye );
+  // A flash is never larger than a seventh of the view, and one right at the eye does not blind.
+  if ( kind == 2.0 ) size = min( size, away * 0.3 / projectionMatrix[ 1 ][ 1 ] );
   if ( kind == 1.0 ) {
     // Never thinner than about a pixel and a half, so distant streaks do not shimmer.
     size = max( size, away * 0.0011 );
@@ -118,6 +120,8 @@ void main() {
   float fade = smoothstep( 0.0, max( aMore.w, 0.0001 ), t ) * ( kind == 0.0 || kind == 3.0 ? 1.0 - smoothstep( 0.55, 1.0, t ) : ( 1.0 - t ) * ( 1.0 - t * 0.5 ) );
   // Smoke right in front of the eye thins out rather than filling the screen.
   if ( kind == 0.0 ) fade *= smoothstep( size * 0.25, size * 1.1 + 0.3, away );
+  if ( kind == 2.0 ) fade *= smoothstep( 0.3, 1.5, away );
+  if ( kind == 1.0 ) fade *= smoothstep( 0.25, 1.1, away );
   vTint = vec4( aTint.rgb, aTint.a * fade );
   vState = vec4( kind, t, aMore.x, size );
   vec4 mv = viewMatrix * vec4( p, 1.0 );
@@ -225,6 +229,9 @@ export class Particles {
     { start: 0, count: 0 },
   ];
   private head = 0;
+  /** Until when anything written so far lives; the ring is drawn from its start to the last slot in use. */
+  private until = -1e6;
+  private used = 0;
   private fresh = 0;
   private spin = 0.37;
 
@@ -240,7 +247,7 @@ export class Particles {
     geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
     for (const [i, name] of ['aPlace', 'aMove', 'aShape', 'aTint', 'aLook', 'aMore'].entries()) geometry.setAttribute(name, new InterleavedBufferAttribute(this.buffer, 4, i * 4));
-    geometry.instanceCount = capacity;
+    geometry.instanceCount = 0;
     this.mesh = new Mesh(
       geometry,
       new ShaderMaterial({
@@ -290,12 +297,20 @@ export class Particles {
     d[i + 21] = s.stretch;
     d[i + 22] = s.wind;
     d[i + 23] = s.fadeIn;
+    this.until = Math.max(this.until, d[i + 3] + s.life);
+    this.used = Math.max(this.used, this.head + 1);
     this.head = (this.head + 1) % this.capacity;
     this.fresh = Math.min(this.capacity, this.fresh + 1);
   }
 
   /** Send this frame's births to the GPU: only the part of the ring that changed. */
-  flush(): void {
+  flush(now: number): void {
+    if (now > this.until && this.fresh === 0) {
+      // Everything has burnt out: start over at the front, so a quiet field draws nothing.
+      this.head = this.used = 0;
+    }
+    this.mesh.geometry.instanceCount = this.used;
+    this.mesh.visible = this.used > 0;
     if (this.fresh === 0) return;
     const start = this.head - this.fresh;
     const { updateRanges } = this.buffer;

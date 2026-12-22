@@ -2902,6 +2902,7 @@ export class GameController {
       toUp,
       warhead: w.warhead,
       splashTiles: w.splashTiles,
+      damage: w.damage,
       bornMs: performance.now(),
     });
   }

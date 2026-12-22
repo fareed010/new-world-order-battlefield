@@ -116,7 +116,11 @@ class MarkMesh {
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
   protected readonly data: Float32Array;
   private readonly buffer: InterleavedBuffer;
+  /** Indices per shape. */
+  private readonly indices: number;
   private head = 0;
+  private until = -1e6;
+  private used = 0;
 
   constructor(
     private readonly shapes: number,
@@ -126,6 +130,7 @@ class MarkMesh {
     fragmentShader: string,
     renderOrder: number,
   ) {
+    this.indices = index.count / shapes;
     this.data = new Float32Array(shapes * verts * STRIDE);
     for (let i = 5; i < this.data.length; i += STRIDE) this.data[i] = -1e6;
     this.buffer = new InterleavedBuffer(this.data, STRIDE);
@@ -154,10 +159,20 @@ class MarkMesh {
     );
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = renderOrder;
+    this.mesh.visible = false;
+  }
+
+  /** Draw no more of the buffer than holds marks. */
+  trim(now: number): void {
+    if (now > this.until) this.head = this.used = 0;
+    this.mesh.visible = this.used > 0;
+    this.mesh.geometry.setDrawRange(0, this.used * this.indices);
   }
 
   /** Offset of the next shape's first float; it will be uploaded. */
-  protected claim(): number {
+  protected claim(now: number, life: number): number {
+    this.until = Math.max(this.until, now + life);
+    this.used = Math.max(this.used, this.head + 1);
     const size = this.verts * STRIDE;
     const at = this.head * size;
     this.head = (this.head + 1) % this.shapes;
@@ -201,7 +216,7 @@ export class GroundMarks extends MarkMesh {
     const d = this.data;
     // Wide rings span bumps between their vertices: they float a little higher.
     const lift = LIFT + (kind === SCORCH ? 0.012 : 0.09) * ((2 * radius) / (GRID - 1));
-    let o = this.claim();
+    let o = this.claim(now, life);
     for (let j = 0; j < GRID; j++) {
       for (let i = 0; i < GRID; i++) {
         const u = (i / (GRID - 1)) * 2 - 1;
@@ -248,7 +263,7 @@ export class TrackMarks extends MarkMesh {
     const sx = (-(z1 - z0) / length) * half;
     const sz = ((x1 - x0) / length) * half;
     const d = this.data;
-    let o = this.claim();
+    let o = this.claim(now, life);
     for (let k = 0; k < 4; k++) {
       const end = k >> 1;
       const side = (k & 1) * 2 - 1;
