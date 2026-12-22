@@ -1621,11 +1621,11 @@ export class Simulation {
         h = hashInt(hashInt(hashInt(h, e.heading), d.fracX), d.fracY);
         if (d.aim === null) h = hashInt(h, 0);
         else if (typeof d.aim === 'number') h = hashInt(hashInt(h, 1), d.aim);
-        h = hashInt(hashInt(h, d.heardTick), d.stillTicks);
         else h = hashInt(hashInt(hashInt(h, 2), d.aim.x), d.aim.y);
+        h = hashInt(hashInt(h, d.heardTick), d.stillTicks);
+      }
       // SIM_VERSION 79; only once used.
       if (e.ability) h = hashInt(hashInt(hashInt(hashInt(h, 0x4142), ABILITY_IDS.indexOf(e.ability.id)), e.ability.untilTick), e.ability.readyTick);
-      }
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
     }
@@ -2062,9 +2062,9 @@ export class Simulation {
         return;
       case 'RELEASE_UNIT':
         this.cmdReleaseUnit(cmd as ReleaseUnitCommand, this.seatIndexById.get(pid)!);
+        return;
       case 'USE_ABILITY':
         this.cmdUseAbility(player, cmd as UseAbilityCommand, roles, this.seatIndexById.get(pid)!);
-        return;
         return;
       case 'USE_POWER':
         this.cmdUsePower(player, cmd as UsePowerCommand);
@@ -2266,6 +2266,7 @@ export class Simulation {
     const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
     if (e?.drive?.seatIndex === seatIndex) this.releaseUnit(e);
   }
+
   /** Starts the unit's ability (config abilityOf); refused, and the controls left alone, while it is not ready. */
   private cmdUseAbility(player: PlayerState, cmd: UseAbilityCommand, roles: RoleMask, seatIndex: number): void {
     const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
@@ -2286,7 +2287,6 @@ export class Simulation {
       o.hp = Math.min(o.maxHp, o.hp + Math.max(1, applyPct(o.maxHp, heal.pctOfMax)));
     }
   }
-
 
   /** The unit this seat is driving, or undefined (also right after the sim released it). */
   drivenUnitOf(seatId: PlayerId): Entity | undefined {
@@ -3261,8 +3261,8 @@ export class Simulation {
       holdPosition: false,
       resumeTargetId: null,
       guardTile: -1,
-      ability: null,
       drive: null,
+      ability: null,
     };
   }
 
@@ -4087,11 +4087,11 @@ export class Simulation {
     const r = w.rangeTiles * S + HALF;
     if (d <= r * r) {
       if (e.path.length) this.clearPath(e);
-      const hull = e.heading;
       const c = this.centerOf(t);
+      const hull = e.heading;
+      this.face(e, c.x - e.x, c.y - e.y);
       // SIM_VERSION 79: the gun is on it at once, a vehicle's hull (the sides a driver aims for) follows slowly.
       if (def.category === 'vehicle') e.heading = turnHeading(hull, e.heading, Math.max(1, def.speed >> HULL_TURN_SHIFT));
-      this.face(e, c.x - e.x, c.y - e.y);
       if (e.cooldown === 0) this.fire(e, t, w);
       return;
     }
