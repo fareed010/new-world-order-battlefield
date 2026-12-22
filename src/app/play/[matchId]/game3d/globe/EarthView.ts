@@ -3,12 +3,12 @@
  * Owns a canvas inside `container` and draws only while it is on screen.
  */
 
-import { AgXToneMapping, HalfFloatType, MathUtils, Matrix3, Matrix4, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
+import { AgXToneMapping, MathUtils, Matrix3, Matrix4, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { PlayableCountryId } from '@/config/countries';
 import type { EarthSeat, Quality } from '../contract';
+import { LIGHT, ScenePass } from '../scenePass';
 import { Earth } from './earth';
 import { getMapCatalogEntry, type CountryMapId } from '@/config/maps/catalog';
 import { tileToLonLat } from '@/config/maps/georef';
@@ -24,6 +24,8 @@ const HOME: Place = { lon: 0, lat: 0, radius: RADIUS, tilesPerRadian: RADIUS, wi
 const WHOLE: Readonly<Stages> = { cover: 1, bend: 1, space: 1, clouds: 1 };
 const MAX_LAT = 80;
 const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.5, high: 2 };
+/** Up to this many pixels high, a 4096 wide picture of the ground has one point or more for each pixel of the globe. */
+const CLOSE_PX = 1300;
 /** A press that moves less than this is a click. */
 const CLICK_PX = 5;
 /** Degrees per second a flick can give the globe. */
@@ -137,10 +139,11 @@ export class EarthView {
     this.canvas.style.touchAction = opts.scrolls ? 'pan-y' : 'none';
     this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = AgXToneMapping;
-    this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: this.quality === 'high' ? 4 : 2 }));
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { ...LIGHT, depthBuffer: false }));
+    // Two samples are enough where pixels are small already.
+    this.composer.addPass(new ScenePass(this.scene, this.camera, this.quality === 'high' && window.devicePixelRatio < 1.5 ? 4 : 2));
     this.composer.addPass(new OutputPass());
-    this.earth = new Earth(this.renderer, { place: HOME, mapId: null, quality: this.quality, quick: true });
+    this.earth = new Earth(this.renderer, { place: HOME, mapId: null, quality: this.quality, quick: true, close: () => this.height * this.renderer.getPixelRatio() > CLOSE_PX });
     this.earth.object.position.set(0, RADIUS, 0);
     this.earth.object.visible = false;
     this.scene.add(this.earth.object);

@@ -50,13 +50,19 @@ async function loadPicture(renderer: WebGLRenderer, url: string, { color, grey, 
   return t;
 }
 
-/** `small`: the same pictures at 1024 x 512, 150 KB in all, to show the Earth at once on a slow connection. */
-export async function loadEarth(renderer: WebGLRenderer, quality: Quality, signal: AbortSignal, small = false): Promise<EarthTextures> {
+/**
+ * `size`: `small` is the same pictures at 1024 x 512, 150 KB in all, to show the Earth at once on a slow connection.
+ * `whole` is for a globe that stays whole in the picture: a battle comes down to its own map's picture long before
+ * the finest one of the Earth would show, and that one alone takes 180 MB on the graphics card.
+ */
+export async function loadEarth(renderer: WebGLRenderer, quality: Quality, signal: AbortSignal, size: 'small' | 'whole' | 'close'): Promise<EarthTextures> {
+  const small = size === 'small';
   const width = small ? undefined : DETAIL_WIDTH[quality];
+  const plain = size === 'whole' ? 2048 : width;
   const names = ['day', 'night', 'clouds', 'normals', 'ocean'] as const;
-  const files = small ? names.map((n) => `${n === 'normals' ? 'normal' : n}-1k.webp`) : [DAY[quality], 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp'];
+  const files = small ? names.map((n) => `${n === 'normals' ? 'normal' : n}-1k.webp`) : [DAY[size === 'whole' ? 'medium' : quality], 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp'];
   const loaded = await Promise.allSettled(
-    files.map((f, i) => loadPicture(renderer, `${DIR}/${f}`, { color: i < 2, grey: names[i] === 'clouds' || names[i] === 'ocean', wrap: true, width: i === 0 ? undefined : width }, signal)),
+    files.map((f, i) => loadPicture(renderer, `${DIR}/${f}`, { color: i < 2, grey: names[i] === 'clouds' || names[i] === 'ocean', wrap: true, width: i === 0 ? undefined : names[i] === 'clouds' || small ? width : plain }, signal)),
   );
   const failed = loaded.find((r) => r.status === 'rejected');
   if (failed) {

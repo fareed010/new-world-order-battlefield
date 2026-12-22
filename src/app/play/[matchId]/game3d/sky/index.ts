@@ -161,7 +161,7 @@ class DaySky implements Module3D {
     this.sun.shadow.dispose();
     this.sun.shadow = this.shadow;
     this.sun.castShadow = true;
-    this.shadow.resize(Math.min(SHADOW_MAP[quality], renderer.capabilities.maxTextureSize / 2));
+    this.shadow.resize(Math.min(SHADOW_MAP[quality], renderer.capabilities.maxTextureSize / 2), renderer);
     this.shadow.camera.near = 0.1;
     this.shadow.bias = -0.0002;
     this.shadow.normalBias = 0.012;
@@ -224,7 +224,7 @@ class DaySky implements Module3D {
     this.fall.lighten(level);
     this.lamps.lighten(level);
     const size = Math.min(SHADOW_MAP[this.ctx.quality], this.ctx.renderer.capabilities.maxTextureSize / 2) / (this.lean ? 2 : 1);
-    this.shadow.resize(size);
+    this.shadow.resize(size, this.ctx.renderer);
   }
 
   /** Hold the clock at a local hour (null lets it run with the match again). */

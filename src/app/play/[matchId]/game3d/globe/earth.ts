@@ -82,6 +82,8 @@ export interface EarthOptions {
   claims?: Claims;
   /** For a menu, which has its own marks and is opened on any connection: small pictures first, the borders and the sharp ones as they arrive. */
   quick?: boolean;
+  /** Is the globe drawn so large that the finest picture of the ground shows? Asked when the sharp ones are fetched. */
+  close?: () => boolean;
 }
 
 export interface Claims {
@@ -252,14 +254,14 @@ export class Earth {
     const { signal } = this.abort;
     const { mapId, picture, quality } = this.opts;
     if (this.opts.quick) {
-      await this.setPictures(await loadEarth(this.renderer, quality, signal, true));
+      await this.setPictures(await loadEarth(this.renderer, quality, signal, 'small'));
       void this.sharpen();
       return;
     }
     if (picture) this.showPatch(picture);
     try {
       const [pictures, nations] = await Promise.all([
-        loadEarth(this.renderer, quality, signal),
+        loadEarth(this.renderer, quality, signal, 'whole'),
         loadNations(signal),
         mapId === null || picture ? null : loadMapPicture(this.renderer, mapId, quality, signal).then((t) => this.setPatch(t)),
       ]);
@@ -280,7 +282,7 @@ export class Earth {
     const { signal } = this.abort;
     try {
       this.setNations(await loadNations(signal));
-      await this.setPictures(await loadEarth(this.renderer, this.opts.quality, signal));
+      await this.setPictures(await loadEarth(this.renderer, this.opts.quality, signal, this.opts.close?.() ? 'close' : 'whole'));
     } catch (e) {
       if (!signal.aborted) console.warn('The globe keeps its first pictures', e);
     }

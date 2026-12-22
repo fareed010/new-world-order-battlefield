@@ -12,7 +12,7 @@
  * other commander leaves, and the allies win.
  *
  * Fails on: state hashes that differ, a tick rate well below real time, a driven unit that jumps or stays
- * driven without a driver, or an enemy handed to the 3D view that none of the nation's own eyes can see.
+ * driven without a driver, more graphics memory than agreed, a draw call the driver refuses, or an enemy handed to the 3D view that none of the nation's own eyes can see.
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -23,6 +23,7 @@ import { chromium, type Browser, type Page, type WebSocketRoute } from 'playwrig
 import WebSocket from 'ws';
 import type { ClientMessage, ServerMessage } from '../src/shared/types';
 import { GPU_ARGS, ORIGIN, ROOT, ensureServer, ignoreHotUpdates, sleep } from './devServer';
+import { countGraphicsMemory } from './graphicsMemory';
 import { installProbe, type Probe } from './online3dProbe';
 import { acquireLock } from './processLock';
 
@@ -206,11 +207,15 @@ class Player {
     const page = await context.newPage();
     const p = new Player(name, page, new Line(name, port));
     page.on('pageerror', (e) => p.errors.push(`uncaught: ${e.message}`));
-    page.on('console', (m) => m.type() === 'error' && p.errors.push(m.text().slice(0, 400)));
+    // The driver reports a wrong draw call as a warning.
+    page.on('console', (m) => (m.type() === 'error' || m.text().includes('GL_INVALID')) && p.errors.push(m.text().replace(/^\[\S+\] /, '').slice(0, 400)));
     await ignoreHotUpdates(page);
     await p.line.attach(page);
     // Functions passed to the page carry esbuild's name helper.
     await page.addInitScript('globalThis.__name = (f) => f');
+    // The heaviest pictures, whatever this machine would be given.
+    await page.addInitScript(`localStorage.setItem('rts.graphics', JSON.stringify('high'))`);
+    await page.addInitScript(countGraphicsMemory);
     await page.addInitScript(installProbe);
     return p;
   }
@@ -395,6 +400,15 @@ async function win(ally: Player, rival: Player): Promise<void> {
   said(`${ally.name} and the AI won`);
 }
 
+/** What a page of 1120 x 700 may keep on the graphics card, in megabytes; a Retina one keeps about 100 more. */
+const GRAPHICS_MB = 440;
+
+async function weigh(p: Player): Promise<void> {
+  const { now, largest } = await p.page.evaluate('({ now: __graphicsMemory.now(), largest: __graphicsMemory.largest(6) })') as { now: number; largest: string[] };
+  said(`${p.name} keeps ${now} MB on the graphics card`);
+  if (now > GRAPHICS_MB) faults.push(`${p.name} keeps ${now} MB on the graphics card, more than ${GRAPHICS_MB}: ${largest.join(', ')}`);
+}
+
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   const release = await acquireLock('shot', (pids) => console.log(`two browsers are running (pids ${pids.join(', ')}); waiting`));
@@ -416,6 +430,7 @@ async function main(): Promise<void> {
     await brief(a, b);
     await Promise.all([a.landed(), b.landed()]);
     said(`both landed; commands take ${await a.probe((p) => p.inputDelay())} ticks`);
+    for (const p of all) await weigh(p);
     await duel(a, b);
     await comeBack(a, b);
     await worsen(a, b);
