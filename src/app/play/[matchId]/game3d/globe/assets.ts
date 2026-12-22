@@ -50,10 +50,11 @@ async function loadPicture(renderer: WebGLRenderer, url: string, { color, grey, 
   return t;
 }
 
-export async function loadEarth(renderer: WebGLRenderer, quality: Quality, signal: AbortSignal): Promise<EarthTextures> {
-  const width = DETAIL_WIDTH[quality];
+/** `small`: the same pictures at 1024 x 512, 150 KB in all, to show the Earth at once on a slow connection. */
+export async function loadEarth(renderer: WebGLRenderer, quality: Quality, signal: AbortSignal, small = false): Promise<EarthTextures> {
+  const width = small ? undefined : DETAIL_WIDTH[quality];
   const names = ['day', 'night', 'clouds', 'normals', 'ocean'] as const;
-  const files = [DAY[quality], 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp'];
+  const files = small ? names.map((n) => `${n === 'normals' ? 'normal' : n}-1k.webp`) : [DAY[quality], 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp'];
   const loaded = await Promise.allSettled(
     files.map((f, i) => loadPicture(renderer, `${DIR}/${f}`, { color: i < 2, grey: names[i] === 'clouds' || names[i] === 'ocean', wrap: true, width: i === 0 ? undefined : width }, signal)),
   );

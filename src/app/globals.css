@@ -217,3 +217,12 @@ html[data-motion='reduce'] .outcome-in { animation: none; }
 }
 html[data-motion='reduce'] .bf-fade { animation: none; }
 
+/* The ways to the battlefield on the menus' Earth: dashes marching towards it. */
+@keyframes earth-route {
+  to { stroke-dashoffset: -28; }
+}
+.earth-route { animation: earth-route 1.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) .earth-route { animation: none; }
+}
+html[data-motion='reduce'] .earth-route { animation: none; }

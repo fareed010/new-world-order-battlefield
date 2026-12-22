@@ -19,7 +19,7 @@
  *   meta.json    id, size, corner coordinates (nw, ne, se, sw as [lon, lat]), height range, attribution
  * Globe, public/geo/earth/ (equirectangular, left edge = 180 W, row 0 = north):
  *   day.webp 8192 x 4096, day-4k.webp, night.webp, clouds.webp (white = cloud), ocean.webp (white = water),
- *   normal.webp (tangent space: +X east, +Y north) at 4096 x 2048
+ *   normal.webp (tangent space: +X east, +Y north) at 4096 x 2048; each again as <name>-1k.webp, 1024 x 512
  *
  * Sources and licences: docs/loops/credits.md. The maps are Mercator, like the source tiles, so
  * resampling is an axis-aligned scale and shift.
@@ -45,6 +45,14 @@ const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=
 const CACHE = flag('cache') ?? path.join(os.tmpdir(), 'multiplayer-geo-cache');
 
 const HEIGHT_PX = 512;
+/** Small copy, source, webp quality. */
+const SMALL_EARTH = [
+  ['day', 'day-4k.webp', 62],
+  ['night', 'night.webp', 55],
+  ['clouds', 'clouds.webp', 45],
+  ['normal', 'normal.webp', 60],
+  ['ocean', 'ocean.webp', 50],
+] as const;
 const ALBEDO_PX = 2048;
 /** The surroundings reach this many map sizes across, and hold this many pixels. */
 const AROUND_SPAN = 3;
@@ -816,6 +824,10 @@ async function bakeEarth(): Promise<void> {
     }
   }
   await save('normal.webp', sharp(normal, { raw: { width: W, height: H, channels: 3 } }), 900_000, 86);
+  // What the home page shows until the full pictures are in.
+  for (const [name, from, quality] of SMALL_EARTH) {
+    await save(`${name}-1k.webp`, sharp(path.join(EARTH_DIR, from)).resize(1024, 512, { kernel: 'lanczos3' }), 90_000, quality);
+  }
   console.log(`earth: ${written.join(', ')}`);
 }
 
@@ -893,7 +905,7 @@ async function check(): Promise<void> {
     console.log(`${id}: border agreement ${(here * 100).toFixed(2)}% (best one-tile shift ${(shifted * 100).toFixed(2)}%), ${(dry * 100).toFixed(1)}% of land tiles above sea level`);
   }
 
-  const files = ['day.webp', 'day-4k.webp', 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp'].map((f) => path.join(EARTH_DIR, f));
+  const files = ['day.webp', 'day-4k.webp', 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp', ...SMALL_EARTH.map(([n]) => `${n}-1k.webp`)].map((f) => path.join(EARTH_DIR, f));
   for (const f of files) await image(f, f.endsWith('day.webp') ? 8192 : 4096, f.endsWith('day.webp') ? 4096 : 2048, MAX_EARTH_BYTES);
   const total = files.reduce((n, f) => n + (existsSync(f) ? statSync(f).size : 0), 0);
   expect(total < MAX_EARTH_BYTES, `globe textures total ${total} bytes`);

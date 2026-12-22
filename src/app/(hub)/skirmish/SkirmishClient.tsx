@@ -5,8 +5,11 @@ import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { describePassive, getCountry, getCountryTechTree, isCountryId } from '@/config/countries';
 import type { CountryId } from '@/shared/types';
-import { PLAYABLE_NATION_ORDER, getCountryFacts } from '@/config/countryFacts';
-import { MAP_CATALOG, RANDOM_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
+import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
+import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
+import { MAP_CLIMATE, homelandOf } from '@/config/maps/battlefields';
+import WarEarth, { type EarthMode } from '@/app/earth/WarEarth';
+import { fallInto } from '@/app/earth/stage';
 import type { AIDifficulty } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import {
@@ -42,15 +45,6 @@ const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = (['eas
 const ALLY_HINTS: Readonly<Record<AIDifficulty, string>> = AI_ALLY_HINT;
 
 /**
- * The nation's own theatre map, if one exists. A homepage nation pick (?country=) opens setup on it
- * (playtest 8: China opened on Procedural Theatre and the player had to find the China map).
- */
-function nationTheatre(countryId: string): string | null {
-  const id = getCountryFacts(countryId)?.iso3.toLowerCase();
-  return id && MAP_CATALOG.some((m) => m.id === id) ? id : null;
-}
-
-/**
  * A setup with a /skirmish query applied: a nation alone also moves to its theatre map (unless the
  * query names a map); an AI roster without partners is the whole roster (no partners).
  */
@@ -61,7 +55,7 @@ function withQuery<T extends { countryId: string; mapId: string; opponents: Skir
   return {
     ...base,
     countryId: q.countryId ?? base.countryId,
-    mapId: q.mapId ?? (q.countryId ? nationTheatre(q.countryId) : null) ?? base.mapId,
+    mapId: q.mapId ?? (q.countryId ? homelandOf(q.countryId) : null) ?? base.mapId,
     opponents: q.opponents ?? base.opponents,
     mode: q.mode ?? base.mode,
     partners: q.partners ?? (q.opponents ? [] : base.partners),
@@ -250,6 +244,8 @@ export default function SkirmishClient() {
     window.history.replaceState(null, '', `/skirmish?${stateQuery}`);
   }, [stateQuery]);
   const [starting, setStarting] = useState(false);
+  /** What a click on the globe picks. */
+  const [picking, setPicking] = useState<EarthMode>('battlefield');
   // Cache Components keeps this route's state alive (hidden) after Start navigates away, so CHANGE SETUP
   // would come back to a stuck "Deploying…" button. Hiding the route runs effect cleanups: reset there.
   useEffect(() => () => setStarting(false), []);
@@ -315,6 +311,8 @@ export default function SkirmishClient() {
     setPartners(all);
   };
   const rivals = shown.length === 1 ? (shown[0].countryId === 'random' ? '1 AI nation, drawn at random' : `1 AI nation: ${getCountry(shown[0].countryId).name}`) : `${shown.length} AI nations`;
+  /** Rivals already known: random ones are drawn at the start. */
+  const rivalNations = plan.nations.flatMap((n) => (n.start !== 'self' && n.start !== 'ally' && n.countryId !== 'random' && n.countryId !== countryId ? [n.countryId] : []));
   const updatePartner = (i: number, patch: Partial<SkirmishOpponent>) =>
     setPartners((list) => list.map((o, j) => (j === i ? { ...o, ...patch } : o)));
 
@@ -325,12 +323,15 @@ export default function SkirmishClient() {
     saveProfile({ favouriteNation: countryId as CountryId });
     // This page saved it: what is on screen already matches.
     seededFrom.current = seedKey();
-    router.push(url);
+    router.push(fallInto(url));
   };
 
   const selectMap = (id: string) => {
     setMapId(id);
     // Drop the rows the new map has no spawn for, so none stay hidden behind it.
+    // A World War is fought by every nation: one lone random rival becomes all of them.
+    const lone = opponents.length === 1 && opponents[0].countryId === 'random' && partners.length === 0 ? opponents[0] : null;
+    if (id === WORLD_MAP_ID && lone) return setOpponents(PLAYABLE_NATION_ORDER.filter((c) => c !== countryId).map((c) => ({ ...lone, countryId: c })));
     const fit = fitSkirmishRoster(id, opponents, partners);
     setOpponents(fit.opponents);
     setPartners(fit.partners);
@@ -394,7 +395,28 @@ export default function SkirmishClient() {
         </div>
 
         <section className="rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
-          <h2 className="mb-3 text-[15px] font-semibold text-[var(--text-strong)]">Map</h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[15px] font-semibold text-[var(--text-strong)]">Battlefield</h2>
+            <div className="flex gap-1">
+              {(['battlefield', 'nation'] as const).map((m) => (
+                <button key={m} type="button" aria-pressed={picking === m} onClick={() => setPicking(m)} className={`min-h-9 px-3 text-[13px] pointer-coarse:min-h-11 ${tile(picking === m)}`}>
+                  {m === 'nation' ? 'Click your nation' : 'Click a battlefield'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <WarEarth
+            className="relative mb-3 h-[260px] rounded-sm border border-[var(--line)] sm:h-[340px]"
+            mode={picking}
+            nation={countryId as CountryId}
+            battlefield={mapId as MapId}
+            rivals={rivalNations}
+            onNation={setCountryId}
+            onBattlefield={selectMap}
+          />
+          <p className="mb-3 text-[13px] leading-snug text-[var(--text)]">
+            <span className="font-semibold text-[var(--text-strong)]">{map.name}.</span> {map.blurb} {MAP_CLIMATE[map.id]}. <span className="whitespace-nowrap tabular-nums text-[var(--text-muted)]">{map.maxPlayers} spawns.</span>
+          </p>
           <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Map">
             {MAP_CATALOG.map((m, i) => (
               <button
@@ -422,10 +444,6 @@ export default function SkirmishClient() {
               </button>
             ))}
           </div>
-          <MapThumb mapId={mapId} className={`mt-3 ${map.width > map.height ? 'aspect-[7/4]' : 'h-40'} rounded-sm border border-[var(--line)]`} />
-          <p className="mt-2 text-xs text-[var(--text-muted)]">
-            {map.blurb} <span className="whitespace-nowrap tabular-nums">{map.maxPlayers} spawns.</span>
-          </p>
         </section>
       </div>
 

@@ -7,7 +7,7 @@
  * grows clockwise seen from above, so a mesh modelled facing +X is turned with `rotation.y = -yaw`.
  */
 
-import type { Object3D, PerspectiveCamera, Scene, Texture, Vector3, WebGLRenderer } from 'three';
+import type { Object3D, PerspectiveCamera, Quaternion, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Entity, PowerEvent, PowerZone, SimState, Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
@@ -289,10 +289,27 @@ export interface StructureVisuals extends Module3D {
 export interface Globe extends Module3D {
   /** 0 at battlefield height, 1 where only the sphere shows. */
   blendAt(altitude: number): number;
+  /** Camera distance from which the whole Earth is in a picture of this width to height. */
+  wholeDistance(aspect: number): number;
   /** Radius of the Earth in tiles at this map's scale. */
   readonly radius: number;
   /** The battlefield tile drawn at a point of the canvas (CSS pixels), a mark's own place first; false = none. */
   placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean;
+  /** Where the camera stands over the Earth, so that another picture of it can take over unseen. */
+  seat(camera: PerspectiveCamera, out: EarthSeat): void;
+}
+
+/** A camera over the Earth. Axes stand on the ground at (lon, lat): +X east, +Y up, +Z south; lengths in Earth radii. */
+export interface EarthSeat {
+  /** Radians. */
+  lon: number;
+  lat: number;
+  /** From the Earth's centre. */
+  readonly at: Vector3;
+  readonly turn: Quaternion;
+  /** Vertical, in degrees. */
+  fov: number;
+  readonly sun: Vector3;
 }
 
 export interface CameraRig extends Module3D {

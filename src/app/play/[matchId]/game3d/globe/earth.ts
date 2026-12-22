@@ -63,6 +63,7 @@ const ORDER = { space: 900, ground: 901, clouds: 902, pins: 903, air: 904 };
 
 const NATION_TINT = new Color(0x4cc0ff);
 const CHOSEN_TINT = new Color(0xffb038);
+const RIVAL_TINT = new Color(0xff5238);
 const REST = 0.42;
 /** At war the frontiers speak louder than the borders of peacetime. */
 const REST_AT_WAR = 0.16;
@@ -79,6 +80,8 @@ export interface EarthOptions {
   quality: Quality;
   /** The frontiers of a war to draw on the ground. */
   claims?: Claims;
+  /** For a menu, which has its own marks and is opened on any connection: small pictures first, the borders and the sharp ones as they arrive. */
+  quick?: boolean;
 }
 
 export interface Claims {
@@ -107,6 +110,7 @@ export class Earth {
   private readonly air: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly placeholder = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   private readonly owned: Texture[] = [];
+  private pictures: Texture[] = [];
   private readonly glow = Array.from({ length: MAX_NATIONS + 1 }, (_, i) =>
     i === MAX_NATIONS ? new Vector4(BATTLE_TINT.r, BATTLE_TINT.g, BATTLE_TINT.b, 1.6) : new Vector4(NATION_TINT.r, NATION_TINT.g, NATION_TINT.b, NATIONS[i]?.playable ? REST : 0),
   );
@@ -122,6 +126,9 @@ export class Earth {
   private time = 0;
   private chosen: PlayableCountryId | null = null;
   private hovered: PlayableCountryId | null = null;
+  private rivals: readonly PlayableCountryId[] = [];
+  /** Outline every nation at rest, not only the playable ones. */
+  allNations = false;
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -244,6 +251,11 @@ export class Earth {
   private async load(): Promise<void> {
     const { signal } = this.abort;
     const { mapId, picture, quality } = this.opts;
+    if (this.opts.quick) {
+      await this.setPictures(await loadEarth(this.renderer, quality, signal, true));
+      void this.sharpen();
+      return;
+    }
     if (picture) this.showPatch(picture);
     try {
       const [pictures, nations] = await Promise.all([
@@ -256,11 +268,30 @@ export class Earth {
         nations.dispose();
         return;
       }
-      this.nations = nations;
+      this.setNations(nations);
       await this.setPictures(pictures);
     } catch (e) {
       if (!signal.aborted) throw e;
     }
+  }
+
+  /** The rest, after the first picture. The globe stays as it is if any of it fails to load. */
+  private async sharpen(): Promise<void> {
+    const { signal } = this.abort;
+    try {
+      this.setNations(await loadNations(signal));
+      await this.setPictures(await loadEarth(this.renderer, this.opts.quality, signal));
+    } catch (e) {
+      if (!signal.aborted) console.warn('The globe keeps its first pictures', e);
+    }
+  }
+
+  private setNations(nations: NationField): void {
+    if (this.abort.signal.aborted) return nations.dispose();
+    this.nations = nations;
+    const u = this.surface.material.uniforms;
+    u.borderDistance.value = nations.distance;
+    u.borderOwner.value = nations.owner;
   }
 
   private setPatch(t: Texture): void {
@@ -276,7 +307,10 @@ export class Earth {
   }
 
   private async setPictures(t: EarthTextures): Promise<void> {
-    this.owned.push(...Object.values(t));
+    if (this.abort.signal.aborted) return void Object.values(t).forEach((p: Texture) => p.dispose());
+    // Drawn until the new ones are all there.
+    const before = this.pictures;
+    this.pictures = [...before, ...Object.values(t)];
     // On the graphics card now, not in the frame that first climbs to the globe.
     for (const picture of Object.values(t)) {
       await breathe();
@@ -289,13 +323,13 @@ export class Earth {
     u.normals.value = t.normals;
     u.ocean.value = t.ocean;
     this.shared.clouds.value = t.clouds;
-    u.borderDistance.value = this.nations!.distance;
-    u.borderOwner.value = this.nations!.owner;
-    this.pins.visible = true;
+    for (const old of before) old.dispose();
+    this.pictures = Object.values(t);
   }
 
-  /** Light a nation up: the chosen one in gold, the one under the pointer brighter. */
-  highlight(chosen: PlayableCountryId | null, hovered: PlayableCountryId | null = null): void {
+  /** Light nations up: the chosen one in gold, its rivals in red, the one under the pointer brighter. */
+  highlight(chosen: PlayableCountryId | null, hovered: PlayableCountryId | null = null, rivals: readonly PlayableCountryId[] = []): void {
+    this.rivals = rivals;
     this.chosen = chosen;
     this.hovered = hovered;
   }
@@ -347,10 +381,11 @@ export class Earth {
     if (this.patched) ground.hasPatch.value = this.spansEarth ? enlargedAt(stages.bend) : 1;
     this.surface.visible = stages.cover > 0;
     this.cloudLayer.visible = stages.clouds > 0;
-    this.pins.visible = this.nations !== null && stages.space > 0;
+    this.pins.visible = this.nations !== null && stages.space > 0 && !this.opts.quick;
     const behind = this.space.material.uniforms;
     this.space.visible = stages.cover > 0;
-    behind.amount.value = stages.space;
+    // A menu writes over its sky.
+    behind.amount.value = stages.space * (this.opts.quick ? 0.6 : 1);
     // A sheet that is still flat ends in a horizon far enough away to look it.
     const sea = place.radius / Math.max(stages.bend, 0.02);
     this.eyeFrom(camera, sea, behind.eye.value as Vector3);
@@ -358,7 +393,7 @@ export class Earth {
     behind.ground.value = sea;
     behind.overGround.value = (out - sea) * (out + sea);
     behind.cover.value = MathUtils.smoothstep(stages.cover, 0.2, 1);
-    this.space.material.uniforms.pixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.viewport.y;
+    this.space.material.uniforms.pixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / (this.viewport.y * lensShare(camera));
 
     this.air.visible = stages.bend > 0.01;
     if (this.air.visible) {
@@ -379,11 +414,12 @@ export class Earth {
       const { id, playable } = NATIONS[i];
       const g = this.glow[i];
       const chosen = id === this.chosen;
-      this.tint.copy(chosen ? CHOSEN_TINT : NATION_TINT);
+      const rival = this.rivals.includes(id);
+      this.tint.copy(chosen ? CHOSEN_TINT : rival ? RIVAL_TINT : NATION_TINT);
       g.x += (this.tint.r - g.x) * ease;
       g.y += (this.tint.g - g.y) * ease;
       g.z += (this.tint.b - g.z) * ease;
-      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : playable ? rest : 0) - g.w) * ease;
+      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : rival ? 0.8 : playable || this.allNations ? rest : 0) - g.w) * ease;
     }
   }
 
@@ -400,11 +436,14 @@ export class Earth {
     this.pins.geometry.dispose();
     this.space.geometry.dispose();
     for (const m of [this.surface, this.cloudLayer, this.pins, this.space, this.air]) m.material.dispose();
-    for (const t of this.owned) t.dispose();
+    for (const t of [...this.owned, ...this.pictures]) t.dispose();
     this.nations?.dispose();
     this.placeholder.dispose();
   }
 }
+
+/** Share of the canvas's height that the camera's field of view spans: less than 1 where a view offset frames a part of it. */
+const lensShare = ({ view }: PerspectiveCamera): number => (view?.enabled ? view.fullHeight / view.height : 1);
 
 /** Directions from the Earth's centre in rings around the map centre: a tile apart on the map, wider beyond. */
 function sheetGeometry(place: Place, spokes: number): BufferGeometry {

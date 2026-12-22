@@ -4,13 +4,13 @@
  * lies on top of the battlefield, which it hides once it is covered.
  */
 
-import { Group, MathUtils, Vector3, type Object3D } from 'three';
+import { Group, MathUtils, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import { getMapDefinition } from '@/config/maps';
 import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import { GEOREF, tileToLonLat, unmagnify } from '@/config/maps/georef';
-import type { Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
+import type { EarthSeat, Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
 import { Earth } from './earth';
-import { blendAt, handoverRange, stagesAt, type AltitudeRange, type Stages } from './handover';
+import { blendAt, handoverRange, stagesAt, wholeEarthDistance, type AltitudeRange, type Stages } from './handover';
 import { homeOf } from './nations';
 import type { PlaceName } from './names';
 import { placeOf, sunAtHour, type Place } from './place';
@@ -75,6 +75,10 @@ class EarthGlobe implements Globe {
     return blendAt(this.range, altitude);
   }
 
+  wholeDistance(aspect: number): number {
+    return wholeEarthDistance(this.radius, (a) => this.blendAt(a), aspect);
+  }
+
   update(frame: Frame): void {
     const { view, camera } = frame;
     const visible = view.globeBlend > 0;
@@ -101,6 +105,18 @@ class EarthGlobe implements Globe {
     projector.set(earth.lon, earth.lat, earth.object.position, stages.bend, camera, frame.viewW, frame.viewH);
     // The marks take over as the units themselves fade under the picture.
     war.update(frame, projector, earth.sun, MathUtils.smoothstep(stages.cover, 0.3, 1), MathUtils.smoothstep(stages.cover, 0.6, 1));
+  }
+
+  seat(camera: PerspectiveCamera, out: EarthSeat): void {
+    const { earth } = this;
+    const r = this.place.radius;
+    out.lon = earth.lon;
+    out.lat = earth.lat;
+    out.at.copy(camera.position).sub(earth.object.position).divideScalar(r);
+    out.at.y += 1;
+    out.turn.copy(camera.quaternion);
+    out.fov = camera.fov;
+    out.sun.copy(earth.sun);
   }
 
   placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean {
@@ -153,7 +169,9 @@ const view: ModuleFactory<'globe'> = async (ctx) => {
     object: new Group(),
     ready: shown.ready,
     blendAt: () => 0,
+    wholeDistance: () => 1,
     placeAt: () => false,
+    seat: () => {},
     radius: 1,
     update: () => {},
     dispose: () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { fallInto } from '@/app/earth/stage';
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
@@ -38,7 +39,7 @@ export default function DailyOperation({ className = '' }: { className?: string 
     if (!op || launching) return;
     setLaunching(true);
     router.push(
-      startSkirmish({
+      fallInto(startSkirmish({
         playerName: profile.callSign,
         countryId: op.countryId,
         mapId: op.mapId,
@@ -48,7 +49,7 @@ export default function DailyOperation({ className = '' }: { className?: string 
         oneOff: true,
         // The results card says when the operation was completed or failed (polish loop 63).
         operation: { codename: op.codename, day: op.day },
-      }),
+      })),
     );
   };
 

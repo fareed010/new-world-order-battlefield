@@ -21,13 +21,16 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { COUNTRY_IDS, getCountry, isPlayableCountryId, PLAYABLE_COUNTRY_IDS } from '@/config/countries';
-import { COUNTRY_FACTS, HOME_NATION_ORDER, PLAYABLE_NATION_ORDER, formatGdp } from '@/config/countryFacts';
+import { COUNTRY_FACTS, MAP_GLOBE_LOCATIONS, HOME_NATION_ORDER, PLAYABLE_NATION_ORDER, formatGdp } from '@/config/countryFacts';
 import { BLOCS, blocOf } from '@/config/blocs';
 import { buildGlobe } from '../../../../scripts/buildGlobe';
 import { DAY_MS, SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, utcDay } from '../operations';
 import { blocTotals } from '../feedFormat';
 import { clipRing, limbSweep, type ClipPoint } from '../globeClip';
 import { pickNation, placeAt, placeOnDisc, type Disc } from '../globePick';
+import { battlefieldFor, rivalsFor } from '@/lib/battlefieldChoice';
+import { MAP_CLIMATE, homelandOf, ownerOf } from '@/config/maps/battlefields';
+import { MAP_CATALOG } from '@/config/maps/catalog';
 import { selectedNation } from '@/lib/nationChoice';
 import { getServerProfile } from '@/lib/profile';
 import { nationCandidates, playVsAiSetup } from '@/lib/quickPlay';
@@ -295,6 +298,24 @@ check('globe picks: land, pins, sea, the far side', () => {
   eq(pickNation(siberia.x, siberia.y, [-100, -40], disc, nations, 16), 'russia', 'Siberia');
   eq(pickNation(300, 300, [35, -30], disc, nations, 16), null, 'the mid Atlantic');
   eq(pickNation(5, 5, [35, -30], disc, nations, 16), null, 'off the globe');
+});
+
+check('battlefields: a climate and a place for every map, a homeland for every nation, rivals that rotate', () => {
+  for (const m of MAP_CATALOG) {
+    assert(MAP_CLIMATE[m.id], `${m.id}: no climate`);
+    if (m.id !== 'random') assert(MAP_GLOBE_LOCATIONS[m.id], `${m.id}: no place on the globe`);
+  }
+  for (const id of COUNTRY_IDS) {
+    const home = homelandOf(id);
+    assert(home && ownerOf(home) === id, `${id}: homeland ${home}`);
+    eq(battlefieldFor(id, 'homeland'), home, `${id}: fights at home unless told otherwise`);
+  }
+  eq(battlefieldFor('iran', 'jpn'), 'jpn', 'a chosen battlefield stays');
+  for (const id of PLAYABLE_COUNTRY_IDS) {
+    const met = new Set([0, 1, 2, 3].map((n) => rivalsFor(id, 'irn', n).join()));
+    assert(met.size === PLAYABLE_COUNTRY_IDS.length - 1 && !met.has(id), `${id}: four battles meet ${[...met].join(' ')}`);
+    eq(rivalsFor(id, 'world', 2).length, PLAYABLE_COUNTRY_IDS.length - 1, `${id}: a World War is against everyone`);
+  }
 });
 
 check('the selected nation is what every play button uses', () => {

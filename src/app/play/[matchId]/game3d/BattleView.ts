@@ -6,7 +6,7 @@
 import { Vector3 } from 'three';
 import type { GroundProjection, Point } from '../game/iso';
 import { commandDistance } from './commandCamera';
-import type { DriveState, MapState, Quality, RayHit, UnitMotion, ViewState } from './contract';
+import type { DriveState, EarthSeat, MapState, Quality, RayHit, UnitMotion, ViewState } from './contract';
 import type { WorldInput } from './frame';
 import { Pacer } from './pacing';
 import { World3D } from './World3D';
@@ -68,13 +68,14 @@ export class BattleView implements GroundProjection {
     return this.world.modules.globe?.placeAt(sx, sy, this.grid) ? { x: this.grid.x, y: this.grid.y } : null;
   }
 
+  /** Where the camera stands over the Earth, for the globe of the home page to hand over to this one. */
+  earthSeat(out: EarthSeat): void {
+    this.world.modules.globe?.seat(this.world.camera, out);
+  }
+
   /** Zoom of the logical camera that frames the whole Earth in a view this large. */
   globeZoom(viewW: number, viewH: number): number {
-    // The full disc, with a little space round it, seen at the command camera's field of view.
-    const { globe } = this.world.modules;
-    let distance = (globe?.radius ?? 420) * 2.05 * Math.max(1, viewH / Math.max(1, viewW));
-    // The world map is wider than its own globe: go on until it has closed into a sphere.
-    for (let i = 0; i < 40 && globe && globe.blendAt(distance) < 1; i++) distance *= 1.05;
+    const distance = this.world.modules.globe?.wholeDistance(viewW / Math.max(1, viewH)) ?? 860;
     return commandDistance({ viewH, zoom: 1 }, Math.PI / 4) / distance;
   }
 

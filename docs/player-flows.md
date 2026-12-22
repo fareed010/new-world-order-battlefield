@@ -347,11 +347,13 @@ Nothing new goes in `src/engine`. Nation names, colours and flags come from `src
 
 One question per area: which nation, and which of two buttons. Everything else is folded away or below the fold.
 
-- **GlobePicker + NationRow:** the globe turns to the selected nation; clicking a playable nation (or its row button) selects it. The globe is a pointer shortcut, the row is the same choice for keyboards and screen readers. A live line ("3 battles live, 12 online") shows only while there is something live.
+- **GlobePicker + NationRow:** the real Earth (`src/app/earth`) fills the first screen behind the panels, small pictures first and sharp ones after. It turns to the selected nation, with the rival in red and the ways to the battlefield. The row has two tabs, Your nation and Battlefield; the open one is what a click on the globe picks. The globe is a pointer shortcut, the row is the same choice for keyboards and screen readers. Without WebGL2, with graphics set to 2D or with data saving on, the flat globe (`Globe.tsx`) stands in. A live line ("3 battles live, 12 online") shows only while there is something live.
 - **NationDossier:** name, tagline, two passives, the unique unit and the superweapon.
-- **PlayActions:** "Play vs AI" (`<Nation>` vs 1 `<level>` AI) and "Quick match" (`<Nation>` vs real players). They never swap places. Amber marks Play vs AI until the first win, or while the relay is down, then Quick match.
+- **BattlePlan:** the battlefield Play vs AI starts on (the nation's homeland until another is picked), its terrain and climate, and the rivals (`src/lib/battlefieldChoice.ts`).
+- **PlayActions:** "Play vs AI" (`<Nation>` vs 1 `<level>` AI, or 4 in a World War) and "Quick match" (`<Nation>` vs real players). They never swap places. Amber marks Play vs AI until the first win, or while the relay is down, then Quick match.
 - **OpenMatchesStrip:** at most two rooms, only when some are open.
 - **MoreWays** (folded): Play with friends, Browse matches, Custom skirmish, Join with a code, SquadStrip.
+- **The fall:** every skirmish started here or from `/skirmish` lets the Earth leave the page, fill the window and fly to the battlefield while the match loads; it fades once the match's own globe stands in the same place (`earth/stage.ts`, `useEarthLanding.ts`). Not with reduced motion.
 - **DailyOperation:** one line with Launch and Customise.
 - **Below the fold:** WarToday (feed, tallies) only when there is news, then `#nations` (the nation cards in `page.tsx`; each opens `/skirmish` with that nation, a partner card with that partner beside you).
 

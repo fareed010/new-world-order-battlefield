@@ -9,7 +9,10 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 - **Choose your nation** (home page): click it on the globe or in the row below. It is remembered, and both
   play buttons use it.
-- **Play vs AI**: one click into an offline battle, your nation against one AI nation. The AI starts at Recruit.
+- **Choose a battlefield** (home page, **Battlefield** tab): click a country on the globe or a name below it. Until you
+  pick another it is your nation's homeland. The panel beside it shows terrain, climate and rivals.
+- **Play vs AI**: one click into an offline battle there, your nation against one AI nation, a different one after each
+  battle. On World War you face the other four. The AI starts at Recruit.
 - **Quick match** (or press P): online. It finds an open briefing (a lobby) or starts one and takes you to the
   room with your nation. If another commander already leads that nation you get the next free one.
 - **Custom skirmish** (under "More ways to play", or `/skirmish`): pick the nation, the map and how strong the

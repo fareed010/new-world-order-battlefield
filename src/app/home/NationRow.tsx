@@ -1,21 +1,40 @@
 'use client';
 
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
+import BattlefieldRadios from '@/app/earth/BattlefieldRadios';
 import NationRadios from '@/app/components/NationRadios';
 import { useHistory } from '@/app/identity/useProfile';
 import { campaignWins } from './operations';
-import { useNationChoice } from './useNationChoice';
+import { setEarthMode, useBattlePlan, useEarthMode } from './useBattlePlan';
 
-/** The five nations as one row of emblems: the globe's choice for touch, keyboards and screen readers. */
+const TABS = [
+  { mode: 'nation', label: 'Your nation' },
+  { mode: 'battlefield', label: 'Battlefield' },
+] as const;
+
+/** The two choices the globe takes, as buttons for touch, keyboards and screen readers. The open one is what a click on the globe picks. */
 export default function NationRow({ className = '' }: { className?: string }) {
-  const [nation, choose] = useNationChoice();
+  const { nation, chooseNation, battlefield, chooseField } = useBattlePlan();
+  const mode = useEarthMode();
   const won = campaignWins(useHistory());
   return (
     <div className={`flex flex-col gap-2 ${className}`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="nation-row-title" className="text-[13px] font-semibold text-[var(--text-muted)]">
-          Choose your nation
-        </h2>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex gap-5">
+          {TABS.map((t) => (
+            <button
+              key={t.mode}
+              type="button"
+              id={`home-pick-${t.mode}`}
+              aria-expanded={mode === t.mode}
+              aria-controls="home-pick"
+              onClick={() => setEarthMode(t.mode)}
+              className={`min-h-9 border-b-2 text-[14px] font-semibold pointer-coarse:min-h-11 ${mode === t.mode ? 'border-[var(--accent)] text-[var(--text-strong)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]'}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
         {/* The Campaign of five: a win with each nation. Said only once there is one to count. */}
         {won.length > 0 && (
           <p className="text-[13px] text-[var(--text-muted)]">
@@ -23,7 +42,13 @@ export default function NationRow({ className = '' }: { className?: string }) {
           </p>
         )}
       </div>
-      <NationRadios value={nation} onChange={choose} labelledBy="nation-row-title" won={won} />
+      <div id="home-pick" className="md:min-h-[74px]">
+        {mode === 'nation' ? (
+          <NationRadios value={nation} onChange={chooseNation} labelledBy="home-pick-nation" won={won} />
+        ) : (
+          <BattlefieldRadios value={battlefield} onChange={chooseField} labelledBy="home-pick-battlefield" />
+        )}
+      </div>
     </div>
   );
 }

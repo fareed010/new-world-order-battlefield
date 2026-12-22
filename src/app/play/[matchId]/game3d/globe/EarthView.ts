@@ -3,18 +3,21 @@
  * Owns a canvas inside `container` and draws only while it is on screen.
  */
 
-import { AgXToneMapping, HalfFloatType, MathUtils, PerspectiveCamera, Scene, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
+import { AgXToneMapping, HalfFloatType, MathUtils, Matrix3, Matrix4, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { PlayableCountryId } from '@/config/countries';
-import type { Quality } from '../contract';
+import type { EarthSeat, Quality } from '../contract';
 import { Earth } from './earth';
-import type { Stages } from './handover';
-import { NATIONS } from './nations';
-import { geoDirection, lonLatOf, type LonLat, type Place } from './place';
+import { getMapCatalogEntry, type CountryMapId } from '@/config/maps/catalog';
+import { tileToLonLat } from '@/config/maps/georef';
+import { blendAt, handoverRange, wholeEarthDistance, type Stages } from './handover';
+import { NATIONS, type Nation } from './nations';
+import { geoDirection, localToGeo, lonLatOf, placeOf, type LonLat, type Place } from './place';
 
 const RADIUS = 100;
+const FOV = 35;
 const HALF = Math.PI / 180;
 /** The local frame stands on (0 E, 0 N): +Y is that point, -Z the north pole, +X longitude 90 east. */
 const HOME: Place = { lon: 0, lat: 0, radius: RADIUS, tilesPerRadian: RADIUS, width: 2, height: 2 };
@@ -27,6 +30,16 @@ const CLICK_PX = 5;
 const MAX_SPEED = 80;
 /** Clicks this close to a capital pick its nation, so small countries are easy to hit. */
 const PIN_REACH_PX = 22;
+/** While it only turns by itself the globe is drawn at half the usual rate. */
+const IDLE_FRAME_MS = 30;
+
+/** A rectangle in the container, CSS pixels. */
+export interface Frame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export interface EarthViewOptions {
   container: HTMLElement;
@@ -41,17 +54,31 @@ export interface EarthViewOptions {
   /** Where the sun stands overhead. Default: up and to the left of the viewer, moving with the view. */
   sun?: LonLat;
   /** A country was clicked, or null for a click on anything else. */
-  onPick?: (id: PlayableCountryId | null) => void;
+  onPick?: (id: PlayableCountryId | null, at: LonLat | null, x: number, y: number) => void;
   onHover?: (id: PlayableCountryId | null) => void;
   onError?: (error: unknown) => void;
+  /** After every frame, to lay labels over the globe. */
+  onFrame?: () => void;
+  /** The globe fills this part of the container, and the rest shows space. Asked again on a resize. */
+  frame?: () => Frame;
+  /** The page scrolls: the wheel and vertical swipes belong to it. */
+  scrolls?: boolean;
 }
 
 const MIN_DISTANCE = 1.35;
 const MAX_DISTANCE = 6;
 
+/** How far above the ground a match on this map opens, in Earth radii (null = a generated field). */
+export function openingHeight(mapId: CountryMapId | null, aspect: number): number {
+  const { width, height } = getMapCatalogEntry(mapId ?? 'random');
+  const place = placeOf(width, height, mapId && ((x, y) => tileToLonLat(mapId, x, y)));
+  const range = handoverRange(place);
+  return wholeEarthDistance(place.radius, (a) => blendAt(range, a), aspect) / place.radius;
+}
+
 export class EarthView {
   readonly canvas: HTMLCanvasElement;
-  readonly camera = new PerspectiveCamera(35, 1, 1, RADIUS * 20);
+  readonly camera = new PerspectiveCamera(FOV, 1, 1, RADIUS * 20);
   /** Resolves once the textures are in; rejects when they cannot be loaded. */
   readonly ready: Promise<void>;
 
@@ -79,6 +106,13 @@ export class EarthView {
   private movedMs = 0;
   private chosen: PlayableCountryId | null = null;
   private hovered: PlayableCountryId | null = null;
+  private rivals: readonly PlayableCountryId[] = [];
+  private anyNation = false;
+  private container: HTMLElement;
+  private frameOf: (() => Frame) | null;
+  private frame: Frame = { x: 0, y: 0, width: 1, height: 1 };
+  private follow: Follow | null = null;
+  private readonly pose = new Pose();
   private idleS = 0;
   private lastMs = -1;
   private raf = 0;
@@ -89,6 +123,8 @@ export class EarthView {
   private height = 1;
 
   constructor(private readonly opts: EarthViewOptions) {
+    this.container = opts.container;
+    this.frameOf = opts.frame ?? null;
     this.quality = opts.quality ?? 'high';
     this.still = opts.reducedMotion ?? false;
     this.spin = this.still ? 0 : (opts.spin ?? 1.5);
@@ -97,13 +133,14 @@ export class EarthView {
     this.fixedSun = opts.sun ? toLocal(opts.sun[0], opts.sun[1], new Vector3()) : null;
 
     this.canvas = document.createElement('canvas');
-    this.canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;cursor:grab';
+    this.canvas.style.cssText = 'display:block;width:100%;height:100%;cursor:grab';
+    this.canvas.style.touchAction = opts.scrolls ? 'pan-y' : 'none';
     this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = AgXToneMapping;
     this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: this.quality === 'high' ? 4 : 2 }));
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(new OutputPass());
-    this.earth = new Earth(this.renderer, { place: HOME, mapId: null, quality: this.quality });
+    this.earth = new Earth(this.renderer, { place: HOME, mapId: null, quality: this.quality, quick: true });
     this.earth.object.position.set(0, RADIUS, 0);
     this.earth.object.visible = false;
     this.scene.add(this.earth.object);
@@ -134,9 +171,43 @@ export class EarthView {
     this.ready.catch((e) => opts.onError?.(e));
   }
 
-  /** Show a nation as chosen (gold). Does not move the view; see flyTo. */
-  setChosen(id: PlayableCountryId | null): void {
+  /** Show a nation as chosen (gold), and others as its rivals (red). Does not move the view; see flyTo. */
+  setChosen(id: PlayableCountryId | null, rivals: readonly PlayableCountryId[] = []): void {
     this.chosen = id;
+    this.rivals = rivals;
+  }
+
+  /** Whether every nation can be picked, or only those a player can lead. */
+  setAnyNation(any: boolean): void {
+    this.anyNation = any;
+    this.earth.allNations = any;
+  }
+
+  /** Carry the globe over into another element, in the middle of a flight if need be. */
+  moveTo(container: HTMLElement, frame: (() => Frame) | null): void {
+    this.resizer.unobserve(this.container);
+    this.container = container;
+    this.frameOf = frame;
+    container.appendChild(this.canvas);
+    this.resizer.observe(container);
+    this.resize();
+  }
+
+  /**
+   * Fly to where another camera over the Earth stands and keep to it, filling the container on the way: from
+   * then on both draw the same Earth, after `onArrive`. Called again on the way, it turns to the new camera.
+   */
+  followSeat(seat: (out: EarthSeat) => void, seconds: number, onArrive?: () => void): void {
+    this.flight = null;
+    this.pointers.clear();
+    this.hover(null);
+    this.follow = { seat, seconds, onArrive, startMs: -1, t: 0, from: this.pose.copyOf(this.camera, this.earth.sun), frame: { ...this.frame } };
+  }
+
+  /** Let go of the other camera: the globe is its own again. */
+  unfollow(): void {
+    this.follow = null;
+    this.resize();
   }
 
   /** Turn to a place, and to a distance in Earth radii if given. */
@@ -163,10 +234,15 @@ export class EarthView {
     if (nation) this.flyTo(nation.capital, distance);
   }
 
-  /** CSS pixels of a place in the canvas, for labels; false on the far side. */
-  screenOf(at: LonLat, out: { x: number; y: number }): boolean {
-    const p = toLocal(at[0], at[1], this.v).multiplyScalar(RADIUS);
-    const shown = p.dot(this.camera.position) > RADIUS * RADIUS;
+  /** CSS pixels of a place in the canvas, for labels; false behind the Earth. `up`: its distance from the centre, in radii. */
+  screenOf(at: LonLat, out: { x: number; y: number }, up = 1): boolean {
+    const p = toLocal(at[0], at[1], this.v).multiplyScalar(RADIUS * up);
+    const eye = this.camera.position;
+    const over = eye.lengthSq() - RADIUS * RADIUS;
+    // In sight from this side of the horizon, and beyond it where it clears the rim.
+    const nearer = p.dot(eye) > RADIUS * RADIUS;
+    const rim = (p.dot(eye) - RADIUS * RADIUS) ** 2 < over * (p.lengthSq() - RADIUS * RADIUS);
+    const shown = nearer || rim;
     p.project(this.camera);
     out.x = ((p.x + 1) / 2) * this.width;
     out.y = ((1 - p.y) / 2) * this.height;
@@ -184,16 +260,20 @@ export class EarthView {
     return lonLatOf(this.v.set(ray.y, -ray.z, -ray.x));
   }
 
+  private open(n: Nation): boolean {
+    return n.playable || this.anyNation;
+  }
+
   /** The nation at a canvas position: its land, or else the nearest capital close by. */
   nationAt(x: number, y: number): PlayableCountryId | null {
     const at = this.placeAt(x, y);
     const land = at && this.earth.nations?.at(at[0], at[1]);
-    if (land?.playable) return land.id;
+    if (land && this.open(land)) return land.id;
     let best: PlayableCountryId | null = null;
     let near = PIN_REACH_PX;
     const pin = { x: 0, y: 0 };
     for (const n of NATIONS) {
-      if (!n.playable) continue;
+      if (!this.open(n)) continue;
       if (!this.screenOf(n.capital, pin)) continue;
       const d = Math.hypot(pin.x - x, pin.y - y);
       if (d < near) [near, best] = [d, n.id];
@@ -206,6 +286,7 @@ export class EarthView {
   // -------------------------------------------------------------------------
 
   private readonly onDown = (e: PointerEvent): void => {
+    if (this.follow) return;
     this.canvas.setPointerCapture(e.pointerId);
     this.movedMs = e.timeStamp;
     this.pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
@@ -254,13 +335,15 @@ export class EarthView {
     if (this.pointers.size > 0) return;
     this.canvas.style.cursor = this.hovered ? 'pointer' : 'grab';
     if (this.still || e.timeStamp - this.movedMs > 80) this.speedLon = this.speedLat = 0;
-    if (this.pressed && !this.pressed.moved && e.type === 'pointerup') this.opts.onPick?.(this.nationAt(e.offsetX, e.offsetY));
+    if (this.pressed && !this.pressed.moved && e.type === 'pointerup') this.opts.onPick?.(this.nationAt(e.offsetX, e.offsetY), this.placeAt(e.offsetX, e.offsetY), e.offsetX, e.offsetY);
     this.pressed = null;
   };
 
   private readonly onLeave = (): void => this.hover(null);
 
   private readonly onWheel = (e: WheelEvent): void => {
+    // A pinch on a trackpad arrives as a wheel with ctrl.
+    if (this.follow || (this.opts.scrolls && !e.ctrlKey)) return;
     e.preventDefault();
     this.flight = null;
     this.idleS = 0;
@@ -270,7 +353,7 @@ export class EarthView {
 
   /** Degrees to turn so the ground grabbed at `from` stays under the pointer; near the rim, an even pace. */
   private dragged(from: { x: number; y: number }, to: { x: number; y: number }): [lon: number, lat: number] {
-    const perPx = (2 * Math.tan((this.camera.fov / 2) * HALF) * (this.distance - 1)) / this.height / HALF;
+    const perPx = (2 * Math.tan((this.camera.fov / 2) * HALF) * (this.distance - 1)) / this.frame.height / HALF;
     const even: [number, number] = [((from.x - to.x) * perPx) / Math.max(0.3, Math.cos(this.lat * HALF)), (to.y - from.y) * perPx];
     const [a, b] = [this.placeAt(from.x, from.y), this.placeAt(to.x, to.y)];
     if (!a || !b) return even;
@@ -317,7 +400,7 @@ export class EarthView {
   // -------------------------------------------------------------------------
 
   private resize(): void {
-    const { clientWidth, clientHeight } = this.opts.container;
+    const { clientWidth, clientHeight } = this.container;
     this.width = Math.max(1, clientWidth);
     this.height = Math.max(1, clientHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[this.quality]);
@@ -325,9 +408,15 @@ export class EarthView {
     this.renderer.setSize(this.width, this.height, false);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(this.width, this.height);
-    this.camera.aspect = this.width / this.height;
-    this.camera.updateProjectionMatrix();
+    if (!this.follow) this.lens(FOV, this.frameOf?.() ?? { x: 0, y: 0, width: this.width, height: this.height });
     this.wake();
+  }
+
+  /** Frame the field of view on a part of the canvas. */
+  private lens(fov: number, frame: Frame): void {
+    this.frame = frame;
+    this.camera.fov = fov;
+    this.camera.setViewOffset(Math.max(1, frame.width), Math.max(1, frame.height), -frame.x, -frame.y, this.width, this.height);
   }
 
   private wake(): void {
@@ -338,17 +427,39 @@ export class EarthView {
 
   private readonly draw = (now: number): void => {
     this.raf = this.onScreen && !this.disposed ? requestAnimationFrame(this.draw) : 0;
+    if (this.lastMs >= 0 && now - this.lastMs < IDLE_FRAME_MS && this.resting) return;
     const dt = this.lastMs < 0 ? 0 : Math.min(0.1, (now - this.lastMs) / 1000);
     this.lastMs = now;
-    this.move(dt);
     const { camera } = this;
-    this.aim();
-    if (this.fixedSun) this.earth.sun.copy(this.fixedSun);
-    else this.earth.sun.set(-0.72, 0.42, 0.62).normalize().transformDirection(camera.matrixWorld);
-    this.earth.highlight(this.chosen, this.hovered);
+    if (this.follow) this.trail(this.follow, now);
+    else {
+      this.move(dt);
+      this.aim();
+      if (this.fixedSun) this.earth.sun.copy(this.fixedSun);
+      else this.earth.sun.set(-0.72, 0.42, 0.62).normalize().transformDirection(camera.matrixWorld);
+    }
+    this.earth.highlight(this.chosen, this.hovered, this.rivals);
     this.earth.update(camera, WHOLE, dt, this.still);
     this.composer.render(dt);
+    this.opts.onFrame?.();
   };
+
+  private get resting(): boolean {
+    return !this.flight && !this.follow && this.pointers.size === 0 && Math.abs(this.wanted - this.distance) < 1e-3 && Math.hypot(this.speedLon, this.speedLat) < 2;
+  }
+
+  private trail(f: Follow, now: number): void {
+    // By the clock, so that a page busy loading a battle does not fall behind it.
+    if (f.startMs < 0) f.startMs = now;
+    const arrived = f.t === 1;
+    f.t = f.seconds > 0 ? Math.min(1, (now - f.startMs) / 1000 / f.seconds) : 1;
+    const k = f.t * f.t * (3 - 2 * f.t);
+    this.pose.between(f, k, this.camera, this.earth.sun);
+    const { frame } = f;
+    const { lerp } = MathUtils;
+    this.lens(this.pose.fov, { x: lerp(frame.x, 0, k), y: lerp(frame.y, 0, k), width: lerp(frame.width, this.width, k), height: lerp(frame.height, this.height, k) });
+    if (f.t === 1 && !arrived) f.onArrive?.();
+  }
 
   private move(dt: number): void {
     const f = this.flight;
@@ -391,3 +502,56 @@ function toLocal(lon: number, lat: number, out: Vector3): Vector3 {
   geoDirection(lon, lat, out);
   return out.set(-out.z, out.x, -out.y);
 }
+
+/** A camera over the Earth in the view's own axes, kept as its turn and the Earth's centre as it sees it. */
+interface Stand {
+  readonly turn: Quaternion;
+  readonly centre: Vector3;
+  readonly sun: Vector3;
+  fov: number;
+}
+
+interface Follow {
+  readonly seat: (out: EarthSeat) => void;
+  readonly seconds: number;
+  readonly onArrive?: () => void;
+  startMs: number;
+  t: number;
+  readonly from: Stand;
+  readonly frame: Frame;
+}
+
+/** Moves the camera between its own stand and one over another part of the Earth. */
+class Pose {
+  fov = FOV;
+  private readonly seat: EarthSeat = { lon: 0, lat: 0, at: new Vector3(0, 3, 0), turn: new Quaternion(), fov: FOV, sun: new Vector3(0, 1, 0) };
+  private readonly to: Stand = { turn: new Quaternion(), centre: new Vector3(), sun: new Vector3(), fov: FOV };
+  private readonly rotation = new Matrix3();
+  private readonly matrix = new Matrix4();
+  private readonly axes = new Quaternion();
+  private readonly unturn = new Quaternion();
+
+  copyOf(camera: PerspectiveCamera, sun: Vector3): Stand {
+    const turn = camera.quaternion.clone();
+    return { turn, centre: camera.position.clone().negate().applyQuaternion(turn.clone().invert()), sun: sun.clone(), fov: camera.fov };
+  }
+
+  between({ seat: read, from }: Follow, k: number, camera: PerspectiveCamera, sun: Vector3): void {
+    const { seat, to } = this;
+    read(seat);
+    // From the seat's axes to geographic ones, and on to the view's.
+    this.rotation.copy(TO_VIEW).multiply(localToGeo(seat.lon, seat.lat));
+    this.axes.setFromRotationMatrix(this.matrix.setFromMatrix3(this.rotation));
+    to.turn.copy(this.axes).multiply(seat.turn);
+    to.sun.copy(seat.sun).applyQuaternion(this.axes);
+    to.centre.copy(seat.at).multiplyScalar(-RADIUS).applyQuaternion(this.unturn.copy(seat.turn).invert());
+    // Turning about the Earth's centre keeps it where it is in the picture all the way.
+    camera.quaternion.slerpQuaternions(from.turn, to.turn, k);
+    camera.position.lerpVectors(from.centre, to.centre, k).applyQuaternion(camera.quaternion).negate();
+    camera.updateMatrixWorld();
+    sun.lerpVectors(from.sun, to.sun, k).normalize();
+    this.fov = MathUtils.lerp(from.fov, seat.fov, k);
+  }
+}
+
+const TO_VIEW = localToGeo(HOME.lon, HOME.lat).transpose();

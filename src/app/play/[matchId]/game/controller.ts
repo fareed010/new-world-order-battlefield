@@ -1788,6 +1788,11 @@ export class GameController {
     this.artReady = false;
     this.uiListener?.();
   }
+  /** Let the opening descent wait in orbit, while the menu's Earth gives way to this one. */
+  holdOpening(ms: number): void {
+    this.openingHoldMs = ms;
+  }
+  private openingHoldMs = 0;
   private worldPending = false;
   private worldFrom: number | null = null;
 
@@ -2216,7 +2221,7 @@ export class GameController {
     this.worldPending = false;
     this.artReady = true;
     if (this.catchingUp || this.sim.tick > OPENING_BEFORE_TICK) this.views.skipOpening();
-    else this.views.open(now);
+    else this.views.open(now + this.openingHoldMs);
     this.uiListener?.();
   }
 

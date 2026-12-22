@@ -3,6 +3,7 @@ import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries
 import { COUNTRY_FACTS, FACTS_SOURCES, HOME_NATION_ORDER, formatGdp } from '@/config/countryFacts';
 import { WarToday } from '../home/HomeLive';
 import { partnerSkirmishHref } from '@/lib/skirmish';
+import BattlePlan from '../home/BattlePlan';
 import ContinueCard from '../home/ContinueCard';
 import DailyOperation from '../home/DailyOperation';
 import GlobePicker from '../home/GlobePicker';
@@ -23,21 +24,25 @@ export default function Home() {
   return (
     <div className="flex flex-1 flex-col">
       <MenuMusic />
-      {/* The first screen (docs/player-flows.md 6.1): pick a nation on the globe or in the row, press one of
+      {/* The first screen (docs/player-flows.md 6.1): pick a nation and a battlefield on the globe or in the row, press one of
           two buttons. Phones stack globe, row and nation, with the buttons docked above the tab bar. */}
-      <section className="mx-auto grid w-full max-w-[1360px] grid-cols-1 gap-x-10 gap-y-4 px-4 pt-3 md:min-h-[calc(100dvh-56px)] md:grid-cols-2 lg:grid-cols-[440px_minmax(0,1fr)] md:grid-rows-[minmax(320px,1fr)_auto_auto] md:px-8 md:py-6">
+      <div className="relative isolate">
+      {/* Between the panels the pointer reaches the Earth behind them. */}
+      <section className="pointer-events-none mx-auto grid w-full max-w-[1360px] grid-cols-1 gap-x-10 gap-y-4 px-4 pt-3 md:min-h-[calc(100dvh-56px)] md:grid-cols-2 lg:grid-cols-[440px_minmax(0,1fr)] md:grid-rows-[minmax(320px,1fr)_auto_auto] md:px-8 md:py-6">
         <h1 className="sr-only">Frontline Command: choose a nation and play</h1>
         <GlobePicker className="h-[232px] md:col-start-2 md:row-start-1 md:h-auto" />
-        <NationRow className="md:col-start-2 md:row-start-2" />
-        <div className="flex flex-col gap-5 md:col-start-1 md:row-span-3 md:row-start-1 lg:pt-[7vh] short:pt-0">
+        <NationRow className="pointer-events-auto md:col-start-2 md:row-start-2" />
+        <div className="pointer-events-none flex flex-col gap-5 [&>*]:pointer-events-auto md:col-start-1 md:row-span-3 md:row-start-1 lg:pt-[7vh] short:pt-0">
           <ContinueCard />
           <NationDossier />
+          <BattlePlan />
           <PlayActions />
           <OpenMatchesStrip />
           <MoreWays />
         </div>
-        <DailyOperation className="md:col-start-2 md:row-start-3" />
+        <DailyOperation className="pointer-events-auto md:col-start-2 md:row-start-3" />
       </section>
+      </div>
       <WarToday />
 
       <section id="nations" aria-labelledby="nations-title" className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 pb-16 pt-6 md:px-8">

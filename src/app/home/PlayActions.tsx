@@ -10,7 +10,8 @@ import { relayStore } from '@/lib/relayClient';
 import PlayButton from '@/app/components/PlayButton';
 import LaunchButton from '@/app/components/LaunchButton';
 import { useHistory } from '@/app/identity/useProfile';
-import { useNationChoice } from './useNationChoice';
+import { fallInto } from '@/app/earth/stage';
+import { useBattlePlan } from './useBattlePlan';
 
 /**
  * Home's two buttons. Each names the nation and the opponent before the click. They never swap places;
@@ -19,7 +20,7 @@ import { useNationChoice } from './useNationChoice';
  */
 export default function PlayActions() {
   const router = useRouter();
-  const [nation] = useNationChoice();
+  const { nation, rivals } = useBattlePlan();
   const history = useHistory();
   const offline = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot).status === 'closed';
   const [starting, setStarting] = useState(false);
@@ -35,12 +36,12 @@ export default function PlayActions() {
       <LaunchButton
         primary={!onlineFirst}
         label={starting ? 'Deploying…' : PLAY_VS_AI}
-        sub={`${name} vs 1 ${AI_DIFFICULTY_LABEL[defaultSkirmishDifficulty(history)]} AI`}
+        sub={`${name} vs ${rivals.length} ${AI_DIFFICULTY_LABEL[defaultSkirmishDifficulty(history)]} AI`}
         disabled={starting}
         data-sfx="deploy"
         onClick={() => {
           setStarting(true);
-          router.push(playVsAiUrl());
+          router.push(fallInto(playVsAiUrl()));
         }}
       />
       <PlayButton quickMatchAs={name} primary={onlineFirst} shortcut />

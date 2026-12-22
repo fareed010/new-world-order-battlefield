@@ -1,22 +1,25 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
-import { useReducedMotion } from '@/app/shell/useReducedMotion';
+import { useRef, useSyncExternalStore } from 'react';
+import WarEarth from '@/app/earth/WarEarth';
 import { turnSoundOn } from '@/app/audio/settings';
 import { showToast } from '@/app/toasts/toastStore';
 import { useAudioSettings } from '@/app/audio/useAudioSettings';
 import Glyph from '@/app/components/icons/Glyph';
-import { Globe } from './Globe';
 import { useFeed } from './HomeLive';
-import { useNationChoice } from './useNationChoice';
+import { useBattlePlan, useEarthMode } from './useBattlePlan';
 
 const noop = () => () => {};
 
-/** The globe: click a nation to select it. Live figures sit in its corner only while there are any. */
+/**
+ * The Earth behind the whole first screen, its globe in this part of the layout: click a nation, or the battlefield
+ * while that is being chosen. Live figures sit in its corner only while there are any.
+ */
 export default function GlobePicker({ className = '' }: { className?: string }) {
   const { battles, stats, status } = useFeed();
-  const still = useReducedMotion();
-  const [nation, choose] = useNationChoice();
+  const plan = useBattlePlan();
+  const mode = useEarthMode();
+  const box = useRef<HTMLDivElement>(null);
   const master = useAudioSettings().master;
   // The saved setting is known only in the browser: the served page does not guess 'off'.
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
@@ -25,10 +28,23 @@ export default function GlobePicker({ className = '' }: { className?: string }) 
   const online = stats?.commandersOnline ?? 0;
   const figures = status !== 'live' ? [] : [fighting > 0 && `${fighting} ${fighting === 1 ? 'battle' : 'battles'} live`, online > 0 && `${online} online`].filter(Boolean);
   return (
-    <div className={`relative ${className}`}>
-      <div className="absolute inset-0 flex items-center justify-center [container-type:size]">
-        <Globe battles={battles} selected={nation} onSelect={choose} reduceMotion={still} />
-      </div>
+    <div className={className}>
+      <WarEarth
+        className="absolute inset-x-0 top-0 -z-10 h-[300px] md:h-full"
+        box={box}
+        mode={mode}
+        nation={plan.nation}
+        battlefield={plan.battlefield}
+        rivals={plan.rivals}
+        onNation={plan.chooseNation}
+        onBattlefield={plan.chooseField}
+        battles={battles}
+      />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[180px] -z-10 h-[121px] bg-gradient-to-b from-transparent to-[var(--bg)] md:bottom-0 md:top-auto md:h-40" />
+      {/* Text beside the globe reads on a calm sky. */}
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 -z-10 hidden w-1/2 bg-gradient-to-r from-[var(--bg)] from-60% to-transparent md:block" />
+      <div className="pointer-events-none relative h-full">
+      <div ref={box} className="absolute inset-0" />
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3">
         <p className="text-[13px] text-[var(--text-muted)]">{figures.join(', ')}</p>
         {/* Sound starts off (a release rule). Laid over the globe's corner: nothing moves when it goes. */}
@@ -45,6 +61,7 @@ export default function GlobePicker({ className = '' }: { className?: string }) 
             Turn on sound
           </button>
         )}
+      </div>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 'use client';
 
+import { fallInto } from '@/app/earth/stage';
 import { useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { theatreName } from './feedFormat';
@@ -36,7 +37,7 @@ export default function ContinueCard({ rematch = true }: { rematch?: boolean }) 
       kicker: 'Last skirmish',
       title: lastSkirmishSummary(profile.lastSkirmish),
       action: 'Rematch',
-      go: () => router.push(rematchUrl()),
+      go: () => router.push(fallInto(rematchUrl())),
       sfx: 'deploy',
     };
   }

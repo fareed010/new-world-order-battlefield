@@ -43,6 +43,7 @@ import ViewSwitch from './hud/ViewSwitch';
 import { destinationOf } from './loading/destination';
 import { LoadingScreen } from './loading/LoadingScreen';
 import { useBattleWorld } from './useBattleWorld';
+import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
 import { HUD_INSETS, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY } from './hud/hudLayout';
@@ -194,6 +195,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [ctrl]);
 
   const graphicsChoice = useBattleWorld(ctrl, worldRef);
+  const fromEarth = useEarthLanding(ctrl, hud.artLoading);
 
   const isSkirmish = !!bots;
   const finished = hud.phase === 'finished';
@@ -1514,7 +1516,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         <LoadingScreen
-          active={hud.artLoading && !hud.catchUp && !connectionLost}
+          active={hud.artLoading && !hud.catchUp && !fromEarth && !connectionLost}
           to={{ ...destinationOf(config.mapId, localCountryId), seconds: hud.elapsedSeconds, seed: config.matchSeed }}
           space={graphicsChoice !== '2d'}
         />

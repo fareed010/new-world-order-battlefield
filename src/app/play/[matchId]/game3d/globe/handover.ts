@@ -30,6 +30,15 @@ export function handoverRange(place: Place): AltitudeRange {
   return { from, to: Math.max(from * 1.6, Math.min(size * TO, place.radius * TO_RADII)) };
 }
 
+/** The height from which all of the Earth is in a picture this wide for its height, closed into a sphere: where a match opens. */
+export function wholeEarthDistance(radius: number, blendOf: (altitude: number) => number, aspect: number): number {
+  // The full disc, with a little space round it, seen at the command camera's field of view.
+  let distance = radius * 2.05 * Math.max(1, 1 / aspect);
+  // The world map is wider than its own globe: go on until it has closed into a sphere.
+  for (let i = 0; i < 40 && blendOf(distance) < 1; i++) distance *= 1.05;
+  return distance;
+}
+
 /** 0 at battlefield height, 1 where only the sphere shows. Even in log altitude, as zooming is. */
 export function blendAt(range: AltitudeRange, altitude: number): number {
   if (altitude <= range.from) return 0;
