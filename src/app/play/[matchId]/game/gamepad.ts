@@ -12,6 +12,9 @@ export const PAD = {
   alert: { button: 4, name: 'LB' },
   sight: { button: 6, name: 'LT' },
   fire: { button: 7, name: 'RT' },
+  follow: { button: 12, name: 'D-pad up' },
+  attack: { button: 15, name: 'D-pad right' },
+  hold: { button: 13, name: 'D-pad down' },
 } as const;
 export type PadAction = keyof typeof PAD;
 const ACTIONS = Object.keys(PAD) as PadAction[];

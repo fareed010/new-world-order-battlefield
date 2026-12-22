@@ -97,10 +97,13 @@ import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
-import { drawDriveHud } from './driveHud';
+import { drawDriveHud, drawRideMarker } from './driveHud';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
-import { ViewControl, type Landmark, type ViewKind } from './viewControl';
+import { TacMap } from './tacMap';
+import { CHOICE_MS, ViewControl, type Landmark, type ViewKind } from './viewControl';
+import type { RideOption } from './rideChoice';
+import type { SquadOrder } from './squad';
 import { cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab, type DeckTab } from './buildDeck';
 import {
   POWER_DUTY,
@@ -494,6 +497,17 @@ export interface HudSnapshot {
     /** The unit ridden can fire. */
     armed: boolean;
     sight: boolean;
+    /** The unit a newcomer is asked to take over, until they have ridden one. */
+    firstRide: string | null;
+    /** On a unit: the armed units near it and what they are doing. */
+    squad: { count: number; order: SquadOrder | null };
+    /** Another own unit under fire that G goes to. */
+    trouble: { name: string; hull: number; tiles: number } | null;
+    /** The ridden unit was lost: where to go next, and how long there is to choose. */
+    fallen: { name: string; options: readonly RideOption[]; ms: number } | null;
+    wholeMap: boolean;
+    /** The attack alert about the ridden unit itself, which needs no pointing out. */
+    ownAlert: number | null;
   } | null;
   phase: 'running' | 'finished';
   winnerName: string | null;
@@ -671,9 +685,12 @@ const REMNANT_REFRESH_MS = 250;
 const GHOST_SNAP_TILES = 2;
 /** Alerts the minimap rings (the base or a harvester is being hit). */
 const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvester_attack']);
+const UNIT_ALERT_KINDS: ReadonlySet<string> = new Set(['units_attack']);
 
 /** Alerts shown in the HUD ticker, and for how long each. */
 const HUD_ALERTS = 3;
+/** An attack within this many tiles of the ridden unit is its own fight. */
+const OWN_FIGHT_TILES = 5;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
 /** How long an attack stays marked on a driver's compass. */
@@ -1181,6 +1198,9 @@ export class GameController {
       cam: this.cam,
       canvas: () => this.canvas,
       send: (cmd) => this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd),
+      order: (cmd, spoken) => (spoken ? this.issue(cmd) : this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd)),
+      stepBuild: () => this.stepDeck(),
+      closeBuild: () => this.releaseDeck(),
       release: (unitId) => {
         if (this.sim.state.phase === 'running' && !this.catchingUp) this.loop.issue({ type: 'RELEASE_UNIT', unitId });
       },
@@ -2097,8 +2117,10 @@ export class GameController {
     this.drawRemnants(ctx, now);
     this.drawPings(ctx, now);
     this.drawStrikeIntel(ctx, now);
+    this.drawFirstRide(ctx, now);
   }
 
+  private readonly tacMap = new TacMap();
   private unitMarks: { of: BattleView; marks: UnitMarks } | null = null;
   private landmarkCache: { tick: number; marks: Landmark[] } = { tick: -1, marks: [] };
 
@@ -2133,11 +2155,43 @@ export class GameController {
 
   /** From a unit, the globe or the command view: over to the latest attack on the own side. */
   private answerAlert(): boolean {
-    const chip = spaceAlertTarget(this.hudAlerts());
-    const a = chip ? this.audio.alerts.find((x) => x.id === chip.id) : this.latestPlacedAlert();
+    const own = this.alertOnRider();
+    const chip = spaceAlertTarget(this.hudAlerts().filter((x) => x.id !== own?.id));
+    const a = chip ? this.audio.alerts.find((x) => x.id === chip.id) : own ? null : this.latestPlacedAlert();
     if (!a || a.tileX === null || a.tileY === null) return false;
     this.views.toCommand({ x: a.tileX + 0.5, y: a.tileY + 0.5 });
     return true;
+  }
+
+  /** The latest attack, when it is the one the ridden unit is in. */
+  private alertOnRider() {
+    const p = this.views.pilot;
+    const a = p?.unit ? this.latestPlacedAlert(UNIT_ALERT_KINDS) : null;
+    return p && a && Math.hypot(a.tileX! + 0.5 - p.drive.x, a.tileY! + 0.5 - p.drive.z) < OWN_FIGHT_TILES ? a : null;
+  }
+
+  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'squad' | 'trouble' | 'fallen' | 'wholeMap' | 'ownAlert'> {
+    const { views, sim } = this;
+    const p = views.pilot;
+    const nameOf = (e: Entity | null) => (e ? (sim.getUnitDef(e)?.name ?? e.typeId) : null);
+    const hurt = p?.unit ? views.trouble() : null;
+    return {
+      firstRide: nameOf(views.firstRide()),
+      squad: { count: p?.unit ? views.squad.members(p.drive).length : 0, order: views.squad.order },
+      trouble: p && hurt ? { name: nameOf(hurt)!, hull: hurt.hp / hurt.maxHp, tiles: Math.round(Math.hypot(hurt.x / SUBTILES_PER_TILE - p.drive.x, hurt.y / SUBTILES_PER_TILE - p.drive.z)) } : null,
+      fallen: p && views.fallen ? { name: p.name, options: views.fallen.options, ms: CHOICE_MS } : null,
+      wholeMap: views.wholeMap,
+      ownAlert: this.alertOnRider()?.id ?? null,
+    };
+  }
+
+  /** "Drive me" over the unit a newcomer is asked to take. */
+  private drawFirstRide(ctx: CanvasRenderingContext2D, now: number): void {
+    const u = this.views.firstRide();
+    if (!u) return;
+    const a = this.loop.renderAlpha;
+    const p = gridToScreen(this.cam, (u.prevX + (u.x - u.prevX) * a) / SUBTILES_PER_TILE, (u.prevY + (u.y - u.prevY) * a) / SUBTILES_PER_TILE);
+    drawRideMarker(ctx, this.dpr, p.x, p.y - 34 * this.cam.zoom, this.touchInput || window.matchMedia('(pointer: coarse)').matches ? 'DRIVE' : 'V', reducedMotionNow() ? 0 : now);
   }
 
   private explored(x: number, z: number): boolean {
@@ -2164,6 +2218,7 @@ export class GameController {
     if (this.unitMarks?.of !== battle) this.unitMarks = { of: battle, marks: new UnitMarks(battle) };
     const unit = pilot.unit;
     const next = this.views.nextUnit();
+    const touch = this.touchInput || window.matchMedia('(pointer: coarse)').matches;
     drawDriveHud({
       ctx,
       dpr: this.dpr,
@@ -2172,7 +2227,7 @@ export class GameController {
       sim: this.sim,
       pilot,
       nowMs: now,
-      touch: this.touchInput || window.matchMedia('(pointer: coarse)').matches,
+      touch,
       marks: this.views.compass(),
       mayDrive: !!unit && this.canCommand(unit),
       nextName: next ? (this.sim.getUnitDef(next)?.name ?? null) : null,
@@ -2190,6 +2245,15 @@ export class GameController {
       reducedMotion: reducedMotionNow(),
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       colorOf: this.colorOf,
+    });
+    if (!unit || (this.views.wholeMap && this.minimapOpen())) return;
+    this.tacMap.draw({
+      ctx, w: this.cam.viewW, h: this.cam.viewH, touch, sim: this.sim, pilot, nationId: this.localNationId, alpha: this.loop.renderAlpha, nowMs: now,
+      visibility: this.viewVisibility(),
+      remembered: this.memory.values(),
+      landmarks: this.landmarks(),
+      squad: this.views.squad.ids,
+      sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
     });
   }
 
@@ -2475,7 +2539,7 @@ export class GameController {
   }
 
   /** Z: open the deck and give it the number keys; again: the next tab this seat can use. */
-  private stepDeck(): void {
+  stepDeck(): void {
     if (this.sim.findPlayer(this.localNationId)?.defeated || this.finishTick !== null) return;
     if (this.deckArmed) this.deckTab = nextDeckTab(this.buildHudSnapshot(), this.deckTab);
     this.deckOpen = true;
@@ -2484,11 +2548,12 @@ export class GameController {
   }
 
   /** The number keys go back to control groups. */
-  private releaseDeck(): void {
-    if (!this.deckArmed) return;
+  releaseDeck(): boolean {
+    if (!this.deckArmed) return false;
     this.deckArmed = false;
     if (this.deckAutoFold) this.deckOpen = false;
     this.uiListener?.();
+    return true;
   }
 
   /** Number key `n` while the deck owns the digits. */
@@ -2508,7 +2573,8 @@ export class GameController {
     if (!card) return;
     if (card.kind === 'structure' && this.placement?.typeId === id) this.cancelPlacement();
     else if (cardUsable(card) || (card.kind === 'structure' && card.item.permitted && card.item.reason === 'Insufficient funds')) {
-      if (card.kind === 'structure') this.startPlacement(id, suggest);
+      if (card.kind === 'structure' && this.views.pilot) this.placeAtBase(id);
+      else if (card.kind === 'structure') this.startPlacement(id, suggest);
       else this.queueUnit(id, card.item.producerId, five ? MAX_BUILD_COUNT : 1);
     } else {
       const need = card.item.permitted ? missingStructure(hud, card) : null;
@@ -3027,7 +3093,7 @@ export class GameController {
   private updateCursor(order: OrderHover | null = null): void {
     if (!this.canvas) return;
     let cursor = '';
-    if (this.views.pilot) cursor = 'none';
+    if (this.views.pilot) cursor = this.views.mourning ? 'default' : 'none';
     else if (this.views.kind === 'globe') cursor = 'zoom-in';
     else if (this.mode !== 'normal') cursor = this.toolHover()?.valid ? 'pointer' : 'not-allowed';
     else if (order) cursor = order.kind === 'attack' ? 'crosshair' : order.kind === 'capture' ? 'pointer' : 'move';
@@ -4183,8 +4249,15 @@ export class GameController {
     }
     // Space / Enter on a focused HUD control activate that control (keyboard users); never also a hotkey.
     if (t && (t.tagName === 'BUTTON' || t.tagName === 'SELECT') && (ev.key === ' ' || ev.key === 'Enter')) return;
-    // On a unit the number keys and the speed keys below are free; WASD and the rest are the driver's.
-    if (this.views.pilot && /^(?:Digit|Numpad)[1-9]$/.test(ev.code)) return;
+    // On a unit the number keys give the squad its orders, or pick build cards while those are up.
+    const rideDigit = this.views.pilot ? /^(?:Digit|Numpad)([1-9])$/.exec(ev.code)?.[1] : undefined;
+    if (rideDigit) {
+      if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (this.deckArmed && !this.views.mourning) this.pickDeckSlot(Number(rideDigit), ev.shiftKey);
+      else this.views.onDigit(Number(rideDigit));
+      ev.preventDefault();
+      return;
+    }
     // Key auto-repeat: only the held pan keys act on it. A held M / P / C / ? would flip its toggle
     // on and off, and a held group digit would alternate select and centre (a repeat reads as a
     // double-tap). The keys this handler owns still swallow their repeats (no page scroll / F1 help).
@@ -5341,6 +5414,38 @@ export class GameController {
   // Placement / production (called from the HUD)
   // -------------------------------------------------------------------------
 
+  /** Where the game itself would put this building: ready to build on, by the ore, toward the enemy or behind the base. */
+  private suggestedSpot(def: ResolvedStructure): TilePos | null {
+    const vis = this.sim.getVisibility(this.localNationId);
+    const unitBlocks = (u: Readonly<Entity>) => isEntityVisibleTo(this.sim, vis, this.localNationId, u);
+    let spot: TilePos | null = null;
+    if (def.role === 'refinery') {
+      const fresh = this.expandToFreshOre();
+      const r = refinerySpot(this.sim, this.localNationId, def.id, unitBlocks, this.refineryOpts(fresh));
+      spot = r;
+      if (fresh && !r) this.notice('No fresh ore in reach of your base: a refinery by the dry field adds nothing. Deploy an MCV by a field with ore.');
+      // Playtest 11: an expansion out toward the enemy died at once, twice ($4,000 lost). Say so first.
+      else if (r && (r.contested || this.hostilesNear(r.x + (def.footprint.w >> 1), r.y + (def.footprint.h >> 1), CONTESTED_HOSTILE_TILES)))
+        this.notice('Contested ground: this ore is toward the enemy. Guard it with a Gun Turret or your army before you build');
+    }
+    else if (def.role !== 'construction') {
+      const lean: SpotLean = def.role === 'defense' ? 'toward' : def.role === 'superweapon' || def.role === 'support' ? 'away' : 'none';
+      spot = structureSpot(this.sim, this.localNationId, def.id, { enemy: lean === 'none' ? null : this.enemyDirection().tile, lean, unitBlocks });
+    }
+    return spot;
+  }
+
+  /** From a unit there is no ground to point at: the building goes up at the suggested spot. */
+  private placeAtBase(typeId: string): void {
+    const me = this.sim.findPlayer(this.localNationId);
+    const def = me?.techTree.structures[typeId];
+    if (!me || !def) return;
+    if (me.credits < def.cost) return this.explainUnavailable(`Need $${(def.cost - me.credits).toLocaleString('en-US')} more for ${def.name}`);
+    const spot = this.suggestedSpot(def);
+    if (!spot) return this.explainUnavailable(`No room for a ${def.name} at your base: place it from the command view`);
+    if (this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: typeId, position: spot })) this.notice(`${def.name} going up at your base`);
+  }
+
   /**
    * Arm placement of `typeId`. `suggest` (Field orders BUILD): the ghost starts on a valid suggested
    * spot (src/engine/placementHint.ts), so one click or tap accepts it: a refinery on the best ore-ward
@@ -5364,24 +5469,7 @@ export class GameController {
     if (this.fundsRefusal?.typeId === typeId) this.fundsRefusal = null;
     this.disarmPointer('placement');
     const refinery = def.role === 'refinery';
-    const vis = this.sim.getVisibility(this.localNationId);
-    const unitBlocks = (u: Readonly<Entity>) => isEntityVisibleTo(this.sim, vis, this.localNationId, u);
-    let spot: TilePos | null = null;
-    if (suggest || refinery || this.touchInput) {
-      if (refinery) {
-        const fresh = this.expandToFreshOre();
-        const r = refinerySpot(this.sim, this.localNationId, typeId, unitBlocks, this.refineryOpts(fresh));
-        spot = r;
-        if (fresh && !r) this.notice('No fresh ore in reach of your base: a refinery by the dry field adds nothing. Deploy an MCV by a field with ore.');
-        // Playtest 11: an expansion out toward the enemy died at once, twice ($4,000 lost). Say so first.
-        else if (r && (r.contested || this.hostilesNear(r.x + (def.footprint.w >> 1), r.y + (def.footprint.h >> 1), CONTESTED_HOSTILE_TILES)))
-          this.notice('Contested ground: this ore is toward the enemy. Guard it with a Gun Turret or your army before you build');
-      }
-      else if (def.role !== 'construction') {
-        const lean: SpotLean = def.role === 'defense' ? 'toward' : def.role === 'superweapon' || def.role === 'support' ? 'away' : 'none';
-        spot = structureSpot(this.sim, this.localNationId, typeId, { enemy: lean === 'none' ? null : this.enemyDirection().tile, lean, unitBlocks });
-      }
-    }
+    const spot = suggest || refinery || this.touchInput ? this.suggestedSpot(def) : null;
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h, refinery, suggest: spot };
     this.ghostCache = this.ghostTile = null;
     // Touch: no ghost until the first tap, so a stale tap position never builds on the next tap.
@@ -6916,6 +7004,7 @@ export class GameController {
             canRide: this.selectedOwnUnits().length > 0,
             armed: !!this.views.pilot?.unit && !!sim.getUnitDef(this.views.pilot.unit)?.weapon,
             sight: this.views.pilot?.sight ?? false,
+            ...this.rideHud(),
           }
         : null,
       phase: st.phase,

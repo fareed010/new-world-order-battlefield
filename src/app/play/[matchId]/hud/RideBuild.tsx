@@ -1,0 +1,75 @@
+'use client';
+
+import type { GameController, HudSnapshot } from '../game/controller';
+import { DECK_TABS, deckCards } from '../game/buildDeck';
+import { DeckCards, DeckTabs } from './BuildDeck';
+import { DECK_W } from './hudLayout';
+import { KeyCap, PANEL, clock } from './ui';
+
+/** What is being built and trained, soonest first. */
+function underWay(hud: HudSnapshot): { id: string; name: string; left: number }[] {
+  const slow = hud.lowPower ? 2 : 1;
+  return DECK_TABS.flatMap((t) => deckCards(hud, t.id))
+    .flatMap((c) => {
+      const done = c.kind === 'structure' ? c.item.constructing : c.item.progress;
+      return done === null ? [] : [{ id: c.item.id, name: c.item.name, left: Math.ceil((1 - done) * (c.item.buildSeconds ?? 0) * slow) }];
+    })
+    .sort((a, b) => a.left - b.left);
+}
+
+/** Money and the queues in the corner of a ridden unit's view; Z opens the cards. */
+export function RideQueue({ hud }: { hud: HudSnapshot }) {
+  return (
+    <div className="pointer-events-none absolute left-4 top-3 z-[6] flex flex-col items-start gap-1 text-[13px]">
+      <p className="flex h-9 items-center gap-3 border border-[var(--line)] bg-black/65 px-3">
+        <span className="font-mono text-[16px] font-semibold tabular-nums text-[var(--text-strong)]">${hud.credits.toLocaleString('en-US')}</span>
+        <span className="flex items-center gap-1.5 text-[var(--cta)]">
+          <KeyCap k="Z" /> Build
+        </span>
+      </p>
+      {underWay(hud).slice(0, 3).map((b) => (
+        <p key={b.id} className="flex h-6 items-center gap-2 bg-black/60 px-2.5 text-[12px] text-[var(--text)]">
+          {b.name} <span className="font-mono tabular-nums text-[var(--accent)]">{clock(b.left)}</span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** The build cards without leaving the unit: buildings go up at the suggested spot in the base, units join the queue. */
+export default function RideBuild({ hud, ctrl, narrow }: { hud: HudSnapshot; ctrl: GameController; narrow: boolean }) {
+  return (
+    <section aria-label="Build" className={`${PANEL} absolute z-30 border-[var(--accent)] bg-[var(--panel-solid)] ${narrow ? 'inset-x-0 bottom-0 flex h-[min(56%,460px)] flex-col short:left-1/2 short:h-[calc(100%-60px)]' : 'bottom-[148px] right-5'}`} style={narrow ? undefined : { width: DECK_W }}>
+      <header className="flex h-10 shrink-0 items-center gap-3 border-b border-[var(--line)] px-3 text-[13px]">
+        <h2 className="text-[14px] font-semibold text-[var(--cta)]">Build</h2>
+        <span className="font-mono font-semibold tabular-nums text-[var(--text-strong)]">${hud.credits.toLocaleString('en-US')}</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-muted)]">Buildings go up at your base</span>
+        <span className="flex shrink-0 items-center gap-3 text-[12px] text-[var(--text-muted)] pointer-coarse:hidden">
+          <span><KeyCap k="Z" /> next tab</span>
+          <span><KeyCap k="Esc" /> close</span>
+        </span>
+        {narrow && (
+          <button type="button" onClick={() => ctrl.releaseDeck()} className="h-10 shrink-0 px-3 text-[14px] text-[var(--text-strong)]">
+            Close
+          </button>
+        )}
+      </header>
+      <div className="flex h-10 shrink-0 items-stretch border-b border-[var(--line)] pointer-coarse:h-11">
+        <DeckTabs hud={hud} nextId={null} onTab={(tab) => ctrl.setDeckTab(tab)} />
+      </div>
+      <div className={`grid min-h-0 content-start gap-1.5 overflow-y-auto p-2 ${narrow ? 'flex-1 grid-cols-[repeat(auto-fill,minmax(104px,1fr))]' : 'min-h-[230px] grid-cols-5'}`}>
+        <DeckCards
+          hud={hud}
+          nextId={null}
+          onPick={(id, five) => ctrl.pickDeckCard(id, five)}
+          onCancel={(id) => {
+            const u = hud.unitGroups.flatMap((g) => g.units).find((x) => x.id === id);
+            if (u) ctrl.cancelUnit(id, u.producerId);
+          }}
+          onRepeat={(id) => ctrl.toggleRepeat(id)}
+          onDetail={() => undefined}
+        />
+      </div>
+    </section>
+  );
+}

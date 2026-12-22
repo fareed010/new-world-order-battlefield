@@ -12,8 +12,11 @@ import { getAudio } from '@/app/audio/engine';
 import { bearingOf } from './driveHud';
 import { PadReader, curve } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
+import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, type PilotHost, type PilotMode } from './pilot';
+import { afterLoss, bestRide, inTrouble, type RideOption } from './rideChoice';
+import { SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 
 export type ViewKind = 'globe' | 'command' | PilotMode;
 
@@ -60,15 +63,13 @@ const DRIVE_KEYS: Readonly<Record<string, readonly [ahead: number, side: number]
 const COMPASS_ENEMIES = 6;
 const COMPASS_REACH = 18;
 
-/** How long the view stays where the ridden unit fell before it moves on to the next one. */
+/** How long the view stays where the ridden unit fell: while the player chooses what is next, or with nothing to choose. */
+export const CHOICE_MS = 4500;
 const FALLEN_MS = 1500;
+/** A click or key meant for the unit that has just fallen is not a choice. */
+const CHOICE_DEAF_MS = 450;
 /** After the view was thrown out of a unit, keys and clicks meant for that unit do nothing for this long. */
 const DEAF_MS = 1500;
-/** What a unit's kind counts for against its distance (tiles) when choosing one to ride: a soldier walks. */
-const RIDE_HANDICAP: Readonly<Record<string, number>> = { vehicle: 0, aircraft: 6, naval: 8, infantry: 14 };
-/** Subtiles per tick from which a unit is quick enough to be fun, and the tiles each one missing costs. */
-const RIDE_SPEED = { good: 26, perSubtile: 0.4 } as const;
-
 /** Something worth a place on the compass. `far` = also say how far away it is. */
 export interface Landmark {
   x: number;
@@ -87,7 +88,7 @@ export interface CompassMark {
 }
 
 /** Keys that give orders to a selection or to the whole army. */
-const ARMY_KEYS: ReadonlySet<string> = new Set(['q', 'x', 'h', 'r', 't', 'n', 'z', 'j', 'k', 'l']);
+const ARMY_KEYS: ReadonlySet<string> = new Set(['q', 'x', 'h', 'r', 't', 'n', 'j', 'k', 'l']);
 
 export interface ViewHost {
   readonly sim: Simulation;
@@ -97,6 +98,12 @@ export interface ViewHost {
   canvas(): HTMLCanvasElement | null;
   /** Queue a command, silently refused while nothing may be sent. */
   send(cmd: LocalCommand): boolean;
+  /** Queue an order to other units: `spoken` ones are answered and refused aloud, renewals are silent. */
+  order(cmd: LocalCommand, spoken: boolean): boolean;
+  /** Z: open the build cards for the number keys, or go to the next tab. */
+  stepBuild(): void;
+  /** Close them; false when they were not open. */
+  closeBuild(): boolean;
   /** Queue RELEASE_UNIT, also while the match is paused. */
   release(unitId: EntityId): void;
   /** The own base, a base under attack, and what is known of the enemy's. */
@@ -155,7 +162,13 @@ export class ViewControl {
   private readonly marks: CompassMark[] = [];
   private readonly pilotHost: PilotHost;
   private releasedTick = -Infinity;
-  private fallen: { untilMs: number } | null = null;
+  /** The ridden unit was lost: where to go next, the first one by itself when the time is up. */
+  fallen: { fromMs: number; untilMs: number; options: readonly RideOption[] } | null = null;
+  readonly squad: Squad;
+  /** The whole map in place of the surroundings (with radar). */
+  wholeMap = false;
+  private helped: { tick: number; unit: Entity | null } = { tick: -1, unit: null };
+  private offered: EntityId | null = null;
   private deafUntil = -Infinity;
   private suspended = false;
   /** Units already ridden in this round of E. */
@@ -163,6 +176,7 @@ export class ViewControl {
   private upNext: { tick: number; from: EntityId; unit: Entity | null } | null = null;
 
   constructor(private readonly host: ViewHost) {
+    this.squad = new Squad({ sim: host.sim, driveable: () => host.driveable(), order: (cmd, spoken) => host.order(cmd, spoken) });
     this.pilotHost = {
       sim: host.sim,
       seatId: host.seatId,
@@ -315,7 +329,12 @@ export class ViewControl {
     this.pilot = new Pilot(this.pilotHost, this.battle, unit, mode, this.battle.aim);
     this.told.low = hullLow(unit);
     if (was) this.pilot.lookPitch = was.lookPitch;
-    if (!was) this.ridden.clear();
+    if (was) this.squad.handOver(was.unitId, unit.id);
+    else {
+      this.ridden.clear();
+      this.host.closeBuild();
+    }
+    if (!hasRidden.get()) hasRidden.set(true);
     this.ridden.add(unit.id);
     this.host.select(unit.id);
     // A key still down belongs to the unit just left: it must be pressed again to steer this one.
@@ -357,6 +376,8 @@ export class ViewControl {
     const p = this.pilot;
     if (!p) return;
     p.release();
+    this.squad.dismiss();
+    this.host.closeBuild();
     this.pilot = null;
     this.fallen = null;
     this.held.clear();
@@ -381,7 +402,7 @@ export class ViewControl {
     if (this.pilot) return this.setMode(mode);
     if (!this.battle) return this.host.notice('Third and first person need the 3D battlefield (Menu: Graphics)');
     const { x, y } = this.middle();
-    const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.bestRide(this.host.driveable(), x, y);
+    const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.firstRide() ?? this.bestRide(this.host.driveable(), x, y);
     if (!unit) return this.host.notice('No unit to ride yet: train one first');
     this.enter(unit, mode);
   }
@@ -410,21 +431,8 @@ export class ViewControl {
     return worldToGrid(cam.x + off.x, cam.y + off.y);
   }
 
-  /** The unit most worth riding from here: armed before unarmed, then near, quick and on wheels or tracks. */
   private bestRide(units: readonly Entity[], x: number, y: number): Entity | null {
-    let best: Entity | null = null;
-    let bestCost = Infinity;
-    for (const e of units) {
-      const def = this.host.sim.getUnitDef(e);
-      if (!def || e.hp <= 0 || e.transportId !== null) continue;
-      const cost =
-        Math.hypot(e.x / SUBTILES_PER_TILE - x, e.y / SUBTILES_PER_TILE - y) +
-        (def.weapon ? 0 : 1000) +
-        (e.naval ? RIDE_HANDICAP.naval : (RIDE_HANDICAP[def.category] ?? 0)) +
-        Math.max(0, RIDE_SPEED.good - def.speed) * RIDE_SPEED.perSubtile;
-      if (cost < bestCost) [best, bestCost] = [e, cost];
-    }
-    return best;
+    return bestRide(this.host.sim, units, x, y);
   }
 
   /** Where E goes from here: the best ride nearby not yet taken in this round (null = there is no other). */
@@ -453,6 +461,75 @@ export class ViewControl {
     this.enter(to, this.pilot?.mode ?? 'third');
   }
 
+  /** The unit a player who has never ridden one is asked to take, from the command view; null = nothing to ask. */
+  firstRide(): Entity | null {
+    if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running') return null;
+    const units = this.host.driveable().filter((e) => this.host.sim.getUnitDef(e)?.weapon);
+    const same = units.find((e) => e.id === this.offered);
+    if (same) return same;
+    const { x, y } = this.middle();
+    const unit = this.bestRide(units, x, y);
+    this.offered = unit?.id ?? null;
+    return unit;
+  }
+
+  takeFirstRide(): void {
+    const unit = this.firstRide();
+    if (unit) this.enter(unit);
+  }
+
+  /** Another own armed unit under fire (null = none, or it is this one). */
+  trouble(): Entity | null {
+    const { sim } = this.host;
+    const p = this.pilot;
+    if (!p) return null;
+    if (this.helped.tick !== sim.tick) this.helped = { tick: sim.tick, unit: inTrouble(sim, this.host.driveable().filter((e) => e.id !== p.unitId), p.drive.x, p.drive.z) };
+    return this.helped.unit;
+  }
+
+  /** G: into the unit under fire that needs it most, else over to the latest attack. */
+  help(): void {
+    const to = this.trouble();
+    if (to) {
+      this.enter(to, this.pilot?.mode ?? 'third');
+      this.host.notice(`You now have the ${this.pilot?.name}`);
+    } else if (!this.host.answerAlert()) this.host.notice('No attack to answer right now');
+  }
+
+  /** An order to the units around the ridden one. */
+  command(order: SquadOrder): void {
+    const p = this.pilot;
+    if (!p?.unit || this.fallen || this.suspended) return;
+    const target = p.sighted.entity ?? p.lead.entity;
+    const n = this.squad.give(order, p.drive, order === 'attack' ? target : null, p.drive.aim);
+    if (!n) return this.host.notice(this.squad.members(p.drive).length ? 'Your squad cannot do that now' : 'No armed units near you to order');
+    const who = n === 1 ? '1 unit' : `${n} units`;
+    const { sim } = this.host;
+    const name = target && ((target.kind === 'structure' ? sim.getStructureDef(target)?.name : sim.getUnitDef(target)?.name) ?? 'target');
+    this.host.notice(order === 'follow' ? `${who} following you` : order === 'hold' ? `${who} holding here` : name ? `${who} attacking the ${name}` : `${who} attacking where you point`);
+    this.host.changed();
+  }
+
+  /** Number keys on a unit: the choice after a loss, else an order to the squad. */
+  onDigit(n: number): void {
+    if (this.fallen) return this.choose(n - 1);
+    const o = SQUAD_ORDERS[n - 1];
+    if (o) this.command(o.order);
+  }
+
+  /** Where to go after a loss, by its place in the list. */
+  choose(i: number): void {
+    const f = this.fallen;
+    const o = f?.options[i];
+    if (!f || !o || performance.now() < f.fromMs + CHOICE_DEAF_MS) return;
+    this.takeOver(o.id);
+  }
+
+  toggleMap(): void {
+    this.wholeMap = !this.wholeMap;
+    this.host.changed();
+  }
+
   /** After every simulated tick. */
   afterStep(nowMs: number): void {
     const { sim } = this.host;
@@ -464,25 +541,41 @@ export class ViewControl {
       if (nowMs >= this.fallen.untilMs) this.moveOn();
       return;
     }
-    if (p.afterStep(nowMs)) return;
+    if (p.afterStep(nowMs)) {
+      this.squad.afterStep(p.drive);
+      return;
+    }
     p.release();
     if ((sim.getEntity(p.unitId)?.transportId ?? null) !== null) {
       this.host.notice(`${p.name} went aboard`);
       this.thrownOut();
       return;
     }
-    this.fallen = { untilMs: nowMs + FALLEN_MS };
+    const options = afterLoss(sim, this.host.driveable(), p.drive.x, p.drive.z, this.squad.ids);
+    this.fallen = { fromMs: performance.now(), untilMs: nowMs + (options.length ? CHOICE_MS : FALLEN_MS), options };
+    this.host.closeBuild();
+    // The choice can be clicked.
+    this.unlock();
     this.held.clear();
     this.applyInput();
     this.host.changed();
   }
 
-  /** From a lost unit to the nearest armed one, else back over the battlefield. */
+  private takeOver(id: EntityId): void {
+    const unit = this.host.driveable().find((e) => e.id === id);
+    if (!unit) return this.moveOn();
+    this.enter(unit, this.pilot?.mode ?? 'third');
+    this.host.notice(`You now have the ${this.pilot?.name}`);
+  }
+
+  /** From a lost unit to the first choice still standing, else to the nearest armed one, else back over the battlefield. */
   private moveOn(): void {
     const { sim } = this.host;
     const p = this.pilot;
     if (!p) return;
-    const to = this.bestRide(this.host.driveable().filter((e) => sim.getUnitDef(e)?.weapon), p.drive.x, p.drive.z);
+    const able = this.host.driveable().filter((e) => sim.getUnitDef(e)?.weapon);
+    const first = this.fallen?.options.find((o) => able.some((e) => e.id === o.id));
+    const to = first ? able.find((e) => e.id === first.id) : this.bestRide(able, p.drive.x, p.drive.z);
     if (!to) {
       this.host.notice(`${p.name} destroyed, and no armed unit is left to take over`);
       return this.thrownOut();
@@ -601,7 +694,9 @@ export class ViewControl {
     }
     if (this.fallen) {
       if (pad.pressed('command')) this.leave();
-      else if (pad.pressed('next')) this.moveOn();
+      else if (pad.pressed('next') || pad.pressed('follow')) this.moveOn();
+      else if (pad.pressed('attack')) this.choose(1);
+      else if (pad.pressed('hold')) this.choose(2);
       return;
     }
     const grip = p.sighted.entity ? PAD_GRIP : 1;
@@ -611,9 +706,9 @@ export class ViewControl {
     p.sight = pad.turned('sight') ?? p.sight;
     this.applyInput();
     if (pad.pressed('ability')) this.useAbility();
-    if (pad.pressed('alert')) {
-      if (!this.host.answerAlert()) this.host.notice('No attack to answer right now');
-    } else if (pad.pressed('next')) this.next();
+    for (const { order } of SQUAD_ORDERS) if (pad.pressed(order)) this.command(order);
+    if (pad.pressed('alert')) this.help();
+    else if (pad.pressed('next')) this.next();
     else if (pad.pressed('view')) this.cycle();
     else if (pad.pressed('command')) this.leave();
   }
@@ -665,7 +760,9 @@ export class ViewControl {
     }
     const own = this.leavingLock;
     this.leavingLock = false;
-    if (!own && this.pilot && document.hasFocus() && !document.hidden) this.leave();
+    if (own || !this.pilot || !document.hasFocus() || document.hidden) return;
+    // With the build cards up it only closes them; the next click takes the mouse again.
+    if (!this.host.closeBuild()) this.leave();
   }
 
   // -------------------------------------------------------------------------
@@ -714,15 +811,17 @@ export class ViewControl {
       if (!ev.repeat) this.held.add(ev.code);
       this.applyInput();
     } else if (ev.repeat) return true;
-    else if (ev.key === 'Escape') this.leave();
+    else if (ev.key === 'Escape') {
+      if (!this.host.closeBuild()) this.leave();
+    } else if (ev.key === 'Tab') this.toggleMap();
+    else if (letter === 'z') this.host.stepBuild();
     else if (letter === 'v') this.cycle();
     else if (letter === 'e') this.next();
     else if (letter === 'o') this.toggleGlobe();
     else if (letter === 'q') this.useAbility();
     else if (ev.code === 'Space') p.trigger = true;
-    else if (letter === 'g') {
-      if (!this.host.answerAlert()) this.host.notice('No attack to answer right now');
-    } else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
+    else if (letter === 'g') this.help();
+    else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
     // Sound, pause, help, speed, and the unit's own deploy and unload work from here too.
     else return false;
     ev.preventDefault();
@@ -764,8 +863,8 @@ export class ViewControl {
     }
     ev.preventDefault();
     if (this.suspended) return true;
-    this.lock();
     if (this.fallen) return true;
+    this.lock();
     if (ev.button === 0) p.trigger = true;
     else if (ev.button === 2) p.sight = true;
     return true;

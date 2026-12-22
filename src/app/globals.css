@@ -180,6 +180,15 @@ body {
 html[data-motion='reduce'] .funds-pop,
 html[data-motion='reduce'] .funds-chip { animation: none; }
 /* Victory / defeat banner (polish loop 44). */
+/* The time left to choose the next unit after a loss. */
+@keyframes ride-choice {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
 @keyframes outcome-in {
   0% { opacity: 0; transform: scale(1.35); letter-spacing: 0.6em; }
   100% { opacity: 1; transform: scale(1); letter-spacing: 0.3em; }
@@ -198,3 +207,4 @@ html[data-motion='reduce'] .outcome-in { animation: none; }
   html:not([data-motion='full']) .bf-fade { animation: none; }
 }
 html[data-motion='reduce'] .bf-fade { animation: none; }
+

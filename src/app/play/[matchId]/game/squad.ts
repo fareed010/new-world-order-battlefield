@@ -1,0 +1,172 @@
+/**
+ * The units around the ridden one, and what they were told: follow, attack my target, hold here. Everything
+ * goes out as the ordinary MOVE, ATTACK and STOP commands; following is an attack-move renewed as the leader
+ * gets ahead. Pure TypeScript, no DOM and no three.
+ */
+
+import { MCV_UNIT_ID, SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { MAX_UNITS_PER_COMMAND } from '@/engine/constants';
+import type { EntityId } from '@/shared/types';
+
+export type SquadOrder = 'follow' | 'attack' | 'hold';
+export const SQUAD_ORDERS: readonly { order: SquadOrder; label: string; short: string }[] = [
+  { order: 'follow', label: 'Follow me', short: 'Follow' },
+  { order: 'attack', label: 'Attack my target', short: 'Attack' },
+  { order: 'hold', label: 'Hold here', short: 'Hold' },
+];
+
+/** Tiles from the leader within which units belong to the squad; those already under orders stay in it for longer. */
+export const SQUAD_REACH = 9;
+const SQUAD_KEEP = 30;
+/** How far behind the leader the squad walks, how far that place moves before it is told again, and how often at most. */
+const BEHIND = 1.8;
+const RENEW_TILES = 1.4;
+const RENEW_TICKS = 14;
+/** Farther behind than this a unit catches up without stopping to fight. */
+const STRAGGLER = 6;
+/** Units this near stop where they are on "hold here"; the others come over first. */
+const HOLD_NEAR = 4;
+/** A target this far from the leader has got away: the squad lets it go. */
+const CHASE = 16;
+/** An order has reached every unit by then. */
+const SETTLE_TICKS = 20;
+
+export interface SquadHost {
+  readonly sim: Simulation;
+  /** Every own unit this seat may command, in id order. */
+  driveable(): Entity[];
+  /** Queue an order. `spoken` = given by the player just now, not a renewal. */
+  order(cmd: LocalCommand, spoken: boolean): boolean;
+}
+
+/** The ridden unit as it is shown: place in tiles, look and hull as world yaw. */
+export interface Leader {
+  readonly unitId: EntityId;
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+}
+
+const far = (e: Entity, x: number, z: number) => Math.hypot(e.x / SUBTILES_PER_TILE - x, e.y / SUBTILES_PER_TILE - z);
+
+export class Squad {
+  order: SquadOrder | null = null;
+  readonly ids = new Set<EntityId>();
+  private followAfter = false;
+  private targetId: EntityId | null = null;
+  private saidTick = 0;
+  private goalX = 0;
+  private goalZ = 0;
+
+  constructor(private readonly host: SquadHost) {}
+
+  /** Who would hear an order now: armed units near the leader, and those already under orders. */
+  members(lead: Leader): Entity[] {
+    const { sim } = this.host;
+    return this.host.driveable().filter((e) => {
+      if (e.id === lead.unitId || e.hp <= 0 || e.transportId !== null || e.drive || e.typeId === MCV_UNIT_ID || e.cargoCapacity > 0 || !sim.getUnitDef(e)?.weapon) return false;
+      return far(e, lead.x, lead.z) <= (this.ids.has(e.id) ? SQUAD_KEEP : SQUAD_REACH);
+    });
+  }
+
+  /** Give an order; returns how many units took it (0 = nobody near, or nothing may be sent now). */
+  give(order: SquadOrder, lead: Leader, target: Entity | null, aim: { x: number; z: number }): number {
+    const { sim } = this.host;
+    let units = this.members(lead);
+    if (order === 'attack' && target) units = units.filter((e) => sim.getUnitDef(e)!.weapon!.targets.includes(target.layer));
+    if (!units.length) return 0;
+    let sent: boolean;
+    if (order === 'follow') sent = this.march(units, lead, true);
+    else if (order === 'hold') {
+      const here = units.filter((e) => far(e, lead.x, lead.z) <= HOLD_NEAR);
+      const away = units.filter((e) => !here.includes(e));
+      sent = here.length > 0 && this.say({ type: 'STOP', unitIds: idsOf(here) }, true);
+      if (away.length) sent = this.move(away, lead.x, lead.z, true, !sent) || sent;
+    } else if (target) sent = this.say({ type: 'ATTACK', unitIds: idsOf(units), targetId: target.id }, true);
+    else sent = this.move(units, aim.x, aim.z, true, true);
+    if (!sent) return 0;
+    this.followAfter = order === 'attack' && (this.order === 'follow' || (this.order === 'attack' && this.followAfter));
+    this.order = order;
+    this.targetId = order === 'attack' ? (target?.id ?? null) : null;
+    this.saidTick = sim.tick;
+    this.ids.clear();
+    for (const e of units) this.ids.add(e.id);
+    return units.length;
+  }
+
+  /** After every tick: keep up with the leader, and fall in again once the attack is over. */
+  afterStep(lead: Leader): void {
+    const { sim } = this.host;
+    if (!this.order || this.order === 'hold') return;
+    const since = sim.tick - this.saidTick;
+    if (this.order === 'attack') {
+      if (since < SETTLE_TICKS || !this.attackOver(lead)) return;
+      this.order = null;
+      if (this.followAfter) this.give('follow', lead, null, lead);
+      return;
+    }
+    if (since < RENEW_TICKS) return;
+    const [x, z] = behind(lead);
+    if (Math.hypot(x - this.goalX, z - this.goalZ) < RENEW_TILES) return;
+    const units = this.members(lead).filter((e) => this.ids.has(e.id));
+    if (!units.length) return this.dismiss();
+    this.saidTick = sim.tick;
+    // Whoever is shooting at something close by finishes that first.
+    this.march(units.filter((e) => e.order !== 'attack' || far(e, lead.x, lead.z) > STRAGGLER), lead, false);
+  }
+
+  /** The player went to another unit: the one just left falls in, and the squad goes on with its new leader. */
+  handOver(from: EntityId, to: EntityId): void {
+    if (this.order) this.ids.add(from);
+    this.ids.delete(to);
+    if (this.order === 'follow') this.goalX = this.goalZ = -99;
+  }
+
+  dismiss(): void {
+    this.order = null;
+    this.followAfter = false;
+    this.targetId = null;
+    this.ids.clear();
+  }
+
+  private attackOver(lead: Leader): boolean {
+    const { sim } = this.host;
+    if (this.targetId !== null) {
+      const t = sim.getEntity(this.targetId);
+      return !t || t.hp <= 0 || far(t, lead.x, lead.z) > CHASE;
+    }
+    for (const id of this.ids) {
+      const e = sim.getEntity(id);
+      if (e && e.hp > 0 && e.order !== 'idle') return false;
+    }
+    return true;
+  }
+
+  private march(units: Entity[], lead: Leader, spoken: boolean): boolean {
+    const [x, z] = behind(lead);
+    [this.goalX, this.goalZ] = [x, z];
+    const near = units.filter((e) => far(e, lead.x, lead.z) <= STRAGGLER);
+    const late = units.filter((e) => !near.includes(e));
+    const a = near.length > 0 && this.move(near, x, z, true, spoken);
+    const b = late.length > 0 && this.move(late, x, z, false, spoken && !a);
+    return a || b;
+  }
+
+  private move(units: Entity[], x: number, z: number, attackMove: boolean, spoken: boolean): boolean {
+    const { width, height } = this.host.sim.state;
+    const target = { x: Math.max(0, Math.min(width - 1, Math.floor(x))), y: Math.max(0, Math.min(height - 1, Math.floor(z))) };
+    return this.say({ type: 'MOVE', unitIds: idsOf(units), target, attackMove }, spoken);
+  }
+
+  private say(cmd: LocalCommand, spoken: boolean): boolean {
+    return this.host.order(cmd, spoken);
+  }
+}
+
+function behind(lead: Leader): [number, number] {
+  return [lead.x - Math.cos(lead.yaw) * BEHIND, lead.z - Math.sin(lead.yaw) * BEHIND];
+}
+
+function idsOf(units: readonly Entity[]): EntityId[] {
+  return units.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id);
+}

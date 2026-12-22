@@ -1,7 +1,9 @@
 /**
  * Riding a unit (game/viewControl.ts through the real controller), run by test:relay: a unit left in a paused
  * match or driven by a page that was reloaded is always handed back, an idle one looks after itself, the
- * view moves on when its unit falls, stale keys never reach the next unit, and the ride offered first is one worth having.
+ * view moves on when its unit falls, stale keys never reach the next unit, the ride offered first is one worth having,
+ * the squad follows, attacks and holds, G goes to the unit in trouble, a building goes up from the seat, and the
+ * choice after a loss is the player's.
  */
 
 import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand } from '@/engine';
@@ -10,7 +12,8 @@ import type { BattleView } from '../../game3d/BattleView';
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.window ??= globalThis;
-g.matchMedia = () => ({ matches: true });
+g.matchMedia = () => ({ matches: true, addEventListener() {} });
+g.addEventListener ??= () => {};
 
 let failures = 0;
 function check(ok: unknown, what: string): void {
@@ -53,7 +56,7 @@ async function main(): Promise<void> {
   views.mount(battle);
   const loop = (c as unknown as { loop: { stepAvailable(n: number): number } }).loop;
   const keys = c as unknown as { onKeyDown(e: unknown): void; onKeyUp(e: unknown): void; issue(c: LocalCommand): boolean };
-  const event = (key: string, repeat = false) => ({ key, code: key === ' ' ? 'Space' : `Key${key.toUpperCase()}`, repeat, target: null, preventDefault() {}, stopPropagation() {} });
+  const event = (key: string, repeat = false) => ({ key, code: key === ' ' ? 'Space' : /\d/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`, repeat, target: null, preventDefault() {}, stopPropagation() {} });
   const press = (key: string, repeat = false) => keys.onKeyDown(event(key, repeat));
   const run = (n: number) => {
     for (let i = 0; i < n; i++) if (!c.isPaused) loop.stepAvailable(1);
@@ -150,9 +153,74 @@ async function main(): Promise<void> {
   run(3);
   check(views.pilot?.unitId === last.id && last.drive?.throttle === 0, 'a dialog leaves the unit driving, or ends the ride');
 
+  views.suspend(false);
+  press('Escape');
+
+  // The squad: near armed units follow the leader, attack what it aims at and then fall in again, and hold.
+  for (const e of own()) if (e.typeId !== 'mcv') e.hp = 0;
+  const lead = spawn('recon_buggy', bx, by + 3);
+  const mate = spawn('light_tank', bx + 2, by + 3);
+  const distant = spawn('light_tank', bx + 2, by - 13);
+  run(1);
+  const place = (e: Entity, x: number, y: number) => {
+    e.x = e.prevX = x * S;
+    e.y = e.prevY = y * S;
+  };
+  const gap = () => Math.hypot(mate.x - lead.x, mate.y - lead.y) / S;
+  views.enter(lead);
+  press('1');
+  run(30);
+  check(views.squad.order === 'follow' && !views.squad.ids.has(distant.id), 'follow me reaches a unit far away, or nobody');
+  place(lead, bx + 9, by + 3);
+  views.pilot!.drive.x = bx + 9;
+  const before = gap();
+  run(120);
+  check(gap() < 3 && gap() < before, `the squad does not keep up (${gap().toFixed(1)} tiles behind)`);
+  const foe = (sim as unknown as { spawnUnitNear(a: unknown, b: unknown, near: Entity): Entity }).spawnUnitNear(sim.getPlayer('ai'), sim.getPlayer('ai').techTree.units['light_tank'], lead);
+  place(foe, bx + 13, by + 3);
+  views.pilot!.sighted.entity = foe;
+  press('2');
+  run(3);
+  check(views.squad.order === 'attack' && mate.targetId === foe.id && !mate.autoTarget, 'attack my target does not name the target');
+  foe.hp = 0;
+  run(25);
+  check(views.squad.order === 'follow', 'the squad does not fall in again after the attack');
+  press('3');
+  run(3);
+  check(views.squad.order === 'hold' && mate.holdPosition, 'hold here does not hold');
+
+  // Build from the seat: the card's number puts the building up at the base, and Esc closes the cards, not the ride.
+  const plants = () => sim.state.entities.filter((e) => e.ownerId === 'me' && e.typeId === 'power_plant').length;
+  if (!sim.state.entities.some((e) => e.ownerId === 'me' && e.kind === 'structure')) c.deployMcvNow();
+  run(60);
+  press('z');
+  press('1');
+  run(3);
+  check(plants() === 1, 'a building ordered from a unit does not go up');
+  press('Escape');
+  check(views.pilot?.unitId === lead.id && !c.releaseDeck(), 'Esc with the build cards up leaves the unit');
+
+  // G: into the own unit being shot at.
+  distant.lastHitTick = sim.tick;
+  run(1);
+  check(views.trouble() === distant, 'a unit under fire is not noticed');
+  press('g');
+  check(views.pilot?.unitId === distant.id, 'G does not go to the unit in trouble');
+
+  // The choice after a loss: a number takes that unit, but not one pressed as the unit fell.
+  distant.hp = 0;
+  run(1);
+  const options = views.fallen?.options ?? [];
+  check(options.length === 2 && new Set(options.map((o) => o.id)).size === 2, 'the choice after a loss is not the units left');
+  press('2');
+  check(views.mourning, 'a key pressed as the unit fell already chose');
+  await new Promise((r) => setTimeout(r, 500));
+  press('2');
+  check(views.pilot?.unitId === options[1]?.id, 'the second choice does not take the second unit');
+
   c.dispose();
   if (failures) process.exit(1);
-  console.log('riding check passed (hand-back after a pause and a reload, idle units, E and held keys, a lost unit, dialogs)');
+  console.log('riding check passed (hand-back after a pause and a reload, idle units, E and held keys, a lost unit and the choice after it, dialogs, the squad, building from the seat, a unit in trouble)');
   process.exit(0);
 }
 

@@ -4,7 +4,7 @@ import { MCV_UNIT_ID, type Entity, type Simulation } from '@/engine';
 import { TICK_RATE_HZ, type PlayerId } from '@/shared/types';
 import { PAD } from './gamepad';
 import { drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
-import { DIM, FONT, HOSTILE, INK, PANEL, READY, WARN, text } from './hudInk';
+import { DIM, FONT, HOSTILE, INK, PANEL, READY, SHADOW, WARN, text } from './hudInk';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
 
@@ -50,8 +50,6 @@ export function drawDriveHud(inp: DriveHudInput): void {
   ctx.textBaseline = 'middle';
   ctx.lineCap = 'round';
   if (!unit) {
-    text(ctx, `${pilot.name.toUpperCase()} LOST`, w / 2, h * 0.36, HOSTILE, 22);
-    if (inp.nextName) text(ctx, `Taking over: ${inp.nextName}`, w / 2, h * 0.36 + 26, INK, 13);
     ctx.restore();
     return;
   }
@@ -76,6 +74,34 @@ export function drawDriveHud(inp: DriveHudInput): void {
 function wayOut({ pilot, touch, pad, mayDrive }: DriveHudInput): string {
   const a = mayDrive ? pilot.ability() : null;
   return a && a.wait <= 0 && a.def.speedPct > 0 ? `${touch ? 'Ability' : pad ? PAD.ability.name : 'Q'}: ${a.def.name}, then break off` : 'Break off and get repaired at your base';
+}
+
+/** A pointer over a unit that asks to be ridden: the key in a box, bobbing. */
+export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, x: number, y: number, key: string, nowMs: number): void {
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const top = y - 30 + Math.sin(nowMs / 260) * 4;
+  ctx.font = `700 15px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const half = Math.max(15, ctx.measureText(key).width / 2 + 9);
+  ctx.beginPath();
+  ctx.moveTo(x - half, top - 14);
+  ctx.lineTo(x + half, top - 14);
+  ctx.lineTo(x + half, top + 14);
+  ctx.lineTo(x + 7, top + 14);
+  ctx.lineTo(x, top + 23);
+  ctx.lineTo(x - 7, top + 14);
+  ctx.lineTo(x - half, top + 14);
+  ctx.closePath();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = SHADOW;
+  ctx.stroke();
+  ctx.fillStyle = WARN;
+  ctx.fill();
+  ctx.fillStyle = '#14100a';
+  ctx.fillText(key, x, top + 1);
+  ctx.restore();
 }
 
 function drawTarget({ ctx, w, h, sim, pilot, colorOf }: DriveHudInput): void {

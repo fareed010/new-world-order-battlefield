@@ -1,0 +1,218 @@
+/**
+ * The round map beside a ridden unit: the ground around it, turned so that ahead is up, with everything the
+ * nation sees or remembers there. It needs no radar, because it shows only the surroundings; the whole map does.
+ */
+
+import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE, Terrain, type Entity, type Simulation } from '@/engine';
+import type { EntityId, PlayerId } from '@/shared/types';
+import type { RememberedStructure } from './fogMemory';
+import { DIM, FONT, HOSTILE, INK, READY, SHADOW, WARN } from './hudInk';
+import type { Pilot } from './pilot';
+import { relationOf } from './relations';
+import type { Landmark } from './viewControl';
+
+/** Tiles from the middle to the rim. */
+const REACH = 15;
+const GROUND_MS = 400;
+const VIEW_ANGLE = 0.5;
+/** A unit hit this recently blinks (ticks). */
+const BLINK_TICKS = 60;
+
+const COLOR = { self: '#59e39b', ally: '#5db8ff', enemy: '#ff5a4d', leaving: WARN, neutral: '#c9d1d9' } as const;
+const GROUND: Readonly<Record<number, readonly [number, number, number]>> = {
+  [Terrain.Grass]: [74, 88, 62],
+  [Terrain.Rock]: [104, 101, 95],
+  [Terrain.Water]: [30, 58, 78],
+  [Terrain.Ore]: [150, 104, 48],
+  [Terrain.Beach]: [128, 118, 86],
+  [Terrain.River]: [36, 70, 90],
+  [Terrain.Ford]: [84, 112, 112],
+};
+
+export interface TacMapInput {
+  ctx: CanvasRenderingContext2D;
+  w: number;
+  h: number;
+  /** On-screen controls take the bottom corners. */
+  touch: boolean;
+  sim: Simulation;
+  pilot: Pilot;
+  nationId: PlayerId;
+  alpha: number;
+  nowMs: number;
+  visibility: Uint8Array;
+  remembered: Iterable<RememberedStructure>;
+  landmarks: readonly Landmark[];
+  squad: ReadonlySet<EntityId>;
+  sees(e: Readonly<Entity>): boolean;
+}
+
+/** Middle and radius of the map on the canvas. */
+export function tacMapPlace(w: number, h: number, touch: boolean): { x: number; y: number; r: number } {
+  if (!touch) return w < 640 ? { x: 74, y: h - 74, r: 62 } : { x: 108, y: h - 108, r: 92 };
+  return h < 500 ? { x: w - 312, y: 118, r: 50 } : { x: w - 62, y: 244, r: 54 };
+}
+
+export class TacMap {
+  private ground: HTMLCanvasElement | null = null;
+  private groundMs = -Infinity;
+
+  draw(inp: TacMapInput): void {
+    const { ctx, sim, pilot, nationId, alpha } = inp;
+    const { x: cx, y: cy, r } = tacMapPlace(inp.w, inp.h, inp.touch);
+    if (inp.nowMs - this.groundMs > GROUND_MS) this.paintGround(inp);
+    const k = r / REACH;
+    const { x: px, z: pz } = pilot.drive;
+    const turn = -pilot.lookYaw - Math.PI / 2;
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    const at = (x: number, z: number): [number, number] => {
+      const [dx, dz] = [(x - px) * k, (z - pz) * k];
+      return [cx + dx * cos - dz * sin, cy + dx * sin + dz * cos];
+    };
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#0a0f12';
+    ctx.fill();
+    ctx.clip();
+    ctx.translate(cx, cy);
+    ctx.rotate(turn);
+    ctx.scale(k, k);
+    ctx.translate(-px, -pz);
+    if (this.ground) ctx.drawImage(this.ground, 0, 0, sim.state.width, sim.state.height);
+    const block = (x: number, z: number, w: number, h: number, color: string) => {
+      ctx.fillStyle = SHADOW;
+      ctx.fillRect(x - 0.15, z - 0.15, w + 0.3, h + 0.3);
+      ctx.fillStyle = color;
+      ctx.fillRect(x, z, w, h);
+    };
+    const colorOf = (id: PlayerId) => (id === NEUTRAL_OWNER_ID ? COLOR.neutral : COLOR[relationOf(sim, nationId, id)]);
+    const near = (x: number, z: number, more: number) => Math.hypot(x - px, z - pz) < REACH + more;
+    for (const e of sim.state.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0) continue;
+      const rel = relationOf(sim, nationId, e.ownerId);
+      const [x, z] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
+      if ((rel === 'self' || rel === 'ally') && near(x, z, 4)) block(x, z, e.tileW, e.tileH, COLOR[rel]);
+    }
+    for (const m of inp.remembered) {
+      const [x, z] = [m.x / SUBTILES_PER_TILE, m.y / SUBTILES_PER_TILE];
+      if (near(x, z, 4)) block(x, z, m.tileW, m.tileH, colorOf(m.ownerId));
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.clip();
+    // What the player looks at.
+    const cone = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    cone.addColorStop(0, 'rgba(255,255,255,0.30)');
+    cone.addColorStop(1, 'rgba(255,255,255,0.02)');
+    ctx.fillStyle = cone;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, -Math.PI / 2 - VIEW_ANGLE, -Math.PI / 2 + VIEW_ANGLE);
+    ctx.fill();
+    for (const e of sim.state.entities) {
+      if (e.kind !== 'unit' || e.hp <= 0 || e.transportId !== null || e.id === pilot.unitId) continue;
+      const x = (e.prevX + (e.x - e.prevX) * alpha) / SUBTILES_PER_TILE;
+      const z = (e.prevY + (e.y - e.prevY) * alpha) / SUBTILES_PER_TILE;
+      if (!near(x, z, 1) || !inp.sees(e)) continue;
+      const [sx, sy] = at(x, z);
+      const rel = relationOf(sim, nationId, e.ownerId);
+      const mine = rel === 'self';
+      const hit = mine && sim.tick - e.lastHitTick < BLINK_TICKS && inp.nowMs % 500 < 250;
+      dot(ctx, sx, sy, rel === 'enemy' ? 4 : 3, hit ? WARN : colorOf(e.ownerId));
+      if (!inp.squad.has(e.id)) continue;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(232,241,236,0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Places beyond the rim wait on it.
+    for (const l of inp.landmarks) {
+      const [sx, sy] = at(l.x, l.y);
+      const d = Math.hypot(sx - cx, sy - cy);
+      if (d <= r - 4) continue;
+      const [ux, uy] = [(sx - cx) / d, (sy - cy) / d];
+      ctx.fillStyle = l.color;
+      ctx.strokeStyle = SHADOW;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + ux * (r + 5), cy + uy * (r + 5));
+      ctx.lineTo(cx + ux * (r - 5) - uy * 6, cy + uy * (r - 5) + ux * 6);
+      ctx.lineTo(cx + ux * (r - 5) + uy * 6, cy + uy * (r - 5) - ux * 6);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fill();
+    }
+    const [nx, ny] = [cx + sin * (r - 11), cy - cos * (r - 11)];
+    ctx.font = `700 11px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = SHADOW;
+    ctx.fillText('N', nx + 1, ny + 1);
+    ctx.fillStyle = DIM;
+    ctx.fillText('N', nx, ny);
+    // The ridden unit: its hull against the look.
+    ctx.translate(cx, cy);
+    ctx.rotate(pilot.drive.yaw - pilot.lookYaw);
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(5.5, 6);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-5.5, 6);
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = pilot.unit && pilot.unit.hp / pilot.unit.maxHp < 0.3 ? HOSTILE : READY;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** One pixel per tile, smoothed when it is drawn: seen ground bright, remembered ground dark, the rest not at all. */
+  private paintGround({ sim, visibility, nowMs }: TacMapInput): void {
+    const { width, height, tiles } = sim.state;
+    this.groundMs = nowMs;
+    this.ground ??= document.createElement('canvas');
+    if (this.ground.width !== width || this.ground.height !== height) [this.ground.width, this.ground.height] = [width, height];
+    const ctx = this.ground.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(width, height);
+    for (let i = 0; i < width * height; i++) {
+      const v = visibility[i];
+      if (!v) continue;
+      const c = GROUND[tiles[i]] ?? GROUND[Terrain.Grass];
+      const k = v === 2 ? 1.15 : 0.6;
+      img.data[i * 4] = c[0] * k;
+      img.data[i * 4 + 1] = c[1] * k;
+      img.data[i * 4 + 2] = c[2] * k;
+      img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+}
+
+function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = SHADOW;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fill();
+}

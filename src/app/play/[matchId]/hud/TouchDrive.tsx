@@ -2,14 +2,16 @@
 
 import { useRef, type PointerEvent } from 'react';
 import type { HudSnapshot } from '../game/controller';
+import { SQUAD_ORDERS } from '../game/squad';
 import type { ViewControl } from '../game/viewControl';
 
 const STICK_R = 58;
 const KNOB_R = 26;
 const ROUND = 'pointer-events-auto flex touch-none select-none items-center justify-center rounded-full border bg-black/45 font-semibold text-[var(--text-strong)] active:bg-black/70';
+const FLAT = `${ROUND.replace(' rounded-full', '')} h-11 px-3.5 text-[13px]`;
 
-/** Driving by thumb: a stick on the left, fire, sight and ability on the right. The rest of the screen turns the view. */
-export default function TouchDrive({ view, views }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl }) {
+/** Driving by thumb: a stick on the left, fire, sight and ability on the right, the squad and the next unit above the stick. The rest of the screen turns the view. */
+export default function TouchDrive({ view, views, onBuild }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; onBuild: () => void }) {
   const knob = useRef<HTMLDivElement>(null);
   const stick = useRef<number | null>(null);
   const move = (e: PointerEvent<HTMLDivElement>) => {
@@ -67,9 +69,23 @@ export default function TouchDrive({ view, views }: { view: NonNullable<HudSnaps
           </button>
         </div>
       )}
-      <button type="button" onClick={() => views.next()} className={`${ROUND} absolute -top-14 left-0 h-11 w-auto rounded-none border-white/40 px-4 text-[13px]`}>
-        Next unit
-      </button>
+      <div className="absolute -top-14 left-0 flex gap-2">
+        <button type="button" onClick={() => views.next()} className={`${FLAT} border-white/40`}>
+          Next unit
+        </button>
+        <button type="button" onClick={onBuild} className={`${FLAT} border-[var(--cta)] text-[var(--cta)]`}>
+          Build
+        </button>
+      </div>
+      {view.squad.count > 0 && (
+        <div role="group" aria-label={`Squad of ${view.squad.count}`} className="absolute -top-[108px] left-0 flex gap-2 short:-top-12 short:left-auto short:right-0">
+          {SQUAD_ORDERS.map((o) => (
+            <button key={o.order} type="button" aria-label={`Squad: ${o.label}`} aria-pressed={view.squad.order === o.order} onClick={() => views.command(o.order)} className={`${FLAT} ${view.squad.order === o.order ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-white/40'}`}>
+              {o.short}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

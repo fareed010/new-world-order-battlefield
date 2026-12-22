@@ -31,6 +31,7 @@ import CommsStrip from './CommsStrip';
 import PlayersDrawer, { type AllianceActions } from './hud/PlayersDrawer';
 import AlertSlot from './hud/AlertSlot';
 import RideHud from './hud/RideHud';
+import { FirstRide } from './hud/RideOrders';
 import BuildSheet from './hud/BuildSheet';
 import MinimapPanel from './hud/MinimapPanel';
 import PhoneDock from './hud/PhoneDock';
@@ -1002,9 +1003,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
-        {touch && riding && hud.view && !finished && <TouchDrive view={hud.view} views={ctrl.views} />}
+        {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}
+        {hud.view?.firstRide && !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.localDefeated && (
+          <FirstRide name={hud.view.firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+        )}
         {hudFolded && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
-          <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} onPointerUp={refocusBattlefield} />
+          <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
         <div className={hudFolded ? 'hidden' : 'contents'}>
@@ -1560,7 +1564,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </button>
           )}
           {/* Paused: the refusal hint sits right under the banner (the left HUD column is behind it on phones). */}
-          {hud.roleHint && (!narrow || (hud.paused && !finished)) && (
+          {hud.roleHint && !hud.view?.fallen && (!narrow || (hud.paused && !finished)) && (
             <span
               role="status"
               className="max-w-full rounded-sm border border-amber-400/60 bg-[var(--panel-solid)] px-3 py-1 text-center text-[13px] text-amber-200 shadow-lg"

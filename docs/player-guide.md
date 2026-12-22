@@ -220,8 +220,11 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | WASD (riding) | Drive the way you look |
 | Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
 | E (riding) | Next unit |
-| G (riding) | Go to the latest attack |
-| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back |
+| G (riding) | Take over the unit under fire, or go to the latest attack |
+| 1 / 2 / 3 (riding) | Squad: follow me / attack my target / hold here |
+| Z (riding) | Build without leaving the unit: number keys pick |
+| Tab (riding) | Whole map or close up (needs radar) |
+| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, D-pad squad |
 | B | Players and diplomacy |
 | H | Centre on base |
 | Space | Jump to latest alert |
@@ -277,6 +280,13 @@ What the picture over the crosshair says: a white cross is a hit, a yellow one a
 number is the damage done (turn the numbers off in the Menu). The ring closes as the gun reloads. A circle beside a moving target is
 where it will be when your shot lands; holding on the circle counts as holding on the target. Red wedges point at
 whoever is hitting you, thin yellow ones at a near miss. When the hull is critical, break off.
+
+You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
+what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. The round map shows the
+ground around you, ahead always up; the squad under orders has a white ring. With radar, **Tab** shows the whole map.
+**Z** opens the build cards and the number keys pick: buildings go up at a good spot in your base, units join the
+queue. **G** puts you in another of your units that is under fire. When yours is lost, choose one of up to three to go on with
+(**1-3**); after 4.5 seconds the first one is taken for you. **Esc** goes back to the command view.
 
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).
