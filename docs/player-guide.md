@@ -262,6 +262,10 @@ its gun. Stand still for a second until the brackets close round the crosshair (
 hit: soldiers sprint, scouts dash, tanks and ships lay smoke, artillery digs in, aircraft drop flares, and engineers,
 harvesters, MCVs and transports repair themselves and the vehicles, ships and buildings around them.
 
+Use the ground: rock and buildings stop bullets, rockets and tank shells, yours and those fired at you, so back
+behind them to reload. Artillery, destroyers and aircraft fire over them. Enemies come round to find you. You cannot
+drive through an enemy vehicle or ship, but a heavy vehicle you drive (tanks, harvesters, walkers) crushes enemy soldiers.
+
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).
 
