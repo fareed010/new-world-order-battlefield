@@ -6,7 +6,9 @@
 
 import { SUBTILES_PER_TILE as S, Simulation, type Entity, type LocalCommand } from '@/engine';
 import type { GameCommand } from '@/shared/types';
-import { boomReach } from '../../game3d/camera/boom';
+import { boomReach, clearOfHulls, reachPastHulls } from '../../game3d/camera/boom';
+import { Feel } from '../../game3d/camera/feel';
+import { HANDLING } from '../../game3d/handling';
 import { Pilot, headingOfYaw, steer, type PilotEyes } from '../pilot';
 
 let failures = 0;
@@ -45,7 +47,7 @@ class Range {
     before?.(this);
     const eyes: PilotEyes = {
       eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 },
-      groundAhead: () => this.ground, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, hasTurret: () => true,
+      groundAhead: () => this.ground, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, hasTurret: () => true, motionOf: () => 'wheeled',
     };
     this.pilot = new Pilot({ sim: this.sim, seatId: 'n-0', nationId: 'n-0', send: (c) => this.send(c), release: (unitId) => void this.send({ type: 'RELEASE_UNIT', unitId }), sees: () => true }, eyes, own, 'third', { x: 0, y: 0, z: 0 });
   }
@@ -154,5 +156,52 @@ check(short < 1.95 && short > 1.6, `a building stops the boom in front of it (${
 check(boomReach({ x: 0, y: 3, z: 0 }, ahead, 3, wall, 1, flat) === 3, 'the boom passes over a low roof');
 check(boomReach({ x: 0, y: 1, z: 0 }, { x: 0.8, y: 0.6, z: 0 }, 3, [], 0, flat) < 1.7, 'the ground stops it when looking up');
 
+const tank = [{ x: -2, z: 0, c: 1, s: 0, long: 0.5, wide: 0.3, base: 0, top: 1.2 }];
+const past = reachPastHulls({ x: 0, y: 1, z: 0 }, ahead, 3, tank, 1);
+check(past < 1.5 && past > 1.2, `another unit stops the boom in front of it (${past})`);
+check(reachPastHulls({ x: 0, y: 2, z: 0 }, ahead, 3, tank, 1) === 3, 'the boom passes over another unit');
+check(clearOfHulls(tank, 1, -2, 0.5, 0) > 1.2 && clearOfHulls(tank, 1, 0, 0.5, 0) === 0.5, 'an eye inside another unit is lifted out of it');
+
+// Pulling away starts late and never shows the unit past its predicted place.
+{
+  const r = new Range(1);
+  r.run(3);
+  r.pilot.lookYaw = 0;
+  r.pilot.ahead = 1;
+  const seen: number[] = [];
+  let last = r.pilot.drive.x;
+  r.run(30, () => {
+    seen.push(r.pilot.drive.x - last);
+    last = r.pilot.drive.x;
+    const inputs = r.pilot as unknown as { next: { x: number } };
+    check(r.pilot.drive.x <= inputs.next.x / S + 0.001, 'shown past its predicted place');
+  });
+  const steady = seen[seen.length - 1];
+  const first = seen.find((d) => d > 1e-4)!;
+  check(first < steady * 0.6, `the first step is short (${first} of ${steady})`);
+  check(Math.min(...seen) > -1e-6, 'pulling away never rolls back');
+}
+
+// The camera's own movement: bounded, the same at any frame rate, and over soon after a shot.
+for (const [motion, h] of Object.entries(HANDLING)) {
+  const trail = (dt: number) => {
+    const f = new Feel();
+    for (let t = 0; t < 3; t += dt) f.update(dt, { x: 2 * t, y: 0, z: 0, pitch: 0, lookYaw: 0, topSpeed: 2 }, h, false, 0);
+    return -f.trailX;
+  };
+  check(Math.abs(trail(1 / 120) - trail(1 / 30)) < 0.05, `${motion}: the camera trails differently at 30 and 120 fps (${trail(1 / 30)}, ${trail(1 / 120)})`);
+  const f = new Feel();
+  const still = { x: 0, y: 0, z: 0, pitch: 0, lookYaw: 0, topSpeed: 2 };
+  f.update(1 / 60, still, h, true, 0);
+  f.shot(1, h);
+  let most = 0;
+  for (let i = 0; i < 60; i++) {
+    f.update(1 / 60, still, h, true, 0);
+    most = Math.max(most, Math.abs(f.pitch));
+  }
+  check(most > 0.005 && most < 0.1, `${motion}: a big gun kicks the view (${most})`);
+  check(Math.abs(f.pitch) < 0.004 && Math.abs(f.shove) < 0.003, `${motion}: the kick is over within a second (${f.pitch}, ${f.shove})`);
+}
+
 if (failures) process.exit(1);
-console.log('pilot check passed (steering, send on change, prediction, corrections, camera boom)');
+console.log('pilot check passed (steering, send on change, prediction, corrections, weight, camera boom and shake)');

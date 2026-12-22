@@ -6,7 +6,7 @@
 import { Vector3 } from 'three';
 import type { GroundProjection, Point } from '../game/iso';
 import { commandDistance } from './commandCamera';
-import type { DriveState, MapState, Quality, RayHit, ViewState } from './contract';
+import type { DriveState, MapState, Quality, RayHit, UnitMotion, ViewState } from './contract';
 import type { WorldInput } from './frame';
 import { Pacer } from './pacing';
 import { World3D } from './World3D';
@@ -82,7 +82,10 @@ export class BattleView implements GroundProjection {
     if (this.pacer.frame(input.nowMs, this.loaded && !this.flying)) this.world.setEffort(this.pacer.effort);
     this.world.render(input, drive);
     this.eye.copy(this.world.camera.position);
-    this.world.camera.getWorldDirection(this.look);
+    const { mode, lookYaw, lookPitch } = this.world.view;
+    // On a unit the gun follows the hand, not the shaking of the picture.
+    if (mode === 'third' || mode === 'first') this.look.set(Math.cos(lookYaw) * Math.cos(lookPitch), Math.sin(lookPitch), Math.sin(lookYaw) * Math.cos(lookPitch));
+    else this.world.camera.getWorldDirection(this.look);
   }
 
   /** The steps by which this match had to give way (pacing.ts). */
@@ -123,6 +126,10 @@ export class BattleView implements GroundProjection {
 
   hasTurret(typeId: string): boolean {
     return this.world.modules.units?.anchors(typeId)?.hasTurret ?? false;
+  }
+
+  motionOf(typeId: string): UnitMotion {
+    return this.world.modules.units?.anchors(typeId)?.motion ?? 'tracked';
   }
 
   // Aiming -------------------------------------------------------------------

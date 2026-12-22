@@ -5,11 +5,14 @@
  */
 
 import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
-import { SUBTILES_PER_TILE } from '@/engine';
+import { SUBTILES_PER_TILE, type Entity } from '@/engine';
+import { TICK_RATE_HZ } from '@/shared/types';
 import { commandDistance, commandPitch, worldToGrid } from '../commandCamera';
 import type { CameraRig, Frame, ModuleContext, UnitPose, ViewMode } from '../contract';
+import { HANDLING, type Handling } from '../handling';
 import { pointOnUnit } from '../unitPoint';
-import { boomReach, type Block } from './boom';
+import { boomReach, clearOfHulls, insideBlock, reachPastHulls, type Block, type Hull } from './boom';
+import { Feel } from './feel';
 
 const COMMAND_FOV = 45;
 const THIRD_FOV = 50;
@@ -29,6 +32,14 @@ const AZIMUTH = { battlefield: 45, globe: 90 } as const;
 const WALL_GAP = 0.12;
 /** The models' own boom frames the unit tightly; this keeps all of it above the bottom of the picture. */
 const BOOM = { length: 1.35, height: 0.8 } as const;
+/** What another unit's bounding circle leaves for its body: half its length and half its width. */
+const BODY = { long: 0.85, wide: 0.45 } as const;
+/** Nothing solid comes nearer to a rider's eye than this. */
+const EYE_ROOM = 0.6;
+/** Damage of a shot that shakes its own crew (or its target) with full force. */
+const FULL_SHOT = 90;
+/** Tiles at which a blast is felt half as hard as at its edge. */
+const BLAST_REACH = { small: 2.2, large: 4 } as const;
 
 class Rig implements CameraRig {
   readonly object = new Group();
@@ -38,7 +49,6 @@ class Rig implements CameraRig {
   private readonly turn = new Quaternion();
   private readonly fromAt = new Vector3();
   private readonly fromTurn = new Quaternion();
-  private readonly tilt = new Quaternion();
   private readonly pivot = new Vector3();
   private readonly side = new Vector3();
   private readonly look = new Matrix4();
@@ -52,7 +62,21 @@ class Rig implements CameraRig {
   private followId: number | null = null;
   private flight = 1;
   private flightS = 1;
+  private readonly hulls: Hull[] = [];
+  private hullCount = 0;
   private reach = 0;
+  private readonly feel = new Feel();
+  private feltId: number | null = null;
+  private shotTick = -1;
+  private hitMs = 0;
+  private blastMs = 0;
+  /** Height the flight under way must rise to at its middle to pass over the buildings; null = not looked yet. */
+  private hop: number | null = null;
+  private readonly body = new Vector3();
+  private readonly toPivot = new Vector3();
+  private readonly right = new Vector3();
+  private readonly shaken = new Quaternion();
+  private readonly floorAt = (x: number, z: number): number => this.floor(x, z);
   private sight = 0;
   private snapNext = true;
   // Eased copy of the logical camera.
@@ -98,7 +122,8 @@ class Rig implements CameraRig {
     if (this.flight < 1) {
       const k = MathUtils.smootherstep(this.flight, 0, 1);
       // Up and over rather than through the hills.
-      const hop = Math.sin(Math.PI * k) * Math.min(1.2, this.fromAt.distanceTo(this.at) * 0.05);
+      this.hop ??= Math.max(Math.min(1.2, this.fromAt.distanceTo(this.at) * 0.05), this.overRoofs(frame));
+      const hop = Math.sin(Math.PI * k) * this.hop;
       camera.position.lerpVectors(this.fromAt, this.at, k);
       camera.position.y = Math.max(camera.position.y + hop, this.floor(camera.position.x, camera.position.z));
       camera.quaternion.slerpQuaternions(this.fromTurn, this.turn, k);
@@ -123,6 +148,7 @@ class Rig implements CameraRig {
     this.fromTurn.copy(camera.quaternion);
     this.fromFov = camera.fov;
     this.flight = 0;
+    this.hop = null;
     const onUnit = this.mode === 'third' || this.mode === 'first';
     this.flightS = mode === 'command' ? FLIGHT_S.toCommand : !onUnit ? FLIGHT_S.toUnit : mode !== this.mode ? FLIGHT_S.eye : FLIGHT_S.betweenUnits;
     if (!onUnit) this.reach = 0;
@@ -183,60 +209,188 @@ class Rig implements CameraRig {
   private ride(frame: Frame, first: boolean, snap: boolean): void {
     const { view, sim, dt } = frame;
     const p = this.pose;
-    const anchors = this.ctx.modules.units!.anchors(sim.getEntity(view.followId!)?.typeId ?? '');
+    const unit = sim.getEntity(view.followId!);
+    const anchors = this.ctx.modules.units!.anchors(unit?.typeId ?? '');
+    const handling = HANDLING[anchors?.motion ?? 'tracked'];
     const cosP = Math.cos(view.lookPitch);
     this.dir.set(Math.cos(view.lookYaw) * cosP, Math.sin(view.lookPitch), Math.sin(view.lookYaw) * cosP);
+    this.right.set(-Math.sin(view.lookYaw), 0, Math.cos(view.lookYaw));
     this.sight += (view.sight - this.sight) * (snap ? 1 : 1 - Math.exp(-14 * dt));
     view.focusX = p.x;
     view.focusZ = p.z;
+    if (unit) this.shake(frame, unit, handling, first);
+    const { feel } = this;
 
     if (first) {
       if (anchors) {
         const head = anchors.eyeOn === 'head';
         pointOnUnit(anchors.eye, anchors.eyeOn === 'hull' ? null : anchors.turretPivot, head ? view.lookYaw - p.yaw : p.turretYaw, head ? view.lookPitch : 0, p, this.at);
       } else this.at.set(p.x, p.y + 0.5, p.z);
-      this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z));
-      this.fov = MathUtils.lerp(FIRST_FOV, FIRST_SIGHT_FOV, this.sight);
-      this.aimAt(this.ahead.copy(this.at).add(this.dir));
+      this.at.addScaledVector(this.dir, feel.shove * 0.4);
+      this.at.y += feel.lift * 0.5;
+      this.gather(frame, this.at, EYE_ROOM);
+      this.stepOut(p.x, p.z);
+      this.at.y = Math.max(clearOfHulls(this.hulls, this.hullCount, this.at.x, this.at.y, this.at.z), this.floor(this.at.x, this.at.z));
+      this.fov = MathUtils.lerp(FIRST_FOV, FIRST_SIGHT_FOV, this.sight) + feel.fov;
       // Slopes, engines and recoil are felt in the head, softened.
-      this.tilt.setFromAxisAngle(this.dir, p.roll * Math.cos(view.lookYaw - p.yaw) * 0.45);
-      this.turn.premultiply(this.tilt);
+      this.lookOut(p.roll * Math.cos(view.lookYaw - p.yaw) * handling.leanFirst);
       return;
     }
 
-    const boom = (anchors?.boomLength ?? 2) * BOOM.length * MathUtils.lerp(1, 0.72, this.sight);
+    // Shorter at speed: the picture widens and the camera trails, but the unit keeps most of its size.
+    const boom = (anchors?.boomLength ?? 2) * BOOM.length * MathUtils.lerp(1, 0.72, this.sight) * (1 - 0.14 * Math.min(1, feel.pace));
     // Over the right shoulder, so the unit never hides what the crosshair is on.
-    this.side.set(-Math.sin(view.lookYaw), 0, Math.cos(view.lookYaw)).multiplyScalar(Math.min(0.3, boom * 0.14) * (1 + this.sight * 0.6));
-    this.pivot.set(p.x, p.y + (anchors?.boomHeight ?? 0.8) * BOOM.height, p.z).add(this.side);
-    this.gather(frame, boom);
-    const free = boomReach(this.pivot, this.dir, boom, this.blocks, this.blockCount, (x, z) => this.floor(x, z));
-    // In at once when something is in the way, out again gently.
-    this.reach = free < this.reach || snap || this.reach === 0 ? free : this.reach + (free - this.reach) * (1 - Math.exp(-4 * dt));
-    this.at.copy(this.pivot).addScaledVector(this.dir, -this.reach);
-    this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z));
-    this.fov = MathUtils.lerp(THIRD_FOV, THIRD_SIGHT_FOV, this.sight);
-    this.aimAt(this.ahead.copy(this.at).add(this.dir));
+    this.side.copy(this.right).multiplyScalar(Math.min(0.3, boom * 0.14) * (1 + this.sight * 0.6));
+    this.body.set(p.x, p.y + (anchors?.boomHeight ?? 0.8) * BOOM.height, p.z);
+    this.gather(frame, this.body, boom + 1);
+    // The pivot trails behind the unit, but never into a wall beside it.
+    this.toPivot.set(feel.trailX, 0, feel.trailZ).multiplyScalar(1 - this.sight * 0.6).add(this.side);
+    const aside = this.toPivot.length();
+    this.toPivot.divideScalar(-aside || 1);
+    this.pivot.copy(this.body).addScaledVector(this.toPivot, -boomReach(this.body, this.toPivot, aside, this.blocks, this.blockCount, this.floorAt, 0));
+
+    const free = boomReach(this.pivot, this.dir, boom, this.blocks, this.blockCount, this.floorAt);
+    const open = Math.min(free, reachPastHulls(this.pivot, this.dir, boom, this.hulls, this.hullCount));
+    // In at once when a wall is in the way, quickly for a passing unit, and out again gently.
+    if (snap || this.reach === 0) this.reach = open;
+    else this.reach = Math.min(free, this.reach + (open - this.reach) * (1 - Math.exp((open < this.reach ? -22 : -4) * dt)));
+    this.at.copy(this.pivot).addScaledVector(this.dir, feel.shove - this.reach);
+    this.at.y += feel.lift * 0.8;
+    this.at.y = Math.max(clearOfHulls(this.hulls, this.hullCount, this.at.x, this.at.y, this.at.z), this.floor(this.at.x, this.at.z));
+    this.fov = MathUtils.lerp(THIRD_FOV, THIRD_SIGHT_FOV, this.sight) + feel.fov;
+    this.lookOut(p.roll * Math.cos(view.lookYaw - p.yaw) * handling.leanThird);
   }
 
-  /** Buildings near enough to be in the way of the boom. */
-  private gather(frame: Frame, boom: number): void {
-    const heights = this.ctx.modules.structures;
-    this.blockCount = 0;
+  /** Turn the camera along the look, leaning by `lean` and shaken by the ride. */
+  private lookOut(lean: number): void {
+    const { feel } = this;
+    this.aimAt(this.ahead.copy(this.at).add(this.dir));
+    this.shaken.setFromAxisAngle(this.dir, lean * (1 - this.sight * 0.5) + feel.roll);
+    this.turn.premultiply(this.shaken);
+    this.shaken.setFromAxisAngle(this.right, feel.pitch);
+    this.turn.premultiply(this.shaken);
+    this.shaken.setFromAxisAngle(this.up, -feel.yaw);
+    this.turn.premultiply(this.shaken);
+  }
+
+  /** Everything that throws the rider about this frame. */
+  private shake(frame: Frame, unit: Entity, handling: Handling, first: boolean): void {
+    const { feel } = this;
+    const { fx, sim, nowMs, view } = frame;
+    const p = this.pose;
+    const hit = fx.hits.get(unit.id) ?? 0;
+    if (this.feltId !== unit.id || frame.reducedMotion) {
+      this.feltId = unit.id;
+      feel.reset();
+      this.shotTick = unit.lastFireTick;
+      this.hitMs = hit;
+      this.blastMs = nowMs;
+      if (frame.reducedMotion) return;
+    }
+    const def = sim.getUnitDef(unit);
+    if (unit.lastFireTick > this.shotTick) feel.shot(MathUtils.clamp((def?.weapon?.damage ?? 0) / FULL_SHOT, 0.07, 1.2), handling);
+    this.shotTick = unit.lastFireTick;
+    if (hit > this.hitMs) {
+      this.hitMs = hit;
+      let from = 0;
+      let force = 0.3;
+      for (const s of fx.shots) {
+        if (s.targetId !== unit.id || nowMs - s.bornMs > 1500) continue;
+        from = Math.atan2(s.fromY / SUBTILES_PER_TILE - p.z, s.fromX / SUBTILES_PER_TILE - p.x) - view.lookYaw;
+        force = MathUtils.clamp(s.damage / FULL_SHOT, 0.12, 1);
+      }
+      feel.struck(force, from, handling);
+    }
+    let latest = this.blastMs;
+    for (const d of fx.deaths) {
+      if (d.bornMs <= this.blastMs) continue;
+      latest = Math.max(latest, d.bornMs);
+      const large = d.size === 'large';
+      this.blast(frame, d.x / SUBTILES_PER_TILE, d.y / SUBTILES_PER_TILE, large ? BLAST_REACH.large : BLAST_REACH.small, large ? 1 : 0.6, handling);
+    }
+    for (const s of fx.strikes) {
+      if (s.bornMs <= this.blastMs) continue;
+      latest = Math.max(latest, s.bornMs);
+      this.blast(frame, s.x + 0.5, s.y + 0.5, s.radiusTiles * 2, 1.6, handling);
+    }
+    this.blastMs = latest;
+
+    const r = this.felt;
+    [r.x, r.y, r.z, r.pitch, r.lookYaw] = [p.x, p.y, p.z, p.pitch, view.lookYaw];
+    r.topSpeed = ((def?.speed ?? 20) * TICK_RATE_HZ) / SUBTILES_PER_TILE;
+    feel.update(frame.dt, r, handling, first, this.sight);
+  }
+  private readonly felt = { x: 0, y: 0, z: 0, pitch: 0, lookYaw: 0, topSpeed: 1 };
+
+  /** A blast in sight, felt less with distance. */
+  private blast(frame: Frame, x: number, z: number, reach: number, force: number, handling: Handling): void {
+    if (!frame.seesPoint(x, z)) return;
+    const [dx, dz] = [x - this.pose.x, z - this.pose.z];
+    const near = force / (1 + (dx * dx + dz * dz) / (reach * reach));
+    if (near > 0.03) this.feel.struck(near, Math.atan2(dz, dx) - frame.view.lookYaw, handling);
+  }
+
+  /** Buildings and other units within `room` of a point. */
+  private gather(frame: Frame, at: Readonly<Vector3>, room: number): void {
+    this.blockCount = this.hullCount = 0;
     for (const list of [frame.structures, frame.remembered]) {
       for (const e of list) {
         const x0 = e.x / SUBTILES_PER_TILE;
         const z0 = e.y / SUBTILES_PER_TILE;
-        if (this.pivot.x < x0 - boom || this.pivot.x > x0 + e.tileW + boom || this.pivot.z < z0 - boom || this.pivot.z > z0 + e.tileH + boom) continue;
-        const b = (this.blocks[this.blockCount] ??= { x0: 0, z0: 0, x1: 0, z1: 0, top: 0 });
-        this.blockCount++;
-        b.x0 = x0 + 0.12;
-        b.z0 = z0 + 0.12;
-        b.x1 = x0 + e.tileW - 0.12;
-        b.z1 = z0 + e.tileH - 0.12;
-        b.top = this.ctx.terrain.heightAt((x0 + x0 + e.tileW) / 2, (z0 + z0 + e.tileH) / 2) + (heights?.heightOf(e.typeId) ?? 1) + WALL_GAP;
+        if (at.x < x0 - room || at.x > x0 + e.tileW + room || at.z < z0 - room || at.z > z0 + e.tileH + room) continue;
+        this.block(e, x0, z0, (this.blocks[this.blockCount++] ??= { x0: 0, z0: 0, x1: 0, z1: 0, top: 0 }));
+      }
+    }
+    const units = this.ctx.modules.units!;
+    const p = this.other;
+    for (const e of frame.units) {
+      if (e.id === frame.view.followId) continue;
+      if (Math.abs(e.x / SUBTILES_PER_TILE - at.x) > room + 1.5 || Math.abs(e.y / SUBTILES_PER_TILE - at.z) > room + 1.5) continue;
+      const size = units.sizeOf(e.typeId);
+      if (!size || !units.pose(e.id, p)) continue;
+      const h = (this.hulls[this.hullCount++] ??= { x: 0, z: 0, c: 1, s: 0, long: 0, wide: 0, base: 0, top: 0 });
+      [h.x, h.z, h.c, h.s] = [p.x, p.z, Math.cos(p.yaw), Math.sin(p.yaw)];
+      [h.long, h.wide, h.base, h.top] = [size.radius * BODY.long, size.radius * BODY.wide, p.y, p.y + size.height];
+    }
+  }
+  private readonly other: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+
+  private block(e: { typeId: string; tileW: number; tileH: number }, x0: number, z0: number, b: Block): void {
+    b.x0 = x0 + 0.12;
+    b.z0 = z0 + 0.12;
+    b.x1 = x0 + e.tileW - 0.12;
+    b.z1 = z0 + e.tileH - 0.12;
+    b.top = this.ctx.terrain.heightAt(x0 + e.tileW / 2, z0 + e.tileH / 2) + (this.ctx.modules.structures?.heightOf(e.typeId) ?? 1) + WALL_GAP;
+  }
+
+  /** An eye far out on the bow or in a cab may reach into a wall its unit only touches: back it out towards the unit. */
+  private stepOut(x: number, z: number): void {
+    for (let i = 0; i < this.blockCount; i++) {
+      const b = this.blocks[i];
+      for (let n = 0; n < 8 && insideBlock(b, this.at.x, this.at.y, this.at.z); n++) {
+        this.at.x += (x - this.at.x) * 0.25;
+        this.at.z += (z - this.at.z) * 0.25;
       }
     }
   }
+
+  /** How much higher than its straight line a flight must be at its middle to pass over the buildings under it. */
+  private overRoofs(frame: Frame): number {
+    let hop = 0;
+    const [from, to] = [this.fromAt, this.at];
+    const b = this.roof;
+    for (const e of frame.structures) {
+      const [x0, z0] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
+      this.block(e, x0, z0, b);
+      for (let k = 0.08; k < 0.95; k += 0.04) {
+        const y = MathUtils.lerp(from.y, to.y, k);
+        if (y > b.top + WALL_GAP || !insideBlock(b, MathUtils.lerp(from.x, to.x, k), y, MathUtils.lerp(from.z, to.z, k))) continue;
+        hop = Math.max(hop, (b.top + WALL_GAP - y) / Math.sin(Math.PI * k));
+      }
+    }
+    return Math.min(hop, 6);
+  }
+  private readonly roof: Block = { x0: 0, z0: 0, x1: 0, z1: 0, top: 0 };
 
   dispose(): void {}
 }

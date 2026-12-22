@@ -9,6 +9,8 @@
 import { SUBTILES_PER_TILE, drivePose, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation } from '@/engine';
 import { drivenWeapon } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
+import type { UnitMotion } from '../game3d/contract';
+import { HANDLING } from '../game3d/handling';
 
 const TAU = Math.PI * 2;
 /** Radians per engine heading step. */
@@ -22,8 +24,9 @@ const START_PITCH = { third: -0.16, first: -0.03 } as const;
 export const CORRECTION_TAU_S = 0.06;
 /** A correction longer than this (tiles) is a new place, not an error: go there at once. */
 const CORRECTION_MAX = 2;
-/** How eagerly the hull swings to its course (per second). */
-const HULL_TURN = 11;
+/** While a heavy unit gathers speed it is shown behind the prediction, never farther than this (tiles), and catches up with this time constant. */
+const LATE_MAX = 0.4;
+const LATE_TAU_S = 0.4;
 /** A soldier or walker standing still turns with the look: told to the others at most this often. */
 const FACE_EVERY_TICKS = 4;
 const FACE_STEPS = 5;
@@ -31,6 +34,8 @@ const FACE_STEPS = 5;
 const REAIM_SUBTILES = 24;
 /** Ticks after asking for the controls (or giving them back) before the opposite means the request was lost. */
 export const CONTROL_GRACE_TICKS = 6;
+/** Hands on the controls say so again after this many ticks without a change, so a lost connection can be told from a held key. */
+const REPEAT_TICKS = 20;
 /** Seconds without a key, a shot or the sight after which the unit looks after itself again. */
 const IDLE_RELEASE_S = 4;
 
@@ -59,6 +64,7 @@ export interface PilotEyes {
   roofOf(typeId: string): number;
   /** The gun turns without the body. */
   hasTurret(typeId: string): boolean;
+  motionOf(typeId: string): UnitMotion;
 }
 
 export interface PilotHost {
@@ -143,6 +149,14 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private offX = 0;
   private offY = 0;
   private kick = 0;
+  /** Still to be made up after pulling away, in tiles, and the speed gathered so far (tiles per second). */
+  private lateX = 0;
+  private lateZ = 0;
+  private gathered = 0;
+  /** Predicted place at the last frame, in tiles. */
+  private wasX: number;
+  private wasZ: number;
+  private yawV = 0;
 
   constructor(
     private readonly host: PilotHost,
@@ -157,6 +171,8 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.lookYaw = yaw;
     this.lookPitch = START_PITCH[mode];
     this.drive = { unitId: unit.id, x: unit.x / SUBTILES_PER_TILE, z: unit.y / SUBTILES_PER_TILE, yaw, aim };
+    this.wasX = this.drive.x;
+    this.wasZ = this.drive.z;
     this.prev = { x: unit.x, y: unit.y };
     this.next = { x: unit.x, y: unit.y };
     this.nextHeading = unit.heading;
@@ -255,7 +271,8 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       const off = Math.abs((((to - this.nextHeading) % 256) + 384) % 256 - 128);
       if (off >= FACE_STEPS && !this.keepsHull(u)) heading = to;
     }
-    if (heading === this.sent.heading && throttle === this.sent.throttle) return;
+    const said = this.sent.tick - sim.config.inputDelayTicks - 1;
+    if (heading === this.sent.heading && throttle === this.sent.throttle && sim.tick - said < REPEAT_TICKS) return;
     if (!this.host.send({ type: 'DRIVE', unitId: u.id, heading, throttle })) return;
     this.facedTick = sim.tick;
     this.sent = { tick: sim.tick + sim.config.inputDelayTicks + 1, heading, throttle };
@@ -339,13 +356,51 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.offX *= keep;
     this.offY *= keep;
     this.kick *= Math.exp(-dt * 9);
+    const x = (this.prev.x + (this.next.x - this.prev.x) * alpha + this.offX) / SUBTILES_PER_TILE;
+    const z = (this.prev.y + (this.next.y - this.prev.y) * alpha + this.offY) / SUBTILES_PER_TILE;
+    this.pullAway(x, z, dt, u);
     const d = this.drive;
-    d.x = (this.prev.x + (this.next.x - this.prev.x) * alpha + this.offX) / SUBTILES_PER_TILE;
-    d.z = (this.prev.y + (this.next.y - this.prev.y) * alpha + this.offY) / SUBTILES_PER_TILE;
+    d.x = x - this.lateX;
+    d.z = z - this.lateZ;
     // Whoever has no turret looks where the player looks while standing, without waiting for the network.
     const goal = this.driving && !this.keepsHull(u) && this.sent.throttle === 0 ? this.lookYaw : this.nextHeading * HEADING_YAW;
-    d.yaw = turnBetween(0, d.yaw + turnBetween(d.yaw, goal) * (1 - Math.exp(-HULL_TURN * dt)));
+    d.yaw = turnBetween(0, d.yaw + this.swing(turnBetween(d.yaw, goal), dt, u));
     this.sightAhead(u);
+  }
+
+  /** The simulation moves at full speed at once; mass is shown by starting late and catching up, on the way already driven. */
+  private pullAway(x: number, z: number, dt: number, u: Entity): void {
+    const perTile = this.host.sim.config.tickRateHz / SUBTILES_PER_TILE;
+    const v = Math.hypot(this.next.x - this.prev.x, this.next.y - this.prev.y) * perTile;
+    const left = Math.exp(-dt / HANDLING[this.eyes.motionOf(u.typeId)].gather);
+    const missing = Math.max(0, v - this.gathered) * left;
+    this.gathered = v - missing;
+    const keep = Math.exp(-dt / LATE_TAU_S);
+    this.lateX *= keep;
+    this.lateZ *= keep;
+    if (v > 0) {
+      this.lateX += (x - this.wasX) * (missing / v);
+      this.lateZ += (z - this.wasZ) * (missing / v);
+    }
+    this.wasX = x;
+    this.wasZ = z;
+    const late = Math.hypot(this.lateX, this.lateZ);
+    if (late > LATE_MAX) {
+      this.lateX *= LATE_MAX / late;
+      this.lateZ *= LATE_MAX / late;
+    }
+  }
+
+  /** How far the hull turns this frame towards a course `off` radians away: a critically damped swing, so it starts and ends softly. */
+  private swing(off: number, dt: number, u: Entity): number {
+    if (dt <= 0) return 0;
+    const { swing, swingMax } = HANDLING[this.eyes.motionOf(u.typeId)];
+    const w = 2 / swing;
+    const reach = clamp(off, -swingMax * swing, swingMax * swing);
+    const keep = Math.exp(-w * dt);
+    const pull = (this.yawV - w * reach) * dt;
+    this.yawV = (this.yawV - w * pull) * keep;
+    return reach + (pull - reach) * keep;
   }
 
   /** What the crosshair is on: the nearest hostile on the line of sight, else the ground. */
