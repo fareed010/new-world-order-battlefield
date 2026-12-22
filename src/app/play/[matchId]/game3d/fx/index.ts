@@ -10,6 +10,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { pointOnUnit } from '../unitPoint';
 import type { WarheadId } from '@/config/units';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
+import { AbilityFx } from './abilities';
 import { bulletHit, burstSize, explode, muzzle } from './blasts';
 import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
@@ -42,6 +43,7 @@ class BattleFx implements Module3D {
   readonly object: Object3D;
   readonly stage: Stage;
   private readonly movers: Movers;
+  private readonly abilities: AbilityFx;
   private readonly played = new WeakSet<object>();
   private readonly fields = new WeakMap<PowerZone, Field>();
   private readonly rings = new WeakMap<PowerZone, { at: number }>();
@@ -61,6 +63,7 @@ class BattleFx implements Module3D {
   ) {
     this.stage = new Stage(ctx);
     this.movers = new Movers(this.stage);
+    this.abilities = new AbilityFx(this.stage, ctx);
     this.object = this.stage.object;
   }
 
@@ -71,6 +74,7 @@ class BattleFx implements Module3D {
     this.focus.x = frame.view.focusX;
     this.focus.z = frame.view.focusZ;
     this.movers.update(frame);
+    this.abilities.update(frame);
     if (!this.show) this.events(frame);
     else if (st.now >= this.repeatAt) {
       this.repeatAt = st.now + this.show.every;

@@ -1,7 +1,7 @@
 /** The picture over the third- and first-person views: crosshair, sight, target, hull, reload and compass. */
 
 import { MCV_UNIT_ID, type Entity, type Simulation } from '@/engine';
-import type { PlayerId } from '@/shared/types';
+import { TICK_RATE_HZ, type PlayerId } from '@/shared/types';
 import type { Pilot } from './pilot';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
@@ -74,6 +74,7 @@ export function drawDriveHud(inp: DriveHudInput): void {
   drawTarget(inp);
   drawCompass(inp);
   drawVitals(inp, unit, sim);
+  if (inp.mayDrive) drawAbility(inp);
   if (!inp.touch) drawKeys(inp, unit);
   ctx.restore();
 }
@@ -140,6 +141,23 @@ function drawCrosshair(inp: DriveHudInput, unit: Entity): void {
   ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - left));
   ctx.stroke();
   ctx.globalAlpha = 1;
+
+  // Standing still steadies the aim: brackets close in on the ring, and lock.
+  const steady = pilot.steadiness();
+  if (steady > 0) {
+    const locked = steady >= 1;
+    const at = r + 5 + 9 * (1 - steady);
+    ctx.globalAlpha = locked ? 0.95 : 0.25 + 0.45 * steady;
+    line(ctx, locked ? READY : INK, 2, () => {
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const [px, py] = [cx + dx * at * 0.74, cy + dy * at * 0.74];
+        ctx.moveTo(px - dx * 6, py);
+        ctx.lineTo(px, py);
+        ctx.lineTo(px, py - dy * 6);
+      }
+    });
+    ctx.globalAlpha = 1;
+  }
 
   const range = `${sighted.range.toFixed(1)}`;
   // Ground nobody has seen yet keeps its distance to itself.
@@ -289,11 +307,42 @@ function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simu
   ctx.fillRect(x + 14, y + 46, (width - 26) * share, 7);
 }
 
+/** The unit's ability over its vitals: ready, working (time left) or on its way back. */
+function drawAbility({ ctx, w, h, pilot, touch }: DriveHudInput): void {
+  const a = pilot.ability();
+  if (!a) return;
+  const width = w < 640 ? 170 : 230;
+  const x = w - width - (w < 640 ? 8 : 20);
+  const y = touch ? 134 : h - 132;
+  const on = a.left > 0;
+  const color = on ? WARN : a.wait > 0 ? DIM : READY;
+  const share = on ? (a.left * TICK_RATE_HZ) / a.def.durationTicks : 1 - (a.wait * TICK_RATE_HZ) / a.def.cooldownTicks;
+  ctx.fillStyle = PANEL;
+  ctx.fillRect(x, y, width, 44);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, 3, 44);
+  let tx = x + 14;
+  if (!touch) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(tx, y + 7, 18, 18);
+    text(ctx, 'Q', tx + 9, y + 16.5, color, 12);
+    tx += 27;
+  }
+  text(ctx, a.def.name, tx, y + 16, a.wait > 0 && !on ? DIM : INK, 13, 'left');
+  text(ctx, on ? `${a.left.toFixed(1)} s` : a.wait > 0 ? `${Math.ceil(a.wait)} s` : 'READY', x + width - 12, y + 16, color, 12, 'right');
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillRect(x + 14, y + 33, width - 26, 4);
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 14, y + 33, (width - 26) * Math.max(0, Math.min(1, share)), 4);
+}
+
 function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, cargo }: DriveHudInput, unit: Entity): void {
   const armed = !!sim.getUnitDef(unit)?.weapon;
   const keys: (readonly [string, string])[] = [
     ...(mayDrive ? ([['WASD', 'drive'], ['Mouse', armed ? 'aim, click to fire' : 'look']] as const) : []),
     ...(armed ? ([['Right button', 'sight']] as const) : []),
+    ...(mayDrive && pilot.ability() ? ([['Q', pilot.ability()!.def.hint]] as const) : []),
     ['V', pilot.mode === 'third' ? 'first person' : 'command'],
     ...(unit.typeId === MCV_UNIT_ID ? ([['F', 'deploy']] as const) : []),
     ...(cargo ? ([['U', `unload ${cargo}`]] as const) : []),

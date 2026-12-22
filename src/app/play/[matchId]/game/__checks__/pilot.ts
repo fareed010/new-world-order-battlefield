@@ -138,6 +138,19 @@ for (const delay of [1, 4]) {
   check(!r.sim.drivenUnitOf('n-0'), `delay ${delay}: leaving hands the unit back`);
 }
 
+// The ability: taken with one key, also as the first thing done, and shown working, then waiting.
+{
+  const r = new Range(2);
+  check(r.pilot.ability()?.wait === 0 && r.pilot.useAbility(), 'the ability is not ready at the start');
+  r.run(6);
+  const a = r.pilot.ability();
+  check(!!r.unit.drive && !!r.unit.ability && a !== null && a.left > 0 && a.wait > a.left, 'the ability does not start, or does not take the controls');
+  check(!r.pilot.useAbility(), 'the ability is offered again while it works');
+  r.run(20);
+  check(r.sent.filter((c) => c.type === 'USE_ABILITY').length === 1, 'one press is not one USE_ABILITY');
+  check(r.pilot.steadiness() === 1, 'standing still does not steady the aim');
+}
+
 const busy = new Range(2, (r) => r.send({ type: 'MOVE', unitIds: [r.unit.id], target: { x: 60, y: 40 } }));
 busy.run(25);
 check(!busy.pilot.driving && busy.unit.order === 'move', 'riding along leaves an order just given alone');

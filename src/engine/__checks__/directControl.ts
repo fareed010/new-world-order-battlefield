@@ -424,7 +424,7 @@ function checkSkill(): void {
   foe.hp = 0;
 
   // Every unit type has an ability that does something.
-  const use = (u: Entity, who = 'n-0') => f.step([who, { type: 'USE_ABILITY', unitId: u.id }]);
+  const trigger = (u: Entity, who = 'n-0') => f.step([who, { type: 'USE_ABILITY', unitId: u.id }]);
   const seen = new Set<string>();
   for (const p of sim.state.players) for (const def of Object.values(p.techTree.units)) seen.add(abilityOf(def));
   ok(seen.size === Object.keys(ABILITIES).length, `abilities in use: ${[...seen].join()}`);
@@ -435,7 +435,7 @@ function checkSkill(): void {
     const speed = sim.getUnitDef(u)!.speed;
     const ab = ABILITIES[abilityOf(sim.getUnitDef(u)!)];
     f.drive(u, 0, 1);
-    use(u);
+    trigger(u);
     const readyTick = u.ability!.readyTick;
     let x = u.x;
     let pose: DrivePose | undefined;
@@ -444,7 +444,7 @@ function checkSkill(): void {
       x = u.x;
       f.run(1);
       ok(u.x - x === Math.floor((speed * ab.speedPct) / 100), `${typeId} runs ${u.x - x} a tick, not ${speed} * ${ab.speedPct}%`);
-      use(u);
+      trigger(u);
       i++;
     }
     ok(u.ability!.readyTick === readyTick, 'used again before it is ready');
@@ -455,13 +455,13 @@ function checkSkill(): void {
     f.run(3);
     ok(pose, 'no prediction');
     f.step(['n-0', { type: 'RELEASE_UNIT', unitId: u.id }]);
-    use(u);
+    trigger(u);
     ok(!u.drive && u.ability!.readyTick === readyTick, 'getting out and in again resets the wait');
     u.hp = 0;
   }
   const scout = f.unit(a, 'recon_buggy', 20, 30);
   f.drive(scout, 0, 1);
-  use(scout);
+  trigger(scout);
   let ahead: DrivePose | undefined;
   for (let i = 1; i <= 60; i++) ahead = predictDrive(sim.state, scout, 0, 1, ahead, sim.tick + i);
   f.run(60);
@@ -483,7 +483,7 @@ function checkSkill(): void {
     const t = wall(typeId, 40, 30);
     f.drive(t, 128, 0, 'n-1');
     const open = hitBy(by, t);
-    use(t, 'n-1');
+    trigger(t, 'n-1');
     const under = hitBy(by, t);
     f.step(['n-1', { type: 'RELEASE_UNIT', unitId: t.id }]);
     const left = hitBy(by, t);
@@ -503,7 +503,7 @@ function checkSkill(): void {
   const slow = drivenWeapon(sim.getUnitDef(gun)!.weapon!).cooldownTicks;
   shoot(gun, mark);
   ok(gun.cooldown === slow - 1, 'setup: reload of a driven gun');
-  use(gun);
+  trigger(gun);
   f.drive(gun, 0, 1);
   const x0 = gun.x;
   shoot(gun, mark);
@@ -516,7 +516,7 @@ function checkSkill(): void {
   for (const u of [engineer, near, far, man, theirs]) u.hp = Math.floor(u.maxHp / 2);
   const hurt = [far.hp, man.hp, theirs.hp];
   f.drive(engineer, 0, 0);
-  use(engineer);
+  trigger(engineer);
   f.run(ABILITIES.repair.durationTicks + 40);
   const heal = ABILITIES.repair.heal!;
   const share = (heal.pctOfMax * ABILITIES.repair.durationTicks) / heal.everyTicks;

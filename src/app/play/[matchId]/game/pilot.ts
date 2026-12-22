@@ -6,8 +6,8 @@
  * over instead of jumping.
  */
 
-import { SUBTILES_PER_TILE, drivePose, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation } from '@/engine';
-import { drivenWeapon } from '@/config/driving';
+import { SUBTILES_PER_TILE, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { ABILITIES, DRIVEN_BONUS, abilityOf, type AbilityDefinition } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { UnitMotion } from '../game3d/contract';
 import { HANDLING } from '../game3d/handling';
@@ -137,6 +137,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   readonly name: string;
   private readonly inputs: Input[] = [];
   private sent: Input = { tick: 0, heading: null, throttle: 0 };
+  private abilityAsked = false;
   private sentAim: { x: number; y: number } | EntityId | null = null;
   private askedTick = 0;
   private inputTick: number;
@@ -211,7 +212,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   /** Give the unit back to its own orders. */
   release(): void {
     if (this.driving) this.host.release(this.unitId);
-    this.driving = this.trigger = this.sight = false;
+    this.driving = this.trigger = this.sight = this.abilityAsked = false;
     this.sentAim = null;
   }
 
@@ -248,13 +249,14 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     }
     // Until the player takes over, and again once the hands have been off for a while, the unit follows its
     // own orders and shoots back by itself.
-    const wants = this.trigger || this.sight || Math.hypot(this.ahead, this.side) >= 0.2;
+    const wants = this.abilityAsked || this.trigger || this.sight || Math.hypot(this.ahead, this.side) >= 0.2;
     if (wants) this.inputTick = sim.tick;
     if (!this.driving) {
       if (wants) this.driving = this.takeControls();
     } else if (sim.tick - this.inputTick > IDLE_RELEASE_S * sim.config.tickRateHz) this.release();
     else this.steerUnit(u);
     if (this.driving) this.aimGun(u);
+    if (this.abilityAsked && this.driving && this.host.send({ type: 'USE_ABILITY', unitId: u.id })) this.abilityAsked = false;
     this.predict(u);
     return true;
   }
@@ -287,7 +289,30 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   /** The unit's weapon as it fires in the player's hands. */
   weaponOf(u: Entity) {
     const w = this.host.sim.getUnitDef(u)?.weapon;
-    return w ? drivenWeapon(w) : null;
+    return w ? handWeapon(u, w, this.host.sim.tick) : null;
+  }
+
+  /** Use the unit's ability after the next tick, taking the controls if need be. False = not ready yet. */
+  useAbility(): boolean {
+    const a = this.ability();
+    if (!a || a.wait > 0) return false;
+    this.abilityAsked = true;
+    return true;
+  }
+
+  /** The unit's ability: seconds it still works and seconds until it can be used again (0 = now). */
+  ability(): { def: AbilityDefinition; left: number; wait: number } | null {
+    const u = this.unit;
+    const type = u && this.host.sim.getUnitDef(u);
+    if (!u || !type) return null;
+    const { tick, config } = this.host.sim;
+    const inS = (to: number) => Math.max(0, to - tick) / config.tickRateHz;
+    return { def: ABILITIES[abilityOf(type)], left: u.drive && u.ability ? inS(u.ability.untilTick) : 0, wait: u.ability ? inS(u.ability.readyTick) : 0 };
+  }
+
+  /** 0..1: how steady the aim is after standing still. */
+  steadiness(): number {
+    return (this.unit?.drive?.stillTicks ?? 0) / DRIVEN_BONUS.steadyTicks;
   }
 
   private aimGun(u: Entity): void {
@@ -333,7 +358,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       for (let t = tick + 1; t <= tick + ahead; t++) {
         before = pose;
         const i = this.inputAt(t);
-        if (i) pose = predictDrive(sim.state, u, i.heading, i.throttle, pose);
+        if (i) pose = predictDrive(sim.state, u, i.heading, i.throttle, pose, t);
       }
     } else before = { ...pose, x: u.prevX, y: u.prevY };
     // `before` is what the last tick's prediction should have ended on. What is on screen stays put.

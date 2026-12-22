@@ -583,6 +583,7 @@ export class ViewControl {
     else if (letter === 'v') this.cycle();
     else if (letter === 'e') this.next();
     else if (letter === 'o') this.toggleGlobe();
+    else if (letter === 'q') this.useAbility();
     else if (ev.code === 'Space') p.trigger = true;
     else if (letter === 'g') {
       if (!this.host.answerAlert()) this.host.notice('No attack to answer right now');
@@ -591,6 +592,14 @@ export class ViewControl {
     else return false;
     ev.preventDefault();
     return true;
+  }
+
+  /** The ridden unit's ability (Q). */
+  useAbility(): void {
+    const p = this.pilot;
+    if (!p || this.fallen || this.suspended || p.useAbility()) return;
+    const a = p.ability();
+    if (a) this.host.notice(`${a.def.name}: ready in ${Math.ceil(a.wait)} s`);
   }
 
   onKeyUp(ev: Pick<KeyboardEvent, 'code'>): void {
