@@ -1,8 +1,8 @@
 /**
- * Build public/geo/globe.json, the homepage globe's geometry (src/app/home/Globe.tsx), and
- * public/geo/nations.json, the nations' borders in finer detail for the 3D Earth (game3d/globe).
+ * Build public/geo/globe.json, the homepage globe's geometry (src/app/home/Globe.tsx), and for the 3D
+ * Earth (game3d/globe) public/geo/nations.json, the nations' borders in finer detail, and names.json.
  *
- *   npm run globe:build            write both files
+ *   npm run globe:build            write the files
  *   npm run globe:build -- --check exit 1 if a file on disk differs from a fresh build
  *
  * Source: Natural Earth 1:110m via world-atlas (land-110m, countries-110m). Coordinates are rounded
@@ -18,6 +18,10 @@
  *
  * nations.json: outline rings per ISO alpha-3 of the same countries, Natural Earth 1:50m rounded to
  * 0.02 degree. Rings under 0.15 degree across are dropped.
+ *
+ * names.json: [name, lon, lat, degrees across] of every country the globe can write a name on, largest
+ * first. The place is the middle of its largest landmass, as far as can be from any border. Members and
+ * observers of the United Nations, and Greenland; ground whose status is disputed carries no name.
  *
  * Fully deterministic: same inputs, byte-identical output.
  */
@@ -44,6 +48,7 @@ export interface GlobeJson {
 }
 
 const OUT = path.join(process.cwd(), 'public/geo/globe.json');
+const NAMES_OUT = path.join(process.cwd(), 'public/geo/names.json');
 const NATIONS_OUT = path.join(process.cwd(), 'public/geo/nations.json');
 
 /** Land rings shorter than this (after rounding) are dropped. */
@@ -138,7 +143,72 @@ export function buildNations(): Record<string, Ring[]> {
   return out;
 }
 
+/** No name: disputed ground, dependencies, and Antarctica. */
+const UNNAMED: ReadonlySet<string> = new Set(['732', '238', '158', '260', '630', '540', '010']);
+const FULL_NAMES: Readonly<Record<string, string>> = {
+  '840': 'United States',
+  '180': 'DR Congo',
+  '140': 'Central African Republic',
+  '214': 'Dominican Republic',
+  '226': 'Equatorial Guinea',
+  '090': 'Solomon Islands',
+  '748': 'Eswatini',
+  '070': 'Bosnia and Herzegovina',
+  '807': 'North Macedonia',
+  '728': 'South Sudan',
+  '792': 'Türkiye',
+};
+
+type GlobeName = [name: string, lon: number, lat: number, across: number];
+
+/** The point of a ring farthest from its edge, and how far that is, in degrees of latitude. */
+function middleOf(drawn: readonly Position[]): { lon: number; lat: number; reach: number; area: number } {
+  // Longitudes run on past 180 degrees instead of jumping back.
+  const ring = drawn.map(([lon, lat]) => [lon - 360 * Math.round((lon - drawn[0][0]) / 360), lat]);
+  const lats = ring.map((p) => p[1]);
+  const lons = ring.map((p) => p[0]);
+  const [south, north, west, east] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+  const squeeze = Math.cos((((south + north) / 2) * Math.PI) / 180);
+  let best = { lon: (west + east) / 2, lat: (south + north) / 2, reach: 0 };
+  let inside = 0;
+  const steps = 48;
+  for (let i = 0; i < steps; i++) {
+    for (let j = 0; j < steps; j++) {
+      const lon = west + ((i + 0.5) / steps) * (east - west);
+      const lat = south + ((j + 0.5) / steps) * (north - south);
+      let within = false;
+      let near = Infinity;
+      for (let a = 0, b = ring.length - 1; a < ring.length; b = a++) {
+        const [ax, ay, bx, by] = [(ring[a][0] - lon) * squeeze, ring[a][1] - lat, (ring[b][0] - lon) * squeeze, ring[b][1] - lat];
+        if (ay > 0 !== by > 0 && ((bx - ax) * -ay) / (by - ay) + ax > 0) within = !within;
+        const [dx, dy] = [bx - ax, by - ay];
+        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+        near = Math.min(near, Math.hypot(ax + dx * t, ay + dy * t));
+      }
+      if (!within) continue;
+      inside++;
+      if (near > best.reach) best = { lon, lat, reach: near };
+    }
+  }
+  return { ...best, lon: best.lon - 360 * Math.round(best.lon / 360), area: (inside / steps ** 2) * (east - west) * squeeze * (north - south) };
+}
+
+export function buildNames(): GlobeName[] {
+  const topo = loadTopo('countries-110m.json');
+  const out: GlobeName[] = [];
+  for (const f of feature(topo, topo.objects.countries as GeometryCollection).features) {
+    const id = String(f.id);
+    if (f.id === undefined || UNNAMED.has(id)) continue;
+    const land = polygons(f.geometry as Polygon | MultiPolygon).map((poly) => middleOf(poly[0]));
+    const main = land.reduce((a, b) => (b.area > a.area ? b : a));
+    const round = (v: number) => Math.round(v * 10) / 10;
+    out.push([FULL_NAMES[id] ?? String((f.properties as { name: string }).name), round(main.lon), round(main.lat), round(Math.sqrt(main.area))]);
+  }
+  return out.sort((a, b) => b[3] - a[3] || (a[0] < b[0] ? -1 : 1));
+}
+
 function main() {
+  const names = JSON.stringify(buildNames());
   const json = JSON.stringify(buildGlobe());
   const nations = JSON.stringify(buildNations());
   if (process.argv.includes('--check')) {
@@ -151,11 +221,16 @@ function main() {
       console.error('public/geo/nations.json is stale: run npm run globe:build');
       process.exit(1);
     }
-    console.log('globe.json and nations.json up to date');
+    if (readFileSync(NAMES_OUT, 'utf8').trim() !== names) {
+      console.error('public/geo/names.json is stale: run npm run globe:build');
+      process.exit(1);
+    }
+    console.log('globe.json, nations.json and names.json up to date');
     return;
   }
   writeFileSync(OUT, json + '\n');
   writeFileSync(NATIONS_OUT, nations + '\n');
+  writeFileSync(NAMES_OUT, names + '\n');
   console.log(`wrote ${path.relative(process.cwd(), NATIONS_OUT)}: ${nations.length} bytes`);
   const g = JSON.parse(json) as GlobeJson;
   console.log(

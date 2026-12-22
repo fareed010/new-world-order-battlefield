@@ -2,6 +2,9 @@
 
 import { MAX_NATIONS } from './nations';
 
+/** Places a map may draw larger than life. */
+export const MAX_LENSES = 2;
+
 /**
  * Puts a direction from the Earth's centre into the world. At bend 0 the ground is the map's own flat
  * Mercator sheet, at 1 the sphere; between, the sheet lies on a sphere of radius / bend.
@@ -144,7 +147,7 @@ uniform sampler2D ocean;
 uniform sampler2D patchMap;
 uniform sampler2D borderDistance;
 uniform sampler2D borderOwner;
-uniform float turned;     // tiles from the map centre east to the meridian the sheet is centred on
+uniform vec2 turned;      // tiles from the map centre to the point the sheet is centred on
 uniform float hasPatch;
 uniform float matchTone;  // 1: the map's own picture takes the globe's colours
 uniform float cover;      // how much of the battlefield the picture hides
@@ -158,6 +161,53 @@ varying vec3 vWorld;
 
 const float EARTH_KM = 6371.0;
 
+uniform sampler2D claims; // territory code per tile
+uniform vec3 claimTints[ 9 ];
+uniform float claimed;
+uniform float enlarged;   // 1: small countries are still drawn larger than life
+uniform vec4 lenses[ ${MAX_LENSES} ]; // middle, radius, zoom
+
+/** The tile whose ground is shown at a point of the plain sheet (the inverse of unmagnify in georef.ts). */
+vec2 tileOf( vec2 sheet ) {
+  vec2 p = sheet + halfMap;
+  for ( int i = 0; i < ${MAX_LENSES}; i++ ) {
+    vec2 off = p - lenses[ i ].xy;
+    float to = length( off ), rim = lenses[ i ].z;
+    if ( to >= rim || to < 1e-4 ) continue;
+    float a = 1.0 / lenses[ i ].w;
+    float r = min( rim, to * lenses[ i ].w );
+    for ( int k = 0; k < 6; k++ ) {
+      float q = ( 1.0 - a ) * r * r / ( rim * rim );
+      r -= ( r * ( a + q ) - to ) / ( a + 3.0 * q );
+    }
+    return mix( lenses[ i ].xy + off * r / to, p, enlarged );
+  }
+  return p;
+}
+
+/** Whose ground this is, with the steps between tiles rounded off. x: code; y: how far it leads the next code. */
+vec3 claimAt( vec2 p ) {
+  float share[ 10 ];
+  for ( int i = 0; i < 10; i++ ) share[ i ] = 0.0;
+  vec2 home = floor( p ), f = p - home - 0.5;
+  vec2 w[ 3 ];
+  w[ 0 ] = 0.5 * ( 0.5 - f ) * ( 0.5 - f );
+  w[ 1 ] = 0.75 - f * f;
+  w[ 2 ] = 0.5 * ( 0.5 + f ) * ( 0.5 + f );
+  ivec2 size = ivec2( halfMap * 2.0 + 0.5 );
+  for ( int y = 0; y < 3; y++ ) for ( int x = 0; x < 3; x++ ) {
+    ivec2 at = ivec2( home ) + ivec2( x - 1, y - 1 );
+    int code = 9;
+    if ( at.x >= 0 && at.y >= 0 && at.x < size.x && at.y < size.y ) code = min( 9, int( texelFetch( claims, at, 0 ).r * 255.0 + 0.5 ) );
+    share[ code ] += w[ x ].x * w[ y ].y;
+  }
+  int best = 0, next = -1;
+  for ( int i = 1; i < 10; i++ ) if ( share[ i ] > share[ best ] ) best = i;
+  float second = 0.0;
+  for ( int i = 0; i < 10; i++ ) if ( i != best && share[ i ] > second ) { second = share[ i ]; next = i; }
+  return vec3( float( best ), share[ best ] - second, float( next ) );
+}
+
 /** Share of wave faces tilted to mirror the sun (Beckmann). */
 float waves( float c2, float spread ) { return exp( ( c2 - 1.0 ) / ( c2 * spread ) ) / ( PI * spread * c2 * c2 ); }
 
@@ -169,7 +219,7 @@ void main() {
   vec3 toEye = normalize( cameraPosition - vWorld );
   Spot spot = spotOf( geo );
   vec2 sheet = onSheet( geo, 0.0 );
-  sheet.x += turned;
+  sheet += turned;
   // Round the whole Earth, the map goes on where it began.
   if ( halfMap.x > PI * 0.95 * tilesPerRadian ) sheet.x -= 2.0 * halfMap.x * floor( sheet.x / ( 2.0 * halfMap.x ) + 0.5 );
   vec2 inset = halfMap - abs( sheet );
@@ -252,6 +302,24 @@ void main() {
       // By day it competes with sunlit ground; in the dark a fraction of it glows as strongly.
       float glare = mix( 0.16, 1.0, smoothstep( -0.1, 0.35, high ) );
       color += g.rgb * g.a * borders * glare * ( 0.42 * soft + fill * g.a );
+    }
+  }
+
+  // The frontiers of the war: each nation's ground in its colour, a firm line where it ends.
+  if ( claimed > 0.0 && edge > 0.0 ) {
+    float tiles = max( length( dFdx( vGeo ) ), length( dFdy( vGeo ) ) ) * tilesPerRadian / sqrt( max( 1.0 - geo.y * geo.y, 0.05 ) );
+    vec3 claim = claimAt( tileOf( sheet ) );
+    int holder = int( claim.x + 0.5 );
+    int beside = int( claim.z );
+    bool known = holder != 9 && beside != 9;
+    float line = known && beside >= 0 ? 1.0 - smoothstep( tiles * 0.9, tiles * 2.6, claim.y ) : 0.0;
+    int whose = holder > 0 && holder < 9 ? holder : beside;
+    if ( whose > 0 && whose < 9 ) {
+      vec3 tint = claimTints[ whose ];
+      float glare = mix( 0.3, 1.0, smoothstep( -0.1, 0.35, high ) );
+      float within = whose == holder ? 1.0 : 0.0;
+      color = mix( color, tint * glare * 0.8, within * ( 0.2 + 0.16 * exp( -claim.y * 2.5 ) ) );
+      color = mix( color, ( tint * 1.5 + 0.1 ) * glare, line * 0.9 );
     }
   }
 

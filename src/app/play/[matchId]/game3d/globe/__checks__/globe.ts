@@ -5,12 +5,15 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Matrix3, Vector3 } from 'three';
+import { Matrix3, PerspectiveCamera, Vector3 } from 'three';
+import type { Entity } from '@/engine';
 import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import { getMapDefinition } from '@/config/maps';
-import { EARTH_RADIUS_M, metresPerTile, tileToLonLat } from '@/config/maps/georef';
+import { EARTH_RADIUS_M, metresPerTile, tileToLonLat, unmagnify } from '@/config/maps/georef';
 import { DISSOLVED, blendAt, handoverRange, stagesAt, type Stages } from '../handover';
 import { NATIONS, NationField, homeOf, type NationOutlines } from '../nations';
+import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf } from '../armies';
+import { Projector, newSpot } from '../project';
 import { geoDirection, localToGeo, lonLatOf, placeOf } from '../place';
 
 const close = (a: number, b: number, tolerance: number, what: string) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a}, expected ${b}`);
@@ -91,5 +94,51 @@ for (const { x, y, home } of getMapDefinition(WORLD_MAP_ID).spawns) {
   if (home) assert.equal(field.at(...tileToLonLat(WORLD_MAP_ID, x + 0.5, y + 0.5))?.id, home, `the base of ${home} is abroad`);
 }
 field.dispose();
+
+// Clicks: whatever tile is drawn at a point is the tile found there, flat, half curled and round, and on the
+// round Earth a base in an enlarged country stands on the real one.
+const camera = new PerspectiveCamera(45, 16 / 9, 1, 4000);
+const spot = newSpot();
+const found = { x: 0, y: 0 };
+for (const id of ['irn', WORLD_MAP_ID] as const) {
+  const { width, height } = getMapCatalogEntry(id);
+  const place = placeOf(width, height, (x, y) => tileToLonLat(id, x, y));
+  const at = new Projector(place, { plain: (x, y) => unmagnify(id, x, y) });
+  const origin = new Vector3(width / 2, 0, height / 2);
+  camera.up.set(0, 0, -1);
+  camera.position.set(origin.x, place.radius * 2.8, origin.z);
+  camera.lookAt(origin);
+  camera.updateMatrixWorld();
+  for (const bend of [0, 0.3, 0.7, 1]) {
+    at.set(place.lon, place.lat, origin, bend, camera, 1600, 900);
+    for (const [x, y] of [[width * 0.5, height * 0.5], [width * 0.4, height * 0.45], [width * 0.6, height * 0.62], [width * 0.35, height * 0.6]]) {
+      at.tile(x, y, 0, spot);
+      assert.ok(spot.shown > 0, `${id}: tile ${x},${y} is hidden at bend ${bend}`);
+      if (bend === 0) close(spot.world.x, x, 0.01, `${id}: a tile of the flat sheet`);
+      assert.ok(at.tileAt(spot.x, spot.y, found), `${id}: nothing at tile ${x},${y}, bend ${bend}`);
+      assert.ok(Math.hypot(found.x - x, found.y - y) < 1, `${id}: a click on ${x},${y} found ${found.x},${found.y} at bend ${bend}`);
+    }
+    assert.equal(at.tileAt(5, 5, found), id === WORLD_MAP_ID && bend === 0, `${id}: space is no place, bend ${bend}`);
+  }
+}
+
+// Frontiers: ground never explored says nothing about its owner.
+const codes = new Uint8Array(4);
+assert.equal(chartClaims(Uint8Array.of(1, 2, 2, 0), Uint8Array.of(2, 1, 0, 0), codes), true);
+assert.deepEqual([...codes], [1, 2, UNKNOWN_CODE, UNKNOWN_CODE]);
+assert.equal(chartClaims(Uint8Array.of(1, 2, 1, 1), Uint8Array.of(2, 1, 0, 0), codes), false, 'a frontier moved under the fog and it showed');
+
+// Armies: one mark per nation and place, unarmed units and passengers left out, and marks that stay put.
+const unit = (id: number, ownerId: string, x: number, more: Partial<Entity> = {}) => ({ id, ownerId, x: x * 256, y: 0, tileW: 1, tileH: 1, transportId: null, typeId: 'tank', ...more }) as Entity;
+const worth = (e: Entity) => (e.typeId === 'tank' ? { arm: 'armour' as const, strength: 1000 } : null);
+const force = [unit(1, 'a', 10), unit(2, 'a', 12), unit(3, 'b', 11), unit(4, 'a', 60), unit(5, 'a', 11, { typeId: 'harvester' }), unit(6, 'a', 11, { transportId: 1 })];
+const first = muster(force, 8, worth, []);
+assert.deepEqual(first.map((a) => [a.ownerId, a.units, a.x]), [['a', 2, 11], ['b', 1, 11], ['a', 1, 60]]);
+const again = muster([...force].reverse(), 8, worth, first);
+assert.ok(again.every((a) => first.includes(a)) && again.length === 3, 'an army that did not move got a new mark');
+assert.deepEqual([rankOf(500), rankOf(3000), rankOf(1e6)], [1, 2, 5]);
+const yard = (e: Readonly<Entity>) => e.typeId === 'yard';
+const bases = basesOf([unit(1, 'a', 10), unit(2, 'a', 11), unit(3, 'a', 12), unit(4, '', 12), unit(5, 'a', 90)], [unit(6, 'b', 40, { typeId: 'yard' })], 10, yard);
+assert.deepEqual(bases.map((b) => [b.ownerId, b.buildings, b.remembered]), [['b', 1, true], ['a', 3, false]]);
 
 console.log('globe checks passed');

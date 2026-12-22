@@ -7,6 +7,7 @@
 import { SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { BattleView } from '../game3d/BattleView';
+import { PX_PER_TILE } from '../game3d/commandCamera';
 import { getAudio } from '@/app/audio/engine';
 import { bearingOf } from './driveHud';
 import { PadReader, curve } from './gamepad';
@@ -31,6 +32,9 @@ const RETURN_MS = 2200;
 /** Wheel travel at the end of the zoom that carries on into the next view, and the pause after each change. */
 const WHEEL_THROUGH = 160;
 const WHEEL_REST_MS = 420;
+
+/** Pixels a press may wander and still be a click on the Earth. */
+const CLICK_SLACK = 5;
 
 /** Radians per pixel of mouse travel at the widest field of view; per pixel of a finger. */
 const MOUSE_TURN = 0.0023;
@@ -106,6 +110,8 @@ export interface ViewHost {
   select(id: EntityId): void;
   centerOnTile(x: number, y: number): void;
   centerOnHome(): void;
+  /** Where an event is on the canvas, CSS pixels. */
+  canvasPoint(ev: { clientX: number; clientY: number }): { x: number; y: number };
   notice(text: string): void;
   changed(): void;
   reducedMotion(): boolean;
@@ -142,6 +148,8 @@ export class ViewControl {
   private wheelRestUntil = 0;
   private hintedRide = false;
   private look: { id: number; x: number; y: number } | null = null;
+  /** A press on the Earth: a click flies there, a drag turns it. */
+  private grip: { x: number; y: number; dragged: boolean } | null = null;
   private leavingLock = false;
   private opened = false;
   private readonly marks: CompassMark[] = [];
@@ -376,6 +384,24 @@ export class ViewControl {
     const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.bestRide(this.host.driveable(), x, y);
     if (!unit) return this.host.notice('No unit to ride yet: train one first');
     this.enter(unit, mode);
+  }
+
+  /** Moves the view over the Earth by pixels; false where the battlefield's own panning applies. */
+  panGlobe(dx: number, dy: number): boolean {
+    if (!this.battle?.overGlobe) return false;
+    if (this.flight) return true;
+    const { cam, sim } = this.host;
+    const { x, y } = this.middle();
+    const px = PX_PER_TILE * cam.zoom;
+    this.host.centerOnTile(Math.min(sim.state.width, Math.max(0, x + dx / px)), Math.min(sim.state.height, Math.max(0, y + dy / px)));
+    return true;
+  }
+
+  /** Down to the place on the battlefield under a point of the canvas, or home from anywhere else. */
+  private diveAt(at: { clientX: number; clientY: number }): void {
+    const p = this.host.canvasPoint(at);
+    this.returnTo(this.battle?.placeOnGlobe(p.x, p.y) ?? null);
+    this.host.changed();
   }
 
   private middle(): { x: number; y: number } {
@@ -720,7 +746,7 @@ export class ViewControl {
   /** Window blur, a lost lock: nothing stays pressed. */
   letGo(): void {
     this.held.clear();
-    this.stick = this.look = null;
+    this.stick = this.look = this.grip = null;
     if (this.pilot) this.pilot.trigger = this.pilot.sight = false;
     this.applyInput();
   }
@@ -732,9 +758,8 @@ export class ViewControl {
     }
     const p = this.pilot;
     if (!p) {
-      // A click on the Earth goes back down to the battle.
       if (!this.battle?.overGlobe) return performance.now() < this.deafUntil || !!this.battle?.flying;
-      if (ev.button === 0) this.toggleGlobe();
+      if (ev.button === 0) this.grip = { x: ev.clientX, y: ev.clientY, dragged: false };
       return true;
     }
     ev.preventDefault();
@@ -748,6 +773,12 @@ export class ViewControl {
 
   onMouseUp(ev: MouseEvent): boolean {
     const p = this.pilot;
+    const { grip } = this;
+    if (grip && ev.button === 0) {
+      this.grip = null;
+      if (!grip.dragged && !p && this.battle?.overGlobe) this.diveAt(ev);
+      return true;
+    }
     if (!p) return false;
     if (ev.button === 0) p.trigger = false;
     else if (ev.button === 2) p.sight = false;
@@ -756,6 +787,16 @@ export class ViewControl {
 
   onMouseMove(ev: MouseEvent): boolean {
     const p = this.pilot;
+    const { grip } = this;
+    if (grip) {
+      const [dx, dy] = [ev.clientX - grip.x, ev.clientY - grip.y];
+      if (!grip.dragged && Math.hypot(dx, dy) < CLICK_SLACK) return true;
+      grip.dragged = true;
+      grip.x = ev.clientX;
+      grip.y = ev.clientY;
+      this.panGlobe(-dx, -dy);
+      return true;
+    }
     if (!p) return false;
     if (this.suspended || this.fallen) return true;
     if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 2) this.onPad = false;
@@ -830,8 +871,11 @@ export class ViewControl {
         this.look = t && { id: t.identifier, x: t.clientX, y: t.clientY };
         return false;
       }
+      const { x, y } = this.look;
       this.look = null;
-      this.toggleGlobe();
+      const lifted = ev.changedTouches[0];
+      if (lifted && Math.hypot(lifted.clientX - x, lifted.clientY - y) > CLICK_SLACK * 2) return false;
+      this.diveAt({ clientX: x, clientY: y });
       return true;
     }
     if (ev.type === 'touchend' || ev.type === 'touchcancel') {

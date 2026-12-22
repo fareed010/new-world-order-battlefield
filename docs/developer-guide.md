@@ -96,7 +96,7 @@ Before a release, follow that checklist.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
   reachability and fairness.
-- **The homepage globe:** `npm run globe:build` rebuilds `public/geo/globe.json` and `public/geo/nations.json`, the borders on the 3D Earth (`-- --check` verifies them).
+- **The homepage globe:** `npm run globe:build` rebuilds `public/geo/globe.json`, and for the 3D Earth `public/geo/nations.json` (borders) and `public/geo/names.json` (country names; `-- --check` verifies all three).
 - **Sprites:** `npm run sprites:manifest` rebuilds the sprite manifest (also run by `prebuild`).
 - **Audio:** assets and prompts are documented in [audio.md](audio.md); defaults live in
   `src/app/audio/settings.ts`.

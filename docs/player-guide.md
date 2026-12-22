@@ -211,6 +211,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | V | Ride a unit: third person, first person, back |
 | N | Sell mode |
 | O | Out to the globe and back |
+| Click / drag (globe) | Fly down to that place or army / turn the Earth |
 | WASD (riding) | Drive the way you look |
 | Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
 | E (riding) | Next unit |

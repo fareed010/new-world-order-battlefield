@@ -5,24 +5,43 @@
  */
 
 import { Group, MathUtils, Vector3, type Object3D } from 'three';
+import { getMapDefinition } from '@/config/maps';
 import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
-import { tileToLonLat } from '@/config/maps/georef';
+import { GEOREF, tileToLonLat, unmagnify } from '@/config/maps/georef';
 import type { Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
 import { Earth } from './earth';
 import { blendAt, handoverRange, stagesAt, type AltitudeRange, type Stages } from './handover';
 import { homeOf } from './nations';
+import type { PlaceName } from './names';
 import { placeOf, sunAtHour, type Place } from './place';
+import { Projector } from './project';
+import { War } from './war';
 
 /** Not worth drawing under an opaque picture of the same ground. */
 const COVERED: readonly ModuleName[] = ['terrain', 'structures', 'units', 'fx'];
 const isCountryMap = (id: string): id is CountryMapId => (COUNTRY_MAP_IDS as readonly string[]).includes(id);
 
+/** Drawn after the air, so that it does not veil them. */
+const WAR_ORDER = 905;
+const D = Math.PI / 180;
+
+/** The straits armies cross on foot, by name. */
+function crossingsOf(map: CountryMapId | null): PlaceName[] {
+  const list = (map && getMapDefinition(map).crossings) || [];
+  return list.map(({ name, x, y }) => {
+    const [lon, lat] = tileToLonLat(map!, x + 0.5, y + 0.5);
+    return { text: name, lon: lon * D, lat: lat * D, across: 0, kind: 'crossing' };
+  });
+}
+
 class EarthGlobe implements Globe {
-  readonly object: Object3D;
+  readonly object = new Group();
   readonly ready: Promise<void>;
   readonly place: Place;
   readonly range: AltitudeRange;
   private readonly earth: Earth;
+  private readonly war: War;
+  private readonly projector: Projector;
   private readonly stages: Stages = { cover: 0, bend: 0, space: 0, clouds: 0 };
   private readonly hidden: Object3D[] = [];
   private readonly nightSun = new Vector3();
@@ -33,11 +52,18 @@ class EarthGlobe implements Globe {
     const country = isCountryMap(mapId) ? mapId : null;
     this.place = placeOf(ctx.width, ctx.height, country && ((x, y) => tileToLonLat(country, x, y)));
     this.range = handoverRange(this.place);
-    this.earth = new Earth(ctx.renderer, { place: this.place, mapId: country, quality: ctx.quality });
+    this.war = new War(ctx.renderer.domElement.parentElement, ctx.width, ctx.height, crossingsOf(country), WAR_ORDER);
+    this.projector = new Projector(this.place, { plain: (x, y) => (country ? unmagnify(country, x, y) : [x, y]) });
+    this.earth = new Earth(ctx.renderer, {
+      place: this.place,
+      mapId: country,
+      quality: ctx.quality,
+      claims: { codes: this.war.claims, tints: this.war.tints, lenses: (country && GEOREF[country].lenses) || [] },
+    });
     if (country) this.earth.highlight(homeOf(country));
-    this.object = this.earth.object;
+    this.object.add(this.earth.object, this.war.object);
     this.object.visible = false;
-    this.ready = this.earth.ready;
+    this.ready = Promise.all([this.earth.ready, this.war.ready]).then(() => undefined);
   }
 
   get radius(): number {
@@ -54,6 +80,7 @@ class EarthGlobe implements Globe {
     this.object.visible = visible;
     if (!visible) {
       this.cover(false);
+      if (this.shown) this.war.hide();
       this.shown = false;
       return;
     }
@@ -67,8 +94,16 @@ class EarthGlobe implements Globe {
     const { env } = ctx;
     sunAtHour(env.timeOfDay, this.nightSun);
     this.earth.sun.lerpVectors(this.nightSun, env.sunDirection, MathUtils.smoothstep(env.daylight, 0.3, 0.7)).normalize();
-    this.earth.turnTo(view.focusX);
-    this.earth.update(camera, stages, frame.dt, frame.reducedMotion);
+    const { earth, projector, war } = this;
+    earth.turnTo(view.focusX, view.focusZ, stages.bend);
+    earth.update(camera, stages, frame.dt, frame.reducedMotion);
+    projector.set(earth.lon, earth.lat, earth.object.position, stages.bend, camera, frame.viewW, frame.viewH);
+    // The marks take over as the units themselves fade under the picture.
+    war.update(frame, projector, earth.sun, MathUtils.smoothstep(stages.cover, 0.3, 1), MathUtils.smoothstep(stages.cover, 0.6, 1));
+  }
+
+  placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean {
+    return this.shown && (this.war.markAt(sx, sy, out) || this.projector.tileAt(sx, sy, out));
   }
 
   /** Mean height of the ground, where the flat picture parts least from it. */
@@ -96,6 +131,7 @@ class EarthGlobe implements Globe {
 
   dispose(): void {
     this.cover(false);
+    this.war.dispose();
     this.earth.dispose();
   }
 }
@@ -116,6 +152,7 @@ const view: ModuleFactory<'globe'> = async (ctx) => {
     object: new Group(),
     ready: shown.ready,
     blendAt: () => 0,
+    placeAt: () => false,
     radius: 1,
     update: () => {},
     dispose: () => {

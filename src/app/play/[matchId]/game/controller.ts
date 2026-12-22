@@ -1195,6 +1195,7 @@ export class GameController {
       },
       centerOnTile: (x, y) => this.centerOnTile(x, y),
       centerOnHome: () => this.centerOnHome(),
+      canvasPoint: (ev) => this.canvasPoint(ev),
       notice: (text) => this.notice(text),
       changed: () => this.uiListener?.(),
       reducedMotion: reducedMotionNow,
@@ -3677,7 +3678,7 @@ export class GameController {
   // Picking
   // -------------------------------------------------------------------------
 
-  private canvasPoint(ev: MouseEvent): { x: number; y: number } {
+  private canvasPoint(ev: { clientX: number; clientY: number }): { x: number; y: number } {
     const r = this.canvas?.getBoundingClientRect();
     return r ? { x: ev.clientX - r.left, y: ev.clientY - r.top } : { x: ev.clientX, y: ev.clientY };
   }
@@ -3949,6 +3950,7 @@ export class GameController {
   }
 
   private moveCam(dx: number, dy: number): void {
+    if (this.views.panGlobe(dx, dy)) return;
     this.cam.x += dx / this.cam.zoom;
     this.cam.y += dy / (this.cam.zoom * stretchY(this.cam));
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);

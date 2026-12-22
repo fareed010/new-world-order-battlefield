@@ -31,6 +31,8 @@ import type { PlayableCountryId } from '@/config/countries';
 import type { Quality } from '../contract';
 import { loadEarth, loadMapPicture, type EarthTextures } from './assets';
 import type { Stages } from './handover';
+import { MAX_LENSES } from './shaders';
+import { enlargedAt } from './project';
 import { BORDER_REACH_KM, MAX_NATIONS, NATIONS, loadNations, type NationField } from './nations';
 import { geoDirection, localToGeo, type LonLat, type Place } from './place';
 import {
@@ -61,6 +63,8 @@ const ORDER = { space: 900, ground: 901, clouds: 902, pins: 903, air: 904 };
 const NATION_TINT = new Color(0x4cc0ff);
 const CHOSEN_TINT = new Color(0xffb038);
 const REST = 0.42;
+/** At war the frontiers speak louder than the borders of peacetime. */
+const REST_AT_WAR = 0.16;
 const D = Math.PI / 180;
 /** Marks the battlefield itself, in the glow table after the nations. */
 const BATTLE_TINT = new Color(0xff4a2e);
@@ -70,6 +74,16 @@ export interface EarthOptions {
   /** Fetch this map's own satellite picture for its patch. */
   mapId: string | null;
   quality: Quality;
+  /** The frontiers of a war to draw on the ground. */
+  claims?: Claims;
+}
+
+export interface Claims {
+  /** Territory code per tile (war.ts), and a colour for each code. */
+  readonly codes: Texture;
+  readonly tints: readonly Color[];
+  /** Round stretches of the map drawn larger than life: middle, radius, zoom. */
+  readonly lenses: readonly { readonly x: number; readonly y: number; readonly radius: number; readonly zoom: number }[];
 }
 
 type Uniforms = Record<string, IUniform>;
@@ -98,6 +112,9 @@ export class Earth {
   private readonly eye = new Vector3();
   private readonly tint = new Color();
   private patched = false;
+  /** What faces the camera, in radians. */
+  lon: number;
+  lat: number;
   private readonly spansEarth: boolean;
   private time = 0;
   private chosen: PlayableCountryId | null = null;
@@ -108,6 +125,8 @@ export class Earth {
     private readonly opts: EarthOptions,
   ) {
     const { place, quality } = opts;
+    this.lon = place.lon;
+    this.lat = place.lat;
     const u = <T>(value: T): IUniform<T> => ({ value });
     this.placeholder.needsUpdate = true;
     this.spansEarth = place.width > place.tilesPerRadian * Math.PI * 1.9;
@@ -150,10 +169,18 @@ export class Earth {
           borderDistance: u<Texture>(this.placeholder),
           borderOwner: u<Texture>(this.placeholder),
           hasPatch: u(0),
-          turned: u(0),
+          turned: u(new Vector2()),
           matchTone: u(1),
           cover: u(1),
           reachKm: u(BORDER_REACH_KM),
+          claims: u<Texture>(opts.claims?.codes ?? this.placeholder),
+          claimTints: u(opts.claims?.tints ?? Array.from({ length: 9 }, () => new Color(0, 0, 0))),
+          claimed: u(opts.claims ? 1 : 0),
+          enlarged: u(1),
+          lenses: u(Array.from({ length: MAX_LENSES }, (_, i) => {
+            const l = opts.claims?.lenses[i];
+            return l ? new Vector4(l.x, l.y, l.radius, l.zoom) : new Vector4(0, 0, 0, 1);
+          })),
         },
       }),
     );
@@ -262,18 +289,23 @@ export class Earth {
   }
 
   /**
-   * On the world map, centre the Earth on the column of tiles under the camera, so that the side being fought
-   * over faces it. The flat sheet lies exactly where it did: only what it curls around moves.
+   * On the world map, centre the Earth on the tile under the camera, so that the side being fought over faces
+   * it. The flat sheet lies exactly where it did: only what it curls around moves. North and south follow once
+   * the sheet has nearly closed, because it is cut along a meridian through the poles.
    */
-  turnTo(x: number): void {
+  turnTo(x: number, z: number, bend: number): void {
     if (!this.spansEarth) return;
     const { place } = this.opts;
-    const turned = MathUtils.clamp(x, 0, place.width) - place.width / 2;
-    const lon = place.lon + turned / place.tilesPerRadian;
-    (this.shared.toGeo.value as Matrix3).copy(localToGeo(lon, place.lat));
-    (this.shared.centre.value as Vector2).x = lon;
-    this.surface.material.uniforms.turned.value = turned;
-    this.object.position.x = place.width / 2 + turned;
+    const turned = this.surface.material.uniforms.turned.value as Vector2;
+    turned.x = MathUtils.clamp(x, 0, place.width) - place.width / 2;
+    turned.y = (MathUtils.clamp(z, 0, place.height) - place.height / 2) * MathUtils.smoothstep(bend, 0.6, 0.97);
+    this.lon = place.lon + turned.x / place.tilesPerRadian;
+    const mercator = Math.asinh(Math.tan(place.lat)) - turned.y / place.tilesPerRadian;
+    this.lat = Math.atan(Math.sinh(mercator));
+    (this.shared.toGeo.value as Matrix3).copy(localToGeo(this.lon, this.lat));
+    (this.shared.centre.value as Vector2).set(this.lon, mercator);
+    this.object.position.x = place.width / 2 + turned.x;
+    this.object.position.z = place.height / 2 + turned.y;
   }
 
   /** Height of the ground the flat picture lies on. */
@@ -288,7 +320,8 @@ export class Earth {
     s.time.value = this.time % 1000;
     s.drift.value = ((this.time / CLOUD_TURN_S) % 1) * Math.PI * 2;
     s.bend.value = stages.bend;
-    s.cloudAmount.value = stages.clouds;
+    // Thinner over a war: its frontiers must be read through them.
+    s.cloudAmount.value = stages.clouds * (this.opts.claims ? 0.72 : 1);
     s.borders.value = stages.space;
     this.renderer.getDrawingBufferSize(this.viewport);
     // Rays from the eye in world axes; the camera's own position drops out.
@@ -297,8 +330,9 @@ export class Earth {
     const ground = this.surface.material.uniforms;
     ground.cover.value = stages.cover;
     ground.matchTone.value = stages.bend;
+    ground.enlarged.value = enlargedAt(stages.bend);
     // A picture of the whole Earth is coarser than the globe's own, and enlarges small countries.
-    if (this.patched) ground.hasPatch.value = this.spansEarth ? 1 - MathUtils.smoothstep(stages.bend, 0.05, 0.6) : 1;
+    if (this.patched) ground.hasPatch.value = this.spansEarth ? enlargedAt(stages.bend) : 1;
     this.surface.visible = stages.cover > 0;
     this.cloudLayer.visible = stages.clouds > 0;
     this.pins.visible = this.nations !== null && stages.space > 0;
@@ -328,6 +362,7 @@ export class Earth {
     }
 
     const ease = still ? 1 : 1 - Math.exp(-8 * dt);
+    const rest = this.opts.claims ? REST_AT_WAR : REST;
     for (let i = 0; i < NATIONS.length; i++) {
       const { id, playable } = NATIONS[i];
       const g = this.glow[i];
@@ -336,7 +371,7 @@ export class Earth {
       g.x += (this.tint.r - g.x) * ease;
       g.y += (this.tint.g - g.y) * ease;
       g.z += (this.tint.b - g.z) * ease;
-      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : playable ? REST : 0) - g.w) * ease;
+      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : playable ? rest : 0) - g.w) * ease;
     }
   }
 

@@ -12,8 +12,8 @@ import type { Place } from './place';
 /** Altitudes the hand-over runs between, in map sizes. */
 const FROM = 1.3;
 const TO = 4;
-/** The world map is far larger than its own globe: most of it is in view from this many Earth radii. */
-const FROM_RADII = 2.9;
+/** The world map is far larger than its own globe: it curls up from this many Earth radii, so the globe is large when whole. */
+const FROM_RADII = 1.75;
 /** The sphere is whole before all of it is in view (in Earth radii). */
 const TO_RADII = 2;
 /** Share of the blend spent dissolving; the rest bends. */

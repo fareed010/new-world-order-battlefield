@@ -1,0 +1,573 @@
+/**
+ * The war as it looks from orbit: whose ground is whose, lights in the bases, armies gathered into marks,
+ * gunfire, rockets and strikes, and the names of countries and seas. It reads only the Frame's fogged lists
+ * and events, and shows frontiers on explored ground alone, as the command view does.
+ */
+
+import { Color, DataTexture, NearestFilter, RedFormat, Vector3, type Object3D } from 'three';
+import { SUBTILES_PER_TILE, type Entity } from '@/engine';
+import type { PlayerId } from '@/shared/types';
+import type { Frame, ShotFx, StrikeFx } from '../contract';
+import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf, type Arm, type Army, type Base, type Muster } from './armies';
+import { Glows } from './glows';
+import { loadNames, type PlaceName } from './names';
+import { newSpot, type Projector, type Spot } from './project';
+
+/** Nations a match can hold (size of the shader's tint table is one more). */
+export const MAX_CLAIMS = 8;
+
+const GROUP_PX = 44;
+const BASE_PX = 80;
+const REGROUP_MS = 400;
+const FRONTIER_MS = 500;
+const FIGHTS = 32;
+/** Shots within this many tiles are one fight. */
+const FIGHT_REACH = 5;
+const STRIKE = { flightMs: 1500, blastMs: 2600 } as const;
+/** Rockets and shells that fly at least this far (tiles) draw an arc. */
+const ARC_FROM = 3;
+const ARC_MS = 520;
+const BLAST_MS = 900;
+
+interface Fight {
+  x: number;
+  y: number;
+  heat: number;
+}
+interface Launch {
+  fx: StrikeFx;
+  from: { x: number; y: number } | null;
+}
+interface Label {
+  readonly name: PlaceName;
+  readonly spot: Spot;
+  width: number;
+  shown: number;
+}
+/** An army as drawn: with those that stand behind it. */
+interface Flag {
+  readonly spot: Spot;
+  units: number;
+  strength: number;
+}
+interface Mark {
+  x: number;
+  y: number;
+  reach: number;
+  tileX: number;
+  tileY: number;
+  base: boolean;
+}
+
+export class War {
+  readonly object: Object3D;
+  readonly ready: Promise<void>;
+  /** Territory code per tile. */
+  readonly claims: DataTexture;
+  readonly tints: readonly Color[] = Array.from({ length: MAX_CLAIMS + 1 }, () => new Color(0, 0, 0));
+  private readonly codes: Uint8Array<ArrayBuffer>;
+  private readonly glows: Glows;
+  private readonly canvas = document.createElement('canvas');
+  private readonly ctx = this.canvas.getContext('2d')!;
+  private readonly abort = new AbortController();
+  private labels: Label[] = [];
+  private armies: Army[] = [];
+  private bases: Base[] = [];
+  private readonly marks: Mark[] = [];
+  private readonly flags: Flag[] = [];
+  private readonly fights: Fight[] = [];
+  private launches: Launch[] = [];
+  private readonly spot = newSpot();
+  private readonly tint = new Color();
+  private readonly boxes: number[] = [];
+  private regroupMs = -Infinity;
+  private regroupScale = 0;
+  private claimsMs = -Infinity;
+  private heardMs = -1;
+  private struckMs = -1;
+  private font = 'system-ui, sans-serif';
+
+  constructor(
+    host: HTMLElement | null,
+    private readonly width: number,
+    private readonly height: number,
+    crossings: readonly PlaceName[],
+    order: number,
+  ) {
+    this.codes = new Uint8Array(width * height).fill(UNKNOWN_CODE);
+    this.claims = new DataTexture(this.codes, width, height, RedFormat);
+    this.claims.minFilter = this.claims.magFilter = NearestFilter;
+    this.claims.unpackAlignment = 1;
+    this.claims.needsUpdate = true;
+    this.glows = new Glows(order);
+    this.object = this.glows.mesh;
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none';
+    this.canvas.setAttribute('aria-hidden', 'true');
+    if (host) {
+      host.appendChild(this.canvas);
+      this.font = getComputedStyle(host).fontFamily || this.font;
+    }
+    this.ready = loadNames(this.abort.signal).then(
+      (names) => {
+        this.labels = [...names, ...crossings].map((name) => ({ name, spot: newSpot(), width: 0, shown: 0 }));
+      },
+      (e) => {
+        if (!this.abort.signal.aborted) throw e;
+      },
+    );
+  }
+
+  hide(): void {
+    if (this.canvas.style.display !== 'none') this.canvas.style.display = 'none';
+  }
+
+  /** `amount`: how far the marks have come in. `names`: the same for what is written on the ground. */
+  update(frame: Frame, at: Projector, sun: Readonly<Vector3>, amount: number, names: number): void {
+    this.listen(frame);
+    this.chart(frame);
+    const scale = at.scale();
+    if (frame.nowMs - this.regroupMs > REGROUP_MS || Math.abs(Math.log(scale / this.regroupScale)) > 0.12) this.regroup(frame, scale);
+    this.shine(frame, at, sun, amount, scale);
+    this.draw(frame, at, amount, names, scale);
+  }
+
+  /** The army or base drawn at a point of the canvas, as the tile to fly to. */
+  markAt(sx: number, sy: number, out: { x: number; y: number }): boolean {
+    let best = Infinity;
+    for (const m of this.marks) {
+      const d = Math.hypot(m.x - sx, m.y - sy) / m.reach;
+      if (d > 1 || d >= best) continue;
+      best = d;
+      out.x = m.tileX;
+      out.y = m.tileY;
+    }
+    return best < Infinity;
+  }
+
+  // -------------------------------------------------------------------------
+  // What is known
+  // -------------------------------------------------------------------------
+
+  private chart({ sim, vis, nowMs }: Frame): void {
+    if (nowMs - this.claimsMs < FRONTIER_MS) return;
+    this.claimsMs = nowMs;
+    if (chartClaims(sim.getTerritory().owners, vis, this.codes)) this.claims.needsUpdate = true;
+  }
+
+  private readonly worth = (e: Entity): Muster | null => {
+    const def = this.sim?.getUnitDef(e);
+    if (!def?.weapon) return null;
+    const arm: Arm = e.naval ? 'fleet' : e.layer === 'air' ? 'air' : def.category === 'infantry' ? 'foot' : 'armour';
+    return { arm, strength: def.cost };
+  };
+  private sim: Frame['sim'] | null = null;
+
+  private regroup(frame: Frame, scale: number): void {
+    this.regroupMs = frame.nowMs;
+    this.regroupScale = scale;
+    this.sim = frame.sim;
+    this.armies = muster(frame.units, GROUP_PX / scale, this.worth, this.armies);
+    this.bases = basesOf(frame.structures, frame.remembered, BASE_PX / scale, (e) => frame.sim.getStructureDef(e)?.role === 'construction');
+  }
+
+  /** New shots warm up a fight; new strikes are followed from their silo, if that is known. */
+  private listen(frame: Frame): void {
+    const { fx, dt, nowMs, sim, state } = frame;
+    for (const f of this.fights) f.heat *= Math.exp(-dt * 0.9);
+    let heard = this.heardMs;
+    for (const s of fx.shots) {
+      if (s.bornMs <= this.heardMs) continue;
+      heard = Math.max(heard, s.bornMs);
+      const sight = frame.shotSight(s);
+      if (sight) this.warm((sight & 2 ? s.toX : s.fromX) / SUBTILES_PER_TILE, (sight & 2 ? s.toY : s.fromY) / SUBTILES_PER_TILE, 0.12 + Math.min(0.4, s.damage / 300));
+    }
+    this.heardMs = heard;
+
+    let struck = this.struckMs;
+    for (const s of fx.strikes) {
+      if (s.bornMs <= this.struckMs) continue;
+      struck = Math.max(struck, s.bornMs);
+      if (nowMs - s.bornMs > STRIKE.flightMs + STRIKE.blastMs) continue;
+      const ev = sim.getPowerEvents(state.tick - 40).find((p) => p.x === s.x && p.y === s.y);
+      const silo = (e: Readonly<Entity>) => e.ownerId === ev?.ownerId && sim.getStructureDef(e)?.role === 'superweapon';
+      const from = ev ? (frame.structures.find(silo) ?? frame.remembered.find(silo)) : undefined;
+      this.launches.push({ fx: s, from: from ? { x: from.x / SUBTILES_PER_TILE + from.tileW / 2, y: from.y / SUBTILES_PER_TILE + from.tileH / 2 } : null });
+    }
+    this.struckMs = struck;
+    if (this.launches.length) this.launches = this.launches.filter((l) => nowMs - l.fx.bornMs < STRIKE.flightMs + STRIKE.blastMs);
+  }
+
+  private warm(x: number, y: number, heat: number): void {
+    let coolest: Fight | null = null;
+    for (const f of this.fights) {
+      if (Math.hypot(f.x - x, f.y - y) < FIGHT_REACH) {
+        f.x += (x - f.x) * 0.1;
+        f.y += (y - f.y) * 0.1;
+        f.heat = Math.min(3, f.heat + heat);
+        return;
+      }
+      if (!coolest || f.heat < coolest.heat) coolest = f;
+    }
+    if (this.fights.length < FIGHTS) this.fights.push({ x, y, heat });
+    else Object.assign(coolest!, { x, y, heat });
+  }
+
+  // -------------------------------------------------------------------------
+  // Light
+  // -------------------------------------------------------------------------
+
+  private shine(frame: Frame, at: Projector, sun: Readonly<Vector3>, amount: number, scale: number): void {
+    const { glows, spot, tint } = this;
+    const { fx, nowMs, reducedMotion } = frame;
+    glows.begin(frame.viewW, frame.viewH);
+    for (const [i, p] of frame.state.players.entries()) if (i < MAX_CLAIMS) this.tints[i + 1].set(frame.colorOf(p.id));
+
+    // Base lamps: every building a lamp, brightest where it is night.
+    const lamp = Math.min(13, Math.max(3.2, scale * 1.5));
+    const house = (e: Readonly<Entity>, dim: number): void => {
+      if (!e.ownerId) return;
+      at.tile(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, 0, spot);
+      if (!spot.shown) return;
+      const night = 1 - Math.min(1, Math.max(0, spot.up.dot(sun) * 4 + 0.3));
+      const k = amount * spot.shown * dim * (0.35 + 0.9 * night);
+      tint.copy(this.tintOf(frame, e.ownerId));
+      glows.add(spot.world, lamp * (1 + 0.5 * night), (0.55 + tint.r) * k, (0.36 + tint.g) * k, (0.16 + tint.b) * k);
+    };
+    for (const e of frame.structures) house(e, 1);
+    for (const e of frame.remembered) house(e, 0.4);
+
+    // Fights flicker as long as they last.
+    this.fights.forEach((f, i) => {
+      if (f.heat < 0.03) return;
+      at.tile(f.x, f.y, 0, spot);
+      const flicker = reducedMotion ? 0.8 : 0.55 + 0.3 * Math.sin(nowMs * 0.021 + i * 2) + 0.25 * Math.sin(nowMs * 0.047 + i);
+      const k = amount * spot.shown * Math.min(1.3, f.heat) * flicker;
+      glows.add(spot.world, 20 + 14 * Math.min(1.5, f.heat), 2 * k, 0.8 * k, 0.2 * k);
+    });
+
+    for (const s of fx.shots) this.gunfire(frame, at, s, amount);
+    for (const d of fx.deaths) {
+      const t = (nowMs - d.bornMs) / BLAST_MS;
+      if (t < 0 || t >= 1) continue;
+      at.tile(d.x / SUBTILES_PER_TILE, d.y / SUBTILES_PER_TILE, 0, spot);
+      const k = amount * spot.shown * (1 - t) ** 2 * (d.size === 'large' ? 4 : 2);
+      glows.add(spot.world, (d.size === 'large' ? 46 : 24) * (0.6 + 0.6 * t), 3 * k, 1.5 * k, 0.55 * k);
+    }
+    for (const l of this.launches) this.strike(frame, at, l, amount);
+    glows.end();
+  }
+
+  private gunfire(frame: Frame, at: Projector, s: ShotFx, amount: number): void {
+    const age = frame.nowMs - s.bornMs;
+    if (age < 0 || age > ARC_MS) return;
+    const sight = frame.shotSight(s);
+    if (!sight) return;
+    const { spot, glows } = this;
+    const [ax, ay, bx, by] = [s.fromX / SUBTILES_PER_TILE, s.fromY / SUBTILES_PER_TILE, s.toX / SUBTILES_PER_TILE, s.toY / SUBTILES_PER_TILE];
+    const far = Math.hypot(bx - ax, by - ay);
+    const flash = Math.max(0, 1 - age / 200) * amount;
+    if (sight & 1 && flash > 0) {
+      at.tile(ax, ay, 0, spot);
+      glows.add(spot.world, 9, 3 * flash * spot.shown, 2.2 * flash * spot.shown, flash * spot.shown);
+    }
+    if (sight !== 3 || far < ARC_FROM || frame.reducedMotion || (s.warhead !== 'he_shell' && s.warhead !== 'ap_rocket')) return;
+    const head = age / ARC_MS;
+    for (let i = 0; i < 9; i++) {
+      const t = head - i * 0.045;
+      if (t < 0) break;
+      at.tile(ax + (bx - ax) * t, ay + (by - ay) * t, Math.sin(Math.PI * t) * far * 0.3, spot);
+      const k = amount * spot.shown * (1 - i / 9) ** 2;
+      glows.add(spot.world, i === 0 ? 7 : 4.5, 2.6 * k, 1.9 * k, 1.1 * k);
+    }
+  }
+
+  /** A superweapon: a rocket climbs out of its silo and falls on its target, or comes out of the dark above it. */
+  private strike(frame: Frame, at: Projector, { fx, from }: Launch, amount: number): void {
+    const { spot, glows } = this;
+    const age = frame.nowMs - fx.bornMs;
+    const [bx, by] = [fx.x + 0.5, fx.y + 0.5];
+    const flight = frame.reducedMotion ? 0 : STRIKE.flightMs;
+    if (age < flight) {
+      const head = age / flight;
+      const far = from ? Math.hypot(bx - from.x, by - from.y) : 0;
+      const high = Math.max(far * 0.42, this.width * 0.07);
+      const trail = 70;
+      for (let i = 0; i < trail; i++) {
+        const t = head - (i / trail) * 0.75;
+        if (t < 0) break;
+        if (from) at.tile(from.x + (bx - from.x) * t, from.y + (by - from.y) * t, Math.sin(Math.PI * t) * high, spot);
+        else at.tile(bx, by, (1 - t) * high * 2, spot);
+        const k = amount * spot.shown * (1 - i / trail) ** 1.6;
+        if (i === 0) glows.add(spot.world, 22, 6 * k, 5 * k, 3.6 * k);
+        else glows.add(spot.world, 9, 3 * k, 1.7 * k, 0.8 * k);
+      }
+      return;
+    }
+    const t = (age - flight) / STRIKE.blastMs;
+    if (t >= 1) return;
+    at.tile(bx, by, 0, spot);
+    const k = amount * spot.shown * (1 - t) ** 2.2;
+    glows.add(spot.world, 130 * (0.5 + 0.6 * Math.sqrt(t)), 9 * k, 5.2 * k, 2.2 * k);
+    glows.add(spot.world, 44, 10 * k, 9 * k, 7 * k);
+  }
+
+  private tintOf(frame: Frame, id: PlayerId): Color {
+    const p = frame.sim.findPlayer(id);
+    return this.tints[p && p.index < MAX_CLAIMS ? p.index + 1 : 0];
+  }
+
+  // -------------------------------------------------------------------------
+  // Marks and names
+  // -------------------------------------------------------------------------
+
+  private draw(frame: Frame, at: Projector, amount: number, names: number, scale: number): void {
+    const { canvas, ctx, spot, marks, boxes } = this;
+    const { viewW, viewH, dt, nowMs, reducedMotion } = frame;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const [w, h] = [Math.round(viewW * dpr), Math.round(viewH * dpr)];
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (canvas.style.display !== 'block') canvas.style.display = 'block';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, viewW, viewH);
+    marks.length = boxes.length = 0;
+
+    // Blast rings of strikes.
+    for (const l of this.launches) {
+      const t = (nowMs - l.fx.bornMs - (reducedMotion ? 0 : STRIKE.flightMs)) / STRIKE.blastMs;
+      if (t <= 0 || t >= 1) continue;
+      at.tile(l.fx.x + 0.5, l.fx.y + 0.5, 0, spot);
+      ctx.globalAlpha = (1 - t) * spot.shown * amount;
+      ctx.strokeStyle = '#ffd9a0';
+      ctx.lineWidth = 2.5 * (1 - t) + 0.5;
+      ctx.beginPath();
+      ctx.arc(spot.x, spot.y, 12 + 70 * Math.sqrt(t), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    for (const [i, b] of this.bases.entries()) {
+      at.tile(b.x, b.y, 0, spot);
+      const alpha = amount * spot.shown * (b.remembered ? 0.6 : 1);
+      if (alpha < 0.02) continue;
+      this.base(b, spot, alpha, frame, this.bases.findIndex((o) => o.ownerId === b.ownerId) === i);
+    }
+    // The strongest are drawn last, on top.
+    this.armies.sort((a, b) => a.strength - b.strength);
+    const ease = reducedMotion ? 1 : 1 - Math.exp(-6 * dt);
+    const { flags } = this;
+    while (flags.length < this.armies.length) flags.push({ spot: newSpot(), units: 0, strength: 0 });
+    this.armies.forEach((a, i) => {
+      a.atX += (a.x - a.atX) * ease;
+      a.atY += (a.y - a.atY) * ease;
+      a.shown += (1 - a.shown) * ease;
+      const f = flags[i];
+      at.tile(a.atX, a.atY, 0, f.spot);
+      f.units = a.units;
+      f.strength = a.strength;
+    });
+    // Towards the edge of the Earth places crowd together: a weaker army joins the flag it would hide behind.
+    for (let i = 0; i < this.armies.length; i++) {
+      const a = this.armies[i];
+      const f = flags[i];
+      let into: Flag | null = null;
+      for (let j = i + 1; j < this.armies.length && !into; j++) {
+        const g = flags[j];
+        if (this.armies[j].ownerId === a.ownerId && g.spot.shown > 0.1 && Math.hypot(g.spot.x - f.spot.x, g.spot.y - f.spot.y) < GROUP_PX * 0.8) into = g;
+      }
+      if (into) {
+        into.units += f.units;
+        into.strength += f.strength;
+        continue;
+      }
+      const alpha = amount * f.spot.shown * a.shown;
+      if (alpha >= 0.02) this.army(a, f, alpha, frame);
+    }
+    this.write(frame, at, names, scale, ease);
+    ctx.globalAlpha = 1;
+  }
+
+  private base(b: Base, { x, y }: Spot, alpha: number, frame: Frame, named: boolean): void {
+    const { ctx } = this;
+    const color = frame.colorOf(b.ownerId);
+    const own = b.ownerId === frame.localNationId;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) ctx.lineTo(x + 9 * Math.cos((i * Math.PI) / 3 + Math.PI / 6), y + 9 * Math.sin((i * Math.PI) / 3 + Math.PI / 6));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(6,11,18,0.72)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.setLineDash(b.remembered ? [3, 2.5] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = color;
+    if (own) star(ctx, x, y, 5);
+    else ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+
+    this.marks.push({ x, y, reach: 20, tileX: b.x, tileY: b.y, base: true });
+    this.boxes.push(x - 12, y - 12, x + 12, y + 12);
+    if (!named) return;
+    const text = own ? 'Your base' : `${frame.sim.findPlayer(b.ownerId)?.techTree.country.name ?? 'Enemy'} base`;
+    ctx.font = `600 12px ${this.font}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    this.lettering(text, x, y + 12, '#f4f7fb', 3);
+    const half = ctx.measureText(text).width / 2;
+    this.boxes.push(x - half, y + 10, x + half, y + 27);
+  }
+
+  /** A flag on a staff planted where the army stands: arm of service, how many, and pips for its strength. */
+  private army(a: Army, { spot: { x, y }, units, strength }: Flag, alpha: number, frame: Frame): void {
+    const { ctx } = this;
+    const rank = rankOf(strength);
+    const size = 11 + rank * 1.6;
+    const color = frame.colorOf(a.ownerId);
+    const count = units > 1 ? String(units) : '';
+    ctx.font = `700 ${Math.round(size * 0.95)}px ${this.font}`;
+    const wide = size * 1.7 + (count ? ctx.measureText(count).width + size * 0.45 : 0);
+    const tall = size * 1.5;
+    let top = y - size * 1.1 - tall;
+    // Clear of a base it stands in, whose mark and name are drawn already.
+    for (const m of this.marks) if (m.base && Math.abs(m.x - x) < 14 + wide / 2 && m.y < y + 12 && m.y > top - 14) top = Math.min(top, m.y - 15 - tall);
+    const left = x - wide / 2;
+
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = 'rgba(6,11,18,0.85)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, top + tall);
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.roundRect(left, top, wide, tall, 4);
+    ctx.fillStyle = 'rgba(6,11,18,0.84)';
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = color;
+    ctx.fillRect(left, top, size * 1.7, tall);
+    ctx.restore();
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(4,8,14,0.9)';
+    emblem(ctx, a.arm, left + size * 0.85, top + tall / 2, size * 0.58);
+    if (count) {
+      ctx.fillStyle = '#f7fafc';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(count, left + size * 1.7 + size * 0.22, top + tall / 2 + 0.5);
+    }
+    ctx.fillStyle = color;
+    for (let i = 0; i < rank; i++) ctx.fillRect(x - rank * 2.5 + i * 5 + 0.5, top - 5, 4, 3);
+    this.boxes.push(left - 2, top - 6, left + wide + 2, y + 3);
+    this.marks.push({ x, y: top + tall / 2, reach: Math.max(18, wide * 0.65), tileX: a.x, tileY: a.y, base: false });
+  }
+
+  /** Names fade in as their ground grows large enough to hold them, the largest first, never over a mark. */
+  private write(frame: Frame, at: Projector, names: number, scale: number, ease: number): void {
+    const { ctx, boxes } = this;
+    const { viewW, viewH } = frame;
+    if (names <= 0) return;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const perRadian = scale * at.radius;
+    for (const l of this.labels) {
+      const { name, spot } = l;
+      const sea = name.kind === 'sea';
+      const crossing = name.kind === 'crossing';
+      const room = name.across * perRadian;
+      let wanted = room > 26 || crossing ? 1 : 0;
+      if (wanted || l.shown > 0.01) at.at(name.lon, name.lat, 0, spot);
+      if (!wanted && l.shown <= 0.01) continue;
+      const size = crossing ? 10 : Math.round(Math.min(sea ? 17 : 15, Math.max(sea ? 11 : 10.5, room * 0.13)));
+      ctx.font = `${sea ? 'italic 500' : crossing ? '500' : '600'} ${size}px ${this.font}`;
+      ctx.letterSpacing = sea ? '1.5px' : crossing ? '0px' : '0.6px';
+      const wide = ctx.measureText(name.text).width;
+      // Written in full only where the ground holds it, or nearly.
+      if (!crossing && wide > room * (sea ? 1.05 : 1.45)) wanted = 0;
+      if (spot.shown < 0.75 || spot.x < -60 || spot.y < -20 || spot.x > viewW + 60 || spot.y > viewH + 20) wanted = 0;
+      const [x0, y0, x1, y1] = [spot.x - wide / 2 - 4, spot.y - size / 2 - 2, spot.x + wide / 2 + 4, spot.y + size / 2 + 2];
+      for (let i = 0; wanted && i < boxes.length; i += 4) if (x0 < boxes[i + 2] && x1 > boxes[i] && y0 < boxes[i + 3] && y1 > boxes[i + 1]) wanted = 0;
+      if (wanted) boxes.push(x0, y0, x1, y1);
+      l.shown += (wanted - l.shown) * ease;
+      ctx.globalAlpha = names * l.shown * spot.shown * (sea ? 0.72 : crossing ? 0.8 : 0.88);
+      if (ctx.globalAlpha < 0.01) continue;
+      this.lettering(name.text, spot.x, spot.y, sea ? '#a9d2ee' : crossing ? '#ffe2a8' : '#f1f4f8', sea ? 2 : 3);
+    }
+    ctx.letterSpacing = '0px';
+  }
+
+  private lettering(text: string, x: number, y: number, color: string, halo: number): void {
+    const { ctx } = this;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = halo;
+    ctx.strokeStyle = 'rgba(4,9,16,0.62)';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
+
+  dispose(): void {
+    this.abort.abort();
+    this.canvas.remove();
+    this.glows.dispose();
+    this.claims.dispose();
+  }
+}
+
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const d = i % 2 ? r * 0.45 : r;
+    ctx.lineTo(x + d * Math.cos(a), y + d * Math.sin(a));
+  }
+  ctx.fill();
+}
+
+/** The arm of service in one plain shape, `r` half its size. */
+function emblem(ctx: CanvasRenderingContext2D, arm: Arm, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  if (arm === 'armour') {
+    ctx.roundRect(x - r, y + r * 0.1, r * 2, r * 0.7, r * 0.35);
+    ctx.roundRect(x - r * 0.55, y - r * 0.55, r * 1.05, r * 0.6, r * 0.15);
+    ctx.rect(x + r * 0.4, y - r * 0.4, r * 0.75, r * 0.22);
+  } else if (arm === 'foot') {
+    ctx.arc(x, y - r * 0.55, r * 0.38, 0, Math.PI * 2);
+    ctx.moveTo(x - r * 0.7, y + r * 0.85);
+    ctx.quadraticCurveTo(x - r * 0.7, y, x, y);
+    ctx.quadraticCurveTo(x + r * 0.7, y, x + r * 0.7, y + r * 0.85);
+    ctx.closePath();
+  } else if (arm === 'air') {
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r * 0.22, y - r * 0.2);
+    ctx.lineTo(x + r, y + r * 0.35);
+    ctx.lineTo(x + r * 0.2, y + r * 0.3);
+    ctx.lineTo(x + r * 0.4, y + r * 0.9);
+    ctx.lineTo(x - r * 0.4, y + r * 0.9);
+    ctx.lineTo(x - r * 0.2, y + r * 0.3);
+    ctx.lineTo(x - r, y + r * 0.35);
+    ctx.lineTo(x - r * 0.22, y - r * 0.2);
+    ctx.closePath();
+  } else {
+    ctx.moveTo(x - r, y + r * 0.1);
+    ctx.lineTo(x + r, y + r * 0.1);
+    ctx.lineTo(x + r * 0.6, y + r * 0.75);
+    ctx.lineTo(x - r * 0.65, y + r * 0.75);
+    ctx.closePath();
+    ctx.rect(x - r * 0.35, y - r * 0.35, r * 0.7, r * 0.35);
+    ctx.rect(x - r * 0.08, y - r * 0.9, r * 0.18, r * 0.5);
+  }
+  ctx.fill();
+}

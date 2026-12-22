@@ -87,7 +87,7 @@ export type MapState = Omit<SimState, 'entities'>;
 /** Read-only queries. `getEntity` ignores the fog: check `frame.sees(e)` before showing anything about its result. */
 export type SimQueries = Pick<
   Simulation,
-  'getEntity' | 'getUnitDef' | 'getStructureDef' | 'findPlayer' | 'getTerritory' | 'passengersOf' | 'isHostile' | 'isTechStructure'
+  'getEntity' | 'getUnitDef' | 'getStructureDef' | 'findPlayer' | 'getTerritory' | 'getPowerEvents' | 'passengersOf' | 'isHostile' | 'isTechStructure'
 >;
 
 /** Recent happenings, in the 2D renderer's own types (birth times are on the Frame.nowMs clock). */
@@ -271,6 +271,8 @@ export interface Globe extends Module3D {
   blendAt(altitude: number): number;
   /** Radius of the Earth in tiles at this map's scale. */
   readonly radius: number;
+  /** The battlefield tile drawn at a point of the canvas (CSS pixels), a mark's own place first; false = none. */
+  placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean;
 }
 
 export interface CameraRig extends Module3D {

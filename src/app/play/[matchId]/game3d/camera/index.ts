@@ -29,6 +29,7 @@ const COMMAND_EASE = 13;
 const NEAR_PLANE = { command: 0.1, unit: 0.03 } as const;
 const FAR_PLANE = { command: 4000, unit: 900 } as const;
 /** Screen up is north-west on the battlefield and north on the globe (direction of the eye from the ground, degrees). */
+const GLOBE_PITCH = MathUtils.degToRad(87);
 const AZIMUTH = { battlefield: 45, globe: 90 } as const;
 const WALL_GAP = 0.12;
 /** The models' own boom frames the unit tightly; this keeps all of it above the bottom of the picture. */
@@ -188,9 +189,11 @@ class Rig implements CameraRig {
     this.ground += (here - this.ground) * (snap ? 1 : 1 - Math.exp(-6 * dt));
 
     const zoom = Math.exp(this.zoomLog);
-    const pitch = commandPitch(zoom);
+    let pitch = commandPitch(zoom);
     const distance = commandDistance({ viewH: cam.viewH, zoom }, MathUtils.degToRad(COMMAND_FOV));
     const blend = modules.globe?.blendAt(distance * Math.sin(pitch)) ?? 0;
+    // Straight down on the finished globe, so that all of it is in the picture.
+    pitch = MathUtils.lerp(pitch, Math.max(pitch, GLOBE_PITCH), MathUtils.smoothstep(blend, 0.45, 1));
     const azimuth = MathUtils.degToRad(MathUtils.lerp(AZIMUTH.battlefield, AZIMUTH.globe, MathUtils.smoothstep(blend, 0, 0.8)));
     const flat = Math.cos(pitch) * distance;
     this.at.set(this.x + Math.cos(azimuth) * flat, this.ground + Math.sin(pitch) * distance, this.z + Math.sin(azimuth) * flat);
