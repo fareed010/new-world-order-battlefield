@@ -203,7 +203,7 @@ export function playVsAiUrl(): string {
 export function rematchUrl(): string {
   const { lastSkirmish: last, callSign } = loadProfile();
   if (!last) return playVsAiUrl();
-  return startSkirmish({ playerName: callSign, countryId: last.countryId, mapId: last.mapId, opponents: last.ai, mode: last.mode ?? 'ffa', partners: last.partners ?? [] });
+  return startSkirmish({ playerName: callSign, countryId: last.countryId, mapId: last.mapId, opponents: last.ai, mode: last.mode ?? 'ffa', partners: last.partners ?? [], mapEvents: last.mapEvents, weather: last.weather, time: last.time });
 }
 
 /**
@@ -237,6 +237,9 @@ function saveSetup(setup: SkirmishSetup): void {
       ...(setup.partners?.length
         ? { partners: setup.partners.map((o) => ({ countryId: o.countryId, difficulty: isAIDifficultyId(o.difficulty) ? o.difficulty : 'normal' })) }
         : {}),
+      ...(setup.mapEvents === false ? { mapEvents: false } : {}),
+      ...(setup.weather ? { weather: setup.weather } : {}),
+      ...(setup.time ? { time: setup.time } : {}),
     },
   });
 }

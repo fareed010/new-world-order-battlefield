@@ -4,6 +4,7 @@
  * for 1–4 seats, mirroring the relay's CLAIM_ROLES rules), the startBlockers order, nationBoard grouping
  * (bloc members missing from COUNTRIES are skipped) and placeError anchors.
  */
+import { battlefieldAt } from '@/config/maps/battlefields';
 import { readFileSync } from 'node:fs';
 import { announce, announcements, clearAnnouncements } from '../ui/LiveRegion';
 import path from 'node:path';
@@ -35,6 +36,8 @@ import {
   roomSummaryLine,
   settingsApplied,
   deployRelation,
+  earthSides,
+  leavesSomething,
   coopAiNation,
   teamInviteBlock,
   unreadyReason,
@@ -594,6 +597,25 @@ for (let seats = 1; seats <= 4; seats++) {
   check(COMMAND_ROLE_MASK.USE_POWER === ROLE_PRESIDENT && COMMAND_ROLE_MASK.ASSIGN_ROLE === ROLE_PRESIDENT && COMMAND_ROLE_MASK.PROPOSE_ALLIANCE === ROLE_PRESIDENT, 'powers, roles and alliances are the President only');
   check(COMMAND_ROLE_MASK.SELL === ROLE_PREMIER && !may(ROLE_PREMIER, unitDuty(BASE_UNITS.rifleman)) && /Does not train the army/.test(says(ROLE_PREMIER)), 'the Premier sells, and does not train the army');
   check(unitDuty(BASE_UNITS.rifleman) === ROLE_MILITARY, 'the Chief of Defence trains the army');
+}
+
+// --- Loop 47: the Earth behind the briefing ------------------------------------------------------------
+{
+  const near = ([lon, lat]: readonly [number, number], [lon2, lat2]: readonly [number, number]) => {
+    const D = Math.PI / 180;
+    return Math.sin(lat * D) * Math.sin(lat2 * D) + Math.cos(lat * D) * Math.cos(lat2 * D) * Math.cos((lon - lon2) * D);
+  };
+  const seats = [player('a', { countryId: 'usa', slot: 0, order: 0 }), player('b', { countryId: 'iran', slot: 1, order: 1 }), player('c', { countryId: 'iran', slot: 1, order: 2 }), player('d')];
+  const l = lobby(seats, { blocPreview: { nations: [{ countryId: 'usa', blocId: 'west' }, { countryId: 'uk', blocId: 'west' }, { countryId: 'iran', blocId: 'east' }], solo: [] } as unknown as LobbyState['blocPreview'] }, { mapId: 'aus', aiNations: [{ countryId: 'uk', difficulty: 'easy' }] });
+  const s = earthSides(l, 'a');
+  check(s.mine === 'usa' && s.rivals.join() === 'iran' && s.allies.join() === 'uk', 'earth: mine, rivals and allies as the match will start');
+  check(s.leaders.usa === 'You' && s.leaders.iran === 'B +1' && s.leaders.uk === 'AI', 'earth: each nation lit names who leads it');
+  check(near(s.facing, battlefieldAt('aus')) > 0.1, 'earth: the battlefield is on the near side, however far the nations are');
+  const undecided = earthSides(l, 'd');
+  check(undecided.mine === null && undecided.rivals.length === 3, 'earth: nations light up for a commander who has none yet');
+  const empty = earthSides(lobby([player('a')], {}, { mapId: 'world' }), 'a');
+  check(empty.facing.every(Number.isFinite), 'earth: an empty room on the world map has a side to show');
+  check(leavesSomething(l, seats[1]) && !leavesSomething(l, seats[0]), 'switching asks only when a teammate or roles are left behind');
 }
 
 if (failures) {

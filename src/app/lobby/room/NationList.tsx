@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
 import NationEmblem from '@/app/components/NationEmblem';
 import { aiDifficultyLabel } from '@/config/aiLabels';
-import { JOIN_REASON_COPY, countryName, nationSeats, type NationVM } from '../model';
+import { JOIN_REASON_COPY, countryName, leavesSomething, type NationVM } from '../model';
 import { lobbyActions } from '../useLobbyActions';
 import AnchoredError from '../ui/AnchoredError';
 import Button from '../ui/Button';
@@ -21,7 +21,7 @@ export default function NationList({ nations, lobby, self, pending, target }: { 
   const undecided = lobby.players.filter((p) => p.countryId === null && p.id !== self?.id);
   const go = (n: NationVM) => {
     // Ask only when something is lost: a teammate left behind, or roles chosen.
-    if (self?.countryId && (self.claimedRoles !== 0 || nationSeats(lobby, self.countryId).length > 1)) setAsking(n);
+    if (leavesSomething(lobby, self)) setAsking(n);
     else lobbyActions.selectCountry(n.countryId);
   };
   return (

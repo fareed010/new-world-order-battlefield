@@ -109,6 +109,7 @@ export class EarthView {
   private chosen: PlayableCountryId | null = null;
   private hovered: PlayableCountryId | null = null;
   private rivals: readonly PlayableCountryId[] = [];
+  private allies: readonly PlayableCountryId[] = [];
   private anyNation = false;
   private container: HTMLElement;
   private frameOf: (() => Frame) | null;
@@ -174,10 +175,11 @@ export class EarthView {
     this.ready.catch((e) => opts.onError?.(e));
   }
 
-  /** Show a nation as chosen (gold), and others as its rivals (red). Does not move the view; see flyTo. */
-  setChosen(id: PlayableCountryId | null, rivals: readonly PlayableCountryId[] = []): void {
+  /** Show a nation as chosen (gold), others as its rivals (red) and its allies (green). Does not move the view; see flyTo. */
+  setChosen(id: PlayableCountryId | null, rivals: readonly PlayableCountryId[] = [], allies: readonly PlayableCountryId[] = []): void {
     this.chosen = id;
     this.rivals = rivals;
+    this.allies = allies;
   }
 
   /** Whether every nation can be picked, or only those a player can lead. */
@@ -441,7 +443,7 @@ export class EarthView {
       if (this.fixedSun) this.earth.sun.copy(this.fixedSun);
       else this.earth.sun.set(-0.72, 0.42, 0.62).normalize().transformDirection(camera.matrixWorld);
     }
-    this.earth.highlight(this.chosen, this.hovered, this.rivals);
+    this.earth.highlight(this.chosen, this.hovered, this.rivals, this.allies);
     this.earth.update(camera, WHOLE, dt, this.still);
     this.composer.render(dt);
     this.opts.onFrame?.();

@@ -27,7 +27,8 @@ import {
 } from '@/config/blocs';
 import { PLAYABLE_COUNTRY_IDS, getCountry, getPartnerGrant, isCountryId, isPlayableCountryId, type PartnerGrant } from '@/config/countries';
 import { getCountryFacts } from '@/config/countryFacts';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { battlefieldAt } from '@/config/maps/battlefields';
+import { WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import { fnv1a32 } from '@/shared/contentHash';
 import { aiDifficultyLabel } from '@/config/aiLabels';
 
@@ -828,6 +829,52 @@ export function deployRelation(lobby: LobbyState, mine: CountryId | null, countr
   const blocOfNation = (id: CountryId) => p.nations.find((n) => n.countryId === id)?.blocId ?? null;
   const a = blocOfNation(mine);
   return a !== null && a === blocOfNation(countryId) ? 'ally' : 'enemy';
+}
+
+/** Changing nation costs this player something: a teammate left behind, or roles chosen. */
+export function leavesSomething(lobby: LobbyState, self: LobbyPlayer | null): boolean {
+  return !!self?.countryId && (self.claimedRoles !== 0 || nationSeats(lobby, self.countryId).length > 1);
+}
+
+/** The room on the Earth: whose land is lit in which colour, who leads it, and the side of the globe that shows most of it. */
+export interface EarthSides {
+  mine: CountryId | null;
+  rivals: CountryId[];
+  allies: CountryId[];
+  leaders: Partial<Record<CountryId, string>>;
+  /** Longitude and latitude. */
+  facing: readonly [number, number];
+}
+
+/** Degrees north or south the briefing's Earth looks from at most. */
+const MOST_TILT = 45;
+
+export function earthSides(lobby: LobbyState, playerId: PlayerId | null): EarthSides {
+  const mine = me(lobby, playerId)?.countryId ?? null;
+  const taken = [...slotOrder(lobby).map((n) => n.countryId), ...projectedAiSlots(lobby).keys()];
+  const others = taken.filter((id) => id !== mine);
+  const leaders: EarthSides['leaders'] = {};
+  for (const id of taken) {
+    const [first, ...rest] = nationSeats(lobby, id);
+    if (id === mine) leaders[id] = rest.length ? `You +${rest.length}` : 'You';
+    else leaders[id] = first ? `${first.name}${rest.length ? ` +${rest.length}` : ''}` : 'AI';
+  }
+  // The battlefield weighs as much as all nations together: it is always on the near side.
+  const { mapId } = lobby.settings;
+  const places = taken.map((id) => getCountryFacts(id)?.capitalLonLat).filter((at) => at !== undefined);
+  const field = mapId === WORLD_MAP_ID ? [] : Array<readonly [number, number]>(Math.max(1, places.length)).fill(battlefieldAt(mapId));
+  const D = Math.PI / 180;
+  const sum = [0, 0, 0];
+  for (const [lon, lat] of [...field, ...places]) {
+    sum[0] += Math.cos(lat * D) * Math.cos(lon * D);
+    sum[1] += Math.cos(lat * D) * Math.sin(lon * D);
+    sum[2] += Math.sin(lat * D);
+  }
+  const level = Math.hypot(sum[0], sum[1]);
+  // From over a pole nobody knows the continents.
+  const lat = Math.max(-MOST_TILT, Math.min(MOST_TILT, Math.atan2(sum[2], level) / D));
+  const facing = level < 0.01 ? battlefieldAt(mapId) : ([Math.atan2(sum[1], sum[0]) / D, lat] as const);
+  return { mine, rivals: others.filter((id) => deployRelation(lobby, mine, id) === 'enemy'), allies: others.filter((id) => deployRelation(lobby, mine, id) === 'ally'), leaders, facing };
 }
 
 const BLOC_DISCLAIMER_BASE = 'Starting alignment loosely based on present-day agreements; not a judgement.';

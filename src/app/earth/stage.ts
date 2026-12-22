@@ -1,5 +1,5 @@
 /**
- * The one Earth of the menus. It belongs to the page, not to a screen: Home and the skirmish setup borrow it, and
+ * The one Earth of the menus. It belongs to the page, not to a screen: Home, the skirmish setup and the online briefing borrow it, and
  * when a battle starts it leaves the page, fills the window and falls to the battlefield, until the battle's own
  * globe stands in the same place and takes over. Framework-free.
  */
@@ -142,10 +142,10 @@ function overBattlefield(mapId: string): (out: EarthSeat) => void {
   };
 }
 
-/** The matching skirmish starts: let the Earth fall to its battlefield while the page changes. Returns `url`. */
-export function fallInto(url: string): string {
+/** The match at `url` starts: let the Earth fall to its battlefield while the page changes. A skirmish's own map is known here. Returns `url`. */
+export function fallInto(url: string, onlineMap?: string): string {
   const matchId = decodeURIComponent(/^\/play\/([^/?]+)/.exec(url)?.[1] ?? '');
-  const mapId = loadSkirmish(matchId)?.config.mapId;
+  const mapId = onlineMap ?? loadSkirmish(matchId)?.config.mapId;
   if (!mapId || !view || !ready || !place || fall || reducedMotionNow()) return url;
   const layer = document.createElement('div');
   layer.className = 'fixed inset-0 z-[70] overflow-hidden bg-[#020409]';

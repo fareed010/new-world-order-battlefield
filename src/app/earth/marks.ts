@@ -12,9 +12,9 @@ const point = { x: 0, y: 0 };
 
 /**
  * Puts every `[data-lon]` child of `layer` at its place on the globe and hides those behind it. Where names would
- * overlap, the earlier one in the document stays.
+ * overlap, the earlier one in the document stays. A name that would cross `edge` stands left of its place.
  */
-export function layOutNames(view: EarthView, layer: HTMLElement): void {
+export function layOutNames(view: EarthView, layer: HTMLElement, edge = Infinity): void {
   const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
   for (const el of layer.children as HTMLCollectionOf<HTMLElement>) {
     const { lon, lat } = el.dataset;
@@ -22,11 +22,14 @@ export function layOutNames(view: EarthView, layer: HTMLElement): void {
     let shown = view.screenOf([Number(lon), Number(lat)], point);
     if (shown) {
       const [w, h] = [el.offsetWidth, el.offsetHeight];
-      const box = { x0: point.x - 9, x1: point.x - 9 + w + GAP, y0: point.y - h / 2, y1: point.y + h / 2 + GAP };
+      const left = point.x + w > edge;
+      const x0 = left ? point.x + 9 - w : point.x - 9;
+      const box = { x0, x1: x0 + w + GAP, y0: point.y - h / 2, y1: point.y + h / 2 + GAP };
       shown = !taken.some((t) => box.x0 < t.x1 && box.x1 > t.x0 && box.y0 < t.y1 && box.y1 > t.y0);
       if (shown) {
         taken.push(box);
-        el.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px) translateY(-50%)`;
+        el.style.flexDirection = left ? 'row-reverse' : '';
+        el.style.transform = `translate(${(left ? point.x + 8 - w : point.x).toFixed(1)}px, ${point.y.toFixed(1)}px) translateY(-50%)`;
       }
     }
     el.style.visibility = shown ? 'visible' : 'hidden';

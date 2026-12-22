@@ -143,7 +143,7 @@ export default function CommandChain({ lobby, self, pending, canInvite }: { lobb
             'Take the roles you want. The rest are shared out automatically.'
           )}
         </p>
-        <ul aria-label="Roles" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <ul aria-label="Roles" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
           {claimOptions(lobby, self).map((o) => (
             <RoleCard key={o.bit} option={o} claimedMask={self.claimedRoles} shared={shared} standDown={self.ready} pending={pending} />
           ))}

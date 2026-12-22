@@ -5,6 +5,7 @@ import LiveRegion from '../ui/LiveRegion';
 
 /** Header, main area, the optional sticky CommandBar and live regions (toasts: the app-wide ToastHost). */
 export default function LobbyShell({
+  backdrop,
   topBar,
   strip,
   children,
@@ -13,6 +14,8 @@ export default function LobbyShell({
   statusLink,
   fill,
 }: {
+  /** Behind the whole page; on a phone or tablet a band above the content. */
+  backdrop?: ReactNode;
   topBar: ReactNode;
   strip?: ReactNode;
   children: ReactNode;
@@ -24,7 +27,7 @@ export default function LobbyShell({
   fill?: boolean;
 }) {
   return (
-    <div className={`flex min-h-dvh flex-1 flex-col ${fill ? 'lg:h-dvh lg:max-h-dvh lg:overflow-hidden' : ''}`}>
+    <div className={`relative flex min-h-dvh flex-1 flex-col ${fill ? 'lg:h-dvh lg:max-h-dvh lg:overflow-hidden' : ''}`}>
       <nav aria-label="Skip links" className="contents">
         <a
           href="#lobby-main"
@@ -41,6 +44,7 @@ export default function LobbyShell({
           </a>
         )}
       </nav>
+      {backdrop}
       {topBar}
       {strip}
       <main
@@ -48,7 +52,7 @@ export default function LobbyShell({
         tabIndex={-1}
         inert={inert || undefined}
         aria-disabled={inert || undefined}
-        className={`mx-auto flex w-full max-w-[1360px] flex-1 flex-col px-3 py-4 sm:px-6 focus:outline-none ${fill ? 'lg:min-h-0 lg:pb-0' : ''} ${inert ? 'opacity-50' : ''}`}
+        className={`relative mx-auto flex w-full max-w-[1360px] flex-1 flex-col px-3 pb-4 sm:px-6 focus:outline-none ${backdrop ? 'pointer-events-none pt-[176px] *:pointer-events-auto lg:pt-4' : 'pt-4'} ${fill ? 'lg:min-h-0 lg:pb-0' : ''} ${inert ? 'opacity-50' : ''}`}
       >
         {children}
       </main>

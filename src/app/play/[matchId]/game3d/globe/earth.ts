@@ -64,6 +64,7 @@ const ORDER = { space: 900, ground: 901, clouds: 902, pins: 903, air: 904 };
 const NATION_TINT = new Color(0x4cc0ff);
 const CHOSEN_TINT = new Color(0xffb038);
 const RIVAL_TINT = new Color(0xff5238);
+const ALLY_TINT = new Color(0x46e08c);
 const REST = 0.42;
 /** At war the frontiers speak louder than the borders of peacetime. */
 const REST_AT_WAR = 0.16;
@@ -129,6 +130,7 @@ export class Earth {
   private chosen: PlayableCountryId | null = null;
   private hovered: PlayableCountryId | null = null;
   private rivals: readonly PlayableCountryId[] = [];
+  private allies: readonly PlayableCountryId[] = [];
   /** Outline every nation at rest, not only the playable ones. */
   allNations = false;
 
@@ -329,9 +331,10 @@ export class Earth {
     this.pictures = Object.values(t);
   }
 
-  /** Light nations up: the chosen one in gold, its rivals in red, the one under the pointer brighter. */
-  highlight(chosen: PlayableCountryId | null, hovered: PlayableCountryId | null = null, rivals: readonly PlayableCountryId[] = []): void {
+  /** Light nations up: the chosen one in gold, its rivals in red, its allies in green, the one under the pointer brighter. */
+  highlight(chosen: PlayableCountryId | null, hovered: PlayableCountryId | null = null, rivals: readonly PlayableCountryId[] = [], allies: readonly PlayableCountryId[] = []): void {
     this.rivals = rivals;
+    this.allies = allies;
     this.chosen = chosen;
     this.hovered = hovered;
   }
@@ -417,11 +420,12 @@ export class Earth {
       const g = this.glow[i];
       const chosen = id === this.chosen;
       const rival = this.rivals.includes(id);
-      this.tint.copy(chosen ? CHOSEN_TINT : rival ? RIVAL_TINT : NATION_TINT);
+      const ally = this.allies.includes(id);
+      this.tint.copy(chosen ? CHOSEN_TINT : rival ? RIVAL_TINT : ally ? ALLY_TINT : NATION_TINT);
       g.x += (this.tint.r - g.x) * ease;
       g.y += (this.tint.g - g.y) * ease;
       g.z += (this.tint.b - g.z) * ease;
-      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : rival ? 0.8 : playable || this.allNations ? rest : 0) - g.w) * ease;
+      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : rival || ally ? 0.8 : playable || this.allNations ? rest : 0) - g.w) * ease;
     }
   }
 

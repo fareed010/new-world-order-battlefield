@@ -19,14 +19,22 @@ export type EarthMode = 'nation' | 'battlefield';
 const FIELDS = MAP_CATALOG.filter((m) => m.id !== WORLD_MAP_ID);
 /** A click this close to a battlefield's mark picks it. */
 const MARK_REACH_PX = 24;
+const NOBODY: readonly CountryId[] = [];
 const capitalOf = (id: string) => COUNTRY_FACTS[id as PlayableCountryId].capitalLonLat;
 
 interface Props {
   mode: EarthMode;
-  nation: CountryId;
+  /** Null: none picked yet. */
+  nation: CountryId | null;
   battlefield: MapId;
   /** Nations known to fight you there. */
   rivals: readonly CountryId[];
+  /** Nations that start on your side. */
+  allies?: readonly CountryId[];
+  /** Who leads a nation, written after its name. */
+  leaders?: Readonly<Partial<Record<CountryId, string>>>;
+  /** What to turn to instead of the nation or the battlefield. */
+  facing?: readonly [number, number];
   onNation: (id: CountryId) => void;
   onBattlefield: (id: MapId) => void;
   battles?: readonly FeedBattle[];
@@ -36,12 +44,18 @@ interface Props {
 }
 
 /**
- * The real Earth as a chooser: your nation in gold, its rivals in red, and their ways to the battlefield. A pointer
+ * The real Earth as a chooser: your nation in gold, its rivals in red, its allies in green, and their ways to the battlefield. A pointer
  * shortcut only: the same choices are buttons beside it. Where it cannot be drawn the flat globe stands in.
  */
-export default function WarEarth({ mode, nation, battlefield, rivals: against, onNation, onBattlefield, battles = [], box, className }: Props) {
+export default function WarEarth({ mode, nation, battlefield, rivals: against, allies: beside = NOBODY, leaders, facing, onNation, onBattlefield, battles = [], box, className }: Props) {
   // Two AI nations may lead the same country.
   const rivals = [...new Set(against)].filter((id) => id !== nation);
+  const allies = [...new Set(beside)].filter((id) => id !== nation && !rivals.includes(id));
+  const marching: { id: CountryId; colour: string }[] = [
+    ...(nation ? [{ id: nation, colour: '#ffc65c' }] : []),
+    ...rivals.map((id) => ({ id, colour: '#ff7a62' })),
+    ...allies.map((id) => ({ id, colour: '#6fe3a4' })),
+  ];
   const host = useRef<HTMLDivElement>(null);
   const names = useRef<HTMLDivElement>(null);
   const routes = useRef<SVGSVGElement>(null);
@@ -51,22 +65,21 @@ export default function WarEarth({ mode, nation, battlefield, rivals: against, o
   const [hovered, setHovered] = useState<PlayableCountryId | null>(null);
   const still = useReducedMotion();
   const view = useRef<EarthView | null>(null);
-  const live = useRef({ mode, nation, battlefield, rivals, onNation, onBattlefield });
-  const look = mode === 'battlefield' && battlefield !== WORLD_MAP_ID ? battlefieldAt(battlefield) : lookOf(nation);
-  const [lon, lat] = look;
+  const live = useRef({ mode, battlefield, marching, onNation, onBattlefield });
+  const [lon, lat] = facing ?? ((mode === 'battlefield' || !nation) && battlefield !== WORLD_MAP_ID ? battlefieldAt(battlefield) : nation ? lookOf(nation) : [48, 28]);
+  const opening = useRef(facing ?? (nation ? lookOf(nation) : ([lon, lat] as const)));
 
   useEffect(() => {
-    live.current = { mode, nation, battlefield, rivals, onNation, onBattlefield };
+    live.current = { mode, battlefield, marching, onNation, onBattlefield };
   });
 
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const { nation: n } = live.current;
     const back = showEarth({
       host: el,
       box: box?.current ?? el,
-      look: lookOf(n),
+      look: opening.current,
       onReady: (v) => {
         view.current = v;
         setFlatIn(null);
@@ -74,11 +87,11 @@ export default function WarEarth({ mode, nation, battlefield, rivals: against, o
       },
       onFail: () => setFlatIn(box?.current ?? el),
       onFrame: (v) => {
-        if (names.current) layOutNames(v, names.current);
-        const { battlefield: field, nation: you, rivals: foes } = live.current;
+        if (names.current) layOutNames(v, names.current, (box?.current ?? el).getBoundingClientRect().right - el.getBoundingClientRect().left);
+        const { battlefield: field, marching: all } = live.current;
         const paths = routes.current?.children;
         if (!paths) return;
-        [you, ...foes].forEach((id, i) => paths[i]?.setAttribute('d', field === WORLD_MAP_ID ? '' : routePath(v, capitalOf(id), battlefieldAt(field))));
+        all.forEach(({ id }, i) => paths[i]?.setAttribute('d', field === WORLD_MAP_ID ? '' : routePath(v, capitalOf(id), battlefieldAt(field))));
       },
       onHover: setHovered,
       onPick: (id, x, y) => {
@@ -97,12 +110,13 @@ export default function WarEarth({ mode, nation, battlefield, rivals: against, o
   }, [box]);
 
   const enemies = rivals.join();
+  const friends = allies.join();
   useEffect(() => {
     const v = view.current;
     if (state !== 'ready' || !v) return;
     v.setAnyNation(mode === 'battlefield');
-    v.setChosen(nation as PlayableCountryId, enemies ? (enemies.split(',') as PlayableCountryId[]) : []);
-  }, [state, mode, nation, enemies]);
+    v.setChosen(nation as PlayableCountryId, idsIn(enemies), idsIn(friends));
+  }, [state, mode, nation, enemies, friends]);
   useEffect(() => {
     if (state === 'ready') view.current?.flyTo([lon, lat], EARTH_DISTANCE);
   }, [state, lon, lat]);
@@ -111,30 +125,32 @@ export default function WarEarth({ mode, nation, battlefield, rivals: against, o
     flatIn &&
     createPortal(
       <div className="pointer-events-auto absolute inset-0 flex items-center justify-center [container-type:size]">
-        <Globe battles={battles} selected={mode === 'nation' ? nation : (ownerOf(battlefield) ?? nation)} reduceMotion={still} onSelect={(id) => (mode === 'nation' ? onNation(id) : onBattlefield(homelandOf(id) ?? battlefield))} />
+        <Globe battles={battles} selected={(mode === 'nation' ? nation : (ownerOf(battlefield) ?? nation)) ?? ownerOf(battlefield) ?? PLAYABLE_NATION_ORDER[0]} reduceMotion={still} onSelect={(id) => (mode === 'nation' ? onNation(id) : onBattlefield(homelandOf(id) ?? battlefield))} />
       </div>,
       flatIn,
     );
   const fought = new Set(battles.filter((b) => b.phase === 'in_game').map((b) => b.mapId));
-  const nations: CountryId[] = [nation, ...rivals, ...PLAYABLE_NATION_ORDER.filter((id) => id !== nation && !rivals.includes(id))];
+  const nations: CountryId[] = [...marching.map((m) => m.id), ...PLAYABLE_NATION_ORDER.filter((id) => !marching.some((m) => m.id === id))];
   const fields = [...FIELDS].sort((a, b) => Number(b.id === battlefield) - Number(a.id === battlefield));
   return (
     <div ref={host} aria-hidden data-earth={state} className={`${className} pointer-events-auto overflow-hidden bg-[#020409] [&>canvas]:absolute [&>canvas]:inset-0 [&>canvas]:transition-opacity [&>canvas]:duration-700 ${state === 'ready' ? '' : '[&>canvas]:opacity-0'}`}>
       <svg ref={routes} className="pointer-events-none absolute inset-0 z-[1] h-full w-full">
-        {[nation, ...rivals].map((id, i) => (
-          <path key={id} fill="none" strokeWidth={2} strokeLinecap="round" strokeDasharray="7 7" className="earth-route" stroke={i === 0 ? '#ffc65c' : '#ff7a62'} />
+        {marching.map(({ id, colour }) => (
+          <path key={id} fill="none" strokeWidth={2} strokeLinecap="round" strokeDasharray="7 7" className="earth-route" stroke={colour} />
         ))}
       </svg>
       <div ref={names} className="pointer-events-none absolute inset-0 z-[1] text-[12px] font-semibold leading-none [text-shadow:0_0_4px_#000,0_1px_2px_#000]">
-        {battlefield !== WORLD_MAP_ID && <Name at={battlefieldAt(battlefield)} name={mode === 'battlefield' ? fields[0].name : 'Battlefield'} tone="field" />}
+        {battlefield !== WORLD_MAP_ID && <Name at={battlefieldAt(battlefield)} name={mode === 'battlefield' ? fields[0].name : `Battlefield: ${fields[0].name}`} tone="field" />}
         {mode === 'nation'
-          ? nations.map((id) => <Name key={id} at={capitalOf(id)} name={getCountry(id).name} tone={id === nation ? 'you' : rivals.includes(id) ? 'rival' : id === hovered ? 'lit' : 'rest'} />)
+          ? nations.map((id) => <Name key={id} at={capitalOf(id)} name={getCountry(id).name} leader={leaders?.[id]} tone={id === nation ? 'you' : rivals.includes(id) ? 'rival' : allies.includes(id) ? 'ally' : id === hovered ? 'lit' : 'rest'} />)
           : fields.slice(battlefield === WORLD_MAP_ID ? 0 : 1).map((m) => <Name key={m.id} at={battlefieldAt(m.id)} name={m.name} tone={hovered && homelandOf(hovered) === m.id ? 'lit' : 'rest'} fought={fought.has(m.id)} />)}
       </div>
       {flat}
     </div>
   );
 }
+
+const idsIn = (list: string) => (list ? (list.split(',') as PlayableCountryId[]) : []);
 
 /** A little south of the capital's own latitude, so the globe keeps an upright look. */
 const lookOf = (id: CountryId): readonly [number, number] => {
@@ -146,17 +162,19 @@ const lookOf = (id: CountryId): readonly [number, number] => {
 const TONES = {
   you: ['bg-[#ffc65c]', 'text-[14px] text-white'],
   rival: ['bg-[#ff7a62]', 'text-[13px] text-[#ffc9be]'],
+  ally: ['bg-[#46e08c]', 'text-[13px] text-[#c4f5d9]'],
   field: ['bg-white ring-4 ring-[#ff5238]/70 motion-safe:animate-pulse', 'text-[14px] text-white'],
   lit: ['bg-white', 'text-white'],
   rest: ['bg-slate-300/80', 'text-slate-200/90'],
 } as const;
 
-function Name({ at, name, tone, fought = false }: { at: readonly [number, number]; name: string; tone: keyof typeof TONES; fought?: boolean }) {
+function Name({ at, name, tone, leader, fought = false }: { at: readonly [number, number]; name: string; leader?: string; tone: keyof typeof TONES; fought?: boolean }) {
   const [dot, text] = TONES[tone];
   return (
     <span data-lon={at[0]} data-lat={at[1]} className={`invisible absolute -left-1 top-0 flex items-center gap-2 whitespace-nowrap py-1 ${text}`}>
       <span className={`h-2 w-2 shrink-0 rounded-full ${fought ? 'bg-[#ff5238] ring-4 ring-[#ff5238]/40 motion-safe:animate-pulse' : dot}`} />
       {name}
+      {leader && <span className="font-normal opacity-80">{leader}</span>}
     </span>
   );
 }

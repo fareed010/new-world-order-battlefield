@@ -25,6 +25,7 @@ import {
   type SkirmishOpponent,
   type SkirmishPlanNation,
 } from '@/lib/skirmish';
+import { DAY_TIMES, TIME_LABEL, WEATHER_LABEL, weathersOn, type Conditions } from '@/lib/battleConditions';
 import { loadProfile, saveProfile } from '@/lib/profile';
 import { selectedNation } from '@/lib/nationChoice';
 import { defaultSkirmishDifficulty, loadHistory } from '@/lib/history';
@@ -32,6 +33,7 @@ import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
 import MapThumb from '@/app/components/MapThumb';
 import NationRadios from '@/app/components/NationRadios';
+import Switch from '@/app/lobby/ui/Switch';
 import { useRovingRadio } from '@/app/lobby/ui/useRovingRadio';
 import { AI_ALLY_HINT, AI_DIFFICULTY_HINT, AI_DIFFICULTY_LABEL, difficultyLevels } from '@/config/aiLabels';
 
@@ -44,11 +46,18 @@ const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = (['eas
 /** The level's help for an AI that starts on the player's side. */
 const ALLY_HINTS: Readonly<Record<AIDifficulty, string>> = AI_ALLY_HINT;
 
+interface BattleConditions extends Conditions {
+  mapEvents: boolean;
+}
+const AS_IT_COMES: BattleConditions = { mapEvents: true };
+/** Without the fields that are undefined, so they never overwrite others. */
+const given = <T extends object>(o: T): { [K in keyof T]?: NonNullable<T[K]> } => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: NonNullable<T[K]> };
+
 /**
  * A setup with a /skirmish query applied: a nation alone also moves to its theatre map (unless the
  * query names a map); an AI roster without partners is the whole roster (no partners).
  */
-function withQuery<T extends { countryId: string; mapId: string; opponents: SkirmishOpponent[]; mode: SkirmishMode; partners: SkirmishOpponent[] }>(
+function withQuery<T extends { countryId: string; mapId: string; opponents: SkirmishOpponent[]; mode: SkirmishMode; partners: SkirmishOpponent[]; conditions: BattleConditions }>(
   base: T,
   q: ReturnType<typeof parseSkirmishQuery>,
 ): T {
@@ -59,6 +68,8 @@ function withQuery<T extends { countryId: string; mapId: string; opponents: Skir
     opponents: q.opponents ?? base.opponents,
     mode: q.mode ?? base.mode,
     partners: q.partners ?? (q.opponents ? [] : base.partners),
+    // A roster is a whole setup: what it does not say is as it comes.
+    conditions: { ...(q.opponents ? AS_IT_COMES : base.conditions), ...given({ mapEvents: q.mapEvents, weather: q.weather, time: q.time }) },
   };
 }
 
@@ -74,6 +85,7 @@ function defaults() {
     // Newcomers start in the plain free-for-all (backlog M4.5); a returning player keeps their mode.
     mode: (last?.mode ?? 'ffa') as SkirmishMode,
     partners: (last?.partners ?? []) as SkirmishOpponent[],
+    conditions: { mapEvents: last?.mapEvents ?? true, weather: last?.weather, time: last?.time } as BattleConditions,
   };
 }
 
@@ -215,22 +227,24 @@ export default function SkirmishClient() {
   const [opponents, setOpponents] = useState<SkirmishOpponent[]>(initial.opponents);
   const [mode, setMode] = useState<SkirmishMode>(initial.mode);
   const [partners, setPartners] = useState<SkirmishOpponent[]>(initial.partners);
+  const [conditions, setConditions] = useState<BattleConditions>(initial.conditions);
   const [advanced, setAdvanced] = useState(() => needsAdvanced(initial));
   // Playtest 13: the URL kept the old daily-op setup while the page changed, so a refresh or a shared
   // link brought it back. The query follows what is on screen (replaceState, below).
-  const stateQuery = skirmishSetupQuery({ countryId: countryId as CountryId, mapId, opponents, mode, partners });
+  const stateQuery = skirmishSetupQuery({ countryId: countryId as CountryId, mapId, opponents, mode, partners, ...conditions });
   // The route may be kept alive (Cache Components): follow a later query too (only what it carries).
   // A query this page wrote itself already matches the state.
   const [seenQuery, setSeenQuery] = useState(query);
   if (query !== seenQuery) setSeenQuery(query);
   if (query !== seenQuery && query !== stateQuery) {
     const q = parseSkirmishQuery((k) => searchParams.get(k));
-    const next = withQuery({ countryId, mapId, opponents, mode, partners }, q);
+    const next = withQuery({ countryId, mapId, opponents, mode, partners, conditions }, q);
     setCountryId(next.countryId);
     setMapId(next.mapId);
     setOpponents(next.opponents);
     setMode(next.mode);
     setPartners(next.partners);
+    setConditions(next.conditions);
     setAdvanced((v) => v || needsAdvanced(next));
   }
   // The saved setup this state was seeded from. Next challenge / Rematch easier / Quick skirmish save
@@ -264,10 +278,12 @@ export default function SkirmishClient() {
     setOpponents(next.opponents);
     setMode(next.mode);
     setPartners(next.partners);
+    setConditions(next.conditions);
     setAdvanced((v) => v || needsAdvanced(next));
   }, []);
 
   const map = getMapCatalogEntry(mapId);
+  const skies = weathersOn(mapId);
   const maxOpponents = Math.max(1, map.maxPlayers - 1);
   // Partner nations play only in the alliance modes and share the AI spawns (opponents first).
   const { opponents: shown, partners: shownPartners } = fitSkirmishRoster(mapId, opponents, partners, mode === 'ffa');
@@ -318,7 +334,7 @@ export default function SkirmishClient() {
 
   const start = () => {
     setStarting(true);
-    const url = startSkirmish({ playerName: loadProfile().callSign, countryId, mapId, opponents: shown, mode: playedMode, partners: playedMode === 'ffa' ? [] : shownPartners });
+    const url = startSkirmish({ playerName: loadProfile().callSign, countryId, mapId, opponents: shown, mode: playedMode, partners: playedMode === 'ffa' ? [] : shownPartners, ...conditions });
     // The nation you start with is your nation on Home too.
     saveProfile({ favouriteNation: countryId as CountryId });
     // This page saved it: what is on screen already matches.
@@ -328,6 +344,8 @@ export default function SkirmishClient() {
 
   const selectMap = (id: string) => {
     setMapId(id);
+    // Weather the new climate has not is not asked for.
+    setConditions((c) => (c.weather && !weathersOn(id).includes(c.weather) ? { ...c, weather: undefined } : c));
     // Drop the rows the new map has no spawn for, so none stay hidden behind it.
     // A World War is fought by every nation: one lone random rival becomes all of them.
     const lone = opponents.length === 1 && opponents[0].countryId === 'random' && partners.length === 0 ? opponents[0] : null;
@@ -391,6 +409,23 @@ export default function SkirmishClient() {
               ))}
               {strength === null && <p className="col-start-1 row-start-1">Mixed levels, set one by one under Advanced. Pick one here to give all of them the same.</p>}
             </div>
+          </section>
+          <section aria-labelledby="skirmish-conditions" className="rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
+            <h2 id="skirmish-conditions" className="mb-3 text-[15px] font-semibold text-[var(--text-strong)]">
+              Conditions
+            </h2>
+            <div className="flex flex-col gap-4">
+              <Choice label="Weather" value={skies.find((w) => w === conditions.weather) ?? null} options={skies.map((id) => ({ id, label: WEATHER_LABEL[id] }))} onChange={(weather) => setConditions((c) => ({ ...c, weather: weather ?? undefined }))} />
+              <Choice label="Time of day" value={conditions.time ?? null} options={DAY_TIMES.map((id) => ({ id, label: TIME_LABEL[id] }))} onChange={(time) => setConditions((c) => ({ ...c, time: time ?? undefined }))} />
+              <div>
+                <h3 className="text-[13px] text-[var(--text-muted)]">Map events</h3>
+                <Switch id="skirmish-events" label="Supply drops, satellites and convoys" checked={conditions.mapEvents} describedBy="skirmish-events-help" onChange={(mapEvents) => setConditions((c) => ({ ...c, mapEvents }))} />
+                <p id="skirmish-events-help" className="text-[13px] leading-snug text-[var(--text-muted)]">
+                  Prizes appear between the nations. Whoever gets there first is paid.
+                </p>
+              </div>
+            </div>
+            <p className="mt-3 text-[13px] text-[var(--text-muted)]">The battle opens like this. A long one sees the weather turn and the sun move on.</p>
           </section>
         </div>
 
@@ -616,6 +651,28 @@ export default function SkirmishClient() {
         >
           {starting ? 'Deploying…' : 'Start skirmish'}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** One of a few, or as it comes. */
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T | null; options: readonly { id: T; label: string }[]; onChange: (id: T | null) => void }) {
+  const all: { id: T | null; label: string }[] = [{ id: null, label: 'As it comes' }, ...options];
+  const radio = useRovingRadio<T | null>(
+    all.map((o) => o.id),
+    value,
+    onChange,
+  );
+  return (
+    <div>
+      <h3 className="mb-2 text-[13px] text-[var(--text-muted)]">{label}</h3>
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+        {all.map((o, i) => (
+          <button key={o.id ?? 'any'} type="button" role="radio" {...radio(i)} aria-checked={value === o.id} onClick={() => onChange(o.id)} className={`min-h-11 px-3 text-[14px] ${tile(value === o.id)}`}>
+            {o.label}
+          </button>
+        ))}
       </div>
     </div>
   );

@@ -21,6 +21,7 @@ import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } fr
 import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
+import { isDayTime, isWeather, seedFor, type Conditions } from './battleConditions';
 import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isMapId, type MapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
@@ -102,7 +103,7 @@ export const SKIRMISH_PARTNER_IDS: readonly CountryId[] = [...BLOCS.flatMap((b) 
   (id, i, all) => all.indexOf(id) === i && isCountryId(id) && !isPlayableCountryId(id),
 );
 
-export interface SkirmishSetup {
+export interface SkirmishSetup extends Conditions {
   playerName: string;
   countryId: CountryId;
   mapId: string;
@@ -127,7 +128,7 @@ export interface SkirmishSetup {
 }
 
 /** The part of a setup a /skirmish link can carry (polish loop 63). */
-export type SkirmishQuerySetup = Pick<SkirmishSetup, 'countryId' | 'mapId' | 'opponents' | 'mode' | 'partners'>;
+export type SkirmishQuerySetup = Pick<SkirmishSetup, 'countryId' | 'mapId' | 'opponents' | 'mode' | 'partners' | 'mapEvents' | keyof Conditions>;
 /** Most AI rows a /skirmish link may carry (no map has more spawns). */
 const MAX_QUERY_ROWS = 8;
 
@@ -140,13 +141,16 @@ export function skirmishSetupQuery(s: SkirmishQuerySetup): string {
   const rows = (list: readonly SkirmishOpponent[]) => list.map((o) => `${o.countryId}:${o.difficulty}`).join(',');
   const q = new URLSearchParams({ country: s.countryId, map: s.mapId, ai: rows(s.opponents), mode: s.mode ?? 'ffa' });
   if (s.partners?.length) q.set('partners', rows(s.partners));
+  if (s.mapEvents === false) q.set('events', 'off');
+  if (s.weather) q.set('weather', s.weather);
+  if (s.time) q.set('time', s.time);
   return q.toString();
 }
 
 /**
  * The validated fields of a /skirmish query (anything missing or invalid is left out): `country` a
  * playable nation, `map` a catalog map, `ai` / `partners` rows of a known country (or 'random') and
- * difficulty, `mode` a skirmish mode.
+ * difficulty, `mode` a skirmish mode, `events=off`, `weather` and `time` the conditions.
  */
 export function parseSkirmishQuery(get: (key: string) => string | null): Partial<SkirmishQuerySetup> {
   const out: Partial<SkirmishQuerySetup> = {};
@@ -170,6 +174,10 @@ export function parseSkirmishQuery(get: (key: string) => string | null): Partial
   if (partners) out.partners = partners;
   const mode = get('mode');
   if (isSkirmishMode(mode)) out.mode = mode;
+  const [weather, time] = [get('weather'), get('time')];
+  if (get('events') === 'off') out.mapEvents = false;
+  if (isWeather(weather)) out.weather = weather;
+  if (isDayTime(time)) out.time = time;
   return out;
 }
 
@@ -454,7 +462,7 @@ export function nextBattlefield(setup: SkirmishSetup): MapId {
   return MAP_CATALOG[at]?.id ?? RANDOM_MAP_ID;
 }
 
-/** Build a skirmish session (seats clamped to the map's spawn count) and store it. A player's `first` is fought by day in clear weather. */
+/** Build a skirmish session (seats clamped to the map's spawn count) and store it. A player's `first` is fought by day in clear weather, unless they wished for something else. */
 export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSession {
   const plan = planSkirmish(setup, randomU32);
   const matchId = `${SKIRMISH_PREFIX}${randomU32().toString(36)}`;
@@ -467,7 +475,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
     setup: { ...setup, opponents, mode: plan.mode, partners },
     config: {
       matchId,
-      matchSeed: first ? fairSeed(setup.mapId, randomU32) : randomU32(),
+      matchSeed: setup.weather || setup.time ? seedFor(setup.mapId, setup, randomU32) : first ? fairSeed(setup.mapId, randomU32) : randomU32(),
       tickRateHz: TICK_RATE_HZ,
       inputDelayTicks: SKIRMISH_INPUT_DELAY_TICKS,
       mapId: setup.mapId,

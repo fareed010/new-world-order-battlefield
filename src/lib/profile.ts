@@ -3,6 +3,7 @@
  * favourite nation, last skirmish setup and gameplay preferences. localStorage only (`rts.profile.v1`);
  * only the call sign is ever sent anywhere (to the relay, as the seat name, exactly as before).
  */
+import { isDayTime, isWeather, type Conditions } from './battleConditions';
 import { isPlayableCountryId, PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { isMapId } from '@/config/maps/catalog';
 import { isBaseUnitId } from '@/config/units';
@@ -31,7 +32,7 @@ export interface EmblemOverride {
   sprite?: string | null;
 }
 
-export interface LastSkirmish {
+export interface LastSkirmish extends Conditions {
   countryId: CountryId;
   mapId: string;
   ai: Array<{ countryId: CountryId | 'random'; difficulty: AIDifficultyId }>;
@@ -39,6 +40,8 @@ export interface LastSkirmish {
   mode?: SkirmishMode;
   /** AI partner nations (backlog M4.5); absent = none. */
   partners?: Array<{ countryId: CountryId | 'random'; difficulty: AIDifficultyId }>;
+  /** Events on the map; absent = on. */
+  mapEvents?: false;
 }
 
 export interface ProfilePrefs {
@@ -128,6 +131,9 @@ function validSkirmish(raw: unknown): LastSkirmish | null {
     ai,
     ...(isSkirmishMode(raw.mode) && raw.mode !== 'ffa' ? { mode: raw.mode } : {}),
     ...(partners.length ? { partners } : {}),
+    ...(raw.mapEvents === false ? { mapEvents: false } : {}),
+    ...(isWeather(raw.weather) ? { weather: raw.weather } : {}),
+    ...(isDayTime(raw.time) ? { time: raw.time } : {}),
   };
 }
 

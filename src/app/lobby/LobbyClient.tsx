@@ -8,6 +8,8 @@ import { loadProfile } from '@/lib/profile';
 import { TERMINAL_CODES, placeError } from './errors';
 import { leaveDestination, me as findMe, minNations, type LeaveChoice } from './model';
 import { dismissToast, lobbyActions, reconnectNow, showToast, useLobbySession } from './useLobbyActions';
+import { fallInto } from '@/app/earth/stage';
+import LobbyEarth from './shell/LobbyEarth';
 import LobbyShell from './shell/LobbyShell';
 import TopBar from './shell/TopBar';
 import { announce } from './ui/LiveRegion';
@@ -122,7 +124,7 @@ export default function LobbyClient() {
     const m = snap.match;
     if (!m || !snap.playerId || m.matchId === session.redirected) return;
     lobbyActions.markRedirected(m.matchId);
-    router.push(playUrl(m.matchId, snap.playerId, m.matchSeed));
+    router.push(fallInto(playUrl(m.matchId, snap.playerId, m.matchSeed), m.mapId));
   }, [snap.match, snap.playerId, session.redirected, router]);
 
   // Errors whose place is not on screen (another phone tab, a closed sheet) or that are toast-only.
@@ -191,9 +193,11 @@ export default function LobbyClient() {
     setLeaveChoice({ to, matchId: lobby?.matchId ?? lastRoom });
     lobbyActions.leaveRoom();
   };
+  // The relay closes the room a moment before it sends the match: already deploying, so nothing on screen goes and comes back.
+  const starting = !snap.match && snap.lobby?.phase === 'in_game' && snap.lobby.matchId === lastRoom && snap.lobby.matchId !== session.redirected;
   // The menu loop fades out while the battlefield loads.
   const deployingNow =
-    !!snap.match && (snap.match.matchId !== session.redirected || session.deploying === snap.match.matchId);
+    starting || (!!snap.match && (snap.match.matchId !== session.redirected || session.deploying === snap.match.matchId));
 
   const topBar = (room: { code: string; isHost: boolean; listed: boolean; alone?: boolean } | null) => (
     <>
@@ -219,9 +223,10 @@ export default function LobbyClient() {
 
   // 3. Deploying.
   const match = snap.match;
-  if (match && (match.matchId !== session.redirected || session.deploying === match.matchId)) {
+  if (deployingNow) {
+    const leaving = snap.lobby ?? session.heldLobby;
     return (
-      <LobbyShell topBar={topBar(null)}>
+      <LobbyShell topBar={topBar(null)} backdrop={leaving && <LobbyEarth lobby={leaving} playerId={snap.playerId ?? session.heldPlayerId} frozen />}>
         <DeployingOverlay lobby={snap.lobby ?? session.heldLobby} playerId={snap.playerId ?? session.heldPlayerId} />
       </LobbyShell>
     );
@@ -233,6 +238,7 @@ export default function LobbyClient() {
     return (
       <LobbyShell
         topBar={topBar({ code: held.matchId, isHost: held.hostId === snap.playerId, listed: held.settings.listed })}
+        backdrop={<LobbyEarth lobby={held} playerId={session.heldPlayerId ?? snap.playerId} frozen />}
         inert
         fill
         strip={
@@ -309,7 +315,7 @@ export default function LobbyClient() {
   // 8. Room.
   if (lobby && self) {
     return (
-      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed, alone: lobby.players.length === 1 })} statusLink fill>
+      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed, alone: lobby.players.length === 1 })} backdrop={<LobbyEarth lobby={lobby} playerId={snap.playerId} frozen={!connected} />} statusLink fill>
         <RoomScreen lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} frozen={false} />
       </LobbyShell>
     );

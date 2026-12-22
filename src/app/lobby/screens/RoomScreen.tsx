@@ -26,6 +26,7 @@ import InviteSheet from '../room/InviteSheet';
 import QuickPlayWait from '../room/QuickPlayWait';
 import CommandChain from '../room/CommandChain';
 import NationList from '../room/NationList';
+import { ROOM_COLUMNS } from '../shell/LobbyEarth';
 import Button from '../ui/Button';
 
 type Tab = 'nations' | 'briefing' | 'comms';
@@ -197,8 +198,8 @@ export default function RoomScreen({
   if (!full) {
     return (
       <>
-        <div className="grid flex-1 grid-cols-1 content-start gap-4 pb-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:content-stretch lg:overflow-y-auto">
-          <div className="flex min-w-0 flex-col gap-4">
+        <div className={`pointer-events-none! grid flex-1 grid-cols-1 content-start gap-4 pb-4 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)] lg:content-stretch ${ROOM_COLUMNS}`}>
+          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:overflow-y-auto">
             {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
             {/* Polish loop 62: 'Add AI & deploy' started the match on a map, mode and AI level the host never saw. */}
             <div className="flex min-h-11 items-center gap-3 text-[14px] text-[var(--text)]">
@@ -220,7 +221,7 @@ export default function RoomScreen({
             )}
             {toggle}
           </div>
-          <div className="flex min-w-0 flex-col gap-4">
+          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:col-start-3 lg:overflow-y-auto">
             <NationList
               nations={groups.flatMap((g) => g.nations)}
               lobby={lobby}

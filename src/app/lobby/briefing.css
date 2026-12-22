@@ -120,6 +120,16 @@
   }
 }
 
+/* The full room view covers the Earth: only a dim globe between its columns, no names through the panels. */
+@media (min-width: 1024px) {
+  .briefing:has(.bf-room) [data-earth] > * {
+    opacity: 0;
+  }
+  .briefing:has(.bf-room) [data-earth] > canvas {
+    opacity: 0.35;
+  }
+}
+
 .briefing dialog::backdrop {
   background: rgba(2, 6, 10, 0.72);
 }
