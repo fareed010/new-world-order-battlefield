@@ -11,7 +11,7 @@ import {
 } from 'three';
 import colorStrip from './textures/color.webp';
 import surfaceStrip from './textures/surface.jpg';
-import { LAYER, LAYER_COUNT, PHOTO_LAYERS, STENCIL_ROWS, type Stencil } from './kit';
+import { LAYER, LAYER_COUNT, PHOTO_LAYERS, SHADE_SIZE, STENCIL_ROWS, type Stencil } from './kit';
 
 const SIZE = 512;
 /** Mean linear value every photo is normalised to; the shader divides by it so that a tint is the real colour. */
@@ -147,7 +147,6 @@ function array(size: number, layers: number): DataArrayTexture {
   return t;
 }
 
-export const SHADE_SIZE = 64;
 /** Height a full byte of the contact-shade map stands for, in tiles. */
 export const SHADE_TOP = 3;
 

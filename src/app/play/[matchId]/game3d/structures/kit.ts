@@ -96,6 +96,9 @@ export interface Lamp {
 }
 export const MAX_LAMPS = 6;
 
+/** Cells along each side of a type's height map (Kit.heightMap), for contact shade and for finding walls. */
+export const SHADE_SIZE = 64;
+
 /** A place that smokes or burns. */
 export interface Vent {
   readonly at: Vector3;

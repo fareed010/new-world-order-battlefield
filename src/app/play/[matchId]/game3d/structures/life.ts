@@ -90,7 +90,7 @@ const fract = (v: number) => v - Math.floor(v);
 export class Life {
   private readonly batches = {} as Record<Prop, Batch>;
   private readonly yards = new Map<EntityId, Living>();
-  private readonly look: Look = { r: 1, g: 1, b: 1, line: 1000, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0 };
+  private readonly look: Look = { r: 1, g: 1, b: 1, line: 1000, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0 };
   private readonly m = new Matrix4();
   private readonly at = new Vector3();
   private readonly turned = new Quaternion();

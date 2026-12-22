@@ -14,7 +14,7 @@ import { MODEL_IDS } from './models';
 const FIRST = 10;
 const STEP = 5;
 const FLOOR = 60;
-const STAGES: readonly (readonly [progress: number, hp: number])[] = [[0.12, 1], [0.4, 1], [0.7, 1], [1, 0.5], [1, 0.15]];
+const STAGES: readonly (readonly [progress: number, hp: number])[] = [[0.12, 1], [0.4, 1], [0.7, 1], [1, 0.6], [1, 0.15]];
 const STAGE_TYPES: readonly BaseStructureId[] = ['war_factory', 'power_plant', 'refinery', 'tech_center'];
 
 function exhibit(id: number, typeId: BaseStructureId, column: number, row: number, ownerId: string, progress = 1, hp = 1): Entity {

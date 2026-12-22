@@ -23,11 +23,13 @@ export interface Look {
   clock: number;
   wind: number;
   seed: number;
+  /** Row of its holes in the scar texture, 0 = whole. */
+  scar: number;
 }
 
 const FIRST_CAPACITY = 16;
 const STATE = ['iTeam', 'iState', 'iAnim', 'iClock'] as const;
-const WIDTH: Readonly<Record<(typeof STATE)[number], number>> = { iTeam: 3, iState: 4, iAnim: 4, iClock: 4 };
+const WIDTH: Readonly<Record<(typeof STATE)[number], number>> = { iTeam: 4, iState: 4, iAnim: 4, iClock: 4 };
 
 class Layer {
   mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
@@ -69,7 +71,7 @@ class Layer {
     const i = this.n++;
     this.mesh.setMatrixAt(i, matrix);
     const a = this.geometry.attributes;
-    (a.iTeam as InstancedBufferAttribute).setXYZ(i, l.r, l.g, l.b);
+    (a.iTeam as InstancedBufferAttribute).setXYZW(i, l.r, l.g, l.b, l.scar);
     (a.iState as InstancedBufferAttribute).setXYZW(i, l.line, l.damage, l.light, l.dim);
     (a.iAnim as InstancedBufferAttribute).setXYZW(i, l.yaw, l.pitch, l.recoil, l.door);
     (a.iClock as InstancedBufferAttribute).setXYZW(i, l.clock, l.wind, l.seed, this.shadeLayer);

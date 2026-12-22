@@ -1,11 +1,15 @@
 /**
  * Structure models against the config: every type stays inside its footprint, has a foundation, keeps to the
- * triangle budget, and every armed type can say where its shots leave from.
+ * triangle budget, every armed type can say where its shots leave from, damage opens holes on the side that was
+ * hit and closes them again, and what is left of a building is low enough to walk over.
  */
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
-import { Kit } from '../kit';
+import { MAX_WOUNDS, heightOn, suffer, type Blow, type Relief, type Wound } from '../damage';
+import { Kit, SHADE_SIZE } from '../kit';
 import { MODEL_IDS, modelOf } from '../models';
 import { FORK } from '../modelsLife';
+import { wreckage } from '../modelsRuin';
+import { SETTLED } from '../ruins';
 import { EXITS, ROUTES, Track, deckOf } from '../routes';
 
 const MAX_CORE = 6500;
@@ -17,6 +21,9 @@ const OVERHANG = 0.12;
 const BODY = { worker: 0.03, forklift: 0.07 } as const;
 const BODY_HEIGHT = 0.215;
 const DOORWAY = 0.14;
+
+/** Units cross wreckage freely, so settled it stays this low, in tiles: half a soldier. */
+const SHIN = 0.13;
 
 const extent = (p: readonly number[], i: number, axis: number) => {
   const v = [p[i + axis], p[i + 3 + axis], p[i + 6 + axis]];
@@ -89,8 +96,26 @@ for (const id of MODEL_IDS) {
     check(!hit, `${id}: new units run into something at ${hit}`);
   }
   check(!!def.productionQueue === !!exit, `${id}: ${exit ? 'has an exit but builds no units' : 'builds units but has no exit (EXITS)'}`);
+  const relief: Relief = { w: model.w, d: model.d, map: k.heightMap(model.w, model.d, SHADE_SIZE) };
+  for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+    const blow: Blow = { dx, dz, above: false };
+    const wounds: Wound[] = [];
+    suffer(relief, wounds, 0.37, 0.2, blow, 0);
+    const first = wounds[0];
+    check(wounds.length === 1 && first.r > 0.03, `${id}: a fifth of its strength gone and no hole to show for it`);
+    if (first && !first.roof) check(heightOn(relief, first.x + dx * 0.06, first.z + dz * 0.06) < first.y, `${id}: hit from (${dx}, ${dz}), but the hole is not in a wall facing that way`);
+    suffer(relief, wounds, 0.37, 0.99, blow, 0);
+    check(wounds.length === MAX_WOUNDS, `${id}: ${wounds.length} holes when nearly destroyed (${MAX_WOUNDS} wanted)`);
+    for (const w of wounds) check(Math.abs(w.x) <= model.w / 2 && Math.abs(w.z) <= model.d / 2, `${id}: a hole outside the building`);
+    suffer(relief, wounds, 0.37, 0, null, 0);
+    check(wounds.length === 0, `${id}: ${wounds.length} holes left after a full repair`);
+  }
   check(k.fires.length > 0, `${id}: nowhere to burn (Kit.fire)`);
 }
+
+const heap = new Kit();
+wreckage(heap);
+check(heap.height * SETTLED <= SHIN, `wreckage settles ${(heap.height * SETTLED).toFixed(3)} tiles high (at most ${SHIN}): it can be walked on, so it must not look like a wall`);
 
 if (failures.length) {
   console.error(failures.map((f) => `FAIL ${f}`).join('\n'));

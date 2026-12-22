@@ -4,7 +4,8 @@
  * tables; all copies share one GPU program.
  */
 
-import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector2, Vector4, type DataArrayTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
+import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector2, Vector4, type DataArrayTexture, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
+import { MAX_WOUNDS } from './damage';
 import { MAX_LAMPS, MAX_PARTS, MOTION, type Kit } from './kit';
 import { SHADE_TOP, TEXTURE_MEAN } from './textures';
 
@@ -13,6 +14,8 @@ export interface SharedUniforms {
   uColor: IUniform<DataArrayTexture>;
   uSurface: IUniform<DataArrayTexture>;
   uShade: IUniform<DataArrayTexture | null>;
+  /** Holes per building (damage.ts). */
+  uScars: IUniform<DataTexture>;
   /** 0 = day, 1 = night. */
   uNight: IUniform<number>;
   /** Seconds, for blinking lights. */
@@ -22,7 +25,7 @@ export interface SharedUniforms {
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 aTint;
 attribute vec4 aMat;
-attribute vec3 iTeam;
+attribute vec4 iTeam;  // owner colour, row of its holes
 attribute vec4 iState; // build line, damage, light, dim
 attribute vec4 iAnim;  // yaw, pitch, recoil, door
 attribute vec4 iClock; // machinery seconds, wind seconds, seed, contact shade layer
@@ -32,6 +35,7 @@ varying vec2 vTexUv;
 varying vec3 vLocal;
 flat varying vec4 vMat;
 flat varying vec4 vState;
+flat varying float vScar;
 
 vec2 stTurn(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 
@@ -101,6 +105,27 @@ const CUTS = /* glsl */ `
   int stLayer = int(vMat.x + 0.5);
   int stKind = int(vMat.y + 0.5);
   if (vLocal.y > vState.x) discard;
+  // Distance to the nearest hole in radii (1 = its torn edge), the same with flames licking upwards, and the fire inside.
+  float stNear = 99.0, stLick = 99.0, stFire = 0.0;
+  if (vScar > 0.5) {
+    int row = int(vScar + 0.5);
+    vec4 box = texelFetch(uScars, ivec2(${MAX_WOUNDS}, row), 0);
+    vec4 more = texelFetch(uScars, ivec2(${MAX_WOUNDS + 1}, row), 0);
+    float rag = stNoise(vLocal * 9.0 + 5.0) * 0.65 + stNoise(vLocal * 27.0) * 0.35 - 0.5;
+    vec3 cut = vLocal + rag * vec3(0.3, 0.3, -0.3);
+    if (cut.x < box.x || cut.z < box.y || cut.x >= box.z || cut.z >= box.w || vLocal.y < more.x || cut.y > more.y) discard;
+    stFire = more.z;
+    for (int i = 0; i < ${MAX_WOUNDS}; i++) {
+      vec4 W = texelFetch(uScars, ivec2(i, row), 0);
+      if (W.w < 0.004) continue;
+      vec3 q = vLocal - W.xyz;
+      stNear = min(stNear, length(q) / W.w);
+      q.y *= q.y > 0.0 ? 0.42 : 1.2;
+      stLick = min(stLick, length(q) / W.w);
+    }
+    stNear += rag * 0.8;
+    if (stKind != 6 && vLocal.y > 0.06 && stNear < 0.78) discard;
+  }
   if (stKind == 5) {
     // Chain link: open up close, a thin veil once the wires are finer than a pixel.
     vec2 w = abs(fract(vec2(vTexUv.x + vTexUv.y, vTexUv.x - vTexUv.y) * 44.0) - 0.5);
@@ -119,6 +144,9 @@ varying vec2 vTexUv;
 varying vec3 vLocal;
 flat varying vec4 vMat;
 flat varying vec4 vState;
+flat varying float vScar;
+uniform highp sampler2D uScars;
+${NOISE}
 `;
 
 const SURFACE_HEAD = /* glsl */ `
@@ -131,7 +159,6 @@ uniform vec2 uSpan;
 varying vec3 vLocalNormal;
 varying vec4 vPaint;
 flat varying vec4 vSeed;
-${NOISE}
 `;
 
 /** Replaces map_fragment: colour, wear, damage. */
@@ -177,30 +204,37 @@ const COLOUR = /* glsl */ `
   float stAround = texture(uShade, vec3(vLocal.xz / uSpan + 0.5, vSeed.y)).r * ${SHADE_TOP.toFixed(1)};
   float stShade = 1.0 - 0.62 * clamp((stAround - max(vLocal.y, 0.0)) * 1.3, 0.0, 1.0) * (stN.y < -0.5 ? 1.0 : 0.95);
 
-  // Damage: soot first, then holes blown through walls and roofs.
+  // Damage: soot everywhere little by little, black round the holes and up the wall above them, bars left in the edge.
   if (stDamage > 0.01) {
     float burn = stNoise(stPos * 3.1 + 17.0) * 0.65 + stNoise(stPos * 11.0) * 0.35;
-    float soot = smoothstep(1.0 - stDamage * 0.52, 1.14 - stDamage * 0.5, burn + 0.12);
-    float hole = stNoise(stPos * 5.2 + 29.0) * 0.75 + stNoise(stPos * 19.0) * 0.25;
-    float open = 1.12 - stDamage * 0.48;
-    if (stKind != 6 && stKind != 4 && vLocal.y > 0.12 && vLocal.y < stAround * 1.5 + 0.25 && stDamage > 0.45) {
-      if (hole > open) discard;
-      soot = max(soot, smoothstep(open - 0.12, open - 0.01, hole));
+    float soot = smoothstep(1.02 - stDamage * 0.7, 1.3 - stDamage * 0.72, burn + 0.12) * 0.88;
+    soot = max(soot, smoothstep(2.9, 1.1, stLick + (burn - 0.5) * 1.8));
+    bool bars = false;
+    if (stNear < 1.0 && stKind != 6 && vLocal.y > 0.06) {
+      vec2 g = stWall ? vec2(vLocal.x + vLocal.z, vLocal.y) : vLocal.xz;
+      vec2 cell = abs(fract(g * 19.0) - 0.5);
+      bars = stKind == 0 && fwidth(g.x + g.y) < 0.012 && max(cell.x, cell.y) > 0.42;
+      if (!bars) discard;
     }
     stBase = mix(stBase, vec3(0.018, 0.016, 0.014) * (0.7 + stGrain), soot * 0.93);
+    // Freshly broken edges are pale.
+    if (stNear < 1.13 && stKind == 0) stBase = mix(stBase, vec3(0.3, 0.28, 0.25) * (0.6 + 0.8 * stGrain), 0.55);
+    if (bars) stBase = vec3(0.13, 0.06, 0.03);
     stRough = mix(stRough, 0.95, soot);
     stMetal *= 1.0 - soot;
     stLit *= 1.0 - soot;
   }
 
-  // Fresh work under the build line is bare concrete and primer.
-  float stFresh = smoothstep(0.34, 0.06, vState.x - vLocal.y);
+  // Fresh work under the build line is bare concrete and primer; a burnt-out floor is not fresh work.
+  float stFresh = stDamage < 0.95 ? smoothstep(0.34, 0.06, vState.x - vLocal.y) : 0.0;
   if (stFresh > 0.0 && stKind != 8) {
     stBase = mix(stBase, vec3(0.26, 0.25, 0.235) * (0.75 + 0.5 * stGrain), stFresh * 0.85);
     stLit *= 1.0 - stFresh;
   }
   if (!gl_FrontFacing && stKind != 5 && stKind != 8) {
+    // Seen through a hole: floors and columns in the gloom.
     stBase = vec3(0.07, 0.066, 0.06) * (0.6 + 0.8 * stPatch);
+    if (vScar > 0.5 && stWall && (fract(vLocal.y / 0.27) < 0.16 || fract((vLocal.x + vLocal.z) / 0.34) < 0.1)) stBase *= 3.0;
     stRough = 1.0;
     stMetal = 0.0;
     stLit = 0.0;
@@ -256,6 +290,13 @@ const LIGHTS = /* glsl */ `
       reflectedLight.indirectSpecular += sky * fres * (1.0 - 0.96 * uNight);
     #endif
   }
+  if (stFire > 0.0) {
+    // Fire inside: the room glows, and embers creep round the edge of the hole.
+    float flicker = 0.7 + 0.3 * sin(uTime * 11.0 + vLocal.x * 5.0) * sin(uTime * 7.3 + vLocal.z * 6.0);
+    float ember = smoothstep(1.16, 0.9, stNear) * smoothstep(0.55, 0.85, stNoise(vLocal * 34.0 + vec3(0.0, uTime * 0.35, 0.0)));
+    float room = gl_FrontFacing ? 0.0 : exp(-max(stNear - 0.8, 0.0) * 0.8) * 0.42;
+    totalEmissiveRadiance += vec3(1.0, 0.27, 0.05) * (ember * (0.5 + 1.1 * uNight) + room) * flicker * stFire;
+  }
   // Workshops burn their lights by day too, and the welder's arc jumps on the walls while something is being built.
   float arc = step(0.35, stHash(vec3(floor(uTime * 23.0), vSeed.x * 53.0, 1.0))) * step(0.42, fract(uTime * 0.31 + vSeed.x)) * vSeed.z * step(0.001, uTime);
   if (stKind == 9) {
@@ -280,6 +321,7 @@ const VARYINGS = /* glsl */ `
   vTexUv = uv;
   vMat = aMat;
   vState = iState;
+  vScar = iTeam.w;
 `;
 
 export interface TypeMaterials {
@@ -310,7 +352,7 @@ export function typeMaterials(kit: Kit, spanW: number, spanD: number, shared: Sh
         stMove(stPosition, objectNormal);
         vLocal = stPosition;
         vLocalNormal = objectNormal;
-        vPaint = vec4(mix(aTint.rgb * aTint.rgb, iTeam, aTint.a), aTint.a);
+        vPaint = vec4(mix(aTint.rgb * aTint.rgb, iTeam.rgb, aTint.a), aTint.a);
         vSeed = vec4(iClock.z, iClock.w, iAnim.z, 0.0);
         ${VARYINGS}`,
       )

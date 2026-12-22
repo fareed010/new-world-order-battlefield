@@ -10,14 +10,17 @@ import type { EntityId, PlayerId } from '@/shared/types';
 import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals } from '../contract';
 import { Batch, type Look } from './batch';
 import { Exits, type Gate } from './exits';
-import { Kit } from './kit';
+import { Scars, WHOLE, heightOn, suffer, towards, type Blow, type Relief, type Wound } from './damage';
+import { Kit, SHADE_SIZE } from './kit';
 import { LIFE_MODELS, Life } from './life';
 import type { SharedUniforms } from './material';
 import { MODEL_IDS, modelOf } from './models';
-import { BAY, CRANE_HEIGHT, rubble, scaffoldBay, siteCrane } from './modelsField';
+import { BAY, CRANE_HEIGHT, scaffoldBay, siteCrane } from './modelsField';
+import { chunk, roofWreck, wreckage } from './modelsRuin';
+import { Ruins } from './ruins';
 import { lineup, night, stages } from './scenes';
 import { Smoke } from './smoke';
-import { SHADE_SIZE, SurfaceTextures, shadeTexture } from './textures';
+import { SurfaceTextures, shadeTexture } from './textures';
 
 /** Tiles from the camera within which small fittings are drawn. */
 const DETAIL_RANGE = { low: 14, medium: 26, high: 42 } as const;
@@ -33,15 +36,13 @@ const TICKS_PER_SECOND = 20;
 /** The doors start to open this long before a unit is finished. */
 const DOORS_AHEAD_S = 1.2;
 
-const COLLAPSE_S = 2.6;
-const DISMANTLE_S = 1.1;
-const RUBBLE_S = 26;
-const RUBBLE_SINK_S = 5;
-/** How long after a building vanishes its destruction may still be reported. */
-const DEATH_WAIT_MS = 400;
-
-const SMOKE_AT = 0.38;
-const FIRE_AT = 0.58;
+/** Damage from which the holes smoke, and from which they burn. */
+const SMOKE_AT = 0.34;
+const FIRE_AT = 0.5;
+/** A blow counts for a hole that opens within this long of it, in seconds. */
+const BLOW_S = 1.5;
+/** Weapons with at least this splash, in tiles, come down on roofs. */
+const LOBBED = 0.5;
 
 interface Building extends Gate {
   readonly id: EntityId;
@@ -60,12 +61,10 @@ interface Building extends Gate {
   /** Drawn from live data (not from fog memory) in the last frame. */
   live: boolean;
   complete: boolean;
-}
-
-interface Ruin {
-  building: Building;
-  bornMs: number;
-  destroyed: boolean;
+  /** Holes, oldest first (damage.ts). */
+  readonly wounds: Wound[];
+  readonly blow: Blow;
+  blowS: number;
 }
 
 const seedOf = (id: number) => {
@@ -82,7 +81,11 @@ export class Structures implements StructureVisuals {
   private readonly batches = {} as Record<BaseStructureId, Batch>;
   private readonly scaffold: Batch;
   private readonly crane: Batch;
-  private readonly rubble: Batch;
+  private readonly wreckage: Batch;
+  private readonly roofWreck: Batch;
+  private readonly reliefs = {} as Record<BaseStructureId, Relief>;
+  private readonly scars = new Scars();
+  private readonly ruins: Ruins;
   private readonly textures: SurfaceTextures;
   private readonly shared: SharedUniforms;
   private readonly smoke: Smoke;
@@ -91,20 +94,17 @@ export class Structures implements StructureVisuals {
   private readonly all: Batch[] = [];
 
   private readonly buildings = new Map<EntityId, Building>();
-  private readonly ruins: Ruin[] = [];
   private readonly colors = new Map<string, Color>();
   private readonly frustum = new Frustum();
   private readonly view = new Matrix4();
   private readonly matrix = new Matrix4();
   private readonly local = new Matrix4();
   private readonly turn = new Quaternion();
-  private readonly tilt = new Quaternion();
   private readonly at = new Vector3();
   private readonly one = new Vector3(1, 1, 1);
   private readonly size = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
-  private readonly side = new Vector3();
-  private readonly spare: Look = { r: 1, g: 1, b: 1, line: BUILT, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0 };
+  private readonly spare: Look = { r: 1, g: 1, b: 1, line: BUILT, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0 };
   private frame: Frame | null = null;
   private frameNo = 0;
   private seconds = 0;
@@ -115,13 +115,16 @@ export class Structures implements StructureVisuals {
       uColor: { value: this.textures.color },
       uSurface: { value: this.textures.surface },
       uShade: { value: null },
+      uScars: { value: this.scars.texture },
       uNight: { value: 0 },
       uTime: { value: 0 },
     };
     const props = [
       { w: 1, d: 1, build: scaffoldBay },
       { w: 1, d: 1, build: siteCrane },
-      { w: 1, d: 1, build: rubble },
+      { w: 1, d: 1, build: wreckage },
+      { w: 1, d: 1, build: roofWreck },
+      { w: 1, d: 1, build: chunk },
       ...LIFE_MODELS,
     ];
     const specs = [...MODEL_IDS.map(modelOf), ...props];
@@ -130,16 +133,31 @@ export class Structures implements StructureVisuals {
       s.build(k);
       return k;
     });
+    MODEL_IDS.forEach((id, i) => {
+      const { w, d } = specs[i];
+      this.reliefs[id] = { w, d, map: kits[i].heightMap(w, d, SHADE_SIZE) };
+    });
     const flat = new Float32Array(SHADE_SIZE * SHADE_SIZE);
-    this.shared.uShade.value = shadeTexture(kits.map((k, i) => (i < MODEL_IDS.length ? k.heightMap(specs[i].w, specs[i].d, SHADE_SIZE) : flat)));
+    this.shared.uShade.value = shadeTexture(kits.map((_, i) => (i < MODEL_IDS.length ? this.reliefs[MODEL_IDS[i]].map : flat)));
     const batches = specs.map((s, i) => new Batch(s, kits[i], i, this.shared, this.object));
     MODEL_IDS.forEach((id, i) => (this.batches[id] = batches[i]));
-    [this.scaffold, this.crane, this.rubble] = batches.slice(MODEL_IDS.length);
+    const [scaffold, crane, wrecks, roofs, chunks] = batches.slice(MODEL_IDS.length);
+    [this.scaffold, this.crane, this.wreckage, this.roofWreck] = [scaffold, crane, wrecks, roofs];
     this.life = new Life(ctx, batches.slice(-LIFE_MODELS.length));
     this.exits = new Exits(ctx);
     this.all.push(...batches);
     this.smoke = new Smoke(ctx.quality);
     this.object.add(this.smoke.mesh);
+    this.ruins = new Ruins(ctx, {
+      model: (type) => this.batches[type],
+      wreckage: wrecks,
+      chunk: chunks,
+      smoke: this.smoke,
+      scars: this.scars,
+      scaffold: (b, progress) => this.site(b, progress),
+      earthworks: (b, frame) => this.life.earthworks(b, frame),
+      done: (b) => this.life.forget(b.id),
+    });
     this.ready = this.textures.ready;
   }
 
@@ -201,16 +219,19 @@ export class Structures implements StructureVisuals {
     for (const b of this.all) b.begin();
     this.smoke.begin();
     this.life.begin();
+    this.scars.begin();
+    this.blows(frame);
     this.exits.update(frame, this.buildings);
 
     for (const e of frame.structures) this.live(e, frame);
     for (const e of frame.remembered) this.remembered(e, frame);
     for (const b of this.buildings.values()) if (b.drawn !== this.frameNo) this.gone(b, frame);
-    this.drawRuins(frame);
+    this.ruins.update(frame, this.seconds);
 
     const fineShadows = frame.quality === 'high' && frame.view.altitude < FINE_SHADOW_ALTITUDE;
     for (const b of this.all) b.end(fineShadows);
     this.smoke.end(env, frame.camera);
+    this.scars.end();
   }
 
   private track(e: Readonly<Entity>, frame: Frame): Building {
@@ -232,10 +253,13 @@ export class Structures implements StructureVisuals {
         seenS: 0,
         live: false,
         complete: e.complete,
+        wounds: [],
+        blow: { dx: 0, dz: 0, above: false },
+        blowS: Infinity,
       };
       b.y = this.groundFor(b);
       this.buildings.set(e.id, b);
-      this.clearRuins(b);
+      this.ruins.clear(b);
     }
     // The terrain may finish loading after the building appears.
     if (((this.frameNo + e.id) & 15) === 0) b.y = this.groundFor(b);
@@ -300,6 +324,7 @@ export class Structures implements StructureVisuals {
 
     const progress = e.complete || e.buildTimeTicks <= 0 ? 1 : e.constructionProgress / e.buildTimeTicks;
     look.line = e.complete ? BUILT : 0.03 + progress * batch.height;
+    this.wound(b, dt);
     if (!this.draw(b, frame)) return;
     this.life.earthworks(b, frame);
     if (!e.complete) {
@@ -326,6 +351,7 @@ export class Structures implements StructureVisuals {
     look.light = 0;
     look.recoil = 0;
     look.line = e.complete || e.buildTimeTicks <= 0 ? BUILT : 0.03 + (e.constructionProgress / e.buildTimeTicks) * this.batches[b.type].height;
+    this.wound(b, 0);
     if (this.draw(b, frame)) this.life.earthworks(b, frame);
   }
 
@@ -336,13 +362,78 @@ export class Structures implements StructureVisuals {
     this.at.set(b.x, b.y, b.z);
     if (!this.inView(this.at, reach + SHADOW_REACH)) return false;
     const near = frame.camera.position.distanceTo(this.at) < DETAIL_RANGE[frame.quality];
+    b.look.scar = b.wounds.length ? this.scars.row(b.wounds, WHOLE, b.live ? clamp01((b.look.damage - FIRE_AT + 0.1) * 4) : 0) : 0;
     batch.add(this.matrix.makeTranslation(b.x, b.y, b.z), b.look, near);
+    if (b.wounds.length && near) this.wreck(b);
     return true;
   }
 
   private inView(p: Vector3, radius: number): boolean {
     for (const plane of this.frustum.planes) if (plane.distanceToPoint(p) < -radius) return false;
     return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Damage
+  // -------------------------------------------------------------------------
+
+  /** Note where this frame's shots and bombs came from. A gun the player cannot see gives nothing away. */
+  private blows(frame: Frame): void {
+    for (const b of this.buildings.values()) b.blowS += frame.dt;
+    for (const s of frame.fx.shots) {
+      const b = this.buildings.get(s.targetId);
+      if (!b || (frame.nowMs - s.bornMs) / 1000 > BLOW_S) continue;
+      b.blowS = 0;
+      b.blow.above = s.splashTiles >= LOBBED;
+      if (!(frame.shotSight(s) & 1)) b.blow.dx = b.blow.dz = 0;
+      else towards(b.blow, b.x, b.z, this.at.set(s.fromX / SUBTILES_PER_TILE, 0, s.fromY / SUBTILES_PER_TILE));
+    }
+    for (const s of frame.fx.strikes) {
+      if ((frame.nowMs - s.bornMs) / 1000 > BLOW_S) continue;
+      for (const b of this.buildings.values()) {
+        if (Math.hypot(b.x - s.x - 0.5, b.z - s.y - 0.5) > s.radiusTiles + Math.max(b.w, b.d)) continue;
+        b.blowS = 0;
+        // Struck squarely: through the roof. Near the edge: the wall facing the blast.
+        b.blow.above = !towards(b.blow, b.x, b.z, this.at.set(s.x + 0.5, 0, s.y + 0.5)) || Math.hypot(b.x - s.x, b.z - s.y) < s.radiusTiles * 0.6;
+      }
+    }
+  }
+
+  private wound(b: Building, dt: number): void {
+    // Seen for the first time already damaged: the holes are simply there.
+    const settled = b.seenS <= dt;
+    suffer(this.reliefs[b.type], b.wounds, b.look.seed, b.complete ? b.look.damage : 0, b.blowS < BLOW_S ? b.blow : null, settled ? 0 : dt);
+  }
+
+  /** What fell in under a hole in the roof, and out under a hole in a wall. */
+  private wreck(b: Building): void {
+    const relief = this.reliefs[b.type];
+    const look = this.spare;
+    look.r = b.look.r;
+    look.g = b.look.g;
+    look.b = b.look.b;
+    look.damage = 0.9;
+    look.dim = b.look.dim;
+    look.light = look.scar = 0;
+    look.line = BUILT;
+    for (let i = 0; i < b.wounds.length; i++) {
+      const w = b.wounds[i];
+      if (w.r < 0.03) continue;
+      look.seed = b.look.seed + i * 0.13;
+      this.turn.setFromAxisAngle(this.up, look.seed * 40);
+      if (w.roof) {
+        this.at.set(b.x + w.x, b.y + w.y, b.z + w.z);
+        this.size.setScalar(w.r);
+        this.roofWreck.add(this.matrix.compose(this.at, this.turn, this.size), look, false);
+        continue;
+      }
+      const out = w.r * 0.6;
+      const [x, z] = [w.x + w.ox * out, w.z + w.oz * out];
+      const reach = w.r * 1.1;
+      if (Math.abs(x) + reach > b.w / 2 || Math.abs(z) + reach > b.d / 2 || heightOn(relief, x + w.ox * out, z + w.oz * out) > 0.12) continue;
+      this.at.set(b.x + x, b.y + 0.045, b.z + z);
+      this.wreckage.add(this.matrix.compose(this.at, this.turn, this.size.set(reach * 2, 0.7, reach * 2)), look, false);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -383,14 +474,14 @@ export class Structures implements StructureVisuals {
   // Building sites, smoke
   // -------------------------------------------------------------------------
 
-  private site(b: Building, progress: number): void {
+  private site(b: { readonly type: BaseStructureId; readonly x: number; readonly y: number; readonly z: number; readonly w: number; readonly d: number; readonly look: Look }, progress: number): void {
     if (b.w * b.d < 2) return;
     const look = this.spare;
     look.r = b.look.r;
     look.g = b.look.g;
     look.b = b.look.b;
     look.seed = b.look.seed;
-    look.damage = look.dim = look.light = 0;
+    look.damage = look.dim = look.light = look.scar = 0;
     look.clock = this.seconds + b.look.seed * 30;
     // Scaffolding climbs just ahead of the work and comes down at the end.
     const strike = clamp01((1 - progress) / 0.08);
@@ -431,126 +522,36 @@ export class Structures implements StructureVisuals {
     }
     if (!e.complete || look.damage < SMOKE_AT) return;
     const hurt = (look.damage - SMOKE_AT) / (1 - SMOKE_AT);
-    for (let i = 0; i < batch.fires.length; i++) {
-      if (i > 0 && look.damage < SMOKE_AT + i * 0.14) break;
-      const f = batch.fires[i];
-      const [x, y, z] = [b.x + f.at.x, b.y + f.at.y, b.z + f.at.z];
-      this.smoke.column(x, y, z, f.size * (0.6 + hurt * 0.5), time, 0.6 + hurt * 0.4, 0.09, 0.5, 4.5, windX * 0.7, windZ * 0.7, look.seed + i * 0.21);
-      if (look.damage > FIRE_AT + i * 0.1) this.smoke.flames(x, y - 0.03, z, f.size * (0.5 + hurt * 0.5), time, 1, look.seed + i * 0.43);
+    for (let i = 0; i < b.wounds.length; i++) {
+      const w = b.wounds[i];
+      if (w.r < 0.05) continue;
+      // Smoke leaves at the top of a hole, a little outside the wall.
+      const out = w.roof ? 0 : w.r * 0.45;
+      const [x, y, z] = [b.x + w.x + w.ox * out, b.y + w.y, b.z + w.z + w.oz * out];
+      if (i % 2 === 0) this.smoke.column(x, y + (w.roof ? 0 : w.r * 0.5), z, 0.16 + w.r * (0.4 + hurt * 0.5), time, 0.35 + hurt * 0.6, 0.1, 0.5, 4.5, windX * 0.7, windZ * 0.7, look.seed + i * 0.21);
+      if (look.damage > FIRE_AT + i * 0.07) this.smoke.flames(x, y - w.r * (w.roof ? 0.25 : 0.55), z, w.r * (0.5 + hurt * 0.35), time, 1, look.seed + i * 0.43);
     }
   }
 
   // -------------------------------------------------------------------------
-  // Collapse and rubble
+  // The end
   // -------------------------------------------------------------------------
 
   /** A building the frame no longer lists: dead, sold, or lost from sight. */
   private gone(b: Building, frame: Frame): void {
     this.buildings.delete(b.id);
-    this.life.forget(b.id);
     const e = frame.sim.getEntity(b.id);
     const dead = !e || e.hp <= 0;
     // Only what was in plain sight and is still in sight may be seen falling.
-    if (dead && b.live && frame.seesPoint(b.x, b.z)) this.ruins.push({ building: b, bornMs: frame.nowMs, destroyed: false });
-  }
-
-  private wasDestroyed(r: Ruin, frame: Frame): boolean {
-    const b = r.building;
-    for (const d of frame.fx.deaths) {
-      if (d.size !== 'large' || d.bornMs < r.bornMs - DEATH_WAIT_MS) continue;
-      if (Math.abs(d.x / SUBTILES_PER_TILE - b.x) <= b.w / 2 && Math.abs(d.y / SUBTILES_PER_TILE - b.z) <= b.d / 2) return true;
-    }
-    return false;
-  }
-
-  /** New work clears the site. */
-  private clearRuins(b: Building): void {
-    for (let i = this.ruins.length - 1; i >= 0; i--) {
-      const r = this.ruins[i].building;
-      if (Math.abs(r.x - b.x) < (r.w + b.w) / 2 && Math.abs(r.z - b.z) < (r.d + b.d) / 2) this.ruins.splice(i, 1);
-    }
-  }
-
-  private drawRuins(frame: Frame): void {
-    for (let i = this.ruins.length - 1; i >= 0; i--) {
-      const r = this.ruins[i];
-      const age = (frame.nowMs - r.bornMs) / 1000;
-      if (!r.destroyed && age * 1000 <= DEATH_WAIT_MS) r.destroyed = this.wasDestroyed(r, frame);
-      if (age > (r.destroyed ? COLLAPSE_S + RUBBLE_S + RUBBLE_SINK_S : DISMANTLE_S)) {
-        this.ruins.splice(i, 1);
-        continue;
-      }
-      if (!frame.seesPoint(r.building.x, r.building.z)) continue;
-      if (r.destroyed) this.collapse(r.building, age, frame);
-      else this.dismantle(r.building, age);
-    }
-  }
-
-  /** Sold: it comes down the way it went up. */
-  private dismantle(b: Building, age: number): void {
-    const batch = this.batches[b.type];
-    b.look.line = batch.height * (1 - age / DISMANTLE_S);
-    b.look.light = 0;
-    batch.add(this.matrix.makeTranslation(b.x, b.y, b.z), b.look, false);
-  }
-
-  private collapse(b: Building, age: number, frame: Frame): void {
-    const batch = this.batches[b.type];
-    const { look } = b;
-    const t = clamp01(age / COLLAPSE_S);
-    const { windX, windZ } = this.ctx.env;
-    if (t < 1) {
-      // Buckles, then drops: the walls crumble from the top as the whole mass goes down.
-      const fall = t < 0.12 ? 0 : ((t - 0.12) / 0.88) ** 2;
-      look.damage = Math.max(look.damage, 0.75 + 0.2 * t);
-      look.light = 0;
-      look.line = batch.height * (1 - fall * 0.55);
-      const shake = frame.reducedMotion ? 0 : (1 - t) * 0.018;
-      this.side.set(Math.cos(look.seed * 6.28), 0, Math.sin(look.seed * 6.28));
-      this.tilt.setFromAxisAngle(this.side, fall * 0.2);
-      this.at.set(b.x + Math.sin(age * 61) * shake, b.y - fall * batch.height * 0.62, b.z + Math.cos(age * 53) * shake);
-      batch.add(this.matrix.compose(this.at, this.tilt, this.one), look, true);
-    }
-    // The heap grows under the falling walls, lies there, and is finally swallowed by the ground.
-    const sink = clamp01((age - COLLAPSE_S - RUBBLE_S) / RUBBLE_SINK_S);
-    const heap = clamp01((t - 0.3) / 0.6) * (1 - sink);
-    const s = this.spare;
-    s.r = look.r;
-    s.g = look.g;
-    s.b = look.b;
-    s.line = BUILT;
-    s.damage = 0.5;
-    s.dim = s.light = 0;
-    if (heap > 0.01) {
-      for (let i = 0; i < b.w; i++) {
-        for (let j = 0; j < b.d; j++) {
-          const [x, z] = [b.x + i + 0.5 - b.w / 2, b.z + j + 0.5 - b.d / 2];
-          const seed = seedOf(b.id * 7 + i * 3 + j);
-          s.seed = seed;
-          const middle = 1 - Math.hypot(x - b.x, z - b.z) / (Math.hypot(b.w, b.d) / 2);
-          this.turn.setFromAxisAngle(this.up, Math.floor(seed * 4) * (Math.PI / 2));
-          this.at.set(x, Math.max(this.ctx.terrain.heightAt(x, z), b.type === 'naval_yard' ? this.ctx.terrain.waterLevel - 0.1 : -Infinity), z);
-          this.size.set(1, heap * (0.7 + middle * 1.1), 1);
-          this.rubble.add(this.matrix.compose(this.at, this.turn, this.size), s, false);
-        }
-      }
-    }
-    const time = frame.reducedMotion ? look.seed * 10 : this.seconds;
-    const width = Math.min(b.w, b.d);
-    // Dust rolls out while it falls; the ruin smoulders afterwards.
-    const dust = age < COLLAPSE_S + 2 ? Math.min(1, age * 2) * clamp01((COLLAPSE_S + 2 - age) / 2) : 0;
-    if (dust > 0) for (let i = 0; i < 3; i++) this.smoke.column(b.x + Math.cos(i * 2.1 + look.seed) * width * 0.3, b.y, b.z + Math.sin(i * 2.1 + look.seed) * width * 0.3, 0.5 * width, time, dust * 0.6, 0.42, 0.35, 2.4, windX, windZ, i * 0.31);
-    const smoulder = clamp01(1 - age / (RUBBLE_S * 0.8));
-    if (smoulder > 0) {
-      this.smoke.column(b.x, b.y + 0.1, b.z, 0.2 * width, time, smoulder * 0.7, 0.12, 0.45, 4.5, windX * 0.7, windZ * 0.7, look.seed);
-      if (smoulder > 0.45) this.smoke.flames(b.x + 0.15, b.y + 0.12, b.z - 0.1, 0.14 * width, time, (smoulder - 0.45) * 1.8, look.seed);
-    }
+    if (dead && b.live && frame.seesPoint(b.x, b.z)) this.ruins.add(b, frame);
+    else this.life.forget(b.id);
   }
 
   dispose(): void {
     this.frame = null;
     this.buildings.clear();
-    this.ruins.length = 0;
+    this.ruins.dispose();
+    this.scars.dispose();
     for (const b of this.all) b.dispose();
     this.smoke.dispose();
     this.textures.dispose();
