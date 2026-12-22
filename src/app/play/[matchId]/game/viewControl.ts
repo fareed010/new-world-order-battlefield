@@ -154,6 +154,11 @@ export interface ViewHost {
   reducedMotion(): boolean;
 }
 
+export interface Whereabouts {
+  readonly zoom: number;
+  readonly ride: { readonly unitId: EntityId; readonly mode: PilotMode; readonly yaw: number; readonly pitch: number } | null;
+}
+
 interface Flight {
   from: number;
   to: number;
@@ -261,6 +266,25 @@ export class ViewControl {
   mount(battle: BattleView): void {
     this.battle = battle;
     this.host.cam.projection = battle;
+  }
+
+  /** How the player sees the battle now, for a 3D view that has to be built anew. */
+  whereabouts(): Whereabouts {
+    const p = this.pilot;
+    return { zoom: this.flight?.to ?? this.host.cam.zoom, ride: p && { unitId: p.unitId, mode: p.mode, yaw: p.lookYaw, pitch: p.lookPitch } };
+  }
+
+  /** Back to where the player was before the 3D view had to be built anew. */
+  resume({ zoom, ride }: Whereabouts): void {
+    this.skipOpening();
+    this.host.cam.zoom = this.clampZoom(zoom);
+    const unit = ride && this.host.sim.getEntity(ride.unitId);
+    if (unit && unit.hp > 0) {
+      this.enter(unit, ride.mode);
+      if (this.pilot) [this.pilot.lookYaw, this.pilot.lookPitch] = [ride.yaw, ride.pitch];
+    }
+    this.battle?.snap();
+    this.host.changed();
   }
 
   unmount(): void {

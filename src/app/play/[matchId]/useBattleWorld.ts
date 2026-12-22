@@ -1,15 +1,22 @@
-import { useEffect, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 import { reducedMotionNow } from '@/app/shell/motion';
+import { showToast } from '@/app/toasts/toastStore';
 import type { GameController } from './game/controller';
 import { graphics, graphicsQuality, rememberEffort, type GraphicsChoice } from './game/graphics';
+import type { Whereabouts } from './game/viewControl';
 import type { BattleView } from './game3d/BattleView';
+
+/** A graphics card lost twice within this time is left alone until the player asks for it. */
+const STEADY_MS = 60_000;
 
 /**
  * Builds the 3D battlefield in `host` and hands it to the controller, which draws it. Without WebGL2,
  * when it cannot be built, or when the player chose 2D, the controller draws the 2D battlefield.
+ * When the browser takes the graphics card away, the battlefield is built once more, with the player where they were.
  */
-export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElement | null>): GraphicsChoice {
+export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElement | null>): { choice: GraphicsChoice; restoring: boolean } {
   const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
+  const [restoring, setRestoring] = useState(false);
   useEffect(() => {
     const container = host.current;
     if (!container || ctrl.isDisposed) return;
@@ -19,26 +26,60 @@ export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElem
     if (!quality) return;
     let live = true;
     let battle: BattleView | null = null;
+    let lostAt = -Infinity;
     const drop = () => {
-      if (!live) return;
-      live = false;
+      const gone = battle;
+      battle = null;
       ctrl.dropWorld();
-      if (battle) rememberEffort(choice, battle.struggled);
-      battle?.dispose();
+      if (gone) rememberEffort(choice, gone.struggled);
+      gone?.dispose();
     };
-    ctrl.awaitWorld();
-    import('./game3d/BattleView')
-      .then((m) => {
-        if (!live) return;
-        if (!m.hasWebGL2()) return drop();
-        battle = new m.BattleView({ container, mapId: ctrl.config.mapId, seed: ctrl.config.matchSeed, state: ctrl.sim.state, quality, reducedMotion: reducedMotionNow(), onFailed: drop });
-        ctrl.mountWorld(battle);
-      })
-      .catch((err: unknown) => {
-        console.error('3D battlefield unavailable, drawing in 2D', err);
-        drop();
-      });
-    return drop;
+    const fail = () => {
+      if (!live) return;
+      drop();
+      setRestoring(false);
+    };
+    const lost = () => {
+      if (!live) return;
+      const before = ctrl.views.whereabouts();
+      const again = performance.now() - lostAt < STEADY_MS;
+      lostAt = performance.now();
+      drop();
+      setRestoring(!again);
+      if (!again) return build(before);
+      const retry = () => {
+        if (!live || battle) return;
+        setRestoring(true);
+        build({ ...ctrl.views.whereabouts(), zoom: before.zoom });
+      };
+      showToast({ key: 'graphics-lost', title: 'The 3D view stopped again', body: 'The battle goes on in 2D.', tone: 'warning', durationMs: 0, actions: [{ label: 'Try 3D again', onClick: retry }] });
+    };
+    const build = (before: Whereabouts | null) => {
+      ctrl.awaitWorld();
+      import('./game3d/BattleView')
+        .then((m) => {
+          if (!live) return;
+          if (!m.hasWebGL2()) return fail();
+          const made = new m.BattleView({ container, mapId: ctrl.config.mapId, seed: ctrl.config.matchSeed, state: ctrl.sim.state, quality, reducedMotion: reducedMotionNow(), onFailed: fail, onContextLost: lost });
+          battle = made;
+          ctrl.mountWorld(made);
+          if (!before) return;
+          return made.ready.then(() => {
+            if (battle !== made) return;
+            ctrl.views.resume(before);
+            setRestoring(false);
+          });
+        })
+        .catch((err: unknown) => {
+          console.error('3D battlefield unavailable, drawing in 2D', err);
+          fail();
+        });
+    };
+    build(null);
+    return () => {
+      live = false;
+      drop();
+    };
   }, [ctrl, host, choice]);
-  return choice;
+  return { choice, restoring };
 }

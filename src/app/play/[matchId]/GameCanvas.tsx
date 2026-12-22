@@ -195,7 +195,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per controller; config / seatId / bots are fixed for this mount (keyed by match)
   }, [ctrl]);
 
-  const graphicsChoice = useBattleWorld(ctrl, worldRef);
+  const { choice: graphicsChoice, restoring } = useBattleWorld(ctrl, worldRef);
   const fromEarth = useEarthLanding(ctrl, hud.artLoading);
 
   const isSkirmish = !!bots;
@@ -1518,9 +1518,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         <LoadingScreen
-          active={hud.artLoading && !hud.catchUp && !fromEarth && !connectionLost}
+          active={hud.artLoading && !hud.catchUp && (!fromEarth || restoring) && !connectionLost}
           to={{ ...destinationOf(config.mapId, localCountryId), seconds: hud.elapsedSeconds, seed: config.matchSeed }}
           space={graphicsChoice !== '2d'}
+          doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
         />
 
         {hud.catchUp && !connectionLost && (

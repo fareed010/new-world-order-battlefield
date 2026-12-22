@@ -20,7 +20,7 @@ export interface Destination {
 const degrees = (v: number, [plus, minus]: string) => `${Math.abs(v).toFixed(1)}° ${v < 0 ? minus : plus}`;
 
 /** Covers the battlefield while it is being built: the Earth, coming closer. Fades into the match when `active` ends. */
-export function LoadingScreen({ active, to, space }: { active: boolean; to: Destination; space: boolean }) {
+export function LoadingScreen({ active, to, space, doing = 'Deploying to the battlefield…' }: { active: boolean; to: Destination; space: boolean; doing?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(!active);
   if (active && gone) setGone(false);
@@ -66,7 +66,7 @@ export function LoadingScreen({ active, to, space }: { active: boolean; to: Dest
         <div className="mt-2 font-mono text-xs tabular-nums text-slate-300">
           {degrees(lat, 'NS')} {degrees(lon, 'EW')}
         </div>
-        <div className="mt-4 text-sm text-teal-200">Deploying to the battlefield…</div>
+        <div className="mt-4 text-sm text-teal-200">{doing}</div>
         <div aria-hidden className="mx-auto mt-3 h-0.5 w-48 overflow-hidden rounded-full bg-white/15">
           <div className="h-full w-1/3 rounded-full bg-teal-300 motion-safe:animate-[loading-sweep_1.4s_ease-in-out_infinite]" />
         </div>

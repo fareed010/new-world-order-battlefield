@@ -20,8 +20,10 @@ export interface BattleViewOptions {
   state: MapState;
   quality: Quality;
   reducedMotion: boolean;
-  /** The 3D view cannot go on (graphics context lost, no terrain): draw in 2D instead. */
+  /** The 3D view cannot be built (no terrain, no camera): draw in 2D instead. */
   onFailed: () => void;
+  /** The browser took the graphics card away. This view is over; another one may work. */
+  onContextLost: () => void;
 }
 
 /** Beyond this much of the Earth, the ground is a picture: nothing on it can be pointed at. */
@@ -46,7 +48,7 @@ export class BattleView implements GroundProjection {
   private loaded = false;
 
   constructor(opts: BattleViewOptions) {
-    this.world = new World3D({ ...opts, onContextLost: opts.onFailed });
+    this.world = new World3D(opts);
     this.pacer = new Pacer(SLOW_FPS[opts.quality]);
     this.ready = this.world.ready.then(() => {
       this.loaded = true;
