@@ -402,10 +402,14 @@ async function win(ally: Player, rival: Player): Promise<void> {
 
 /** What a page of 1120 x 700 may keep on the graphics card, in megabytes; a Retina one keeps about 100 more. */
 const GRAPHICS_MB = 440;
+/** And for the second in which the Earth of the briefing fades over the battle's own. */
+const HANDOVER_MB = 560;
 
 async function weigh(p: Player): Promise<void> {
-  const { now, largest } = await p.page.evaluate('({ now: __graphicsMemory.now(), largest: __graphicsMemory.largest(6) })') as { now: number; largest: string[] };
-  said(`${p.name} keeps ${now} MB on the graphics card`);
+  await until(`the Earth of the briefing to leave ${p.name}'s page`, () => p.page.evaluate<boolean>(`!document.querySelector('[data-earth-fall]')`), 5000);
+  const { now, peak, largest } = await p.page.evaluate('({ now: __graphicsMemory.now(), peak: __graphicsMemory.peak(), largest: __graphicsMemory.largest(6) })') as { now: number; peak: number; largest: string[] };
+  said(`${p.name} keeps ${now} MB on the graphics card, ${peak} MB at most on the way`);
+  if (peak > HANDOVER_MB) faults.push(`${p.name} had ${peak} MB on the graphics card on the way into the battle, more than ${HANDOVER_MB}`);
   if (now > GRAPHICS_MB) faults.push(`${p.name} keeps ${now} MB on the graphics card, more than ${GRAPHICS_MB}: ${largest.join(', ')}`);
 }
 
