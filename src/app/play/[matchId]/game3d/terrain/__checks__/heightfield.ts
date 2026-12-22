@@ -24,6 +24,10 @@ for (const { id, map } of maps) {
   const field = new Heightfield(map, syntheticRelief(id, map), 1);
   const ms = performance.now() - t0;
 
+  // Every ford has its tracks, and they start in the shallows.
+  assert(tiles.includes(Tile.Ford) === field.crossings.length > 0, `${id}: ${field.crossings.length} tracks through the fords`);
+  for (const c of field.crossings) assert(tiles[Math.floor(c.z) * width + Math.floor(c.x)] === Tile.Ford, `${id}: a track crosses the river at ${c.x},${c.z}, where there is no ford`);
+
   let steepest = 0;
   let where = '';
   let top = 0;
@@ -127,8 +131,18 @@ for (const { id, map } of maps) {
   assert(row(2) === Tile.Grass && drawn.abroad[10 * width + 2] === 255, 'foreign land is not drawn as land');
   for (const x of [11, 12, 13]) assert(row(x) === Tile.River, `no border river at ${x}`);
   assert(row(14) === Tile.Grass && row(25) === Tile.Beach, 'beaches belong by the sea and nowhere else');
+  const alone = drawBorders(tiles, width, height, (x) => (x > 11 && x < 26 ? 200 : -50), grey);
+  assert(alone.tiles.every((t, i) => t !== Tile.River || tiles[i] === Tile.River), 'a bay of the sea is drawn as a border river');
   assert(row(30) === Tile.Water && drawn.abroad[10 * width + 30] === 0, 'the sea was drawn over');
   assert(drawBorders(tiles, width, height, undefined, null).tiles.every((t, i) => t === tiles[i]), 'a map without a place on Earth was changed');
+}
+
+// Land goes on past the edge of the map where the Earth has land, and nowhere else.
+{
+  const tiles = new Uint8Array(16 * 16).fill(Tile.Grass);
+  const field = new Heightfield({ width: 16, height: 16, tiles, spawns: [], landBeyond: (x) => x < 8 }, { at: () => 0.5, amplitude: 4 }, 1);
+  const node = (x: number, z: number) => field.heights[(z + PAD) * NODES_PER_TILE * field.nx + (x + PAD) * NODES_PER_TILE];
+  assert(node(-6, 8) > 0.5 && node(22, 8) < -0.5, `off the map: land at ${node(-6, 8)}, sea at ${node(22, 8)}`);
 }
 
 console.log('heightfield: ok');

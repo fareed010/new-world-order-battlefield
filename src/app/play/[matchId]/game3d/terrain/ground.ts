@@ -290,9 +290,9 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           float patches = vnoise(P * 1.7) * 0.6 + vnoise(P * 5.3) * 0.4;
 
           // Satellite colour, distrusted where it shows water on land.
-          vec3 macro = texture2D(uMacro, P / uSize).rgb;
+          vec3 macro = satellite(P);
           // Its fine colour speckle is farmland and cloud edges at another scale: keep the light and dark, calm the hue.
-          vec3 calm = texture2D(uMacro, P / uSize, 4.5).rgb;
+          vec3 calm = mix(texture2D(uMacro, P / uSize, 4.5).rgb, macro, smoothstep(0.0, 1.0, offMap(P)));
           float lift = dot(macro, vec3(0.3, 0.6, 0.1)) / max(0.01, dot(calm, vec3(0.3, 0.6, 0.1)));
           float dryness = splat.a;
           vec3 local = mix(uGrass, uArid, smoothstep(0.3, 0.75, dryness));
@@ -308,21 +308,27 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           float bare = smoothstep(0.35, 0.9, tileInfo.b);
           float arid = smoothstep(0.36, 0.64, dryness + (patches - 0.5) * 0.45);
           w[3] = smoothstep(0.25, 0.7, splat.g + (patches - 0.5) * 0.3);
-          w[5] = smoothstep(0.3, 0.6, splat.b + (patches - 0.5) * 0.25) * (1.0 - 0.75 * w[3] * smoothstep(0.9, 0.7, N.y));
+          // Snow thins out over drifts and tussocks instead of ending at a line.
+          float drift = vnoise(P * 0.8 + 11.0) * 0.34 + vnoise(P * 2.6) * 0.3 + vnoise(P * 9.0) * 0.22 + vnoise(P * 27.0) * 0.14;
+          float snow = smoothstep(0.02, 0.66, splat.b * 1.62 - drift * 0.95) * (1.0 - 0.75 * w[3] * smoothstep(0.96, 0.8, N.y));
+          w[5] = 0.0;
           w[4] = smoothstep(0.25, 0.7, splat.r + (patches - 0.5) * 0.4) * (1.0 - w[3]);
           float soil = smoothstep(0.63, 0.83, vnoise(P * 0.55 + 7.0) * 0.6 + patches * 0.45);
           soil = max(max(soil * 0.8, bare * 0.85), ore * 0.9);
-          float open = max(0.0, 1.0 - max(max(w[3], w[4]), w[5]));
+          // Banks of mud, broad on one side and narrow on the other.
+          float river = smoothstep(0.08, 0.4, tileInfo.a);
+          float mud = river * smoothstep(mix(0.12, 0.5, vnoise(P * 0.7 + 21.0)), 0.0, shoreDist + (patches - 0.5) * 0.22);
+          soil = max(soil, mud);
+          snow *= 1.0 - mud * 0.85;
+          float open = max(0.0, 1.0 - max(w[3], w[4]));
           w[1] = open * soil;
           w[2] = open * (1.0 - soil) * arid;
           w[0] = open * (1.0 - soil) * (1.0 - arid);
-          w[3] *= 1.0 - w[5];
-          w[4] *= 1.0 - w[5];
 
           vec4 L[${LAYERS.length}];
           vec2 B[${LAYERS.length}];
           float peak = 0.0;
-          for (int i = 0; i < ${LAYERS.length}; i++) {
+          for (int i = 0; i < ${LAYERS.length - 1}; i++) {
             L[i] = vec4(0.0);
             B[i] = vec2(0.0);
             if (w[i] < 0.02) { w[i] = 0.0; continue; }
@@ -355,17 +361,15 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           vec3 color = vec3(0.0);
           vec3 bump = vec3(0.0);
           float rough = 0.0;
-          for (int i = 0; i < ${LAYERS.length}; i++) {
+          for (int i = 0; i < ${LAYERS.length - 1}; i++) {
             float k = max(0.0, w[i] - peak + 0.22);
             if (w[i] <= 0.0 || k <= 0.0) continue;
             vec3 base = i == 0 ? mix(mix(uGrass, uArid * vec3(0.72, 0.8, 0.55), smoothstep(0.35, 0.9, dryness) * 0.6), macro, 0.5)
               : i == 1 ? mix(mix(uGrass, uArid, 0.2 + 0.6 * arid), macro, 0.35) * 0.62
               : i == 2 ? mix(uArid, macro, 0.6)
               : i == 3 ? mix(uRock, macro, 0.3)
-              : i == 4 ? mix(uSand, macro, 0.12)
-              : vec3(0.82, 0.85, 0.9);
+              : mix(uSand, macro, 0.12);
             vec3 detail = L[i].rgb;
-            if (i == 5) detail = mix(vec3(1.0), detail, 0.35);
             if (i == 3) detail *= mix(0.55, 1.25, smoothstep(0.25, 0.75, L[i].a));
             // The photos' own hues stay as small variations around the map's colour.
             detail = mix(vec3(dot(detail, vec3(0.33))), detail, i == 0 ? 0.45 : 0.7);
@@ -382,15 +386,28 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           // Layers in the rock.
           float strata = vnoise(vec2(vGround.y * 7.0 + vnoise(P * 0.8) * 2.0, 3.7));
           color *= mix(1.0, 0.78 + 0.44 * strata, w[3] > 0.0 ? wall : 0.0);
+          // Snow lies over all of it: thin where the ground shows through, deep where it is smooth.
+          if (snow > 0.01) {
+            vec2 snowBump;
+            vec4 grain = layerTop(5, P, dPx, dPy, far, snowBump);
+            float cover = snow * smoothstep(0.0, 0.5, snow * 1.4 - 0.35 * dot(color, vec3(1.0)) + (grain.a - 0.5) * 0.3 * (1.0 - far));
+            vec3 pack = mix(vec3(0.56, 0.63, 0.75), vec3(0.76, 0.79, 0.84), smoothstep(0.2, 0.8, vnoise(P * 0.45 + 5.0) * 0.6 + patches * 0.4));
+            color = mix(color, pack * mix(vec3(1.0), grain.rgb, 0.35), cover);
+            bump = mix(bump, vec3(snowBump.x, 0.0, -snowBump.y) * 0.45, cover);
+            rough = mix(rough, ROUGH[5], cover);
+            snow = cover;
+          }
           // Ore dust.
           float grains = smoothstep(0.55, 0.9, vnoise(P * 31.0) * 0.45 + vnoise(P * 97.0) * 0.55);
           color = mix(color, vec3(0.42, 0.25, 0.055) * (0.55 + 0.9 * grains), ore * (0.35 + 0.45 * patches));
           // Wet strand and seabed.
-          float river = smoothstep(0.08, 0.4, tileInfo.a);
           float wet = smoothstep(mix(0.24, 0.1, river), 0.02, shoreDist);
           color *= 1.0 - 0.5 * wet;
-          rough = mix(rough, 0.34, wet * 0.8);
-          color = mix(color, macro * (0.7 + 0.3 * color / max(macro, vec3(0.02))), smoothstep(45.0, 170.0, eyeDist) * 0.6 * open);
+          // Wet gravel is dull between the stones; only sand and mud shine.
+          float gravel = river * smoothstep(0.1, 0.5, splat.g);
+          rough = mix(rough, mix(0.34, 0.78, gravel), wet * 0.8);
+          bump *= 1.0 - 0.7 * gravel;
+          color = mix(color, macro * (0.7 + 0.3 * color / max(macro, vec3(0.02))), smoothstep(45.0, 170.0, eyeDist) * 0.6 * open * (1.0 - snow));
           float openness = shape.b;
           diffuseColor.rgb = color * mix(0.45, 1.0, openness);
         `,
@@ -403,6 +420,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
         normal_fragment_maps: '',
         aomap_fragment: /* glsl */ `
           reflectedLight.indirectDiffuse *= openness;
+          // Snow in the shade takes the colour of the sky.
+          reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.66, 0.86, 1.3), snow);
           reflectedLight.indirectSpecular *= openness * openness;
         `,
         opaque_fragment: /* glsl */ `

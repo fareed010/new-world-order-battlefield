@@ -1,6 +1,6 @@
 /** What grows and lies on each map: colours, dryness, snow and plants. Data only. */
 
-export const PLANTS = ['conifer', 'broadleaf', 'tropical', 'palm', 'shrub', 'bush'] as const;
+export const PLANTS = ['conifer', 'broadleaf', 'tropical', 'palm', 'shrub', 'bush', 'reed'] as const;
 export type Plant = (typeof PLANTS)[number];
 
 /** Linear RGB. */

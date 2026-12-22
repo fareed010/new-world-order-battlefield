@@ -20,7 +20,7 @@ import type { Frame, Quality } from '../contract';
 import { PLANTS, type Climate, type Plant } from './climate';
 import type { Cover } from './cover';
 import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
-import { clamp01, fbm, randomFrom, smoothstep } from './noise';
+import { clamp01, fbm, noise2, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
 import { NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
@@ -34,6 +34,7 @@ const SIZE: Readonly<Record<Plant, readonly [number, number, number]>> = {
   palm: [1.0, 1.55, 0.42],
   shrub: [0.16, 0.34, 0.4],
   bush: [0.2, 0.42, 0.42],
+  reed: [0.2, 0.42, 0.3],
 };
 const NEAR: Readonly<Record<Quality, number>> = { low: 9, medium: 15, high: 24 };
 const FAR: Readonly<Record<Quality, number>> = { low: 90, medium: 160, high: 260 };
@@ -337,6 +338,8 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
   const out = Object.fromEntries(PLANTS.map((p) => [p, new Placements()])) as Record<Plant, Placements>;
   const rnd = randomFrom(seed + 101);
   const normal = new Vector3();
+  // Nothing grows on the tracks through the fords.
+  const onTrack = (x: number, z: number) => field.crossings.some((c) => Math.abs((x - c.x) * c.dx + (z - c.z) * c.dz) < 3 && Math.abs((z - c.z) * c.dx - (x - c.x) * c.dz) < 0.75);
   for (let ty = 0; ty < height; ty++) {
     for (let tx = 0; tx < width; tx++) {
       const t = tiles[ty * width + tx];
@@ -362,7 +365,7 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
         const under = tiles[cz * width + cx];
         if (under === Tile.Ore || under === Tile.Ford) continue;
         const q = Math.round((z + PAD) * NODES_PER_TILE) * field.nx + Math.round((x + PAD) * NODES_PER_TILE);
-        if (field.shore[q] < 0.18) continue;
+        if (field.shore[q] < 0.18 || onTrack(x, z)) continue;
         if (field.normalAt(x, z, normal).y < 0.72) continue;
         const dry = cover.splat[q * 4 + 3] / 255 + (tint - 0.5) * 0.3;
         // Woods thin out where the land is dry.
@@ -374,6 +377,23 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
         out[kind].add(x, field.heightAt(x, z), z, lo + (hi - lo) * size * size, yaw, clamp01(tint) * 0.98 + snowy);
       }
     }
+  }
+  // Reeds and thickets follow the rivers, in clumps, on the bank and in the shallows.
+  const { nx, nz, shore, river, ford } = field;
+  for (let p = 0; p < nx * nz; p++) {
+    if (river[p] < 0.5 || ford[p] > 0.2 || shore[p] < -0.03 || shore[p] > 0.75) continue;
+    const x = field.nodeX(p % nx) + (rnd() - 0.5) * 0.16;
+    const z = field.nodeX(Math.floor(p / nx)) + (rnd() - 0.5) * 0.16;
+    const [tx, tz] = [Math.floor(x), Math.floor(z)];
+    if (tx < 0 || tz < 0 || tx >= width || tz >= height || tiles[tz * width + tx] === Tile.Ford || tiles[tz * width + tx] === Tile.Ore || onTrack(x, z)) continue;
+    const thick = smoothstep(-0.15, 0.4, noise2(x * 0.55, z * 0.55, seed + 71)) * crowding;
+    const reeds = shore[p] < 0.2;
+    if (rnd() > thick * (reeds ? 0.42 : 0.05)) continue;
+    const kind = reeds ? 'reed' : pick(climate.green, rnd());
+    if (!kind) continue;
+    const [lo, hi] = SIZE[kind];
+    const size = rnd();
+    out[kind].add(x, field.heightAt(x, z), z, lo + (hi - lo) * size * size * (reeds ? 1 : 0.7), rnd() * Math.PI * 2, rnd() * 0.98 + (cover.splat[p * 4 + 2] > 110 ? 1 : 0));
   }
   return out;
 }

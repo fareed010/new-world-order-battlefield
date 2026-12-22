@@ -75,9 +75,8 @@ export class Water {
             float eyeDist = length(vViewPosition);
             vec4 tileInfo = tileData(clamp(P, vec2(0.5), uSize - 0.5));
             vec2 nuv = nodeUv(P, uNodes);
-            // Beyond the ground that is modelled there is open sea: the last shore does not run on for ever.
-            vec2 off = max(max(-P, P - uSize), 0.0);
-            float offshore = smoothstep(2.0, 7.0, length(off));
+            // Beyond the ground that is modelled there is open sea; the hinterland rises out of it.
+            float offshore = smoothstep(2.0, 7.0, offMap(P));
             float depth = mix(max(0.0, -texture2D(uHeights, nuv).r), 1.6, offshore);
             float shoreDist = mix(-(texture2D(uShape, nuv).a * 255.0 - 128.0) / 32.0, 4.0, offshore);
             float river = smoothstep(0.08, 0.4, tileInfo.a) * (1.0 - offshore);
@@ -91,7 +90,7 @@ export class Water {
 
             float murk = 1.0 - exp(-depth * mix(2.3, 4.5, river));
             vec3 body = mix(uShallow, uDeep, smoothstep(0.1, 1.45, depth + 0.12 * (vnoise(P * 0.35) - 0.5)));
-            body = mix(body, mix(vec3(0.05, 0.085, 0.06), vec3(0.012, 0.04, 0.038), smoothstep(0.08, 0.4, depth)), river);
+            body = mix(body, mix(vec3(0.055, 0.085, 0.055), vec3(0.014, 0.046, 0.045), smoothstep(0.08, 0.4, depth)), river);
 
             // Surf: bands that run in and break on the shore, and a ragged edge.
             float froth = vnoise(P * 7.0 + drift * 0.4) * 0.5 + vnoise(P * 17.0 - drift * 0.7) * 0.3 + mix(0.5, vnoise(P * 58.0 + drift) * 0.6 + vnoise(P * 131.0 - drift) * 0.4, smoothstep(14.0, 3.0, eyeDist)) * 0.2;
@@ -127,15 +126,7 @@ export class Water {
               #endif
               diffuseColor.a = max(diffuseColor.a, fresnel * smoothstep(0.0, 0.05, depth));
             }
-            {
-              // Past the edge of the map the country next door runs on to the horizon.
-              float beyond = smoothstep(5.0, 7.5, length(off)) * smoothstep(0.35, 0.65, textureLod(uAbroad, P / uSize, log2(1.0 + length(off) * 0.4)).r);
-              vec3 plain = textureLod(uMacro, P / uSize, 3.0 + log2(1.0 + length(off) * 9.0)).rgb;
-              plain *= 0.3 / max(0.3, max(plain.r, max(plain.g, plain.b)));
-              plain *= (0.8 + 0.4 * vnoise(P * 0.13)) * (0.03 + 0.75 * uDaylight);
-              outgoingLight = foreign(mix(outgoingLight, plain, beyond), P);
-              diffuseColor.a = mix(diffuseColor.a, 1.0, beyond);
-            }
+            outgoingLight = foreign(outgoingLight, P);
             // The edge of what is seen drifts like mist instead of lying on the sea as a line.
             float veil = (vnoise(P * 0.55 + uTime * 0.02) - 0.5) * 0.34 + (vnoise(P * 1.9 - uTime * 0.03) - 0.5) * 0.16;
             float seenHere = clamp(tileInfo.r + veil * smoothstep(0.0, 0.2, tileInfo.r) * smoothstep(1.0, 0.8, tileInfo.r), 0.0, 1.0);

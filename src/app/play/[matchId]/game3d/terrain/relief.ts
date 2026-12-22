@@ -23,11 +23,31 @@ function bilinear(values: Float32Array, w: number, h: number, u: number, v: numb
   return (values[p] * (1 - fx) + values[p + 1] * fx) * (1 - fy) + (values[p + w] * (1 - fx) + values[p + w + 1] * fx) * fy;
 }
 
-/** Elevation from a terrarium-encoded raster, scaled between the map's own low and high ground. */
-export function measuredRelief(mapId: string, map: Pick<TileGrid, 'width' | 'height' | 'tiles'>, raster: Raster): ReliefSource {
-  const { width: w, height: h, data } = raster;
-  const metres = new Float32Array(w * h);
+/** The pictures of the surroundings are this many maps wide, with the map in the middle (scripts/buildMapGeo.ts). */
+export const AROUND_SPAN = 3;
+/** Tiles inside the edge of the map over which its own data blends into the surroundings. */
+export const EDGE = 6;
+
+function decodeMetres({ width, height, data }: Raster): Float32Array {
+  const metres = new Float32Array(width * height);
   for (let p = 0; p < metres.length; p++) metres[p] = data[p * 4] * 256 + data[p * 4 + 1] + data[p * 4 + 2] / 256 - 32768;
+  return metres;
+}
+
+/** Elevation from a terrarium-encoded raster, scaled between the map's own low and high ground. */
+export function measuredRelief(mapId: string, map: Pick<TileGrid, 'width' | 'height' | 'tiles'>, raster: Raster, around: Raster | null): ReliefSource {
+  const { width: w, height: h } = raster;
+  const metres = decodeMetres(raster);
+  const beyond = around ? decodeMetres(around) : null;
+  const metresAt = (x: number, z: number) => {
+    const own = bilinear(metres, w, h, x / map.width, z / map.height);
+    if (!beyond || !around) return own;
+    // The finer picture gives way to the wider one over the last tiles.
+    const inside = Math.min(x, z, map.width - x, map.height - z);
+    if (inside >= EDGE) return own;
+    const wide = bilinear(beyond, around.width, around.height, (x / map.width + (AROUND_SPAN - 1) / 2) / AROUND_SPAN, (z / map.height + (AROUND_SPAN - 1) / 2) / AROUND_SPAN);
+    return wide + (own - wide) * smoothstep(0, EDGE, inside);
+  };
   // Percentiles of the land tiles, so one peak or a trench does not flatten everything else.
   const land: number[] = [];
   for (let i = 0; i < map.tiles.length; i++) {
@@ -39,9 +59,9 @@ export function measuredRelief(mapId: string, map: Pick<TileGrid, 'width' | 'hei
   const high = Math.max(low + 150, land[Math.floor(land.length * 0.98)] ?? 1000);
   return {
     amplitude: climateOf(mapId).amplitude,
-    metresAt: (x, z) => bilinear(metres, w, h, x / map.width, z / map.height),
+    metresAt,
     // The root lifts low hills: most countries lie far below their highest range.
-    at: (x, z) => Math.pow(clamp01((bilinear(metres, w, h, x / map.width, z / map.height) - low) / (high - low)), 0.72),
+    at: (x, z) => Math.pow(clamp01((metresAt(x, z) - low) / (high - low)), 0.72),
   };
 }
 
@@ -91,12 +111,15 @@ export interface MapImagery {
   height: Raster | null;
   /** Satellite colour: full size for the GPU, and small for deciding what covers each spot. */
   satellite: { bitmap: ImageBitmap; small: Raster } | null;
+  /** The country round the map: elevation, and colour for the GPU. */
+  around: { height: Raster; bitmap: ImageBitmap } | null;
 }
 
 export async function loadImagery(mapId: string, map: Pick<TileGrid, 'width' | 'height' | 'tiles'>, real: boolean): Promise<MapImagery> {
-  if (!real) return { height: null, satellite: null };
+  if (!real) return { height: null, satellite: null, around: null };
   const dir = `/geo/maps/${mapId}`;
-  const [height, albedo] = await Promise.all([loadRaster(`${dir}/height.png`), loadRaster(`${dir}/albedo.webp`, map.width * 2)]);
+  const [height, albedo, aroundHeight, aroundColour] = await Promise.all([loadRaster(`${dir}/height.png`), loadRaster(`${dir}/albedo.webp`, map.width * 2), loadRaster(`${dir}/around.png`), loadRaster(`${dir}/around.webp`, 1)]);
   height?.bitmap.close();
-  return { height: height?.raster ?? null, satellite: albedo ? { bitmap: albedo.bitmap, small: albedo.raster } : null };
+  aroundHeight?.bitmap.close();
+  return { height: height?.raster ?? null, satellite: albedo ? { bitmap: albedo.bitmap, small: albedo.raster } : null, around: aroundHeight && aroundColour ? { height: aroundHeight.raster, bitmap: aroundColour.bitmap } : null };
 }

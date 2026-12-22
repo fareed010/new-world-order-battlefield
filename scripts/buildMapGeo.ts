@@ -3,6 +3,7 @@
  *
  *   npx tsx scripts/buildMapGeo.ts                       bake everything
  *   npx tsx scripts/buildMapGeo.ts --only=irn,gbr        bake some maps ('earth' = the globe textures)
+ *   npx tsx scripts/buildMapGeo.ts --around              bake only the surroundings (after the globe)
  *   npx tsx scripts/buildMapGeo.ts --cache=<dir>         where downloads are kept (default: system temp)
  *   npx tsx scripts/buildMapGeo.ts --georef              print the GEOREF table for src/config/maps/georef.ts
  *   npx tsx scripts/buildMapGeo.ts --check               verify projection and baked files; no network
@@ -12,6 +13,9 @@
  *   albedo.webp  2048 x 2048 sRGB: graded satellite land, depth-tinted sea. Blue Marble gives the colour,
  *                Sentinel-2 the detail on the smaller countries. Neighbouring countries keep their real
  *                imagery even though their tiles are water in the game.
+ *   around.webp  1536 x 1536, the country round the map: three maps wide and high with this one in the middle,
+ *                cut from the globe's day.webp
+ *   around.png   384 x 384, its elevation, encoded as height.png; below 0 exactly where the globe has sea
  *   meta.json    id, size, corner coordinates (nw, ne, se, sw as [lon, lat]), height range, attribution
  * Globe, public/geo/earth/ (equirectangular, left edge = 180 W, row 0 = north):
  *   day.webp 8192 x 4096, day-4k.webp, night.webp, clouds.webp (white = cloud), ocean.webp (white = water),
@@ -42,6 +46,11 @@ const CACHE = flag('cache') ?? path.join(os.tmpdir(), 'multiplayer-geo-cache');
 
 const HEIGHT_PX = 512;
 const ALBEDO_PX = 2048;
+/** The surroundings reach this many map sizes across, and hold this many pixels. */
+const AROUND_SPAN = 3;
+const AROUND_PX = 1536;
+const AROUND_HEIGHT_PX = 384;
+const MAX_AROUND_BYTES = 260_000;
 const MAX_ALBEDO_BYTES = 900_000;
 const MAX_EARTH_BYTES = 6_000_000;
 const MIN_AGREEMENT = 0.97;
@@ -89,6 +98,8 @@ function largest(f: CountryShape): CountryShape {
 /** The country shape and d3 projection a map's `source` describes. */
 function sourceProjection(id: CountryMapId) {
   const map = getMapDefinition(id);
+  // The world has no border to fit; its coastlines have to agree instead.
+  if (id === WORLD_MAP_ID) return { country: null, georef: GEOREF.world };
   const file = map.source.dataset.replace(/^world-atlas /, '') + '.json';
   const raw = loadShapes(file, 'countries').find((f) => String(f.id) === map.source.isoNumeric);
   if (!raw) throw new Error(`${id}: country ${map.source.isoNumeric} is not in ${file}`);
@@ -593,6 +604,96 @@ async function bakeMap(id: CountryMapId): Promise<void> {
   console.log(`${id}: ${kmPerPixel.toFixed(2)} km per pixel, ${detailed ? `Sentinel-2 ${imageryYear(id)} z${iz}` : 'Blue Marble only'}, elevation z${ez}, ${minM}..${maxM} m, albedo ${(body.length / 1024).toFixed(0)} kB q${quality}`);
 }
 
+interface EarthPicture {
+  day: Buffer;
+  ocean: Buffer;
+  dayW: number;
+  dayH: number;
+  oceanW: number;
+  oceanH: number;
+}
+
+async function earthPicture(): Promise<EarthPicture> {
+  const read = (file: string, channels: 1 | 3) => {
+    const img = sharp(path.join(EARTH_DIR, file), { limitInputPixels: false }).removeAlpha();
+    return (channels === 1 ? img.extractChannel(0) : img).raw().toBuffer({ resolveWithObject: true });
+  };
+  const [day, ocean] = await Promise.all([read('day.webp', 3), read('ocean.webp', 1)]);
+  return { day: day.data, ocean: ocean.data, dayW: day.info.width, dayH: day.info.height, oceanW: ocean.info.width, oceanH: ocean.info.height };
+}
+
+/** Bilinear read of an equirectangular picture that starts at 180 W. */
+function sampleEarth(data: Buffer, w: number, h: number, channels: number, lon: number, lat: number, out: number[]): void {
+  const fx = ((((lon + 180) / 360) % 1) + 1) % 1 * w - 0.5;
+  const fy = Math.min(h - 1.001, Math.max(0, ((90 - lat) / 180) * h - 0.5));
+  const x = Math.floor(fx);
+  const y = Math.floor(fy);
+  const [u, v] = [fx - x, fy - y];
+  const at = (a: number, b: number, c: number) => data[(b * w + ((a + w) % w)) * channels + c];
+  for (let c = 0; c < channels; c++) out[c] = mix(mix(at(x, y, c), at(x + 1, y, c), u), mix(at(x, y + 1, c), at(x + 1, y + 1, c), u), v);
+}
+
+/** What lies beyond the edge of a map, so that the world does not end there. */
+async function bakeAround(id: CountryMapId, earth: EarthPicture): Promise<void> {
+  const { width, height } = getMapDefinition(id);
+  const dir = path.join(MAPS_DIR, id);
+  const margin = (AROUND_SPAN - 1) / 2;
+  const lonLat = (px: number, py: number, n: number) => tileToLonLat(id, ((px / n) * AROUND_SPAN - margin) * width, ((py / n) * AROUND_SPAN - margin) * height);
+  const N = AROUND_PX;
+  const rgb = new Float32Array(N * N * 3);
+  const q = [0, 0, 0];
+  const wet = [0];
+  // The map's own picture is graded a little apart from the globe's: bring land to land and sea to sea.
+  const own = await sharp(path.join(dir, 'albedo.webp')).removeAlpha().resize(N / AROUND_SPAN, N / AROUND_SPAN, { fit: 'fill' }).raw().toBuffer();
+  const sums = [0, 1].map(() => ({ own: [0, 0, 0], globe: [0, 0, 0], n: 0 }));
+  const sea = new Float32Array(N * N);
+  const inner = N / AROUND_SPAN;
+  const start = inner * margin;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const [lon, lat] = lonLat(x + 0.5, y + 0.5, N);
+      sampleEarth(earth.day, earth.dayW, earth.dayH, 3, lon, lat, q);
+      sampleEarth(earth.ocean, earth.oceanW, earth.oceanH, 1, lon, lat, wet);
+      const i = y * N + x;
+      sea[i] = wet[0] / 255;
+      for (let c = 0; c < 3; c++) rgb[i * 3 + c] = q[c];
+      const [ix, iy] = [x - start, y - start];
+      // Only the outer part of the map tells what its surroundings should look like.
+      if (ix < 0 || iy < 0 || ix >= inner || iy >= inner || Math.min(ix, iy, inner - 1 - ix, inner - 1 - iy) > inner * 0.22 || (sea[i] > 0.1 && sea[i] < 0.9)) continue;
+      const s = sums[sea[i] > 0.5 ? 1 : 0];
+      s.n++;
+      for (let c = 0; c < 3; c++) {
+        s.own[c] += own[(iy * inner + ix) * 3 + c];
+        s.globe[c] += q[c];
+      }
+    }
+  }
+  const gain = sums.map((s) => [0, 1, 2].map((c) => (s.n > 500 ? Math.min(1.8, Math.max(0.5, s.own[c] / Math.max(1, s.globe[c]))) : 1)));
+  const out = new Uint8Array(N * N * 3);
+  for (let i = 0; i < N * N; i++) for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.min(255, rgb[i * 3 + c] * mix(gain[0][c], gain[1][c], smooth(0.3, 0.7, sea[i])));
+  const { body } = await webpUnder(sharp(out, { raw: { width: N, height: N, channels: 3 } }), MAX_AROUND_BYTES, 84);
+  writeFileSync(path.join(dir, 'around.webp'), body);
+
+  const M = AROUND_HEIGHT_PX;
+  let z = 0;
+  while (worldWindow(id, z).step < M / AROUND_SPAN / width) z++;
+  z = Math.min(z, MAX_ELEVATION_ZOOM);
+  const { step, x0, y0 } = worldWindow(id, z);
+  const elevation = await mosaic(ELEVATION, z, x0 - margin * width * step, y0 - margin * height * step, x0 + (1 + margin) * width * step, y0 + (1 + margin) * height * step);
+  const png = new Uint8Array(M * M * 3);
+  for (let y = 0; y < M; y++) {
+    for (let x = 0; x < M; x++) {
+      const m = sampleMetres(elevation, x0 + (((x + 0.5) / M) * AROUND_SPAN - margin) * width * step, y0 + (((y + 0.5) / M) * AROUND_SPAN - margin) * height * step);
+      const [lon, lat] = lonLat(x + 0.5, y + 0.5, M);
+      sampleEarth(earth.ocean, earth.oceanW, earth.oceanH, 1, lon, lat, wet);
+      const v = Math.round((wet[0] > 127 ? Math.min(-10, m) : Math.max(3, m)) / 4) * 4 + 32768;
+      png.set([Math.floor(v / 256), v % 256, 0], (y * M + x) * 3);
+    }
+  }
+  await sharp(png, { raw: { width: M, height: M, channels: 3 } }).png({ compressionLevel: 9, adaptiveFiltering: true }).toFile(path.join(dir, 'around.png'));
+  console.log(`${id}: surroundings ${(body.length / 1024).toFixed(0)} kB, elevation z${z} ${(statSync(path.join(dir, 'around.png')).size / 1024).toFixed(0)} kB`);
+}
+
 // ---------------------------------------------------------------------------
 // Globe
 // ---------------------------------------------------------------------------
@@ -742,12 +843,14 @@ async function check(): Promise<void> {
     }
     const inside = new Uint8Array(width * height);
     let roundTrip = 0;
+    const coast = country ? null : await mapLand(id, 1024);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const lonLat = tileToLonLat(id, x + 0.5, y + 0.5);
         const back = lonLatToTile(id, lonLat[0], lonLat[1]);
         roundTrip = Math.max(roundTrip, Math.abs(back[0] - x - 0.5), Math.abs(back[1] - y - 0.5));
-        if (geoContains(country, lonLat)) inside[y * width + x] = 1;
+        const land = country ? geoContains(country, lonLat) : coast![Math.floor(((y + 0.5) / height) * 1024) * 1024 + Math.floor(((x + 0.5) / width) * 1024)] > 127;
+        if (land) inside[y * width + x] = 1;
       }
     }
     expect(roundTrip < 1e-6, `${id}: tile -> lon/lat -> tile is off by ${roundTrip} tiles`);
@@ -759,6 +862,8 @@ async function check(): Promise<void> {
     const dir = path.join(MAPS_DIR, id);
     await image(path.join(dir, 'albedo.webp'), ALBEDO_PX, ALBEDO_PX, MAX_ALBEDO_BYTES);
     await image(path.join(dir, 'height.png'), HEIGHT_PX, HEIGHT_PX, 700_000);
+    await image(path.join(dir, 'around.webp'), AROUND_PX, AROUND_PX, MAX_AROUND_BYTES);
+    await image(path.join(dir, 'around.png'), AROUND_HEIGHT_PX, AROUND_HEIGHT_PX, 220_000);
     let dry = 0;
     if (existsSync(path.join(dir, 'height.png')) && existsSync(path.join(dir, 'meta.json'))) {
       const px = await sharp(path.join(dir, 'height.png')).removeAlpha().raw().toBuffer();
@@ -809,8 +914,13 @@ async function main(): Promise<void> {
   const only = flag('only')?.split(',');
   const unknown = only?.filter((o) => o !== 'earth' && !COUNTRY_MAP_IDS.some((id) => id === o)) ?? [];
   if (unknown.length) throw new Error(`unknown target ${unknown.join(', ')}`);
-  for (const id of COUNTRY_MAP_IDS) if (!only || only.includes(id)) await bakeMap(id);
-  if (!only || only.includes('earth')) await bakeEarth();
+  const wanted = COUNTRY_MAP_IDS.filter((id) => !only || only.includes(id));
+  if (!process.argv.includes('--around')) {
+    for (const id of wanted) await bakeMap(id);
+    if (!only || only.includes('earth')) await bakeEarth();
+  }
+  const earth = await earthPicture();
+  for (const id of wanted) await bakeAround(id, earth);
   console.log(`${fetched} files downloaded, cache in ${CACHE}`);
 }
 

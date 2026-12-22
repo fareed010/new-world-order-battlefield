@@ -30,7 +30,7 @@ function readSatellite(raster: Raster, u: number, v: number, out: { dry: number;
 }
 
 export function buildCover(field: Heightfield, climate: Climate, relief: ReliefSource, satellite: Raster | null, seed: number): Cover {
-  const { nx, nz, heights, shore, rock, beach, grid } = field;
+  const { nx, nz, heights, shore, rock, beach, river, ford, grid } = field;
   const n = nx * nz;
   const splat = new Uint8Array(n * 4);
   const shape = new Uint8Array(n * 4);
@@ -54,24 +54,30 @@ export function buildCover(field: Heightfield, climate: Climate, relief: ReliefS
       const patchy = fbm(x * 0.21, z * 0.21, 3, seed + 41);
 
       const steep = smoothstep(0.86, 0.7, up);
-      const rocky = Math.max(rock[p] * smoothstep(0.985, 0.9, up), steep, rock[p] * 0.55);
+      // Fords are beds of gravel.
+      const gravel = ford[p] * smoothstep(0.24, -0.04, s + patchy * 0.25) * 0.85;
+      const rocky = Math.max(rock[p] * smoothstep(0.985, 0.9, up), steep, rock[p] * 0.55, gravel);
       // Sand on beaches and the seabed, thinning out over the first tiles of land.
       const strand = beach[p] * smoothstep(1.7, 0.5, s + patchy * 0.5);
-      const sand = s <= 0 ? 1 : Math.max(strand, smoothstep(0.3, 0.05, s));
+      // Rivers run in mud, not sand.
+      const sand = Math.max(strand, smoothstep(0.3, 0.05, s) * (1 - river[p]));
 
       let dry = climate.dry + climate.dryEast * u + climate.drySouth * v + patchy * 0.45;
-      const above = relief.metresAt ? (relief.metresAt(x, z) - climate.snowLine) / 500 : -1;
+      const above = relief.metresAt ? (relief.metresAt(x, z) - climate.snowLine) / 900 : -1;
       const ragged = patchy * 0.5 + 0.2 * noise2(x * 0.9, z * 0.9, seed + 6);
-      let snow = smoothstep(-0.1, 0.5, above + ragged * 0.6 + rock[p] * 0.5) * smoothstep(1.7, 3.2, heights[p]) * smoothstep(2, 5, s);
-      if (climate.snowNorth > 0) snow = Math.max(snow, smoothstep(climate.snowNorth + 0.07, climate.snowNorth - 0.07, v + patchy * 0.12));
-      if (satellite && u >= 0 && v >= 0 && u < 1 && v < 1) {
+      let snow = smoothstep(-0.25, 0.9, above + ragged * 0.5 + rock[p] * 0.4) * smoothstep(1.4, 3.4, heights[p]) * smoothstep(2, 5, s);
+      if (climate.snowNorth > 0) snow = Math.max(snow, smoothstep(climate.snowNorth + 0.09, climate.snowNorth - 0.13, v + patchy * 0.16 - smoothstep(1.5, 4.5, heights[p]) * 0.07));
+      if (satellite) {
+        // Off the map its edge goes on for the few tiles that are left.
         readSatellite(satellite, u, v, sat);
         dry = lerp(dry, sat.dry + patchy * 0.25, sat.trust * 0.75);
       }
       const q = p * 4;
       splat[q] = byte(sand);
       splat[q + 1] = byte(rocky);
-      splat[q + 2] = byte(snow * smoothstep(0.05, 0.4, s) * smoothstep(0.55, 0.8, up));
+      // Wind strips the crests and fills the hollows; nothing holds on steep faces.
+      const hollow = Math.max(-0.35, Math.min(0.35, (wide[p] - heights[p]) * 1.6));
+      splat[q + 2] = byte(snow * (1 + hollow) * smoothstep(0.05, 0.9, s) * smoothstep(0.72, 0.95, up));
       splat[q + 3] = byte(dry);
 
       shape[q] = byte(0.5 - (slope.x / len) * 0.5);
@@ -108,13 +114,23 @@ export function nodeTexture(field: Heightfield, data: Uint8Array): DataTexture {
   return texture;
 }
 
+export function pictureTexture(bitmap: ImageBitmap, anisotropy: number): Texture {
+  const texture = new Texture(bitmap);
+  texture.flipY = false;
+  texture.colorSpace = SRGBColorSpace;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = Math.min(8, anisotropy);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /** Satellite colour of the map for the GPU; without imagery, painted from the cover. */
 export function macroTexture(field: Heightfield, cover: Cover, climate: Climate, bitmap: ImageBitmap | null, anisotropy: number): Texture {
+  if (bitmap) return pictureTexture(bitmap, anisotropy);
   let texture: Texture;
-  if (bitmap) {
-    texture = new Texture(bitmap);
-    texture.flipY = false;
-  } else {
+  {
     const w = field.grid.width * 2;
     const h = field.grid.height * 2;
     const data = new Uint8Array(w * h * 4);

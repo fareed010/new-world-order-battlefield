@@ -42,7 +42,7 @@ for (const id of ['rus', 'bra'] as const) {
   const cover = buildCover(field, climate, relief, null, 1);
   const blank = new Texture();
   const layers = new DataArrayTexture(new Uint8Array(4), 1, 1, 1);
-  const shared = sharedUniforms(width, height, blank, blank, blank, true, blank);
+  const shared = sharedUniforms(width, height, blank, blank, blank, true, blank, blank);
   const ground = new Ground(field, climate, shared, { detail: { albedo: layers, relief: layers }, splat: blank, shape: blank });
   const flora = new Flora(field, climate, cover, shared, blank, blank, 'medium', 1, new Uint8Array(width * height));
   const stones = new Stones(field, climate, cover, shared, layers, 'medium', 1);

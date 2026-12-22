@@ -9,8 +9,12 @@
 | Colour and sea of all map albedos; `public/geo/earth/day.webp`, `day-4k.webp` | NASA Blue Marble Next Generation, July 2004, topography and bathymetry, 21600 x 10800, <https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/> | Public domain (NASA media guidelines) | NASA Earth Observatory, Reto Stöckli |
 | `public/geo/earth/night.webp` | NASA Black Marble 2016, 3 km | Public domain | NASA Earth Observatory, Joshua Stevens, Suomi NPP VIIRS data from Miguel Román |
 | `public/geo/earth/clouds.webp` | NASA Blue Marble 2002 clouds, 2048 x 1024, enlarged with procedural fine detail | Public domain | NASA Goddard Space Flight Center, Reto Stöckli |
+| Country round each map: `public/geo/maps/*/around.webp` | Cut from `public/geo/earth/day.webp` (NASA Blue Marble Next Generation) | Public domain | NASA Earth Observatory, Reto Stöckli |
+| `public/geo/maps/*/around.png` | Terrain Tiles on AWS, zoom 1 to 4 (GMTED2010, ETOPO1) | Public domain (USGS, NOAA) | As for `height.png` |
 | `public/geo/maps/*/height.png`, `public/geo/earth/normal.webp` | Terrain Tiles on AWS, zoom 4 to 6, which hold only GMTED2010 and ETOPO1 (<https://github.com/tilezen/joerd/blob/master/docs/data-sources.md>) | Public domain (USGS, NOAA) | Mapzen; GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1 U.S. National Oceanic and Atmospheric Administration |
 | Coastlines in all of the above, `public/geo/earth/ocean.webp` | Natural Earth 1:10m via `world-atlas` | Public domain | Made with Natural Earth |
+
+The world map's tiles (`src/config/maps/world.json`, `scripts/generateWorldMap.ts`) come from Natural Earth 1:50m land (via `world-atlas`), rivers and lakes (<https://github.com/nvkelso/natural-earth-vector>, public domain) and the elevation tiles above.
 
 All imagery was resampled and colour graded.
 

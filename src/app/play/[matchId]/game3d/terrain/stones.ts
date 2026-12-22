@@ -253,5 +253,17 @@ function placeBoulders(field: Heightfield, cover: Cover, seed: number): Placemen
       }
     }
   }
+  // Stones of the river lie in and beside every ford.
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] !== Tile.Ford) continue;
+    for (let n = 0; n < 9; n++) {
+      const x = (i % width) + rnd() * 1.2 - 0.1;
+      const z = Math.floor(i / width) + rnd() * 1.2 - 0.1;
+      const size = 0.035 + rnd() * rnd() * 0.09;
+      const [yaw, look] = [rnd() * 6.283, rnd()];
+      if (x < 0 || z < 0 || x >= width || z >= height) continue;
+      out.add(x, field.heightAt(x, z) - size * BOULDER_SINK, z, size, yaw, look);
+    }
+  }
   return out;
 }

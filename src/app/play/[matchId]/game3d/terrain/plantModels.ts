@@ -216,6 +216,8 @@ export function plantGeometry(plant: Plant): [BufferGeometry, BufferGeometry] {
       return [palm(1), palm(0)];
     case 'shrub':
       return [clumpOfCards(CELL.twigs, 5, 0.95, 0.9, 0.35, 3), clumpOfCards(CELL.twigs, 3, 1.05, 0.9, 0.2, 3)];
+    case 'reed':
+      return [clumpOfCards(CELL.grass, 6, 0.62, 1, 0.16, 17), clumpOfCards(CELL.grass, 3, 0.8, 1, 0.1, 17)];
     case 'bush': {
       const o = { seed: 14, cell: CELL.leaves, trunk: 0.02, crownY: 0.36, rx: 0.5, ry: 0.4, sides: 4, limbs: 0 };
       return [crowned({ ...o, clumps: 40, size: 0.36 }), crowned({ ...o, clumps: 16, size: 0.5 })];

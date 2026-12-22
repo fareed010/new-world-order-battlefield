@@ -25,6 +25,7 @@ import {
 import type { Quality } from '../contract';
 import { PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, noise2 } from './noise';
+import { AROUND_SPAN, EDGE } from './relief';
 
 /** Ground materials, in texture-array order. `mean` is the texture's average linear colour. */
 export const LAYERS = [
@@ -49,6 +50,9 @@ export interface SharedUniforms {
   /** The satellite picture of the map, and whether it is one of the real Earth: country nobody has explored shows as it. */
   uMacro: { value: Texture };
   uCharted: { value: number };
+  /** The country round the map, and how many maps wide its picture is; without one, the map's own picture. */
+  uAround: { value: Texture };
+  uAroundSpan: { value: number };
   /** 1 on foreign land, which is drawn but not played on. */
   uAbroad: { value: Texture };
   /** What stands near the camera, or between it and the unit it rides with (xyz, 1 = riding), turns see-through. */
@@ -58,7 +62,7 @@ export interface SharedUniforms {
   uAtEyeLevel: { value: number };
 }
 
-export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture): SharedUniforms {
+export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture, around: Texture | null): SharedUniforms {
   return {
     uTime: { value: 0 },
     uSize: { value: new Vector2(width, height) },
@@ -70,6 +74,8 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uMacro: { value: macro },
     uCharted: { value: charted ? 1 : 0 },
     uAbroad: { value: abroad },
+    uAround: { value: around ?? macro },
+    uAroundSpan: { value: around ? AROUND_SPAN : 1 },
     uRider: { value: new Vector4() },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
@@ -86,6 +92,8 @@ uniform float uAtEyeLevel;
 uniform float uDaylight;
 uniform sampler2D uMacro;
 uniform sampler2D uAbroad;
+uniform sampler2D uAround;
+uniform float uAroundSpan;
 uniform float uCharted;
 uniform vec4 uRider;
 const vec3 UNSEEN = vec3(0.009, 0.0125, 0.0185);
@@ -103,10 +111,19 @@ vec4 tileData(vec2 p) {
   return (texture2D(uTiles, a) * g0.x + texture2D(uTiles, vec2(b.x, a.y)) * g1.x) * g0.y
        + (texture2D(uTiles, vec2(a.x, b.y)) * g0.x + texture2D(uTiles, b) * g1.x) * g1.y;
 }
-// Country known only from the satellite picture; past its edge the picture's own blur carries on.
+// Tiles off the map.
+float offMap(vec2 p) { return length(max(max(-p, p - uSize), 0.0)); }
+// The satellite picture: the map's own, and the coarser one of its surroundings from its edge on.
+vec3 satellite(vec2 p) {
+  vec2 inset = min(p, uSize - p);
+  float inside = smoothstep(0.0, ${EDGE.toFixed(1)}, min(inset.x, inset.y));
+  vec3 own = textureLod(uMacro, p / uSize, 0.0).rgb;
+  vec3 wide = textureLod(uAround, (p / uSize + (uAroundSpan - 1.0) * 0.5) / uAroundSpan, 0.0).rgb;
+  return mix(own, mix(wide, own, inside), uCharted);
+}
+// Country known only from the satellite picture.
 vec3 chart(vec2 p) {
-  vec2 off = max(max(-p, p - uSize), 0.0);
-  vec3 c = textureLod(uMacro, p / uSize, log2(1.0 + length(off) * 14.0)).rgb;
+  vec3 c = satellite(p);
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.5);
   c *= 0.42 / max(0.42, max(c.r, max(c.g, c.b)));
   return mix(UNSEEN, c * (0.05 + 0.33 * uDaylight) + UNSEEN * 0.6, uCharted);
@@ -117,10 +134,13 @@ vec3 foreign(vec3 color, vec2 p) {
   return mix(color, mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 0.55) * 0.6, k);
 }
 vec3 fogOfWar(vec3 color, float seen, vec2 p) {
+  // Off the map there is nothing to discover: the picture from above, the country itself from eye level.
+  float beyond = smoothstep(0.0, ${PAD.toFixed(1)}, offMap(p));
+  vec3 far = mix(chart(p), color, uAtEyeLevel);
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
   vec3 explored = mix(vec3(grey), color, 0.3) * mix(vec3(0.42, 0.45, 0.5), vec3(0.72, 0.76, 0.82), uAtEyeLevel);
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));
-  return mix(mix(chart(p), uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen));
+  return mix(mix(mix(chart(p), uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }
 // How much of a leaf at a world point is left standing: nothing right before the eye, and a gap towards the unit it rides with.
 float unveiled(vec3 at) {

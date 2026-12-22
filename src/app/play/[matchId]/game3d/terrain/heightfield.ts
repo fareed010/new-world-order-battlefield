@@ -2,17 +2,18 @@
  * The shape of the battlefield. Real elevation gives the lie of the land; the gameplay tiles have the last
  * word: rock stands up as crags, passable ground stays drivable, water lies below the water level.
  *
- * Heights are nodes on a regular grid (NODES_PER_TILE per tile) that reaches PAD tiles beyond the map, where the
- * ground slides under the sea. Every query reads the same triangles the mesh draws.
+ * Heights are nodes on a regular grid (NODES_PER_TILE per tile) that reaches PAD tiles beyond the map; from
+ * there the hinterland (hinterland.ts) carries on. Every query reads the same triangles the mesh draws.
  */
 
 import type { Vector3 } from 'three';
 import { Terrain as Tile } from '@/engine';
 import type { RayHit } from '../contract';
 import { clamp01, fbm, lerp, noise2, smoothstep } from './noise';
+import { stampStreams, traceStreams, type Crossing } from './rivers';
 
 export const NODES_PER_TILE = 6;
-/** Tiles of seabed around the map. */
+/** Tiles of ground around the map. */
 export const PAD = 8;
 export const WATER_LEVEL = 0;
 /** Steepest climb of passable ground, tiles up per tile. */
@@ -22,15 +23,13 @@ const RIVERBED = -0.42;
 const FORDBED = -0.075;
 /** Tiles over which the ground round a building runs out into the open country. */
 const BANK = 2.1;
-/** Over this many tiles inside the edge of the map, foreign land comes down to the plain that runs on to the horizon. */
-const FOREIGN_SLOPE = 22;
 
 export interface ReliefSource {
   /** Elevation at a map point as 0 (lowlands) .. 1 (highest ground of the map). */
   at(x: number, z: number): number;
   /** Height of that highest ground above the sea, in tiles. */
   readonly amplitude: number;
-  /** Real elevation in metres, when it is known. */
+  /** Real elevation in metres, when it is known; off the map too. */
   metresAt?(x: number, z: number): number;
 }
 
@@ -48,8 +47,10 @@ export interface TileGrid {
   readonly tiles: Uint8Array;
   /** Base sites, levelled for building. */
   readonly spawns: readonly { x: number; y: number }[];
-  /** 255 on foreign land, which runs on past the edge of the map. */
-  readonly abroad?: Uint8Array;
+  /** 1 on rivers one tile wide, which wind (all river and ford tiles, unless told). */
+  readonly streams?: Uint8Array;
+  /** Whether there is land at a point off the map; without it, all is sea. */
+  landBeyond?(x: number, z: number): boolean;
 }
 
 /** Quadratic B-spline weights of a node's own tile and its two neighbours, per position inside the tile. */
@@ -68,6 +69,10 @@ export class Heightfield {
   /** Share of rock, beach and river around each node, 0..1. */
   readonly rock: Float32Array;
   readonly beach: Float32Array;
+  /** 1 in and beside a river, and in and beside a ford, fading out with distance. */
+  readonly river: Float32Array;
+  readonly ford: Float32Array;
+  readonly crossings: readonly Crossing[];
   /** Highest ground per tile of the padded grid, for skipping air in raycast. */
   private readonly tileTop: Float32Array;
   /** Tiles already levelled for a building; a neighbour built later leaves them as they are. */
@@ -89,8 +94,10 @@ export class Heightfield {
     this.shore = new Float32Array(n);
     this.rock = new Float32Array(n);
     this.beach = new Float32Array(n);
+    this.river = new Float32Array(n);
+    this.ford = new Float32Array(n);
     this.built = new Uint8Array(grid.width * grid.height);
-    this.shape(relief);
+    this.crossings = this.shape(relief);
     this.tileTop = this.findTops();
   }
 
@@ -99,29 +106,24 @@ export class Heightfield {
   }
 
   private tile(tx: number, tz: number): number {
-    const { width, height, tiles, abroad } = this.grid;
+    const { width, height, tiles } = this.grid;
     if (tx >= 0 && tz >= 0 && tx < width && tz < height) return tiles[tz * width + tx];
-    const edge = Math.min(height - 1, Math.max(0, tz)) * width + Math.min(width - 1, Math.max(0, tx));
-    return abroad?.[edge] ? tiles[edge] : Tile.Water;
+    return this.grid.landBeyond?.(tx + 0.5, tz + 0.5) ? Tile.Grass : Tile.Water;
   }
 
-  private isAbroad(x: number, z: number): boolean {
-    const { width, height, abroad } = this.grid;
-    return abroad?.[Math.min(height - 1, Math.max(0, Math.floor(z))) * width + Math.min(width - 1, Math.max(0, Math.floor(x)))] === 255;
+  /** Height of open country before its slopes are eased. */
+  openHeight(relief: ReliefSource, x: number, z: number): number {
+    return 0.35 + relief.at(x, z) * relief.amplitude + (0.5 + fbm(x * 0.085, z * 0.085, 3, this.seed + 5)) * 0.9;
   }
 
-  /** Tiles from the edge of the map, negative outside. */
-  private fromEdge(x: number, z: number): number {
-    const { width, height } = this.grid;
-    return Math.min(x, width - x, z, height - z);
-  }
-
-  private shape(relief: ReliefSource): void {
-    const { nx, nz, seed, heights, shore, rock, beach } = this;
+  private shape(relief: ReliefSource): readonly Crossing[] {
+    const { nx, nz, seed, heights, shore, rock, beach, river, ford } = this;
+    const { width, height, tiles, streams } = this.grid;
     const n = nx * nz;
     const wet = new Float32Array(n);
-    const ford = new Float32Array(n);
-    const river = new Float32Array(n);
+    const winds = (i: number) => (streams ? streams[i] === 1 : tiles[i] === Tile.River || tiles[i] === Tile.Ford);
+    const course = traceStreams(tiles, width, height, winds, seed);
+    const stream = stampStreams(course, { nx, nz, perTile: NODES_PER_TILE, pad: PAD }, seed);
 
     // 1. Smooth outlines from the tile classes. The spline keeps every tile centre on its own side, and the
     // noise that roughens the outline fades out at the centres.
@@ -137,19 +139,22 @@ export class Heightfield {
         let ro = 0;
         let be = 0;
         let dry = 0;
-        let fo = 0;
         let ri = 0;
         for (let b = 0; b < 3; b++) {
           for (let a = 0; a < 3; a++) {
             const k = wx[a] * wz[b];
             const t = this.tile(tx + a - 1, tz + b - 1);
             if (t === Tile.Water) w += k;
-            else if (t === Tile.River) {
-              w += k * 1.45;
-              ri += k;
-            } else if (t === Tile.Ford) {
-              w += k * 1.35;
-              fo += k;
+            else if (t === Tile.River || t === Tile.Ford) {
+              const [cx, cz] = [tx + a - 1, tz + b - 1];
+              // Winding streams are cut into the land below.
+              if (winds(cz * width + cx)) {
+                w -= k;
+                dry += k;
+              } else {
+                w += k * 1.45;
+                ri += k;
+              }
             } else {
               w -= k;
               if (t === Tile.Rock) ro += k;
@@ -160,22 +165,26 @@ export class Heightfield {
         }
         const p = j * nx + i;
         const off = clamp01(Math.hypot(x - tx - 0.5, z - tz - 0.5) * 2.2);
-        wet[p] = w + off * Math.max(0, 1 - w * w) * (1 - 0.9 * smoothstep(0, 0.25, ri + fo)) * (0.3 * noise2(x * 0.9, z * 0.9, seed + 1) + 0.18 * noise2(x * 2.3, z * 2.3, seed + 2));
+        wet[p] = w + off * Math.max(0, 1 - w * w) * (1 - 0.35 * smoothstep(0, 0.25, ri)) * (0.3 * noise2(x * 0.9, z * 0.9, seed + 1) + 0.18 * noise2(x * 2.3, z * 2.3, seed + 2));
         // Rock against open ground: above 0 on every rock tile's centre, below 0 along every drivable route.
         rock[p] = ro > 0.02 ? ro * 1.35 - dry * 0.95 + off * 0.3 * fbm(x * 1.9, z * 1.9, 3, seed + 3) : -1;
         beach[p] = be;
-        ford[p] = fo;
-        river[p] = ri;
+        river[p] = smoothstep(0.1, 0.5, ri);
       }
     }
 
     // 2. Distance to the waterline: from the outline itself close by, from a distance transform further out.
-    const toWet = distanceTo(nx, nz, (p) => wet[p] > 0);
+    const toWet = distanceTo(nx, nz, (p) => wet[p] > 0 || stream.bank[p] <= 0);
     const toDry = distanceTo(nx, nz, (p) => wet[p] <= 0);
     for (let p = 0; p < n; p++) {
       const near = -wet[p] * 0.5;
       const far = (toWet[p] - toDry[p]) / NODES_PER_TILE;
       shore[p] = lerp(near, far, smoothstep(0.35, 0.95, Math.abs(wet[p])));
+      const bank = stream.bank[p];
+      const beside = smoothstep(1.1, 0.35, bank);
+      river[p] = Math.max(river[p], beside * smoothstep(-0.7, 0.1, shore[p]));
+      ford[p] = beside * stream.ford[p];
+      shore[p] = Math.min(shore[p], bank);
     }
 
     // 3. Land: relief, capped so that no slope is steeper than MAX_GRADE, down to the waterline.
@@ -187,7 +196,7 @@ export class Heightfield {
         const p = j * nx + i;
         if (shore[p] <= 0) continue;
         const x = this.nodeX(i);
-        let h = 0.35 + relief.at(x, z) * relief.amplitude + (0.5 + fbm(x * 0.085, z * 0.085, 3, seed + 5)) * 0.9;
+        let h = this.openHeight(relief, x, z);
         for (const s of sites) h = lerp(s.h, h, smoothstep(5.5, 11, Math.hypot(x - s.x, z - s.z)));
         land[p] = Math.max(0.05, h);
       }
@@ -207,19 +216,19 @@ export class Heightfield {
           const inland = smoothstep(0.3, 1.8, s);
           let h = lerp(beachRise, Math.max(beachRise * 0.8, land[p]), inland);
           h += inland * (0.035 * noise2(x * 1.1, z * 1.1, seed + 8) + 0.012 * noise2(x * 3.7, z * 3.7, seed + 9));
-          h = Math.max(h, beachRise * 0.8) + this.crag(x, z, rock[p]);
-          heights[p] = this.isAbroad(x, z) ? lerp(0.015, h, smoothstep(1.5 - PAD, FOREIGN_SLOPE, this.fromEdge(x, z))) : h;
+          heights[p] = Math.max(h, beachRise * 0.8) + this.crag(x, z, rock[p]);
           rock[p] = smoothstep(-0.12, 0.3, rock[p]);
         } else {
           rock[p] = 0;
           const d = -s;
           const sea = Math.max(SEABED, -0.04 * smoothstep(0, 0.06, d) - 0.45 * d - 0.1 * d * d);
           const stream = Math.max(RIVERBED, -1.1 * d);
-          const bed = lerp(sea, stream, smoothstep(0.1, 0.5, river[p]));
-          heights[p] = lerp(bed, Math.max(FORDBED, bed), smoothstep(0.12, 0.42, ford[p]));
+          const bed = lerp(sea, stream, river[p]);
+          heights[p] = lerp(bed, Math.max(FORDBED, bed), smoothstep(0.15, 0.6, ford[p]));
         }
       }
     }
+    return course.crossings;
   }
 
   /**
