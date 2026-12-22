@@ -13,3 +13,25 @@
 | Coastlines in all of the above, `public/geo/earth/ocean.webp` | Natural Earth 1:10m via `world-atlas` | Public domain | Made with Natural Earth |
 
 All imagery was resampled and colour graded.
+
+## Battlefield terrain (loop 4, `public/terrain/`)
+
+All from Poly Haven, <https://polyhaven.com>, licence CC0 (<https://polyhaven.com/license>). No attribution is required; "Textures and plants: Poly Haven" is a courtesy. Each was resized, recoloured to a neutral brightness and packed: colour in `<name>.webp`, normal and height in `<name>_nh.webp`.
+
+| File | Source asset |
+| --- | --- |
+| `grass*.webp` | <https://polyhaven.com/a/leafy_grass> |
+| `soil*.webp` | <https://polyhaven.com/a/forest_ground_04> |
+| `arid*.webp` | <https://polyhaven.com/a/dry_ground_rocks> |
+| `rock*.webp` | <https://polyhaven.com/a/rock_face_03> |
+| `sand*.webp` | <https://polyhaven.com/a/aerial_beach_01> |
+| `snow*.webp` | <https://polyhaven.com/a/snow_02> |
+| `foliage.webp` | Cut from the models <https://polyhaven.com/a/fir_tree_01>, <https://polyhaven.com/a/searsia_lucida>, <https://polyhaven.com/a/jacaranda_tree> and <https://polyhaven.com/a/grass_medium_01>; the palm frond was drawn for this project |
+
+## Building textures (loop 6, `src/app/play/[matchId]/game3d/structures/textures/`)
+
+| Used for | Source | Licence | Attribution to show |
+| --- | --- | --- | --- |
+| `color.webp`, `surface.jpg` (walls, roofs, paving, metal, wood and cloth of all buildings) | ambientCG, <https://ambientcg.com>: Concrete034, Concrete046, CorrugatedSteel005, Asphalt025C, Bricks085, MetalPlates013, PaintedMetal004, DiamondPlate008C, Gravel022, Fabric062, Planks021, Rust004, PaintedPlaster017 (1K JPG) | CC0 1.0 (<https://docs.ambientcg.com/license/>) | None required; "Textures from ambientCG.com" |
+
+The photos were resized to 512 px, evened out in brightness and packed into one file each for colour and surface.

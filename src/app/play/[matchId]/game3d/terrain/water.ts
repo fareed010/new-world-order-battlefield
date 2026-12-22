@@ -1,0 +1,147 @@
+/** Sea and rivers: one flat sheet at the water level, seen through where it is shallow. */
+
+import { BufferGeometry, Mesh, MeshStandardMaterial, Vector2, type Texture } from 'three';
+import type { Climate } from './climate';
+import { WATER_LEVEL, type Heightfield } from './heightfield';
+import { NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, floats, patchMaterial, patchShader, rgb, rippleTexture, type SharedUniforms } from './shading';
+
+/** Tiles of open sea drawn beyond the map, enough to reach the haze. */
+const REACH = 1600;
+
+/**
+ * A flat grid, fine over the map and coarse towards the horizon. One huge quad would interpolate positions too
+ * roughly up close and show as bands across the screen.
+ */
+function sheet(width: number, height: number): BufferGeometry {
+  const lines = (size: number) => {
+    const inner = Array.from({ length: Math.ceil(size / 8) + 1 }, (_, i) => Math.min(size, i * 8));
+    const outer = [8, 24, 60, 150, 400, REACH];
+    return [...outer.map((d) => -d).reverse(), ...inner, ...outer.map((d) => size + d)];
+  };
+  const xs = lines(width);
+  const zs = lines(height);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', floats(zs.flatMap((z) => xs.flatMap((x) => [x, WATER_LEVEL, z])), 3));
+  geometry.setAttribute('normal', floats(zs.flatMap(() => xs.flatMap(() => [0, 1, 0])), 3));
+  const index: number[] = [];
+  for (let j = 0; j + 1 < zs.length; j++) {
+    for (let i = 0; i + 1 < xs.length; i++) {
+      const a = j * xs.length + i;
+      const c = a + xs.length;
+      index.push(a, c, a + 1, a + 1, c, c + 1);
+    }
+  }
+  geometry.setIndex(index);
+  return geometry;
+}
+
+export class Water {
+  readonly object: Mesh<BufferGeometry, MeshStandardMaterial>;
+  private readonly ripples = rippleTexture();
+
+  constructor(field: Heightfield, climate: Climate, shared: SharedUniforms, shape: Texture) {
+    const { width, height } = field.grid;
+    const geometry = sheet(width, height);
+    const material = new MeshStandardMaterial({ roughness: 0.12, metalness: 0, transparent: true });
+    const uniforms = {
+      ...shared,
+      uRipples: { value: this.ripples },
+      uShape: { value: shape },
+      uNodes: { value: new Vector2(field.nx, field.nz) },
+      uShallow: { value: rgb(climate.shallow) },
+      uDeep: { value: rgb(climate.deep) },
+    };
+    patchMaterial(material, 'water', (shader) =>
+      patchShader(shader, uniforms, {
+        vertexHead: 'varying vec3 vGround;',
+        vertex: { begin_vertex: '@\nvGround = position;' },
+        fragmentHead: /* glsl */ `
+          varying vec3 vGround;
+          uniform sampler2D uRipples;
+          uniform sampler2D uHeights;
+          uniform sampler2D uShape;
+          uniform vec2 uNodes;
+          uniform vec3 uShallow;
+          uniform vec3 uDeep;
+          uniform vec2 uWind;
+          uniform float uDaylight;
+          ${TILE_GLSL}
+          ${NODE_UV_GLSL}
+          ${NOISE_GLSL}
+          vec2 ripple(vec2 p) { return texture2D(uRipples, p).xy * 2.0 - 1.0; }
+        `,
+        fragment: {
+          map_fragment: /* glsl */ `
+            vec2 P = vGround.xz;
+            float eyeDist = length(vViewPosition);
+            vec4 tileInfo = tileData(clamp(P, vec2(0.5), uSize - 0.5));
+            vec2 nuv = nodeUv(P, uNodes);
+            float depth = max(0.0, -texture2D(uHeights, nuv).r);
+            float shoreDist = -(texture2D(uShape, nuv).a * 255.0 - 128.0) / 32.0;
+            float river = smoothstep(0.08, 0.4, tileInfo.a);
+            float open = smoothstep(0.2, 2.5, shoreDist) * (1.0 - river);
+            vec2 drift = uWind * uTime;
+            vec2 slope = ripple(P * 0.42 + drift * 0.055) * 0.42
+              + ripple(mat2(0.8, 0.6, -0.6, 0.8) * P * 0.17 - drift * 0.021) * 0.5 * (0.4 + 0.6 * open)
+              + ripple(P * 1.45 + vec2(-drift.y, drift.x) * 0.09) * 0.3 * smoothstep(26.0, 4.0, eyeDist);
+            slope *= mix(0.16, 0.3, open) * mix(1.0, 0.55, smoothstep(20.0, 160.0, eyeDist)) * (1.0 - smoothstep(120.0, 700.0, eyeDist));
+            vec3 waveNormal = normalize(vec3(slope.x, 1.0, slope.y));
+
+            float murk = 1.0 - exp(-depth * mix(2.3, 4.5, river));
+            vec3 body = mix(uShallow, uDeep, smoothstep(0.1, 1.45, depth + 0.12 * (vnoise(P * 0.35) - 0.5)));
+            body = mix(body, mix(vec3(0.05, 0.085, 0.06), vec3(0.012, 0.04, 0.038), smoothstep(0.08, 0.4, depth)), river);
+
+            // Surf: bands that run in and break on the shore, and a ragged edge.
+            float froth = vnoise(P * 7.0 + drift * 0.4) * 0.5 + vnoise(P * 17.0 - drift * 0.7) * 0.3 + mix(0.5, vnoise(P * 58.0 + drift) * 0.6 + vnoise(P * 131.0 - drift) * 0.4, smoothstep(14.0, 3.0, eyeDist)) * 0.2;
+            float swell = vnoise(P * 0.7 + 4.0) * 5.0;
+            float bands = pow(0.5 + 0.5 * sin(shoreDist * 11.0 + uTime * 0.9 + swell), 7.0);
+            float surf = bands * smoothstep(0.85, 0.12, shoreDist) * smoothstep(0.38, 0.62, froth + bands * 0.15);
+            float edge = smoothstep(0.075, 0.0, depth) * smoothstep(0.3, 0.6, froth);
+            float caps = smoothstep(0.7, 0.95, texture2D(uRipples, P * 0.19 + drift * 0.03).b) * smoothstep(0.5, 0.85, froth) * smoothstep(0.45, 0.8, vnoise(P * 0.12 + drift * 0.02)) * open * 0.3 * smoothstep(60.0, 12.0, eyeDist);
+            float foam = clamp(max(max(surf, edge * 0.8) * (1.0 - river), caps), 0.0, 1.0);
+            diffuseColor.rgb = mix(body, vec3(0.8, 0.84, 0.86), foam);
+            diffuseColor.a = max(clamp(murk + 0.1, 0.0, 0.97), max(foam, smoothstep(0.8, 1.45, depth))) * smoothstep(0.0, 0.02, depth);
+          `,
+          roughnessmap_fragment: 'float roughnessFactor = mix(roughness + 0.3 * smoothstep(20.0, 300.0, eyeDist), 0.8, foam);',
+          normal_fragment_begin: /* glsl */ `
+            vec3 normal = normalize((viewMatrix * vec4(waveNormal, 0.0)).xyz);
+            vec3 nonPerturbedNormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          `,
+          normal_fragment_maps: '',
+          opaque_fragment: /* glsl */ `
+            {
+              vec3 toEye = normalize(vViewPosition);
+              float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 5.0);
+              fresnel *= (1.0 - foam) * 0.85;
+              #ifndef USE_ENVMAP
+                // No sky map in the scene: reflect the haze at the horizon and blue overhead.
+                vec3 bounce = inverseTransformDirection(reflect(-toEye, normal), viewMatrix);
+                vec3 horizon = vec3(0.45, 0.55, 0.65) * uDaylight;
+                #ifdef USE_FOG
+                  horizon = fogColor;
+                #endif
+                vec3 sky = mix(horizon, vec3(0.09, 0.2, 0.42) * (0.05 + 0.95 * uDaylight), pow(clamp(bounce.y, 0.0, 1.0), 0.45));
+                outgoingLight += sky * fresnel;
+              #endif
+              diffuseColor.a = max(diffuseColor.a, fresnel * smoothstep(0.0, 0.05, depth));
+            }
+            outgoingLight = fogOfWar(outgoingLight, tileInfo.r);
+            // Under the shroud nothing of the bottom shows through.
+            diffuseColor.a = mix(max(diffuseColor.a, smoothstep(0.0, 0.03, depth)), diffuseColor.a, smoothstep(0.1, 0.5, tileInfo.r));
+            @
+          `,
+        },
+      }),
+    );
+    this.object = new Mesh(geometry, material);
+    this.object.receiveShadow = true;
+    this.object.renderOrder = -10;
+    this.object.matrixAutoUpdate = false;
+  }
+
+  dispose(): void {
+    this.object.geometry.dispose();
+    this.object.material.dispose();
+    this.ripples.dispose();
+  }
+}

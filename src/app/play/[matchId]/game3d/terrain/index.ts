@@ -1,88 +1,115 @@
-/** Terrain module, first version: level ground coloured by tile type and fog. Loop 4 builds the real one. */
+/** Terrain module: the battlefield's ground, water, plants and ore, and every question about its height. */
 
-import { DataTexture, LinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type Vector3 } from 'three';
-import { Terrain as Tile } from '@/engine';
+import { Group, type Texture, type Vector3 } from 'three';
+import { getMapDefinition } from '@/config/maps';
+import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
+import { climateOf } from './climate';
+import { buildCover, macroTexture, nodeTexture } from './cover';
+import { Flora, loadFoliage } from './flora';
+import { Ground } from './ground';
+import { Heightfield, WATER_LEVEL, type TileGrid } from './heightfield';
+import { loadImagery, measuredRelief, syntheticRelief } from './relief';
+import { heightTexture, loadDetail, sharedUniforms, type SharedUniforms } from './shading';
+import { Stones } from './stones';
+import { TileTexture } from './tileTexture';
+import { Water } from './water';
 
-const TILE_RGB: Readonly<Record<number, readonly [number, number, number]>> = {
-  [Tile.Grass]: [104, 118, 72],
-  [Tile.Rock]: [110, 100, 88],
-  [Tile.Water]: [28, 66, 96],
-  [Tile.Ore]: [190, 150, 60],
-  [Tile.Beach]: [198, 178, 128],
-  [Tile.River]: [44, 92, 124],
-  [Tile.Ford]: [104, 138, 142],
-};
-/** Brightness by visibility: unexplored, explored, visible. */
-const FOG = [0.05, 0.42, 1];
+interface Parts {
+  field: Heightfield;
+  tiles: TileTexture;
+  shared: SharedUniforms;
+  ground: Ground;
+  water: Water;
+  flora: Flora;
+  stones: Stones;
+  textures: Texture[];
+}
 
-class TileTerrain implements Terrain {
-  readonly object: Mesh<PlaneGeometry, MeshStandardMaterial>;
-  readonly waterLevel = 0;
-  private readonly pixels: Uint8Array;
-  private readonly texture: DataTexture;
-  private tick = -2;
-  private vis: Uint8Array | null = null;
+class Battlefield implements Terrain {
+  readonly object = new Group();
+  readonly waterLevel = WATER_LEVEL;
 
-  constructor(private readonly ctx: ModuleContext) {
-    const { width, height } = ctx;
-    this.pixels = new Uint8Array(width * height * 4).fill(255);
-    this.texture = new DataTexture(this.pixels, width, height);
-    this.texture.colorSpace = SRGBColorSpace;
-    this.texture.magFilter = LinearFilter;
-    const geometry = new PlaneGeometry(width, height);
-    geometry.rotateX(-Math.PI / 2);
-    geometry.translate(width / 2, 0, height / 2);
-    // Texture row 0 is tile row 0 (north).
-    const uv = geometry.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
-    this.object = new Mesh(geometry, new MeshStandardMaterial({ map: this.texture, roughness: 1 }));
-    this.object.receiveShadow = true;
+  constructor(
+    private readonly ctx: ModuleContext,
+    private readonly parts: Parts,
+  ) {
+    const { ground, water, flora, stones } = parts;
+    this.object.add(ground.object, water.object, flora.object, stones.object);
   }
 
-  heightAt(): number {
-    return 0;
+  heightAt(x: number, z: number): number {
+    return this.parts.field.heightAt(x, z);
   }
 
-  normalAt(_x: number, _z: number, out: Vector3): Vector3 {
-    return out.set(0, 1, 0);
+  normalAt(x: number, z: number, out: Vector3): Vector3 {
+    return this.parts.field.normalAt(x, z, out);
   }
 
-  raycast(origin: Readonly<Vector3>, direction: Readonly<Vector3>, out: RayHit, maxDistance = Infinity): boolean {
-    if (direction.y === 0) return false;
-    const distance = -origin.y / direction.y;
-    const x = origin.x + direction.x * distance;
-    const z = origin.z + direction.z * distance;
-    if (distance < 0 || distance > maxDistance || x < 0 || z < 0 || x > this.ctx.width || z > this.ctx.height) return false;
-    out.x = x;
-    out.y = 0;
-    out.z = z;
-    out.distance = distance;
-    return true;
+  /** Stops at the water surface where the ground lies below it. */
+  raycast(origin: Readonly<Vector3>, direction: Readonly<Vector3>, out: RayHit, maxDistance?: number): boolean {
+    return this.parts.field.raycast(origin, direction, out, maxDistance);
   }
 
   update(frame: Frame): void {
-    const { tick, tiles } = frame.state;
-    if (tick === this.tick && frame.vis === this.vis) return;
-    this.tick = tick;
-    this.vis = frame.vis;
-    for (let i = 0, p = 0; i < tiles.length; i++, p += 4) {
-      const c = TILE_RGB[tiles[i]] ?? TILE_RGB[Tile.Grass];
-      const f = FOG[frame.vis[i]];
-      this.pixels[p] = c[0] * f;
-      this.pixels[p + 1] = c[1] * f;
-      this.pixels[p + 2] = c[2] * f;
-    }
-    this.texture.needsUpdate = true;
+    const { shared, tiles, ground, flora, stones } = this.parts;
+    const { env } = this.ctx;
+    shared.uTime.value += frame.dt * (frame.reducedMotion ? 0.4 : 1);
+    shared.uWind.value.set(env.windX, env.windZ);
+    shared.uSun.value.copy(env.sunDirection);
+    shared.uDaylight.value = env.daylight;
+    tiles.update(frame);
+    const buildingsAppeared = tiles.takeCleared();
+    ground.update(frame);
+    flora.update(frame, tiles, buildingsAppeared);
+    stones.update(frame, tiles, buildingsAppeared);
   }
 
   dispose(): void {
-    this.object.geometry.dispose();
-    this.object.material.dispose();
-    this.texture.dispose();
+    const { tiles, ground, water, flora, stones, textures } = this.parts;
+    for (const part of [tiles, ground, water, flora, stones, ...textures]) part.dispose();
   }
 }
 
-export function create(ctx: ModuleContext): Terrain {
-  return new TileTerrain(ctx);
+function seedOf(mapId: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < mapId.length; i++) h = Math.imul(h ^ mapId.charCodeAt(i), 16777619);
+  return h & 0xffff;
+}
+
+export async function create(ctx: ModuleContext): Promise<Terrain> {
+  const { state, mapId, quality } = ctx;
+  const country = (COUNTRY_MAP_IDS as readonly string[]).includes(mapId) ? (mapId as CountryMapId) : null;
+  const grid: TileGrid = {
+    width: state.width,
+    height: state.height,
+    // Mined-out ore turns to grass in the live tiles; the ground keeps the shape it had at the start.
+    tiles: state.tiles.slice(),
+    spawns: country ? getMapDefinition(country).spawns : [],
+  };
+  const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
+  const [imagery, detail, atlas] = await Promise.all([loadImagery(mapId, grid, country !== null), loadDetail(quality, anisotropy), loadFoliage(anisotropy)]);
+
+  const seed = seedOf(mapId);
+  const climate = climateOf(mapId);
+  const relief = imagery.height ? measuredRelief(mapId, grid, imagery.height) : syntheticRelief(mapId, grid);
+  const field = new Heightfield(grid, relief, seed);
+  const cover = buildCover(field, climate, relief, imagery.satellite?.small ?? null, seed);
+
+  const tiles = new TileTexture(state);
+  const heights = heightTexture(field);
+  const shape = nodeTexture(field, cover.shape);
+  const splat = nodeTexture(field, cover.splat);
+  const macro = macroTexture(field, cover, climate, imagery.satellite?.bitmap ?? null, anisotropy);
+  const shared = sharedUniforms(state.width, state.height, tiles.texture, heights);
+  return new Battlefield(ctx, {
+    field,
+    tiles,
+    shared,
+    ground: new Ground(field, climate, shared, { detail, macro, splat, shape }),
+    water: new Water(field, climate, shared, shape),
+    flora: new Flora(field, climate, cover, shared, atlas, splat, quality, seed),
+    stones: new Stones(field, climate, cover, shared, detail.albedo, quality, seed),
+    textures: [detail.albedo, detail.relief, heights, shape, splat, macro],
+  });
 }

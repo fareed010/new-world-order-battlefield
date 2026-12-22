@@ -1,0 +1,246 @@
+/** Uniforms and GLSL shared by the ground, the water and everything that grows on it. */
+
+import {
+  BufferAttribute,
+  ClampToEdgeWrapping,
+  Color,
+  DataArrayTexture,
+  DataTexture,
+  DataUtils,
+  HalfFloatType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  NoColorSpace,
+  RedFormat,
+  RepeatWrapping,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+  type IUniform,
+  type Material,
+  type Texture,
+  type WebGLProgramParametersWithUniforms,
+} from 'three';
+import type { Quality } from '../contract';
+import { PAD, type Heightfield } from './heightfield';
+import { clamp01, noise2 } from './noise';
+
+/** Ground materials, in texture-array order. `mean` is the texture's average linear colour. */
+export const LAYERS = [
+  { name: 'grass', mean: [0.32, 0.236, 0.106], tiles: 0.8, roughness: 0.92 },
+  { name: 'soil', mean: [0.152, 0.109, 0.064], tiles: 0.62, roughness: 0.95 },
+  { name: 'arid', mean: [0.313, 0.183, 0.084], tiles: 0.6, roughness: 0.96 },
+  { name: 'rock', mean: [0.232, 0.145, 0.084], tiles: 0.42, roughness: 0.84 },
+  { name: 'sand', mean: [0.283, 0.237, 0.196], tiles: 0.7, roughness: 0.93 },
+  { name: 'snow', mean: [0.379, 0.379, 0.389], tiles: 0.55, roughness: 0.62 },
+] as const;
+export const ROCK_LAYER = 3;
+
+export interface SharedUniforms {
+  [name: string]: IUniform;
+  uTime: { value: number };
+  uSize: { value: Vector2 };
+  uTiles: { value: Texture };
+  uHeights: { value: Texture };
+  uWind: { value: Vector2 };
+  uSun: { value: Vector3 };
+  uDaylight: { value: number };
+}
+
+export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture): SharedUniforms {
+  return {
+    uTime: { value: 0 },
+    uSize: { value: new Vector2(width, height) },
+    uTiles: { value: tiles },
+    uHeights: { value: heights },
+    uWind: { value: new Vector2(0.5, 0.2) },
+    uSun: { value: new Vector3(0, 1, 0) },
+    uDaylight: { value: 1 },
+  };
+}
+
+/** Tile data and fog of war. `fogOfWar` must be the last thing done to a lit colour before haze. */
+export const TILE_GLSL = /* glsl */ `
+uniform vec2 uSize;
+uniform sampler2D uTiles;
+uniform float uTime;
+const vec3 UNSEEN = vec3(0.009, 0.0125, 0.0185);
+// Quadratic B-spline over the tile grid: round-edged fog instead of diamonds.
+vec4 tileData(vec2 p) {
+  vec2 c = floor(p);
+  vec2 f = p - c - 0.5;
+  vec2 w0 = 0.5 * (0.5 - f) * (0.5 - f);
+  vec2 w1 = 0.75 - f * f;
+  vec2 w2 = 0.5 * (0.5 + f) * (0.5 + f);
+  vec2 g0 = w0 + w1 * 0.5;
+  vec2 g1 = w2 + w1 * 0.5;
+  vec2 a = (c + 0.5 - w0 / g0) / uSize;
+  vec2 b = (c + 0.5 + w2 / g1) / uSize;
+  return (texture2D(uTiles, a) * g0.x + texture2D(uTiles, vec2(b.x, a.y)) * g1.x) * g0.y
+       + (texture2D(uTiles, vec2(a.x, b.y)) * g0.x + texture2D(uTiles, b) * g1.x) * g1.y;
+}
+vec3 fogOfWar(vec3 color, float seen) {
+  float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  vec3 explored = mix(vec3(grey), color, 0.3) * vec3(0.3, 0.33, 0.38);
+  color = mix(explored, color, smoothstep(0.55, 0.95, seen));
+  return mix(UNSEEN, color, smoothstep(0.08, 0.46, seen));
+}
+`;
+
+export const NOISE_GLSL = /* glsl */ `
+float hash12(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+`;
+
+/** Put GLSL around the standard material's own chunks. A chunk that three no longer has is an error, not a silent no-op. */
+export function patchShader(
+  shader: WebGLProgramParametersWithUniforms,
+  uniforms: Record<string, IUniform>,
+  edits: { vertexHead?: string; vertex?: Record<string, string>; fragmentHead?: string; fragment?: Record<string, string> },
+): void {
+  for (const [k, v] of Object.entries(uniforms)) shader.uniforms[k] = v;
+  const apply = (source: string, chunks: Record<string, string> = {}) => {
+    for (const [chunk, code] of Object.entries(chunks)) {
+      const tag = `#include <${chunk}>`;
+      if (!source.includes(tag)) throw new Error(`three's shader has no ${tag}`);
+      source = source.replace(tag, () => code.replace('@', tag));
+    }
+    return source;
+  };
+  const head = (source: string, code = '') => source.replace('#include <common>', () => `#include <common>\n${code}`);
+  shader.vertexShader = head(apply(shader.vertexShader, edits.vertex), edits.vertexHead);
+  shader.fragmentShader = head(apply(shader.fragmentShader, edits.fragment), edits.fragmentHead);
+}
+
+export function patchMaterial(material: Material, key: string, patch: (shader: WebGLProgramParametersWithUniforms) => void): void {
+  material.onBeforeCompile = patch;
+  material.customProgramCacheKey = () => `terrain-${key}`;
+}
+
+// ---------------------------------------------------------------------------
+// Textures
+// ---------------------------------------------------------------------------
+
+const DETAIL_SIZE: Readonly<Record<Quality, number>> = { low: 512, medium: 1024, high: 1024 };
+
+async function fetchBitmap(url: string): Promise<ImageBitmap> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+}
+
+export interface DetailTextures {
+  albedo: DataArrayTexture;
+  /** RG normal, B height. */
+  relief: DataArrayTexture;
+}
+
+export async function loadDetail(quality: Quality, anisotropy: number): Promise<DetailTextures> {
+  const size = DETAIL_SIZE[quality];
+  const layers = LAYERS.length;
+  const canvas = new OffscreenCanvas(size, size);
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  const build = async (suffix: string) => {
+    const bitmaps = await Promise.all(LAYERS.map((l) => fetchBitmap(`/terrain/${l.name}${suffix}.webp`)));
+    const data = new Uint8Array(size * size * 4 * layers);
+    bitmaps.forEach((bitmap, i) => {
+      g.drawImage(bitmap, 0, 0, size, size);
+      data.set(g.getImageData(0, 0, size, size).data, i * size * size * 4);
+      bitmap.close();
+    });
+    const texture = new DataArrayTexture(data, size, size, layers);
+    texture.wrapS = texture.wrapT = RepeatWrapping;
+    texture.magFilter = LinearFilter;
+    texture.minFilter = LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = Math.min(8, anisotropy);
+    texture.needsUpdate = true;
+    return texture;
+  };
+  const [albedo, relief] = await Promise.all([build(''), build('_nh')]);
+  albedo.colorSpace = SRGBColorSpace;
+  relief.colorSpace = NoColorSpace;
+  return { albedo, relief };
+}
+
+/** Node heights for vertex shaders and water depth (linear filtering, half floats). */
+export function heightTexture(field: Heightfield): DataTexture {
+  const data = new Uint16Array(field.heights.length);
+  for (let i = 0; i < data.length; i++) data[i] = DataUtils.toHalfFloat(field.heights[i]);
+  const texture = new DataTexture(data, field.nx, field.nz, RedFormat, HalfFloatType);
+  texture.magFilter = texture.minFilter = LinearFilter;
+  texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** World XZ to a node texture's uv. */
+export const NODE_UV_GLSL = /* glsl */ `
+vec2 nodeUv(vec2 p, vec2 texels) {
+  return ((p + ${PAD.toFixed(1)}) / (uSize + ${(PAD * 2).toFixed(1)}) * (texels - 1.0) + 0.5) / texels;
+}
+`;
+
+/** Tileable ripples: RG normal, B crest. */
+export function rippleTexture(size = 256): DataTexture {
+  const h = new Float32Array(size * size);
+  const waves = Array.from({ length: 34 }, (_, i) => {
+    const a = noise2(i * 1.7, 3.1, 5) * Math.PI * 1.1 + 0.4;
+    const f = 2 + Math.floor(Math.pow(i / 34, 1.6) * 26);
+    const kx = Math.round(Math.cos(a) * f);
+    const ky = Math.round(Math.sin(a) * f);
+    return { kx, ky, amp: 1 / Math.pow(Math.max(1, Math.hypot(kx, ky)), 1.15), phase: noise2(i * 3.3, 9.2, 6) * 7 };
+  });
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let sum = 0;
+      for (const w of waves) {
+        const s = Math.sin(((w.kx * x + w.ky * y) / size) * Math.PI * 2 + w.phase);
+        sum += (1 - Math.abs(s)) * w.amp * 0.6 + s * w.amp * 0.4;
+      }
+      h[y * size + x] = sum;
+    }
+  }
+  let low = Infinity;
+  let high = -Infinity;
+  for (const v of h) {
+    low = Math.min(low, v);
+    high = Math.max(high, v);
+  }
+  const data = new Uint8Array(size * size * 4);
+  const at = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const p = (y * size + x) * 4;
+      data[p] = 255 * clamp01(0.5 - (at(x + 1, y) - at(x - 1, y)) * 0.9);
+      data[p + 1] = 255 * clamp01(0.5 - (at(x, y + 1) - at(x, y - 1)) * 0.9);
+      data[p + 2] = (255 * (at(x, y) - low)) / (high - low);
+      data[p + 3] = 255;
+    }
+  }
+  const texture = new DataTexture(data, size, size);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function rgb(c: readonly [number, number, number]): Color {
+  return new Color().setRGB(c[0], c[1], c[2]);
+}
+
+export function floats(values: number[], itemSize: number): BufferAttribute {
+  return new BufferAttribute(new Float32Array(values), itemSize);
+}

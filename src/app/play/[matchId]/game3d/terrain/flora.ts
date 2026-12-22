@@ -1,0 +1,365 @@
+/** Woods, bushes and grass: where they stand, how they bend in the wind and fall under tracks. */
+
+import {
+  DoubleSide,
+  Group,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  MeshDepthMaterial,
+  MeshStandardMaterial,
+  SRGBColorSpace,
+  Texture,
+  Vector2,
+  Vector3,
+} from 'three';
+import { Terrain as Tile, type Entity } from '@/engine';
+import type { Frame, Quality } from '../contract';
+import { PLANTS, type Climate, type Plant } from './climate';
+import type { Cover } from './cover';
+import { NODES_PER_TILE, PAD, type Heightfield } from './heightfield';
+import { clamp01, fbm, randomFrom, smoothstep } from './noise';
+import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
+import { PLACE_GLSL, Placements, Scatter } from './scatter';
+import { NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, type SharedUniforms } from './shading';
+import type { TileTexture } from './tileTexture';
+
+/** Height range of each plant in tiles, and how near a vehicle must pass to flatten it. */
+const SIZE: Readonly<Record<Plant, readonly [number, number, number]>> = {
+  conifer: [1.05, 1.75, 0.42],
+  broadleaf: [0.9, 1.4, 0.42],
+  tropical: [1.1, 1.75, 0.42],
+  palm: [1.0, 1.55, 0.42],
+  shrub: [0.16, 0.34, 0.4],
+  bush: [0.2, 0.42, 0.42],
+};
+const NEAR: Readonly<Record<Quality, number>> = { low: 9, medium: 15, high: 24 };
+const FAR: Readonly<Record<Quality, number>> = { low: 90, medium: 160, high: 260 };
+const CROWDING: Readonly<Record<Quality, number>> = { low: 0.55, medium: 0.85, high: 1 };
+const GRASS: Readonly<Record<Quality, { side: number; spacing: number }>> = { low: { side: 0, spacing: 1 }, medium: { side: 96, spacing: 0.16 }, high: { side: 150, spacing: 0.135 } };
+/** Camera height above the ground up to which single tufts are drawn. */
+const GRASS_CEILING = 8;
+
+export async function loadFoliage(anisotropy: number): Promise<Texture> {
+  const response = await fetch('/terrain/foliage.webp');
+  if (!response.ok) throw new Error(`foliage.webp: HTTP ${response.status}`);
+  const texture = new Texture(await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+  texture.flipY = false;
+  texture.colorSpace = SRGBColorSpace;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = Math.min(4, anisotropy);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Thin leaves would fade out in small mipmaps: raise their alpha with the mip level. */
+const leafAlpha = (perLevel: number) => /* glsl */ `
+{
+  vec2 texel = vMapUv * vec2(2048.0, 1024.0);
+  float lod = 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel))));
+  diffuseColor.a *= 1.0 + ${perLevel.toFixed(3)} * clamp(lod, 0.0, 6.0);
+}
+`;
+
+function pick(weights: Partial<Record<Plant, number>>, roll: number): Plant | null {
+  let total = 0;
+  for (const p of PLANTS) total += weights[p] ?? 0;
+  let left = roll * total;
+  for (const p of PLANTS) {
+    left -= weights[p] ?? 0;
+    if (left < 0) return p;
+  }
+  return null;
+}
+
+export class Flora {
+  readonly object = new Group();
+  private readonly kinds: { scatter: Scatter; crush: number }[] = [];
+  private readonly material: MeshStandardMaterial;
+  private readonly depth: MeshDepthMaterial;
+  private readonly grass: Mesh<InstancedBufferGeometry, MeshStandardMaterial> | null;
+  private readonly disposables: { dispose(): void }[] = [];
+  private first = true;
+
+  constructor(
+    private readonly field: Heightfield,
+    climate: Climate,
+    cover: Cover,
+    private readonly shared: SharedUniforms,
+    atlas: Texture,
+    splat: Texture,
+    quality: Quality,
+    seed: number,
+  ) {
+    const { width, height } = field.grid;
+    this.material = this.plantMaterial(atlas, quality);
+    this.depth = this.plantDepth(atlas);
+    this.disposables.push(this.material, this.depth, atlas);
+    const placed = plant(field, climate, cover, CROWDING[quality], seed);
+    for (const p of PLANTS) {
+      if (!placed[p].count) continue;
+      const models = plantGeometry(p);
+      this.disposables.push(...models);
+      const tall = SIZE[p][1] > 0.8;
+      const scatter = new Scatter(placed[p], width, height, models, this.material, this.depth, tall ? NEAR[quality] : NEAR[quality] * 0.6, tall ? FAR[quality] : FAR[quality] * 0.35);
+      this.kinds.push({ scatter, crush: SIZE[p][2] });
+      this.object.add(scatter.object);
+    }
+    this.grass = GRASS[quality].side ? this.buildGrass(atlas, splat, climate, quality) : null;
+    if (this.grass) this.object.add(this.grass);
+  }
+
+  private static readonly vertexHead = /* glsl */ `
+    attribute vec2 leaf;
+    varying vec2 vLeaf;
+    varying vec3 vLook;
+    ${TILE_GLSL}
+    ${PLACE_GLSL}
+    vec3 plantPoint(vec3 p) {
+      vec3 v = placeTurn(p) * place.w;
+      if (pose.z < 0.0) {
+        float gust = sin(uTime * 1.7 + place.x * 0.35 + place.z * 0.22) * 0.6 + sin(uTime * 3.9 + place.x * 1.3 + p.x * 5.0) * 0.3 + 0.5;
+        float flutter = sin(uTime * 7.0 + p.x * 21.0 + p.z * 17.0) * 0.25;
+        v.xz += uWind * (gust + flutter) * leaf.x * p.y * 0.075 * place.w;
+      }
+      return v + place.xyz;
+    }
+  `;
+
+  private plantMaterial(atlas: Texture, quality: Quality): MeshStandardMaterial {
+    const material = new MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: DoubleSide, roughness: 0.72, metalness: 0 });
+    material.alphaToCoverage = quality !== 'low';
+    patchMaterial(material, 'plant', (shader) =>
+      patchShader(shader, this.shared, {
+        vertexHead: Flora.vertexHead,
+        vertex: {
+          beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);',
+          begin_vertex: 'vec3 transformed = plantPoint(position);\nvLeaf = leaf;\nvLook = vec3(fract(pose.y), floor(pose.y), tileData(place.xz).r);',
+        },
+        fragmentHead: `varying vec2 vLeaf;\nvarying vec3 vLook;\nuniform vec3 uSun;\nuniform float uDaylight;\n${TILE_GLSL}`,
+        fragment: {
+          map_fragment: /* glsl */ `
+            @
+            ${leafAlpha(0.08)}
+            // Every plant its own green: darker, yellower or duller.
+            diffuseColor.rgb *= mix(vec3(0.46, 0.72, 0.46), vec3(0.86, 0.98, 0.5), vLook.x);
+            diffuseColor.rgb *= 0.35 + 0.65 * vLeaf.y;
+          `,
+          normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
+          lights_physical_fragment: /* glsl */ `
+            {
+              float cap = vLook.y * smoothstep(0.15, 0.7, dot(normal, viewMatrix[1].xyz) + vLeaf.y * 0.45 - 0.25);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), cap * 0.85);
+            }
+            @
+          `,
+          aomap_fragment: /* glsl */ `
+            {
+              // Sunlight through the leaves, seen from the shaded side.
+              vec3 toSun = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
+              float through = pow(clamp(dot(-normalize(vViewPosition), toSun) * -1.0, 0.0, 1.0), 3.0);
+              reflectedLight.indirectDiffuse *= 0.55 + 0.45 * vLeaf.y;
+              reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.0, 1.05, 0.5) * (0.1 + 0.5 * (1.0 - through) * clamp(-dot(normal, toSun), 0.0, 1.0)) * uDaylight * vLeaf.y * 0.5;
+            }
+          `,
+          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vLook.z);\n@',
+        },
+      }),
+    );
+    return material;
+  }
+
+  private plantDepth(atlas: Texture): MeshDepthMaterial {
+    const depth = new MeshDepthMaterial({ map: atlas, alphaTest: 0.4, side: DoubleSide });
+    patchMaterial(depth, 'plant-depth', (shader) =>
+      patchShader(shader, this.shared, {
+        vertexHead: Flora.vertexHead,
+        vertex: { begin_vertex: 'vec3 transformed = plantPoint(position);' },
+        fragment: { map_fragment: `@\n${leafAlpha(0.08)}` },
+      }),
+    );
+    return depth;
+  }
+
+  /** A square of tufts that slides along under the camera; the shader finds each one's ground. */
+  private buildGrass(atlas: Texture, splat: Texture, climate: Climate, quality: Quality): Mesh<InstancedBufferGeometry, MeshStandardMaterial> {
+    const { side, spacing } = GRASS[quality];
+    const model = grassGeometry();
+    const geometry = new InstancedBufferGeometry();
+    for (const [name, attribute] of Object.entries(model.attributes)) geometry.setAttribute(name, attribute);
+    geometry.setIndex(model.index);
+    const slots = new Float32Array(side * side * 2);
+    for (let i = 0; i < side * side; i++) {
+      slots[i * 2] = i % side;
+      slots[i * 2 + 1] = Math.floor(i / side);
+    }
+    geometry.setAttribute('slot', new InstancedBufferAttribute(slots, 2));
+    geometry.instanceCount = side * side;
+    const material = new MeshStandardMaterial({ map: atlas, alphaTest: 0.35, side: DoubleSide, roughness: 0.8, metalness: 0 });
+    material.alphaToCoverage = true;
+    const uniforms = {
+      ...this.shared,
+      uSplat: { value: splat },
+      uNodes: { value: new Vector2(this.field.nx, this.field.nz) },
+      uGrass: { value: rgb(climate.grass) },
+      uArid: { value: rgb(climate.arid) },
+    };
+    patchMaterial(material, `grass-${side}`, (shader) =>
+      patchShader(shader, uniforms, {
+        vertexHead: /* glsl */ `
+          attribute vec2 leaf;
+          attribute vec2 slot;
+          varying vec4 vBlade;
+          varying float vSeen;
+          uniform sampler2D uHeights;
+          uniform sampler2D uSplat;
+          uniform vec2 uNodes;
+          uniform vec2 uWind;
+          ${TILE_GLSL}
+          ${NODE_UV_GLSL}
+          ${NOISE_GLSL}
+          float node(ivec2 c) { return texelFetch(uHeights, c, 0).r; }
+          // The drawn triangle's height, as Heightfield.heightAt.
+          float ground(vec2 p) {
+            vec2 g = (p + ${PAD.toFixed(1)}) * ${NODES_PER_TILE.toFixed(1)};
+            ivec2 c = ivec2(floor(g));
+            vec2 f = g - floor(g);
+            float b = node(c + ivec2(1, 0));
+            float d = node(c + ivec2(0, 1));
+            if (f.x + f.y <= 1.0) { float a = node(c); return a + (b - a) * f.x + (d - a) * f.y; }
+            float e = node(c + ivec2(1, 1));
+            return e + (d - e) * (1.0 - f.x) + (b - e) * (1.0 - f.y);
+          }
+        `,
+        vertex: {
+          beginnormal_vertex: 'vec3 objectNormal = vec3(normal.x * 0.5, 1.0, normal.z * 0.5);',
+          uv_vertex: '@',
+          begin_vertex: /* glsl */ `
+            vec2 cell = slot + ${side.toFixed(1)} * floor((cameraPosition.xz / ${spacing.toFixed(4)} - slot) / ${side.toFixed(1)} + 0.5);
+            float r1 = hash12(cell);
+            float r2 = hash12(cell + 71.3);
+            float r3 = hash12(cell + 13.7);
+            vec2 at = (cell + vec2(r1, r2)) * ${spacing.toFixed(4)};
+            vec4 cover = texture2D(uSplat, nodeUv(at, uNodes));
+            vec4 info = tileData(at);
+            float dryness = cover.a + (vnoise(at * 1.7) - 0.5) * 0.4;
+            float meadow = vnoise(at * 0.6 + 7.0) * 0.65 + vnoise(at * 2.1) * 0.35;
+            float lush = (1.0 - smoothstep(0.34, 0.7, dryness)) * 0.9 + 0.16;
+            lush *= (1.0 - smoothstep(0.2, 0.45, cover.r)) * (1.0 - smoothstep(0.3, 0.6, cover.g)) * (1.0 - smoothstep(0.25, 0.5, cover.b));
+            lush *= (1.0 - smoothstep(0.2, 0.6, info.b)) * (1.0 - smoothstep(0.02, 0.2, info.g)) * smoothstep(0.18, 0.42, meadow);
+            lush *= step(0.0, at.x) * step(0.0, at.y) * step(at.x, uSize.x) * step(at.y, uSize.y);
+            float rim = 1.0 - smoothstep(${((side * spacing) / 2 - 3.2).toFixed(2)}, ${((side * spacing) / 2 - 0.4).toFixed(2)}, length(vec3(at.x, ground(at), at.y) - cameraPosition));
+            // From straight above a tuft is only the edges of its cards.
+            vec3 toEye = normalize(cameraPosition - vec3(at.x, ground(at), at.y));
+            float grow = step(r3, lush) * rim * (1.0 - smoothstep(0.42, 0.78, toEye.y));
+            float h = mix(0.06, 0.135, r2 * r2) * mix(0.75, 1.2, meadow) * grow;
+            float turn = r1 * 6.2832;
+            vec3 transformed = vec3(cos(turn) * position.x - sin(turn) * position.z, position.y, sin(turn) * position.x + cos(turn) * position.z);
+            float spread = mix(0.12, 0.19, r1) * grow;
+            transformed *= vec3(spread, h, spread);
+            float gust = sin(uTime * 2.1 + at.x * 0.9 + at.y * 0.6) * 0.6 + sin(uTime * 4.7 + at.x * 2.9) * 0.25 + 0.5;
+            transformed.xz += uWind * gust * transformed.y * position.y * 0.5;
+            transformed += vec3(at.x, ground(at), at.y);
+            float straw = step(0.5, dryness + r2 * 0.4 - 0.12);
+            #ifdef USE_MAP
+              vMapUv.x += straw * ${DRY_GRASS_SHIFT.toFixed(2)};
+            #endif
+            vBlade = vec4(position.y, straw, r3 / max(lush, 0.05), smoothstep(0.4, 0.8, dryness));
+            vSeen = info.r;
+          `,
+        },
+        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nuniform vec3 uGrass;\nuniform vec3 uArid;\n${TILE_GLSL}`,
+        fragment: {
+          map_fragment: /* glsl */ `
+            @
+            ${leafAlpha(0.14)}
+            float shade = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.085;
+            vec3 hue = mix(mix(uGrass * 1.15, uArid * vec3(0.7, 0.78, 0.45), vBlade.w), mix(vec3(0.33, 0.28, 0.1), uArid, 0.15), vBlade.y);
+            diffuseColor.rgb = mix(diffuseColor.rgb, hue * clamp(shade, 0.35, 2.0), 0.85) * mix(0.5, 1.15, clamp(vBlade.x, 0.0, 1.0)) * (0.8 + 0.35 * vBlade.z);
+          `,
+          normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
+          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vSeen);\n@',
+        },
+      }),
+    );
+    this.disposables.push(model, geometry, material);
+    const mesh = new Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    return mesh;
+  }
+
+  update(frame: Frame, tiles: TileTexture, buildingsAppeared: boolean): void {
+    const { camera } = frame;
+    if (buildingsAppeared) for (const k of this.kinds) k.scatter.hideOn(tiles.cleared);
+    // Vehicles this nation sees drive trees down; what already stood in their way when the match loaded lies flat.
+    const now = this.first ? 0 : this.shared.uTime.value;
+    this.first = false;
+    for (let i = 0; i < frame.units.length; i++) {
+      const u: Entity = frame.units[i];
+      if (u.category !== 'vehicle' || u.layer === 'air') continue;
+      const x = (u.prevX + (u.x - u.prevX) * frame.alpha) / 256;
+      const z = (u.prevY + (u.y - u.prevY) * frame.alpha) / 256;
+      for (const k of this.kinds) k.scatter.fell(x, z, k.crush, now);
+    }
+    for (const k of this.kinds) k.scatter.update(frame);
+    if (this.grass) this.grass.visible = camera.position.y - this.field.heightAt(camera.position.x, camera.position.z) < GRASS_CEILING;
+  }
+
+  dispose(): void {
+    for (const k of this.kinds) k.scatter.dispose();
+    for (const d of this.disposables) d.dispose();
+  }
+}
+
+/** Choose a spot for every plant: near tile corners where units rarely drive, thick on crags, none on ore or fords. */
+function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: number, seed: number): Record<Plant, Placements> {
+  const { width, height, tiles, spawns } = field.grid;
+  const out = Object.fromEntries(PLANTS.map((p) => [p, new Placements()])) as Record<Plant, Placements>;
+  const rnd = randomFrom(seed + 101);
+  const normal = new Vector3();
+  for (let ty = 0; ty < height; ty++) {
+    for (let tx = 0; tx < width; tx++) {
+      const t = tiles[ty * width + tx];
+      if (t !== Tile.Grass && t !== Tile.Rock && t !== Tile.Beach) continue;
+      const wood = 0.5 + 0.9 * fbm(tx * 0.13, ty * 0.13, 4, seed + 51);
+      const inWood = smoothstep(1 - climate.woods - 0.08, 1 - climate.woods + 0.12, wood);
+      let base = Infinity;
+      for (const s of spawns) base = Math.min(base, Math.hypot(s.x - tx, s.y - ty));
+      const room = smoothstep(4.5, 9, base);
+      const want = (t === Tile.Beach ? 0.22 : climate.density * (0.06 + inWood * (t === Tile.Rock ? 1.1 : 0.72))) * crowding * room;
+      const n = Math.floor(want + rnd());
+      for (let k = 0; k < n; k++) {
+        const corner = t === Tile.Rock ? 0.5 : 0.27;
+        const x = tx + (t === Tile.Rock ? rnd() : (rnd() < 0.5 ? 0 : 1) + (rnd() - 0.5) * 2 * corner);
+        const z = ty + (t === Tile.Rock ? rnd() : (rnd() < 0.5 ? 0 : 1) + (rnd() - 0.5) * 2 * corner);
+        const roll = rnd();
+        const size = rnd();
+        const yaw = rnd() * Math.PI * 2;
+        const tint = rnd();
+        const cx = Math.floor(x);
+        const cz = Math.floor(z);
+        if (cx < 0 || cz < 0 || cx >= width || cz >= height) continue;
+        const under = tiles[cz * width + cx];
+        if (under === Tile.Ore || under === Tile.Ford) continue;
+        const q = Math.round((z + PAD) * NODES_PER_TILE) * field.nx + Math.round((x + PAD) * NODES_PER_TILE);
+        if (field.shore[q] < 0.18) continue;
+        if (field.normalAt(x, z, normal).y < 0.72) continue;
+        const dry = cover.splat[q * 4 + 3] / 255 + (tint - 0.5) * 0.3;
+        // Woods thin out where the land is dry.
+        if (t !== Tile.Beach && dry > 0.5 && rnd() < (dry - 0.5) * 1.3) continue;
+        const kind = pick(t === Tile.Beach ? climate.coast : dry > 0.5 ? climate.parched : climate.green, roll);
+        if (!kind) continue;
+        const [lo, hi] = SIZE[kind];
+        const snowy = cover.splat[q * 4 + 2] > 110 ? 1 : 0;
+        out[kind].add(x, field.heightAt(x, z), z, lo + (hi - lo) * size * size, yaw, clamp01(tint) * 0.98 + snowy);
+      }
+    }
+  }
+  return out;
+}

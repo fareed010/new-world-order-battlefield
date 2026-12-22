@@ -1,0 +1,357 @@
+/** The ground mesh: chunks that share one index buffer holding every level of detail, and its material. */
+
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Sphere, Vector2, Vector3, type Texture } from 'three';
+import type { Frame } from '../contract';
+import type { Climate } from './climate';
+import { NODES_PER_TILE, type Heightfield } from './heightfield';
+import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
+
+const CHUNK_TILES = 16;
+const CHUNK = CHUNK_TILES * NODES_PER_TILE;
+const STRIDES = [1, 2, 4, 8];
+/** Largest height error on screen, in pixels, before a chunk takes a finer level. */
+const MAX_ERROR_PX = 2.4;
+const SKIRT = 0.7;
+
+interface Chunk {
+  mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
+  center: Vector3;
+  radius: number;
+  /** Largest height error of each level. */
+  error: number[];
+}
+
+export interface GroundTextures {
+  detail: DetailTextures;
+  macro: Texture;
+  splat: Texture;
+  shape: Texture;
+}
+
+export class Ground {
+  readonly object = new Group();
+  private readonly chunks: Chunk[] = [];
+  private readonly ranges: { start: number; count: number }[] = [];
+  private readonly material: MeshStandardMaterial;
+
+  constructor(
+    private readonly field: Heightfield,
+    climate: Climate,
+    shared: SharedUniforms,
+    textures: GroundTextures,
+  ) {
+    this.material = groundMaterial(field, climate, shared, textures);
+    const index = this.buildIndex();
+    const across = (field.nx - 1) / CHUNK;
+    const down = (field.nz - 1) / CHUNK;
+    for (let cz = 0; cz < down; cz++) for (let cx = 0; cx < across; cx++) this.addChunk(cx * CHUNK, cz * CHUNK, index);
+  }
+
+  /** Every level over the same (CHUNK + 1)^2 grid plus a skirt that hides the cracks between levels. */
+  private buildIndex(): BufferAttribute {
+    const side = CHUNK + 1;
+    const skirt = side * side;
+    const out: number[] = [];
+    for (const s of STRIDES) {
+      const start = out.length;
+      for (let j = 0; j < CHUNK; j += s) {
+        for (let i = 0; i < CHUNK; i += s) {
+          const a = j * side + i;
+          const b = a + s;
+          const c = a + s * side;
+          out.push(a, c, b, b, c, c + s);
+        }
+      }
+      // Skirt vertices follow the grid: north, south, west and east edges, `side` each.
+      for (let k = 0; k < CHUNK; k += s) {
+        const n = [k, k + s];
+        const south = [CHUNK * side + k, CHUNK * side + k + s];
+        const west = [k * side, (k + s) * side];
+        const east = [k * side + CHUNK, (k + s) * side + CHUNK];
+        const wall = (top: number[], row: number, flip: boolean) => {
+          const lo = [skirt + row * side + k, skirt + row * side + k + s];
+          if (flip) out.push(top[0], lo[0], top[1], top[1], lo[0], lo[1]);
+          else out.push(top[0], top[1], lo[0], top[1], lo[1], lo[0]);
+        };
+        wall(n, 0, false);
+        wall(south, 1, true);
+        wall(west, 2, true);
+        wall(east, 3, false);
+      }
+      this.ranges.push({ start, count: out.length - start });
+    }
+    return new BufferAttribute(new Uint16Array(out), 1);
+  }
+
+  private addChunk(i0: number, j0: number, index: BufferAttribute): void {
+    const { field } = this;
+    const side = CHUNK + 1;
+    const position = new Float32Array((side * side + side * 4) * 3);
+    let low = Infinity;
+    let high = -Infinity;
+    const put = (q: number, i: number, j: number, drop: number) => {
+      const h = field.heights[(j0 + j) * field.nx + i0 + i];
+      position[q * 3] = field.nodeX(i0 + i);
+      position[q * 3 + 1] = h - drop;
+      position[q * 3 + 2] = field.nodeX(j0 + j);
+      low = Math.min(low, h - drop);
+      high = Math.max(high, h);
+    };
+    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) put(j * side + i, i, j, 0);
+    for (let k = 0; k < side; k++) {
+      put(side * side + k, k, 0, SKIRT);
+      put(side * side + side + k, k, CHUNK, SKIRT);
+      put(side * side + side * 2 + k, 0, k, SKIRT);
+      put(side * side + side * 3 + k, CHUNK, k, SKIRT);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(position, 3));
+    geometry.setIndex(index);
+    const half = CHUNK_TILES / 2;
+    const center = new Vector3(field.nodeX(i0) + half, (low + high) / 2, field.nodeX(j0) + half);
+    const radius = Math.hypot(half, half, (high - low) / 2);
+    geometry.boundingSphere = new Sphere(center, radius);
+    const mesh = new Mesh(geometry, this.material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    this.object.add(mesh);
+    this.chunks.push({ mesh, center, radius, error: STRIDES.map((s) => this.levelError(i0, j0, s)) });
+  }
+
+  /** How far a level's surface strays from the finest one, at worst. */
+  private levelError(i0: number, j0: number, s: number): number {
+    if (s === 1) return 0;
+    const { heights: h, nx } = this.field;
+    let worst = 0;
+    for (let j = 0; j < CHUNK; j += s) {
+      for (let i = 0; i < CHUNK; i += s) {
+        const p = (j0 + j) * nx + i0 + i;
+        const a = h[p];
+        const b = h[p + s];
+        const c = h[p + s * nx];
+        const d = h[p + s * nx + s];
+        for (let y = 0; y <= s; y++) {
+          for (let x = 0; x <= s; x++) {
+            const u = x / s;
+            const v = y / s;
+            const flat = u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+            worst = Math.max(worst, Math.abs(flat - h[p + y * nx + x]));
+          }
+        }
+      }
+    }
+    return worst;
+  }
+
+  update({ camera, viewH }: Frame): void {
+    const pxAtOne = viewH / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    for (const c of this.chunks) {
+      const d = Math.max(0.5, c.center.distanceTo(camera.position) - c.radius);
+      let level = STRIDES.length - 1;
+      while (level > 0 && (c.error[level] * pxAtOne) / d > MAX_ERROR_PX) level--;
+      const r = this.ranges[level];
+      c.mesh.geometry.setDrawRange(r.start, r.count);
+    }
+  }
+
+  dispose(): void {
+    for (const c of this.chunks) c.mesh.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUniforms, t: GroundTextures): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  const uniforms = {
+    ...shared,
+    uAlbedo: { value: t.detail.albedo },
+    uRelief: { value: t.detail.relief },
+    uMacro: { value: t.macro },
+    uSplat: { value: t.splat },
+    uShape: { value: t.shape },
+    uNodes: { value: new Vector2(field.nx, field.nz) },
+    uGrass: { value: rgb(climate.grass) },
+    uArid: { value: rgb(climate.arid) },
+    uSand: { value: rgb(climate.sand) },
+    uRock: { value: rgb(climate.rock) },
+  };
+  const means = LAYERS.map((l) => `vec3(${l.mean.map((v) => v.toFixed(4)).join(', ')})`).join(', ');
+  const list = (key: 'tiles' | 'roughness') => LAYERS.map((l) => l[key].toFixed(3)).join(', ');
+  patchMaterial(material, 'ground', (shader) =>
+    patchShader(shader, uniforms, {
+      vertexHead: 'varying vec3 vGround;',
+      vertex: { begin_vertex: '@\nvGround = position;', beginnormal_vertex: 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);' },
+      fragmentHead: /* glsl */ `
+        precision highp sampler2DArray;
+        varying vec3 vGround;
+        uniform sampler2DArray uAlbedo;
+        uniform sampler2DArray uRelief;
+        uniform sampler2D uMacro;
+        uniform sampler2D uSplat;
+        uniform sampler2D uShape;
+        uniform vec2 uNodes;
+        uniform vec3 uGrass;
+        uniform vec3 uArid;
+        uniform vec3 uSand;
+        uniform vec3 uRock;
+        const vec3 MEAN[${LAYERS.length}] = vec3[](${means});
+        const float SCALE[${LAYERS.length}] = float[](${list('tiles')});
+        const float ROUGH[${LAYERS.length}] = float[](${list('roughness')});
+        ${TILE_GLSL}
+        ${NODE_UV_GLSL}
+        ${NOISE_GLSL}
+        // One material seen from above: a fine and a coarse copy, so the repeat never shows. rgb = colour over mean, a = height.
+        vec4 layerTop(int i, vec2 p, vec2 dx, vec2 dy, float far, out vec2 bump) {
+          float s = SCALE[i];
+          vec2 q = mat2(0.83, 0.56, -0.56, 0.83) * p * 0.31 + 0.37;
+          vec3 near = textureGrad(uAlbedo, vec3(p * s, float(i)), dx * s, dy * s).rgb;
+          vec3 wide = textureGrad(uAlbedo, vec3(q * s, float(i)), dx * s * 0.31, dy * s * 0.31).rgb;
+          vec3 nh = textureGrad(uRelief, vec3(p * s, float(i)), dx * s, dy * s).rgb;
+          vec3 nw = textureGrad(uRelief, vec3(q * s, float(i)), dx * s * 0.31, dy * s * 0.31).rgb;
+          bump = mix(nh.xy, nw.xy, 0.25 + 0.6 * far) * 2.0 - 1.0;
+          return vec4(mix(near, wide, 0.35 + 0.5 * far) / MEAN[i], mix(nh.z, nw.z, 0.3 + 0.5 * far));
+        }
+      `,
+      fragment: {
+        map_fragment: /* glsl */ `
+          vec2 P = vGround.xz;
+          float eyeDist = length(vViewPosition);
+          float far = smoothstep(5.0, 42.0, eyeDist);
+          vec2 dPx = dFdx(P);
+          vec2 dPy = dFdy(P);
+          vec4 tileInfo = tileData(P);
+          vec2 nuv = nodeUv(P, uNodes);
+          vec4 splat = texture2D(uSplat, nuv);
+          vec4 shape = texture2D(uShape, nuv);
+          vec3 N = vec3(shape.x * 2.0 - 1.0, 0.0, shape.y * 2.0 - 1.0);
+          N.y = sqrt(max(0.02, 1.0 - dot(N.xz, N.xz)));
+          N = normalize(N);
+          float shoreDist = (shape.a * 255.0 - 128.0) / 32.0;
+          float patches = vnoise(P * 1.7) * 0.6 + vnoise(P * 5.3) * 0.4;
+
+          // Satellite colour, distrusted where it shows water on land.
+          vec3 macro = texture2D(uMacro, P / uSize).rgb;
+          // Its fine colour speckle is farmland and cloud edges at another scale: keep the light and dark, calm the hue.
+          vec3 calm = texture2D(uMacro, P / uSize, 4.5).rgb;
+          float lift = dot(macro, vec3(0.3, 0.6, 0.1)) / max(0.01, dot(calm, vec3(0.3, 0.6, 0.1)));
+          float dryness = splat.a;
+          vec3 local = mix(uGrass, uArid, smoothstep(0.3, 0.75, dryness));
+          float trust = smoothstep(0.02, -0.03, macro.b - macro.r) * smoothstep(0.01, 0.04, macro.r + macro.g);
+          float glare = max(macro.r, max(macro.g, macro.b));
+          macro = mix(macro, calm * clamp(lift, 0.55, 1.5), 0.8);
+          macro *= 0.62 / max(0.62, glare);
+          macro = mix(vec3(dot(macro, vec3(0.3, 0.6, 0.1))), macro, 1.18) * 0.92;
+          macro = mix(local, macro, trust);
+
+          float w[${LAYERS.length}];
+          float ore = smoothstep(0.02, 0.3, tileInfo.g);
+          float bare = smoothstep(0.35, 0.9, tileInfo.b);
+          float arid = smoothstep(0.36, 0.64, dryness + (patches - 0.5) * 0.45);
+          w[3] = smoothstep(0.25, 0.7, splat.g + (patches - 0.5) * 0.3);
+          w[5] = smoothstep(0.3, 0.6, splat.b + (patches - 0.5) * 0.25) * (1.0 - 0.75 * w[3] * smoothstep(0.9, 0.7, N.y));
+          w[4] = smoothstep(0.25, 0.7, splat.r + (patches - 0.5) * 0.4) * (1.0 - w[3]);
+          float soil = smoothstep(0.63, 0.83, vnoise(P * 0.55 + 7.0) * 0.6 + patches * 0.45);
+          soil = max(max(soil * 0.8, bare * 0.85), ore * 0.9);
+          float open = max(0.0, 1.0 - max(max(w[3], w[4]), w[5]));
+          w[1] = open * soil;
+          w[2] = open * (1.0 - soil) * arid;
+          w[0] = open * (1.0 - soil) * (1.0 - arid);
+          w[3] *= 1.0 - w[5];
+          w[4] *= 1.0 - w[5];
+
+          vec4 L[${LAYERS.length}];
+          vec2 B[${LAYERS.length}];
+          float peak = 0.0;
+          for (int i = 0; i < ${LAYERS.length}; i++) {
+            L[i] = vec4(0.0);
+            B[i] = vec2(0.0);
+            if (w[i] < 0.02) { w[i] = 0.0; continue; }
+            L[i] = layerTop(i, P, dPx, dPy, far, B[i]);
+            w[i] += (L[i].a - 0.5) * 0.45 * min(1.0, w[i] * 5.0) * (1.0 - far * 0.6);
+            peak = max(peak, w[i]);
+          }
+          // Rock faces: the same material projected from the sides.
+          vec3 rockBump = vec3(B[${ROCK_LAYER}].x, 0.0, -B[${ROCK_LAYER}].y);
+          float wall = smoothstep(0.93, 0.72, N.y);
+          if (w[${ROCK_LAYER}] > 0.0 && wall > 0.0) {
+            float s = SCALE[${ROCK_LAYER}];
+            vec3 dx3 = dFdx(vGround) * s;
+            vec3 dy3 = dFdy(vGround) * s;
+            vec3 q = vGround * s;
+            vec2 side = abs(N.xz) + 0.001;
+            side = side * side;
+            side /= side.x + side.y;
+            vec3 cx = textureGrad(uAlbedo, vec3(q.zy, ${ROCK_LAYER}.0), dx3.zy, dy3.zy).rgb;
+            vec3 cz = textureGrad(uAlbedo, vec3(q.xy, ${ROCK_LAYER}.0), dx3.xy, dy3.xy).rgb;
+            vec3 nx = textureGrad(uRelief, vec3(q.zy, ${ROCK_LAYER}.0), dx3.zy, dy3.zy).rgb;
+            vec3 nz = textureGrad(uRelief, vec3(q.xy, ${ROCK_LAYER}.0), dx3.xy, dy3.xy).rgb;
+            vec3 face = (cx * side.x + cz * side.y) / MEAN[${ROCK_LAYER}];
+            L[${ROCK_LAYER}].rgb = mix(L[${ROCK_LAYER}].rgb, face, wall);
+            vec3 faceBump = vec3(0.0, nx.y * 2.0 - 1.0, nx.x * 2.0 - 1.0) * side.x + vec3(nz.x * 2.0 - 1.0, nz.y * 2.0 - 1.0, 0.0) * side.y;
+            rockBump = mix(rockBump, faceBump, wall);
+          }
+
+          float total = 0.0;
+          vec3 color = vec3(0.0);
+          vec3 bump = vec3(0.0);
+          float rough = 0.0;
+          for (int i = 0; i < ${LAYERS.length}; i++) {
+            float k = max(0.0, w[i] - peak + 0.22);
+            if (w[i] <= 0.0 || k <= 0.0) continue;
+            vec3 base = i == 0 ? mix(mix(uGrass, uArid * vec3(0.72, 0.8, 0.55), smoothstep(0.35, 0.9, dryness) * 0.6), macro, 0.5)
+              : i == 1 ? mix(mix(uGrass, uArid, 0.2 + 0.6 * arid), macro, 0.35) * 0.62
+              : i == 2 ? mix(uArid, macro, 0.6)
+              : i == 3 ? mix(uRock, macro, 0.3)
+              : i == 4 ? mix(uSand, macro, 0.12)
+              : vec3(0.82, 0.85, 0.9);
+            vec3 detail = L[i].rgb;
+            if (i == 5) detail = mix(vec3(1.0), detail, 0.35);
+            if (i == 3) detail *= mix(0.55, 1.25, smoothstep(0.25, 0.75, L[i].a));
+            // The photos' own hues stay as small variations around the map's colour.
+            detail = mix(vec3(dot(detail, vec3(0.33))), detail, i == 0 ? 0.45 : 0.7);
+            color += base * detail * k;
+            bump += (i == ${ROCK_LAYER} ? rockBump * 1.7 : vec3(B[i].x, 0.0, -B[i].y) * (i >= 4 ? 0.45 : 0.85)) * k;
+            rough += ROUGH[i] * k;
+            total += k;
+          }
+          color /= total;
+          bump /= total;
+          rough /= total;
+          // Large soft patches break up open country.
+          color *= 0.84 + 0.32 * vnoise(P * 0.23 + 3.0);
+          // Layers in the rock.
+          float strata = vnoise(vec2(vGround.y * 7.0 + vnoise(P * 0.8) * 2.0, 3.7));
+          color *= mix(1.0, 0.78 + 0.44 * strata, w[3] > 0.0 ? wall : 0.0);
+          // Ore dust.
+          float grains = smoothstep(0.55, 0.9, vnoise(P * 31.0) * 0.45 + vnoise(P * 97.0) * 0.55);
+          color = mix(color, vec3(0.42, 0.25, 0.055) * (0.55 + 0.9 * grains), ore * (0.35 + 0.45 * patches));
+          // Wet strand and seabed.
+          float river = smoothstep(0.08, 0.4, tileInfo.a);
+          float wet = smoothstep(mix(0.24, 0.1, river), 0.02, shoreDist);
+          color *= 1.0 - 0.5 * wet;
+          rough = mix(rough, 0.34, wet * 0.8);
+          color = mix(color, macro * (0.7 + 0.3 * color / max(macro, vec3(0.02))), smoothstep(45.0, 170.0, eyeDist) * 0.6 * open);
+          float openness = shape.b;
+          diffuseColor.rgb = color * mix(0.45, 1.0, openness);
+        `,
+        roughnessmap_fragment: 'float roughnessFactor = clamp(rough - grains * ore * 0.45, 0.2, 1.0);',
+        normal_fragment_begin: /* glsl */ `
+          vec3 groundNormal = normalize(N + bump * mix(1.0, 0.45, far));
+          vec3 normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);
+          vec3 nonPerturbedNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
+        `,
+        normal_fragment_maps: '',
+        aomap_fragment: /* glsl */ `
+          reflectedLight.indirectDiffuse *= openness;
+          reflectedLight.indirectSpecular *= openness * openness;
+        `,
+        opaque_fragment: /* glsl */ `
+          outgoingLight = fogOfWar(outgoingLight, tileInfo.r);
+          @
+        `,
+      },
+    }),
+  );
+  return material;
+}
+
