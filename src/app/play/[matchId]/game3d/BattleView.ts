@@ -16,6 +16,7 @@ export { hasWebGL2 } from './World3D';
 export interface BattleViewOptions {
   container: HTMLElement;
   mapId: string;
+  seed: number;
   state: MapState;
   quality: Quality;
   reducedMotion: boolean;

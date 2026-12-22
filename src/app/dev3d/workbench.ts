@@ -45,6 +45,7 @@ export async function runWorkbench(container: HTMLElement, search: string, say: 
   const world = new World3D({
     container,
     mapId: params.mapId,
+    seed: params.matchSky ? params.seed : undefined,
     state: battle.sim.state,
     quality: params.quality,
     reducedMotion: params.reducedMotion,

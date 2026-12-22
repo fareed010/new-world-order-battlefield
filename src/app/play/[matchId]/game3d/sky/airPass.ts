@@ -1,6 +1,6 @@
 /**
  * Post pass over the finished scene: drifting cloud shadows, haze that gathers in low ground and glows towards the
- * sun, and at high quality ambient occlusion.
+ * sun, wet and snowed-on ground, the light of lamps in the dark, and at high quality ambient occlusion.
  */
 
 import {
@@ -20,6 +20,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+import { LAMP_SLOTS, type Lamps } from './lamps';
 
 const VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -75,6 +76,17 @@ uniform vec3 sun;
 uniform vec3 glow;
 uniform vec3 haze;
 uniform vec4 layer; // floor, depth, density, how far the view is at eye level
+uniform sampler2D ground;
+uniform mat4 projection;
+uniform vec2 pixel;
+uniform float time;
+uniform vec4 weather; // water on the ground, snow on the ground, rain, sand in the air
+uniform vec3 lit; // what a white sheet lying in the open looks like now
+uniform vec3 zenith;
+uniform int lamps;
+uniform vec4 lampAt[ LAMPS ];
+uniform vec4 lampWay[ LAMPS ];
+uniform vec4 lampGlow[ LAMPS ];
 #ifdef OCCLUSION
 uniform sampler2D tOcclusion;
 uniform vec2 texel;
@@ -95,12 +107,56 @@ float airTo( float rise, float far ) {
   float mean = abs( k ) < 1e-3 ? 1.0 : ( 1.0 - exp( -k ) ) / k;
   return 1.0 - exp( -layer.z * far * exp( -max( cameraWorld[ 3 ].y - layer.x, 0.0 ) / layer.y ) * mean );
 }
+float grey( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
+float cell( vec2 p ) { vec3 q = fract( p.xyx * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
+// The surface at this pixel, from the nearer neighbour on each side.
+vec3 facing( vec3 p ) {
+  vec3 r = viewAt( vUv + vec2( pixel.x, 0.0 ) ) - p, l = p - viewAt( vUv - vec2( pixel.x, 0.0 ) );
+  vec3 u = viewAt( vUv + vec2( 0.0, pixel.y ) ) - p, d = p - viewAt( vUv - vec2( 0.0, pixel.y ) );
+  return normalize( mat3( cameraWorld ) * cross( abs( r.z ) < abs( l.z ) ? r : l, abs( u.z ) < abs( d.z ) ? u : d ) );
+}
+// Rings where drops fall into standing water.
+vec2 ripples( vec2 p, float near ) {
+  vec2 sum = vec2( 0.0 );
+  for ( int k = 0; k < 2; k ++ ) {
+    vec2 q = p * ( 5.0 + float( k ) * 2.3 ) + float( k ) * 17.3, id = floor( q );
+    float beat = time * 1.7 + cell( id ) * 9.0;
+    vec2 at = fract( q ) - 0.5 - 0.3 * ( vec2( cell( id + floor( beat ) * 3.1 ), cell( id + floor( beat ) * 5.7 + 9.0 ) ) - 0.5 );
+    float age = fract( beat ), r = length( at );
+    sum += at / max( r, 0.01 ) * sin( ( r - age * 0.42 ) * 46.0 ) * smoothstep( 0.09, 0.0, abs( r - age * 0.42 ) ) * ( 1.0 - age );
+  }
+  return sum * near;
+}
+// What a puddle shows: the picture itself where the way back up meets it, or else the sky.
+vec3 mirrored( vec3 p, vec3 r ) {
+  vec3 sky = mix( haze, zenith, smoothstep( 0.0, 0.7, r.y ) );
+  #ifdef OCCLUSION
+  vec3 v = transpose( mat3( cameraWorld ) ) * r;
+  float step = 0.12;
+  vec3 q = p;
+  for ( int i = 0; i < 14; i ++ ) {
+    q += v * step;
+    step *= 1.38;
+    vec4 c = projection * vec4( q, 1.0 );
+    vec2 uv = c.xy / c.w * 0.5 + 0.5;
+    if ( c.w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y > 1.0 || uv.y < 0.0 ) break;
+    float d = textureLod( tDepth, uv, 0.0 ).r;
+    if ( d > 0.999999 ) continue;
+    float behind = viewAt( uv ).z - q.z;
+    if ( behind > 0.0 && behind < step * 1.6 + 0.1 ) {
+      vec2 rim = smoothstep( vec2( 0.0 ), vec2( 0.12 ), uv ) * smoothstep( vec2( 0.0 ), vec2( 0.12 ), 1.0 - uv );
+      return mix( sky, min( textureLod( tDiffuse, uv, 0.0 ).rgb, vec3( 4.0 ) ), rim.x * rim.y );
+    }
+  }
+  #endif
+  return sky;
+}
 void main() {
   // The sun and its glint on water are held down, or their bloom would blind half the picture.
   vec4 color = min( texture2D( tDiffuse, vUv ), vec4( 9.0 ) );
   float depth = textureLod( tDepth, vUv, 0.0 ).r;
+  vec3 p = viewAt( vUv );
   if ( depth < 0.999999 ) {
-    vec3 p = viewAt( vUv );
     vec3 w = ( cameraWorld * vec4( p, 1.0 ) ).xyz;
     // Fire and glints shine through.
     float dim = 1.0 - smoothstep( 1.2, 3.0, max( color.r, max( color.g, color.b ) ) );
@@ -115,6 +171,91 @@ void main() {
     float o = mix( 1.0, occlusion( p.z ), dim * smoothstep( 260.0, 120.0, -p.z ) );
     color.rgb *= mix( vec3( o ), vec3( 1.0 ), 0.12 * ( 1.0 - o ) );
     #endif
+    // Weather and lamps touch nothing the player has not seen, whichever the view.
+    float open = smoothstep( 0.08, 0.46, textureLod( seen, w.xz / size, 0.0 ).r );
+    vec3 toEye = cameraWorld[ 3 ].xyz - w;
+    float away = length( toEye );
+    // Nor what the player holds in his hands.
+    open *= smoothstep( 0.35, 0.7, away );
+    if ( open > 0.0 && ( weather.x + weather.y + weather.w > 0.01 || lamps > 0 ) ) {
+      toEye /= away;
+      vec3 n = facing( p );
+      float up = w.y - textureLod( ground, w.xz / size, 0.0 ).r;
+      float land = smoothstep( layer.x + 0.01, layer.x + 0.06, w.y );
+      // Grass, soil and roads; units stand higher and keep their colours.
+      float low = smoothstep( 0.3, 0.12, up );
+      float clear = exp( -away * 0.012 ) * open;
+      float spots = texture2D( tNoise, w.xz / 19.0 ).r * 0.65 + texture2D( tNoise, w.xz / 4.3 + 0.21 ).r * 0.35;
+      float pool = 0.0;
+      vec3 mirror = reflect( -toEye, n );
+      if ( weather.x > 0.01 ) {
+        // Water gathers where the land is level over a whole stride, not on single facets of it.
+        vec2 rise = vec2( textureLod( ground, ( w.xz + vec2( 0.7, 0.0 ) ) / size, 0.0 ).r - textureLod( ground, ( w.xz - vec2( 0.7, 0.0 ) ) / size, 0.0 ).r,
+          textureLod( ground, ( w.xz + vec2( 0.0, 0.7 ) ) / size, 0.0 ).r - textureLod( ground, ( w.xz - vec2( 0.0, 0.7 ) ) / size, 0.0 ).r );
+        float level = smoothstep( 0.4, 0.08, length( rise ) ) * smoothstep( 0.7, 0.93, n.y );
+        float hollow = texture2D( tNoise, w.xz / 13.0 + 0.13 ).r * 0.45 + texture2D( tNoise, w.xz / 3.1 + 0.57 ).r * 0.55;
+        pool = weather.x * level * low * land * smoothstep( 0.68 - 0.09 * weather.x, 0.72 - 0.08 * weather.x, hollow );
+        float soaked = weather.x * land * smoothstep( -0.1, 0.6, n.y ) * mix( 0.45, 1.0, low );
+        color.rgb = mix( color.rgb, pow( max( color.rgb, 0.0 ), vec3( 1.06 ) ) * mix( 0.9, 0.7, smoothstep( 0.05, 0.4, grey( lit ) ) ), soaked * clear );
+        vec2 ring = weather.z > 0.05 ? ripples( w.xz, weather.z * smoothstep( 14.0, 3.0, away ) ) : vec2( 0.0 );
+        vec3 still = normalize( vec3( ring.x * 0.16, 1.0, ring.y * 0.16 ) );
+        // Soaked soil shines by the lie of the land: single facets would flash like glass.
+        vec3 lie = pool > 0.001 ? still : normalize( vec3( -rise.x / 1.4, 1.0, -rise.y / 1.4 ) );
+        mirror = mix( mirror, reflect( -toEye, lie ), max( low, step( 0.001, pool ) ) );
+        float shine = 0.05 + 0.95 * pow( 1.0 - max( dot( toEye, still ), 0.0 ), 4.0 );
+        if ( pool > 0.004 ) {
+          vec3 way = normalize( vec3( mirror.x, max( mirror.y, 0.02 ), mirror.z ) );
+          color.rgb = mix( color.rgb, mix( color.rgb * 0.5, mirrored( p, way ), clamp( shine + 0.06, 0.0, 0.85 ) ), pool * clear );
+        }
+        // Everything wet has a sheen against the light.
+        float gloss = pow( 1.0 - max( dot( toEye, n ), 0.0 ), 5.0 ) * soaked * ( 1.0 - pool ) * 0.3;
+        color.rgb = mix( color.rgb, mix( haze, zenith, 0.4 ), gloss * clear );
+        // Drops burst on whatever they meet.
+        if ( weather.z > 0.05 && away < 9.0 && n.y > 0.75 ) {
+          vec2 q = w.xz * 16.0;
+          float beat = time * 5.0 + cell( floor( q ) ) * 31.0;
+          vec2 at = fract( q ) - vec2( cell( floor( q ) + floor( beat ) ), cell( floor( q ) + floor( beat ) * 2.0 + 5.0 ) );
+          color.rgb += lit * 0.2 * step( cell( floor( q ) + floor( beat ) * 0.7 ), weather.z * 0.3 ) * smoothstep( 0.13, 0.02, length( at ) ) * ( 1.0 - fract( beat ) ) * smoothstep( 9.0, 4.0, away ) * smoothstep( 0.5, 1.5, away ) * smoothstep( 0.1, 0.04, up ) * clear;
+        }
+      }
+      if ( weather.y > 0.01 ) {
+        // It lies where it can rest: first in hollows, on roofs and crowns, hardly on what moves.
+        float rest = smoothstep( 0.35, 0.85, n.y );
+        float body = smoothstep( 0.14, 0.2, up ) * smoothstep( 0.75, 0.55, up );
+        float cover = smoothstep( 1.06 - weather.y * 0.46, 1.2 - weather.y * 0.46, spots + 0.35 * rest - 0.05 ) * rest * land * mix( 1.0, 0.2, body );
+        float shade = clamp( grey( color.rgb ) / ( grey( lit ) * 0.15 + 1e-4 ), 0.38, 1.0 );
+        vec3 snow = lit * mix( vec3( 0.4, 0.5, 0.68 ), vec3( 0.68, 0.71, 0.76 ), shade ) * shade * ( 0.86 + 0.2 * spots );
+        color.rgb = mix( color.rgb, snow, cover * 0.92 * clear );
+      }
+      if ( weather.w > 0.01 ) {
+        // Sand runs over the ground in streamers.
+        vec2 q = vec2( dot( w.xz, vec2( 0.81, 0.586 ) ), dot( w.xz, vec2( -0.586, 0.81 ) ) );
+        float stream = texture2D( tNoise, vec2( q.x / 34.0 - time * 0.13, q.y / 5.0 ) ).r * texture2D( tNoise, vec2( q.x / 13.0 - time * 0.3, q.y / 2.6 + 0.4 ) ).r;
+        color.rgb = mix( color.rgb, haze, smoothstep( 0.27, 0.5, stream ) * weather.w * low * land * 0.34 * smoothstep( 1.0, 5.0, away ) * open );
+      }
+      if ( lamps > 0 ) {
+        float own = grey( color.rgb );
+        vec3 skin = color.rgb / ( own + grey( lit ) * 0.1 ) * 0.17;
+        vec3 sum = vec3( 0.0 ), spark = vec3( 0.0 );
+        for ( int i = 0; i < LAMPS; i ++ ) {
+          if ( i >= lamps ) break;
+          vec3 l = lampAt[ i ].xyz - w;
+          float d2 = dot( l, l ), reach = lampAt[ i ].w;
+          if ( d2 > reach * reach ) continue;
+          float d = sqrt( d2 );
+          l /= d;
+          float fall = 1.0 - d2 / ( reach * reach );
+          fall *= fall / ( 0.35 + d2 * ( reach > 12.0 ? 0.16 : 0.55 ) );
+          if ( lampWay[ i ].w > -1.0 ) fall *= smoothstep( lampWay[ i ].w, mix( lampWay[ i ].w, 1.0, 0.65 ), dot( -l, lampWay[ i ].xyz ) );
+          sum += lampGlow[ i ].rgb * fall * ( 0.18 + 0.82 * max( dot( n, l ), 0.0 ) );
+          spark += lampGlow[ i ].rgb * fall * pow( max( dot( mirror, l ), 0.0 ), 90.0 );
+        }
+        // However many shine on one spot, it is lit and not bleached.
+        sum /= 1.0 + grey( sum ) * 0.55;
+        spark /= 1.0 + grey( spark ) * 0.5;
+        color.rgb += ( skin * sum + spark * ( 0.25 * weather.x + 2.2 * pool ) ) * open;
+      }
+    }
     if ( layer.w > 0.0 ) {
       vec3 way = w - cameraWorld[ 3 ].xyz;
       float far = length( way );
@@ -122,6 +263,34 @@ void main() {
       float s = max( dot( way / far, sun ), 0.0 );
       color.rgb = mix( color.rgb, haze + glow * ( 0.25 * pow( s, 4.0 ) + 0.6 * pow( s, 32.0 ) ), a );
     }
+  }
+  // Beams in the air, denser in rain, snow and dust.
+  if ( lamps > 0 ) {
+    vec3 eye = cameraWorld[ 3 ].xyz, way = ( cameraWorld * vec4( p, 1.0 ) ).xyz - eye;
+    float far = length( way );
+    way /= far;
+    vec3 air = vec3( 0.0 ), core = vec3( 0.0 );
+    for ( int i = 0; i < LAMPS; i ++ ) {
+      if ( i >= lamps ) break;
+      vec3 off = eye - lampAt[ i ].xyz;
+      if ( lampGlow[ i ].a <= 0.0 ) continue;
+      float t = clamp( -dot( off, way ), 0.0, far );
+      vec3 miss = off + way * t;
+      // The lamp itself.
+      core += lampGlow[ i ].rgb * lampGlow[ i ].a * ( 0.0008 / ( dot( miss, miss ) * ( 1.0 + dot( miss, miss ) * 40.0 ) + 0.0008 ) * ( lampWay[ i ].w > -1.0 ? smoothstep( -0.1, 0.9, -dot( way, lampWay[ i ].xyz ) ) * 1.2 : 0.4 ) );
+      if ( lampWay[ i ].w <= -1.0 ) continue;
+      vec3 dir = lampWay[ i ].xyz;
+      float b = dot( way, dir ), e = dot( dir, off ), f = dot( way, off );
+      float s = clamp( ( e - b * f ) / max( 1.0 - b * b, 0.02 ), 0.05, lampAt[ i ].w );
+      t = clamp( dot( lampAt[ i ].xyz + dir * s - eye, way ), 0.0, far );
+      s = clamp( dot( eye + way * t - lampAt[ i ].xyz, dir ), 0.05, lampAt[ i ].w );
+      float wide = 0.05 + s * 0.3, gap = length( eye + way * t - lampAt[ i ].xyz - dir * s ) / wide;
+      float left = 1.0 - s / lampAt[ i ].w;
+      // A beam that reaches the eye thins out before it: nobody is blinded.
+      air += lampGlow[ i ].rgb * smoothstep( 0.4, 3.0, t ) * exp( -2.2 * gap * gap ) * left * left / ( 0.5 + s ) * wide * 0.075 / max( sqrt( 1.0 - b * b ), 0.35 );
+    }
+    air *= 1.0 + 1.5 * max( weather.z, weather.w );
+    color.rgb += air / ( 1.0 + grey( air ) * 9.0 ) + core / ( 1.0 + grey( core ) * 0.4 );
   }
   // Grade: a little more contrast about mid grey and richer colour, ahead of the soft film curve.
   color.rgb = 0.18 * pow( max( color.rgb, 0.0 ) / 0.18, vec3( 1.13 ) );
@@ -139,6 +308,13 @@ export class AirPass extends Pass {
   readonly glow = new Color();
   /** Low haze: height of its floor, how fast it thins (tiles), density per tile, how far the view is at eye level. */
   readonly layer = new Vector4(0, 1.6, 0.011, 0);
+  /** Water on the ground, snow on the ground, rain in the air, sand in the air, each 0..1. */
+  readonly weather = new Vector4();
+  /** What a white sheet in the open looks like now, and the sky overhead. */
+  readonly lit = new Color();
+  readonly zenith = new Color();
+  readonly time = { value: 0 };
+  private readonly pixel = new Vector2();
   private readonly sun = new Vector3(0, 1, 0);
   private occluding = true;
   private readonly slant = new Vector2();
@@ -154,7 +330,9 @@ export class AirPass extends Pass {
     sceneDepth: Texture,
     noise: Texture,
     seen: Texture,
+    ground: Texture,
     size: Vector2,
+    lamps: Lamps,
     withOcclusion: boolean,
   ) {
     super();
@@ -165,7 +343,7 @@ export class AirPass extends Pass {
       : null;
     this.composite = new ShaderMaterial({
       ...NO_FILTER,
-      defines: withOcclusion ? { OCCLUSION: '' } : {},
+      defines: withOcclusion ? { OCCLUSION: '', LAMPS: LAMP_SLOTS } : { LAMPS: LAMP_SLOTS },
       vertexShader: VERTEX,
       fragmentShader: COMPOSITE,
       uniforms: {
@@ -182,6 +360,17 @@ export class AirPass extends Pass {
         glow: { value: this.glow },
         haze: { value: this.haze },
         layer: { value: this.layer },
+        ground: { value: ground },
+        projection: { value: camera.projectionMatrix },
+        pixel: { value: this.pixel },
+        time: this.time,
+        weather: { value: this.weather },
+        lit: { value: this.lit },
+        zenith: { value: this.zenith },
+        lamps: lamps.count,
+        lampAt: { value: lamps.at },
+        lampWay: { value: lamps.way },
+        lampGlow: { value: lamps.glow },
         tOcclusion: { value: this.target?.texture ?? null },
         texel: { value: this.texel },
       },
@@ -210,6 +399,7 @@ export class AirPass extends Pass {
     const h = Math.max(1, Math.ceil(height / 2));
     this.target?.setSize(w, h);
     this.texel.set(1 / w, 1 / h);
+    this.pixel.set(1 / width, 1 / height);
   }
 
   override render(renderer: WebGLRenderer, writeBuffer: WebGLRenderTarget, readBuffer: WebGLRenderTarget): void {

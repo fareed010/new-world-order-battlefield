@@ -195,6 +195,7 @@ export class Stage {
   dust(x: number, z: number, n: number, reach: number, size: number, life: number, alpha: number): void {
     const water = this.isWater(x, z);
     const c = this.dustAt(x, z);
+    if (!water) alpha *= 1 - 0.75 * this.ctx.env.wet;
     const count = this.many(n);
     for (let i = 0; i < count; i++) {
       const a = ((i + rand()) / count) * Math.PI * 2;

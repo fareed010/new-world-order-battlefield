@@ -9,6 +9,7 @@
  *   freeze=1               the battle stays on that tick (default: it runs on in real time)
  *   nations=4  seed=7  difficulty=hard  mode=blocs   the roster; AI plays every nation
  *   country=irn            the local nation's country
+ *   sky=match              weather and start hour from the seed, as in a match (default: a clear day from 9:00)
  *   fog=0                  see the whole map
  *   view=globe|command|third|first
  *   follow=main_tank       unit type or entity id for third / first person (default: an armed own unit)
@@ -40,6 +41,7 @@ export interface Dev3DParams {
   difficulty: AIDifficulty;
   mode: SkirmishMode;
   countryId: CountryId;
+  matchSky: boolean;
   fog: boolean;
   view: ViewMode;
   follow: string | null;
@@ -107,6 +109,7 @@ export function parseParams(search: string): Dev3DParams {
     difficulty: pick('difficulty', isDifficulty, 'hard', ['an AI difficulty from src/config/ai.ts']),
     mode: pick('mode', isSkirmishMode, 'ffa', ['a skirmish mode from src/lib/skirmish.ts']),
     countryId: pick('country', isPlayableCountryId, PLAYABLE_COUNTRY_IDS[0], PLAYABLE_COUNTRY_IDS),
+    matchSky: q.get('sky') === 'match',
     fog: q.get('fog') !== '0',
     view: pick('view', isViewMode, 'command', ['globe', 'command', 'third', 'first']),
     follow: q.get('follow'),

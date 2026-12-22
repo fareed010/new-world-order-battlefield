@@ -165,6 +165,11 @@ A five-nation match needs World War, Russia, China, Iran or the Procedural Theat
 (Oil Derrick, Field Hospital, Radar Tower) that engineers capture, and Border Checkpoints that widen your
 territory while your ground units hold them.
 
+**Weather and time.** Every match has its own start hour and its own weather, which changes every five minutes or so:
+clear, overcast, rain, snow or blown dust, as the country's climate allows. All players see the same. It changes the
+picture only, never speed, sight or damage. At night bases light their yards, vehicles drive with headlights, and flares
+go up over fighting you can see. The Low graphics setting leaves out the night lamps, puddles and lying snow.
+
 ## 7. Winning and losing
 
 - A nation is defeated when it has no structures, no armed units and no MCV left.

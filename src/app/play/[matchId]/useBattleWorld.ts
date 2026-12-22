@@ -31,7 +31,7 @@ export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElem
       .then((m) => {
         if (!live) return;
         if (!m.hasWebGL2()) return drop();
-        battle = new m.BattleView({ container, mapId: ctrl.config.mapId, state: ctrl.sim.state, quality, reducedMotion: reducedMotionNow(), onFailed: drop });
+        battle = new m.BattleView({ container, mapId: ctrl.config.mapId, seed: ctrl.config.matchSeed, state: ctrl.sim.state, quality, reducedMotion: reducedMotionNow(), onFailed: drop });
         ctrl.mountWorld(battle);
       })
       .catch((err: unknown) => {

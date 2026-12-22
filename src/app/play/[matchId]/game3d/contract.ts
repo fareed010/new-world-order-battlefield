@@ -306,6 +306,10 @@ export interface Environment {
   /** Wind on the ground plane, tiles per second. */
   windX: number;
   windZ: number;
+  /** 0 = dry, 1 = heavy rain. */
+  rain: number;
+  /** 0 = dust flies, 1 = soaked or snowed-on ground binds it. */
+  wet: number;
 }
 
 export interface ModuleContext {
@@ -313,6 +317,8 @@ export interface ModuleContext {
   readonly scene: Scene;
   readonly camera: PerspectiveCamera;
   readonly mapId: string;
+  /** The match's own number, the same for every player (null in a showcase). Weather and start hour follow from it. */
+  readonly seed: number | null;
   /** Map size in tiles. */
   readonly width: number;
   readonly height: number;

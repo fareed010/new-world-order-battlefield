@@ -150,7 +150,8 @@ export class Mist {
   readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
   /** 0 unexplored, 0.5 explored, 1 visible, one texel a tile. */
   readonly seen: DataTexture;
-  private readonly ground: DataTexture;
+  /** Height of the ground or the water over it, one texel a tile. */
+  readonly ground: DataTexture;
   private readonly volume = cloudVolume();
   private readonly level: Float32Array;
   private readonly pixels: Uint8Array;

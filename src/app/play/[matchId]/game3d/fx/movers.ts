@@ -167,7 +167,7 @@ export class Movers {
       s.r = c.r * 1.4;
       s.g = c.g * 1.42;
       s.b = c.b * 1.5;
-      s.alpha = Math.min(0.5, 0.2 + m.speed * 0.12) * (0.35 + 0.65 * dusty);
+      s.alpha = Math.min(0.5, 0.2 + m.speed * 0.12) * (0.35 + 0.65 * dusty) * (1 - 0.8 * st.ctx.env.wet);
       s.fadeIn = 0.12;
       s.spin = spread() * 0.6;
       s.ground = y - 0.12;
@@ -197,7 +197,7 @@ export class Movers {
     s.r = water ? 0.9 : c.r;
     s.g = water ? 0.93 : c.g;
     s.b = water ? 0.96 : c.b;
-    s.alpha = (water ? 0.035 : 0.24) / Math.max(1, high * 0.7);
+    s.alpha = (water ? 0.035 : 0.24 * (1 - 0.7 * st.ctx.env.wet)) / Math.max(1, high * 0.7);
     s.fadeIn = 0.15;
     s.ground = y - 0.05;
     st.emit();
