@@ -3,7 +3,7 @@
  * is up: shader programs, compiled side by side by the driver, and textures.
  */
 
-import { BackSide, BufferGeometry, DoubleSide, FrontSide, Material, Mesh, MeshDepthMaterial, Scene, Texture, type Camera, type Object3D, type WebGLRenderer, type WebGLRenderTarget } from 'three';
+import { BackSide, BufferGeometry, DoubleSide, FrontSide, Material, Mesh, MeshDepthMaterial, PointLight, Scene, ShaderMaterial, Texture, type Camera, type Object3D, type WebGLRenderer, type WebGLRenderTarget } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { breathe, inSlices } from './offthread';
 
@@ -59,6 +59,10 @@ export async function warmUp(to: Warmth): Promise<void> {
   const seen = new Set<Material>();
   const drawn: Mesh[] = [];
   const apart: [Mesh, Material][] = [];
+  const flashes: Object3D[] = [];
+  scene.traverseVisible((o) => {
+    if (o instanceof PointLight) flashes.push(o);
+  });
   scene.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.material || Array.isArray(mesh.material)) return;
@@ -79,6 +83,13 @@ export async function warmUp(to: Warmth): Promise<void> {
     if (over()) return;
     renderer.setRenderTarget(target);
     compiled.push(renderer.compileAsync(mesh, camera, scene));
+    // From orbit the battlefield is hidden and its flashes with it, and a program is made for a number of lights:
+    // what draws the sky and the Earth is needed for both.
+    if (mesh.material instanceof ShaderMaterial) {
+      for (const l of flashes) l.visible = !l.visible;
+      compiled.push(renderer.compileAsync(mesh, camera, scene));
+      for (const l of flashes) l.visible = !l.visible;
+    }
     renderer.setRenderTarget(null);
   });
   compiled.push(compileApart(to, apart));
@@ -121,7 +132,7 @@ function isPicture(t: Texture): boolean {
   return t.version > 0 && !isRenderTargetTexture && !isDepthTexture;
 }
 
-/** The materials a post pass draws with. */
+/** The materials a post pass draws with, its own or those of its full-screen quads. */
 function materialsOf(pass: Pass): Material[] {
-  return Object.values(pass).flatMap((v: unknown) => (Array.isArray(v) ? v : [v])).filter((v): v is Material => v instanceof Material);
+  return Object.values(pass).flatMap((v: unknown) => (Array.isArray(v) ? v : [v, (v as { material?: unknown } | null)?.material])).filter((v): v is Material => v instanceof Material);
 }
