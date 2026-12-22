@@ -6619,8 +6619,7 @@ export class GameController {
 
   /** Map pings received in the last PING_TTL_MS (online only; never sim state). */
   private livePings(now: number): MapPingEntry[] {
-    const { goalPing } = this;
-    if (this.offline) return goalPing && now - goalPing.receivedAt < PING_TTL_MS ? [goalPing] : [];
+    if (this.offline) return [];
     return getRelay()
       .getSnapshot()
       .pings.filter((p) => now - p.receivedAt < PING_TTL_MS);
@@ -6628,7 +6627,7 @@ export class GameController {
 
   /** The latest map ping received this match (Space can jump there; online only). */
   private latestPing(): MapPingEntry | null {
-    if (this.offline) return this.goalPing;
+    if (this.offline) return null;
     return getRelay().getSnapshot().pings.at(-1) ?? null;
   }
 

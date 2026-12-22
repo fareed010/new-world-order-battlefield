@@ -150,7 +150,6 @@ export default function ControlsCard({
   pause = false,
   diplomacy = true,
   simple = false,
-  goal,
   onSimpleChange,
   onClose,
 }: {
@@ -164,8 +163,6 @@ export default function ControlsCard({
   diplomacy?: boolean;
   /** Simple controls are on (desktop): left-click gives orders. */
   simple?: boolean;
-  /** What wins this battle, when an operation says so. */
-  goal?: string;
   /** Desktop: flip the Simple controls setting (a toggle on the card). */
   onSimpleChange?: (on: boolean) => void;
   onClose: () => void;
@@ -191,7 +188,7 @@ export default function ControlsCard({
     ['V', 'Drive a unit yourself'],
     ['H', 'Centre on base'],
     ['? / F1', 'All controls'],
-    ['Win', goal ?? 'Destroy every enemy building and MCV'],
+    ['Win', 'Destroy every enemy building and MCV'],
   ];
   // The docked card is narrow (17rem): touch gets short essentials too, not the full touch column.
   const touchEssentials: ReadonlyArray<readonly [string, string]> = [
@@ -201,7 +198,7 @@ export default function ControlsCard({
     ['Tap ground', 'Attack-move'],
     ['Army button', 'Select all combat units'],
     ['Menu', 'All controls, sound and settings'],
-    ['Win', goal ?? 'Destroy every enemy building and MCV'],
+    ['Win', 'Destroy every enemy building and MCV'],
   ];
   return (
     <section
