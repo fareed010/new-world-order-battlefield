@@ -22,6 +22,7 @@ import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
 import { isDayTime, isWeather, seedFor, type Conditions } from './battleConditions';
+import { campaignProgress, withWin } from './campaign';
 import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isMapId, type MapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
@@ -123,8 +124,9 @@ export interface SkirmishSetup extends Conditions {
   /**
    * The homepage Daily operation this one-off is (polish loop 63): the results card says when it was
    * completed (or failed). A Rematch keeps it; a harder / easier variant is another battle and drops it.
+   * Or the operation of the campaign (src/config/campaign.ts), which counts against an easier AI too.
    */
-  operation?: { codename: string; day: number };
+  operation?: { codename: string; day?: number; campaignId?: string };
 }
 
 /** The part of a setup a /skirmish link can carry (polish loop 63). */
@@ -509,6 +511,8 @@ export function loadSkirmish(matchId: string): SkirmishSession | null {
 export function markSkirmishFinished(matchId: string, result: 'win' | 'loss' | 'draw', durationS: number): void {
   const s = loadSkirmish(matchId);
   if (!s || s.finished) return;
+  const campaignId = s.setup?.operation?.campaignId;
+  if (campaignId && result === 'win') campaignProgress.update((p) => withWin(p, campaignId, durationS));
   try {
     sessionStorage.setItem(STORAGE_PREFIX + matchId, JSON.stringify({ ...s, finished: { result, durationS: Math.max(0, Math.floor(durationS)) } }));
   } catch {

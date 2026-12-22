@@ -9,6 +9,7 @@ import { relayStore } from '@/lib/relayClient';
 import JoinByCodeForm from '@/app/lobby/screens/JoinByCodeForm';
 import { useJoinByCode } from '@/app/playhub/useJoinByCode';
 import SquadStrip from './SquadStrip';
+import { setEarthMode } from './useBattlePlan';
 
 const row =
   'flex min-h-[52px] w-full items-center justify-between gap-3 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-raised)] px-3 py-2 text-left hover:border-[var(--accent)] disabled:opacity-60';
@@ -53,6 +54,9 @@ export default function MoreWays() {
         More ways to play
       </summary>
       <div className="mt-1 flex flex-col gap-2">
+        <button type="button" onClick={() => setEarthMode('campaign')} className={row}>
+          <Copy title="Campaign" note="Eight operations around the Earth" />
+        </button>
         <button type="button" disabled={friends} onClick={() => void playWithFriends()} className={row}>
           <Copy title={friends ? 'Opening a private room…' : 'Play with friends'} note="Private room and invite link" />
         </button>

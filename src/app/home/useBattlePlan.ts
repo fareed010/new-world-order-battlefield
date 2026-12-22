@@ -17,9 +17,10 @@ export function useBattlePlan(): { nation: CountryId; chooseNation: (id: Country
 }
 
 /** What a click on Home's globe picks. */
-let mode: EarthMode = 'nation';
+export type HomeMode = EarthMode | 'campaign';
+let mode: HomeMode = 'nation';
 const listeners = new Set<() => void>();
-export function setEarthMode(next: EarthMode): void {
+export function setEarthMode(next: HomeMode): void {
   mode = next;
   for (const l of listeners) l();
 }
@@ -27,4 +28,4 @@ const subscribe = (fn: () => void) => {
   listeners.add(fn);
   return () => void listeners.delete(fn);
 };
-export const useEarthMode = (): EarthMode => useSyncExternalStore(subscribe, () => mode, () => 'nation');
+export const useEarthMode = (): HomeMode => useSyncExternalStore(subscribe, () => mode, () => 'nation');

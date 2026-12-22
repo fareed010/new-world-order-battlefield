@@ -8,6 +8,7 @@ import { useAudioSettings } from '@/app/audio/useAudioSettings';
 import Glyph from '@/app/components/icons/Glyph';
 import { useFeed } from './HomeLive';
 import { useBattlePlan, useEarthMode } from './useBattlePlan';
+import { useCampaign } from './useCampaign';
 
 const noop = () => () => {};
 
@@ -19,6 +20,8 @@ export default function GlobePicker({ className = '' }: { className?: string }) 
   const { battles, stats, status } = useFeed();
   const plan = useBattlePlan();
   const mode = useEarthMode();
+  const campaign = useCampaign();
+  const touring = mode === 'campaign';
   const box = useRef<HTMLDivElement>(null);
   const master = useAudioSettings().master;
   // The saved setting is known only in the browser: the served page does not guess 'off'.
@@ -32,12 +35,14 @@ export default function GlobePicker({ className = '' }: { className?: string }) 
       <WarEarth
         className="absolute inset-x-0 top-0 -z-10 h-[300px] md:h-full"
         box={box}
-        mode={mode}
+        mode={touring ? 'battlefield' : mode}
         nation={plan.nation}
-        battlefield={plan.battlefield}
-        rivals={plan.rivals}
+        battlefield={touring ? campaign.chosen.mapId : plan.battlefield}
+        rivals={touring ? campaign.rivals : plan.rivals}
+        allies={touring ? campaign.allies : undefined}
+        stops={touring ? campaign.stops : undefined}
         onNation={plan.chooseNation}
-        onBattlefield={plan.chooseField}
+        onBattlefield={touring ? campaign.chooseMap : plan.chooseField}
         battles={battles}
       />
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[180px] -z-10 h-[121px] bg-gradient-to-b from-transparent to-[var(--bg)] md:bottom-0 md:top-auto md:h-40" />

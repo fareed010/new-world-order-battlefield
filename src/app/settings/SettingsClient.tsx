@@ -8,6 +8,7 @@ import { clearHistory, finishedCount, HISTORY_KEY, NEWCOMER_MATCHES } from '@/li
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
+import { CAMPAIGN_KEY, campaignProgress } from '@/lib/campaign';
 import AudioMixer from '@/app/audio/AudioMixer';
 import CallSignInput from '@/app/identity/CallSignInput';
 import Insignia from '@/app/identity/Insignia';
@@ -83,12 +84,12 @@ type Danger = 'history' | 'contacts' | 'all' | null;
 const DANGER_COPY: Record<Exclude<Danger, null>, { title: string; body: string; label: string }> = {
   history: { title: 'Clear your match history?', body: 'Your service record starts again from zero.', label: 'Clear history' },
   contacts: { title: 'Clear your contacts?', body: 'Recent and pinned call signs are forgotten.', label: 'Clear contacts' },
-  all: { title: 'Reset everything?', body: 'History, contacts and your profile are removed. You get a new call sign.', label: 'Reset everything' },
+  all: { title: 'Reset everything?', body: 'History, contacts, the campaign and your profile are removed. You get a new call sign.', label: 'Reset everything' },
 };
 
 function exportLocalData() {
   const data: Record<string, unknown> = {};
-  for (const key of [PROFILE_KEY, HISTORY_KEY, CONTACTS_KEY]) {
+  for (const key of [PROFILE_KEY, HISTORY_KEY, CONTACTS_KEY, CAMPAIGN_KEY]) {
     try {
       data[key] = JSON.parse(localStorage.getItem(key) ?? 'null');
     } catch {
@@ -235,6 +236,7 @@ export default function SettingsClient() {
         onConfirm={() => {
           if (danger === 'history' || danger === 'all') clearHistory();
           if (danger === 'contacts' || danger === 'all') clearContacts();
+          if (danger === 'all') campaignProgress.reset();
           if (danger === 'all') resetProfile();
           setDanger(null);
           showToast({ title: 'Local data cleared', tone: 'ok' });

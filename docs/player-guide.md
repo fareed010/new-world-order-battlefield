@@ -19,8 +19,11 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - **Custom skirmish** (under "More ways to play", or `/skirmish`): pick the nation, the map and how strong the
   opponents are. Alliances, more AI nations and partner nations are under **Advanced**. It remembers your last setup.
 - **Daily operation** (home page): a one-click skirmish that changes every UTC day: a superpower against an AI
-  superpower from the other starting bloc. Win once with each of the five superpowers to complete the
-  "Campaign of five".
+  superpower from the other starting bloc. The home page also ticks each of the five superpowers you have won with.
+- **Campaign** (home page, **Campaign** tab): eight linked operations around the Earth, from a first landing in Australia to a
+  world war, led by whichever nation you have chosen. Each has its own map, weather, hour, start and objective. Winning
+  one opens the next, at any difficulty: after a defeat you can take the same operation on with an easier AI. A quick
+  win earns a star. The globe shows the route and how far you are. Progress is kept on this device.
 - **Play with friends / Join with a code** (under "More ways to play"): a private room. When you
   invite, choose **Same team** (friends join your nation and share its roles; an AI opponent joins with them if
   there is no other nation yet) or **Versus** (they lead their own nation). Friends who type the code lead their own nation.

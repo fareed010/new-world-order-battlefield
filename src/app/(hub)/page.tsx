@@ -4,6 +4,7 @@ import { COUNTRY_FACTS, FACTS_SOURCES, HOME_NATION_ORDER, formatGdp } from '@/co
 import { WarToday } from '../home/HomeLive';
 import { partnerSkirmishHref } from '@/lib/skirmish';
 import BattlePlan from '../home/BattlePlan';
+import CampaignBriefing from '../home/CampaignBriefing';
 import ContinueCard from '../home/ContinueCard';
 import DailyOperation from '../home/DailyOperation';
 import GlobePicker from '../home/GlobePicker';
@@ -34,9 +35,11 @@ export default function Home() {
         <NationRow className="pointer-events-auto md:col-start-2 md:row-start-2" />
         <div className="pointer-events-none flex flex-col gap-5 [&>*]:pointer-events-auto md:col-start-1 md:row-span-3 md:row-start-1 lg:pt-[7vh] short:pt-0">
           <ContinueCard />
-          <NationDossier />
-          <BattlePlan />
-          <PlayActions />
+          <CampaignBriefing>
+            <NationDossier />
+            <BattlePlan />
+            <PlayActions />
+          </CampaignBriefing>
           <OpenMatchesStrip />
           <MoreWays />
         </div>

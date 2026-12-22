@@ -8,9 +8,15 @@
  *     ignored whole.
  *   - operationResultLines: 'complete' only the first time that day, 'failed' on a loss launched as the
  *     operation, and a campaign line only for a newly lit diamond.
+ *   - The campaign: every operation can be fought as briefed by every nation, and winning one opens the next.
  */
 import { DAY_MS, SUPERPOWERS, dailyOperation, operationCompleted, operationResultLines, operationSetupQuery } from '../operations';
-import { SKIRMISH_PARTNER_IDS, parseSkirmishQuery, partnerSkirmishHref, skirmishSetupQuery } from '@/lib/skirmish';
+import { SKIRMISH_PARTNER_IDS, parseSkirmishQuery, partnerSkirmishHref, planSkirmish, skirmishSetupQuery } from '@/lib/skirmish';
+import { CAMPAIGN } from '@/config/campaign';
+import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
+import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { weathersOn } from '@/lib/battleConditions';
+import { campaignLine, campaignSetup, followingBattle, hasStar, isOpen, nextOperation, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HistoryEntry } from '@/lib/history';
@@ -121,8 +127,35 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
   check(/href=\{partnerSkirmishHref\(id\)\}/.test(page) && /Fight beside<span className="sr-only">/.test(page), 'Home partner cards link with partnerSkirmishHref');
 }
 
+// The campaign: for every nation, each battle has the rivals, the ally, the weather and the room its briefing promises.
+{
+  check(CAMPAIGN.length === 8 && new Set(CAMPAIGN.map((o) => o.mapId)).size === 8, 'eight operations, each on its own map');
+  for (const op of CAMPAIGN) {
+    check(weathersOn(op.mapId).includes(op.weather), `${op.id}: ${op.mapId} can have ${op.weather}`);
+    for (const nation of PLAYABLE_NATION_ORDER) {
+      const setup = campaignSetup(op, nation, 'Test');
+      const { nations, mode } = planSkirmish(setup);
+      const who = (start: string) => nations.filter((n) => n.start === start).map((n) => n.countryId);
+      check(nations.length <= getMapCatalogEntry(op.mapId).maxPlayers && new Set(nations.map((n) => n.countryId)).size === nations.length, `${op.id} as ${nation}: every nation once, each with a start`);
+      check(who('enemy').length === op.rivals && who('ally').join() === (op.partner ?? '') && mode === setup.mode, `${op.id} as ${nation}: ${op.rivals} against, ally ${op.partner ?? 'none'} (${JSON.stringify(nations.map((n) => [n.countryId, n.start]))})`);
+    }
+  }
+  let progress: CampaignProgress = {};
+  CAMPAIGN.forEach((op, i) => {
+    check(nextOperation(progress) === op && isOpen(op, progress) && (i + 1 >= CAMPAIGN.length || !isOpen(CAMPAIGN[i + 1], progress)), `${op.id}: opens only after the one before it`);
+    progress = withWin(progress, op.id, op.starMinutes * 60 + 1);
+    check(!hasStar(op, progress), `${op.id}: no star for a slow win`);
+    const following = followingBattle(campaignSetup(op, 'usa', 'Test'), progress);
+    check(following?.op === CAMPAIGN[i + 1] || (following === null && i === 7), `${op.id}: the results card offers the next operation`);
+  });
+  const faster = withWin(progress, CAMPAIGN[0].id, 300);
+  check(hasStar(CAMPAIGN[0], faster) && withWin(faster, CAMPAIGN[0].id, 900)[CAMPAIGN[0].id] === 300, 'the best time stays');
+  check(withWin({}, 'no-such-operation', 1)['no-such-operation'] === undefined, 'an unknown operation is not recorded');
+  check(wonCount(progress) === 8 && campaignLine(CAMPAIGN[0].id, 300, faster) === 'Star earned: won within 20 minutes. Campaign: 8 of 8 operations won.', 'the results card counts the campaign');
+}
+
 if (failures) {
   console.error(`operationLinks: ${failures} failed, ${passed} passed`);
   process.exit(1);
 }
-console.log(`operationLinks: PASS (${passed} checks: Customise and Change setup links, results card lines)`);
+console.log(`operationLinks: PASS (${passed} checks: Customise and Change setup links, results card lines, campaign)`);

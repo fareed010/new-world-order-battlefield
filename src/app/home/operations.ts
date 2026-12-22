@@ -19,6 +19,7 @@ import { defaultVsAiDifficulty, type HistoryEntry } from '@/lib/history';
 import { RANDOM_MAP_ID, getMapCatalogEntry, isMapId, type MapId } from '@/config/maps/catalog';
 import type { CountryId } from '@/shared/types';
 import { skirmishSetupQuery } from '@/lib/skirmish';
+import { campaignLine, campaignProgress } from '@/lib/campaign';
 
 export const DAY_MS = 86_400_000;
 
@@ -154,10 +155,14 @@ export function campaignWins(history: readonly WinLike[]): CountryId[] {
 export function operationResultLines(
   history: readonly HistoryEntry[],
   matchId: string,
-  operation?: { codename: string; day: number },
+  operation?: { codename: string; day?: number; campaignId?: string },
 ): { operation: string | null; campaign: string | null } {
   const entry = history.find((e) => e.id === matchId && e.result !== 'abandoned');
   if (!entry) return { operation: null, campaign: null };
+  if (operation?.campaignId) {
+    const won = entry.result === 'win';
+    return { operation: `Operation ${operation.codename} ${won ? 'complete' : 'failed'}.`, campaign: won ? campaignLine(operation.campaignId, entry.durationS, campaignProgress.get()) : null };
+  }
   const before = history.filter((e) => e.id !== matchId);
   const op = dailyOperation(operation?.day ?? utcDay(entry.at));
   let opLine: string | null = null;
@@ -168,7 +173,7 @@ export function operationResultLines(
     const wonBefore = campaignWins(before);
     const wonNow = campaignWins(history);
     const lit = wonNow.find((id) => !wonBefore.includes(id));
-    if (lit) campaign = `Campaign of five: ${getCountry(lit).name} won (${wonNow.length}/${SUPERPOWERS.length}).`;
+    if (lit) campaign = `First win as ${getCountry(lit).name} (${wonNow.length}/${SUPERPOWERS.length}).`;
   }
   return { operation: opLine, campaign };
 }

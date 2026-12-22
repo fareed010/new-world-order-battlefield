@@ -7,6 +7,7 @@ import type { SkirmishBot } from '@/engine';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextBattlefield, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { operationResultLines } from '@/app/home/operations';
+import { campaignProgress, followingBattle } from '@/lib/campaign';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -655,15 +656,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const enemyRows = skirmishSetup ? skirmishSetup.opponents.filter((_, i) => isEnemyRow(i)) : [];
   const stepRows = (setup: SkirmishSetup, by: 1 | -1): SkirmishSetup => ({
     ...setup,
-    // Another difficulty is another battle, not the Daily operation (polish loop 63).
-    operation: undefined,
+    // Another difficulty is another battle, not the Daily operation (polish loop 63); the campaign goes on with any.
+    operation: setup.operation?.campaignId ? setup.operation : undefined,
     opponents: setup.opponents.map((o, i) => (isEnemyRow(i) ? { ...o, difficulty: stepDifficulty(o.difficulty, by) } : o)),
   });
   // Polish loop 38: fallen but the alliance fights on ('Nation fallen'): the battle may still end in a
   // shared victory, so watching comes first and no 'easier AI' rematch is offered yet.
   const allianceAlive = !finished && !!hud.defeatCopy?.eliminated;
   const easierSetup = skirmishSetup && lost && !allianceAlive && enemyRows.some((o) => o.difficulty !== 'easy') ? stepRows(skirmishSetup, -1) : null;
-  const harderSetup = skirmishSetup && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? { ...stepRows(skirmishSetup, 1), mapId: nextBattlefield(skirmishSetup) } : null;
+  const following = skirmishSetup && finished && hud.isWinner ? followingBattle(skirmishSetup, campaignProgress.get()) : null;
+  const harderSetup = skirmishSetup && !skirmishSetup.operation?.campaignId && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? { ...stepRows(skirmishSetup, 1), mapId: nextBattlefield(skirmishSetup) } : null;
   const DIFF_LABEL = AI_DIFFICULTY_LABEL;
   const uniformDifficulty = (opps: ReadonlyArray<{ difficulty: keyof typeof DIFF_LABEL }>) =>
     opps.length > 0 && opps.every((o) => o.difficulty === opps[0].difficulty) ? DIFF_LABEL[opps[0].difficulty] : null;
@@ -679,6 +681,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ? () => {
         endSkirmish();
         router.replace(startSkirmish(harderSetup));
+      }
+    : undefined;
+  const nextInCampaign = following
+    ? () => {
+        endSkirmish();
+        router.replace(startSkirmish(following.setup));
       }
     : undefined;
   const rematchEasier = easierSetup
@@ -763,10 +771,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ]
       : isSkirmish
       ? [
+          ...(nextInCampaign ? [{ label: `Next operation: ${following!.op.codename}, ${getMapCatalogEntry(following!.op.mapId).name}`, onClick: nextInCampaign, primary: true, launches: true }] : []),
           ...(rematchHarder
             ? [{ label: `Next challenge: ${nextLabel ?? 'harder'} AI in ${getMapCatalogEntry(harderSetup!.mapId).name}`, onClick: rematchHarder, primary: true, launches: true }]
             : []),
-          ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder, launches: true }] : []),
+          ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder && !nextInCampaign, launches: true }] : []),
           ...(rematchEasier && easierSetup
             ? [{ label: enemiesOf(easierSetup).every((o) => o.difficulty === 'easy') ? `Rematch on ${AI_DIFFICULTY_LABEL.easy}` : 'Rematch, easier AI', onClick: rematchEasier, launches: true }]
             : []),
