@@ -6,11 +6,14 @@ import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { drawBorders } from './borders';
 import { climateOf } from './climate';
+import { Craters } from './craters';
 import { buildCover, macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
 import { Flora, loadFoliage } from './flora';
 import { Ground } from './ground';
 import { Hinterland } from './hinterland';
-import { Heightfield, WATER_LEVEL, type TileGrid } from './heightfield';
+import { Heightfield, WATER_LEVEL, type NodeArea, type TileGrid } from './heightfield';
+import { Litter } from './litter';
+import { Ore } from './ore';
 import { loadImagery, measuredRelief, syntheticRelief } from './relief';
 import { uploadOnce, heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
 import { Stones } from './stones';
@@ -28,6 +31,9 @@ interface Parts {
   tracks: Tracks;
   flora: Flora;
   stones: Stones;
+  ore: Ore;
+  litter: Litter;
+  craters: Craters;
   shape: DataTexture;
   textures: Texture[];
 }
@@ -43,8 +49,9 @@ class Battlefield implements Terrain {
     private readonly ctx: ModuleContext,
     private readonly parts: Parts,
   ) {
-    const { ground, water, hinterland, tracks, flora, stones } = parts;
-    this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, stones.object);
+    const { ground, water, hinterland, tracks, flora, stones, ore, litter } = parts;
+    this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, stones.object, ore.object);
+    if (litter.object) this.object.add(litter.object);
   }
 
   heightAt(x: number, z: number): number {
@@ -61,7 +68,7 @@ class Battlefield implements Terrain {
   }
 
   update(frame: Frame): void {
-    const { shared, tiles, ground, flora, stones } = this.parts;
+    const { shared, tiles, ground, flora, stones, ore, litter, craters } = this.parts;
     const { env } = this.ctx;
     shared.uTime.value += frame.dt * (frame.reducedMotion ? 0.4 : 1);
     shared.uWind.value.set(env.windX, env.windZ);
@@ -78,28 +85,39 @@ class Battlefield implements Terrain {
     const sites = tiles.takeSites();
     const buildingsAppeared = sites.length > 0;
     if (buildingsAppeared) this.level(sites);
+    for (const blast of craters.take(frame)) {
+      const dug = craters.strike(blast);
+      if (!dug) continue;
+      this.reshape(dug);
+      for (const part of [flora, stones, ore]) part.blast(blast.x, blast.z, blast.radius);
+    }
     ground.update(frame, env.sunDirection);
     flora.update(frame, tiles, buildingsAppeared);
     stones.update(frame, tiles, buildingsAppeared);
+    ore.update(frame, tiles, buildingsAppeared);
+    litter.update(frame);
   }
 
   /** Buildings stand on level ground, and everything round them settles with it. */
   private level(sites: readonly Site[]): void {
-    const { field, ground, flora, stones, shape, shared } = this.parts;
     for (const s of sites) {
-      const area = field.level(s.x, s.z, s.w, s.d);
-      if (!area) continue;
-      ground.reshape(area);
-      reshade(field, area, shape);
-      reheight(field, area, shared.uHeights.value as DataTexture);
-      flora.settle(area);
-      stones.settle(area);
+      const area = this.parts.field.level(s.x, s.z, s.w, s.d);
+      if (area) this.reshape(area);
     }
   }
 
+  /** Everything drawn follows a change of the heightfield. */
+  private reshape(area: NodeArea): void {
+    const { field, ground, flora, stones, ore, shape, shared } = this.parts;
+    ground.reshape(area);
+    reshade(field, area, shape);
+    reheight(field, area, shared.uHeights.value as DataTexture);
+    for (const part of [flora, stones, ore]) part.settle(area);
+  }
+
   dispose(): void {
-    const { tiles, ground, water, hinterland, tracks, flora, stones, textures } = this.parts;
-    for (const part of [tiles, ground, water, hinterland, tracks, flora, stones, ...textures]) part.dispose();
+    const { tiles, ground, water, hinterland, tracks, flora, stones, ore, litter, craters, textures } = this.parts;
+    for (const part of [tiles, ground, water, hinterland, tracks, flora, stones, ore, litter, craters, ...textures]) part.dispose();
   }
 }
 
@@ -140,7 +158,8 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   abroad.generateMipmaps = true;
   abroad.wrapS = abroad.wrapT = ClampToEdgeWrapping;
   abroad.needsUpdate = true;
-  const shared = sharedUniforms(state.width, state.height, tiles.texture, heights, macro, imagery.satellite !== null, abroad, around);
+  const craters = new Craters(field, seed);
+  const shared = sharedUniforms(state.width, state.height, tiles.texture, heights, macro, imagery.satellite !== null, abroad, around, craters.texture);
   return new Battlefield(ctx, {
     field,
     shape,
@@ -152,6 +171,9 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     tracks: new Tracks(field, shared),
     flora: new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad),
     stones: new Stones(field, climate, cover, shared, detail.albedo, quality, seed),
+    ore: new Ore(field, shared, quality, seed),
+    litter: new Litter(field, climate, shared, splat, quality),
+    craters,
     textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, ...(around ? [around] : [])],
   });
 }

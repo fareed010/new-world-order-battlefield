@@ -1,8 +1,7 @@
-/** Boulders at the foot of crags and in dry country, and ore outcrops that shrink as they are mined. */
+/** Boulders at the foot of crags, in dry country and in the shallows of fords. */
 
 import {
   BufferGeometry,
-  DoubleSide,
   Group,
   IcosahedronGeometry,
   MeshDepthMaterial,
@@ -18,15 +17,13 @@ import type { Cover } from './cover';
 import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { fbm, noise2, randomFrom } from './noise';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
-import { LAYERS, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, floats, patchMaterial, patchShader, rgb, type SharedUniforms } from './shading';
+import { LAYERS, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
 
 const NEAR: Readonly<Record<Quality, number>> = { low: 6, medium: 10, high: 16 };
 const FAR: Readonly<Record<Quality, number>> = { low: 50, medium: 80, high: 120 };
 /** Share of its size a boulder sits in the ground. */
 const BOULDER_SINK = 0.12;
-/** Outcrops on a full ore tile. */
-const OUTCROPS = 6;
 
 /** A weathered block: a ball cut by random planes, then roughened. */
 function boulder(detail: number): BufferGeometry {
@@ -52,46 +49,9 @@ function boulder(detail: number): BufferGeometry {
   return g;
 }
 
-/** Crystals leaning out of a lump. */
-function outcrop(sides: number, small: number): BufferGeometry {
-  const rnd = randomFrom(61);
-  const position: number[] = [];
-  const face = (a: Vector3, b: Vector3, c: Vector3) => position.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-  const spike = (x: number, z: number, lean: number, yaw: number, r: number, h: number) => {
-    const axis = new Vector3(Math.cos(yaw) * lean, 1, Math.sin(yaw) * lean).normalize();
-    const u = new Vector3(axis.y, -axis.x, 0).normalize();
-    const w = new Vector3().crossVectors(axis, u);
-    const ring = (at: number, k: number) =>
-      Array.from({ length: sides }, (_, i) => {
-        const t = (i / sides) * Math.PI * 2 + yaw;
-        return new Vector3(x, -0.12, z).addScaledVector(axis, at).addScaledVector(u, Math.cos(t) * k).addScaledVector(w, Math.sin(t) * k);
-      });
-    const lo = ring(0, r * 0.9);
-    const hi = ring(h * 0.74, r);
-    const tip = new Vector3(x, -0.12, z).addScaledVector(axis, h).addScaledVector(u, r * 0.25);
-    for (let i = 0; i < sides; i++) {
-      const j = (i + 1) % sides;
-      face(lo[i], hi[i], lo[j]);
-      face(lo[j], hi[i], hi[j]);
-      face(hi[i], tip, hi[j]);
-    }
-  };
-  spike(0, 0, 0.1, 0.5, 0.17, 1);
-  for (let k = 0; k < small; k++) {
-    const a = (k / small) * Math.PI * 2 + rnd() * 0.6;
-    const d = 0.16 + rnd() * 0.16;
-    spike(Math.cos(a) * d, Math.sin(a) * d, 0.35 + rnd() * 0.5, a, 0.08 + rnd() * 0.06, 0.42 + rnd() * 0.42);
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', floats(position, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
 export class Stones {
   readonly object = new Group();
   private readonly boulders: Scatter | null = null;
-  private readonly ore: Scatter | null;
   private readonly disposables: { dispose(): void }[] = [];
 
   constructor(private readonly field: Heightfield, climate: Climate, cover: Cover, shared: SharedUniforms, albedo: DataArrayTexture, quality: Quality, seed: number) {
@@ -108,74 +68,6 @@ export class Stones {
       this.object.add(this.boulders.object);
       this.disposables.push(...models, material, depth);
     }
-    this.ore = this.buildOre(field, shared, quality, seed);
-    if (this.ore) this.object.add(this.ore.object);
-  }
-
-  private buildOre(field: Heightfield, shared: SharedUniforms, quality: Quality, seed: number): Scatter | null {
-    const { width, height, tiles } = field.grid;
-    const rnd = randomFrom(seed + 7);
-    const placed = new Placements();
-    for (let i = 0; i < tiles.length; i++) {
-      if (tiles[i] !== Tile.Ore) continue;
-      const tx = i % width;
-      const tz = Math.floor(i / width);
-      const turn = rnd() * 6.283;
-      for (let k = 0; k < OUTCROPS; k++) {
-        const a = turn + k * 2.399963;
-        const d = 0.12 + 0.33 * Math.sqrt((k + 0.5) / OUTCROPS);
-        const x = tx + 0.5 + Math.cos(a) * d;
-        const z = tz + 0.5 + Math.sin(a) * d;
-        // Ordered by k, so a tile's outcrops go one after another as it is mined.
-        placed.add(x, field.heightAt(x, z), z, 0.13 + rnd() * rnd() * 0.24, rnd() * 6.283, k / OUTCROPS);
-      }
-    }
-    if (!placed.count) return null;
-    const head = /* glsl */ `
-      attribute vec4 place;
-      attribute vec4 pose;
-      ${TILE_GLSL}
-      vec3 orePoint(vec3 p) {
-        float left = texture2D(uTiles, (floor(place.xz) + 0.5) / uSize).g;
-        float size = smoothstep(pose.y * 0.8 - 0.02, pose.y * 0.8 + 0.2, sqrt(left)) * step(0.002, left) * step(0.08, tileData(place.xz).r) * (0.55 + 0.45 * sqrt(left));
-        float s = sin(pose.x);
-        float c = cos(pose.x);
-        return vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z) * place.w * size + place.xyz - vec3(0.0, (1.0 - size) * 0.1, 0.0);
-      }
-    `;
-    const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.35, side: DoubleSide });
-    patchMaterial(material, 'ore', (shader) =>
-      patchShader(shader, shared, {
-        vertexHead: `${head}\nvarying vec4 vOre;\nvarying vec2 vAt;`,
-        vertex: {
-          beginnormal_vertex: 'vec3 objectNormal = vec3(cos(pose.x) * normal.x - sin(pose.x) * normal.z, normal.y, sin(pose.x) * normal.x + cos(pose.x) * normal.z);',
-          begin_vertex: 'vec3 transformed = orePoint(position);\nvOre = vec4(position, tileData(place.xz).r);\nvAt = place.xz;',
-        },
-        fragmentHead: `varying vec4 vOre;\nvarying vec2 vAt;\n${TILE_GLSL}\n${NOISE_GLSL}`,
-        fragment: {
-          map_fragment: /* glsl */ `
-            float vein = vnoise(vOre.xy * 9.0 + vOre.z * 7.0);
-            diffuseColor.rgb = mix(vec3(0.2, 0.09, 0.02), vec3(0.95, 0.5, 0.07), smoothstep(0.2, 0.75, vein * 0.6 + vOre.y * 0.75));
-          `,
-          roughnessmap_fragment: 'float roughnessFactor = mix(0.55, roughness, smoothstep(0.0, 0.5, vOre.y));',
-          emissivemap_fragment: /* glsl */ `
-            {
-              // Facets flash as the eye moves past them.
-              vec3 toEye = normalize(vViewPosition);
-              float facet = hash12(floor(normal.xy * 23.0) + floor(vOre.xz * 6.0));
-              float glint = pow(max(0.0, sin(facet * 40.0 + dot(toEye, vec3(31.0, 23.0, 17.0)) + uTime * 0.6)), 24.0);
-              totalEmissiveRadiance += vec3(1.0, 0.72, 0.26) * (glint * 1.6 * step(0.25, vOre.y) + 0.05) * (0.25 + 0.75 * uDaylight);
-            }
-          `,
-          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vOre.w, vAt);\n@',
-        },
-      }),
-    );
-    const depth = new MeshDepthMaterial({ side: DoubleSide });
-    patchMaterial(depth, 'ore-depth', (shader) => patchShader(shader, shared, { vertexHead: head, vertex: { begin_vertex: 'vec3 transformed = orePoint(position);' } }));
-    const models: [BufferGeometry, BufferGeometry] = [outcrop(6, 6), outcrop(4, 3)];
-    this.disposables.push(...models, material, depth);
-    return new Scatter(placed, width, height, models, material, depth, NEAR[quality], 1000);
   }
 
   settle({ i0, j0, i1, j1 }: NodeArea): void {
@@ -183,18 +75,19 @@ export class Stones {
     const [x0, z0, x1, z1] = [field.nodeX(i0), field.nodeX(j0), field.nodeX(i1), field.nodeX(j1)];
     const heightAt = (x: number, z: number) => field.heightAt(x, z);
     this.boulders?.settle(x0, z0, x1, z1, heightAt, BOULDER_SINK);
-    this.ore?.settle(x0, z0, x1, z1, heightAt);
+  }
+
+  blast(x: number, z: number, radius: number): void {
+    this.boulders?.clear(x, z, radius);
   }
 
   update(frame: Frame, tiles: TileTexture, buildingsAppeared: boolean): void {
     if (buildingsAppeared) this.boulders?.hideOn(tiles.cleared);
     this.boulders?.update(frame);
-    this.ore?.update(frame);
   }
 
   dispose(): void {
     this.boulders?.dispose();
-    this.ore?.dispose();
     for (const d of this.disposables) d.dispose();
   }
 }

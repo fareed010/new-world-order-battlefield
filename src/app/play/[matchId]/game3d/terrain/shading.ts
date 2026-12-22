@@ -23,7 +23,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import type { Quality } from '../contract';
-import { PAD, type Heightfield, type NodeArea } from './heightfield';
+import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, noise2 } from './noise';
 import { AROUND_SPAN, EDGE } from './relief';
 
@@ -37,6 +37,8 @@ export const LAYERS = [
   { name: 'snow', mean: [0.379, 0.379, 0.389], tiles: 0.55, roughness: 0.62 },
 ] as const;
 export const ROCK_LAYER = 3;
+/** Green channel of the tile texture where an ore tile has been mined out; more = ore left. */
+export const ORE_SPENT = 70;
 
 export interface SharedUniforms {
   [name: string]: IUniform;
@@ -55,6 +57,8 @@ export interface SharedUniforms {
   uAroundSpan: { value: number };
   /** 1 on foreign land, which is drawn but not played on. */
   uAbroad: { value: Texture };
+  /** Burnt and churned ground, per node (craters.ts). */
+  uScars: { value: Texture };
   /** What stands near the camera, or between it and the unit it rides with (xyz, 1 = riding), turns see-through. */
   uRider: { value: Vector4 };
   /** What lies under the fog of war looks like: a faded map from above, mist from eye level (0..1). */
@@ -62,7 +66,7 @@ export interface SharedUniforms {
   uAtEyeLevel: { value: number };
 }
 
-export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture, around: Texture | null): SharedUniforms {
+export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture, around: Texture | null, scars: Texture): SharedUniforms {
   return {
     uTime: { value: 0 },
     uSize: { value: new Vector2(width, height) },
@@ -76,6 +80,7 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uAbroad: { value: abroad },
     uAround: { value: around ?? macro },
     uAroundSpan: { value: around ? AROUND_SPAN : 1 },
+    uScars: { value: scars },
     uRider: { value: new Vector4() },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
@@ -267,11 +272,40 @@ export function reheight(field: Heightfield, { i0, j0, i1, j1 }: NodeArea, textu
   texture.needsUpdate = true;
 }
 
+/** Leaves, dust and broken stone have no polish: at a glancing angle they must not turn into grey mirrors. */
+export const MATT_GLSL = /* glsl */ `
+@
+material.specularColor *= 0.45;
+material.specularColorBlended *= 0.45;
+material.specularF90 = 0.18;
+`;
+
 /** World XZ to a node texture's uv. */
 export const NODE_UV_GLSL = /* glsl */ `
 vec2 nodeUv(vec2 p, vec2 texels) {
   return ((p + ${PAD.toFixed(1)}) / (uSize + ${(PAD * 2).toFixed(1)}) * (texels - 1.0) + 0.5) / texels;
 }
+`;
+
+/** Height of the drawn ground in a vertex shader, as Heightfield.heightAt. Needs `uHeights`. */
+export const GROUND_GLSL = /* glsl */ `
+uniform sampler2D uHeights;
+float node(ivec2 c) { return texelFetch(uHeights, c, 0).r; }
+float ground(vec2 p) {
+  vec2 g = (p + ${PAD.toFixed(1)}) * ${NODES_PER_TILE.toFixed(1)};
+  ivec2 c = ivec2(floor(g));
+  vec2 f = g - floor(g);
+  float b = node(c + ivec2(1, 0));
+  float d = node(c + ivec2(0, 1));
+  if (f.x + f.y <= 1.0) { float a = node(c); return a + (b - a) * f.x + (d - a) * f.y; }
+  float e = node(c + ivec2(1, 1));
+  return e + (d - e) * (1.0 - f.x) + (b - e) * (1.0 - f.y);
+}
+`;
+
+/** Ore in a tile from the tile texture's green channel (tileTexture.ts): what is left of it, and whether it was ever dug. */
+export const ORE_GLSL = /* glsl */ `
+float oreLeft(float g) { return clamp((g - ${(ORE_SPENT / 255).toFixed(4)}) * ${(255 / (255 - ORE_SPENT)).toFixed(4)}, 0.0, 1.0); }
 `;
 
 /** Tileable ripples: RG normal, B crest. */

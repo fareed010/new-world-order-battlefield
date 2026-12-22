@@ -208,6 +208,15 @@ export class Scatter {
     }
   }
 
+  /** Remove every copy within `radius` of a point. */
+  clear(x: number, z: number, radius: number): void {
+    for (let k = 0; k < this.count; k++) {
+      if (Math.hypot(this.data[k * FLOATS] - x, this.data[k * FLOATS + 2] - z) > radius) continue;
+      this.hidden[k] = 1;
+      this.stale = true;
+    }
+  }
+
   /** Keep the copies in an area on the ground after it was levelled. `sunk` = how deep a copy of a given size sits. */
   settle(x0: number, z0: number, x1: number, z1: number, heightAt: (x: number, z: number) => number, sunk = 0): void {
     const { data } = this;

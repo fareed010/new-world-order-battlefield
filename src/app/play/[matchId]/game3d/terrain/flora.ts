@@ -23,7 +23,7 @@ import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfi
 import { clamp01, fbm, noise2, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
-import { NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
+import { GROUND_GLSL, MATT_GLSL, NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
 
 /** Height range of each plant in tiles, and how near a vehicle must pass to flatten it. */
@@ -149,9 +149,11 @@ export class Flora {
           map_fragment: /* glsl */ `
             @
             ${leafAlpha(0.08)}
-            if (unveiled(vAt) < sieve()) discard;
+            // A card seen along its edge is a blade no leaf has: it thins out before that.
+            float turned = abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition)));
+            if (min(unveiled(vAt), mix(1.0, smoothstep(0.08, 0.32, turned), step(0.001, vLeaf.x) * (1.0 - step(0.5, vMapUv.y) * step(0.5, vMapUv.x) * step(vMapUv.x, 0.75)))) < sieve()) discard;
             // Every plant its own green: darker, yellower or duller.
-            diffuseColor.rgb *= mix(vec3(0.46, 0.72, 0.46), vec3(0.86, 0.98, 0.5), vLook.x);
+            diffuseColor.rgb *= mix(vec3(0.44, 0.78, 0.4), vec3(0.84, 1.02, 0.46), vLook.x);
             diffuseColor.rgb *= 0.35 + 0.65 * vLeaf.y;
           `,
           normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
@@ -160,7 +162,7 @@ export class Flora {
               float cap = vLook.y * smoothstep(0.15, 0.7, dot(normal, viewMatrix[1].xyz) + vLeaf.y * 0.45 - 0.25);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), cap * 0.85);
             }
-            @
+            ${MATT_GLSL}
           `,
           aomap_fragment: /* glsl */ `
             {
@@ -221,25 +223,15 @@ export class Flora {
           varying vec4 vBlade;
           varying float vSeen;
           varying vec3 vAt;
-          uniform sampler2D uHeights;
           uniform sampler2D uSplat;
           uniform vec2 uNodes;
           uniform vec2 uWind;
           ${TILE_GLSL}
           ${NODE_UV_GLSL}
           ${NOISE_GLSL}
-          float node(ivec2 c) { return texelFetch(uHeights, c, 0).r; }
-          // The drawn triangle's height, as Heightfield.heightAt.
-          float ground(vec2 p) {
-            vec2 g = (p + ${PAD.toFixed(1)}) * ${NODES_PER_TILE.toFixed(1)};
-            ivec2 c = ivec2(floor(g));
-            vec2 f = g - floor(g);
-            float b = node(c + ivec2(1, 0));
-            float d = node(c + ivec2(0, 1));
-            if (f.x + f.y <= 1.0) { float a = node(c); return a + (b - a) * f.x + (d - a) * f.y; }
-            float e = node(c + ivec2(1, 1));
-            return e + (d - e) * (1.0 - f.x) + (b - e) * (1.0 - f.y);
-          }
+          ${GROUND_GLSL}
+          varying vec3 vSoil;
+          uniform sampler2D uScars;
         `,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = vec3(normal.x * 0.5, 1.0, normal.z * 0.5);',
@@ -257,6 +249,7 @@ export class Flora {
             float lush = (1.0 - smoothstep(0.34, 0.7, dryness)) * 0.9 + 0.16;
             lush *= (1.0 - smoothstep(0.2, 0.45, cover.r)) * (1.0 - smoothstep(0.3, 0.6, cover.g)) * (1.0 - smoothstep(0.25, 0.5, cover.b));
             lush *= (1.0 - smoothstep(0.2, 0.6, info.b)) * (1.0 - smoothstep(0.02, 0.2, info.g)) * smoothstep(0.18, 0.42, meadow);
+            lush *= 1.0 - smoothstep(0.1, 0.35, texture2D(uScars, nodeUv(at, uNodes)).r);
             lush *= step(0.0, at.x) * step(0.0, at.y) * step(at.x, uSize.x) * step(at.y, uSize.y);
             float rim = 1.0 - smoothstep(${((side * spacing) / 2 - 3.2).toFixed(2)}, ${((side * spacing) / 2 - 0.4).toFixed(2)}, length(vec3(at.x, ground(at), at.y) - cameraPosition));
             // From straight above a tuft is only the edges of its cards.
@@ -276,20 +269,24 @@ export class Flora {
             #endif
             vBlade = vec4(position.y, straw, r3 / max(lush, 0.05), smoothstep(0.4, 0.8, dryness));
             vSeen = info.r;
+            vSoil = satellite(at);
             vAt = transformed;
           `,
         },
-        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nvarying vec3 vAt;\nuniform vec3 uGrass;\nuniform vec3 uArid;\n${TILE_GLSL}`,
+        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nvarying vec3 vAt;\nvarying vec3 vSoil;\nuniform vec3 uGrass;\nuniform vec3 uArid;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
             ${leafAlpha(0.14)}
             if (smoothstep(0.12, 0.5, distance(vAt, cameraPosition)) < sieve()) discard;
             float shade = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.085;
-            vec3 hue = mix(mix(uGrass * 1.15, uArid * vec3(0.7, 0.78, 0.45), vBlade.w), mix(vec3(0.33, 0.28, 0.1), uArid, 0.15), vBlade.y);
-            diffuseColor.rgb = mix(diffuseColor.rgb, hue * clamp(shade, 0.35, 2.0), 0.85) * mix(0.5, 1.15, clamp(vBlade.x, 0.0, 1.0)) * (0.8 + 0.35 * vBlade.z);
+            // The meadow's own colour from the satellite picture, so tufts belong to the ground they stand on.
+            float leafy = smoothstep(0.0, 0.03, vSoil.g - vSoil.b) * smoothstep(-0.05, 0.02, vSoil.g - vSoil.r);
+            vec3 hue = mix(mix(mix(uGrass * 1.15, vSoil * vec3(0.9, 1.1, 0.7), leafy * 0.5), uArid * vec3(0.7, 0.78, 0.45), vBlade.w), mix(vec3(0.33, 0.28, 0.1), uArid, 0.15), vBlade.y);
+            diffuseColor.rgb = mix(diffuseColor.rgb, hue * clamp(shade, 0.35, 2.0), 0.85) * mix(0.62, 1.4, clamp(vBlade.x, 0.0, 1.0)) * (0.8 + 0.35 * vBlade.z);
           `,
           normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
+          lights_physical_fragment: MATT_GLSL,
           opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vSeen, vAt.xz);\n@',
         },
       }),
@@ -324,6 +321,14 @@ export class Flora {
     }
     for (const k of this.kinds) k.scatter.update(frame);
     if (this.grass) this.grass.visible = camera.position.y - this.field.heightAt(camera.position.x, camera.position.z) < GRASS_CEILING;
+  }
+
+  /** A blast throws down what stands round it, away from it, and leaves nothing in the crater. */
+  blast(x: number, z: number, radius: number): void {
+    for (const k of this.kinds) {
+      k.scatter.clear(x, z, radius * 0.85);
+      k.scatter.fell(x, z, radius * 2.1, this.shared.uTime.value);
+    }
   }
 
   dispose(): void {

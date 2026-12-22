@@ -1,12 +1,13 @@
 /**
  * What changes tile by tile during a match, as one small texture every terrain material reads:
- * R fog of war (0 unexplored, 128 explored, 255 visible; eased over time), G ore left, B cleared of plants,
+ * R fog of war (0 unexplored, 128 explored, 255 visible; eased over time), G ore left (ORE_SPENT = mined out, 0 = never any), B cleared of plants,
  * A river, as it is drawn (borders.ts).
  */
 
 import { ClampToEdgeWrapping, DataTexture, LinearFilter } from 'three';
 import { Terrain as Tile } from '@/engine';
 import type { Frame, MapState } from '../contract';
+import { ORE_SPENT } from './shading';
 
 const FOG_TARGET = [0, 0.5, 1];
 /** Seconds for a tile to go from dark to clear. */
@@ -29,6 +30,8 @@ export class TileTexture {
   private readonly pixels: Uint8Array;
   private readonly fog: Float32Array;
   private readonly maxOre: number;
+  /** 1 where ore lay when the match loaded. */
+  private readonly dug: Uint8Array;
   private tick = -2;
   private settled = false;
   private started = false;
@@ -45,6 +48,7 @@ export class TileTexture {
       if (drawn[i] === Tile.River || drawn[i] === Tile.Ford) this.pixels[i * 4 + 3] = 255;
     }
     this.maxOre = max;
+    this.dug = Uint8Array.from(ore, (left, i) => (left > 0 || drawn[i] === Tile.Ore ? 1 : 0));
     this.texture = new DataTexture(this.pixels, width, height);
     this.texture.magFilter = LinearFilter;
     this.texture.minFilter = LinearFilter;
@@ -81,7 +85,7 @@ export class TileTexture {
       this.tick = state.tick;
       this.settled = false;
       const { ore } = state;
-      for (let i = 0; i < ore.length; i++) pixels[i * 4 + 1] = ore[i] ? Math.max(1, Math.min(255, Math.round((ore[i] * 255) / maxOre))) : 0;
+      for (let i = 0; i < ore.length; i++) pixels[i * 4 + 1] = this.dug[i] ? ORE_SPENT + Math.min(255 - ORE_SPENT, Math.ceil((ore[i] * (255 - ORE_SPENT)) / maxOre)) : 0;
       // Only buildings this nation knows of: a hole in the woods must not give away a hidden one.
       for (const s of frame.structures) this.clear(state, s.x >> 8, s.y >> 8, s.tileW, s.tileH);
       for (const s of frame.remembered) this.clear(state, s.x >> 8, s.y >> 8, s.tileW, s.tileH);

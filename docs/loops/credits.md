@@ -30,7 +30,7 @@ All from Poly Haven, <https://polyhaven.com>, licence CC0 (<https://polyhaven.co
 | `rock*.webp` | <https://polyhaven.com/a/rock_face_03> |
 | `sand*.webp` | <https://polyhaven.com/a/aerial_beach_01> |
 | `snow*.webp` | <https://polyhaven.com/a/snow_02> |
-| `foliage.webp` | Cut from the models <https://polyhaven.com/a/fir_tree_01>, <https://polyhaven.com/a/searsia_lucida>, <https://polyhaven.com/a/jacaranda_tree> and <https://polyhaven.com/a/grass_medium_01>; the palm frond was drawn for this project |
+| `foliage.webp` | Cut from the models <https://polyhaven.com/a/fir_tree_01>, <https://polyhaven.com/a/searsia_lucida>, <https://polyhaven.com/a/jacaranda_tree> and <https://polyhaven.com/a/grass_medium_01>; the palm frond and the leafy bough were drawn for this project |
 
 ## Building textures (loop 6, `src/app/play/[matchId]/game3d/structures/textures/`)
 

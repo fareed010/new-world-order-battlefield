@@ -72,6 +72,8 @@ export class Heightfield {
   /** 1 in and beside a river, and in and beside a ford, fading out with distance. */
   readonly river: Float32Array;
   readonly ford: Float32Array;
+  /** Tiles from the edge of an ore field, inside it; 0 elsewhere. */
+  readonly quarry: Float32Array;
   readonly crossings: readonly Crossing[];
   /** Highest ground per tile of the padded grid, for skipping air in raycast. */
   private readonly tileTop: Float32Array;
@@ -96,6 +98,7 @@ export class Heightfield {
     this.beach = new Float32Array(n);
     this.river = new Float32Array(n);
     this.ford = new Float32Array(n);
+    this.quarry = this.oreFields();
     this.built = new Uint8Array(grid.width * grid.height);
     this.crossings = this.shape(relief);
     this.tileTop = this.findTops();
@@ -114,6 +117,29 @@ export class Heightfield {
   /** Height of open country before its slopes are eased. */
   openHeight(relief: ReliefSource, x: number, z: number): number {
     return 0.35 + relief.at(x, z) * relief.amplitude + (0.5 + fbm(x * 0.085, z * 0.085, 3, this.seed + 5)) * 0.9;
+  }
+
+  private oreFields(): Float32Array {
+    const { nx, nz } = this;
+    const { width, height, tiles } = this.grid;
+    if (!tiles.includes(Tile.Ore)) return new Float32Array(nx * nz);
+    const out = distanceTo(nx, nz, (p) => {
+      const x = Math.floor(this.nodeX(p % nx));
+      const z = Math.floor(this.nodeX(Math.floor(p / nx)));
+      return x < 0 || z < 0 || x >= width || z >= height || tiles[z * width + x] !== Tile.Ore;
+    });
+    for (let p = 0; p < out.length; p++) out[p] /= NODES_PER_TILE;
+    return out;
+  }
+
+  /** How deep ore is dug: broad benches, one below the other, with broken edges. */
+  private benches(x: number, z: number, inside: number): number {
+    if (inside <= 0) return 0;
+    const { seed } = this;
+    const d = inside * 0.95 + 0.45 * noise2(x * 0.8, z * 0.8, seed + 21) + 0.14 * noise2(x * 2.9, z * 2.9, seed + 22);
+    let depth = 0;
+    for (const edge of [0.5, 1.5, 2.6]) depth += 0.12 * smoothstep(edge - 0.3, edge + 0.3, d);
+    return depth + 0.022 * noise2(x * 4.3, z * 4.3, seed + 23) * smoothstep(0, 0.5, inside);
   }
 
   private shape(relief: ReliefSource): readonly Crossing[] {
@@ -216,7 +242,8 @@ export class Heightfield {
           const inland = smoothstep(0.3, 1.8, s);
           let h = lerp(beachRise, Math.max(beachRise * 0.8, land[p]), inland);
           h += inland * (0.035 * noise2(x * 1.1, z * 1.1, seed + 8) + 0.012 * noise2(x * 3.7, z * 3.7, seed + 9));
-          heights[p] = Math.max(h, beachRise * 0.8) + this.crag(x, z, rock[p]);
+          h = Math.max(h, beachRise * 0.8);
+          heights[p] = Math.max(Math.min(h, 0.16), h - this.benches(x, z, this.quarry[p]) * smoothstep(0.3, 1.2, s)) + this.crag(x, z, rock[p]);
           rock[p] = smoothstep(-0.12, 0.3, rock[p]);
         } else {
           rock[p] = 0;
@@ -284,6 +311,36 @@ export class Heightfield {
         heights[p] = lerp(heights[p], level, off > 0 ? bank * smoothstep(0.05, 0.5, shore[p]) : 1);
       }
     claim();
+    this.raiseTops(area);
+    return area;
+  }
+
+  /**
+   * Blow a crater: a bowl with a raised, ragged lip. Ground under buildings and the shore stay as they are, and
+   * no crater reaches down to the water. Returns the nodes that moved.
+   */
+  crater(x: number, z: number, radius: number, depth: number): NodeArea {
+    const { nx, nz, heights, shore, seed } = this;
+    const { width, height } = this.grid;
+    const reach = radius * 1.7;
+    const node = (v: number, most: number) => Math.min(most, Math.max(0, Math.round((v + PAD) * NODES_PER_TILE)));
+    const area = { i0: node(x - reach, nx - 1), j0: node(z - reach, nz - 1), i1: node(x + reach, nx - 1), j1: node(z + reach, nz - 1) };
+    const yards: [number, number][] = [];
+    for (let tz = Math.max(0, Math.floor(z - reach) - 1); tz <= Math.min(height - 1, z + reach + 1); tz++)
+      for (let tx = Math.max(0, Math.floor(x - reach) - 1); tx <= Math.min(width - 1, x + reach + 1); tx++) if (this.built[tz * width + tx]) yards.push([tx, tz]);
+    for (let j = area.j0; j <= area.j1; j++)
+      for (let i = area.i0; i <= area.i1; i++) {
+        const p = j * nx + i;
+        if (shore[p] <= 0) continue;
+        const [px, pz] = [this.nodeX(i), this.nodeX(j)];
+        const d = Math.hypot(px - x, pz - z) / (radius * (1 + 0.16 * noise2(px * 1.1, pz * 1.1, seed + 31)));
+        const bowl = d < 1 ? -((1 - d * d) ** 1.5) : 0;
+        const lip = 0.24 * Math.exp(-(((d - 1.06) / 0.2) ** 2)) * (1 + 0.5 * noise2(px * 2.7, pz * 2.7, seed + 32));
+        let clear = smoothstep(0.1, 0.8, shore[p]);
+        for (const [tx, tz] of yards) clear = Math.min(clear, smoothstep(0.05, 0.7, Math.hypot(Math.max(0, tx - px, px - tx - 1), Math.max(0, tz - pz, pz - tz - 1))));
+        const h = heights[p];
+        heights[p] = Math.max(Math.min(h, 0.12), h + (bowl + lip) * depth * clear);
+      }
     this.raiseTops(area);
     return area;
   }

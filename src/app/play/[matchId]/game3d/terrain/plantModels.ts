@@ -48,7 +48,7 @@ class Builder {
       return Array.from({ length: sides + 1 }, (_, s) => {
         const t = (s / sides) * Math.PI * 2;
         const n = add([a[0] * Math.cos(t), a[1] * Math.cos(t), a[2] * Math.cos(t)], b, Math.sin(t));
-        return this.vertex(add(p, n, radii[k]), n, CELL.bark, s / sides, k % 2, p[1] * 0.25, light * (0.7 + 0.3 * Math.min(1, p[1] * 4)));
+        return this.vertex(add(p, n, radii[k]), n, CELL.bark, s / sides, 0.2 + 0.65 * (k % 2), p[1] * 0.25, light * (0.7 + 0.3 * Math.min(1, p[1] * 4)));
       });
     });
     for (let k = 0; k + 1 < rows.length; k++) {
@@ -92,33 +92,42 @@ class Builder {
 
 const { lerp } = MathUtils;
 
+/** A spruce: whorls of hanging boughs, longest at the foot, that let the trunk and the sky show between them. */
 function conifer(detail: number): BufferGeometry {
   const rnd = randomFrom(11);
-  // Upright cards carry the outline: a bough's shape is the tree's own. Up close, whorls of real boughs fill it.
-  const b = new Builder().tube([[0, -0.08, 0], [0, 0.35, 0], [0.01, 0.95, 0]], [0.034, 0.017, 0.003], detail ? 6 : 4);
-  const cards = detail ? 3 : 4;
-  for (let k = 0; k < cards; k++) {
-    const a = (k / cards) * Math.PI + 0.2;
-    const s = detail ? 0.86 : 1;
-    b.card(CELL.fir, [0, 0.06, 0], [0, 1, 0], [Math.cos(a), 0, Math.sin(a)], 0.92 * s, 0.97, 0, 2, (p) => ({ n: unit([p[0] * 1.6, 0.25, p[2] * 1.6]), light: 0.42 + 0.58 * Math.min(1, Math.hypot(p[0], p[2]) * 3 + p[1] * 0.35) }), 0.5, 0.5);
-  }
-  if (!detail) return b.build();
-  const whorls = 9;
-  const each = 6;
+  const b = new Builder().tube([[0, -0.08, 0], [0.004, 0.35, 0], [0.012, 0.96, 0]], [0.026, 0.015, 0.002], detail ? 6 : 3, 0.6);
+  const whorls = detail ? 17 : 6;
   for (let k = 0; k < whorls; k++) {
     const f = k / (whorls - 1);
-    const y = lerp(0.14, 0.86, f);
-    const reach = lerp(0.33, 0.09, Math.pow(f, 0.85));
+    const y = lerp(0.1, 0.9, Math.pow(f, 0.92));
+    const reach = lerp(0.31, 0.055, Math.pow(f, 0.9)) * (0.9 + rnd() * 0.2);
+    const each = detail ? (f < 0.6 ? 7 : 5) : f < 0.5 ? 5 : 3;
+    const from = rnd() * 6.283;
     for (let s = 0; s < each; s++) {
-      const a = ((s + (k % 2) * 0.5 + (rnd() - 0.5) * 0.35) / each) * Math.PI * 2;
-      const l = reach * (0.85 + rnd() * 0.3);
-      const dir = unit([Math.cos(a), lerp(-0.12, 0.45, f), Math.sin(a)]);
+      const a = from + ((s + (rnd() - 0.5) * 0.5) / each) * Math.PI * 2;
+      const l = reach * (0.72 + rnd() * 0.42);
+      const lift = lerp(-0.05, 0.75, f * f) + (rnd() - 0.5) * 0.16;
+      const dir = unit([Math.cos(a), lift, Math.sin(a)]);
+      // Dark by the trunk, light at the tips and on the upper side.
       const shade = (p: V3) => {
         const r = Math.hypot(p[0], p[2]);
-        return { n: unit([p[0] * 1.4, 0.32, p[2] * 1.4]), light: 0.34 + 0.44 * Math.min(1, r / (reach + 0.02)) };
+        return { n: unit([p[0] * 2.2, 0.24, p[2] * 2.2]), light: 0.16 + 0.72 * Math.min(1, r / (reach + 0.01)) * (0.75 + 0.25 * f) };
       };
-      b.card(CELL.fir, [Math.cos(a) * 0.01, y, Math.sin(a) * 0.01], dir, unit([-Math.cos(a) * 0.3, 1, -Math.sin(a) * 0.3]), l * 0.85, l * 1.12, 0.32, 2, shade, 0.35 + f * 0.4);
+      const w = l * (detail ? 0.78 : 1.15);
+      const face = unit([-Math.cos(a) * lift, 1, -Math.sin(a) * lift]);
+      b.card(CELL.fir, [Math.cos(a) * 0.006, y + (rnd() - 0.5) * 0.025, Math.sin(a) * 0.006], dir, face, w, l * 1.1, 0.34 * (1 - f * 0.6), detail ? 2 : 1, shade, 0.3 + f * 0.4);
+      // Twigs hang below the bough, so it has body from the side.
+      if (detail && f < 0.85) {
+        const side: V3 = [-Math.sin(a), 0, Math.cos(a)];
+        b.card(CELL.fir, [Math.cos(a) * 0.01, y - 0.012, Math.sin(a) * 0.01], dir, side, l * 0.42, l * 0.98, 0.38 * (1 - f * 0.6), 2, shade, 0.3 + f * 0.4);
+      }
     }
+  }
+  // The leader, and a thin core that keeps the tree from falling apart at a distance.
+  for (let k = 0; k < 2; k++) {
+    const a = k * 1.571 + 0.3;
+    const shade = (p: V3) => ({ n: unit([p[0] * 3, 0.3, p[2] * 3]), light: 0.3 + 0.4 * p[1] });
+    b.card(CELL.fir, [0.01, detail ? 0.66 : 0.12, 0], [0, 1, 0], [Math.cos(a), 0, Math.sin(a)], detail ? 0.2 : 0.46, detail ? 0.34 : 0.87, 0, 1, shade, 0.6, 0.3);
   }
   return b.build();
 }
@@ -131,33 +140,35 @@ function crowned(o: { seed: number; cell: number; trunk: number; crownY: number;
   b.tube([[0, -0.08, 0], [fork[0] * 0.4, fork[1] * 0.5, fork[2] * 0.4], fork], [o.trunk, o.trunk * 0.72, o.trunk * 0.6], o.sides);
   for (let k = 0; k < o.limbs; k++) {
     const a = ((k + rnd() * 0.5) / o.limbs) * Math.PI * 2;
-    b.tube([fork, [Math.cos(a) * o.rx * 0.6, o.crownY + o.ry * (rnd() * 0.5), Math.sin(a) * o.rx * 0.6]], [o.trunk * 0.5, o.trunk * 0.12], 4, 0.6);
+    b.tube([fork, [Math.cos(a) * o.rx * 0.62, o.crownY + o.ry * (rnd() * 0.7 - 0.15), Math.sin(a) * o.rx * 0.62]], [o.trunk * 0.46, o.trunk * 0.12], 4, 0.6);
   }
   // Each clump faces a little its own way, so light breaks up over the crown.
   let tilt: V3 = [0, 0, 0];
   const shade = (p: V3) => {
     const q: V3 = [p[0] / o.rx, (p[1] - o.crownY) / o.ry, p[2] / o.rx];
     const r = Math.hypot(...q);
-    return { n: unit([q[0] + tilt[0], q[1] + 0.25 + tilt[1], q[2] + tilt[2]]), light: Math.min(1, 0.18 + 0.62 * r * r + 0.3 * Math.max(-0.7, q[1])) };
+    return { n: unit([q[0] + tilt[0], q[1] + 0.25 + tilt[1], q[2] + tilt[2]]), light: Math.min(1, Math.max(0.2, 0.32 + 0.5 * r * r + 0.34 * Math.max(-0.8, q[1]))) };
   };
-  const lobes: { at: V3; r: number }[] = [{ at: [0, 0.16, 0], r: 0.72 }];
-  for (let k = 0; k < 5; k++) {
-    const a = k * 1.2566 + rnd() * 0.9;
-    const out = 0.42 + rnd() * 0.2;
-    lobes.push({ at: [Math.cos(a) * out, (rnd() - 0.55) * 0.75, Math.sin(a) * out], r: 0.36 + rnd() * 0.2 });
+  // Boughs of leaves at the ends of the limbs, in tiers, with gaps between them.
+  const lobes: { at: V3; r: number }[] = [{ at: [0.05, 0.5, -0.04], r: 0.46 }];
+  for (let k = 0; k < 9; k++) {
+    const a = k * 2.399963 + rnd() * 0.7;
+    const tier = 1 - k / 8;
+    const out = lerp(0.68, 0.36, tier) * (0.8 + rnd() * 0.35);
+    lobes.push({ at: [Math.cos(a) * out, lerp(-0.62, 0.5, tier) + (rnd() - 0.5) * 0.2, Math.sin(a) * out], r: 0.26 + rnd() * 0.17 });
   }
   for (let k = 0; k < o.clumps; k++) {
-    const lobe = lobes[k % 7 < 2 ? 0 : 1 + (k % 5)];
+    const lobe = lobes[k % lobes.length];
     // Even spread over the sphere, pulled in at random so the crown has depth.
-    const y = 1 - (2 * (k + 0.5)) / o.clumps;
+    const y = 1 - (2 * (Math.floor(k / lobes.length) + rnd())) / Math.ceil(o.clumps / lobes.length);
     const a = k * 2.399963 + rnd() * 0.5;
     const r = lobe.r * (0.7 + 0.3 * Math.sqrt(rnd()));
     const ring = Math.sqrt(1 - y * y);
-    const c: V3 = [(lobe.at[0] + Math.cos(a) * ring * r) * o.rx, o.crownY + Math.max(-0.8, lobe.at[1] + y * r) * o.ry, (lobe.at[2] + Math.sin(a) * ring * r) * o.rx];
+    const c: V3 = [(lobe.at[0] + Math.cos(a) * ring * r) * o.rx, o.crownY + Math.max(-0.95, lobe.at[1] + y * r) * o.ry, (lobe.at[2] + Math.sin(a) * ring * r) * o.rx];
     const out = unit([Math.cos(a) * ring + (rnd() - 0.5) * 1.1, y + (rnd() - 0.5) * 1.1, Math.sin(a) * ring + (rnd() - 0.5) * 1.1]);
     const spin = unit(cross(out, [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]));
-    tilt = [(rnd() - 0.5) * 1.1, (rnd() - 0.5) * 1.1, (rnd() - 0.5) * 1.1];
-    const size = o.size * (0.8 + rnd() * 0.45);
+    tilt = [(rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.6];
+    const size = o.size * (0.7 + rnd() * 0.55);
     b.card(o.cell, add(c, spin, -size / 2), spin, out, size, size, 0, 1, shade, 0.5 + 0.3 * rnd());
   }
   return b.build();
@@ -174,14 +185,14 @@ function palm(detail: number): BufferGeometry {
     0.95,
   );
   const top = bend(1);
-  const fronds = detail ? 15 : 8;
+  const fronds = detail ? 22 : 10;
   for (let k = 0; k < fronds; k++) {
     const a = k * 2.399963;
-    const lift = lerp(0.95, -0.1, k / fronds);
+    const lift = lerp(1.3, -0.35, k / fronds) + (rnd() - 0.5) * 0.2;
     const dir = unit([Math.cos(a), lift, Math.sin(a)]);
-    const l = 0.38 + rnd() * 0.08;
+    const l = 0.36 + rnd() * 0.1;
     const shade = (p: V3) => ({ n: unit([(p[0] - top[0]) * 0.9, 0.5, (p[2] - top[2]) * 0.9]), light: 0.6 + 0.4 * lerp(0.4, 1, (lift + 0.1) / 1.05) });
-    b.card(CELL.frond, top, dir, unit(cross(dir, [-Math.sin(a), 0, Math.cos(a)])), detail ? 0.2 : 0.3, l, 0.62, detail ? 5 : 3, shade, 0.7);
+    b.card(CELL.frond, top, dir, unit(cross(dir, [-Math.sin(a), 0, Math.cos(a)])), detail ? 0.17 : 0.28, l, 0.45 + rnd() * 0.4, detail ? 5 : 3, shade, 0.7);
   }
   return b.build();
 }
@@ -205,12 +216,12 @@ export function plantGeometry(plant: Plant): [BufferGeometry, BufferGeometry] {
     case 'conifer':
       return [conifer(1), conifer(0)];
     case 'broadleaf': {
-      const o = { seed: 5, cell: CELL.leaves, trunk: 0.034, crownY: 0.6, rx: 0.42, ry: 0.38, sides: 7, limbs: 4 };
-      return [crowned({ ...o, clumps: 72, size: 0.25 }), crowned({ ...o, clumps: 30, size: 0.36, limbs: 0, sides: 4 })];
+      const o = { seed: 5, cell: CELL.leaves, trunk: 0.03, crownY: 0.62, rx: 0.43, ry: 0.38, sides: 7, limbs: 7 };
+      return [crowned({ ...o, clumps: 130, size: 0.21 }), crowned({ ...o, clumps: 40, size: 0.31, limbs: 0, sides: 4 })];
     }
     case 'tropical': {
-      const o = { seed: 9, cell: CELL.canopy, trunk: 0.03, crownY: 0.76, rx: 0.46, ry: 0.24, sides: 7, limbs: 5 };
-      return [crowned({ ...o, clumps: 62, size: 0.29 }), crowned({ ...o, clumps: 28, size: 0.4, limbs: 0, sides: 4 })];
+      const o = { seed: 9, cell: CELL.canopy, trunk: 0.026, crownY: 0.76, rx: 0.46, ry: 0.24, sides: 7, limbs: 7 };
+      return [crowned({ ...o, clumps: 110, size: 0.25 }), crowned({ ...o, clumps: 30, size: 0.38, limbs: 0, sides: 4 })];
     }
     case 'palm':
       return [palm(1), palm(0)];
@@ -220,7 +231,7 @@ export function plantGeometry(plant: Plant): [BufferGeometry, BufferGeometry] {
       return [clumpOfCards(CELL.grass, 6, 0.62, 1, 0.16, 17), clumpOfCards(CELL.grass, 3, 0.8, 1, 0.1, 17)];
     case 'bush': {
       const o = { seed: 14, cell: CELL.leaves, trunk: 0.02, crownY: 0.36, rx: 0.5, ry: 0.4, sides: 4, limbs: 0 };
-      return [crowned({ ...o, clumps: 40, size: 0.36 }), crowned({ ...o, clumps: 16, size: 0.5 })];
+      return [crowned({ ...o, clumps: 60, size: 0.34 }), crowned({ ...o, clumps: 14, size: 0.54 })];
     }
   }
 }

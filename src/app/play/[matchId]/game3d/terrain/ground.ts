@@ -4,7 +4,8 @@ import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Sph
 import type { Frame } from '../contract';
 import type { Climate } from './climate';
 import { NODES_PER_TILE, type Heightfield, type NodeArea } from './heightfield';
-import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
+import { SEAM_GLSL } from './ore';
+import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ORE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 const CHUNK_TILES = 16;
 const CHUNK = CHUNK_TILES * NODES_PER_TILE;
@@ -260,6 +261,23 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
         ${TILE_GLSL}
         ${NODE_UV_GLSL}
         ${NOISE_GLSL}
+        ${ORE_GLSL}
+        ${SEAM_GLSL}
+        uniform sampler2D uScars;
+        // Dried mud: how near a point is to the crack between two plates.
+        float crackle(vec2 p) {
+          vec2 c = floor(p);
+          vec2 f = p - c;
+          float a = 9.0;
+          float b = 9.0;
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = g + vec2(hash12(c + g), hash12(c + g + 57.0)) * 0.86 - f;
+            float d = length(o);
+            if (d < a) { b = a; a = d; } else if (d < b) b = d;
+          }
+          return b - a;
+        }
         // One material seen from above: a fine and a coarse copy, so the repeat never shows. rgb = colour over mean, a = height.
         vec4 layerTop(int i, vec2 p, vec2 dx, vec2 dy, float far, out vec2 bump) {
           float s = SCALE[i];
@@ -304,7 +322,11 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           macro = mix(local, macro, trust);
 
           float w[${LAYERS.length}];
-          float ore = smoothstep(0.02, 0.3, tileInfo.g);
+          float scar = texture2D(uScars, nuv).r;
+          scar = smoothstep(0.12, 0.8, scar + (patches - 0.5) * 0.35 * step(0.01, scar));
+          // Dug ground: seams of ore where any is left, spoil round it and where all is gone.
+          float dug = smoothstep(0.03, 0.17, tileInfo.g + (patches - 0.5) * 0.1);
+          float ore = smoothstep(0.03, 0.3, oreLeft(tileInfo.g) + (patches - 0.5) * 0.12);
           float bare = smoothstep(0.35, 0.9, tileInfo.b);
           float arid = smoothstep(0.36, 0.64, dryness + (patches - 0.5) * 0.45);
           w[3] = smoothstep(0.25, 0.7, splat.g + (patches - 0.5) * 0.3);
@@ -314,12 +336,15 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           w[5] = 0.0;
           w[4] = smoothstep(0.25, 0.7, splat.r + (patches - 0.5) * 0.4) * (1.0 - w[3]);
           float soil = smoothstep(0.63, 0.83, vnoise(P * 0.55 + 7.0) * 0.6 + patches * 0.45);
-          soil = max(max(soil * 0.8, bare * 0.85), ore * 0.9);
+          soil = max(max(soil * 0.8, bare * 0.85), max(dug * (1.0 - ore), scar) * 0.95);
           // Banks of mud, broad on one side and narrow on the other.
           float river = smoothstep(0.08, 0.4, tileInfo.a);
           float mud = river * smoothstep(mix(0.12, 0.5, vnoise(P * 0.7 + 21.0)), 0.0, shoreDist + (patches - 0.5) * 0.22);
           soil = max(soil, mud);
           snow *= 1.0 - mud * 0.85;
+          snow *= (1.0 - scar) * (1.0 - dug * 0.85);
+          w[4] *= 1.0 - dug;
+          w[3] = max(w[3], ore * 0.95);
           float open = max(0.0, 1.0 - max(w[3], w[4]));
           w[1] = open * soil;
           w[2] = open * (1.0 - soil) * arid;
@@ -361,6 +386,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           vec3 color = vec3(0.0);
           vec3 bump = vec3(0.0);
           float rough = 0.0;
+          float detailLight = 0.0;
           for (int i = 0; i < ${LAYERS.length - 1}; i++) {
             float k = max(0.0, w[i] - peak + 0.22);
             if (w[i] <= 0.0 || k <= 0.0) continue;
@@ -374,13 +400,16 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
             // The photos' own hues stay as small variations around the map's colour.
             detail = mix(vec3(dot(detail, vec3(0.33))), detail, i == 0 ? 0.45 : 0.7);
             color += base * detail * k;
+            detailLight += dot(detail, vec3(0.33)) * k;
             bump += (i == ${ROCK_LAYER} ? rockBump * 1.7 : vec3(B[i].x, 0.0, -B[i].y) * (i >= 4 ? 0.45 : 0.85)) * k;
             rough += ROUGH[i] * k;
             total += k;
           }
           color /= total;
+          float relief = clamp(dot(bump, bump) / (total * total), 0.0, 1.0);
           bump /= total;
           rough /= total;
+          detailLight /= total;
           // Large soft patches break up open country.
           color *= 0.84 + 0.32 * vnoise(P * 0.23 + 3.0);
           // Layers in the rock.
@@ -397,9 +426,43 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
             rough = mix(rough, ROUGH[5], cover);
             snow = cover;
           }
-          // Ore dust.
-          float grains = smoothstep(0.55, 0.9, vnoise(P * 31.0) * 0.45 + vnoise(P * 97.0) * 0.55);
-          color = mix(color, vec3(0.42, 0.25, 0.055) * (0.55 + 0.9 * grains), ore * (0.35 + 0.45 * patches));
+          // Open seams: bands of dark and rusty rock with threads of gold, wider from afar so the field still shines.
+          float gold = 0.0;
+          if (dug > 0.01) {
+            vec3 spoil = vec3(0.17, 0.105, 0.055) * (0.55 + 0.7 * patches) * (0.7 + 0.6 * vnoise(P * 19.0));
+            float worn = max(mix(detailLight, detailLight * detailLight, 0.6 * (1.0 - far)), 0.22);
+            color = mix(color, spoil * worn, dug * 0.85);
+            vec2 warp = vec2(vnoise(P * 0.7 + 3.0), vnoise(P * 0.7 + 29.0)) * 1.5;
+            vec4 rock = seam((P.x * 0.72 + P.y * 0.42 + warp.x) * 0.55 + vGround.y * 1.4, vec2(P.y * 0.86 - P.x * 0.5, P.x * 0.86 + P.y * 0.5 + warp.x * 0.6), 0.035 * far);
+            // Benches break off in dark faces.
+            float face = smoothstep(0.985, 0.9, N.y);
+            color = mix(color, rock.rgb * worn * mix(1.3, 0.7, face), ore * 0.92);
+            gold = rock.a * ore;
+            color = mix(color, vec3(1.0, 0.54, 0.11) * (0.75 + 0.5 * vnoise(P * 41.0)), gold * mix(0.85, 1.0, far));
+            // Fallen ore between the ledges.
+            float crumbs = smoothstep(0.84, 0.95, vnoise(P * 190.0)) * ore * smoothstep(9.0, 2.0, eyeDist) * smoothstep(0.45, 0.75, vnoise(P * 2.3 + 61.0));
+            gold = max(gold, crumbs * 0.8);
+            color = mix(color, vec3(0.8, 0.42, 0.09), crumbs * 0.6);
+          }
+          // Plates of dried mud in dry country.
+          float cracked = arid * open * (1.0 - soil) * smoothstep(0.56, 0.7, vnoise(P * 0.31 + 53.0) * 0.8 + patches * 0.2) * smoothstep(0.95, 0.985, N.y) * smoothstep(16.0, 6.0, eyeDist);
+          if (cracked > 0.01) {
+            float edge = min(crackle(P * 8.0 + patches * 0.9), crackle(P * 21.0) * 1.8 + 0.05) + (vnoise(P * 47.0) - 0.5) * 0.05;
+            color *= mix(1.0, mix(0.42, 1.06, smoothstep(0.015, 0.075, edge)), cracked);
+            bump *= 1.0 - 0.5 * cracked;
+          }
+          // Burnt earth of a blast.
+          if (scar > 0.0) {
+            vec3 char3 = mix(vec3(0.075, 0.058, 0.042), vec3(0.017, 0.015, 0.014), smoothstep(0.3, 0.95, scar + (patches - 0.5) * 0.5));
+            color = mix(color, char3 * (0.55 + 0.9 * vnoise(P * 15.0)) * max(detailLight, 0.4), scar * 0.9);
+          }
+          // Rain stands in the hollows of bare, level ground where the country is green.
+          float damp = smoothstep(0.55, 0.3, dryness) * max(soil * (1.0 - ore), dug * 0.8) * smoothstep(0.988, 0.997, N.y) * (1.0 - mud);
+          float puddle = damp * smoothstep(0.6, 0.66, vnoise(P * 1.15 + 71.0) * 0.72 + vnoise(P * 4.1 + 9.0) * 0.28 - relief * 0.05) * (1.0 - snow);
+          float moist = damp * smoothstep(0.48, 0.64, vnoise(P * 1.15 + 71.0) * 0.72 + vnoise(P * 4.1 + 9.0) * 0.28);
+          color *= (1.0 - 0.4 * moist) * (1.0 - 0.45 * puddle);
+          bump *= 1.0 - puddle;
+          rough = mix(mix(rough, 0.6, moist * 0.7), 0.05, puddle);
           // Wet strand and seabed.
           float wet = smoothstep(mix(0.24, 0.1, river), 0.02, shoreDist);
           color *= 1.0 - 0.5 * wet;
@@ -411,13 +474,22 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           float openness = shape.b;
           diffuseColor.rgb = color * mix(0.45, 1.0, openness);
         `,
-        roughnessmap_fragment: 'float roughnessFactor = clamp(rough - grains * ore * 0.45, 0.2, 1.0);',
+        roughnessmap_fragment: 'float roughnessFactor = clamp(mix(rough, 0.32, gold), 0.04, 1.0);',
+        metalnessmap_fragment: 'float metalnessFactor = gold * 0.7;',
+        emissivemap_fragment: /* glsl */ `
+          if (gold > 0.01) {
+            float glint = pow(max(0.0, sin(hash12(floor(P * 34.0)) * 40.0 + dot(normalize(vViewPosition), vec3(31.0, 23.0, 17.0)) + uTime * 0.5)), 30.0);
+            totalEmissiveRadiance += vec3(1.0, 0.6, 0.16) * gold * (glint * 1.3 * (1.0 - far) + 0.05 + 0.06 * far) * (0.2 + 0.8 * uDaylight);
+          }
+        `,
         normal_fragment_begin: /* glsl */ `
           vec3 groundNormal = normalize(N + bump * mix(1.0, 0.45, far));
           vec3 normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);
           vec3 nonPerturbedNormal = normalize((viewMatrix * vec4(N, 0.0)).xyz);
         `,
         normal_fragment_maps: '',
+        // Dull ground turns grey towards the horizon with a full mirror edge; only what is wet or icy keeps one.
+        lights_physical_fragment: '@\nmaterial.specularF90 = mix(0.22, 1.0, max(max(puddle, wet), max(snow, gold)));',
         aomap_fragment: /* glsl */ `
           reflectedLight.indirectDiffuse *= openness;
           // Snow in the shade takes the colour of the sky.

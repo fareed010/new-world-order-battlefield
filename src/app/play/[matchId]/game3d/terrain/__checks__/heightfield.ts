@@ -6,8 +6,10 @@ import { Mulberry32, Terrain as Tile, generateMap } from '@/engine';
 import { loadMapDefinition } from '@/engine/map';
 import { COUNTRY_MAP_IDS } from '@/config/maps/catalog';
 import { getMapDefinition } from '@/config/maps';
-import type { RayHit } from '../../contract';
+import type { Frame, RayHit } from '../../contract';
 import { drawBorders } from '../borders';
+import { Craters } from '../craters';
+import { haulRoads } from '../tracks';
 import { Heightfield, NODES_PER_TILE, PAD } from '../heightfield';
 import { syntheticRelief } from '../relief';
 import { randomFrom } from '../noise';
@@ -118,6 +120,47 @@ for (const { id, map } of maps) {
     const h = field.heightAt((i % width) + 0.5, Math.floor(i / width) + 0.5);
     assert(tiles[i] === Tile.Water || tiles[i] === Tile.River || tiles[i] === Tile.Ford ? h < 0 : h > 0.03, `levelling moved the shore at tile ${i}: ${h}`);
   }
+}
+
+// Blasts: a bowl where the bomb fell, once per event; buildings, shores and water stay as they were.
+{
+  const { id, map } = maps[1];
+  const { width, tiles } = map;
+  const field = new Heightfield(map, syntheticRelief(id, map), 1);
+  const craters = new Craters(field, 1);
+  const inland = (x: number, y: number) => {
+    for (let j = y - 4; j <= y + 4; j++) for (let i = x - 4; i <= x + 4; i++) if (tiles[j * width + i] !== Tile.Grass) return false;
+    return true;
+  };
+  let at = -1;
+  for (let i = 0; i < tiles.length && at < 0; i++) if (i % width > 8 && i % width < width - 8 && i > width * 8 && i < tiles.length - width * 8 && inland(i % width, Math.floor(i / width))) at = i;
+  assert(at >= 0, 'no open country to bomb');
+  const [x, y] = [at % width, Math.floor(at / width)];
+  field.level(x + 2, y, 2, 2);
+  const yard = field.heightAt(x + 3, y + 1);
+  const before = field.heightAt(x + 0.5, y + 0.5);
+  const strike = { x, y, radiusTiles: 3, bornMs: 0 };
+  const blasts = () => [...craters.take({ fx: { strikes: [strike], powers: [], deaths: [] } } as unknown as Frame)];
+  const landed = blasts();
+  assert(landed.length === 1 && blasts().length === 0, 'a strike must dig one crater');
+  assert(craters.strike(landed[0]), 'the strike moved no ground');
+  assert(before - field.heightAt(x + 0.5, y + 0.5) > 0.25, `the crater is ${before - field.heightAt(x + 0.5, y + 0.5)} deep`);
+  assert(Math.abs(field.heightAt(x + 3, y + 1) - yard) < 1e-6, 'the blast moved the ground under a building');
+  for (let i = 0; i < tiles.length; i += 5) field.crater((i % width) + 0.5, Math.floor(i / width) + 0.5, 2, 0.6);
+  for (let i = 0; i < tiles.length; i++) {
+    const h = field.heightAt((i % width) + 0.5, Math.floor(i / width) + 0.5);
+    assert(tiles[i] === Tile.Water || tiles[i] === Tile.River || tiles[i] === Tile.Ford ? h < 0 : h > 0.03, `craters moved the shore at tile ${i}: ${h}`);
+  }
+}
+
+// Haul roads leave every large ore field and never cross water or crags.
+for (const { id, map } of maps) {
+  const { width, height, tiles } = map;
+  const barred = (x: number, z: number) => x < 0 || z < 0 || x >= width || z >= height || [Tile.Water, Tile.River, Tile.Rock].some((t) => t === tiles[Math.floor(z) * width + Math.floor(x)]);
+  const field = new Heightfield(map, syntheticRelief(id, map), 1);
+  const roads = haulRoads(field, barred);
+  assert(roads.length > 0 || !tiles.includes(Tile.Ore), `${id}: no haul roads`);
+  for (const road of roads) for (const p of road) assert(!barred(p.x, p.z), `${id}: a haul road runs into water or rock at ${p.x},${p.z}`);
 }
 
 // Neighbours' land is drawn as land behind a border river; the sea, and everything that is played on, stays.
