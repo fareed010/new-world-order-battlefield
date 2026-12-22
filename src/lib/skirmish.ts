@@ -20,6 +20,7 @@ import type { AIDifficulty, SkirmishBot } from '@/engine';
 import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
 import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
+import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
 import { getMapCatalogEntry, isMapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
@@ -442,8 +443,8 @@ export function skirmishPlayers(setup: SkirmishSetup, plan: SkirmishPlan): { pla
   return { players, bots };
 }
 
-/** Build a skirmish session (seats clamped to the map's spawn count) and store it. */
-export function createSkirmish(setup: SkirmishSetup): SkirmishSession {
+/** Build a skirmish session (seats clamped to the map's spawn count) and store it. A player's `first` is fought by day in clear weather. */
+export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSession {
   const plan = planSkirmish(setup, randomU32);
   const matchId = `${SKIRMISH_PREFIX}${randomU32().toString(36)}`;
   const { players, bots } = skirmishPlayers(setup, plan);
@@ -455,7 +456,7 @@ export function createSkirmish(setup: SkirmishSetup): SkirmishSession {
     setup: { ...setup, opponents, mode: plan.mode, partners },
     config: {
       matchId,
-      matchSeed: randomU32(),
+      matchSeed: first ? fairSeed(setup.mapId, randomU32) : randomU32(),
       tickRateHz: TICK_RATE_HZ,
       inputDelayTicks: SKIRMISH_INPUT_DELAY_TICKS,
       mapId: setup.mapId,

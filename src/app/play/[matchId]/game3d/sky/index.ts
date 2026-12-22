@@ -61,6 +61,9 @@ const SAND = new Color(0.66, 0.47, 0.27);
 const STORM_S = 13;
 const FLASH_S = 0.22;
 
+/** How much brighter the picture and the light of the sky are at midnight in the view from above. */
+const NIGHT_LIFT = { exposure: 0.6, sky: 1.1 } as const;
+
 const DOME_HEAD = /* glsl */ `
 uniform float fade;
 uniform sampler2D tBands;
@@ -140,6 +143,8 @@ class DaySky implements Module3D {
   private time = 0;
   private turn = false;
   /** The machine is slow: small shadow maps, every other frame. */
+  /** How far the night is lifted for the view from above, 0..1. */
+  private lift = 0;
   private lean = false;
 
   constructor(
@@ -278,7 +283,6 @@ class DaySky implements Module3D {
       this.night.visible = this.night.material.uniforms.amount.value > 0;
       this.air?.setSun(env.sunDirection);
       if (this.air) this.air.clouds.z = 0.75 * Math.max(sunlight, 0.3 * moonlight) * (1 - 0.8 * shut);
-      this.ctx.renderer.toneMappingExposure = MathUtils.lerp(1.75 + 0.15 * shut, 0.95 + 0.38 * shut, day);
       const { cloud, dust } = this.weather;
       this.closed.copy(OVERCAST).lerp(SAND, dust / Math.max(1e-3, dust + cloud)).multiplyScalar(0.1 + 0.9 * day);
       this.low.shut.value.set(this.closed.r / this.skyScale, this.closed.g / this.skyScale, this.closed.b / this.skyScale, Math.min(0.97, Math.max(cloud, dust * 0.9)));
@@ -329,6 +333,10 @@ class DaySky implements Module3D {
 
     const space = MathUtils.clamp(view.globeBlend, 0, 1);
     this.fade.value = (1 - space) * this.skyScale;
+    // A commander reads the whole field at a glance, by night too: the picture from above is lifted.
+    const { env } = this.ctx;
+    this.lift += ((view.mode === 'command' ? 1 - env.daylight : 0) - this.lift) * (frame.reducedMotion ? 1 : 1 - Math.exp(-3 * dt));
+    this.ctx.renderer.toneMappingExposure = MathUtils.lerp(1.75 + 0.15 * this.shut, 0.95 + 0.38 * this.shut, env.daylight) * (1 + NIGHT_LIFT.exposure * this.lift);
     this.dome.visible = space < 1;
     this.night.material.uniforms.stars.value = (1 - space) * (1 - 0.95 * this.low.shut.value.w);
     this.dome.position.copy(camera.position);
@@ -354,7 +362,7 @@ class DaySky implements Module3D {
     this.haze.color.lerp(this.tint.copy(this.closed).multiplyScalar(0.92), 0.9 * this.low.shut.value.w);
     this.haze.density = (1 - space) * (hazeOf(weather) / (1 + view.altitude * 0.06));
     const flash = frame.reducedMotion || weather.rain < 0.6 ? 0 : this.lightning(seconds) * (1 - space);
-    this.ctx.scene.environmentIntensity = MathUtils.lerp(2, 0.8, this.ctx.env.daylight) * (1 + flash * MathUtils.lerp(7, 0.5, this.ctx.env.daylight));
+    this.ctx.scene.environmentIntensity = MathUtils.lerp(2, 0.8, this.ctx.env.daylight) * (1 + NIGHT_LIFT.sky * this.lift) * (1 + flash * MathUtils.lerp(7, 0.5, this.ctx.env.daylight));
     this.haze.color.addScalar(flash * 0.2);
 
     this.mist.update(frame, this.haze.color, this.haze.density, this.tint.copy(this.sun.color).multiplyScalar(this.sun.intensity), this.time);

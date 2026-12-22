@@ -14,7 +14,7 @@ import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type
 import { showToast } from '@/app/toasts/toastStore';
 import { askLiveMatchElsewhere, getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
-import { defaultSkirmishDifficulty, loadHistory, type HistoryEntry } from './history';
+import { defaultSkirmishDifficulty, finishedCount, loadHistory, type HistoryEntry } from './history';
 import { createSkirmish, type SkirmishSetup } from './skirmish';
 import { battlefieldChoice, battlefieldFor, rivalsFor } from './battlefieldChoice';
 import { selectedNation, type NationChoiceProfile } from './nationChoice';
@@ -223,7 +223,7 @@ export function startSkirmish(setup: SkirmishSetup): string {
   // Every new skirmish starts at 1x (playtest 8: a rematch at 2x; playtest 10: a fresh skirmish from the
   // setup screen too, with only a small '2X' on the timer). A reload of the same match keeps its speed.
   saveProfile({ prefs: { skirmishSpeedPct: 100 } });
-  const s = createSkirmish(setup);
+  const s = createSkirmish(setup, finishedCount(loadHistory()) === 0);
   return `/play/${encodeURIComponent(s.config.matchId)}`;
 }
 

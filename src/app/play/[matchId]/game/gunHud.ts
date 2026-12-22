@@ -482,7 +482,7 @@ export function drawHits(inp: GunHudInput): void {
   ctx.globalAlpha = Math.min(1, (FEED_MS - t) / 400);
   const pop = inp.reducedMotion ? 1 : 1 + 0.3 * Math.max(0, 1 - t / 160);
   text(ctx, `${last.name.toUpperCase()} DESTROYED`, w / 2, y, HOSTILE, Math.round(17 * pop), 'center', 700);
-  let row = y + 24;
+  let row = y + 27;
   if (last.chain > 1) {
     text(ctx, CHAIN_NAMES[Math.min(last.chain, CHAIN_NAMES.length - 1)], w / 2, row, WARN, Math.round(22 * pop), 'center', 700);
     row += 24;

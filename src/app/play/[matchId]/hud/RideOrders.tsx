@@ -87,7 +87,7 @@ export function TroubleCall({ trouble, views, touch, onDone }: { trouble: NonNul
       <span className="truncate">
         {touch ? `Help ${trouble.name}` : `Take over the ${trouble.name}: under fire`}
       </span>
-      <span className="shrink-0 font-mono text-[12px] tabular-nums text-[var(--text-muted)]">{trouble.tiles} tiles</span>
+      <span className="shrink-0 font-mono text-[12px] tabular-nums text-[var(--text-muted)]">{trouble.tiles} {trouble.tiles === 1 ? 'tile' : 'tiles'}</span>
       <span aria-hidden className="h-1.5 w-10 pointer-coarse:hidden shrink-0 bg-white/15">
         <span className={`block h-full ${trouble.hull > 0.4 ? 'bg-[var(--warn)]' : 'bg-[var(--err)]'}`} style={{ width: `${Math.max(6, Math.round(trouble.hull * 100))}%` }} />
       </span>

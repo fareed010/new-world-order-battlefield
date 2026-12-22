@@ -1,6 +1,7 @@
 /** Terrain module: the battlefield's ground, water, plants and ore, and every question about its height. */
 
 import { ClampToEdgeWrapping, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, RedFormat, type Texture, type Vector3 } from 'three';
+import { SUBTILES_PER_TILE } from '@/engine';
 import { getMapDefinition } from '@/config/maps';
 import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
@@ -44,6 +45,9 @@ interface Parts {
 const PAVING = { dirt: 0, gravel: 1, asphalt: 2 } as const;
 /** Brightness of unexplored country seen from the ground, against the haze on the horizon. */
 const MIST = 0.97;
+/** An enemy this near (tiles) and this close to the line of aim has the leaves part before it. */
+const QUARRY_TILES = 14;
+const QUARRY_OFF = 0.8;
 
 /** Share of the grass drawn at each level of `lighten`. */
 const GRASS_SHARE = [1, 0.8, 0.5] as const;
@@ -94,6 +98,7 @@ class Battlefield implements Terrain {
     if (haze) shared.uMist.value.copy(haze.color).multiplyScalar(MIST);
     const { focusX, focusZ } = frame.view;
     shared.uRider.value.set(focusX, this.heightAt(focusX, focusZ) + 0.2, focusZ, riding);
+    this.partLeaves(frame);
     tiles.update(frame);
     const sites = tiles.takeSites();
     const buildingsAppeared = sites.length > 0;
@@ -110,6 +115,33 @@ class Battlefield implements Terrain {
     ore.update(frame, tiles, buildingsAppeared);
     litter.update(frame);
     furniture.update(frame, tiles, buildingsAppeared);
+  }
+
+  /** Leaves part before an enemy the player sees and aims at, as they do before the own unit. */
+  private partLeaves(frame: Frame): void {
+    const at = this.parts.shared.uQuarry.value;
+    const { drive, camera } = frame;
+    let least = Infinity;
+    if (drive) {
+      const eye = camera.position;
+      const [ax, az] = [drive.aim.x - eye.x, drive.aim.z - eye.z];
+      const reach = Math.hypot(ax, az) || 1;
+      for (let i = 0; i < frame.units.length; i++) {
+        const e = frame.units[i];
+        if (e.transportId !== null || e.layer === 'air' || frame.relationOf(e.ownerId) !== 'enemy') continue;
+        const [x, z] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
+        const [dx, dz] = [x - eye.x, z - eye.z];
+        const along = (dx * ax + dz * az) / reach;
+        const off = Math.abs(dx * az - dz * ax) / reach;
+        if (along < 0.5 || along > QUARRY_TILES || off > QUARRY_OFF + along * 0.05 || off + along * 0.1 >= least) continue;
+        least = off + along * 0.1;
+        at.x = x;
+        at.y = this.heightAt(x, z) + 0.2;
+        at.z = z;
+      }
+    }
+    at.w += ((least < Infinity ? 1 : 0) - at.w) * (1 - Math.exp(-7 * frame.dt));
+    if (at.w < 0.01) at.w = 0;
   }
 
   /** Buildings stand on level ground, and everything round them settles with it. */

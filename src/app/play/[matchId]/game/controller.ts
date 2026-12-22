@@ -103,7 +103,7 @@ import { drawDriveHud, drawRideMarker } from './driveHud';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
-import { CHOICE_MS, ViewControl, type Course, type Landmark, type ViewKind } from './viewControl';
+import { CHOICE_MS, placeName, ViewControl, type Course, type Landmark, type ViewKind } from './viewControl';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
 import { cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab, type DeckTab } from './buildDeck';
@@ -2264,7 +2264,7 @@ export class GameController {
       touch,
       marks: this.views.compass(),
       mayDrive: !!unit && this.canCommand(unit),
-      course: this.views.course ? { label: this.views.course.label, on: true } : ((to) => to && { label: to.label, on: false })(this.views.courseAhead()),
+      course: this.views.course ? { label: this.views.course.label, on: true } : ((to) => to && { label: placeName(to.label), on: false })(this.views.courseAhead()),
       nextName: next ? (this.sim.getUnitDef(next)?.name ?? null) : null,
       unitMarks: this.unitMarks.marks,
       nationId: this.localNationId,
@@ -2508,6 +2508,7 @@ export class GameController {
     }
     if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
     if (!this.sim.isPowerReady(this.localNationId, powerId)) return;
+    if (this.sim.state.phase !== 'running') return this.notice('The battle is over');
     if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     this.disarmPointer('power');
     this.powerTarget = powerId;
@@ -2516,7 +2517,7 @@ export class GameController {
     // tap position); a tap on the circle fires.
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
-    if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap Enemy HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): follow the red arrow or press ENEMY HQ to look there, or scout first');
+    if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap Enemy HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): scout it first, or strike what you can see');
   }
 
   /**

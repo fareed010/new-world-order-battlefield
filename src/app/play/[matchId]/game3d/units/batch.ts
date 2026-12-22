@@ -4,8 +4,8 @@
  * count is raised for the shadow pass alone.
  */
 
-import { BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh } from 'three';
-import { Kit, type Lod } from './kit';
+import { BufferAttribute, BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh } from 'three';
+import { FINISH, Kit, type Lod } from './kit';
 import type { UnitModel } from './models/model';
 import type { UnitRig } from './rig';
 import { FOE, type UnitMaterials } from './shader';
@@ -31,8 +31,22 @@ export interface Drawn {
   grow: number;
 }
 
+/** A model's triangles without its rotor blur, and that blur alone (null: none). */
+function parted(g: BufferGeometry): { solid: BufferAttribute; blur: BufferAttribute | null } {
+  const index = g.index!;
+  const { aInfo } = g.attributes;
+  const solid: number[] = [];
+  const blur: number[] = [];
+  for (let i = 0; i < index.count; i += 3) (aInfo.getY(index.getX(i)) === FINISH.blur ? blur : solid).push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+  if (!blur.length) return { solid: index, blur: null };
+  const of = (list: number[]) => new BufferAttribute(new Uint32Array(list), 1);
+  return { solid: of(solid), blur: of(blur) };
+}
+
 class Layer {
   mesh!: InstancedMesh;
+  private haze: InstancedMesh | null = null;
+  private readonly faces: { solid: BufferAttribute; blur: BufferAttribute | null };
   /** Units drawn, and further ones that only cast a shadow. */
   readonly shown: Drawn[] = [];
   readonly shades: Drawn[] = [];
@@ -45,13 +59,14 @@ class Layer {
     private readonly base: BufferGeometry,
     private readonly materials: UnitMaterials,
   ) {
+    this.faces = parted(base);
     this.allocate(START_CAPACITY);
   }
 
   private allocate(capacity: number): void {
     this.free();
     const g = new BufferGeometry();
-    g.setIndex(this.base.index);
+    g.setIndex(this.faces.solid);
     for (const [name, a] of Object.entries(this.base.attributes)) g.setAttribute(name, a);
     this.extras = EXTRA.map((name) => {
       const a = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
@@ -73,6 +88,16 @@ class Layer {
     };
     this.mesh = mesh;
     this.group.add(mesh);
+    if (!this.faces.blur) return;
+    const spun = new BufferGeometry();
+    spun.setIndex(this.faces.blur);
+    for (const [name, a] of Object.entries(g.attributes)) spun.setAttribute(name, a);
+    const haze = new InstancedMesh(spun, this.materials.blur, 0);
+    haze.instanceMatrix = mesh.instanceMatrix;
+    haze.frustumCulled = false;
+    haze.matrixAutoUpdate = false;
+    this.haze = haze;
+    this.group.add(haze);
   }
 
   private free(): void {
@@ -80,6 +105,11 @@ class Layer {
     this.group.remove(this.mesh);
     this.mesh.geometry.dispose();
     this.mesh.dispose();
+    if (!this.haze) return;
+    this.group.remove(this.haze);
+    this.haze.geometry.dispose();
+    this.haze.dispose();
+    this.haze = null;
   }
 
   flush(castsOwn: boolean, scale: number): void {
@@ -91,6 +121,10 @@ class Layer {
     this.seen = this.mesh.count = shown.length;
     this.cast = castsOwn ? total : 0;
     this.mesh.visible = total > 0;
+    if (this.haze) {
+      this.haze.count = this.seen;
+      this.haze.visible = this.seen > 0;
+    }
     if (total > 0) {
       upload(this.mesh.instanceMatrix, total);
       for (const a of this.extras) upload(a, total);
@@ -195,6 +229,7 @@ export class UnitBatch {
     this.own?.dispose();
     this.materials.surface.dispose();
     this.materials.shadow.dispose();
+    this.materials.blur.dispose();
     this.model.skeleton?.bones.dispose();
   }
 }

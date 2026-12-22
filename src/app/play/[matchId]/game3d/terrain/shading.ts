@@ -64,6 +64,8 @@ export interface SharedUniforms {
   uPaving: { value: number };
   /** What stands near the camera, or between it and the unit it rides with (xyz, 1 = riding), turns see-through. */
   uRider: { value: Vector4 };
+  /** The enemy in the driver's sights (xyz), and how far the leaves before it have parted (0..1). */
+  uQuarry: { value: Vector4 };
   /** What lies under the fog of war looks like: a faded map from above, mist from eye level (0..1). */
   uMist: { value: Color };
   uAtEyeLevel: { value: number };
@@ -87,6 +89,7 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uUse: { value: use },
     uPaving: { value: paving },
     uRider: { value: new Vector4() },
+    uQuarry: { value: new Vector4() },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
   };
@@ -106,6 +109,7 @@ uniform sampler2D uAround;
 uniform float uAroundSpan;
 uniform float uCharted;
 uniform vec4 uRider;
+uniform vec4 uQuarry;
 const vec3 UNSEEN = vec3(0.009, 0.0125, 0.0185);
 // Quadratic B-spline over the tile grid: round-edged fog instead of diamonds.
 vec4 tileData(vec2 p) {
@@ -160,7 +164,14 @@ float unveiled(vec3 at) {
   float t = dot(at - cameraPosition, way) / max(dot(way, way), 0.01);
   float gap = distance(at, cameraPosition + way * clamp(t, 0.0, 1.0));
   float beyond = smoothstep(1.0, 1.35, t);
-  return min(near, max(smoothstep(0.34, 0.75, gap), beyond));
+  float left = min(near, max(smoothstep(0.34, 0.75, gap), beyond));
+  if (uQuarry.w > 0.0) {
+    way = uQuarry.xyz - cameraPosition;
+    t = dot(at - cameraPosition, way) / max(dot(way, way), 0.01);
+    gap = distance(at, cameraPosition + way * clamp(t, 0.0, 1.0));
+    left = min(left, mix(1.0, max(smoothstep(0.3, 0.8, gap), smoothstep(1.0, 1.1, t)), uQuarry.w));
+  }
+  return left;
 }
 #define sieve() ( fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))))
 `;

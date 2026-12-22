@@ -186,21 +186,26 @@ function drawPlaces(ctx: CanvasRenderingContext2D, marks: readonly CompassMark[]
     if (!m.label) continue;
     const x = at(m.bearing);
     if (x === null) {
+      // Off the strip: an arrow at the end that leads to it, below a name already there.
       const side = ((m.bearing - heading + 540) % 360) - 180 < 0 ? 'left' : 'right';
       if (turned[side]) continue;
       turned[side] = true;
       const wide = ctx.measureText(say(m)).width;
       const from = side === 'left' ? x0 : x0 + width;
       const d = side === 'left' ? 1 : -1;
-      taken[0].push(side === 'left' ? [from, from + wide + 14] : [from - wide - 14, from]);
+      const [l, r] = side === 'left' ? [from, from + wide + 20] : [from - wide - 20, from];
+      const row = taken.findIndex((t) => t.every(([a, b]) => r < a || l > b));
+      if (row < 0) continue;
+      taken[row].push([l, r]);
+      const top = y + row * 13;
       ctx.globalAlpha = 0.72;
       ctx.fillStyle = m.color;
       ctx.beginPath();
-      ctx.moveTo(from, y);
-      ctx.lineTo(from + 8 * d, y - 5);
-      ctx.lineTo(from + 8 * d, y + 5);
+      ctx.moveTo(from, top);
+      ctx.lineTo(from + 8 * d, top - 5);
+      ctx.lineTo(from + 8 * d, top + 5);
       ctx.fill();
-      text(ctx, say(m), from + 13 * d, y, m.color, 11, side);
+      text(ctx, say(m), from + 13 * d, top, m.color, 11, side);
       ctx.globalAlpha = 1;
       continue;
     }
@@ -289,7 +294,7 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
     [k.view, pilot.mode === 'third' ? 'first person' : 'command'],
     ...(unit.typeId === MCV_UNIT_ID ? ([['F', 'deploy']] as const) : []),
     ...(cargo ? ([['U', `unload ${cargo}`]] as const) : []),
-    ...(mayDrive && course && !pad ? ([['R', course.on ? 'take the wheel' : `drive to ${course.label.toLowerCase()}`]] as const) : []),
+    ...(mayDrive && course && !pad ? ([['R', course.on ? 'take the wheel' : `drive to ${course.label}`]] as const) : []),
     ...(nextName ? ([[k.next, `next: ${nextName}`]] as const) : []),
     [k.out, 'command'],
   ];
@@ -299,7 +304,13 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
   ctx.font = `500 12px ${FONT}`;
   const labels = keys.map(([, l]) => ctx.measureText(l).width);
   const room = (n: number) => keys.slice(0, n).reduce((a, _, i) => a + widths[i] + 6 + labels[i] + gap, -gap);
-  while (keys.length > 3 && room(keys.length) > w - 540) keys.splice(-2, 1);
+  // What a driver knows after a minute goes first.
+  for (const known of [k.look, k.sight, k.view]) {
+    if (room(keys.length) <= w - 540) break;
+    const i = keys.findIndex(([key]) => key === known);
+    if (i < 0) continue;
+    for (const list of [keys, widths, labels]) list.splice(i, 1);
+  }
   const total = room(keys.length);
   if (total > w - 540) return;
   let x = w / 2 - total / 2;

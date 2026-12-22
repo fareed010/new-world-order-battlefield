@@ -29,6 +29,8 @@ const MARK_STEP = 0.3;
 const TRACK_LIFE = 45;
 /** Seconds a unit that vanished is remembered, so its death can be drawn as what it was. */
 const REMEMBER_S = 1.5;
+/** Vehicles this near to a riding player's eye (tiles) share their dust. */
+const CROWD_TILES = 9;
 /** Tiles from the eye beyond which small dust is not worth drawing. */
 const NEAR = 75;
 
@@ -67,6 +69,11 @@ export class Movers {
     const units = st.ctx.modules.units;
     const eye = frame.camera.position;
     const p = this.pose;
+    // A column at the driver's side raises one cloud between them, not one each.
+    const riding = frame.view.mode === 'third' || frame.view.mode === 'first';
+    let about = 0;
+    if (riding) for (const m of this.movers.values()) if (m.speed > 0.15 && m.seenAt > now - 0.5 && Math.hypot(m.x - eye.x, m.z - eye.z) < CROWD_TILES) about++;
+    const share = 1 / Math.sqrt(Math.max(1, about));
     for (let i = 0; i < frame.units.length; i++) {
       const e = frame.units[i];
       if (e.transportId !== null) continue;
@@ -95,8 +102,9 @@ export class Movers {
       }
       const near = Math.abs(eye.x - p.x) + Math.abs(eye.z - p.z) + eye.y < NEAR && st.inView(p.x, p.y, p.z, 2);
       // The unit being ridden would drive its passenger blind.
-      const own = e.id === frame.view.followId && frame.view.mode !== 'command' && frame.view.mode !== 'globe';
-      this.leave(m, run, frame.dt, near, own ? 0.35 : 1);
+      const own = riding && e.id === frame.view.followId;
+      const close = riding && Math.hypot(p.x - eye.x, p.z - eye.z) < CROWD_TILES;
+      this.leave(m, run, frame.dt, near, own ? 0.2 : close ? 0.6 * share : 1);
       if (near && m.build !== 'infantry') this.damage(e, m, frame.dt);
     }
     const roofs = st.ctx.modules.structures;

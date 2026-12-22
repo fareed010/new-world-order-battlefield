@@ -34,8 +34,10 @@ function plate(ctx: CanvasRenderingContext2D, cam: Camera, x: number, y: number,
   const wide = ctx.measureText(title).width;
   ctx.font = `500 11px ${FONT}`;
   const w = Math.max(wide, ctx.measureText(detail).width) + 16;
-  const cx = Math.min(cam.viewW - w / 2 - 6, Math.max(w / 2 + 6, x));
-  const cy = Math.min(cam.viewH - 40, Math.max(6, y));
+  // Clear of the panels round the battlefield.
+  const { x0, y0, x1, y1 } = clearRect(cam);
+  const cx = Math.max(x0 + w / 2 + 6, Math.min(x1 - w / 2 - 6, x));
+  const cy = Math.max(y0 + 6, Math.min(y1 - 40, y));
   ctx.fillStyle = 'rgba(8,11,14,0.78)';
   ctx.fillRect(cx - w / 2, cy, w, 34);
   ctx.fillStyle = EVENT_COLOR;

@@ -316,7 +316,7 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
   const word: Record<string, string> = { healthy: '#4ade80', damaged: '#facc15', critical: '#ef4444' };
   const fracs = [1, 0.61, 0.55, 0.51, 0.5, 0.31, 0.28, 0.26, 0.25, 0.1, 0];
   check(fracs.every((f) => hpColor(f) === word[hpCondition(f)]), 'every HP fraction: bar colour matches the condition word');
-  check(hpCondition(0.55) === 'healthy' && hpCondition(0.28) === 'damaged' && hpCondition(0.25) === 'critical', 'thresholds are 50% and 25%');
+  check(hpCondition(0.76) === 'healthy' && hpCondition(0.6) === 'damaged' && hpCondition(0.28) === 'damaged' && hpCondition(0.25) === 'critical', 'thresholds are 75% and 25%');
 }
 
 console.log(`alliedRendering: ${passed} passed, ${failures} failed`);

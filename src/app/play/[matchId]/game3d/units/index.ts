@@ -36,6 +36,13 @@ const DEATH_REACH = 0.8;
 const KILLING_MS = 700;
 /** Soot hides detail, and a tank in two pieces is drawn twice: wrecks turn to coarser models this much sooner. */
 const WRECK_CARE = 0.55;
+/** Share of a unit's radius friends keep free round it, how fast they part, and how far from its place one is drawn at most, in tiles. */
+const BODY = 0.72;
+const ROOM_RATE = 2.2;
+const ASIDE = 0.6;
+const ASIDE_AIR = 1.4;
+/** Radius of the ring a waiting jet flies, in tiles. */
+const RING = 1.1;
 /** How strongly outlines show whose a unit is: from high above, and at eye level. */
 const EDGE = { above: 0.5, eye: 0.22 } as const;
 
@@ -81,7 +88,7 @@ export class Units implements UnitVisuals {
     private readonly ctx: ModuleContext,
     noise = noiseTexture(),
   ) {
-    this.shared = { noise, time: { value: 0 }, edge: { value: new Vector2() }, coverage: ctx.quality !== 'low' };
+    this.shared = { noise, time: { value: 0 }, edge: { value: new Vector2() } };
     this.debris = new Debris(ctx, this.shared);
     this.object.add(this.debris.object);
     this.wrecks = new Wrecks(ctx, (d, count, force) => this.debris.throw(this.source(d), count, force));
@@ -205,6 +212,7 @@ export class Units implements UnitVisuals {
       const h = this.hold(e);
       const { rig } = h;
       rig.seenFrame = this.frameNo;
+      this.giveRoom(h, e, frame);
       rig.update(e, frame, ctx);
       const { model } = rig;
       h.nation = this.nation(e.ownerId, frame);
@@ -244,6 +252,47 @@ export class Units implements UnitVisuals {
     for (const b of this.batches.values()) b.flush();
     this.debris.update(frame);
     if (this.frameNo % FORGET_FRAMES === 0) for (const [id, h] of this.held) if (this.frameNo - h.rig.seenFrame > FORGET_FRAMES) this.held.delete(id);
+  }
+
+  /**
+   * The simulation lets friends stand in one spot; here they stand beside each other. Only the picture moves, and only
+   * of friends, so what the player shoots at is where it is drawn. A jet that holds its place flies rings round it.
+   */
+  private giveRoom(h: Held, e: Entity, frame: Frame): void {
+    const { rig } = h;
+    const { model } = rig;
+    if (h.foe || e.transportId !== null || e.id === frame.drive?.unitId || e.drive) {
+      rig.asideX = rig.asideZ = 0;
+      return;
+    }
+    const still = e.x === e.prevX && e.y === e.prevY;
+    const [x, z] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
+    const own = model.radius * model.scale * BODY;
+    let [px, pz] = [0, 0];
+    for (const o of this.held.values()) {
+      if (o === h || o.foe || o.rig.seenFrame < this.frameNo - 1 || o.rig.airborne !== rig.airborne) continue;
+      const [dx, dz] = [x + rig.asideX - o.x - o.rig.asideX, z + rig.asideZ - o.z - o.rig.asideZ];
+      const room = own + o.rig.model.radius * o.rig.model.scale * BODY;
+      if (Math.abs(dx) >= room || Math.abs(dz) >= room) continue;
+      const d = Math.hypot(dx, dz);
+      if (d >= room) continue;
+      // Two on the very same spot part along a way of their own.
+      const a = d > 0.02 ? 0 : (h.id < o.id ? 0 : Math.PI) + (h.id + o.id) * 2.4;
+      const k = (room - d) / room;
+      px += (d > 0.02 ? dx / d : Math.cos(a)) * k;
+      pz += (d > 0.02 ? dz / d : Math.sin(a)) * k;
+    }
+    const { dt } = frame;
+    const back = Math.exp(-(px || pz ? 0.15 : 0.9) * dt);
+    rig.asideX = rig.asideX * back + px * ROOM_RATE * dt;
+    rig.asideZ = rig.asideZ * back + pz * ROOM_RATE * dt;
+    const far = Math.hypot(rig.asideX, rig.asideZ);
+    const most = rig.airborne ? ASIDE_AIR : ASIDE;
+    if (far > most) {
+      rig.asideX *= most / far;
+      rig.asideZ *= most / far;
+    }
+    rig.ring = model.motion === 'jet' && still && !frame.reducedMotion ? RING : 0;
   }
 
   /** Whether a unit is in the picture, only throws a shadow into it, or (null) neither. Leaves its bounds in `ball`. */

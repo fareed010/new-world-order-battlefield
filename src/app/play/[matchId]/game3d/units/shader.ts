@@ -12,7 +12,7 @@
  *   iD  packed team colour, camouflage index (+ FOE), seed 0..1, marking light 0..1 (wreck: glowing heat, -1 = not burnt)
  */
 
-import { MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type Vector2, type WebGLProgramParametersWithUniforms } from 'three';
+import { DoubleSide, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type Vector2, type WebGLProgramParametersWithUniforms } from 'three';
 import { CAMO_COUNT, camoUniforms } from './camo';
 import { instrumentUniforms, INSTRUMENT_GLSL } from './instruments';
 import { FINISH, HELM_TILT, PART } from './kit';
@@ -211,9 +211,6 @@ vec3 camouflage(vec3 p, int nation, float seed) {
 
 void shadeUnit(inout vec3 c) {
   int finish = int(vUnit.x + 0.5);
-#ifndef UNIT_COVERAGE
-  if (finish == ${FINISH.blur}) discard;
-#endif
 #ifdef UNIT_DISSOLVES
   if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vTeam.a) discard;
 #endif
@@ -356,7 +353,7 @@ void shadeUnit(inout vec3 c) {
   if (finish == ${FINISH.heat} && !wreck) unitGlow += vec3(1.6, 0.42, 0.1) * vTeam.a * 0.7 * (0.6 + 0.4 * grime.a);
   c *= mix(0.55, 1.0, lit);
 #ifndef UNIT_DISSOLVES
-  if (!wreck && finish != ${FINISH.blur}) {
+  if (!wreck) {
     // Outlines catch the colour of their side; the marking panels are retroreflective cloth.
     float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0) * mix(0.3, 1.0, smoothstep(0.02, 0.14, px));
     vec3 side = mix(vTeam.rgb, foe ? vec3(1.0, 0.07, 0.03) : vTeam.rgb * 0.25, uEdge.y);
@@ -386,9 +383,14 @@ export interface UnitLook {
   dust: number;
 }
 
+const BLUR_COLOR = 0x20242a;
+const BLUR_OPACITY = 0.12;
+
 export interface UnitMaterials {
   surface: MeshStandardMaterial;
   shadow: MeshDepthMaterial;
+  /** The blur of spinning rotors: see-through at any antialiasing. */
+  blur: MeshBasicMaterial;
 }
 
 export interface UnitShaderInput {
@@ -410,8 +412,6 @@ export interface SharedUniforms {
   noise: DataTexture;
   time: IUniform<number>;
   edge: IUniform<Vector2>;
-  /** The picture is multisampled, so coverage can stand in for transparency. */
-  coverage: boolean;
 }
 
 export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): UnitMaterials {
@@ -430,11 +430,10 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
     ...(input.bones ? { uBones: { value: input.bones } } : {}),
   };
   const defines = { ...(input.bones ? { UNIT_BONES: '' } : {}), ...(input.dissolves ? { UNIT_DISSOLVES: '' } : {}) };
-  const key = `unit${input.bones ? '-bones' : ''}${input.dissolves ? '-dissolves' : ''}${shared.coverage ? '-coverage' : ''}`;
+  const key = `unit${input.bones ? '-bones' : ''}${input.dissolves ? '-dissolves' : ''}`;
 
   const surface = new MeshStandardMaterial();
-  surface.alphaToCoverage = shared.coverage;
-  surface.defines = { ...surface.defines, ...defines, ...(shared.coverage ? { UNIT_COVERAGE: '' } : {}) };
+  surface.defines = { ...surface.defines, ...defines };
   surface.customProgramCacheKey = () => key;
   surface.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     Object.assign(s.uniforms, uniforms);
@@ -463,8 +462,6 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = unitMetal;')
       .replace('#include <normal_fragment_maps>', 'normal = bumpUnit(normal, -vViewPosition, unitHeight, faceDirection, uTilesPerMetre);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += unitGlow;')
-      // Rotor blur covers one antialiasing sample in four (or two): see-through without sorting.
-      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = int(vUnit.x + 0.5) == ' + FINISH.blur + ' ? 0.26 : 1.0;')
       .replace(
         '#include <aomap_fragment>',
         /* glsl */ `
@@ -483,5 +480,15 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
       .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position);\nvec3 unusedNormal = vec3(0.0, 1.0, 0.0);\nmoveParts(transformed, unusedNormal);');
   };
-  return { surface, shadow };
+
+  const blur = new MeshBasicMaterial({ color: BLUR_COLOR, transparent: true, opacity: BLUR_OPACITY, depthWrite: false, side: DoubleSide });
+  blur.defines = { ...blur.defines, ...defines };
+  blur.customProgramCacheKey = () => `${key}-blur`;
+  blur.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position);\nvec3 unusedNormal = vec3(0.0, 1.0, 0.0);\nmoveParts(transformed, unusedNormal);');
+  };
+  return { surface, shadow, blur };
 }

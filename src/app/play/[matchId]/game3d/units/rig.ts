@@ -46,6 +46,8 @@ const FOLLOW: Readonly<Record<UnitModel['motion'], readonly [number, number, num
   ship: [0.4, 0.35, 1.2, 0.8],
   hover: [0.3, 0.32, 0.8, 0.8],
 };
+/** Radians per second a waiting jet flies round. */
+const RING_PACE = 1.35;
 /** A unit that fell behind makes up the ground at this many times its speed. */
 const CATCH_UP = 1.3;
 /** A jump farther than this is a new place, not a drive. */
@@ -98,6 +100,13 @@ export class UnitRig {
   get turning(): number {
     return this.turnRate;
   }
+  /** Where it is drawn, off its simulated place, and the radius of the ring it flies round that (tiles). */
+  asideX = 0;
+  asideZ = 0;
+  ring = 0;
+  get airborne(): boolean {
+    return this.model.motion === 'helicopter' || this.model.motion === 'jet';
+  }
   /** Bone texture rows and the share of the second. */
   rowA = 0;
   rowB = 0;
@@ -112,6 +121,9 @@ export class UnitRig {
   /** Way the unit is going, in radians; null when it stands. */
   private travel: number | null = null;
   private yawStep = 0;
+  /** An aircraft's smoothed push, in tiles per second squared, and how far it is into an attack (0..1). */
+  private effort = 0;
+  private dive = 0;
   /** Its speed when last on the move. */
   private cruise = 1;
   private turnRate = 0;
@@ -168,7 +180,7 @@ export class UnitRig {
       pose.x = driven.x;
       pose.z = driven.z;
       this.drive = Math.max(0, this.speed);
-    } else this.follow(e, frame.alpha, dt);
+    } else this.follow(e, frame.alpha, dt, frame.nowMs * 0.001);
     if (this.fresh) {
       this.lastX = pose.x;
       this.lastZ = pose.z;
@@ -196,7 +208,7 @@ export class UnitRig {
     this.turnHull(e, frame, driven ? driven.yaw : null, aiming, moving);
     this.turnGun(frame, ctx, aiming);
     this.roll(dx, dz, dt);
-    if (model.motion === 'helicopter' || model.motion === 'jet') this.fly(frame, ctx);
+    if (model.motion === 'helicopter' || model.motion === 'jet') this.fly(frame, ctx, was);
     else if (model.motion === 'ship' || model.motion === 'hover') this.float(frame, ctx);
     else this.stand(frame, ctx, was);
     if (guided && guided.y !== null) pose.y = guided.y;
@@ -210,10 +222,11 @@ export class UnitRig {
    * Bring the drawn unit to where the simulation has it, moving only the way it points: it pulls away, rounds corners,
    * pivots before it drives back, and rolls to a stop. On a straight it stands exactly on its simulated place.
    */
-  private follow(e: Entity, alpha: number, dt: number): void {
+  private follow(e: Entity, alpha: number, dt: number, seconds: number): void {
     const { pose } = this;
-    const x = (e.prevX + (e.x - e.prevX) * alpha) / SUBTILES_PER_TILE;
-    const z = (e.prevY + (e.y - e.prevY) * alpha) / SUBTILES_PER_TILE;
+    const round = seconds * RING_PACE + this.seed * TAU;
+    const x = (e.prevX + (e.x - e.prevX) * alpha) / SUBTILES_PER_TILE + this.asideX + Math.cos(round) * this.ring;
+    const z = (e.prevY + (e.y - e.prevY) * alpha) / SUBTILES_PER_TILE + this.asideZ + Math.sin(round) * this.ring;
     let gx = x - pose.x;
     let gz = z - pose.z;
     if (this.fresh || Math.hypot(gx, gz) > TELEPORT) {
@@ -244,7 +257,7 @@ export class UnitRig {
     const facing = want > 0 ? Math.max(0, (wx * c + wz * s) / want) : 1;
     const goal = Math.min(want, this.cruise * CATCH_UP) * facing * facing;
     this.drive = lerp(this.drive, goal, 1 - Math.exp(-dt / (goal > this.drive ? gather : gather * 0.4)));
-    const still = vx === 0 && vz === 0;
+    const still = vx === 0 && vz === 0 && this.ring === 0;
     const step = still ? Math.min(this.drive * dt, Math.max(0, ahead)) : this.drive * dt;
     const k = 1 - Math.exp(-dt / (still ? nudge * 0.4 : nudge));
     const side = (gz * c - gx * s) * k;
@@ -409,7 +422,7 @@ export class UnitRig {
     this.heave = Math.sin(at * 1.31) * rough * 0.9;
   }
 
-  private fly(frame: Frame, ctx: ModuleContext): void {
+  private fly(frame: Frame, ctx: ModuleContext, was: number): void {
     const { model, pose } = this;
     const { terrain } = ctx;
     const { dt } = frame;
@@ -421,10 +434,14 @@ export class UnitRig {
     const calm = frame.reducedMotion ? 0 : 1;
     const t = frame.nowMs * 0.001 + this.seed * 60;
     const goal = floor + AIR_HEIGHT + (Math.sin(t * 0.9) * 0.035 + Math.sin(t * 1.7) * 0.015) * calm;
-    pose.y = this.fresh ? goal : lerp(pose.y, goal, 1 - Math.exp(-2.6 * dt));
+    // It drops towards what it attacks, and rises while it slows.
+    const pull = dt > 0 ? clamp((this.speed - was) / dt, -6, 6) * calm : 0;
+    this.effort = lerp(this.effort, pull, 1 - Math.exp(-3 * dt));
+    this.dive = lerp(this.dive, frame.drive === null && this.sinceFire < 1.6 ? calm : 0, 1 - Math.exp(-1.5 * dt));
+    pose.y = this.fresh ? goal : lerp(pose.y, goal - this.dive * (jet ? 0.45 : 0.3) - this.effort * 0.03, 1 - Math.exp(-2.6 * dt));
     const k = this.fresh ? 1 : 1 - Math.exp(-3 * dt);
     const fast = clamp(this.speed / 3, 0, 1.2);
-    pose.pitch = lerp(pose.pitch, degToRad(jet ? 1.5 : -11) * fast + Math.sin(t * 0.7) * 0.012 * calm, k);
+    pose.pitch = lerp(pose.pitch, degToRad(jet ? 1.5 : -11) * fast - degToRad(jet ? 9 : 5) * this.dive - this.effort * (jet ? 0.01 : 0.035) + Math.sin(t * 0.7) * 0.012 * calm, k);
     pose.roll = lerp(pose.roll, clamp(this.turnRate * (jet ? 0.42 : 0.24), -0.75, 0.75) + Math.sin(t * 0.6 + 1) * 0.02 * calm, k);
     this.spin = (this.spin + dt * 38) % (TAU * 60);
     this.spring(0, 0, dt);

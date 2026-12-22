@@ -75,6 +75,22 @@ export function spell(mapId: string, seed: number, n: number): WeatherKind {
   return 'clear';
 }
 
+/** Hours and spells a player's very first battle may have: broad daylight and a clear sky for a quarter of an hour. */
+const FIRST_HOURS = [8.5, 9.5, 11];
+const FIRST_SPELLS = 3;
+
+/** A seed whose match is fought by day in clear weather; `roll` draws seeds. */
+export function fairSeed(mapId: string, roll: () => number): number {
+  let seed = roll();
+  for (let i = 0; i < 4000; i++, seed = roll()) {
+    if (!FIRST_HOURS.includes(startHour(seed))) continue;
+    let fair = true;
+    for (let n = 0; n < FIRST_SPELLS; n++) fair &&= spell(mapId, seed, n) === 'clear';
+    if (fair) return seed;
+  }
+  return seed;
+}
+
 /** Weather that has held for long: the ground is as it leaves it. */
 export function settled(kind: WeatherKind, out: Weather): Weather {
   return Object.assign(out, FALL[kind], { wet: FALL[kind].rain, lying: FALL[kind].snow });

@@ -36,7 +36,10 @@ export function mapEventLabel(e: MapEvent, tick: number, me: PlayerId, nameOf: (
   if (e.overTick >= 0) return { title, detail: 'over' };
   if (tick < e.startTick) return { title, detail: `in ${seconds(e.startTick - tick)} s` };
   const holder = e.holderId === null ? null : e.holderId === me ? 'you' : nameOf(e.holderId);
-  if (e.kind === 'supply') return { title, detail: `${e.crates.filter((c) => c.takenBy === null).length} crates left` };
+  if (e.kind === 'supply') {
+    const left = e.crates.filter((c) => c.takenBy === null).length;
+    return { title, detail: `${left} ${left === 1 ? 'crate' : 'crates'} left` };
+  }
   if (e.kind === 'convoy') return { title, detail: `${e.truckIds.length + MAP_EVENTS.convoy.trucks - e.trucksSent} trucks left` };
   if (e.contested) return { title, detail: 'contested' };
   if (e.kind === 'satellite') return { title, detail: holder ? `${holder} ${Math.floor((e.progress * 100) / MAP_EVENTS.satellite.captureTicks)}%` : MAP_EVENTS.satellite.goal };

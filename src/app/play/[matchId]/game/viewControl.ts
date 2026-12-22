@@ -97,6 +97,11 @@ export interface CompassMark {
   weight: number;
 }
 
+/** A compass name inside a sentence. */
+export function placeName(label: string): string {
+  return label === label.toUpperCase() ? `the ${label.toLowerCase().replace('hq', 'HQ')}` : label;
+}
+
 /** A place this far (radians) off the look is not the one meant when the unit is told to drive on by itself. */
 const COURSE_ANGLE = 0.6;
 /** It has arrived this near (tiles), and takes the wheel again this many ticks after its player's last shot. */
@@ -566,9 +571,18 @@ export class ViewControl {
     return best ?? this.goal();
   }
 
-  /** What is most worth going to: an attack, the enemy's base, an event. */
+  /** What is most worth going to: an attack on the own side, else whatever is nearest. */
   private goal(): Landmark | null {
-    return this.host.landmarks().reduce<Landmark | null>((a, l) => (l.label !== 'BASE' && (!a || l.weight > a.weight) ? l : a), null);
+    const p = this.pilot;
+    if (!p) return null;
+    let best: Landmark | null = null;
+    let least = Infinity;
+    for (const l of this.host.landmarks()) {
+      if (l.label === 'BASE') continue;
+      const d = l.label === 'UNDER ATTACK' ? 0 : Math.hypot(l.x - p.drive.x, l.y - p.drive.z);
+      if (d < least) [best, least] = [l, d];
+    }
+    return best;
   }
 
   /** R: the unit drives on by itself, or the player takes the wheel back. */
@@ -586,13 +600,13 @@ export class ViewControl {
   driveTo(at: Course): void {
     const p = this.pilot;
     if (!p?.unit || this.fallen || this.suspended) return;
-    this.course = { x: at.x, y: at.y, label: at.label };
+    this.course = { x: at.x, y: at.y, label: placeName(at.label) };
     if (!this.sendOff()) {
       this.course = null;
       return;
     }
     this.lookedMs = 0;
-    this.host.notice(`Driving to ${at.label.toLowerCase()} by itself: steer to take over`);
+    this.host.notice(`Driving to ${at.label} by itself: steer to take over`);
     this.host.changed();
   }
 
@@ -627,7 +641,7 @@ export class ViewControl {
     }
     const left = Math.hypot(course.x - u.x / SUBTILES_PER_TILE, course.y - u.y / SUBTILES_PER_TILE);
     if (left <= COURSE_NEAR) {
-      this.host.notice(`Arrived: ${course.label.toLowerCase()}. You have the wheel`);
+      this.host.notice(`Arrived at ${course.label}. You have the wheel`);
       return this.stopCourse();
     }
     const { tick } = this.host.sim;

@@ -42,7 +42,7 @@ export type HpCondition = 'healthy' | 'damaged' | 'critical';
 
 /** One source for the HP bar colour and the condition word (command bar, phone dock). */
 export function hpCondition(frac: number): HpCondition {
-  return frac > 0.5 ? 'healthy' : frac > 0.25 ? 'damaged' : 'critical';
+  return frac > 0.75 ? 'healthy' : frac > 0.25 ? 'damaged' : 'critical';
 }
 
 const HP_CONDITION_COLOR: Readonly<Record<HpCondition, string>> = { healthy: '#4ade80', damaged: '#facc15', critical: '#ef4444' };
