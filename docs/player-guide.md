@@ -207,7 +207,11 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | F | Deploy |
 | U | Unload transport |
 | R | Repair mode |
-| V | Sell mode |
+| V | Ride the selected unit: third person, first person, back |
+| V (nothing selected) | Sell mode |
+| O | Out to the globe and back |
+| WASD (riding) | Drive the way you look |
+| E (riding) | Next unit |
 | B | Players and diplomacy |
 | H | Centre on base |
 | Space | Jump to latest alert |
@@ -235,7 +239,8 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Ctrl / Cmd + click a build card, or its ↻ | Keep training it (repeat) |
 | Right-click a build card | Cancel one |
 | Two-finger scroll / middle-drag | Move the map |
-| Pinch / mouse wheel | Zoom |
+| Pinch / mouse wheel | Zoom: out to the globe, in to the selected unit |
+| Mouse (riding) | Aim: click fires, right button is the sight |
 
 With Simple controls on (units or a factory selected):
 

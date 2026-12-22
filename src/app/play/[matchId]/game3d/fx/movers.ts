@@ -94,7 +94,9 @@ export class Movers {
         m.markZ = p.z;
       }
       const near = Math.abs(eye.x - p.x) + Math.abs(eye.z - p.z) + eye.y < NEAR && st.inView(p.x, p.y, p.z, 2);
-      this.leave(m, run, frame.dt, near);
+      // The unit being ridden would drive its passenger blind.
+      const own = e.id === frame.view.followId && frame.view.mode !== 'command' && frame.view.mode !== 'globe';
+      this.leave(m, run, frame.dt, near, own ? 0.35 : 1);
       if (near && m.build !== 'infantry') this.damage(e, m, frame.dt);
     }
     const roofs = st.ctx.modules.structures;
@@ -113,7 +115,7 @@ export class Movers {
     for (const [id, m] of this.movers) if (now - m.seenAt > REMEMBER_S) this.movers.delete(id);
   }
 
-  private leave(m: Mover, run: number, dt: number, near: boolean): void {
+  private leave(m: Mover, run: number, dt: number, near: boolean, dusty: number): void {
     const { st } = this;
     const { x, z } = m;
     const cx = Math.cos(m.yaw);
@@ -154,7 +156,7 @@ export class Movers {
       const wz = z - cz * 0.3 + cx * side * 0.14;
       const y = st.ground(wx, wz);
       const c = st.dustAt(wx, wz);
-      const s = st.seed(PUFF, wx, y + 0.1, wz, between(1, 2.3), 0.09, between(0.35, 0.72));
+      const s = st.seed(PUFF, wx, y + 0.1, wz, between(1, 2.3) * (0.4 + 0.6 * dusty), 0.09, between(0.35, 0.72) * (0.3 + 0.7 * dusty));
       s.vx = -cx * m.speed * 0.25 + spread() * 0.25;
       s.vz = -cz * m.speed * 0.25 + spread() * 0.25;
       s.vy = between(0.15, 0.5);
@@ -165,7 +167,7 @@ export class Movers {
       s.r = c.r * 1.4;
       s.g = c.g * 1.42;
       s.b = c.b * 1.5;
-      s.alpha = Math.min(0.5, 0.2 + m.speed * 0.12);
+      s.alpha = Math.min(0.5, 0.2 + m.speed * 0.12) * (0.35 + 0.65 * dusty);
       s.fadeIn = 0.12;
       s.spin = spread() * 0.6;
       s.ground = y - 0.12;

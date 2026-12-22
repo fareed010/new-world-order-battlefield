@@ -45,7 +45,7 @@ export function isQuality(v: unknown): v is Quality {
   return (QUALITY_LEVELS as readonly unknown[]).includes(v);
 }
 
-/** What the camera is doing. The caller of World3D.render sets `mode` and `followId`; the camera module writes the rest. */
+/** What the camera is doing. The caller of World3D.render sets `mode`, `followId`, the look and the sight; the camera module writes the rest. */
 export interface ViewState {
   mode: ViewMode;
   /** The unit seen from in 'third' and 'first' (null otherwise). In 'first' the units module hides its hull. */
@@ -53,6 +53,8 @@ export interface ViewState {
   /** Player's look direction in radians (yaw as in world space, pitch up positive), 'third' and 'first'. */
   lookYaw: number;
   lookPitch: number;
+  /** Magnified sight, 'third' and 'first': 0 = plain eyes, 1 = full magnification. */
+  sight: number;
   /** Ground point the camera looks at. */
   focusX: number;
   focusZ: number;
@@ -233,6 +235,8 @@ export interface UnitVisuals extends Module3D {
   anchors(typeId: string): UnitAnchors | undefined;
   /** Pose drawn this frame, written to `out`; false when the unit is not drawn. */
   pose(id: EntityId, out: UnitPose): boolean;
+  /** Bounding radius and height of a type's model in tiles, for picking and rings on the ground. */
+  sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined;
 }
 
 export interface StructureVisuals extends Module3D {
@@ -245,6 +249,8 @@ export interface StructureVisuals extends Module3D {
 export interface Globe extends Module3D {
   /** 0 at battlefield height, 1 where only the sphere shows. */
   blendAt(altitude: number): number;
+  /** Radius of the Earth in tiles at this map's scale. */
+  readonly radius: number;
 }
 
 export interface CameraRig extends Module3D {

@@ -14,6 +14,10 @@
  *
  * screenToGrid is the exact inverse of gridToScreen, so screenToTile(gridToScreen(x+.5, y+.5))
  * is always (x, y), and any point inside tile (x, y)'s diamond floors back to (x, y).
+ *
+ * With a `projection` on the camera (the 3D battlefield) the same functions answer for the picture that
+ * is really on screen, and `Camera` stays the logical view: its x, y is the ground point in the middle of
+ * the screen and its zoom sets the distance (commandPitch and commandDistance below).
  */
 
 export const TILE_W = 64;
@@ -29,6 +33,18 @@ export interface Insets {
   bottom: number;
 }
 
+/** How the 3D battlefield maps the ground to the screen (CSS px); null = that view cannot say. */
+export interface GroundProjection {
+  toScreen(tx: number, ty: number, up?: number): Point | null;
+  toGrid(sx: number, sy: number): Point | null;
+  /** Screen px that one tile, facing the camera, covers at this ground point. */
+  pxPerTile(tx: number, ty: number): number;
+  /** Bounding radius and height in tiles of a unit type's model; null = unknown. */
+  unitSize(typeId: string): { radius: number; height: number } | null;
+  /** Roof height in tiles of a structure type. */
+  roofOf(typeId: string): number;
+}
+
 export interface Camera {
   /** World-space point at the viewport centre. */
   x: number;
@@ -38,6 +54,30 @@ export interface Camera {
   viewW: number;
   viewH: number;
   insets?: Readonly<Insets>;
+  /** Set while the 3D battlefield is on screen. */
+  projection?: GroundProjection;
+}
+
+/** Screen px per tile, facing the camera, at zoom 1 (a tile's diagonal is TILE_W px in the 2D view). */
+export const PX_PER_TILE = TILE_W / Math.SQRT2;
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math.min(1, t));
+
+/** How steeply the 3D command view looks down (radians) at a zoom: low and close, or high and flat. */
+export function commandPitch(zoom: number): number {
+  const steps = Math.log2(Math.max(zoom, 1e-3));
+  const deg = steps >= 0 ? lerp(50, 38, steps) : steps > -1.5 ? lerp(50, 56, -steps / 1.5) : lerp(56, 89, (-steps - 1.5) / 2.2);
+  return (deg * Math.PI) / 180;
+}
+
+/** Distance in tiles from the 3D command camera to the ground in mid-screen. */
+export function commandDistance(cam: Pick<Camera, 'viewH' | 'zoom'>, fovY: number): number {
+  return cam.viewH / (2 * Math.tan(fovY / 2) * PX_PER_TILE * cam.zoom);
+}
+
+/** Vertical stretch of the 3D command view against the 2D one, for moving the camera in screen px. */
+export function stretchY(cam: Camera): number {
+  return cam.projection ? 2 * Math.sin(commandPitch(cam.zoom)) : 1;
 }
 
 export interface Point {
@@ -55,7 +95,9 @@ export function clearRect(cam: Camera): { x0: number; y0: number; x1: number; y1
 /** World-space vector from the camera centre to the middle of the clear part of the view. */
 export function focusOffset(cam: Camera): Point {
   const r = clearRect(cam);
-  return { x: ((r.x0 + r.x1 - cam.viewW) / 2) / cam.zoom, y: ((r.y0 + r.y1 - cam.viewH) / 2) / cam.zoom };
+  // From orbit the whole Earth sits in mid-screen: no panel is worth moving it aside for.
+  const k = cam.projection ? Math.max(0, Math.min(1, (cam.zoom - 0.12) / 0.2)) : 1;
+  return { x: (((r.x0 + r.x1 - cam.viewW) / 2) / cam.zoom) * k, y: (((r.y0 + r.y1 - cam.viewH) / 2) / (cam.zoom * stretchY(cam))) * k };
 }
 
 export function gridToWorld(tx: number, ty: number): Point {
@@ -69,21 +111,25 @@ export function worldToGrid(wx: number, wy: number): Point {
 }
 
 export function worldToScreen(cam: Camera, wx: number, wy: number): Point {
-  return { x: (wx - cam.x) * cam.zoom + cam.viewW / 2, y: (wy - cam.y) * cam.zoom + cam.viewH / 2 };
+  return { x: (wx - cam.x) * cam.zoom + cam.viewW / 2, y: (wy - cam.y) * cam.zoom * stretchY(cam) + cam.viewH / 2 };
 }
 
 export function screenToWorld(cam: Camera, sx: number, sy: number): Point {
-  return { x: (sx - cam.viewW / 2) / cam.zoom + cam.x, y: (sy - cam.viewH / 2) / cam.zoom + cam.y };
+  return { x: (sx - cam.viewW / 2) / cam.zoom + cam.x, y: (sy - cam.viewH / 2) / (cam.zoom * stretchY(cam)) + cam.y };
 }
 
 /** Grid (continuous tile) coordinates -> screen pixels. */
 export function gridToScreen(cam: Camera, tx: number, ty: number): Point {
+  const p = cam.projection?.toScreen(tx, ty);
+  if (p) return p;
   const w = gridToWorld(tx, ty);
   return worldToScreen(cam, w.x, w.y);
 }
 
 /** Screen pixels -> continuous grid coordinates (exact inverse of gridToScreen). */
 export function screenToGrid(cam: Camera, sx: number, sy: number): Point {
+  const p = cam.projection?.toGrid(sx, sy);
+  if (p) return p;
   const w = screenToWorld(cam, sx, sy);
   return worldToGrid(w.x, w.y);
 }
@@ -110,7 +156,7 @@ export function clampCamera(cam: Camera, width: number, height: number): void {
   const off = focusOffset(cam);
   const r = clearRect(cam);
   const g = worldToGrid(cam.x + off.x, cam.y + off.y);
-  const halfH = cam.viewH > 0 && cam.zoom > 0 ? (r.y1 - r.y0) / 2 / cam.zoom : 0;
+  const halfH = cam.viewH > 0 && cam.zoom > 0 ? (r.y1 - r.y0) / 2 / (cam.zoom * stretchY(cam)) : 0;
   const inset = Math.min(width / 2, height / 2, (0.3 * halfH) / HH);
   const gx = Math.min(width - inset, Math.max(inset, g.x));
   const gy = Math.min(height - inset, Math.max(inset, g.y));
@@ -127,8 +173,9 @@ export function clampCamera(cam: Camera, width: number, height: number): void {
  */
 export function homeCameraY(baseY: number, cam: Camera, width: number, height: number, keepPx = 120): number {
   const r = clearRect(cam);
-  const half = (r.y1 - r.y0) / 2 / cam.zoom;
-  const reach = Math.max(0, half - keepPx / cam.zoom);
+  const k = cam.zoom * stretchY(cam);
+  const half = (r.y1 - r.y0) / 2 / k;
+  const reach = Math.max(0, half - keepPx / k);
   const slack = 0.4 * half;
   const top = 0;
   const bottom = (width + height) * HH;

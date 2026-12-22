@@ -36,6 +36,9 @@ import PhoneDock from './hud/PhoneDock';
 import ResourceBar from './hud/ResourceBar';
 import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
+import TouchDrive from './hud/TouchDrive';
+import ViewSwitch from './hud/ViewSwitch';
+import { useBattleWorld } from './useBattleWorld';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
 import { HUD_INSETS, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY } from './hud/hudLayout';
@@ -100,6 +103,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // A skirmish whose route was left and came back (browser Back): it ended, it does not resume.
   const [skirmishEnded, setSkirmishEnded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   /** Phones after the match ('View battlefield'): the dock, home of the minimap, is gone. */
   const obsMinimapRef = useRef<HTMLCanvasElement>(null);
@@ -183,6 +187,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per controller; config / seatId / bots are fixed for this mount (keyed by match)
   }, [ctrl]);
+
+  useBattleWorld(ctrl, worldRef);
 
   const isSkirmish = !!bots;
   const finished = hud.phase === 'finished';
@@ -465,7 +471,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [commsOn, narrow, closeSheet]);
   // B toggles the Players drawer, with the same text-field / button guards as Enter.
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
-  const diplomacyKeyOn = !finished && !showDefeat && !connectionLost && !backConfirmShown;
+  const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
+  const hudFolded = !finished && !!hud.view && (riding || hud.view.kind === 'globe' || hud.view.opening);
+  const diplomacyKeyOn = !hudFolded && !finished && !showDefeat && !connectionLost && !backConfirmShown;
   if (diplomacyOpen && (finished || showDefeat || connectionLost)) setDiplomacyOpen(false);
   // Open alliance offers stay pinned under the Players button; the open drawer shows them itself.
   const pinnedOffers = narrow || diplomacyOpen || finished || showDefeat || connectionLost || hud.localDefeated ? [] : pendingOffers(hud.nations);
@@ -971,6 +979,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   return (
     <div className="fixed inset-0 flex select-none overflow-hidden bg-black text-slate-200">
       <div className="relative min-w-0 flex-1">
+        {/* The 3D battlefield; the canvas above it takes the input and draws the markings (or the 2D battlefield). */}
+        <div ref={worldRef} aria-hidden className="absolute inset-0" />
         <canvas
           ref={canvasRef}
           tabIndex={0}
@@ -980,6 +990,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary>
+        {hud.view && !hud.view.opening && !finished && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
+          <div className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-[42%] -translate-y-1/2') : riding ? 'right-3 top-3' : 'left-1/2 top-3 -translate-x-1/2'}`}>
+            <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow} column={narrow && !riding} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+          </div>
+        )}
+        {touch && riding && hud.view && !finished && <TouchDrive view={hud.view} views={ctrl.views} />}
+        {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
+        <div className={hudFolded ? 'hidden' : 'contents'}>
         {/* Left HUD column: Field orders, then status chips and alerts, then (phones) the dock at the
             bottom. One flow container, so the pieces push each other down instead of stacking.
             Field orders sit above every chip that comes and goes (polish loop 33: a 'Structure online'
@@ -1402,6 +1420,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onClose={() => ctrl.toggleControls(false)}
           />
         )}
+        </div>
         {backConfirmShown && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-3">
             <section
@@ -1459,7 +1478,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </section>
           </div>
         )}
-        {narrow && diplomacyOpen && !finished && !showDefeat && !connectionLost && (
+        {narrow && diplomacyOpen && !hudFolded && !finished && !showDefeat && !connectionLost && (
           <div className="absolute right-2 top-[60px] z-20 flex max-h-[calc(100%-68px)]" onPointerUp={refocusBattlefield}>
             <PlayersDrawer
               hud={hud}

@@ -1,21 +1,64 @@
-/** Camera module, first version: one eased pose per view mode. Loop 9 builds the real rig. */
+/**
+ * Camera module: one camera for every view. The command view hangs over the logical 2D camera and climbs
+ * with its zoom until the Earth curves away; 'third' rides a boom behind a unit and 'first' looks out of
+ * it. Changing view flies there from wherever the camera is; nothing ever cuts unless motion is reduced.
+ */
 
-import { Group, MathUtils, Vector3 } from 'three';
-import { TILE_W, focusOffset, worldToGrid } from '../../game/iso';
-import type { CameraRig, Frame, ModuleContext, UnitPose } from '../contract';
+import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
+import { SUBTILES_PER_TILE } from '@/engine';
+import { commandDistance, commandPitch, worldToGrid } from '../../game/iso';
+import type { CameraRig, Frame, ModuleContext, UnitPose, ViewMode } from '../contract';
+import { boomReach, type Block } from './boom';
 
-const COMMAND_PITCH = MathUtils.degToRad(48);
-/** CSS px per tile at zoom 1 across the screen: a tile's diagonal is TILE_W px in the 2D view. */
-const PX_PER_TILE = TILE_W / Math.SQRT2;
-const EASE_PER_SECOND = 5;
+const COMMAND_FOV = 45;
+const THIRD_FOV = 50;
+const FIRST_FOV = 58;
+/** Field of view through the sight: about 2x in third person, 4x in first. */
+const THIRD_SIGHT_FOV = 27;
+const FIRST_SIGHT_FOV = 15;
 
-class SimpleRig implements CameraRig {
+/** Seconds a flight between two views takes. */
+const FLIGHT_S = { toUnit: 0.95, betweenUnits: 0.6, toCommand: 0.9, eye: 0.42 } as const;
+/** How fast the command camera catches up with panning and zooming (per second). */
+const COMMAND_EASE = 13;
+const NEAR_PLANE = { command: 0.1, unit: 0.03 } as const;
+const FAR_PLANE = { command: 4000, unit: 900 } as const;
+/** Screen up is north-west on the battlefield and north on the globe (direction of the eye from the ground, degrees). */
+const AZIMUTH = { battlefield: 45, globe: 90 } as const;
+const WALL_GAP = 0.12;
+/** The models' own boom frames the unit tightly; this keeps all of it above the bottom of the picture. */
+const BOOM = { length: 1.35, height: 0.8 } as const;
+
+class Rig implements CameraRig {
   readonly object = new Group();
-  private readonly eye = new Vector3();
-  private readonly target = new Vector3();
-  private readonly look = new Vector3();
   private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+  private readonly at = new Vector3();
+  private readonly dir = new Vector3();
+  private readonly turn = new Quaternion();
+  private readonly fromAt = new Vector3();
+  private readonly fromTurn = new Quaternion();
+  private readonly tilt = new Quaternion();
+  private readonly pivot = new Vector3();
+  private readonly side = new Vector3();
+  private readonly look = new Matrix4();
+  private readonly ahead = new Vector3();
+  private readonly up = new Vector3(0, 1, 0);
+  private readonly blocks: Block[] = [];
+  private blockCount = 0;
+  private fov = COMMAND_FOV;
+  private fromFov = COMMAND_FOV;
+  private mode: ViewMode | null = null;
+  private followId: number | null = null;
+  private flight = 1;
+  private flightS = 1;
+  private reach = 0;
+  private sight = 0;
   private snapNext = true;
+  // Eased copy of the logical camera.
+  private x = 0;
+  private z = 0;
+  private ground = 0;
+  private zoomLog = 0;
 
   constructor(private readonly ctx: ModuleContext) {}
 
@@ -24,68 +67,166 @@ class SimpleRig implements CameraRig {
   }
 
   update(frame: Frame): void {
-    const { view, camera } = frame;
+    const { view, camera, dt } = frame;
     const units = this.ctx.modules.units;
-    const following = (view.mode === 'third' || view.mode === 'first') && view.followId !== null && units?.pose(view.followId, this.pose);
-    if (following) this.follow(frame);
-    else if (view.mode === 'globe') this.orbit(frame);
-    else this.command(frame);
-
-    const k = this.snapNext || frame.reducedMotion ? 1 : 1 - Math.exp(-EASE_PER_SECOND * frame.dt);
+    const rides = (view.mode === 'third' || view.mode === 'first') && view.followId !== null && !!units?.pose(view.followId, this.pose);
+    const mode: ViewMode = rides ? view.mode : 'command';
+    const snap = this.snapNext || frame.reducedMotion;
     this.snapNext = false;
-    camera.position.lerp(this.eye, k);
-    this.look.lerp(this.target, k);
-    camera.lookAt(this.look);
+
+    if (this.mode !== null && (mode !== this.mode || (rides && view.followId !== this.followId))) this.depart(camera, mode);
+    if (snap) this.flight = 1;
+    this.mode = mode;
+    this.followId = view.followId;
+
+    this.hover(frame, snap);
+    if (rides) this.ride(frame, mode === 'first', snap);
+
+    this.flight = Math.min(1, this.flight + dt / this.flightS);
+    if (this.flight < 1) {
+      const k = MathUtils.smootherstep(this.flight, 0, 1);
+      // Up and over rather than through the hills.
+      const hop = Math.sin(Math.PI * k) * Math.min(1.2, this.fromAt.distanceTo(this.at) * 0.05);
+      camera.position.lerpVectors(this.fromAt, this.at, k);
+      camera.position.y = Math.max(camera.position.y + hop, this.floor(camera.position.x, camera.position.z));
+      camera.quaternion.slerpQuaternions(this.fromTurn, this.turn, k);
+      this.lens(camera, MathUtils.lerp(this.fromFov, this.fov, k), rides && k > 0.6);
+    } else {
+      camera.position.copy(this.at);
+      camera.quaternion.copy(this.turn);
+      this.lens(camera, this.fov, rides);
+    }
     camera.updateMatrixWorld();
     view.altitude = camera.position.y - this.ctx.terrain.heightAt(view.focusX, view.focusZ);
     view.globeBlend = this.ctx.modules.globe?.blendAt(view.altitude) ?? 0;
   }
 
-  private follow({ view, sim }: Frame): void {
+  /** Start a flight from where the camera is now. */
+  private depart(camera: Frame['camera'], mode: ViewMode): void {
+    this.fromAt.copy(camera.position);
+    this.fromTurn.copy(camera.quaternion);
+    this.fromFov = camera.fov;
+    this.flight = 0;
+    const onUnit = this.mode === 'third' || this.mode === 'first';
+    this.flightS = mode === 'command' ? FLIGHT_S.toCommand : !onUnit ? FLIGHT_S.toUnit : mode !== this.mode ? FLIGHT_S.eye : FLIGHT_S.betweenUnits;
+    if (!onUnit) this.reach = 0;
+  }
+
+  private lens(camera: Frame['camera'], fov: number, onUnit: boolean): void {
+    const near = onUnit ? NEAR_PLANE.unit : NEAR_PLANE.command;
+    const far = onUnit ? FAR_PLANE.unit : FAR_PLANE.command;
+    if (camera.fov === fov && camera.near === near && camera.far === far) return;
+    camera.fov = fov;
+    camera.near = near;
+    camera.far = far;
+    camera.updateProjectionMatrix();
+  }
+
+  private floor(x: number, z: number): number {
+    const { terrain } = this.ctx;
+    return Math.max(terrain.heightAt(x, z), terrain.waterLevel) + WALL_GAP;
+  }
+
+  // -------------------------------------------------------------------------
+  // Command view and globe: one distance from the ground to orbit
+  // -------------------------------------------------------------------------
+
+  private hover(frame: Frame, snap: boolean): void {
+    const { cam, view, dt } = frame;
+    const { terrain, modules } = this.ctx;
+    const g = worldToGrid(cam.x, cam.y);
+    const k = snap || this.mode !== 'command' ? 1 : 1 - Math.exp(-COMMAND_EASE * dt);
+    this.x += (g.x - this.x) * k;
+    this.z += (g.y - this.z) * k;
+    this.zoomLog += (Math.log(cam.zoom) - this.zoomLog) * k;
+    const here = Math.max(terrain.heightAt(this.x, this.z), terrain.waterLevel);
+    this.ground += (here - this.ground) * (snap ? 1 : 1 - Math.exp(-6 * dt));
+
+    const zoom = Math.exp(this.zoomLog);
+    const pitch = commandPitch(zoom);
+    const distance = commandDistance({ viewH: cam.viewH, zoom }, MathUtils.degToRad(COMMAND_FOV));
+    const blend = modules.globe?.blendAt(distance * Math.sin(pitch)) ?? 0;
+    const azimuth = MathUtils.degToRad(MathUtils.lerp(AZIMUTH.battlefield, AZIMUTH.globe, MathUtils.smoothstep(blend, 0, 0.8)));
+    const flat = Math.cos(pitch) * distance;
+    this.at.set(this.x + Math.cos(azimuth) * flat, this.ground + Math.sin(pitch) * distance, this.z + Math.sin(azimuth) * flat);
+    this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 0.5);
+    this.aimAt(this.ahead.set(this.x, this.ground, this.z));
+    this.fov = COMMAND_FOV;
+    view.focusX = this.x;
+    view.focusZ = this.z;
+  }
+
+  private aimAt(target: Vector3): void {
+    this.turn.setFromRotationMatrix(this.look.lookAt(this.at, target, this.up));
+  }
+
+  // -------------------------------------------------------------------------
+  // On a unit
+  // -------------------------------------------------------------------------
+
+  private ride(frame: Frame, first: boolean, snap: boolean): void {
+    const { view, sim, dt } = frame;
     const p = this.pose;
-    const e = sim.getEntity(view.followId!);
-    const a = this.ctx.modules.units!.anchors(e?.typeId ?? '');
-    const yaw = view.lookYaw;
-    const dirX = Math.cos(yaw) * Math.cos(view.lookPitch);
-    const dirY = Math.sin(view.lookPitch);
-    const dirZ = Math.sin(yaw) * Math.cos(view.lookPitch);
+    const anchors = this.ctx.modules.units!.anchors(sim.getEntity(view.followId!)?.typeId ?? '');
+    const cosP = Math.cos(view.lookPitch);
+    this.dir.set(Math.cos(view.lookYaw) * cosP, Math.sin(view.lookPitch), Math.sin(view.lookYaw) * cosP);
+    this.sight += (view.sight - this.sight) * (snap ? 1 : 1 - Math.exp(-14 * dt));
     view.focusX = p.x;
     view.focusZ = p.z;
-    if (view.mode === 'first') {
-      const eyeY = a?.eye.y ?? 0.5;
-      const eyeX = a?.eye.x ?? 0;
-      this.eye.set(p.x + Math.cos(p.yaw) * eyeX, p.y + eyeY, p.z + Math.sin(p.yaw) * eyeX);
-    } else {
-      const back = a?.boomLength ?? 3;
-      this.eye.set(p.x - dirX * back, p.y + (a?.boomHeight ?? 1.2) - dirY * back, p.z - dirZ * back);
-      this.eye.y = Math.max(this.eye.y, this.ctx.terrain.heightAt(this.eye.x, this.eye.z) + 0.2);
+
+    if (first) {
+      // The eye turns with the turret; its height leans with the hull.
+      const yaw = p.yaw + (anchors?.hasTurret ? p.turretYaw : 0);
+      const ex = anchors?.eye.x ?? 0;
+      const ez = anchors?.eye.z ?? 0;
+      const ey = anchors?.eye.y ?? 0.5;
+      this.at.set(p.x + Math.cos(yaw) * ex - Math.sin(yaw) * ez, p.y + ey + ex * Math.sin(p.pitch), p.z + Math.sin(yaw) * ex + Math.cos(yaw) * ez);
+      this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z));
+      this.fov = MathUtils.lerp(FIRST_FOV, FIRST_SIGHT_FOV, this.sight);
+      this.aimAt(this.ahead.copy(this.at).add(this.dir));
+      // Slopes, engines and recoil are felt in the head, softened.
+      this.tilt.setFromAxisAngle(this.dir, p.roll * Math.cos(view.lookYaw - p.yaw) * 0.45);
+      this.turn.premultiply(this.tilt);
+      return;
     }
-    this.target.set(this.eye.x + dirX * 10, this.eye.y + dirY * 10, this.eye.z + dirZ * 10);
+
+    const boom = (anchors?.boomLength ?? 2) * BOOM.length * MathUtils.lerp(1, 0.72, this.sight);
+    // Over the right shoulder, so the unit never hides what the crosshair is on.
+    this.side.set(-Math.sin(view.lookYaw), 0, Math.cos(view.lookYaw)).multiplyScalar(Math.min(0.3, boom * 0.14) * (1 + this.sight * 0.6));
+    this.pivot.set(p.x, p.y + (anchors?.boomHeight ?? 0.8) * BOOM.height, p.z).add(this.side);
+    this.gather(frame, boom);
+    const free = boomReach(this.pivot, this.dir, boom, this.blocks, this.blockCount, (x, z) => this.floor(x, z));
+    // In at once when something is in the way, out again gently.
+    this.reach = free < this.reach || snap || this.reach === 0 ? free : this.reach + (free - this.reach) * (1 - Math.exp(-4 * dt));
+    this.at.copy(this.pivot).addScaledVector(this.dir, -this.reach);
+    this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z));
+    this.fov = MathUtils.lerp(THIRD_FOV, THIRD_SIGHT_FOV, this.sight);
+    this.aimAt(this.ahead.copy(this.at).add(this.dir));
   }
 
-  /** The 2D camera's centre and scale, from the same side (south-east, looking north-west). */
-  private command({ cam, camera, view }: Frame): void {
-    const off = focusOffset(cam);
-    const g = worldToGrid(cam.x + off.x, cam.y + off.y);
-    view.focusX = g.x;
-    view.focusZ = g.y;
-    const distance = cam.viewH / (2 * Math.tan(MathUtils.degToRad(camera.fov / 2)) * PX_PER_TILE * cam.zoom);
-    const flat = (Math.cos(COMMAND_PITCH) * distance) / Math.SQRT2;
-    this.target.set(g.x, this.ctx.terrain.heightAt(g.x, g.y), g.y);
-    this.eye.set(g.x + flat, this.target.y + Math.sin(COMMAND_PITCH) * distance, g.y + flat);
-  }
-
-  private orbit({ view }: Frame): void {
-    const size = Math.max(this.ctx.width, this.ctx.height);
-    view.focusX = this.ctx.width / 2;
-    view.focusZ = this.ctx.height / 2;
-    this.target.set(view.focusX, -size * 3, view.focusZ);
-    this.eye.set(view.focusX, size * 7, view.focusZ + size * 3);
+  /** Buildings near enough to be in the way of the boom. */
+  private gather(frame: Frame, boom: number): void {
+    const heights = this.ctx.modules.structures;
+    this.blockCount = 0;
+    for (const list of [frame.structures, frame.remembered]) {
+      for (const e of list) {
+        const x0 = e.x / SUBTILES_PER_TILE;
+        const z0 = e.y / SUBTILES_PER_TILE;
+        if (this.pivot.x < x0 - boom || this.pivot.x > x0 + e.tileW + boom || this.pivot.z < z0 - boom || this.pivot.z > z0 + e.tileH + boom) continue;
+        const b = (this.blocks[this.blockCount] ??= { x0: 0, z0: 0, x1: 0, z1: 0, top: 0 });
+        this.blockCount++;
+        b.x0 = x0 + 0.12;
+        b.z0 = z0 + 0.12;
+        b.x1 = x0 + e.tileW - 0.12;
+        b.z1 = z0 + e.tileH - 0.12;
+        b.top = this.ctx.terrain.heightAt((x0 + x0 + e.tileW) / 2, (z0 + z0 + e.tileH) / 2) + (heights?.heightOf(e.typeId) ?? 1) + WALL_GAP;
+      }
+    }
   }
 
   dispose(): void {}
 }
 
 export function create(ctx: ModuleContext): CameraRig {
-  return new SimpleRig(ctx);
+  return new Rig(ctx);
 }

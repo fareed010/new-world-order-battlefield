@@ -1,0 +1,145 @@
+/**
+ * World3D as the match uses it: the ground projection behind picking and labels, the ray the crosshair
+ * looks along, and a resolution that follows what the machine can do. GameController draws through it.
+ */
+
+import { Vector3 } from 'three';
+import { commandDistance, type GroundProjection, type Point } from '../game/iso';
+import type { DriveState, MapState, Quality, RayHit, ViewState } from './contract';
+import type { WorldInput } from './frame';
+import { World3D } from './World3D';
+
+export { hasWebGL2 } from './World3D';
+
+export interface BattleViewOptions {
+  container: HTMLElement;
+  mapId: string;
+  state: MapState;
+  quality: Quality;
+  reducedMotion: boolean;
+  /** The 3D view cannot go on (graphics context lost, no terrain): draw in 2D instead. */
+  onFailed: () => void;
+}
+
+/** Beyond this much of the Earth, the ground is a picture: nothing on it can be pointed at. */
+const GLOBE_FROM = 0.4;
+const SLOW_FPS = 42;
+const RESOLUTION = { least: 0.5, step: 0.85, settleMs: 1600 } as const;
+/** Frames further apart than this are a hidden tab or a stall, not a slow GPU. */
+const HITCH_MS = 250;
+/** Farthest ground point the crosshair looks for, in tiles. */
+const AIM_REACH = 60;
+
+export class BattleView implements GroundProjection {
+  readonly world: World3D;
+  readonly ready: Promise<void>;
+  private readonly screen: Point = { x: 0, y: 0 };
+  private readonly grid: Point = { x: 0, y: 0 };
+  private readonly spot = new Vector3();
+  private readonly hit: RayHit = { x: 0, y: 0, z: 0, distance: 0 };
+  readonly eye = new Vector3();
+  readonly look = new Vector3();
+  /** Where the driven unit's gun points; the pilot writes it. */
+  readonly aim = new Vector3();
+  private resolution = 1;
+  private lastMs = -1;
+  private spanMs = 0;
+  private spanFrames = 0;
+
+  constructor(opts: BattleViewOptions) {
+    this.world = new World3D({ ...opts, onContextLost: opts.onFailed });
+    this.ready = this.world.ready.then(() => {
+      if (this.world.failures.has('terrain') || this.world.failures.has('camera')) opts.onFailed();
+    });
+  }
+
+  get view(): ViewState {
+    return this.world.view;
+  }
+
+  /** The camera is high enough that the Earth has taken over from the battlefield. */
+  get overGlobe(): boolean {
+    return this.world.view.globeBlend > GLOBE_FROM;
+  }
+
+  /** Zoom of the logical camera that frames the whole Earth in a view this large. */
+  globeZoom(viewW: number, viewH: number): number {
+    // The full disc, with a little space round it, seen at the command camera's field of view.
+    const distance = (this.world.modules.globe?.radius ?? 420) * 2.05 * Math.max(1, viewH / Math.max(1, viewW));
+    return commandDistance({ viewH, zoom: 1 }, Math.PI / 4) / distance;
+  }
+
+  snap(): void {
+    this.world.modules.camera?.snap();
+  }
+
+  render(input: WorldInput, drive: DriveState | null): void {
+    this.pace(input.nowMs);
+    this.world.render(input, drive);
+    this.eye.copy(this.world.camera.position);
+    this.world.camera.getWorldDirection(this.look);
+  }
+
+  /** Lower the resolution while frames come too slowly. It never goes back up in a match, so it cannot flicker. */
+  private pace(nowMs: number): void {
+    const gap = nowMs - this.lastMs;
+    this.lastMs = nowMs;
+    if (gap <= 0 || gap > HITCH_MS) return;
+    this.spanMs += gap;
+    this.spanFrames++;
+    if (this.spanMs < RESOLUTION.settleMs) return;
+    const fps = (this.spanFrames * 1000) / this.spanMs;
+    this.spanMs = this.spanFrames = 0;
+    if (fps >= SLOW_FPS || this.resolution <= RESOLUTION.least) return;
+    this.resolution = Math.max(RESOLUTION.least, this.resolution * RESOLUTION.step);
+    this.world.setResolution(this.resolution);
+  }
+
+  // GroundProjection ---------------------------------------------------------
+
+  toScreen(tx: number, ty: number, up = 0): Point | null {
+    return this.world.gridToScreen(tx, ty, this.screen, up) ? { x: this.screen.x, y: this.screen.y } : null;
+  }
+
+  toGrid(sx: number, sy: number): Point | null {
+    return this.world.screenToGrid(sx, sy, this.grid) ? { x: this.grid.x, y: this.grid.y } : null;
+  }
+
+  pxPerTile(tx: number, ty: number): number {
+    const { camera, terrain } = this.world;
+    const d = this.spot.set(tx, terrain.heightAt(tx, ty), ty).distanceTo(camera.position);
+    return (this.world.canvas.clientHeight * camera.projectionMatrix.elements[5]) / (2 * Math.max(0.1, d));
+  }
+
+  unitSize(typeId: string): { radius: number; height: number } | null {
+    return this.world.modules.units?.sizeOf(typeId) ?? null;
+  }
+
+  roofOf(typeId: string): number {
+    return this.world.modules.structures?.heightOf(typeId) ?? 1;
+  }
+
+  hasTurret(typeId: string): boolean {
+    return this.world.modules.units?.anchors(typeId)?.hasTurret ?? false;
+  }
+
+  // Aiming -------------------------------------------------------------------
+
+  heightAt(x: number, z: number): number {
+    const { terrain } = this.world;
+    return Math.max(terrain.heightAt(x, z), terrain.waterLevel);
+  }
+
+  /** The ground (or water) the crosshair is on, as a distance along the look; null = sky. */
+  groundAhead(): number | null {
+    const { terrain } = this.world;
+    const ground = terrain.raycast(this.eye, this.look, this.hit, AIM_REACH) ? this.hit.distance : null;
+    const water = this.look.y < 0 && this.eye.y > terrain.waterLevel ? (terrain.waterLevel - this.eye.y) / this.look.y : null;
+    if (water !== null && water < AIM_REACH && (ground === null || water < ground)) return water;
+    return ground;
+  }
+
+  dispose(): void {
+    this.world.dispose();
+  }
+}

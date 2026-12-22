@@ -1,0 +1,417 @@
+/**
+ * One unit in the player's own hands: look, steer, aim and fire in third and first person. Pure
+ * TypeScript, no DOM and no three. Commands go out after a tick, at most one DRIVE and one FIRE_AT, and only
+ * when the held input changed. The unit is shown where the simulation will have it once the input just
+ * sent has run (predictDrive), so it answers at once; where the simulation disagrees, the picture slides
+ * over instead of jumping.
+ */
+
+import { SUBTILES_PER_TILE, drivePose, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import type { EntityId, PlayerId } from '@/shared/types';
+
+const TAU = Math.PI * 2;
+/** Radians per engine heading step. */
+const HEADING_YAW = TAU / 256;
+
+const PITCH_LIMIT = { third: { min: -1.05, max: 0.5 }, first: { min: -0.75, max: 0.7 } } as const;
+/** Where the look starts: a little down, over the unit's shoulder. */
+const START_PITCH = { third: -0.16, first: -0.03 } as const;
+
+/** Time constant of the slide onto a corrected position: 95% gone after three of them (180 ms). */
+export const CORRECTION_TAU_S = 0.06;
+/** A correction longer than this (tiles) is a new place, not an error: go there at once. */
+const CORRECTION_MAX = 2;
+/** How eagerly the hull swings to its course (per second). */
+const HULL_TURN = 11;
+/** A soldier or walker standing still turns with the look: told to the others at most this often. */
+const FACE_EVERY_TICKS = 4;
+const FACE_STEPS = 5;
+/** A held trigger on the ground re-aims once the point has moved this far (subtiles). */
+const REAIM_SUBTILES = 24;
+/** Ticks after asking for the controls before their absence means they were lost. */
+const CONTROL_GRACE_TICKS = 6;
+
+const AIR_UP = 1.6;
+/** Looking at the sky: the aim is this far out along the look. */
+const SKY_AIM = 40;
+/** Tiles a target may stand behind the ground in front of it and still be the one meant. */
+const COVER_SLACK = 0.7;
+/** How much wider than its body a target catches the crosshair, per tile of distance. */
+const AIM_HELP = 0.014;
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** What the pilot asks of the 3D view (BattleView). */
+export interface PilotEyes {
+  readonly eye: Readonly<Vec3>;
+  readonly look: Readonly<Vec3>;
+  groundAhead(): number | null;
+  heightAt(x: number, z: number): number;
+  unitSize(typeId: string): { radius: number; height: number } | null;
+  roofOf(typeId: string): number;
+  /** The gun turns without the body. */
+  hasTurret(typeId: string): boolean;
+}
+
+export interface PilotHost {
+  readonly sim: Simulation;
+  readonly seatId: PlayerId;
+  readonly nationId: PlayerId;
+  /** Queue a command; false = not now (paused, match over, not permitted). */
+  send(cmd: LocalCommand): boolean;
+  sees(e: Readonly<Entity>): boolean;
+}
+
+export type PilotMode = 'third' | 'first';
+
+/** What is under the crosshair. */
+export interface Sighted {
+  entity: Entity | null;
+  /** From the unit to the aimed point, in tiles. */
+  range: number;
+  inRange: boolean;
+  /** The weapon can hurt it (true for plain ground). */
+  canHit: boolean;
+}
+
+interface Input {
+  tick: number;
+  heading: number | null;
+  throttle: -1 | 0 | 1;
+}
+
+export function headingOfYaw(yaw: number): number {
+  return Math.round(yaw / HEADING_YAW) & 255;
+}
+
+export function turnBetween(from: number, to: number): number {
+  const d = (to - from) % TAU;
+  return d > Math.PI ? d - TAU : d < -Math.PI ? d + TAU : d;
+}
+
+/** Steering relative to the look: `ahead` and `side` in -1..1 (side positive to the right). Null = stand still. */
+export function steer(lookYaw: number, ahead: number, side: number): { heading: number; throttle: -1 | 1 } | null {
+  if (Math.hypot(ahead, side) < 0.2) return null;
+  // Pulling back reverses, with the nose still forward; sideways and ahead just go there.
+  const back = ahead < -0.3 * Math.abs(side) - 0.01;
+  const yaw = back ? lookYaw + Math.atan2(-side, -ahead) : lookYaw + Math.atan2(side, ahead);
+  return { heading: headingOfYaw(yaw), throttle: back ? -1 : 1 };
+}
+
+export class Pilot<Aim extends Vec3 = Vec3> {
+  mode: PilotMode;
+  lookYaw: number;
+  lookPitch: number;
+  /** Magnified sight held. */
+  sight = false;
+  trigger = false;
+  /** Keys and stick, each -1..1. */
+  ahead = 0;
+  side = 0;
+  /** The unit is ours to steer (asked for; the simulation follows an input delay later). */
+  driving = false;
+  /** performance.now() of the last own shot, hit and kill, for the crosshair. */
+  firedMs = -1e9;
+  hitMs = -1e9;
+  killMs = -1e9;
+  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, canHit: true };
+  /** DriveState for the renderer, reused every frame. */
+  readonly drive: { unitId: EntityId; x: number; z: number; yaw: number; aim: Aim };
+
+  readonly name: string;
+  private readonly inputs: Input[] = [];
+  private sent: Input = { tick: 0, heading: null, throttle: 0 };
+  private sentAim: { x: number; y: number } | EntityId | null = null;
+  private readonly enteredTick: number;
+  private askedTick = 0;
+  private facedTick = 0;
+  private shotTick: number;
+  private prev: { x: number; y: number };
+  private next: { x: number; y: number };
+  private nextHeading: number;
+  /** Shown minus predicted, in subtiles; decays. */
+  private offX = 0;
+  private offY = 0;
+  private kick = 0;
+
+  constructor(
+    private readonly host: PilotHost,
+    private readonly eyes: PilotEyes,
+    unit: Entity,
+    mode: PilotMode,
+    /** Written every frame: the renderer reads its own vector. */
+    aim: Aim,
+  ) {
+    this.mode = mode;
+    const yaw = unit.heading * HEADING_YAW;
+    this.lookYaw = yaw;
+    this.lookPitch = START_PITCH[mode];
+    this.drive = { unitId: unit.id, x: unit.x / SUBTILES_PER_TILE, z: unit.y / SUBTILES_PER_TILE, yaw, aim };
+    this.prev = { x: unit.x, y: unit.y };
+    this.next = { x: unit.x, y: unit.y };
+    this.nextHeading = unit.heading;
+    this.shotTick = unit.lastFireTick;
+    this.enteredTick = host.sim.tick;
+    this.name = host.sim.getUnitDef(unit)?.name ?? 'Your unit';
+  }
+
+  get unitId(): EntityId {
+    return this.drive.unitId;
+  }
+
+  get unit(): Entity | undefined {
+    const e = this.host.sim.getEntity(this.unitId);
+    return e && e.hp > 0 && e.transportId === null ? e : undefined;
+  }
+
+  setMode(mode: PilotMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.lookPitch = clamp(this.lookPitch - START_PITCH[mode === 'first' ? 'third' : 'first'] + START_PITCH[mode], PITCH_LIMIT[mode].min, PITCH_LIMIT[mode].max);
+  }
+
+  /** Turn the look by an angle (radians, right and up positive). */
+  turn(yaw: number, pitch: number): void {
+    this.lookYaw = turnBetween(0, this.lookYaw + yaw);
+    const limit = PITCH_LIMIT[this.mode];
+    this.lookPitch = clamp(this.lookPitch + pitch, limit.min, limit.max);
+  }
+
+  /** The look with the last shot's kick in it. */
+  get shownPitch(): number {
+    return this.lookPitch + this.kick;
+  }
+
+  /** Give the unit back to its own orders. Nothing may be sent for it after this. */
+  release(): void {
+    if (this.driving) this.host.send({ type: 'RELEASE_UNIT', unitId: this.unitId });
+    this.driving = this.trigger = false;
+  }
+
+  private takeControls(): boolean {
+    if (!this.host.send({ type: 'DRIVE', unitId: this.unitId, heading: null, throttle: 0 })) return false;
+    const { sim } = this.host;
+    this.askedTick = sim.tick;
+    this.sent = { tick: sim.tick + sim.config.inputDelayTicks + 1, heading: null, throttle: 0 };
+    this.inputs.push(this.sent);
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Every tick
+  // -------------------------------------------------------------------------
+
+  /** Right after a tick ran and its submission left. False = the unit is gone or no longer ours to follow. */
+  afterStep(nowMs: number): boolean {
+    const u = this.unit;
+    if (!u) return false;
+    const { sim } = this.host;
+    if (u.lastFireTick > this.shotTick) {
+      this.shotTick = u.lastFireTick;
+      if (this.driving) this.fired(u, nowMs);
+    }
+    if (this.driving && sim.tick > this.askedTick + sim.config.inputDelayTicks + CONTROL_GRACE_TICKS && sim.drivenUnitOf(this.host.seatId)?.id !== u.id) {
+      this.driving = false;
+      this.sentAim = null;
+    }
+    // A unit with something to do keeps doing it until the player takes over. An idle one is ours, once an
+    // order given just before had time to arrive.
+    const free = u.order === 'idle' && sim.tick > this.enteredTick + sim.config.inputDelayTicks + CONTROL_GRACE_TICKS;
+    const wants = free || this.trigger || Math.hypot(this.ahead, this.side) >= 0.2;
+    if (!this.driving && wants) this.driving = this.takeControls();
+    else if (this.driving) this.steerUnit(u);
+    if (this.driving) this.aimGun(u);
+    this.predict(u);
+    return true;
+  }
+
+  private steerUnit(u: Entity): void {
+    const { sim } = this.host;
+    const s = steer(this.lookYaw, this.ahead, this.side);
+    let { heading } = this.sent;
+    const throttle = s ? s.throttle : 0;
+    if (s) heading = s.heading;
+    else if (sim.tick - this.facedTick >= FACE_EVERY_TICKS) {
+      // Standing: the body follows the look (a tank only swings its turret, and that is drawn anyway).
+      const to = headingOfYaw(this.lookYaw);
+      const off = Math.abs((((to - this.nextHeading) % 256) + 384) % 256 - 128);
+      if (off >= FACE_STEPS && !this.keepsHull(u)) heading = to;
+    }
+    if (heading === this.sent.heading && throttle === this.sent.throttle) return;
+    if (!this.host.send({ type: 'DRIVE', unitId: u.id, heading, throttle })) return;
+    this.facedTick = sim.tick;
+    this.sent = { tick: sim.tick + sim.config.inputDelayTicks + 1, heading, throttle };
+    this.inputs.push(this.sent);
+  }
+
+  /** What has a turret, and every ship, stays as it is parked. */
+  private keepsHull(u: Entity): boolean {
+    return u.naval || this.eyes.hasTurret(u.typeId);
+  }
+
+  private aimGun(u: Entity): void {
+    if (!this.host.sim.getUnitDef(u)?.weapon) return;
+    let aim: { x: number; y: number } | EntityId | null = null;
+    if (this.trigger) {
+      const { entity, canHit } = this.sighted;
+      if (entity && canHit) aim = entity.id;
+      else aim = { x: Math.round(this.drive.aim.x * SUBTILES_PER_TILE), y: Math.round(this.drive.aim.z * SUBTILES_PER_TILE) };
+    }
+    const was = this.sentAim;
+    const same =
+      aim === was || (aim !== null && was !== null && typeof aim === 'object' && typeof was === 'object' && Math.hypot(aim.x - was.x, aim.y - was.y) < REAIM_SUBTILES);
+    if (same) return;
+    if (this.host.send({ type: 'FIRE_AT', unitId: u.id, aim })) this.sentAim = aim;
+  }
+
+  private fired(u: Entity, nowMs: number): void {
+    this.firedMs = nowMs;
+    const w = this.host.sim.getUnitDef(u)?.weapon;
+    this.kick = Math.min(0.05, 0.004 + (w?.damage ?? 0) * 0.00028);
+    if (u.lastFireTargetId === null) return;
+    const t = this.host.sim.getEntity(u.lastFireTargetId);
+    if (!t || t.hp <= 0) this.killMs = nowMs;
+    this.hitMs = nowMs;
+  }
+
+  /** The held input at a tick: the last one that takes effect by then. */
+  private inputAt(tick: number): Input | null {
+    let at: Input | null = null;
+    for (const i of this.inputs) if (i.tick <= tick) at = i;
+    return at;
+  }
+
+  private predict(u: Entity): void {
+    const { sim } = this.host;
+    const { tick } = sim;
+    const ahead = sim.config.inputDelayTicks + 1;
+    while (this.inputs.length > 1 && this.inputs[1].tick <= tick) this.inputs.shift();
+    let pose: DrivePose = drivePose(u);
+    let before = pose;
+    if (this.driving) {
+      for (let t = tick + 1; t <= tick + ahead; t++) {
+        before = pose;
+        const i = this.inputAt(t);
+        if (i) pose = predictDrive(sim.state, u, i.heading, i.throttle, pose);
+      }
+    } else before = { ...pose, x: u.prevX, y: u.prevY };
+    // `before` is what the last tick's prediction should have ended on. What is on screen stays put.
+    this.offX += this.next.x - before.x;
+    this.offY += this.next.y - before.y;
+    if (Math.hypot(this.offX, this.offY) > CORRECTION_MAX * SUBTILES_PER_TILE) this.offX = this.offY = 0;
+    this.prev = { x: before.x, y: before.y };
+    this.next = { x: pose.x, y: pose.y };
+    this.nextHeading = pose.heading;
+  }
+
+  // -------------------------------------------------------------------------
+  // Every frame
+  // -------------------------------------------------------------------------
+
+  frame(dt: number, alpha: number): void {
+    const u = this.unit;
+    if (!u) return;
+    const keep = Math.exp(-dt / CORRECTION_TAU_S);
+    this.offX *= keep;
+    this.offY *= keep;
+    this.kick *= Math.exp(-dt * 9);
+    const d = this.drive;
+    d.x = (this.prev.x + (this.next.x - this.prev.x) * alpha + this.offX) / SUBTILES_PER_TILE;
+    d.z = (this.prev.y + (this.next.y - this.prev.y) * alpha + this.offY) / SUBTILES_PER_TILE;
+    // Whoever has no turret looks where the player looks while standing, without waiting for the network.
+    const goal = this.driving && !this.keepsHull(u) && this.sent.throttle === 0 ? this.lookYaw : this.nextHeading * HEADING_YAW;
+    d.yaw = turnBetween(0, d.yaw + turnBetween(d.yaw, goal) * (1 - Math.exp(-HULL_TURN * dt)));
+    this.sightAhead(u);
+  }
+
+  /** What the crosshair is on: the nearest hostile on the line of sight, else the ground. */
+  private sightAhead(u: Entity): void {
+    const { eye, look } = this.eyes;
+    const { sim, nationId } = this.host;
+    const weapon = sim.getUnitDef(u)?.weapon ?? null;
+    const ground = this.eyes.groundAhead();
+    const { aim } = this.drive;
+    let best: Entity | null = null;
+    let bestT = ground === null ? Infinity : ground + COVER_SLACK;
+    for (const e of sim.state.entities) {
+      if (e.hp <= 0 || e.id === u.id || e.transportId !== null || !sim.isHostile(nationId, e.ownerId) || sim.isTechStructure(e) || !this.host.sees(e)) continue;
+      const t = this.meets(e, eye, look);
+      if (t === null || t >= bestT) continue;
+      best = e;
+      bestT = t;
+    }
+    const s = this.sighted;
+    s.entity = best;
+    if (best) this.middle(best, aim);
+    else {
+      const t = ground ?? SKY_AIM;
+      aim.x = eye.x + look.x * t;
+      aim.y = eye.y + look.y * t;
+      aim.z = eye.z + look.z * t;
+    }
+    const at = best ? nearestOn(best, this.drive.x, this.drive.z) : aim;
+    s.range = Math.hypot(at.x - this.drive.x, at.z - this.drive.z);
+    // The simulation measures to the target's edge and allows half a tile more.
+    s.inRange = !!weapon && s.range <= weapon.rangeTiles + 0.5;
+    s.canHit = !!weapon && (!best || weapon.targets.includes(best.layer));
+  }
+
+  private middle(e: Entity, out: Vec3): void {
+    const half = e.kind === 'structure' ? 0.5 : 0;
+    out.x = e.x / SUBTILES_PER_TILE + e.tileW * half;
+    out.z = e.y / SUBTILES_PER_TILE + e.tileH * half;
+    const up = e.kind === 'structure' ? this.eyes.roofOf(e.typeId) * 0.5 : e.layer === 'air' ? AIR_UP : (this.eyes.unitSize(e.typeId)?.height ?? 0.4) * 0.55;
+    out.y = this.eyes.heightAt(out.x, out.z) + up;
+  }
+
+  private readonly centre: Vec3 = { x: 0, y: 0, z: 0 };
+
+  /** Distance along the look at which it meets this entity (generously), or null. */
+  private meets(e: Entity, eye: Readonly<Vec3>, look: Readonly<Vec3>): number | null {
+    const c = this.centre;
+    this.middle(e, c);
+    const along = (c.x - eye.x) * look.x + (c.y - eye.y) * look.y + (c.z - eye.z) * look.z;
+    if (along < 0.2 && e.kind === 'unit') return null;
+    if (e.kind === 'structure') {
+      const x0 = e.x / SUBTILES_PER_TILE;
+      const z0 = e.y / SUBTILES_PER_TILE;
+      const y0 = this.eyes.heightAt(c.x, c.z) - 0.2;
+      return meetsBox(eye, look, x0, y0, z0, x0 + e.tileW, y0 + 0.2 + this.eyes.roofOf(e.typeId), z0 + e.tileH);
+    }
+    const miss = Math.hypot(eye.x + look.x * along - c.x, eye.y + look.y * along - c.y, eye.z + look.z * along - c.z);
+    const size = this.eyes.unitSize(e.typeId);
+    const body = Math.max(0.16, (size?.radius ?? 0.4) * 0.75);
+    return miss <= body + along * AIM_HELP ? along : null;
+  }
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+/** The point of an entity's footprint nearest to (x, z), in tiles. */
+function nearestOn(e: Entity, x: number, z: number): { x: number; z: number } {
+  const ex = e.x / SUBTILES_PER_TILE;
+  const ez = e.y / SUBTILES_PER_TILE;
+  return e.kind === 'structure' ? { x: clamp(x, ex, ex + e.tileW), z: clamp(z, ez, ez + e.tileH) } : { x: ex, z: ez };
+}
+
+function meetsBox(o: Readonly<Vec3>, d: Readonly<Vec3>, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number | null {
+  let near = 0;
+  let far = Infinity;
+  for (const [p, v, lo, hi] of [[o.x, d.x, x0, x1], [o.y, d.y, y0, y1], [o.z, d.z, z0, z1]]) {
+    if (Math.abs(v) < 1e-9) {
+      if (p < lo || p > hi) return null;
+      continue;
+    }
+    const a = (lo - p) / v;
+    const b = (hi - p) / v;
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+  }
+  return near <= far ? near : null;
+}

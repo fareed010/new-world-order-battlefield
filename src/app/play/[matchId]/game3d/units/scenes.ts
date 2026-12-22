@@ -187,6 +187,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     }),
     anchors: (t) => units.anchors(t),
     pose: (id, out) => units.pose(id, out),
+    sizeOf: (t) => units.sizeOf(t),
     update(frame) {
       owed += frame.dt * TICKS_PER_SECOND;
       while (owed >= 1) {

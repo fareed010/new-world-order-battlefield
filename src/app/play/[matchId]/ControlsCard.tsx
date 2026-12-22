@@ -25,7 +25,8 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Ctrl / Cmd + click a build card, or its ↻', 'Keep training it (repeat)'],
   ['Right-click a build card', 'Cancel one'],
   ['Two-finger scroll / middle-drag', 'Move the map'],
-  ['Pinch / mouse wheel', 'Zoom'],
+  ['Pinch / mouse wheel', 'Zoom: out to the globe, in to the selected unit'],
+  ['Mouse (riding)', 'Aim: click fires, right button is the sight'],
 ];
 export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Q', 'Select all combat units'],
@@ -41,7 +42,11 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['F', 'Deploy'],
   ['U', 'Unload transport'],
   ['R', 'Repair mode'],
-  ['V', 'Sell mode'],
+  ['V', 'Ride the selected unit: third person, first person, back'],
+  ['V (nothing selected)', 'Sell mode'],
+  ['O', 'Out to the globe and back'],
+  ['WASD (riding)', 'Drive the way you look'],
+  ['E (riding)', 'Next unit'],
   ['B', 'Players and diplomacy'],
   ['H', 'Centre on base'],
   ['Space', 'Jump to latest alert'],
@@ -77,6 +82,7 @@ export function mouseRows(simple: boolean, mac = false): ReadonlyArray<readonly 
 export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Drag', 'Move the map (flick to glide)'],
   ['Pinch', 'Zoom (two fingers also pan)'],
+  ['3rd / 1st buttons', 'Ride the selected unit: stick drives, drag aims'],
   ['Tap unit', 'Select it'],
   ['Double-tap unit', 'Select its type on screen'],
   ['Hold, then drag', 'Box-select units'],
@@ -169,6 +175,7 @@ export default function ControlsCard({
     ['Drag', 'Box-select'],
     simple ? ['Click ground', 'Attack-move'] : ['Right-click', 'Move or attack'],
     [armyKey, 'Select all combat units'],
+    ['V', 'Drive the selected unit yourself'],
     ['H', 'Centre on base'],
     ['? / F1', 'All controls'],
     ['Win', 'Destroy every enemy building and MCV'],

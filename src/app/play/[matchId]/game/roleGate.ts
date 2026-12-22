@@ -183,6 +183,12 @@ export function requiredRoles(sim: Simulation, nationId: PlayerId, cmd: LocalCom
       for (const e of unitsOf(sim, cmd.transportIds)) need |= unitDutyOf(sim, e);
       return need || COMMAND_ROLE_MASK.UNLOAD;
     }
+    case 'DRIVE':
+    case 'FIRE_AT':
+    case 'RELEASE_UNIT': {
+      const e = sim.getEntity(cmd.unitId);
+      return e ? unitDutyOf(sim, e) : COMMAND_ROLE_MASK[cmd.type];
+    }
     default:
       return COMMAND_ROLE_MASK[cmd.type];
   }

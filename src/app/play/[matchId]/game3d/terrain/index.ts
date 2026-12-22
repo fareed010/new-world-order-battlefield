@@ -26,6 +26,9 @@ interface Parts {
   textures: Texture[];
 }
 
+/** Brightness of unexplored country seen from the ground, against the haze on the horizon. */
+const MIST = 0.62;
+
 class Battlefield implements Terrain {
   readonly object = new Group();
   readonly waterLevel = WATER_LEVEL;
@@ -58,6 +61,11 @@ class Battlefield implements Terrain {
     shared.uWind.value.set(env.windX, env.windZ);
     shared.uSun.value.copy(env.sunDirection);
     shared.uDaylight.value = env.daylight;
+    const riding = frame.view.mode === 'third' || frame.view.mode === 'first' ? 1 : 0;
+    const eye = shared.uAtEyeLevel;
+    eye.value += (riding - eye.value) * (frame.reducedMotion ? 1 : 1 - Math.exp(-5 * frame.dt));
+    const haze = this.ctx.scene.fog;
+    if (haze) shared.uMist.value.copy(haze.color).multiplyScalar(MIST);
     tiles.update(frame);
     const buildingsAppeared = tiles.takeCleared();
     ground.update(frame);

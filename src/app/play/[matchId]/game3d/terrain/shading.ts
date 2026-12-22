@@ -45,6 +45,9 @@ export interface SharedUniforms {
   uWind: { value: Vector2 };
   uSun: { value: Vector3 };
   uDaylight: { value: number };
+  /** What lies under the fog of war looks like: night-dark from above, mist from eye level (0..1). */
+  uMist: { value: Color };
+  uAtEyeLevel: { value: number };
 }
 
 export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture): SharedUniforms {
@@ -56,6 +59,8 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uWind: { value: new Vector2(0.5, 0.2) },
     uSun: { value: new Vector3(0, 1, 0) },
     uDaylight: { value: 1 },
+    uMist: { value: new Color(0, 0, 0) },
+    uAtEyeLevel: { value: 0 },
   };
 }
 
@@ -64,6 +69,8 @@ export const TILE_GLSL = /* glsl */ `
 uniform vec2 uSize;
 uniform sampler2D uTiles;
 uniform float uTime;
+uniform vec3 uMist;
+uniform float uAtEyeLevel;
 const vec3 UNSEEN = vec3(0.009, 0.0125, 0.0185);
 // Quadratic B-spline over the tile grid: round-edged fog instead of diamonds.
 vec4 tileData(vec2 p) {
@@ -81,9 +88,9 @@ vec4 tileData(vec2 p) {
 }
 vec3 fogOfWar(vec3 color, float seen) {
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  vec3 explored = mix(vec3(grey), color, 0.3) * vec3(0.3, 0.33, 0.38);
+  vec3 explored = mix(vec3(grey), color, 0.3) * mix(vec3(0.3, 0.33, 0.38), vec3(0.62, 0.66, 0.72), uAtEyeLevel);
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));
-  return mix(UNSEEN, color, smoothstep(0.08, 0.46, seen));
+  return mix(mix(UNSEEN, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen));
 }
 `;
 

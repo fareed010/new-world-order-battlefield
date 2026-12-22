@@ -100,7 +100,7 @@ export class World3D {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(45, 1, 0.1, 4000);
-  readonly view: ViewState = { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
+  readonly view: ViewState = { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, sight: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
   readonly env: Environment = { sunDirection: new Vector3(-0.5, 0.75, -0.4).normalize(), timeOfDay: 10, daylight: 1, windX: 0.6, windZ: 0.25 };
   readonly modules: Partial<ModuleTypes> = {};
   readonly failures = new Map<ModuleName, unknown>();
@@ -119,6 +119,7 @@ export class World3D {
   private width = 0;
   private height = 0;
   private disposed = false;
+  private resolution = 1;
   private fpsFrames = 0;
   private fpsSince = -1;
 
@@ -242,7 +243,7 @@ export class World3D {
     const { clientWidth, clientHeight } = this.opts.container;
     const w = Math.max(1, clientWidth);
     const h = Math.max(1, clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[this.opts.quality]);
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[this.opts.quality]) * this.resolution;
     if (w === this.width && h === this.height && dpr === this.renderer.getPixelRatio()) return;
     this.width = w;
     this.height = h;
@@ -252,6 +253,13 @@ export class World3D {
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Render at a share of the full pixel ratio (a slow machine keeps its frame rate). */
+  setResolution(share: number): void {
+    if (share === this.resolution) return;
+    this.resolution = share;
+    this.resize();
   }
 
   /** Draw one frame. `drive` is the unit under direct control, if any. */
@@ -303,7 +311,7 @@ export class World3D {
 
   /** Grid point, `up` tiles above the ground, to CSS pixels in the canvas; false when behind the camera. */
   gridToScreen(tx: number, ty: number, out: { x: number; y: number }, up = 0): boolean {
-    const p = this.projected.set(tx, this.terrain.heightAt(tx, ty) + up, ty).applyMatrix4(this.camera.matrixWorldInverse);
+    const p = this.projected.set(tx, Math.max(this.terrain.heightAt(tx, ty), this.terrain.waterLevel) + up, ty).applyMatrix4(this.camera.matrixWorldInverse);
     const inFront = p.z < 0;
     p.applyMatrix4(this.camera.projectionMatrix);
     out.x = ((p.x + 1) / 2) * this.width;
@@ -318,9 +326,19 @@ export class World3D {
       .unproject(this.camera)
       .sub(this.camera.position)
       .normalize();
-    if (!this.terrain.raycast(this.camera.position, this.rayDir, this.rayHit)) return false;
-    out.x = this.rayHit.x;
-    out.y = this.rayHit.z;
+    const { waterLevel } = this.terrain;
+    const { position } = this.camera;
+    const land = this.terrain.raycast(position, this.rayDir, this.rayHit);
+    if (land) {
+      out.x = this.rayHit.x;
+      out.y = this.rayHit.z;
+    } else if (this.rayDir.y >= 0) return false;
+    if (position.y > waterLevel && (!land || this.rayHit.y < waterLevel)) {
+      // The sea bed is what the ray hits; the player points at the water over it. Off the map it is all water.
+      const t = (waterLevel - position.y) / this.rayDir.y;
+      out.x = position.x + this.rayDir.x * t;
+      out.y = position.z + this.rayDir.z * t;
+    }
     return true;
   }
 

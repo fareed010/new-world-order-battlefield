@@ -51,6 +51,8 @@ export interface MatchFxSink {
    * visibility rules when it draws, like the old per-frame probe).
    */
   shot?(shooter: Entity, target: Entity): void;
+  /** A driven unit fired at open ground (subtiles). */
+  groundShot?(shooter: Entity, at: { readonly x: number; readonly y: number }): void;
   /**
    * A superweapon strike by the local or an allied nation resolved, or a hostile one cost the local
    * nation something: what it destroyed, in one line (visible kills only, so fog never leaks).
@@ -394,7 +396,11 @@ export class MatchAudio {
   }
 
   private shotFx(e: Entity): void {
-    if (!this.fxSink?.shot || e.lastFireTargetId === null) return;
+    if (e.lastFireTargetId === null) {
+      if (e.lastFireAim) this.fxSink?.groundShot?.(e, e.lastFireAim);
+      return;
+    }
+    if (!this.fxSink?.shot) return;
     const t = this.sim.getEntity(e.lastFireTargetId);
     if (t) this.fxSink.shot(e, t);
   }
@@ -527,7 +533,7 @@ export class MatchAudio {
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y });
         }
         if (audible) this.trackHit(e, seenHp, first);
-        if (!first && e.lastFireTick > prevTick && e.lastFireTargetId !== null) {
+        if (!first && e.lastFireTick > prevTick && (e.lastFireTargetId !== null || e.lastFireAim)) {
           if (audible) fx.push(() => this.weapon(e));
           this.shotFx(e);
         }
@@ -1030,10 +1036,10 @@ export class MatchAudio {
     const air = e.layer === 'air';
     this.audio.playSfxAt(id, this.at(e.x, e.y, air));
     // Splash weapons: impact at the target.
-    if (w.splashTiles >= 1 && e.lastFireTargetId !== null) {
-      const t = this.sim.getEntity(e.lastFireTargetId);
-      if (t) {
-        const c = entityCenter(t);
+    if (w.splashTiles >= 1) {
+      const t = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
+      const c = t ? entityCenter(t) : e.lastFireAim;
+      if (c) {
         this.later(IMPACT_DELAY_MS, () => this.audio.playSfxAt('explosion_small', this.at(c.x, c.y), 0.8));
       }
     }

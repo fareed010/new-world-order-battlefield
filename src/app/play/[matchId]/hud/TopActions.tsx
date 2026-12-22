@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import { SKIRMISH_SPEEDS_PCT } from '@/engine/LockstepLoop';
 import type { HudSnapshot } from '../game/controller';
+import { GRAPHICS_CHOICES, GRAPHICS_LABEL, graphics } from '../game/graphics';
 import { HudButton, PANEL } from './ui';
 
 /** Players, pause or chat, sound, and a menu for the rest. */
@@ -32,6 +33,7 @@ export default function TopActions({
   compact?: boolean;
 }) {
   const [menu, setMenu] = useState(false);
+  const picture = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menu) return;
@@ -81,6 +83,23 @@ export default function TopActions({
                 ))}
               </div>
             )}
+            <div role="group" aria-labelledby="graphics-label" className="flex flex-col gap-1 border-t border-[var(--line)] pt-2">
+              <span id="graphics-label" className="text-[12px] text-[var(--text-dim)]">
+                Graphics
+              </span>
+              <div className="grid grid-cols-5 gap-1">
+                {GRAPHICS_CHOICES.map((c) => (
+                  <HudButton key={c} label={GRAPHICS_LABEL[c]} on={picture === c} aria-pressed={picture === c} onClick={() => graphics.set(c)} className="!px-0 text-[12px]" />
+                ))}
+              </div>
+              <p className="text-[11px] leading-snug text-[var(--text-dim)]">
+                Imagery: NASA Blue Marble and Black Marble; Sentinel-2 cloudless,{' '}
+                <a href="https://s2maps.eu" target="_blank" rel="noreferrer" className="underline">
+                  s2maps.eu
+                </a>{' '}
+                by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 and 2017), CC BY 4.0. Made with Natural Earth.
+              </p>
+            </div>
             <HudButton label={leaveLabel} tone="danger" onClick={pick(onLeave)} />
           </div>
         )}

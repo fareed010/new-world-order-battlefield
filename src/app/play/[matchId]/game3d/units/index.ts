@@ -39,6 +39,7 @@ export class Units implements UnitVisuals {
   private readonly batches = new Map<string, UnitBatch>();
   private readonly held = new Map<EntityId, Held>();
   private readonly anchorsOf = new Map<string, NavalAnchors>();
+  private readonly sizes = new Map<string, { radius: number; height: number }>();
   private readonly teams = new Map<string, number>();
   private readonly nations = new Map<PlayerId, number>();
   private readonly unknown = new Set<string>();
@@ -116,6 +117,13 @@ export class Units implements UnitVisuals {
     return true;
   }
 
+  sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined {
+    let s = this.sizes.get(typeId);
+    const model = MODELS[typeId];
+    if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale, height: model.eye[1] * model.scale * 1.08 }));
+    return s;
+  }
+
   /** Build a type before its first unit appears. */
   warm(typeId: string): void {
     this.batch(typeId);
@@ -136,7 +144,7 @@ export class Units implements UnitVisuals {
     const eye = camera.position;
     const pxAtOne = (frame.viewH * Math.min(frame.dpr, 1.5) * camera.projectionMatrix.elements[5]) / 2;
     const [near, middle] = LOD_PX[ctx.quality];
-    const hidden = frame.view.mode === 'first' ? frame.view.followId : null;
+    const inside = frame.view.mode === 'first' ? frame.view.followId : null;
     const night = 1 - ctx.env.daylight;
 
     for (let i = 0; i < frame.units.length; i++) {
@@ -145,8 +153,9 @@ export class Units implements UnitVisuals {
       const { rig } = h;
       rig.seenFrame = this.frameNo;
       rig.update(e, frame, ctx);
-      if (e.id === hidden) continue;
       const { model } = rig;
+      // From a turret hatch the own gun is in the picture; from a cab, a helmet or the sight, nothing of it is.
+      if (e.id === inside && (frame.view.sight > 0 || !this.anchors(e.typeId)?.hasTurret)) continue;
       const r = model.radius * model.scale;
       this.ball.center.set(rig.pose.x, rig.pose.y + r * 0.3, rig.pose.z);
       this.ball.radius = r;

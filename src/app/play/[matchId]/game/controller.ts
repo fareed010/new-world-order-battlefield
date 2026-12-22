@@ -95,7 +95,10 @@ import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
-import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, worldToGrid, type Camera, type Insets } from './iso';
+import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
+import type { BattleView } from '../game3d/BattleView';
+import { drawDriveHud } from './driveHud';
+import { ViewControl, type ViewKind } from './viewControl';
 import { cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab, type DeckTab } from './buildDeck';
 import {
   POWER_DUTY,
@@ -129,6 +132,8 @@ import {
   STRIKE_FX_MS,
   deathFxLifetime,
   shotFxLifetime,
+  renderOverlay,
+  unitOnScreen,
   dropRenderCaches,
   isEntityVisibleTo,
   lastFrameArtPending,
@@ -138,6 +143,7 @@ import {
   renderMinimap,
   renderMinimapOffline,
   type CompleteFx,
+  type RenderInput,
   type DeathFx,
   type IncomeFx,
   type ShotFx,
@@ -150,11 +156,10 @@ import {
   RALLY_FLAG_COLOR,
   structureScreenBox,
   structureHitAt,
-  unitScreenBox,
 } from './renderer';
 import { dropRasterCache, rasterCacheLost } from './sprites';
 import { derrickOrder, homeDerrick, nearestDerrickByWalk, type DerrickOrder } from './derrick';
-import { FLING_WINDOW_MS, anchoredCamera, decayFling, flingVelocity, type TouchSample } from './touchCamera';
+import { FLING_WINDOW_MS, decayFling, flingVelocity, type TouchSample } from './touchCamera';
 
 /** End-of-match camera ease to the deciding spot. */
 const FINISH_PAN_MS = 900;
@@ -174,6 +179,10 @@ const REFINERY_ROOM_TICKS = 40;
 const DRIVE_DEPLOY_START_TICKS = 40;
 /** Longest the art cover waits for sprites (a slow or failed load then shows the placeholders). */
 const ART_WAIT_MAX_MS = 4000;
+/** The 3D battlefield may take this long before the cover lifts anyway. */
+const WORLD_WAIT_MAX_MS = 25_000;
+/** A battle already further on than this (a reload) opens in the command view, without the descent. */
+const OPENING_BEFORE_TICK = 400;
 
 // ---------------------------------------------------------------------------
 // HUD snapshot (the only game data that is copied into React state)
@@ -473,6 +482,17 @@ export interface HudSnapshot {
    * keep a cover up instead of showing bare terrain.
    */
   artLoading: boolean;
+  /** The 3D battlefield's view; null while the match is drawn in 2D. */
+  view: {
+    kind: ViewKind;
+    /** The opening descent from orbit is running. */
+    opening: boolean;
+    /** An own unit is selected that V would take the player to. */
+    canRide: boolean;
+    /** The unit ridden can fire. */
+    armed: boolean;
+    sight: boolean;
+  } | null;
   phase: 'running' | 'finished';
   winnerName: string | null;
   isWinner: boolean;
@@ -686,8 +706,6 @@ const EDGE_SCROLL_OVER_HUD_PX = 3;
 /** How long the structure a locked card needs stays lit. */
 const DECK_NEED_MS = 5000;
 const PAN_SPEED = 900; // world px / s at zoom 1
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 2;
 const DRAG_THRESHOLD = 5;
 /**
  * Wheel input (polish loop 21): a laptop trackpad's two-finger scroll pans the map; a pinch
@@ -845,6 +863,8 @@ export class GameController {
 
   readonly cam: Camera = { x: 0, y: 0, zoom: 1, viewW: 800, viewH: 600 };
   private dpr = 1;
+  /** Globe, command, third and first person, and the 3D view they need. */
+  readonly views: ViewControl;
 
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
@@ -984,6 +1004,8 @@ export class GameController {
   private placement: Placement | null = null;
   /** The ghost for the pointer's footprint (px, py) at `tick`; x, y: where it shows (snapped to a valid spot). */
   private ghostCache: (PlacementGhost & { px: number; py: number; tick: number; typeId: string }) | null = null;
+  /** Ground point the placement outline is held to while the 3D camera travels (null: it follows the pointer). */
+  private ghostTile: Point | null = null;
   private markers: Marker[] = [];
   /** Last role-gating refusal (HUD hint). */
   private hint: { text: string; atMs: number; ms?: number } | null = null;
@@ -1148,12 +1170,34 @@ export class GameController {
     this.dipPrev = takeDiplomacySnapshot(this.sim);
     this.loop.onStepped = (_tick, commands) => this.afterStep(commands);
     this.memory = new FogMemory(this.localNationId);
+    this.views = new ViewControl({
+      sim: this.sim,
+      seatId: localSeatId,
+      nationId: this.localNationId,
+      cam: this.cam,
+      canvas: () => this.canvas,
+      send: (cmd) => this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd),
+      sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
+      selectedUnits: () => this.selectedOwnUnits(),
+      driveable: () => this.ownCommandableUnits(() => true),
+      select: (id) => {
+        this.selection.clear();
+        this.selection.add(id);
+      },
+      centerOnTile: (x, y) => this.centerOnTile(x, y),
+      centerOnHome: () => this.centerOnHome(),
+      notice: (text) => this.notice(text),
+      changed: () => this.uiListener?.(),
+      reducedMotion: reducedMotionNow,
+    });
     this.audio = new MatchAudio(
       this.sim,
       this.localNationId,
       localSeatId,
       (sx, sy, air) => {
-        const s = gridToScreen(this.cam, sx / SUBTILES_PER_TILE, sy / SUBTILES_PER_TILE);
+        // From a unit, sounds are placed around it as if seen from above: the map's compass, not the view's.
+        const cam = this.views.pilot ? { ...this.cam, projection: undefined } : this.cam;
+        const s = gridToScreen(cam, sx / SUBTILES_PER_TILE, sy / SUBTILES_PER_TILE);
         return { x: s.x, y: air ? s.y - 22 * this.cam.zoom : s.y, viewW: this.cam.viewW, viewH: this.cam.viewH };
       },
       {
@@ -1176,7 +1220,12 @@ export class GameController {
         completed: (x, y, tileW, tileH) => this.completeFx.push({ x, y, tileW, tileH, bornMs: performance.now() }),
         promoted: (id) => this.promoteFx.set(id, performance.now()),
         income: (x, y, amount) => this.incomeFx.push({ x, y, amount, bornMs: performance.now() }),
-        shot: (shooter, target) => this.pushShot(shooter, target),
+        shot: (shooter, target) => {
+          this.armyHit(shooter, target);
+          const at = entityCenter(target);
+          this.pushShot(shooter, target.id, at.x, at.y, target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2);
+        },
+        groundShot: (shooter, at) => this.pushShot(shooter, -1, at.x, at.y, 0),
         // Polish loop 47: the player never learned what a superweapon strike did.
         strikeReport: (text) => this.notice(text, STRIKE_REPORT_MS),
       },
@@ -1304,6 +1353,7 @@ export class GameController {
   private finalCredits: number | null = null;
 
   private afterStep(commands: readonly GameCommand[]): void {
+    if (!this.catchingUp) this.views.afterStep(performance.now());
     if (this.pendingSells.size) this.settleSells(commands);
     if (this.pendingDeployId !== null) {
       const u = this.sim.getEntity(this.pendingDeployId);
@@ -1329,6 +1379,7 @@ export class GameController {
       this.finalStats = this.matchStats();
       this.finalCredits = this.sim.findPlayer(this.localNationId)?.credits ?? null;
       this.finishLive = !this.catchingUp;
+      this.views.leave();
       if (this.finishLive) this.startFinishMoment();
       // Nothing left to aim: drop stale attack-move / placement / power / tool / ping modes.
       this.attackMoveArmed = false;
@@ -1628,7 +1679,11 @@ export class GameController {
       this.touch = null;
       this.pinch = null;
       this.drag = null;
+      this.views.letGo();
     });
+    const onLock = () => this.views.onLockChange();
+    document.addEventListener('pointerlockchange', onLock);
+    this.detachFns.push(() => document.removeEventListener('pointerlockchange', onLock));
     // Playtest 13 (phone): a tap on a HUD chip (BASE, ARMY) fires an emulated mousemove at the chip, and
     // it dragged the placement outline under the chip. Canvas touches send none (touchstart prevents
     // them), so emulated mouse events after a touch are only ever from the HTML HUD.
@@ -1646,6 +1701,7 @@ export class GameController {
       this.keys.clear();
       this.drag = null;
       this.panDrag = null;
+      this.views.letGo();
     });
 
     const parent = canvas.parentElement ?? canvas;
@@ -1687,6 +1743,41 @@ export class GameController {
     }
 
     return () => this.detach();
+  }
+
+  /**
+   * Hold the match for the 3D battlefield: the cover stays up, and a skirmish does not start its clock,
+   * until mountWorld or dropWorld says how the battle is drawn.
+   */
+  awaitWorld(): void {
+    this.worldPending = true;
+    this.worldFrom = null;
+    this.artReady = false;
+    this.uiListener?.();
+  }
+  private worldPending = false;
+  private worldFrom: number | null = null;
+
+  /** Draw through the 3D view from now on; the canvas on top keeps the input and the markings. */
+  mountWorld(battle: BattleView): void {
+    this.views.mount(battle);
+    void battle.ready.then(() => {
+      if (this.views.battle === battle) this.worldPending = false;
+    });
+  }
+
+  /** Back to the 2D battlefield: no WebGL2, a lost graphics context, or the player's choice. */
+  dropWorld(): void {
+    this.worldPending = false;
+    this.views.unmount();
+    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    this.artReady = false;
+    this.artWaitFrom = null;
+    this.uiListener?.();
+  }
+
+  private canSend(): boolean {
+    return this.sim.state.phase === 'running' && !this.catchingUp && !this.pausedNow;
   }
 
   private detach(): void {
@@ -1763,9 +1854,10 @@ export class GameController {
 
   /** Change the view; an outline waiting on a suggested spot stays on its tile, inside the clear view. */
   private keepSuggestedOutline(change: () => void): void {
-    const tile = this.placement?.suggest && this.mouse.inside ? screenToGrid(this.cam, this.mouse.x, this.mouse.y) : null;
+    const tile = this.placement?.suggest && this.mouse.inside ? (this.ghostTile ?? screenToGrid(this.cam, this.mouse.x, this.mouse.y)) : null;
     change();
     if (!tile) return;
+    if (this.cam.projection) this.ghostTile = tile;
     const view = clearRect(this.cam);
     let at = gridToScreen(this.cam, tile.x, tile.y);
     if (at.x < view.x0 || at.x > view.x1 || at.y < view.y0 || at.y > view.y1) {
@@ -1871,6 +1963,7 @@ export class GameController {
     if (target >= 0) this.catchUpFrame(target);
     // A finished or paused skirmish has no peers to keep in step with: freeze it (clock, production,
     // funds, AI). Pausing only decides whether the client steps; the sim and its AI are untouched.
+    else if (this.offline && this.worldPending) this.loop.resetPacing();
     else if (!(this.offline && (this.finishTick !== null || this.paused))) this.loop.update(now);
     if (this.catchingUp && this.replayTarget() < 0) this.finishCatchUp();
     if (this.repeatTypes.size && now - this.repeatCheckMs >= REPEAT_CHECK_MS) {
@@ -1895,9 +1988,7 @@ export class GameController {
     if (this.fling && dt > 0) {
       // Render-only fling (polish loop 68): the map keeps the finger's direction (the camera moves the
       // other way) and slows by FLING_DECAY_PER_16MS a frame.
-      this.cam.x -= (this.fling.vx * dt) / 1000 / this.cam.zoom;
-      this.cam.y -= (this.fling.vy * dt) / 1000 / this.cam.zoom;
-      clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+      this.moveCam((-this.fling.vx * dt) / 1000, (-this.fling.vy * dt) / 1000);
       this.fling = decayFling(this.fling, dt);
     }
     this.observeStep();
@@ -1939,12 +2030,15 @@ export class GameController {
 
     const ctx = this.ctx;
     if (!ctx) return;
-    const orderHover = this.orderHover();
+    const { battle, pilot } = this.views;
+    if (this.worldPending && !battle) return;
+    const orderHover = this.views.commanding ? this.orderHover() : null;
     this.updateCursor(orderHover);
-    renderFrame({
+    this.views.frame(now, dt, this.loop.renderAlpha);
+    const input: RenderInput = {
       ctx,
       dpr: this.dpr,
-      cam: this.shakenCam(now, reducedMotion),
+      cam: battle ? this.cam : this.shakenCam(now, reducedMotion),
       sim: this.sim,
       localNationId: this.localNationId,
       vis,
@@ -1970,8 +2064,19 @@ export class GameController {
       strikeFx: this.strikeFx,
       reducedMotion,
       nowMs: now,
-    });
-    if (!this.artReady) {
+    };
+    if (battle) {
+      battle.render(input, pilot?.driving ? pilot.drive : null);
+      if (!this.artReady) this.worldLoaded(now);
+      if (pilot) this.drawPilot(ctx, now);
+      else if (this.views.commanding) renderOverlay(input);
+      else {
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        ctx.clearRect(0, 0, this.cam.viewW, this.cam.viewH);
+      }
+      if (!this.views.commanding) return;
+    } else renderFrame(input);
+    if (!battle && !this.artReady) {
       this.artWaitFrom ??= now;
       if (!lastFrameArtPending() || now - this.artWaitFrom >= ART_WAIT_MAX_MS) {
         this.artReady = true;
@@ -1981,6 +2086,36 @@ export class GameController {
     this.drawRemnants(ctx, now);
     this.drawPings(ctx, now);
     this.drawStrikeIntel(ctx, now);
+  }
+
+  /** Lift the cover once the 3D battlefield is all there (or has taken too long), and open on the globe. */
+  private worldLoaded(now: number): void {
+    this.worldFrom ??= now;
+    if (this.worldPending && now - this.worldFrom < WORLD_WAIT_MAX_MS) return;
+    this.worldPending = false;
+    this.artReady = true;
+    if (this.catchingUp || this.sim.tick > OPENING_BEFORE_TICK) this.views.skipOpening();
+    else this.views.open(now);
+    this.uiListener?.();
+  }
+
+  private drawPilot(ctx: CanvasRenderingContext2D, now: number): void {
+    const { pilot } = this.views;
+    const unit = pilot?.unit;
+    if (!pilot || !unit) return;
+    drawDriveHud({
+      ctx,
+      dpr: this.dpr,
+      w: this.cam.viewW,
+      h: this.cam.viewH,
+      sim: this.sim,
+      pilot,
+      nowMs: now,
+      touch: this.touchInput || window.matchMedia('(pointer: coarse)').matches,
+      marks: this.views.compass(),
+      mayDrive: this.canCommand(unit),
+      colorOf: this.colorOf,
+    });
   }
 
   /**
@@ -2682,23 +2817,21 @@ export class GameController {
   }
 
   /** Records one shot for the weapon fx (renderer drawShots): ends, warhead and splash at fire time. */
-  private pushShot(shooter: Entity, target: Entity): void {
-    this.armyHit(shooter, target);
+  private pushShot(shooter: Entity, targetId: EntityId, toX: number, toY: number, toUp: number): void {
     const w = shooter.kind === 'structure' ? this.sim.getStructureDef(shooter)?.weapon : this.sim.getUnitDef(shooter)?.weapon;
     if (!w) return;
     // A big battle fires hundreds of shots a second: keep the newest.
     if (this.shotFx.length >= SHOT_FX_CAP) this.shotFx.splice(0, this.shotFx.length - SHOT_FX_CAP + 1);
     const from = shooter.kind === 'structure' ? entityCenter(shooter) : { x: shooter.x, y: shooter.y };
-    const to = entityCenter(target);
     this.shotFx.push({
       shooterId: shooter.id,
-      targetId: target.id,
+      targetId,
       fromX: from.x,
       fromY: from.y,
       fromUp: shooter.kind === 'structure' ? (DEFENCE_MUZZLE_UP[shooter.tileW] ?? 12) : shooter.layer === 'air' ? 26 : 4,
-      toX: to.x,
-      toY: to.y,
-      toUp: target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2,
+      toX,
+      toY,
+      toUp,
       warhead: w.warhead,
       splashTiles: w.splashTiles,
       bornMs: performance.now(),
@@ -2816,7 +2949,9 @@ export class GameController {
   private updateCursor(order: OrderHover | null = null): void {
     if (!this.canvas) return;
     let cursor = '';
-    if (this.mode !== 'normal') cursor = this.toolHover()?.valid ? 'pointer' : 'not-allowed';
+    if (this.views.pilot) cursor = 'none';
+    else if (this.views.kind === 'globe') cursor = 'zoom-in';
+    else if (this.mode !== 'normal') cursor = this.toolHover()?.valid ? 'pointer' : 'not-allowed';
     else if (order) cursor = order.kind === 'attack' ? 'crosshair' : order.kind === 'capture' ? 'pointer' : 'move';
     if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
   }
@@ -3053,7 +3188,7 @@ export class GameController {
   }
 
   private panCamera(dtMs: number): void {
-    if (dtMs <= 0) return;
+    if (dtMs <= 0 || this.views.pilot || this.views.opening) return;
     let dx = 0;
     let dy = 0;
     for (const k of this.keys) {
@@ -3074,10 +3209,8 @@ export class GameController {
     }
     if (!dx && !dy) return;
     const len = Math.hypot(dx, dy);
-    const step = (PAN_SPEED * dtMs) / 1000 / this.cam.zoom;
-    this.cam.x += (dx / len) * step;
-    this.cam.y += (dy / len) * step;
-    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    const step = (PAN_SPEED * dtMs) / 1000;
+    this.moveCam((dx / len) * step, (dy / len) * step);
   }
 
   /** Live units of the last one-tap ATTACK. */
@@ -3474,9 +3607,7 @@ export class GameController {
 
   private unitScreenPos(e: Entity): { x: number; y: number } {
     const p = lerpPosition(e, this.loop.renderAlpha);
-    const s = gridToScreen(this.cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
-    if (e.layer === 'air') s.y -= 22 * this.cam.zoom;
-    return s;
+    return unitOnScreen(this.cam, e, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE).body;
   }
 
   private inMap(t: TilePos): boolean {
@@ -3486,7 +3617,7 @@ export class GameController {
   /** Entity under the cursor that the local player can see (units first, then structures). */
   private pick(sx: number, sy: number): Entity | null {
     const vis = this.viewVisibility();
-    const radius = 12 * this.cam.zoom;
+    const radius = 12 * Math.max(this.cam.zoom, this.cam.projection ? 1 : 0);
     let best: Entity | null = null;
     let bestD = radius * radius;
     for (const e of this.sim.state.entities) {
@@ -3494,11 +3625,10 @@ export class GameController {
       if (!isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
       // Hit = inside the drawn sprite's box (or near the old centre point); nearest box centre wins.
       const p = lerpPosition(e, this.loop.renderAlpha);
-      const g = gridToScreen(this.cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
-      const b = unitScreenBox(e, g.x, g.y, this.cam.zoom);
+      const { box: b, body } = unitOnScreen(this.cam, e, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
       const inBox = sx >= b.x && sx <= b.x + b.w && sy >= b.y && sy <= b.y + b.h;
-      const cx = inBox ? b.x + b.w / 2 : this.unitScreenPos(e).x;
-      const cy = inBox ? b.y + b.h / 2 : this.unitScreenPos(e).y - 4 * this.cam.zoom;
+      const cx = inBox ? b.x + b.w / 2 : body.x;
+      const cy = inBox ? b.y + b.h / 2 : body.y - 4 * this.cam.zoom;
       const d = inBox ? Math.min(radius * radius - 1, (cx - sx) ** 2 + (cy - sy) ** 2) : (cx - sx) ** 2 + (cy - sy) ** 2;
       if (d <= bestD) {
         bestD = d;
@@ -3538,6 +3668,10 @@ export class GameController {
 
   private onMouseDown(ev: MouseEvent): void {
     this.touchInput = false;
+    if (this.views.onMouseDown(ev)) {
+      this.canvas?.focus();
+      return;
+    }
     const p = this.canvasPoint(ev);
     this.mouse.x = p.x;
     this.mouse.y = p.y;
@@ -3627,6 +3761,8 @@ export class GameController {
   }
 
   private onMouseMove(ev: MouseEvent): void {
+    if (this.views.onMouseMove(ev)) return;
+    this.ghostTile = null;
     const p = this.canvasPoint(ev);
     this.mouse.x = p.x;
     this.mouse.y = p.y;
@@ -3646,6 +3782,7 @@ export class GameController {
   }
 
   private onMouseUp(ev: MouseEvent): void {
+    if (this.views.onMouseUp(ev)) return;
     if (ev.button === 1) this.panDrag = null;
     if (ev.button !== 0 || !this.drag) return;
     const d = this.drag;
@@ -3714,6 +3851,7 @@ export class GameController {
 
   private onWheel(ev: WheelEvent): void {
     ev.preventDefault();
+    if (this.views.onWheel(ev)) return;
     const now = performance.now();
     if (wheelIntent(ev, now - this.lastWheelPanMs) === 'pan') {
       this.lastWheelPanMs = now;
@@ -3725,25 +3863,35 @@ export class GameController {
     const p = this.canvasPoint(ev);
     // Pinch steps are small (a few px each); a line-mode notch is ~3 lines.
     const k = ev.ctrlKey ? 0.01 : ev.deltaMode === 1 ? 0.05 : 0.0015;
-    this.zoomAround(p.x, p.y, this.cam.zoom * Math.exp(-ev.deltaY * k));
+    this.zoomAround(p.x, p.y, this.cam.zoom * Math.exp(-ev.deltaY * k * this.views.wheelGain()));
   }
 
   /** Move the camera by (dx, dy) screen pixels at the current zoom. */
   private panCameraBy(dx: number, dy: number): void {
-    if (!dx && !dy) return;
+    if (dx || dy) this.moveCam(dx, dy);
+  }
+
+  private moveCam(dx: number, dy: number): void {
     this.cam.x += dx / this.cam.zoom;
-    this.cam.y += dy / this.cam.zoom;
+    this.cam.y += dy / (this.cam.zoom * stretchY(this.cam));
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
   }
 
   /** Set the zoom, keeping the world point under screen point (sx, sy) fixed. */
   private zoomAround(sx: number, sy: number, zoom: number): void {
     this.fling = null;
-    const before = { x: (sx - this.cam.viewW / 2) / this.cam.zoom + this.cam.x, y: (sy - this.cam.viewH / 2) / this.cam.zoom + this.cam.y };
-    this.cam.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-    this.cam.x = before.x - (sx - this.cam.viewW / 2) / this.cam.zoom;
-    this.cam.y = before.y - (sy - this.cam.viewH / 2) / this.cam.zoom;
+    const anchor = screenToWorld(this.cam, sx, sy);
+    this.cam.zoom = this.views.clampZoom(zoom);
+    this.anchorCam(anchor, sx, sy);
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  /** Move the camera so world point `anchor` lies under screen point (sx, sy). */
+  private anchorCam(anchor: Point, sx: number, sy: number): void {
+    this.cam.x = this.cam.y = 0;
+    const at = screenToWorld(this.cam, sx, sy);
+    this.cam.x = anchor.x - at.x;
+    this.cam.y = anchor.y - at.y;
   }
 
   private touchPoint(t: Touch): { x: number; y: number } {
@@ -3756,6 +3904,7 @@ export class GameController {
     ev.preventDefault();
     this.touchInput = true;
     this.canvas?.focus();
+    if (this.views.onTouch(ev)) return;
     // A new touch catches a fling (polish loop 68).
     this.fling = null;
     this.touchSamples = [];
@@ -3764,7 +3913,7 @@ export class GameController {
       const b = this.touchPoint(ev.touches[1]);
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
-      const anchor = { x: (mx - this.cam.viewW / 2) / this.cam.zoom + this.cam.x, y: (my - this.cam.viewH / 2) / this.cam.zoom + this.cam.y };
+      const anchor = screenToWorld(this.cam, mx, my);
       this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.cam.zoom, anchor };
       this.touch = null;
       // A second finger cancels a box-select in progress (it would stay drawn: no touchend ends it).
@@ -3777,16 +3926,15 @@ export class GameController {
 
   private onTouchMove(ev: TouchEvent): void {
     ev.preventDefault();
+    if (this.views.onTouch(ev)) return;
     if (this.pinch && ev.touches.length >= 2) {
       const a = this.touchPoint(ev.touches[0]);
       const b = this.touchPoint(ev.touches[1]);
       const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
       // Polish loop 68: zoom, then keep the start anchor under the current midpoint, so moving both
       // fingers together pans (zoomAround alone kept the map still).
-      this.cam.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (this.pinch.zoom * d) / this.pinch.dist));
-      const at = anchoredCamera(this.pinch.anchor, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, this.cam.zoom, this.cam.viewW, this.cam.viewH);
-      this.cam.x = at.x;
-      this.cam.y = at.y;
+      this.cam.zoom = this.views.clampZoom((this.pinch.zoom * d) / this.pinch.dist);
+      this.anchorCam(this.pinch.anchor, (a.x + b.x) / 2, (a.y + b.y) / 2);
       clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
       return;
     }
@@ -3810,9 +3958,7 @@ export class GameController {
     }
     if (t.moved) {
       // Drag the map: the world point under the finger follows it.
-      this.cam.x -= (p.x - t.x) / this.cam.zoom;
-      this.cam.y -= (p.y - t.y) / this.cam.zoom;
-      clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+      this.moveCam(t.x - p.x, t.y - p.y);
       const now = performance.now();
       this.touchSamples.push({ x: p.x, y: p.y, t: now });
       while (this.touchSamples.length > 2 && now - this.touchSamples[0].t > FLING_WINDOW_MS) this.touchSamples.shift();
@@ -3823,6 +3969,7 @@ export class GameController {
 
   private onTouchEnd(ev: TouchEvent): void {
     ev.preventDefault();
+    if (this.views.onTouch(ev)) return;
     if (this.pinch) {
       // A pinch never ends in a tap, even when one finger lifts first. Polish loop 68: the finger left
       // down pans on (it did nothing until every finger lifted).
@@ -3860,6 +4007,7 @@ export class GameController {
    * enemy to order them (move / attack); tap elsewhere to clear; press and hold to clear.
    */
   private tap(sx: number, sy: number, long: boolean): void {
+    if (!this.views.commanding) return;
     if (this.pingArmed) {
       this.firePingAt(sx, sy);
       return;
@@ -3897,6 +4045,7 @@ export class GameController {
       this.mouse.x = sx;
       this.mouse.y = sy;
       this.mouse.inside = true;
+      this.ghostTile = null;
       return;
     }
     if (this.mode !== 'normal') {
@@ -3934,6 +4083,7 @@ export class GameController {
 
   private onKeyUp(ev: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>): void {
     this.keys.delete(ev.code);
+    this.views.onKeyUp(ev);
     // macOS fires no keyup for a key let go while Cmd is held (a Cmd+click plain move mid-pan), so
     // releasing Cmd drops every held pan key (polish loop 53), or the map would drift on its own.
     if (ev.key === 'Meta') this.keys.clear();
@@ -3954,6 +4104,8 @@ export class GameController {
     }
     // Space / Enter on a focused HUD control activate that control (keyboard users); never also a hotkey.
     if (t && (t.tagName === 'BUTTON' || t.tagName === 'SELECT') && (ev.key === ' ' || ev.key === 'Enter')) return;
+    // On a unit the number keys and the speed keys below are free; WASD and the rest are the driver's.
+    if (this.views.pilot && /^(?:Digit|Numpad)[1-9]$/.test(ev.code)) return;
     // Key auto-repeat: only the held pan keys act on it. A held M / P / C / ? would flip its toggle
     // on and off, and a held group digit would alternate select and centre (a repeat reads as a
     // double-tap). The keys this handler owns still swallow their repeats (no page scroll / F1 help).
@@ -3991,6 +4143,7 @@ export class GameController {
     // Letter hotkeys: the printed Latin letter, or the physical key on non-Latin layouts (letterKey).
     const k = letterKey(ev) ?? normKey(ev.key);
     this.mouse.shift = ev.shiftKey;
+    if (this.views.onKeyDown(ev, k)) return;
     if (PAN_KEYS[ev.code]) {
       this.keys.add(ev.code);
       ev.preventDefault();
@@ -4037,7 +4190,10 @@ export class GameController {
     } else if (k === 'r') {
       this.toggleCursorMode('repair');
     } else if (k === 'v') {
-      this.toggleCursorMode('sell');
+      // With a unit selected V looks from it; with none, or on the 2D battlefield, it is the Sell tool.
+      if (this.mode !== 'normal' || !this.views.cycle()) this.toggleCursorMode('sell');
+    } else if (k === 'o') {
+      this.views.toggleGlobe();
     } else if (k === 'q' || ev.code === 'KeyQ') {
       // Also by physical position: on AZERTY the printed Q is KeyA (pan left), and KeyQ (printed A)
       // is free on every layout (polish loop 39).
@@ -5147,7 +5303,7 @@ export class GameController {
       }
     }
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h, refinery, suggest: spot };
-    this.ghostCache = null;
+    this.ghostCache = this.ghostTile = null;
     // Touch: no ghost until the first tap, so a stale tap position never builds on the next tap.
     if (this.touchInput) this.mouse.inside = false;
     if (spot) {
@@ -5160,6 +5316,8 @@ export class GameController {
       this.mouse.x = at.x;
       this.mouse.y = at.y;
       this.mouse.inside = true;
+      // The 3D camera is still on its way there: hold the outline to its tile until the pointer moves.
+      this.ghostTile = this.cam.projection ? { x: tx, y: ty } : null;
     }
   }
 
@@ -5234,7 +5392,8 @@ export class GameController {
   private currentGhost(): PlacementGhost | null {
     const pl = this.placement;
     if (!pl || !this.mouse.inside) return null;
-    const t = screenToTile(this.cam, this.mouse.x, this.mouse.y);
+    const g = this.ghostTile ?? screenToGrid(this.cam, this.mouse.x, this.mouse.y);
+    const t = { x: Math.floor(g.x), y: Math.floor(g.y) };
     const px = t.x - Math.floor((pl.w - 1) / 2);
     const py = t.y - Math.floor((pl.h - 1) / 2);
     const c = this.ghostCache;
@@ -5954,7 +6113,7 @@ export class GameController {
     ctx.lineWidth = 2;
     for (const u of units) {
       const c = gridToScreen(this.cam, u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE);
-      if (u.air) c.y -= 22 * this.cam.zoom;
+      if (u.air && !this.cam.projection) c.y -= 22 * this.cam.zoom;
       if (c.x < -40 || c.y < -40 || c.x > this.cam.viewW + 40 || c.y > this.cam.viewH + 40) continue;
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, (8 + phase * 14) * this.cam.zoom, (4 + phase * 7) * this.cam.zoom, 0, 0, Math.PI * 2);
@@ -6670,6 +6829,15 @@ export class GameController {
         !this.offline && relaySnap.status === 'closed' && !connectionErr && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
       catchUp: this.catchUpProgress(),
       artLoading: !this.artReady,
+      view: this.views.battle
+        ? {
+            kind: this.views.kind,
+            opening: this.views.opening,
+            canRide: this.selectedOwnUnits().length > 0,
+            armed: !!this.views.pilot?.unit && !!sim.getUnitDef(this.views.pilot.unit)?.weapon,
+            sight: this.views.pilot?.sight ?? false,
+          }
+        : null,
       phase: st.phase,
       winnerName,
       isWinner: winners.some((p) => p.id === this.localNationId),

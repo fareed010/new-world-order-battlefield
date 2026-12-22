@@ -31,7 +31,7 @@ const host = new SkirmishHost(sim, 'a', [
   { playerId: 'b', difficulty: 'hard' },
 ]);
 const memory = new FogMemory('a');
-const view: ViewState = { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
+const view: ViewState = { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, sight: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
 const frame = new FrameBuilder(new PerspectiveCamera(), view, 'high');
 const { width } = sim.state;
 let hiddenSeen = 0;

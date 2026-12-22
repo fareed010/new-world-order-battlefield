@@ -42,6 +42,10 @@ class EarthGlobe implements Globe {
     this.ready = this.earth.ready;
   }
 
+  get radius(): number {
+    return this.place.radius;
+  }
+
   blendAt(altitude: number): number {
     return blendAt(this.range, altitude);
   }
@@ -113,6 +117,7 @@ const view: ModuleFactory<'globe'> = async (ctx) => {
     object: new Group(),
     ready: shown.ready,
     blendAt: () => 0,
+    radius: 1,
     update: () => {},
     dispose: () => {
       shown.dispose();

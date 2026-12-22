@@ -21,7 +21,7 @@ import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
 import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
-import { facingScreenAngle, gridToScreen, gridTransform, type Camera, type Point } from './iso';
+import { PX_PER_TILE, commandPitch, stretchY, facingScreenAngle, gridToScreen, gridTransform, type Camera, type GroundProjection, type Point } from './iso';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 import { firstSprite, getSprite, manifestReady, prewarmSprites, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
 import type { AttackEffect } from './matchup';
@@ -44,6 +44,8 @@ export interface PlacementGhost {
   ore?: { ore: { x: number; y: number }; steps: number } | null;
   /** The suggested spot (a refinery's ore-ward spot, or a structure's spot by the yard), outlined while the ghost is elsewhere. */
   suggest?: { x: number; y: number };
+  /** The structure being placed (its height, in 3D). */
+  typeId?: string;
 }
 
 /** Harvester trip grading for the refinery ghost (polish loop 43). */
@@ -807,6 +809,26 @@ export function unitScreenBox(e: Readonly<Entity>, gx: number, gy: number, z: nu
   return primitiveUnitBox(e, gx, air ? gy - AIR_OFFSET * z : gy, air, z);
 }
 
+/** Aircraft fly this high in the 3D world (tiles). */
+const AIR_UP_TILES = 1.6;
+const UNKNOWN_SIZE = { radius: 0.4, height: 0.4 };
+
+/** A unit at grid point (tx, ty): the ground under it, the middle of its body and the box around it. */
+export function unitOnScreen(cam: Camera, e: Readonly<Entity>, tx: number, ty: number): { ground: Point; body: Point; box: ScreenBox } {
+  const ground = gridToScreen(cam, tx, ty);
+  const air = e.layer === 'air';
+  const view = cam.projection;
+  if (!view) return { ground, body: { x: ground.x, y: ground.y - (air ? AIR_OFFSET * cam.zoom : 0) }, box: unitScreenBox(e, ground.x, ground.y, cam.zoom) };
+  const { radius, height } = view.unitSize(e.typeId) ?? UNKNOWN_SIZE;
+  const px = view.pxPerTile(tx, ty);
+  const base = air ? (view.toScreen(tx, ty, AIR_UP_TILES) ?? ground) : ground;
+  const pitch = commandPitch(cam.zoom);
+  const halfW = Math.max(6, radius * px * 0.8);
+  const up = Math.max(6, (height * Math.cos(pitch) + radius * 0.55 * Math.sin(pitch)) * px);
+  const down = Math.max(4, radius * 0.55 * Math.sin(pitch) * px);
+  return { ground, body: { x: base.x, y: base.y - (up - down) / 2 }, box: { x: base.x - halfW, y: base.y - up, w: halfW * 2, h: up + down } };
+}
+
 /** Box that tightly wraps a primitive-drawn unit (fallback when there is no sprite). */
 function primitiveUnitBox(e: Readonly<Entity>, sx: number, sy: number, air: boolean, z: number): ScreenBox {
   if (e.category === 'infantry') return { x: sx - 7 * z, y: sy - 11 * z, w: 14 * z, h: 15 * z };
@@ -835,7 +857,7 @@ function drawPowerCircle(inp: RenderInput, x: number, y: number, radiusTiles: nu
   const { ctx, cam } = inp;
   const c = gridToScreen(cam, x + 0.5, y + 0.5);
   const rx = radiusTiles * 32 * Math.SQRT2 * cam.zoom;
-  const ry = radiusTiles * 16 * Math.SQRT2 * cam.zoom;
+  const ry = radiusTiles * 16 * Math.SQRT2 * cam.zoom * stretchY(cam);
   if (frameView && !screenBoxInView(frameView, c.x - rx, c.y - ry, c.x + rx, c.y + ry, 2)) return;
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -1237,10 +1259,62 @@ export function structureScreenBox(inp: Pick<RenderInput, 'cam' | 'sim'>, e: Rea
   const pR = gridToScreen(cam, fx + e.tileW, fy);
   const pB = gridToScreen(cam, fx + e.tileW, fy + e.tileH);
   const pL = gridToScreen(cam, fx, fy + e.tileH);
+  if (cam.projection) {
+    const pts = structureHull(cam.projection, e);
+    if (!pts) return { x: 0, y: 0, w: -1, h: -1, depth: -Infinity };
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of pts) {
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y);
+      y1 = Math.max(y1, p.y);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, depth: pB.y };
+  }
   const progress = e.complete ? 1 : e.buildTimeTicks > 0 ? e.constructionProgress / e.buildTimeTicks : 1;
   const key = structureKey(e.typeId);
   const meta = spriteMeta(key);
   return { ...structureBox(inp, e, pT, pR, pB, pL, progress, meta, !!meta), depth: pB.y };
+}
+
+/** Corners of a structure's block on screen: the footprint (clockwise from the north), then the roof above it. */
+function structureCorners(view: GroundProjection, e: Readonly<Pick<Entity, 'x' | 'y' | 'tileW' | 'tileH' | 'typeId'>>): Point[] | null {
+  const x = e.x / SUBTILES_PER_TILE;
+  const y = e.y / SUBTILES_PER_TILE;
+  const top = view.roofOf(e.typeId);
+  const out: Point[] = [];
+  for (const up of [0, top])
+    for (const [dx, dy] of [[0, 0], [e.tileW, 0], [e.tileW, e.tileH], [0, e.tileH]]) {
+      const p = view.toScreen(x + dx, y + dy, up);
+      if (!p) return null;
+      out.push(p);
+    }
+  return out;
+}
+
+/** Outline of a structure's block on screen (convex, in order). */
+function structureHull(view: GroundProjection, e: Readonly<Entity>): Point[] | null {
+  const pts = structureCorners(view, e)?.sort((a, b) => a.x - b.x || a.y - b.y);
+  if (!pts) return null;
+  const half = (list: Point[]) => {
+    const h: Point[] = [];
+    for (const p of list) {
+      while (h.length > 1 && (h[h.length - 1].x - h[h.length - 2].x) * (p.y - h[h.length - 2].y) - (h[h.length - 1].y - h[h.length - 2].y) * (p.x - h[h.length - 2].x) <= 0) h.pop();
+      h.push(p);
+    }
+    h.pop();
+    return h;
+  };
+  return [...half(pts), ...half([...pts].reverse())];
+}
+
+function insideHull(hull: readonly Point[], x: number, y: number): boolean {
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i];
+    const b = hull[(i + 1) % hull.length];
+    if ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) < 0) return false;
+  }
+  return hull.length > 2;
 }
 
 /** Alpha channel of each rasterized sprite canvas (read once, for hit-testing). */
@@ -1291,6 +1365,10 @@ function alphaOf(c: HTMLCanvasElement): Uint8ClampedArray | null {
  * Yard's tall box (crane included) won clicks aimed at the Tech Center and turret drawn behind it.
  */
 export function structureHitAt(inp: Pick<RenderInput, 'cam' | 'sim' | 'colorOf'>, e: Readonly<Entity>, sx: number, sy: number, slackPx = 3): boolean | null {
+  if (inp.cam.projection) {
+    const hull = structureHull(inp.cam.projection, e);
+    return hull !== null && insideHull(hull, sx, sy);
+  }
   const { cam } = inp;
   const fx = e.x / SUBTILES_PER_TILE;
   const fy = e.y / SUBTILES_PER_TILE;
@@ -1662,47 +1740,56 @@ function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, 
   const { ctx } = inp;
   const e = item.e!;
   const z = inp.cam.zoom;
-  const selected = inp.selection.has(e.id);
-  if (selected && !item.dim) drawSelectionBox(ctx, box, z);
-  const barW = Math.max(24 * z, footW);
-  const barTop = Math.max(box.y, roofY ?? box.y) - 7 * z;
-  if (!e.complete && !item.dim) {
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillRect(topCx - barW / 2 - 1, barTop - 7 * z - 1, barW + 2, 4 * z + 2);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(topCx - barW / 2, barTop - 7 * z, barW * progress, 4 * z);
-  }
-  if (!item.dim) drawCaptureRing(inp, e, topCx, barTop - 16 * z);
-  // At the left end of the bar row, over the roof: the sprite box's top-left corner can be far from
-  // the drawn building, and enemy chevrons there floated in the shroud like hidden units (playtest 12).
-  if (!item.dim) drawAllyPip(inp, e, topCx - barW / 2 - 6 * z, barTop + 2 * z);
-  const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
+  if (inp.selection.has(e.id) && !item.dim) drawSelectionBox(ctx, box, z);
   const order = item.dim ? null : orderHoverOf(inp, e);
   if (order) drawSelectionBox(ctx, box, z, ORDER_HOVER_COLOR[order.kind]);
-  if (!item.dim && (selected || hover || order || e.hp < e.maxHp || e.repairing))
-    drawHpBar(ctx, topCx, barTop, barW, e.hp / e.maxHp, z, relationOf(inp.sim, inp.localNationId, e.ownerId) === 'enemy' && e.ownerId !== NEUTRAL_OWNER_ID);
+  const barTop = Math.max(box.y, roofY ?? box.y) - 7 * z;
+  drawStructureBars(inp, e, { roofX: topCx, barTop, barW: Math.max(24 * z, footW), badgeX: box.x + box.w - 6 * z, badgeY: box.y + 6 * z }, progress, item.dim);
+  const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
+  if (!hover) return;
+  ctx.save();
+  ctx.strokeStyle = toolHoverColor(hover);
+  ctx.lineWidth = Math.max(1.5, 2 * z);
+  ctx.setLineDash([5 * z, 3 * z]);
+  ctx.strokeRect(box.x, box.y, box.w, box.h);
+  ctx.restore();
+}
+
+const toolHoverColor = (hover: ToolHover): string => (!hover.valid ? '#f87171' : hover.kind === 'repair' ? '#4ade80' : '#fbbf24');
+
+/** Where a structure's bar row (middle of its top edge, width) and its repair badge go, in screen px. */
+interface BarPlace {
+  roofX: number;
+  barTop: number;
+  barW: number;
+  badgeX: number;
+  badgeY: number;
+}
+
+function drawStructureBars(inp: RenderInput, e: Readonly<Entity>, at: BarPlace, progress: number, dim: boolean): void {
+  const { ctx } = inp;
+  const z = inp.cam.zoom;
+  const { roofX, barTop, barW } = at;
+  if (!e.complete && !dim) {
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(roofX - barW / 2 - 1, barTop - 7 * z - 1, barW + 2, 4 * z + 2);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(roofX - barW / 2, barTop - 7 * z, barW * progress, 4 * z);
+  }
+  if (!dim) drawCaptureRing(inp, e as Entity, roofX, barTop - 16 * z);
+  // At the left end of the bar row, over the roof: the sprite box's top-left corner can be far from
+  // the drawn building, and enemy chevrons there floated in the shroud like hidden units (playtest 12).
+  if (!dim) drawAllyPip(inp, e, roofX - barW / 2 - 6 * z, barTop + 2 * z);
+  const hover = inp.toolHover && inp.toolHover.id === e.id ? inp.toolHover : null;
+  const order = dim ? null : orderHoverOf(inp, e as Entity);
+  if (!dim && (inp.selection.has(e.id) || hover || order || e.hp < e.maxHp || e.repairing))
+    drawHpBar(ctx, roofX, barTop, barW, e.hp / e.maxHp, z, relationOf(inp.sim, inp.localNationId, e.ownerId) === 'enemy' && e.ownerId !== NEUTRAL_OWNER_ID);
   if (order && !hover) {
     const label = orderHoverLabel(order);
-    drawHoverLabel(ctx, label.text, topCx, barTop - 9 * z, label.color, z);
+    drawHoverLabel(ctx, label.text, roofX, barTop - 9 * z, label.color, z);
   }
-  if (e.repairing && !item.dim) drawRepairIcon(ctx, box.x + box.w - 6 * z, box.y + 6 * z, z, inp.nowMs);
-  if (hover) {
-    const color = !hover.valid ? '#f87171' : hover.kind === 'repair' ? '#4ade80' : '#fbbf24';
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(1.5, 2 * z);
-    ctx.setLineDash([5 * z, 3 * z]);
-    ctx.strokeRect(box.x, box.y, box.w, box.h);
-    ctx.setLineDash([]);
-    ctx.font = `bold ${Math.max(10, Math.round(11 * z))}px ui-monospace, monospace`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillText(hover.label, topCx + 1, barTop - 9 * z + 1);
-    ctx.fillStyle = color;
-    ctx.fillText(hover.label, topCx, barTop - 9 * z);
-    ctx.restore();
-  }
+  if (e.repairing && !dim) drawRepairIcon(ctx, at.badgeX, at.badgeY, z, inp.nowMs);
+  if (hover) drawHoverLabel(ctx, hover.label, roofX, barTop - 9 * z, toolHoverColor(hover), z);
 }
 
 function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
@@ -1880,10 +1967,10 @@ function drawUnitPrimitive(inp: RenderInput, e: Entity, air: boolean, g: Point, 
 }
 
 /** Selection box, group badge, HP bar, veterancy chevrons and the enemy chevron around a unit's box (exported for checks). */
-export function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number, selected: boolean): void {
+export function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx: number, selected: boolean, bracket = true): void {
   const { ctx } = inp;
   const z = inp.cam.zoom;
-  if (selected) drawSelectionBox(ctx, box, z);
+  if (selected && bracket) drawSelectionBox(ctx, box, z);
   if (selected && inp.lockedOf?.(e)) drawLock(ctx, box.x - 1, box.y - 1, z);
   const group = e.ownerId === inp.localNationId ? inp.groupOf?.(e.id) : undefined;
   if (group !== undefined && z >= 0.6) {
@@ -2412,7 +2499,7 @@ function drawPromoteFx(inp: RenderInput): void {
     const t = age / PROMOTE_FX_MS;
     const lp = lerpPosition(e, inp.alpha);
     const p = gridToScreen(cam, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE);
-    if (e.layer === 'air') p.y -= AIR_OFFSET * z;
+    if (e.layer === 'air') p.y = unitOnScreen(cam, e, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE).body.y;
     const s = Math.max(0.8, z);
     const w = 10 * s;
     const h = 5 * s;
@@ -2532,20 +2619,53 @@ const GHOST_BAD_FILL = 'rgba(248,113,113,0.5)';
 const GHOST_OK_STROKE = 'rgba(74,222,128,0.95)';
 const GHOST_BAD_STROKE = 'rgba(248,113,113,0.95)';
 
+/** Path drawing in grid coordinates; `unit` = one tile in the units line widths and dashes take. */
+interface GroundPen {
+  rect(x: number, y: number, w: number, h: number): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  unit: number;
+}
+
+function groundPen(ctx: CanvasRenderingContext2D, cam: Camera, dpr: number): GroundPen {
+  if (!cam.projection) {
+    ctx.setTransform(...gridTransform(cam, dpr));
+    return { rect: (x, y, w, h) => ctx.rect(x, y, w, h), moveTo: (x, y) => ctx.moveTo(x, y), lineTo: (x, y) => ctx.lineTo(x, y), unit: 1 };
+  }
+  const to = (x: number, y: number) => gridToScreen(cam, x, y);
+  return {
+    rect: (x, y, w, h) => {
+      const pts = [to(x, y), to(x + w, y), to(x + w, y + h), to(x, y + h)];
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.closePath();
+    },
+    moveTo: (x, y) => {
+      const p = to(x, y);
+      ctx.moveTo(p.x, p.y);
+    },
+    lineTo: (x, y) => {
+      const p = to(x, y);
+      ctx.lineTo(p.x, p.y);
+    },
+    unit: PX_PER_TILE * cam.zoom,
+  };
+}
+
 /** Placement ghost: build-zone overlay, per-tile green/red footprint, outline and reason. */
 function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   const { ctx, cam, sim, vis } = inp;
   const W = sim.state.width;
   const H = sim.state.height;
   ctx.save();
-  ctx.setTransform(...gridTransform(cam, inp.dpr));
+  const pen = groundPen(ctx, cam, inp.dpr);
 
   // Build zone (proximity to the Construction Yard / own structures) on explored ground.
   const inZone = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && g.zone[y * W + x] === 1;
   ctx.beginPath();
   for (let y = r.y0; y <= r.y1; y++) {
     for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
-      if (inZone(x, y) && vis[y * W + x] !== Visibility.Unexplored) ctx.rect(x, y, 1, 1);
+      if (inZone(x, y) && vis[y * W + x] !== Visibility.Unexplored) pen.rect(x, y, 1, 1);
     }
   }
   // Playtest 9: the faint zone (0.07 fill, 0.45 dashed edge) was hard to see; refusals piled up.
@@ -2555,15 +2675,15 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   for (let y = r.y0; y <= r.y1; y++) {
     for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
       if (!inZone(x, y)) continue;
-      if (!inZone(x, y - 1)) { ctx.moveTo(x, y); ctx.lineTo(x + 1, y); }
-      if (!inZone(x, y + 1)) { ctx.moveTo(x, y + 1); ctx.lineTo(x + 1, y + 1); }
-      if (!inZone(x - 1, y)) { ctx.moveTo(x, y); ctx.lineTo(x, y + 1); }
-      if (!inZone(x + 1, y)) { ctx.moveTo(x + 1, y); ctx.lineTo(x + 1, y + 1); }
+      if (!inZone(x, y - 1)) { pen.moveTo(x, y); pen.lineTo(x + 1, y); }
+      if (!inZone(x, y + 1)) { pen.moveTo(x, y + 1); pen.lineTo(x + 1, y + 1); }
+      if (!inZone(x - 1, y)) { pen.moveTo(x, y); pen.lineTo(x, y + 1); }
+      if (!inZone(x + 1, y)) { pen.moveTo(x + 1, y); pen.lineTo(x + 1, y + 1); }
     }
   }
   ctx.strokeStyle = 'rgba(74,222,128,0.8)';
-  ctx.lineWidth = 0.06;
-  ctx.setLineDash([0.18, 0.12]);
+  ctx.lineWidth = 0.06 * pen.unit;
+  ctx.setLineDash([0.18 * pen.unit, 0.12 * pen.unit]);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -2574,7 +2694,7 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
     for (let dy = 0; dy < g.h; dy++) {
       for (let dx = 0; dx < g.w; dx++) {
         if (g.tiles[dy * g.w + dx] !== want) continue;
-        ctx.rect(g.x + dx, g.y + dy, 1, 1);
+        pen.rect(g.x + dx, g.y + dy, 1, 1);
         any = true;
       }
     }
@@ -2584,37 +2704,37 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
     }
   }
   ctx.beginPath();
-  ctx.rect(g.x, g.y, g.w, g.h);
+  pen.rect(g.x, g.y, g.w, g.h);
   ctx.strokeStyle = g.ok ? GHOST_OK_STROKE : GHOST_BAD_STROKE;
-  ctx.lineWidth = 0.07;
+  ctx.lineWidth = 0.07 * pen.unit;
   ctx.stroke();
   // Refinery: the suggested ore-ward spot (dashed), and the trip to the nearest ore tile, drawn
   // even under shroud (ore positions are public map data).
   if (g.suggest && (g.suggest.x !== g.x || g.suggest.y !== g.y)) {
     ctx.beginPath();
-    ctx.rect(g.suggest.x, g.suggest.y, g.w, g.h);
+    pen.rect(g.suggest.x, g.suggest.y, g.w, g.h);
     ctx.strokeStyle = 'rgba(74,222,128,0.85)';
-    ctx.lineWidth = 0.06;
-    ctx.setLineDash([0.25, 0.15]);
+    ctx.lineWidth = 0.06 * pen.unit;
+    ctx.setLineDash([0.25 * pen.unit, 0.15 * pen.unit]);
     ctx.stroke();
     ctx.setLineDash([]);
   }
   const trip = g.ore === undefined ? null : oreTripLabel(g.ore ? g.ore.steps : null);
   if (g.ore && trip) {
     ctx.beginPath();
-    ctx.moveTo(g.x + g.w / 2, g.y + g.h / 2);
-    ctx.lineTo(g.ore.ore.x + 0.5, g.ore.ore.y + 0.5);
+    pen.moveTo(g.x + g.w / 2, g.y + g.h / 2);
+    pen.lineTo(g.ore.ore.x + 0.5, g.ore.ore.y + 0.5);
     ctx.strokeStyle = trip.color;
-    ctx.lineWidth = 0.07;
-    ctx.setLineDash([0.3, 0.2]);
+    ctx.lineWidth = 0.07 * pen.unit;
+    ctx.setLineDash([0.3 * pen.unit, 0.2 * pen.unit]);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.rect(g.ore.ore.x, g.ore.ore.y, 1, 1);
+    pen.rect(g.ore.ore.x, g.ore.ore.y, 1, 1);
     ctx.fillStyle = 'rgba(250,204,21,0.35)';
     ctx.fill();
     ctx.strokeStyle = trip.color;
-    ctx.lineWidth = 0.08;
+    ctx.lineWidth = 0.08 * pen.unit;
     ctx.stroke();
   }
   ctx.restore();
@@ -2730,9 +2850,9 @@ export function drawRallyPoints(inp: RenderInput): void {
   }
 }
 
-function drawMarkers(inp: RenderInput): void {
+/** Simple controls: the faint tile a click would send the selected units to. */
+function drawMoveHover(inp: RenderInput): void {
   const { ctx, cam } = inp;
-  // Simple controls: the faint tile a click would send the selected units to.
   const mv = inp.orderHover?.kind === 'move' ? inp.orderHover.tile : null;
   if (mv) {
     const c = gridToScreen(cam, mv.x + 0.5, mv.y + 0.5);
@@ -2742,14 +2862,20 @@ function drawMarkers(inp: RenderInput): void {
     ctx.strokeStyle = ORDER_HOVER_COLOR.move;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(c.x, c.y - 14 * z);
+    const h = 14 * z * stretchY(cam);
+    ctx.moveTo(c.x, c.y - h);
     ctx.lineTo(c.x + 28 * z, c.y);
-    ctx.lineTo(c.x, c.y + 14 * z);
+    ctx.lineTo(c.x, c.y + h);
     ctx.lineTo(c.x - 28 * z, c.y);
     ctx.closePath();
     ctx.stroke();
     ctx.restore();
   }
+}
+
+function drawMarkers(inp: RenderInput): void {
+  const { ctx, cam } = inp;
+  drawMoveHover(inp);
   for (const m of inp.markers) {
     const age = (inp.nowMs - m.bornMs) / MARKER_LIFETIME_MS;
     if (age >= 1) continue;
@@ -2871,6 +2997,48 @@ function drawDecor(inp: RenderInput, item: DrawItem): void {
 }
 
 /** Draw one frame. The context must be in CSS-pixel space (setTransform(dpr,0,0,dpr,0,0)). */
+/** The aimed power's circle, amber with a warning over the player's own base. */
+function drawPowerGhost(inp: RenderInput): void {
+  if (inp.powerGhost) {
+    const pg = inp.powerGhost;
+    const friendly = pg.valid && pg.friendly === true;
+    drawPowerCircle(inp, pg.x, pg.y, pg.radiusTiles, friendly ? FRIENDLY_FIRE_COLOR : pg.valid ? powerColor(pg.kind) : '#f87171', !friendly);
+    if (friendly) {
+      const c = gridToScreen(inp.cam, pg.x + 0.5, pg.y + 0.5);
+      const ry = pg.radiusTiles * 16 * Math.SQRT2 * inp.cam.zoom * stretchY(inp.cam);
+      const ctx = inp.ctx;
+      ctx.save();
+      ctx.font = 'bold 12px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const label = pg.friendlyLabel ?? 'YOUR BASE IN BLAST';
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillRect(c.x - w / 2, c.y - ry - 22, w, 18);
+      ctx.fillStyle = FRIENDLY_FIRE_COLOR;
+      ctx.fillText(label, c.x, c.y - ry - 6);
+      ctx.restore();
+    }
+  }
+}
+
+/** The selection box being dragged. */
+function drawDragRect(inp: RenderInput): void {
+  const { ctx } = inp;
+  if (inp.dragRect) {
+    const r = inp.dragRect;
+    const x = Math.min(r.x0, r.x1);
+    const y = Math.min(r.y0, r.y1);
+    const w = Math.abs(r.x1 - r.x0);
+    const h = Math.abs(r.y1 - r.y0);
+    ctx.fillStyle = 'rgba(134,239,172,0.08)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = 'rgba(134,239,172,0.9)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  }
+}
+
 export function renderFrame(inp: RenderInput): void {
   const { ctx, cam, sim } = inp;
   const st = sim.state;
@@ -2940,42 +3108,160 @@ export function renderFrame(inp: RenderInput): void {
   drawPowerZones(inp);
   drawStrikeImpact(inp);
   if (inp.placement) drawPlacement(inp, inp.placement, range);
-  if (inp.powerGhost) {
-    const pg = inp.powerGhost;
-    const friendly = pg.valid && pg.friendly === true;
-    drawPowerCircle(inp, pg.x, pg.y, pg.radiusTiles, friendly ? FRIENDLY_FIRE_COLOR : pg.valid ? powerColor(pg.kind) : '#f87171', !friendly);
-    if (friendly) {
-      const c = gridToScreen(inp.cam, pg.x + 0.5, pg.y + 0.5);
-      const ry = pg.radiusTiles * 16 * Math.SQRT2 * inp.cam.zoom;
-      const ctx = inp.ctx;
-      ctx.save();
-      ctx.font = 'bold 12px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      const label = pg.friendlyLabel ?? 'YOUR BASE IN BLAST';
-      const w = ctx.measureText(label).width + 10;
-      ctx.fillStyle = 'rgba(0,0,0,0.75)';
-      ctx.fillRect(c.x - w / 2, c.y - ry - 22, w, 18);
-      ctx.fillStyle = FRIENDLY_FIRE_COLOR;
-      ctx.fillText(label, c.x, c.y - ry - 6);
-      ctx.restore();
-    }
-  }
+  drawPowerGhost(inp);
   drawRallyPoints(inp);
   drawMarkers(inp);
 
-  if (inp.dragRect) {
-    const r = inp.dragRect;
-    const x = Math.min(r.x0, r.x1);
-    const y = Math.min(r.y0, r.y1);
-    const w = Math.abs(r.x1 - r.x0);
-    const h = Math.abs(r.y1 - r.y0);
-    ctx.fillStyle = 'rgba(134,239,172,0.08)';
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = 'rgba(134,239,172,0.9)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  drawDragRect(inp);
+}
+
+// ---------------------------------------------------------------------------
+// Overlay on the 3D battlefield: everything the player reads rather than sees
+// ---------------------------------------------------------------------------
+
+/** The whole map: the 3D camera culls nothing by diagonals, and off-screen boxes are dropped one by one. */
+function wholeMapView(cam: Camera, st: SimState): ViewArea {
+  if (wholeMap?.rowX0.length !== st.height || wholeMap.x1 !== st.width - 1) {
+    wholeMap = {
+      x0: 0,
+      y0: 0,
+      x1: st.width - 1,
+      y1: st.height - 1,
+      rowX0: new Int32Array(st.height),
+      rowX1: new Int32Array(st.height).fill(st.width - 1),
+      uMin: -Infinity,
+      uMax: Infinity,
+      vMin: -Infinity,
+      vMax: Infinity,
+      viewW: 0,
+      viewH: 0,
+      tileCount: st.width * st.height,
+    };
   }
+  wholeMap.viewW = cam.viewW;
+  wholeMap.viewH = cam.viewH;
+  return wholeMap;
+}
+let wholeMap: ViewArea | null = null;
+
+/** Rings on the ground are drawn on this much of their front, so the unit seems to stand in them. */
+const RING_FROM = -0.12 * Math.PI;
+const RING_TO = 1.12 * Math.PI;
+
+function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, selected: boolean): void {
+  const { ctx, cam } = inp;
+  const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
+  const rx = Math.max(8, box.w * 0.62);
+  const ry = rx * (stretchY(cam) / 2);
+  const color = selected ? SELECT_COLOR : rel === 'enemy' ? ENEMY_RING_COLOR : rel === 'ally' ? ALLY_RING_COLOR : rel === 'leaving' ? LEAVING_RING_COLOR : inp.colorOf(e.ownerId);
+  const arc = (from: number, to: number) => {
+    ctx.beginPath();
+    ctx.ellipse(at.x, at.y, rx, ry, 0, from, to);
+    ctx.stroke();
+  };
+  ctx.save();
+  ctx.lineCap = 'round';
+  const w = selected ? 2 : 1.4;
+  ctx.globalAlpha = selected ? 0.95 : 0.75;
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = w + 1.6;
+  arc(RING_FROM, RING_TO);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  if (rel === 'leaving') arc(-Math.PI / 2, -Math.PI / 2 + leavingFraction(leavingTicksLeft(inp.sim, inp.localNationId, e.ownerId) ?? 0) * Math.PI * 2);
+  else arc(RING_FROM, RING_TO);
+  if (inp.relationColors && e.ownerId !== NEUTRAL_OWNER_ID) {
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = RELATION_COLORS[rel];
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** The footprint's two near edges, and its bars on the roof. */
+function drawStructureMarks(inp: RenderInput, view: GroundProjection, e: Entity): void {
+  const pts = structureCorners(view, e);
+  if (!pts) return;
+  const { ctx, cam } = inp;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  if (frameView && !screenBoxInView(frameView, box.x, box.y, box.x + box.w, box.y + box.h, 40)) return;
+  const order = orderHoverOf(inp, e);
+  const hover = inp.toolHover?.id === e.id ? inp.toolHover : null;
+  const color = order ? ORDER_HOVER_COLOR[order.kind] : hover ? toolHoverColor(hover) : SELECT_COLOR;
+  if (inp.selection.has(e.id) || order || hover) {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const [style, w] of [['rgba(0,0,0,0.5)', 4], [color, 2]] as const) {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(pts[1].x, pts[1].y);
+      ctx.lineTo(pts[2].x, pts[2].y);
+      ctx.lineTo(pts[3].x, pts[3].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const roofX = (pts[4].x + pts[6].x) / 2;
+  const roofY = (pts[4].y + pts[6].y) / 2;
+  const barW = Math.max(24, (pts[1].x - pts[3].x) * 0.45);
+  const barTop = roofY - 14 * Math.max(1, cam.zoom);
+  const progress = e.complete ? 1 : e.buildTimeTicks > 0 ? e.constructionProgress / e.buildTimeTicks : 1;
+  drawStructureBars(inp, e, { roofX, barTop, barW, badgeX: roofX + barW / 2 + 9, badgeY: barTop + 2 }, progress, false);
+}
+
+/**
+ * Selection, bars, labels, orders and ghosts over the 3D battlefield (`inp.cam.projection` set). The canvas
+ * is transparent; terrain, models, effects and fog are drawn beneath it by World3D.
+ */
+export function renderOverlay(inp: RenderInput): void {
+  const { ctx, cam, sim } = inp;
+  const view = cam.projection;
+  ctx.setTransform(inp.dpr, 0, 0, inp.dpr, 0, 0);
+  ctx.clearRect(0, 0, cam.viewW, cam.viewH);
+  if (!view) return;
+  const range = (frameView = wholeMapView(cam, sim.state));
+  drawOrderLines(inp);
+  for (const e of sim.state.entities) if (e.kind === 'structure' && e.hp > 0 && entityVisible(inp, e)) drawStructureMarks(inp, view, e);
+  for (const e of sim.state.entities) {
+    if (e.kind !== 'unit' || e.hp <= 0 || !entityVisible(inp, e)) continue;
+    const p = lerpPosition(e, inp.alpha);
+    const at = unitOnScreen(cam, e, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
+    const { box } = at;
+    if (!screenBoxInView(range, box.x, box.y, box.x + box.w, box.y + box.h, 20)) continue;
+    drawGroundRing(inp, e, at.ground, box, inp.selection.has(e.id));
+    drawUnitOverlay(inp, e, box, at.body.x, inp.selection.has(e.id), false);
+  }
+  drawPromoteFx(inp);
+  drawIncomeFx(inp);
+  for (const z of sim.getPowerZones()) if (z.kind === 'reveal' && z.ownerId === inp.localNationId && z.powerId !== MUZZLE_REVEAL_ID) drawPowerCircle(inp, z.x, z.y, z.radiusTiles, powerColor(z.kind), true, 0.8);
+  if (inp.placement) {
+    drawPlacement(inp, inp.placement, range);
+    drawGhostBlock(inp, view, inp.placement);
+  }
+  drawPowerGhost(inp);
+  drawRallyPoints(inp);
+  drawMoveHover(inp);
+  drawDragRect(inp);
+}
+
+/** A see-through block as tall as the building the ghost stands for. */
+function drawGhostBlock(inp: RenderInput, view: GroundProjection, g: PlacementGhost): void {
+  const pts = structureCorners(view, { x: g.x * SUBTILES_PER_TILE, y: g.y * SUBTILES_PER_TILE, tileW: g.w, tileH: g.h, typeId: g.typeId ?? '' });
+  if (!pts) return;
+  const { ctx } = inp;
+  ctx.save();
+  ctx.fillStyle = g.ok ? 'rgba(74,222,128,0.14)' : 'rgba(248,113,113,0.16)';
+  ctx.strokeStyle = g.ok ? 'rgba(134,239,172,0.8)' : 'rgba(252,165,165,0.8)';
+  ctx.lineWidth = 1.5;
+  for (const face of [[1, 2, 6, 5], [2, 3, 7, 6], [4, 5, 6, 7]]) {
+    poly(ctx, face.map((i) => pts[i]));
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
@@ -3145,6 +3431,19 @@ export function renderMinimap(
     ctx.stroke();
   }
 
+  // What the camera sees: in 3D the patch of ground on screen, a trapezium.
+  if (cam.projection) {
+    const quad = [[0, 0], [cam.viewW, 0], [cam.viewW, cam.viewH], [0, cam.viewH]].map(([x, y]) => cam.projection!.toGrid(x, y));
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1;
+    if (quad.every((q) => q !== null)) {
+      ctx.beginPath();
+      for (const q of quad as Point[]) ctx.lineTo(((q.x - q.y) * 32 - L.minX) * L.k, (q.x + q.y) * 16 * L.k);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    return L;
+  }
   // Camera viewport rectangle (screen-aligned in both views).
   const halfW = cam.viewW / 2 / cam.zoom;
   const halfH = cam.viewH / 2 / cam.zoom;
