@@ -1,0 +1,58 @@
+/** What a unit model is: how to build it, where its working parts are, and how it moves. Lengths in metres. */
+
+import type { DataTexture } from 'three';
+import type { Kit, P3 } from '../kit';
+import type { UnitLook } from '../shader';
+
+export type Motion = 'tracked' | 'wheeled' | 'foot' | 'walker' | 'helicopter' | 'jet' | 'ship' | 'hover';
+
+/** Rows of the bone texture that hold each movement. */
+export interface Clip {
+  row: number;
+  frames: number;
+}
+export interface Skeleton {
+  bones: DataTexture;
+  idle: Clip;
+  walk: Clip;
+  run: Clip;
+  aim: Clip;
+  fire: Clip;
+  /** Metres covered by one cycle. */
+  walkStride: number;
+  runStride: number;
+  /** Seconds the fire clip lasts. */
+  fireSeconds: number;
+}
+
+export interface UnitModel {
+  /** Tiles per metre. */
+  scale: number;
+  motion: Motion;
+  /** Yaw axis of the turret; null when the whole unit turns to aim. */
+  turret: P3 | null;
+  /** Axis the gun elevates about (y and x count). */
+  trunnion: P3;
+  /** Barrel pitch limits in degrees. */
+  elevation: readonly [number, number];
+  /** Degrees a gun is raised for indirect fire at full range; 0 = direct fire. */
+  lob: number;
+  /** How far a shot throws the barrel back, and the hull rocks (degrees). */
+  recoil: number;
+  kick: number;
+  muzzles: readonly P3[];
+  eye: P3;
+  /** Third-person camera distance and height, in tiles. */
+  boom: readonly [number, number];
+  /** Half the length and width that rest on the ground, for slopes. */
+  stance: readonly [number, number];
+  /** Height the hull sways about. */
+  swayY: number;
+  /** Bounding radius and height. */
+  radius: number;
+  look: UnitLook;
+  /** Where the bow cuts and the screws churn, for wakes. */
+  wake?: readonly P3[];
+  skeleton?: Skeleton;
+  build(k: Kit): void;
+}

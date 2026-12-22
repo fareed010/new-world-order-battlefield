@@ -1,0 +1,215 @@
+/**
+ * Showcases for /dev3d. They feed made-up units through the real module, on flat ground with the sea level with it.
+ *
+ *   /dev3d?module=units,sky&bare=1&scene=lineup             every type in rows (`only=naval` etc. for one category)
+ *   /dev3d?module=units,sky&bare=1&scene=heavy_tank         one type
+ *   /dev3d?module=units,sky&bare=1&scene=formation          200 parked units (`n=` for another number); `march`: on the move
+ *
+ * With bare=1 the scene sets the camera: `turn` (degrees around, 0 = from the front), `tilt` (degrees above), `far` (tiles),
+ * `up` (height looked at), `side` (shift right).
+ * `act=move|fire|aim|idle`, `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
+ */
+
+import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, Vector3, type Texture } from 'three';
+import { SUBTILES_PER_TILE, type Entity } from '@/engine';
+import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
+import { BASE_UNITS } from '@/config/units';
+import type { Frame, ModuleContext, UnitVisuals } from '../contract';
+import { Units } from './index';
+import { MODELS } from './models';
+import { noiseTexture } from './noise';
+
+const CENTRE = 64;
+const TICKS_PER_SECOND = 20;
+const COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#eab308', '#f97316'];
+
+interface Extra {
+  id: number;
+  typeId: string;
+  /** Tiles from the centre. */
+  x: number;
+  z: number;
+  facing: number;
+  nation: number;
+  hp?: number;
+}
+
+const categories = new Map<string, string>([
+  ...Object.values(BASE_UNITS).map((u): [string, string] => [u.id, u.category]),
+  ...Object.values(COUNTRIES).flatMap((c) => c.exclusiveUnits.map((u): [string, string] => [u.id, u.category])),
+]);
+const homes = new Map(COUNTRY_IDS.flatMap((id, i) => COUNTRIES[id].exclusiveUnits.map((u): [string, number] => [u.id, i])));
+
+function ground(): Mesh<PlaneGeometry, MeshStandardMaterial> {
+  const map: Texture = noiseTexture();
+  map.wrapS = map.wrapT = RepeatWrapping;
+  map.repeat.set(90, 90);
+  const material = new MeshStandardMaterial({ color: new Color(0x9a8a6c), roughness: 0.96 });
+  material.onBeforeCompile = (s) => {
+    s.uniforms.uGround = { value: map };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xy;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uGround;\nvarying vec2 vGround;')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= 0.62 + 0.4 * texture2D(uGround, vGround * 0.13).r + 0.3 * (texture2D(uGround, vGround * 0.9).a - 0.5) + 0.3 * (texture2D(uGround, vGround * 5.0).b - 0.5);');
+  };
+  const m = new Mesh(new PlaneGeometry(160, 160), material);
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(CENTRE, 0, CENTRE);
+  m.receiveShadow = true;
+  return m;
+}
+
+function lineup(only: string | null): Extra[] {
+  const rows = ['infantry', 'vehicle', 'naval', 'aircraft'].filter((c) => !only || c === only);
+  const out: Extra[] = [];
+  let z = 0;
+  for (const row of rows) {
+    const types = Object.keys(MODELS).filter((t) => categories.get(t) === row);
+    const gap = row === 'infantry' ? 0.7 : row === 'vehicle' ? 1.15 : row === 'aircraft' ? 1.9 : 2.3;
+    types.forEach((typeId, i) => out.push({ id: out.length + 1, typeId, x: (i - (types.length - 1) / 2) * gap, z, facing: 2, nation: homes.get(typeId) ?? (i * 4 + 4) % COUNTRY_IDS.length }));
+    z -= row === 'infantry' ? 1.2 : row === 'vehicle' ? 2.3 : 1.4;
+  }
+  const mid = z / 2;
+  return out.map((e) => ({ ...e, z: e.z - mid }));
+}
+
+function formation(n: number): Extra[] {
+  const mix = ['rifleman', 'rifleman', 'heavy_tank', 'light_tank', 'rocket_trooper', 'recon_buggy', 'artillery', 'rifleman', 'light_tank', 'zagros_battery', 'attack_helicopter', 'jade_guard'];
+  const cols = Math.ceil(Math.sqrt(n * 1.6));
+  return Array.from({ length: n }, (_, i): Extra => ({
+    id: i + 1,
+    typeId: mix[(i * 7 + Math.floor(i / cols) * 3) % mix.length],
+    x: ((i % cols) - (cols - 1) / 2) * 1.05,
+    z: (Math.floor(i / cols) - (n / cols - 1) / 2) * 1.05,
+    facing: 1,
+    nation: i % cols < cols / 2 ? COUNTRY_IDS.indexOf('iran') : COUNTRY_IDS.indexOf('united_kingdom'),
+  }));
+}
+
+export function showcase(real: ModuleContext, name: string): UnitVisuals {
+  const q = new URLSearchParams(window.location.search);
+  const num = (key: string, or: number) => Number(q.get(key) ?? or);
+  const single = MODELS[name];
+  const act = q.get('act') ?? (name === 'march' ? 'move' : 'idle');
+  const nationParam = COUNTRY_IDS.findIndex((id) => id === q.get('nation'));
+  const list: Extra[] = single
+    ? [{ id: 1, typeId: name, x: 0, z: 0, facing: 0, nation: nationParam >= 0 ? nationParam : (homes.get(name) ?? COUNTRY_IDS.indexOf('iran')), hp: num('hp', 1) }]
+    : name === 'lineup'
+      ? lineup(q.get('only'))
+      : formation(num('n', 200));
+
+  const flat = {
+    heightAt: () => 0,
+    normalAt: (_x: number, _z: number, out: Vector3) => out.set(0, 1, 0),
+    raycast: () => false,
+    waterLevel: 0,
+    object: real.terrain.object,
+    update: () => {},
+    dispose: () => {},
+  };
+  const ctx: ModuleContext = Object.create(real, { terrain: { value: flat } });
+  const units = new Units(ctx);
+  const floor = ground();
+  const object = new Group();
+  object.add(units.object, floor);
+
+  const entities = list.map((l) => {
+    const def = categories.get(l.typeId);
+    const [x, y] = [(CENTRE + l.x) * SUBTILES_PER_TILE, (CENTRE + l.z) * SUBTILES_PER_TILE];
+    const e: Partial<Entity> = {
+      id: l.id, kind: 'unit', typeId: l.typeId, ownerId: String(l.nation), x, y, prevX: x, prevY: y, tileW: 1, tileH: 1, hp: Math.round((l.hp ?? 1) * 1000), maxHp: 1000,
+      layer: def === 'aircraft' ? 'air' : 'ground', naval: def === 'naval', facing: l.facing, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle',
+      cargo: 70, cargoCapacity: l.typeId === 'harvester' ? 100 : 0,
+    };
+    return e as Entity;
+  });
+  // Something in front of each unit to aim at.
+  const targets = new Map(entities.map((e) => {
+    const yaw = (e.facing * Math.PI) / 4 + MathUtils.degToRad(num('aim', 0));
+    return [-e.id, { ...e, id: -e.id, layer: 'ground', x: e.x + Math.cos(yaw) * 5 * SUBTILES_PER_TILE, prevX: e.x + Math.cos(yaw) * 5 * SUBTILES_PER_TILE, y: e.y + Math.sin(yaw) * 5 * SUBTILES_PER_TILE, prevY: e.y + Math.sin(yaw) * 5 * SUBTILES_PER_TILE } as Entity];
+  }));
+  const sim = {
+    getEntity: (id: number) => targets.get(id) ?? entities.find((e) => e.id === id),
+    findPlayer: (id: string) => ({ countryId: COUNTRY_IDS[Number(id)] }),
+  };
+  let tick = 1000;
+  let owed = 0;
+  let view: Frame | null = null;
+  const speed = num('speed', name === 'march' ? 12 : 20);
+  const age = q.get('age');
+
+  const step = () => {
+    tick++;
+    for (const e of entities) {
+      e.prevX = e.x;
+      e.prevY = e.y;
+      if (act === 'move') {
+        const yaw = (e.facing * Math.PI) / 4;
+        e.x += Math.cos(yaw) * speed;
+        e.y += Math.sin(yaw) * speed;
+      } else if (act === 'fire' || act === 'aim') {
+        e.lastFireTargetId = -e.id;
+        if (act === 'fire' && (tick + e.id * 7) % 40 === 0) e.lastFireTick = tick;
+        e.order = 'attack';
+        e.targetId = -e.id;
+      }
+    }
+  };
+  if (act !== 'idle') for (let i = 0; i < 2; i++) step();
+
+  const place = (frame: Frame) => {
+    if (real.modules.camera) return;
+    const first = entities[0];
+    const follow = single && act === 'move';
+    const [cx, cz] = follow ? [(first.prevX + (first.x - first.prevX) * (view?.alpha ?? 1)) / SUBTILES_PER_TILE, (first.prevY + (first.y - first.prevY) * (view?.alpha ?? 1)) / SUBTILES_PER_TILE] : [CENTRE, CENTRE];
+    const r = single ? single.radius * single.scale : 6;
+    const foot = single?.motion === 'foot' || single?.motion === 'walker';
+    const far = num('far', single ? r * (foot ? 3.7 : 3) : name === 'lineup' ? 13 : 18);
+    const turn = MathUtils.degToRad(num('turn', single ? 38 : 90));
+    const tilt = MathUtils.degToRad(num('tilt', single ? 18 : 32));
+    const air = single && (single.motion === 'jet' || single.motion === 'helicopter') ? 1.6 : 0;
+    const up = air + num('up', single ? r * (foot ? 0.8 : 0.28) : 0);
+    const side = num('side', 0);
+    const look = new Vector3(cx - Math.sin(turn) * side, up, cz + Math.cos(turn) * side);
+    frame.camera.position.set(look.x + Math.cos(turn) * Math.cos(tilt) * far, look.y + Math.sin(tilt) * far, look.z + Math.sin(turn) * Math.cos(tilt) * far);
+    frame.camera.fov = num('fov', 30);
+    frame.camera.near = 0.02;
+    frame.camera.updateProjectionMatrix();
+    frame.camera.lookAt(look);
+    frame.camera.updateMatrixWorld();
+    [frame.view.focusX, frame.view.focusZ, frame.view.altitude] = [look.x, look.z, single ? r * 1.2 : far * 0.6];
+  };
+
+  return {
+    object,
+    ready: units.ready.then(() => {
+      for (const t of new Set(list.map((l) => l.typeId))) units.warm(t);
+    }),
+    anchors: (t) => units.anchors(t),
+    pose: (id, out) => units.pose(id, out),
+    update(frame) {
+      owed += frame.dt * TICKS_PER_SECOND;
+      while (owed >= 1) {
+        owed--;
+        step();
+      }
+      view ??= Object.create(frame, {
+        units: { value: entities },
+        sim: { value: sim },
+        sees: { value: () => true },
+        colorOf: { value: (id: string) => COLORS[Number(id) % COLORS.length] },
+        alpha: { get: () => owed },
+        state: { get: () => ({ ...frame.state, tick }) },
+        drive: { value: null },
+      }) as Frame;
+      place(frame);
+      if (age !== null) for (const e of entities) units.rig(e.id)?.shoot(Number(age) - frame.dt);
+      units.update(view);
+    },
+    dispose() {
+      units.dispose();
+      floor.geometry.dispose();
+      floor.material.dispose();
+    },
+  };
+}

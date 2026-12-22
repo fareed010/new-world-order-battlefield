@@ -1,0 +1,397 @@
+/**
+ * The one shader every unit is drawn with: a standard PBR material whose vertices are moved by the machine's
+ * parts and whose paint (camouflage, panel lines, dust, chipped edges, scorching) is computed from the position
+ * on the model, in metres.
+ *
+ * Vertex attributes (kit.ts): aColor rgb + bevelled edge; aSurf roughness, metalness, camouflage, occlusion; aInfo part,
+ * finish, torn-off stage, torso share; aRig pivot + parameter, or bone, bone, weight.
+ * Instance attributes (batch.ts):
+ *   iA  turret yaw, barrel pitch, recoil in metres, rotor and radar angle   (soldiers: twist, aim pitch, -, -)
+ *   iB  distance rolled left, right, steering angle, load 0..1            (soldiers: clip row, clip row, mix, -)
+ *   iC  hull sway: pitch, roll, heave in metres; damage 0..1
+ *   iD  packed team colour, camouflage index, seed 0..1, marking light 0..1
+ */
+
+import { MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
+import { CAMO_COUNT, camoUniforms } from './camo';
+import { FINISH, PART } from './kit';
+
+const VERTEX_PARS = /* glsl */ `
+attribute vec4 aColor;
+attribute vec4 aSurf;
+attribute vec4 aInfo;
+attribute vec4 aRig;
+attribute vec4 iA;
+attribute vec4 iB;
+attribute vec4 iC;
+attribute vec4 iD;
+uniform vec3 uTurret;
+uniform vec3 uTrunnion;
+uniform float uSwayY;
+#ifdef UNIT_BONES
+uniform highp sampler2D uBones;
+#endif
+
+// Turn b towards c by angle a.
+void turn(inout float b, inout float c, float a) {
+  float s = sin(a), k = cos(a);
+  float t = b * k - c * s;
+  c = b * s + c * k;
+  b = t;
+}
+void turnAbout(inout float b, inout float c, float b0, float c0, float a) {
+  b -= b0; c -= c0;
+  turn(b, c, a);
+  b += b0; c += c0;
+}
+
+#ifdef UNIT_BONES
+mat4 bone(int row, int i) {
+  vec4 a = texelFetch(uBones, ivec2(i * 3, row), 0);
+  vec4 b = texelFetch(uBones, ivec2(i * 3 + 1, row), 0);
+  vec4 c = texelFetch(uBones, ivec2(i * 3 + 2, row), 0);
+  return mat4(a.x, b.x, c.x, 0.0, a.y, b.y, c.y, 0.0, a.z, b.z, c.z, 0.0, a.w, b.w, c.w, 1.0);
+}
+mat4 pose(int i) {
+  return bone(int(iB.x), i) * (1.0 - iB.z) + bone(int(iB.y), i) * iB.z;
+}
+#endif
+
+void moveParts(inout vec3 p, inout vec3 n) {
+  int part = int(aInfo.x + 0.5);
+#ifdef UNIT_SHADOW
+  // The blur of a spinning rotor throws no shadow.
+  if (int(aInfo.y + 0.5) == ${FINISH.blur}) {
+    p = vec3(0.0, uSwayY, 0.0);
+    return;
+  }
+#endif
+  if ((aInfo.z > 0.5 && aInfo.z < 1.5 && iC.w > 0.5) || (aInfo.z > 1.5 && iC.w > 0.75)) {
+    p = vec3(0.0, uSwayY, 0.0);
+    return;
+  }
+#ifdef UNIT_BONES
+  if (part == ${PART.bone}) {
+    mat4 m = pose(int(aRig.x + 0.5));
+    if (aRig.z > 0.003) m = m * (1.0 - aRig.z) + pose(int(aRig.y + 0.5)) * aRig.z;
+    p = (m * vec4(p, 1.0)).xyz;
+    n = mat3(m) * n;
+    float upper = aInfo.w / 255.0;
+    turnAbout(p.x, p.y, uTrunnion.x, uTrunnion.y, iA.y * upper);
+    turn(n.x, n.y, iA.y * upper);
+    turnAbout(p.x, p.z, uTurret.x, uTurret.z, iA.x * upper);
+    turn(n.x, n.z, iA.x * upper);
+  }
+#endif
+  if (part == ${PART.barrel}) p.x -= iA.z;
+  if (part == ${PART.mount} || part == ${PART.barrel}) {
+    turnAbout(p.x, p.y, uTrunnion.x, uTrunnion.y, iA.y);
+    turn(n.x, n.y, iA.y);
+  }
+  if (part >= ${PART.turret} && part <= ${PART.barrel}) {
+    turnAbout(p.x, p.z, uTurret.x, uTurret.z, iA.x);
+    turn(n.x, n.z, iA.x);
+  }
+  float rolled = aRig.z < 0.0 ? iB.x : iB.y;
+  if (part == ${PART.wheel} || part == ${PART.steer}) {
+    float a = -rolled / max(aRig.w, 0.05);
+    turnAbout(p.x, p.y, aRig.x, aRig.y, a);
+    turn(n.x, n.y, a);
+    if (part == ${PART.steer}) {
+      turnAbout(p.x, p.z, aRig.x, aRig.z, iB.z);
+      turn(n.x, n.z, iB.z);
+    }
+  }
+  if (part == ${PART.track}) p += aRig.xyz * fract((p.z < 0.0 ? iB.x : iB.y) / aRig.w);
+  if (part == ${PART.rotorMain} || part == ${PART.radar}) {
+    float a = iA.w * aRig.w;
+    turnAbout(p.x, p.z, aRig.x, aRig.z, a);
+    turn(n.x, n.z, a);
+  }
+  if (part == ${PART.rotorTail}) {
+    float a = iA.w * aRig.w;
+    turnAbout(p.x, p.y, aRig.x, aRig.y, a);
+    turn(n.x, n.y, a);
+  }
+  if (part == ${PART.cargo}) p.y = aRig.y + (p.y - aRig.y) * iB.w - (1.0 - iB.w) * aRig.w;
+  if (part != ${PART.wheel} && part != ${PART.steer} && part != ${PART.track} && part != ${PART.chassis}) {
+    turnAbout(p.x, p.y, 0.0, uSwayY, iC.x);
+    turn(n.x, n.y, iC.x);
+    turnAbout(p.z, p.y, 0.0, uSwayY, -iC.y);
+    turn(n.z, n.y, -iC.y);
+    p.y += iC.z;
+  }
+}
+`;
+
+const VARYINGS = /* glsl */ `
+varying vec3 vObj;
+varying vec3 vObjN;
+varying vec4 vPaint;
+varying vec4 vSurf;
+flat varying vec4 vUnit;
+flat varying vec4 vTeam;
+`;
+
+const FRAGMENT_PARS = /* glsl */ `
+${VARYINGS}
+uniform sampler2D uNoise;
+uniform vec3 uTones[${CAMO_COUNT * 4}];
+uniform vec3 uShapes[${CAMO_COUNT}];
+/** Metres per camouflage blotch, panel size in metres, panel line strength, dust height in metres. */
+uniform vec4 uLook;
+uniform float uTime;
+float unitRough, unitMetal, unitOpen, unitHeight;
+vec3 unitGlow;
+
+// The same blotches from every side: three planar reads summed, stretched back to 0..1.
+vec4 blotches(vec3 p) {
+  vec4 t = texture2D(uNoise, p.xz) + texture2D(uNoise, p.xy + 0.37) + texture2D(uNoise, p.zy + 0.71);
+  return clamp((t / 3.0 - 0.5) * 1.75 + 0.5, 0.0, 1.0);
+}
+
+vec3 camouflage(vec3 p, int nation, float seed) {
+  vec3 shape = uShapes[nation];
+  vec3 q = p / (uLook.x * 6.0) + seed * vec3(0.7, 0.3, 0.9);
+  float soft = fwidth(q.x) + fwidth(q.y) + fwidth(q.z);
+  if (shape.z > 1.5) q = vec3(q.x * 0.75 + q.y * 0.6, q.y * 1.7 + q.x * 0.35, q.z * 1.1);
+  if (shape.z > 0.5 && shape.z < 1.5) {
+    float cell = 96.0;
+    vec3 snapped = (floor(q * cell) + 0.5) / cell;
+    q = mix(snapped, q, smoothstep(0.004, 0.012, soft));
+  }
+  vec4 b = shape.z > 0.5 && shape.z < 1.5
+    ? clamp((textureLod(uNoise, q.xz, 0.0) + textureLod(uNoise, q.xy + 0.37, 0.0) + textureLod(uNoise, q.zy + 0.71, 0.0) - 1.5) * 0.583 + 0.5, 0.0, 1.0)
+    : blotches(q);
+  float w = 0.012 + soft * 1.5;
+  vec3 c = uTones[nation * 4];
+  c = mix(c, uTones[nation * 4 + 1], smoothstep(-w, w, b.r - (0.71 - shape.x * 0.55)));
+  c = mix(c, uTones[nation * 4 + 2], smoothstep(-w, w, b.g - (0.76 - shape.y * 0.55)));
+  return c;
+}
+
+void shadeUnit(inout vec3 c) {
+  int finish = int(vUnit.x + 0.5);
+#ifndef UNIT_COVERAGE
+  if (finish == ${FINISH.blur}) discard;
+#endif
+  float damage = vUnit.y;
+  int nation = int(vUnit.z + 0.5);
+  float seed = vUnit.w;
+  vec3 n = normalize(vObjN);
+  vec3 a = abs(n);
+  float px = length(fwidth(vObj));
+  bool painted = finish == ${FINISH.paint};
+  bool fabric = finish == ${FINISH.cloth};
+  c = pow(vPaint.rgb, vec3(2.2));
+  unitRough = vSurf.r;
+  unitMetal = vSurf.g;
+  unitOpen = vSurf.a;
+  unitGlow = vec3(0.0);
+  unitHeight = 0.0;
+
+  if (vSurf.b > 0.01) {
+    vec3 camo = camouflage(vObj, nation, seed);
+    c = mix(c * mix(vec3(1.0), uTones[nation * 4] / 0.13, 0.35), camo, vSurf.b);
+  }
+  if (finish == ${FINISH.team}) c = pow(vTeam.rgb, vec3(1.45)) * 0.62;
+
+  // Which plane this surface mostly lies in.
+  vec2 uv = a.y > max(a.x, a.z) ? vObj.xz : a.x > a.z ? vObj.zy : vObj.xy;
+  vec4 grime = texture2D(uNoise, uv * 0.31 + seed);
+  vec4 grain = texture2D(uNoise, uv * 1.7 + seed * 3.0);
+  float lit = unitOpen;
+
+  if (finish <= ${FINISH.teamLight} || finish >= ${FINISH.plain}) {
+    // Sun-bleached and grubby patches.
+    c *= 0.86 + 0.28 * mix(grime.a, grain.a, 0.35);
+    unitRough = clamp(unitRough + (grain.b - 0.5) * 0.22, 0.05, 1.0);
+  }
+  if (painted && uLook.z > 0.0) {
+    vec2 cell = uv / uLook.y;
+    cell.x += 0.37 * floor(cell.y);
+    vec2 f = abs(fract(cell) - 0.5);
+    vec2 d = (0.5 - f) * uLook.y;
+    float gap = uLook.y * 0.011;
+    float line = 1.0 - smoothstep(gap * 0.5, gap * 0.5 + max(px, gap * 0.6), min(d.x, d.y));
+    float near = 1.0 - smoothstep(gap * 1.2, gap * 5.0, px);
+    vec2 bolt = fract(uv / (uLook.y * 0.125)) - 0.5;
+    float rivet = (1.0 - smoothstep(0.1, 0.16, length(bolt))) * step(min(d.x, d.y), uLook.y * 0.07) * step(gap * 2.0, min(d.x, d.y));
+    c *= 1.0 - (line * 0.55 + rivet * 0.18) * near * uLook.z;
+    unitHeight -= line * near * uLook.z * gap * 0.9;
+    unitHeight += rivet * near * uLook.z * gap * 0.4;
+    // Rain draws dirt down the sides.
+    float streak = texture2D(uNoise, vec2(uv.x * 0.9, uv.y * 0.07) + seed).a;
+    c *= 1.0 - 0.3 * smoothstep(0.55, 0.9, streak) * (1.0 - a.y);
+  }
+  if (painted || finish == ${FINISH.team}) {
+    // Paint chipped off the edges, down to primer and bright steel.
+    float chip = vPaint.a * smoothstep(0.5, 0.66, grain.b * 0.5 + grain.a * 0.25 + grime.r * 0.3 - 0.02);
+    vec3 bare = mix(vec3(0.05, 0.042, 0.036), vec3(0.24, 0.23, 0.21), smoothstep(0.55, 0.7, grain.a));
+    c = mix(c, bare, chip * 0.75);
+    unitMetal = mix(unitMetal, 0.6, chip * 0.6);
+    unitRough = mix(unitRough, 0.42, chip * 0.6);
+  }
+  if (fabric) {
+    float weave = sin(uv.x * 900.0) * sin(uv.y * 900.0);
+    float near = 1.0 - smoothstep(0.0008, 0.0025, px);
+    c *= 1.0 + weave * 0.12 * near;
+    vec4 fold = texture2D(uNoise, uv * vec2(1.6, 0.9) + seed);
+    unitHeight += (fold.r * 0.022 + fold.a * 0.008) * (1.0 - smoothstep(0.004, 0.02, px));
+    c *= 0.82 + 0.36 * fold.r;
+  }
+  // Road dust: thick near the ground, a film on what faces up.
+  if (finish != ${FINISH.teamLight} && finish != ${FINISH.headLamp} && uLook.w > 0.0) {
+    float low = 1.0 - smoothstep(0.0, uLook.w, vObj.y + (grime.a - 0.5) * uLook.w);
+    float film = 0.16 * smoothstep(0.35, 1.0, n.y) * smoothstep(0.3, 0.8, grime.r);
+    float dust = clamp(low * (0.3 + 0.5 * grime.a) + film, 0.0, 0.8);
+    if (finish == ${FINISH.glass}) dust *= 0.35;
+    if (finish == ${FINISH.plain}) dust *= 0.65;
+    c = mix(c, uTones[nation * 4 + 3] * (0.75 + 0.4 * grain.a), dust);
+    unitRough = mix(unitRough, 0.95, dust);
+    unitMetal *= 1.0 - dust;
+  }
+  if (damage > 0.5) {
+    float worse = smoothstep(0.72, 0.8, damage);
+    vec4 s = blotches(vObj / (uLook.x * 5.0) + seed * 1.7);
+    float burnt = smoothstep(0.0, 0.12, s.r - mix(0.6, 0.36, worse));
+    c = mix(c, vec3(0.012, 0.011, 0.01) + grain.a * 0.012, burnt * 0.93);
+    unitRough = mix(unitRough, 0.96, burnt);
+    unitMetal *= 1.0 - burnt * 0.8;
+    // Shell strikes: craters with a bright rim.
+    vec2 hole = uv / (uLook.x * 0.62) + seed * 7.0;
+    vec2 id = floor(hole);
+    float pick = fract(sin(dot(id, vec2(12.99, 78.23)) + seed * 40.0) * 43758.5);
+    if (pick > mix(0.86, 0.66, worse) && !fabric) {
+      vec2 off = fract(vec2(pick * 91.7, pick * 57.3)) * 0.5 - 0.25;
+      float r = (length(fract(hole) - 0.5 + off) + (grain.b - 0.5) * 0.07) * (1.0 + fract(pick * 33.0) * 1.4);
+      c = mix(c, vec3(0.02), 0.75 * smoothstep(0.3, 0.12, r));
+      c = mix(c, vec3(0.2, 0.19, 0.175), 0.7 * (smoothstep(0.145, 0.125, r) - smoothstep(0.11, 0.09, r)));
+      c *= 1.0 - 0.95 * smoothstep(0.11, 0.09, r);
+    }
+    float ember = worse * burnt * smoothstep(0.68, 0.9, s.g) * smoothstep(0.42, 0.75, grain.a * 0.6 + grain.b * 0.4);
+    unitGlow += vec3(2.6, 0.5, 0.05) * ember * (0.65 + 0.35 * sin(uTime * 5.0 + s.a * 30.0 + seed * 50.0));
+  }
+  if (finish == ${FINISH.glass}) {
+    // Coated glass: a dark pane that catches the sky at a slant.
+    float slant = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
+    c = mix(c, vec3(0.16, 0.21, 0.25), slant * 0.8);
+  }
+  if (finish == ${FINISH.teamLight}) unitGlow += vTeam.rgb * vTeam.a * 5.0;
+  if (finish == ${FINISH.heat}) unitGlow += vec3(1.6, 0.42, 0.1) * vTeam.a * 0.7 * (0.6 + 0.4 * grime.a);
+  c *= mix(0.55, 1.0, lit);
+}
+
+// Bend the normal by a height in metres, from its slope across the screen.
+vec3 bumpUnit(vec3 n, vec3 viewPos, float h, float facing, float metres) {
+  vec3 dx = dFdx(viewPos), dy = dFdy(viewPos);
+  vec3 r1 = cross(dy, n), r2 = cross(n, dx);
+  float det = dot(dx, r1) * facing;
+  vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * metres;
+  return normalize(abs(det) * n - g);
+}
+`;
+
+export interface UnitLook {
+  /** Metres across a camouflage blotch. */
+  blotch: number;
+  /** Metres between panel joints, and how strongly they show (0..1). */
+  panel: number;
+  panelStrength: number;
+  /** Metres up the sides that road dust reaches. */
+  dust: number;
+}
+
+export interface UnitMaterials {
+  surface: MeshStandardMaterial;
+  shadow: MeshDepthMaterial;
+}
+
+export interface UnitShaderInput {
+  /** Tiles per metre of this model. */
+  scale: number;
+  turret: Readonly<Vector3>;
+  trunnion: Readonly<Vector3>;
+  swayY: number;
+  look: UnitLook;
+  bones: DataTexture | null;
+}
+
+const { tones, shapes } = camoUniforms();
+
+/** Uniforms every unit type shares. */
+export interface SharedUniforms {
+  noise: DataTexture;
+  time: IUniform<number>;
+  /** The picture is multisampled, so coverage can stand in for transparency. */
+  coverage: boolean;
+}
+
+export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): UnitMaterials {
+  const uniforms: Record<string, IUniform> = {
+    uTurret: { value: input.turret },
+    uTrunnion: { value: input.trunnion },
+    uSwayY: { value: input.swayY },
+    uNoise: { value: shared.noise },
+    uTones: { value: tones },
+    uShapes: { value: shapes },
+    uLook: { value: [input.look.blotch, input.look.panel, input.look.panelStrength, input.look.dust] },
+    uTime: shared.time,
+    uTilesPerMetre: { value: input.scale },
+    ...(input.bones ? { uBones: { value: input.bones } } : {}),
+  };
+  const defines = input.bones ? { UNIT_BONES: '' } : {};
+  const key = `unit${input.bones ? '-bones' : ''}${shared.coverage ? '-coverage' : ''}`;
+
+  const surface = new MeshStandardMaterial();
+  surface.alphaToCoverage = shared.coverage;
+  surface.defines = { ...surface.defines, ...defines, ...(shared.coverage ? { UNIT_COVERAGE: '' } : {}) };
+  surface.customProgramCacheKey = () => key;
+  surface.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${VARYINGS}\n${VERTEX_PARS}`)
+      .replace(
+        '#include <beginnormal_vertex>',
+        /* glsl */ `
+        vec3 objectNormal = vec3(normal);
+        vec3 moved = vec3(position);
+        vObj = moved;
+        vObjN = objectNormal;
+        moveParts(moved, objectNormal);
+        vPaint = aColor;
+        vSurf = aSurf;
+        vUnit = vec4(aInfo.y, iC.w, iD.y, iD.z);
+        vec3 team = vec3(floor(iD.x / 65536.0), mod(floor(iD.x / 256.0), 256.0), mod(iD.x, 256.0)) / 255.0;
+        vTeam = vec4(pow(team, vec3(2.2)), iD.w);`,
+      )
+      .replace('#include <begin_vertex>', 'vec3 transformed = moved;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <normal_pars_fragment>', `#include <normal_pars_fragment>\nuniform float uTilesPerMetre;\n${FRAGMENT_PARS}`)
+      .replace('#include <color_fragment>', 'shadeUnit(diffuseColor.rgb);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = unitRough;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = unitMetal;')
+      .replace('#include <normal_fragment_maps>', 'normal = bumpUnit(normal, -vViewPosition, unitHeight, faceDirection, uTilesPerMetre);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += unitGlow;')
+      // Rotor blur covers one antialiasing sample in four (or two): see-through without sorting.
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = int(vUnit.x + 0.5) == ' + FINISH.blur + ' ? 0.26 : 1.0;')
+      .replace(
+        '#include <aomap_fragment>',
+        /* glsl */ `
+        reflectedLight.indirectDiffuse *= unitOpen;
+        reflectedLight.indirectSpecular *= unitOpen * unitOpen;
+        reflectedLight.directSpecular *= mix(0.3, 1.0, unitOpen);`,
+      );
+  };
+
+  const shadow = new MeshDepthMaterial();
+  shadow.defines = { ...shadow.defines, ...defines, UNIT_SHADOW: '' };
+  shadow.customProgramCacheKey = () => `${key}-shadow`;
+  shadow.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position);\nvec3 unusedNormal = vec3(0.0, 1.0, 0.0);\nmoveParts(transformed, unusedNormal);');
+  };
+  return { surface, shadow };
+}

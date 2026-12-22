@@ -1,0 +1,180 @@
+/**
+ * All units of one type, drawn with one instanced mesh per level of detail, each throwing the shadow of the next
+ * coarser one. A layer's buffer holds the units it shows first and those it only casts for after them; the instance
+ * count is raised for the shadow pass alone.
+ */
+
+import { BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh } from 'three';
+import { Kit, type Lod } from './kit';
+import type { UnitModel } from './models/model';
+import type { UnitRig } from './rig';
+import type { UnitMaterials } from './shader';
+
+const START_CAPACITY = 32;
+const EXTRA = ['iA', 'iB', 'iC', 'iD'] as const;
+
+/** One unit as the batch draws it. */
+export interface Drawn {
+  rig: UnitRig;
+  /** 0xrrggbb. */
+  team: number;
+  nation: number;
+  /** 0 = whole, 1 = destroyed. */
+  damage: number;
+  load: number;
+  light: number;
+}
+
+class Layer {
+  mesh!: InstancedMesh;
+  /** Units drawn, and further ones that only cast a shadow. */
+  readonly shown: Drawn[] = [];
+  readonly shades: Drawn[] = [];
+  private seen = 0;
+  private cast = 0;
+  private extras: InstancedBufferAttribute[] = [];
+
+  constructor(
+    private readonly group: Group,
+    private readonly base: BufferGeometry,
+    private readonly materials: UnitMaterials,
+  ) {
+    this.allocate(START_CAPACITY);
+  }
+
+  private allocate(capacity: number): void {
+    this.free();
+    const g = new BufferGeometry();
+    g.setIndex(this.base.index);
+    for (const [name, a] of Object.entries(this.base.attributes)) g.setAttribute(name, a);
+    this.extras = EXTRA.map((name) => {
+      const a = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+      g.setAttribute(name, a);
+      return a;
+    });
+    const mesh = new InstancedMesh(g, this.materials.surface, capacity);
+    mesh.customDepthMaterial = this.materials.shadow;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.onBeforeShadow = () => {
+      mesh.count = this.cast;
+    };
+    mesh.onAfterShadow = () => {
+      mesh.count = this.seen;
+    };
+    this.mesh = mesh;
+    this.group.add(mesh);
+  }
+
+  private free(): void {
+    if (!this.mesh) return;
+    this.group.remove(this.mesh);
+    this.mesh.geometry.dispose();
+    this.mesh.dispose();
+  }
+
+  flush(castsOwn: boolean, scale: number): void {
+    const { shown, shades } = this;
+    const total = shown.length + shades.length;
+    if (total > this.mesh.instanceMatrix.count) this.allocate(Math.max(total, this.mesh.instanceMatrix.count * 2));
+    for (let i = 0; i < shown.length; i++) this.write(i, shown[i], scale);
+    for (let i = 0; i < shades.length; i++) this.write(shown.length + i, shades[i], scale);
+    this.seen = this.mesh.count = shown.length;
+    this.cast = castsOwn ? total : 0;
+    this.mesh.visible = total > 0;
+    if (total > 0) {
+      upload(this.mesh.instanceMatrix, total);
+      for (const a of this.extras) upload(a, total);
+    }
+    shown.length = shades.length = 0;
+  }
+
+  private write(i: number, d: Drawn, scale: number): void {
+    const { rig } = d;
+    const { x, y, z, yaw, pitch, roll, turretYaw, barrelPitch } = rig.pose;
+    // Axes: forward, then up and right rolled about it.
+    const [cy, sy, cp, sp, cr, sr] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch), Math.cos(roll), Math.sin(roll)];
+    const [fx, fy, fz] = [cy * cp, sp, sy * cp];
+    const [ux, uy, uz] = [-cy * sp, cp, -sy * sp];
+    const m = this.mesh.instanceMatrix.array;
+    const o = i * 16;
+    m[o] = fx * scale;
+    m[o + 1] = fy * scale;
+    m[o + 2] = fz * scale;
+    m[o + 4] = (ux * cr - sy * sr) * scale;
+    m[o + 5] = uy * cr * scale;
+    m[o + 6] = (uz * cr + cy * sr) * scale;
+    m[o + 8] = (-sy * cr - ux * sr) * scale;
+    m[o + 9] = -uy * sr * scale;
+    m[o + 10] = (cy * cr - uz * sr) * scale;
+    m[o + 12] = x;
+    m[o + 13] = y;
+    m[o + 14] = z;
+    m[o + 15] = 1;
+    const [a, b, c, e] = this.extras;
+    const boned = rig.model.skeleton !== undefined;
+    a.setXYZW(i, turretYaw, barrelPitch, rig.recoil, rig.spin);
+    if (boned) b.setXYZW(i, rig.rowA, rig.rowB, rig.rowMix, d.load);
+    else b.setXYZW(i, rig.left, rig.right, rig.steer, d.load);
+    c.setXYZW(i, rig.swayPitch, rig.swayRoll, rig.heave, d.damage);
+    e.setXYZW(i, d.team, d.nation, rig.seed, d.light);
+  }
+
+  dispose(): void {
+    this.free();
+    this.base.dispose();
+  }
+}
+
+function upload(a: InstancedBufferAttribute, count: number): void {
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, count * a.itemSize);
+  a.needsUpdate = true;
+}
+
+export class UnitBatch {
+  readonly object = new Group();
+  private readonly layers: Layer[];
+  private readonly nearShadow: Layer;
+
+  constructor(
+    readonly model: UnitModel,
+    private readonly materials: UnitMaterials,
+  ) {
+    const [near, middle, far] = ([0, 1, 2] as const).map((lod) => buildModel(model, lod));
+    this.layers = [near, middle, far].map((g) => new Layer(this.object, g, materials));
+    this.nearShadow = new Layer(this.object, middle, materials);
+  }
+
+  /** Queue a unit for this frame. Off-screen units may still throw a shadow into the picture. */
+  add(d: Drawn, lod: Lod, onScreen: boolean): void {
+    if (!onScreen) return void this.layers[2].shades.push(d);
+    this.layers[lod].shown.push(d);
+    if (lod === 0) this.nearShadow.shades.push(d);
+    if (lod === 1) this.layers[2].shades.push(d);
+  }
+
+  flush(): void {
+    const { scale } = this.model;
+    this.layers[0].flush(false, scale);
+    this.nearShadow.flush(true, scale);
+    this.layers[1].flush(false, scale);
+    this.layers[2].flush(true, scale);
+  }
+
+  dispose(): void {
+    for (const l of this.layers) l.dispose();
+    this.nearShadow.dispose();
+    this.materials.surface.dispose();
+    this.materials.shadow.dispose();
+    this.model.skeleton?.bones.dispose();
+  }
+}
+
+export function buildModel(model: UnitModel, lod: Lod): BufferGeometry {
+  const kit = new Kit(lod);
+  model.build(kit);
+  return kit.build();
+}
+
