@@ -16,6 +16,10 @@ const LIGHTS: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 4 }
 /** How near the line of aim (tiles, on top of its own size) an enemy counts as aimed at, and how fast smoke parts before him. */
 const AIM_SLACK = 0.5;
 const PART_S = 0.25;
+/** Snow thrown up. */
+const POWDER = new Color(0.8, 0.84, 0.9);
+/** From a unit's own eyes the air is kept clear this deep, in tiles. */
+const FIRST_CLEAR = 6;
 /** Trauma to picture shift; strong shakes grow faster than weak ones. */
 const SHAKE_SHIFT = 0.045;
 
@@ -80,11 +84,13 @@ export class Stage {
     this.calm = ctx.reducedMotion;
     const terrain = () => ctx.terrain;
     this.sight = {
+      canvas: { value: new Vector2(1, 1) },
       sceneDepth: { value: null },
       lastView: { value: new Matrix4() },
       lastLens: { value: new Vector3() },
       clearAt: { value: new Vector4(0, 0, 1, 0) },
       clearing: { value: 0 },
+      riderAt: { value: new Vector4() },
     };
     this.soft = quality !== 'low';
     this.particles = new Particles(PARTICLES[quality], this.air, this.sight);
@@ -92,6 +98,7 @@ export class Stage {
     this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
     this.beams = new Beams(24, this.air);
     this.bodies = new Bodies((x, z) => this.ground(x, z));
+    if (this.soft) ctx.veils.push(this.particles.mesh);
     this.object.add(this.tracks.mesh, this.marks.mesh, this.bodies.object, this.particles.mesh, this.beams.mesh);
     // Always present and dark when idle: adding a light later would rebuild every shader.
     for (let i = 0; i < LIGHTS[quality]; i++) {
@@ -145,6 +152,10 @@ export class Stage {
 
   /** Colour of the dust raised here, left in `tint`. */
   dustAt(x: number, z: number): Color {
+    return this.earthAt(x, z).lerp(POWDER, this.isWater(x, z) ? 0 : this.ctx.env.snow);
+  }
+
+  private earthAt(x: number, z: number): Color {
     const t = this.tile(x, z);
     if (t === Terrain.Beach) return this.tint.setRGB(0.42, 0.32, 0.2);
     if (t === Terrain.Rock) return this.tint.setRGB(0.27, 0.24, 0.2);
@@ -256,7 +267,7 @@ export class Stage {
   dust(x: number, z: number, n: number, reach: number, size: number, life: number, alpha: number): void {
     const water = this.isWater(x, z);
     const c = this.dustAt(x, z);
-    if (!water) alpha *= 1 - 0.75 * this.ctx.env.wet;
+    if (!water) alpha *= 1 - 0.75 * this.ctx.env.wet * (1 - this.ctx.env.snow);
     const count = this.many(n);
     for (let i = 0; i < count; i++) {
       const a = ((i + rand()) / count) * Math.PI * 2;
@@ -443,6 +454,7 @@ export class Stage {
     this.sight.lastLens.value.set(this.wasLens.x, this.wasLens.y, this.soft && this.wasLens.y !== 0 ? 1 : 0);
     // Drawn with one sample, the scene writes this very texture: then it must not even be bound.
     this.sight.sceneDepth.value = this.soft ? this.ctx.sceneDepth : null;
+    this.sight.canvas.value.set(frame.viewW * frame.dpr, frame.viewH * frame.dpr);
     this.part(frame);
     let n = 0;
     for (let i = 0; i < this.cues.length; i++) {
@@ -456,7 +468,13 @@ export class Stage {
   /** Smoke thins out before the enemy the player has in his sights. */
   private part(frame: Frame): void {
     const { camera, drive, view } = frame;
-    const { clearing, clearAt } = this.sight;
+    const { clearing, clearAt, riderAt } = this.sight;
+    riderAt.value.w = 0;
+    if (this.riding) {
+      // From its own seat: the lower middle of the view, a few tiles deep.
+      if (view.mode === 'third') this.frame(frame, this.mark.set(view.focusX, this.ground(view.focusX, view.focusZ) + 0.25, view.focusZ), 0.6, 0.7, riderAt.value);
+      else riderAt.value.set(frame.viewW * frame.dpr * 0.5, frame.viewH * frame.dpr * 0.5, frame.viewH * frame.dpr * 0.22, FIRST_CLEAR);
+    }
     let nearest = Infinity;
     if (this.riding) {
       const line = this.sightLine;
@@ -479,11 +497,16 @@ export class Stage {
     }
     clearing.value = Math.max(0, Math.min(1, clearing.value + ((nearest < Infinity ? 1 : -1) * frame.dt) / PART_S));
     if (nearest === Infinity) return;
-    const tall = frame.viewH * frame.dpr;
-    const p = this.mark.applyMatrix4(camera.matrixWorldInverse);
+    this.frame(frame, this.mark, clearAt.value.z, 0.4, clearAt.value);
+  }
+
+  /** A ball in the world as a disc on the canvas, and the depth up to which it is kept clear. Spends `at`. */
+  private frame({ camera, viewW, viewH, dpr }: Frame, at: Vector3, radius: number, behind: number, out: Vector4): void {
+    const tall = viewH * dpr;
+    const p = at.applyMatrix4(camera.matrixWorldInverse);
     const deep = -p.z;
     p.applyMatrix4(camera.projectionMatrix);
-    clearAt.value.set((p.x * 0.5 + 0.5) * frame.viewW * frame.dpr, (p.y * 0.5 + 0.5) * tall, Math.max(tall * 0.05, (clearAt.value.z * camera.projectionMatrix.elements[5] * tall * 0.5) / Math.max(0.5, deep)), deep + 0.4);
+    out.set((p.x * 0.5 + 0.5) * viewW * dpr, (p.y * 0.5 + 0.5) * tall, Math.max(tall * 0.05, (radius * camera.projectionMatrix.elements[5] * tall * 0.5) / Math.max(0.5, deep)), deep + behind);
   }
 
   end(frame: Frame): void {

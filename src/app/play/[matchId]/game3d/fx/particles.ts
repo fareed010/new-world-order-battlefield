@@ -79,7 +79,7 @@ const VERTEX = /* glsl */ `
 attribute vec4 aPlace; attribute vec4 aMove; attribute vec4 aShape; attribute vec4 aTint; attribute vec4 aLook; attribute vec4 aMore; attribute vec4 aLit;
 uniform float time;
 uniform vec2 wind; uniform vec3 sunView; uniform mat4 lastView;
-varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec3 vLit; varying vec4 vLast;
+varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec3 vLit; varying vec4 vLast; varying vec4 vNow;
 void main() {
   float age = time - aPlace.w;
   float t = age / aMove.w;
@@ -136,15 +136,15 @@ void main() {
   vState = vec4( kind, t, aMore.x, size );
   vec4 mv = viewMatrix * vec4( p, 1.0 );
   vDepth = -mv.z;
-  gl_Position = projectionMatrix * mv;
+  gl_Position = vNow = projectionMatrix * mv;
 }`;
 
 const FRAGMENT = /* glsl */ `
-uniform sampler2D puffs; uniform sampler2D sceneDepth;
+uniform sampler2D puffs; uniform sampler2D sceneDepth; uniform vec2 canvas;
 uniform vec3 sunLight; uniform vec3 skyLight;
 uniform vec3 fogColor; uniform float fogDensity;
-uniform vec3 lastLens; uniform vec4 clearAt; uniform float clearing;
-varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec3 vLit; varying vec4 vLast;
+uniform vec3 lastLens; uniform vec4 clearAt; uniform float clearing; uniform vec4 riderAt;
+varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec3 vLit; varying vec4 vLast; varying vec4 vNow;
 vec3 glow( float h ) {
   // Black body from dull red through orange to yellow-white.
   return vec3( 5.2, 1.15, 0.1 ) * pow( h, 2.2 ) + vec3( 4.5, 5.6, 2.1 ) * pow( h, 6.0 );
@@ -187,7 +187,10 @@ void main() {
   if ( alpha < 0.004 ) discard;
   if ( kind == 0.0 ) {
     alpha *= free( min( vState.w * 0.7, 0.8 ) );
-    if ( clearing > 0.0 && vDepth < clearAt.w ) alpha *= mix( 1.0, 0.14 + 0.86 * smoothstep( 0.55, 1.5, length( ( gl_FragCoord.xy - clearAt.xy ) / clearAt.z ) ), clearing );
+    vec2 place = ( vNow.xy / vNow.w * 0.5 + 0.5 ) * canvas;
+    if ( clearing > 0.0 && vDepth < clearAt.w ) alpha *= mix( 1.0, 0.14 + 0.86 * smoothstep( 0.55, 1.5, length( ( place - clearAt.xy ) / clearAt.z ) ), clearing );
+    // Dust and smoke never hide the unit the player drives, nor what lies right ahead of it.
+    if ( riderAt.w > 0.0 && vDepth < riderAt.w ) alpha *= 0.12 + 0.88 * smoothstep( 0.7, 1.9, length( ( place - riderAt.xy ) / riderAt.z ) );
     if ( alpha < 0.004 ) discard;
   }
   vec3 color;
@@ -218,9 +221,10 @@ export type AirUniforms = Record<'time' | 'wind' | 'sunView' | 'sunLight' | 'sky
 /**
  * Where a cloud ends softly and where it opens. `sceneDepth` is the picture before this one: its depth is free to
  * read, and `lastView` finds the same place in it. `lastLens`: two terms of that picture's projection, and 1 when
- * the depth may be read. `clearAt`: a place on the canvas (pixels), radius and distance of what the player aims at.
+ * the depth may be read. `clearAt`: a place on the canvas (pixels), radius and distance of what the player aims at;
+ * `riderAt`: the same of the unit the player drives.
  */
-export type SightUniforms = Record<'sceneDepth' | 'lastView' | 'lastLens' | 'clearAt' | 'clearing', IUniform>;
+export type SightUniforms = Record<'canvas' | 'sceneDepth' | 'lastView' | 'lastLens' | 'clearAt' | 'clearing' | 'riderAt', IUniform>;
 
 export class Particles {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
@@ -269,7 +273,7 @@ export class Particles {
         blending: CustomBlending,
         blendSrc: OneFactor,
         blendDst: OneMinusSrcAlphaFactor,
-        // What it covers is added to the picture's alpha, for the sky module's air and weather.
+        // What it covers adds up in the alpha, for ModuleContext.cover.
         blendSrcAlpha: OneFactor,
         blendDstAlpha: OneFactor,
       }),
