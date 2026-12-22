@@ -35,6 +35,7 @@ export function burstSize(damage: number): number {
 export function explode(st: Stage, x: number, y: number, z: number, s: number, look: BlastLook = {}): void {
   const { debris = 6, scorch = 20, smoke = 1, air = false, earth = false, fireball = true } = look;
   const calm = st.calm ? 0.35 : 1;
+  st.blasted(x, y, z, s, air);
   const water = !air && st.isWater(x, z);
   const floor = air ? -1e3 : y - 0.1;
   st.light(x, y + s * 0.9 + 0.5, z, 5 + s * 8, 26 * s, 0.32 + s * 0.2, 1, 0.55, 0.24);

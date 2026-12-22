@@ -33,6 +33,10 @@ export const SPARK = 1;
 export const GLOW = 2;
 /** Foam, or a leaf, lying flat. */
 export const FLAT = 3;
+/** Clouds lit from below by something far away: as large as it likes, and the haze does not dim it. */
+export const CLOUDLIT = 4;
+/** A flat thing smaller than this (tiles) is a leaf or a flake: it tumbles as it falls and comes to rest on `ground`. */
+export const LEAF = 0.06;
 
 /** The next particle to be written; fill it in and call `emit`. */
 export interface Seed {
@@ -112,6 +116,14 @@ void main() {
     vec3 along = v / max( fast, 0.001 );
     vec3 side = normalize( cross( along, toEye ) + vec3( 0.0, 1e-5, 0.0 ) );
     p += along * corner.x * max( size, fast * aMore.y * 0.5 ) + side * corner.y * size;
+  } else if ( kind == 3.0 && size < ${LEAF} ) {
+    float high = p.y - aLook.w;
+    float loose = smoothstep( 0.0, 0.08, high );
+    float turnover = aLook.y * 5.0 + age * ( 3.0 + abs( aLook.z ) );
+    p.y = max( p.y, aLook.w );
+    p.xz += vec2( sin( turnover * 0.45 ), cos( turnover * 0.37 ) ) * 0.07 * loose;
+    float tilt = sin( turnover ) * 1.4 * loose;
+    p += vec3( q.x, q.y * sin( tilt ), q.y * cos( tilt ) ) * size;
   } else if ( kind == 3.0 ) p += vec3( q.x, 0.0, q.y ) * size;
   else {
     // Light stands off the ground it glows over, so the ground does not cut it in half.
@@ -132,6 +144,7 @@ void main() {
   if ( kind == 0.0 ) fade *= smoothstep( size * 0.25, size * 1.1 + 0.3, away );
   if ( kind == 2.0 ) fade *= smoothstep( 0.3, 1.5, away );
   if ( kind == 1.0 ) fade *= smoothstep( 0.25, 1.1, away );
+  if ( kind == 3.0 && size < ${LEAF} ) fade *= smoothstep( 0.5, 1.6, away );
   vTint = vec4( aTint.rgb, aTint.a * fade );
   vState = vec4( kind, t, aMore.x, size );
   vec4 mv = viewMatrix * vec4( p, 1.0 );
@@ -177,13 +190,19 @@ void main() {
     gl_FragColor = vec4( vTint.rgb * vTint.a * ( g * g * g * 0.35 + pow( g, 14.0 ) ) * ( 1.0 - haze ), 0.0 );
     return;
   }
+  if ( kind == 4.0 ) {
+    vec2 cloud = ( vec2( vUv.x, -vUv.y ) * 0.49 + 0.5 + vTile ) * 0.25;
+    float g = 1.0 - r2;
+    gl_FragColor = vec4( vTint.rgb * vTint.a * g * g * ( 0.35 + 1.3 * texture2D( puffs, cloud + vec2( 0.0, 0.5 ) ).b ), 0.0 );
+    return;
+  }
   vec2 at = ( vec2( vUv.x, -vUv.y ) * 0.49 + 0.5 + vTile ) * vec2( 0.25, 0.25 );
   vec3 low = texture2D( puffs, at + vec2( 0.0, 0.5 ) ).rgb;
   float dense = low.g;
   float worn = t * t * vLit.z;
   float body = smoothstep( worn, worn + 0.32 + 0.4 * t, dense );
   // Foam is a lace of bubbles that opens up as it spreads; leaves (tiny) stay whole.
-  if ( kind == 3.0 ) body = vState.w > 0.06 ? smoothstep( 0.3 - 0.14 * t, 0.62 - 0.1 * t, low.b ) * ( 1.0 - r2 ) : 1.0 - smoothstep( 0.6, 1.0, r2 );
+  if ( kind == 3.0 ) body = vState.w > ${LEAF} ? smoothstep( 0.3 - 0.14 * t, 0.62 - 0.1 * t, low.b ) * ( 1.0 - r2 ) : 1.0 - smoothstep( 0.8, 1.0, abs( vUv.y ) / max( 0.02, 0.5 * ( 1.0 - vUv.x * vUv.x ) ) );
   float alpha = vTint.a * body * smoothstep( 0.0, 1.0, vAbove );
   if ( alpha < 0.004 ) discard;
   if ( kind == 0.0 ) {

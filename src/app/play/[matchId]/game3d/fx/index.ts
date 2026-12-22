@@ -7,12 +7,14 @@ import { Vector3, type Object3D } from 'three';
 import { MUZZLE_REVEAL_ID, SUBTILES_PER_TILE, type PowerZone } from '@/engine';
 import { COUNTRIES } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
+import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { STRIKE_WARNING_S } from '../shotPath';
 import { pointOnUnit } from '../unitPoint';
 import type { WarheadId } from '@/config/units';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
 import { AbilityFx } from './abilities';
 import { playAftermath } from './aftermath';
+import { Atmosphere } from './atmosphere';
 import { bulletHit, burstSize, explode, muzzle } from './blasts';
 import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
@@ -46,6 +48,8 @@ class BattleFx implements Module3D {
   readonly object: Object3D;
   readonly stage: Stage;
   readonly ready: Promise<void>;
+  readonly passes: readonly Pass[];
+  readonly atmosphere: Atmosphere;
   private readonly movers: Movers;
   private readonly abilities: AbilityFx;
   private readonly prizes: Prizes;
@@ -70,6 +74,9 @@ class BattleFx implements Module3D {
     this.movers = new Movers(this.stage);
     this.abilities = new AbilityFx(this.stage, ctx);
     this.prizes = new Prizes(this.stage);
+    this.atmosphere = new Atmosphere(this.stage, ctx);
+    this.passes = this.stage.shimmer ? [this.stage.shimmer] : [];
+    this.stage.blasted = (x, y, z, s, air) => this.atmosphere.blast(x, y, z, s, air);
     this.stage.ignite = (x, y, z, size, seconds) => this.ignite(x, y, z, size, seconds);
     this.ready = this.stage.particles.ready;
     this.object = this.stage.object;
@@ -93,11 +100,13 @@ class BattleFx implements Module3D {
     const wrecks = this.ctx.modules.units?.aftermath;
     if (wrecks) for (let i = 0; i < wrecks.length; i++) playAftermath(st, wrecks[i], frame.dt);
     this.burnOn(frame);
+    this.atmosphere.update(frame);
     st.end(frame);
   }
 
   lighten(level: 0 | 1 | 2): void {
     this.stage.soft = level < 2 && this.ctx.quality !== 'low';
+    if (this.stage.shimmer) this.stage.shimmer.allowed = level < 1;
   }
 
   /** True once per event object, and only while it is fresh. */
@@ -155,6 +164,8 @@ class BattleFx implements Module3D {
   private barrel = 0;
   /** The shot meets a unit: its pieces come from the units module, in its own paint. */
   private onUnit = false;
+  /** The shot meets steel or concrete, which rounds glance off. */
+  private onArmour = false;
   private shooterType: string | null = null;
 
   /** Where it strikes, into `to`: the target's body, or the near wall of a building. */
@@ -163,6 +174,7 @@ class BattleFx implements Module3D {
     const x = s.toX / SUBTILES_PER_TILE;
     const z = s.toY / SUBTILES_PER_TILE;
     const target = frame.sim.getEntity(s.targetId);
+    this.onArmour = target?.kind === 'structure' || (target?.kind === 'unit' && frame.sim.getUnitDef(target)?.armorClass === 'heavy');
     this.onUnit = !!target && !!units?.pose(s.targetId, this.pose);
     if (this.onUnit) {
       this.to.set(this.pose.x + spread() * 0.12, this.pose.y + 0.18, this.pose.z + spread() * 0.12);
@@ -199,8 +211,10 @@ class BattleFx implements Module3D {
     const dz = (bz - az) / reach;
     const flies = seesGun && seesHit && !st.calm;
     const chunks = this.onUnit ? 0 : 1;
+    if (seesGun) this.atmosphere.shot(ax, az, warhead !== 'small_arms');
     switch (warhead) {
       case 'small_arms': {
+        const hard = this.onArmour;
         for (let i = 0; i < 3; i++) {
           const wait = i * 0.075;
           const ox = spread() * 0.12;
@@ -209,6 +223,7 @@ class BattleFx implements Module3D {
           if (seesGun) st.later(st.calm ? 0 : wait, () => muzzle(st, ax, ay, az, dx, dy, dz, 0.17, false));
           if (flies) st.tracer(ax, ay, az, bx + ox, by + oy, bz + oz, 42, 0.9, 0.012, 7, 4.6, 1.7, wait);
           if (seesHit) st.later(st.calm ? 0 : wait + reach / 42, () => bulletHit(st, bx + ox, by + oy, bz + oz));
+          if (flies && hard && rand() < 0.3) st.later(wait + reach / 42, () => this.atmosphere.ricochet(bx + ox, by + oy, bz + oz, dx, dz));
           if (st.calm) break;
         }
         return;

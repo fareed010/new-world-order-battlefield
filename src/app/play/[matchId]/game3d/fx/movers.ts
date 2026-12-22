@@ -227,6 +227,7 @@ export function burn(st: Stage, x: number, y: number, z: number, s: number, dt: 
     const grey = fire ? between(0.05, 0.12) : between(0.16, 0.3);
     st.smoke(x + spread() * s * 0.4, y + s * 0.5, z + spread() * s * 0.4, spread() * 0.12, between(0.9, 1.6), spread() * 0.12, s * 0.45, s * between(1.7, 3), between(3, 5.5), grey, fire ? 0.6 : 0.42, fire ? 0.4 : 0, 1.15);
   }
+  if (fire) st.shimmer?.offer(x, y + s * 0.4, z, s * 1.6, 1);
   if (!fire || rand() >= dt * 34 * st.density) return;
   const p = st.seed(PUFF, x + spread() * s * 0.75, y, z + spread() * s * 0.75, between(0.3, 0.7), s * between(0.3, 0.5), s * between(0.25, 0.7));
   p.vy = between(0.6, 2) * Math.sqrt(s * 2);

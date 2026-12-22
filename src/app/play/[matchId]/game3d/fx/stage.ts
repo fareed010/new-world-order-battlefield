@@ -9,6 +9,7 @@ import { Bodies, type Body } from './bodies';
 import { GroundMarks, SCORCH, TrackMarks } from './marks';
 import { FLAT, GLOW, PUFF, Particles, SPARK, type AirUniforms, type Seed, type SightUniforms } from './particles';
 import { between, rand, spread } from './random';
+import { Shimmer } from './shimmer';
 
 const PARTICLES: Readonly<Record<Quality, number>> = { low: 6000, medium: 14000, high: 24000 };
 const DENSITY: Readonly<Record<Quality, number>> = { low: 0.4, medium: 0.7, high: 1 };
@@ -52,6 +53,10 @@ export class Stage {
   readonly tint = new Color();
   /** Set a place alight for some seconds. */
   ignite: (x: number, y: number, z: number, size: number, seconds: number) => void = () => {};
+  /** Told of every explosion. */
+  blasted: (x: number, y: number, z: number, s: number, air: boolean) => void = () => {};
+  /** Trembling air over fires; none at low quality or in reduced motion. */
+  readonly shimmer: Shimmer | null;
   private readonly air: AirUniforms = {
     time: { value: 0 },
     wind: { value: new Vector2() },
@@ -95,6 +100,7 @@ export class Stage {
       riderAt: { value: new Vector4() },
     };
     this.soft = quality !== 'low';
+    this.shimmer = this.soft && !this.calm ? new Shimmer(ctx.camera, ctx.sceneDepth) : null;
     this.particles = new Particles(PARTICLES[quality], this.air, this.sight);
     this.marks = new GroundMarks(quality === 'low' ? 48 : 96, this.air, terrain);
     this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
@@ -459,6 +465,12 @@ export class Stage {
     this.sight.sceneDepth.value = this.soft ? this.ctx.sceneDepth : null;
     this.sight.canvas.value.set(frame.viewW * frame.dpr, frame.viewH * frame.dpr);
     this.part(frame);
+    if (this.shimmer) {
+      const { x, y, z } = this.sight.clearAt.value;
+      const tall = frame.viewH * frame.dpr;
+      this.shimmer.keep.set(x / (frame.viewW * frame.dpr), y / tall, z / tall, this.sight.clearing.value);
+      this.shimmer.begin();
+    }
     let n = 0;
     for (let i = 0; i < this.cues.length; i++) {
       const c = this.cues[i];
@@ -516,6 +528,7 @@ export class Stage {
     const { now } = this;
     this.bodies.update(now, frame.dt, this.leaveTrail);
     this.particles.flush(now);
+    this.shimmer?.end(now);
     this.marks.trim(now);
     this.tracks.trim(now);
     let sum = 0;
@@ -571,6 +584,7 @@ export class Stage {
   };
 
   dispose(): void {
+    this.shimmer?.dispose();
     this.particles.dispose();
     this.marks.dispose();
     this.tracks.dispose();
