@@ -207,6 +207,8 @@ export interface Terrain extends Module3D {
   readonly waterLevel: number;
 }
 
+export type UnitMotion = 'tracked' | 'wheeled' | 'foot' | 'walker' | 'helicopter' | 'jet' | 'ship' | 'hover';
+
 /** Fixed facts about one unit type's model, in its local space (+X forward, Y up, origin on the ground). */
 export interface UnitAnchors {
   readonly muzzles: readonly Readonly<Vector3>[];
@@ -216,6 +218,8 @@ export interface UnitAnchors {
   readonly boomLength: number;
   readonly boomHeight: number;
   readonly hasTurret: boolean;
+  /** How it gets about. */
+  readonly motion: UnitMotion;
   /** What the eye turns with: the turret, the hull, or the wearer's own head. */
   readonly eyeOn: 'turret' | 'hull' | 'head';
   /** Turret pivot (muzzles turn with the turret about it when hasTurret); a head turns and nods about it. */

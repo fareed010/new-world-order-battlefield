@@ -102,6 +102,7 @@ export class Units implements UnitVisuals {
         boomLength: model.boom[0],
         boomHeight: model.boom[1],
         hasTurret: model.turret !== null,
+        motion: model.motion,
         eyeOn: model.eyeOn ?? (model.turret ? 'turret' : 'hull'),
         turretPivot: at(model.turret ?? [0, model.trunnion[1], 0]),
         ...(model.wake ? { wake: model.wake.map(at) } : {}),

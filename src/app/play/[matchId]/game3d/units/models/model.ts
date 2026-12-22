@@ -1,10 +1,11 @@
 /** What a unit model is: how to build it, where its working parts are, and how it moves. Lengths in metres. */
 
 import type { DataTexture } from 'three';
+import type { UnitMotion } from '../../contract';
 import type { Kit, P3 } from '../kit';
 import type { UnitLook } from '../shader';
 
-export type Motion = 'tracked' | 'wheeled' | 'foot' | 'walker' | 'helicopter' | 'jet' | 'ship' | 'hover';
+export type Motion = UnitMotion;
 
 /** Rows of the bone texture that hold each movement. */
 export interface Clip {
