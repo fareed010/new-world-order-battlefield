@@ -36,6 +36,8 @@ const FINE_SHADOW_ALTITUDE = 7;
 const SMOKE_RANGE = 130;
 /** Extra room around a building for its shadow when culling. */
 const SHADOW_REACH = 3;
+/** How far from a falling building its pieces land. */
+const FLUNG = 4.5;
 /** A build line above everything. */
 const BUILT = 1000;
 const TICKS_PER_SECOND = 20;
@@ -92,7 +94,7 @@ export class Structures implements StructureVisuals {
   private readonly eye = new Eye();
   private readonly scaffold: Batch;
   private readonly crane: Batch;
-  private readonly wreckage: Batch;
+  private readonly wreckage: Shape;
   private readonly roofWreck: Batch;
   private readonly scars = new Scars();
   private readonly ruins: Ruins;
@@ -141,7 +143,6 @@ export class Structures implements StructureVisuals {
     const props = [
       { w: 1, d: 1, build: scaffoldBay },
       { w: 1, d: 1, build: siteCrane },
-      { w: 1, d: 1, build: wreckage },
       { w: 1, d: 1, build: roofWreck },
       { w: 1, d: 1, build: chunk },
       ...LIFE_MODELS,
@@ -163,8 +164,11 @@ export class Structures implements StructureVisuals {
       s.build(k);
       return new Batch(s, k, MODEL_IDS.length, this.shared, this.object);
     });
-    const [scaffold, crane, wrecks, roofs, chunks] = batches;
-    [this.scaffold, this.crane, this.wreckage, this.roofWreck] = [scaffold, crane, wrecks, roofs];
+    const [scaffold, crane, roofs, chunks] = batches;
+    [this.scaffold, this.crane, this.roofWreck] = [scaffold, crane, roofs];
+    const heap = { w: 1, d: 1, build: wreckage };
+    this.wreckage = new Shape(heap, kitsOf(heap), MODEL_IDS.length, this.shared, this.object);
+    this.all.push(...this.wreckage.levels);
     this.life = new Life(ctx, batches.slice(-LIFE_MODELS.length));
     this.exits = new Exits(ctx);
     this.earth = new Earthworks(ctx, this.shared.uColor);
@@ -176,7 +180,9 @@ export class Structures implements StructureVisuals {
     this.object.add(this.smoke.mesh, this.threat.object);
     this.ruins = new Ruins(ctx, {
       house: (type) => this.houses[type],
-      wreckage: wrecks,
+      wreckage: this.wreckage,
+      eye: this.eye,
+      inView: (b, height) => this.inView(this.at.set(b.x, b.y, b.z), Math.hypot(b.w, b.d) / 2 + height + FLUNG),
       chunk: chunks,
       smoke: this.smoke,
       scars: this.scars,
@@ -475,7 +481,7 @@ export class Structures implements StructureVisuals {
       const reach = w.r * 1.1;
       if (Math.abs(x) + reach > b.w / 2 || Math.abs(z) + reach > b.d / 2 || heightOn(relief, x + w.ox * out, z + w.oz * out) > 0.12) continue;
       this.at.set(b.x + x, b.y + 0.045, b.z + z);
-      this.wreckage.add(this.matrix.compose(this.at, this.turn, this.size.set(reach * 2, 0.7, reach * 2)), look, false);
+      this.wreckage.add(this.matrix.compose(this.at, this.turn, this.size.set(reach * 2, 0.7, reach * 2)), look, this.eye.level(this.matrix));
     }
   }
 

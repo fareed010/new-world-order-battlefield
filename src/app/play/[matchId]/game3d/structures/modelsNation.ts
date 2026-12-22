@@ -81,7 +81,7 @@ function hip(k: Kit, skirt: number): void {
  * `top`: share of the way in and up at which it stops, for a gable on top.
  */
 function swept(k: Kit, w: number, d: number, h: number, y: number, lift: number, ridge: number, top = 1): void {
-  const [levels, steps] = ([[5, 6], [3, 4], [2, 2]] as const)[k.level];
+  const [levels, steps] = ([[5, 6], [5, 6], [3, 4], [2, 2]] as const)[k.level];
   const at = (side: number, a: number, t: number): P3 => {
     const [hx, hz] = [mix(w / 2, ridge, t), mix(d / 2, side % 2 ? 0 : 0.0, t)];
     const c = Math.abs(a) ** 3 * (1 - t) ** 3;
@@ -192,7 +192,7 @@ export const REACH = 0.17;
 /** Four legs, drawn in towards the top, with rings and diagonals. */
 function legs(k: Kit, r0: number, r1: number, h: number, bays: number, m: Surface, thick: number): void {
   // From afar a lattice is one slender post.
-  if (k.level === 2) return k.bar([0, 0, 0], [0, h, 0], Math.max(0.045, r0 * 0.4), m, 4, Math.max(0.045, r1 * 0.4));
+  if (k.level === 3) return k.bar([0, 0, 0], [0, h, 0], Math.max(0.045, r0 * 0.4), m, 4, Math.max(0.045, r1 * 0.4));
   const at = (i: number, f: number): P3 => {
     const a = ((i + 0.5) / 4) * TAU;
     const r = mix(r0, r1, f);
@@ -258,7 +258,7 @@ function windpump(k: Kit): void {
   k.bar([-0.03, 1.14, -0.2], [-0.03, 1.14, 0.03], 0.009, P.bare);
   k.poly([[-0.03, 1.08, -0.2], [-0.03, 1.08, -0.1], [-0.03, 1.2, -0.1], [-0.03, 1.23, -0.2]], P.team);
   k.moving('spin', hub, [2, 1.5], () => {
-    if (k.level === 2) return k.poly(Array.from({ length: 8 }, (_, i): P3 => [hub[0] + Math.cos((i / 8) * TAU) * 0.15, hub[1] + Math.sin((i / 8) * TAU) * 0.15, hub[2]]), P.galvanised);
+    if (k.level === 3) return k.poly(Array.from({ length: 8 }, (_, i): P3 => [hub[0] + Math.cos((i / 8) * TAU) * 0.15, hub[1] + Math.sin((i / 8) * TAU) * 0.15, hub[2]]), P.galvanised);
     k.at(hub[0], hub[1], hub[2], 0, () => {
       const n = 14;
       for (let i = 0; i < n; i++) {

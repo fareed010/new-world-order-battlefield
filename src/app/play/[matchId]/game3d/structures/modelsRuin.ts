@@ -38,6 +38,9 @@ export function chunk(k: Kit): void {
   k.bar([0.4, -0.04, -0.12], [0.68, -0.12, -0.2], 0.025, P.rust, 3);
 }
 
+/** Lumps smaller than this are left out of the coarser models: about two pixels. */
+const SPECK = [0, 0.04, 0.065, 0.13] as const;
+
 /**
  * Low wreckage over one tile. What is left of a building can be walked and driven over, so nothing here stands
  * higher than a soldier's shin once it is drawn at its settled height.
@@ -68,8 +71,10 @@ export function wreckage(k: Kit): void {
     const [x, z] = [(r() + r() - 1) * 0.5 * reach, (r() + r() - 1) * 0.5 * reach];
     const lean = (r() - 0.5) * (big ? 0.35 : 1);
     const [w, t, d] = big ? [0.17 + r() * 0.2, 0.022 + r() * 0.02, 0.12 + r() * 0.12] : [0.025 + r() * 0.075, 0.014 + r() * 0.035, 0.02 + r() * 0.06];
-    k.at(x, height(x, z) - 0.008, z, r() * 6.28, () =>
-      k.extrude([[-w / 2, -lean * w * 0.5], [w / 2, lean * w * 0.5], [w / 2, lean * w * 0.5 + t], [-w / 2, -lean * w * 0.5 + t]], -d / 2, d / 2, mats[Math.floor(r() * mats.length)]),
+    const [yaw, m] = [r() * 6.28, mats[Math.floor(r() * mats.length)]];
+    if (Math.max(w, d) < SPECK[k.level]) continue;
+    k.at(x, height(x, z) - 0.008, z, yaw, () =>
+      k.extrude([[-w / 2, -lean * w * 0.5], [w / 2, lean * w * 0.5], [w / 2, lean * w * 0.5 + t], [-w / 2, -lean * w * 0.5 + t]], -d / 2, d / 2, m),
     );
   }
   for (let i = 0; i < 10; i++) {

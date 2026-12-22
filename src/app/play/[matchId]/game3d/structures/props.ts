@@ -1,6 +1,6 @@
 /** Paints and repeated fittings the structure models are assembled from. */
 
-import { STENCIL_ROWS, surface, type Kit, type P3, type Stencil, type Surface } from './kit';
+import { FITTED, STENCIL_ROWS, surface, type Kit, type P3, type Stencil, type Surface } from './kit';
 
 export const PAINT = {
   concrete: surface('concrete', '#a7a299'),
@@ -16,6 +16,8 @@ export const PAINT = {
   gravel: surface('gravel', '#8a857a'),
   roof: surface('gravel', '#77746c', { role: 'roof' }),
   steel: surface('corrugated', '#a3a8a8', { role: 'cladding' }),
+  /** Slats of a roller door: ribs that lie level. */
+  shutter: surface('corrugated', '#b4b7b3', { turned: true }),
   steelBlue: surface('corrugated', '#6f7f88', { role: 'cladding' }),
   steelTan: surface('corrugated', '#a4977b', { role: 'cladding' }),
   steelOlive: surface('corrugated', '#6b6f55', { role: 'field' }),
@@ -130,7 +132,7 @@ export function sides(k: Kit, x: number, z: number, w: number, d: number, build:
 
 /** Glazed opening with a frame, sill and mullions. */
 export function window3(k: Kit, x: number, y: number, w: number, h: number, panes = 2, frame: Surface = P.dark): void {
-  if (k.level) return k.poly([[x - w / 2, y, 0.008], [x + w / 2, y, 0.008], [x + w / 2, y + h, 0.008], [x - w / 2, y + h, 0.008]], P.glass);
+  if (k.level > FITTED) return k.poly([[x - w / 2, y, 0.008], [x + w / 2, y, 0.008], [x + w / 2, y + h, 0.008], [x - w / 2, y + h, 0.008]], P.glass);
   k.box(x, y, 0.002, w, h, 0.006, P.glass, { bottom: false });
   const t = 0.012;
   k.detail(() => {
@@ -145,7 +147,7 @@ export function window3(k: Kit, x: number, y: number, w: number, h: number, pane
 /** A row of equal windows centred on x. */
 export function windows(k: Kit, x: number, y: number, length: number, n: number, w: number, h: number, panes = 2): void {
   // From afar a row runs together into one band, a little lower for the wall between.
-  if (k.level === 2) return window3(k, x, y + h * 0.12, length * (1 - 1 / n) + w, h * 0.76);
+  if (k.level === 3) return window3(k, x, y + h * 0.12, length * (1 - 1 / n) + w, h * 0.76);
   for (let i = 0; i < n; i++) window3(k, x + ((i + 0.5) / n - 0.5) * length, y, w, h, panes);
 }
 
@@ -167,12 +169,16 @@ export function door(k: Kit, x: number, y = PAD, m: Surface = P.team): void {
  * Big roll-up door in a portal. `works`: opens with the structure's door value onto a dark wall; `through`: the
  * same onto a room the model has behind it; `raised`: stands open onto such a room.
  */
-export function rollDoor(k: Kit, x: number, w: number, h: number, m: Surface = P.steel, mode: 'works' | 'through' | 'raised' = 'works'): void {
+export function rollDoor(k: Kit, x: number, w: number, h: number, mode: 'works' | 'through' | 'raised' = 'works'): void {
   const y = PAD;
   const t = 0.05;
+  const m = P.shutter;
   if (mode === 'works') k.box(x, y, 0.004, w, h, 0.01, P.black);
   if (mode === 'raised') k.box(x, y + h * 0.84, 0.014, w, h * 0.16, 0.012, m, { bottom: true });
-  else k.moving('roll', [x, y + h, 0], [0.92], () => k.box(x, y, 0.014, w, h, 0.012, m, { bottom: true }));
+  else k.moving('roll', [x, y + h, 0], [0.92], () => {
+    k.box(x, y, 0.014, w, h, 0.012, m, { bottom: true });
+    k.box(x, y + 0.004, 0.02, w - 0.01, 0.026, 0.016, P.dark, { bottom: true });
+  });
   k.box(x - w / 2 - t / 2, y, 0.02, t, h + t, 0.05, P.dark);
   k.box(x + w / 2 + t / 2, y, 0.02, t, h + t, 0.05, P.dark);
   k.box(x, y + h, 0.02, w, t, 0.06, P.team);
@@ -368,7 +374,7 @@ export function sandbags(k: Kit, path: readonly (readonly [number, number])[], r
     const run = Math.hypot(bx - ax, bz - az);
     const yaw = Math.atan2(bz - az, bx - ax);
     const n = Math.max(1, Math.round(run / len));
-    if (k.level === 2) {
+    if (k.level === 3) {
       k.at((ax + bx) / 2, y, (az + bz) / 2, yaw, () => k.box(0, 0, 0, run + deep, rows * high, deep * 1.2, P.bag));
       continue;
     }

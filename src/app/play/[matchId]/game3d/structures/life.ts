@@ -11,15 +11,18 @@ import { Batch, type Look, type ModelSpec } from './batch';
 import { turn, type Gate } from './exits';
 import type { Kit } from './kit';
 import { ORE_BELT } from './modelsBase';
-import { FORK, LOADER, STRIDE, airframe, forklift, load, loader, lump, worker } from './modelsLife';
+import { FORK, LOADER, STRIDE, airframe, forklift, load, loader, lump, worker, workerClose } from './modelsLife';
 import { ROUTES, Track, deckOf, type Route } from './routes';
 
-const MODELS = { worker, forklift, load, lump, loader, airframe } as const satisfies Record<string, (k: Kit) => void>;
+const MODELS = { worker, workerClose, forklift, load, lump, loader, airframe } as const satisfies Record<string, (k: Kit) => void>;
 type Prop = keyof typeof MODELS;
 const PROPS = Object.keys(MODELS) as Prop[];
 export const LIFE_MODELS: readonly ModelSpec[] = PROPS.map((p) => ({ w: 1, d: 1, build: MODELS[p] }));
 /** Too small or too many to be worth a shadow. */
 const SHADOWLESS: ReadonlySet<Prop> = new Set<Prop>(['lump']);
+
+/** Tiles from the camera within which a worker has a face. */
+const FACE_RANGE = 6;
 
 /** Tiles from the camera within which a yard is lived in. */
 const LIFE_RANGE: Readonly<Record<Quality, number>> = { low: 16, medium: 34, high: 52 };
@@ -87,6 +90,7 @@ export class Life {
   private readonly look: Look = { r: 1, g: 1, b: 1, line: 1000, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0, style: 0 };
   private readonly m = new Matrix4();
   private readonly at = new Vector3();
+  private readonly eye = new Vector3();
   private readonly turned = new Quaternion();
   private readonly size = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
@@ -142,6 +146,7 @@ export class Life {
 
   /** Everything that moves about a finished yard. `working`: it is making something. */
   update(b: Yard, e: Entity, frame: Frame, working: boolean, mood: Mood = 'calm'): void {
+    this.eye.copy(frame.camera.position);
     const l = this.living(b);
     const { dt } = frame;
     if (b.type === 'refinery') this.expect(b, l, frame);
@@ -229,7 +234,9 @@ export class Life {
 
   private place(prop: Prop, x: number, y: number, z: number, yaw: number, scale: number): void {
     this.turned.setFromAxisAngle(this.up, -yaw);
-    this.batches[prop].add(this.m.compose(this.at.set(x, y, z), this.turned, this.size.setScalar(scale)), this.look, false);
+    this.at.set(x, y, z);
+    const model = prop === 'worker' && this.at.distanceTo(this.eye) < FACE_RANGE ? 'workerClose' : prop;
+    this.batches[model].add(this.m.compose(this.at, this.turned, this.size.setScalar(scale)), this.look, false);
   }
 
   // -------------------------------------------------------------------------
@@ -317,6 +324,7 @@ export class Life {
 
   /** Builders round a site that is going up. */
   site(b: Yard, frame: Frame, seconds: number): void {
+    this.eye.copy(frame.camera.position);
     if (!this.crowded || frame.reducedMotion || !this.near(b, frame)) return;
     this.paint(b);
     const { structureGrid, width, height } = frame.state;

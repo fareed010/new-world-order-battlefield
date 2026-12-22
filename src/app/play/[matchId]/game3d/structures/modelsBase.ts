@@ -74,7 +74,7 @@ export function constructionYard(k: Kit): void {
   const ridge = shed(k, -0.28, -0.88, 2.2, 1.0, 0.74, 0.2, P.steelTan, P.steelRoof);
   k.at(-0.28, 0, -0.38, 0, () => {
     k.box(0.42, Y, 0.004, 0.72, 0.56, 0.01, P.black);
-    rollDoor(k, 0.42, 0.72, 0.56, P.steel, 'raised');
+    rollDoor(k, 0.42, 0.72, 0.56, 'raised');
     k.box(-0.62, Y, 0.004, 0.86, 0.56, 0.01, P.black);
     for (const x of [-1.05, -0.62, -0.19]) k.box(x, Y, 0.02, 0.05, 0.62, 0.05, P.yellow);
     k.box(-0.62, Y + 0.56, 0.02, 0.92, 0.06, 0.05, P.team);
@@ -181,7 +181,7 @@ export function powerPlant(k: Kit): void {
   sides(k, 0.42, 0.34, 1.0, 0.86, (len, side) => {
     k.box(0, Y, 0.008, len + 0.016, 0.1, 0.016, P.concreteDark);
     if (side === 0) {
-      rollDoor(k, -0.24, 0.32, 0.3, P.pale);
+      rollDoor(k, -0.24, 0.32, 0.3);
       door(k, 0.14);
       windows(k, 0.32, Y + 0.17, 0.24, 1, 0.18, 0.1);
       wallLamp(k, 0.02, Y + 0.44, 0.7);
@@ -481,8 +481,8 @@ export function warFactory(k: Kit): void {
 
   // Front: two vehicle doors.
   k.at(hx, 0, z1, 0, () => {
-    rollDoor(k, -0.55, 0.86, 0.58, P.pale, 'raised');
-    rollDoor(k, 0.55, 0.86, 0.58, P.pale, 'through');
+    rollDoor(k, -0.55, 0.86, 0.58, 'raised');
+    rollDoor(k, 0.55, 0.86, 0.58, 'through');
     digits(k, '1', -0.55, Y + 0.72, 0.14, P.markBlack);
     digits(k, '2', 0.55, Y + 0.72, 0.14, P.markBlack);
     windows(k, 0, Y + 0.9, 0.7, 4, 0.13, 0.07, 1);
@@ -602,7 +602,7 @@ export function techCenter(k: Kit): void {
     k.poly([[-0.88, low, zz], [-0.88, low, zz + 0.2], [-0.88, low + 0.12, zz + 0.02]], P.panel);
   }
   k.at(-0.52, 0, 0.83, 0, () => {
-    rollDoor(k, -0.12, 0.34, 0.26, P.pale);
+    rollDoor(k, -0.12, 0.34, 0.26);
     door(k, 0.24);
     wallLamp(k, 0.1, Y + 0.33, 0.7);
   });

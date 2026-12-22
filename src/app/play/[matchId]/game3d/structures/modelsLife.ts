@@ -1,6 +1,6 @@
 /** What moves about on a base: crew, forklifts, their loads, and ore on its way in. */
 
-import type { Kit, P3 } from './kit';
+import type { Kit, P3, Surface } from './kit';
 import { PAINT as P } from './props';
 
 /** Ground covered by one full swing of both legs, in tiles. */
@@ -35,6 +35,54 @@ export function worker(k: Kit): void {
   k.box(0.003, hip + 0.094, 0, 0.03, 0.03, 0.028, P.skin, { bevel: 0.006 });
   k.cylinder(0, hip + 0.115, 0, 0.022, 0.018, P.team, 8, 0.013);
   k.box(0.012, hip + 0.114, 0, 0.04, 0.005, 0.034, P.team, { bottom: true });
+}
+
+/** A closed skin over oval rings, from the bottom up: [y, half length along X, half width along Z, X of its middle]. */
+function skin(k: Kit, rings: readonly (readonly [number, number, number, number])[], m: Surface, z = 0, sides = 10): void {
+  const at = ([y, a, b, x]: (typeof rings)[number], i: number): P3 => [x + Math.cos((i / sides) * Math.PI * 2) * a, y, z + Math.sin((i / sides) * Math.PI * 2) * b];
+  for (let i = 0; i < sides; i++) {
+    for (let j = 0; j + 1 < rings.length; j++) k.poly([at(rings[j], i), at(rings[j + 1], i), at(rings[j + 1], i + 1), at(rings[j], i + 1)], m);
+  }
+  const top = rings[rings.length - 1];
+  k.poly(Array.from({ length: sides }, (_, i) => at(top, sides - i)), m);
+}
+
+/** The same worker as `worker` for somebody standing next to him: a body, a face, gloves and boots. */
+export function workerClose(k: Kit): void {
+  k.lamp(YARD_LIGHT, 0.4);
+  const hip = 0.112;
+  for (const s of [-1, 1]) {
+    const z = s * 0.017;
+    k.moving('rock', [0, hip, z], [0.55, 1, s > 0 ? 0 : Math.PI], () => {
+      skin(k, [[0.02, 0.011, 0.011, -0.001], [0.05, 0.0135, 0.0125, -0.002], [0.066, 0.0125, 0.012, 0.001], [0.1, 0.0175, 0.0155, 0], [hip + 0.006, 0.018, 0.016, 0]], P.navy, z, 8);
+      skin(k, [[0.003, 0.024, 0.0125, 0.008], [0.012, 0.023, 0.0125, 0.007], [0.02, 0.014, 0.012, 0], [0.032, 0.013, 0.0125, -0.001]], P.black, z, 8);
+      k.box(0.008, 0, z, 0.05, 0.004, 0.026, P.dark);
+    });
+    const arm = s * 0.041;
+    k.moving('rock', [0, 0.186, arm], [0.5, 1, s > 0 ? Math.PI : 0], () => {
+      k.bar([0, 0.186, arm], [-0.004, 0.146, arm + s * 0.004], 0.0125, P.orange, 8, 0.0105);
+      skin(k, [[0.183, 0.0128, 0.0128, 0], [0.191, 0.0105, 0.0105, 0], [0.196, 0.005, 0.005, 0]], P.orange, arm, 8);
+      k.bar([-0.004, 0.148, arm + s * 0.004], [0.012, 0.108, arm + s * 0.002], 0.0105, P.orange, 8, 0.008);
+      k.bar([0.0085, 0.118, arm + s * 0.0025], [0.0105, 0.1125, arm + s * 0.0022], 0.0102, P.white, 8);
+      skin(k, [[0.09, 0.005, 0.0045, 0.018], [0.098, 0.0095, 0.006, 0.0155], [0.11, 0.0085, 0.007, 0.012]], P.yellow, arm + s * 0.002, 6);
+    });
+  }
+  // Trousers' seat, vest with its bands, shoulders.
+  skin(k, [[hip - 0.012, 0.017, 0.029, 0], [hip + 0.006, 0.02, 0.033, 0]], P.navy);
+  skin(k, [[hip + 0.002, 0.021, 0.034, 0], [hip + 0.026, 0.0205, 0.0315, 0.001], [hip + 0.058, 0.0235, 0.036, 0.002], [hip + 0.076, 0.0205, 0.04, 0], [hip + 0.087, 0.012, 0.024, 0]], P.orange, 0, 12);
+  skin(k, [[hip + 0.024, 0.0216, 0.0326, 0.001], [hip + 0.034, 0.0222, 0.034, 0.0013]], P.white, 0, 12);
+  for (const s of [-1, 1]) {
+    k.poly([[0.0232, hip + 0.034, s * 0.014 + 0.004], [0.0232, hip + 0.034, s * 0.014 - 0.004], [0.0245, hip + 0.066, s * 0.015 - 0.004], [0.0245, hip + 0.066, s * 0.015 + 0.004]], P.white);
+    k.poly([[-0.0218, hip + 0.034, s * 0.014 - 0.004], [-0.0218, hip + 0.034, s * 0.014 + 0.004], [-0.0225, hip + 0.066, s * 0.015 + 0.004], [-0.0225, hip + 0.066, s * 0.015 - 0.004]], P.white);
+  }
+  // Neck, head, safety glasses, hard hat with its peak.
+  skin(k, [[hip + 0.08, 0.0085, 0.0085, 0], [hip + 0.1, 0.008, 0.008, 0.001]], P.skin, 0, 8);
+  skin(k, [[hip + 0.093, 0.008, 0.007, 0.006], [hip + 0.099, 0.0135, 0.0105, 0.003], [hip + 0.111, 0.0165, 0.0135, 0.002], [hip + 0.122, 0.0165, 0.014, 0.001]], P.skin);
+  k.box(0.019, hip + 0.104, 0, 0.006, 0.008, 0.005, P.skin, { bottom: true });
+  k.box(0.0145, hip + 0.111, 0, 0.007, 0.006, 0.022, P.black, { bottom: true });
+  for (const s of [-1, 1]) k.box(0.001, hip + 0.105, s * 0.0145, 0.007, 0.01, 0.003, P.skin, { bottom: true });
+  skin(k, [[hip + 0.118, 0.0205, 0.0175, 0], [hip + 0.126, 0.0195, 0.0165, 0], [hip + 0.135, 0.0145, 0.012, 0], [hip + 0.139, 0.006, 0.005, 0]], P.team, 0, 12);
+  skin(k, [[hip + 0.117, 0.022, 0.0175, 0.006], [hip + 0.12, 0.021, 0.017, 0.006]], P.team, 0, 12);
 }
 
 /** Counterbalance forklift driving towards +X. The clock is minus the distance driven; the door value lifts the forks. */

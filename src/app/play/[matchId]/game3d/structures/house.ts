@@ -119,12 +119,12 @@ export class House {
   /** `near`: draw the small fittings too. */
   add(matrix: Matrix4, look: Look, near: boolean): void {
     const level = this.eye.level(matrix);
-    this.shape.add(matrix, look, level, near && level === 0);
+    this.shape.add(matrix, look, level, near);
     for (const e of this.as(look.style).extras) e.shape.add(matrix, look, level, false, e.base);
   }
 
-  /** The slab and the first course of the walls: no more than a coarse model shows of them. */
+  /** The slab and the first course of the walls: no more than the coarsest model shows of them. */
   floor(matrix: Matrix4, look: Look): void {
-    this.shape.add(matrix, look, 2);
+    this.shape.add(matrix, look, 3);
   }
 }

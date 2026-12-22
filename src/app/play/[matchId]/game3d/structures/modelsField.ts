@@ -73,7 +73,8 @@ export function radar(k: Kit): void {
       sign(k, 'restricted', 0.44, Y + 0.29, 0.26, P.white, P.markBlack);
     } else windows(k, 0, Y + 0.2, len * 0.84, side === 2 ? 6 : 4, 0.13, 0.11);
     k.detail(() => {
-      for (let i = 0; i <= 5; i++) k.box((i / 5 - 0.5) * (len - 0.04), Y, 0.016, 0.03, 0.42, 0.03, P.concreteDark);
+      // The door and its sign stand where the last but one would be.
+      for (let i = 0; i <= 5; i++) if (side || i !== 4) k.box((i / 5 - 0.5) * (len - 0.04), Y, 0.016, 0.03, 0.42, 0.03, P.concreteDark);
     });
   });
   // Main antenna: a big dish on a turning pedestal.

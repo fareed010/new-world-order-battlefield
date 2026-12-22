@@ -7,10 +7,10 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { SUBTILES_PER_TILE } from '@/engine';
 import type { Frame, ModuleContext } from '../contract';
-import type { Batch, Look } from './batch';
+import type { Batch, Look, Shape } from './batch';
 import type { Gate } from './exits';
 import { chance, type Piece, type Scars, type Wound } from './damage';
-import type { House } from './house';
+import type { Eye, House } from './house';
 import type { Smoke } from './smoke';
 
 /** Seconds from the first crack to the first section going, then until the last one goes, and one section's fall. */
@@ -76,7 +76,10 @@ const smooth = (v: number) => v * v * (3 - 2 * v);
 
 export interface RuinParts {
   readonly house: (type: Gate['type']) => House;
-  readonly wreckage: Batch;
+  readonly wreckage: Shape;
+  readonly eye: Eye;
+  /** Whether a building of this height and what lies round it may be in the picture. */
+  readonly inView: (b: Fallen, height: number) => boolean;
   readonly chunk: Batch;
   readonly smoke: Smoke;
   readonly scars: Scars;
@@ -193,16 +196,18 @@ export class Ruins {
         this.dismantle(b, age, frame, seconds);
         continue;
       }
+      this.crush(r, frame);
       const since = age - r.lag;
+      this.fumes(r, since, frame.reducedMotion ? b.look.seed * 10 : seconds);
+      if (!this.parts.inView(b, this.parts.house(b.type).height(b.look.style))) continue;
       if (since < COLLAPSE_S) this.fall(r, since, frame);
       this.debris(r, since);
-      this.heap(r, since, frame);
+      this.heap(r, since);
       if (floors < FLOORS && b.type !== 'naval_yard' && this.at.set(b.x, b.y, b.z).distanceTo(frame.camera.position) < FLOOR_RANGE) {
         floors++;
         this.floor(r, since);
         if (since < COLLAPSE_S + RUBBLE_S) this.parts.earthworks(b, frame);
       }
-      this.fumes(r, since, frame.reducedMotion ? b.look.seed * 10 : seconds);
     }
   }
 
@@ -284,7 +289,7 @@ export class Ruins {
   }
   private readonly spare = new Quaternion();
 
-  private heap(r: Ruin<Fallen>, age: number, frame: Frame): void {
+  private heap(r: Ruin<Fallen>, age: number): void {
     const b = r.building;
     const { terrain } = this.ctx;
     const wet = b.type === 'naval_yard';
@@ -293,7 +298,6 @@ export class Ruins {
     const settle = smooth(clamp01((age - COLLAPSE_S * 0.8) / 2.2));
     const sink = clamp01((age - COLLAPSE_S - (wet ? 4 : RUBBLE_S)) / SINK_S);
     if (sink >= 1) return;
-    this.crush(r, frame);
     this.paint(b);
     this.look.damage = 0.8;
     for (let i = 0; i < b.w; i++) {
@@ -311,7 +315,7 @@ export class Ruins {
         const ground = wet ? terrain.waterLevel - 0.06 : Math.max(terrain.heightAt(x, z), floor);
         this.at.set(x, ground - sink * 0.2, z);
         this.size.set(1, Math.max(0.05, height * (1 - r.crushed[n]) + Math.min(height, FLATTENED) * r.crushed[n]), 1);
-        this.parts.wreckage.add(this.m.compose(this.at, this.turn, this.size), this.look, false);
+        this.parts.wreckage.add(this.m.compose(this.at, this.turn, this.size), this.look, this.parts.eye.level(this.m));
       }
     }
   }

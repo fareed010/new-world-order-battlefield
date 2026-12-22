@@ -139,13 +139,19 @@ const EAST = new Vector3(1, 0, 0);
 
 /**
  * How coarsely a model is drawn. Everything is the same model: a coarser one leaves out what is thinner than
- * `least` tiles, gives round things fewer sides and boxes no bevels, and has no detail.
+ * `least` tiles, gives round things fewer sides and boxes fewer bevels, and from level 2 on has no fittings.
  */
-export type Level = 0 | 1 | 2;
-export const LEVELS: readonly Level[] = [0, 1, 2];
-const LEAST: Readonly<Record<Level, number>> = { 0: 0, 1: 0.03, 2: 0.085 };
+export type Level = 0 | 1 | 2 | 3;
+export const LEVELS: readonly Level[] = [0, 1, 2, 3];
+/** The coarsest level that still has its small fittings. */
+export const FITTED: Level = 1;
+const LEAST: Readonly<Record<Level, number>> = { 0: 0, 1: 0.016, 2: 0.03, 3: 0.085 };
+/** The same for bars, which a lattice or a web of ribs is made of: many thin ones still make a pattern. */
+const THIN: Readonly<Record<Level, number>> = { ...LEAST, 1: 0.0075 };
+/** Edge bevels narrower than this are left out. */
+const BEVEL: Readonly<Record<Level, number>> = { 0: 0, 1: 0.026, 2: Infinity, 3: Infinity };
 /** Share of the sides round things keep, the fewest and the most. */
-const ROUND: Readonly<Record<Level, readonly [number, number, number]>> = { 0: [1, 3, 64], 1: [0.55, 6, 14], 2: [0.35, 5, 8] };
+const ROUND: Readonly<Record<Level, readonly [number, number, number]>> = { 0: [1, 3, 64], 1: [0.75, 6, 24], 2: [0.55, 6, 14], 3: [0.35, 5, 8] };
 
 /** Where a model made in a unit space goes on a building: moved and stretched, turned a quarter first if need be. */
 export interface Fit {
@@ -222,7 +228,7 @@ export class Kit {
 
   /** Small fittings: only drawn near the camera. */
   detail(build: () => void): void {
-    if (this.level) return;
+    if (this.level > FITTED) return;
     const before = this.out;
     this.out = this.fine;
     build();
@@ -321,8 +327,9 @@ export class Kit {
     const { top = m } = opts;
     const { least } = this;
     if (least && [w, h, d].sort((a, b) => a - b)[1] < least) return;
-    const c = this.level ? 0 : (opts.bevel ?? 0);
-    const bottom = this.level ? false : (opts.bottom ?? y > 0.12);
+    const wanted = opts.bevel ?? 0;
+    const c = wanted < BEVEL[this.level] ? 0 : wanted;
+    const bottom = this.level > FITTED ? false : (opts.bottom ?? y > 0.12);
     const [x0, x1, y0, y1, z0, z1] = [x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2];
     const f = (pts: readonly P3[], s: Surface) => this.face(pts, s);
     f([[x0 + c, y1, z1 - c], [x1 - c, y1, z1 - c], [x1 - c, y1, z0 + c], [x0 + c, y1, z0 + c]], top);
@@ -352,8 +359,8 @@ export class Kit {
 
   /** Straight bar of square (sides = 4) or round section between two points. */
   bar(from: P3, to: P3, radius: number, m: Surface, sides = 4, endRadius = radius): void {
-    if (Math.max(radius, endRadius) * 2 < this.least) return;
-    if (this.level) sides = sides > 4 ? this.round(sides) : 3;
+    if (Math.max(radius, endRadius) * 2 < THIN[this.level]) return;
+    if (this.level) sides = sides > 4 ? this.round(sides) : this.level > FITTED || radius * 2 < this.least ? 3 : sides;
     const a = new Vector3(...from);
     const b = new Vector3(...to);
     const dir = b.clone().sub(a);
@@ -447,7 +454,7 @@ export class Kit {
   /** Round pipe along a path with soft elbows. */
   pipe(path: readonly P3[], radius: number, m: Surface, sides = 8): void {
     if (radius * 2 < this.least) return;
-    if (this.level) sides = Math.min(sides, 5);
+    if (this.level) sides = Math.min(sides, this.level > FITTED ? 5 : 6);
     const cut = radius * 2.2;
     const pts: P3[] = [path[0]];
     for (let i = 1; i + 1 < path.length; i++) {
@@ -505,9 +512,9 @@ export class Kit {
 
   /** Stuffed bag lying along X: an oval section drawn in at both ends. */
   pillow(x: number, y: number, z: number, w: number, h: number, d: number, m: Surface): void {
-    if (this.level) return this.box(x, y, z, w, h, d, m);
+    if (this.level > FITTED) return this.box(x, y, z, w, h, d, m);
     const rings = [[-0.5, 0.35], [-0.36, 0.95], [0.36, 0.95], [0.5, 0.35]] as const;
-    const n = 8;
+    const n = this.level ? 6 : 8;
     const p = new Vector3();
     const v = new Vector3();
     const put = (j: number, i: number) => {

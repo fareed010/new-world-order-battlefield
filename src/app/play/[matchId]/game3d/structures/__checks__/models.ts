@@ -12,11 +12,11 @@ import type { Frame, ModuleContext } from '../../contract';
 import { Earthworks, SUNK } from '../earthworks';
 import type { Yard } from '../life';
 import { MAX_WOUNDS, heightOn, suffer, type Blow, type Relief, type Wound } from '../damage';
-import { Kit, SHADE_SIZE, fitted } from '../kit';
+import { FITTED, Kit, SHADE_SIZE, fitted } from '../kit';
 import { MODEL_IDS, modelOf } from '../models';
 import { LANDMARKS, REACH, ROOFS } from '../modelsNation';
 import { STANDS, STYLES, roofFits, standFit, styleAt } from '../nations';
-import { FORK } from '../modelsLife';
+import { FORK, worker, workerClose } from '../modelsLife';
 import { wreckage } from '../modelsRuin';
 import { SETTLED } from '../ruins';
 import { EXITS, ROUTES, Track, deckOf } from '../routes';
@@ -64,7 +64,7 @@ function obstacle(k: Kit, track: Track, room: number, deck: number): string | nu
 }
 
 /** Share of the full model's triangles a coarser one may keep, or this many if that is more. */
-const COARSE = [{ level: 1, share: 0.6, least: 800 }, { level: 2, share: 0.26, least: 500 }] as const;
+const COARSE = [{ level: 1, share: 0.86, least: 800 }, { level: 2, share: 0.6, least: 800 }, { level: 3, share: 0.26, least: 500 }] as const;
 /** A nation's roofs and tower together on one building. */
 const MAX_NATION = 2800;
 
@@ -132,7 +132,7 @@ for (const id of MODEL_IDS) {
     model.build(coarse);
     const [n, most] = [coarse.core.position.length / 9, Math.max(least, (k.core.position.length / 9) * share)];
     check(n > 20 && n <= most, `${id}: ${n} triangles at level ${level} (at most ${Math.round(most)})`);
-    check(coarse.fine.position.length === 0, `${id}: small fittings at level ${level}`);
+    check(level <= FITTED ? coarse.fine.position.length <= k.fine.position.length : coarse.fine.position.length === 0, `${id}: ${coarse.fine.position.length / 9} triangles of small fittings at level ${level}`);
     check(coarse.height >= model.roof, `${id}: ${coarse.height.toFixed(2)} high at level ${level}, below its own roof (${model.roof})`);
   }
   const stand = STANDS[id];
@@ -179,6 +179,16 @@ for (const [name, build] of Object.entries(LANDMARKS)) {
   // Corners may lean out a little; people pass a tower at its sides.
   check(reach <= REACH * 1.5, `${name}: reaches ${reach.toFixed(2)} tiles from its middle (at most ${(REACH * 1.5).toFixed(2)})`);
 }
+
+// The worker seen close up is the one seen from afar: as tall, and walking with the same limbs.
+const [near, plain] = [workerClose, worker].map((build) => {
+  const k = new Kit();
+  build(k);
+  return k;
+});
+check(Math.abs(near.height - plain.height) < 0.015, `a worker is ${near.height.toFixed(3)} tall close up and ${plain.height.toFixed(3)} from afar`);
+check(JSON.stringify(near.parts.map((p) => [p.kind, p.args])) === JSON.stringify(plain.parts.map((p) => [p.kind, p.args])), 'a worker walks differently close up');
+check(near.core.position.length / 9 <= 1500, `a worker close up has ${near.core.position.length / 9} triangles (at most 1500)`);
 
 const heap = new Kit();
 wreckage(heap);

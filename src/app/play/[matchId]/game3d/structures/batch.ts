@@ -1,7 +1,7 @@
 /** Instanced drawing of one model: its core and its near-camera details, sharing per-instance state. */
 
 import { DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, type BufferGeometry, type Matrix4, type MeshStandardMaterial, type Vector3 } from 'three';
-import { Kit, LEVELS, type Chimney, type Fit, type Level, type Part, type Vent } from './kit';
+import { FITTED, Kit, LEVELS, type Chimney, type Fit, type Level, type Part, type Vent } from './kit';
 import { STYLE_STEP, typeMaterials, type SharedUniforms, type TypeMaterials } from './material';
 
 /** Everything the shader wants to know about one instance. */
@@ -31,6 +31,11 @@ export interface Look {
 }
 
 const FIRST_CAPACITY = 16;
+/** Tiles across a shadow map from which on small things in it are thinner than its texels. */
+const WIDE_SHADOW = 32;
+/** What an instance is there for: to be seen, or to throw the shadow of a finer model, in every shadow map or only in wide ones. */
+const CAST = { seen: 0, always: 1, wide: 2 } as const;
+type Cast = (typeof CAST)[keyof typeof CAST];
 /** What a model stands on: where, and the footprint and contact shade of the building it belongs to. */
 export interface Base {
   readonly fit: Fit;
@@ -46,7 +51,10 @@ const WIDTH: Readonly<Record<(typeof STATE)[number], number>> = { iTeam: 4, iSta
 class Layer {
   mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
   private capacity = FIRST_CAPACITY;
-  private n = 0;
+  /** Where each group ends, in the order they lie in the buffers: drawn, then throwing a shadow for a finer model (Cast). */
+  private readonly ends = [0, 0, 0];
+  /** Nothing in it is wide enough to see in a wide shadow map. */
+  slight = false;
   castsShadow = true;
 
   constructor(
@@ -69,17 +77,37 @@ class Layer {
     mesh.frustumCulled = false;
     mesh.count = 0;
     mesh.visible = false;
+    mesh.onBeforeRender = () => {
+      mesh.count = this.ends[0];
+    };
+    mesh.onBeforeShadow = (_renderer, _object, _camera, sun) => {
+      const wide = 2 / sun.projectionMatrix.elements[0] > WIDE_SHADOW;
+      mesh.count = wide ? (this.slight ? 0 : this.ends[2]) : this.ends[1];
+    };
     this.parent.add(mesh);
     return mesh;
   }
 
   begin(): void {
-    this.n = 0;
+    this.ends.fill(0);
   }
 
-  add(matrix: Matrix4, l: Look, { fit, w, d, shade }: Base): void {
-    if (this.n === this.capacity) this.grow();
-    const i = this.n++;
+  add(matrix: Matrix4, l: Look, base: Base, group: Cast = CAST.seen): void {
+    const { ends } = this;
+    if (ends[2] === this.capacity) this.grow();
+    // The first of every later group makes room at that group's end.
+    for (let g = 2; g > group; g--) if (ends[g] > ends[g - 1]) this.move(ends[g - 1], ends[g]);
+    this.put(ends[group], matrix, l, base);
+    for (let g = group; g < 3; g++) ends[g]++;
+  }
+
+  private move(from: number, to: number): void {
+    const shift = (a: InstancedBufferAttribute, width: number) => a.array.copyWithin(to * width, from * width, (from + 1) * width);
+    shift(this.mesh.instanceMatrix, 16);
+    for (const s of STATE) shift(this.geometry.attributes[s] as InstancedBufferAttribute, WIDTH[s]);
+  }
+
+  private put(i: number, matrix: Matrix4, l: Look, { fit, w, d, shade }: Base): void {
     this.mesh.setMatrixAt(i, matrix);
     const a = this.geometry.attributes;
     (a.iTeam as InstancedBufferAttribute).setXYZW(i, l.r, l.g, l.b, l.scar);
@@ -105,7 +133,8 @@ class Layer {
   }
 
   end(): void {
-    const { mesh, n } = this;
+    const { mesh } = this;
+    const n = this.ends[2];
     mesh.count = n;
     if (!this.castsShadow) mesh.castShadow = false;
     mesh.visible = n > 0;
@@ -159,14 +188,23 @@ export class Batch {
     this.triangles = { core: core.attributes.position.count / 3, detail: (fine?.attributes.position.count ?? 0) / 3 };
     this.core = new Layer(core, this.materials, parent);
     this.fine = fine && new Layer(fine, this.materials, parent);
+    if (this.fine) this.fine.slight = true;
   }
 
   shadowless(): void {
     this.core.castsShadow = false;
   }
+  /** Leave wide shadow maps to a coarser model. */
+  slight(): void {
+    this.core.slight = true;
+  }
   begin(): void {
     this.core.begin();
     this.fine?.begin();
+  }
+  /** Only its shadow: what is seen is a finer model. */
+  shade(matrix: Matrix4, look: Look, group: Cast, base = this.base): void {
+    this.core.add(matrix, look, base, group);
   }
   add(matrix: Matrix4, look: Look, near: boolean, base = this.base): void {
     this.core.add(matrix, look, base);
@@ -176,7 +214,7 @@ export class Batch {
   end(fineShadows: boolean): void {
     this.core.end();
     if (!this.fine) return;
-    this.fine.mesh.castShadow = fineShadows;
+    this.fine.mesh.castShadow = fineShadows && this.core.castsShadow;
     this.fine.end();
   }
   dispose(): void {
@@ -188,8 +226,10 @@ export class Batch {
 }
 
 /** Screen pixels a tile takes up below which the coarser models are drawn: what they leave out is about a pixel wide. */
-const COARSER: readonly number[] = [36, 15];
-export const levelAt = (pixels: number): Level => (pixels < COARSER[1] ? 2 : pixels < COARSER[0] ? 1 : 0);
+const COARSER: readonly number[] = [90, 36, 15];
+export const levelAt = (pixels: number): Level => (pixels < COARSER[2] ? 3 : pixels < COARSER[1] ? 2 : pixels < COARSER[0] ? 1 : 0);
+/** The model that throws the shadow of the finer ones: what they have more is about a texel of the shadow map there. */
+const CASTER: Level = 2;
 
 /** One model at every level of coarseness. */
 export class Shape {
@@ -197,6 +237,8 @@ export class Shape {
 
   constructor(spec: ModelSpec, kits: readonly Kit[], shadeLayer: number, shared: SharedUniforms, parent: Group) {
     this.levels = kits.map((k) => new Batch(spec, k, shadeLayer, shared, parent));
+    this.levels[0].slight();
+    this.levels[1].shadowless();
   }
 
   get full(): Batch {
@@ -204,7 +246,8 @@ export class Shape {
   }
 
   add(matrix: Matrix4, look: Look, level: Level, near = false, base?: Base): void {
-    this.levels[level].add(matrix, look, near, base);
+    this.levels[level].add(matrix, look, near && level <= FITTED, base);
+    if (level < CASTER) this.levels[CASTER].shade(matrix, look, level ? CAST.always : CAST.wide, base);
   }
 }
 
