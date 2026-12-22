@@ -7,12 +7,14 @@ import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
 import { climateOf } from './climate';
 import { Craters } from './craters';
-import { macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
+import { landTexture, macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
 import { Flora, loadFoliage } from './flora';
+import { Furniture } from './furniture';
 import { Ground } from './ground';
 import { Hinterland } from './hinterland';
 import { WATER_LEVEL, type Heightfield, type NodeArea } from './heightfield';
 import { Litter } from './litter';
+import { livingOf } from './living';
 import { Ore } from './ore';
 import { uploadOnce, heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
 import { Stones } from './stones';
@@ -33,11 +35,13 @@ interface Parts {
   stones: Stones;
   ore: Ore;
   litter: Litter;
+  furniture: Furniture;
   craters: Craters;
   shape: DataTexture;
   textures: Texture[];
 }
 
+const PAVING = { dirt: 0, gravel: 1, asphalt: 2 } as const;
 /** Brightness of unexplored country seen from the ground, against the haze on the horizon. */
 const MIST = 0.97;
 
@@ -50,9 +54,9 @@ class Battlefield implements Terrain {
     private readonly ctx: ModuleContext,
     private readonly parts: Parts,
   ) {
-    const { ground, water, hinterland, tracks, flora, stones, ore, litter } = parts;
+    const { ground, water, hinterland, tracks, flora, stones, ore, litter, furniture } = parts;
     if (parts.shared.uCharted.value) this.picture = parts.shared.uMacro.value;
-    this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, stones.object, ore.object);
+    this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, stones.object, ore.object, furniture.object);
     if (litter.object) this.object.add(litter.object);
   }
 
@@ -70,7 +74,7 @@ class Battlefield implements Terrain {
   }
 
   update(frame: Frame): void {
-    const { shared, tiles, ground, flora, stones, ore, litter, craters } = this.parts;
+    const { shared, tiles, ground, flora, stones, ore, litter, craters, furniture } = this.parts;
     const { env } = this.ctx;
     shared.uTime.value += frame.dt * (frame.reducedMotion ? 0.4 : 1);
     shared.uWind.value.set(env.windX, env.windZ);
@@ -91,13 +95,14 @@ class Battlefield implements Terrain {
       const dug = craters.strike(blast);
       if (!dug) continue;
       this.reshape(dug);
-      for (const part of [flora, stones, ore]) part.blast(blast.x, blast.z, blast.radius);
+      for (const part of [flora, stones, ore, furniture]) part.blast(blast.x, blast.z, blast.radius);
     }
     ground.update(frame, env.sunDirection);
     flora.update(frame, tiles, buildingsAppeared);
     stones.update(frame, tiles, buildingsAppeared);
     ore.update(frame, tiles, buildingsAppeared);
     litter.update(frame);
+    furniture.update(frame, tiles, buildingsAppeared);
   }
 
   /** Buildings stand on level ground, and everything round them settles with it. */
@@ -110,16 +115,16 @@ class Battlefield implements Terrain {
 
   /** Everything drawn follows a change of the heightfield. */
   private reshape(area: NodeArea): void {
-    const { field, ground, flora, stones, ore, shape, shared } = this.parts;
+    const { field, ground, flora, stones, ore, shape, shared, furniture } = this.parts;
     ground.reshape(area);
     reshade(field, area, shape);
     reheight(field, area, shared.uHeights.value as DataTexture);
-    for (const part of [flora, stones, ore]) part.settle(area);
+    for (const part of [flora, stones, ore, furniture]) part.settle(area);
   }
 
   dispose(): void {
-    const { tiles, ground, water, hinterland, tracks, flora, stones, ore, litter, craters, textures } = this.parts;
-    for (const part of [tiles, ground, water, hinterland, tracks, flora, stones, ore, litter, craters, ...textures]) part.dispose();
+    const { tiles, ground, water, hinterland, tracks, flora, stones, ore, litter, craters, furniture, textures } = this.parts;
+    for (const part of [tiles, ground, water, hinterland, tracks, flora, stones, ore, litter, craters, furniture, ...textures]) part.dispose();
   }
 }
 
@@ -135,13 +140,14 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
   const seed = seedOf(mapId);
   const climate = climateOf(mapId);
-  const job: SurveyJob = { mapId, map: { width: state.width, height: state.height, tiles: state.tiles }, real: country !== null, spawns: country ? getMapDefinition(country).spawns : [], climate, seed };
+  const living = livingOf(mapId);
+  const job: SurveyJob = { mapId, map: { width: state.width, height: state.height, tiles: state.tiles }, real: country !== null, spawns: country ? getMapDefinition(country).spawns : [], climate, living, seed };
   const [ground, detail, atlas] = await Promise.all([
     offThread(() => new Worker(new URL('./survey.worker.ts', import.meta.url), { type: 'module' }), job, survey),
     loadDetail(quality, anisotropy),
     loadFoliage(anisotropy),
   ]);
-  const { imagery, borders, cover } = ground;
+  const { imagery, borders, cover, country: places } = ground;
   const { field, relief } = revive(job, ground);
   await breathe();
 
@@ -158,7 +164,8 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   abroad.wrapS = abroad.wrapT = ClampToEdgeWrapping;
   abroad.needsUpdate = true;
   const craters = new Craters(field, seed);
-  const shared = sharedUniforms(state.width, state.height, tiles.texture, heights, macro, imagery.satellite !== null, abroad, around, craters.texture);
+  const use = uploadOnce(landTexture(field, places.use));
+  const shared = sharedUniforms(state.width, state.height, tiles.texture, heights, macro, imagery.satellite !== null, abroad, around, craters.texture, use, PAVING[living.road]);
   /** One part at a time, with a pause before each. */
   const part = async <T>(make: () => T): Promise<T> => {
     await breathe();
@@ -172,12 +179,13 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     ground: new Ground(field, climate, shared, { detail, splat, shape }),
     water: await part(() => new Water(field, climate, shared, shape)),
     hinterland: await part(() => new Hinterland(field, relief, shared)),
-    tracks: await part(() => new Tracks(field, shared)),
-    flora: await part(() => new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad)),
+    tracks: await part(() => new Tracks(field, shared, places.homes.built)),
+    flora: await part(() => new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad, places, living.bounds === 'hedge')),
     stones: await part(() => new Stones(field, climate, cover, shared, detail.albedo, quality, seed)),
     ore: await part(() => new Ore(field, shared, quality, seed)),
     litter: await part(() => new Litter(field, climate, shared, splat, quality)),
+    furniture: await part(() => new Furniture(field, cover, living, places, shared, quality, seed)),
     craters,
-    textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, ...(around ? [around] : [])],
+    textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, use, ...(around ? [around] : [])],
   });
 }

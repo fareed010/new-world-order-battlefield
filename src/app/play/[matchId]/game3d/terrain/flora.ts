@@ -22,6 +22,7 @@ import type { Cover } from './cover';
 import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, fbm, noise2, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
+import { edges, type Country } from './places';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
 import { GROUND_GLSL, MATT_GLSL, NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
@@ -96,12 +97,14 @@ export class Flora {
     quality: Quality,
     seed: number,
     abroad: Uint8Array,
+    country: Country,
+    hedges: boolean,
   ) {
     const { width, height } = field.grid;
     this.material = this.plantMaterial(atlas, quality);
     this.depth = this.plantDepth(atlas);
     this.disposables.push(this.material, this.depth, atlas);
-    const placed = plant(field, climate, cover, CROWDING[quality], seed, abroad);
+    const placed = plant(field, climate, cover, CROWDING[quality], seed, abroad, country, hedges);
     for (const p of PLANTS) {
       if (!placed[p].count) continue;
       const models = plantGeometry(p);
@@ -231,7 +234,9 @@ export class Flora {
           ${NOISE_GLSL}
           ${GROUND_GLSL}
           varying vec3 vSoil;
+          varying float vCrop;
           uniform sampler2D uScars;
+          uniform sampler2D uUse;
         `,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = vec3(normal.x * 0.5, 1.0, normal.z * 0.5);',
@@ -249,6 +254,21 @@ export class Flora {
             float lush = (1.0 - smoothstep(0.34, 0.7, dryness)) * 0.9 + 0.16;
             lush *= (1.0 - smoothstep(0.2, 0.45, cover.r)) * (1.0 - smoothstep(0.3, 0.6, cover.g)) * (1.0 - smoothstep(0.25, 0.5, cover.b));
             lush *= (1.0 - smoothstep(0.2, 0.6, info.b)) * (1.0 - smoothstep(0.02, 0.2, info.g)) * smoothstep(0.18, 0.42, meadow);
+            // Crops stand in rows, thick and even; roads are bare.
+            vec4 use = texture2D(uUse, nodeUv(at, uNodes));
+            float cropped = step(0.09, use.g);
+            int crop = int(use.b * 7.97);
+            float tall = 1.0;
+            if (cropped > 0.5) {
+              float along = use.a * 3.14159265;
+              vec2 over = vec2(-sin(along), cos(along));
+              float row = dot(at, over) / 0.15;
+              at += over * (floor(row + 0.5) - row) * 0.15 * 0.85;
+              lush = (crop == 0 ? 1.0 : crop == 1 ? 0.95 : crop == 2 ? 0.0 : crop == 3 ? 1.0 : crop == 4 ? 0.8 : 0.35) * (1.0 - smoothstep(0.02, 0.2, info.g)) * (1.0 - smoothstep(0.3, 0.6, cover.b));
+              tall = crop == 0 ? 1.25 : crop == 3 ? 1.2 : crop == 4 ? 0.7 : 0.85;
+              lush *= 1.0 - smoothstep(0.2, 0.6, info.b);
+            }
+            lush *= smoothstep(0.55, 0.66, 1.0 - use.r);
             lush *= 1.0 - smoothstep(0.1, 0.35, texture2D(uScars, nodeUv(at, uNodes)).r);
             lush *= step(0.0, at.x) * step(0.0, at.y) * step(at.x, uSize.x) * step(at.y, uSize.y);
             float rim = 1.0 - smoothstep(${((side * spacing) / 2 - 3.2).toFixed(2)}, ${((side * spacing) / 2 - 0.4).toFixed(2)}, length(vec3(at.x, ground(at), at.y) - cameraPosition));
@@ -256,6 +276,7 @@ export class Flora {
             vec3 toEye = normalize(cameraPosition - vec3(at.x, ground(at), at.y));
             float grow = step(r3, lush) * rim * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y));
             float h = mix(0.06, 0.135, r2 * r2) * mix(0.75, 1.2, meadow) * grow;
+            if (cropped > 0.5) h = mix(0.085, 0.115, r2) * tall * grow;
             float turn = r1 * 6.2832;
             vec3 transformed = vec3(cos(turn) * position.x - sin(turn) * position.z, position.y, sin(turn) * position.x + cos(turn) * position.z);
             float spread = mix(0.12, 0.19, r1) * grow;
@@ -263,7 +284,8 @@ export class Flora {
             float gust = sin(uTime * 2.1 + at.x * 0.9 + at.y * 0.6) * 0.6 + sin(uTime * 4.7 + at.x * 2.9) * 0.25 + 0.5;
             transformed.xz += uWind * gust * transformed.y * position.y * 0.5;
             transformed += vec3(at.x, ground(at), at.y);
-            float straw = step(0.5, dryness + r2 * 0.4 - 0.12);
+            float straw = cropped > 0.5 ? (crop == 0 || crop == 5 ? 1.0 : 0.0) : step(0.5, dryness + r2 * 0.4 - 0.12);
+            vCrop = cropped * (1.0 + float(crop));
             #ifdef USE_MAP
               vMapUv.x += straw * ${DRY_GRASS_SHIFT.toFixed(2)};
             #endif
@@ -273,7 +295,7 @@ export class Flora {
             vAt = transformed;
           `,
         },
-        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nvarying vec3 vAt;\nvarying vec3 vSoil;\nuniform vec3 uGrass;\nuniform vec3 uArid;\n${TILE_GLSL}`,
+        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nvarying vec3 vAt;\nvarying vec3 vSoil;\nvarying float vCrop;\nuniform vec3 uGrass;\nuniform vec3 uArid;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
@@ -283,6 +305,7 @@ export class Flora {
             // The meadow's own colour from the satellite picture, so tufts belong to the ground they stand on.
             float leafy = smoothstep(0.0, 0.03, vSoil.g - vSoil.b) * smoothstep(-0.05, 0.02, vSoil.g - vSoil.r);
             vec3 hue = mix(mix(mix(uGrass * 1.15, vSoil * vec3(0.9, 1.1, 0.7), leafy * 0.5), uArid * vec3(0.7, 0.78, 0.45), vBlade.w), mix(vec3(0.33, 0.28, 0.1), uArid, 0.15), vBlade.y);
+            if (vCrop > 0.5) hue = vCrop < 1.5 ? vec3(0.4, 0.27, 0.075) : vCrop < 3.5 ? vec3(0.055, 0.13, 0.02) : vCrop < 4.5 ? mix(vec3(0.08, 0.15, 0.02), vec3(0.62, 0.48, 0.02), smoothstep(0.35, 0.7, vBlade.x)) : vCrop < 5.5 ? vec3(0.09, 0.22, 0.025) : vec3(0.3, 0.23, 0.1);
             diffuseColor.rgb = mix(diffuseColor.rgb, hue * clamp(shade, 0.35, 2.0), 0.85) * mix(0.62, 1.4, clamp(vBlade.x, 0.0, 1.0)) * (0.8 + 0.35 * vBlade.z);
           `,
           normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
@@ -338,13 +361,14 @@ export class Flora {
 }
 
 /** Choose a spot for every plant: near tile corners where units rarely drive, thick on crags, none on ore or fords. */
-function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: number, seed: number, abroad: Uint8Array): Record<Plant, Placements> {
+function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: number, seed: number, abroad: Uint8Array, country: Country, hedges: boolean): Record<Plant, Placements> {
   const { width, height, tiles, spawns } = field.grid;
   const out = Object.fromEntries(PLANTS.map((p) => [p, new Placements()])) as Record<Plant, Placements>;
   const rnd = randomFrom(seed + 101);
   const normal = new Vector3();
   // Nothing grows on the tracks through the fords.
   const onTrack = (x: number, z: number) => field.crossings.some((c) => Math.abs((x - c.x) * c.dx + (z - c.z) * c.dz) < 3 && Math.abs((z - c.z) * c.dx - (x - c.x) * c.dz) < 0.75);
+  const taken = (node: number, tile: number) => country.use[node * 4] > 95 || country.use[node * 4 + 1] > 0 || country.homes.built[tile] === 1;
   for (let ty = 0; ty < height; ty++) {
     for (let tx = 0; tx < width; tx++) {
       const t = tiles[ty * width + tx];
@@ -370,7 +394,7 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
         const under = tiles[cz * width + cx];
         if (under === Tile.Ore || under === Tile.Ford) continue;
         const q = Math.round((z + PAD) * NODES_PER_TILE) * field.nx + Math.round((x + PAD) * NODES_PER_TILE);
-        if (field.shore[q] < 0.18 || onTrack(x, z)) continue;
+        if (field.shore[q] < 0.18 || onTrack(x, z) || taken(q, cz * width + cx)) continue;
         if (field.normalAt(x, z, normal).y < 0.72) continue;
         const dry = cover.splat[q * 4 + 3] / 255 + (tint - 0.5) * 0.3;
         // Woods thin out where the land is dry.
@@ -383,6 +407,16 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
       }
     }
   }
+  // Hedges round the fields, with gaps to drive through.
+  if (hedges)
+    for (const f of country.fields)
+      for (const e of edges(f, 0.24, 0.1)) {
+        const [tx, tz] = [Math.floor(e.x), Math.floor(e.z)];
+        const q = Math.round((e.z + PAD) * NODES_PER_TILE) * field.nx + Math.round((e.x + PAD) * NODES_PER_TILE);
+        if (tx < 0 || tz < 0 || tx >= width || tz >= height || country.use[q * 4] > 120 || country.use[q * 4 + 1] > 60 || country.homes.built[tz * width + tx]) continue;
+        if (noise2(e.x * 0.8, e.z * 0.8, seed + 81) > 0.35) continue;
+        out.bush.add(e.x, field.heightAt(e.x, e.z), e.z, 0.17 + 0.1 * rnd(), rnd() * 6.283, rnd() * 0.98 + (cover.splat[q * 4 + 2] > 110 ? 1 : 0));
+      }
   // Reeds and thickets follow the rivers, in clumps, on the bank and in the shallows.
   const { nx, nz, shore, river, ford } = field;
   for (let p = 0; p < nx * nz; p++) {

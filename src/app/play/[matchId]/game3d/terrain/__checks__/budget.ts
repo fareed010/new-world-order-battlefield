@@ -14,10 +14,13 @@ import type { Frame } from '../../contract';
 import { climateOf } from '../climate';
 import { buildCover } from '../cover';
 import { Flora } from '../flora';
+import { Furniture } from '../furniture';
 import { Ground } from '../ground';
 import { Heightfield } from '../heightfield';
 import { Litter } from '../litter';
+import { livingOf } from '../living';
 import { Ore } from '../ore';
+import { planCountry, settle } from '../places';
 import { syntheticRelief } from '../relief';
 import { sharedUniforms } from '../shading';
 import { Stones } from '../stones';
@@ -37,18 +40,24 @@ sun.updateMatrixWorld();
 for (const id of ['rus', 'bra'] as const) {
   const map = loadMapDefinition(getMapDefinition(id));
   const { width, height } = map;
-  const grid = { width, height, tiles: map.tiles, spawns: getMapDefinition(id).spawns };
+  const { spawns } = getMapDefinition(id);
+  const abroad = new Uint8Array(width * height);
+  const homes = settle(map.tiles, { tiles: map.tiles, abroad }, width, height, spawns, 1);
+  const grid = { width, height, tiles: homes.tiles, spawns };
   const relief = syntheticRelief(id, grid);
   const field = new Heightfield(grid, relief, 1);
   const climate = climateOf(id);
   const cover = buildCover(field, climate, relief, null, 1);
+  const living = livingOf(id);
+  const places = planCountry(field, homes, living, (node) => cover.splat[node * 4 + 2], abroad, 1);
   const blank = new Texture();
   const layers = new DataArrayTexture(new Uint8Array(4), 1, 1, 1);
-  const shared = sharedUniforms(width, height, blank, blank, blank, true, blank, blank, blank);
+  const shared = sharedUniforms(width, height, blank, blank, blank, true, blank, blank, blank, blank, 0);
   const ground = new Ground(field, climate, shared, { detail: { albedo: layers, relief: layers }, splat: blank, shape: blank });
-  const flora = new Flora(field, climate, cover, shared, blank, blank, 'medium', 1, new Uint8Array(width * height));
+  const flora = new Flora(field, climate, cover, shared, blank, blank, 'medium', 1, abroad, places, living.bounds === 'hedge');
   const stones = new Stones(field, climate, cover, shared, layers, 'medium', 1);
   const ore = new Ore(field, shared, 'medium', 1);
+  const furniture = new Furniture(field, cover, living, places, shared, 'medium', 1);
   const litter = new Litter(field, climate, shared, blank, 'medium');
   const camera = new PerspectiveCamera(FOV, 16 / 9, 0.1, 4000);
 
@@ -68,6 +77,7 @@ for (const id of ['rus', 'bra'] as const) {
       stones.update(frame, quiet, false);
       ore.update(frame, quiet, false);
       litter.update(frame);
+      furniture.update(frame, quiet, false);
       const seen = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       // As sky/ fits the shadows to the view.
       const slice = camera.clone();
@@ -97,7 +107,7 @@ for (const id of ['rus', 'bra'] as const) {
         }
         for (const c of o.children) walk(c);
       };
-      for (const part of [ground, flora, stones, ore, litter]) if (part.object) walk(part.object);
+      for (const part of [ground, flora, stones, ore, litter, furniture]) if (part.object) walk(part.object);
       if (triangles > most.triangles) most = { triangles, calls };
     }
     console.log(`${id}, ${name}: ${Math.round(most.triangles / 1000)}k triangles, ${most.calls} calls`);

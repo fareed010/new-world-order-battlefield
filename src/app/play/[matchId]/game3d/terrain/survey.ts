@@ -4,6 +4,8 @@ import { drawBorders, type Borders } from './borders';
 import type { Climate } from './climate';
 import { buildCover, type Cover } from './cover';
 import { Heightfield, type ReliefSource, type TileGrid } from './heightfield';
+import type { Living } from './living';
+import { planCountry, settle, type Country, type Homes } from './places';
 import { loadImagery, measuredRelief, syntheticRelief, type MapImagery } from './relief';
 
 export interface SurveyJob {
@@ -13,12 +15,15 @@ export interface SurveyJob {
   readonly real: boolean;
   readonly spawns: TileGrid['spawns'];
   readonly climate: Climate;
+  readonly living: Living;
   readonly seed: number;
 }
 
 export interface Survey {
   readonly imagery: MapImagery;
   readonly borders: Borders;
+  /** Villages, and the tiles as they are drawn with them. */
+  readonly country: Country;
   /** Without its functions, which cannot leave a worker: see revive(). */
   readonly field: Heightfield;
   readonly cover: Cover;
@@ -28,10 +33,10 @@ function reliefOf({ mapId, map }: SurveyJob, { height, around }: MapImagery): Re
   return height ? measuredRelief(mapId, map, height, around?.height ?? null) : syntheticRelief(mapId, map);
 }
 
-function gridOf({ map, spawns }: SurveyJob, borders: Borders, relief: ReliefSource, { around }: MapImagery): TileGrid {
+function gridOf({ map, spawns }: SurveyJob, borders: Borders, homes: Homes, relief: ReliefSource, { around }: MapImagery): TileGrid {
   const { metresAt } = relief;
   const landBeyond = metresAt && around ? (x: number, z: number) => metresAt(x, z) > 0 : undefined;
-  return { width: map.width, height: map.height, ...borders, landBeyond, spawns };
+  return { width: map.width, height: map.height, tiles: homes.tiles, streams: borders.streams, landBeyond, spawns };
 }
 
 export async function survey(job: SurveyJob): Promise<Survey> {
@@ -41,13 +46,15 @@ export async function survey(job: SurveyJob): Promise<Survey> {
   const satellite = imagery.satellite?.small ?? null;
   // Mined-out ore turns to grass in the live tiles; the ground keeps the shape it had at the start.
   const borders = drawBorders(map.tiles, map.width, map.height, relief.metresAt, satellite);
-  const field = new Heightfield(gridOf(job, borders, relief, imagery), relief, seed);
+  const homes = settle(map.tiles, borders, map.width, map.height, job.spawns, seed);
+  const field = new Heightfield(gridOf(job, borders, homes, relief, imagery), relief, seed);
   const cover = buildCover(field, climate, relief, satellite, seed);
-  return { imagery, borders, cover, field: { ...field, grid: null } as unknown as Heightfield };
+  const country = planCountry(field, homes, job.living, (node) => cover.splat[node * 4 + 2], borders.abroad, seed);
+  return { imagery, borders, country, cover, field: { ...field, grid: null } as unknown as Heightfield };
 }
 
 /** The surveyed ground as the living thing again. */
-export function revive(job: SurveyJob, { imagery, borders, field }: Survey): { field: Heightfield; relief: ReliefSource } {
+export function revive(job: SurveyJob, { imagery, borders, country, field }: Survey): { field: Heightfield; relief: ReliefSource } {
   const relief = reliefOf(job, imagery);
-  return { relief, field: Object.setPrototypeOf({ ...field, grid: gridOf(job, borders, relief, imagery) }, Heightfield.prototype) as Heightfield };
+  return { relief, field: Object.setPrototypeOf({ ...field, grid: gridOf(job, borders, country.homes, relief, imagery) }, Heightfield.prototype) as Heightfield };
 }

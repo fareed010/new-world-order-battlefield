@@ -59,6 +59,9 @@ export interface SharedUniforms {
   uAbroad: { value: Texture };
   /** Burnt and churned ground, per node (craters.ts). */
   uScars: { value: Texture };
+  /** Roads and fields, per node (places.ts), and how the roads are made: 0 dirt, 1 gravel, 2 asphalt. */
+  uUse: { value: Texture };
+  uPaving: { value: number };
   /** What stands near the camera, or between it and the unit it rides with (xyz, 1 = riding), turns see-through. */
   uRider: { value: Vector4 };
   /** What lies under the fog of war looks like: a faded map from above, mist from eye level (0..1). */
@@ -66,7 +69,7 @@ export interface SharedUniforms {
   uAtEyeLevel: { value: number };
 }
 
-export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture, around: Texture | null, scars: Texture): SharedUniforms {
+export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture, around: Texture | null, scars: Texture, use: Texture, paving: number): SharedUniforms {
   return {
     uTime: { value: 0 },
     uSize: { value: new Vector2(width, height) },
@@ -81,6 +84,8 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uAround: { value: around ?? macro },
     uAroundSpan: { value: around ? AROUND_SPAN : 1 },
     uScars: { value: scars },
+    uUse: { value: use },
+    uPaving: { value: paving },
     uRider: { value: new Vector4() },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },

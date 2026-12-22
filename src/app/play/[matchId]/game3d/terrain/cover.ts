@@ -114,6 +114,14 @@ export function nodeTexture(field: Heightfield, data: Uint8Array): DataTexture {
   return texture;
 }
 
+/** Roads and fields (places.ts). Its channels do not average, so it has no smaller copies. */
+export function landTexture(field: Heightfield, data: Uint8Array): DataTexture {
+  const texture = new DataTexture(data, field.nx, field.nz);
+  texture.magFilter = texture.minFilter = LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function pictureTexture(bitmap: ImageBitmap, anisotropy: number): Texture {
   const texture = new Texture(bitmap);
   texture.flipY = false;

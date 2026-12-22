@@ -264,6 +264,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
         ${ORE_GLSL}
         ${SEAM_GLSL}
         uniform sampler2D uScars;
+        uniform sampler2D uUse;
+        uniform float uPaving;
         // Dried mud: how near a point is to the crack between two plates.
         float crackle(vec2 p) {
           vec2 c = floor(p);
@@ -415,6 +417,60 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           // Layers in the rock.
           float strata = vnoise(vec2(vGround.y * 7.0 + vnoise(P * 0.8) * 2.0, 3.7));
           color *= mix(1.0, 0.78 + 0.44 * strata, w[3] > 0.0 ? wall : 0.0);
+          vec4 use = texture2D(uUse, nuv);
+          // Fields: rows of a crop, and the wheel marks of whoever tends them.
+          float tilled = smoothstep(0.05, 0.13, use.g + (patches - 0.5) * 0.08) * (1.0 - bare) * (1.0 - dug);
+          float paddy = 0.0;
+          if (tilled > 0.0) {
+            int crop = int(use.b * 7.97);
+            float turn = use.a * PI;
+            vec2 over = vec2(-sin(turn), cos(turn));
+            float across = dot(P, over) + (vnoise(P * 1.3) - 0.5) * 0.03;
+            float spacing = crop == 2 ? 0.11 : 0.15;
+            float fine = smoothstep(0.55, 0.16, fwidth(across) / spacing);
+            float phase = across / spacing * 6.2832;
+            float ridge = mix(0.5, 0.5 + 0.5 * cos(phase), fine);
+            float lane = abs(abs(fract(across / 1.05) - 0.5) * 1.05 - 0.075);
+            float tram = smoothstep(0.035 + fwidth(across), 0.012, lane) * step(1.5, float(crop) + 1.5 * step(float(crop), 1.5));
+            float tone = 0.82 + 0.36 * vnoise(P * 0.35 + 40.0) + 0.16 * (patches - 0.5);
+            vec3 earth = mix(vec3(0.115, 0.074, 0.043), uArid * 0.62, 0.45 * arid + 0.15) * mix(0.72, 1.18, ridge);
+            vec3 plants = crop == 0 ? vec3(0.43, 0.3, 0.095) * mix(0.8, 1.08, ridge)
+              : crop == 1 ? mix(earth, vec3(0.062, 0.135, 0.022), smoothstep(0.3, 0.62, ridge + (patches - 0.5) * 0.35))
+              : crop == 2 ? earth
+              : crop == 3 ? mix(vec3(0.1, 0.17, 0.02), vec3(0.6, 0.47, 0.018), smoothstep(0.2, 0.6, 0.55 + (vnoise(P * 9.0) - 0.5) * (1.0 - far)))
+              : crop == 4 ? mix(vec3(0.045, 0.048, 0.03), vec3(0.085, 0.2, 0.026), smoothstep(0.4, 0.7, ridge * 0.75 + patches * 0.35))
+              : mix(earth * 1.25, mix(uGrass, uArid, 0.55), 0.55 * smoothstep(0.3, 0.7, patches));
+            plants = mix(plants, earth * 0.85, tram * (crop == 4 ? 0.0 : mix(0.7, 0.3, far)));
+            color = mix(color, plants * tone * mix(1.0, detailLight, 0.65), tilled);
+            float stir = crop == 2 ? 0.75 : crop == 4 ? 0.0 : 0.4;
+            bump += vec3(over.x, 0.0, over.y) * sin(phase) * stir * fine * tilled;
+            // A paddy is water between low banks.
+            paddy = crop == 4 ? smoothstep(0.14, 0.24, use.g) * tilled * smoothstep(0.75, 0.45, ridge * fine + patches * 0.3) : 0.0;
+          }
+          // Roads, broken at the edges and marked by wheels.
+          float middle = (1.0 - use.r) * 2.5;
+          float road = smoothstep(1.1, 0.86, middle + (patches - 0.5) * mix(0.55, 0.25, step(1.5, uPaving))) * (1.0 - bare) * (1.0 - ore);
+          if (road > 0.0) {
+            float wheels = smoothstep(0.3, 0.08, abs(middle - 0.52) + (patches - 0.5) * 0.12);
+            vec3 dirt = mix(mix(vec3(0.2, 0.15, 0.095), uArid, 0.25 + 0.5 * arid), macro, 0.12);
+            vec3 way = dirt * mix(1.0, detailLight, 0.7) * mix(1.12, 0.72, wheels);
+            if (uPaving > 0.5) way = mix(way, vec3(0.21, 0.195, 0.17) * (0.7 + 0.6 * vnoise(P * 60.0)) * mix(1.1, 0.78, wheels), 0.65);
+            if (uPaving > 1.5) {
+              float near = smoothstep(22.0, 6.0, eyeDist);
+              float tar = 0.062 + 0.02 * vnoise(P * 2.1) + 0.022 * wheels + 0.02 * (vnoise(P * 90.0) - 0.5) * near;
+              float gap = crackle(P * 3.1 + patches * 0.7);
+              tar *= mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.05, gap)), near * smoothstep(0.5, 0.62, vnoise(P * 0.8 + 90.0)));
+              // Mended with darker squares, and dust blown in from the sides.
+              tar *= 1.0 - 0.3 * step(0.86, hash12(floor(P * 1.7)));
+              float dust = smoothstep(0.62, 1.0, middle + (patches - 0.5) * 0.5);
+              way = mix(vec3(tar, tar * 1.01, tar * 1.03), way, max(dust, 0.12));
+              rough = mix(rough, 0.82, road);
+            }
+            else if (middle < 0.3) way = mix(way, mix(uGrass, uArid, arid) * detailLight, 0.6 * smoothstep(0.24, 0.05, middle) * smoothstep(0.4, 0.62, patches));
+            color = mix(color, way, road);
+            bump *= 1.0 - 0.6 * road * step(1.5, uPaving);
+            paddy *= 1.0 - road;
+          }
           // Snow lies over all of it: thin where the ground shows through, deep where it is smooth.
           if (snow > 0.01) {
             vec2 snowBump;
@@ -458,7 +514,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           }
           // Rain stands in the hollows of bare, level ground where the country is green.
           float damp = smoothstep(0.55, 0.3, dryness) * max(soil * (1.0 - ore), dug * 0.8) * smoothstep(0.988, 0.997, N.y) * (1.0 - mud);
-          float puddle = damp * smoothstep(0.6, 0.66, vnoise(P * 1.15 + 71.0) * 0.72 + vnoise(P * 4.1 + 9.0) * 0.28 - relief * 0.05) * (1.0 - snow);
+          float puddle = max(damp * (1.0 - 0.7 * tilled) * smoothstep(0.6, 0.66, vnoise(P * 1.15 + 71.0) * 0.72 + vnoise(P * 4.1 + 9.0) * 0.28 - relief * 0.05), paddy) * (1.0 - snow);
           float moist = damp * smoothstep(0.48, 0.64, vnoise(P * 1.15 + 71.0) * 0.72 + vnoise(P * 4.1 + 9.0) * 0.28);
           color *= (1.0 - 0.4 * moist) * (1.0 - 0.45 * puddle);
           bump *= 1.0 - puddle;
@@ -470,7 +526,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           float gravel = river * smoothstep(0.1, 0.5, splat.g);
           rough = mix(rough, mix(0.34, 0.78, gravel), wet * 0.8);
           bump *= 1.0 - 0.7 * gravel;
-          color = mix(color, macro * (0.7 + 0.3 * color / max(macro, vec3(0.02))), smoothstep(45.0, 170.0, eyeDist) * 0.6 * open * (1.0 - snow));
+          color = mix(color, macro * (0.7 + 0.3 * color / max(macro, vec3(0.02))), smoothstep(45.0, 170.0, eyeDist) * 0.6 * open * (1.0 - snow) * (1.0 - 0.8 * max(tilled, road)));
           float openness = shape.b;
           diffuseColor.rgb = color * mix(0.45, 1.0, openness);
         `,

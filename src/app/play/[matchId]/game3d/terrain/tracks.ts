@@ -73,7 +73,7 @@ export function haulRoads(field: Heightfield, blocked: (x: number, z: number) =>
 export class Tracks {
   readonly object: Mesh<BufferGeometry, MeshStandardMaterial>;
 
-  constructor(field: Heightfield, shared: SharedUniforms) {
+  constructor(field: Heightfield, shared: SharedUniforms, built: Uint8Array) {
     const { width, height, tiles } = field.grid;
     const position: number[] = [];
     const uv: number[] = [];
@@ -82,7 +82,7 @@ export class Tracks {
       const [tx, tz] = [Math.floor(x), Math.floor(z)];
       if (tx < 0 || tz < 0 || tx >= width || tz >= height) return true;
       const t = tiles[tz * width + tx];
-      return t === Tile.Water || t === Tile.River || t === Tile.Rock;
+      return t === Tile.Water || t === Tile.River || t === Tile.Rock || built[tz * width + tx] === 1;
     };
     /** A road along a line of points; it fades out at both ends. */
     const pave = (line: readonly { x: number; z: number }[], bend: (v: number) => number) => {
