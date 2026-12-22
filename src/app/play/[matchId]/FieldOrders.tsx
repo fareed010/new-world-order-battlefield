@@ -6,7 +6,7 @@ import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/cont
 import { useArmyKey } from './useArmyKey';
 import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type DerrickOrder } from './game/derrick';
 import { MCV_UNIT_ID } from '@/engine/constants';
-import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
+import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
@@ -53,8 +53,6 @@ export function attackUnderwayShortText(live: number, sent: number, enemyDirecti
 /** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next attack once this one is over.';
-/** Polish loop 51: the Pull back offer shows once this share or less of the force is left. */
-export const RECALL_AT_SHARE = 0.6;
 export const RECALL_WHY = 'Losing this fight: bring the survivors home to repair and regroup.';
 
 /** Phones, while every open step is going up: 'Under construction: Power Plant and Radar Dome…'. */
@@ -233,8 +231,8 @@ export default function FieldOrders({
   /** HudSnapshot.lastAttackLostToDefences: the wipe's counter said 'bring artillery', so the rebuild Train offers it. */
   lastAttackLostToDefences?: boolean;
   /** HudSnapshot.attackUnderway: the one-tap ATTACK is marching or fighting (the order says so, no second ATTACK). */
-  attackUnderway?: { live: number; sent: number } | null;
-  /** Pull the one-tap ATTACK's survivors back to base (offered once it is losing, see RECALL_AT_SHARE). */
+  attackUnderway?: AttackUnderway | null;
+  /** Pull the one-tap ATTACK's survivors back to base (offered once it is losing, see losingFight). */
   onRecall?: () => void;
   /** HudSnapshot.baseOre.low: the ore near the own refineries is running out (expand comes first, even in the opening). */
   oreLow?: boolean;
@@ -394,7 +392,7 @@ export default function FieldOrders({
   // 'ATTACK (8/10)' button, as if the attack had never started. While it runs, the order follows it.
   const attackRunning = next === -1 && !rebuild && !!attackUnderway && attackUnderway.live > 0;
   // Polish loop 51 (playtest 9: 28 units died in ~70 s with no way out offered): a losing push can be pulled back.
-  const recallShown = attackRunning && !!attackUnderway && !!onRecall && attackUnderway.live <= Math.ceil(attackUnderway.sent * RECALL_AT_SHARE);
+  const recallShown = attackRunning && !!attackUnderway && !!onRecall && attackUnderway.losing;
   const runningWhy = recallShown ? RECALL_WHY : ATTACK_UNDERWAY_WHY;
   // Playtest 11: sized by the enemy defences seen so far (an 18-unit push died to 7 Gun Turrets).
   const readyAt = attackReadyUnits(enemyDefences, wipedPushMax, enemyArmySeen);
@@ -482,7 +480,7 @@ export default function FieldOrders({
   const lateBuild = lateGoal ? (latePowerFirst ? buildable('power_plant') : (buildable(lateGoal.structure) ?? latePrereq?.id ?? null)) : null;
   const lateButton = lateGoal ? structures.find((x) => x.id === lateGoal.structure) : undefined;
   const lateReason = lateButton && !lateButton.available ? (lateButton.reason ?? null) : null;
-  const latePrereqText = latePrereq && lateButton ? `Build a ${latePrereq.name} first: the ${lateButton.name} needs one.` : null;
+  const latePrereqText = latePrereq && lateButton ? `Build ${withArticle(latePrereq.name)} first: the ${lateButton.name} needs one.` : null;
   const expandNoRoom = lateGoal?.key === 'expand' && refineryRoom === false && !latePowerFirst && !latePrereq;
   /** The late goal's lock text when another seat does it (no room by ore: the MCV's holder). */
   const lateHeld = !lateGoal ? null : expandNoRoom ? mcvHeld : structureHeld(lateGoal.structure);
@@ -559,7 +557,7 @@ export default function FieldOrders({
       ? `No harvester and too little money: ${waitingForText(baseHeld, 'sell a building')}`
       : noHarvesterBrokeText(harvesterButton.cost, credits)
     : harvesterButton && owned('war_factory') > 0 ? (harvesterHeld ? `No harvester: ${waitingForText(harvesterHeld, 'train one')}` : NO_HARVESTER_TRAIN)
-    : structureHeld('war_factory') ? `No harvester: ${waitingForText(structureHeld('war_factory'), `build ${factoryPrereq ? `${withArticle(factoryPrereq)}, then ` : ''}a War Factory`)}` : factoryPrereq ? `No harvester: build a ${factoryPrereq}, then a War Factory to replace it` : NO_HARVESTER_FACTORY;
+    : structureHeld('war_factory') ? `No harvester: ${waitingForText(structureHeld('war_factory'), `build ${factoryPrereq ? `${withArticle(factoryPrereq)}, then ` : ''}a War Factory`)}` : factoryPrereq ? `No harvester: build ${withArticle(factoryPrereq)}, then a War Factory to replace it` : NO_HARVESTER_FACTORY;
   // No harvester to train: BUILD the War Factory, or what it waits for, in one tap.
   const harvesterBuild = noHarvester && !harvesterQueued && !harvesterButton?.available && owned('war_factory') === 0
     ? (buildable('war_factory') ?? (factoryPrereq ? buildable(structures.find((x) => x.name === factoryPrereq)?.id) : null))
@@ -577,7 +575,7 @@ export default function FieldOrders({
     : !refineryBuild && prereqHeldText('refinery')
     ? `Your funds stop without one. ${prereqHeldText('refinery')}`
     : refineryPre
-    ? `Your funds stop without one. Build a ${refineryPre.name} first, then the Ore Refinery.`
+    ? `Your funds stop without one. Build ${withArticle(refineryPre.name)} first, then the Ore Refinery.`
     : 'Your funds stop without one. Press Build: the green outline is a good spot next to ore.';
   // Playtest 9: funds piled up to $23,000 while one War Factory trained. A large bank once the army is
   // under way gets a way to spend it: a second War Factory, else a batch of tanks.
@@ -700,7 +698,7 @@ export default function FieldOrders({
     const want = stepStructure(i);
     const wantBtn = want ? structures.find((x) => x.id === want) : undefined;
     if (wantBtn && want && !building(want) && overloads(want) && buildable('power_plant'))
-      return `Build a Power Plant first: a ${wantBtn.name} uses ${-wantBtn.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Press Build.`;
+      return `Build a Power Plant first: ${withArticle(wantBtn.name)} uses ${-wantBtn.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Press Build.`;
     if (want && !building(want) && overloads(want) && baseHeld && !building('power_plant')) return `${s.why} It would put the base on low power: ask ${dutyHolder(baseHeld)} for a Power Plant first.`;
     // The step's own BUILD button arms placement directly (playtest 5: the text sent players to the sidebar).
     const pick = stepBuild(i) && onBuild ? 'Press Build' : 'Pick its build card';
@@ -743,7 +741,7 @@ export default function FieldOrders({
           disabled={!harvesterStep.available}
           onClick={() => onTrain(harvesterStep.id, harvesterStep.producerId, 1)}
           className={`${actionClass} ${harvesterStep.available ? '' : 'cursor-not-allowed opacity-60'}`}
-          title={harvesterStep.available ? `Train a ${harvesterStep.name} ($${harvesterStep.cost})` : (harvesterStep.reason ?? `Train a ${harvesterStep.name}`)}
+          title={harvesterStep.available ? `Train ${withArticle(harvesterStep.name)} ($${harvesterStep.cost})` : (harvesterStep.reason ?? `Train ${withArticle(harvesterStep.name)}`)}
         >
           Train<span className="sr-only"> {harvesterStep.name}</span>
         </button>
@@ -808,7 +806,7 @@ export default function FieldOrders({
         disabled={!mcvUnit.available}
         onClick={() => onTrain(mcvUnit.id, mcvUnit.producerId, 1)}
         className={`${actionClass} ${mcvUnit.available ? '' : 'cursor-not-allowed opacity-60'}`}
-        title={mcvUnit.available ? `Train a ${mcvUnit.name} ($${mcvUnit.cost.toLocaleString('en-US')})` : (mcvUnit.reason ?? `Train a ${mcvUnit.name}`)}
+        title={mcvUnit.available ? `Train ${withArticle(mcvUnit.name)} ($${mcvUnit.cost.toLocaleString('en-US')})` : (mcvUnit.reason ?? `Train ${withArticle(mcvUnit.name)}`)}
       >
         Train MCV
       </button>
@@ -843,7 +841,7 @@ export default function FieldOrders({
         type="button"
         onClick={() => onTrain(harvesterUnit.id, harvesterUnit.producerId, 1)}
         className={actionClass}
-        title={`Train a ${harvesterUnit.name} ($${harvesterUnit.cost})`}
+        title={`Train ${withArticle(harvesterUnit.name)} ($${harvesterUnit.cost})`}
       >
         Train<span className="sr-only"> {harvesterUnit.name}</span>
       </button>
@@ -1057,7 +1055,7 @@ export default function FieldOrders({
     : building(lateGoal.structure)
       ? 'Under construction…'
       : latePowerFirst && lateButton
-        ? latePowerText ?? `Build a Power Plant first: a ${lateButton.name} uses ${-lateButton.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare.`
+        ? latePowerText ?? `Build a Power Plant first: ${withArticle(lateButton.name)} uses ${-lateButton.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare.`
         : expandNoRoom
           ? lateWhy
           : latePrereqText;

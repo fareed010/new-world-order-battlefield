@@ -176,6 +176,10 @@ export class BattleView implements GroundProjection {
     return this.world.modules.structures?.heightOf(typeId) ?? 1;
   }
 
+  houseAt(x: number, z: number): boolean {
+    return this.world.terrain.houseAt?.(x, z) ?? false;
+  }
+
   hasTurret(typeId: string): boolean {
     return this.world.modules.units?.anchors(typeId)?.hasTurret ?? false;
   }

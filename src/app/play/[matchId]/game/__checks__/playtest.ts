@@ -19,11 +19,11 @@ import { unitCardGestures, powerLineText } from '../hudText';
 import { orderHoverLabel, shotFxLifetime } from '../renderer';
 import robots from '../../../../robots';
 import sitemap from '../../../../sitemap';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import { proxy, config as proxyConfig } from '@/proxy';
-import { join } from 'node:path';
-import { createElement } from 'react';
+import path, { join } from 'node:path';
+import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { ARMY_WAIT_TEXT, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
@@ -34,7 +34,9 @@ import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickO
 import { Simulation as DerrickSim } from '@/engine';
 import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
-import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
+import { bearingOf } from '../driveHud';
+import ViewSwitch from '../../hud/ViewSwitch';
 
 let failures = 0;
 let passed = 0;
@@ -184,6 +186,30 @@ function check(cond: unknown, msg: string) {
   check(withArticle('Airfield') === 'an Airfield', 'article: an Airfield');
   check(withArticle('Radar Dome') === 'a Radar Dome', 'article: a Radar Dome');
   check(withArticle('Ore Refinery') === 'an Ore Refinery', 'article: an Ore Refinery');
+  for (const [name, article] of [['Artillery', 'an'], ['MCV', 'an'], ['M1 Abrams', 'an'], ['S-400', 'an'], ['F-35', 'an'], ['SAM Site', 'a'], ['MiG', 'a'], ['UAV', 'a'], ['Unit', 'a'], ['T-90', 'a'], ['Light Tank', 'a'], ['Heavy Tank', 'a']])
+    check(withArticle(name) === `${article} ${name}`, `article: ${withArticle(name)}`);
+  // 'a Ore Refinery', 'a Artillery': a name put into a text behind a fixed 'a' is wrong for some name, sooner or later.
+  const root = path.resolve('src/app/play');
+  for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    if (!/\.tsx?$/.test(file) || file.includes('__checks__')) continue;
+    readFileSync(path.join(root, file), 'utf8').split('\n').forEach((line, i) => {
+      if (/\b[Aa] (?:\$\{(?!withArticle)|\{[a-z])/.test(line) && !/^\s*(?:\*|\/\/|\/\*)/.test(line)) check(false, `article: ${file}:${i + 1} writes a fixed 'a' before a name: use withArticle(name)`);
+    });
+  }
+  // With the pointer caught by a unit's view only keys work: whichever view is one key away shows that key.
+  for (const pad of [false, true])
+    for (const [kind, label] of [['command', 'Third person'], ['third', 'First person'], ['first', 'Third person']] as const) {
+      const html = renderToStaticMarkup(createElement(ViewSwitch, { view: { kind, pad } as unknown as ComponentProps<typeof ViewSwitch>['view'], views: {} as ComponentProps<typeof ViewSwitch>['views'], onDone: () => {} }));
+      const shown = html.split('<button').filter((b) => new RegExp(`<kbd[^>]*>${pad ? 'Y' : 'V'}<`).test(b));
+      check(shown.length === 1 && shown[0].includes(`aria-label="${label}"`), `view buttons (${kind}, ${pad ? 'gamepad' : 'keyboard'}): the key is not on ${label}`);
+    }
+  // Directions are the map's: what the compass of a ridden unit shows (bearingOf), not the tilted screen's.
+  const points = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  for (let k = 0; k < 64; k++) {
+    const yaw = (k / 64) * Math.PI * 2 + 0.01;
+    const said = compassName(Math.cos(yaw), Math.sin(yaw));
+    check(said === points[Math.round(bearingOf(yaw) / 45) % 8], `compass: ${said} in words is ${bearingOf(yaw).toFixed(0)} degrees on the compass`);
+  }
   const simple = attackOrderText('south', false, true);
   check(simple.startsWith('Enemy HQ is to the south: select your army (Q), then click there (they fight on the way).'), `field orders: Simple controls just click (${simple})`);
   check(!simple.includes('press G'), 'field orders: no G with Simple controls');
@@ -803,7 +829,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const overflow = keep(10, { credits: 20000 }, twoWf, true);
   check(/Build<span class="sr-only"> War Factory<\/span>/.test(overflow) && /A third War Factory/.test(overflow), 'polish loop 61: Repeat on in two factories and still twice the surplus: a third War Factory');
   // During an ATTACK the keep-training row falls back to Repeat the same way.
-  const attacking = keep(10, { attackUnderway: { live: 8, sent: 10 }, attackArmyCount: 8 });
+  const attacking = keep(10, { attackUnderway: { live: 8, sent: 10, losing: false }, attackArmyCount: 8 });
   check(/>Keep training Light Tanks<\/button>/.test(attacking), 'polish loop 61: during an ATTACK with full queues, Keep training (Repeat) is offered');
   // The controller hands a batch out one unit at a time to the shortest queue (spreadQueue).
   check(JSON.stringify(spreadQueue([{ queued: 5, room: 0 }, { queued: 0, room: 5 }], 5, 5)) === '[0,5]', 'spread: a full factory gets none, the idle one gets the batch');
@@ -902,13 +928,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const notYet = render([...withTc, { ...sw, constructing: null, constructingCount: 0 }], { powerSpare: 110, attackArmyCount: 12 });
   check(/Build a Power Plant first: a Superweapon Site uses 200 power and you have 110 spare/.test(notYet), 'field orders: before placing it, a short grid still asks for power first');
   // Issue 11: while the one-tap ATTACK runs, the order follows it (no 'press ATTACK', no live Attack (8/10)).
-  const running = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10 }, units: [tank], factoryUnits: [tank], credits: 500 });
+  const running = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10, losing: false }, units: [tank], factoryUnits: [tank], credits: 500 });
   check(running.includes(attackUnderwayText(8, 10, 'west')) && !/press Attack/.test(running) && !/Attack \(8\/10\)/.test(running) && !/>Attack</.test(running), 'field orders: attack under way replaces the ATTACK order and button');
   // Playtest 12: a 3-minute mop-up said only '58 of 86 units pushing to the west'. What is left comes first.
   check(attackUnderwayText(58, 86, 'west', 3) === '3 enemy buildings spotted to the west: 58 of 86 units pushing in', `attack under way: buildings left first (${attackUnderwayText(58, 86, 'west', 3)})`);
   check(/^Enemy base destroyed: 58 of 86 units hunting their last units to the west$/.test(attackUnderwayText(58, 86, 'west', 0, true)), 'attack under way: base gone, the army hunts the last units');
   check(attackUnderwayText(8, 10, 'west', 0) === attackUnderwayText(8, 10, 'west'), 'attack under way: no known building left reads as before');
-  const leftRun = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10 }, enemyBuildingsKnown: 2, units: [tank], factoryUnits: [tank], credits: 500 });
+  const leftRun = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10, losing: false }, enemyBuildingsKnown: 2, units: [tank], factoryUnits: [tank], credits: 500 });
   check(leftRun.includes('2 enemy buildings spotted to the west: 8 of 10 units pushing in'), 'field orders: the running ATTACK says how many enemy buildings are spotted (polish loop 61: not "left", the count rises as the base is revealed)');
   check(/Attack \(8\/16\)/.test(render(done, { attackArmyCount: 8, attackUnderway: null, units: [tank], factoryUnits: [tank] })), 'field orders: once it is over, ATTACK is back');
   // Issue 8 / polish loop 51: a big force wiped: the lesson names what killed it (never a blind 'defences' guess).
@@ -927,10 +953,17 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const wiped = render(done, { attackArmyCount: 0, lastAttackLost: 28, lastAttackLostReason: reason, units: [tank], factoryUnits: [tank] });
   check(/fell mostly to Heavy Tank fire \(14 lost\)/.test(wiped) && /Rockets and tank guns beat armour/.test(wiped), 'field orders: the rebuild order repeats what killed the last push');
   // Polish loop 51: a losing ATTACK offers Pull back (at 60% or less of the force left), not before.
-  const losing = render(done, { attackArmyCount: 9, attackUnderway: { live: 9, sent: 28 }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
+  const losing = render(done, { attackArmyCount: 9, attackUnderway: { live: 9, sent: 28, losing: true }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
   check(/>Pull back \(9\/28\)</.test(losing) && losing.includes(RECALL_WHY), 'field orders: a losing attack offers Pull back with its reason');
-  const holding = render(done, { attackArmyCount: 20, attackUnderway: { live: 20, sent: 28 }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
+  const holding = render(done, { attackArmyCount: 20, attackUnderway: { live: 20, sent: 28, losing: false }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
   check(!/Pull back/.test(holding), 'field orders: no Pull back while most of the force is alive');
+  // Half the force spent on a base that is nearly gone is a victory, not 'Losing this fight'.
+  const winning = render(done, { attackArmyCount: 9, attackUnderway: { live: 9, sent: 28, losing: false }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
+  check(!/Pull back/.test(winning) && !winning.includes(RECALL_WHY), 'field orders: an attack that is winning reads as lost');
+  check(!losingFight(9, 28, 12, 0) && !losingFight(9, 28, 12, 6), 'losing: a force stronger than what is left against it is losing');
+  check(losingFight(9, 28, 12, 20) && losingFight(9, 28, 12, null), 'losing: outgunned, or shot at from the fog, is not losing');
+  check(!losingFight(20, 28, 12, 20), 'losing: most of the force is alive');
+  check(losingFight(9, 28, 12, 10, true) && !losingFight(9, 28, 12, 8, true), 'losing: the word flickers, or is never taken back');
   // Polish loop 51: base ore running low puts expanding first, in the opening too (as an extra row).
   const opening = done.filter((b) => b.id !== 'radar');
   const early = render(opening, { radar: 'no_radar', attackArmyCount: 6, oreLow: true, units: [tank], factoryUnits: [tank] });
@@ -1299,7 +1332,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(attackUnderwayShortText(11, 13, 'west') === 'Attacking west: 11 of 13 units in', `attack short line: ${attackUnderwayShortText(11, 13, 'west')}`);
   const tech = btn('tech_center', { name: 'Tech Center' });
   const marching = renderToStaticMarkup(
-    createElement(FieldOrders, { harvesters: 2, structures: [...done, tech], armyCount: 13, radar: 'online', enemyDirection: 'west', touch: true, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, credits: 9000, attackArmyCount: 11, attackUnderway: { live: 11, sent: 13 }, enemyBuildingsKnown: 8, units: [tank], factoryUnits: [tank], powerSpare: 300 }),
+    createElement(FieldOrders, { harvesters: 2, structures: [...done, tech], armyCount: 13, radar: 'online', enemyDirection: 'west', touch: true, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, credits: 9000, attackArmyCount: 11, attackUnderway: { live: 11, sent: 13, losing: false }, enemyBuildingsKnown: 8, units: [tank], factoryUnits: [tank], powerSpare: 300 }),
   ).split('aria-labelledby')[0];
   check(marching.includes('Attacking west: 11 of 13 units in') && />Train Light Tanks<\/button>/.test(marching) && !/>Build [A-Z]/.test(marching), 'field orders (phone): attack line shows progress, its button reinforces (no unrelated BUILD)');
   // Issue 12 (phone): expanded, the text keeps most of the row and buttons wrap below.

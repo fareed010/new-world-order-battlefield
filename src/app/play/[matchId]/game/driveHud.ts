@@ -288,7 +288,7 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
     ...(mayDrive ? ([[k.drive, 'drive'], [k.look, armed ? k.fire : 'look']] as const) : []),
     ...(armed ? ([[k.sight, 'sight']] as const) : []),
     ...(mayDrive && pilot.ability() ? ([[k.ability, pilot.ability()!.def.hint]] as const) : []),
-    [k.view, pilot.mode === 'third' ? 'first person' : 'command'],
+    [k.view, pilot.mode === 'third' ? 'first person' : 'third person'],
     ...(unit.typeId === MCV_UNIT_ID ? ([['F', 'deploy']] as const) : []),
     ...(cargo ? ([['U', `unload ${cargo}`]] as const) : []),
     ...(mayDrive && course ? ([[k.course, course.on ? 'take the wheel' : `drive to ${course.label}`]] as const) : []),

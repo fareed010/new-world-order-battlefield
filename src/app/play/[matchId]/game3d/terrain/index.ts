@@ -40,6 +40,8 @@ interface Parts {
   ore: Ore;
   litter: Litter;
   furniture: Furniture;
+  /** 1 on tiles with a house. */
+  built: Uint8Array;
   craters: Craters;
   shape: DataTexture;
   textures: Texture[];
@@ -83,6 +85,11 @@ class Battlefield implements Terrain {
     // Ledges stand out from the point below them.
     for (let k = 0; k < 4; k++) top = Math.max(top, crestAt(field, x + LEDGE * ((k & 2) - 1), z + LEDGE * ((k & 1) * 2 - 1)));
     return top;
+  }
+
+  houseAt(x: number, z: number): boolean {
+    const { width } = this.parts.field.grid;
+    return this.parts.built[Math.floor(z) * width + Math.floor(x)] === 1;
   }
 
   normalAt(x: number, z: number, out: Vector3): Vector3 {
@@ -239,6 +246,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     ore: await part(() => new Ore(field, shared, quality, seed)),
     litter: await part(() => new Litter(field, climate, shared, splat, quality)),
     furniture: await part(() => new Furniture(field, cover, living, places, shared, quality, seed)),
+    built: places.homes.built,
     craters,
     textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, use, ...(around ? [around] : [])],
   });

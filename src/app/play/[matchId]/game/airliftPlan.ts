@@ -31,7 +31,7 @@ export function planAirlift(sim: Simulation, nation: PlayerId, seat: PlayerId, u
   if (me.credits < AIRLIFT.cost) return no(`needs $${AIRLIFT.cost}`, `The Airlift costs ${AIRLIFT.cost} credits`);
   const unit = unitId === null ? null : sim.getEntity(unitId);
   if (unitId !== null) {
-    if (!unit || !carried(sim, unit)) return no('land units only', 'Only an armed land unit can fly');
+    if (!unit || !canBeLifted(sim, unit)) return no('land units only', 'Only an armed land unit can fly');
     if (!onOwnLand(sim, me, unit)) return no('from your own land', 'The Airlift picks units up on your own land: drive back there first');
     if (sim.tick - unit.lastHitTick < AIRLIFT.quietTicks) return no('not under fire', 'The Airlift cannot land under fire: break off first');
   }
@@ -45,6 +45,7 @@ export function planAirlift(sim: Simulation, nation: PlayerId, seat: PlayerId, u
   return { ok: true, unitId: unitId ?? airliftUnit(sim, nation, seat, spot)!.id, spot };
 }
 
-function carried(sim: Simulation, e: Entity): boolean {
+/** A kind of unit the Airlift takes at all: armed, and it goes by land. */
+export function canBeLifted(sim: Simulation, e: Entity): boolean {
   return e.hp > 0 && e.transportId === null && e.layer !== 'air' && !e.naval && !!sim.getUnitDef(e)?.weapon;
 }

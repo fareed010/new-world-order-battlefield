@@ -98,7 +98,7 @@ check(close('he_shell', 5, 1) > 0.2 && close('he_shell', 2, 0) === 0, 'a shell i
   const look = { x: 1, y: 0, z: 0 };
   const eyes: PilotEyes = {
     eye: { x: 40, y: 0.5, z: 40 }, look,
-    groundAhead: () => null, heightAt: () => 0, unitSize: () => ({ radius: 0.3, height: 0.5 }), roofOf: () => 1, hasTurret: () => true, motionOf: () => 'tracked',
+    groundAhead: () => null, heightAt: () => 0, unitSize: () => ({ radius: 0.3, height: 0.5 }), roofOf: () => 1, houseAt: (x, z) => Math.floor(x) === 43 && Math.floor(z) === 40, hasTurret: () => true, motionOf: () => 'tracked',
   };
   const p = new Pilot({ sim, seatId: 'n-0', nationId: 'n-0', send: () => true, lag: () => sim.config.inputDelayTicks + 1, release: () => {}, sees: () => true }, eyes, me, 'first', { x: 0, y: 0, z: 0 });
   let asked: { at: number; z: number } | null = null;
@@ -128,7 +128,7 @@ check(close('he_shell', 5, 1) > 0.2 && close('he_shell', 2, 0) === 0, 'a shell i
   const target = put('n-1', 'mcv', 44, 40);
   const eyes: PilotEyes = {
     eye: { x: 40, y: 0.5, z: 40 }, look: { x: 1, y: 0, z: 0 },
-    groundAhead: () => null, heightAt: () => 0, unitSize: () => ({ radius: 0.3, height: 0.5 }), roofOf: () => 1, hasTurret: () => true, motionOf: () => 'tracked',
+    groundAhead: () => null, heightAt: () => 0, unitSize: () => ({ radius: 0.3, height: 0.5 }), roofOf: () => 1, houseAt: (x, z) => Math.floor(x) === 43 && Math.floor(z) === 40, hasTurret: () => true, motionOf: () => 'tracked',
   };
   const p = new Pilot({ sim, seatId: 'n-0', nationId: 'n-0', send: () => true, lag: () => sim.config.inputDelayTicks + 1, release: () => {}, sees: () => true }, eyes, me, 'first', { x: 0, y: 0, z: 0 });
   p.frame(0.05, 1);
@@ -136,7 +136,12 @@ check(close('he_shell', 5, 1) > 0.2 && close('he_shell', 2, 0) === 0, 'a shell i
   sim.state.tiles[40 * sim.state.width + 42] = Terrain.Rock;
   p.frame(0.05, 1);
   check(p.sighted.entity === target && p.sighted.cover?.structureId === 0, 'the crosshair does not tell that rock is in the way');
+  check(!p.sighted.coverIsHouse, 'rock in the way is called a house');
   sim.state.tiles[40 * sim.state.width + 42] = 0;
+  sim.state.tiles[40 * sim.state.width + 43] = Terrain.Rock;
+  p.frame(0.05, 1);
+  check(p.sighted.cover?.structureId === 0 && p.sighted.coverIsHouse, 'a house in the way is called rock');
+  sim.state.tiles[40 * sim.state.width + 43] = 0;
   target.hp = 0;
 }
 

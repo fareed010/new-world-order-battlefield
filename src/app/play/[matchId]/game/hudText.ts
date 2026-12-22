@@ -3,9 +3,41 @@ import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { DamageClass } from '@/config/units';
 import { COUNTER_HINT } from './matchup';
 
-/** "an Airfield", "a Radar Dome": the indefinite article for a structure name. */
+/** Names said with a vowel first: 'Airfield', and letters read out one by one, as in 'MCV' ('SAM' is a word). */
+const VOWEL_FIRST = /^(?:[AEIOaeio]|[Uu](?!ni|[A-Z])|[FHLMNRSX][^AEIOUa-z\s]+(?![A-Za-z]))/;
+
+/** "an Airfield", "a Radar Dome", "an MCV": a name with its indefinite article. Every such text goes through here. */
 export function withArticle(name: string): string {
-  return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
+  return `${VOWEL_FIRST.test(name) ? 'an' : 'a'} ${name}`;
+}
+
+const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'] as const;
+
+/** The compass name of a way across the map (x east, y south): the same bearing a ridden unit's compass shows. */
+export function compassName(dx: number, dy: number): string {
+  return COMPASS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
+}
+
+/** The one-tap ATTACK on its way or in the fight. `losing`: see losingFight. */
+export interface AttackUnderway {
+  live: number;
+  sent: number;
+  losing: boolean;
+}
+
+/** An attack may be called lost once this share or less of the force is left. */
+export const RECALL_AT_SHARE = 0.6;
+/** Once called lost, a fight must turn this far before the word is taken back. */
+const LOSING_HOLD = 1.3;
+
+/**
+ * Whether the one-tap ATTACK is losing: much of it is gone and what stands against it is stronger than what is
+ * left (unitStrength by hull). Losses alone are no defeat: an army that took the base for them is winning.
+ * `against` null: shot at by something nobody sees.
+ */
+export function losingFight(live: number, sent: number, own: number, against: number | null, was = false): boolean {
+  if (live > Math.ceil(sent * RECALL_AT_SHARE)) return false;
+  return against === null || against * (was ? LOSING_HOLD : 1) > own;
 }
 
 /**

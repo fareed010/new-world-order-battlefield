@@ -51,6 +51,9 @@ const COVER_SLACK = 0.7;
 /** How much wider than its body a target catches the crosshair, per tile of distance. */
 const AIM_HELP = 0.014;
 
+/** Tiles from the point where a stopped shot ends into the thing that stopped it. */
+const COVER_STEP = 8 / SUBTILES_PER_TILE;
+
 /** Subtiles per tick from which a target counts as moving, and how fast its course is learnt (per tick). */
 const LEAD_FROM = 3;
 const LEAD_LEARN = 0.35;
@@ -62,6 +65,8 @@ const SLIDE_FROM = 4;
 const SLIDE_ANGLE = 0.35;
 /** Held against a wall for this many ticks it is told the way round: these headings (of 256) are tried, this far ahead. */
 const STUCK_TICKS = 16;
+/** A unit pushing on that stays within this many subtiles is held: easing round corners, a jammed one swings to and fro. */
+const STUCK_REACH = 32;
 const WAY_ANGLES = [40, 64, 90];
 const WAY_TICKS = 40;
 /** The jolt (radians) of running somebody over. */
@@ -81,6 +86,8 @@ export interface PilotEyes extends DrawsUnits {
   heightAt(x: number, z: number): number;
   unitSize(typeId: string): { radius: number; height: number } | null;
   roofOf(typeId: string): number;
+  /** A house of the country, not rock, stands on the closed ground at a point. */
+  houseAt(x: number, z: number): boolean;
   /** The gun turns without the body. */
   hasTurret(typeId: string): boolean;
   motionOf(typeId: string): UnitMotion;
@@ -111,6 +118,8 @@ export interface Sighted {
   canHit: boolean;
   /** What would stop the shot on its way there (rock, a building), or null. */
   cover: Cover | null;
+  /** The cover is a house of the country, which the simulation counts as rock. */
+  coverIsHouse: boolean;
 }
 
 /** Where to hold for a moving target: the place it will be at when a shot fired now lands. */
@@ -169,9 +178,12 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   /** Held against something it cannot pass: the side that leads on (-1 left, 1 right, 0 neither). Null = not stuck. */
   blocked: -1 | 0 | 1 | null = null;
   private stuckTicks = 0;
+  /** Where it was last seen to get on. */
+  private stuckX = 0;
+  private stuckY = 0;
   /** The way it is really going while a wall turns it aside, as world yaw. */
   private slideYaw: number | null = null;
-  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, canHit: true, cover: null };
+  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, canHit: true, cover: null, coverIsHouse: false };
   /** DriveState for the renderer, reused every frame. */
   readonly drive: { unitId: EntityId; x: number; z: number; yaw: number; aim: Aim };
 
@@ -426,15 +438,16 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       const way = Math.atan2(my * throttle, mx * throttle);
       if (Math.abs(turnBetween(pose.heading * HEADING_YAW, way)) > SLIDE_ANGLE) this.slideYaw = way;
     }
-    this.lookForWay(u, pose, this.driving && throttle !== 0 && mx === 0 && my === 0);
+    this.lookForWay(u, pose, this.driving && throttle !== 0);
     this.prev = { x: before.x, y: before.y };
     this.next = { x: pose.x, y: pose.y };
     this.nextHeading = pose.heading;
   }
 
   /** Pressed against a wall for a while: which side leads past it, tried out with the simulation's own steps. */
-  private lookForWay(u: Entity, pose: DrivePose, stuck: boolean): void {
-    this.stuckTicks = stuck ? this.stuckTicks + 1 : 0;
+  private lookForWay(u: Entity, pose: DrivePose, pushing: boolean): void {
+    if (pushing && Math.hypot(pose.x - this.stuckX, pose.y - this.stuckY) <= STUCK_REACH) this.stuckTicks++;
+    else [this.stuckTicks, this.stuckX, this.stuckY] = [0, pose.x, pose.y];
     if (this.stuckTicks < STUCK_TICKS) {
       this.blocked = null;
       return;
@@ -552,6 +565,14 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     s.inRange = !!weapon && s.range <= weapon.rangeTiles + 0.5;
     s.canHit = !!weapon && (!best || weapon.targets.includes(best.layer));
     s.cover = weapon && best && s.inRange && s.canHit ? coverOf(sim.state, u, weapon, best) : null;
+    s.coverIsHouse = !!s.cover && s.cover.structureId === 0 && this.houseBehind(s.cover, u, at);
+  }
+
+  /** A stopped shot ends just before what stops it: a little further on stands the thing itself. */
+  private houseBehind(cover: Cover, u: Entity, to: { x: number; z: number }): boolean {
+    const [dx, dz] = [to.x - u.x / SUBTILES_PER_TILE, to.z - u.y / SUBTILES_PER_TILE];
+    const on = COVER_STEP / (Math.max(Math.abs(dx), Math.abs(dz)) || 1);
+    return this.eyes.houseAt(cover.x / SUBTILES_PER_TILE + dx * on, cover.y / SUBTILES_PER_TILE + dz * on);
   }
 
   /** The moving hostile being aimed at, or the one nearest to the crosshair, and where it will be. */

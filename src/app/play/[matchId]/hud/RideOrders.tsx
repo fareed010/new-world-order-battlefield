@@ -3,6 +3,7 @@
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import type { HudSnapshot } from '../game/controller';
 import { PAD } from '../game/gamepad';
+import { withArticle } from '../game/hudText';
 import { SQUAD_ORDERS } from '../game/squad';
 import type { ViewControl } from '../game/viewControl';
 import { KeyCap, PANEL, clock } from './ui';
@@ -92,7 +93,7 @@ export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen
       )}
       {fallen.airlift && (
         <button type="button" onClick={go(() => views.airlift())} className={`${PANEL} mr-2 mt-2 inline-flex h-11 items-center gap-2 border-[var(--ok)] bg-[var(--panel-solid)] px-4 text-[14px] font-medium text-[var(--text-strong)] hover:bg-[var(--panel-raised)]`}>
-          Airlift a {fallen.airlift} back here <KeyCap k={pad ? PAD.airlift.name : 'Y'} className="text-[var(--ok)]" />
+          Airlift {withArticle(fallen.airlift)} back here <KeyCap k={pad ? PAD.airlift.name : 'Y'} className="text-[var(--ok)]" />
         </button>
       )}
       <button type="button" onClick={go(() => views.leave())} className={`${PANEL} mt-2 inline-flex h-11 items-center gap-2 bg-[var(--panel-solid)] px-4 text-[14px] hover:border-[var(--accent)] hover:text-[var(--text-strong)]`}>

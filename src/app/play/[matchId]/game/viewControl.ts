@@ -491,11 +491,10 @@ export class ViewControl {
     this.host.changed();
   }
 
-  /** V: closer, closer still, and back. */
+  /** V: onto a unit, then between over its shoulder and through its eyes. Esc leaves it. */
   cycle(): void {
     if (!this.pilot) this.ride('third');
-    else if (this.pilot.mode === 'third') this.setMode('first');
-    else this.leave();
+    else this.setMode(this.pilot.mode === 'third' ? 'first' : 'third');
   }
 
   /** Straight to a view on a unit: the ridden one, the best of the selected ones, else the best near the view. */

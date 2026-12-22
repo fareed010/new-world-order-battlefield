@@ -4,7 +4,7 @@
  * respected until the player takes over, and the camera boom.
  */
 
-import { SUBTILES_PER_TILE as S, Simulation, type Entity, type LocalCommand } from '@/engine';
+import { SUBTILES_PER_TILE as S, Simulation, Terrain, type Entity, type LocalCommand } from '@/engine';
 import type { GameCommand } from '@/shared/types';
 import { boomReach, clearOfHulls, reachPastHulls } from '../../game3d/camera/boom';
 import { Feel } from '../../game3d/camera/feel';
@@ -47,7 +47,7 @@ class Range {
     before?.(this);
     const eyes: PilotEyes = {
       eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 },
-      groundAhead: () => this.ground, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, hasTurret: () => true, motionOf: () => 'wheeled',
+      groundAhead: () => this.ground, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, houseAt: () => false, hasTurret: () => true, motionOf: () => 'wheeled',
     };
     this.pilot = new Pilot({ sim: this.sim, seatId: 'n-0', nationId: 'n-0', send: (c) => this.send(c), lag: () => this.delay + 1, release: (unitId) => void this.send({ type: 'RELEASE_UNIT', unitId }), sees: () => true }, eyes, own, 'third', { x: 0, y: 0, z: 0 });
   }
@@ -193,6 +193,52 @@ check(clearOfHulls(tank, 1, -2, 0.5, 0) > 1.2 && clearOfHulls(tank, 1, 0, 0.5, 0
   const first = seen.find((d) => d > 1e-4)!;
   check(first < steady * 0.6, `the first step is short (${first} of ${steady})`);
   check(Math.min(...seen) > -1e-6, 'pulling away never rolls back');
+}
+
+// Jammed on rock, the driver is told so, whatever the shape: easing it round corners, the simulation can swing such a unit
+// to and fro by up to half its speed for ever, which is no way on. Whoever does get on is never told so.
+{
+  const shapes: Record<string, readonly (readonly [number, number])[]> = {
+    wall: [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((z) => [2, z] as const),
+    pocket: [[2, -1], [2, 0], [2, 1], [1, -1], [1, 1], [0, -1], [0, 1]],
+    corner: [[2, -2], [2, -1], [2, 0], [2, 1], [1, 1], [0, 1], [-1, 1]],
+    gap: [[2, -1], [2, 1], [3, 0], [2, -2], [2, 2]],
+    steps: [[2, 0], [1, 1], [0, 2], [3, -1], [-1, 3]],
+  };
+  let jams = 0;
+  const silent: string[] = [];
+  const wrong: string[] = [];
+  for (const [name, rocks] of Object.entries(shapes)) {
+    const r = new Range(1);
+    for (const [x, z] of rocks) r.sim.state.tiles[(40 + z) * r.sim.state.width + 40 + x] = Terrain.Rock;
+    for (let heading = -48; heading <= 48; heading += 3) {
+      for (const off of [0, 37, 90, 128, 200]) {
+        r.unit.x = r.unit.prevX = 40 * S + 128;
+        r.unit.y = r.unit.prevY = 40 * S + off;
+        r.pilot.lookYaw = (heading / 256) * Math.PI * 2;
+        r.pilot.ahead = 0;
+        r.run(4);
+        r.pilot.ahead = 1;
+        r.run(70);
+        const [x, y] = [r.unit.x, r.unit.y];
+        let told = 0;
+        let reach = 0;
+        for (let i = 0; i < 30; i++) {
+          r.run(1);
+          if (r.pilot.blocked !== null) told++;
+          reach = Math.max(reach, Math.hypot(r.unit.x - x, r.unit.y - y));
+        }
+        const what = `${name} at heading ${heading}, ${off} in the tile`;
+        if (reach < 32) {
+          jams++;
+          if (told < 30) silent.push(`${what} (swings ${reach.toFixed(0)} subtiles, told ${told} of 30 ticks)`);
+        } else if (reach > S / 2 && told > 0) wrong.push(what);
+      }
+    }
+  }
+  check(jams > 100, `the shapes jam a unit too rarely to prove anything (${jams})`);
+  check(silent.length === 0, `${silent.length} of ${jams} jams never say BLOCKED: ${silent.slice(0, 4).join('; ')}`);
+  check(wrong.length === 0, `BLOCKED while getting on: ${wrong.slice(0, 4).join('; ')}`);
 }
 
 // The camera's own movement: bounded, the same at any frame rate, and over soon after a shot.

@@ -203,6 +203,8 @@ export interface Terrain extends Module3D {
   heightAt(x: number, z: number): number;
   /** Y of the top of what stands at a point (beds of rock, a house, a wall), the ground where nothing does: below it the camera would be inside. */
   solidAt?(x: number, z: number): number;
+  /** A house of the country stands on the tile at a point; the simulation knows it as rock. */
+  houseAt?(x: number, z: number): boolean;
   /** Unit ground normal, written to `out`. */
   normalAt(x: number, z: number, out: Vector3): Vector3;
   /** First ground hit along a unit direction, written to `out`; false when it misses. */

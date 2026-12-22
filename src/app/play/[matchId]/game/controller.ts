@@ -107,7 +107,7 @@ import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
-import { hasAirlift, planAirlift } from './airliftPlan';
+import { canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
 import { drawDriveHud, drawRideMarker } from './driveHud';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
@@ -138,7 +138,7 @@ import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shar
 import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
-import { ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
+import { compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -311,7 +311,7 @@ export interface HudSnapshot {
    * The one-tap ATTACK is still on its way or fighting (playtest 10: Orders kept saying 'press ATTACK'
    * through the assault): units alive of those sent. Null when no attack is running.
    */
-  attackUnderway?: { live: number; sent: number } | null;
+  attackUnderway?: AttackUnderway | null;
   /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
   lastAttackLost?: number;
   /** The strength of the biggest one-tap ATTACK force wiped out this match (0: none): the next push asks for more. */
@@ -679,7 +679,7 @@ export interface HudSnapshot {
   /** Field orders' Oil Derrick row (polish loop 68): open, Engineer sent, captured, or null (nothing to do). */
   derrickOrder: DerrickOrder;
   /**
-   * Screen compass direction (e.g. 'north-east') from the local start to the nearest enemy start
+   * Compass direction (e.g. 'north-east'; north is the map's, as on a ridden unit's compass) from the local start to the nearest enemy start
    * still in the match, or null. Start locations are in every client's config (display only).
    */
   enemyDirection: string | null;
@@ -718,6 +718,8 @@ const HUD_ALERTS = 3;
 const OWN_FIGHT_TILES = 5;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
+/** Enemies this near (tiles) to a unit of the one-tap ATTACK are in the fight with it. */
+const FIGHT_TILES = 12;
 /** How long an attack stays marked on a driver's compass. */
 const COMPASS_ALERT_MS = 20_000;
 /** Attack-move marker (red) vs a plain move (green). */
@@ -2295,7 +2297,7 @@ export class GameController {
   private rideAirlift(): NonNullable<HudSnapshot['view']>['airlift'] {
     const { sim, views, localNationId: nation } = this;
     const unit = views.pilot?.unit;
-    if (!unit || !this.canCommand(unit) || (this.roles & POWER_DUTY) === 0 || !hasAirlift(sim, nation)) return null;
+    if (!unit || !this.canCommand(unit) || (this.roles & POWER_DUTY) === 0 || !hasAirlift(sim, nation) || !canBeLifted(sim, unit)) return null;
     const near = views.fellPlace();
     const plan = planAirlift(sim, nation, this.localSeatId, unit.id, near);
     const to = near ? 'where you fell' : 'the front';
@@ -3616,13 +3618,42 @@ export class GameController {
   }
 
   /** HudSnapshot.attackUnderway: the one-tap ATTACK's force is marching, gathering or fighting. */
-  private attackUnderway(): { live: number; sent: number } | null {
+  private attackUnderway(): AttackUnderway | null {
     if (!this.attackGroup.length || this.finishTick !== null) return null;
     const live = this.liveAttackGroup();
     if (!live.length) return null;
     // An idle force the push will send on again (attackPush) is still under way.
     if (!this.march && !this.goIn && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
-    return { live: live.length, sent: this.attackGroup.length };
+    const sent = this.attackGroup.length;
+    this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing);
+    return { live: live.length, sent, losing: this.attackLosing };
+  }
+
+  /** The last word on the one-tap ATTACK (losingFight): it changes only when the fight clearly turns. */
+  private attackLosing = false;
+
+  /** unitStrength of what is left of these: a wreck of a tank counts for little. */
+  private fightingStrength(es: readonly Entity[]): number {
+    let n = 0;
+    for (const e of es) {
+      const def = e.kind === 'structure' ? this.sim.getStructureDef(e) : this.sim.getUnitDef(e);
+      if (def) n += (unitStrength(def.cost, e.category === 'infantry') * e.hp) / e.maxHp;
+    }
+    return n;
+  }
+
+  /** The strength in sight round these units; null when it cannot be seen though they are being hit. */
+  private strengthAgainst(live: readonly Entity[]): number | null {
+    const { sim } = this;
+    const vis = this.viewVisibility();
+    const reach = FIGHT_TILES * SUBTILES_PER_TILE;
+    const foes = sim.state.entities.filter(
+      (e) =>
+        e.hp > 0 && (e.kind === 'structure' ? e.complete && sim.getStructureDef(e)?.role === 'defense' : this.isCombatUnit(e) && e.transportId === null) && sim.isHostile(this.localNationId, e.ownerId) &&
+        live.some((u) => Math.abs(u.x - e.x) <= reach && Math.abs(u.y - e.y) <= reach) && isEntityVisibleTo(sim, vis, this.localNationId, e),
+    );
+    if (!foes.length && live.some((u) => u.lastHitTick > 0 && sim.tick - u.lastHitTick < 3 * TICK_RATE_HZ)) return null;
+    return this.fightingStrength(foes);
   }
 
   private armyFollowState(): 'following' | 'idle' | null {
@@ -5321,6 +5352,7 @@ export class GameController {
     this.attackGroup = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
     this.attackGroupStrength = this.armyStrength(units.slice(0, MAX_UNITS_PER_COMMAND));
     this.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
+    this.attackLosing = false;
     this.attackLastHit.clear();
     this.attackKillerInfo.clear();
     // Polish loop 52: a new push makes the last wipe's lesson stale (Field orders' rebuild line kept it).
@@ -5702,7 +5734,7 @@ export class GameController {
     if (!me || !def) return;
     if (me.credits < def.cost) return this.explainUnavailable(`Need $${(def.cost - me.credits).toLocaleString('en-US')} more for ${def.name}`);
     const spot = this.suggestedSpot(def);
-    if (!spot) return this.explainUnavailable(`No room for a ${def.name} at your base: place it from the command view`);
+    if (!spot) return this.explainUnavailable(`No room for ${withArticle(def.name)} at your base: place it from the command view`);
     if (this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: typeId, position: spot })) this.notice(`${def.name} going up at your base`);
   }
 
@@ -6298,6 +6330,7 @@ export class GameController {
     if (!this.minimapOpen()) {
       renderMinimapOffline(canvas, this.sim.state, window.devicePixelRatio || 1);
       this.drawEnemyStarts(canvas);
+      this.drawMinimapNorth(canvas);
       this.drawMinimapRemnants(canvas);
       this.drawAlertRing(canvas);
       return;
@@ -6317,6 +6350,7 @@ export class GameController {
       pilot && { x: pilot.drive.x, y: pilot.drive.z, yaw: pilot.lookYaw },
     );
     drawMinimapCrossings(canvas, this.sim.state, this.cam, this.crossings, window.devicePixelRatio || 1);
+    this.drawMinimapNorth(canvas);
     this.drawMinimapRemnants(canvas);
     // Strike aimed (playtest 8): the enemy starts the fog hides, as on the offline minimap.
     for (const t of this.strikeIntel()) this.drawMinimapRing(canvas, t.x, t.y, performance.now(), '248,113,113');
@@ -6367,8 +6401,7 @@ export class GameController {
   }
 
   /**
-   * Screen compass direction from the local start to the nearest enemy start (iso: north is up on
-   * screen). Once every enemy left has lost its base (it surrenders soon), the direction points at
+   * Compass direction from the local start to the nearest enemy start (compassName). Once every enemy left has lost its base (it surrenders soon), the direction points at
    * the nearest of their last units instead (playtest 5: "Enemy HQ is to the south" stayed up while
    * the stragglers razed the player's base); `remnants` says which.
    */
@@ -6442,15 +6475,12 @@ export class GameController {
         targets = units.map((u) => ({ x: Math.floor(u.x / SUBTILES_PER_TILE), y: Math.floor(u.y / SUBTILES_PER_TILE) }));
       }
     }
-    const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
     const placed: { name: string; d: number; t: TilePos }[] = [];
     for (const t of targets) {
-      const gx = t.x - me.spawn.x;
-      const gy = t.y - me.spawn.y;
-      const dx = gx - gy; // screen x (per gridToWorld: (gx - gy) * 32)
-      const dy = (gx + gy) / 2; // screen y ((gx + gy) * 16), same scale as dx
+      const dx = t.x - me.spawn.x;
+      const dy = t.y - me.spawn.y;
       const d = dx * dx + dy * dy;
-      if (d > 0) placed.push({ name: names[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8], d, t });
+      if (d > 0) placed.push({ name: compassName(dx, dy), d, t });
     }
     placed.sort((a, b) => a.d - b.d);
     const best = placed[0];
@@ -6475,6 +6505,31 @@ export class GameController {
     const age = now - a.atMs;
     if (age > ALERT_RING_MS) return;
     this.drawMinimapRing(canvas, a.tileX!, a.tileY!, age, '248,113,113');
+  }
+
+  /** The map lies on its corner, so north is up and to the right: an arrow in the empty corner there says so. */
+  private drawMinimapNorth(canvas: HTMLCanvasElement): void {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, canvas.width - 14 * dpr, 12 * dpr);
+    ctx.fillStyle = ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-16, 8);
+    ctx.lineTo(4, -2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(10, -5);
+    ctx.lineTo(4.5, 2);
+    ctx.lineTo(1, -5);
+    ctx.fill();
+    ctx.font = '700 11px ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', 5, 12);
+    ctx.restore();
   }
 
   private drawMinimapRing(canvas: HTMLCanvasElement, tileX: number, tileY: number, age: number, rgb: string): void {
@@ -6564,7 +6619,8 @@ export class GameController {
 
   /** Map pings received in the last PING_TTL_MS (online only; never sim state). */
   private livePings(now: number): MapPingEntry[] {
-    if (this.offline) return [];
+    const { goalPing } = this;
+    if (this.offline) return goalPing && now - goalPing.receivedAt < PING_TTL_MS ? [goalPing] : [];
     return getRelay()
       .getSnapshot()
       .pings.filter((p) => now - p.receivedAt < PING_TTL_MS);
@@ -6572,7 +6628,7 @@ export class GameController {
 
   /** The latest map ping received this match (Space can jump there; online only). */
   private latestPing(): MapPingEntry | null {
-    if (this.offline) return null;
+    if (this.offline) return this.goalPing;
     return getRelay().getSnapshot().pings.at(-1) ?? null;
   }
 

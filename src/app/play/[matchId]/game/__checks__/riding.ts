@@ -83,6 +83,10 @@ async function main(): Promise<void> {
   // V with nothing selected: something quick on wheels, not the soldier who happens to be nearest.
   press('v');
   check(views.pilot && ['light_tank', 'recon_buggy'].includes(views.pilot.unit?.typeId ?? ''), `V rides ${views.pilot?.unit?.typeId}`);
+  press('v');
+  check(views.pilot?.mode === 'first', 'V over the shoulder does not go to first person');
+  press('v');
+  check(views.pilot?.mode === 'third', 'V in first person does not go back to third person');
   check(c.cursorMode === 'normal', 'V armed the Sell tool');
   run(12);
   check(!sim.drivenUnitOf('me'), 'a unit nobody steers is taken from its own orders');
@@ -325,6 +329,34 @@ async function main(): Promise<void> {
     run(4);
     check(views.pilot?.unitId === dearer.id && Math.abs(dearer.y / S - y) <= 3, `Start after a loss does not fly the next unit back (${dearer.y / S} for ${y})`);
     pad.connected = false;
+  }
+
+  // What can never fly is not offered a flight.
+  {
+    views.leave();
+    views.enter(own().find((e) => e.typeId === 'mcv') ?? spawn('mcv', home.x + 2, home.y + 5));
+    check(views.pilot?.unit?.typeId === 'mcv' && c.buildHudSnapshot().view!.airlift === null, 'an MCV is offered the Airlift');
+  }
+
+  // An attack that cost most of the army is lost only while what stands against it is the stronger.
+  {
+    const all = [0, 1, 2, 3, 4].map((i) => spawn('light_tank', home.x + i - 2, home.y + 7));
+    (c as unknown as { attackGroup: number[] }).attackGroup = all.map((e) => e.id);
+    for (const e of all) e.order = 'move';
+    for (const e of all.slice(2)) e.hp = 0;
+    const now = () => (c as unknown as { attackUnderway(): { live: number; losing: boolean } | null }).attackUnderway();
+    check(now()?.live === 2 && !now()!.losing, 'an attack with nothing left against it reads as lost');
+    const foes = [0, 1, 2, 3].map((i) => spawn('light_tank', home.x + i - 2, home.y + 9));
+    for (const e of foes) e.ownerId = 'ai';
+    sim.getVisibility('me').fill(2);
+    check(now()?.losing, 'two tanks against four do not read as lost');
+    for (const e of foes.slice(1)) e.hp = 0;
+    check(!now()?.losing, 'two tanks against the last one still read as lost');
+    foes[0].hp = 0;
+    all[0].lastHitTick = sim.tick;
+    check(now()?.losing, 'the rest of an army shot at from out of sight does not read as lost');
+    (c as unknown as { attackGroup: number[] }).attackGroup = [];
+    for (const e of all) e.hp = 0;
   }
 
   // B builds what the order on screen asks for, not what the orders save for.

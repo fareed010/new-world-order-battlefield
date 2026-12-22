@@ -61,7 +61,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 | Globe | **O**, or zoom all the way out | See where bases and armies are on the Earth; click one to fly down to it |
 | Command | **Esc**, or zoom in from the globe | Build, select and give orders from above |
 | Third person | **V**, or zoom in on a selected unit | Drive a unit from over its shoulder |
-| First person | **V** again, or zoom in once more | See through its eyes; **V** once more returns to the command view |
+| First person | **V** again, or zoom in once more | See through its eyes; **V** goes back over its shoulder, **Esc** to the command view |
 
 **Graphics** (in **Menu** during a match): Auto, High, Med, Low or 2D. Auto suits most machines and draws less when frames come
 slowly. 2D is the flat map; it has no globe and no driving. The game uses it by itself in a browser without WebGL2.
@@ -282,7 +282,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | F | Deploy |
 | U | Unload transport |
 | R | Repair mode |
-| V | Ride a unit: third person, first person, back |
+| V | Ride a unit; riding: first person or third person (Esc: back) |
 | N | Sell mode |
 | O | Out to the globe and back |
 | Click / drag (globe) | Fly down to that place or army / turn the Earth |
