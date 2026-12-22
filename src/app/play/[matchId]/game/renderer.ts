@@ -23,6 +23,7 @@ import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementH
 import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
 import { AIR_UP, type DrawnPlace } from './drawnAt';
 import { PX_PER_TILE, commandPitch, stretchY, facingScreenAngle, gridToScreen, gridTransform, type Camera, type GroundProjection, type Point } from './iso';
+import { strokeDashed } from './dashedRoute';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 import { firstSprite, getSprite, manifestReady, prewarmSprites, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
 import type { AttackEffect } from './matchup';
@@ -2560,55 +2561,33 @@ function drawHitFlash(inp: RenderInput): void {
   ctx.restore();
 }
 
+const ORDER_DASH = [4, 4] as const;
+
 function drawOrderLines(inp: RenderInput): void {
   const { ctx, cam, sim } = inp;
   ctx.save();
-  ctx.setLineDash([4, 4]);
   ctx.lineWidth = 1;
   for (const id of inp.selection) {
     const e = sim.getEntity(id);
     if (!e || e.kind !== 'unit' || e.ownerId !== inp.localNationId) continue;
     const p = lerpPosition(e, inp.alpha);
-    let prev = unitOnScreen(cam, e, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE).ground;
+    const from = () => unitOnScreen(cam, e, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE).ground;
     if (e.order === 'attack' && e.targetId !== null && !e.autoTarget) {
       const t = sim.getEntity(e.targetId);
-      if (t && isEntityVisibleTo(sim, inp.vis, inp.localNationId, t)) {
-        const tc =
-          t.kind === 'structure'
-            ? gridToScreen(cam, t.x / SUBTILES_PER_TILE + t.tileW / 2, t.y / SUBTILES_PER_TILE + t.tileH / 2)
-            : unitOnScreen(cam, t, t.x / SUBTILES_PER_TILE, t.y / SUBTILES_PER_TILE).ground;
-        if (!frameView || screenBoxInView(frameView, prev.x, prev.y, tc.x, tc.y, 4)) {
-          ctx.strokeStyle = 'rgba(248,113,113,0.7)';
-          ctx.beginPath();
-          ctx.moveTo(prev.x, prev.y);
-          ctx.lineTo(tc.x, tc.y);
-          ctx.stroke();
-        }
-      }
+      if (!t || !isEntityVisibleTo(sim, inp.vis, inp.localNationId, t)) continue;
+      const to =
+        t.kind === 'structure'
+          ? gridToScreen(cam, t.x / SUBTILES_PER_TILE + t.tileW / 2, t.y / SUBTILES_PER_TILE + t.tileH / 2)
+          : unitOnScreen(cam, t, t.x / SUBTILES_PER_TILE, t.y / SUBTILES_PER_TILE).ground;
+      ctx.strokeStyle = 'rgba(248,113,113,0.7)';
+      strokeDashed(ctx, cam, [[from(), to]], ORDER_DASH);
       continue;
     }
     if (e.order !== 'move' || !e.moveTarget) continue;
-    const pts = [e.moveTarget, ...e.waypoints].map((w) => gridToScreen(cam, w.x + 0.5, w.y + 0.5));
-    let minX = prev.x;
-    let maxX = prev.x;
-    let minY = prev.y;
-    let maxY = prev.y;
-    for (const q of pts) {
-      minX = Math.min(minX, q.x);
-      maxX = Math.max(maxX, q.x);
-      minY = Math.min(minY, q.y);
-      maxY = Math.max(maxY, q.y);
-    }
-    if (frameView && !screenBoxInView(frameView, minX, minY, maxX, maxY, 4)) continue;
     // Attack-move legs are amber (units fight on the way); plain moves stay green.
     ctx.strokeStyle = e.attackMove ? 'rgba(251,146,60,0.8)' : 'rgba(134,239,172,0.55)';
-    ctx.beginPath();
-    ctx.moveTo(prev.x, prev.y);
-    for (const q of pts) {
-      ctx.lineTo(q.x, q.y);
-      prev = q;
-    }
-    ctx.stroke();
+    const stops = [from(), ...[e.moveTarget, ...e.waypoints].map((w) => gridToScreen(cam, w.x + 0.5, w.y + 0.5))];
+    strokeDashed(ctx, cam, stops.slice(1).map((to, i) => [stops[i], to] as const), ORDER_DASH);
   }
   ctx.restore();
 }
@@ -2618,20 +2597,36 @@ const GHOST_BAD_FILL = 'rgba(248,113,113,0.5)';
 const GHOST_OK_STROKE = 'rgba(74,222,128,0.95)';
 const GHOST_BAD_STROKE = 'rgba(248,113,113,0.95)';
 
+type GridLine = readonly [x0: number, y0: number, x1: number, y1: number];
+
 /** Path drawing in grid coordinates; `unit` = one tile in the units line widths and dashes take. */
 interface GroundPen {
   rect(x: number, y: number, w: number, h: number): void;
-  moveTo(x: number, y: number): void;
-  lineTo(x: number, y: number): void;
+  /** Strokes lines [x0, y0, x1, y1] with dashes and gaps this long (tiles). */
+  dashed(lines: readonly GridLine[], dash: number, gap: number): void;
   unit: number;
 }
 
 function groundPen(ctx: CanvasRenderingContext2D, cam: Camera, dpr: number): GroundPen {
   if (!cam.projection) {
     ctx.setTransform(...gridTransform(cam, dpr));
-    return { rect: (x, y, w, h) => ctx.rect(x, y, w, h), moveTo: (x, y) => ctx.moveTo(x, y), lineTo: (x, y) => ctx.lineTo(x, y), unit: 1 };
+    return {
+      rect: (x, y, w, h) => ctx.rect(x, y, w, h),
+      dashed: (lines, dash, gap) => {
+        ctx.setLineDash([dash, gap]);
+        ctx.beginPath();
+        for (const [x0, y0, x1, y1] of lines) {
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      },
+      unit: 1,
+    };
   }
   const to = (x: number, y: number) => gridToScreen(cam, x, y);
+  const unit = PX_PER_TILE * cam.zoom;
   return {
     rect: (x, y, w, h) => {
       const pts = [to(x, y), to(x + w, y), to(x + w, y + h), to(x, y + h)];
@@ -2639,15 +2634,8 @@ function groundPen(ctx: CanvasRenderingContext2D, cam: Camera, dpr: number): Gro
       for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
       ctx.closePath();
     },
-    moveTo: (x, y) => {
-      const p = to(x, y);
-      ctx.moveTo(p.x, p.y);
-    },
-    lineTo: (x, y) => {
-      const p = to(x, y);
-      ctx.lineTo(p.x, p.y);
-    },
-    unit: PX_PER_TILE * cam.zoom,
+    dashed: (lines, dash, gap) => strokeDashed(ctx, cam, lines.map(([x0, y0, x1, y1]) => [to(x0, y0), to(x1, y1)] as const), [dash * unit, gap * unit]),
+    unit,
   };
 }
 
@@ -2670,21 +2658,19 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   // Playtest 9: the faint zone (0.07 fill, 0.45 dashed edge) was hard to see; refusals piled up.
   ctx.fillStyle = 'rgba(74,222,128,0.13)';
   ctx.fill();
-  ctx.beginPath();
+  const border: GridLine[] = [];
   for (let y = r.y0; y <= r.y1; y++) {
     for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {
       if (!inZone(x, y)) continue;
-      if (!inZone(x, y - 1)) { pen.moveTo(x, y); pen.lineTo(x + 1, y); }
-      if (!inZone(x, y + 1)) { pen.moveTo(x, y + 1); pen.lineTo(x + 1, y + 1); }
-      if (!inZone(x - 1, y)) { pen.moveTo(x, y); pen.lineTo(x, y + 1); }
-      if (!inZone(x + 1, y)) { pen.moveTo(x + 1, y); pen.lineTo(x + 1, y + 1); }
+      if (!inZone(x, y - 1)) border.push([x, y, x + 1, y]);
+      if (!inZone(x, y + 1)) border.push([x, y + 1, x + 1, y + 1]);
+      if (!inZone(x - 1, y)) border.push([x, y, x, y + 1]);
+      if (!inZone(x + 1, y)) border.push([x + 1, y, x + 1, y + 1]);
     }
   }
   ctx.strokeStyle = 'rgba(74,222,128,0.8)';
   ctx.lineWidth = 0.06 * pen.unit;
-  ctx.setLineDash([0.18 * pen.unit, 0.12 * pen.unit]);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  pen.dashed(border, 0.18, 0.12);
 
   // Footprint: each tile green (free) or red (blocked terrain / structure / visible enemy unit).
   for (const [want, fill] of [[1, GHOST_OK_FILL], [0, GHOST_BAD_FILL]] as const) {
@@ -2710,24 +2696,16 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   // Refinery: the suggested ore-ward spot (dashed), and the trip to the nearest ore tile, drawn
   // even under shroud (ore positions are public map data).
   if (g.suggest && (g.suggest.x !== g.x || g.suggest.y !== g.y)) {
-    ctx.beginPath();
-    pen.rect(g.suggest.x, g.suggest.y, g.w, g.h);
+    const { x, y } = g.suggest;
     ctx.strokeStyle = 'rgba(74,222,128,0.85)';
     ctx.lineWidth = 0.06 * pen.unit;
-    ctx.setLineDash([0.25 * pen.unit, 0.15 * pen.unit]);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    pen.dashed([[x, y, x + g.w, y], [x + g.w, y, x + g.w, y + g.h], [x + g.w, y + g.h, x, y + g.h], [x, y + g.h, x, y]], 0.25, 0.15);
   }
   const trip = g.ore === undefined ? null : oreTripLabel(g.ore ? g.ore.steps : null);
   if (g.ore && trip) {
-    ctx.beginPath();
-    pen.moveTo(g.x + g.w / 2, g.y + g.h / 2);
-    pen.lineTo(g.ore.ore.x + 0.5, g.ore.ore.y + 0.5);
     ctx.strokeStyle = trip.color;
     ctx.lineWidth = 0.07 * pen.unit;
-    ctx.setLineDash([0.3 * pen.unit, 0.2 * pen.unit]);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    pen.dashed([[g.x + g.w / 2, g.y + g.h / 2, g.ore.ore.x + 0.5, g.ore.ore.y + 0.5]], 0.3, 0.2);
     ctx.beginPath();
     pen.rect(g.ore.ore.x, g.ore.ore.y, 1, 1);
     ctx.fillStyle = 'rgba(250,204,21,0.35)';
@@ -2805,12 +2783,7 @@ export function drawRallyPoints(inp: RenderInput): void {
       ctx.globalAlpha = 0.75;
       ctx.strokeStyle = color;
       ctx.lineWidth = Math.max(1, 1.5 * z);
-      ctx.setLineDash([6 * z, 4 * z]);
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(to.x, to.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      strokeDashed(ctx, cam, [[from, to]], [6 * z, 4 * z]);
       ctx.globalAlpha = 1;
       // Flag: pole + pennant in the owner's color, outlined in the rally's.
       const poleTop = to.y - 16 * z;
