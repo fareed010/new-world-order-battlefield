@@ -98,6 +98,7 @@ import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
 import { drawDriveHud } from './driveHud';
+import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
 import { ViewControl, type Landmark, type ViewKind } from './viewControl';
 import { cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab, type DeckTab } from './buildDeck';
@@ -2179,6 +2180,13 @@ export class GameController {
       alpha: this.loop.renderAlpha,
       cargo: unit ? this.sim.passengersOf(unit.id).length : 0,
       explored: (x, z) => this.explored(x, z),
+      markAt: (x, z, up, out) => battle.markAt(x, z, up, out),
+      pxPerTile: (x, z) => battle.pxPerTile(x, z),
+      heightAt: (x, z) => battle.heightAt(x, z),
+      fov: battle.world.camera.fov,
+      pad: this.views.onPad,
+      numbers: damageNumbers.get(),
+      reducedMotion: reducedMotionNow(),
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       colorOf: this.colorOf,
     });

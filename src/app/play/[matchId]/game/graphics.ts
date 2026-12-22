@@ -29,3 +29,6 @@ export function graphicsQuality(choice: GraphicsChoice, touchScreen: boolean): Q
   if (choice === 'auto') return touchScreen || Date.now() - struggled.get() < REMEMBER_MS ? 'low' : 'medium';
   return choice;
 }
+
+/** Numbers that rise from what the ridden unit hits. */
+export const damageNumbers = localStore<boolean>('rts.damageNumbers', () => true, (raw) => (typeof raw === 'boolean' ? raw : null));

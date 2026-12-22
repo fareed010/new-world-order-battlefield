@@ -215,6 +215,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
 | E (riding) | Next unit |
 | G (riding) | Go to the latest attack |
+| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back |
 | B | Players and diplomacy |
 | H | Centre on base |
 | Space | Jump to latest alert |
@@ -265,6 +266,11 @@ harvesters, MCVs and transports repair themselves and the vehicles, ships and bu
 Use the ground: rock and buildings stop bullets, rockets and tank shells, yours and those fired at you, so back
 behind them to reload. Artillery, destroyers and aircraft fire over them. Enemies come round to find you. You cannot
 drive through an enemy vehicle or ship, but a heavy vehicle you drive (tanks, harvesters, walkers) crushes enemy soldiers.
+
+What the picture over the crosshair says: a white cross is a hit, a yellow one a rear hit, a red one a kill, and the
+number is the damage done (turn the numbers off in the Menu). The ring closes as the gun reloads. A circle beside a moving target is
+where it will be when your shot lands; holding on the circle counts as holding on the target. Red wedges point at
+whoever is hitting you, thin yellow ones at a near miss. When the hull is critical, break off.
 
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).

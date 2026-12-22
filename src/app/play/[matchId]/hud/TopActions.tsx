@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import { SKIRMISH_SPEEDS_PCT } from '@/engine/LockstepLoop';
 import type { HudSnapshot } from '../game/controller';
-import { GRAPHICS_CHOICES, GRAPHICS_LABEL, graphics } from '../game/graphics';
+import { GRAPHICS_CHOICES, GRAPHICS_LABEL, damageNumbers, graphics } from '../game/graphics';
 import { HudButton, PANEL } from './ui';
 
 /** Players, pause or chat, sound, and a menu for the rest. */
@@ -37,6 +37,7 @@ export default function TopActions({
 }) {
   const [menu, setMenu] = useState(false);
   const picture = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
+  const numbers = useSyncExternalStore(damageNumbers.subscribe, damageNumbers.get, () => damageNumbers.initial);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     onMenu?.(menu);
@@ -107,6 +108,7 @@ export default function TopActions({
                 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 and 2017), CC BY 4.0. Made with Natural Earth.
               </p>
             </div>
+            <HudButton label={`Damage numbers: ${numbers ? 'on' : 'off'}`} on={numbers} aria-pressed={numbers} title="Numbers over what you hit while riding a unit" onClick={() => damageNumbers.set(!numbers)} />
             <HudButton label={leaveLabel} tone="danger" onClick={pick(onLeave)} />
           </div>
         )}

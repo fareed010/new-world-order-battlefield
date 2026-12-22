@@ -10,6 +10,7 @@ import { TICK_RATE_HZ } from '@/shared/types';
 import { commandDistance, commandPitch, worldToGrid } from '../commandCamera';
 import type { CameraRig, Frame, ModuleContext, UnitPose, ViewMode } from '../contract';
 import { HANDLING, type Handling } from '../handling';
+import { closeness, flightS, passing, type Pass } from '../shotPath';
 import { pointOnUnit } from '../unitPoint';
 import { boomReach, clearOfHulls, insideBlock, reachPastHulls, type Block, type Hull } from './boom';
 import { Feel } from './feel';
@@ -38,6 +39,8 @@ const BODY = { long: 0.85, wide: 0.45 } as const;
 const EYE_ROOM = 0.6;
 /** Damage of a shot that shakes its own crew (or its target) with full force. */
 const FULL_SHOT = 90;
+/** What a near miss is felt as, against a hit of the same shot. */
+const FLINCH = 0.6;
 /** Tiles at which a blast is felt half as hard as at its edge. */
 const BLAST_REACH = { small: 2.2, large: 4 } as const;
 
@@ -284,7 +287,8 @@ class Rig implements CameraRig {
       feel.reset();
       this.shotTick = unit.lastFireTick;
       this.hitMs = hit;
-      this.blastMs = nowMs;
+      this.blastMs = this.incomingMs = nowMs;
+      this.coming.length = 0;
       if (frame.reducedMotion) return;
     }
     const def = sim.getUnitDef(unit);
@@ -292,15 +296,12 @@ class Rig implements CameraRig {
     this.shotTick = unit.lastFireTick;
     if (hit > this.hitMs) {
       this.hitMs = hit;
-      let from = 0;
-      let force = 0.3;
-      for (const s of fx.shots) {
-        if (s.targetId !== unit.id || nowMs - s.bornMs > 1500) continue;
-        from = Math.atan2(s.fromY / SUBTILES_PER_TILE - p.z, s.fromX / SUBTILES_PER_TILE - p.x) - view.lookYaw;
-        force = MathUtils.clamp(s.damage / FULL_SHOT, 0.12, 1);
-      }
-      feel.struck(force, from, handling);
+      let known = false;
+      for (const s of fx.shots) known ||= s.targetId === unit.id && s.bornMs > this.incomingMs;
+      // A burst beside it, fire or gas: no direction to throw the rider in.
+      if (!known) feel.struck(0.3, 0, handling);
     }
+    this.incoming(frame, unit, handling);
     let latest = this.blastMs;
     for (const d of fx.deaths) {
       if (d.bornMs <= this.blastMs) continue;
@@ -321,6 +322,35 @@ class Rig implements CameraRig {
     feel.update(frame.dt, r, handling, first, this.sight);
   }
   private readonly felt = { x: 0, y: 0, z: 0, pitch: 0, lookYaw: 0, topSpeed: 1 };
+
+  /** Shots at this unit throw it about as they land; those that only pass, or burst close by, make its rider flinch. */
+  private incoming(frame: Frame, unit: Entity, handling: Handling): void {
+    const { fx, nowMs, view } = frame;
+    const p = this.pose;
+    let latest = this.incomingMs;
+    for (const s of fx.shots) {
+      if (s.bornMs <= this.incomingMs) continue;
+      latest = Math.max(latest, s.bornMs);
+      const shooter = frame.sim.getEntity(s.shooterId);
+      if (s.shooterId === unit.id || !shooter || !frame.sim.isHostile(frame.localNationId, shooter.ownerId)) continue;
+      const [ax, az, bx, bz] = [s.fromX / SUBTILES_PER_TILE, s.fromY / SUBTILES_PER_TILE, s.toX / SUBTILES_PER_TILE, s.toY / SUBTILES_PER_TILE];
+      const flight = flightS(s.warhead, Math.hypot(bx - ax, bz - az)) * 1000;
+      const hits = s.targetId === unit.id;
+      const pass = passing(ax, az, bx, bz, p.x, p.z, this.passed);
+      const force = hits ? MathUtils.clamp(s.damage / FULL_SHOT, 0.12, 1) : closeness(s.warhead, s.damage, pass, Math.hypot(bx - p.x, bz - p.z)) * FLINCH;
+      if (force > 0.02 && this.coming.length < 24) this.coming.push({ atMs: s.bornMs + flight * (hits || s.warhead === 'he_shell' ? 1 : pass.along), force, yaw: Math.atan2(az - p.z, ax - p.x) });
+    }
+    this.incomingMs = latest;
+    for (let i = this.coming.length - 1; i >= 0; i--) {
+      const c = this.coming[i];
+      if (c.atMs > nowMs) continue;
+      this.feel.struck(c.force, c.yaw - view.lookYaw, handling);
+      this.coming.splice(i, 1);
+    }
+  }
+  private incomingMs = 0;
+  private readonly coming: { atMs: number; force: number; yaw: number }[] = [];
+  private readonly passed: Pass = { x: 0, z: 0, miss: 0, along: 0 };
 
   /** A blast in sight, felt less with distance. */
   private blast(frame: Frame, x: number, z: number, reach: number, force: number, handling: Handling): void {

@@ -1,0 +1,76 @@
+/** A gamepad as the driver's seat reads it (standard mapping): sticks past their dead zone, and what was just pressed. */
+
+const DEAD = 0.16;
+const TRIGGER = 0.3;
+
+/** Standard-mapping button of each action, and its name on the pad. */
+export const PAD = {
+  ability: { button: 0, name: 'A' },
+  command: { button: 1, name: 'B' },
+  next: { button: 2, name: 'X' },
+  view: { button: 3, name: 'Y' },
+  alert: { button: 4, name: 'LB' },
+  sight: { button: 6, name: 'LT' },
+  fire: { button: 7, name: 'RT' },
+} as const;
+export type PadAction = keyof typeof PAD;
+const ACTIONS = Object.keys(PAD) as PadAction[];
+
+export interface PadLike {
+  readonly connected: boolean;
+  readonly axes: readonly number[];
+  readonly buttons: readonly { readonly pressed: boolean; readonly value: number }[];
+}
+
+/** A stick with its dead zone cut out of the middle, its length still running from 0 to 1. */
+export function stickOf(x: number, y: number): { x: number; y: number } {
+  const d = Math.hypot(x, y);
+  if (!(d > DEAD)) return { x: 0, y: 0 };
+  const k = Math.min(1, (d - DEAD) / (1 - DEAD)) / d;
+  return { x: x * k, y: y * k };
+}
+
+export class PadReader {
+  drive = { x: 0, y: 0 };
+  look = { x: 0, y: 0 };
+  /** Touched since the last read. */
+  active = false;
+  private readonly down = new Set<PadAction>();
+  private readonly changed = new Map<PadAction, boolean>();
+
+  /** Read the pad. False when there is none. */
+  read(pad: PadLike | null): boolean {
+    this.changed.clear();
+    if (!pad?.connected) {
+      for (const a of this.down) this.changed.set(a, false);
+      this.down.clear();
+      this.drive = this.look = { x: 0, y: 0 };
+      this.active = false;
+      return false;
+    }
+    this.drive = stickOf(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
+    this.look = stickOf(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+    for (const a of ACTIONS) {
+      const b = pad.buttons[PAD[a].button];
+      const on = !!b && (b.pressed || b.value > TRIGGER);
+      if (on === this.down.has(a)) continue;
+      if (on) this.down.add(a);
+      else this.down.delete(a);
+      this.changed.set(a, on);
+    }
+    this.active = this.changed.size > 0 || this.drive.x !== 0 || this.drive.y !== 0 || this.look.x !== 0 || this.look.y !== 0;
+    return true;
+  }
+
+  pressed(a: PadAction): boolean {
+    return this.changed.get(a) === true;
+  }
+
+  /** Pressed or let go just now (null = neither). */
+  turned(a: PadAction): boolean | null {
+    return this.changed.get(a) ?? null;
+  }
+}
+
+/** Fine near the middle, quick at the rim. */
+export const curve = (v: number): number => v * (0.35 + 0.65 * v * v);

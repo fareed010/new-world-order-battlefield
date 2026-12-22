@@ -7,7 +7,10 @@
 import { SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { BattleView } from '../game3d/BattleView';
+import { getAudio } from '@/app/audio/engine';
 import { bearingOf } from './driveHud';
+import { PadReader, curve } from './gamepad';
+import { hullLow, sightOf } from './gunHud';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, type PilotHost, type PilotMode } from './pilot';
 
@@ -34,6 +37,10 @@ const MOUSE_TURN = 0.0023;
 const TOUCH_TURN = 0.0062;
 /** The sight magnifies, so the hand must steady with it. */
 const SIGHT_TURN = { third: 0.55, first: 0.28 } as const;
+
+/** Radians per second of a stick pushed all the way, and what a target under the crosshair leaves of it. */
+const PAD_TURN = { yaw: 2.9, pitch: 1.7 } as const;
+const PAD_GRIP = 0.5;
 
 const DRIVE_KEYS: Readonly<Record<string, readonly [ahead: number, side: number]>> = {
   KeyW: [1, 0],
@@ -114,12 +121,23 @@ interface Flight {
   opening: boolean;
 }
 
+function padNow(): Gamepad | null {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads || !document.hasFocus()) return null;
+  for (const p of navigator.getGamepads()) if (p?.connected && p.mapping === 'standard') return p;
+  return null;
+}
+
 export class ViewControl {
   battle: BattleView | null = null;
   pilot: Pilot<BattleView['aim']> | null = null;
   private flight: Flight | null = null;
   private readonly held = new Set<string>();
   private stick: { ahead: number; side: number } | null = null;
+  private readonly pad = new PadReader();
+  /** The last input came from a gamepad. */
+  onPad = false;
+  /** Told of already: the shot, hit, kill and blow last felt or heard. */
+  private readonly told = { fired: 0, hit: 0, kill: 0, blow: 0, low: false };
   private wheel = 0;
   private wheelRestUntil = 0;
   private hintedRide = false;
@@ -287,6 +305,7 @@ export class ViewControl {
     this.land();
     this.fallen = null;
     this.pilot = new Pilot(this.pilotHost, this.battle, unit, mode, this.battle.aim);
+    this.told.low = hullLow(unit);
     if (was) this.pilot.lookPitch = was.lookPitch;
     if (!was) this.ridden.clear();
     this.ridden.add(unit.id);
@@ -467,6 +486,8 @@ export class ViewControl {
     const { battle, pilot } = this;
     if (!battle) return;
     this.fly(nowMs);
+    this.readPad(dtMs / 1000);
+    if (this.pilot !== pilot) return this.frame(nowMs, 0, alpha);
     const { view } = battle;
     view.mode = pilot?.mode ?? 'command';
     view.followId = pilot?.unitId ?? null;
@@ -477,12 +498,98 @@ export class ViewControl {
     pilot.frame(dtMs / 1000, alpha);
     view.lookYaw = pilot.lookYaw;
     view.lookPitch = pilot.shownPitch;
-    view.sight = pilot.sight ? 1 : 0;
+    view.sight = pilot.sight ? (pilot.mode === 'first' ? this.sightStrength(pilot) : 1) : 0;
+    this.tell(pilot, nowMs);
     // The logical camera goes along: sounds are heard from here, and the command view comes back here.
     const { cam } = this.host;
     const w = gridToWorld(pilot.drive.x, pilot.drive.z);
     cam.x = w.x;
     cam.y = w.y;
+  }
+
+  private sightStrength(p: Pilot): number {
+    const def = p.unit && this.host.sim.getUnitDef(p.unit);
+    return def ? sightOf(def).strength : 1;
+  }
+
+  /** What the look is slowed by behind a sight. */
+  private sightTurn(p: Pilot): number {
+    if (!p.sight) return 1;
+    return p.mode === 'first' ? 1 + (SIGHT_TURN.first - 1) * this.sightStrength(p) : SIGHT_TURN.third;
+  }
+
+  /** Hits, kills, blows and a failing hull, by ear and in the hands. */
+  private tell(p: Pilot, nowMs: number): void {
+    const { told } = this;
+    const audio = getAudio();
+    const { hit, kill } = p.gunnery.landed(nowMs);
+    if (p.firedMs > told.fired) {
+      told.fired = p.firedMs;
+      this.rumble(0.25 + 0.75 * p.firedForce, 60 + 120 * p.firedForce);
+    }
+    const died = kill !== null && kill.atMs > told.kill;
+    if (hit && hit.atMs > told.hit) {
+      told.hit = hit.atMs;
+      if (!died) audio.playSfx('hitmark', { rate: hit.side === 'rear' ? 1.25 : hit.weak ? 0.75 : 1, gain: hit.weak ? 0.5 : 1 });
+    }
+    if (died) {
+      told.kill = kill.atMs;
+      audio.playSfx('killmark', { rate: 1 + Math.min(4, kill.chain - 1) * 0.12 });
+    }
+    for (const t of p.gunnery.threats) {
+      if (!t.hit || t.atMs > nowMs || t.atMs <= told.blow) continue;
+      told.blow = t.atMs;
+      this.rumble(0.4 + 0.6 * t.force, 160);
+    }
+    const low = !!p.unit && hullLow(p.unit);
+    if (low && !told.low) audio.playSfx('hullwarn');
+    told.low = low;
+  }
+
+  private rumble(force: number, ms: number): void {
+    if (!this.onPad || this.host.reducedMotion()) return;
+    const motor = padNow()?.vibrationActuator;
+    void motor?.playEffect('dual-rumble', { duration: ms, strongMagnitude: force, weakMagnitude: force * 0.6 }).catch(() => undefined);
+  }
+
+  /** The gamepad has no events: it is asked before every picture. */
+  private readPad(dt: number): void {
+    const { pad } = this;
+    const had = this.onPad;
+    if (!pad.read(padNow())) {
+      this.onPad = false;
+      if (had) this.applyInput();
+      return;
+    }
+    if (pad.active) this.onPad = true;
+    if (!this.onPad || this.suspended) return;
+    if (this.opening) {
+      if (pad.pressed('ability') || pad.pressed('view')) this.land();
+      return;
+    }
+    const p = this.pilot;
+    if (!p) {
+      if (pad.pressed('view')) this.ride('third');
+      else if (pad.pressed('command') && this.battle?.overGlobe) this.toggleGlobe();
+      return;
+    }
+    if (this.fallen) {
+      if (pad.pressed('command')) this.leave();
+      else if (pad.pressed('next')) this.moveOn();
+      return;
+    }
+    const grip = p.sighted.entity ? PAD_GRIP : 1;
+    const k = dt * this.sightTurn(p) * grip;
+    p.turn(curve(pad.look.x) * PAD_TURN.yaw * k, -curve(pad.look.y) * PAD_TURN.pitch * k);
+    p.trigger = pad.turned('fire') ?? p.trigger;
+    p.sight = pad.turned('sight') ?? p.sight;
+    this.applyInput();
+    if (pad.pressed('ability')) this.useAbility();
+    if (pad.pressed('alert')) {
+      if (!this.host.answerAlert()) this.host.notice('No attack to answer right now');
+    } else if (pad.pressed('next')) this.next();
+    else if (pad.pressed('view')) this.cycle();
+    else if (pad.pressed('command')) this.leave();
   }
 
   /** Bearings for the compass: the nearest enemies in sight, home, trouble at home, and the enemy's base. */
@@ -542,8 +649,9 @@ export class ViewControl {
   private applyInput(): void {
     const p = this.pilot;
     if (!p) return;
-    let ahead = this.stick?.ahead ?? 0;
-    let side = this.stick?.side ?? 0;
+    const pad = this.onPad && !this.suspended ? this.pad.drive : null;
+    let ahead = (this.stick?.ahead ?? 0) - (pad?.y ?? 0);
+    let side = (this.stick?.side ?? 0) + (pad?.x ?? 0);
     for (const k of this.held) {
       ahead += DRIVE_KEYS[k][0];
       side += DRIVE_KEYS[k][1];
@@ -554,6 +662,7 @@ export class ViewControl {
 
   /** `letter` = the key's Latin letter, as the hotkeys read it. */
   onKeyDown(ev: KeyboardEvent, letter: string): boolean {
+    this.onPad = false;
     if (this.opening) {
       this.land();
       return ev.key === 'Escape' || ev.key === ' ';
@@ -649,7 +758,8 @@ export class ViewControl {
     const p = this.pilot;
     if (!p) return false;
     if (this.suspended || this.fallen) return true;
-    const k = MOUSE_TURN * (p.sight ? SIGHT_TURN[p.mode] : 1);
+    if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 2) this.onPad = false;
+    const k = MOUSE_TURN * this.sightTurn(p);
     p.turn(ev.movementX * k, -ev.movementY * k);
     return true;
   }
@@ -731,7 +841,7 @@ export class ViewControl {
     for (const t of ev.changedTouches) {
       if (ev.type === 'touchstart') this.look ??= { id: t.identifier, x: t.clientX, y: t.clientY };
       else if (t.identifier === this.look?.id) {
-        const k = TOUCH_TURN * (p.sight ? SIGHT_TURN[p.mode] : 1);
+        const k = TOUCH_TURN * this.sightTurn(p);
         p.turn((t.clientX - this.look.x) * k, -(t.clientY - this.look.y) * k);
         this.look.x = t.clientX;
         this.look.y = t.clientY;

@@ -49,6 +49,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Q (riding)', 'Unit ability: smoke, sprint, dash, siege, flares or repair'],
   ['E (riding)', 'Next unit'],
   ['G (riding)', 'Go to the latest attack'],
+  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back'],
   ['B', 'Players and diplomacy'],
   ['H', 'Centre on base'],
   ['Space', 'Jump to latest alert'],

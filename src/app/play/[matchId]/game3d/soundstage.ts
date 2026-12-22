@@ -14,6 +14,7 @@ import { drivenWeapon } from '@/config/driving';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId } from '@/shared/types';
 import type { Frame, ModuleTypes, ShotFx, UnitPose } from './contract';
+import { flightS, passing, type Pass } from './shotPath';
 
 /** Engines heard at once: the loudest ones. */
 const VOICES = 9;
@@ -34,19 +35,6 @@ const FEET_WITHIN = 9;
 /** Tiles off its path at which a passing bullet cracks. */
 const CRACK_WITHIN = 1.6;
 const RICOCHET_CHANCE = 0.3;
-/** Flight of a shot, as game3d/fx draws it. */
-const flightS = (s: ShotFx, reach: number): number => {
-  switch (s.warhead) {
-    case 'small_arms':
-      return reach / 42;
-    case 'cannon':
-      return reach / 34;
-    case 'ap_rocket':
-      return 0.14 + reach * 0.05;
-    case 'he_shell':
-      return 0.34 + reach * 0.045;
-  }
-};
 /** Pauses between shots from this long (ticks) are a reload one hears, so long (ticks) before the gun is ready. */
 const RELOAD_FROM = { reload: 28, breech: 18 } as const;
 const RELOAD_LEAD = { reload: 15, breech: 17 } as const;
@@ -324,7 +312,7 @@ export class Soundstage {
     const target = frame.sim.getEntity(s.targetId);
     const up = target?.layer === 'air' ? 1.6 : 0.2;
     const reach = Math.hypot(bx - ax, bz - az);
-    const flight = flightS(s, reach);
+    const flight = flightS(s.warhead, reach);
     const def = target?.kind === 'unit' ? frame.sim.getUnitDef(target) : undefined;
     const hard = !target || target.kind === 'structure' || (def !== undefined && def.category !== 'infantry');
     if (s.warhead === 'small_arms') {
@@ -343,11 +331,10 @@ export class Soundstage {
     }
     if (own && s.shooterId === own.id) return;
     // Past the ear: how near its path comes, and where.
-    const [dx, dz] = [bx - ax, bz - az];
-    const t = Math.max(0, Math.min(1, ((ear.x - ax) * dx + (ear.z - az) * dz) / Math.max(0.01, reach * reach)));
-    const [px, pz] = [ax + dx * t, az + dz * t];
-    if (t > 0.15 && Math.hypot(px - ear.x, pz - ear.z) < CRACK_WITHIN) audio.playInWorld('crack', px, pz, 0.4, { delayS: flight * t });
+    const p = passing(ax, az, bx, bz, ear.x, ear.z, this.pass);
+    if (p.along > 0.15 && p.miss < CRACK_WITHIN) audio.playInWorld('crack', p.x, p.z, 0.4, { delayS: flight * p.along });
   }
+  private readonly pass: Pass = { x: 0, z: 0, miss: 0, along: 0 };
 
   /** The gun in the player's hands is loaded again. */
   private reload(frame: Frame, own: Entity | null): void {

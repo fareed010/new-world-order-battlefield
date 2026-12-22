@@ -8,7 +8,7 @@ const STICK_R = 58;
 const KNOB_R = 26;
 const ROUND = 'pointer-events-auto flex touch-none select-none items-center justify-center rounded-full border bg-black/45 font-semibold text-[var(--text-strong)] active:bg-black/70';
 
-/** Driving by thumb: a stick on the left, fire and sight on the right. The rest of the screen turns the view. */
+/** Driving by thumb: a stick on the left, fire, sight and ability on the right. The rest of the screen turns the view. */
 export default function TouchDrive({ view, views }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl }) {
   const knob = useRef<HTMLDivElement>(null);
   const stick = useRef<number | null>(null);
@@ -47,6 +47,9 @@ export default function TouchDrive({ view, views }: { view: NonNullable<HudSnaps
       </div>
       {view.armed && (
         <div className="flex items-end gap-3">
+          <button type="button" onClick={() => views.useAbility()} className={`${ROUND} h-14 w-14 border-white/40 text-[13px]`}>
+            Ability
+          </button>
           <button type="button" aria-pressed={view.sight} onClick={() => views.toggleSight()} className={`${ROUND} h-14 w-14 text-[13px] ${view.sight ? 'border-[var(--accent)]' : 'border-white/40'}`}>
             Sight
           </button>
@@ -64,7 +67,7 @@ export default function TouchDrive({ view, views }: { view: NonNullable<HudSnaps
           </button>
         </div>
       )}
-      <button type="button" onClick={() => views.next()} className={`${ROUND} absolute -top-14 right-0 h-11 w-auto rounded-none border-white/40 px-4 text-[13px]`}>
+      <button type="button" onClick={() => views.next()} className={`${ROUND} absolute -top-14 left-0 h-11 w-auto rounded-none border-white/40 px-4 text-[13px]`}>
         Next unit
       </button>
     </div>

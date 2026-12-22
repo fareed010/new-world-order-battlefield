@@ -393,6 +393,33 @@ export const RECIPES = {
       }), 0.85, 1.4);
     },
   },
+  /** A hit of one's own: a dry tick. */
+  hitmark: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(391);
+      return finish(once(r, 0.12, (t) => noise() * strike(t, 0, 0.0025) * 0.7 + clang(t, 0, 2150, 0.014) * 0.8 + clang(t, 0.004, 1180, 0.02) * 0.5), 0.6);
+    },
+  },
+  /** A kill: two rising knocks on steel. */
+  killmark: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(401);
+      return finish(once(r, 0.5, (t) => noise() * (strike(t, 0, 0.003) + strike(t, 0.085, 0.003)) * 0.5 + clang(t, 0, 980, 0.05) * 0.8 + clang(t, 0.085, 1470, 0.11) + clang(t, 0, 245, 0.06) * 0.7), 0.7);
+    },
+  },
+  /** The hull is failing: two short horns. */
+  hullwarn: {
+    rate: 22050,
+    make: (r) =>
+      finish(once(r, 0.62, (t) => {
+        const on = t < 0.2 ? t : t > 0.3 && t < 0.5 ? t - 0.3 : -1;
+        if (on < 0) return 0;
+        const shape = Math.min(1, on * 80, (0.2 - on) * 80);
+        return (Math.sin(TAU * 660 * t) + 0.4 * Math.sin(TAU * 1320 * t) + 0.2 * Math.sin(TAU * 1980 * t)) * shape;
+      }), 0.6),
+  },
   /** A spent case on the floor. */
   casing: {
     rate: 32000,

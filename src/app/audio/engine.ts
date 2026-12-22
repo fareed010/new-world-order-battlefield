@@ -84,6 +84,9 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   reload: { cap: 1, throttleMs: 300, pitch: 0.03, gain: 0.6 },
   breech: { cap: 1, throttleMs: 500, pitch: 0.03, gain: 0.8 },
   casing: { cap: 2, throttleMs: 90, pitch: 0.12, gain: 0.3 },
+  hitmark: { cap: 3, throttleMs: 45, pitch: 0.03, gain: 0.55 },
+  killmark: { cap: 2, throttleMs: 80, pitch: 0, gain: 0.7 },
+  hullwarn: { cap: 1, throttleMs: 2500, pitch: 0, gain: 0.4 },
 };
 
 /** Tiles beyond the near field at which a battlefield sound is half as loud. */

@@ -6,11 +6,13 @@
  * over instead of jumping.
  */
 
-import { SUBTILES_PER_TILE, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { SUBTILES_PER_TILE, coverOf, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation, type Cover } from '@/engine';
 import { ABILITIES, DRIVEN_BONUS, abilityOf, type AbilityDefinition } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { UnitMotion } from '../game3d/contract';
 import { HANDLING } from '../game3d/handling';
+import { flightS } from '../game3d/shotPath';
+import { Gunnery } from './gunnery';
 
 const TAU = Math.PI * 2;
 /** Radians per engine heading step. */
@@ -47,6 +49,15 @@ const SKY_AIM = 40;
 const COVER_SLACK = 0.7;
 /** How much wider than its body a target catches the crosshair, per tile of distance. */
 const AIM_HELP = 0.014;
+
+/** Subtiles per tick from which a target counts as moving, and how fast its course is learnt (per tick). */
+const LEAD_FROM = 3;
+const LEAD_LEARN = 0.35;
+/** Radians off the crosshair and tiles beyond the weapon's range within which a moving target gets a lead mark. */
+const LEAD_ANGLE = 0.3;
+const LEAD_BEYOND = 2;
+/** The jolt (radians) of running somebody over. */
+const CRUSH_KICK = 0.02;
 
 export interface Vec3 {
   x: number;
@@ -88,6 +99,16 @@ export interface Sighted {
   inRange: boolean;
   /** The weapon can hurt it (true for plain ground). */
   canHit: boolean;
+  /** What would stop the shot on its way there (rock, a building), or null. */
+  cover: Cover | null;
+}
+
+/** Where to hold for a moving target: the place it will be at when a shot fired now lands. */
+export interface Lead extends Vec3 {
+  entity: Entity | null;
+  inRange: boolean;
+  /** The crosshair is on the mark, which counts as on the target. */
+  held: boolean;
 }
 
 interface Input {
@@ -126,11 +147,16 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   side = 0;
   /** The unit is ours to steer (asked for; the simulation follows an input delay later). */
   driving = false;
-  /** performance.now() of the last own shot, hit and kill, for the crosshair. */
+  /** performance.now() of the last own shot, and its force 0..1. */
   firedMs = -1e9;
-  hitMs = -1e9;
-  killMs = -1e9;
-  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, canHit: true };
+  firedForce = 0;
+  readonly gunnery: Gunnery;
+  readonly lead: Lead = { x: 0, y: 0, z: 0, entity: null, inRange: false, held: false };
+  /** The course of the target being led, in subtiles per tick. */
+  private courseX = 0;
+  private courseY = 0;
+  private courseOf: EntityId | null = null;
+  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, canHit: true, cover: null };
   /** DriveState for the renderer, reused every frame. */
   readonly drive: { unitId: EntityId; x: number; z: number; yaw: number; aim: Aim };
 
@@ -178,6 +204,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.next = { x: unit.x, y: unit.y };
     this.nextHeading = unit.heading;
     this.shotTick = unit.lastFireTick;
+    this.gunnery = new Gunnery(host, unit);
     this.inputTick = host.sim.tick;
     this.name = host.sim.getUnitDef(unit)?.name ?? 'Your unit';
   }
@@ -241,8 +268,11 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     const { sim } = this.host;
     if (u.lastFireTick > this.shotTick) {
       this.shotTick = u.lastFireTick;
-      if (this.driving) this.fired(u, nowMs);
+      this.fired(u, nowMs);
     }
+    this.gunnery.afterStep(u, nowMs);
+    if (u.lastCrushTick === sim.tick) this.kick = Math.max(this.kick, CRUSH_KICK);
+    this.learnCourse();
     if (this.driving && sim.tick > this.askedTick + sim.config.inputDelayTicks + CONTROL_GRACE_TICKS && sim.drivenUnitOf(this.host.seatId)?.id !== u.id) {
       this.driving = false;
       this.sentAim = null;
@@ -332,12 +362,18 @@ export class Pilot<Aim extends Vec3 = Vec3> {
 
   private fired(u: Entity, nowMs: number): void {
     this.firedMs = nowMs;
-    const w = this.weaponOf(u);
-    this.kick = Math.min(0.05, 0.004 + (w?.damage ?? 0) * 0.00028);
-    if (u.lastFireTargetId === null) return;
-    const t = this.host.sim.getEntity(u.lastFireTargetId);
-    if (!t || t.hp <= 0) this.killMs = nowMs;
-    this.hitMs = nowMs;
+    const damage = this.weaponOf(u)?.damage ?? 0;
+    this.firedForce = Math.min(1, damage / 90);
+    if (this.driving) this.kick = Math.min(0.05, 0.004 + damage * 0.00028);
+  }
+
+  private learnCourse(): void {
+    const e = this.lead.entity;
+    if (!e) return void (this.courseOf = null);
+    const k = this.courseOf === e.id ? LEAD_LEARN : 1;
+    this.courseOf = e.id;
+    this.courseX += (e.x - e.prevX - this.courseX) * k;
+    this.courseY += (e.y - e.prevY - this.courseY) * k;
   }
 
   /** The held input at a tick: the last one that takes effect by then. */
@@ -444,9 +480,18 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       best = e;
       bestT = t;
     }
+    this.leadTarget(u, best);
+    const { lead } = this;
+    if (lead.entity && !best) {
+      const along = (lead.x - eye.x) * look.x + (lead.y - eye.y) * look.y + (lead.z - eye.z) * look.z;
+      const off = Math.hypot(eye.x + look.x * along - lead.x, eye.y + look.y * along - lead.y, eye.z + look.z * along - lead.z);
+      lead.held = along > 0.2 && along < bestT && off <= 0.2 + along * AIM_HELP;
+      if (lead.held) best = lead.entity;
+    } else lead.held = false;
     const s = this.sighted;
     s.entity = best;
-    if (best) this.middle(best, aim);
+    if (lead.held) [aim.x, aim.y, aim.z] = [lead.x, lead.y, lead.z];
+    else if (best) this.middle(best, aim);
     else {
       const t = ground ?? SKY_AIM;
       aim.x = eye.x + look.x * t;
@@ -458,6 +503,45 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     // The simulation measures to the target's edge and allows half a tile more.
     s.inRange = !!weapon && s.range <= weapon.rangeTiles + 0.5;
     s.canHit = !!weapon && (!best || weapon.targets.includes(best.layer));
+    s.cover = weapon && best && s.inRange && s.canHit ? coverOf(sim.state, u, weapon, best) : null;
+  }
+
+  /** The moving hostile being aimed at, or the one nearest to the crosshair, and where it will be. */
+  private leadTarget(u: Entity, on: Entity | null): void {
+    const { eye, look } = this.eyes;
+    const { sim, nationId } = this.host;
+    const { lead } = this;
+    const weapon = this.weaponOf(u);
+    const was = lead.entity;
+    lead.entity = null;
+    if (!weapon) return;
+    const moves = (e: Entity) => e.kind === 'unit' && Math.hypot(e.x - e.prevX, e.y - e.prevY) >= LEAD_FROM && weapon.targets.includes(e.layer);
+    const reach = weapon.rangeTiles + LEAD_BEYOND;
+    const c = this.centre;
+    if (on) lead.entity = moves(on) ? on : null;
+    else {
+      let least = LEAD_ANGLE;
+      for (const e of sim.state.entities) {
+        if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null || !sim.isHostile(nationId, e.ownerId) || !moves(e) || !this.host.sees(e)) continue;
+        if (Math.hypot(e.x / SUBTILES_PER_TILE - this.drive.x, e.y / SUBTILES_PER_TILE - this.drive.z) > reach) continue;
+        this.middle(e, c);
+        const [dx, dy, dz] = [c.x - eye.x, c.y - eye.y, c.z - eye.z];
+        const cos = (dx * look.x + dy * look.y + dz * look.z) / (Math.hypot(dx, dy, dz) || 1);
+        // Stay with the one already led unless another is clearly nearer to the crosshair.
+        const off = Math.acos(Math.min(1, cos)) * (e === was ? 0.7 : 1);
+        if (off < least) [lead.entity, least] = [e, off];
+      }
+    }
+    const e = lead.entity;
+    if (!e) return;
+    if (this.courseOf !== e.id) [this.courseX, this.courseY, this.courseOf] = [e.x - e.prevX, e.y - e.prevY, e.id];
+    this.middle(e, lead);
+    const up = lead.y - this.eyes.heightAt(lead.x, lead.z);
+    const ticks = sim.config.inputDelayTicks + 1 + flightS(weapon.warhead, Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z)) * sim.config.tickRateHz;
+    lead.x += (this.courseX * ticks) / SUBTILES_PER_TILE;
+    lead.z += (this.courseY * ticks) / SUBTILES_PER_TILE;
+    lead.y = this.eyes.heightAt(lead.x, lead.z) + up;
+    lead.inRange = Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z) <= weapon.rangeTiles + 0.5;
   }
 
   private middle(e: Entity, out: Vec3): void {

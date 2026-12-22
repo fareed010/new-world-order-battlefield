@@ -1,0 +1,557 @@
+/**
+ * The picture of shooting from a ridden unit: crosshair and reload, a sight for each kind of weapon, where to
+ * hold for a moving target, hits with their numbers, kills, where fire comes from, and a hull about to go.
+ */
+
+import type { UnitDefinition } from '@/config/units';
+import { VETERANCY_RANKS } from '@/config/veterancy';
+import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
+import { TICK_RATE_HZ } from '@/shared/types';
+import { DIM, HOSTILE, INK, READY, SHADOW, WARN, line, text } from './hudInk';
+import type { Point } from './iso';
+import { turnBetween, type Pilot } from './pilot';
+
+const HIT_MS = 260;
+const KILL_MS = 620;
+const NUMBER_MS = 1100;
+const FEED_MS = 2600;
+const READY_MS = 280;
+const THREAT_MS = 1500;
+const NEAR_MS = 700;
+const LOW_HULL = 0.3;
+const RING = 27;
+/** Reloads from this long (ticks) count down in figures. */
+const COUNT_FROM = 30;
+/** Height (tiles) of the mark where cover stops the shot. */
+const COVER_UP = 0.35;
+const CHAIN_NAMES = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'RAMPAGE'];
+const TAU = Math.PI * 2;
+const GLASS = '#a8f0b4';
+
+export interface GunHudInput {
+  ctx: CanvasRenderingContext2D;
+  w: number;
+  h: number;
+  sim: Simulation;
+  pilot: Pilot;
+  nowMs: number;
+  alpha: number;
+  /** Screen point `up` tiles over the ground, written to `out`; false when it is behind the camera. */
+  markAt(tx: number, ty: number, up: number, out: Point): boolean;
+  pxPerTile(tx: number, ty: number): number;
+  heightAt(x: number, z: number): number;
+  /** Field of view of the picture, degrees. */
+  fov: number;
+  explored(x: number, z: number): boolean;
+  numbers: boolean;
+  reducedMotion: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Sights
+// ---------------------------------------------------------------------------
+
+export type SightKind = 'scope' | 'gun' | 'tank' | 'missile' | 'artillery' | 'director' | 'flight';
+
+/** The optics that go with a unit's weapon. `strength`: share of the full magnification (camera/). */
+export function sightOf(def: Pick<UnitDefinition, 'category' | 'weapon'>): { kind: SightKind; strength: number } {
+  if (def.category === 'aircraft') return { kind: 'flight', strength: 0.6 };
+  if (def.category === 'naval') return { kind: 'director', strength: 1 };
+  switch (def.weapon?.warhead) {
+    case 'he_shell':
+      return { kind: 'artillery', strength: 1 };
+    case 'ap_rocket':
+      return { kind: 'missile', strength: 0.85 };
+    case 'cannon':
+      return { kind: 'tank', strength: 0.95 };
+    default:
+      return def.category === 'infantry' ? { kind: 'scope', strength: 0.75 } : { kind: 'gun', strength: 0.65 };
+  }
+}
+
+const glassRadius = (w: number, h: number) => Math.min(w, h) * 0.46;
+
+/** Dark round the glass, with a hard inner edge. */
+function tube(ctx: CanvasRenderingContext2D, w: number, h: number, r: number): void {
+  const [cx, cy] = [w / 2, h / 2];
+  ctx.fillStyle = 'rgba(3,5,6,0.97)';
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.arc(cx, cy, r, 0, TAU, true);
+  ctx.fill();
+  const shade = ctx.createRadialGradient(cx, cy, r * 0.78, cx, cy, r);
+  shade.addColorStop(0, 'rgba(0,0,0,0)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.7)');
+  ctx.fillStyle = shade;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU);
+  ctx.fill();
+}
+
+const ETCHING = 'rgba(8,12,11,0.88)';
+
+/** A line in the glass; dark ones get a pale edge, to be seen on a dark hull. */
+function etched(ctx: CanvasRenderingContext2D, color: string, width: number, path: () => void): void {
+  if (color === ETCHING) {
+    ctx.strokeStyle = 'rgba(225,235,228,0.28)';
+    ctx.lineWidth = width + 1.6;
+    ctx.beginPath();
+    path();
+    ctx.stroke();
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  path();
+  ctx.stroke();
+}
+
+export function drawSight(inp: GunHudInput, unit: Entity): void {
+  const { ctx, w, h, pilot, sim } = inp;
+  const def = sim.getUnitDef(unit);
+  const weapon = pilot.weaponOf(unit);
+  if (!def || !weapon) return;
+  const { kind } = sightOf(def);
+  const [cx, cy] = [w / 2, h / 2];
+  const r = glassRadius(w, h);
+  const at = (x: number, y: number, dx: number, dy: number) => {
+    ctx.moveTo(cx + x, cy + y);
+    ctx.lineTo(cx + x + dx, cy + y + dy);
+  };
+  switch (kind) {
+    case 'scope':
+      tube(ctx, w, h, r);
+      etched(ctx, ETCHING, 1.4, () => {
+        for (const d of [-1, 1]) at(d * 34, 0, d * r * 0.5, 0);
+        at(0, 34, 0, r * 0.5);
+        for (let i = 1; i <= 4; i++) at(-12 + i * 2, 34 + i * 26, 24 - i * 4, 0);
+      });
+      etched(ctx, ETCHING, 5, () => {
+        for (const d of [-1, 1]) at(d * r * 0.55, 0, d * r * 0.42, 0);
+        at(0, r * 0.55, 0, r * 0.42);
+      });
+      break;
+    case 'gun':
+      etched(ctx, 'rgba(255,150,90,0.9)', 1.6, () => {
+        for (const [k, q] of [[62, 0.5], [112, 0.62]]) for (let i = 0; i < 4; i++) {
+          const a = (i * Math.PI) / 2 + Math.PI / 4;
+          ctx.moveTo(cx + Math.cos(a - q) * k, cy + Math.sin(a - q) * k);
+          ctx.arc(cx, cy, k, a - q, a + q);
+        }
+        for (const d of [-1, 1]) at(d * 112, 0, d * 40, 0);
+        at(0, 112, 0, 40);
+      });
+      break;
+    case 'tank':
+      tube(ctx, w, h, r);
+      // Chevron over the aim point, stadia to the sides.
+      etched(ctx, ETCHING, 2, () => {
+        ctx.moveTo(cx - 12, cy + 48);
+        ctx.lineTo(cx, cy + 36);
+        ctx.lineTo(cx + 12, cy + 48);
+        for (let i = 1; i <= 5; i++) for (const d of [-1, 1]) at(d * (36 + i * 30), i % 2 ? 0 : -6, 0, i % 2 ? 9 : 15);
+        for (const d of [-1, 1]) at(d * 40, 0, d * r * 0.5, 0);
+      });
+      drum(inp, r, weapon.rangeTiles, INK);
+      break;
+    case 'artillery':
+      ctx.fillStyle = 'rgba(40,110,60,0.16)';
+      ctx.fillRect(0, 0, w, h);
+      tube(ctx, w, h, r);
+      etched(ctx, GLASS, 1.3, () => {
+        for (const d of [-1, 1]) at(d * 38, 0, d * r * 0.5, 0);
+        at(0, 38, 0, r * 0.6);
+        for (let i = 1; i <= 5; i++) {
+          const y = 38 + (i * r * 0.6) / 5;
+          at(-22 + i * 3, y, 44 - i * 6, 0);
+        }
+        for (let i = 1; i <= 6; i++) for (const d of [-1, 1]) at(d * (38 + (i * r * 0.5) / 6), -5, 0, 10);
+      });
+      drum(inp, r, weapon.rangeTiles, GLASS);
+      break;
+    case 'director':
+      tube(ctx, w, h, r);
+      etched(ctx, ETCHING, 1.4, () => {
+        for (const d of [-1, 1]) at(d * 36, 0, d * r * 0.52, 0);
+        for (let i = 1; i <= 16; i++) for (const d of [-1, 1]) at(d * (36 + (i * r * 0.52) / 16), 0, 0, i % 4 ? -7 : -16);
+        at(0, 36, 0, r * 0.3);
+      });
+      drum(inp, r, weapon.rangeTiles, INK);
+      break;
+    case 'missile': {
+      const [bw, bh] = [Math.min(w * 0.36, r), r * 0.72];
+      const frame = ctx.createRadialGradient(cx, cy, r * 0.7, cx, cy, Math.hypot(w, h) / 2);
+      frame.addColorStop(0, 'rgba(0,0,0,0)');
+      frame.addColorStop(1, 'rgba(0,0,0,0.75)');
+      ctx.fillStyle = frame;
+      ctx.fillRect(0, 0, w, h);
+      line(ctx, GLASS, 1.6, () => {
+        for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          ctx.moveTo(cx + sx * bw, cy + sy * (bh - 34));
+          ctx.lineTo(cx + sx * bw, cy + sy * bh);
+          ctx.lineTo(cx + sx * (bw - 34), cy + sy * bh);
+        }
+        for (const d of [-1, 1]) at(d * 40, 0, d * bw * 0.5, 0);
+        at(0, 40, 0, bh * 0.4);
+        at(0, -40, 0, -bh * 0.4);
+      });
+      lockBox(inp, bw * 0.98, bh * 0.98);
+      break;
+    }
+    case 'flight': {
+      // Pitch ladder and wings, as projected on a cockpit's glass.
+      const px = h / 2 / Math.tan((inp.fov * Math.PI) / 360);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.8, 0, TAU);
+      ctx.clip();
+      ctx.globalAlpha = 0.85;
+      for (let deg = -60; deg <= 30; deg += 5) {
+        const y = -Math.tan((deg * Math.PI) / 180 - pilot.lookPitch) * px;
+        if (Math.abs(y) > r || Math.abs(y) < 44) continue;
+        const half = deg === 0 ? 170 : 96;
+        etched(ctx, GLASS, deg === 0 ? 2 : 1.3, () => {
+          for (const d of [-1, 1]) {
+            at(d * 62, y, d * (half - 62), 0);
+            if (deg !== 0) at(d * half, y, 0, deg < 0 ? -7 : 7);
+          }
+        });
+        if (deg !== 0) text(ctx, `${Math.abs(deg)}`, cx + half + 12, cy + y, GLASS, 11, 'left', 500);
+      }
+      ctx.restore();
+      line(ctx, GLASS, 1.6, () => ctx.arc(cx, cy, 46, 0, TAU));
+      break;
+    }
+  }
+  const zoom = Math.tan((58 * Math.PI) / 360) / Math.tan((inp.fov * Math.PI) / 360);
+  if (zoom > 1.15) text(ctx, `x${zoom.toFixed(1)}`, cx + r * 0.62, cy + r * 0.6, GLASS, 12);
+}
+
+/** The range scale over a gunner's glass: it turns with the measured range; the red part is out of reach. */
+function drum({ ctx, w, h, pilot, explored }: GunHudInput, r: number, most: number, color: string): void {
+  const [cx, cy] = [w / 2, h / 2];
+  const at = r * 0.84;
+  const { aim } = pilot.drive;
+  const known = pilot.sighted.entity !== null || explored(aim.x, aim.z);
+  const range = known ? Math.min(pilot.sighted.range, most + 6) : 0;
+  const step = 0.085;
+  // Down the left side: the top of the glass lies under the compass.
+  for (let t = 0; t <= most + 6; t++) {
+    const a = (t - range) * step;
+    if (Math.abs(a) > 0.52) continue;
+    const [x, y] = [-Math.cos(a), -Math.sin(a)];
+    const big = t % 5 === 0;
+    ctx.globalAlpha = 1 - Math.abs(a) / 0.56;
+    line(ctx, t > most ? HOSTILE : color, big ? 2 : 1.2, () => {
+      ctx.moveTo(cx + x * at, cy + y * at);
+      ctx.lineTo(cx + x * (at - (big ? 13 : 7)), cy + y * (at - (big ? 13 : 7)));
+    });
+    if (big) text(ctx, `${t}`, cx + x * (at - 25), cy + y * (at - 25), t > most ? HOSTILE : color, 12);
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = WARN;
+  ctx.beginPath();
+  ctx.moveTo(cx - at - 1, cy);
+  ctx.lineTo(cx - at - 13, cy - 6);
+  ctx.lineTo(cx - at - 13, cy + 6);
+  ctx.fill();
+}
+
+const spot: Point = { x: 0, y: 0 };
+
+/** The seeker's box round its target. */
+function lockBox(inp: GunHudInput, maxW: number, maxH: number): void {
+  const { ctx, w, h, pilot, sim } = inp;
+  const { entity: e, canHit, inRange, cover } = pilot.sighted;
+  if (!e) return;
+  const half = e.kind === 'structure' ? 0.5 : 0;
+  const x = (e.prevX + (e.x - e.prevX) * inp.alpha) / SUBTILES_PER_TILE + e.tileW * half;
+  const z = (e.prevY + (e.y - e.prevY) * inp.alpha) / SUBTILES_PER_TILE + e.tileH * half;
+  if (!inp.markAt(x, z, e.layer === 'air' ? 1.7 : 0.25, spot)) return;
+  const s = Math.max(18, Math.min(maxH * 0.8, inp.pxPerTile(x, z) * (e.kind === 'structure' ? Math.max(e.tileW, e.tileH) * 0.6 : 0.42)));
+  if (Math.abs(spot.x - w / 2) > maxW || Math.abs(spot.y - h / 2) > maxH) return;
+  const locked = canHit && inRange && !cover;
+  const color = locked ? HOSTILE : WARN;
+  line(ctx, color, 2, () => {
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      ctx.moveTo(spot.x + dx * s, spot.y + dy * s * 0.45);
+      ctx.lineTo(spot.x + dx * s, spot.y + dy * s);
+      ctx.lineTo(spot.x + dx * s * 0.45, spot.y + dy * s);
+    }
+  });
+  const name = (e.kind === 'structure' ? sim.getStructureDef(e)?.name : sim.getUnitDef(e)?.name) ?? e.typeId;
+  text(ctx, locked ? `LOCK  ${name}` : cover ? 'BLOCKED' : canHit ? 'TOO FAR' : 'NO LOCK', spot.x, spot.y + s + 14, color, 12);
+}
+
+// ---------------------------------------------------------------------------
+// Crosshair, reload, lead
+// ---------------------------------------------------------------------------
+
+export function drawCrosshair(inp: GunHudInput, unit: Entity): void {
+  const { ctx, w, h, pilot, nowMs } = inp;
+  const [cx, cy] = [w / 2, h / 2];
+  const weapon = pilot.weaponOf(unit);
+  if (!weapon) {
+    line(ctx, DIM, 1.5, () => ctx.arc(cx, cy, 3, 0, TAU));
+    return;
+  }
+  const { sighted } = pilot;
+  const live = sighted.inRange && sighted.canHit && !sighted.cover;
+  const color = sighted.entity ? (live ? HOSTILE : WARN) : live ? INK : DIM;
+  const sinceShot = nowMs - pilot.firedMs;
+  const open = 9 + (5 + 9 * pilot.firedForce) * Math.max(0, 1 - sinceShot / 260);
+  line(ctx, color, 2, () => {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1]]) {
+      ctx.moveTo(cx + dx * open, cy + dy * open);
+      ctx.lineTo(cx + dx * (open + 9), cy + dy * (open + 9));
+    }
+  });
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 1.6, 0, TAU);
+  ctx.fill();
+
+  drawReload(inp, unit, weapon.cooldownTicks);
+
+  // Standing still steadies the aim: brackets close in on the ring, and lock.
+  const steady = pilot.steadiness();
+  if (steady > 0) {
+    const locked = steady >= 1;
+    const at = RING + 5 + 9 * (1 - steady);
+    ctx.globalAlpha = locked ? 0.95 : 0.25 + 0.45 * steady;
+    line(ctx, locked ? READY : INK, 2, () => {
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const [px, py] = [cx + dx * at * 0.74, cy + dy * at * 0.74];
+        ctx.moveTo(px - dx * 6, py);
+        ctx.lineTo(px, py);
+        ctx.lineTo(px, py - dy * 6);
+      }
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  const range = `${sighted.range.toFixed(1)}`;
+  // Ground nobody has seen yet keeps its distance to itself.
+  const { aim } = pilot.drive;
+  if (sighted.entity || inp.explored(aim.x, aim.z)) text(ctx, range, cx + RING + 12, cy - 7, live ? INK : WARN, 12, 'left');
+  text(ctx, `max ${weapon.rangeTiles}`, cx + RING + 12, cy + 8, DIM, 11, 'left', 500);
+  if (sighted.entity && !sighted.canHit) text(ctx, 'WEAPON CANNOT HIT THIS', cx, cy + RING + 20, WARN, 11);
+  else if (sighted.entity && !sighted.inRange) text(ctx, 'OUT OF RANGE', cx, cy + RING + 20, WARN, 11);
+  if (sighted.cover) {
+    const wall = sighted.cover.structureId ? inp.sim.getEntity(sighted.cover.structureId) : undefined;
+    text(ctx, `BLOCKED BY ${(wall ? (inp.sim.getStructureDef(wall)?.name ?? 'a building') : 'rock').toUpperCase()}`, cx, cy + RING + 20, WARN, 11);
+    // Where the shell would burst.
+    if (inp.markAt(sighted.cover.x / SUBTILES_PER_TILE, sighted.cover.y / SUBTILES_PER_TILE, COVER_UP, spot)) {
+      const [x, y] = [spot.x, spot.y];
+      line(ctx, WARN, 2, () => {
+        for (const d of [-1, 1]) {
+          ctx.moveTo(x - 6, y - 6 * d);
+          ctx.lineTo(x + 6, y + 6 * d);
+        }
+      });
+    }
+  }
+
+  const { hit, kill } = pilot.gunnery.landed(nowMs);
+  const sinceKill = kill ? nowMs - kill.atMs : Infinity;
+  const sinceHit = hit ? nowMs - hit.atMs : Infinity;
+  if (sinceHit < HIT_MS || sinceKill < KILL_MS) {
+    const dead = sinceKill < KILL_MS;
+    const t = dead ? sinceKill / KILL_MS : sinceHit / HIT_MS;
+    const hard = hit?.side === 'rear';
+    // Snaps in, then opens as it fades.
+    const near = (dead ? 9 : 7) + (inp.reducedMotion ? 0 : 5 * t);
+    const long = dead ? 12 : hard ? 10 : 7;
+    ctx.globalAlpha = 1 - t * t;
+    line(ctx, dead ? HOSTILE : hard ? WARN : hit?.weak ? DIM : '#ffffff', dead || hard ? 3 : 2, () => {
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        ctx.moveTo(cx + dx * near, cy + dy * near);
+        ctx.lineTo(cx + dx * (near + long), cy + dy * (near + long));
+      }
+    });
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** A ring that closes evenly, a mark where it will be whole, and a pulse when the round is in. */
+function drawReload({ ctx, w, h, pilot, nowMs, alpha, reducedMotion }: GunHudInput, unit: Entity, full: number): void {
+  const [cx, cy] = [w / 2, h / 2];
+  const rest = unit.cooldown > 0 ? Math.max(0, unit.cooldown - alpha) : 0;
+  const left = Math.min(1, rest / Math.max(1, full));
+  const loading = left > 0;
+  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, RING, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = loading ? WARN : READY;
+  ctx.globalAlpha = loading ? 1 : 0.6;
+  ctx.lineWidth = loading ? 3 : 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, RING, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - left));
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (loading && full >= COUNT_FROM) text(ctx, (rest / TICK_RATE_HZ).toFixed(1), cx - RING - 12, cy, WARN, 12, 'right');
+  const since = nowMs - pilot.gunnery.readyMs;
+  if (since < READY_MS && full >= 14) {
+    const t = since / READY_MS;
+    ctx.globalAlpha = 1 - t;
+    line(ctx, READY, 3, () => ctx.arc(cx, cy, RING + (reducedMotion ? 0 : 12 * t), 0, TAU));
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** Where to hold for a moving target, joined to it by a dotted line. */
+export function drawLead(inp: GunHudInput): void {
+  const { ctx, pilot, nowMs } = inp;
+  const { lead } = pilot;
+  const e = lead.entity;
+  if (!e || !inp.markAt(lead.x, lead.z, lead.y - inp.heightAt(lead.x, lead.z), spot)) return;
+  const [lx, ly] = [spot.x, spot.y];
+  const x = (e.prevX + (e.x - e.prevX) * inp.alpha) / SUBTILES_PER_TILE;
+  const z = (e.prevY + (e.y - e.prevY) * inp.alpha) / SUBTILES_PER_TILE;
+  if (!inp.markAt(x, z, lead.y - inp.heightAt(lead.x, lead.z), spot)) return;
+  const off = Math.hypot(lx - spot.x, ly - spot.y);
+  if (off < 7) return;
+  // Through a sight, only what is in the glass.
+  if (pilot.sight && pilot.mode === 'first' && Math.hypot(lx - inp.w / 2, ly - inp.h / 2) > glassRadius(inp.w, inp.h)) return;
+  const color = lead.held ? HOSTILE : lead.inRange ? INK : WARN;
+  ctx.setLineDash([3, 5]);
+  ctx.globalAlpha = 0.6;
+  etched(ctx, color, 1.4, () => {
+    ctx.moveTo(spot.x, spot.y);
+    ctx.lineTo(lx - ((lx - spot.x) / off) * 9, ly - ((ly - spot.y) / off) * 9);
+  });
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  const r = lead.held ? 10 + (inp.reducedMotion ? 0 : Math.sin(nowMs / 90)) : 9;
+  line(ctx, color, 2, () => ctx.arc(lx, ly, r, 0, TAU));
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(lx, ly, 2, 0, TAU);
+  ctx.fill();
+}
+
+/** Round a shell's aim point: the ground its burst covers. */
+export function drawSplash(inp: GunHudInput, unit: Entity): void {
+  const { ctx, pilot, sim } = inp;
+  const splash = sim.getUnitDef(unit)?.weapon?.splashTiles ?? 0;
+  const { aim } = pilot.drive;
+  if (splash <= 0 || (!pilot.sighted.entity && !inp.explored(aim.x, aim.z)) || pilot.sighted.range > 24) return;
+  line(ctx, pilot.sighted.inRange ? HOSTILE : WARN, 1.8, () => {
+    let pen = false;
+    for (let i = 0; i <= 28; i++) {
+      const a = (i / 28) * TAU;
+      const seen = inp.markAt(aim.x + Math.cos(a) * splash, aim.z + Math.sin(a) * splash, 0.05, spot);
+      if (seen && pen) ctx.lineTo(spot.x, spot.y);
+      else if (seen) ctx.moveTo(spot.x, spot.y);
+      pen = seen;
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Hits and kills
+// ---------------------------------------------------------------------------
+
+export function drawHits(inp: GunHudInput): void {
+  const { ctx, w, h, pilot, nowMs } = inp;
+  const { hits, kills } = pilot.gunnery;
+  if (inp.numbers)
+    for (let i = 0; i < hits.length; i++) {
+      const n = hits[i];
+      const t = (nowMs - n.atMs) / NUMBER_MS;
+      if (t < 0 || t >= 1 || !inp.markAt(n.x, n.z, n.up, spot)) continue;
+      const rise = inp.reducedMotion ? 16 : 16 + 40 * (1 - (1 - t) ** 2);
+      const pop = inp.reducedMotion ? 1 : 1 + 0.35 * Math.max(0, 1 - t * 7);
+      // Beside the crosshair, not on it.
+      const x = Math.max(w / 2 + 62, spot.x + 26) + (i % 3) * 7;
+      const y = Math.max(h / 2 - 90, Math.min(spot.y, h / 2)) - rise;
+      ctx.globalAlpha = Math.min(1, (1 - t) * 2.4);
+      text(ctx, `${n.amount}`, x, y, n.kill ? HOSTILE : n.side === 'rear' ? WARN : n.weak ? DIM : '#ffffff', Math.round((n.side === 'rear' || n.kill ? 23 : n.weak ? 15 : 19) * pop), 'left', 700);
+      const note = n.side === 'rear' ? 'REAR HIT' : n.side === 'flank' ? 'FLANK' : n.weak ? 'ARMOUR HELD' : '';
+      if (note) text(ctx, note, x, y + 17, n.side === 'rear' ? WARN : DIM, 10, 'left');
+      ctx.globalAlpha = 1;
+    }
+
+  const last = kills.findLast((k) => k.atMs <= nowMs);
+  if (!last || nowMs - last.atMs > FEED_MS) return;
+  const t = nowMs - last.atMs;
+  // Clear of the unit itself, which stands below the crosshair when seen from behind.
+  const y = pilot.mode === 'third' ? Math.min(h * 0.79, h - 150) : h / 2 + Math.min(150, h * 0.19);
+  ctx.globalAlpha = Math.min(1, (FEED_MS - t) / 400);
+  const pop = inp.reducedMotion ? 1 : 1 + 0.3 * Math.max(0, 1 - t / 160);
+  text(ctx, `${last.name.toUpperCase()} DESTROYED`, w / 2, y, HOSTILE, Math.round(17 * pop), 'center', 700);
+  let row = y + 24;
+  if (last.chain > 1) {
+    text(ctx, CHAIN_NAMES[Math.min(last.chain, CHAIN_NAMES.length - 1)], w / 2, row, WARN, Math.round(22 * pop), 'center', 700);
+    row += 24;
+  }
+  const { streak } = pilot.gunnery;
+  if (streak > 1) text(ctx, `${streak} kills this ride`, w / 2, row, INK, 12);
+  ctx.globalAlpha = 1;
+}
+
+/** Kills of the ridden unit and what they lead to, for its panel. */
+export function recordText(unit: Entity): string {
+  const next = VETERANCY_RANKS[unit.rank + 1];
+  return next ? `${unit.kills}/${next.killsRequired} to ${next.name}` : `${VETERANCY_RANKS[unit.rank].name}, ${unit.kills} kills`;
+}
+
+// ---------------------------------------------------------------------------
+// Under fire
+// ---------------------------------------------------------------------------
+
+/** Wedges round the crosshair point at whoever is shooting; near misses are thin, hidden shooters blurred. */
+export function drawThreats({ ctx, w, h, pilot, nowMs, reducedMotion }: GunHudInput): void {
+  const [cx, cy] = [w / 2, h / 2];
+  const at = Math.min(w, h) * 0.24;
+  let blow = 0;
+  for (const t of pilot.gunnery.threats) {
+    const age = (nowMs - t.atMs) / (t.hit ? THREAT_MS : NEAR_MS);
+    if (age < 0 || age >= 1) continue;
+    if (t.hit) blow = Math.max(blow, (1 - age * 3) * (0.35 + 0.65 * t.force));
+    if (t.yaw === null) continue;
+    const a = turnBetween(pilot.lookYaw, t.yaw) - Math.PI / 2;
+    const half = (t.hit ? 0.17 + 0.1 * t.force : 0.1) * (t.exact ? 1 : 1.9);
+    const thick = t.hit ? 12 + 14 * t.force : 4;
+    ctx.globalAlpha = (1 - age) * (t.hit ? 0.95 : 0.7) * (t.exact ? 1 : 0.65);
+    ctx.fillStyle = t.hit ? HOSTILE : WARN;
+    ctx.strokeStyle = SHADOW;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, at, a - half, a + half);
+    ctx.lineTo(cx + Math.cos(a) * (at + thick), cy + Math.sin(a) * (at + thick));
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (blow > 0.02) rim(ctx, w, h, `rgba(190,24,14,${(blow * (reducedMotion ? 0.25 : 0.42)).toFixed(3)})`);
+}
+
+function rim(ctx: CanvasRenderingContext2D, w: number, h: number, color: string): void {
+  const [cx, cy] = [w / 2, h / 2];
+  const g = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.42, cx, cy, Math.hypot(w, h) * 0.52);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, color);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+}
+
+export function hullLow(unit: Readonly<Entity>): boolean {
+  return unit.hp / unit.maxHp <= LOW_HULL;
+}
+
+/** The hull is about to go: a red beat round the picture, and the way out. */
+export function drawLowHull({ ctx, w, h, sim, nowMs, reducedMotion }: GunHudInput, unit: Entity, wayOut: string): void {
+  if (!hullLow(unit)) return;
+  const beat = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.cos((nowMs % 900) / 900 * TAU);
+  rim(ctx, w, h, `rgba(170,16,10,${(0.18 + 0.2 * beat).toFixed(3)})`);
+  const soldier = sim.getUnitDef(unit)?.category === 'infantry';
+  const y = h - 78;
+  ctx.globalAlpha = 0.7 + 0.3 * beat;
+  text(ctx, soldier ? 'BADLY WOUNDED' : 'HULL CRITICAL', w / 2, y, HOSTILE, 17, 'center', 700);
+  ctx.globalAlpha = 1;
+  text(ctx, wayOut, w / 2, y + 20, INK, 12);
+}
