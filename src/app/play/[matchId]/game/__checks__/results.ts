@@ -310,7 +310,7 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   const tallied = log.result.tally.units[gun.typeId];
   check(tallied?.kills === 1 && tallied.driven === 0 && log.result.tally.tiles === 0, 'tally: a kill nobody drove goes to the army alone');
   const row = matchStatsRows(sim, me.id, color, 1000);
-  check(defeatTip({ ...row[0], structuresBuilt: 0 }, row, log.result).includes('MCV'), 'tip: no building at all');
+  check(defeatTip({ ...row[0], structuresBuilt: 0 }, row, log.result).includes('Field orders'), 'tip: no building at all');
   check(defeatTip({ ...row[0], structuresBuilt: 5, harvested: 1000 }, [row[0], { ...row[1], harvested: 9000 }], log.result).includes('refinery'), 'tip: out-earned');
 }
 

@@ -950,6 +950,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const html = render(twoDry, { attackArmyCount: 12, oreLow: true, refineryRoom: false, mcv: mcvState, units: [tank], factoryUnits: [tank] });
     const want = mcvState === 'field' ? 'Expand: deploy your MCV by fresh ore' : 'Expand: train an MCV for fresh ore';
     check(html.includes(want) && !/build a (second )?Refinery/i.test(html), `field orders: no room for a refinery: the headline is the MCV route (${mcvState})`);
+    // Integration run 67: mid-opening the line stood there without a button, and nothing followed it.
+    const open = [...twoDry.filter((b) => b.id !== 'radar'), btn('radar', { name: 'Radar Dome' })];
+    const mcvUnit = { ...tank, id: 'mcv', name: 'MCV' };
+    const line = render(open, { radar: 'no_radar', armyCount: 5, attackArmyCount: 5, oreLow: true, refineryRoom: false, mcv: mcvState, onDeployMcv: () => undefined, units: [tank, mcvUnit], factoryUnits: [tank] }).split('aria-labelledby')[0];
+    check(line.includes(want) && />(Deploy|Train) MCV</.test(line), `field orders: the MCV route has its button during the opening (${mcvState})`);
+    if (mcvState === 'field') continue;
+    const locked = render(open, { radar: 'no_radar', armyCount: 5, attackArmyCount: 5, oreLow: true, refineryRoom: false, mcv: 'none', units: [tank, { ...mcvUnit, available: false, reason: 'Requires Tech Center' }], factoryUnits: [tank] }).split('aria-labelledby')[0];
+    check(/Build a Radar/.test(locked) && !/Expand/.test(locked), 'field orders: with no MCV to be had, the opening goes on instead of the expand order');
   }
   {
     const sk = readFileSync(join(__dirname, '..', '..', '..', '..', '(hub)', 'skirmish', 'SkirmishClient.tsx'), 'utf8');

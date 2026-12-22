@@ -183,7 +183,7 @@ export function defeatTip(mine: MatchStatsRow | undefined, others: readonly Matc
   const foes = others.filter((r) => !r.isLocal && r.allianceId !== mine?.allianceId);
   const most = (key: 'harvested' | 'unitsBuilt') => Math.max(0, ...foes.map((r) => r[key]));
   if (mine) {
-    if (mine.structuresBuilt === 0) return 'Tip: deploy your MCV first. Everything else is built from the Construction Yard.';
+    if (mine.structuresBuilt === 0) return 'Tip: build from the first minute. Field orders names the next building and shows where it fits.';
     if (mine.harvested * 3 < most('harvested') * 2) return 'Tip: the enemy earned far more. A second refinery early pays for the whole army.';
     if (mine.unitsBuilt * 3 < most('unitsBuilt') * 2) return 'Tip: you were outnumbered. Keep the factories busy: money in the bank does not fight.';
     if (mine.unitsLost > mine.unitsKilled * 2) return 'Tip: units went in a few at a time. Gather them first and attack together.';

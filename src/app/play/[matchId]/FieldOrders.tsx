@@ -462,7 +462,9 @@ export default function FieldOrders({
   // and once the opening is past the War Factory it shows as an extra row before the checklist is done.
   const oreLowNow = oreLow && owned('refinery') > 0;
   const incomeLow = (incomePerMin !== null && incomePerMin < LOW_INCOME_PER_MIN && owned('refinery') > 0) || oreLowNow;
-  const oreEarly = oreLowNow && next > STEPS.findIndex((x) => x.key === 'war_factory');
+  // It outranks the opening only when it can be done: an MCV waits for the Tech Center, which the next steps lead to.
+  const canExpand = refineryRoom !== false || mcv !== 'none' || !!units.find((u) => u.id === MCV_UNIT_ID)?.available;
+  const oreEarly = oreLowNow && canExpand && next > STEPS.findIndex((x) => x.key === 'war_factory');
   const exists = (id: string) => structures.some((x) => x.id === id);
   const goalRaw = next === -1 || oreEarly ? nextLateGoal(owned, exists, incomeLow, oreLowNow) : null;
   const goalPick = heldLateGoal(heldGoal, goalRaw, elapsedSeconds, owned, exists, oreLowNow, building);
@@ -788,11 +790,17 @@ export default function FieldOrders({
     ) : null;
   };
   // Playtest 13: 'Build an MCV at your War Factory' was text only; the MCV hid at the end of the sidebar.
-  const mcvUnit = noYard && mcv === 'none' ? (units.find((u) => u.id === MCV_UNIT_ID && u.permitted) ?? null) : null;
+  const mcvUnit = (noYard || expandNoRoom) && mcv === 'none' ? (units.find((u) => u.id === MCV_UNIT_ID && u.permitted) ?? null) : null;
   const deployAction =
-    noYard && mcv === 'field' && onDeployMcv && !mcvHeld ? (
-      <button type="button" onClick={onDeployMcv} className={actionClass} title="Your MCV stops and unpacks into a Construction Yard (F)">
-        Deploy MCV
+    (noYard || expandNoRoom) && mcv === 'field' && onDeployMcv && !mcvHeld ? (
+      <button
+        type="button"
+        disabled={mcvDeploying}
+        onClick={onDeployMcv}
+        className={`${actionClass} ${mcvDeploying ? 'cursor-not-allowed opacity-60' : ''}`}
+        title={noYard ? 'Your MCV stops and unpacks into a Construction Yard (F)' : 'Drives your MCV to open ground by fresh ore and unpacks it there'}
+      >
+        {mcvDeploying ? 'MCV on its way' : 'Deploy MCV'}
       </button>
     ) : mcvUnit && onTrain ? (
       <button
@@ -1134,7 +1142,7 @@ export default function FieldOrders({
                   </button>
                 ) : null))
               : orePhone && !lowPower && lateGoal
-              ? (expandNoRoom ? null : actionButton(lateBuild, lateText, false))
+              ? (expandNoRoom ? deployAction : actionButton(lateBuild, lateText, false))
               : phoneStepSurplus
               ? (
                   <>
@@ -1310,6 +1318,7 @@ export default function FieldOrders({
               </span>
               {fullRow('goal') && <span className="block text-[11px] text-[#7b8a99]">{goalState ?? goalWhy}</span>}
               {lateBuild && onBuild && !expandNoRoom && <span className={fullRow('goal') ? 'mt-1 block' : 'shrink-0'}>{actionButton(lateBuild, latePowerFirst ? 'Power Plant' : latePrereq ? latePrereq.name : lateText, false)}</span>}
+              {expandNoRoom && !spareMcv && deployAction && <span className={fullRow('goal') ? 'mt-1 block' : 'shrink-0'}>{deployAction}</span>}
               {/* Compact, the goal's state still shows (under construction, power or a prerequisite first): it changes what BUILD does. */}
               {!fullRow('goal') && goalState && <span className="block w-full text-[11px] text-[#7b8a99]">{goalState}</span>}
             </li>
