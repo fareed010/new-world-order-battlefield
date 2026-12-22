@@ -2,9 +2,14 @@
  * Structure models against the config: every type stays inside its footprint, has a foundation, keeps to the
  * triangle budget, every armed type can say where its shots leave from, damage opens holes on the side that was
  * hit and closes them again, and what is left of a building is low enough to walk over. Coarser models are really
- * lighter, and every nation's roofs and tower fit on every type without standing in anybody's way.
+ * lighter, and every nation's roofs and tower fit on every type without standing in anybody's way. Earthworks keep
+ * clear of level yards and of neighbours, and never reach so far that units would wade through them.
  */
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
+import type { Mesh } from 'three';
+import type { Frame, ModuleContext } from '../../contract';
+import { Earthworks, SUNK } from '../earthworks';
+import type { Yard } from '../life';
 import { MAX_WOUNDS, heightOn, suffer, type Blow, type Relief, type Wound } from '../damage';
 import { Kit, SHADE_SIZE, fitted } from '../kit';
 import { MODEL_IDS, modelOf } from '../models';
@@ -174,6 +179,37 @@ for (const [name, build] of Object.entries(LANDMARKS)) {
 const heap = new Kit();
 wreckage(heap);
 check(heap.height * SETTLED <= SHIN, `wreckage settles ${(heap.height * SETTLED).toFixed(3)} tiles high (at most ${SHIN}): it can be walked on, so it must not look like a wall`);
+
+// Yards on made-up ground: how far the earthworks round them reach, and on which sides.
+const LAND = 24;
+/** Units keep to the middle of the next tile, so this much of it may be bank. */
+const MAX_BANK = 0.55;
+function earthworks(yards: readonly { x: number; z: number }[], ground: (x: number, z: number) => number): number[][] {
+  const structureGrid = new Array<number>(LAND * LAND).fill(0);
+  for (const { x, z } of yards) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) structureGrid[(z - 1 + j) * LAND + x - 1 + i] = 1;
+  const ctx = { width: LAND, height: LAND, env: { snow: 0, wet: 0 }, terrain: { heightAt: ground } } as unknown as ModuleContext;
+  const works = new Earthworks(ctx, { value: null as never });
+  works.begin();
+  yards.forEach((at, id) => works.keep({ id, type: 'power_plant', w: 2, d: 2, ...at, y: ground(at.x, at.z) - SUNK, look: { dim: 0, seed: 0.3 } } as unknown as Yard, { state: { structureGrid, width: LAND, height: LAND } } as unknown as Frame));
+  works.end();
+  const points: number[][] = [];
+  // The first mesh is the worn ground, which units walk on.
+  for (const mesh of works.object.children.slice(1) as Mesh[]) {
+    if (!mesh.visible) continue;
+    const p = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < p.count; i++) points.push([p.getX(i), p.getY(i), p.getZ(i)]);
+  }
+  works.dispose();
+  return points;
+}
+check(earthworks([{ x: 12, z: 12 }], () => 1).length === 0, 'earthworks round a yard on level ground');
+const hill = (x: number, z: number) => (Math.abs(x - 12) <= 1 && Math.abs(z - 12) <= 1 ? 1.6 : 1);
+const alone = earthworks([{ x: 12, z: 12 }], hill);
+check(alone.length > 0 && alone.every((p) => p.every(Number.isFinite)), 'no earthworks round a yard above its ground');
+for (const [x, , z] of alone) check(Math.max(Math.abs(x - 12), Math.abs(z - 12)) - 1 <= MAX_BANK, `earthworks reach (${x.toFixed(2)}, ${z.toFixed(2)}), too far from the yard for units to pass`);
+// The yard next door stands lower.
+const beside = earthworks([{ x: 12, z: 12 }, { x: 14, z: 12 }], hill);
+check(beside.length > 0 && !beside.some(([x, , z]) => x > 13.05 && x < 15 && Math.abs(z - 12) < 0.95), 'earthworks run into the yard next door');
 
 if (failures.length) {
   console.error([...new Set(failures)].map((f) => `FAIL ${f}`).join('\n'));

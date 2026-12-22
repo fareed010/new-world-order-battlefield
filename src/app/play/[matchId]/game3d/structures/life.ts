@@ -1,6 +1,6 @@
 /**
  * Everyday life in a yard: the crew and forklifts on their rounds, builders on a site, ore on its way from a
- * harvester into the smelter, a helicopter being fitted out, and the banks and ramps that join a yard to its ground.
+ * harvester into the smelter, a helicopter being fitted out.
  */
 
 import { Matrix4, Quaternion, Vector3 } from 'three';
@@ -11,15 +11,15 @@ import { Batch, type Look, type ModelSpec } from './batch';
 import { turn, type Gate } from './exits';
 import type { Kit } from './kit';
 import { ORE_BELT } from './modelsBase';
-import { FORK, LOADER, STRIDE, airframe, bank, bankCorner, forklift, load, loader, lump, ramp, worker } from './modelsLife';
-import { RAMPS, ROUTES, Track, deckOf, type Route } from './routes';
+import { FORK, LOADER, STRIDE, airframe, forklift, load, loader, lump, worker } from './modelsLife';
+import { ROUTES, Track, deckOf, type Route } from './routes';
 
-const MODELS = { worker, forklift, load, lump, loader, airframe, bank, bankCorner, ramp } as const satisfies Record<string, (k: Kit) => void>;
+const MODELS = { worker, forklift, load, lump, loader, airframe } as const satisfies Record<string, (k: Kit) => void>;
 type Prop = keyof typeof MODELS;
 const PROPS = Object.keys(MODELS) as Prop[];
 export const LIFE_MODELS: readonly ModelSpec[] = PROPS.map((p) => ({ w: 1, d: 1, build: MODELS[p] }));
 /** Too small or too many to be worth a shadow. */
-const SHADOWLESS: ReadonlySet<Prop> = new Set<Prop>(['lump', 'bank', 'bankCorner', 'ramp']);
+const SHADOWLESS: ReadonlySet<Prop> = new Set<Prop>(['lump']);
 
 /** Tiles from the camera within which a yard is lived in. */
 const LIFE_RANGE: Readonly<Record<Quality, number>> = { low: 16, medium: 34, high: 52 };
@@ -36,10 +36,6 @@ const TIP_S = 6;
 /** The loader is wheeled out when a harvester is this near, in tiles. */
 const EXPECTED = 3;
 const LUMPS = { belt: 15, loader: 7 } as const;
-
-/** A bank's shoulder and slope (run over fall), its least fall worth covering, and its widest reach. */
-const BANK = { shoulder: 0.17, run: 0.6, least: 0.1, reach: 0.46 } as const;
-const RAMP = { run: 3, least: 0.025, reach: 0.62 } as const;
 
 interface Mate {
   route: Route;
@@ -79,10 +75,6 @@ interface Living {
   /** Fill of the main belt, bottom to top, as a wave that moves up. */
   flow: number;
   tipping: number;
-  banks: { prop: 'bank' | 'bankCorner' | 'ramp'; at: Matrix4 }[];
-  /** Ground and height the banks were laid for. */
-  laidAt: number;
-  laidFrame: number;
 }
 
 const fract = (v: number) => v - Math.floor(v);
@@ -96,7 +88,6 @@ export class Life {
   private readonly turned = new Quaternion();
   private readonly size = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
-  private frameNo = 0;
   /** Off when the machine cannot keep up. */
   crowded = true;
 
@@ -108,10 +99,6 @@ export class Life {
       this.batches[p] = batches[i];
       if (SHADOWLESS.has(p)) batches[i].shadowless();
     });
-  }
-
-  begin(): void {
-    this.frameNo++;
   }
 
   forget(id: EntityId): void {
@@ -133,26 +120,11 @@ export class Life {
         loading: null,
         flow: seed,
         tipping: 0,
-        banks: [],
-        laidAt: NaN,
-        laidFrame: -1000,
       };
       this.yards.set(b.id, l);
       for (const m of l.mates) m.carrying = m.s < m.stopAt;
     }
     return l;
-  }
-
-  /** Ground, banks and ramps: drawn for every yard in view, remembered ones too. */
-  earthworks(b: Yard, frame: Frame): void {
-    if (b.type === 'naval_yard') return;
-    const l = this.living(b);
-    if (l.laidAt !== b.y || this.frameNo - l.laidFrame > 90) this.lay(b, l, frame);
-    const { look } = this;
-    this.paint(b);
-    look.light = 0;
-    look.dim = b.look.dim;
-    for (const e of l.banks) this.batches[e.prop].add(e.at, look, false);
   }
 
   private paint(b: Yard): void {
@@ -164,64 +136,6 @@ export class Life {
     look.style = b.look.style;
     look.light = b.look.light;
     look.dim = look.damage = look.door = look.recoil = look.clock = 0;
-  }
-
-  private lay(b: Yard, l: Living, frame: Frame): void {
-    l.laidAt = b.y;
-    l.laidFrame = this.frameNo;
-    l.banks.length = 0;
-    const { terrain } = this.ctx;
-    const { structureGrid, width, height } = frame.state;
-    const built = (x: number, z: number) => {
-      const [i, j] = [Math.floor(x), Math.floor(z)];
-      return i < 0 || j < 0 || i >= width || j >= height || structureGrid[j * width + i] !== 0;
-    };
-    const top = b.y + deckOf(b.type) - 0.012;
-    const inset = 0.03;
-    const put = (prop: 'bank' | 'bankCorner' | 'ramp', x: number, z: number, yaw: number, sx: number, sy: number, sz: number, y = top) => {
-      const at = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(this.up, -yaw), new Vector3(sx, sy, sz));
-      l.banks.push({ prop, at });
-    };
-    // Fall from the deck to the lowest soil a little way out.
-    const fall = (x: number, z: number, ox: number, oz: number, reach: number) => {
-      let low = Infinity;
-      for (const t of [-0.42, 0, 0.42]) low = Math.min(low, terrain.heightAt(x + ox * reach - oz * t, z + oz * reach + ox * t));
-      return top - low;
-    };
-    const reachOf = (f: number) => Math.min(BANK.reach, BANK.shoulder + f * BANK.run);
-    // Sides facing +Z, -X, -Z, +X; each remembers the bank at its two ends for the corners.
-    const ends: number[][] = [];
-    for (let side = 0; side < 4; side++) {
-      const yaw = (side * Math.PI) / 2;
-      const [ox, oz] = [Math.round(-Math.sin(yaw)), Math.round(Math.cos(yaw))];
-      const [rx, rz] = [Math.round(Math.cos(yaw)), Math.round(Math.sin(yaw))];
-      const n = side % 2 ? b.d : b.w;
-      const out = (side % 2 ? b.w : b.d) / 2 - inset;
-      const falls: number[] = [];
-      for (let i = 0; i < n; i++) {
-        const along = i + 0.5 - n / 2;
-        const [x, z] = [b.x + rx * along + ox * out, b.z + rz * along + oz * out];
-        const f = built(x + ox * 0.5, z + oz * 0.5) ? 0 : fall(x, z, ox, oz, 0.42);
-        falls.push(f > BANK.least ? f : 0);
-        if (f > BANK.least) put('bank', x, z, yaw, 1, f + 0.06, reachOf(f));
-      }
-      ends.push([falls[0], falls[n - 1]]);
-    }
-    for (let side = 0; side < 4; side++) {
-      // The right end of a side meets the left end of the one before it, going round.
-      const [a, c] = [ends[side][1], ends[(side + 3) % 4][0]];
-      if (!a || !c) continue;
-      const yaw = (side * Math.PI) / 2;
-      const [w, d] = side % 2 ? [b.d, b.w] : [b.w, b.d];
-      const [lx, lz] = [w / 2 - inset, d / 2 - inset];
-      put('bankCorner', b.x + lx * Math.cos(yaw) - lz * Math.sin(yaw), b.z + lx * Math.sin(yaw) + lz * Math.cos(yaw), yaw, reachOf(c), Math.max(a, c) + 0.06, reachOf(a));
-    }
-    for (const [x, w] of RAMPS[b.type] ?? []) {
-      const [px, pz] = [b.x + x, b.z + b.d / 2 - inset];
-      if (built(px, pz + 0.5)) continue;
-      const f = fall(px, pz, 0, 1, 0.5);
-      if (f > RAMP.least && f < 0.6) put('ramp', px, pz, 0, w, f + 0.02, Math.min(RAMP.reach, Math.max(0.24, f * RAMP.run)), top + 0.012);
-    }
   }
 
   /** Everything that moves about a finished yard. `working`: it is making something. */

@@ -1,4 +1,4 @@
-/** What moves about on a base: crew, forklifts, their loads, ore on its way in, and the earthworks round a yard. */
+/** What moves about on a base: crew, forklifts, their loads, and ore on its way in. */
 
 import type { Kit, P3 } from './kit';
 import { PAINT as P } from './props';
@@ -128,43 +128,6 @@ export function airframe(k: Kit): void {
   k.box(-0.05, 0.25, 0.048, 0.07, 0.02, 0.004, P.weld);
   for (const x of [-0.12, 0.02]) for (const z of [0.2, 0.3]) k.bar([x, 0, z], [x, 0.13, z], 0.006, P.yellow);
   k.box(-0.05, 0.13, 0.25, 0.17, 0.01, 0.12, P.tread, { bottom: true });
-}
-
-/** Section of a bank: a shoulder level with the yard, then the slope. Levelled soil keeps its height for a node past the walls. */
-const SECTION = [[0, 0], [0.38, -0.02], [1, -1]] as const;
-
-/** Bank of the yard: a unit wide along X, falling one unit over one unit of +Z. Scaled to the ground it meets. */
-export function bank(k: Kit): void {
-  for (let i = 0; i + 1 < SECTION.length; i++) {
-    const [[z0, y0], [z1, y1]] = [SECTION[i], SECTION[i + 1]];
-    k.poly([[-0.5, y1, z1], [0.5, y1, z1], [0.5, y0, z0], [-0.5, y0, z0]], P.revetment);
-    if (i > 0) for (const x of [-0.5, -0.25, 0, 0.25]) k.poly([[x, y1 + 0.03, z1], [x + 0.03, y1 + 0.03, z1], [x + 0.03, y0 + 0.03, z0], [x, y0 + 0.03, z0]], P.concrete);
-    for (const s of [-1, 1]) {
-      const face: P3[] = [[s * 0.5, y0, z0], [s * 0.5, -1, z0], [s * 0.5, y1, z1]];
-      k.poly(s > 0 ? face.reverse() : face, P.revetment);
-      if (y1 === -1) continue;
-      const foot: P3[] = [[s * 0.5, -1, z0], [s * 0.5, -1, z1], [s * 0.5, y1, z1]];
-      k.poly(s > 0 ? foot.reverse() : foot, P.revetment);
-    }
-  }
-}
-
-/** Where two banks meet: the same section swept round the +X +Z corner. */
-export function bankCorner(k: Kit): void {
-  const n = 5;
-  const at = (i: number, [r, y]: readonly [number, number]): P3 => [Math.sin((i / n) * Math.PI * 0.5) * r, y, Math.cos((i / n) * Math.PI * 0.5) * r];
-  for (let i = 0; i < n; i++) {
-    k.poly([at(i, SECTION[1]), at(i + 1, SECTION[1]), [0, 0, 0]], P.revetment);
-    k.poly([at(i, SECTION[2]), at(i + 1, SECTION[2]), at(i + 1, SECTION[1]), at(i, SECTION[1])], P.revetment);
-  }
-}
-
-/** Ramp: a unit wide along X, falling one unit over one unit of +Z. */
-export function ramp(k: Kit): void {
-  k.poly([[-0.5, -1, 1], [0.5, -1, 1], [0.5, 0, 0], [-0.5, 0, 0]], P.asphalt);
-  for (const s of [-1, 1]) k.poly([[s * 0.47 - 0.025, -0.985, 1], [s * 0.47 + 0.025, -0.985, 1], [s * 0.47 + 0.025, 0.015, 0], [s * 0.47 - 0.025, 0.015, 0]], P.lineYellow);
-  k.poly([[0.5, -1, 1], [0.5, -1, 0], [0.5, 0, 0]], P.concreteDark);
-  k.poly([[-0.5, -1, 0], [-0.5, -1, 1], [-0.5, 0, 0]], P.concreteDark);
 }
 
 /** Tank hull on stands in a workshop, nose towards +Z. */

@@ -10,6 +10,7 @@ import type { EntityId, PlayerId } from '@/shared/types';
 import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals } from '../contract';
 import { breathe, inSlices } from '../offthread';
 import { Batch, Shape, kitsOf, type Look } from './batch';
+import { Earthworks, SUNK } from './earthworks';
 import { Exits, type Gate } from './exits';
 import { Scars, WHOLE, heightOn, suffer, towards, type Blow, type Relief, type Wound } from './damage';
 import { Eye, House, NationParts } from './house';
@@ -93,6 +94,7 @@ export class Structures implements StructureVisuals {
   private readonly shared: SharedUniforms;
   private readonly smoke: Smoke;
   private readonly life: Life;
+  private readonly earth: Earthworks;
   private readonly exits: Exits;
   private readonly all: Batch[] = [];
 
@@ -156,6 +158,8 @@ export class Structures implements StructureVisuals {
     [this.scaffold, this.crane, this.wreckage, this.roofWreck] = [scaffold, crane, wrecks, roofs];
     this.life = new Life(ctx, batches.slice(-LIFE_MODELS.length));
     this.exits = new Exits(ctx);
+    this.earth = new Earthworks(ctx, this.shared.uColor);
+    this.object.add(this.earth.object);
     this.all.push(...batches);
     this.smoke = smoke;
     this.object.add(this.smoke.mesh);
@@ -166,7 +170,7 @@ export class Structures implements StructureVisuals {
       smoke: this.smoke,
       scars: this.scars,
       scaffold: (b, progress) => this.site(b, progress),
-      earthworks: (b, frame) => this.life.earthworks(b, frame),
+      earthworks: (b, frame) => this.earth.keep(b, frame),
       done: (b) => this.life.forget(b.id),
     });
     this.ready = this.textures.ready;
@@ -230,7 +234,7 @@ export class Structures implements StructureVisuals {
     this.eye.set(frame.camera, frame.viewH);
     for (const b of this.all) b.begin();
     this.smoke.begin();
-    this.life.begin();
+    this.earth.begin();
     this.scars.begin();
     this.blows(frame);
     this.exits.update(frame, this.buildings);
@@ -239,6 +243,7 @@ export class Structures implements StructureVisuals {
     for (const e of frame.remembered) this.remembered(e, frame);
     for (const b of this.buildings.values()) if (b.drawn !== this.frameNo) this.gone(b, frame);
     this.ruins.update(frame, this.seconds);
+    this.earth.end();
 
     const fineShadows = frame.quality === 'high' && frame.view.altitude < FINE_SHADOW_ALTITUDE;
     for (const b of this.all) b.end(fineShadows);
@@ -299,14 +304,14 @@ export class Structures implements StructureVisuals {
     return c;
   }
 
-  /** Foundations stand on the highest ground under them; the footing hides the rest. */
+  /** Yards are sunk into the highest ground under them until only a low kerb shows; earthworks.ts meets the rest. */
   private groundFor(b: Building): number {
     const { terrain } = this.ctx;
     if (b.type === 'naval_yard') return terrain.waterLevel;
     let y = -Infinity;
     const [nx, nz] = [b.w * 2, b.d * 2];
     for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) y = Math.max(y, terrain.heightAt(b.x + (i / nx - 0.5) * (b.w - 0.4), b.z + (j / nz - 0.5) * (b.d - 0.4)));
-    return y + 0.01;
+    return y - SUNK;
   }
 
   private live(e: Entity, frame: Frame): void {
@@ -339,8 +344,8 @@ export class Structures implements StructureVisuals {
     const progress = e.complete || e.buildTimeTicks <= 0 ? 1 : e.constructionProgress / e.buildTimeTicks;
     look.line = e.complete ? BUILT : 0.03 + progress * house.height(look.style);
     this.wound(b, dt);
+    this.earth.keep(b, frame);
     if (!this.draw(b, frame)) return;
-    this.life.earthworks(b, frame);
     if (!e.complete) {
       this.site(b, progress);
       this.life.site(b, frame, this.seconds);
@@ -366,7 +371,8 @@ export class Structures implements StructureVisuals {
     look.recoil = 0;
     look.line = e.complete || e.buildTimeTicks <= 0 ? BUILT : 0.03 + (e.constructionProgress / e.buildTimeTicks) * this.houses[b.type].height(look.style);
     this.wound(b, 0);
-    if (this.draw(b, frame)) this.life.earthworks(b, frame);
+    this.earth.keep(b, frame);
+    this.draw(b, frame);
   }
 
   /** Put a building in its batch; false when it is out of view. */
@@ -567,6 +573,7 @@ export class Structures implements StructureVisuals {
     this.frame = null;
     this.buildings.clear();
     this.ruins.dispose();
+    this.earth.dispose();
     this.scars.dispose();
     for (const b of this.all) b.dispose();
     this.smoke.dispose();
