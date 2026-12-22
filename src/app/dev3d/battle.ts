@@ -76,6 +76,7 @@ export class DevBattle {
       ...(diplomacy ? { diplomacy } : {}),
       ...(params.events ? { mapEvents: true } : {}),
       airlift: true,
+      raids: true,
     });
     this.host = new SkirmishHost(this.sim, this.localId, [{ playerId: this.localId, difficulty }, ...bots]);
     for (const p of this.sim.state.players) this.colors.set(p.id, slotColor(displaySlot(p.slot, 0)));

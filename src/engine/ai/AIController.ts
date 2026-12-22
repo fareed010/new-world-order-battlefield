@@ -9,6 +9,7 @@
  *  - keep production structures busy (harvesters first, then weighted-random combat units);
  *  - repair damaged structures; rally new units to a staging point;
  *  - defend when enemies enter the base, otherwise attack in growing waves;
+ *  - early on, raid each hostile nation in turn with a few quick units (MatchConfig.raids);
  *  - fire support powers / the superweapon when ready (never onto a cluster with allied entities);
  *  - alliance awareness (backlog M4.4): only hostile nations are enemies, the army also defends
  *    allied construction yards near its own, and the President answers / makes alliance proposals
@@ -34,6 +35,10 @@ import {
   AI_PARTNER_JOIN_MIN_UNITS,
   AI_PLACEMENT_RADIUS_TILES,
   AI_PROPOSE_FROM_THINK,
+  AI_RAID_DUE_TICK,
+  AI_RAID_INTERVAL_TICKS,
+  AI_RAID_ROAD_PERCENT,
+  AI_RAID_TICKS,
   AI_REPROPOSE_GAP_TICKS,
   AI_RETARGET_INTERVAL_THINKS,
   type AIDifficulty,
@@ -105,6 +110,12 @@ export class AIController {
   /** Units sent to the event on the map (MatchConfig.mapEvents), and that event. */
   private readonly squad = new Set<number>();
   private squadEvent = -1;
+  /** Units out on an early raid (MatchConfig.raids), how many have yet to leave, the nation they raid, when the last one left, and every nation raided so far. */
+  private readonly raiders = new Set<number>();
+  private raidersToGo = 0;
+  private raidTarget: PlayerId | null = null;
+  private raidSince = -1;
+  private readonly raided = new Set<PlayerId>();
   /** Sim tick the last attack wave was launched (-1 = none yet). */
   private lastWaveTick = -1;
   /** Attack waves launched so far (SIM_VERSION 24): waves take turns between the hostile nations. */
@@ -193,6 +204,13 @@ export class AIController {
     if (this.squadEvent >= 0) {
       h = hashInt(hashInt(hashInt(h, 0x4d45), this.squadEvent), this.squad.size);
       for (const id of [...this.squad].sort((a, b) => a - b)) h = hashInt(h, id);
+    }
+    // SIM_VERSION 84; only in matches with early raids.
+    if (this.raided.size > 0) {
+      h = hashInt(hashInt(hashInt(hashInt(h, 0x5244), this.raidSince), this.raidersToGo), this.raiders.size);
+      h = hashInt(h, this.sim.state.players.findIndex((p) => p.id === this.raidTarget));
+      for (const p of this.sim.state.players) h = hashInt(h, this.raided.has(p.id) ? 1 : 0);
+      for (const id of [...this.raiders].sort((a, b) => a - b)) h = hashInt(h, id);
     }
     // Polish loop 67, only once any is seen: runs before then hash as before.
     if (this.seenStructures.size) {
@@ -1028,7 +1046,7 @@ export class AIController {
 
   /** Army units not committed to an attack wave. */
   private homeArmy(own: Entity[]): Entity[] {
-    return this.armyOf(own).filter((u) => !this.attackers.has(u.id) && !this.squad.has(u.id));
+    return this.armyOf(own).filter((u) => !this.attackers.has(u.id) && !this.squad.has(u.id) && !this.raiders.has(u.id));
   }
 
   /**
@@ -1072,9 +1090,83 @@ export class AIController {
     return army.filter((u) => !this.squad.has(u.id));
   }
 
+  /**
+   * Early raids (MatchConfig.raids): a few of the quickest home units leave, each in time to reach an enemy base at
+   * AI_RAID_DUE_TICK, so nobody waits for the first big wave to meet somebody. Every nation is raided first by the
+   * hostile AI nearest to it, and by that one alone; after that an AI raids the others in turn (see raidPlan).
+   * Returns the army without the raiders. No RNG, so matches without the setting are untouched.
+   */
+  private sendRaid(me: PlayerState, army: Entity[], out: LocalCommand[]): Entity[] {
+    const sim = this.sim;
+    if (sim.config.raids !== true) return army;
+    const alive = new Set(army.map((u) => u.id));
+    for (const id of [...this.raiders]) if (!alive.has(id)) this.raiders.delete(id);
+    const victim = this.raidTarget !== null ? sim.findPlayer(this.raidTarget) : undefined;
+    if (this.raiders.size > 0 && (!victim || victim.defeated || !sim.isHostile(me.id, victim.id) || sim.tick - this.raidSince >= AI_RAID_TICKS)) {
+      for (const id of this.raiders) this.attackers.add(id);
+      this.raiders.clear();
+      this.raidersToGo = 0;
+    }
+    if (this.raiders.size > 0) {
+      // Arrived, or held up: the nearest thing of the nation they came for.
+      const idle = army.filter((u) => this.raiders.has(u.id) && !u.drive && sim.tick - this.raidSince > TICK_RATE_HZ && (u.order === 'idle' || this.isStuckAttacking(u)));
+      if (idle.length) this.attackNearestEach(idle, sim.state.entities.filter((e) => e.ownerId === victim?.id && this.isEnemy(me, e)), out, true, true);
+    }
+    this.launchRaid(me, army, out);
+    return army.filter((u) => !this.raiders.has(u.id));
+  }
+
+  /**
+   * The hostile nations in the order this AI raids them: those it is the nearest hostile AI to (players first, who
+   * have nobody else to meet), then the rest from its own slot on. `late`: it is nearest to nobody and waits a turn.
+   */
+  private raidPlan(me: PlayerState): { order: PlayerState[]; late: number } {
+    const sim = this.sim;
+    const { players } = sim.state;
+    const human = (p: PlayerState) => this.humanNations?.has(p.id) === true;
+    const live = (p: PlayerState, of: PlayerState) => !p.defeated && sim.isHostile(of.id, p.id);
+    const at = players.indexOf(me);
+    const hostile = [...players.slice(at + 1), ...players.slice(0, at)].filter((p) => live(p, me));
+    const gap = (a: PlayerState, b: PlayerState) => (a.spawn.x - b.spawn.x) ** 2 + (a.spawn.y - b.spawn.y) ** 2;
+    const mine = hostile.filter((p) => !players.some((q) => q !== me && !human(q) && live(q, p) && (gap(q, p) < gap(me, p) || (gap(q, p) === gap(me, p) && q.slot < me.slot))));
+    const order = [...mine.filter(human), ...mine.filter((p) => !human(p)), ...hostile.filter((p) => !mine.includes(p))];
+    return { order, late: mine.length ? 0 : 1 };
+  }
+
+  private launchRaid(me: PlayerState, army: Entity[], out: LocalCommand[]): void {
+    const sim = this.sim;
+    const opening = this.raidersToGo === 0;
+    const sent = this.raided.size - (opening ? 0 : 1);
+    if (sent >= this.profile.maxRaids || (!this.profile.partnerWaves && this.alliedWithHuman(me))) return;
+    const { order, late } = this.raidPlan(me);
+    const target = order.find((p) => (opening ? !this.raided.has(p.id) : p.id === this.raidTarget));
+    if (!target) return;
+    const speed = (u: Entity) => Math.max(1, sim.getUnitDef(u)?.speed ?? 0);
+    const line = isqrt((target.spawn.x - me.spawn.x) ** 2 + (target.spawn.y - me.spawn.y) ** 2) * S;
+    const due = AI_RAID_DUE_TICK + (sent + late) * AI_RAID_INTERVAL_TICKS;
+    const party = army
+      .filter((u) => !this.attackers.has(u.id) && !this.squad.has(u.id) && !this.raiders.has(u.id) && u.layer !== 'air' && !u.drive && (u.order === 'idle' || u.order === 'move'))
+      .sort((a, b) => speed(b) - speed(a) || a.id - b.id)
+      .slice(0, opening ? this.profile.raidUnits : this.raidersToGo)
+      .filter((u) => sim.tick + Math.floor((line * AI_RAID_ROAD_PERCENT) / (100 * speed(u))) >= due);
+    if (!party.length) return;
+    if (opening) {
+      // The last raid's survivors fight on with the waves.
+      for (const id of this.raiders) this.attackers.add(id);
+      this.raiders.clear();
+      this.raidersToGo = this.profile.raidUnits;
+      this.raidTarget = target.id;
+      this.raided.add(target.id);
+    }
+    for (const u of party) this.raiders.add(u.id);
+    this.raidersToGo -= party.length;
+    this.raidSince = sim.tick;
+    out.push({ type: 'MOVE', unitIds: party.map((u) => u.id), target: { x: target.spawn.x, y: target.spawn.y }, attackMove: true });
+  }
+
   private manageArmy(me: PlayerState, own: Entity[], yard: Entity | null, out: LocalCommand[]): void {
     const sim = this.sim;
-    const army = this.sendSquad(this.armyOf(own), out);
+    const army = this.sendSquad(this.sendRaid(me, this.armyOf(own), out), out);
     const alive = new Set(army.map((e) => e.id));
     const hadAttackers = this.attackers.size;
     for (const id of [...this.attackers]) if (!alive.has(id)) this.attackers.delete(id);

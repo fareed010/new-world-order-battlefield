@@ -19,6 +19,12 @@ export interface DifficultyProfile {
   maxWave: number;
   /** Units sent for an event on the map (MatchConfig.mapEvents), if at least as many stay at home. */
   eventSquad: number;
+  /**
+   * Early raids (MatchConfig.raids): units in each raid, and most raids in a match. A raid goes to every hostile
+   * nation in turn, so a match with one enemy has one.
+   */
+  raidUnits: number;
+  maxRaids: number;
   /** No attack wave is launched before this sim tick (defence is always allowed). */
   firstAttackTick: number;
   /** Minimum ticks between two attack waves. */
@@ -94,6 +100,8 @@ const NORMAL: DifficultyProfile = {
   waveGrowth: 2,
   maxWave: 24,
   eventSquad: 4,
+  raidUnits: 3,
+  maxRaids: 4,
   firstAttackTick: MINUTE * 4,
   waveIntervalTicks: MINUTE,
   capArmyAtWave: false,
@@ -136,6 +144,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveGrowth: 1,
     maxWave: 6,
     eventSquad: 2,
+    raidUnits: 2,
+    maxRaids: 2,
     firstAttackTick: (MINUTE * 9) / 2,
     waveIntervalTicks: (MINUTE * 5) / 2,
     capArmyAtWave: true,
@@ -163,6 +173,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveGrowth: 1,
     maxWave: 12,
     eventSquad: 3,
+    raidUnits: 2,
+    maxRaids: 3,
     firstAttackTick: (MINUTE * 9) / 2,
     waveIntervalTicks: MINUTE * 2,
     // Polish loop 32: no wave-size cap and an army cap that grows over the game (16, +4 every 2 min
@@ -202,6 +214,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveGrowth: 3,
     maxWave: 32,
     eventSquad: 6,
+    raidUnits: 4,
   },
 };
 
@@ -214,6 +227,17 @@ export const AI_ALLY_SURPLUS_CREDITS = 3000;
 
 /** The AI flies a unit to its attack only with this many times the price of an Airlift in the bank. */
 export const AI_AIRLIFT_RESERVE = 4;
+
+/**
+ * Early raids (MatchConfig.raids, SIM_VERSION 84): each AI nation's first raid leaves in time to arrive about now, and
+ * each later one this much after the one before. On the world map nobody fought the player for eight minutes.
+ */
+export const AI_RAID_DUE_TICK = (MINUTE * 13) / 4;
+export const AI_RAID_INTERVAL_TICKS = (MINUTE * 3) / 2;
+/** Percent of the straight line that a raid reckons its road to be. */
+export const AI_RAID_ROAD_PERCENT = 125;
+/** After this long a raid's survivors join the attack waves. */
+export const AI_RAID_TICKS = MINUTE * 2;
 
 /** Tiles around the yard that count as "the base" for defence. */
 export const AI_BASE_RADIUS_TILES = 16;

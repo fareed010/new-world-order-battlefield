@@ -33,8 +33,9 @@
  * 33 (globe loop 28): RoomSettings.mapEvents and MatchConfig.mapEvents.
  * 34: TICK may change the input delay (`delay`) and name the seat that holds the match back (`slow`).
  * 35 (globe loop 45): MatchConfig.airlift.
+ * 36 (globe loop 46): MatchConfig.raids.
  */
-export const PROTOCOL_VERSION = 35;
+export const PROTOCOL_VERSION = 36;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -305,8 +306,10 @@ export const PARKED_HOLD_MS = 45_000;
  * 83: (globe loop 45) the Airlift (MatchConfig.airlift, src/engine/airlift.ts): for credits and on a cooldown one
  *     unit flies from its nation's own land to the front; the AI reinforces its attacks with it. Matches without
  *     the setting play as before.
+ * 84: (globe loop 46) early raids (MatchConfig.raids): each AI nation sends a few quick units to every hostile
+ *     nation in turn, the first to arrive about three minutes in. Matches without the setting play as before.
  */
-export const SIM_VERSION = 83;
+export const SIM_VERSION = 84;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -855,6 +858,8 @@ export interface MatchConfig {
   mapEvents?: boolean;
   /** Every nation has the Airlift (src/engine/airlift.ts). Absent = no, as in every match before SIM_VERSION 83. */
   airlift?: boolean;
+  /** AI nations raid each enemy early (src/config/ai.ts, raidUnits). Absent = no, as in every match before SIM_VERSION 84. */
+  raids?: boolean;
   /**
    * Seats (design (a)): who may issue commands for which nation. Validated identically by every sim
    * (invalid entries are dropped, see Simulation). Every nation left without a valid seat gets an

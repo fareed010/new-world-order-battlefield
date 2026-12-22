@@ -1,7 +1,8 @@
 # Frontline Command: player guide
 
-Frontline Command is a real-time strategy game in the browser. You build a base, mine ore, train an army and
-defeat the other nations, alone, with friends sharing one nation, or in alliances. This guide describes the game
+Frontline Command is a real-time strategy game in the browser, fought on a 3D Earth. You build a base, mine ore, train
+an army and defeat the other nations, alone, with friends sharing one nation, or in alliances. You command from above, and
+can take the wheel of any of your units. This guide describes the game
 as it plays today. Numbers come from the game's data (`src/config`, `src/engine/constants.ts`), and
 `npm run test:relay` checks that this guide still matches them (`scripts/checkDocs.ts`).
 
@@ -33,6 +34,34 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
   a match surrenders your seat.
 - If another commander stops responding, the battle waits for them. After 10 s a **Continue without them**
   button appears on the waiting banner: the battle goes on at once, and they can still rejoin their seat for a while.
+
+### Your first ten minutes
+
+1. **Start.** Press **Play vs AI**. The camera comes down from space to your base. The line at the top says what wins the
+   match and where the enemy headquarters is.
+2. **Follow Field orders** (bottom left). It names one building at a time: Power Plant, Ore Refinery, Barracks, Gun Turret,
+   War Factory. Press its **Build** button and a green outline appears on a good spot; click it to build. A red outline
+   means it cannot stand there.
+3. **Drive something.** Once your first building is up, a prompt offers you a unit: press **V**. **WASD** drives, the mouse
+   aims, a click fires, **Q** is the unit's ability. **E** moves you to the next unit and **Esc** takes you back above.
+4. **Keep the base growing from the driver's seat.** **B** puts up the building your base needs next, **Z** opens all the
+   build cards, and your income carries on.
+5. **Train five combat units**, more if you can pay for them. Shift + click a card queues five.
+6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army gathers, then goes in
+   together. The numbers on the button compare your strength with what is advised. Ride along with **V**.
+7. **Win** by destroying every enemy building and MCV.
+
+### Four ways to look at the war
+
+| View | Get there | What it is for |
+|---|---|---|
+| Globe | **O**, or zoom all the way out | See where bases and armies are on the Earth; click one to fly down to it |
+| Command | **Esc**, or zoom in from the globe | Build, select and give orders from above |
+| Third person | **V**, or zoom in on a selected unit | Drive a unit from over its shoulder |
+| First person | **V** again, or zoom in once more | See through its eyes; **V** once more returns to the command view |
+
+**Graphics** (in **Menu** during a match): Auto, High, Med, Low or 2D. Auto suits most machines and draws less when frames come
+slowly. 2D is the flat map; it has no globe and no driving. The game uses it by itself in a browser without WebGL2.
 
 ## 2. Nations
 
@@ -142,6 +171,10 @@ spawns, and play as Balanced blocs.
 
 From easiest to hardest: Recruit, Regular, Seasoned, Ruthless.
 
+Expect company about three minutes in: the nearest AI enemy sends a small raid (two units on Recruit and Regular, three on
+Seasoned, four on Ruthless), even across the oceans of World War. Your starting units can meet a Recruit raid. Later raids
+may come from the others in turn.
+
 | Level | How it plays |
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers. Keeps a small army and builds one Gun Turret. |
@@ -223,7 +256,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 |---|---|
 | Q | Select all combat units |
 | G | Attack-move |
-| E | ATTACK with your army (the Field orders ATTACK) |
+| E | Attack with your army (the Field orders Attack) |
 | Shift + E | Pull the attack back to base (the Field orders Pull back, once the attack is losing) |
 | Z | Build cards: number keys pick (again: next tab) (Esc or a click on the map gives 1-9 back to control groups) |
 | J / K / L | Aim a support power, or the superweapon (L) |
@@ -239,16 +272,6 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | N | Sell mode |
 | O | Out to the globe and back |
 | Click / drag (globe) | Fly down to that place or army / turn the Earth |
-| WASD (riding) | Drive the way you look |
-| Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
-| E / Shift + E (riding) | Next unit / next kind of unit |
-| R (riding) | Drive on by itself to the place you look at; steer to take over |
-| B (riding) | Put up the building your base needs next |
-| G (riding) | Take over the unit under fire, or drive to the latest attack or event |
-| 1 / 2 / 3 (riding) | Squad: follow me / attack my target / hold here |
-| Z (riding) | Build without leaving the unit: number keys pick |
-| Tab (riding) | Whole map or close up (needs radar) |
-| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, D-pad squad |
 | B | Players and diplomacy |
 | H | Centre on base |
 | Space | Jump to latest alert |
@@ -259,6 +282,16 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | C | Colours: team / you-ally-enemy |
 | Esc | Cancel |
 | ? / F1 | This card |
+| WASD (riding) | Drive the way you look |
+| Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
+| E / Shift + E (riding) | Next unit / next kind of unit |
+| R (riding) | Drive on by itself to the place you look at; steer to take over |
+| B (riding) | Put up the building your base needs next |
+| G (riding) | Take over the unit under fire, or drive to the latest attack or event |
+| 1 / 2 / 3 (riding) | Squad: follow me / attack my target / hold here |
+| Z (riding) | Build without leaving the unit: number keys pick |
+| Tab (riding) | Whole map or close up (needs radar) |
+| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, D-pad squad |
 
 | Mouse | Action |
 |---|---|
@@ -277,7 +310,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Right-click a build card | Cancel one |
 | Two-finger scroll / middle-drag | Move the map |
 | Pinch / mouse wheel | Zoom: out to the globe, in to the selected unit |
-| Mouse (riding) | Aim: click fires, right button is the sight |
+| Mouse (riding) | Aim: click or Space fires, right button is the sight |
 
 With Simple controls on (units or a factory selected):
 
@@ -321,6 +354,7 @@ map for your side).
 |---|---|
 | Drag | Move the map (flick to glide) |
 | Pinch | Zoom (two fingers also pan) |
+| 3rd / 1st buttons | Ride the selected unit: stick drives, drag aims |
 | Tap unit | Select it |
 | Double-tap unit | Select its type on screen |
 | Hold, then drag | Box-select units |

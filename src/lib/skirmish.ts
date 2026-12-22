@@ -483,6 +483,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       ...(plan.diplomacy ? { diplomacy: plan.diplomacy } : {}),
       ...(setup.mapEvents === false ? {} : { mapEvents: true }),
       airlift: true,
+      raids: true,
     },
   };
   try {

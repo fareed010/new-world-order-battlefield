@@ -3447,7 +3447,7 @@ test('globe loop 28: a room with map events starts a match with them', 2, (relay
   pick(a, 'usa');
   pick(b, 'russia');
   const start = readyAll([a, b]);
-  eq([start.mapEvents, start.airlift], [true, true], 'the start config asks for them, and gives everyone the Airlift');
+  eq([start.mapEvents, start.airlift, start.raids], [true, true, true], 'the start config asks for them, gives everyone the Airlift, and lets AI nations raid early');
 });
 
 test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's shape); toggling unreadies", 2, (relay) => {
