@@ -7,6 +7,7 @@ import { loadMapDefinition } from '@/engine/map';
 import { COUNTRY_MAP_IDS } from '@/config/maps/catalog';
 import { getMapDefinition } from '@/config/maps';
 import type { RayHit } from '../../contract';
+import { drawBorders } from '../borders';
 import { Heightfield, NODES_PER_TILE, PAD } from '../heightfield';
 import { syntheticRelief } from '../relief';
 import { randomFrom } from '../noise';
@@ -85,4 +86,49 @@ for (const { id, map } of maps) {
   assert(worst < 0.001, `${id}: heightAt is ${worst} off the mesh`);
   console.log(`${id}: ${ms.toFixed(0)} ms, steepest drivable grade ${steepest.toFixed(2)}, highest crag ${top.toFixed(1)}`);
 }
+// Building sites: flat under each building, also when the next one goes up beside it; water stays water and land stays land.
+{
+  const { id, map } = maps[1];
+  const { width, height, tiles } = map;
+  const field = new Heightfield(map, syntheticRelief(id, map), 1);
+  // With a tile to spare all round: a river that cuts a site's corner keeps its bank.
+  const open = (x: number, y: number, w: number, d: number) => {
+    for (let j = y - 1; j <= y + d; j++) for (let i = x - 1; i <= x + w; i++) if (i >= width || j >= height || tiles[j * width + i] !== Tile.Grass) return false;
+    return true;
+  };
+  const spread = (x: number, y: number) => {
+    const hs = Array.from({ length: 49 }, (_, k) => field.heightAt(x + 0.2 + (2.6 * (k % 7)) / 6, y + 0.2 + (2.6 * Math.floor(k / 7)) / 6));
+    return Math.max(...hs) - Math.min(...hs);
+  };
+  let built = 0;
+  for (let y = 4; y < height - 4 && built < 12; y += 5)
+    for (let x = 4; x < width - 8 && built < 12; x += 3) {
+      if (!open(x, y, 6, 3) || spread(x, y) < 0.2) continue;
+      field.level(x, y, 3, 3);
+      field.level(x + 3, y, 3, 3);
+      assert(spread(x, y) < 0.01 && spread(x + 3, y) < 0.01, `sites at ${x},${y} slope by ${spread(x, y)} and ${spread(x + 3, y)}`);
+      built++;
+    }
+  assert(built >= 6, `only ${built} sloping sites found to level`);
+  for (let i = 0; i < tiles.length; i++) {
+    const h = field.heightAt((i % width) + 0.5, Math.floor(i / width) + 0.5);
+    assert(tiles[i] === Tile.Water || tiles[i] === Tile.River || tiles[i] === Tile.Ford ? h < 0 : h > 0.03, `levelling moved the shore at tile ${i}: ${h}`);
+  }
+}
+
+// Neighbours' land is drawn as land behind a border river; the sea, and everything that is played on, stays.
+{
+  const { width, height } = { width: 40, height: 20 };
+  const tiles = new Uint8Array(width * height).fill(Tile.Water);
+  for (let z = 0; z < height; z++) for (let x = 14; x < 26; x++) tiles[z * width + x] = x === 14 || x === 25 ? Tile.Beach : Tile.Grass;
+  const grey = { width: 2, height: 2, data: new Uint8ClampedArray(16).fill(120) };
+  const drawn = drawBorders(tiles, width, height, (x) => (x < 26 ? 200 : -50), grey);
+  const row = (x: number) => drawn.tiles[10 * width + x];
+  assert(row(2) === Tile.Grass && drawn.abroad[10 * width + 2] === 255, 'foreign land is not drawn as land');
+  for (const x of [11, 12, 13]) assert(row(x) === Tile.River, `no border river at ${x}`);
+  assert(row(14) === Tile.Grass && row(25) === Tile.Beach, 'beaches belong by the sea and nowhere else');
+  assert(row(30) === Tile.Water && drawn.abroad[10 * width + 30] === 0, 'the sea was drawn over');
+  assert(drawBorders(tiles, width, height, undefined, null).tiles.every((t, i) => t === tiles[i]), 'a map without a place on Earth was changed');
+}
+
 console.log('heightfield: ok');

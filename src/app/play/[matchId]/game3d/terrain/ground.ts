@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Sphere, Vector2, Vector3, type Texture } from 'three';
 import type { Frame } from '../contract';
 import type { Climate } from './climate';
-import { NODES_PER_TILE, type Heightfield } from './heightfield';
+import { NODES_PER_TILE, type Heightfield, type NodeArea } from './heightfield';
 import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 const CHUNK_TILES = 16;
@@ -14,6 +14,8 @@ const MAX_ERROR_PX = 2.4;
 const SKIRT = 0.7;
 
 interface Chunk {
+  i0: number;
+  j0: number;
   mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
   center: Vector3;
   radius: number;
@@ -23,7 +25,6 @@ interface Chunk {
 
 export interface GroundTextures {
   detail: DetailTextures;
-  macro: Texture;
   splat: Texture;
   shape: Texture;
 }
@@ -87,6 +88,36 @@ export class Ground {
     const { field } = this;
     const side = CHUNK + 1;
     const position = new Float32Array((side * side + side * 4) * 3);
+    const [low, high] = this.fill(position, i0, j0);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(position, 3));
+    geometry.setIndex(index);
+    const half = CHUNK_TILES / 2;
+    const center = new Vector3(field.nodeX(i0) + half, (low + high) / 2, field.nodeX(j0) + half);
+    const radius = Math.hypot(half, half, (high - low) / 2);
+    geometry.boundingSphere = new Sphere(center, radius);
+    const mesh = new Mesh(geometry, this.material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    this.object.add(mesh);
+    this.chunks.push({ i0, j0, mesh, center, radius, error: STRIDES.map((s) => this.levelError(i0, j0, s)) });
+  }
+
+  /** Follow a change of the heightfield. */
+  reshape({ i0, j0, i1, j1 }: NodeArea): void {
+    for (const c of this.chunks) {
+      if (c.i0 > i1 || c.j0 > j1 || c.i0 + CHUNK < i0 || c.j0 + CHUNK < j0) continue;
+      const position = c.mesh.geometry.attributes.position as BufferAttribute;
+      this.fill(position.array as Float32Array, c.i0, c.j0);
+      position.needsUpdate = true;
+      c.error = STRIDES.map((s) => this.levelError(c.i0, c.j0, s));
+    }
+  }
+
+  /** Write a chunk's vertices; returns its lowest and highest point. */
+  private fill(position: Float32Array, i0: number, j0: number): [number, number] {
+    const { field } = this;
+    const side = CHUNK + 1;
     let low = Infinity;
     let high = -Infinity;
     const put = (q: number, i: number, j: number, drop: number) => {
@@ -104,18 +135,7 @@ export class Ground {
       put(side * side + side * 2 + k, 0, k, SKIRT);
       put(side * side + side * 3 + k, CHUNK, k, SKIRT);
     }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(position, 3));
-    geometry.setIndex(index);
-    const half = CHUNK_TILES / 2;
-    const center = new Vector3(field.nodeX(i0) + half, (low + high) / 2, field.nodeX(j0) + half);
-    const radius = Math.hypot(half, half, (high - low) / 2);
-    geometry.boundingSphere = new Sphere(center, radius);
-    const mesh = new Mesh(geometry, this.material);
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = false;
-    this.object.add(mesh);
-    this.chunks.push({ mesh, center, radius, error: STRIDES.map((s) => this.levelError(i0, j0, s)) });
+    return [low, high];
   }
 
   /** How far a level's surface strays from the finest one, at worst. */
@@ -166,7 +186,6 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
     ...shared,
     uAlbedo: { value: t.detail.albedo },
     uRelief: { value: t.detail.relief },
-    uMacro: { value: t.macro },
     uSplat: { value: t.splat },
     uShape: { value: t.shape },
     uNodes: { value: new Vector2(field.nx, field.nz) },
@@ -186,7 +205,6 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
         varying vec3 vGround;
         uniform sampler2DArray uAlbedo;
         uniform sampler2DArray uRelief;
-        uniform sampler2D uMacro;
         uniform sampler2D uSplat;
         uniform sampler2D uShape;
         uniform vec2 uNodes;
@@ -346,7 +364,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           reflectedLight.indirectSpecular *= openness * openness;
         `,
         opaque_fragment: /* glsl */ `
-          outgoingLight = fogOfWar(outgoingLight, tileInfo.r);
+          outgoingLight = fogOfWar(foreign(outgoingLight, P), tileInfo.r, P);
           @
         `,
       },

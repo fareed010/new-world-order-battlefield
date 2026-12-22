@@ -1,18 +1,19 @@
 /** Terrain module: the battlefield's ground, water, plants and ore, and every question about its height. */
 
-import { Group, type Texture, type Vector3 } from 'three';
+import { ClampToEdgeWrapping, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, RedFormat, type Texture, type Vector3 } from 'three';
 import { getMapDefinition } from '@/config/maps';
 import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
+import { drawBorders } from './borders';
 import { climateOf } from './climate';
-import { buildCover, macroTexture, nodeTexture } from './cover';
+import { buildCover, macroTexture, nodeTexture, reshade } from './cover';
 import { Flora, loadFoliage } from './flora';
 import { Ground } from './ground';
 import { Heightfield, WATER_LEVEL, type TileGrid } from './heightfield';
 import { loadImagery, measuredRelief, syntheticRelief } from './relief';
-import { heightTexture, loadDetail, sharedUniforms, type SharedUniforms } from './shading';
+import { heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
 import { Stones } from './stones';
-import { TileTexture } from './tileTexture';
+import { TileTexture, type Site } from './tileTexture';
 import { Water } from './water';
 
 interface Parts {
@@ -23,11 +24,12 @@ interface Parts {
   water: Water;
   flora: Flora;
   stones: Stones;
+  shape: DataTexture;
   textures: Texture[];
 }
 
 /** Brightness of unexplored country seen from the ground, against the haze on the horizon. */
-const MIST = 0.62;
+const MIST = 0.9;
 
 class Battlefield implements Terrain {
   readonly object = new Group();
@@ -66,11 +68,29 @@ class Battlefield implements Terrain {
     eye.value += (riding - eye.value) * (frame.reducedMotion ? 1 : 1 - Math.exp(-5 * frame.dt));
     const haze = this.ctx.scene.fog;
     if (haze) shared.uMist.value.copy(haze.color).multiplyScalar(MIST);
+    const { focusX, focusZ } = frame.view;
+    shared.uRider.value.set(focusX, this.heightAt(focusX, focusZ) + 0.2, focusZ, riding);
     tiles.update(frame);
-    const buildingsAppeared = tiles.takeCleared();
+    const sites = tiles.takeSites();
+    const buildingsAppeared = sites.length > 0;
+    if (buildingsAppeared) this.level(sites);
     ground.update(frame);
     flora.update(frame, tiles, buildingsAppeared);
     stones.update(frame, tiles, buildingsAppeared);
+  }
+
+  /** Buildings stand on level ground, and everything round them settles with it. */
+  private level(sites: readonly Site[]): void {
+    const { field, ground, flora, stones, shape, shared } = this.parts;
+    for (const s of sites) {
+      const area = field.level(s.x, s.z, s.w, s.d);
+      if (!area) continue;
+      ground.reshape(area);
+      reshade(field, area, shape);
+      reheight(field, area, shared.uHeights.value as DataTexture);
+      flora.settle(area);
+      stones.settle(area);
+    }
   }
 
   dispose(): void {
@@ -88,36 +108,41 @@ function seedOf(mapId: string): number {
 export async function create(ctx: ModuleContext): Promise<Terrain> {
   const { state, mapId, quality } = ctx;
   const country = (COUNTRY_MAP_IDS as readonly string[]).includes(mapId) ? (mapId as CountryMapId) : null;
-  const grid: TileGrid = {
-    width: state.width,
-    height: state.height,
-    // Mined-out ore turns to grass in the live tiles; the ground keeps the shape it had at the start.
-    tiles: state.tiles.slice(),
-    spawns: country ? getMapDefinition(country).spawns : [],
-  };
+  const map = { width: state.width, height: state.height, tiles: state.tiles };
   const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
-  const [imagery, detail, atlas] = await Promise.all([loadImagery(mapId, grid, country !== null), loadDetail(quality, anisotropy), loadFoliage(anisotropy)]);
+  const [imagery, detail, atlas] = await Promise.all([loadImagery(mapId, map, country !== null), loadDetail(quality, anisotropy), loadFoliage(anisotropy)]);
 
   const seed = seedOf(mapId);
   const climate = climateOf(mapId);
-  const relief = imagery.height ? measuredRelief(mapId, grid, imagery.height) : syntheticRelief(mapId, grid);
+  const relief = imagery.height ? measuredRelief(mapId, map, imagery.height) : syntheticRelief(mapId, map);
+  const satellite = imagery.satellite?.small ?? null;
+  // Mined-out ore turns to grass in the live tiles; the ground keeps the shape it had at the start.
+  const borders = drawBorders(state.tiles, state.width, state.height, relief.metresAt, satellite);
+  const grid: TileGrid = { width: state.width, height: state.height, ...borders, spawns: country ? getMapDefinition(country).spawns : [] };
   const field = new Heightfield(grid, relief, seed);
-  const cover = buildCover(field, climate, relief, imagery.satellite?.small ?? null, seed);
+  const cover = buildCover(field, climate, relief, satellite, seed);
 
-  const tiles = new TileTexture(state);
+  const tiles = new TileTexture(state, borders.tiles);
   const heights = heightTexture(field);
   const shape = nodeTexture(field, cover.shape);
   const splat = nodeTexture(field, cover.splat);
   const macro = macroTexture(field, cover, climate, imagery.satellite?.bitmap ?? null, anisotropy);
-  const shared = sharedUniforms(state.width, state.height, tiles.texture, heights);
+  const abroad = new DataTexture(borders.abroad, state.width, state.height, RedFormat);
+  abroad.magFilter = LinearFilter;
+  abroad.minFilter = LinearMipmapLinearFilter;
+  abroad.generateMipmaps = true;
+  abroad.wrapS = abroad.wrapT = ClampToEdgeWrapping;
+  abroad.needsUpdate = true;
+  const shared = sharedUniforms(state.width, state.height, tiles.texture, heights, macro, imagery.satellite !== null, abroad);
   return new Battlefield(ctx, {
     field,
+    shape,
     tiles,
     shared,
-    ground: new Ground(field, climate, shared, { detail, macro, splat, shape }),
+    ground: new Ground(field, climate, shared, { detail, splat, shape }),
     water: new Water(field, climate, shared, shape),
-    flora: new Flora(field, climate, cover, shared, atlas, splat, quality, seed),
+    flora: new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad),
     stones: new Stones(field, climate, cover, shared, detail.albedo, quality, seed),
-    textures: [detail.albedo, detail.relief, heights, shape, splat, macro],
+    textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad],
   });
 }

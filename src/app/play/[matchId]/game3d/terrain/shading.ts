@@ -16,13 +16,14 @@ import {
   SRGBColorSpace,
   Vector2,
   Vector3,
+  Vector4,
   type IUniform,
   type Material,
   type Texture,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import type { Quality } from '../contract';
-import { PAD, type Heightfield } from './heightfield';
+import { PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, noise2 } from './noise';
 
 /** Ground materials, in texture-array order. `mean` is the texture's average linear colour. */
@@ -45,12 +46,19 @@ export interface SharedUniforms {
   uWind: { value: Vector2 };
   uSun: { value: Vector3 };
   uDaylight: { value: number };
-  /** What lies under the fog of war looks like: night-dark from above, mist from eye level (0..1). */
+  /** The satellite picture of the map, and whether it is one of the real Earth: country nobody has explored shows as it. */
+  uMacro: { value: Texture };
+  uCharted: { value: number };
+  /** 1 on foreign land, which is drawn but not played on. */
+  uAbroad: { value: Texture };
+  /** What stands near the camera, or between it and the unit it rides with (xyz, 1 = riding), turns see-through. */
+  uRider: { value: Vector4 };
+  /** What lies under the fog of war looks like: a faded map from above, mist from eye level (0..1). */
   uMist: { value: Color };
   uAtEyeLevel: { value: number };
 }
 
-export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture): SharedUniforms {
+export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture): SharedUniforms {
   return {
     uTime: { value: 0 },
     uSize: { value: new Vector2(width, height) },
@@ -59,6 +67,10 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uWind: { value: new Vector2(0.5, 0.2) },
     uSun: { value: new Vector3(0, 1, 0) },
     uDaylight: { value: 1 },
+    uMacro: { value: macro },
+    uCharted: { value: charted ? 1 : 0 },
+    uAbroad: { value: abroad },
+    uRider: { value: new Vector4() },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
   };
@@ -71,6 +83,11 @@ uniform sampler2D uTiles;
 uniform float uTime;
 uniform vec3 uMist;
 uniform float uAtEyeLevel;
+uniform float uDaylight;
+uniform sampler2D uMacro;
+uniform sampler2D uAbroad;
+uniform float uCharted;
+uniform vec4 uRider;
 const vec3 UNSEEN = vec3(0.009, 0.0125, 0.0185);
 // Quadratic B-spline over the tile grid: round-edged fog instead of diamonds.
 vec4 tileData(vec2 p) {
@@ -86,12 +103,36 @@ vec4 tileData(vec2 p) {
   return (texture2D(uTiles, a) * g0.x + texture2D(uTiles, vec2(b.x, a.y)) * g1.x) * g0.y
        + (texture2D(uTiles, vec2(a.x, b.y)) * g0.x + texture2D(uTiles, b) * g1.x) * g1.y;
 }
-vec3 fogOfWar(vec3 color, float seen) {
-  float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  vec3 explored = mix(vec3(grey), color, 0.3) * mix(vec3(0.3, 0.33, 0.38), vec3(0.62, 0.66, 0.72), uAtEyeLevel);
-  color = mix(explored, color, smoothstep(0.55, 0.95, seen));
-  return mix(mix(UNSEEN, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen));
+// Country known only from the satellite picture; past its edge the picture's own blur carries on.
+vec3 chart(vec2 p) {
+  vec2 off = max(max(-p, p - uSize), 0.0);
+  vec3 c = textureLod(uMacro, p / uSize, log2(1.0 + length(off) * 14.0)).rgb;
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.5);
+  c *= 0.42 / max(0.42, max(c.r, max(c.g, c.b)));
+  return mix(UNSEEN, c * (0.05 + 0.33 * uDaylight) + UNSEEN * 0.6, uCharted);
 }
+// Foreign country: there to see, not to play on.
+vec3 foreign(vec3 color, vec2 p) {
+  float k = texture2D(uAbroad, p / uSize).r * (1.0 - uAtEyeLevel);
+  return mix(color, mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 0.55) * 0.6, k);
+}
+vec3 fogOfWar(vec3 color, float seen, vec2 p) {
+  float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  vec3 explored = mix(vec3(grey), color, 0.3) * mix(vec3(0.42, 0.45, 0.5), vec3(0.72, 0.76, 0.82), uAtEyeLevel);
+  color = mix(explored, color, smoothstep(0.55, 0.95, seen));
+  return mix(mix(chart(p), uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen));
+}
+// How much of a leaf at a world point is left standing: nothing right before the eye, and a gap towards the unit it rides with.
+float unveiled(vec3 at) {
+  if (uRider.w < 0.5) return 1.0;
+  float near = smoothstep(0.55, 1.5, distance(at, cameraPosition));
+  vec3 way = uRider.xyz - cameraPosition;
+  float t = dot(at - cameraPosition, way) / max(dot(way, way), 0.01);
+  float gap = distance(at, cameraPosition + way * clamp(t, 0.0, 1.0));
+  float beyond = smoothstep(1.0, 1.35, t);
+  return min(near, max(smoothstep(0.34, 0.75, gap), beyond));
+}
+#define sieve() ( fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))))
 `;
 
 export const NOISE_GLSL = /* glsl */ `
@@ -188,6 +229,12 @@ export function heightTexture(field: Heightfield): DataTexture {
   texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
   texture.needsUpdate = true;
   return texture;
+}
+
+export function reheight(field: Heightfield, { i0, j0, i1, j1 }: NodeArea, texture: DataTexture): void {
+  const data = texture.image.data as Uint16Array;
+  for (let j = j0; j <= j1; j++) for (let p = j * field.nx + i0; p <= j * field.nx + i1; p++) data[p] = DataUtils.toHalfFloat(field.heights[p]);
+  texture.needsUpdate = true;
 }
 
 /** World XZ to a node texture's uv. */

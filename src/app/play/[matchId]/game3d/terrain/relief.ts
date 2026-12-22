@@ -24,7 +24,7 @@ function bilinear(values: Float32Array, w: number, h: number, u: number, v: numb
 }
 
 /** Elevation from a terrarium-encoded raster, scaled between the map's own low and high ground. */
-export function measuredRelief(mapId: string, map: TileGrid, raster: Raster): ReliefSource {
+export function measuredRelief(mapId: string, map: Pick<TileGrid, 'width' | 'height' | 'tiles'>, raster: Raster): ReliefSource {
   const { width: w, height: h, data } = raster;
   const metres = new Float32Array(w * h);
   for (let p = 0; p < metres.length; p++) metres[p] = data[p * 4] * 256 + data[p * 4 + 1] + data[p * 4 + 2] / 256 - 32768;
@@ -45,7 +45,7 @@ export function measuredRelief(mapId: string, map: TileGrid, raster: Raster): Re
   };
 }
 
-export function syntheticRelief(mapId: string, map: TileGrid): ReliefSource {
+export function syntheticRelief(mapId: string, map: Pick<TileGrid, 'width' | 'height' | 'tiles'>): ReliefSource {
   const { width, height, tiles } = map;
   // Ranges rise around the rock tiles: spread them out, then add hills.
   const w = width;
@@ -93,7 +93,7 @@ export interface MapImagery {
   satellite: { bitmap: ImageBitmap; small: Raster } | null;
 }
 
-export async function loadImagery(mapId: string, map: TileGrid, real: boolean): Promise<MapImagery> {
+export async function loadImagery(mapId: string, map: Pick<TileGrid, 'width' | 'height' | 'tiles'>, real: boolean): Promise<MapImagery> {
   if (!real) return { height: null, satellite: null };
   const dir = `/geo/maps/${mapId}`;
   const [height, albedo] = await Promise.all([loadRaster(`${dir}/height.png`), loadRaster(`${dir}/albedo.webp`, map.width * 2)]);

@@ -244,7 +244,7 @@ export class Structures implements StructureVisuals {
     if (b.type === 'naval_yard') return terrain.waterLevel;
     let y = -Infinity;
     const [nx, nz] = [b.w * 2, b.d * 2];
-    for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) y = Math.max(y, terrain.heightAt(b.x + (i / nx - 0.5) * (b.w - 0.04), b.z + (j / nz - 0.5) * (b.d - 0.04)));
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) y = Math.max(y, terrain.heightAt(b.x + (i / nx - 0.5) * (b.w - 0.4), b.z + (j / nz - 0.5) * (b.d - 0.4)));
     return y + 0.01;
   }
 

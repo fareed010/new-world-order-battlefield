@@ -308,8 +308,10 @@ export class UnitRig {
     // Small boats bob more than ships.
     const size = model.radius * model.scale;
     const lively = calm * clamp(0.9 / size, 0.4, 1.4) * (hover ? 0.5 : 1);
-    const ground = hover ? terrain.heightAt(pose.x, pose.z) : -Infinity;
-    const wet = terrain.waterLevel >= ground;
+    const under = terrain.heightAt(pose.x, pose.z);
+    const wet = terrain.waterLevel >= under;
+    // Ships may sail where the map shows the land of a neighbour: they stay in sight there.
+    const ground = hover || under > terrain.waterLevel + 0.1 ? under : -Infinity;
     const goal = Math.max(terrain.waterLevel, ground) + (wet ? Math.sin(t * 1.1) * 0.014 * lively : 0);
     pose.y = this.fresh ? goal : lerp(pose.y, goal, 1 - Math.exp(-9 * dt));
     if (hover && !wet) {

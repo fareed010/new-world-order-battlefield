@@ -19,7 +19,7 @@ import { Terrain as Tile, type Entity } from '@/engine';
 import type { Frame, Quality } from '../contract';
 import { PLANTS, type Climate, type Plant } from './climate';
 import type { Cover } from './cover';
-import { NODES_PER_TILE, PAD, type Heightfield } from './heightfield';
+import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, fbm, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
@@ -94,12 +94,13 @@ export class Flora {
     splat: Texture,
     quality: Quality,
     seed: number,
+    abroad: Uint8Array,
   ) {
     const { width, height } = field.grid;
     this.material = this.plantMaterial(atlas, quality);
     this.depth = this.plantDepth(atlas);
     this.disposables.push(this.material, this.depth, atlas);
-    const placed = plant(field, climate, cover, CROWDING[quality], seed);
+    const placed = plant(field, climate, cover, CROWDING[quality], seed, abroad);
     for (const p of PLANTS) {
       if (!placed[p].count) continue;
       const models = plantGeometry(p);
@@ -117,6 +118,7 @@ export class Flora {
     attribute vec2 leaf;
     varying vec2 vLeaf;
     varying vec3 vLook;
+    varying vec3 vAt;
     ${TILE_GLSL}
     ${PLACE_GLSL}
     vec3 plantPoint(vec3 p) {
@@ -126,7 +128,8 @@ export class Flora {
         float flutter = sin(uTime * 7.0 + p.x * 21.0 + p.z * 17.0) * 0.25;
         v.xz += uWind * (gust + flutter) * leaf.x * p.y * 0.075 * place.w;
       }
-      return v + place.xyz;
+      // Woods nobody has seen are not there to be seen.
+      return (v * step(0.08, tileData(place.xz).r)) + place.xyz;
     }
   `;
 
@@ -138,13 +141,14 @@ export class Flora {
         vertexHead: Flora.vertexHead,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);',
-          begin_vertex: 'vec3 transformed = plantPoint(position);\nvLeaf = leaf;\nvLook = vec3(fract(pose.y), floor(pose.y), tileData(place.xz).r);',
+          begin_vertex: 'vec3 transformed = plantPoint(position);\nvAt = transformed;\nvLeaf = leaf;\nvLook = vec3(fract(pose.y), floor(pose.y), tileData(place.xz).r);',
         },
-        fragmentHead: `varying vec2 vLeaf;\nvarying vec3 vLook;\nuniform vec3 uSun;\nuniform float uDaylight;\n${TILE_GLSL}`,
+        fragmentHead: `varying vec2 vLeaf;\nvarying vec3 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
             ${leafAlpha(0.08)}
+            if (unveiled(vAt) < sieve()) discard;
             // Every plant its own green: darker, yellower or duller.
             diffuseColor.rgb *= mix(vec3(0.46, 0.72, 0.46), vec3(0.86, 0.98, 0.5), vLook.x);
             diffuseColor.rgb *= 0.35 + 0.65 * vLeaf.y;
@@ -166,7 +170,7 @@ export class Flora {
               reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.0, 1.05, 0.5) * (0.1 + 0.5 * (1.0 - through) * clamp(-dot(normal, toSun), 0.0, 1.0)) * uDaylight * vLeaf.y * 0.5;
             }
           `,
-          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vLook.z);\n@',
+          opaque_fragment: 'outgoingLight = fogOfWar(foreign(outgoingLight, vAt.xz), vLook.z, vAt.xz);\n@',
         },
       }),
     );
@@ -215,6 +219,7 @@ export class Flora {
           attribute vec2 slot;
           varying vec4 vBlade;
           varying float vSeen;
+          varying vec3 vAt;
           uniform sampler2D uHeights;
           uniform sampler2D uSplat;
           uniform vec2 uNodes;
@@ -255,7 +260,7 @@ export class Flora {
             float rim = 1.0 - smoothstep(${((side * spacing) / 2 - 3.2).toFixed(2)}, ${((side * spacing) / 2 - 0.4).toFixed(2)}, length(vec3(at.x, ground(at), at.y) - cameraPosition));
             // From straight above a tuft is only the edges of its cards.
             vec3 toEye = normalize(cameraPosition - vec3(at.x, ground(at), at.y));
-            float grow = step(r3, lush) * rim * (1.0 - smoothstep(0.42, 0.78, toEye.y));
+            float grow = step(r3, lush) * rim * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y));
             float h = mix(0.06, 0.135, r2 * r2) * mix(0.75, 1.2, meadow) * grow;
             float turn = r1 * 6.2832;
             vec3 transformed = vec3(cos(turn) * position.x - sin(turn) * position.z, position.y, sin(turn) * position.x + cos(turn) * position.z);
@@ -270,19 +275,21 @@ export class Flora {
             #endif
             vBlade = vec4(position.y, straw, r3 / max(lush, 0.05), smoothstep(0.4, 0.8, dryness));
             vSeen = info.r;
+            vAt = transformed;
           `,
         },
-        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nuniform vec3 uGrass;\nuniform vec3 uArid;\n${TILE_GLSL}`,
+        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nvarying vec3 vAt;\nuniform vec3 uGrass;\nuniform vec3 uArid;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
             ${leafAlpha(0.14)}
+            if (smoothstep(0.12, 0.5, distance(vAt, cameraPosition)) < sieve()) discard;
             float shade = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.085;
             vec3 hue = mix(mix(uGrass * 1.15, uArid * vec3(0.7, 0.78, 0.45), vBlade.w), mix(vec3(0.33, 0.28, 0.1), uArid, 0.15), vBlade.y);
             diffuseColor.rgb = mix(diffuseColor.rgb, hue * clamp(shade, 0.35, 2.0), 0.85) * mix(0.5, 1.15, clamp(vBlade.x, 0.0, 1.0)) * (0.8 + 0.35 * vBlade.z);
           `,
           normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
-          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vSeen);\n@',
+          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vSeen, vAt.xz);\n@',
         },
       }),
     );
@@ -292,6 +299,13 @@ export class Flora {
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     return mesh;
+  }
+
+  settle({ i0, j0, i1, j1 }: NodeArea): void {
+    const { field } = this;
+    const [x0, z0, x1, z1] = [field.nodeX(i0), field.nodeX(j0), field.nodeX(i1), field.nodeX(j1)];
+    const heightAt = (x: number, z: number) => field.heightAt(x, z);
+    for (const k of this.kinds) k.scatter.settle(x0, z0, x1, z1, heightAt);
   }
 
   update(frame: Frame, tiles: TileTexture, buildingsAppeared: boolean): void {
@@ -318,7 +332,7 @@ export class Flora {
 }
 
 /** Choose a spot for every plant: near tile corners where units rarely drive, thick on crags, none on ore or fords. */
-function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: number, seed: number): Record<Plant, Placements> {
+function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: number, seed: number, abroad: Uint8Array): Record<Plant, Placements> {
   const { width, height, tiles, spawns } = field.grid;
   const out = Object.fromEntries(PLANTS.map((p) => [p, new Placements()])) as Record<Plant, Placements>;
   const rnd = randomFrom(seed + 101);
@@ -332,7 +346,7 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
       let base = Infinity;
       for (const s of spawns) base = Math.min(base, Math.hypot(s.x - tx, s.y - ty));
       const room = smoothstep(4.5, 9, base);
-      const want = (t === Tile.Beach ? 0.22 : climate.density * (0.06 + inWood * (t === Tile.Rock ? 1.1 : 0.72))) * crowding * room;
+      const want = (t === Tile.Beach ? 0.22 : climate.density * (0.06 + inWood * (t === Tile.Rock ? 1.1 : 0.72))) * crowding * room * (abroad[ty * width + tx] ? 0.35 : 1);
       const n = Math.floor(want + rnd());
       for (let k = 0; k < n; k++) {
         const corner = t === Tile.Rock ? 0.5 : 0.27;

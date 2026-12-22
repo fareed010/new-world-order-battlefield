@@ -2,7 +2,7 @@
 
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, Texture } from 'three';
 import type { Climate, Rgb } from './climate';
-import { NODES_PER_TILE, blur, type Heightfield, type ReliefSource } from './heightfield';
+import { NODES_PER_TILE, blur, type Heightfield, type NodeArea, type ReliefSource } from './heightfield';
 import { clamp01, fbm, lerp, noise2, smoothstep } from './noise';
 import type { Raster } from './relief';
 
@@ -81,6 +81,22 @@ export function buildCover(field: Heightfield, climate: Climate, relief: ReliefS
     }
   }
   return { splat, shape };
+}
+
+/** Turn the slopes with ground that was levelled. */
+export function reshade(field: Heightfield, { i0, j0, i1, j1 }: NodeArea, texture: DataTexture): void {
+  const { nx, nz } = field;
+  const shape = texture.image.data as Uint8Array;
+  const slope = { x: 0, z: 0 };
+  for (let j = Math.max(0, j0 - 1); j <= Math.min(nz - 1, j1 + 1); j++)
+    for (let i = Math.max(0, i0 - 1); i <= Math.min(nx - 1, i1 + 1); i++) {
+      field.nodeSlope(i, j, slope);
+      const len = Math.sqrt(slope.x * slope.x + slope.z * slope.z + 1);
+      const q = (j * nx + i) * 4;
+      shape[q] = byte(0.5 - (slope.x / len) * 0.5);
+      shape[q + 1] = byte(0.5 - (slope.z / len) * 0.5);
+    }
+  texture.needsUpdate = true;
 }
 
 export function nodeTexture(field: Heightfield, data: Uint8Array): DataTexture {

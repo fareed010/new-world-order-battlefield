@@ -15,7 +15,7 @@ import { Terrain as Tile } from '@/engine';
 import type { Frame, Quality } from '../contract';
 import type { Climate } from './climate';
 import type { Cover } from './cover';
-import { NODES_PER_TILE, PAD, type Heightfield } from './heightfield';
+import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { fbm, noise2, randomFrom } from './noise';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
 import { LAYERS, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, floats, patchMaterial, patchShader, rgb, type SharedUniforms } from './shading';
@@ -23,6 +23,8 @@ import type { TileTexture } from './tileTexture';
 
 const NEAR: Readonly<Record<Quality, number>> = { low: 6, medium: 10, high: 16 };
 const FAR: Readonly<Record<Quality, number>> = { low: 50, medium: 80, high: 120 };
+/** Share of its size a boulder sits in the ground. */
+const BOULDER_SINK = 0.12;
 /** Outcrops on a full ore tile. */
 const OUTCROPS = 6;
 
@@ -92,7 +94,7 @@ export class Stones {
   private readonly ore: Scatter | null;
   private readonly disposables: { dispose(): void }[] = [];
 
-  constructor(field: Heightfield, climate: Climate, cover: Cover, shared: SharedUniforms, albedo: DataArrayTexture, quality: Quality, seed: number) {
+  constructor(private readonly field: Heightfield, climate: Climate, cover: Cover, shared: SharedUniforms, albedo: DataArrayTexture, quality: Quality, seed: number) {
     const { width, height } = field.grid;
     const placed = placeBoulders(field, cover, seed);
     if (placed.count) {
@@ -100,7 +102,7 @@ export class Stones {
       const material = boulderMaterial(climate, shared, albedo);
       const depth = new MeshDepthMaterial();
       patchMaterial(depth, 'boulder-depth', (shader) =>
-        patchShader(shader, shared, { vertexHead: TILE_GLSL + PLACE_GLSL, vertex: { begin_vertex: 'vec3 transformed = placeTurn(position) * place.w + place.xyz;' } }),
+        patchShader(shader, shared, { vertexHead: TILE_GLSL + PLACE_GLSL, vertex: { begin_vertex: 'vec3 transformed = placeTurn(position) * place.w * step(0.08, tileData(place.xz).r) + place.xyz;' } }),
       );
       this.boulders = new Scatter(placed, width, height, models, material, depth, NEAR[quality], FAR[quality]);
       this.object.add(this.boulders.object);
@@ -135,7 +137,7 @@ export class Stones {
       ${TILE_GLSL}
       vec3 orePoint(vec3 p) {
         float left = texture2D(uTiles, (floor(place.xz) + 0.5) / uSize).g;
-        float size = smoothstep(pose.y * 0.8 - 0.02, pose.y * 0.8 + 0.2, sqrt(left)) * step(0.002, left) * (0.55 + 0.45 * sqrt(left));
+        float size = smoothstep(pose.y * 0.8 - 0.02, pose.y * 0.8 + 0.2, sqrt(left)) * step(0.002, left) * step(0.08, tileData(place.xz).r) * (0.55 + 0.45 * sqrt(left));
         float s = sin(pose.x);
         float c = cos(pose.x);
         return vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z) * place.w * size + place.xyz - vec3(0.0, (1.0 - size) * 0.1, 0.0);
@@ -144,12 +146,12 @@ export class Stones {
     const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.35, side: DoubleSide });
     patchMaterial(material, 'ore', (shader) =>
       patchShader(shader, shared, {
-        vertexHead: `${head}\nvarying vec4 vOre;`,
+        vertexHead: `${head}\nvarying vec4 vOre;\nvarying vec2 vAt;`,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = vec3(cos(pose.x) * normal.x - sin(pose.x) * normal.z, normal.y, sin(pose.x) * normal.x + cos(pose.x) * normal.z);',
-          begin_vertex: 'vec3 transformed = orePoint(position);\nvOre = vec4(position, tileData(place.xz).r);',
+          begin_vertex: 'vec3 transformed = orePoint(position);\nvOre = vec4(position, tileData(place.xz).r);\nvAt = place.xz;',
         },
-        fragmentHead: `varying vec4 vOre;\nuniform float uDaylight;\n${TILE_GLSL}\n${NOISE_GLSL}`,
+        fragmentHead: `varying vec4 vOre;\nvarying vec2 vAt;\n${TILE_GLSL}\n${NOISE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             float vein = vnoise(vOre.xy * 9.0 + vOre.z * 7.0);
@@ -165,7 +167,7 @@ export class Stones {
               totalEmissiveRadiance += vec3(1.0, 0.72, 0.26) * (glint * 1.6 * step(0.25, vOre.y) + 0.05) * (0.25 + 0.75 * uDaylight);
             }
           `,
-          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vOre.w);\n@',
+          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vOre.w, vAt);\n@',
         },
       }),
     );
@@ -174,6 +176,14 @@ export class Stones {
     const models: [BufferGeometry, BufferGeometry] = [outcrop(6, 6), outcrop(4, 3)];
     this.disposables.push(...models, material, depth);
     return new Scatter(placed, width, height, models, material, depth, NEAR[quality], 1000);
+  }
+
+  settle({ i0, j0, i1, j1 }: NodeArea): void {
+    const { field } = this;
+    const [x0, z0, x1, z1] = [field.nodeX(i0), field.nodeX(j0), field.nodeX(i1), field.nodeX(j1)];
+    const heightAt = (x: number, z: number) => field.heightAt(x, z);
+    this.boulders?.settle(x0, z0, x1, z1, heightAt, BOULDER_SINK);
+    this.ore?.settle(x0, z0, x1, z1, heightAt);
   }
 
   update(frame: Frame, tiles: TileTexture, buildingsAppeared: boolean): void {
@@ -197,12 +207,12 @@ function boulderMaterial(climate: Climate, shared: SharedUniforms, albedo: DataA
       shader,
       { ...shared, uAlbedo: { value: albedo }, uRock: { value: rgb(climate.rock) } },
       {
-        vertexHead: `${TILE_GLSL}\n${PLACE_GLSL}\nvarying vec4 vStone;\nvarying vec3 vStoneNormal;\nvarying float vShade;`,
+        vertexHead: `${TILE_GLSL}\n${PLACE_GLSL}\nvarying vec4 vStone;\nvarying vec3 vStoneNormal;\nvarying float vShade;\nvarying vec2 vAt;`,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);\nvStoneNormal = normal;',
-          begin_vertex: 'vec3 transformed = placeTurn(position) * place.w + place.xyz;\nvStone = vec4(position * place.w * 1.6 + pose.y * 9.0, tileData(place.xz).r);\nvShade = position.y;',
+          begin_vertex: 'vec3 transformed = placeTurn(position) * place.w * step(0.08, tileData(place.xz).r) + place.xyz;\nvAt = place.xz;\nvStone = vec4(position * place.w * 1.6 + pose.y * 9.0, tileData(place.xz).r);\nvShade = position.y;',
         },
-        fragmentHead: `precision highp sampler2DArray;\nvarying vec4 vStone;\nvarying vec3 vStoneNormal;\nvarying float vShade;\nuniform sampler2DArray uAlbedo;\nuniform vec3 uRock;\n${TILE_GLSL}`,
+        fragmentHead: `precision highp sampler2DArray;\nvarying vec4 vStone;\nvarying vec3 vStoneNormal;\nvarying float vShade;\nvarying vec2 vAt;\nuniform sampler2DArray uAlbedo;\nuniform vec3 uRock;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             vec3 k = pow(abs(vStoneNormal), vec3(3.0));
@@ -211,7 +221,7 @@ function boulderMaterial(climate: Climate, shared: SharedUniforms, albedo: DataA
             stone /= vec3(${mean});
             diffuseColor.rgb = uRock * mix(vec3(dot(stone, vec3(0.33))), stone, 0.5) * 1.35 * mix(0.5, 1.0, smoothstep(-0.05, 0.3, vShade));
           `,
-          opaque_fragment: 'outgoingLight = fogOfWar(outgoingLight, vStone.w);\n@',
+          opaque_fragment: 'outgoingLight = fogOfWar(foreign(outgoingLight, vAt), vStone.w, vAt);\n@',
         },
       },
     ),
@@ -239,7 +249,7 @@ function placeBoulders(field: Heightfield, cover: Cover, seed: number): Placemen
         const yaw = rnd() * 6.283;
         const look = rnd();
         if (field.heightAt(x, z) < -0.05 || field.normalAt(x, z, normal).y < 0.8) continue;
-        out.add(x, field.heightAt(x, z) - size * 0.12, z, size, yaw, look);
+        out.add(x, field.heightAt(x, z) - size * BOULDER_SINK, z, size, yaw, look);
       }
     }
   }

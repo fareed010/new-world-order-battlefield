@@ -20,6 +20,10 @@ const MAX_GRADE = 0.23;
 const SEABED = -1.7;
 const RIVERBED = -0.42;
 const FORDBED = -0.075;
+/** Tiles over which the ground round a building runs out into the open country. */
+const BANK = 2.1;
+/** Over this many tiles inside the edge of the map, foreign land comes down to the plain that runs on to the horizon. */
+const FOREIGN_SLOPE = 22;
 
 export interface ReliefSource {
   /** Elevation at a map point as 0 (lowlands) .. 1 (highest ground of the map). */
@@ -30,12 +34,22 @@ export interface ReliefSource {
   metresAt?(x: number, z: number): number;
 }
 
+/** A block of nodes, both ends included. */
+export interface NodeArea {
+  readonly i0: number;
+  readonly j0: number;
+  readonly i1: number;
+  readonly j1: number;
+}
+
 export interface TileGrid {
   readonly width: number;
   readonly height: number;
   readonly tiles: Uint8Array;
   /** Base sites, levelled for building. */
   readonly spawns: readonly { x: number; y: number }[];
+  /** 255 on foreign land, which runs on past the edge of the map. */
+  readonly abroad?: Uint8Array;
 }
 
 /** Quadratic B-spline weights of a node's own tile and its two neighbours, per position inside the tile. */
@@ -56,6 +70,8 @@ export class Heightfield {
   readonly beach: Float32Array;
   /** Highest ground per tile of the padded grid, for skipping air in raycast. */
   private readonly tileTop: Float32Array;
+  /** Tiles already levelled for a building; a neighbour built later leaves them as they are. */
+  private readonly built: Uint8Array;
   private readonly tilesX: number;
   private readonly tilesZ: number;
 
@@ -73,6 +89,7 @@ export class Heightfield {
     this.shore = new Float32Array(n);
     this.rock = new Float32Array(n);
     this.beach = new Float32Array(n);
+    this.built = new Uint8Array(grid.width * grid.height);
     this.shape(relief);
     this.tileTop = this.findTops();
   }
@@ -82,8 +99,21 @@ export class Heightfield {
   }
 
   private tile(tx: number, tz: number): number {
-    const { width, height, tiles } = this.grid;
-    return tx < 0 || tz < 0 || tx >= width || tz >= height ? Tile.Water : tiles[tz * width + tx];
+    const { width, height, tiles, abroad } = this.grid;
+    if (tx >= 0 && tz >= 0 && tx < width && tz < height) return tiles[tz * width + tx];
+    const edge = Math.min(height - 1, Math.max(0, tz)) * width + Math.min(width - 1, Math.max(0, tx));
+    return abroad?.[edge] ? tiles[edge] : Tile.Water;
+  }
+
+  private isAbroad(x: number, z: number): boolean {
+    const { width, height, abroad } = this.grid;
+    return abroad?.[Math.min(height - 1, Math.max(0, Math.floor(z))) * width + Math.min(width - 1, Math.max(0, Math.floor(x)))] === 255;
+  }
+
+  /** Tiles from the edge of the map, negative outside. */
+  private fromEdge(x: number, z: number): number {
+    const { width, height } = this.grid;
+    return Math.min(x, width - x, z, height - z);
   }
 
   private shape(relief: ReliefSource): void {
@@ -173,11 +203,12 @@ export class Heightfield {
         const p = j * nx + i;
         const s = shore[p];
         if (s > 0) {
-          const beachRise = 0.2 * s + 0.03 * smoothstep(0, 0.06, s);
+          const beachRise = 0.2 * Math.min(s, 12) + 0.03 * smoothstep(0, 0.06, s);
           const inland = smoothstep(0.3, 1.8, s);
           let h = lerp(beachRise, Math.max(beachRise * 0.8, land[p]), inland);
           h += inland * (0.035 * noise2(x * 1.1, z * 1.1, seed + 8) + 0.012 * noise2(x * 3.7, z * 3.7, seed + 9));
-          heights[p] = Math.max(h, beachRise * 0.8) + this.crag(x, z, rock[p]);
+          h = Math.max(h, beachRise * 0.8) + this.crag(x, z, rock[p]);
+          heights[p] = this.isAbroad(x, z) ? lerp(0.015, h, smoothstep(1.5 - PAD, FOREIGN_SLOPE, this.fromEdge(x, z))) : h;
           rock[p] = smoothstep(-0.12, 0.3, rock[p]);
         } else {
           rock[p] = 0;
@@ -189,6 +220,71 @@ export class Heightfield {
         }
       }
     }
+  }
+
+  /**
+   * Level the ground under a building, with banks round it. Shores stay as they are. Returns the nodes that moved,
+   * or null when the site needs no work.
+   */
+  level(x: number, z: number, w: number, d: number): NodeArea | null {
+    const { nx, nz, heights, shore } = this;
+    const at = (v: number) => (v + PAD) * NODES_PER_TILE;
+    let sum = 0;
+    let n = 0;
+    let wet = 0;
+    let low = Infinity;
+    let high = -Infinity;
+    const shared = { sum: 0, n: 0 };
+    for (let j = at(z); j <= at(z + d); j++)
+      for (let i = at(x); i <= at(x + w); i++) {
+        const h = heights[j * nx + i];
+        if (h < WATER_LEVEL) {
+          wet++;
+          continue;
+        }
+        sum += h;
+        n++;
+        if (this.isBuilt(this.nodeX(i), this.nodeX(j))) {
+          shared.sum += h;
+          shared.n++;
+        }
+        low = Math.min(low, h);
+        high = Math.max(high, h);
+      }
+    // Quays stand in the water.
+    if (wet > n / 4) return null;
+    const claim = () => {
+      for (let tz = z; tz < z + d; tz++) this.built.fill(1, tz * this.grid.width + x, tz * this.grid.width + x + w);
+    };
+    if (high - low < 0.02) {
+      claim();
+      return null;
+    }
+    // Yards that touch share one level where the difference is small, as a base would be laid out.
+    const level = shared.n && Math.abs(shared.sum / shared.n - sum / n) < 0.3 ? shared.sum / shared.n : sum / n;
+    const reach = Math.ceil(BANK * NODES_PER_TILE);
+    const area = { i0: Math.max(0, at(x) - reach), j0: Math.max(0, at(z) - reach), i1: Math.min(nx - 1, at(x + w) + reach), j1: Math.min(nz - 1, at(z + d) + reach) };
+    for (let j = area.j0; j <= area.j1; j++)
+      for (let i = area.i0; i <= area.i1; i++) {
+        const p = j * nx + i;
+        const [px, pz] = [this.nodeX(i), this.nodeX(j)];
+        if (shore[p] <= 0 || this.isBuilt(px, pz)) continue;
+        const off = Math.hypot(Math.max(0, x - px, px - x - w), Math.max(0, z - pz, pz - z - d));
+        const bank = 1 - smoothstep(0.08, BANK, off);
+        // The strand keeps its slope into the water.
+        heights[p] = lerp(heights[p], level, off > 0 ? bank * smoothstep(0.05, 0.5, shore[p]) : 1);
+      }
+    claim();
+    this.raiseTops(area);
+    return area;
+  }
+
+  /** Whether a node lies in or on the edge of a tile levelled before. */
+  private isBuilt(x: number, z: number): boolean {
+    const { width, height } = this.grid;
+    for (const tz of [Math.floor(z), Math.ceil(z) - 1])
+      for (const tx of [Math.floor(x), Math.ceil(x) - 1]) if (tx >= 0 && tz >= 0 && tx < width && tz < height && this.built[tz * width + tx]) return true;
+    return false;
   }
 
   /** Height a rock tile adds: a steep foot, broken ledges, a ragged crest split by gullies. */
@@ -220,9 +316,19 @@ export class Heightfield {
   }
 
   private findTops(): Float32Array {
-    const tops = new Float32Array(this.tilesX * this.tilesZ).fill(-Infinity);
-    for (let tz = 0; tz < this.tilesZ; tz++) {
-      for (let tx = 0; tx < this.tilesX; tx++) {
+    const tops = new Float32Array(this.tilesX * this.tilesZ);
+    this.measureTops(tops, 0, 0, this.tilesX - 1, this.tilesZ - 1);
+    return tops;
+  }
+
+  private raiseTops({ i0, j0, i1, j1 }: NodeArea): void {
+    const tile = (n: number, most: number) => Math.min(most, Math.max(0, Math.floor(n / NODES_PER_TILE)));
+    this.measureTops(this.tileTop, tile(i0 - 1, this.tilesX - 1), tile(j0 - 1, this.tilesZ - 1), tile(i1, this.tilesX - 1), tile(j1, this.tilesZ - 1));
+  }
+
+  private measureTops(tops: Float32Array, x0: number, z0: number, x1: number, z1: number): void {
+    for (let tz = z0; tz <= z1; tz++) {
+      for (let tx = x0; tx <= x1; tx++) {
         let top = -Infinity;
         for (let b = 0; b <= NODES_PER_TILE; b++) {
           const row = (tz * NODES_PER_TILE + b) * this.nx + tx * NODES_PER_TILE;
@@ -231,7 +337,6 @@ export class Heightfield {
         tops[tz * this.tilesX + tx] = top;
       }
     }
-    return tops;
   }
 
   /** Ground height on the drawn triangles. Points off the map clamp to its edge. */

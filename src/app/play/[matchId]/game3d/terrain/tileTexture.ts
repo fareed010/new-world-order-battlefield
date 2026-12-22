@@ -1,7 +1,7 @@
 /**
  * What changes tile by tile during a match, as one small texture every terrain material reads:
  * R fog of war (0 unexplored, 128 explored, 255 visible; eased over time), G ore left, B cleared of plants,
- * A river.
+ * A river, as it is drawn (borders.ts).
  */
 
 import { ClampToEdgeWrapping, DataTexture, LinearFilter } from 'three';
@@ -12,12 +12,20 @@ const FOG_TARGET = [0, 0.5, 1];
 /** Seconds for a tile to go from dark to clear. */
 const REVEAL_SECONDS = 0.5;
 
+/** Ground a building of this nation's knowledge stands on, in tiles. */
+export interface Site {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
 export class TileTexture {
   readonly texture: DataTexture;
   /** 1 where no plant may stand: under buildings, seen now or remembered. Never grows back. */
   readonly cleared: Uint8Array;
-  /** Tiles cleared since the last call to takeCleared. */
-  private fresh = false;
+  /** Building sites cleared since the last call to takeSites. */
+  private sites: Site[] = [];
   private readonly pixels: Uint8Array;
   private readonly fog: Float32Array;
   private readonly maxOre: number;
@@ -25,8 +33,8 @@ export class TileTexture {
   private settled = false;
   private started = false;
 
-  constructor(state: MapState) {
-    const { width, height, tiles, ore } = state;
+  constructor(state: MapState, drawn: Uint8Array) {
+    const { width, height, ore } = state;
     const n = width * height;
     this.pixels = new Uint8Array(n * 4);
     this.fog = new Float32Array(n);
@@ -34,7 +42,7 @@ export class TileTexture {
     let max = 1;
     for (let i = 0; i < n; i++) {
       if (ore[i] > max) max = ore[i];
-      if (tiles[i] === Tile.River || tiles[i] === Tile.Ford) this.pixels[i * 4 + 3] = 255;
+      if (drawn[i] === Tile.River || drawn[i] === Tile.Ford) this.pixels[i * 4 + 3] = 255;
     }
     this.maxOre = max;
     this.texture = new DataTexture(this.pixels, width, height);
@@ -43,23 +51,26 @@ export class TileTexture {
     this.texture.wrapS = this.texture.wrapT = ClampToEdgeWrapping;
   }
 
-  /** Whether buildings cleared new tiles since the last call. */
-  takeCleared(): boolean {
-    const was = this.fresh;
-    this.fresh = false;
-    return was;
+  /** Where buildings cleared new tiles since the last call. */
+  takeSites(): readonly Site[] {
+    if (!this.sites.length) return this.sites;
+    const { sites } = this;
+    this.sites = [];
+    return sites;
   }
 
   private clear(state: MapState, x: number, y: number, w: number, h: number): void {
+    let fresh = false;
     for (let ty = Math.max(0, y); ty < Math.min(state.height, y + h); ty++) {
       for (let tx = Math.max(0, x); tx < Math.min(state.width, x + w); tx++) {
         const i = ty * state.width + tx;
         if (this.cleared[i]) continue;
         this.cleared[i] = 1;
         this.pixels[i * 4 + 2] = 255;
-        this.fresh = true;
+        fresh = true;
       }
     }
+    if (fresh) this.sites.push({ x, z: y, w, d: h });
   }
 
   update(frame: Frame): void {

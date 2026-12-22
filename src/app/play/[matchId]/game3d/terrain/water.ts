@@ -64,7 +64,6 @@ export class Water {
           uniform vec3 uShallow;
           uniform vec3 uDeep;
           uniform vec2 uWind;
-          uniform float uDaylight;
           ${TILE_GLSL}
           ${NODE_UV_GLSL}
           ${NOISE_GLSL}
@@ -76,9 +75,12 @@ export class Water {
             float eyeDist = length(vViewPosition);
             vec4 tileInfo = tileData(clamp(P, vec2(0.5), uSize - 0.5));
             vec2 nuv = nodeUv(P, uNodes);
-            float depth = max(0.0, -texture2D(uHeights, nuv).r);
-            float shoreDist = -(texture2D(uShape, nuv).a * 255.0 - 128.0) / 32.0;
-            float river = smoothstep(0.08, 0.4, tileInfo.a);
+            // Beyond the ground that is modelled there is open sea: the last shore does not run on for ever.
+            vec2 off = max(max(-P, P - uSize), 0.0);
+            float offshore = smoothstep(2.0, 7.0, length(off));
+            float depth = mix(max(0.0, -texture2D(uHeights, nuv).r), 1.6, offshore);
+            float shoreDist = mix(-(texture2D(uShape, nuv).a * 255.0 - 128.0) / 32.0, 4.0, offshore);
+            float river = smoothstep(0.08, 0.4, tileInfo.a) * (1.0 - offshore);
             float open = smoothstep(0.2, 2.5, shoreDist) * (1.0 - river);
             vec2 drift = uWind * uTime;
             vec2 slope = ripple(P * 0.42 + drift * 0.055) * 0.42
@@ -125,9 +127,21 @@ export class Water {
               #endif
               diffuseColor.a = max(diffuseColor.a, fresnel * smoothstep(0.0, 0.05, depth));
             }
-            outgoingLight = fogOfWar(outgoingLight, tileInfo.r);
+            {
+              // Past the edge of the map the country next door runs on to the horizon.
+              float beyond = smoothstep(5.0, 7.5, length(off)) * smoothstep(0.35, 0.65, textureLod(uAbroad, P / uSize, log2(1.0 + length(off) * 0.4)).r);
+              vec3 plain = textureLod(uMacro, P / uSize, 3.0 + log2(1.0 + length(off) * 9.0)).rgb;
+              plain *= 0.3 / max(0.3, max(plain.r, max(plain.g, plain.b)));
+              plain *= (0.8 + 0.4 * vnoise(P * 0.13)) * (0.03 + 0.75 * uDaylight);
+              outgoingLight = foreign(mix(outgoingLight, plain, beyond), P);
+              diffuseColor.a = mix(diffuseColor.a, 1.0, beyond);
+            }
+            // The edge of what is seen drifts like mist instead of lying on the sea as a line.
+            float veil = (vnoise(P * 0.55 + uTime * 0.02) - 0.5) * 0.34 + (vnoise(P * 1.9 - uTime * 0.03) - 0.5) * 0.16;
+            float seenHere = clamp(tileInfo.r + veil * smoothstep(0.0, 0.2, tileInfo.r) * smoothstep(1.0, 0.8, tileInfo.r), 0.0, 1.0);
+            outgoingLight = fogOfWar(outgoingLight, seenHere, P);
             // Under the shroud nothing of the bottom shows through.
-            diffuseColor.a = mix(max(diffuseColor.a, smoothstep(0.0, 0.03, depth)), diffuseColor.a, smoothstep(0.1, 0.5, tileInfo.r));
+            diffuseColor.a = mix(max(diffuseColor.a, smoothstep(0.0, 0.03, depth)), diffuseColor.a, smoothstep(0.1, 0.5, seenHere));
             @
           `,
         },
