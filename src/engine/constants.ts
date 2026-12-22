@@ -1,5 +1,7 @@
 /** Engine tuning constants. Integers only. */
 
+import type { UnitCategory } from '@/config/units';
+
 export const MAP_WIDTH = 64;
 export const MAP_HEIGHT = 64;
 /** Max number of spawn points (players). */
@@ -102,6 +104,9 @@ export const DRIVE_KEEPALIVE_TICKS = 20;
  */
 export const BASE_ALERT_TILES = 12;
 export const CHASE_REPATH_TICKS = 10;
+/** SIM_VERSION 82: how much room (subtiles between centres) units keep when they stand and fire, and how far they step for it. */
+export const STAND_ROOM: Readonly<Record<UnitCategory, number>> = { infantry: 90, vehicle: 220, naval: 240, aircraft: 230 };
+export const STAND_SEARCH_TILES = 4;
 /**
  * Polish loop 41 (SIM_VERSION 51): the most deferrable A* searches (a MOVE leg's first path, a chase
  * path, a chase refresh) the whole sim runs in one tick, in unit id order; the rest wait a tick. A

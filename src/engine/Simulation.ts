@@ -125,6 +125,8 @@ import {
   SELL_INTERVAL,
   MAX_QUEUED_PER_SEAT,
   CHASE_REPATH_TICKS,
+  STAND_ROOM,
+  STAND_SEARCH_TILES,
   CREDITS_PER_ORE,
   FOG_UPDATE_INTERVAL_TICKS,
   HARVESTER_CAPACITY,
@@ -1669,6 +1671,8 @@ export class Simulation {
       if (e.resumeTargetId !== null) h = hashInt(hashInt(h, 0x5254 + 1), e.resumeTargetId);
       // Guard post of an auto-acquired chase (SIM_VERSION 70), mixed in only when set.
       if (e.guardTile !== -1) h = hashInt(hashInt(h, 0x4754), e.guardTile);
+      // The tile a crowded attacker is stepping onto (SIM_VERSION 82), mixed in only when set.
+      if (e.standTile !== -1) h = hashInt(hashInt(h, 0x5354), e.standTile);
       // Direct control (SIM_VERSION 77), mixed in only while driven.
       if (e.drive) {
         const d = e.drive;
@@ -3357,6 +3361,7 @@ export class Simulation {
       holdPosition: false,
       resumeTargetId: null,
       guardTile: -1,
+      standTile: -1,
       drive: null,
       ability: null,
     };
@@ -3753,6 +3758,7 @@ export class Simulation {
     e.pathGoal = -1;
     e.moveTarget = null;
     e.needsPath = false;
+    e.standTile = -1;
   }
 
   /**
@@ -3765,6 +3771,7 @@ export class Simulation {
     e.path = [];
     e.pathIndex = 0;
     e.needsPath = true;
+    e.standTile = -1;
   }
 
   /** Takes one deferrable A* search from this tick's budget (false: none left, try next tick). */
@@ -3795,6 +3802,7 @@ export class Simulation {
     e.pathIndex = 0;
     e.lastRepathTick = this.st.tick;
     e.needsPath = false;
+    e.standTile = -1;
   }
 
   private setPath(e: Entity, dest: TilePos): void {
@@ -3806,6 +3814,7 @@ export class Simulation {
     e.pathIndex = 0;
     e.lastRepathTick = this.st.tick;
     e.needsPath = false;
+    e.standTile = -1;
     if (e.layer === 'air') {
       e.path = start === goal ? [] : [goal];
       // still walk to the exact tile centre if we're already on it
@@ -4182,12 +4191,20 @@ export class Simulation {
       }
     }
     if (hits) {
-      if (e.path.length) this.clearPath(e);
-      const c = this.centerOf(t);
-      const hull = e.heading;
-      this.face(e, c.x - e.x, c.y - e.y);
-      // SIM_VERSION 79: the gun is on it at once, a vehicle's hull (the sides a driver aims for) follows slowly.
-      if (def.category === 'vehicle') e.heading = turnHeading(hull, e.heading, Math.max(1, def.speed >> HULL_TURN_SHIFT));
+      if (e.standTile === -1) {
+        if (e.path.length) this.clearPath(e);
+        if (!e.holdPosition && (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0) this.makeRoom(e, t, w);
+      }
+      if (e.standTile !== -1) {
+        // Stepping aside, still firing.
+        if (this.moveAlongPath(e, def.speed)) this.clearPath(e);
+      } else {
+        const c = this.centerOf(t);
+        const hull = e.heading;
+        this.face(e, c.x - e.x, c.y - e.y);
+        // SIM_VERSION 79: the gun is on it at once, a vehicle's hull (the sides a driver aims for) follows slowly.
+        if (def.category === 'vehicle') e.heading = turnHeading(hull, e.heading, Math.max(1, def.speed >> HULL_TURN_SHIFT));
+      }
       if (e.cooldown === 0) this.fire(e, t, w);
       return;
     }
@@ -4223,6 +4240,60 @@ export class Simulation {
       this.refreshChasePath(e, tTile);
     }
     this.moveAlongPath(e, def.speed);
+  }
+
+  /**
+   * SIM_VERSION 82: an attacker that stopped to fire inside another unit takes the nearest free tile it can
+   * still hit `t` from (within STAND_SEARCH_TILES): a dozen tanks sent at one building stood in one spot. Of
+   * two attackers the later id gives way; a unit that would not move by itself never does.
+   */
+  private makeRoom(e: Entity, t: Entity, w: Weapon): void {
+    const W = this.st.width;
+    const H = this.st.height;
+    const near: { x: number; y: number; gap: number }[] = [];
+    const span = (STAND_SEARCH_TILES + 2) * S;
+    let crowded = false;
+    for (const o of this.st.entities) {
+      if (o === e || o.kind !== 'unit' || o.hp <= 0 || o.transportId !== null || o.layer !== e.layer) continue;
+      if (Math.abs(o.x - e.x) > span || Math.abs(o.y - e.y) > span) continue;
+      const claims = o.standTile !== -1;
+      if (!claims && (o.path.length > 0 || o.needsPath || (o.drive && o.drive.throttle !== 0))) continue;
+      const x = claims ? (o.standTile % W) * S + HALF : o.x;
+      const y = claims ? Math.floor(o.standTile / W) * S + HALF : o.y;
+      const gap = Math.floor((STAND_ROOM[e.category!] + STAND_ROOM[o.category!]) / 2);
+      near.push({ x, y, gap });
+      const yields = !claims && o.order === 'attack' && !o.holdPosition && o.id > e.id;
+      if (!yields && (x - e.x) ** 2 + (y - e.y) ** 2 < gap * gap) crowded = true;
+    }
+    if (!crowded) return;
+    const reach = w.rangeTiles * S + HALF;
+    const pass = this.passFor(e);
+    const comp = e.naval ? this.waterComp : this.groundComp;
+    const start = this.tileOf(e);
+    const cx = start % W;
+    const cy = Math.floor(start / W);
+    let best = -1;
+    let bestD = 0;
+    for (let y = Math.max(0, cy - STAND_SEARCH_TILES); y <= Math.min(H - 1, cy + STAND_SEARCH_TILES); y++) {
+      for (let x = Math.max(0, cx - STAND_SEARCH_TILES); x <= Math.min(W - 1, cx + STAND_SEARCH_TILES); x++) {
+        const i = y * W + x;
+        if (e.layer !== 'air' && (!pass(i) || comp[i] !== comp[start])) continue;
+        const px = x * S + HALF;
+        const py = y * S + HALF;
+        const d = (px - e.x) ** 2 + (py - e.y) ** 2;
+        if (best !== -1 && d >= bestD) continue;
+        const p = this.closestPoint(t, px, py);
+        if ((p.x - px) ** 2 + (p.y - py) ** 2 > reach * reach || !this.clearShot(e, t, w, px, py)) continue;
+        if (near.some((o) => (o.x - px) ** 2 + (o.y - py) ** 2 < o.gap * o.gap)) continue;
+        best = i;
+        bestD = d;
+      }
+    }
+    if (best === -1 || !this.takePathSearch()) return;
+    this.setPath(e, { x: best % W, y: Math.floor(best / W) });
+    // Behind a wall it is no step aside.
+    if (e.path.length === 0 || e.path.length > 2 * STAND_SEARCH_TILES) this.clearPath(e);
+    else e.standTile = best;
   }
 
   // -------------------------------------------------------------------------
@@ -4313,13 +4384,26 @@ export class Simulation {
     const dmg = this.startShot(e, w, t.id, null);
     this.revealShooter(e, t);
     const direct = this.warheadDamage(dmg, w, t);
-    this.damage(t, e.drive ? applyPct(direct, this.facingDamagePct(e, t)) : direct, e);
+    const duel = !e.drive && t.drive && e.category === 'infantry' && t.category === 'infantry';
+    this.damage(t, e.drive ? applyPct(applyPct(direct, this.handPct(e, w, t)), this.facingDamagePct(e, t)) : duel ? applyPct(direct, DRIVEN_BONUS.duelTakenPct) : direct, e);
     if (w.splashTiles <= 0) return;
     const c = this.centerOf(t);
     const layer = t.layer;
     for (const o of this.st.entities) {
       if (o !== t && this.inSplash(e, o, w, c.x, c.y, layer) && (!onlySeen || this.seenBy(e.ownerId, o))) this.damage(o, this.warheadDamage(dmg, w, o), e);
     }
+  }
+
+  /**
+   * What a driver's own aim adds to a direct hit (SIM_VERSION 82), percent of the damage its warhead does: a
+   * soldier or a truck in the sights falls in a few good shots, an armed equal is as hard to beat as before.
+   */
+  private handPct(e: Entity, w: Weapon, t: Entity): number {
+    if (t.kind !== 'unit') return 100;
+    const def = this.getUnitDef(t);
+    if (def && !def.weapon) return Math.floor((DRIVEN_BONUS.unarmedDamagePct * 100) / WARHEAD_VS[w.warhead][def.armorClass]);
+    if (t.category !== 'infantry') return 100;
+    return e.category === 'infantry' ? DRIVEN_BONUS.duelDamagePct : DRIVEN_BONUS.soldierDamagePct;
   }
 
   /** A driver who gets round a vehicle hits it harder: percent by the side of t that e's shot meets. */

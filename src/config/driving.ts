@@ -22,6 +22,13 @@ export const DRIVEN_BONUS = {
   /** Steady aim: its shots after standing still for this many ticks. */
   steadyTicks: 20,
   steadyDamagePct: 112,
+  /** Aimed at the crew, the cab and the tyres: its hits on what carries no weapon, counted as on a soft target. */
+  unarmedDamagePct: 400,
+  /** A machine's guns, laid by hand, on soldiers ... */
+  soldierDamagePct: 250,
+  /** ... and a soldier's on another soldier; who leads from the front is shot at the harder by soldiers. */
+  duelDamagePct: 200,
+  duelTakenPct: 190,
 } as const;
 
 export type AbilityId = 'sprint' | 'dash' | 'smoke' | 'siege' | 'flares' | 'repair';

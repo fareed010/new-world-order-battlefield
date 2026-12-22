@@ -238,6 +238,8 @@ export interface Entity {
    * order. -1 = none.
    */
   guardTile: number;
+  /** SIM_VERSION 82: the free tile an attacker is stepping onto because another unit stood where it stopped to fire. -1 = none. */
+  standTile: number;
   /**
    * SIM_VERSION 77: a player is at the controls (order stays 'idle'). The unit takes no automatic and no
    * group orders until it is released. Null = nobody.

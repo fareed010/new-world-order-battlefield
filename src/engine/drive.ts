@@ -122,6 +122,27 @@ function slideAxis(open: (a: number, b: number) => boolean, a: number, b: number
   slid = da > 0 ? Math.max(a, lead * S - R - 1) : Math.min(a, (lead + 1) * S + R);
 }
 
+/** A driver pressed against rock or a house is taken round it when its end is at most this many tiles to a side. */
+const ROUND_TILES = 3;
+
+/**
+ * The signed distance along b to the middle of the nearest tile from which the way on along a is open again,
+ * past a wall met head-on at tile `lead` (0 = none within ROUND_TILES). `lean` settles a tie.
+ */
+function wayRound(open: (a: number, b: number) => boolean, ta: number, lead: number, b: number, lean: number): number {
+  const tb = Math.floor(b / S);
+  let best = 0;
+  for (const side of lean < 0 ? [-1, 1] : [1, -1]) {
+    for (let k = 1; k <= ROUND_TILES && open(ta, tb + side * k); k++) {
+      if (!open(lead, tb + side * k)) continue;
+      const off = (tb + side * k) * S + (S >> 1) - b;
+      if (best === 0 || Math.abs(off) < Math.abs(best)) best = off;
+      break;
+    }
+  }
+  return best;
+}
+
 /** One tick of a driven unit at `speed` subtiles per tick (reverse: half of it). Heading null keeps the pose's. */
 export function stepDrive(grid: Grid, domain: DriveDomain, from: DrivePose, speed: number, heading: number | null, throttle: number): DrivePose {
   const h = heading ?? from.heading;
@@ -153,6 +174,26 @@ export function stepDrive(grid: Grid, domain: DriveDomain, from: DrivePose, spee
   if (corner !== 0 && 2 * Math.abs(dx) <= Math.abs(dy)) {
     slideAxis(open, from.x, pose.y, ease(corner, dy));
     pose.x = slid;
+  }
+  // Head-on against rock or a house (SIM_VERSION 82): along it towards the nearer end.
+  if (pose.x === from.x && pose.y === from.y) {
+    const alongX = Math.abs(dx) >= Math.abs(dy);
+    const main = alongX ? dx : dy;
+    const [a, b] = alongX ? [from.x, from.y] : [from.y, from.x];
+    const ta = Math.floor(a / S);
+    const tb = Math.floor(b / S);
+    const lead = ta + (main > 0 ? 1 : -1);
+    const way = alongX ? open : openYX;
+    if (main !== 0 && 2 * Math.abs(alongX ? dy : dx) <= Math.abs(main) && !way(lead, tb) && grid.structureGrid[alongX ? tb * W + lead : lead * W + tb] === 0) {
+      const off = ease(wayRound(way, ta, lead, b, alongX ? dy : dx), main);
+      if (alongX) {
+        slideAxis(openYX, from.y, from.x, off);
+        pose.y = slid;
+      } else {
+        slideAxis(open, from.x, from.y, off);
+        pose.x = slid;
+      }
+    }
   }
   if (pose.x !== from.x + dx) pose.fracX = 0;
   if (pose.y !== from.y + dy) pose.fracY = 0;
