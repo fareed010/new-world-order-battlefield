@@ -131,17 +131,17 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 
 | At default volumes | before | after | limit |
 |---|---|---|---|
-| Whole mix | -16.8 LUFS | -17.4 LUFS | -22 to -8 |
+| Whole mix | -16.8 LUFS | -17.1 LUFS | -22 to -8 |
 | True peak | -1.7 dBTP | -1.9 dBTP | -1 |
 | True peak, all volumes 100 % | 0.0 dBTP, 1 sample clipped | -0.5 dBTP, none | 0 |
-| Worst spoken line (speech intelligibility index, 0..1) | 0.25 | 0.48 | 0.4 |
+| Worst spoken line (speech intelligibility index, 0..1) | 0.25 | 0.47 | 0.4 |
 | Music under the battle, barrage | 18 LU | 9 LU | 16 |
 
 The loudness of the world and the music includes the ducking under a script that talks far more than a match does. What keeps the balance, all in `engine.ts`:
 
-- While a line plays, alerts drop by 4 dB, the battlefield by 12 dB and the music by 11 dB, starting 90 ms before the first word. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
-- The voice is lifted by 4 dB around 3 kHz, and four lines recorded 1 to 3 dB quieter than the rest are brought level.
-- `ui_error`, `ui_notify`, `ui_power_ready` and `ui_confirm` are raised by 3 to 6 dB; in a barrage they were under the guns.
+- While a line plays, alerts drop by 6 dB, the battlefield by 12 dB and the music by 11 dB, starting 90 ms before the first word. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
+- The voice is lifted by 4 dB around 3 kHz, and five lines recorded quieter than the rest are brought level.
+- `ui_error`, `ui_notify`, `ui_power_ready` and `ui_confirm` are raised by 3 to 6 dB and `construction_complete` by 2 dB; in a barrage they were under the guns.
 - Battle music is raised by 5 dB; the menu loop is unchanged.
 - After the limiter a soft ceiling rounds off the first milliseconds of a blast that the limiter lets through.
 

@@ -57,7 +57,7 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   explosion_large: { cap: 3, throttleMs: 200, pitch: 0.06 },
   building_collapse: { cap: 2, throttleMs: 400, pitch: 0.04 },
   construction_place: { cap: 2, throttleMs: 150, pitch: 0.03 },
-  construction_complete: { cap: 1, throttleMs: 600, pitch: 0 },
+  construction_complete: { cap: 1, throttleMs: 600, pitch: 0, gain: 1.25 },
   sell: { cap: 2, throttleMs: 200, pitch: 0.03 },
   harvester_unload: { cap: 2, throttleMs: 1500, pitch: 0.04, gain: 0.6 },
   ui_click: { cap: 3, throttleMs: 40, pitch: 0.03 },
@@ -153,14 +153,14 @@ const VOICE_QUEUE_MAX = 4;
 /** Music level while a voice line plays. */
 const DUCK_LEVEL = 0.28;
 /** Effects level while a voice line plays, and what is left of the battlefield on top of that: guns and speech share the same treble. */
-const SFX_DUCK_LEVEL = 0.6;
-const WORLD_DUCK_LEVEL = 0.42;
+const SFX_DUCK_LEVEL = 0.52;
+const WORLD_DUCK_LEVEL = 0.48;
 /** The world steps back before the first word (s). */
 const VOICE_LEAD_S = 0.09;
 /** Consonants, which gunfire covers first, are lifted. */
 const VOICE_PRESENCE = { hz: 3000, q: 0.6, db: 4 } as const;
-/** Lines recorded quieter than the rest (which are at -17.5 LUFS), brought up to them. */
-const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, structure_captured: 1.4, structure_lost: 1.36, insufficient_funds: 1.13 };
+/** Lines recorded quieter than the rest (which are at -17.5 LUFS), or with weak consonants, brought up to them. */
+const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, structure_captured: 1.4, structure_lost: 1.36, insufficient_funds: 1.13, unit_lost: 1.4 };
 /** Hard ceiling on simultaneous one-shot effects across all sounds (large battles). */
 const SFX_TOTAL_CAP = 24;
 
@@ -782,7 +782,7 @@ export class AudioEngine {
   /** Start (or keep) a looping SFX under a key; idempotent. */
   startLoop(key: string, id: SfxId, level = 0.8): void {
     if (this.loops.has(key) || !this.running) return;
-    const dest = this.buses.sfx;
+    const dest = this.worldIn;
     if (!dest) return;
     const l = new Looper(this, dest, () => id, level, true);
     this.loops.set(key, l);
