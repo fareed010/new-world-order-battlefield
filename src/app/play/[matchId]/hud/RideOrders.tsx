@@ -2,6 +2,7 @@
 
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import type { HudSnapshot } from '../game/controller';
+import { PAD } from '../game/gamepad';
 import { SQUAD_ORDERS } from '../game/squad';
 import type { ViewControl } from '../game/viewControl';
 import { KeyCap, PANEL } from './ui';
@@ -11,15 +12,16 @@ type View = NonNullable<HudSnapshot['view']>;
 /** What the units around the ridden one can be told, with its keys. Gone while nobody is near. */
 export function SquadOrders({ view }: { view: View }) {
   const { count, order } = view.squad;
+  const keyOf = (o: (typeof SQUAD_ORDERS)[number], i: number) => (view.pad ? PAD[o.order].name : String(i + 1));
   if (!count) return null;
   return (
-    <div role="group" aria-label="Squad orders" className="w-[184px] border border-[var(--line)] bg-black/60 py-1 text-[13px] leading-6">
+    <div role="group" aria-label="Squad orders" className="min-w-[184px] border border-[var(--line)] bg-black/60 py-1 text-[13px] leading-6">
       <p className="px-2.5 text-[12px] text-[var(--text-muted)]">
         Squad <span className="font-mono font-semibold text-[var(--text-strong)]">{count}</span>
       </p>
       {SQUAD_ORDERS.map((o, i) => (
         <p key={o.order} aria-current={order === o.order || undefined} className={`flex items-center gap-2 border-l-2 px-2 ${order === o.order ? 'border-[var(--accent)] font-medium text-[var(--text-strong)]' : 'border-transparent text-[var(--text)]'}`}>
-          <KeyCap k={String(i + 1)} className="text-[var(--accent)]" />
+          <KeyCap k={keyOf(o, i)} className="text-[var(--accent)]" />
           {o.label}
         </p>
       ))}
@@ -35,8 +37,11 @@ function Hull({ share }: { share: number }) {
   );
 }
 
+/** What takes each choice after a loss on a gamepad. */
+const PAD_CHOICES = [PAD.next.name, PAD.attack.name, PAD.hold.name] as const;
+
 /** After a loss: up to three units to go on with, and the way back to the command view. The first takes over by itself. */
-export function AfterLoss({ fallen, views, onDone }: { fallen: NonNullable<View['fallen']>; views: ViewControl; onDone: () => void }) {
+export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen: NonNullable<View['fallen']>; views: ViewControl; onDone: () => void }) {
   const go = (act: () => void) => () => {
     act();
     onDone();
@@ -53,7 +58,7 @@ export function AfterLoss({ fallen, views, onDone }: { fallen: NonNullable<View[
               <button key={o.id} type="button" onClick={go(() => views.choose(i))} className={`${PANEL} relative min-w-0 max-w-[200px] flex-1 bg-[var(--panel-solid)] p-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--panel-raised)] ${i === 0 ? 'border-[var(--accent)]' : ''}`}>
                 <span className="flex items-center justify-between gap-1 text-[12px]">
                   <span className={o.why === 'Under fire' ? 'font-medium text-[var(--err)]' : 'text-[var(--text-muted)]'}>{o.why}</span>
-                  <KeyCap k={String(i + 1)} className="text-[var(--accent)]" />
+                  <KeyCap k={pad ? PAD_CHOICES[i] : String(i + 1)} className="text-[var(--accent)]" />
                 </span>
                 <HardwareIcon id={o.typeId} className="mx-auto my-1 h-9 w-16 text-[var(--text-strong)]" />
                 <span className="block truncate text-[14px] font-medium text-[var(--text-strong)]">{o.name}</span>
@@ -66,14 +71,14 @@ export function AfterLoss({ fallen, views, onDone }: { fallen: NonNullable<View[
         </>
       )}
       <button type="button" onClick={go(() => views.leave())} className={`${PANEL} mt-2 inline-flex h-11 items-center gap-2 bg-[var(--panel-solid)] px-4 text-[14px] hover:border-[var(--accent)] hover:text-[var(--text-strong)]`}>
-        Command view <KeyCap k="Esc" />
+        Command view <KeyCap k={pad ? PAD.command.name : 'Esc'} />
       </button>
     </section>
   );
 }
 
 /** Another own unit is being shot at: one key (or tap) and the player is in it. */
-export function TroubleCall({ trouble, views, touch, onDone }: { trouble: NonNullable<View['trouble']>; views: ViewControl; touch: boolean; onDone: () => void }) {
+export function TroubleCall({ trouble, pad, views, touch, onDone }: { trouble: NonNullable<View['trouble']>; pad: boolean; views: ViewControl; touch: boolean; onDone: () => void }) {
   return (
     <button
       type="button"
@@ -83,7 +88,7 @@ export function TroubleCall({ trouble, views, touch, onDone }: { trouble: NonNul
       }}
       className="pointer-events-auto flex min-h-8 max-w-full items-center gap-2 border border-[var(--err)] bg-black/75 px-2.5 text-[13px] font-medium text-[var(--text-strong)] pointer-coarse:min-h-11"
     >
-      {!touch && <KeyCap k="G" className="text-[var(--err)]" />}
+      {!touch && <KeyCap k={pad ? PAD.alert.name : 'G'} className="text-[var(--err)]" />}
       <span className="truncate">
         {touch ? `Help ${trouble.name}` : `Take over the ${trouble.name}: under fire`}
       </span>

@@ -43,7 +43,7 @@ export default function SpendLog({
                         onClick={() => onCancel(q.producerId, it.index, it.unitTypeId)}
                         aria-label={`Cancel ${it.name}`}
                         title={it.cancellable ? 'Cancel (refunds what was paid)' : 'Queued by another seat: Premier or President can cancel it'}
-                        className="flex h-6 w-6 items-center justify-center leading-none text-slate-400 hover:text-rose-300 pointer-coarse:h-10 pointer-coarse:w-10 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:text-slate-400"
+                        className="flex h-6 w-6 items-center justify-center leading-none text-slate-400 hover:text-rose-300 pointer-coarse:h-11 pointer-coarse:w-11 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:text-slate-400"
                       >
                         ✕
                       </button>

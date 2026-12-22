@@ -1066,7 +1066,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   ? `${w.country} ${w.name}: site not found yet. Scout to find it, then destroy it to stop the strike.`
                   : `${w.country} ${w.name}: go to the site. Destroying the site stops the strike.`
               }
-              className={`pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-rose-500/70 bg-rose-950/80 px-2 py-0.5 text-[13px] text-rose-200 hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''} ${
+              className={`pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-rose-500/70 bg-rose-950/80 px-2 py-0.5 text-[13px] text-rose-200 hover:brightness-125 active:brightness-125 ${touch ? 'min-h-11' : ''} ${
                 w.ready || w.secondsLeft < 30 ? 'motion-safe:animate-pulse' : ''
               }`}
             >
@@ -1149,7 +1149,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <button
                 type="button"
                 onClick={() => ctrl.cancelArmedAction()}
-                className="pointer-events-auto flex min-h-10 min-w-24 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 active:bg-rose-950"
+                className="pointer-events-auto flex min-h-11 min-w-24 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 active:bg-rose-950"
               >
                 ✕ Cancel
               </button>
@@ -1163,7 +1163,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     type="button"
                     onClick={() => ctrl.jumpToStrikeIntel()}
                     aria-label="Look at the enemy HQ (last intel)"
-                    className="pointer-events-auto flex min-h-10 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 active:bg-rose-950"
+                    className="pointer-events-auto flex min-h-11 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 active:bg-rose-950"
                   >
                     Enemy HQ
                   </button>
@@ -1172,7 +1172,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   type="button"
                   onClick={() => ctrl.centerOnHome()}
                   aria-label="Centre on your base"
-                  className="pointer-events-auto flex min-h-10 items-center justify-center rounded-sm border border-slate-700 bg-black/85 px-3 text-xs font-semibold text-slate-200 active:bg-slate-800"
+                  className="pointer-events-auto flex min-h-11 items-center justify-center rounded-sm border border-slate-700 bg-black/85 px-3 text-xs font-semibold text-slate-200 active:bg-slate-800"
                 >
                   Base
                 </button>
@@ -1265,7 +1265,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   type="button"
                   onClick={() => setTouchTipClosed(true)}
                   aria-label="Close briefing"
-                  className="-my-2.5 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center text-sm text-slate-400 active:text-slate-100"
+                  className="-my-2.5 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center text-sm text-slate-400 active:text-slate-100"
                 >
                   ✕
                 </button>
@@ -1314,7 +1314,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 type="button"
                 onClick={() => ctrl.toggleFollowArmy()}
                 aria-pressed={hud.armyFollow === 'following'}
-                className={`pointer-events-auto flex min-h-10 items-center gap-2 rounded-sm border px-3 text-xs font-semibold ${
+                className={`pointer-events-auto flex min-h-11 items-center gap-2 rounded-sm border px-3 text-xs font-semibold ${
                   hud.armyFollow === 'following'
                     ? 'border-rose-400/70 bg-black/85 text-rose-200 active:bg-rose-950'
                     : 'border-slate-600 bg-black/80 text-slate-200 active:bg-slate-800'
@@ -1623,7 +1623,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 <button
                   type="button"
                   onClick={() => getRelay().send({ type: 'STOP_WAITING', tick: stopWaitingTick })}
-                  className="pointer-events-auto mt-2 min-h-10 rounded-sm border border-amber-400/70 bg-amber-950/60 px-3 py-1.5 text-[13px] font-semibold text-amber-100 hover:bg-amber-900/70"
+                  className="pointer-events-auto mt-2 min-h-11 rounded-sm border border-amber-400/70 bg-amber-950/60 px-3 py-1.5 text-[13px] font-semibold text-amber-100 hover:bg-amber-900/70"
                 >
                   Continue without them
                 </button>

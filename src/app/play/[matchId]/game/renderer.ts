@@ -3307,6 +3307,8 @@ export function renderMinimap(
   colorOf: (ownerId: PlayerId) => string,
   cam: Camera,
   dpr: number,
+  /** The unit the player is on: an arrow the way they look, in place of the outline of what the camera shows. */
+  rider: { x: number; y: number; yaw: number } | null = null,
 ): MinimapLayout {
   const st = sim.state;
   const cssW = canvas.clientWidth || 256;
@@ -3427,6 +3429,25 @@ export function renderMinimap(
     ctx.stroke();
   }
 
+  if (rider) {
+    const [dx, dy] = [Math.cos(rider.yaw), Math.sin(rider.yaw)];
+    ctx.save();
+    ctx.translate(((rider.x - rider.y) * 32 - L.minX) * L.k, (rider.x + rider.y) * 16 * L.k);
+    ctx.rotate(Math.atan2((dx + dy) * 16, (dx - dy) * 32));
+    ctx.beginPath();
+    ctx.moveTo(11, 0);
+    ctx.lineTo(-7, 7);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-7, -7);
+    ctx.closePath();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#000';
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    ctx.restore();
+    return L;
+  }
   // What the camera sees: in 3D the patch of ground on screen, a trapezium.
   if (cam.projection) {
     const quad = [[0, 0], [cam.viewW, 0], [cam.viewW, cam.viewH], [0, cam.viewH]].map(([x, y]) => cam.projection!.toGrid(x, y));

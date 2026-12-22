@@ -1,5 +1,7 @@
 /** A gamepad as the driver's seat reads it (standard mapping): sticks past their dead zone, and what was just pressed. */
 
+import type { CursorMove } from './buildDeck';
+
 const DEAD = 0.16;
 const TRIGGER = 0.3;
 
@@ -10,13 +12,31 @@ export const PAD = {
   next: { button: 2, name: 'X' },
   view: { button: 3, name: 'Y' },
   alert: { button: 4, name: 'LB' },
+  course: { button: 5, name: 'RB' },
   sight: { button: 6, name: 'LT' },
   fire: { button: 7, name: 'RT' },
+  map: { button: 8, name: 'Back' },
   follow: { button: 12, name: 'D-pad up' },
   attack: { button: 15, name: 'D-pad right' },
   hold: { button: 13, name: 'D-pad down' },
+  build: { button: 14, name: 'D-pad left' },
 } as const;
 export type PadAction = keyof typeof PAD;
+
+/** What the pad's buttons do while the build cards are up; the sticks and triggers keep driving and shooting. */
+export type DeckPadAct = CursorMove | 'tabBack' | 'tabOn' | 'pick' | 'cancel' | 'repeat';
+export const DECK_PAD: readonly (readonly [PadAction, DeckPadAct])[] = [
+  ['follow', 'up'],
+  ['hold', 'down'],
+  ['build', 'left'],
+  ['attack', 'right'],
+  ['alert', 'tabBack'],
+  ['course', 'tabOn'],
+  ['ability', 'pick'],
+  ['next', 'cancel'],
+  ['view', 'repeat'],
+];
+
 const ACTIONS = Object.keys(PAD) as PadAction[];
 
 export interface PadLike {

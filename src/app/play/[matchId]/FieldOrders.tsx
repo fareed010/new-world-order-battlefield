@@ -648,7 +648,7 @@ export default function FieldOrders({
         onClick={() => setHidden(false)}
         onPointerUp={onPointerUp}
         aria-label={urgent ? 'Show field orders (urgent advice)' : 'Show field orders'}
-        className={`pointer-events-auto w-fit rounded-none border bg-black/75 px-2 py-0.5 text-[12px] font-semibold min-h-[24px] pointer-coarse:min-h-10 ${
+        className={`pointer-events-auto w-fit rounded-none border bg-black/75 px-2 py-0.5 text-[12px] font-semibold min-h-[24px] pointer-coarse:min-h-11 ${
           urgent ? 'border-[#f2b544]/70 text-[#f2b544] motion-safe:animate-pulse' : 'border-slate-700/70 text-[#2dd4bf] hover:text-[#e6edf3]'
         }`}
       >
@@ -716,7 +716,7 @@ export default function FieldOrders({
     return s.why;
   };
   const actionClass =
-    'shrink-0 rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 text-[12px] font-semibold text-[#2dd4bf] hover:bg-[#2dd4bf]/25 min-h-[24px] pointer-coarse:min-h-10';
+    'shrink-0 rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 text-[12px] font-semibold text-[#2dd4bf] hover:bg-[#2dd4bf]/25 min-h-[24px] pointer-coarse:min-h-11';
   const harvesterStepAction =
     harvesterStep && onTrain ? (
       harvesterStep.queued > 0 ? (
@@ -736,7 +736,7 @@ export default function FieldOrders({
       )
     ) : null;
   const attackClass =
-    'shrink-0 rounded-sm border border-[#f87171]/70 bg-[#f87171]/15 px-2 text-[12px] font-semibold text-[#f87171] hover:bg-[#f87171]/25 min-h-[24px] pointer-coarse:min-h-10';
+    'shrink-0 rounded-sm border border-[#f87171]/70 bg-[#f87171]/15 px-2 text-[12px] font-semibold text-[#f87171] hover:bg-[#f87171]/25 min-h-[24px] pointer-coarse:min-h-11';
   const actionButton = (build: string | null, label: string, allowTrain: boolean) =>
     build && onBuild ? (
       <button type="button" onClick={() => onBuild(build)} className={actionClass}>
@@ -843,7 +843,7 @@ export default function FieldOrders({
       </button>
     ) : null;
   const amberClass =
-    'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 text-[12px] font-semibold text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-10';
+    'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 text-[12px] font-semibold text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-11';
   // Polish loop 61: with every queue full, or two War Factories or more, a capped Train batch left
   // money piling up beside a greyed-out button. Repeat keeps every factory building instead.
   // Playtest 13: $33k unspent at the win: each 'Train Heavy Tanks' tap queued only 5. A bank this big
@@ -1048,7 +1048,7 @@ export default function FieldOrders({
     <button
       type="button"
       onClick={() => setHidden(true)}
-      className="-mr-1 min-h-[28px] shrink-0 px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 text-[12px] text-[#7b8a99] hover:text-[#e6edf3]"
+      className="-mr-1 min-h-[28px] shrink-0 px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[12px] text-[#7b8a99] hover:text-[#e6edf3]"
     >
       Hide<span className="sr-only"> field orders</span>
     </button>
@@ -1059,7 +1059,7 @@ export default function FieldOrders({
       <section
         aria-label="Field orders"
         onPointerUp={onPointerUp}
-        className={dock ? `flex min-h-10 items-center gap-2 px-2.5 py-1 text-[13px] leading-snug text-[var(--text-strong)] ${phoneArmyRow || phoneStepSurplus ? 'flex-wrap' : ''}` : `pointer-events-auto flex ${phoneArmyRow || phoneStepSurplus || expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 border border-[var(--line)] border-l-2 border-l-[#2dd4bf] bg-[var(--panel)] px-2 py-1 text-[13px] leading-snug text-slate-200 sm:hidden short:flex`}
+        className={dock ? `flex min-h-11 items-center gap-2 px-2.5 py-1 text-[13px] leading-snug text-[var(--text-strong)] ${phoneArmyRow || phoneStepSurplus ? 'flex-wrap' : ''}` : `pointer-events-auto flex ${phoneArmyRow || phoneStepSurplus || expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 border border-[var(--line)] border-l-2 border-l-[#2dd4bf] bg-[var(--panel)] px-2 py-1 text-[13px] leading-snug text-slate-200 sm:hidden short:flex`}
       >
         <span className="text-[12px] font-semibold text-[#2dd4bf]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
@@ -1073,7 +1073,7 @@ export default function FieldOrders({
           onClick={() => setExpanded(dock ? !listOpen : !expanded)}
           // Playtest 13: expanded beside one wide button the text ran in an 82 px column, 15 lines tall.
           // Expanded, it keeps most of the row and the buttons wrap below it.
-          className={`flex flex-1 flex-col justify-center text-left pointer-coarse:min-h-10 ${expanded ? 'min-w-[45%]' : 'min-w-0'}`}
+          className={`flex flex-1 flex-col justify-center text-left pointer-coarse:min-h-11 ${expanded ? 'min-w-[45%]' : 'min-w-0'}`}
         >
           <span className={expanded ? 'whitespace-normal' : 'line-clamp-2 break-words'}>
             {phoneText}

@@ -66,7 +66,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['1 / 2 / 3 (riding)', 'Squad: follow me / attack my target / hold here'],
   ['Z (riding)', 'Build without leaving the unit: number keys pick'],
   ['Tab (riding)', 'Whole map or close up (needs radar)'],
-  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, D-pad squad'],
+  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, D-pad squad, D-pad left build'],
 ];
 /** Simple controls (setting): what changes in the mouse column. */
 export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
@@ -214,7 +214,7 @@ export default function ControlsCard({
         <button
           type="button"
           onClick={onClose}
-          className="-mr-1 min-h-[28px] px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 text-[12px] text-[#7b8a99] hover:text-[#e6edf3]"
+          className="-mr-1 min-h-[28px] px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[12px] text-[#7b8a99] hover:text-[#e6edf3]"
         >
           Close<span className="sr-only"> controls</span>
         </button>

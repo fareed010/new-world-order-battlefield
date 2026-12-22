@@ -285,8 +285,8 @@ function drawAbility({ ctx, w, h, pilot, touch, pad }: DriveHudInput): void {
 function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pad }: DriveHudInput, unit: Entity): void {
   const armed = !!sim.getUnitDef(unit)?.weapon;
   const k = pad
-    ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, next: PAD.next.name, out: PAD.command.name }
-    : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', next: 'E', out: 'Esc' };
+    ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name }
+    : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc' };
   const keys: (readonly [string, string])[] = [
     ...(mayDrive ? ([[k.drive, 'drive'], [k.look, armed ? k.fire : 'look']] as const) : []),
     ...(armed ? ([[k.sight, 'sight']] as const) : []),
@@ -294,7 +294,7 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
     [k.view, pilot.mode === 'third' ? 'first person' : 'command'],
     ...(unit.typeId === MCV_UNIT_ID ? ([['F', 'deploy']] as const) : []),
     ...(cargo ? ([['U', `unload ${cargo}`]] as const) : []),
-    ...(mayDrive && course && !pad ? ([['R', course.on ? 'take the wheel' : `drive to ${course.label}`]] as const) : []),
+    ...(mayDrive && course ? ([[k.course, course.on ? 'take the wheel' : `drive to ${course.label}`]] as const) : []),
     ...(nextName ? ([[k.next, `next: ${nextName}`]] as const) : []),
     [k.out, 'command'],
   ];

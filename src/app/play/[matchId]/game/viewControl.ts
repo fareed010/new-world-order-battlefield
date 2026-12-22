@@ -10,7 +10,7 @@ import type { BattleView } from '../game3d/BattleView';
 import { PX_PER_TILE } from '../game3d/commandCamera';
 import { getAudio } from '@/app/audio/engine';
 import { bearingOf } from './driveHud';
-import { PadReader, curve } from './gamepad';
+import { DECK_PAD, PadReader, curve, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
 import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
@@ -135,6 +135,12 @@ export interface ViewHost {
   buildNext(): void;
   /** A newcomer may be asked to ride: the first building is under way, or nothing can be built. */
   baseBegun(): boolean;
+  /** The build cards are up. */
+  building(): boolean;
+  /** A gamepad's button on the build cards. */
+  padBuild(act: DeckPadAct): void;
+  /** The whole map can be shown; false says aloud why not. */
+  mapReady(): boolean;
   /** Close them; false when they were not open. */
   closeBuild(): boolean;
   /** Queue RELEASE_UNIT, also while the match is paused. */
@@ -737,6 +743,7 @@ export class ViewControl {
   }
 
   toggleMap(): void {
+    if (!this.wholeMap && !this.host.mapReady()) return;
     this.wholeMap = !this.wholeMap;
     this.host.changed();
   }
@@ -920,7 +927,15 @@ export class ViewControl {
     p.trigger = pad.turned('fire') ?? p.trigger;
     p.sight = pad.turned('sight') ?? p.sight;
     this.applyInput();
+    if (pad.pressed('map')) this.toggleMap();
+    if (this.host.building()) {
+      if (pad.pressed('command')) this.host.closeBuild();
+      else for (const [button, act] of DECK_PAD) if (pad.pressed(button)) this.host.padBuild(act);
+      return;
+    }
+    if (pad.pressed('build')) return this.host.stepBuild();
     if (pad.pressed('ability')) this.useAbility();
+    if (pad.pressed('course')) this.toggleCourse();
     for (const { order } of SQUAD_ORDERS) if (pad.pressed(order)) this.command(order);
     if (pad.pressed('alert')) this.help();
     else if (pad.pressed('next')) this.next();

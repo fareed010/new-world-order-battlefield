@@ -40,6 +40,7 @@ export function BuildCard({
   active,
   next,
   needed,
+  cursor = false,
   credits,
   lowPower,
   onPick,
@@ -56,6 +57,8 @@ export function BuildCard({
   next: boolean;
   /** A locked card the player tried needs this one first. */
   needed: boolean;
+  /** A gamepad is on it. */
+  cursor?: boolean;
   credits: number;
   lowPower: boolean;
   onPick: (five: boolean) => void;
@@ -116,11 +119,11 @@ export function BuildCard({
           if (e.ctrlKey && e.button === 0) onRepeat?.();
           else onCancel?.();
         }}
-        className={`relative flex w-full flex-col overflow-hidden border px-1.5 py-1 text-left transition-colors duration-150 ${CARD_HEIGHT_CLASS} ${usable ? '' : 'cursor-not-allowed'} ${edge}`}
+        className={`relative flex w-full flex-col overflow-hidden border px-1.5 py-1 text-left transition-colors duration-150 ${CARD_HEIGHT_CLASS} ${cursor ? 'outline outline-[3px] outline-offset-[-1px] outline-[var(--text-strong)]' : ''} ${usable ? '' : 'cursor-not-allowed'} ${edge}`}
       >
         <span className="flex h-4 w-full shrink-0 items-center justify-between font-mono text-[12px] font-semibold tabular-nums leading-none">
           <span className="flex items-center gap-1">
-            {armed && <KeyCap k={String(n)} className="text-[var(--accent)]" />}
+            {armed && !cursor && <KeyCap k={String(n)} className="text-[var(--accent)]" />}
             {count > 0 && <span className="bg-[var(--accent)] px-1 leading-4 text-[var(--on-accent)]">×{count}</span>}
           </span>
           <span className={poor ? 'text-[var(--err)]' : usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-dim)]'}>${item.cost.toLocaleString('en-US')}</span>
@@ -134,7 +137,7 @@ export function BuildCard({
       </button>
       {card.kind === 'unit' && (usable || count > 0 || repeat) && (
         // On touch both stay up while the card is usable: one appearing under a thumb would take the next tap.
-        <span className={`absolute right-0.5 top-5 ${count > 0 || repeat ? 'flex' : 'hidden pointer-coarse:flex'} flex-col gap-0.5 pointer-coarse:right-0 pointer-coarse:gap-0`}>
+        <span className={`absolute right-0.5 top-5 ${count > 0 || repeat ? 'flex' : 'hidden pointer-coarse:flex'} flex-col gap-0.5 pointer-coarse:bottom-0 pointer-coarse:right-0 pointer-coarse:top-auto pointer-coarse:gap-0`}>
           {onRepeat && (
             <button
               type="button"
@@ -143,7 +146,7 @@ export function BuildCard({
               aria-label={`Keep training ${item.name}`}
               title={repeat ? `Keeps training ${item.name}. Click to stop.` : `Keep training ${item.name} while you have the money`}
               onClick={onRepeat}
-              className={`flex h-5 w-5 items-center justify-center border text-[12px] leading-none pointer-coarse:h-10 pointer-coarse:w-10 ${repeat ? 'border-[var(--ok)] bg-[var(--ok)] text-black' : 'border-[var(--line-strong)] bg-[var(--panel-solid)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'}`}
+              className={`flex h-5 w-5 items-center justify-center border text-[12px] leading-none pointer-coarse:h-11 pointer-coarse:w-11 ${repeat ? 'border-[var(--ok)] bg-[var(--ok)] text-black' : 'border-[var(--line-strong)] bg-[var(--panel-solid)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'}`}
             >
               ↻
             </button>
@@ -155,7 +158,7 @@ export function BuildCard({
             aria-label={`Cancel one ${item.name}`}
             title={`Cancel one ${item.name}`}
             onClick={onCancel}
-            className={`h-5 w-5 items-center justify-center border border-[var(--line-strong)] bg-[var(--panel-solid)] text-[13px] leading-none pointer-coarse:h-10 pointer-coarse:w-10 ${onCancel ? 'flex text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]' : 'hidden text-[var(--text-dim)] pointer-coarse:flex'}`}
+            className={`h-5 w-5 items-center justify-center border border-[var(--line-strong)] bg-[var(--panel-solid)] text-[13px] leading-none pointer-coarse:h-11 pointer-coarse:w-11 ${onCancel ? 'flex text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]' : 'hidden text-[var(--text-dim)] pointer-coarse:flex'}`}
           >
             −
           </button>
@@ -253,11 +256,12 @@ export interface DeckHandlers {
 export function DeckCards({
   hud,
   nextId,
+  cursorId = null,
   onPick,
   onCancel,
   onRepeat,
   onDetail,
-}: DeckHandlers & { hud: HudSnapshot; nextId: string | null; onDetail: (next: (shown: string | null) => string | null) => void }) {
+}: DeckHandlers & { hud: HudSnapshot; nextId: string | null; cursorId?: string | null; onDetail: (next: (shown: string | null) => string | null) => void }) {
   const { armed, tab, needId } = hud.deck;
   return (
     <>
@@ -270,6 +274,7 @@ export function DeckCards({
           active={hud.placing === c.item.id}
           next={nextId === c.item.id}
           needed={needId === c.item.id}
+          cursor={cursorId === c.item.id}
           credits={hud.credits}
           lowPower={hud.lowPower}
           onPick={(five) => onPick(c.item.id, five)}
@@ -308,7 +313,7 @@ export default function BuildDeck({
     <section aria-label="Build" className="relative" style={{ width: DECK_W }}>
       {shown && <CardDetail card={shown} hud={hud} className="bottom-full right-0 mb-2 w-[340px]" />}
       <div className={`${PANEL} ${armed ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : ''}`}>
-        <div className="flex h-9 items-stretch border-b border-[var(--line)] pointer-coarse:h-11">
+        <div className="flex h-9 items-stretch border-b border-[var(--line)] pointer-coarse:h-[45px]">
           <button
             type="button"
             onClick={() => onOpen(!open)}

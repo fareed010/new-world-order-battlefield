@@ -11,7 +11,7 @@ import { hasHardwareIcon } from '@/app/components/icons/HardwareIcon';
 import { BASE_STRUCTURES } from '@/config/structures';
 import { BASE_UNITS } from '@/config/units';
 import { PLAYABLE_COUNTRY_IDS, type PlayableCountryId } from '@/config/countries';
-import { DECK_MAX_CARDS, DECK_TABS, cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab } from '../buildDeck';
+import { DECK_MAX_CARDS, DECK_TABS, cardUsable, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab } from '../buildDeck';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, type Camera } from '../iso';
 import { pingEdgeArrow } from '../hudText';
 import { HUD_INSETS, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS } from '../../hud/hudLayout';
@@ -77,6 +77,10 @@ check('lock' in GLYPH_SHAPES && 'cmd_attack' in GLYPH_SHAPES, 'command glyphs ex
   check(!cardUsable(tank) && missingStructure(snap(), tank) !== null, 'a locked unit names the structure to build first');
   ctrl.pickDeckCard(tank.item.id);
   check(snap().deck.needId !== null && deckTabOf(snap(), snap().deck.needId!) === snap().deck.tab, 'clicking a locked card opens the tab of what it needs and lights that card');
+
+  // Seven cards in rows of three: the edges hold, and down onto the short row takes its last card.
+  check(moveCursor(0, 7, 3, 'left') === 0 && moveCursor(6, 7, 3, 'right') === 6 && moveCursor(1, 7, 3, 'up') === 1, 'a gamepad leaves the build cards at an edge');
+  check(moveCursor(1, 7, 3, 'down') === 4 && moveCursor(5, 7, 3, 'down') === 6 && moveCursor(6, 7, 3, 'down') === 6 && moveCursor(4, 7, 3, 'up') === 1, 'a gamepad skips rows of build cards');
 
   ctrl.setDeckTab('structures');
   press(ctrl, '1', 'Digit1');

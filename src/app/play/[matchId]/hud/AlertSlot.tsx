@@ -54,7 +54,7 @@ export default function AlertSlot({
       ))}
       {alerts.map((a, i) => {
         const lead = i === 0 && !(compact && a.tone === 'info');
-        const size = lead ? 'min-h-10 w-full px-3 text-[15px] font-semibold' : 'min-h-7 px-2.5 text-[12px] pointer-coarse:min-h-10';
+        const size = lead ? 'min-h-10 w-full px-3 text-[15px] font-semibold' : 'min-h-7 px-2.5 text-[12px] pointer-coarse:min-h-11';
         const cls = `flex items-center gap-3 border text-left leading-tight ${size} ${TONE[a.tone === 'danger' || a.tone === 'warn' ? a.tone : 'info']}`;
         if (!a.placed || a.tone === 'info')
           return (

@@ -104,7 +104,7 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
               onClick={() => a.onGroup(g.n)}
               aria-pressed={g.selected}
               title={`Group ${g.n}: ${g.count}, mostly ${g.name}. Press ${g.n} to select, twice to look.`}
-              className={`${PANEL} flex h-7 items-center gap-1.5 px-1.5 text-[12px] pointer-coarse:h-10 ${g.selected ? 'border-[var(--accent)] text-[var(--text-strong)]' : 'border-[var(--line-strong)] hover:bg-[var(--panel-raised)]'}`}
+              className={`${PANEL} flex h-7 items-center gap-1.5 px-1.5 text-[12px] pointer-coarse:h-11 ${g.selected ? 'border-[var(--accent)] text-[var(--text-strong)]' : 'border-[var(--line-strong)] hover:bg-[var(--panel-raised)]'}`}
             >
               <span className="font-mono font-semibold text-[var(--accent)]">{g.n}</span>
               {g.iconId && <HardwareIcon id={g.iconId} className="h-3.5 w-7" />}

@@ -291,7 +291,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | 1 / 2 / 3 (riding) | Squad: follow me / attack my target / hold here |
 | Z (riding) | Build without leaving the unit: number keys pick |
 | Tab (riding) | Whole map or close up (needs radar) |
-| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, D-pad squad |
+| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, D-pad squad, D-pad left build |
 
 | Mouse | Action |
 |---|---|

@@ -42,11 +42,11 @@ export function deckTabUsable(hud: DeckSource, tab: DeckTab): boolean {
   return deckCards(hud, tab).some((c) => c.item.permitted);
 }
 
-/** The tab after `tab` that this seat can use (itself when it is the only one). */
-export function nextDeckTab(hud: DeckSource, tab: DeckTab): DeckTab {
+/** The tab after `tab` (before it with `step` -1) that this seat can use, itself when it is the only one. */
+export function nextDeckTab(hud: DeckSource, tab: DeckTab, step: 1 | -1 = 1): DeckTab {
   const at = DECK_TABS.findIndex((t) => t.id === tab);
   for (let i = 1; i <= DECK_TABS.length; i++) {
-    const t = DECK_TABS[(at + i) % DECK_TABS.length].id;
+    const t = DECK_TABS[(at + i * step + DECK_TABS.length) % DECK_TABS.length].id;
     if (deckTabUsable(hud, t)) return t;
   }
   return tab;
@@ -72,4 +72,20 @@ export function missingStructure(hud: DeckSource, c: DeckCard): string | null {
   if (!m) return null;
   const named = m[1].split(/,\s*/).map((n) => hud.structures.find((s) => s.name === n)).filter((s): s is HudStructureButton => !!s);
   return (named.find((s) => s.available || s.reason === 'Insufficient funds') ?? named[0])?.id ?? null;
+}
+
+export type CursorMove = 'left' | 'right' | 'up' | 'down';
+
+/** The card a gamepad is on: the one it was moved to while that is in the tab, else the first that can be built. */
+export function cursorCard(cards: readonly DeckCard[], id: string | null): DeckCard | null {
+  return cards.find((c) => c.item.id === id) ?? cards.find(cardUsable) ?? cards[0] ?? null;
+}
+
+/** One step over `n` cards laid out in `columns`. The edges hold, and down onto a short last row takes its last card. */
+export function moveCursor(at: number, n: number, columns: number, move: CursorMove): number {
+  if (move === 'left') return Math.max(0, at - 1);
+  if (move === 'right') return Math.min(n - 1, at + 1);
+  if (move === 'up') return at >= columns ? at - columns : at;
+  const lastRow = Math.floor((n - 1) / columns);
+  return Math.floor(at / columns) < lastRow ? Math.min(n - 1, at + columns) : at;
 }

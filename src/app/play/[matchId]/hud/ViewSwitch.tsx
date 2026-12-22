@@ -1,4 +1,5 @@
 import type { HudSnapshot } from '../game/controller';
+import { PAD } from '../game/gamepad';
 import type { ViewControl } from '../game/viewControl';
 import { KeyCap, PANEL } from './ui';
 
@@ -8,6 +9,7 @@ const VIEWS = [
   { id: 'third', label: 'Third person', short: '3rd', k: 'V' },
   { id: 'first', label: 'First person', short: '1st', k: '' },
 ] as const;
+const PAD_KEYS = { globe: '', command: PAD.command.name, third: PAD.view.name, first: '' } as const;
 
 /** Where to look from: the Earth, the battlefield, over a unit's shoulder, through its eyes. */
 export default function ViewSwitch({ view, views, compact = false, column = false, watching = false, onDone }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; compact?: boolean; column?: boolean; /** The match is over: only the Earth and the battlefield are left to look at. */ watching?: boolean; onDone: () => void }) {
@@ -19,6 +21,7 @@ export default function ViewSwitch({ view, views, compact = false, column = fals
     } else views.ride(id);
     onDone();
   };
+  const keyOf = (v: (typeof VIEWS)[number]) => (view.pad ? PAD_KEYS[v.id] : v.k);
   return (
     <div role="group" aria-label="View" className={`${PANEL} flex p-1 ${column ? 'flex-col' : compact ? '' : 'h-11 items-center pointer-coarse:h-[52px]'}`}>
       {VIEWS.slice(0, watching ? 2 : undefined).map((v) => {
@@ -35,7 +38,7 @@ export default function ViewSwitch({ view, views, compact = false, column = fals
             }`}
           >
             {compact ? v.short : v.label}
-            {!compact && v.k && <KeyCap k={v.k} />}
+            {!compact && keyOf(v) && <KeyCap k={keyOf(v)} />}
           </button>
         );
       })}

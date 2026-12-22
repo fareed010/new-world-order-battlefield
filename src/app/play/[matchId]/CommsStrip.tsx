@@ -134,7 +134,7 @@ export default function CommsStrip({
                 onPointerDown={(e) => e.preventDefault()}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onGoToPing(l.pingAt!.x, l.pingAt!.y)}
-                className="pointer-events-auto text-left underline decoration-dotted underline-offset-2 hover:text-amber-200 pointer-coarse:min-h-8"
+                className="pointer-events-auto text-left underline decoration-dotted underline-offset-2 hover:text-amber-200 pointer-coarse:min-h-11"
               >
                 {l.text} · {touch ? 'tap' : 'click or Space'}: go there
               </button>
@@ -147,7 +147,7 @@ export default function CommsStrip({
                     onPointerDown={(e) => e.preventDefault()}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={onOpenPlayers}
-                    className="pointer-events-auto ml-2 border border-[var(--cta)] px-1.5 font-sans font-medium text-[var(--cta)] hover:bg-[color-mix(in_srgb,var(--cta)_14%,transparent)] pointer-coarse:min-h-8"
+                    className="pointer-events-auto ml-2 border border-[var(--cta)] px-1.5 font-sans font-medium text-[var(--cta)] hover:bg-[color-mix(in_srgb,var(--cta)_14%,transparent)] pointer-coarse:min-h-11"
                   >
                     Open Players
                   </button>
@@ -168,7 +168,7 @@ export default function CommsStrip({
               onMouseDown={(e) => e.preventDefault()}
               onClick={cycle}
               aria-label={`Channel: ${TARGET_LABEL[target]}. Change channel`}
-              className="shrink-0 border border-r-0 border-[#f2b544]/60 bg-black/85 px-2 text-[13px] text-[#f2b544] pointer-coarse:min-h-10"
+              className="shrink-0 border border-r-0 border-[#f2b544]/60 bg-black/85 px-2 text-[13px] text-[#f2b544] pointer-coarse:min-h-11"
             >
               {TARGET_LABEL[target]}
             </button>

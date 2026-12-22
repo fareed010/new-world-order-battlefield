@@ -115,7 +115,8 @@ import { TacMap } from './tacMap';
 import { CHOICE_MS, placeName, ViewControl, type Course, type Landmark, type ViewKind } from './viewControl';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
-import { cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab, type DeckTab } from './buildDeck';
+import { cardUsable, cursorCard, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab, type DeckTab } from './buildDeck';
+import type { DeckPadAct } from './gamepad';
 import {
   POWER_DUTY,
   RALLY_DUTY,
@@ -432,7 +433,7 @@ export interface HudSnapshot {
     rallySet: boolean;
   };
   /** The desktop build deck: folded or open, its tab, and whether 1-9 pick cards (Z). */
-  deck: { open: boolean; armed: boolean; tab: DeckTab; needId: string | null };
+  deck: { open: boolean; armed: boolean; tab: DeckTab; needId: string | null; /** The card a gamepad was last moved to (see cursorCard). */ cursorId: string | null };
   /** Control groups with living members, by number. */
   groups: { n: number; count: number; iconId: string | null; name: string; selected: boolean }[];
   stalled: boolean;
@@ -512,6 +513,10 @@ export interface HudSnapshot {
     /** The unit ridden can fire. */
     armed: boolean;
     sight: boolean;
+    /** The ridden unit's ability, where this player may use it: seconds it still works, and until it is ready again. */
+    ability: { name: string; left: number; wait: number } | null;
+    /** The last input came from a gamepad: name its buttons. */
+    pad: boolean;
     /** The unit a newcomer is asked to take over, until they have ridden one. */
     firstRide: string | null;
     /** On a unit: the armed units near it and what they are doing. */
@@ -927,6 +932,9 @@ export class GameController {
   /** Z: the number keys pick build cards instead of control groups. */
   private deckArmed = false;
   private deckTab: DeckTab = 'structures';
+  private deckCursor: string | null = null;
+  /** Cards side by side in the cards over a ridden unit's view, as laid out. */
+  private deckColumns = 5;
   /** The structure a locked card asked for: its own card is lit until `untilMs`. */
   private deckNeed: { id: string; untilMs: number } | null = null;
   private mode: CursorMode = 'normal';
@@ -1222,6 +1230,12 @@ export class GameController {
       order: (cmd, spoken) => (spoken ? this.issue(cmd) : this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd)),
       stepBuild: () => this.stepDeck(),
       closeBuild: () => this.releaseDeck(),
+      building: () => this.deckArmed,
+      padBuild: (act) => this.padDeck(act),
+      mapReady: () => {
+        if (!this.minimapOpen()) this.radarOfflineRefusal();
+        return this.minimapOpen();
+      },
       buildNext: () => this.buildNext(),
       baseBegun: () => this.baseBegun(),
       release: (unitId) => {
@@ -2255,6 +2269,12 @@ export class GameController {
     };
   }
 
+  private riddenAbility(): NonNullable<HudSnapshot['view']>['ability'] {
+    const p = this.views.pilot;
+    const a = p?.unit && this.canCommand(p.unit) ? p.ability() : null;
+    return a && { name: a.def.name, left: a.left, wait: a.wait };
+  }
+
   /** "Drive me" over the unit a newcomer is asked to take. */
   private drawFirstRide(ctx: CanvasRenderingContext2D, now: number): void {
     const u = this.views.firstRide();
@@ -2635,6 +2655,37 @@ export class GameController {
     if (card) this.pickDeckCard(card.item.id, five);
   }
 
+  /** The build cards were laid out in this many columns: a gamepad's up and down go by them. */
+  setDeckColumns(n: number): void {
+    this.deckColumns = n;
+  }
+
+  /** A gamepad on the build cards: move, change tab, order, take one back, keep training. */
+  private padDeck(act: DeckPadAct): void {
+    const hud = this.buildHudSnapshot();
+    if (act === 'tabBack' || act === 'tabOn') return this.setDeckTab(nextDeckTab(hud, this.deckTab, act === 'tabOn' ? 1 : -1));
+    const cards = deckCards(hud, this.deckTab);
+    const card = cursorCard(cards, this.deckCursor);
+    if (!card) return;
+    this.deckCursor = card.item.id;
+    if (act === 'pick') return this.pickDeckCard(card.item.id);
+    if (act === 'cancel') {
+      if (card.kind === 'unit' && card.item.cancellable > 0) this.cancelUnit(card.item.id, card.item.producerId);
+    } else if (act === 'repeat') {
+      if (card.kind === 'unit' && (cardUsable(card) || card.item.repeat)) this.toggleRepeat(card.item.id);
+    } else this.deckCursor = cards[moveCursor(cards.indexOf(card), cards.length, this.deckColumns, act)].item.id;
+    this.uiListener?.();
+  }
+
+  /** A tap on the whole map from a unit: it drives there by itself, and the map closes. */
+  driveToMapPoint(mx: number, my: number, cssW: number): void {
+    if (!this.minimapOpen()) return this.radarOfflineRefusal();
+    const t = this.minimapTile(mx, my, cssW);
+    if (!this.inMap(t)) return;
+    this.views.driveTo({ x: t.x + 0.5, y: t.y + 0.5, label: 'the place you picked' });
+    if (this.views.course) this.views.toggleMap();
+  }
+
   /**
    * A build card was clicked or its number pressed: place it, queue it, or say what it needs and light that card.
    * `suggest`: the outline starts on a valid spot (the phone sheet: no pointer is over the map).
@@ -2654,6 +2705,7 @@ export class GameController {
       if (need) {
         this.deckNeed = { id: need, untilMs: performance.now() + DECK_NEED_MS };
         this.deckTab = deckTabOf(hud, need) ?? this.deckTab;
+        this.deckCursor = need;
       }
       this.explainUnavailable(card.item.heldBy ?? card.item.reason ?? 'Unavailable');
     }
@@ -6211,6 +6263,7 @@ export class GameController {
       return;
     }
     const vis = this.viewVisibility();
+    const { pilot } = this.views;
     this.memory.update(this.sim, vis);
     renderMinimap(
       canvas,
@@ -6221,6 +6274,7 @@ export class GameController {
       this.colorOf,
       this.cam,
       window.devicePixelRatio || 1,
+      pilot && { x: pilot.drive.x, y: pilot.drive.z, yaw: pilot.lookYaw },
     );
     drawMinimapCrossings(canvas, this.sim.state, this.cam, this.crossings, window.devicePixelRatio || 1);
     this.drawMinimapRemnants(canvas);
@@ -6536,13 +6590,17 @@ export class GameController {
     ctx.restore();
   }
 
-  /** Alt+click on the minimap: a map ping at that point (online only). */
-  minimapPing(mx: number, my: number, cssW: number): void {
-    if (this.offline) return;
+  private minimapTile(mx: number, my: number, cssW: number): TilePos {
     const L = minimapLayout(this.sim.state, cssW);
     const a = mx / L.k + L.minX; // (gx - gy) * 32
     const b = my / L.k; // (gx + gy) * 16
-    const t = { x: Math.floor((a / 32 + b / 16) / 2), y: Math.floor((b / 16 - a / 32) / 2) };
+    return { x: Math.floor((a / 32 + b / 16) / 2), y: Math.floor((b / 16 - a / 32) / 2) };
+  }
+
+  /** Alt+click on the minimap: a map ping at that point (online only). */
+  minimapPing(mx: number, my: number, cssW: number): void {
+    if (this.offline) return;
+    const t = this.minimapTile(mx, my, cssW);
     if (this.inMap(t)) this.sendPing(t.x, t.y);
   }
 
@@ -6558,10 +6616,7 @@ export class GameController {
       if (locked.length) this.refuse(this.heldByText(unitDutyOf(this.sim, locked[0])));
       return;
     }
-    const L = minimapLayout(this.sim.state, cssW);
-    const a = mx / L.k + L.minX; // (gx - gy) * 32
-    const b = my / L.k; // (gx + gy) * 16
-    const t = { x: Math.floor((a / 32 + b / 16) / 2), y: Math.floor((b / 16 - a / 32) / 2) };
+    const t = this.minimapTile(mx, my, cssW);
     if (!this.inMap(t)) return;
     // Simple controls and touch: an armed selection attack-moves, like a click / tap on the ground
     // (playtest 6: a minimap order walked the army past an enemy squad that razed the Tech Center).
@@ -7065,7 +7120,7 @@ export class GameController {
           return g;
         }),
       placing: this.placement?.typeId ?? null,
-      deck: { open: this.deckOpen, armed: this.deckArmed, tab: this.deckTab, needId: this.deckNeed && performance.now() < this.deckNeed.untilMs ? this.deckNeed.id : null },
+      deck: { open: this.deckOpen, armed: this.deckArmed, tab: this.deckTab, needId: this.deckNeed && performance.now() < this.deckNeed.untilMs ? this.deckNeed.id : null, cursorId: this.deckCursor },
       groups: this.hudGroups(),
       cursorMode: this.mode,
       sfxMuted: this.soundMuted,
@@ -7177,6 +7232,8 @@ export class GameController {
             canRide: this.selectedOwnUnits().length > 0,
             armed: !!this.views.pilot?.unit && !!sim.getUnitDef(this.views.pilot.unit)?.weapon,
             sight: this.views.pilot?.sight ?? false,
+            ability: this.riddenAbility(),
+            pad: this.views.onPad,
             ...this.rideHud(),
           }
         : null,

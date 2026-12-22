@@ -42,7 +42,7 @@ export default function TeammateList({
                       type="button"
                       aria-expanded={assignFor === t.id}
                       onClick={() => setAssignFor(assignFor === t.id ? null : t.id)}
-                      className="min-h-7 border border-slate-600 px-2 pointer-coarse:min-h-10 pointer-coarse:px-3 text-slate-300 hover:bg-slate-800"
+                      className="min-h-7 border border-slate-600 px-2 pointer-coarse:min-h-11 pointer-coarse:px-3 text-slate-300 hover:bg-slate-800"
                     >
                       Assign role…
                     </button>
@@ -62,7 +62,7 @@ export default function TeammateList({
                         onAssign(t.id, r.key);
                         setAssignFor(null);
                       }}
-                      className="rounded-sm border border-[#f2b544]/50 min-h-7 px-2 text-[12px] pointer-coarse:min-h-10 pointer-coarse:px-3 text-[#f2b544] hover:bg-[#f2b544]/10"
+                      className="rounded-sm border border-[#f2b544]/50 min-h-7 px-2 text-[12px] pointer-coarse:min-h-11 pointer-coarse:px-3 text-[#f2b544] hover:bg-[#f2b544]/10"
                     >
                       {r.title}
                     </button>
@@ -82,7 +82,7 @@ export default function TeammateList({
                 type="button"
                 onClick={() => onClaim(c.key)}
                 title={`${c.title} is ${c.holder === 'vacant' ? 'vacant' : `held by ${c.holder}, idle`}: take it`}
-                className="rounded-sm border border-emerald-400/60 min-h-7 px-2 text-[12px] pointer-coarse:min-h-10 pointer-coarse:px-3 text-emerald-200 hover:bg-emerald-400/10"
+                className="rounded-sm border border-emerald-400/60 min-h-7 px-2 text-[12px] pointer-coarse:min-h-11 pointer-coarse:px-3 text-emerald-200 hover:bg-emerald-400/10"
               >
                 Claim {c.title}
               </button>

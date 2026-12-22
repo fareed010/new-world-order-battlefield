@@ -36,6 +36,7 @@ const battle = {
   unitSize: () => null,
   roofOf: () => 1,
   hasTurret: () => true,
+  motionOf: () => 'wheeled',
   toScreen: () => ({ x: 0, y: 0 }),
   toGrid: () => ({ x: 0, y: 0 }),
   pxPerTile: () => 40,
@@ -213,6 +214,59 @@ async function main(): Promise<void> {
   check(plants() === 1, 'a building ordered from a unit does not go up');
   press('Escape');
   check(views.pilot?.unitId === lead.id && !c.releaseDeck(), 'Esc with the build cards up leaves the unit');
+
+  // The same from a gamepad, start to finish, without leaving the unit or firing its other buttons.
+  const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  g.document ??= { hasFocus: () => true, documentElement: { dataset: {} } };
+  Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+  const tap = (button: number) => {
+    for (const on of [true, false]) {
+      pad.buttons[button] = { pressed: on, value: on ? 1 : 0 };
+      views.frame(performance.now(), 16, 1);
+    }
+  };
+  const deck = () => c.buildHudSnapshot().deck;
+  const PAD_BUTTON = { a: 0, b: 1, x: 2, y: 3, rb: 5, back: 8, up: 12, down: 13, left: 14, right: 15 };
+  const order = views.squad.order;
+  tap(PAD_BUTTON.left);
+  check(deck().armed, 'the pad does not open the build cards');
+  c.setDeckTab('structures');
+  tap(PAD_BUTTON.right);
+  const card = deck().cursorId;
+  tap(PAD_BUTTON.right);
+  tap(PAD_BUTTON.left);
+  check(card !== null && deck().cursorId === card, 'the pad does not move over the cards and back');
+  c.setDeckColumns(3);
+  tap(PAD_BUTTON.down);
+  check(deck().cursorId !== card, 'the pad does not move down a row');
+  tap(PAD_BUTTON.up);
+  tap(PAD_BUTTON.left);
+  const stood = plants();
+  check(deck().cursorId === 'power_plant', `the pad is on ${deck().cursorId}, not the first card`);
+  tap(PAD_BUTTON.a);
+  run(3);
+  check(plants() === stood + 1, 'A on a build card does not build it');
+  tap(PAD_BUTTON.rb);
+  check(deck().tab !== 'structures' && views.course === null, 'RB does not change the tab, or also sets the unit off');
+  check(views.pilot?.unitId === lead.id && views.squad.order === order, 'the pad on the build cards also orders the squad or leaves the unit');
+  tap(PAD_BUTTON.b);
+  check(!deck().armed && views.pilot?.unitId === lead.id, 'B on the build cards does not close them, or leaves the unit');
+
+  // The whole map needs a radar and says so; a tap on it sends the unit there.
+  tap(PAD_BUTTON.back);
+  check(!views.wholeMap, 'the whole map opens without a radar');
+  (c as unknown as { minimapOpen(): boolean }).minimapOpen = () => true;
+  tap(PAD_BUTTON.back);
+  check(views.wholeMap, 'Back does not show the whole map');
+  const { minimapLayout } = await import('../renderer');
+  const L = minimapLayout(sim.state, 360);
+  const to = { x: bx + 4, y: by + 6 };
+  c.driveToMapPoint(((to.x - to.y) * 32 - L.minX) * L.k, (to.x + to.y + 1) * 16 * L.k, 360);
+  const heading = views.course as { x: number; y: number } | null;
+  check(heading?.x === to.x + 0.5 && heading.y === to.y + 0.5 && !views.wholeMap, `a tap on the map sends the unit to ${JSON.stringify(heading)}, or leaves the map open`);
+  views.toggleCourse();
+  pad.connected = false;
+  views.frame(performance.now(), 16, 1);
 
   // Esc with the Controls card up closes the card, not the ride.
   press('?');
