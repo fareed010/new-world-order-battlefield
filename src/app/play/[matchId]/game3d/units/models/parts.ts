@@ -346,26 +346,6 @@ export function cable(k: Kit, points: readonly P3[], r = 0.022): void {
   });
 }
 
-/** The cab round a driver whose eye is at `p`: windscreen frame, dashboard and wheel, seen only from the seat. */
-export function cockpit(k: Kit, p: P3, half = 0.72, wheel = true): void {
-  k.within(() =>
-    k.at(p, () => {
-      k.paint('dark').box(0.34, 0.16, half * 2, 0.04, [0.78, -0.5, 0]);
-      k.box(0.12, 0.09, 0.36, 0.03, [0.66, -0.41, wheel ? -0.02 : 0]);
-      k.both((s) => {
-        k.paint('base').bar([[0.98, -0.45, s * half], [0.6, 0.42, s * half * 0.92], [-0.6, 0.46, s * half * 0.92]], 0.035, 8);
-        k.bar([[-0.35, -0.45, s * half], [-0.4, 0.45, s * half * 0.92]], 0.04, 8);
-        k.paint('dark').box(1.2, 0.08, 0.1, 0.02, [0.25, -0.46, s * half]);
-      });
-      k.paint('base').bar([[0.6, 0.42, -half * 0.92], [0.6, 0.42, half * 0.92]], 0.035, 8);
-      if (wheel) {
-        k.paint('leather').at([0.5, -0.44, 0], () => k.torus(0.2, 0.016, 'y', [0, 0, 0], 22).bar([[-0.19, 0, 0], [0.19, 0, 0]], 0.012, 6).bar([[0, 0, -0.19], [0, 0, 0.19]], 0.012, 6), 0, 0, 0.5);
-      }
-      k.paint('glass').both((s) => k.cyl(0.05, 0.012, 'x', 12, [0.6, -0.41, s * 0.075]));
-    }),
-  );
-}
-
 /** A sensor head: armoured box with a glass face looking forward. */
 export function sight(k: Kit, p: P3, x: number, y: number, z: number, paint: 'camo' | 'base' | 'naval' | 'air' = 'camo'): void {
   k.paint(paint).box(x, y, z, 0.03, [p[0], p[1] + y / 2, p[2]]);

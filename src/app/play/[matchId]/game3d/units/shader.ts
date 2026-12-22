@@ -4,17 +4,18 @@
  * on the model, in metres.
  *
  * Vertex attributes (kit.ts): aColor rgb + bevelled edge; aSurf roughness, metalness, camouflage, occlusion; aInfo part,
- * finish, torn-off stage + who sees it, torso share; aRig pivot + parameter, or bone, bone, weight.
+ * finish, torn-off stage, torso share; aRig pivot + parameter, or bone, bone, weight.
  * Instance attributes (batch.ts):
  *   iA  turret yaw, barrel pitch, recoil in metres, rotor and radar angle   (soldiers: twist, aim pitch, -, -)
  *   iB  distance rolled left, right, steering angle, load 0..1            (soldiers: clip row, clip row, mix, -)
  *   iC  hull sway: pitch, roll, heave in metres; damage 0..1
- *   iD  packed team colour, camouflage index (+64 for the unit the camera looks out of), seed 0..1, marking light 0..1
+ *   iD  packed team colour, camouflage index, seed 0..1, marking light 0..1
  */
 
 import { MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
 import { CAMO_COUNT, camoUniforms } from './camo';
-import { FINISH, PART } from './kit';
+import { instrumentUniforms, INSTRUMENT_GLSL } from './instruments';
+import { FINISH, HELM_TILT, PART } from './kit';
 
 const VERTEX_PARS = /* glsl */ `
 attribute vec4 aColor;
@@ -28,6 +29,7 @@ attribute vec4 iD;
 uniform vec3 uTurret;
 uniform vec3 uTrunnion;
 uniform float uSwayY;
+uniform float uHelm;
 #ifdef UNIT_BONES
 uniform highp sampler2D uBones;
 #endif
@@ -72,14 +74,8 @@ void moveParts(inout vec3 p, inout vec3 n) {
     return;
   }
 #endif
-  float seenBy = floor(aInfo.z / 4.0) * 4.0;
-  float torn = aInfo.z - seenBy;
-#ifdef UNIT_SHADOW
-  bool hidden = seenBy > 7.5;
-#else
-  bool hidden = iD.y > 63.5 ? seenBy > 3.5 && seenBy < 7.5 : seenBy > 7.5;
-#endif
-  if (hidden || (torn > 0.5 && torn < 1.5 && iC.w > 0.5) || (torn > 1.5 && iC.w > 0.75)) {
+  float torn = aInfo.z;
+  if ((torn > 0.5 && torn < 1.5 && iC.w > 0.5) || (torn > 1.5 && iC.w > 0.75)) {
     p = vec3(0.0, uSwayY, 0.0);
     return;
   }
@@ -115,6 +111,13 @@ void moveParts(inout vec3 p, inout vec3 n) {
       turn(n.x, n.z, iB.z);
     }
   }
+  if (part == ${PART.helm}) {
+    vec3 column = vec3(${(-Math.sin(HELM_TILT)).toFixed(4)}, ${Math.cos(HELM_TILT).toFixed(4)}, 0.0);
+    float a = -uHelm * aRig.w, s = sin(a), k = cos(a);
+    vec3 d = p - aRig.xyz;
+    p = aRig.xyz + d * k + cross(column, d) * s + column * dot(column, d) * (1.0 - k);
+    n = n * k + cross(column, n) * s + column * dot(column, n) * (1.0 - k);
+  }
   if (part == ${PART.track}) p += aRig.xyz * fract((p.z < 0.0 ? iB.x : iB.y) / aRig.w);
   if (part == ${PART.rotorMain} || part == ${PART.radar}) {
     float a = iA.w * aRig.w;
@@ -143,6 +146,7 @@ varying vec3 vObjN;
 varying vec4 vPaint;
 varying vec4 vSurf;
 flat varying vec4 vUnit;
+varying vec4 vDial;
 flat varying vec4 vTeam;
 `;
 
@@ -156,6 +160,7 @@ uniform vec4 uLook;
 uniform float uTime;
 float unitRough, unitMetal, unitOpen, unitHeight;
 vec3 unitGlow;
+${INSTRUMENT_GLSL}
 
 // The same blotches from every side: three planar reads summed, stretched back to 0..1.
 vec4 blotches(vec3 p) {
@@ -218,7 +223,7 @@ void shadeUnit(inout vec3 c) {
   vec4 grain = texture2D(uNoise, uv * 1.7 + seed * 3.0);
   float lit = unitOpen;
 
-  if (finish <= ${FINISH.teamLight} || finish >= ${FINISH.plain}) {
+  if (finish <= ${FINISH.teamLight} || (finish >= ${FINISH.plain} && finish != ${FINISH.instrument})) {
     // Sun-bleached and grubby patches.
     c *= 0.86 + 0.28 * mix(grime.a, grain.a, 0.35);
     unitRough = clamp(unitRough + (grain.b - 0.5) * 0.22, 0.05, 1.0);
@@ -299,6 +304,12 @@ void shadeUnit(inout vec3 c) {
     float slant = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
     c = mix(c, vec3(0.16, 0.21, 0.25), slant * 0.8);
   }
+  if (finish == ${FINISH.instrument}) {
+    unitGlow = instrument(vDial.xy, int(vDial.z + 0.5), vDial.w, uTime);
+    c = vec3(0.004);
+    unitRough = 0.3;
+    unitMetal = 0.0;
+  }
   if (finish == ${FINISH.teamLight}) unitGlow += vTeam.rgb * vTeam.a * 5.0;
   if (finish == ${FINISH.heat}) unitGlow += vec3(1.6, 0.42, 0.1) * vTeam.a * 0.7 * (0.6 + 0.4 * grime.a);
   c *= mix(0.55, 1.0, lit);
@@ -361,6 +372,7 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
     uShapes: { value: shapes },
     uLook: { value: [input.look.blotch, input.look.panel, input.look.panelStrength, input.look.dust] },
     uTime: shared.time,
+    ...instrumentUniforms,
     uTilesPerMetre: { value: input.scale },
     ...(input.bones ? { uBones: { value: input.bones } } : {}),
   };
@@ -384,8 +396,9 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
         vObjN = objectNormal;
         moveParts(moved, objectNormal);
         vPaint = aColor;
+        vDial = aRig;
         vSurf = aSurf;
-        vUnit = vec4(aInfo.y, iC.w, mod(iD.y, 64.0), iD.z);
+        vUnit = vec4(aInfo.y, iC.w, iD.y, iD.z);
         vec3 team = vec3(floor(iD.x / 65536.0), mod(floor(iD.x / 256.0), 256.0), mod(iD.x, 256.0)) / 255.0;
         vTeam = vec4(pow(team, vec3(2.2)), iD.w);`,
       )

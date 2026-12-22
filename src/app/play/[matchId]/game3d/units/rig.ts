@@ -68,7 +68,10 @@ function turnTo(a: number, b: number): number {
 
 const normal = new Vector3();
 
-type Gait = 'idle' | 'walk' | 'run' | 'aim' | 'fire';
+type Gait = 'idle' | 'walk' | 'run' | 'aim' | 'fire' | 'hold' | 'shot' | 'reload';
+
+/** How far a carried weapon trails the look, as a share of the turn, how fast it catches up, and the most it lags in radians. */
+const SWAY = { share: 0.32, back: 8, most: 0.075 } as const;
 
 export class UnitRig {
   /** Pose drawn this frame. */
@@ -86,6 +89,10 @@ export class UnitRig {
   swayPitch = 0;
   swayRoll = 0;
   heave = 0;
+  /** Radians per second the hull turns, right positive. */
+  get turning(): number {
+    return this.turnRate;
+  }
   /** Bone texture rows and the share of the second. */
   rowA = 0;
   rowB = 0;
@@ -120,6 +127,13 @@ export class UnitRig {
   private fadeFrom = 0;
   private fade = 1;
   private shouldered = false;
+  /** Bursts since the weapon was last loaded, and seconds into loading it again (negative: not loading). */
+  private bursts = 0;
+  private loading = -1;
+  private lookYaw: number | null = null;
+  private lookPitch = 0;
+  private lagYaw = 0;
+  private lagPitch = 0;
 
   constructor(
     readonly model: UnitModel,
@@ -168,6 +182,8 @@ export class UnitRig {
       this.fireTick = e.lastFireTick;
       this.sinceFire = 0;
       this.quiet = 0;
+      this.bursts++;
+      this.loading = -1;
       this.kick();
     } else this.sinceFire += dt;
 
@@ -309,9 +325,18 @@ export class UnitRig {
       pose.barrelPitch = lerp(pose.barrelPitch, pitch, k);
     }
     if (this.shouldered) {
-      pose.turretYaw = turnTo(pose.yaw, frame.view.lookYaw);
-      pose.barrelPitch = frame.view.lookPitch;
-    }
+      const { lookYaw, lookPitch } = frame.view;
+      if (this.lookYaw !== null && !frame.reducedMotion) {
+        const back = Math.exp(-SWAY.back * frame.dt);
+        this.lagYaw = clamp(this.lagYaw + turnTo(this.lookYaw, lookYaw) * SWAY.share, -SWAY.most, SWAY.most) * back;
+        this.lagPitch = clamp(this.lagPitch + (lookPitch - this.lookPitch) * SWAY.share, -SWAY.most, SWAY.most) * back;
+      }
+      this.lookYaw = lookYaw;
+      this.lookPitch = lookPitch;
+      const pace = frame.reducedMotion ? 0 : clamp(Math.abs(this.speed) * 2, 0, 1);
+      pose.turretYaw = turnTo(pose.yaw, lookYaw) - this.lagYaw + Math.sin(this.walked * TAU) * 0.016 * pace;
+      pose.barrelPitch = lookPitch - this.lagPitch;
+    } else this.lookYaw = null;
     const t = this.sinceFire;
     this.recoil = t < 0.05 ? (t / 0.05) * model.recoil : t < 0.65 ? (1 - (t - 0.05) / 0.6) ** 2 * model.recoil : 0;
   }
@@ -357,7 +382,7 @@ export class UnitRig {
     if (model.motion === 'foot' || model.motion === 'walker') {
       pose.y = terrain.heightAt(pose.x, pose.z);
       const stride = this.shouldered && !frame.reducedMotion ? Math.sin(this.walked * TAU * 2) * 0.012 * clamp(Math.abs(this.speed) * 2, 0, 1) : 0;
-      this.heave = this.shouldered ? (model.crouch ?? 0) + stride : 0;
+      this.heave = this.shouldered ? (model.skeleton?.hold ? 0 : (model.crouch ?? 0)) + stride : 0;
       return;
     }
     const [l, w] = [model.stance[0] * model.scale, model.stance[1] * model.scale];
@@ -442,7 +467,7 @@ export class UnitRig {
     // Turning on the spot takes steps too.
     const pivots = pace < 0.15 && Math.abs(this.turnRate) > 0.8;
     const metres = pivots ? along + Math.abs(this.yawStep) * this.model.radius * 0.45 : along;
-    const next: Gait = this.shouldered ? (this.sinceFire < s.fireSeconds ? 'fire' : 'aim') : pivots || pace > 0.15 ? (pace > 0.72 ? 'run' : 'walk') : this.sinceFire < s.fireSeconds ? 'fire' : aiming ? 'aim' : 'idle';
+    const next: Gait = this.shouldered ? this.handle(dt) : pivots || pace > 0.15 ? (pace > 0.72 ? 'run' : 'walk') : this.sinceFire < s.fireSeconds ? 'fire' : aiming ? 'aim' : 'idle';
     if (next !== this.gait) {
       this.fadeFrom = this.rowMix > 0.5 ? this.rowB : this.rowA;
       // Stepping from walk to run keeps the foot that is down.
@@ -452,17 +477,31 @@ export class UnitRig {
       this.fade = this.fresh ? 1 : 0;
     }
     if (this.shouldered) this.walked += metres / s.walkStride;
-    this.fade = Math.min(1, this.fade + dt / (next === 'fire' ? 0.06 : FADE_S));
+    this.fade = Math.min(1, this.fade + dt / (next === 'fire' || next === 'shot' ? 0.06 : FADE_S));
     let at: number;
     if (next === 'run' || next === 'walk') {
       this.walked += metres / (next === 'run' ? s.runStride : s.walkStride);
       at = this.walked + this.seed;
-    } else if (next === 'fire') at = Math.min(0.999, this.sinceFire / s.fireSeconds);
+    } else if (next === 'reload') at = Math.min(0.999, this.loading / s.loading!.seconds);
+    else if (next === 'fire' || next === 'shot') at = Math.min(0.999, this.sinceFire / s.fireSeconds);
     else {
       this.gaitTime += calm ? 0 : dt;
       at = this.gaitTime / (next === 'idle' ? 5 : 3);
     }
-    this.show(s[next], at - Math.floor(at));
+    this.show(s[next] ?? s.aim, at - Math.floor(at));
+  }
+
+  /** What the wearer's own hands are at. Loading waits for a pause in the shooting and never holds up a shot. */
+  private handle(dt: number): Gait {
+    const { hold, fireSeconds, loading } = this.model.skeleton!;
+    if (!hold) return this.sinceFire < fireSeconds ? 'fire' : 'aim';
+    if (loading && this.loading < 0 && this.bursts >= loading.every && this.sinceFire >= loading.after) this.loading = 0;
+    else if (this.loading >= 0) this.loading += dt;
+    if (loading && this.loading >= loading.seconds) {
+      this.loading = -1;
+      this.bursts = 0;
+    }
+    return this.loading >= 0 ? 'reload' : this.sinceFire < fireSeconds ? 'shot' : 'hold';
   }
 
   private show(clip: Clip, at: number): void {

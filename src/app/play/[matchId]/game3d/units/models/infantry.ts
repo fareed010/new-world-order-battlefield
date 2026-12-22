@@ -2,7 +2,7 @@
 
 import type { Vector3 } from 'three';
 import type { Kit, P3 } from '../kit';
-import type { UnitModel } from './model';
+import type { Loading, UnitModel } from './model';
 import { BONE, RUN_STEP, WALK_STEP, bakeSkeleton, type Figure, type Pose } from './skeleton';
 
 /** Larger than life beside vehicles (0.108), so soldiers read from the command view. */
@@ -68,7 +68,8 @@ function body(k: Kit, o: Outfit): void {
     });
   });
 
-  // Hips and torso.
+  // Hips and torso. Whoever wears it sees arms and weapon only.
+  k.outside(() => {
   const spine = joint(BONE.chest, BONE.pelvis, 1.04, 0.07);
   const lean = (p: Vector3) => Math.min(1, Math.max(0, (p.y - 0.98) / 0.2));
   k.bones(spine, lean, () => {
@@ -91,6 +92,7 @@ function body(k: Kit, o: Outfit): void {
   // Head.
   k.bones(joint(BONE.head, BONE.chest, 1.51, 0.03), 1, () => k.paint('skin').loft([1.46, 1.5, 1.56, 1.6].map((y) => oval(k, 0.0, y, 0, 0.056, 0.055, 12)), { smooth: true }));
   k.bones(rigid(BONE.head), 1, () => head(k, o));
+  });
 
   // Arms.
   k.both((s) => {
@@ -309,12 +311,16 @@ function rifle(k: Kit): void {
   k.cyl(0.016, 0.14, 'x', 10, [-0.13, 0.04, 0]);
   k.box(0.13, 0.095, 0.034, 0.012, [-0.215, 0.02, 0]);
   k.at([-0.015, -0.045, 0], () => k.box(0.036, 0.1, 0.028, 0.01), 0, 0, -0.3);
-  k.at([0.085, -0.06, 0], () => k.box(0.055, 0.15, 0.022, 0.006), 0, 0, 0.18);
-  k.box(0.075, 0.045, 0.036, 0.01, [0.04, 0.1, 0]);
+  k.bones(rigid(BONE.loose), 1, () => k.at([0.085, -0.06, 0], () => k.box(0.055, 0.15, 0.022, 0.006), 0, 0, 0.18));
+  k.box(0.06, 0.02, 0.03, 0.006, [0.04, 0.08, 0]);
   k.fine(() => {
     k.paint('dark').box(0.3, 0.012, 0.022, 0.002, [0.13, 0.071, 0]);
-    k.cyl(0.026, 0.085, 'x', 14, [0.045, 0.108, 0]);
-    k.paint('glass').cyl(0.021, 0.004, 'x', 14, [0.09, 0.108, 0]);
+    k.outside(() => {
+      k.cyl(0.026, 0.085, 'x', 14, [0.045, 0.108, 0]);
+      k.paint('glass').cyl(0.021, 0.004, 'x', 14, [0.09, 0.108, 0]);
+    });
+    // Its wearer looks through the tube.
+    k.within(() => k.lathe([[0.022, -0.035], [0.026, -0.035], [0.026, 0.035], [0.022, 0.035], [0.022, -0.035]], 'x', 24, [0.045, 0.112, 0], true));
     k.paint('gun').at([0.24, -0.02, 0], () => k.box(0.026, 0.085, 0.024, 0.008), 0, 0, 0.12);
     k.box(0.06, 0.028, 0.024, 0.006, [0.33, 0.045, 0.034]).box(0.03, 0.05, 0.014, 0.003, [0.37, 0.085, 0]);
     k.torus(0.022, 0.004, 'z', [0.026, -0.008, 0], 12);
@@ -337,7 +343,7 @@ function marksmanRifle(k: Kit): void {
     k.paint('dark').box(0.03, 0.04, 0.03, 0.005, [0.01, 0.08, 0]).box(0.03, 0.04, 0.03, 0.005, [0.14, 0.08, 0]);
     k.cyl(0.014, 0.05, 'y', 10, [0.06, 0.145, 0]).cyl(0.014, 0.05, 'z', 10, [0.06, 0.115, 0.03]);
     k.both((s) => k.bar([[0.55, 0.01, s * 0.02], [0.36, -0.015, s * 0.04]], 0.008, 6));
-    k.paint('steel').bar([[-0.02, 0.045, 0.02], [-0.03, 0.03, 0.06]], 0.006, 6);
+    k.bones(rigid(BONE.loose), 1, () => k.paint('steel').bar([[-0.02, 0.045, 0.02], [-0.03, 0.03, 0.06]], 0.006, 6).ellipsoid(0.011, 0.011, 0.011, [-0.03, 0.03, 0.064], 8));
   });
 }
 
@@ -346,13 +352,21 @@ function launcher(k: Kit): void {
   k.paint('base').cyl(0.062, 1.0, 'x', 18, [-0.03, 0.12, 0]);
   k.paint('dark').pipe(0.07, 0.056, 0.09, 'x', 18, [0.5, 0.12, 0]);
   k.lathe([[0.062, 0], [0.066, -0.05], [0.09, -0.16], [0.082, -0.16], [0.05, -0.04]], 'x', 18, [-0.52, 0.12, 0]);
-  k.paint('dark').box(0.2, 0.12, 0.09, 0.015, [0.08, 0.14, -0.1]);
-  k.box(0.09, 0.05, 0.05, 0.01, [-0.05, 0.16, -0.1]);
+  k.outside(() => k.paint('dark').box(0.2, 0.12, 0.09, 0.015, [0.08, 0.14, -0.1]).box(0.09, 0.05, 0.05, 0.01, [-0.05, 0.16, -0.1]));
+  // Up close the sight is an open frame on the tube.
+  k.within(() => {
+    k.paint('dark').box(0.12, 0.03, 0.03, 0.006, [0.14, 0.15, -0.072]).box(0.05, 0.045, 0.04, 0.008, [0.1, 0.17, -0.1]);
+    k.torus(0.03, 0.005, 'x', [0.2, 0.19, -0.1], 24).bar([[0.2, 0.16, -0.1], [0.19, 0.145, -0.08]], 0.007, 6);
+  });
+  k.paint('dark');
   k.at([0, -0.01, 0], () => k.box(0.034, 0.13, 0.03, 0.01), 0, 0, -0.2);
   k.at([0.25, -0.01, 0], () => k.box(0.034, 0.12, 0.03, 0.01), 0, 0, -0.1);
   k.fine(() => {
-    k.paint('glass').cyl(0.03, 0.006, 'x', 14, [0.183, 0.15, -0.1]);
-    k.paint('rust').lathe([[0.055, -0.05], [0.05, 0.02], [0.03, 0.1], [0.006, 0.16]], 'x', 14, [0.45, 0.12, 0]);
+    k.outside(() => k.paint('glass').cyl(0.03, 0.006, 'x', 14, [0.183, 0.15, -0.1]));
+    k.bones(rigid(BONE.loose), 1, () => {
+      k.paint('base').lathe([[0.02, -0.3], [0.03, -0.12], [0.054, -0.06], [0.056, 0.0], [0.034, 0.12], [0.007, 0.17]], 'x', 18, [0.58, 0.12, 0]);
+      k.paint('yellow').cyl(0.0565, 0.014, 'x', 18, [0.572, 0.12, 0]);
+    });
     k.paint('webbing').cyl(0.066, 0.16, 'x', 16, [-0.24, 0.12, 0]);
     k.paint('yellow').cyl(0.0635, 0.02, 'x', 18, [0.36, 0.12, 0]);
     k.paint('gun').box(0.36, 0.02, 0.02, 0.004, [0.1, 0.055, 0]);
@@ -378,9 +392,9 @@ function rotaryCannon(k: Kit): void {
   const barrels = k.lod === 0 ? 6 : 3;
   for (let i = 0; i < barrels; i++) {
     const a = (i / barrels) * Math.PI * 2;
-    k.cyl(0.0155, 0.58, 'x', 8, [0.6, -0.03 + Math.sin(a) * 0.045, Math.cos(a) * 0.045]);
+    k.bones(rigid(BONE.loose), 1, () => k.cyl(0.0155, 0.58, 'x', 8, [0.6, -0.03 + Math.sin(a) * 0.045, Math.cos(a) * 0.045]));
   }
-  k.cyl(0.068, 0.03, 'x', 18, [0.56, -0.03, 0]).cyl(0.066, 0.04, 'x', 18, [0.84, -0.03, 0]);
+  k.bones(rigid(BONE.loose), 1, () => k.cyl(0.068, 0.03, 'x', 18, [0.56, -0.03, 0]).cyl(0.066, 0.04, 'x', 18, [0.84, -0.03, 0]));
   k.fine(() => {
     k.paint('base').box(0.22, 0.1, 0.1, 0.02, [0.04, -0.04, 0.11]);
     k.paint('gun').bar([[0.2, 0.05, 0], [0.2, 0.14, 0], [0.34, 0.14, 0], [0.34, 0.03, 0]], 0.014, 7);
@@ -406,11 +420,39 @@ interface Drill {
   aim: Hold;
   /** Down on one knee to shoot. */
   kneels: boolean;
+  /** Where the wearer sees it: rear grip in front of the eye (forward, up, right) and where it points. */
+  view: Hold;
+  loading?: Loading & { pose: (t: number) => Change };
+  /** Radians the barrels turn in one burst. */
+  spin?: number;
+  /** The shot leaves with the loose part. */
+  spent?: boolean;
   /** Shots per burst, and how hard each kicks (metres). */
   shots: number;
   kick: number;
   fireSeconds: number;
 }
+
+/** What loading changes, in the weapon's own space: where it is held, the grips, and the loose part. */
+interface Change {
+  at?: P3;
+  turn?: readonly [number, number, number];
+  gripR?: P3;
+  gripL?: P3;
+  loose?: { by: P3; roll?: number };
+}
+const EYE: P3 = [0.12, 1.68, 0.03];
+/** Far enough down to be out of the picture. */
+const POUCH: P3 = [-0.3, -0.55, -0.12];
+
+const step = (t: number, from: number, to: number) => {
+  const u = Math.min(1, Math.max(0, (t - from) / (to - from)));
+  return u * u * (3 - 2 * u);
+};
+/** There between b and c, away before a and after d. */
+const during = (t: number, a: number, b: number, c: number, d: number) => step(t, a, b) * (1 - step(t, c, d));
+const mix = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const plus = (a: P3, b: P3): P3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 const wave = (t: number, phase = 0) => Math.sin((t + phase) * Math.PI * 2);
 
@@ -467,7 +509,31 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
       toeL: 0,
     };
   };
-  return bakeSkeleton(
+  const held = (breath: number, kick: number, c: Change = {}): Pose => {
+    const [at, turn] = [plus(plus(EYE, d.view.at), c.at ?? [0, 0, 0]), c.turn ?? [0, 0, 0]];
+    return {
+      hips: [0, -0.02, 0],
+      hipTurn: [0.35, 0, 0],
+      chest: [0.5, -0.16 + kick * 0.6, 0],
+      head: [0, 0, 0],
+      weapon: [at[0] - kick * 1.6, at[1] + breath + kick * 0.25, at[2] + breath * 0.6],
+      weaponTurn: [d.view.turn[0] + turn[0] + kick * 0.25, d.view.turn[1] + turn[1] + breath * 0.8 + kick * 1.7, d.view.turn[2] + turn[2] - kick * 0.8],
+      gripR: c.gripR ?? d.gripR,
+      gripL: c.gripL ?? d.gripL,
+      ...(c.loose ? { loose: { ...c.loose, axisY: -0.03 } } : {}),
+      footR: [-0.2, 0.1, 0.17],
+      footL: [0.2, 0.095, -0.12],
+      toeR: 0,
+      toeL: 0,
+    };
+  };
+  const burst = (t: number): number => {
+    const u = t * (d.shots + 1);
+    const since = u < d.shots ? u - Math.floor(u) : u - d.shots + 1;
+    return d.kick * Math.exp(-since * 3.2) * (u < 0.02 ? 0.4 : 1);
+  };
+  const { loading } = d;
+  const baked = bakeSkeleton(
     FIGURE,
     {
       idle: { frames: 40, pose: idle },
@@ -476,31 +542,46 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
       aim: { frames: 16, pose: (t) => aimed(wave(t) * 0.004, 0) },
       fire: {
         frames: 24,
-        pose: (t) => {
-          // Each shot snaps back and settles; the last one settles for longer.
-          const u = t * (d.shots + 1);
-          const since = u < d.shots ? u - Math.floor(u) : u - d.shots + 1;
-          return aimed(0, d.kick * Math.exp(-since * 3.2) * (u < 0.02 ? 0.4 : 1));
-        },
+        // Each shot snaps back and settles; the last one settles for longer.
+        pose: (t) => aimed(0, burst(t)),
       },
+      hold: { frames: 24, pose: (t) => held(wave(t) * 0.003, 0) },
+      shot: { frames: 32, pose: (t) => held(0, burst(t), d.spent ? { loose: { by: POUCH } } : d.spin ? { loose: { by: [0, 0, 0], roll: t * d.spin } } : {}) },
+      ...(loading ? { reload: { frames: 60, pose: (t: number) => held(0, 0, loading.pose(t)) } } : {}),
     },
     { walkStride: 1.5, runStride: 3.0, fireSeconds: d.fireSeconds },
   );
+  return loading ? { ...baked, loading } : baked;
 }
 
 const RIFLE_DRILL: Drill = {
   gripR: [-0.02, -0.05, 0.01],
-  gripL: [0.25, -0.02, -0.01],
+  gripL: [0.22, -0.02, -0.01],
   rest: { at: [0.2, 1.13, 0.1], turn: [-0.85, -0.55, 0.1] },
   carry: { at: [0.2, 1.14, 0.13], turn: [-0.95, 0.3, 0.1] },
   aim: { at: [0.235, 1.445, 0.1], turn: [0, 0, 0] },
   kneels: false,
+  view: { at: [0.3, -0.18, 0.105], turn: [-0.05, 0.02, 0] },
+  // Magazine out, down to the pouch, a full one in with a knock, hand back.
+  loading: {
+    every: 3,
+    after: 1.15,
+    seconds: 1.7,
+    pose: (t) => {
+      const tilt = during(t, 0, 0.16, 0.74, 0.95);
+      const away = during(t, 0.24, 0.4, 0.46, 0.64);
+      const hand = during(t, 0.04, 0.2, 0.68, 0.86);
+      const knock = during(t, 0.62, 0.66, 0.67, 0.76);
+      const by: P3 = [POUCH[0] * away, POUCH[1] * away, POUCH[2] * away];
+      return { at: [0.03 * tilt, 0.075 * tilt + knock * 0.018, 0.02 * tilt], turn: [-0.18 * tilt, 0.3 * tilt + knock * 0.05, 0.75 * tilt], gripL: mix([0.22, -0.02, -0.01], plus([0.1, -0.12, 0], by), hand), loose: { by } };
+    },
+  },
   shots: 3,
   kick: 0.022,
   fireSeconds: 0.55,
 };
 
-function soldier(o: Outfit, d: Drill, muzzle: P3, eye: P3 = [0.12, 1.68, 0.03]): UnitModel {
+function soldier(o: Outfit, d: Drill, muzzle: P3, eye: P3 = EYE): UnitModel {
   return {
     scale: SOLDIER_SCALE,
     motion: 'foot',
@@ -536,6 +617,22 @@ export const rocketTrooper = soldier(
     carry: { at: [0.18, 1.3, 0.2], turn: [-0.1, 0.22, 0] },
     aim: { at: [0.2, 1.42, 0.17], turn: [0, 0, 0] },
     kneels: true,
+    view: { at: [0.31, -0.36, 0.16], turn: [-0.06, 0.03, 0] },
+    spent: true,
+    // A fresh rocket comes up from the pack, over the muzzle and down the tube.
+    loading: {
+      every: 1,
+      after: 0.6,
+      seconds: 1.3,
+      pose: (t) => {
+        const tilt = during(t, 0, 0.2, 0.8, 1);
+        const down = 1 - step(t, 0.22, 0.52);
+        const out = 1 - step(t, 0.56, 0.72);
+        const by: P3 = [0.26 * out + (POUCH[0] - 0.1) * down, POUCH[1] * down, POUCH[2] * down - 0.02 * out];
+        const hand = during(t, 0.02, 0.2, 0.76, 0.96);
+        return { at: [-0.13 * tilt, 0.04 * tilt, -0.02 * tilt], turn: [-0.42 * tilt, 0.3 * tilt, -0.15 * tilt], gripL: mix([0.25, -0.05, 0], plus([0.56, 0.06, -0.02], by), hand), loose: { by } };
+      },
+    },
     shots: 1,
     kick: 0.05,
     fireSeconds: 0.7,
@@ -543,7 +640,7 @@ export const rocketTrooper = soldier(
   [0.74, 1.12, 0.17],
 );
 
-export const engineer = soldier({ bulk: 1, helmet: 'combat', pack: 'tools', vest: 'hivis', weapon: breachingBar }, { ...RIFLE_DRILL, gripR: [0, 0, 0], gripL: [0.32, 0, 0], rest: { at: [0.2, 1.0, 0.18], turn: [-1.0, 0.35, 0] }, carry: { at: [0.2, 1.05, 0.18], turn: [-1.0, 0.4, 0] } }, [0.6, 1.2, 0]);
+export const engineer = soldier({ bulk: 1, helmet: 'combat', pack: 'tools', vest: 'hivis', weapon: breachingBar }, { ...RIFLE_DRILL, loading: undefined, view: { at: [0.26, -0.26, 0.16], turn: [-0.5, 0.45, 0] }, gripR: [0, 0, 0], gripL: [0.32, 0, 0], rest: { at: [0.2, 1.0, 0.18], turn: [-1.0, 0.35, 0] }, carry: { at: [0.2, 1.05, 0.18], turn: [-1.0, 0.4, 0] } }, [0.6, 1.2, 0]);
 
 export const jadeGuard: UnitModel = {
   ...soldier(
@@ -555,6 +652,9 @@ export const jadeGuard: UnitModel = {
       rest: { at: [0.2, 1.0, 0.24], turn: [-0.22, -0.32, 0] },
       carry: { at: [0.2, 1.02, 0.24], turn: [-0.2, -0.12, 0] },
       aim: { at: [0.18, 1.08, 0.22], turn: [0, 0, 0] },
+      view: { at: [0.34, -0.23, 0.2], turn: [-0.05, 0.02, 0] },
+      loading: { every: 1, after: 0.8, seconds: 1.2, pose: (t) => ({ loose: { by: [0, 0, 0], roll: (1 - (1 - t) ** 3) * 3 } }) },
+      spin: Math.PI * 4,
       shots: 6,
       kick: 0.014,
       fireSeconds: 0.8,
@@ -566,6 +666,19 @@ export const jadeGuard: UnitModel = {
 
 export const highlandRanger = soldier(
   { bulk: 1, helmet: 'boonie', pack: 'none', vest: 'cape', weapon: marksmanRifle },
-  { ...RIFLE_DRILL, gripL: [0.3, 0.005, 0], rest: { at: [0.17, 1.1, 0.13], turn: [-0.95, -0.35, 0.1] }, carry: { at: [0.17, 1.12, 0.14], turn: [-1.05, 0.35, 0.1] }, kneels: true, shots: 1, kick: 0.045, fireSeconds: 0.8 },
+  { ...RIFLE_DRILL, gripL: [0.26, 0.005, 0], rest: { at: [0.17, 1.1, 0.13], turn: [-0.95, -0.35, 0.1] }, carry: { at: [0.17, 1.12, 0.14], turn: [-1.05, 0.35, 0.1] }, kneels: true, shots: 1, kick: 0.045, fireSeconds: 0.8,
+    view: { at: [0.33, -0.21, 0.11], turn: [-0.045, 0.02, 0] },
+    // Hand to the bolt, back, forward, and to the grip again.
+    loading: {
+      every: 1,
+      after: 0.55,
+      seconds: 1.05,
+      pose: (t) => {
+        const by: P3 = [-0.1 * during(t, 0.3, 0.46, 0.52, 0.68), 0, 0];
+        const tilt = during(t, 0.05, 0.25, 0.7, 0.95);
+        return { at: [0, -0.01 * tilt, 0], turn: [0.03 * tilt, 0.07 * tilt, -0.22 * tilt], gripR: mix([-0.02, -0.05, 0.01], plus([-0.03, 0.03, 0.065], by), during(t, 0.04, 0.26, 0.72, 0.94)), loose: { by } };
+      },
+    },
+  },
   [1.28, 1.07, 0.1],
 );

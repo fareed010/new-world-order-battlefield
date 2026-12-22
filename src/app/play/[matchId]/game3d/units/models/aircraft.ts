@@ -1,8 +1,9 @@
 /** Aircraft: tandem-seat attack helicopter and vertical-landing strike jet. The origin is under the belly. */
 
 import type { Kit, P3 } from '../kit';
+import { cockpit } from './cabins';
 import type { UnitModel } from './model';
-import { beacon, cockpit } from './parts';
+import { beacon } from './parts';
 
 /** Fuselage section: superellipse of half width w around height y, half heights up and down. */
 function section(x: number, y: number, w: number, up: number, down: number, n = 20, square = 2.6): P3[] {
@@ -39,7 +40,7 @@ export const attackHelicopter: UnitModel = {
   recoil: 0.06,
   kick: 0.5,
   muzzles: [[1.6, 0.92, 2.3], [1.6, 0.92, -2.3]],
-  eye: [3.0, 2.05, 0],
+  eye: [2.3, 2.42, 0],
   eyeOn: 'hull',
   boom: [2.0, 0.7],
   stance: [3, 1.4],
@@ -82,7 +83,7 @@ export const attackHelicopter: UnitModel = {
       k.both((s) => k.bar([[4.2, 1.55, s * 0.18], [3.6, 1.62, s * 0.42], [2.6, 1.66, s * 0.475], [1.0, 1.95, s * 0.47]], 0.03, 5));
     });
     });
-    cockpit(k, attackHelicopter.eye, 0.68, false);
+    cockpit(k, attackHelicopter.eye, attackHelicopter.scale, true);
     // Nose sensor turret.
     k.mid(() => {
       k.paint('base').cyl(0.2, 0.42, 'z', 16, [5.12, 1.02, 0]);
@@ -160,7 +161,7 @@ export const attackHelicopter: UnitModel = {
           ]);
           k.mid(() => k.paint('yellow').box(0.16, 0.045, 0.42, 0, [6.7, -0.105, -0.02]));
         }, 0, (i * Math.PI) / 2, 0);
-      k.mid(() => k.paint('blur').cyl(7.2, 0.01, 'y', 40, [0.1, 3.1, 0], 7.2, 0));
+      k.outside(() => k.mid(() => k.paint('blur').cyl(7.2, 0.01, 'y', 40, [0.1, 3.1, 0], 7.2, 0)));
     }, 1);
     // Aerials, wire cutters, flare boxes.
     k.fine(() => {
@@ -195,7 +196,7 @@ export const talonVtol: UnitModel = {
   recoil: 0,
   kick: 0.3,
   muzzles: [[1.5, 1.28, 2.6], [1.5, 1.28, -2.6]],
-  eye: [4.7, 2.42, 0],
+  eye: [4.7, 2.78, 0],
   eyeOn: 'hull',
   boom: [2.2, 0.75],
   stance: [3, 2],
@@ -260,7 +261,7 @@ export const talonVtol: UnitModel = {
     });
     // Canopy with frame.
     k.outside(() => k.paint('glass').loft([section(6.0, 1.95, 0.08, 0.04, 0.1, 14), section(5.4, 1.98, 0.34, 0.34, 0.2, 14), section(4.5, 2.05, 0.43, 0.55, 0.2, 14), section(3.5, 2.1, 0.42, 0.48, 0.2, 14), section(2.7, 2.15, 0.3, 0.24, 0.2, 14)], { smooth: true }));
-    cockpit(k, talonVtol.eye, 0.68, false);
+    cockpit(k, talonVtol.eye, talonVtol.scale, false);
     k.mid(() => {
       k.outside(() => k.paint('airDark').bar(section(4.7, 2.03, 0.435, 0.54, 0, 24, 2.6).slice(0, 13), 0.025, 5));
       // Lift-fan door raised behind the cockpit, spine, refuelling panel.

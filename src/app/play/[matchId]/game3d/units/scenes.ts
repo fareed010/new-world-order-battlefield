@@ -7,14 +7,16 @@
  *
  * With bare=1 the scene sets the camera: `turn` (degrees around, 0 = from the front), `tilt` (degrees above), `far` (tiles),
  * `up` (height looked at), `side` (shift right).
- * `act=move|course|fire|hit|die|aim|idle` (course: a loop with bends, a corner and a turn about; hit: pieces fly off; die: again every 5 s), `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
+ * `inside=1`: from inside one unit, looking `aim` degrees off the bow and `pitch` degrees up (`sight=1`: through its sight).
+ * `act=move|course|fire|hit|die|aim|idle` (course: a loop with bends, a corner and a turn about; hit: pieces fly off; die: again every 5 s), `rate=40` (ticks between shots), `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
  */
 
 import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, Vector3, type Texture } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
-import { BASE_UNITS } from '@/config/units';
-import type { DeathFx, Frame, ModuleContext, UnitVisuals } from '../contract';
+import { BASE_UNITS, type UnitDefinition } from '@/config/units';
+import type { DeathFx, Frame, ModuleContext, UnitPose, UnitVisuals, ViewState } from '../contract';
+import { pointOnUnit } from '../unitPoint';
 import { Units } from './index';
 import { MODELS } from './models';
 import { noiseTexture } from './noise';
@@ -39,6 +41,7 @@ const categories = new Map<string, string>([
   ...Object.values(BASE_UNITS).map((u): [string, string] => [u.id, u.category]),
   ...Object.values(COUNTRIES).flatMap((c) => c.exclusiveUnits.map((u): [string, string] => [u.id, u.category])),
 ]);
+const defs = new Map<string, UnitDefinition>([...Object.values(BASE_UNITS), ...Object.values(COUNTRIES).flatMap((c) => c.exclusiveUnits)].map((u) => [u.id, u]));
 const homes = new Map(COUNTRY_IDS.flatMap((id, i) => COUNTRIES[id].exclusiveUnits.map((u): [string, number] => [u.id, i])));
 
 function ground(): Mesh<PlaneGeometry, MeshStandardMaterial> {
@@ -120,7 +123,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     const e: Partial<Entity> = {
       id: l.id, kind: 'unit', typeId: l.typeId, ownerId: String(l.nation), x, y, prevX: x, prevY: y, tileW: 1, tileH: 1, hp: Math.round((l.hp ?? 1) * 1000), maxHp: 1000,
       layer: def === 'aircraft' ? 'air' : 'ground', naval: def === 'naval', facing: l.facing, heading: l.facing * 32, drive: null, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle',
-      cargo: 70, cargoCapacity: l.typeId === 'harvester' ? 100 : 0,
+      cooldown: 0, cargo: 70, cargoCapacity: l.typeId === 'harvester' ? 100 : 0,
     };
     return e as Entity;
   });
@@ -131,6 +134,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   }));
   const sim = {
     getEntity: (id: number) => targets.get(id) ?? entities.find((e) => e.id === id),
+    getUnitDef: (e: Entity) => defs.get(e.typeId),
     findPlayer: (id: string) => ({ countryId: COUNTRY_IDS[Number(id)] }),
   };
   let tick = 1000;
@@ -153,6 +157,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
       deaths.length = 0;
     }
     for (const e of entities) {
+      e.cooldown = Math.max(0, e.cooldown - 1);
       e.prevX = e.x;
       e.prevY = e.y;
       if (act === 'hit' && tick % 40 === 20) e.hp = e.hp < 400 ? 1000 : e.hp - 150;
@@ -174,7 +179,10 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
         e.y += Math.sin(yaw) * speed;
       } else if (act === 'fire' || act === 'aim') {
         e.lastFireTargetId = -e.id;
-        if (act === 'fire' && (tick + e.id * 7) % 40 === 0) e.lastFireTick = tick;
+        if (act === 'fire' && (tick + e.id * 7) % num('rate', 40) === 0) {
+          e.lastFireTick = tick;
+          e.cooldown = defs.get(e.typeId)?.weapon?.cooldownTicks ?? 0;
+        }
         e.order = 'attack';
         e.targetId = -e.id;
       }
@@ -182,7 +190,29 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   };
   if (act !== 'idle') for (let i = 0; i < 2; i++) step();
 
+  const inside = single && q.get('inside') === '1';
+  const eyes: ViewState = { mode: 'first', followId: 1, lookYaw: 0, lookPitch: MathUtils.degToRad(num('pitch', 0)), sight: num('sight', 0), focusX: CENTRE, focusZ: CENTRE, altitude: 1, globeBlend: 0 };
+  const seat: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+  /** As the camera module sits in a unit. */
+  const sit = ({ camera, view: out }: Frame) => {
+    const a = units.anchors(name);
+    if (!a || !units.pose(1, seat)) return;
+    const look = seat.yaw + MathUtils.degToRad(num('aim', 0));
+    eyes.lookYaw = look;
+    const head = a.eyeOn === 'head';
+    pointOnUnit(a.eye, a.eyeOn === 'hull' ? null : a.turretPivot, head ? look - seat.yaw : seat.turretYaw, head ? eyes.lookPitch : 0, seat, camera.position);
+    camera.fov = eyes.sight > 0 ? 15 : 58;
+    camera.near = num('near', 0.03);
+    camera.far = 900;
+    camera.updateProjectionMatrix();
+    const flat = Math.cos(eyes.lookPitch);
+    camera.lookAt(camera.position.x + Math.cos(look) * flat, camera.position.y + Math.sin(eyes.lookPitch), camera.position.z + Math.sin(look) * flat);
+    camera.updateMatrixWorld();
+    [out.focusX, out.focusZ, out.altitude] = [seat.x, seat.z, 2];
+  };
+
   const place = (frame: Frame) => {
+    if (inside) return sit(frame);
     if (real.modules.camera) return;
     const first = entities[0];
     const follow = single && (act === 'move' || (act === 'course' && !q.has('far')));
@@ -229,6 +259,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
         alpha: { get: () => owed },
         state: { get: () => ({ ...frame.state, tick }) },
         drive: { value: null },
+        ...(inside ? { view: { value: eyes } } : {}),
       }) as Frame;
       place(frame);
       if (age !== null) for (const e of entities) units.rig(e.id)?.shoot(Number(age) - frame.dt);

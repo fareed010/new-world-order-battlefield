@@ -1,6 +1,7 @@
 /** Vessels: patrol gunboat, river monitor, destroyer and transport hovercraft. The origin is on the waterline. */
 
 import type { Kit, P2, P3 } from '../kit';
+import { bridge } from './cabins';
 import type { UnitModel } from './model';
 import { aerial, basket, beacon, grille, hatch, machineGun, sight } from './parts';
 
@@ -119,6 +120,7 @@ export const gunboat: UnitModel = {
   wake: [[12.6, 0, 0], [-12.4, 0, 0]],
   build(k) {
     vessel(k, GUNBOAT, 1.3, 0.35, 0.14);
+    bridge(k, gunboat.eye, gunboat.scale, 1.5);
     rails(k, GUNBOAT, 5.5, -12.4, 0.95, 0.025);
     // Wheelhouse: raked front, bridge windows, flying bridge.
     const low: P2[] = [[5.0, 1.1], [5.0, -1.1], [3.9, -2.1], [-3.6, -2.2], [-3.6, 2.2], [3.9, 2.1]];
@@ -213,6 +215,7 @@ export const riverMonitor: UnitModel = {
   wake: [[12.2, 0, 0], [-12.5, 0, 0]],
   build(k) {
     vessel(k, MONITOR, 1.0, 0.3, 0.14);
+    bridge(k, riverMonitor.eye, riverMonitor.scale, 1.3);
     rails(k, MONITOR, 3, -12.5, 0.9, 0.025);
     // Armoured belt.
     k.paint('camo').both((s) => {
@@ -303,6 +306,7 @@ export const destroyer: UnitModel = {
   wake: [[9.8, 0, 0], [-9.2, 0, 0]],
   build(k) {
     vessel(k, DESTROYER, 0.7, 0, 0.06);
+    bridge(k, destroyer.eye, destroyer.scale, 1.9);
     rails(k, DESTROYER, 8.7, -9.2, 0.16, 0.007);
     // Forward gun.
     k.on('turret', [6.5, 1.05, 0], () => {
@@ -443,6 +447,7 @@ export const hoverTransport: UnitModel = {
   look: { ...NAVAL_LOOK, panel: 1.9 },
   wake: [[12.5, 0, 0], [-12.5, 0, 0]],
   build(k) {
+    bridge(k, hoverTransport.eye, hoverTransport.scale, 0.95);
     // Rubber skirt: bulged bag with finger segments.
     const plan = (g: number): P2[] => [[12.6 + g, 3.4], [12.6 + g, -3.4], [10.6 + g, -6.2 - g], [-11.4 - g, -6.4 - g], [-12.4 - g, -5.2], [-12.4 - g, 5.2], [-11.4 - g, 6.4 + g], [10.6 + g, 6.2 + g]];
     k.paint('rubber').loft([[-0.0, -0.5], [0.45, 0.15], [1.1, 0.35], [1.7, 0.05]].map(([y, g]) => plan(g).map(([x, z]): P3 => [x, y, z])), { smooth: true });
@@ -527,8 +532,8 @@ export const hoverTransport: UnitModel = {
     });
     aerial(k, [3.6, 6.5, 5.4], 3);
     k.both((s) => k.paint('team').box(3.2, 0.75, 0.05, 0, [-3.6, 3.15, s * 6.03]));
-    k.paint('team').box(2.4, 0.03, 1.3, 0, [5.0, 6.52, 4.8]);
-    k.box(3.0, 0.03, 1.6, 0, [-6.0, 3.93, -4.75]).box(1.2, 0.03, 1.6, 0, [-8.4, 3.93, 4.75]);
+    k.outside(() => k.paint('team').box(2.4, 0.03, 1.3, 0, [5.0, 6.52, 4.8]));
+    k.paint('team').box(3.0, 0.03, 1.6, 0, [-6.0, 3.93, -4.75]).box(1.2, 0.03, 1.6, 0, [-8.4, 3.93, 4.75]);
     beacon(k, [4.4, 8.85, 4.8], 3.2);
     beacon(k, [6.4, 5.5, -4.7], 2.6);
   },

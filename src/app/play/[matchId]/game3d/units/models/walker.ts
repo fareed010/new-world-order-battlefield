@@ -1,6 +1,7 @@
 /** Two-legged fighting machine: digitigrade legs under a slewing armoured cab with twin arc cannons. 4.3 m tall. */
 
 import type { Kit, P2, P3 } from '../kit';
+import { cage } from './cabins';
 import type { UnitModel } from './model';
 import { aerial, beacon, grille, hatch, headLamp, sight, smokeTubes } from './parts';
 import { BONE, WALK_STEP, bakeSkeleton, type Figure, type Pose } from './skeleton';
@@ -70,7 +71,10 @@ export const raijinWalker: UnitModel = {
       k.mid(() => k.paint('gun').cyl(0.24, 1.6, 'z', 18, [0, 2.35, 0]));
       k.fine(() => k.paint('yellow').both((s) => k.box(0.3, 0.05, 0.02, 0, [0.35, 2.3, s * 0.535])));
     });
-    k.on('turret', [0, 2.6, 0], () => cab(k));
+    k.on('turret', [0, 2.6, 0], () => {
+      cab(k);
+      cage(k, raijinWalker.eye, raijinWalker.scale);
+    });
     k.on('mount', [0, 0, 0], () => k.both((s) => {
       k.paint('camo').box(1.3, 0.62, 0.5, 0.09, [0.25, 3.05, s * 1.42]);
       k.mid(() => {

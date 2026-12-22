@@ -10,6 +10,7 @@ import type { Frame, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPos
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
+import { readInstruments } from './instruments';
 import type { Lod } from './kit';
 import { FALLBACK_MODEL, MODELS } from './models';
 import type { UnitModel } from './models/model';
@@ -178,7 +179,9 @@ export class Units implements UnitVisuals {
       h.z = e.y / SUBTILES_PER_TILE;
       // Through the sight nothing of the own machine is in the picture; the models leave out what is in the way of the plain eye.
       h.inside = e.id === inside;
+      if (e.id === frame.view.followId && frame.view.mode !== 'command') h.batch.board();
       if (h.inside && frame.view.sight > 0) continue;
+      if (h.inside) readInstruments(frame, e, rig, Math.max(ctx.terrain.waterLevel, ctx.terrain.heightAt(rig.pose.x, rig.pose.z)), model.turret !== null && model.eyeOn === undefined);
       h.grow = 1 + above * ((model.motion === 'foot' ? GROW.foot : GROW.machine) - 1);
       const r = model.radius * model.scale * h.grow;
       this.ball.center.set(rig.pose.x, rig.pose.y + r * 0.3, rig.pose.z);

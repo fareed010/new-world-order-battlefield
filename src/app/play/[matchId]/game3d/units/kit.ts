@@ -29,11 +29,19 @@ export const PART = {
   /** Load that rises with how full the unit is. */
   cargo: 11,
   bone: 12,
+  /** Steering wheel in a cab: turns about its tilted column (HELM_TILT), the parameter times the steering. */
+  helm: 13,
 } as const;
 export type Part = keyof typeof PART;
+/** Radians a steering wheel leans back from lying flat. */
+export const HELM_TILT = 0.9;
 
 /** Special shading of a surface. */
-export const FINISH = { paint: 0, team: 1, teamLight: 2, glass: 3, headLamp: 4, tailLamp: 5, plain: 6, cloth: 7, skin: 8, heat: 9, blur: 10 } as const;
+export const FINISH = { paint: 0, team: 1, teamLight: 2, glass: 3, headLamp: 4, tailLamp: 5, plain: 6, cloth: 7, skin: 8, heat: 9, blur: 10, instrument: 11 } as const;
+
+/** Faces of working instruments (instruments.ts draws them). The first six are round dials with a needle, the rest are screens. */
+export const INSTRUMENT = { speed: 0, ready: 1, hull: 2, load: 3, altitude: 4, compass: 5, radar: 6, horizon: 7, status: 8 } as const;
+export type Instrument = keyof typeof INSTRUMENT;
 
 export interface Paint {
   color: number;
@@ -82,14 +90,12 @@ export const PAINTS = {
   heat: paint(0x2a1a14, 0.6, 0.3, 0, FINISH.heat),
   blur: paint(0x14161a, 0.7, 0, 0, FINISH.blur),
   brass: paint(0xa07b35, 0.35, 0.7),
+  instrument: paint(0x0a0c0d, 0.35, 0, 0, FINISH.instrument),
 } satisfies Record<string, Paint>;
 export type PaintName = keyof typeof PAINTS;
 
 /** At which damage a part is torn off: never, under half health, under a quarter. */
 type Loss = 0 | 1 | 2;
-
-/** Who sees a part, added to its loss stage: everyone, all but the person looking out of this unit, or only that person. */
-export const SEEN_BY = { all: 0, others: 4, occupant: 8 } as const;
 
 const V = new Vector3();
 const CREASE = Math.cos((24 * Math.PI) / 180);
@@ -111,11 +117,18 @@ export class Kit {
   private param = 0;
   private upper: number | ((p: Vector3) => number) = 0;
   private torn: Loss = 0;
-  private seenBy: number = SEEN_BY.all;
+  /** Building what only the occupant sees, and which vertices that made. */
+  private inner = false;
+  private readonly innerOf: boolean[] = [];
+  private readonly rooms: [P3, P3][] = [];
   /** Overrides the rig attribute per vertex (tracks: the way to the next link; limbs: bone weights). */
   private rigOf: ((p: Vector3) => readonly [number, number, number, number]) | null = null;
 
-  constructor(readonly lod: Lod) {}
+  /** `occupant`: the model as whoever looks out of it sees it, with its cab and without what is round their head. */
+  constructor(
+    readonly lod: Lod,
+    readonly occupant = false,
+  ) {}
 
   get triangles(): number {
     return this.index.length / 3;
@@ -166,6 +179,20 @@ export class Kit {
     return this;
   }
 
+  /** A working dial or screen, `w` by `h`, centred on `c` and facing back (-X) at whoever sits behind it. */
+  instrument(kind: Instrument, w: number, h: number, c: P3): this {
+    const back = this.matrix.clone().invert();
+    const [y, z] = [h / 2, w / 2];
+    const was = this.rigOf;
+    this.rigOf = (p) => {
+      const q = p.clone().applyMatrix4(back);
+      return [(q.z - c[2]) / z, (q.y - c[1]) / y, INSTRUMENT[kind], w / h];
+    };
+    this.as('instrument', () => this.mesh([[c[0], c[1] - y, c[2] - z], [c[0], c[1] - y, c[2] + z], [c[0], c[1] + y, c[2] + z], [c[0], c[1] + y, c[2] - z]], [[0, 1, 2, 3]], [], CREASE));
+    this.rigOf = was;
+    return this;
+  }
+
   /** Parts lost under half (1) or a quarter (2) of full health. */
   loss(at: 1 | 2, fn: () => void): this {
     const was = this.torn;
@@ -177,17 +204,21 @@ export class Kit {
 
   /** Fittings around the occupant's head: left out of the picture for whoever looks out of this unit. */
   outside(fn: () => void): this {
-    return this.seen(SEEN_BY.others, fn);
+    if (!this.occupant) fn();
+    return this;
+  }
+  /** Room for a cab: whatever of the hull lies between two corners (in the space being built in, unturned) is cut away for the occupant. */
+  hollow(lo: P3, hi: P3): this {
+    this.rooms.push([this.place(lo), this.place(hi)]);
+    return this;
   }
   /** What only the occupant sees, close up: a cab from within. */
   within(fn: () => void): this {
-    return this.fine(() => this.seen(SEEN_BY.occupant, fn));
-  }
-  private seen(by: number, fn: () => void): this {
-    const was = this.seenBy;
-    this.seenBy = by;
+    if (!this.occupant) return this;
+    const was = this.inner;
+    this.inner = true;
     fn();
-    this.seenBy = was;
+    this.inner = was;
     return this;
   }
 
@@ -198,6 +229,12 @@ export class Kit {
     fn();
     this.matrix = was;
     return this;
+  }
+
+  /** Where a point of the space being built in lies on the model: pivots are given there. */
+  place(p: P3): P3 {
+    const v = new Vector3(...p).applyMatrix4(this.matrix);
+    return [v.x, v.y, v.z];
   }
 
   scaled(s: P3, fn: () => void): this {
@@ -456,7 +493,8 @@ export class Kit {
       }
       normals.push(n);
     }
-    const flip = volume < 0;
+    // A flat face encloses nothing: it keeps the winding it was given.
+    const flip = volume < -1e-9;
     const around: number[][] = pts.map(() => []);
     faces.forEach((f, i) => {
       if (flip) normals[i].negate();
@@ -480,9 +518,10 @@ export class Kit {
       this.nor.push(n.x, n.y, n.z);
       this.col.push((color >> 16) & 255, (color >> 8) & 255, color & 255, worn);
       this.surf.push(Math.round(rough * 255), Math.round(metal * 255), Math.round(camo * 255), 255);
-      this.info.push(this.part, finish, this.torn + this.seenBy, Math.round((typeof this.upper === 'number' ? this.upper : this.upper(p)) * 255));
+      this.info.push(this.part, finish, this.torn, Math.round((typeof this.upper === 'number' ? this.upper : this.upper(p)) * 255));
       if (this.rigOf) this.rigs.push(...this.rigOf(p));
       else this.rigs.push(this.pivot[0], this.pivot[1], this.pivot[2], this.param);
+      this.innerOf.push(this.inner);
       made.set(key, id);
       return id;
     };
@@ -494,13 +533,67 @@ export class Kit {
     return this;
   }
 
-  /** The finished geometry, with ambient occlusion baked into its vertices. */
-  build(): BufferGeometry {
+  /** Take a box out of the still parts of the hull, cutting the triangles that reach into it. */
+  private carve(lo: P3, hi: P3): void {
+    const { pos, info, innerOf } = this;
+    const kept: number[] = [];
+    const cut = (a: number, b: number, t: number): number => {
+      const id = pos.length / 3;
+      for (const [list, size] of [[pos, 3], [this.nor, 3], [this.col, 4], [this.surf, 4], [this.rigs, 4]] as const)
+        for (let i = 0; i < size; i++) list.push(list[a * size + i] + (list[b * size + i] - list[a * size + i]) * t);
+      for (let i = 0; i < 4; i++) info.push(info[a * 4 + i]);
+      innerOf.push(false);
+      return id;
+    };
+    const keep = (poly: readonly number[]) => {
+      for (let k = 1; k + 1 < poly.length; k++) kept.push(poly[0], poly[k], poly[k + 1]);
+    };
+    for (let t = 0; t < this.index.length; t += 3) {
+      let rest = this.index.slice(t, t + 3);
+      const part = info[rest[0] * 4];
+      const misses = [0, 1, 2].some((axis) => rest.every((v) => pos[v * 3 + axis] <= lo[axis]) || rest.every((v) => pos[v * 3 + axis] >= hi[axis]));
+      if (misses || innerOf[rest[0]] || (part !== PART.hull && part !== PART.turret)) {
+        keep(rest);
+        continue;
+      }
+      // Peel off what lies beyond each side in turn; what is left at the end is inside.
+      for (let side = 0; side < 6 && rest.length > 2; side++) {
+        const axis = side % 3;
+        const out = (v: number) => (side < 3 ? lo[axis] - pos[v * 3 + axis] : pos[v * 3 + axis] - hi[axis]);
+        const [beyond, within]: [number[], number[]] = [[], []];
+        rest.forEach((v, i) => {
+          const w = rest[(i + 1) % rest.length];
+          const [dv, dw] = [out(v), out(w)];
+          (dv > 0 ? beyond : within).push(v);
+          if (dv > 0 === dw > 0) return;
+          const c = cut(v, w, dv / (dv - dw));
+          beyond.push(c);
+          within.push(c);
+        });
+        keep(beyond);
+        rest = within;
+      }
+    }
+    this.index.length = 0;
+    for (const i of kept) this.index.push(i);
+  }
+
+  /**
+   * The finished geometry, with ambient occlusion baked into its vertices. The occupant's model takes it from the
+   * close-up model seen from `outside`, because baking takes a third of a second and this one is built in play.
+   */
+  build(outside?: BufferGeometry): BufferGeometry {
+    if (this.occupant) for (const [lo, hi] of this.rooms) this.carve(lo, hi);
     const g = new BufferGeometry();
     const pos = new Float32Array(this.pos);
     const nor = new Float32Array(this.nor);
     const surf = new Uint8Array(this.surf);
-    bakeOcclusion(pos, nor, this.index, this.info, surf);
+    // A cab under a roof gets no sun of its own: it is drawn without shadows (batch.ts), a little dimmed.
+    const roofed = this.occupant && this.rooms.length > 0;
+    g.userData.roofed = roofed;
+    if (roofed) for (let v = 0; v < this.innerOf.length; v++) if (this.innerOf[v]) surf[v * 4 + 3] = 190;
+    if (outside) copyOcclusion(outside, pos, this.innerOf, surf);
+    else bakeOcclusion(pos, nor, this.index, this.info, this.innerOf, surf);
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('normal', new BufferAttribute(new Int8Array(nor.map((v) => Math.round(v * 127))), 3, true));
     g.setAttribute('aColor', new BufferAttribute(new Uint8Array(this.col), 4, true));
@@ -558,6 +651,15 @@ function triangulate(ring: readonly P3[]): number[][] {
 // Ambient occlusion
 // ---------------------------------------------------------------------------
 
+/** Shade every vertex as the same place on `from` is shaded; places it does not have (cut edges, a cab) keep what they were given. */
+function copyOcclusion(from: BufferGeometry, pos: Float32Array, inner: readonly boolean[], surf: Uint8Array): void {
+  const [p, s] = [from.getAttribute('position').array, from.getAttribute('aSurf').array];
+  const key = (a: ArrayLike<number>, v: number) => Math.round(a[v * 3] * 200) * 4e10 + Math.round(a[v * 3 + 1] * 200) * 2e5 + Math.round(a[v * 3 + 2] * 200);
+  const shade = new Map<number, number>();
+  for (let v = 0; v * 3 < p.length; v++) shade.set(key(p, v), s[v * 4 + 3]);
+  for (let v = 0; v * 3 < pos.length; v++) if (!inner[v]) surf[v * 4 + 3] = shade.get(key(pos, v)) ?? 200;
+}
+
 const RAYS: readonly P3[] = Array.from({ length: 22 }, (_, i): P3 => {
   const y = 1 - (2 * (i + 0.5)) / 22;
   const r = Math.sqrt(1 - y * y);
@@ -567,7 +669,7 @@ const GRID = 80;
 const REACH = 13;
 
 /** Darken crevices: march short rays from every vertex through a voxel copy of the model and the ground under it. */
-function bakeOcclusion(pos: Float32Array, nor: Float32Array, index: readonly number[], info: readonly number[], surf: Uint8Array): void {
+function bakeOcclusion(pos: Float32Array, nor: Float32Array, index: readonly number[], info: readonly number[], inner: readonly boolean[], surf: Uint8Array): void {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < pos.length; i++) {
@@ -581,7 +683,7 @@ function bakeOcclusion(pos: Float32Array, nor: Float32Array, index: readonly num
     const [i, j, k] = [Math.floor((x - lo[0]) / cell) + 1, Math.floor((y - lo[1]) / cell) + 1, Math.floor((z - lo[2]) / cell) + 1];
     return i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? -1 : (k * ny + j) * nx + i;
   };
-  const spins = (v: number) => info[v * 4] === PART.rotorMain || info[v * 4] === PART.rotorTail || info[v * 4 + 2] >= SEEN_BY.occupant;
+  const spins = (v: number) => info[v * 4] === PART.rotorMain || info[v * 4] === PART.rotorTail || inner[v];
   for (let t = 0; t < index.length; t += 3) {
     const [a, b, c] = [index[t], index[t + 1], index[t + 2]];
     if (spins(a)) continue;

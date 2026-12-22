@@ -58,7 +58,9 @@ class Layer {
     });
     const mesh = new InstancedMesh(g, this.materials.surface, capacity);
     mesh.customDepthMaterial = this.materials.shadow;
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    // The walls of a cab lie so close inside the hull that its own shadow would stripe them.
+    mesh.receiveShadow = !this.base.userData.roofed;
     mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     mesh.onBeforeShadow = () => {
@@ -123,7 +125,7 @@ class Layer {
     if (boned) b.setXYZW(i, rig.rowA, rig.rowB, rig.rowMix, d.load);
     else b.setXYZW(i, rig.left, rig.right, rig.steer, d.load);
     c.setXYZW(i, rig.swayPitch, rig.swayRoll, rig.heave, d.damage);
-    e.setXYZW(i, d.team, d.nation + (d.inside ? 64 : 0), rig.seed, d.light);
+    e.setXYZW(i, d.team, d.nation, rig.seed, d.light);
   }
 
   dispose(): void {
@@ -142,26 +144,42 @@ export class UnitBatch {
   readonly object = new Group();
   private readonly layers: Layer[];
   private readonly nearShadow: Layer;
+  /** The model from within, built when a player first boards one. */
+  private own: Layer | null = null;
+  private readonly near: BufferGeometry;
 
   constructor(
     readonly model: UnitModel,
     private readonly materials: UnitMaterials,
   ) {
     const [near, middle, far] = ([0, 1, 2] as const).map((lod) => buildModel(model, lod));
+    this.near = near;
     this.layers = [near, middle, far].map((g) => new Layer(this.object, g, materials));
     this.nearShadow = new Layer(this.object, middle, materials);
   }
 
   /** Queue a unit for this frame. Off-screen units may still throw a shadow into the picture. */
   add(d: Drawn, lod: Lod, onScreen: boolean): void {
+    if (d.inside) {
+      this.board();
+      this.own!.shown.push(d);
+      this.nearShadow.shades.push(d);
+      return;
+    }
     if (!onScreen) return void this.layers[2].shades.push(d);
     this.layers[lod].shown.push(d);
     if (lod === 0) this.nearShadow.shades.push(d);
     if (lod === 1) this.layers[2].shades.push(d);
   }
 
+  /** Somebody is about to look out of one. */
+  board(): void {
+    this.own ??= new Layer(this.object, buildModel(this.model, 0, true, this.near), this.materials);
+  }
+
   flush(): void {
     const { scale } = this.model;
+    this.own?.flush(false, scale);
     this.layers[0].flush(false, scale);
     this.nearShadow.flush(true, scale);
     this.layers[1].flush(false, scale);
@@ -171,15 +189,16 @@ export class UnitBatch {
   dispose(): void {
     for (const l of this.layers) l.dispose();
     this.nearShadow.dispose();
+    this.own?.dispose();
     this.materials.surface.dispose();
     this.materials.shadow.dispose();
     this.model.skeleton?.bones.dispose();
   }
 }
 
-export function buildModel(model: UnitModel, lod: Lod): BufferGeometry {
-  const kit = new Kit(lod);
+export function buildModel(model: UnitModel, lod: Lod, occupant = false, outside?: BufferGeometry): BufferGeometry {
+  const kit = new Kit(lod, occupant);
   model.build(kit);
-  return kit.build();
+  return kit.build(outside);
 }
 

@@ -1,6 +1,7 @@
 /** Tracked armour: light, heavy and twin-gun siege tanks, and the self-propelled gun. */
 
 import type { Kit, P2, P3 } from '../kit';
+import { openHatch, roofWear } from './cabins';
 import type { UnitModel } from './model';
 import { aerial, ammoBox, backpack, basket, beacon, cable, grille, hatch, headLamp, jerryCan, machineGun, roll, runningGear, sight, smokeTubes, tailLamp, tools, type RunningGear } from './parts';
 
@@ -193,6 +194,8 @@ export const heavyTank: UnitModel = {
         smokeTubes(k, [0.7, deck + 0.72, 1.55], 1);
         smokeTubes(k, [0.7, deck + 0.72, -1.55], -1);
       });
+      openHatch(k, heavyTank.eye, heavyTank.scale, { gun: true });
+      roofWear(k, -0.2, 0.9, deck + 0.98, 1.25);
       // Bustle rack and what the crew keeps in it.
       basket(k, [[-2.7, deck + 0.35, 1.4], [-3.45, deck + 0.35, 1.3], [-3.45, deck + 0.35, -1.3], [-2.7, deck + 0.35, -1.4]], 0.42);
       k.loss(1, () => {
@@ -286,6 +289,8 @@ export const lightTank: UnitModel = {
         smokeTubes(k, [0.15, deck + 0.62, 1.12], 1, 4);
         smokeTubes(k, [0.15, deck + 0.62, -1.12], -1, 4);
       });
+      openHatch(k, lightTank.eye, lightTank.scale, { gun: true });
+      roofWear(k, -0.6, 0.55, deck + 0.8, 0.9);
       basket(k, [[-2.12, deck + 0.25, 1.0], [-2.75, deck + 0.25, 0.95], [-2.75, deck + 0.25, -0.95], [-2.12, deck + 0.25, -1.0]], 0.36);
       k.loss(1, () => {
         roll(k, [-2.45, deck + 0.4, 0.4], 0.95, 0.13);
@@ -325,7 +330,7 @@ export const bastionTank: UnitModel = {
   recoil: 0.42,
   kick: 1.9,
   muzzles: [[6.5, 2.16, 0.36], [6.5, 2.16, -0.36]],
-  eye: [0.4, 3.1, 0],
+  eye: [0.4, 3.2, 0],
   boom: [2.3, 0.85],
   stance: [2.7, 1.55],
   swayY: 0.9,
@@ -378,6 +383,8 @@ export const bastionTank: UnitModel = {
         smokeTubes(k, [0.35, deck + 0.95, 1.55], 1, 4);
         smokeTubes(k, [0.35, deck + 0.95, -1.55], -1, 4);
       });
+      openHatch(k, bastionTank.eye, bastionTank.scale, { extra: true });
+      roofWear(k, -0.4, 0.85, deck + 1.12, 1.25);
       basket(k, [[-3.05, deck + 0.4, 1.5], [-3.75, deck + 0.4, 1.4], [-3.75, deck + 0.4, -1.4], [-3.05, deck + 0.4, -1.5]], 0.45);
       k.loss(1, () => {
         roll(k, [-3.4, deck + 0.58, 0.7], 1.2, 0.16);
@@ -464,6 +471,8 @@ export const artillery: UnitModel = {
         smokeTubes(k, [0.2, deck + 1.0, 1.35], 1, 4);
         smokeTubes(k, [0.2, deck + 1.0, -1.35], -1, 4);
       });
+      openHatch(k, artillery.eye, artillery.scale, { extra: true });
+      roofWear(k, -1.0, -0.05, deck + 1.42, 0.95);
       basket(k, [[-3.15, deck + 1.0, 1.1], [-3.6, deck + 1.0, 1.1], [-3.6, deck + 1.0, -1.1], [-3.15, deck + 1.0, -1.1]], 0.3);
       k.loss(1, () => {
         roll(k, [-3.38, deck + 1.13, 0], 1.7, 0.15);

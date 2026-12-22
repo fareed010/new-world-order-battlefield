@@ -7,8 +7,8 @@ import { DataTexture, Euler, FloatType, MathUtils, Matrix4, NearestFilter, Quate
 import type { P3 } from '../kit';
 import type { Clip, Skeleton } from './model';
 
-export const BONE = { pelvis: 0, chest: 1, head: 2, armL: 3, foreL: 4, handL: 5, armR: 6, foreR: 7, handR: 8, thighL: 9, shinL: 10, footL: 11, thighR: 12, shinR: 13, footR: 14, weapon: 15 } as const;
-const BONES = 16;
+export const BONE = { pelvis: 0, chest: 1, head: 2, armL: 3, foreL: 4, handL: 5, armR: 6, foreR: 7, handR: 8, thighL: 9, shinL: 10, footL: 11, thighR: 12, shinR: 13, footR: 14, weapon: 15, loose: 16 } as const;
+const BONES = 17;
 
 /** Joint places of a figure standing with its arms down, right side (left is mirrored). Metres. */
 export interface Figure {
@@ -43,6 +43,8 @@ export interface Pose {
   /** Grips along the weapon, from its rear grip. */
   gripR: P3;
   gripL: P3;
+  /** The part of the weapon that comes away in the hand or turns (magazine, rocket, bolt, barrels): moved along the weapon, and rolled about its long axis at a height. */
+  loose?: { by: P3; roll?: number; axisY?: number };
   /** Ankles in the unit's space, and foot pitch. */
   footR: P3;
   footL: P3;
@@ -87,6 +89,9 @@ function solve(f: Figure, p: Pose): Matrix4[] {
   const weaponTurn = rotation(p.weaponTurn);
   const weapon = new Vector3(...p.weapon);
   out[BONE.weapon] = rigid(weapon, weaponTurn, f.weapon);
+  const { by, roll, axisY } = p.loose ?? { by: [0, 0, 0] as P3, roll: 0, axisY: 0 };
+  const axis = f.weapon[1] + (axisY ?? 0);
+  out[BONE.loose] = out[BONE.weapon].clone().multiply(new Matrix4().makeTranslation(by[0], by[1] + axis, by[2] + f.weapon[2])).multiply(new Matrix4().makeRotationX(roll ?? 0)).multiply(new Matrix4().makeTranslation(0, -axis, -f.weapon[2]));
   for (const s of [1, -1] as const) {
     const right = s > 0;
     const shoulder = new Vector3(f.shoulder[0], f.shoulder[1], f.shoulder[2] * s).applyMatrix4(out[BONE.chest]);
@@ -129,19 +134,19 @@ export interface ClipSpec {
 
 export function bakeSkeleton(
   figure: Figure,
-  clips: { idle: ClipSpec; walk: ClipSpec; run: ClipSpec; aim: ClipSpec; fire: ClipSpec },
+  clips: { idle: ClipSpec; walk: ClipSpec; run: ClipSpec; aim: ClipSpec; fire: ClipSpec; hold?: ClipSpec; shot?: ClipSpec; reload?: ClipSpec },
   pace: { walkStride: number; runStride: number; fireSeconds: number },
 ): Skeleton {
-  const names = ['idle', 'walk', 'run', 'aim', 'fire'] as const;
-  const rows = names.reduce((n, c) => n + clips[c].frames, 0);
+  const names = (['idle', 'walk', 'run', 'aim', 'fire', 'hold', 'shot', 'reload'] as const).filter((c) => clips[c]);
+  const rows = names.reduce((n, c) => n + clips[c]!.frames, 0);
   const data = new Float32Array(rows * BONES * 3 * 4);
   const placed = {} as Record<(typeof names)[number], Clip>;
   let row = 0;
   for (const name of names) {
-    const { frames, pose } = clips[name];
+    const { frames, pose } = clips[name]!;
     placed[name] = { row, frames };
     for (let i = 0; i < frames; i++, row++)
-      solve(figure, pose(i / (name === 'fire' ? frames - 1 : frames))).forEach((m, b) => {
+      solve(figure, pose(i / (name === 'fire' || name === 'shot' || name === 'reload' ? frames - 1 : frames))).forEach((m, b) => {
         const e = m.elements;
         // Three rows of the matrix, a texel each.
         for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) data[(row * BONES * 3 + b * 3 + r) * 4 + c] = e[c * 4 + r];

@@ -1,8 +1,9 @@
 /** Wheeled vehicles: scout buggy, armoured raider, rocket trucks, ore hauler and construction vehicle. */
 
 import type { Kit, P2, P3 } from '../kit';
+import { openHatch, ringGun, truckCab } from './cabins';
 import type { UnitModel } from './model';
-import { aerial, ammoBox, backpack, basket, beacon, cable, cockpit, grille, hatch, headLamp, jerryCan, machineGun, roll, sight, smokeTubes, tailLamp, tyre } from './parts';
+import { aerial, ammoBox, backpack, basket, beacon, cable, grille, hatch, headLamp, jerryCan, machineGun, roll, sight, smokeTubes, tailLamp, tyre } from './parts';
 
 const LOOK = { blotch: 0.75, panel: 1.1, panelStrength: 0.35, dust: 1.0 };
 
@@ -68,7 +69,7 @@ export const reconBuggy: UnitModel = {
   recoil: 0.05,
   kick: 0.25,
   muzzles: [[0.85, 2.14, 0]],
-  eye: [-0.62, 2.62, 0],
+  eye: [-1.2, 2.5, 0],
   boom: [1.5, 0.55],
   stance: [1.4, 0.85],
   swayY: 0.5,
@@ -141,7 +142,11 @@ export const reconBuggy: UnitModel = {
     });
     k.on('mount', [0, 0, 0], () => {
       k.paint('camo');
-      k.both((s) => k.plate([[-0.32, 1.92, s * 0.07], [-0.4, 1.92, s * 0.4], [-0.42, 2.4, s * 0.34], [-0.34, 2.4, s * 0.07]], 0.02));
+      const shield = (top: number) => k.both((s) => k.plate([[-0.32, 1.92, s * 0.07], [-0.4, 1.92, s * 0.4], [-0.42, top, s * 0.34], [-0.34, top, s * 0.07]], 0.02));
+      k.outside(() => shield(2.4));
+      // The gunner sees over a lower one, past his own hands and a panel on the gun.
+      k.within(() => shield(2.17));
+      ringGun(k, reconBuggy.eye, reconBuggy.scale);
     });
     k.on('barrel', [0, 0, 0], () => machineGun(k, [-0.5, 2.12, 0], 1.7));
   },
@@ -229,6 +234,7 @@ export const dingoRaider: UnitModel = {
     k.on('turret', [-0.7, 2.15, 0], () => {
       k.paint('base').cyl(0.36, 0.1, 'y', 20, [-0.7, 2.2, 0]);
       k.box(0.3, 0.36, 0.22, 0.04, [-0.68, 2.42, 0]);
+      openHatch(k, dingoRaider.eye, dingoRaider.scale, { extra: true });
     });
     k.on('mount', [0, 0, 0], () => {
       k.outside(() => sight(k, [-0.55, 2.62, 0], 0.26, 0.2, 0.24, 'base'));
@@ -339,7 +345,7 @@ export const volnaBattery: UnitModel = {
       cab(k, 5.1, 1.18, 2.2, 1.42, 1.7);
       hatch(k.paint('camo'), 3.7, 2.87, 0.55, 0.3, 0);
     });
-    cockpit(k, volnaBattery.eye);
+    truckCab(k, volnaBattery.eye, volnaBattery.scale, { right: 1.85 });
     k.mid(() => {
       // Engine cover behind the cab, tanks, stabilisers, mudguards.
       k.paint('camo').box(1.5, 1.1, 2.5, 0.07, [2.05, 1.75, 0]);
@@ -399,7 +405,7 @@ export const zagrosBattery: UnitModel = {
       cab(k, 4.2, 1.12, 1.75, 1.34, 1.6);
       hatch(k.paint('camo'), 3.1, 2.72, 0.5, 0.29, 0);
     });
-    cockpit(k, zagrosBattery.eye);
+    truckCab(k, zagrosBattery.eye, zagrosBattery.scale);
     k.mid(() => {
       k.paint('camo').box(0.75, 1.0, 2.3, 0.06, [1.95, 1.6, 0]);
       // Spare wheel and tank between the axles.
@@ -478,7 +484,7 @@ export const harvester: UnitModel = {
     // Engine house and offset cab.
     k.paint('industrial');
     k.side([[4.0, 1.1], [4.05, 2.0], [3.7, 2.35], [1.7, 2.35], [1.7, 1.1]], 1.3, 0.07);
-    cockpit(k, harvester.eye, 0.6);
+    truckCab(k, harvester.eye, harvester.scale, { left: 0.72, right: 0.72, load: true });
     k.mid(() => {
       k.outside(() => k.at([3.05, 2.35, -0.72], () => {
         const low: P2[] = [[0.95, 0.66], [0.95, -0.66], [-0.75, -0.66], [-0.75, 0.66]];
@@ -603,7 +609,7 @@ export const mcv: UnitModel = {
       cab(k, 5.6, 1.3, 2.4, 1.5, 1.75);
       hatch(k.paint('camo'), 4.2, 3.05, 0.6, 0.3, 0);
     });
-    cockpit(k, mcv.eye);
+    truckCab(k, mcv.eye, mcv.scale, { right: 1.9 });
     k.paint('camo');
     // Folded command building on the bed: main block, side wings, roof plant.
     k.box(6.6, 0.24, 2.9, 0.05, [-2.3, 1.62, 0]);

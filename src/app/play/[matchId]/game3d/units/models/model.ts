@@ -12,6 +12,12 @@ export interface Clip {
   row: number;
   frames: number;
 }
+/** When a soldier in first person sees to the weapon: after so many bursts, so many seconds after the last, for so long. */
+export interface Loading {
+  every: number;
+  after: number;
+  seconds: number;
+}
 export interface Skeleton {
   bones: DataTexture;
   idle: Clip;
@@ -19,6 +25,11 @@ export interface Skeleton {
   run: Clip;
   aim: Clip;
   fire: Clip;
+  /** The wearer's own view of the weapon: held, fired, and loaded again. */
+  hold?: Clip;
+  shot?: Clip;
+  reload?: Clip;
+  loading?: Loading;
   /** Metres covered by one cycle. */
   walkStride: number;
   runStride: number;
