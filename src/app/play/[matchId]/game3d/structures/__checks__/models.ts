@@ -5,6 +5,7 @@
  * lighter, and every nation's roofs and tower fit on every type without standing in anybody's way. Earthworks keep
  * clear of level yards and of neighbours, and never reach so far that units would wade through them.
  */
+import { COUNTRIES } from '@/config/countries';
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
 import type { Mesh } from 'three';
 import type { Frame, ModuleContext } from '../../contract';
@@ -19,7 +20,9 @@ import { FORK } from '../modelsLife';
 import { wreckage } from '../modelsRuin';
 import { SETTLED } from '../ruins';
 import { EXITS, ROUTES, Track, deckOf } from '../routes';
-import { FLIGHT_S, LAUNCHER_LIGHT, PYLON, RAISED_S, TURRET_LIGHT, Threat, VENT_S, climb, siloOpen, type Post } from '../threat';
+import { SHAFT, siloWorks } from '../modelsSilo';
+import { FLIGHT_S, MECHANISMS, PLAIN, RISE, SEAT, flownFar, fly } from '../silo';
+import { LAUNCHER_LIGHT, PYLON, RAISED_S, TURRET_LIGHT, Threat, siloOpen, type Post } from '../threat';
 
 const MAX_CORE = 6500;
 const MAX_DETAIL = 8000;
@@ -214,8 +217,42 @@ check(beside.length > 0 && !beside.some(([x, , z]) => x > 13.05 && x < 15 && Mat
 
 // The silo is open before the weapon may be fired (AI fires within a tick or two), and shut for most of the charge.
 check(siloOpen(RAISED_S) === 1 && siloOpen(0) === 1 && siloOpen(30) === 0, 'the silo is not open by the time the weapon is ready');
-check(climb(Infinity) === 0 && climb(0) === 0 && climb(FLIGHT_S * 0.99) > 40 && climb(FLIGHT_S + 0.1) < -10, 'the weapon does not leave its silo and stay away');
-check(VENT_S > FLIGHT_S, 'the silo closes on a weapon in flight');
+
+// Every nation's superweapon has works of its own: they fit in the shaft under the door, come up through it, and
+// what is fired leaves for good.
+const MAX_WORKS = 2600;
+check(new Set(Object.values(MECHANISMS).map((m) => m.drill)).size === Object.keys(MECHANISMS).length, 'two superweapons are fired the same way');
+for (const c of Object.values(COUNTRIES)) check(Object.hasOwn(MECHANISMS, c.superweapon.id), `${c.id}: no works for ${c.superweapon.id}`);
+for (const [id, m] of Object.entries(MECHANISMS)) {
+  const k = new Kit();
+  siloWorks(k, m);
+  const { position, mat, normal } = k.core;
+  check(position.every(Number.isFinite) && normal.every(Number.isFinite), `${id}: a vertex is not a number`);
+  check(position.length / 9 <= MAX_WORKS, `${id}: ${position.length / 9} triangles in the silo (at most ${MAX_WORKS})`);
+  let [wide, high, top] = [0, -9, -9];
+  for (let i = 0; i < position.length; i += 3) {
+    const part = k.parts[mat[(i / 3) * 4 + 2]];
+    if (part.args[3] <= 0) continue; // a leaf of the door
+    wide = Math.max(wide, Math.hypot(position[i], position[i + 2]));
+    high = Math.max(high, position[i + 1]);
+  }
+  top = high + RISE;
+  check(wide <= SHAFT.r, `${id}: the works are ${wide.toFixed(3)} wide, more than the shaft (${SHAFT.r})`);
+  check(high <= SHAFT.top, `${id}: the works stick out through the shut door (${high.toFixed(2)})`);
+  check(top > 0.9, `${id}: nothing to see above the silo (${top.toFixed(2)})`);
+  const flying = k.parts.filter((p) => p.kind === 'leave' || p.kind === 'hop' || (p.kind === 'kick' && p.args[2] > 0));
+  const armed = m.drill === 'flares' || m.drill === 'canisters' ? 0 : m.shots.length;
+  check(flying.length === armed, `${id}: ${armed} shots but ${flying.length} rockets or barrels`);
+  flying.forEach((p, i) => check(Math.abs(p.args[0] - m.shots[i].at) < 1e-6, `${id}: rocket ${i} and its fire leave at different times`));
+  check(m.vent >= m.fires && m.lasts >= m.fires, `${id}: the door shuts while it still fires`);
+  // The door takes 1 / 0.3 s to shut, and the smoke is no longer drawn after that.
+  check(m.lasts <= m.vent + 1 / 0.3, `${id}: its smoke outlives the launch`);
+  for (const s of m.shots) check(s.at <= m.fires && ((m.drill !== 'rocket' && m.drill !== 'cells' && m.drill !== 'rack') || s.at + FLIGHT_S <= m.vent + 0.01), `${id}: the door shuts on a rocket in flight`);
+}
+const flown = fly('rocket', FLIGHT_S, { along: 0, up: 0, lean: 0 });
+check(flown.up > 40 && flown.along < 1e-6, 'the heavy rocket does not climb straight up');
+check(flownFar(PLAIN, FLIGHT_S - 0.01) > 40 && flownFar(PLAIN, 99) === 0, 'a site is not drawn while its rocket can be seen');
+check(SEAT.battery.every > 0.6, 'barrels fire before they have run out again');
 // Lamps sit on the model they belong to.
 for (const [id, spots] of [
   ['gun_turret', [TURRET_LIGHT]],

@@ -255,45 +255,16 @@ export function missileEmplacement(k: Kit): void {
   k.fire([0.72, Y + 0.25, -0.75], 0.2);
 }
 
+/** The site; what stands in its silo, and the door over it, is the nation's own (modelsSilo.ts). */
 export function superweaponSite(k: Kit): void {
   pad(k, 3, 3);
   // Hardened launch ring, ramped outside, with a deep silo in the middle.
   const rim = (r: number, y: number): readonly [number, number] => [r, Y + y];
   k.lathe(0, 0, [rim(1.02, 0), rim(0.84, 0.24), rim(0.84, 0.24), rim(0.5, 0.24), rim(0.5, 0.24), rim(0.5, -2)], P.concrete, 32);
   k.lathe(0, 0, [rim(0.845, 0.245), rim(0.72, 0.245)], P.black, 32);
-  for (let i = 0; i < 24; i += 2) k.lathe(0, 0, [rim(0.84, 0.249), rim(0.725, 0.249)], P.yellow, 2, (i / 24) * Math.PI * 2, ((i + 1) / 24) * Math.PI * 2);
+  for (let i = 0; i < 24; i += 2) k.lathe(0, 0, [rim(0.84, 0.249), rim(0.725, 0.249)], P.yellow, 1, (i / 24) * Math.PI * 2, ((i + 1) / 24) * Math.PI * 2);
   k.lathe(0, 0, [rim(0.5, 0.2), rim(0.5, 0.3), rim(0.5, 0.3), rim(0.56, 0.3), rim(0.56, 0.3), rim(0.6, 0.245)].reverse(), P.team, 32);
   k.cylinder(0, Y, 0, 0.49, 0.004, P.black, 24);
-  // Weapon: rises out of the silo as the doors part.
-  k.moving('launch', [0, 0, 0], [0, 1.05, 0, 0.42], () => {
-    const y = Y - 1.15;
-    k.lathe(0, 0, [[0.2, y], [0.2, y + 0.95], [0.21, y + 0.95], [0.21, y + 1.0], [0.18, y + 1.02], [0.17, y + 1.14], [0.11, y + 1.3], [0.04, y + 1.4], [0, y + 1.42]], P.white, 20);
-    k.lathe(0, 0, [[0.204, y + 0.7], [0.204, y + 0.82]], P.team, 20);
-    k.lathe(0, 0, [[0.204, y + 0.4], [0.204, y + 0.44]], P.black, 20);
-    k.lathe(0, 0, [[0.13, y - 0.04], [0.08, y + 0.02]], P.black, 16);
-    k.detail(() => {
-      for (let i = 0; i < 4; i++) k.at(0, y, 0, (i * Math.PI) / 2 + 0.78, () => k.extrudeAt(0.2, 0, 0, [[-0.02, 0], [0.12, 0], [0.12, 0.08], [-0.02, 0.3]], 0.014, P.dark));
-    });
-  });
-  // The cradle that lifts it, and stays behind.
-  k.moving('slide', [0, 0, 0], [0, 1.05, 0, 0.42], () => {
-    const y = Y - 1.15;
-    k.cylinder(0, y - 0.05, 0, 0.42, 0.05, P.dark, 20);
-    for (let i = 0; i < 4; i++) k.at(0, y, 0, (i * Math.PI) / 2 + 0.4, () => k.bar([0.34, 0.0, 0], [0.42, 0.7, 0], 0.016, P.yellow));
-  });
-  // Clamshell doors.
-  for (const s of [-1, 1]) {
-    k.moving('slide', [0, 0, 0], [s * 0.46, 0, 0, -0.55], () => {
-      const pts = Array.from({ length: 13 }, (_, i): P3 => {
-        const a = -Math.PI / 2 + (i / 12) * Math.PI;
-        return [s * Math.cos(a) * 0.49, Y + 0.29, Math.sin(a) * 0.49 * -s];
-      });
-      k.poly(pts, P.plate);
-      k.poly([...pts].reverse().map((p): P3 => [p[0], p[1] - 0.05, p[2]]), P.dark);
-      k.box(s * 0.012, Y + 0.24, 0, 0.024, 0.062, 0.97, P.yellow, { bottom: true });
-      for (const z of [-0.24, 0, 0.24]) k.box(s * 0.22, Y + 0.29, z, 0.36, 0.022, 0.035, P.dark);
-    });
-  }
   // Four energy pylons.
   for (const [i, [px, pz]] of ([[-1.12, -1.12], [1.12, -1.12], [1.12, 1.12], [-1.12, 1.12]] as const).entries()) {
     k.box(px, Y, pz, 0.38, 0.14, 0.38, P.concreteDark, { bevel: 0.025 });
@@ -316,7 +287,7 @@ export function superweaponSite(k: Kit): void {
     wallLamp(k, -0.04, Y + 0.24, 0.7);
   });
   roofUnit(k, 0.2, Y + 0.28, 1.2, 0.12);
-  antennas(k, -0.3, Y + 0.28, 1.14, 4);
+  k.detail(() => antennas(k, -0.3, Y + 0.28, 1.14, 4));
   k.box(0, Y, -1.24, 0.56, 0.2, 0.34, P.panelDark, { bevel: 0.015 });
   k.lathe(0, -1.24, [[0.11, Y + 0.2], [0.07, Y + 0.34], [0, Y + 0.34]], P.grey, 12);
   k.moving('slew', [0, 0, -1.24], [0.9, 0.2, 0, -1.2], () => k.at(0, Y + 0.52, -1.24, 0, () => dish(k, 0.26, P.pale, 0.7)));
@@ -325,7 +296,9 @@ export function superweaponSite(k: Kit): void {
     for (const z of [-0.26, 0.26]) {
       k.bar([s * 1.28, Y + 0.13, z - 0.2], [s * 1.28, Y + 0.13, z + 0.2], 0.1, P.white, 14);
       for (const e of [-0.2, 0.2]) k.at(s * 1.28, Y + 0.13, z + e, e < 0 ? Math.PI : 0, () => k.poly(Array.from({ length: 14 }, (_, i): P3 => [Math.cos((i / 14) * Math.PI * 2) * 0.1, Math.sin((i / 14) * Math.PI * 2) * 0.1, 0]), P.pale));
-      for (const e of [-0.13, 0.13]) k.box(s * 1.28, Y, z + e, 0.2, 0.05, 0.03, P.dark);
+      k.detail(() => {
+        for (const e of [-0.13, 0.13]) k.box(s * 1.28, Y, z + e, 0.2, 0.05, 0.03, P.dark);
+      });
     }
     k.pipe([[s * 1.28, Y + 0.24, -0.26], [s * 1.28, Y + 0.32, -0.26], [s * 1.02, Y + 0.32, -0.12], [s * 0.86, Y + 0.27, -0.1]], 0.024, P.galvanised);
     k.pipe([[s * 1.28, Y + 0.24, 0.26], [s * 1.28, Y + 0.32, 0.26], [s * 1.02, Y + 0.32, 0.12], [s * 0.86, Y + 0.27, 0.1]], 0.024, P.team);

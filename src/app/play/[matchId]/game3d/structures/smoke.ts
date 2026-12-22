@@ -60,9 +60,19 @@ function puffTexture(): DataTexture {
   return t;
 }
 
+/** Colours of smoke that is not grey, and their number in the shader. */
+const DYES = {
+  dust: { id: -1, rgb: ['1.0', '0.72', '0.43'] },
+  green: { id: -2, rgb: ['0.2', '0.62', '0.17'] },
+  storm: { id: -3, rgb: ['0.5', '0.56', '0.75'] },
+  red: { id: -4, rgb: ['1.0', '0.24', '0.16'] },
+} as const;
+export type Dye = keyof typeof DYES;
+export const dyed = (d: Dye | null): number => (d ? DYES[d].id : 0);
+
 const VERTEX = /* glsl */ `
 attribute vec4 iPlace; // centre, size
-attribute vec4 iLook;  // opacity, shade, heat, spin + sprite
+attribute vec4 iLook;  // opacity, shade, heat (below 0: a dye), spin + sprite
 varying vec2 vPuffUv;
 varying vec2 vSide;
 varying vec3 vLook;
@@ -103,7 +113,8 @@ void main() {
     float a = d * vLook.x;
     if (a < 0.004) discard;
     float lit = 0.62 + 0.38 * clamp(dot(vSide, uSunSide.xy) * 0.7 + 0.25 + (1.0 - d) * 0.3, 0.0, 1.0);
-    vec3 col = vec3(vLook.y) * lit * mix(vec3(0.07, 0.08, 0.1), vec3(1.25, 1.2, 1.14), uDay);
+    vec3 dye = vLook.z > -0.5 ? vec3(1.0) : ${Object.entries(DYES).map(([, d]) => `vLook.z > ${(d.id - 0.5).toFixed(1)} ? vec3(${d.rgb.join(', ')}) : `).join('')}vec3(1.0);
+    vec3 col = vec3(vLook.y) * dye * lit * mix(vec3(0.07, 0.08, 0.1), vec3(1.25, 1.2, 1.14), uDay);
     gl_FragColor = vec4(col * a, a);
   }
   #ifdef USE_FOG
@@ -124,7 +135,8 @@ export class Smoke {
   private readonly place: InstancedBufferAttribute;
   private readonly look: InstancedBufferAttribute;
   private readonly capacity: number;
-  private readonly puffs: number;
+  /** Puffs in a column; a measure of how much smoke this quality can afford. */
+  readonly puffs: number;
   private readonly texture = puffTexture();
   private readonly sun = new Vector3();
   private n = 0;
@@ -161,7 +173,8 @@ export class Smoke {
     this.n = 0;
   }
 
-  private puff(x: number, y: number, z: number, size: number, alpha: number, shade: number, heat: number, turn: number): void {
+  /** One puff. `heat` above 0 makes it a flame; a dye goes there too (`dyed`). `turn`: sprite 0..3 plus a turn 0..1. */
+  puff(x: number, y: number, z: number, size: number, alpha: number, shade: number, heat: number, turn: number): void {
     if (this.n === this.capacity) return;
     const i = this.n++ * 4;
     const p = this.place.array;
@@ -205,27 +218,17 @@ export class Smoke {
     }
   }
 
-  /**
-   * What a rocket leaves that rose from (x, y, z) `t` seconds ago at `thrust` tiles per second squared for `flight`
-   * seconds: a cloud thrown out over the ground and a trail that hangs in the air until `life` seconds have gone.
-   */
-  launch(x: number, y: number, z: number, t: number, thrust: number, flight: number, life: number, windX: number, windZ: number, seed: number): void {
-    const n = this.puffs * 3;
-    for (let k = 0; k < n; k += 2) {
-      const [a, b] = [fract(Math.sin((k + seed) * 12.9898) * 43758.5453), fract(Math.sin((k + seed) * 78.233) * 12543.123)];
-      const turn = (k / n) * Math.PI * 2 * 5 + a;
-      const out = (0.7 + 2.1 * b) * (1 - Math.exp(-t * (1.1 + a)));
-      const gone = Math.max(0, 1 - t / life);
-      this.puff(x + Math.cos(turn) * out + windX * t * 0.5, y - 0.1 + (0.12 + 0.3 * a) * t * 0.7, z + Math.sin(turn) * out + windZ * t * 0.5, 0.4 + Math.min(1.1, t * 0.5), 0.6 * Math.min(1, t * 6) * gone ** 2.4, 0.5 + 0.35 * b, 0, Math.floor(a * 4) + b * 0.999);
-    }
+  /** A cloud thrown out over the ground from (x, y, z), `t` seconds ago; gone after `life`. */
+  billow(x: number, y: number, z: number, t: number, reach: number, life: number, windX: number, windZ: number, seed: number, dye: Dye | null = null): void {
+    const n = this.puffs * 1.5;
+    const gone = Math.max(0, 1 - t / life);
+    if (!gone || t <= 0) return;
     for (let k = 0; k < n; k++) {
-      // Close together low down, where the rocket was slow.
-      const passed = ((k + 0.5) / n) ** 0.8 * flight;
-      const age = t - passed;
-      if (age <= 0) continue;
-      const [a, b] = [fract(Math.sin((k + seed) * 39.425) * 43758.5453), fract(Math.sin((k + seed) * 93.989) * 12543.123)];
-      const wide = 0.12 + 0.12 * age;
-      this.puff(x + (a - 0.5) * wide * 2 + windX * age, y + 0.5 * thrust * passed * passed, z + (b - 0.5) * wide * 2 + windZ * age, 0.4 + passed * 0.6 + age * 0.3, 0.65 * Math.min(1, age * 7) * Math.max(0, 1 - age / (life - flight)) ** 1.6, 0.62 + 0.3 * a, 0, Math.floor(b * 4) + a * 0.999);
+      const [a, b] = [fract(Math.sin((k * 2 + seed) * 12.9898) * 43758.5453), fract(Math.sin((k * 2 + seed) * 78.233) * 12543.123)];
+      const turn = (k / n) * Math.PI * 2 * 5 + a;
+      const size = 0.4 + Math.min(1.1, t * 0.5);
+      const out = reach * (0.25 + 0.75 * b) * (1 - Math.exp(-t * (1.1 + a)));
+      this.puff(x + Math.cos(turn) * out + windX * t * 0.5, y + 0.06 + (0.12 + 0.3 * a) * t * 0.7 + size * 0.36, z + Math.sin(turn) * out + windZ * t * 0.5, size, 0.6 * Math.min(1, t * 6) * gone ** 2.4, 0.5 + 0.35 * b, dyed(dye), Math.floor(a * 4) + b * 0.999);
     }
   }
 

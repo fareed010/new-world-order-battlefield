@@ -5,12 +5,14 @@
 
 import type { Group, Matrix4, PerspectiveCamera } from 'three';
 import type { BaseStructureId } from '@/config/structures';
-import { Shape, kitsOf, levelAt, type Base, type Batch, type Look } from './batch';
+import { Shape, UNMOVED, kitsOf, levelAt, type Base, type Batch, type Look } from './batch';
 import type { Relief } from './damage';
 import { Kit, SHADE_SIZE, type Fit, type Level } from './kit';
 import type { SharedUniforms } from './material';
+import { MECHANISMS, type Mechanism } from './silo';
 import { LANDMARKS, ROOFS } from './modelsNation';
-import { roofFits, standFit, styleAt, type Landmark, type RoofForm } from './nations';
+import { siloWorks } from './modelsSilo';
+import { mechanismAt, roofFits, standFit, styleAt, type Landmark, type RoofForm } from './nations';
 
 /** Where everything is seen from this frame. */
 export class Eye {
@@ -40,10 +42,12 @@ interface Extra {
 
 const mapKeys = <K extends string, V, R>(o: Readonly<Record<K, V>>, f: (v: V) => R) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v as V)])) as Record<K, R>;
 
-/** The roofs and towers, shared by every type and nation. */
+/** The roofs, towers and superweapons, shared by every type and nation. */
 export class NationParts {
   private readonly roofs: Record<RoofForm, { shape: Shape; kit: Kit }>;
   private readonly towers: Record<Landmark, { shape: Shape; kit: Kit }>;
+
+  private readonly silos: ReadonlyMap<Mechanism, { shape: Shape; kit: Kit }>;
 
   constructor(shared: SharedUniforms, parent: Group, all: Batch[]) {
     const make = (build: (k: Kit) => void) => {
@@ -54,14 +58,16 @@ export class NationParts {
     };
     this.roofs = mapKeys(ROOFS, (r) => make(r.build));
     this.towers = mapKeys(LANDMARKS, make);
+    this.silos = new Map(Object.values(MECHANISMS).map((m) => [m, make((k) => siloWorks(k, m))]));
   }
 
   extras(type: BaseStructureId, style: number, { w, d, shade }: Base): Extra[] {
     const a = styleAt(style);
-    if (!a) return [];
     const on = (fit: Fit): Base => ({ fit, w, d, shade });
+    const silo = type === 'superweapon_site' ? [{ ...this.silos.get(mechanismAt(style))!, base: on(UNMOVED) }] : [];
+    if (!a) return silo;
     const stand = standFit(type);
-    return [...roofFits(type, a.roofForm).map((fit) => ({ ...this.roofs[a.roofForm], base: on(fit) })), ...(stand ? [{ ...this.towers[a.landmark], base: on(stand) }] : [])];
+    return [...silo, ...roofFits(type, a.roofForm).map((fit) => ({ ...this.roofs[a.roofForm], base: on(fit) })), ...(stand ? [{ ...this.towers[a.landmark], base: on(stand) }] : [])];
   }
 }
 

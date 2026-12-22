@@ -15,16 +15,18 @@ import { Exits, type Gate } from './exits';
 import { Scars, WHOLE, heightOn, suffer, towards, type Blow, type Relief, type Wound } from './damage';
 import { Eye, House, NationParts } from './house';
 import { Kit, SHADE_SIZE } from './kit';
+import { Launches } from './launches';
 import { LIFE_MODELS, Life, type Mood } from './life';
 import type { SharedUniforms } from './material';
 import { MODEL_IDS, modelOf } from './models';
 import { BAY, CRANE_HEIGHT, scaffoldBay, siteCrane } from './modelsField';
-import { styleOf, styleTexture } from './nations';
+import { mechanismAt, styleOf, styleTexture } from './nations';
 import { chunk, roofWreck, wreckage } from './modelsRuin';
 import { Ruins } from './ruins';
-import { lineup, nations, night, stages } from './scenes';
+import { launches, lineup, nations, night, stages } from './scenes';
+import { FLIGHT_S, flownFar } from './silo';
 import { Smoke } from './smoke';
-import { CLEAR_S, FLIGHT_S, Threat, VENT_S, chargeLeft, climb, siloOpen, type Post } from './threat';
+import { CLEAR_S, Threat, chargeLeft, siloOpen, type Post } from './threat';
 import { SurfaceTextures, shadeTexture } from './textures';
 
 /** Tiles from the camera within which small fittings are drawn. */
@@ -61,6 +63,9 @@ interface Building extends Gate, Post {
   /** Machinery speed now, eased to a stop when the power fails. */
   rate: number;
   idle: number;
+  /** Which way a superweapon points, and how fast its machinery turns. */
+  heading: number;
+  spin: number;
   drawn: number;
   seenS: number;
   /** Drawn from live data (not from fog memory) in the last frame. */
@@ -98,6 +103,7 @@ export class Structures implements StructureVisuals {
   private readonly earth: Earthworks;
   private readonly exits: Exits;
   private readonly threat: Threat;
+  private readonly launches: Launches;
   private readonly all: Batch[] = [];
 
   private readonly buildings = new Map<EntityId, Building>();
@@ -166,6 +172,7 @@ export class Structures implements StructureVisuals {
     this.all.push(...batches);
     this.smoke = smoke;
     this.threat = new Threat(ctx);
+    this.launches = new Launches(ctx, this.threat, smoke);
     this.object.add(this.smoke.mesh, this.threat.object);
     this.ruins = new Ruins(ctx, {
       house: (type) => this.houses[type],
@@ -272,6 +279,8 @@ export class Structures implements StructureVisuals {
         look: { ...this.spare, seed, clock: seed * 40, wind: seed * 9, yaw: 0.9 + (seed - 0.5) * 1.6 },
         rate: 1,
         idle: 0,
+        heading: seed * Math.PI * 2,
+        spin: 0,
         drawn: 0,
         seenS: 0,
         live: false,
@@ -352,7 +361,7 @@ export class Structures implements StructureVisuals {
       look.door += Math.max(-dt * rate, Math.min(dt * rate, (open ? 1 : 0) - look.door));
     }
     if (house.full.gunPart) this.aim(b, e, frame);
-    else look.recoil = ease(look.recoil, working ? 1 : 0, 1 - Math.exp(-dt * 3));
+    else if (!silo) look.recoil = ease(look.recoil, working ? 1 : 0, 1 - Math.exp(-dt * 3));
 
     const progress = e.complete || e.buildTimeTicks <= 0 ? 1 : e.constructionProgress / e.buildTimeTicks;
     look.line = e.complete ? BUILT : 0.03 + progress * house.height(look.style);
@@ -381,7 +390,7 @@ export class Structures implements StructureVisuals {
     look.damage = 1 - clamp01(e.hp / Math.max(1, e.maxHp));
     look.dim = 1;
     look.light = 0;
-    look.recoil = 0;
+    look.recoil = b.type === 'superweapon_site' ? -1 : 0;
     look.line = e.complete || e.buildTimeTicks <= 0 ? BUILT : 0.03 + (e.constructionProgress / e.buildTimeTicks) * this.houses[b.type].height(look.style);
     this.wound(b, 0);
     this.earth.keep(b, frame);
@@ -391,7 +400,7 @@ export class Structures implements StructureVisuals {
   /** Put a building in its batch; false when it is out of view. */
   private draw(b: Building, frame: Frame): boolean {
     const house = this.houses[b.type];
-    const reach = Math.hypot(b.w, b.d) / 2 + house.height(b.look.style) + (b.launchS < FLIGHT_S ? climb(b.launchS) : 0);
+    const reach = Math.hypot(b.w, b.d) / 2 + house.height(b.look.style) + (b.launchS < Infinity ? flownFar(mechanismAt(b.look.style), b.launchS) : 0);
     this.at.set(b.x, b.y, b.z);
     if (!this.inView(this.at, reach + SHADOW_REACH)) return false;
     const near = frame.camera.position.distanceTo(this.at) < DETAIL_RANGE[frame.quality];
@@ -514,33 +523,45 @@ export class Structures implements StructureVisuals {
   // -------------------------------------------------------------------------
 
   /**
-   * The silo opens as the charge runs out, so that the weapon stands ready when it may be fired; it leaves when it
-   * is. Everybody who sees the site sees this: the HUD counts down every site the player knows of.
+   * The silo opens as the charge runs out, so that the weapon stands ready when it may be fired; it does its work when
+   * it is. Everybody who sees the site sees this: the HUD counts down every site the player knows of. Only its own
+   * side sees which way it points.
    */
   private arm(b: Building, e: Entity, frame: Frame): void {
     const { look } = b;
     const { dt, sim, state } = frame;
     const owner = sim.findPlayer(e.ownerId);
-    look.pitch = 0;
+    look.recoil = -1;
     if (!e.complete || !owner) return;
     const { superweapon } = owner.techTree;
+    const works = mechanismAt(look.style);
     b.launchS += dt;
     if (!frame.reducedMotion && b.launchS > FLIGHT_S)
-      for (const ev of sim.getPowerEvents(state.tick - 4)) if (ev.ownerId === e.ownerId && ev.powerId === superweapon.id) b.launchS = 0;
+      for (const ev of sim.getPowerEvents(state.tick - 4)) {
+        if (ev.ownerId !== e.ownerId || ev.powerId !== superweapon.id) continue;
+        b.launchS = 0;
+        const relation = frame.relationOf(e.ownerId);
+        if (relation === 'self' || relation === 'ally') b.heading = Math.atan2(ev.y + 0.5 - b.z, ev.x + 0.5 - b.x);
+      }
     const left = chargeLeft(owner);
-    const goal = b.launchS < VENT_S ? 1 : siloOpen(left);
+    const goal = b.launchS < works.vent ? 1 : siloOpen(left);
     // Seen for the first time: as it is. A weapon fired at once is still brought up first.
     if (b.seenS <= dt) look.door = goal;
     else look.door += Math.max(-dt * 0.3, Math.min(dt * 0.3, goal - look.door));
-    look.pitch = climb(b.launchS);
+    look.yaw = wrap(look.yaw + wrap(b.heading - look.yaw) * (1 - Math.exp(-dt * 9)));
+    // Rings and blades turn over slowly while they stand ready, and spin up when it fires.
+    const spin = b.launchS < works.fires ? 17 : look.door * 1.6;
+    b.spin = ease(b.spin, spin, 1 - Math.exp(-dt * 3));
+    if (!frame.reducedMotion) look.pitch = (look.pitch + b.spin * dt) % (Math.PI * 2);
     // The next one is wheeled in behind closed doors.
-    if (b.launchS > VENT_S && look.door <= 0) b.launchS = Infinity;
-    this.threat.silo(b, 1 - left / Math.max(1, owner.superweaponChargeTicks / TICKS_PER_SECOND), left);
-    if (b.launchS !== Infinity) this.threat.launch(b, this.smoke);
+    if (b.launchS > works.vent && look.door <= 0) b.launchS = Infinity;
+    if (b.launchS !== Infinity) look.recoil = b.launchS;
+    this.threat.silo(b, 1 - left / Math.max(1, owner.superweaponChargeTicks / TICKS_PER_SECOND), left, works.light);
+    if (b.launchS !== Infinity && !frame.reducedMotion) this.launches.play(b, works, b.launchS);
   }
 
   private readiness(b: Building, e: Entity, frame: Frame): Mood {
-    if (b.launchS < VENT_S) return 'cover';
+    if (b.launchS < mechanismAt(b.look.style).vent) return 'cover';
     const owner = frame.sim.findPlayer(e.ownerId);
     const left = owner ? chargeLeft(owner) : Infinity;
     return left < CLEAR_S ? 'cover' : left < 60 ? 'drill' : 'calm';
@@ -653,4 +674,5 @@ export const scenes: ModuleExports<'structures'>['scenes'] = {
   lineup: (ctx) => lineup(ctx, new Structures(ctx)),
   stages: (ctx) => stages(ctx, new Structures(ctx)),
   night: (ctx) => night(ctx, new Structures(ctx)),
+  launches: (ctx) => launches(ctx, new Structures(ctx)),
 };

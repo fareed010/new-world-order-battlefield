@@ -5,14 +5,19 @@
 
 import { Color, DataTexture, FloatType, NearestFilter, RGBAFormat } from 'three';
 import { ARCHITECTURE, ARCHITECTURE_IDS, type Architecture, type Finish, type Landmark, type RoofForm } from '@/config/architecture';
+import { COUNTRIES } from '@/config/countries';
 import type { BaseStructureId } from '@/config/structures';
 import { LAYER, ROLE, type Fit, type LayerName } from './kit';
 import { ROOFS } from './modelsNation';
+import { PLAIN, mechanismOf, type Mechanism } from './silo';
 
 /** Row of a nation in the style texture; 0 = nobody's (the neutral buildings), as the models are painted. */
 export const styleOf = (countryId: string | undefined): number => (ARCHITECTURE_IDS as readonly string[]).indexOf(countryId ?? '') + 1;
 export const STYLES = ARCHITECTURE_IDS.length + 1;
 export const styleAt = (row: number): Architecture | undefined => (row ? ARCHITECTURE[ARCHITECTURE_IDS[row - 1]] : undefined);
+
+/** What stands in the silo of that nation's superweapon site. */
+export const mechanismAt = (row: number): Mechanism => (row ? mechanismOf(COUNTRIES[ARCHITECTURE_IDS[row - 1]].superweapon.id) : PLAIN);
 
 interface FlatRoof {
   readonly x: number;

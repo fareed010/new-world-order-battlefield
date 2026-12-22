@@ -16,9 +16,9 @@ export interface Look {
   light: number;
   dim: number;
   yaw: number;
-  /** A gun's elevation; height of a superweapon above its silo, in tiles. */
+  /** A gun's elevation; how far the machinery of a superweapon has turned. */
   pitch: number;
-  /** A gun's recoil in tiles; in a workshop, how busy it is (0..1). */
+  /** A gun's recoil in tiles; in a workshop, how busy it is (0..1); for a superweapon, seconds since it was fired, or -1. */
   recoil: number;
   door: number;
   clock: number;
@@ -38,7 +38,7 @@ export interface Base {
   readonly d: number;
   readonly shade: number;
 }
-const UNMOVED: Fit = { x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, turned: false };
+export const UNMOVED: Fit = { x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, turned: false };
 
 const STATE = ['iTeam', 'iState', 'iAnim', 'iClock', 'iFit', 'iSize'] as const;
 const WIDTH: Readonly<Record<(typeof STATE)[number], number>> = { iTeam: 4, iState: 4, iAnim: 4, iClock: 4, iFit: 4, iSize: 4 };

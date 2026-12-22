@@ -71,6 +71,7 @@ export const PAINT = {
   ownTrim: surface('paint', '#a0a0a0', { role: 'trim' }),
   lineYellow: surface('flat', '#c7981d', { kind: 'ground' }),
 } as const;
+export type PaintName = keyof typeof PAINT;
 const P = PAINT;
 
 /** Top of the foundation slab: where every model stands. */

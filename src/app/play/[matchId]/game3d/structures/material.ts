@@ -7,6 +7,7 @@
 import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector4, type DataArrayTexture, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
 import { MAX_WOUNDS } from './damage';
 import { LAYER, LAYER_COUNT, MAX_LAMPS, MAX_PARTS, MOTION, REPEAT, ROLE, type Kit, type LayerName } from './kit';
+import { AWAY, BARREL_UP, FLIGHT_S, HOP, KICK, MECHANISMS, THRUST } from './silo';
 import { SHADE_TOP, TEXTURE_MEAN } from './textures';
 
 export interface SharedUniforms {
@@ -85,11 +86,44 @@ void stMove(inout vec3 p, inout vec3 n) {
     q.z += sin(w) * d * 0.16 + sin(w * 0.6 + q.y * 6.0) * d * 0.06;
     q.y -= d * d * 0.25;
     n = normalize(n + vec3(cos(w) * 0.55, 0.0, 0.0) * sign(n.z));
-  } else if (kind == ${MOTION.slide} || kind == ${MOTION.launch}) {
+  } else if (kind == ${MOTION.slide}) {
     // B.w > 0: starts that far into the opening; B.w < 0: is done by then.
     float open = B.w > 0.0 ? (iAnim.w - B.w) / (1.0 - B.w) : B.w < 0.0 ? iAnim.w / -B.w : iAnim.w;
     q += B.xyz * smoothstep(0.0, 1.0, open);
-    if (kind == ${MOTION.launch}) q.y += iAnim.y;
+  } else if (kind >= ${MOTION.leave} && kind <= ${MOTION.rotor}) {
+    // The works of a superweapon (silo.ts): lifted by B.y once the door is B.w open, B.x seconds after the order.
+    float s = iAnim.z - B.x;
+    if (kind == ${MOTION.rotor}) {
+      q.xz = stTurn(q.xz, iAnim.y * B.x);
+      n.xz = stTurn(n.xz, iAnim.y * B.x);
+    } else if (kind == ${MOTION.hop}) {
+      if (iAnim.z >= 0.0 && s > 0.0) {
+        float lit = max(0.0, s - float(${HOP.light}));
+        float lean = -float(${HOP.lean}) * smoothstep(0.35, 1.0, s);
+        q.xz = stTurn(q.xz, -iAnim.x);
+        n.xz = stTurn(n.xz, -iAnim.x);
+        q.xy = stTurn(q.xy, lean);
+        n.xy = stTurn(n.xy, lean);
+        q.x += 0.5 * float(${HOP.along}) * lit * lit;
+        q.y += float(${HOP.high}) * (1.0 - exp(-float(${HOP.quick}) * s)) + 0.5 * float(${HOP.up}) * lit * lit;
+        q.xz = stTurn(q.xz, iAnim.x);
+        n.xz = stTurn(n.xz, iAnim.x);
+        if (s > float(${FLIGHT_S})) q.y = float(${AWAY});
+      }
+    } else {
+      if (iAnim.z >= 0.0 && s > 0.0) {
+        if (kind == ${MOTION.leave}) {
+          q.xy += vec2(cos(B.z), sin(B.z)) * 0.5 * float(${THRUST}) * s * s;
+          if (s > float(${FLIGHT_S})) q.y = float(${AWAY});
+        } else if (B.z > 0.0 && iAnim.z < float(${MECHANISMS.hammerfall_barrage.fires})) {
+          q.xy -= vec2(cos(float(${BARREL_UP})), sin(float(${BARREL_UP}))) * float(${KICK}) * exp(-6.0 * mod(s, B.z));
+        }
+      }
+      // Racks and batteries turn towards the target.
+      q.xz = stTurn(q.xz, iAnim.x);
+      n.xz = stTurn(n.xz, iAnim.x);
+    }
+    q.y += B.y * smoothstep(0.0, 1.0, (iAnim.w - B.w) / (1.0 - B.w));
   } else if (kind == ${MOTION.slew}) {
     float a = B.x * sin(iClock.x * B.y + B.z) + B.w;
     q.xz = stTurn(q.xz, a);

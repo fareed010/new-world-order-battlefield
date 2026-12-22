@@ -1,6 +1,6 @@
 /**
  * What makes a defence or a superweapon site look dangerous: searchlights, warning lamps, the charge of a
- * superweapon counted up its pylons and round its silo, and the launch itself. All light is drawn in three
+ * superweapon counted up its pylons and round its silo. All light is drawn in three
  * calls: lamps as camera-facing glows, beams as cones, and the pools beams throw on the ground.
  */
 
@@ -29,12 +29,12 @@ import type { EntityId } from '@/shared/types';
 import type { Frame, ModuleContext } from '../contract';
 import type { Look } from './batch';
 import { PAD } from './props';
-import type { Smoke } from './smoke';
+import type { Mechanism } from './silo';
 
 const TICKS_PER_SECOND = 20;
 
 // ---------------------------------------------------------------------------
-// The countdown and launch of a superweapon, in seconds
+// The countdown of a superweapon, in seconds
 // ---------------------------------------------------------------------------
 
 /** The doors start to part this long before the weapon is charged, and the weapon is up this long before. */
@@ -44,20 +44,8 @@ export const RAISED_S = 2;
 const FINAL_S = 60;
 /** The pad is cleared this long before. */
 export const CLEAR_S = 8;
-/** The doors stay open this long after a launch. */
-export const VENT_S = 5.5;
-/** Climb of the weapon, in tiles per second squared, and how long it is in sight. */
-const THRUST = 5.5;
-export const FLIGHT_S = 4.4;
-const TRAIL_S = 8;
-/** Below everything: where a weapon is that has left. */
-const AWAY = -60;
-
 /** How far the silo is open (0..1) with this many seconds of charging left. */
 export const siloOpen = (left: number): number => Math.min(1, Math.max(0, (OPEN_S - left) / (OPEN_S - RAISED_S)));
-/** Height of the weapon above its place this long after its launch, in tiles. */
-export const climb = (s: number): number => (s < 0 || s === Infinity ? 0 : s > FLIGHT_S ? AWAY : 0.5 * THRUST * s * s);
-
 /** Seconds of charging the owner's superweapon still needs at full power. */
 export const chargeLeft = (p: { superweaponCharge: number; superweaponChargeTicks: number }): number => Math.max(0, p.superweaponChargeTicks - p.superweaponCharge) / TICKS_PER_SECOND;
 
@@ -86,7 +74,7 @@ const GLOW_RANGE = 260;
 const FAR_GLOW = 0.0075;
 
 const GLOWS = 320;
-const BEAMS = 48;
+const BEAMS = 96;
 const POOLS = 12;
 const POOL_CELLS = 8;
 
@@ -178,7 +166,7 @@ export class Threat {
   private readonly eye = new Vector3();
   private frame: Frame | null = null;
   /** 0 = day, 1 = dark enough for searchlights. */
-  private dark = 0;
+  dark = 0;
   private seconds = 0;
 
   constructor(private readonly ctx: ModuleContext) {
@@ -229,10 +217,10 @@ export class Threat {
         varying float vAlong;
         varying vec3 vOut;
         varying vec3 vSeen;
-        varying vec3 vGlow;
+        varying vec4 vGlow;
         void main() {
           vAlong = position.y + 0.5;
-          vGlow = iGlow.rgb;
+          vGlow = iGlow;
           vec3 way = normalize(iTo.xyz - iFrom.xyz);
           vec3 u = normalize(cross(abs(way.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), way));
           vec3 v = cross(way, u);
@@ -250,11 +238,11 @@ export class Threat {
         varying float vAlong;
         varying vec3 vOut;
         varying vec3 vSeen;
-        varying vec3 vGlow;
+        varying vec4 vGlow;
         void main() {
           float across = abs(dot(normalize(vOut), normalize(vSeen + 1e-5)));
           float fade = (1.0 - vAlong) * (1.0 - vAlong) * 0.9 + 0.1 * (1.0 - vAlong);
-          gl_FragColor = vec4(vGlow * pow(across, 8.0) * fade * smoothstep(0.0, 0.02, vAlong) * thHaze(), 1.0);
+          gl_FragColor = vec4(vGlow.rgb * pow(across, 8.0) * mix(fade * smoothstep(0.0, 0.02, vAlong), 1.0, vGlow.a) * thHaze(), 1.0);
         }`,
       ),
     );
@@ -330,7 +318,7 @@ export class Threat {
     this.frame = null;
   }
 
-  private glow(x: number, y: number, z: number, size: number, r: number, g: number, b: number): void {
+  glow(x: number, y: number, z: number, size: number, r: number, g: number, b: number): void {
     if (this.nGlow === GLOWS) return;
     const far = this.at.set(x, y, z).distanceTo(this.eye);
     if (far > GLOW_RANGE) return;
@@ -339,16 +327,17 @@ export class Threat {
     this.glowLook.set(i, r, g, b, 0);
   }
 
-  private beam(x: number, y: number, z: number, dx: number, dy: number, dz: number, length: number, from: number, to: number, r: number, g: number, b: number): void {
+  /** `even`: 1 = as bright at its end as at its start (0 = a searchlight, lost in the air). */
+  beam(x: number, y: number, z: number, dx: number, dy: number, dz: number, length: number, from: number, to: number, r: number, g: number, b: number, even = 0): void {
     if (this.nBeam === BEAMS) return;
     const i = this.nBeam++;
     this.beamFrom.set(i, x, y, z, from);
     this.beamTo.set(i, x + dx * length, y + dy * length, z + dz * length, to);
-    this.beamLook.set(i, r, g, b, 0);
+    this.beamLook.set(i, r, g, b, even);
   }
 
   /** Light on the ground at (x, z), only where the player sees the ground. */
-  private pool(x: number, z: number, radius: number, strength: number): void {
+  pool(x: number, z: number, radius: number, strength: number): void {
     const { frame } = this;
     if (this.nPool === POOLS || !frame) return;
     const { terrain } = this.ctx;
@@ -452,7 +441,7 @@ export class Threat {
   // -------------------------------------------------------------------------
 
   /** `share` 0..1 charged, `left` seconds to go. */
-  silo(b: Post, share: number, left: number): void {
+  silo(b: Post, share: number, left: number, light: Mechanism['light']): void {
     const { look } = b;
     const on = look.light;
     if (on > 0.03) {
@@ -492,7 +481,7 @@ export class Threat {
       }
       // Light from inside the open silo, up through the steam.
       const shaft = look.door * on * (0.02 + 0.16 * this.dark) * (0.75 + 0.25 * beat);
-      if (shaft > 0.01) this.beam(b.x, b.y + PAD + 0.1, b.z, 0, 1, 0, 4 + 5 * this.dark, 0.48, 0.9, shaft, shaft * 0.16, shaft * 0.05);
+      if (shaft > 0.01) this.beam(b.x, b.y + PAD + 0.1, b.z, 0, 1, 0, 4 + 5 * this.dark, 0.48, 0.9, shaft * light[0], shaft * light[1], shaft * light[2]);
       if (this.dark > 0.05 && this.at.set(b.x, b.y, b.z).distanceTo(this.eye) < BEAM_RANGE * 2) {
         for (const side of [-1, 1]) {
           const t = calm ? 0 : this.seconds * (final ? 0.7 : 0.25) + side;
@@ -502,23 +491,6 @@ export class Threat {
         }
       }
     }
-  }
-
-  /** Fire, light and smoke of a weapon that left `b` `b.launchS` seconds ago. */
-  launch(b: Post, smoke: Smoke): void {
-    const t = b.launchS;
-    if (t > TRAIL_S || this.frame!.reducedMotion) return;
-    const { windX, windZ } = this.ctx.env;
-    const mouth = b.y + PAD + 0.25;
-    smoke.launch(b.x, mouth, b.z, t, THRUST, FLIGHT_S, TRAIL_S, windX * 0.5, windZ * 0.5, b.look.seed);
-    if (t >= FLIGHT_S) return;
-    const y = mouth - 0.3 + climb(t);
-    const k = Math.min(1, t * 8) * (0.85 + 0.15 * Math.sin(t * 71));
-    this.glow(b.x, y - 0.15, b.z, 0.95, 5 * k, 2.6 * k, 0.9 * k);
-    this.glow(b.x, y - 0.5, b.z, 0.55, 4 * k, 1.5 * k, 0.4 * k);
-    this.beam(b.x, y, b.z, 0, -1, 0, Math.min(2.6, 0.7 + climb(t)), 0.17, 0.3, 3.4 * k, 1.7 * k, 0.6 * k);
-    const ground = Math.max(0, 1 - t / 1.6);
-    if (ground > 0) this.pool(b.x, b.z, 5.5, ground * k * (0.7 + 6 * this.dark));
   }
 
   dispose(): void {
