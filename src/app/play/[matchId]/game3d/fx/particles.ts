@@ -6,6 +6,7 @@
 import {
   CustomBlending,
   DataTexture,
+  DoubleSide,
   DynamicDrawUsage,
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
@@ -30,7 +31,7 @@ export const PUFF = 0;
 export const SPARK = 1;
 /** A soft ball of light. */
 export const GLOW = 2;
-/** A puff lying on the ground or water. */
+/** Foam, or a leaf, lying flat. */
 export const FLAT = 3;
 
 /** The next particle to be written; fill it in and call `emit`. */
@@ -60,7 +61,7 @@ export interface Seed {
   ground: number;
   /** 0 = smoke, 1 = white-hot; it cools with age. */
   heat: number;
-  /** Seconds of flight a streak covers. */
+  /** Streaks: seconds of flight they cover. Puffs: how fast the ground rises under them at birth. */
   stretch: number;
   /** How much the wind carries it, 0..1. */
   wind: number;
@@ -109,7 +110,7 @@ void main() {
     if ( kind == 2.0 ) p += toEye / away * min( size * 0.8, away * 0.5 );
     p += ( right * q.x + up * q.y ) * size;
   }
-  vAbove = kind == 0.0 ? ( p.y - aLook.w ) / ( 0.12 + size * 0.45 ) : 1.0;
+  vAbove = kind == 0.0 ? ( p.y - aLook.w - aMore.y * run ) / ( 0.12 + size * 0.45 ) : 1.0;
   vUv = corner;
   float seed = floor( fract( aLook.y * 1.7 ) * 4.0 );
   vTile = vec2( mod( seed, 2.0 ), floor( seed * 0.5 ) );
@@ -118,7 +119,7 @@ void main() {
   // Smoke right in front of the eye thins out rather than filling the screen.
   if ( kind == 0.0 ) fade *= smoothstep( size * 0.25, size * 1.1 + 0.3, away );
   vTint = vec4( aTint.rgb, aTint.a * fade );
-  vState = vec4( kind, t, aMore.x, 0.0 );
+  vState = vec4( kind, t, aMore.x, size );
   vec4 mv = viewMatrix * vec4( p, 1.0 );
   vDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
@@ -152,6 +153,8 @@ void main() {
   vec4 s = texture2D( puffs, ( vUv * 0.49 + 0.5 + vTile ) * 0.5 );
   float worn = t * t * 0.62;
   float body = smoothstep( worn, worn + 0.42, s.r );
+  // Foam is a lace of bubbles that opens up as it spreads; leaves (tiny) stay whole.
+  if ( kind == 3.0 && vState.w > 0.06 ) body = smoothstep( 0.42 + 0.2 * t, 0.62 + 0.16 * t, s.a ) * ( 1.0 - r2 ) * ( 1.0 - r2 * 0.4 );
   float alpha = vTint.a * body * smoothstep( 0.0, 1.0, vAbove );
   if ( alpha < 0.004 ) discard;
   vec2 n = ( s.gb * 2.0 - 1.0 );
@@ -246,6 +249,7 @@ export class Particles {
         fragmentShader: FRAGMENT,
         uniforms: { ...air, puffs: { value: this.puffs } },
         transparent: true,
+        side: DoubleSide,
         depthWrite: false,
         blending: CustomBlending,
         blendSrc: OneFactor,

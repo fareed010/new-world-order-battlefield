@@ -125,13 +125,13 @@ export class Movers {
     if (m.build === 'infantry' || m.speed < 0.15) return;
     if (m.build === 'ship') {
       if (!near) return;
-      m.owed += run * 7 * st.density;
+      m.owed += run * 13 * st.density;
       for (; m.owed >= 1; m.owed--) {
         const side = rand() < 0.5 ? 1 : -1;
         const back = between(-0.1, 0.42);
         const wx = x - cx * back - cz * side * 0.13;
         const wz = z - cz * back + cx * side * 0.13;
-        st.foam(wx, st.ground(x, z), wz, 0.07, between(0.25, 0.5), between(1.6, 3.4), 0.34);
+        st.foam(wx, st.ground(x, z), wz, 0.07, between(0.25, 0.5), between(1.6, 3.6), 0.62);
       }
       // White water at the bow.
       if (rand() < dt * 12 * st.density) st.smoke(x + cx * 0.45, st.ground(x, z) + 0.05, z + cz * 0.45, spread() * 0.5, 0.5, spread() * 0.5, 0.04, 0.16, 0.5, 0.95, 0.45);
@@ -154,20 +154,21 @@ export class Movers {
       const wz = z - cz * 0.3 + cx * side * 0.14;
       const y = st.ground(wx, wz);
       const c = st.dustAt(wx, wz);
-      const s = st.seed(PUFF, wx, y + 0.04, wz, between(0.9, 2), 0.07, between(0.3, 0.6));
+      const s = st.seed(PUFF, wx, y + 0.1, wz, between(1, 2.3), 0.09, between(0.35, 0.72));
       s.vx = -cx * m.speed * 0.25 + spread() * 0.25;
       s.vz = -cz * m.speed * 0.25 + spread() * 0.25;
       s.vy = between(0.15, 0.5);
       s.drag = 1.8;
       s.lift = 0.1;
       s.wind = 0.6;
-      s.r = c.r;
-      s.g = c.g;
-      s.b = c.b;
-      s.alpha = Math.min(0.34, 0.1 + m.speed * 0.07);
+      // Fine dust hangs paler than the clods an explosion throws.
+      s.r = c.r * 1.4;
+      s.g = c.g * 1.42;
+      s.b = c.b * 1.5;
+      s.alpha = Math.min(0.5, 0.2 + m.speed * 0.12);
       s.fadeIn = 0.12;
       s.spin = spread() * 0.6;
-      s.ground = y - 0.05;
+      s.ground = y - 0.12;
       st.emit();
     }
   }
@@ -183,7 +184,7 @@ export class Movers {
     const x = m.x + Math.cos(a) * r;
     const z = m.z + Math.sin(a) * r;
     const water = st.isWater(x, z);
-    if (water && rand() < 0.4) st.foam(x, y, z, 0.15, 0.5, 0.9, 0.3);
+    if (water) st.foam(x, y, z, 0.12, 0.5, 0.9, 0.5);
     const c = st.dustAt(x, z);
     const s = st.seed(PUFF, x, y + 0.05, z, between(0.7, 1.3), 0.12, between(0.4, 0.7));
     s.vx = Math.cos(a) * between(1.6, 3);
@@ -194,7 +195,7 @@ export class Movers {
     s.r = water ? 0.9 : c.r;
     s.g = water ? 0.93 : c.g;
     s.b = water ? 0.96 : c.b;
-    s.alpha = 0.24 / Math.max(1, high * 0.7);
+    s.alpha = (water ? 0.035 : 0.24) / Math.max(1, high * 0.7);
     s.fadeIn = 0.15;
     s.ground = y - 0.05;
     st.emit();

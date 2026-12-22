@@ -30,7 +30,9 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
   const column = smoke > 0 ? st.many((8 + 9 * s) * smoke) : 0;
   for (let i = 0; i < column; i++) {
     const k = i / column;
-    const p = st.seed(PUFF, x + spread() * s * 0.35, y + s * (0.15 + rand() * 0.4), z + spread() * s * 0.35, between(1.7, 3.4) * (0.7 + smoke * 0.5), s * 0.4, s * between(1, 1.75));
+    const a = rand() * Math.PI * 2;
+    const core = s * 0.4 * Math.sqrt(rand());
+    const p = st.seed(PUFF, x + Math.cos(a) * core, y + s * (0.15 + rand() * 0.4), z + Math.sin(a) * core, between(1.7, 3.4) * (0.7 + smoke * 0.5), s * 0.4, s * between(1, 1.75));
     p.delay = k * 0.35 * smoke;
     p.vx = spread() * s * 1.1 * calm;
     p.vz = spread() * s * 1.1 * calm;
@@ -55,7 +57,8 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
     const a = rand() * Math.PI * 2;
     const up = rand();
     const v = s * between(1.2, 4.6) * calm;
-    const p = st.seed(PUFF, x + spread() * s * 0.15, y + rand() * s * 0.2, z + spread() * s * 0.15, between(0.55, 1.15) * (0.75 + s * 0.4), s * 0.22, s * between(0.55, 0.95));
+    const core = s * (st.calm ? 0.6 : 0.15) * rand();
+    const p = st.seed(PUFF, x + Math.cos(a) * core, y + rand() * s * 0.2, z + Math.sin(a) * core, between(0.55, 1.15) * (0.75 + s * 0.4), s * 0.22, s * between(0.55, 0.95));
     p.vx = Math.cos(a) * v * (1 - up * 0.5);
     p.vz = Math.sin(a) * v * (1 - up * 0.5);
     p.vy = v * up * 0.95 + s * 0.4;
@@ -72,10 +75,8 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
     st.emit();
   }
 
-  if (!st.calm) {
-    st.glow(x, y + s * 0.3, z, s * 3, 0.13, 3.4, 2.3, 1.2);
-    st.glow(x, y + s * 0.3, z, s * 1.3, 0.16, 9, 6.2, 3.4);
-  }
+  st.glow(x, y + s * 0.3, z, s * 3, 0.13, 3.4, 2.3, 1.2);
+  st.glow(x, y + s * 0.3, z, s * 1.3, 0.16, 9, 6.2, 3.4);
   st.sparks(x, y + s * 0.2, z, 14 + 18 * s, (3.2 + s * 1.6) * calm, 0.9);
   if (earth && !water) fountain(st, x, y, z, s);
   if (scorch > 0 && !air) st.scorch(x, z, s * 1.35, scorch);
@@ -116,9 +117,11 @@ export function fountain(st: Stage, x: number, y: number, z: number, s: number):
 /** Flash, smoke and light at a gun. `s` = about the flash length in tiles. */
 export function muzzle(st: Stage, x: number, y: number, z: number, dx: number, dy: number, dz: number, s: number, big: boolean): void {
   if (!st.calm) {
-    st.glow(x + dx * s * 0.3, y + dy * s * 0.3, z + dz * s * 0.3, s * 1.1, 0.07, 9, 5.6, 2.2);
+    st.glow(x + dx * s * 0.3, y + dy * s * 0.3, z + dz * s * 0.3, s * (big ? 1 : 0.7), 0.06, 9, 5, 1.7);
     // A tongue of flame, and for big guns two more out of the brake.
     st.tracer(x, y, z, x + dx * s, y + dy * s, z + dz * s, s / 0.06, s * 0.9, s * 0.13, 11, 6.4, 2.4);
+    // Two more out of the sides: a star for rifles, the brake's jets for cannon.
+    if (!big) for (const side of [1, -1]) st.tracer(x, y, z, x + (dx * 0.5 - dz * side * 0.6) * s * 0.7, y + spread() * s * 0.4, z + (dz * 0.5 + dx * side * 0.6) * s * 0.7, s / 0.07, s * 0.5, s * 0.08, 9, 5, 1.8);
     if (big) {
       for (const side of [1, -1]) st.tracer(x, y, z, x + (dx * 0.25 - dz * side) * s * 0.5, y + 0.02, z + (dz * 0.25 + dx * side) * s * 0.5, s / 0.1, s * 0.45, s * 0.09, 9, 4.6, 1.6);
       st.light(x + dx * 0.3, y + 0.2, z + dz * 0.3, 5, 9 * s, 0.13, 1, 0.68, 0.34);
@@ -135,7 +138,7 @@ export function muzzle(st: Stage, x: number, y: number, z: number, dx: number, d
 /** Bullets striking: sparks off metal, dust off the ground. */
 export function bulletHit(st: Stage, x: number, y: number, z: number): void {
   st.sparks(x, y, z, 5, 1.8, 0.3, 0.7);
-  if (!st.calm) st.glow(x, y, z, 0.16, 0.06, 6, 4, 2);
+  st.glow(x, y, z, 0.1, 0.05, 6, 3.6, 1.5);
   if (st.isWater(x, z)) st.splash(x, z, 0.16);
   else {
     const c = st.dustAt(x, z);

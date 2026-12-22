@@ -161,6 +161,8 @@ export class Stage {
   }
 
   glow(x: number, y: number, z: number, size: number, life: number, r: number, g: number, b: number, delay = 0): void {
+    // Reduced motion: no flashes of any size.
+    if (this.calm) return;
     const s = this.seed(GLOW, x, y, z, life, size, size * 0.8);
     s.r = r;
     s.g = g;
@@ -193,15 +195,21 @@ export class Stage {
   dust(x: number, z: number, n: number, reach: number, size: number, life: number, alpha: number): void {
     const water = this.isWater(x, z);
     const c = this.dustAt(x, z);
-    const y = this.ground(x, z);
     const count = this.many(n);
     for (let i = 0; i < count; i++) {
       const a = ((i + rand()) / count) * Math.PI * 2;
       const v = reach * between(0.7, 1.3);
-      const s = this.seed(PUFF, x + Math.cos(a) * size * 0.4, y + size * 0.3, z + Math.sin(a) * size * 0.4, life * between(0.7, 1.2), size * 0.5, size * between(1.1, 1.7));
+      const px = x + Math.cos(a) * size * 0.4;
+      const pz = z + Math.sin(a) * size * 0.4;
+      const here = this.ground(px, pz);
+      // It rolls along the slope: `v` tiles outwards by the time drag has stopped it.
+      const rise = (this.ground(px + Math.cos(a) * v, pz + Math.sin(a) * v) - here) * 3;
+      const s = this.seed(PUFF, px, here + size * 0.3, pz, life * between(0.7, 1.2), size * 0.5, size * between(1.1, 1.7));
       s.vx = Math.cos(a) * v * 3;
       s.vz = Math.sin(a) * v * 3;
-      s.vy = 0.25;
+      s.vy = rise + 0.25;
+      s.stretch = rise;
+      s.ground = here;
       s.drag = 3;
       s.lift = 0.12;
       s.wind = 0.5;
@@ -213,7 +221,6 @@ export class Stage {
         s.b = c.b;
       }
       s.spin = spread() * 0.5;
-      s.ground = y;
       this.emit();
     }
   }
@@ -308,7 +315,7 @@ export class Stage {
     best.light.distance = reach;
     best.born = this.now;
     best.life = life;
-    best.power = power;
+    best.power = this.calm ? power * 0.2 : power;
   }
 
   /** Shake felt from here, fading with distance to the eye. `strength` 1 = a tank blowing up beside you. */

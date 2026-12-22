@@ -72,7 +72,7 @@ void main() {
     vec3 soot = mix( vec3( 0.055, 0.045, 0.038 ), vec3( 0.022 ), core ) * ( 0.7 + n * 0.8 ) * ( sunLight + skyLight );
     c = vec4( soot, 1.0 ) * burnt * vTint.a * fade * smoothstep( 1.0, 0.86, r );
     float cooling = vTint.r * exp( -vAge * 0.55 );
-    c.rgb += vec3( 3.4, 0.75, 0.09 ) * core * cooling * smoothstep( 0.45, 0.8, noise( vWorld * 7.0 + vAge * 0.15 ) );
+    c.rgb += vec3( 2.4, 0.42, 0.04 ) * core * cooling * smoothstep( 0.5, 0.78, noise( vWorld * 19.0 + vAge * 0.15 ) * 0.5 + noise( vWorld * 57.0 ) * 0.5 );
   } else if ( vKind < 1.5 ) {
     float front = 1.0 - ( 1.0 - vT ) * ( 1.0 - vT );
     float d = r - front * 0.94;

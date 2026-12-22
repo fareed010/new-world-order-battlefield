@@ -102,6 +102,7 @@ const tempestSalvo: Effect = (st, x, z, radius) => {
 const tsarBombardment: Effect = (st, x, z, radius) => {
   const y = st.ground(x, z);
   const k = radius / 4;
+  const rise = st.calm ? 0.35 : 1;
   st.flash(0.9, 0.7);
   st.light(x, y + 4 * k, z, 60, 700 * k, 2.6, 1, 0.62, 0.3);
   st.glow(x, y + 1.5 * k, z, 15 * k, 0.5, 9, 6.5, 4);
@@ -119,7 +120,7 @@ const tsarBombardment: Effect = (st, x, z, radius) => {
     s.delay = rand() * 0.3;
     s.vx = Math.cos(a) * ring * between(1.6, 3.1) * k;
     s.vz = Math.sin(a) * ring * between(1.6, 3.1) * k;
-    s.vy = between(7.4, 8.8) * k * (1.05 - ring * 0.22);
+    s.vy = between(7.4, 8.8) * rise * k * (1.05 - ring * 0.22);
     s.drag = 0.95;
     s.lift = 0.3;
     s.wind = 0.45;
@@ -141,7 +142,7 @@ const tsarBombardment: Effect = (st, x, z, radius) => {
     s.delay = 0.15 + (i / stem) * 2.2;
     s.vx = -Math.cos(a) * r * 1.3;
     s.vz = -Math.sin(a) * r * 1.3;
-    s.vy = between(2, 7.4) * k;
+    s.vy = between(2, 7.4) * rise * k;
     s.drag = 0.9;
     s.lift = 0.25;
     s.wind = 0.35;
