@@ -1,0 +1,272 @@
+/** Marks on the ground: scorches, shock and order rings (small meshes laid over the terrain) and track marks. */
+
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CustomBlending,
+  DynamicDrawUsage,
+  InterleavedBuffer,
+  InterleavedBufferAttribute,
+  Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  ShaderMaterial,
+} from 'three';
+import type { Terrain } from '../contract';
+import type { AirUniforms } from './particles';
+
+const STRIDE = 12;
+const GRID = 17;
+const VERTS = GRID * GRID;
+/** Clearance over the ground, in tiles. */
+const LIFT = 0.025;
+
+export const SCORCH = 0;
+/** A shockwave racing outwards. */
+export const WAVE = 1;
+/** A ring that shrinks onto a point (orders) and fades. */
+export const TARGET = 2;
+/** A steady dashed circle around an area. */
+export const BORDER = 3;
+/** A soft pool of light. */
+export const POOL = 4;
+
+const VERTEX = /* glsl */ `
+attribute vec3 aAt; attribute vec4 aFace; attribute float aKind; attribute vec4 aTint;
+uniform float time;
+varying vec2 vUv; varying float vKind; varying float vT; varying float vAge; varying vec4 vTint; varying float vDepth; varying vec2 vWorld;
+void main() {
+  float age = time - aFace.z;
+  vT = age / aFace.w; vAge = age;
+  gl_Position = vec4( 0.0, 0.0, 9.0, 1.0 );
+  if ( age < 0.0 || vT >= 1.0 ) return;
+  vUv = aFace.xy; vKind = aKind; vTint = aTint; vWorld = aAt.xz;
+  vec4 mv = viewMatrix * vec4( aAt, 1.0 );
+  vDepth = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const NOISE = /* glsl */ `
+float hash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
+float noise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( hash( i ), hash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( hash( i + vec2( 0.0, 1.0 ) ), hash( i + 1.0 ), f.x ), f.y );
+}`;
+
+const FRAGMENT = /* glsl */ `
+${NOISE}
+uniform vec3 fogColor; uniform float fogDensity; uniform vec3 sunLight; uniform vec3 skyLight;
+varying vec2 vUv; varying float vKind; varying float vT; varying float vAge; varying vec4 vTint; varying float vDepth; varying vec2 vWorld;
+void main() {
+  float r = length( vUv );
+  float haze = exp( -fogDensity * fogDensity * vDepth * vDepth );
+  vec4 c = vec4( 0.0 );
+  if ( vKind < 0.5 ) {
+    float a = atan( vUv.y, vUv.x );
+    float n = noise( vWorld * 3.1 ) * 0.6 + noise( vWorld * 9.0 ) * 0.4;
+    float rays = noise( vec2( a * 5.0 + vWorld.x, r * 1.5 ) );
+    float edge = r + ( n - 0.5 ) * 0.42 + ( rays - 0.5 ) * 0.4 * r;
+    float burnt = 1.0 - smoothstep( 0.35, 0.98, edge );
+    float core = 1.0 - smoothstep( 0.12, 0.42, edge );
+    float fade = 1.0 - smoothstep( 0.6, 1.0, vT );
+    vec3 soot = mix( vec3( 0.055, 0.045, 0.038 ), vec3( 0.022 ), core ) * ( 0.7 + n * 0.8 ) * ( sunLight + skyLight );
+    c = vec4( soot, 1.0 ) * burnt * vTint.a * fade * smoothstep( 1.0, 0.86, r );
+    float cooling = vTint.r * exp( -vAge * 0.55 );
+    c.rgb += vec3( 3.4, 0.75, 0.09 ) * core * cooling * smoothstep( 0.45, 0.8, noise( vWorld * 7.0 + vAge * 0.15 ) );
+  } else if ( vKind < 1.5 ) {
+    float front = 1.0 - ( 1.0 - vT ) * ( 1.0 - vT );
+    float d = r - front * 0.94;
+    float band = smoothstep( -0.2, 0.0, d ) * smoothstep( 0.03, 0.0, d );
+    c = vec4( vTint.rgb * band * vTint.a, band * 0.12 ) * ( 1.0 - vT ) * ( 1.0 - vT );
+  } else if ( vKind < 2.5 ) {
+    float d = abs( r - mix( 0.9, 0.35, 1.0 - pow( 1.0 - vT, 3.0 ) ) );
+    float w = max( fwidth( r ), 0.045 );
+    c = vec4( vTint.rgb, 0.6 ) * ( smoothstep( w * 1.8, w * 0.7, d ) + smoothstep( 0.13, 0.08, r ) ) * vTint.a * ( 1.0 - vT );
+  } else if ( vKind < 3.5 ) {
+    float w = max( fwidth( r ) * 1.2, 0.008 );
+    float dash = smoothstep( 0.0, 0.15, abs( fract( atan( vUv.y, vUv.x ) * 6.3662 + vAge * 0.2 ) - 0.5 ) - 0.1 );
+    c = vec4( vTint.rgb, 0.5 ) * smoothstep( w * 2.0, w, abs( r - 0.96 ) ) * dash * vTint.a * sin( vT * 3.1416 );
+  } else {
+    float g = max( 0.0, 1.0 - r );
+    c = vec4( vTint.rgb * g * g * vTint.a * ( 1.0 - vT ), 0.0 );
+  }
+  if ( c.a + c.r + c.g + c.b < 0.003 ) discard;
+  c.rgb = mix( fogColor * c.a, c.rgb, haze );
+  gl_FragColor = c;
+}`;
+
+const TRACK_FRAGMENT = /* glsl */ `
+${NOISE}
+uniform vec3 fogColor; uniform float fogDensity; uniform vec3 sunLight; uniform vec3 skyLight;
+varying vec2 vUv; varying float vKind; varying float vT; varying float vAge; varying vec4 vTint; varying float vDepth; varying vec2 vWorld;
+void main() {
+  // Two bands; tracked vehicles leave cleats, wheeled ones a finer tread.
+  float x = abs( vUv.x );
+  float band = smoothstep( vTint.r - 0.05, vTint.r, x ) * smoothstep( 1.0, 0.94, x );
+  float cleat = smoothstep( 0.2, 0.45, abs( fract( vUv.y * vTint.g ) - 0.5 ) );
+  float far = clamp( fwidth( vUv.y * vTint.g ) * 1.5, 0.0, 1.0 );
+  float a = band * mix( 0.45 + 0.55 * cleat, 0.72, far ) * ( 0.65 + 0.5 * noise( vWorld * 6.0 ) ) * vTint.a * ( 1.0 - smoothstep( 0.4, 1.0, vT ) );
+  if ( a < 0.004 ) discard;
+  float haze = exp( -fogDensity * fogDensity * vDepth * vDepth );
+  gl_FragColor = vec4( mix( fogColor, vec3( 0.075, 0.058, 0.042 ) * ( sunLight + skyLight ), haze ) * a, a );
+}`;
+
+/** Vertices in a ring buffer; each shape is written once and fades by its age. */
+class MarkMesh {
+  readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
+  protected readonly data: Float32Array;
+  private readonly buffer: InterleavedBuffer;
+  private head = 0;
+
+  constructor(
+    private readonly shapes: number,
+    private readonly verts: number,
+    index: BufferAttribute,
+    air: AirUniforms,
+    fragmentShader: string,
+    renderOrder: number,
+  ) {
+    this.data = new Float32Array(shapes * verts * STRIDE);
+    for (let i = 5; i < this.data.length; i += STRIDE) this.data[i] = -1e6;
+    this.buffer = new InterleavedBuffer(this.data, STRIDE);
+    this.buffer.setUsage(DynamicDrawUsage);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('aAt', new InterleavedBufferAttribute(this.buffer, 3, 0));
+    geometry.setAttribute('aFace', new InterleavedBufferAttribute(this.buffer, 4, 3));
+    geometry.setAttribute('aKind', new InterleavedBufferAttribute(this.buffer, 1, 7));
+    geometry.setAttribute('aTint', new InterleavedBufferAttribute(this.buffer, 4, 8));
+    geometry.setIndex(index);
+    this.mesh = new Mesh(
+      geometry,
+      new ShaderMaterial({
+        vertexShader: VERTEX,
+        fragmentShader,
+        uniforms: { ...air },
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
+        blending: CustomBlending,
+        blendSrc: OneFactor,
+        blendDst: OneMinusSrcAlphaFactor,
+      }),
+    );
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = renderOrder;
+  }
+
+  /** Offset of the next shape's first float; it will be uploaded. */
+  protected claim(): number {
+    const size = this.verts * STRIDE;
+    const at = this.head * size;
+    this.head = (this.head + 1) % this.shapes;
+    this.buffer.addUpdateRange(at, size);
+    this.buffer.needsUpdate = true;
+    return at;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}
+
+function gridIndex(count: number): BufferAttribute {
+  const index = new Uint32Array(count * (GRID - 1) * (GRID - 1) * 6);
+  let n = 0;
+  for (let c = 0; c < count; c++) {
+    for (let j = 0; j < GRID - 1; j++) {
+      for (let i = 0; i < GRID - 1; i++) {
+        const a = c * VERTS + j * GRID + i;
+        index.set([a, a + GRID, a + 1, a + 1, a + GRID, a + GRID + 1], n);
+        n += 6;
+      }
+    }
+  }
+  return new BufferAttribute(index, 1);
+}
+
+export class GroundMarks extends MarkMesh {
+  constructor(
+    count: number,
+    air: AirUniforms,
+    private readonly terrain: () => Terrain,
+  ) {
+    super(count, VERTS, gridIndex(count), air, FRAGMENT, 6);
+  }
+
+  add(kind: number, now: number, x: number, z: number, radius: number, life: number, r: number, g: number, b: number, alpha: number): void {
+    const terrain = this.terrain();
+    const d = this.data;
+    // Wide rings span bumps between their vertices: they float a little higher.
+    const lift = LIFT + (kind === SCORCH ? 0.012 : 0.09) * ((2 * radius) / (GRID - 1));
+    let o = this.claim();
+    for (let j = 0; j < GRID; j++) {
+      for (let i = 0; i < GRID; i++) {
+        const u = (i / (GRID - 1)) * 2 - 1;
+        const v = (j / (GRID - 1)) * 2 - 1;
+        const px = x + u * radius;
+        const pz = z + v * radius;
+        d[o] = px;
+        d[o + 1] = Math.max(terrain.heightAt(px, pz), terrain.waterLevel) + lift;
+        d[o + 2] = pz;
+        d[o + 3] = u;
+        d[o + 4] = v;
+        d[o + 5] = now;
+        d[o + 6] = life;
+        d[o + 7] = kind;
+        d[o + 8] = r;
+        d[o + 9] = g;
+        d[o + 10] = b;
+        d[o + 11] = alpha;
+        o += STRIDE;
+      }
+    }
+  }
+}
+
+function quadIndex(count: number): BufferAttribute {
+  const index = new Uint32Array(count * 6);
+  for (let c = 0; c < count; c++) index.set([c * 4, c * 4 + 1, c * 4 + 2, c * 4 + 2, c * 4 + 1, c * 4 + 3], c * 6);
+  return new BufferAttribute(index, 1);
+}
+
+export class TrackMarks extends MarkMesh {
+  constructor(
+    count: number,
+    air: AirUniforms,
+    private readonly terrain: () => Terrain,
+  ) {
+    super(count, 4, quadIndex(count), air, TRACK_FRAGMENT, 5);
+  }
+
+  /** One stretch from (x0, z0) to (x1, z1). `inner` = where the bands start, 0..1 of the half width. */
+  add(now: number, x0: number, z0: number, x1: number, z1: number, half: number, inner: number, cleats: number, along: number, life: number, alpha: number): void {
+    const terrain = this.terrain();
+    const length = Math.hypot(x1 - x0, z1 - z0) || 1;
+    const sx = (-(z1 - z0) / length) * half;
+    const sz = ((x1 - x0) / length) * half;
+    const d = this.data;
+    let o = this.claim();
+    for (let k = 0; k < 4; k++) {
+      const end = k >> 1;
+      const side = (k & 1) * 2 - 1;
+      const px = (end ? x1 : x0) + sx * side;
+      const pz = (end ? z1 : z0) + sz * side;
+      d[o] = px;
+      d[o + 1] = terrain.heightAt(px, pz) + LIFT * 0.7;
+      d[o + 2] = pz;
+      d[o + 3] = side;
+      d[o + 4] = along + end * length;
+      d[o + 5] = now;
+      d[o + 6] = life;
+      d[o + 7] = 0;
+      d[o + 8] = inner;
+      d[o + 9] = cleats;
+      d[o + 10] = 0;
+      d[o + 11] = alpha;
+      o += STRIDE;
+    }
+  }
+}

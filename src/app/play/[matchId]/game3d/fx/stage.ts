@@ -1,0 +1,431 @@
+/** Everything an effect is made of: particles, ground marks, beams, bodies, lights, shake, flash and a timer. */
+
+import { AdditiveBlending, Color, DoubleSide, FogExp2, Frustum, Group, Matrix4, Mesh, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3 } from 'three';
+import { Terrain } from '@/engine';
+import type { Frame, ModuleContext, Quality } from '../contract';
+import { Beams } from './beams';
+import { Bodies, type Body } from './bodies';
+import { GroundMarks, SCORCH, TrackMarks } from './marks';
+import { FLAT, GLOW, PUFF, Particles, SPARK, type AirUniforms, type Seed } from './particles';
+import { between, rand, spread } from './random';
+
+const PARTICLES: Readonly<Record<Quality, number>> = { low: 6000, medium: 14000, high: 24000 };
+const DENSITY: Readonly<Record<Quality, number>> = { low: 0.4, medium: 0.7, high: 1 };
+const LIGHTS: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 4 };
+/** Trauma to picture shift; strong shakes grow faster than weak ones. */
+const SHAKE_SHIFT = 0.045;
+
+interface Lamp {
+  light: PointLight;
+  born: number;
+  life: number;
+  power: number;
+}
+
+interface Cue {
+  at: number;
+  run: () => void;
+}
+
+export class Stage {
+  readonly object = new Group();
+  /** Seconds on the effect clock. */
+  now = 0;
+  /** Share of the full particle count to use. */
+  readonly density: number;
+  readonly calm: boolean;
+  readonly particles: Particles;
+  readonly marks: GroundMarks;
+  readonly tracks: TrackMarks;
+  readonly beams: Beams;
+  readonly bodies: Bodies;
+  readonly tint = new Color();
+  private readonly air: AirUniforms = {
+    time: { value: 0 },
+    wind: { value: new Vector2() },
+    sunView: { value: new Vector3(0, 1, 0) },
+    sunLight: { value: new Color() },
+    skyLight: { value: new Color() },
+    fogColor: { value: new Color() },
+    fogDensity: { value: 0 },
+  };
+  private readonly lamps: Lamp[] = [];
+  private readonly cues: Cue[] = [];
+  private readonly flashPlane: Mesh<PlaneGeometry, ShaderMaterial>;
+  private readonly frustum = new Frustum();
+  private readonly viewProjection = new Matrix4();
+  private readonly ball = new Sphere();
+  private flashLeft = 0;
+  private flashPower = 0;
+  private trauma = 0;
+  private shifted = false;
+
+  constructor(readonly ctx: ModuleContext) {
+    const { quality } = ctx;
+    this.density = DENSITY[quality];
+    this.calm = ctx.reducedMotion;
+    const terrain = () => ctx.terrain;
+    this.particles = new Particles(PARTICLES[quality], this.air);
+    this.marks = new GroundMarks(quality === 'low' ? 48 : 96, this.air, terrain);
+    this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
+    this.beams = new Beams(24, this.air);
+    this.bodies = new Bodies((x, z) => this.ground(x, z));
+    this.object.add(this.tracks.mesh, this.marks.mesh, this.bodies.object, this.particles.mesh, this.beams.mesh);
+    // Always present and dark when idle: adding a light later would rebuild every shader.
+    for (let i = 0; i < LIGHTS[quality]; i++) {
+      const light = new PointLight(0xffffff, 0, 1, 2);
+      this.lamps.push({ light, born: 0, life: 0, power: 0 });
+      this.object.add(light);
+    }
+    this.flashPlane = new Mesh(
+      new PlaneGeometry(2, 2),
+      new ShaderMaterial({
+        uniforms: { power: { value: 0 } },
+        vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+        fragmentShader: 'uniform float power; void main() { gl_FragColor = vec4( vec3( 1.0, 0.86, 0.68 ) * power, 1.0 ); }',
+        blending: AdditiveBlending,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        side: DoubleSide,
+      }),
+    );
+    this.flashPlane.frustumCulled = false;
+    this.flashPlane.renderOrder = 100;
+    this.flashPlane.visible = false;
+    this.object.add(this.flashPlane);
+  }
+
+  // -------------------------------------------------------------------------
+  // Where things are
+  // -------------------------------------------------------------------------
+
+  /** Ground or water surface. */
+  ground(x: number, z: number): number {
+    return this.isWater(x, z) ? Math.max(this.ctx.terrain.waterLevel, this.ctx.terrain.heightAt(x, z)) : this.ctx.terrain.heightAt(x, z);
+  }
+
+  tile(x: number, z: number): number {
+    const { width, height, state } = this.ctx;
+    const tx = Math.max(0, Math.min(width - 1, Math.floor(x)));
+    const ty = Math.max(0, Math.min(height - 1, Math.floor(z)));
+    return state.tiles[ty * width + tx];
+  }
+
+  isWater(x: number, z: number): boolean {
+    const t = this.tile(x, z);
+    return t === Terrain.Water || t === Terrain.River;
+  }
+
+  /** Colour of the dust raised here, left in `tint`. */
+  dustAt(x: number, z: number): Color {
+    const t = this.tile(x, z);
+    if (t === Terrain.Beach) return this.tint.setRGB(0.42, 0.32, 0.2);
+    if (t === Terrain.Rock) return this.tint.setRGB(0.27, 0.24, 0.2);
+    return this.tint.setRGB(0.27, 0.195, 0.115);
+  }
+
+  inView(x: number, y: number, z: number, radius: number): boolean {
+    this.ball.center.set(x, y, z);
+    this.ball.radius = radius;
+    return this.frustum.intersectsSphere(this.ball);
+  }
+
+  // -------------------------------------------------------------------------
+  // Building blocks
+  // -------------------------------------------------------------------------
+
+  /** Reset the seed to a still, plain puff here. */
+  seed(kind: number, x: number, y: number, z: number, life: number, size: number, grow: number): Seed {
+    const s = this.particles.next;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.vx = s.vy = s.vz = s.delay = s.drag = s.lift = s.spin = s.heat = s.stretch = s.wind = s.fadeIn = 0;
+    s.life = life;
+    s.size = size;
+    s.grow = grow;
+    s.r = s.g = s.b = s.alpha = 1;
+    s.kind = kind;
+    s.ground = -1e3;
+    return s;
+  }
+
+  emit(): void {
+    this.particles.emit(this.now);
+  }
+
+  /** How many of `n` to draw at this quality, at least one. */
+  many(n: number): number {
+    return Math.max(1, Math.round(n * this.density));
+  }
+
+  glow(x: number, y: number, z: number, size: number, life: number, r: number, g: number, b: number, delay = 0): void {
+    const s = this.seed(GLOW, x, y, z, life, size, size * 0.8);
+    s.r = r;
+    s.g = g;
+    s.b = b;
+    s.delay = delay;
+    this.emit();
+  }
+
+  /** Smoke of one grey level drifting up on the wind. */
+  smoke(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, grey: number, alpha: number, heat = 0, lift = 0.5): void {
+    const s = this.seed(PUFF, x, y, z, life, size, grow);
+    s.vx = vx;
+    s.vy = vy;
+    s.vz = vz;
+    s.drag = 1.6;
+    s.lift = lift;
+    s.r = grey * 1.04;
+    s.g = grey;
+    s.b = grey * 0.97;
+    s.alpha = alpha;
+    s.heat = heat;
+    s.wind = 0.8;
+    s.fadeIn = 0.06;
+    s.spin = spread() * 0.35;
+    s.ground = this.ground(x, z);
+    this.emit();
+  }
+
+  /** Dust thrown outwards along the ground. */
+  dust(x: number, z: number, n: number, reach: number, size: number, life: number, alpha: number): void {
+    const water = this.isWater(x, z);
+    const c = this.dustAt(x, z);
+    const y = this.ground(x, z);
+    const count = this.many(n);
+    for (let i = 0; i < count; i++) {
+      const a = ((i + rand()) / count) * Math.PI * 2;
+      const v = reach * between(0.7, 1.3);
+      const s = this.seed(PUFF, x + Math.cos(a) * size * 0.4, y + size * 0.3, z + Math.sin(a) * size * 0.4, life * between(0.7, 1.2), size * 0.5, size * between(1.1, 1.7));
+      s.vx = Math.cos(a) * v * 3;
+      s.vz = Math.sin(a) * v * 3;
+      s.vy = 0.25;
+      s.drag = 3;
+      s.lift = 0.12;
+      s.wind = 0.5;
+      s.alpha = alpha;
+      if (water) s.r = s.g = s.b = 0.85;
+      else {
+        s.r = c.r;
+        s.g = c.g;
+        s.b = c.b;
+      }
+      s.spin = spread() * 0.5;
+      s.ground = y;
+      this.emit();
+    }
+  }
+
+  sparks(x: number, y: number, z: number, n: number, speed: number, life: number, up = 0.5): void {
+    const count = this.many(n);
+    const g = this.ground(x, z);
+    for (let i = 0; i < count; i++) {
+      const s = this.seed(SPARK, x, y, z, life * between(0.4, 1.2), 0.014, 0.006);
+      s.vx = spread() * speed;
+      s.vy = (spread() + up) * speed;
+      s.vz = spread() * speed;
+      s.drag = 1.2;
+      s.lift = -9;
+      s.stretch = 0.045;
+      s.r = 9;
+      s.g = 4.2;
+      s.b = 1.1;
+      s.ground = g;
+      this.emit();
+    }
+  }
+
+  /** A streak of light flying from one point to another. */
+  tracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, speed: number, length: number, width: number, r: number, g: number, b: number, delay = 0): number {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dz = z1 - z0;
+    const distance = Math.max(0.01, Math.hypot(dx, dy, dz));
+    const life = distance / speed;
+    const s = this.seed(SPARK, x0, y0, z0, life, width, width);
+    s.vx = dx / life;
+    s.vy = dy / life;
+    s.vz = dz / life;
+    s.stretch = Math.min(length, distance) / speed;
+    s.r = r * 1.6;
+    s.g = g * 1.6;
+    s.b = b * 1.6;
+    s.delay = delay;
+    this.emit();
+    return life;
+  }
+
+  /** A sheet of spray and a spreading ring of foam. */
+  splash(x: number, z: number, size: number): void {
+    const y = this.ground(x, z);
+    const n = this.many(22);
+    for (let i = 0; i < n; i++) {
+      const a = rand() * Math.PI * 2;
+      const out = rand() * size * 1.1;
+      const s = this.seed(PUFF, x, y + 0.05, z, between(0.7, 1.4), size * 0.14, size * between(0.35, 0.7));
+      s.vx = Math.cos(a) * out;
+      s.vz = Math.sin(a) * out;
+      s.vy = between(1.5, 4.6) * Math.sqrt(size);
+      s.drag = 0.7;
+      s.lift = -6;
+      s.r = 0.86;
+      s.g = 0.92;
+      s.b = 0.96;
+      s.alpha = 0.7;
+      s.ground = y;
+      this.emit();
+    }
+    this.foam(x, y, z, size * 0.5, size * 1.9, 2.4, 0.55);
+    this.foam(x, y, z, size * 0.2, size * 1.1, 1.6, 0.6);
+  }
+
+  foam(x: number, y: number, z: number, size: number, grow: number, life: number, alpha: number): void {
+    const s = this.seed(FLAT, x, y + 0.03, z, life, size, grow);
+    s.r = 0.85;
+    s.g = 0.92;
+    s.b = 0.95;
+    s.alpha = alpha;
+    s.spin = spread() * 0.2;
+    s.fadeIn = 0.1;
+    this.emit();
+  }
+
+  light(x: number, y: number, z: number, reach: number, power: number, life: number, r: number, g: number, b: number): void {
+    let best: Lamp | null = null;
+    let least = power;
+    for (const l of this.lamps) {
+      const left = l.life > 0 ? l.power * Math.max(0, 1 - (this.now - l.born) / l.life) : 0;
+      if (left < least) {
+        least = left;
+        best = l;
+      }
+    }
+    if (!best) return;
+    best.light.position.set(x, y, z);
+    best.light.color.setRGB(r, g, b);
+    best.light.distance = reach;
+    best.born = this.now;
+    best.life = life;
+    best.power = power;
+  }
+
+  /** Shake felt from here, fading with distance to the eye. `strength` 1 = a tank blowing up beside you. */
+  shake(x: number, y: number, z: number, strength: number): void {
+    if (this.calm) return;
+    const away = this.ctx.camera.position.distanceTo(this.ball.center.set(x, y, z));
+    this.trauma = Math.min(1, this.trauma + strength / (1 + (away * away) / (30 * Math.max(0.3, strength))));
+  }
+
+  flash(power: number, seconds: number): void {
+    if (this.calm) return;
+    this.flashPower = Math.max(power, this.flashLeft > 0 ? this.flashPower : 0);
+    this.flashLeft = seconds;
+    this.flashPlane.userData.seconds = seconds;
+  }
+
+  scorch(x: number, z: number, radius: number, life: number, ember = 0.6): void {
+    if (!this.isWater(x, z)) this.marks.add(SCORCH, this.now, x, z, radius, life, ember, 0, 0, 0.88);
+  }
+
+  /** Run something later on the effect clock. */
+  later(seconds: number, run: () => void): void {
+    if (seconds <= 0) run();
+    else this.cues.push({ at: this.now + seconds, run });
+  }
+
+  // -------------------------------------------------------------------------
+  // Frame
+  // -------------------------------------------------------------------------
+
+  begin(frame: Frame, now: number): void {
+    this.now = now;
+    const { camera } = frame;
+    const { env, scene } = this.ctx;
+    if (this.shifted) {
+      camera.updateProjectionMatrix();
+      this.shifted = false;
+    }
+    this.frustum.setFromProjectionMatrix(this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const a = this.air;
+    a.time.value = now;
+    a.wind.value.set(env.windX, env.windZ);
+    a.sunView.value.copy(env.sunDirection).transformDirection(camera.matrixWorldInverse);
+    const low = 1 - Math.min(1, env.sunDirection.y * 2.2);
+    const day = env.daylight;
+    a.sunLight.value.setRGB(0.95 * day + 0.07, (0.92 - 0.3 * low) * day + 0.09, (0.86 - 0.52 * low) * day + 0.14);
+    a.skyLight.value.setRGB(0.32 * day + 0.035, 0.35 * day + 0.045, 0.39 * day + 0.07);
+    const fog = scene.fog;
+    if (fog instanceof FogExp2) {
+      a.fogColor.value.copy(fog.color);
+      a.fogDensity.value = fog.density;
+    }
+    let n = 0;
+    for (let i = 0; i < this.cues.length; i++) {
+      const c = this.cues[i];
+      if (c.at <= now) c.run();
+      else this.cues[n++] = c;
+    }
+    this.cues.length = n;
+  }
+
+  end(frame: Frame): void {
+    const { now } = this;
+    this.bodies.update(now, frame.dt, this.leaveTrail);
+    this.particles.flush();
+    for (const l of this.lamps) {
+      const t = l.life > 0 ? (now - l.born) / l.life : 1;
+      l.light.intensity = t < 1 ? l.power * (1 - t) * (1 - t) : 0;
+    }
+    this.flashLeft = Math.max(0, this.flashLeft - frame.dt);
+    const flash = this.flashLeft > 0 ? this.flashPower * (this.flashLeft / this.flashPlane.userData.seconds) ** 2 : 0;
+    this.flashPlane.visible = flash > 0.001;
+    this.flashPlane.material.uniforms.power.value = flash;
+    if (this.trauma > 0.001) {
+      // The picture shifts, not the camera, so the camera rig never has to undo it.
+      const k = this.trauma * this.trauma * SHAKE_SHIFT;
+      const e = frame.camera.projectionMatrix.elements;
+      e[8] += k * (Math.sin(now * 71) + Math.sin(now * 43 + 1.3) * 0.6);
+      e[9] += k * (Math.sin(now * 83 + 0.7) + Math.sin(now * 37) * 0.6);
+      frame.camera.projectionMatrixInverse.copy(frame.camera.projectionMatrix).invert();
+      this.shifted = true;
+      this.trauma *= Math.exp(-3.2 * frame.dt);
+    } else this.trauma = 0;
+  }
+
+  private readonly leaveTrail = (b: Body): void => {
+    const dx = b.at.x - b.was.x;
+    const dy = b.at.y - b.was.y;
+    const dz = b.at.z - b.was.z;
+    const run = Math.hypot(dx, dy, dz);
+    if (run < 1e-4) return;
+    const step = (b.trail === 'rocket' ? 0.09 : b.trail === 'burning' ? 0.12 : b.trail === 'shell' ? 0.08 : b.trail === 'contrail' ? 0.13 : 0.12) / this.density;
+    b.owed += run / step;
+    const n = Math.min(60, Math.floor(b.owed));
+    b.owed -= Math.floor(b.owed);
+    for (let i = 0; i < n; i++) {
+      const k = (i + rand()) / n;
+      const x = b.was.x + dx * k;
+      const y = b.was.y + dy * k;
+      const z = b.was.z + dz * k;
+      if (b.trail === 'rocket') this.smoke(x, y, z, spread() * 0.12, spread() * 0.1, spread() * 0.12, 0.035, between(0.16, 0.28), between(0.7, 1.5), 0.78, 0.5, 0.35);
+      else if (b.trail === 'shell') this.smoke(x, y, z, 0, 0, 0, 0.025, 0.09, 0.45, 0.7, 0.2);
+      else if (b.trail === 'contrail') this.smoke(x, y, z, 0, 0, 0, 0.05, 0.2, 1.5, 0.9, 0.1);
+      else if (b.trail === 'burning') this.smoke(x, y, z, spread() * 0.3, spread() * 0.3, spread() * 0.3, 0.12, between(0.4, 0.75), between(1.2, 2.4), 0.09, 0.7, 0.85);
+      else this.smoke(x, y, z, 0, 0, 0, 0.04 * b.size, 0.14 * b.size, 0.8, 0.2, 0.45, 0.4);
+    }
+    if (b.trail === 'rocket') this.glow(b.at.x - dx * 0.3, b.at.y - dy * 0.3, b.at.z - dz * 0.3, 0.22, 0.05, 7, 3.4, 1.1);
+  };
+
+  dispose(): void {
+    this.particles.dispose();
+    this.marks.dispose();
+    this.tracks.dispose();
+    this.beams.dispose();
+    this.bodies.dispose();
+    for (const l of this.lamps) l.light.dispose();
+    this.flashPlane.geometry.dispose();
+    this.flashPlane.material.dispose();
+  }
+}
