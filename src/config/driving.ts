@@ -1,23 +1,78 @@
 /**
- * What a unit gains while a player drives it (DRIVE / FIRE_AT). Pure integer data: the engine applies it and
- * the client shows it. Percentages: 100 = unchanged.
+ * What a unit gains while a player drives it (DRIVE / FIRE_AT / USE_ABILITY). Pure integer data: the engine
+ * applies it and the client shows it. Percentages: 100 = unchanged. Sitting in a unit gives little by itself;
+ * the edge comes from hitting flanks and rears, standing still to aim, and using the ability in time
+ * (src/engine/__checks__/duels.ts holds a well-driven unit to about 65-75% wins against its equal).
  */
 
-import type { WeaponDefinition } from './units';
+import type { UnitDefinition, WarheadId, WeaponDefinition } from './units';
 
 export const DRIVEN_BONUS = {
   /** Weapon range, rounded to whole tiles and always at least one tile more. */
-  rangePct: 140,
-  damagePct: 125,
-  cooldownPct: 80,
+  rangePct: 110,
+  damagePct: 100,
+  cooldownPct: 95,
   /** Added to its sight, so that it sees what it can hit. */
   sightTiles: 2,
   /** Damage it takes. */
-  damageTakenPct: 85,
+  damageTakenPct: 100,
   /** Its shots into a vehicle's flank and rear. */
-  flankDamagePct: 125,
-  rearDamagePct: 150,
+  flankDamagePct: 115,
+  rearDamagePct: 145,
+  /** Steady aim: its shots after standing still for this many ticks. */
+  steadyTicks: 20,
+  steadyDamagePct: 112,
 } as const;
+
+export type AbilityId = 'sprint' | 'dash' | 'smoke' | 'siege' | 'flares' | 'repair';
+
+export interface AbilityDefinition {
+  name: string;
+  /** What it does, in a few words (HUD). */
+  hint: string;
+  durationTicks: number;
+  /** From its start until it can be used again. */
+  cooldownTicks: number;
+  /** Movement speed meanwhile; 0 = rooted. */
+  speedPct: number;
+  /** Damage taken from weapons meanwhile, of every warhead or only of `against`. */
+  damageTakenPct: number;
+  against?: readonly WarheadId[];
+  /** Reload time meanwhile. */
+  reloadPct: number;
+  /** Repairs the unit and its nation's vehicles, ships and structures around it. */
+  heal?: { everyTicks: number; pctOfMax: number; radiusTiles: number };
+}
+
+const ability = (a: Partial<AbilityDefinition> & Pick<AbilityDefinition, 'name' | 'hint' | 'durationTicks' | 'cooldownTicks'>): AbilityDefinition => ({
+  speedPct: 100,
+  damageTakenPct: 100,
+  reloadPct: 100,
+  ...a,
+});
+
+export const ABILITIES: Readonly<Record<AbilityId, AbilityDefinition>> = {
+  sprint: ability({ name: 'Sprint', hint: 'run fast, hard to hit', durationTicks: 80, cooldownTicks: 300, speedPct: 180, damageTakenPct: 80 }),
+  dash: ability({ name: 'Dash', hint: 'full throttle, hard to hit', durationTicks: 50, cooldownTicks: 240, speedPct: 180, damageTakenPct: 80 }),
+  smoke: ability({ name: 'Smoke', hint: 'shots at you do half damage', durationTicks: 80, cooldownTicks: 400, damageTakenPct: 50 }),
+  siege: ability({ name: 'Siege stance', hint: 'dig in: no driving, faster fire', durationTicks: 200, cooldownTicks: 500, speedPct: 0, reloadPct: 65 }),
+  flares: ability({ name: 'Flares', hint: 'half the rockets lose you', durationTicks: 40, cooldownTicks: 360, damageTakenPct: 50, against: ['ap_rocket'] }),
+  repair: ability({ name: 'Field repair', hint: 'mend yourself and what is near', durationTicks: 100, cooldownTicks: 600, heal: { everyTicks: 10, pctOfMax: 3, radiusTiles: 2 } }),
+};
+export const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
+
+/** Vehicles this quick (subtiles per tick) dash; slower armed ones lay smoke. */
+const DASH_SPEED = 40;
+
+/** The ability of a unit, by what kind of unit it is: a new unit gets one without being named here. */
+export function abilityOf(u: Pick<UnitDefinition, 'category' | 'weapon' | 'speed'>): AbilityId {
+  if (!u.weapon) return 'repair';
+  if (u.category === 'infantry') return 'sprint';
+  if (u.category === 'aircraft') return 'flares';
+  if (u.category === 'naval') return 'smoke';
+  if (u.weapon.warhead === 'he_shell') return 'siege';
+  return u.speed >= DASH_SPEED ? 'dash' : 'smoke';
+}
 
 type Gun = Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks'>;
 const known = new WeakMap<Gun, Gun>();

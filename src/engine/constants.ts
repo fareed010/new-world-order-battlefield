@@ -81,6 +81,20 @@ export const AIM_ASSIST = 96;
 /** FIRE_AT points may lie outside the map (the horizon), at most this many subtiles from its origin. */
 export const AIM_MAX_SUBTILES = 1 << 20;
 /**
+ * Automatic brake (SIM_VERSION 79): a driven unit whose seat has sent nothing for this many ticks (2 s: a
+ * lost connection) stands still and holds its fire until the seat speaks again ...
+ */
+export const DRIVE_SILENCE_TICKS = 40;
+/** ... and after this many it looks after itself, as if released. */
+export const DRIVE_ABANDON_TICKS = 120;
+/**
+ * A vehicle on its own orders turns its hull to its target at speed >> this many heading steps (of 256) per
+ * tick, at least 1 (28 degrees a second): a driver who gets round it finds its flank.
+ */
+export const HULL_TURN_SHIFT = 4;
+/** So a client at the controls repeats its DRIVE after this many ticks without a command. */
+export const DRIVE_KEEPALIVE_TICKS = 20;
+/**
  * A shelled structure alerts its owner's idle units this far from its footprint (SIM_VERSION 50).
  * Playtest 8: a lone probe destroyed a Radar Dome a few tiles from ten idle tanks parked by the War
  * Factory (the 3-tile group radius never reached them). SIM_VERSION 57: 12, so units at the factory

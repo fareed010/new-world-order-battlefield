@@ -41,7 +41,8 @@
  * - threat targeting: auto targets that cannot hit back yield to armed attackers, defences prefer armed units,
  *   no A* toward a walled-in refinery, AI defenders attack-move and are recalled (threatTargets.ts, polish loop 30),
  * - A* budget: a 200-unit MOVE and a 200-unit chase stay within PATH_SEARCHES_PER_TICK searches per tick (pathBudget.ts, polish loop 41); an attack-moving unit that switches to attack, or a chaser that drops a harmless auto target for its attacker, heads for its target at once (polish loops 42, 43),
- * - direct control: DRIVE / FIRE_AT / RELEASE_UNIT (directControl.ts, globe loop 7),
+ * - direct control: DRIVE / FIRE_AT / RELEASE_UNIT (directControl.ts, globe loop 7), USE_ABILITY and the
+ *   silent brake (globe loop 26); how often a driven unit beats its equal (duels.ts, globe loop 26),
  * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25/27/28/30/32/34/36/41/42/43/44/46/48/49/52/53/56/62/66, playtest 9 and backlog F1) is reproduced exactly.
  *
  * `--record-golden` re-records golden.json instead (only when a backlog step regenerates it).
@@ -90,6 +91,7 @@ import { checkThreatTargets } from './threatTargets';
 import { checkAttackMoveTurnsAround, checkPathBudget } from './pathBudget';
 import { checkGuardLeash } from './guardLeash';
 import { checkDirectControl } from './directControl';
+import { checkDuels } from './duels';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -379,6 +381,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['guardLeash', checkGuardLeash],
   ['pathBudget', checkPathBudget],
   ['directControl', checkDirectControl],
+  ['duels', () => checkDuels()],
   ['attackMoveTurnsAround', checkAttackMoveTurnsAround],
   ['placementHint', checkPlacementHint],
   ['rallyAttack', checkRallyAttack],

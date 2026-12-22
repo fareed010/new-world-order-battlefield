@@ -13,6 +13,7 @@ import type { BlocId, CountryId, DiplomacyMode, EntityId, PartnerId, PlayerId, S
 import type { CountryTechTree } from '@/config/countries';
 import type { TargetLayer, UnitCategory } from '@/config/units';
 import { SUBTILES_PER_TILE } from '@/config/units';
+import type { AbilityId } from '@/config/driving';
 import type { DriveAim } from './drive';
 
 // ---------------------------------------------------------------------------
@@ -83,6 +84,18 @@ export interface DriveOrders {
   fracY: number;
   /** Held trigger, or null. */
   aim: DriveAim | null;
+  /** Tick of the seat's last DRIVE, FIRE_AT or USE_ABILITY for this unit (automatic brake). */
+  heardTick: number;
+  /** Ticks it has stood still, counted up to DRIVEN_BONUS.steadyTicks (steady aim). */
+  stillTicks: number;
+}
+
+/** The last use of a unit's ability. It works only while driven; the wait for the next use stays with the unit. */
+export interface AbilityUse {
+  id: AbilityId;
+  /** Works on ticks before this one. */
+  untilTick: number;
+  readyTick: number;
 }
 
 export interface Entity {
@@ -227,6 +240,8 @@ export interface Entity {
    * group orders until it is released. Null = nobody.
    */
   drive: DriveOrders | null;
+  /** Null until its driver first uses its ability (SIM_VERSION 79). */
+  ability: AbilityUse | null;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */

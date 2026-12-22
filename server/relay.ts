@@ -542,6 +542,7 @@ const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], 'SEAT_LEFT'>,
   DRIVE: { unitId: 'num', heading: 'heading', throttle: 'throttle' },
   FIRE_AT: { unitId: 'num', aim: 'aim' },
   RELEASE_UNIT: { unitId: 'num' },
+  USE_ABILITY: { unitId: 'num' },
 };
 
 /** One field rebuilt per its kind, or undefined (the field is left out). */
@@ -2524,7 +2525,7 @@ export function createRelay(options: RelayOptions): Relay {
       if (typeof v !== 'string' || v.length > MAX_PAYLOAD_STRING) return false;
     }
     // Direct control: every field present and well formed (they are sent at up to 20 Hz per seat).
-    if (o.type === 'DRIVE' || o.type === 'FIRE_AT' || o.type === 'RELEASE_UNIT') {
+    if (o.type === 'DRIVE' || o.type === 'FIRE_AT' || o.type === 'RELEASE_UNIT' || o.type === 'USE_ABILITY') {
       if (!Number.isSafeInteger(o.unitId)) return false;
       for (const [field, kind] of Object.entries(COMMAND_FIELDS[o.type])) if (cleanField(kind, o[field]) === undefined) return false;
     }

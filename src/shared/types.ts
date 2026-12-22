@@ -27,8 +27,9 @@
  * 30 (polish loop 49): every refusal of a room move (ROOM_MOVE_TYPES) carries `re`; the client resumes
  * lockstep traffic it held during the move only on such an answer.
  * 31 (globe loop 7): the commands DRIVE, FIRE_AT and RELEASE_UNIT.
+ * 32 (globe loop 26): the command USE_ABILITY.
  */
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -281,8 +282,12 @@ export const PARKED_HOLD_MS = 45_000;
  *     holds its trigger, RELEASE_UNIT gives it back. Matches without these commands play as before.
  * 78: (globe loop 10) a driven unit fights better (src/config/driving.ts): more range, sight and damage, a faster
  *     reload, less damage taken, and more again into a vehicle's flank or rear.
+ * 79: (globe loop 26) skill over seat: the flat gains of 78 shrink to a tile of range and a slightly faster
+ *     reload; standing still steadies the aim; an attacking vehicle's hull turns to its target at a limited
+ *     rate, so its flank can be won; USE_ABILITY gives each class of unit an ability (ABILITIES); a
+ *     driven unit brakes when its seat falls silent and looks after itself after DRIVE_ABANDON_TICKS.
  */
-export const SIM_VERSION = 78;
+export const SIM_VERSION = 79;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -428,6 +433,7 @@ export const COMMAND_TYPES = [
   'DRIVE',
   'FIRE_AT',
   'RELEASE_UNIT',
+  'USE_ABILITY',
   'SEAT_LEFT',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
@@ -573,6 +579,11 @@ export interface ReleaseUnitCommand extends CommandBase<'RELEASE_UNIT'> {
   unitId: EntityId;
 }
 
+/** Use the ability of `unitId` (src/config/driving.ts), taking the controls like DRIVE. Ignored while it is not ready. */
+export interface UseAbilityCommand extends CommandBase<'USE_ABILITY'> {
+  unitId: EntityId;
+}
+
 /** Transports drop all passengers onto land next to them (only when touching the shore). */
 export interface UnloadCommand extends CommandBase<'UNLOAD'> {
   transportIds: EntityId[];
@@ -667,6 +678,7 @@ export type GameCommand =
   | DriveCommand
   | FireAtCommand
   | ReleaseUnitCommand
+  | UseAbilityCommand
   | SeatLeftCommand;
 
 /** What a client submits: server fills in playerId and tick. */

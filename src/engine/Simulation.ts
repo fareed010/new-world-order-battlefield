@@ -38,6 +38,7 @@ import type {
   DriveCommand,
   FireAtCommand,
   ReleaseUnitCommand,
+  UseAbilityCommand,
   UsePowerCommand,
   SetRallyCommand,
   BuildStructureCommand,
@@ -84,7 +85,7 @@ import {
 import { isMiningStructure, structureDuty, unitDuty } from '@/config/roles';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
-import { DRIVEN_BONUS, drivenWeapon } from '@/config/driving';
+import { ABILITIES, ABILITY_IDS, DRIVEN_BONUS, abilityOf } from '@/config/driving';
 import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
@@ -92,6 +93,9 @@ import {
   AIM_ASSIST,
   AIM_BODY_RADIUS,
   AIM_MAX_SUBTILES,
+  DRIVE_ABANDON_TICKS,
+  DRIVE_SILENCE_TICKS,
+  HULL_TURN_SHIFT,
   BASE_ALERT_TILES,
   RETALIATE_TICKS,
   GUARD_LEASH_EXTRA_TILES,
@@ -147,7 +151,7 @@ import { generateMap, loadMapDefinition } from './map';
 import { getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder, computeComponents } from './pathfinding';
-import { AIM_ONE, aimMiss, drivePose, facingOfHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type DriveAim } from './drive';
+import { AIM_ONE, activeAbility, aimMiss, drivePose, driveSpeed, facingOfHeading, handWeapon, turnHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type DriveAim } from './drive';
 import { Mulberry32 } from './prng';
 import {
   Terrain,
@@ -1617,7 +1621,10 @@ export class Simulation {
         h = hashInt(hashInt(hashInt(h, e.heading), d.fracX), d.fracY);
         if (d.aim === null) h = hashInt(h, 0);
         else if (typeof d.aim === 'number') h = hashInt(hashInt(h, 1), d.aim);
+        h = hashInt(hashInt(h, d.heardTick), d.stillTicks);
         else h = hashInt(hashInt(hashInt(h, 2), d.aim.x), d.aim.y);
+      // SIM_VERSION 79; only once used.
+      if (e.ability) h = hashInt(hashInt(hashInt(hashInt(h, 0x4142), ABILITY_IDS.indexOf(e.ability.id)), e.ability.untilTick), e.ability.readyTick);
       }
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
@@ -2055,6 +2062,9 @@ export class Simulation {
         return;
       case 'RELEASE_UNIT':
         this.cmdReleaseUnit(cmd as ReleaseUnitCommand, this.seatIndexById.get(pid)!);
+      case 'USE_ABILITY':
+        this.cmdUseAbility(player, cmd as UseAbilityCommand, roles, this.seatIndexById.get(pid)!);
+        return;
         return;
       case 'USE_POWER':
         this.cmdUsePower(player, cmd as UsePowerCommand);
@@ -2206,10 +2216,13 @@ export class Simulation {
   private takeControls(player: PlayerState, unitId: unknown, roles: RoleMask, seatIndex: number): NonNullable<Entity['drive']> | null {
     const e = this.ownUnits(player, [unitId], roles, (u) => u.drive?.seatIndex === seatIndex)[0];
     if (!e) return null;
-    if (e.drive) return e.drive;
+    if (e.drive) {
+      e.drive.heardTick = this.st.tick;
+      return e.drive;
+    }
     for (const o of this.st.entities) if (o.drive?.seatIndex === seatIndex) this.releaseUnit(o);
     this.clearOrders(e);
-    e.drive = { seatIndex, throttle: 0, fracX: 0, fracY: 0, aim: null };
+    e.drive = { seatIndex, throttle: 0, fracX: 0, fracY: 0, aim: null, heardTick: this.st.tick, stillTicks: 0 };
     return e.drive;
   }
 
@@ -2231,7 +2244,9 @@ export class Simulation {
     const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
     if (!e) return;
     if (aim === null) {
-      if (e.drive?.seatIndex === seatIndex) e.drive.aim = null;
+      if (e.drive?.seatIndex !== seatIndex) return;
+      e.drive.aim = null;
+      e.drive.heardTick = this.st.tick;
       return;
     }
     let to: DriveAim;
@@ -2251,6 +2266,27 @@ export class Simulation {
     const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
     if (e?.drive?.seatIndex === seatIndex) this.releaseUnit(e);
   }
+  /** Starts the unit's ability (config abilityOf); refused, and the controls left alone, while it is not ready. */
+  private cmdUseAbility(player: PlayerState, cmd: UseAbilityCommand, roles: RoleMask, seatIndex: number): void {
+    const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
+    const def = e && e.kind === 'unit' ? this.getUnitDef(e) : undefined;
+    const { tick } = this.st;
+    if (!e || !def || (e.ability && tick < e.ability.readyTick)) return;
+    if (!this.takeControls(player, e.id, roles, seatIndex)) return;
+    const id = abilityOf(def);
+    e.ability = { id, untilTick: tick + ABILITIES[id].durationTicks, readyTick: tick + ABILITIES[id].cooldownTicks };
+  }
+
+  /** Field repair: the unit itself and its nation's machines and structures around it (soldiers have the Hospital). */
+  private tickFieldRepair(e: Entity, heal: { pctOfMax: number; radiusTiles: number }): void {
+    const r = heal.radiusTiles * S + HALF;
+    for (const o of this.st.entities) {
+      if (o.ownerId !== e.ownerId || o.hp <= 0 || o.hp >= o.maxHp || o.transportId !== null || !o.complete || this.isTechStructure(o)) continue;
+      if (o !== e && (this.distSq(e, o) > r * r || (o.kind === 'unit' && this.getUnitDef(o)?.category === 'infantry'))) continue;
+      o.hp = Math.min(o.maxHp, o.hp + Math.max(1, applyPct(o.maxHp, heal.pctOfMax)));
+    }
+  }
+
 
   /** The unit this seat is driving, or undefined (also right after the sim released it). */
   drivenUnitOf(seatId: PlayerId): Entity | undefined {
@@ -2260,14 +2296,27 @@ export class Simulation {
 
   private tickDriven(e: Entity, def: ResolvedUnit): void {
     const drive = e.drive!;
-    const pose = stepDrive(this.st, e, drivePose(e), def.speed, null, drive.throttle);
+    const { tick } = this.st;
+    const silence = tick - drive.heardTick;
+    if (silence >= DRIVE_ABANDON_TICKS) {
+      this.releaseUnit(e);
+      return;
+    }
+    // The automatic brake: what the seat held counts again as soon as it speaks.
+    const braked = silence >= DRIVE_SILENCE_TICKS;
+    const speed = driveSpeed(e, def.speed, tick);
+    const throttle = braked || speed <= 0 ? 0 : drive.throttle;
+    const heal = activeAbility(e, tick)?.heal;
+    if (heal && (e.ability!.untilTick - tick) % heal.everyTicks === 0) this.tickFieldRepair(e, heal);
+    const pose = stepDrive(this.st, e, drivePose(e), speed, null, throttle);
+    drive.stillTicks = throttle === 0 ? Math.min(DRIVEN_BONUS.steadyTicks, drive.stillTicks + 1) : 0;
     e.x = pose.x;
     e.y = pose.y;
     drive.fracX = pose.fracX;
     drive.fracY = pose.fracY;
     const aim = drive.aim;
-    if (!def.weapon || aim === null || e.cooldown > 0) return;
-    const w = drivenWeapon(def.weapon);
+    if (!def.weapon || aim === null || braked || e.cooldown > 0) return;
+    const w = handWeapon(e, def.weapon, tick);
     if (typeof aim === 'number') {
       const t = this.byId.get(aim);
       if (!t || t.hp <= 0) drive.aim = null;
@@ -3212,6 +3261,7 @@ export class Simulation {
       holdPosition: false,
       resumeTargetId: null,
       guardTile: -1,
+      ability: null,
       drive: null,
     };
   }
@@ -4037,7 +4087,10 @@ export class Simulation {
     const r = w.rangeTiles * S + HALF;
     if (d <= r * r) {
       if (e.path.length) this.clearPath(e);
+      const hull = e.heading;
       const c = this.centerOf(t);
+      // SIM_VERSION 79: the gun is on it at once, a vehicle's hull (the sides a driver aims for) follows slowly.
+      if (def.category === 'vehicle') e.heading = turnHeading(hull, e.heading, Math.max(1, def.speed >> HULL_TURN_SHIFT));
       this.face(e, c.x - e.x, c.y - e.y);
       if (e.cooldown === 0) this.fire(e, t, w);
       return;
@@ -4206,7 +4259,8 @@ export class Simulation {
   /** Starts the cooldown and records the shot; returns its damage at the shooter's rank. */
   private startShot(e: Entity, w: Weapon, targetId: EntityId | null, aim: Entity['lastFireAim']): number {
     const rank = VETERANCY_RANKS[e.rank] ?? VETERANCY_RANKS[0];
-    const dmg = applyPct(w.damage, rank.damagePct);
+    const steady = e.drive && e.drive.stillTicks >= DRIVEN_BONUS.steadyTicks;
+    const dmg = applyPct(applyPct(w.damage, rank.damagePct), steady ? DRIVEN_BONUS.steadyDamagePct : 100);
     e.cooldown = Math.max(1, applyPct(w.cooldownTicks, rank.cooldownPct));
     e.lastFireTick = this.st.tick;
     e.lastFireTargetId = targetId;
@@ -4239,7 +4293,10 @@ export class Simulation {
   private warheadDamage(dmg: number, w: NonNullable<ResolvedUnit['weapon']>, t: Entity): number {
     const cls: DamageClass = t.kind === 'structure' ? (this.getStructureDef(t)?.armorClass ?? 'structure') : (this.getUnitDef(t)?.armorClass ?? 'none');
     const table = hasOwn(WARHEAD_VS, w.warhead) ? WARHEAD_VS[w.warhead] : null;
-    return table ? applyPct(dmg, table[cls]) : dmg;
+    const hit = table ? applyPct(dmg, table[cls]) : dmg;
+    // SIM_VERSION 79: a driver behind smoke, or whose flares draw the rockets off.
+    const guard = activeAbility(t, this.st.tick);
+    return guard && (!guard.against || guard.against.includes(w.warhead)) ? applyPct(hit, guard.damageTakenPct) : hit;
   }
 
   /**

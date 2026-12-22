@@ -120,6 +120,7 @@ function checkTables(): void {
     DRIVE: MIL | MINE | PREM,
     FIRE_AT: MIL | MINE | PREM,
     RELEASE_UNIT: MIL | MINE | PREM,
+    USE_ABILITY: MIL | MINE | PREM,
     SEAT_LEFT: 0,
   };
   eq('COMMAND_ROLE_MASK', Object.fromEntries(Object.keys(COMMAND_ROLE_MASK).sort().map((k) => [k, COMMAND_ROLE_MASK[k as keyof typeof COMMAND_ROLE_MASK]])), Object.fromEntries(Object.keys(want).sort().map((k) => [k, want[k]])));

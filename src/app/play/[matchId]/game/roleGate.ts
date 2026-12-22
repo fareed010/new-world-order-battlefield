@@ -185,7 +185,8 @@ export function requiredRoles(sim: Simulation, nationId: PlayerId, cmd: LocalCom
     }
     case 'DRIVE':
     case 'FIRE_AT':
-    case 'RELEASE_UNIT': {
+    case 'RELEASE_UNIT':
+    case 'USE_ABILITY': {
       const e = sim.getEntity(cmd.unitId);
       return e ? unitDutyOf(sim, e) : COMMAND_ROLE_MASK[cmd.type];
     }

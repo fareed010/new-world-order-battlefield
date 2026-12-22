@@ -7,6 +7,8 @@
  */
 
 import type { EntityId } from '@/shared/types';
+import { ABILITIES, drivenWeapon, type AbilityDefinition } from '@/config/driving';
+import type { WeaponDefinition } from '@/config/units';
 import { DRIVE_BODY_RADIUS } from './constants';
 import { clampInt } from './math';
 import { SUBTILES_PER_TILE, isTerrainNavigable, isTerrainPassable, type Entity, type SimState } from './types';
@@ -59,6 +61,12 @@ export function headingOf(dx: number, dy: number): number {
   if (lo < 64 && ax * headingSin(lo + 1) - ay * headingCos(lo + 1) < ay * headingCos(lo) - ax * headingSin(lo)) lo++;
   if (dx >= 0) return (dy >= 0 ? lo : 256 - lo) & 255;
   return dy >= 0 ? 128 - lo : 128 + lo;
+}
+
+/** `from` turned towards `to` the shorter way round, by at most `most` steps. */
+export function turnHeading(from: number, to: number, most: number): number {
+  const off = ((to - from + 384) & 255) - 128;
+  return (from + clampInt(off, -most, most)) & 255;
 }
 
 /** Entity.facing (0..7) of a heading. */
@@ -151,6 +159,35 @@ export function stepDrive(grid: Grid, domain: DriveDomain, from: DrivePose, spee
   return pose;
 }
 
+// ---------------------------------------------------------------------------
+// Abilities
+// ---------------------------------------------------------------------------
+
+/** The ability working on this unit at `tick`, or null. Only a driven unit has one. */
+export function activeAbility(unit: Pick<Entity, 'drive' | 'ability'>, tick: number): AbilityDefinition | null {
+  return unit.drive && unit.ability && tick < unit.ability.untilTick ? ABILITIES[unit.ability.id] : null;
+}
+
+/** A driven unit's speed at `tick`, from its type's speed. */
+export function driveSpeed(unit: Pick<Entity, 'drive' | 'ability'>, speed: number, tick: number): number {
+  const a = activeAbility(unit, tick);
+  return a ? Math.floor((speed * a.speedPct) / 100) : speed;
+}
+
+const hastened = new WeakMap<object, Map<number, unknown>>();
+
+/** The weapon as it fires in a driver's hands at `tick` (reused objects). */
+export function handWeapon<W extends Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks'>>(unit: Pick<Entity, 'drive' | 'ability'>, weapon: W, tick: number): W {
+  const w = drivenWeapon(weapon);
+  const pct = activeAbility(unit, tick)?.reloadPct ?? 100;
+  if (pct === 100) return w;
+  let byPct = hastened.get(w);
+  if (!byPct) hastened.set(w, (byPct = new Map()));
+  let fast = byPct.get(pct) as W | undefined;
+  if (!fast) byPct.set(pct, (fast = { ...w, cooldownTicks: Math.max(1, Math.floor((w.cooldownTicks * pct) / 100)) }));
+  return fast;
+}
+
 /** The pose a unit has right now. */
 export function drivePose(unit: Readonly<Entity>): DrivePose {
   return { x: unit.x, y: unit.y, heading: unit.heading, fracX: unit.drive?.fracX ?? 0, fracY: unit.drive?.fracY ?? 0 };
@@ -159,7 +196,7 @@ export function drivePose(unit: Readonly<Entity>): DrivePose {
 /**
  * Where `unit` is one tick later when driven with this input: exactly what the simulation computes, as
  * long as no building appears or falls in between. Heading null keeps the current one. Pass the last
- * result as `from` to look further ahead. Never changes `state` or `unit`.
+ * result as `from`, and the tick it is about, to look further ahead. Never changes `state` or `unit`.
  */
 export function predictDrive(
   state: SimState,
@@ -167,9 +204,10 @@ export function predictDrive(
   heading: number | null,
   throttle: -1 | 0 | 1,
   from: DrivePose = drivePose(unit),
+  tick: number = state.tick + 1,
 ): DrivePose {
   const units = state.players.find((p) => p.id === unit.ownerId)?.techTree.units;
-  const speed = units && Object.prototype.hasOwnProperty.call(units, unit.typeId) ? units[unit.typeId].speed : 0;
+  const speed = units && Object.prototype.hasOwnProperty.call(units, unit.typeId) ? driveSpeed(unit, units[unit.typeId].speed, tick) : 0;
   return stepDrive(state, unit, from, speed, heading, speed > 0 ? throttle : 0);
 }
 

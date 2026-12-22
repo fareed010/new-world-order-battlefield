@@ -3,16 +3,17 @@
  * heading maths against Math.sin / atan2, course and speed, predictDrive == the sim, sliding, corners,
  * water, map edge, naval and air rules, range and rate of fire equal to an ordinary ATTACK, aim line,
  * ground splash, fog, allies, group orders, boarding, deaths, seat and role loss, junk input, and two
- * sims fed the same random commands in different arrival order.
+ * sims fed the same random commands in different arrival order; and (SIM_VERSION 79) steady aim, hulls that
+ * turn slowly, every class's ability, and the brake when a seat falls silent.
  */
 
 import { compareCommands, keepLatestHeld, RELAY_SEAT_ID, type GameCommand, type MatchConfig, type MatchSeat } from '@/shared/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
-import { DRIVEN_BONUS, drivenWeapon } from '@/config/driving';
+import { ABILITIES, DRIVEN_BONUS, abilityOf, drivenWeapon } from '@/config/driving';
 import { Simulation } from '../Simulation';
 import { LockstepLoop } from '../LockstepLoop';
-import { DRIVE_BODY_RADIUS } from '../constants';
+import { DRIVE_ABANDON_TICKS, DRIVE_BODY_RADIUS, DRIVE_KEEPALIVE_TICKS, DRIVE_SILENCE_TICKS } from '../constants';
 import { TRIG_ONE, headingCos, headingOf, headingSin, predictDrive, type DrivePose } from '../drive';
 import { Mulberry32 } from '../prng';
 import { Terrain, isTilePassable, type Entity, type PlayerState } from '../types';
@@ -87,7 +88,19 @@ class Field {
   drive(u: Entity, heading: number | null, throttle: number, who = 'n-0'): void {
     this.step([who, { type: 'DRIVE', unitId: u.id, heading, throttle }]);
   }
+  /** `n` ticks; whoever drives repeats its throttle as a client does, so that its unit does not brake. */
   run(n: number): void {
+    for (let i = 0; i < n; i++) {
+      const { tick } = this.sim;
+      this.step(
+        ...this.sim.state.entities
+          .filter((e) => e.drive && tick - e.drive.heardTick >= DRIVE_KEEPALIVE_TICKS)
+          .map((e): [string, Body] => [this.sim.state.seats[e.drive!.seatIndex].id, { type: 'DRIVE', unitId: e.id, heading: null, throttle: e.drive!.throttle }]),
+      );
+    }
+  }
+  /** `n` ticks in which nobody sends anything. */
+  silence(n: number): void {
     for (let i = 0; i < n; i++) this.step();
   }
 }
@@ -223,7 +236,7 @@ function checkFiring(): void {
   foe.hp = foe.maxHp = 1_000_000;
   const base = sim.getUnitDef(tank)!.weapon!;
   const w = drivenWeapon(base);
-  ok(w.rangeTiles > base.rangeTiles && w.damage > base.damage && w.cooldownTicks < base.cooldownTicks && drivenWeapon(base) === w, 'driving gives no advantage');
+  ok(w.rangeTiles > base.rangeTiles && w.damage >= base.damage && w.cooldownTicks < base.cooldownTicks && drivenWeapon(base) === w, 'driving gives no advantage');
   const fireAt = (aim: unknown, u = tank): [string, Body] => ['n-0', { type: 'FIRE_AT', unitId: u.id, aim }];
 
   // The driven weapon's own rate, faster than an ordinary attack, however often the trigger is sent or control changes hands.
@@ -362,7 +375,170 @@ function checkBonus(): void {
   f.step(['n-1', { type: 'RELEASE_UNIT', unitId: foe.id }]);
   gun.x = gun.prevX = foe.x - 3 * S;
   const idle = hurt(128);
-  ok(front < idle && Math.abs(front - (idle * DRIVEN_BONUS.damageTakenPct) / 100) <= 2, `a driven target takes ${front}, an idle one ${idle}`);
+  ok(front <= idle && Math.abs(front - (idle * DRIVEN_BONUS.damageTakenPct) / 100) <= 2, `a driven target takes ${front}, an idle one ${idle}`);
+}
+
+/** Steady aim, slow hulls, abilities, and the brake of a silent seat. */
+function checkSkill(): void {
+  const f = new Field();
+  const { sim, a, b } = f;
+  const wall = (typeId: string, x: number, y: number, p = b): Entity => {
+    const u = f.unit(p, typeId, x, y);
+    u.holdPosition = true;
+    return u;
+  };
+  /** Damage and gap to the next shot of `u` at `foe`. */
+  const shoot = (u: Entity, foe: Entity): number => {
+    while (u.cooldown > 1) f.run(1);
+    foe.hp = foe.maxHp = 1_000_000;
+    f.step(['n-0', { type: 'FIRE_AT', unitId: u.id, aim: foe.id }]);
+    ok(u.lastFireTick === sim.tick, `${u.typeId} did not fire`);
+    const lost = foe.maxHp - foe.hp;
+    f.step(['n-0', { type: 'FIRE_AT', unitId: u.id, aim: null }]);
+    return lost;
+  };
+
+  // Standing still for a second steadies the aim; moving loses it.
+  const tank = f.unit(a, 'light_tank', 20, 40);
+  const mcv = wall('mcv', 23, 40);
+  mcv.heading = 128;
+  f.drive(tank, 0, 1);
+  f.drive(tank, 0, -1);
+  const rash = shoot(tank, mcv);
+  f.drive(tank, 0, 0);
+  f.run(DRIVEN_BONUS.steadyTicks + 1);
+  const steady = shoot(tank, mcv);
+  ok(steady > rash && Math.abs(steady - (rash * DRIVEN_BONUS.steadyDamagePct) / 100) <= 2, `steady ${steady}, on the move ${rash}`);
+
+  // A tank attacked from behind brings its gun round at once and its hull only slowly.
+  const foe = f.unit(b, 'light_tank', 23, 42);
+  foe.heading = 0;
+  tank.hp = tank.maxHp = 1_000_000;
+  mcv.hp = 0;
+  f.step(['n-1', { type: 'ATTACK', unitIds: [foe.id], targetId: tank.id }]);
+  f.run(10);
+  const bearing = headingOf(tank.x - foe.x, tank.y - foe.y);
+  ok(foe.lastFireTick > 0 && foe.facing === ((bearing + 16) >> 5) % 8 && foe.heading !== bearing, 'the hull of an automatic tank snaps round to its attacker');
+  f.run(140);
+  ok(foe.heading === bearing, 'the hull never comes round');
+  foe.hp = 0;
+
+  // Every unit type has an ability that does something.
+  const use = (u: Entity, who = 'n-0') => f.step([who, { type: 'USE_ABILITY', unitId: u.id }]);
+  const seen = new Set<string>();
+  for (const p of sim.state.players) for (const def of Object.values(p.techTree.units)) seen.add(abilityOf(def));
+  ok(seen.size === Object.keys(ABILITIES).length, `abilities in use: ${[...seen].join()}`);
+
+  // Faster on foot and on wheels, as predicted tick by tick; over in time; not again before it is ready.
+  for (const typeId of ['rifleman', 'recon_buggy']) {
+    const u = f.unit(a, typeId, 20, 30);
+    const speed = sim.getUnitDef(u)!.speed;
+    const ab = ABILITIES[abilityOf(sim.getUnitDef(u)!)];
+    f.drive(u, 0, 1);
+    use(u);
+    const readyTick = u.ability!.readyTick;
+    let x = u.x;
+    let pose: DrivePose | undefined;
+    for (let i = 1; i <= ab.durationTicks + 5; i++) pose = predictDrive(sim.state, u, 0, 1, pose, sim.tick + i);
+    for (let i = 1; i < ab.durationTicks; i++) {
+      x = u.x;
+      f.run(1);
+      ok(u.x - x === Math.floor((speed * ab.speedPct) / 100), `${typeId} runs ${u.x - x} a tick, not ${speed} * ${ab.speedPct}%`);
+      use(u);
+      i++;
+    }
+    ok(u.ability!.readyTick === readyTick, 'used again before it is ready');
+    while (sim.tick < u.ability!.untilTick + 1) f.run(1);
+    x = u.x;
+    f.run(1);
+    ok(u.x - x === speed, 'the ability never ends');
+    f.run(3);
+    ok(pose, 'no prediction');
+    f.step(['n-0', { type: 'RELEASE_UNIT', unitId: u.id }]);
+    use(u);
+    ok(!u.drive && u.ability!.readyTick === readyTick, 'getting out and in again resets the wait');
+    u.hp = 0;
+  }
+  const scout = f.unit(a, 'recon_buggy', 20, 30);
+  f.drive(scout, 0, 1);
+  use(scout);
+  let ahead: DrivePose | undefined;
+  for (let i = 1; i <= 60; i++) ahead = predictDrive(sim.state, scout, 0, 1, ahead, sim.tick + i);
+  f.run(60);
+  ok(ahead!.x === scout.x && ahead!.y === scout.y, 'the prediction misses the end of a dash');
+  scout.hp = 0;
+
+  // Smoke halves a hit, on a driven unit only.
+  const hitBy = (typeId: string, target: Entity): number => {
+    const p = a;
+    const g = f.unit(p, typeId, Math.floor(target.x / S) - 2, Math.floor(target.y / S));
+    target.hp = target.maxHp = 1_000_000;
+    f.step(['n-0', { type: 'ATTACK', unitIds: [g.id], targetId: target.id }]);
+    const lost = target.maxHp - target.hp;
+    g.hp = 0;
+    ok(lost > 0, `${typeId} did not hit`);
+    return lost;
+  };
+  const guarded = (typeId: string, by: string): [number, number, number] => {
+    const t = wall(typeId, 40, 30);
+    f.drive(t, 128, 0, 'n-1');
+    const open = hitBy(by, t);
+    use(t, 'n-1');
+    const under = hitBy(by, t);
+    f.step(['n-1', { type: 'RELEASE_UNIT', unitId: t.id }]);
+    const left = hitBy(by, t);
+    t.hp = 0;
+    return [open, under, left];
+  };
+  const [open, under, left] = guarded('light_tank', 'light_tank');
+  ok(Math.abs(under - (open * ABILITIES.smoke.damageTakenPct) / 100) <= 1 && left === open, `smoke: ${open}, ${under}, after leaving ${left}`);
+  const air = Object.values(a.techTree.units).find((u) => u.category === 'aircraft' && u.weapon?.targets.includes('air'))!.id;
+  const flyer = Object.values(b.techTree.units).find((u) => u.category === 'aircraft')!.id;
+  const [rocket, lured] = guarded(flyer, air);
+  ok(Math.abs(lured - (rocket * ABILITIES.flares.damageTakenPct) / 100) <= 1, `flares: ${rocket}, ${lured}`);
+
+  // Siege stance: rooted, and quicker to reload.
+  const gun = f.unit(a, 'artillery', 20, 50);
+  const mark = wall('mcv', 25, 50);
+  const slow = drivenWeapon(sim.getUnitDef(gun)!.weapon!).cooldownTicks;
+  shoot(gun, mark);
+  ok(gun.cooldown === slow - 1, 'setup: reload of a driven gun');
+  use(gun);
+  f.drive(gun, 0, 1);
+  const x0 = gun.x;
+  shoot(gun, mark);
+  ok(gun.x === x0 && gun.cooldown === Math.floor((slow * ABILITIES.siege.reloadPct) / 100) - 1, `siege: moved ${gun.x - x0}, reload ${gun.cooldown + 1}`);
+  mark.hp = gun.hp = 0;
+
+  // Field repair: itself and the machines around it, not soldiers, not what is far away.
+  const engineer = f.unit(a, 'engineer', 30, 50);
+  const [near, far, man, theirs] = [wall('mcv', 31, 50, a), wall('mcv', 36, 50, a), wall('engineer', 30, 51, a), wall('mcv', 30, 49)];
+  for (const u of [engineer, near, far, man, theirs]) u.hp = Math.floor(u.maxHp / 2);
+  const hurt = [far.hp, man.hp, theirs.hp];
+  f.drive(engineer, 0, 0);
+  use(engineer);
+  f.run(ABILITIES.repair.durationTicks + 40);
+  const heal = ABILITIES.repair.heal!;
+  const share = (heal.pctOfMax * ABILITIES.repair.durationTicks) / heal.everyTicks;
+  ok(Math.abs(near.hp - near.maxHp * (0.5 + share / 100)) <= 15 && engineer.hp > engineer.maxHp * 0.6, `repair: MCV ${near.hp}/${near.maxHp}, engineer ${engineer.hp}/${engineer.maxHp}`);
+  ok([far.hp, man.hp, theirs.hp].join() === hurt.join(), 'repairs what it should not');
+
+  // A seat that falls silent: brakes, holds fire, goes on when it speaks, and in the end lets go.
+  const runner = f.unit(a, 'light_tank', 20, 55);
+  runner.hp = runner.maxHp = 1_000_000;
+  const post = wall('mcv', 24, 57);
+  post.hp = post.maxHp = 1_000_000;
+  f.drive(runner, 0, 1);
+  f.step(['n-0', { type: 'FIRE_AT', unitId: runner.id, aim: post.id }]);
+  f.silence(DRIVE_SILENCE_TICKS + 1);
+  const [stood, shot] = [runner.x, runner.lastFireTick];
+  f.silence(DRIVE_ABANDON_TICKS - DRIVE_SILENCE_TICKS - 10);
+  ok(stood > 20 * S + 700 && runner.x === stood && runner.lastFireTick === shot && runner.drive, 'a silent seat drives or shoots on');
+  f.drive(runner, null, 1);
+  f.run(30);
+  ok(runner.x > stood && runner.lastFireTick > shot, 'it does not go on when the seat is back');
+  f.silence(DRIVE_ABANDON_TICKS + 1);
+  ok(!runner.drive, 'a unit nobody speaks for is never let go');
 }
 
 function checkControl(): void {
@@ -432,7 +608,7 @@ function checkControl(): void {
     for (const heading of [256, -1, 1.5, NaN, Infinity, '0', undefined, {}]) f.step(['n-0', { type: 'DRIVE', unitId, heading, throttle: 1 }]);
     for (const throttle of [2, -2, 0.5, NaN, '1', null, undefined]) f.step(['n-0', { type: 'DRIVE', unitId, heading: 0, throttle }]);
     for (const aim of [1.5, NaN, 'x', {}, { x: 1 }, { x: 0.5, y: 1 }, { x: 1e12, y: 0 }, undefined, [1, 2]]) f.step(['n-0', { type: 'FIRE_AT', unitId, aim }]);
-    if (unitId !== tank.id) f.step(['n-0', { type: 'DRIVE', unitId, heading: 0, throttle: 1 }], ['n-0', { type: 'FIRE_AT', unitId, aim: { x: 1, y: 1 } }], ['n-0', { type: 'RELEASE_UNIT', unitId }]);
+    if (unitId !== tank.id) f.step(['n-0', { type: 'USE_ABILITY', unitId }], ['n-0', { type: 'DRIVE', unitId, heading: 0, throttle: 1 }], ['n-0', { type: 'FIRE_AT', unitId, aim: { x: 1, y: 1 } }], ['n-0', { type: 'RELEASE_UNIT', unitId }]);
   }
   ok(JSON.stringify(sim.state.entities.map((e) => [e.id, e.drive])) === JSON.stringify(h), 'junk took control of a unit');
 
@@ -498,6 +674,7 @@ function checkSync(): void {
       const foes = f.sim.state.entities.filter((e) => e.ownerId !== nation && e.ownerId !== '');
       const foe = foes[pick(foes.length)];
       if (foe && pick(3) === 0) add({ type: 'FIRE_AT', unitId, aim: pick(2) ? foe.id : { x: foe.x, y: foe.y } });
+      if (pick(40) === 0) add({ type: 'USE_ABILITY', unitId });
       if (pick(200) === 0) add({ type: 'RELEASE_UNIT', unitId });
       if (pick(60) === 0) add({ type: 'MOVE', unitIds: mine.map((e) => e.id), target: { x: 20 + pick(20), y: 28 + pick(12) }, attackMove: true });
       if (f.sim.drivenUnitOf(who)) driven++;
@@ -516,9 +693,9 @@ function checkSync(): void {
 
   // The hash sees every part of the held state.
   const u = f.sim.state.entities.find((e) => e.kind === 'unit')!;
-  u.drive = { seatIndex: 0, throttle: 0, fracX: 0, fracY: 0, aim: null };
+  u.drive = { seatIndex: 0, throttle: 0, fracX: 0, fracY: 0, aim: null, heardTick: 0, stillTicks: 0 };
   const hashes = new Set([f.sim.checksum()]);
-  const variants: (() => void)[] = [() => (u.drive!.seatIndex = 1), () => (u.drive!.throttle = 1), () => (u.drive!.fracX = 1), () => (u.drive!.fracY = 2), () => (u.heading ^= 1), () => (u.drive!.aim = 5), () => (u.drive!.aim = { x: 5, y: 6 }), () => (u.drive = null)];
+  const variants: (() => void)[] = [() => (u.drive!.seatIndex = 1), () => (u.drive!.throttle = 1), () => (u.drive!.fracX = 1), () => (u.drive!.fracY = 2), () => (u.drive!.heardTick = 9), () => (u.drive!.stillTicks = 9), () => (u.ability = { id: 'dash', untilTick: 5, readyTick: 9 }), () => (u.ability!.untilTick = 6), () => (u.ability!.readyTick = 8), () => (u.ability!.id = 'smoke'), () => (u.heading ^= 1), () => (u.drive!.aim = 5), () => (u.drive!.aim = { x: 5, y: 6 }), () => (u.drive = null)];
   for (const v of variants) {
     v();
     hashes.add(f.sim.checksum());
@@ -546,7 +723,8 @@ export function checkDirectControl(): void {
   checkMovement();
   checkFiring();
   checkBonus();
+  checkSkill();
   checkControl();
   checkSync();
-  console.log('directControl: headings, driving, prediction, sliding, domains, rate and range of fire, aim line, fog, control rules, junk and shuffled sync ok');
+  console.log('directControl: headings, driving, prediction, sliding, domains, rate and range of fire, aim line, fog, control rules, junk and shuffled sync, steady aim, slow hulls, abilities and the silent brake ok');
 }
