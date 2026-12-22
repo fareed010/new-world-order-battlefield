@@ -65,7 +65,10 @@ export class BattleView implements GroundProjection {
   /** Zoom of the logical camera that frames the whole Earth in a view this large. */
   globeZoom(viewW: number, viewH: number): number {
     // The full disc, with a little space round it, seen at the command camera's field of view.
-    const distance = (this.world.modules.globe?.radius ?? 420) * 2.05 * Math.max(1, viewH / Math.max(1, viewW));
+    const { globe } = this.world.modules;
+    let distance = (globe?.radius ?? 420) * 2.05 * Math.max(1, viewH / Math.max(1, viewW));
+    // The world map is wider than its own globe: go on until it has closed into a sphere.
+    for (let i = 0; i < 40 && globe && globe.blendAt(distance) < 1; i++) distance *= 1.05;
     return commandDistance({ viewH, zoom: 1 }, Math.PI / 4) / distance;
   }
 

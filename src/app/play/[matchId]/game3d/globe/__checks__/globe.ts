@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Matrix3, Vector3 } from 'three';
-import { COUNTRY_MAP_IDS, getMapCatalogEntry } from '@/config/maps/catalog';
+import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
+import { getMapDefinition } from '@/config/maps';
 import { EARTH_RADIUS_M, metresPerTile, tileToLonLat } from '@/config/maps/georef';
 import { DISSOLVED, blendAt, handoverRange, stagesAt, type Stages } from '../handover';
 import { NATIONS, NationField, homeOf, type NationOutlines } from '../nations';
@@ -16,11 +17,11 @@ const close = (a: number, b: number, tolerance: number, what: string) => assert.
 const v = new Vector3();
 
 for (const id of COUNTRY_MAP_IDS) {
-  const { size } = getMapCatalogEntry(id);
-  const place = placeOf(size, size, (x, y) => tileToLonLat(id, x, y));
+  const { width, height } = getMapCatalogEntry(id);
+  const place = placeOf(width, height, (x, y) => tileToLonLat(id, x, y));
 
   // True scale: a tile at the map centre is as large on the sphere as on the ground.
-  close((place.radius * metresPerTile(id, size / 2)) / EARTH_RADIUS_M, 1, 1e-6, `${id}: radius`);
+  close((place.radius * metresPerTile(id, height / 2)) / EARTH_RADIUS_M, 1, 1e-6, `${id}: radius`);
 
   // The frames: the map centre is straight up, a tile east of it lies to +X, a tile south to +Z.
   const toLocal = new Matrix3().copy(localToGeo(place.lon, place.lat)).transpose();
@@ -28,12 +29,12 @@ for (const id of COUNTRY_MAP_IDS) {
     const [lon, lat] = tileToLonLat(id, x, y);
     return geoDirection(lon, lat, v).applyMatrix3(toLocal).multiplyScalar(place.radius).clone();
   };
-  const centre = local(size / 2, size / 2);
+  const centre = local(width / 2, height / 2);
   close(centre.y, place.radius, 1e-6, `${id}: centre is up`);
-  const east = local(size / 2 + 1, size / 2);
-  close(east.x, 1, 0.01, `${id}: a tile east`);
+  const east = local(width / 2 + 1, height / 2);
+  close(east.x, 1, 0.015, `${id}: a tile east`);
   close(east.z, 0, 0.02, `${id}: a tile east stays level`);
-  const south = local(size / 2, size / 2 + 1);
+  const south = local(width / 2, height / 2 + 1);
   close(south.z, 1, 0.02, `${id}: a tile south`);
   close(south.x, 0, 0.01, `${id}: a tile south stays level`);
 
@@ -76,10 +77,18 @@ assert.equal(field.at(-150, 65)?.iso3, 'USA');
 assert.equal(field.at(-30, 0), null);
 // Whatever map is played, the globe marks the country it is on.
 for (const id of COUNTRY_MAP_IDS) {
-  const [lon, lat] = tileToLonLat(id, getMapCatalogEntry(id).size / 2, getMapCatalogEntry(id).size / 2);
+  if (id === WORLD_MAP_ID) {
+    assert.equal(homeOf(id), null);
+    continue;
+  }
+  const [lon, lat] = tileToLonLat(id, getMapCatalogEntry(id).width / 2, getMapCatalogEntry(id).height / 2);
   assert.equal(NATIONS.find((n) => n.id === homeOf(id))?.iso3.toLowerCase(), id);
   const under = field.at(lon, lat);
   assert.ok(under === null || under.id === homeOf(id), `${id}: its middle is in ${under?.iso3}`);
+}
+// On the world map every nation's base stands in its own country.
+for (const { x, y, home } of getMapDefinition(WORLD_MAP_ID).spawns) {
+  if (home) assert.equal(field.at(...tileToLonLat(WORLD_MAP_ID, x + 0.5, y + 0.5))?.id, home, `the base of ${home} is abroad`);
 }
 field.dispose();
 

@@ -148,7 +148,7 @@ import {
   UNLOAD_TICKS,
 } from './constants';
 import { generateMap, loadMapDefinition } from './map';
-import { getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
+import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder, computeComponents } from './pathfinding';
 import { AIM_ONE, activeAbility, aimMiss, drivePose, driveSpeed, facingOfHeading, handWeapon, turnHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type DriveAim } from './drive';
@@ -372,16 +372,15 @@ export class Simulation {
     };
 
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const usedSpawns = new Set<number>();
+    const nations = sorted.filter((p, i) => p.id !== NEUTRAL_OWNER_ID && sorted.findIndex((o) => o.id === p.id) === i);
+    const spawnOf = assignSpawns(map.spawns, nations);
     sorted.forEach((p, index) => {
       if (this.playersById.has(p.id) || p.id === NEUTRAL_OWNER_ID) return; // duplicate / reserved id: ignore
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
       const techTree = getCountryTechTree(countryId, partnerId);
-      let spawnIdx = isInt(p.slot) && p.slot >= 0 ? p.slot % map.spawns.length : 0;
-      for (let k = 0; k < map.spawns.length && usedSpawns.has(spawnIdx); k++) spawnIdx = (spawnIdx + 1) % map.spawns.length;
-      usedSpawns.add(spawnIdx);
+      const spawn = map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
         id: p.id,
         name: p.name,
@@ -389,7 +388,7 @@ export class Simulation {
         index,
         countryId,
         techTree,
-        spawn: { ...map.spawns[spawnIdx] },
+        spawn: { x: spawn.x, y: spawn.y },
         credits: techTree.economy.startingCredits,
         powerProduced: 0,
         powerConsumed: 0,

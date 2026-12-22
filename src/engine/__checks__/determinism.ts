@@ -313,8 +313,8 @@ function checkCountryMap(mapId: (typeof COUNTRY_MAP_IDS)[number]): void {
   const m1 = new Simulation(cfg);
   const m2 = new Simulation(JSON.parse(JSON.stringify(cfg)) as MatchConfig);
   const ms = m1.state;
-  const size = getMapCatalogEntry(mapId).size;
-  assert(ms.width === size && ms.height === size, `${mapId}: expected ${size}x${size}, got ${ms.width}x${ms.height}`);
+  const { width, height } = getMapCatalogEntry(mapId);
+  assert(ms.width === width && ms.height === height, `${mapId}: expected ${width}x${height}, got ${ms.width}x${ms.height}`);
   const spawns = new Set<string>();
   for (const p of ms.players) {
     spawns.add(`${p.spawn.x},${p.spawn.y}`);

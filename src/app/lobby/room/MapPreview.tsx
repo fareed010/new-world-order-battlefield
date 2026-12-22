@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { MapDefinition } from '@/config/maps/types';
-import { RANDOM_MAP_ID, isMapId } from '@/config/maps/catalog';
+import { RANDOM_MAP_ID, getMapCatalogEntry, isMapId } from '@/config/maps/catalog';
+import { getCountryFacts } from '@/config/countryFacts';
+import { assignSpawns } from '@/config/maps/spawns';
 import { TERRAIN_COLORS } from '../../play/[matchId]/game/colors';
 import { glyphPolygon, slotColor, slotGlyph } from '@/app/components/slotColors';
 import type { MapMarker } from '../model';
@@ -52,6 +54,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [def, setDef] = useState<MapDefinition | null>(() => cache.get(mapId) ?? null);
   const isRandom = mapId === RANDOM_MAP_ID || !isMapId(mapId);
+  const size = getMapCatalogEntry(mapId);
 
   useEffect(() => {
     if (isRandom || cache.has(mapId)) return;
@@ -84,18 +87,22 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
         ctx.fillRect(x * scale, y * scale, scale, scale);
       }
     }
-    const r = Math.max(10, Math.round((shown.width * scale) / 26));
+    const r = Math.max(10, Math.round((Math.min(shown.width, shown.height) * scale) / 26));
     ctx.font = `600 ${Math.round(r * 0.9)}px ui-monospace, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    for (const s of shown.spawns) {
-      const m = markers.find((k) => k.slot === s.slot) ?? { slot: s.slot, kind: 'free' as const, countryId: null, label: '' };
+    // Nations start where the simulation will put them; what is left over is free.
+    const nations = markers.filter((m) => m.kind !== 'free').sort((p, q) => p.slot - q.slot);
+    const at = assignSpawns(shown.spawns, nations);
+    for (const [i, s] of shown.spawns.entries()) {
+      const m = nations[at.indexOf(i)] ?? { slot: s.slot, kind: 'free' as const, countryId: null, label: '' };
       const cx = (s.x + 0.5) * scale;
       const cy = (s.y + 0.5) * scale;
       drawMarker(ctx, m, cx, cy, r);
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(4,7,11,0.9)';
-      const tag = m.kind === 'ai' ? `${s.slot + 1} AI` : String(s.slot + 1);
+      const home = m.kind === 'free' && s.home ? getCountryFacts(s.home)?.iso3 : undefined;
+      const tag = home ?? (m.kind === 'ai' ? `${m.slot + 1} AI` : String(m.slot + 1));
       ctx.strokeText(tag, cx, cy + r * 1.15);
       ctx.fillStyle = '#F8FAFC';
       ctx.fillText(tag, cx, cy + r * 1.15);
@@ -122,7 +129,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
     );
   }
   return (
-    <div className="relative aspect-square w-full overflow-hidden rounded-sm">
+    <div className="relative w-full overflow-hidden rounded-sm" style={{ aspectRatio: `${size.width} / ${size.height}` }}>
       <canvas ref={canvasRef} role="img" aria-label={shown ? label : 'Loading map preview'} className="h-full w-full [image-rendering:pixelated]" />
       {!shown && (
         <span className="absolute inset-0 flex items-center justify-center text-[13px] text-[var(--text-muted)]">

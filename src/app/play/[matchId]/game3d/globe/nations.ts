@@ -3,7 +3,7 @@
 import { DataTexture, LinearFilter, NearestFilter, RedFormat, RepeatWrapping, UnsignedByteType } from 'three';
 import { COUNTRY_FACTS } from '@/config/countryFacts';
 import { COUNTRY_IDS, PLAYABLE_COUNTRY_IDS, type PlayableCountryId } from '@/config/countries';
-import type { CountryMapId } from '@/config/maps/catalog';
+import { WORLD_MAP_ID, type CountryMapId } from '@/config/maps/catalog';
 import type { LonLat } from './place';
 
 const D = Math.PI / 180;
@@ -56,8 +56,9 @@ const isPlayable = (id: PlayableCountryId) => (PLAYABLE_COUNTRY_IDS as readonly 
 export const NATIONS: readonly Nation[] = COUNTRY_IDS.map((id) => ({ id, playable: isPlayable(id), iso3: COUNTRY_FACTS[id].iso3, capital: COUNTRY_FACTS[id].capitalLonLat }));
 if (NATIONS.length > MAX_NATIONS) throw new Error(`globe: raise MAX_NATIONS to ${NATIONS.length}`);
 
-/** The nation whose land the battle on a country's map is on. */
-export function homeOf(map: CountryMapId): PlayableCountryId {
+/** The nation whose land the battle on a country's map is on; the world map is on everybody's. */
+export function homeOf(map: CountryMapId): PlayableCountryId | null {
+  if (map === WORLD_MAP_ID) return null;
   const home = NATIONS.find((n) => n.iso3.toLowerCase() === map);
   if (!home) throw new Error(`globe: no nation for the map ${map}`);
   return home.id;

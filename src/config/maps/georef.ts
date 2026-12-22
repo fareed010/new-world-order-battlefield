@@ -6,6 +6,8 @@
  * scripts/generateCountryMap.ts made from the country's border;
  * `npx tsx scripts/buildMapGeo.ts --georef` prints them and `--check` compares them with the border.
  *
+ * The world map is the exception: nobody's border, so its numbers are chosen, and it has lenses.
+ *
  * For rendering only: the simulation works in tiles and must not read these floats.
  */
 import type { CountryMapId } from './catalog';
@@ -17,6 +19,17 @@ export interface MapGeoref {
   readonly scale: number;
   readonly originX: number;
   readonly originY: number;
+  /** Places drawn larger than life, for homelands too small to hold a base. They do not overlap. */
+  readonly lenses?: readonly MapLens[];
+}
+
+/** A round stretch of the map magnified `zoom` times at its middle, easing to nothing at its rim. */
+export interface MapLens {
+  /** Centre and radius in tiles. */
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly zoom: number;
 }
 
 export const GEOREF: Readonly<Record<CountryMapId, MapGeoref>> = Object.freeze({
@@ -29,18 +42,61 @@ export const GEOREF: Readonly<Record<CountryMapId, MapGeoref>> = Object.freeze({
   rus: { lon0: 95.53301829042897, scale: 53.45555062303522, originX: 67.61188800474717, originY: 160.7414679528967 },
   chn: { lon0: 103.3736944583035, scale: 112.44937697300824, originX: 62.418238187625434, originY: 144.6564959452422 },
   irn: { lon0: 54.44081007201617, scale: 356.5795777650433, originX: 68.83486223497289, originY: 279.8173229128063 },
+  // The whole Earth, cut down the Atlantic at 30 W so that Asia and America meet at the Bering Strait.
+  world: {
+    lon0: 150,
+    scale: 112 / Math.PI,
+    originX: 112,
+    originY: 84,
+    lenses: [
+      { x: 17.4, y: 43.8, radius: 16.8, zoom: 3.5 },
+      { x: 52.0, y: 62.0, radius: 11, zoom: 1.5 },
+    ],
+  },
 });
 
 const RAD = Math.PI / 180;
 /** Mean Earth radius in metres. */
 export const EARTH_RADIUS_M = 6_371_008.8;
+
+/** How far from a lens's centre the plain projection has what is drawn at distance `r`. */
+const throughLens = (l: MapLens, r: number) => r * (1 / l.zoom + (1 - 1 / l.zoom) * (r / l.radius) ** 2);
+
+/** Moves tile coordinates from the drawn map to the plain Mercator projection. */
+export function unmagnify(mapId: CountryMapId, x: number, y: number): [number, number] {
+  for (const l of GEOREF[mapId].lenses ?? []) {
+    const r = Math.hypot(x - l.x, y - l.y);
+    if (r >= l.radius || r === 0) continue;
+    const k = throughLens(l, r) / r;
+    return [l.x + (x - l.x) * k, l.y + (y - l.y) * k];
+  }
+  return [x, y];
+}
+
+/** The inverse of unmagnify. */
+export function magnify(mapId: CountryMapId, x: number, y: number): [number, number] {
+  for (const l of GEOREF[mapId].lenses ?? []) {
+    const to = Math.hypot(x - l.x, y - l.y);
+    if (to >= l.radius || to === 0) continue;
+    let [low, high] = [to, Math.min(l.radius, to * l.zoom)];
+    for (let i = 0; i < 40; i++) {
+      const mid = (low + high) / 2;
+      if (throughLens(l, mid) < to) low = mid;
+      else high = mid;
+    }
+    return [l.x + ((x - l.x) * low) / to, l.y + ((y - l.y) * low) / to];
+  }
+  return [x, y];
+}
+
 const wrapLon = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
 /** [longitude, latitude] in degrees at tile coordinates; (0, 0) is the north-west corner, tile centres are at .5. */
 export function tileToLonLat(mapId: CountryMapId, x: number, y: number): [number, number] {
   const g = GEOREF[mapId];
-  const lon = g.lon0 + (x - g.originX) / g.scale / RAD;
-  const lat = (2 * Math.atan(Math.exp((g.originY - y) / g.scale)) - Math.PI / 2) / RAD;
+  const [px, py] = unmagnify(mapId, x, y);
+  const lon = g.lon0 + (px - g.originX) / g.scale / RAD;
+  const lat = (2 * Math.atan(Math.exp((g.originY - py) / g.scale)) - Math.PI / 2) / RAD;
   return [wrapLon(lon), lat];
 }
 
@@ -49,10 +105,12 @@ export function lonLatToTile(mapId: CountryMapId, lon: number, lat: number): [nu
   const g = GEOREF[mapId];
   const x = g.originX + g.scale * wrapLon(lon - g.lon0) * RAD;
   const y = g.originY - g.scale * Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2));
-  return [x, y];
+  return magnify(mapId, x, y);
 }
 
 /** Ground metres covered by one tile at row y. Mercator stretches with latitude, so it varies from north to south. */
 export function metresPerTile(mapId: CountryMapId, y: number): number {
-  return (EARTH_RADIUS_M * Math.cos(tileToLonLat(mapId, 0, y)[1] * RAD)) / GEOREF[mapId].scale;
+  const g = GEOREF[mapId];
+  // 1 / cosh is the cosine of the latitude this far up a Mercator map.
+  return EARTH_RADIUS_M / Math.cosh((g.originY - y) / g.scale) / g.scale;
 }

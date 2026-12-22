@@ -34,8 +34,8 @@ import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from
 import sharp, { type Sharp } from 'sharp';
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
-import { COUNTRY_MAP_IDS, getMapDefinition, type CountryMapId } from '../src/config/maps';
-import { GEOREF, lonLatToTile, metresPerTile, tileToLonLat } from '../src/config/maps/georef';
+import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapDefinition, type CountryMapId } from '../src/config/maps';
+import { GEOREF, lonLatToTile, magnify, metresPerTile, tileToLonLat, unmagnify } from '../src/config/maps/georef';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -98,6 +98,8 @@ function largest(f: CountryShape): CountryShape {
 /** The country shape and d3 projection a map's `source` describes. */
 function sourceProjection(id: CountryMapId) {
   const map = getMapDefinition(id);
+  // The world has no border to fit; its coastlines have to agree instead.
+  if (id === WORLD_MAP_ID) return { country: null, georef: GEOREF.world };
   const file = map.source.dataset.replace(/^world-atlas /, '') + '.json';
   const raw = loadShapes(file, 'countries').find((f) => String(f.id) === map.source.isoNumeric);
   if (!raw) throw new Error(`${id}: country ${map.source.isoNumeric} is not in ${file}`);
@@ -343,15 +345,15 @@ function landPaths(project: (lon: number, lat: number) => [number, number], turn
 /** Land coverage of a map at px x px. */
 function mapLand(id: CountryMapId, px: number): Promise<Uint8Array> {
   const g = GEOREF[id];
-  const k = px / getMapDefinition(id).width;
+  const { width, height } = getMapDefinition(id);
   const project = (lon: number, lat: number): [number, number] => {
     const phi = (Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, lat)) * Math.PI) / 180;
-    return [
-      k * (g.originX + (g.scale * (lon - g.lon0) * Math.PI) / 180),
-      k * (g.originY - g.scale * Math.log(Math.tan(Math.PI / 4 + phi / 2))),
-    ];
+    // A lens applies to the turn of the Earth that is on the map, wherever this ring began to count.
+    const turn = 360 * Math.round((lon - g.lon0) / 360);
+    const [x, y] = magnify(id, g.originX + (g.scale * (lon - turn - g.lon0) * Math.PI) / 180, g.originY - g.scale * Math.log(Math.tan(Math.PI / 4 + phi / 2)));
+    return [((x + (g.scale * turn * Math.PI) / 180) * px) / width, (y * px) / height];
   };
-  return rasterise(landPaths(project, 2 * Math.PI * g.scale * k, px, px), px, px);
+  return rasterise(landPaths(project, (2 * Math.PI * g.scale * px) / width, px, px), px, px);
 }
 
 /** Separable box blur, three passes (close to a Gaussian), edges clamped. */
@@ -470,8 +472,7 @@ async function bakeMap(id: CountryMapId): Promise<void> {
     for (let x = 0; x < HEIGHT_PX; x++) {
       let sum = 0;
       for (let s = 0; s < SUB * SUB; s++) {
-        const tx = ((x + ((s % SUB) + 0.5) / SUB) / HEIGHT_PX) * width;
-        const ty = ((y + (Math.floor(s / SUB) + 0.5) / SUB) / HEIGHT_PX) * height;
+        const [tx, ty] = unmagnify(id, ((x + ((s % SUB) + 0.5) / SUB) / HEIGHT_PX) * width, ((y + (Math.floor(s / SUB) + 0.5) / SUB) / HEIGHT_PX) * height);
         sum += sampleMetres(elevation, ew.x0 + tx * ew.step, ew.y0 + ty * ew.step);
       }
       const m = Math.round((sum / (SUB * SUB)) * 2) / 2; // half metres keep the PNG small
@@ -545,7 +546,8 @@ async function bakeMap(id: CountryMapId): Promise<void> {
   const depthRaw = new Float32Array(N * N);
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
-      const m = sampleMetres(elevation, ew.x0 + ((x + 0.5) / N) * width * ew.step, ew.y0 + ((y + 0.5) / N) * height * ew.step);
+      const [tx, ty] = unmagnify(id, ((x + 0.5) / N) * width, ((y + 0.5) / N) * height);
+      const m = sampleMetres(elevation, ew.x0 + tx * ew.step, ew.y0 + ty * ew.step);
       depthRaw[y * N + x] = Math.min(400, Math.max(0, -m));
     }
   }
@@ -841,12 +843,14 @@ async function check(): Promise<void> {
     }
     const inside = new Uint8Array(width * height);
     let roundTrip = 0;
+    const coast = country ? null : await mapLand(id, 1024);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const lonLat = tileToLonLat(id, x + 0.5, y + 0.5);
         const back = lonLatToTile(id, lonLat[0], lonLat[1]);
         roundTrip = Math.max(roundTrip, Math.abs(back[0] - x - 0.5), Math.abs(back[1] - y - 0.5));
-        if (geoContains(country, lonLat)) inside[y * width + x] = 1;
+        const land = country ? geoContains(country, lonLat) : coast![Math.floor(((y + 0.5) / height) * 1024) * 1024 + Math.floor(((x + 0.5) / width) * 1024)] > 127;
+        if (land) inside[y * width + x] = 1;
       }
     }
     expect(roundTrip < 1e-6, `${id}: tile -> lon/lat -> tile is off by ${roundTrip} tiles`);

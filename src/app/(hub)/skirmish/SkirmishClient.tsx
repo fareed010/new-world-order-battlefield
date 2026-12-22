@@ -416,13 +416,13 @@ export default function SkirmishClient() {
                   {/* Wraps onto a second line on narrow phones rather than spilling past the tile (playtest 5). */}
                   <span className="max-w-full text-sm font-semibold leading-tight [overflow-wrap:anywhere]">{m.name}</span>
                   <span className="font-mono text-[12px] text-[var(--text-muted)]">
-                    {m.size}×{m.size} · {m.maxPlayers}p
+                    {m.width}×{m.height} · {m.maxPlayers}p
                   </span>
                 </span>
               </button>
             ))}
           </div>
-          <MapThumb mapId={mapId} className="mt-3 h-40 rounded-sm border border-[var(--line)]" />
+          <MapThumb mapId={mapId} className={`mt-3 ${map.width > map.height ? 'aspect-[7/4]' : 'h-40'} rounded-sm border border-[var(--line)]`} />
           <p className="mt-2 text-xs text-[var(--text-muted)]">
             {map.blurb} <span className="whitespace-nowrap tabular-nums">{map.maxPlayers} spawns.</span>
           </p>

@@ -9,13 +9,16 @@
  *   sea large enough for naval play, with most bases near the coast.
  * - Determinism scenario: the five playable nations (hard AI) start on each new map on five
  *   distinct spawns, two simulations agree on every tick's checksum, and every nation harvests.
+ * - The world map: every playable nation starts in its homeland whatever its slot, every named crossing can
+ *   be walked over, and without the crossings the continents are apart.
  *   A five-nation start with gapped lobby slots (0, 2, 3, 4, 5) also gets five distinct spawns.
  */
 
 import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
-import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, getMapCatalogEntry, getMapDefinition, type CountryMapId } from '@/config/maps';
-import { analyzeMapFairness, MAP_FAIRNESS_RULES, validateMapDefinition } from '@/config/maps/validate';
+import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, WORLD_MAP_ID, assignSpawns, getMapCatalogEntry, getMapDefinition, type CountryMapId } from '@/config/maps';
+import { PASSABLE_MAP_TILES } from '@/config/maps/types';
+import { analyzeMapFairness, MAP_FAIRNESS_RULES, reachableFrom, validateMapDefinition } from '@/config/maps/validate';
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
@@ -25,7 +28,7 @@ import { MAP_HEIGHT, MAP_WIDTH } from '../constants';
 import { Mulberry32 } from '../prng';
 
 /** The M5.4 theatres: every superpower on its own spawn. */
-const THEATRE_MAP_IDS: readonly CountryMapId[] = ['rus', 'chn', 'irn'];
+const THEATRE_MAP_IDS: readonly CountryMapId[] = ['rus', 'chn', 'irn', WORLD_MAP_ID];
 const TICKS = 2400;
 
 function fail(msg: string): never {
@@ -39,7 +42,7 @@ function checkCatalogAndData(): void {
     const entry = getMapCatalogEntry(id);
     if (entry.id !== id) fail(`${id}: no catalog entry`);
     if (def.id !== id) fail(`${id}: definition id is '${def.id}'`);
-    if (def.width !== entry.size || def.height !== entry.size) fail(`${id}: catalog size ${entry.size}, data ${def.width}x${def.height}`);
+    if (def.width !== entry.width || def.height !== entry.height) fail(`${id}: catalog size ${entry.width}x${entry.height}, data ${def.width}x${def.height}`);
     if (def.spawns.length !== entry.maxPlayers) fail(`${id}: catalog says ${entry.maxPlayers} spawns, data has ${def.spawns.length}`);
     if (!/^[0-9a-f]{8}$/.test(MAP_CONTENT_DIGESTS[id]) || MAP_CONTENT_DIGESTS[id] === '00000000') fail(`${id}: MAP_CONTENT_DIGESTS entry missing`);
     if (!MAP_GLOBE_LOCATIONS[id]) fail(`${id}: no MAP_GLOBE_LOCATIONS entry`);
@@ -65,6 +68,38 @@ function checkTheatres(): void {
         `rival >= ${Math.min(...fair.spawns.map((s) => s.nearestRivalDistance))} tiles, sea ${fair.largestSea}, ${coastal} coastal bases`,
     );
   }
+}
+
+/** The world map: true homelands, and straits that are the only way between continents. */
+function checkWorld(): void {
+  const def = getMapDefinition(WORLD_MAP_ID);
+  const homes = def.spawns.map((s) => s.home);
+  for (const id of PLAYABLE_COUNTRY_IDS) if (!homes.includes(id)) fail(`world: ${id} has no homeland`);
+  for (const shift of [0, 3]) {
+    const cfg = config(WORLD_MAP_ID, 1, PLAYABLE_COUNTRY_IDS.map((_, i) => (i + shift) % 8));
+    for (const p of new Simulation(cfg).state.players) {
+      const home = def.spawns.find((s) => s.home === p.countryId)!;
+      if (p.spawn.x !== home.x || p.spawn.y !== home.y) fail(`world: ${p.name} in slot ${p.slot} starts at ${p.spawn.x},${p.spawn.y}, not at home`);
+    }
+  }
+  const twins = assignSpawns(def.spawns, [{ slot: 0, countryId: 'iran' }, { slot: 1, countryId: 'iran' }, { slot: 4, countryId: 'usa' }]);
+  if (new Set(twins).size !== 3 || homes[twins[0]] !== 'iran' || homes[twins[2]] !== 'usa') fail(`world: two of the same nation start at ${twins}`);
+
+  const reach = reachableFrom(def, def.spawns[0].x, def.spawns[0].y);
+  const crossings = def.crossings ?? [];
+  if (crossings.length < 10) fail(`world: only ${crossings.length} crossings`);
+  for (const c of crossings) if (!PASSABLE_MAP_TILES.has(def.rows[c.y][c.x]) || !reach[c.y * def.width + c.x]) fail(`world: ${c.name} at ${c.x},${c.y} cannot be walked over`);
+  // Fords at sea closed, rivers open: America, Britain and Australia are islands again.
+  const { rows, width } = def;
+  const nearRiver = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => rows[y + dy]?.[x + dx] === 'R');
+  const dry = { ...def, rows: rows.map((r, y) => [...r].map((c, x) => (c === 'F' && !nearRiver(x, y) ? 'W' : c)).join('')) };
+  const usa = def.spawns.find((s) => s.home === 'usa')!;
+  const alone = reachableFrom(dry, usa.x, usa.y);
+  for (const id of ['china', 'united_kingdom', 'australia']) {
+    const s = def.spawns.find((o) => o.home === id)!;
+    if (alone[s.y * width + s.x]) fail(`world: ${id} can be reached from the USA without a crossing`);
+  }
+  console.log(`maps: world has ${PLAYABLE_COUNTRY_IDS.length} nations at home, ${crossings.length} crossings on foot`);
 }
 
 function config(mapId: CountryMapId, seed: number, slots: readonly number[]): MatchConfig {
@@ -208,6 +243,7 @@ function checkCountryMapHomeOre(): void {
 export function checkMaps(): void {
   checkCatalogAndData();
   checkTheatres();
+  checkWorld();
   checkRandomMapHomeOre();
   checkCountryMapHomeOre();
   for (const id of THEATRE_MAP_IDS) checkFiveNationStart(id);

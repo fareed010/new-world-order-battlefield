@@ -144,6 +144,7 @@ uniform sampler2D ocean;
 uniform sampler2D patchMap;
 uniform sampler2D borderDistance;
 uniform sampler2D borderOwner;
+uniform float turned;     // tiles from the map centre east to the meridian the sheet is centred on
 uniform float hasPatch;
 uniform float matchTone;  // 1: the map's own picture takes the globe's colours
 uniform float cover;      // how much of the battlefield the picture hides
@@ -168,6 +169,9 @@ void main() {
   vec3 toEye = normalize( cameraPosition - vWorld );
   Spot spot = spotOf( geo );
   vec2 sheet = onSheet( geo, 0.0 );
+  sheet.x += turned;
+  // Round the whole Earth, the map goes on where it began.
+  if ( halfMap.x > PI * 0.95 * tilesPerRadian ) sheet.x -= 2.0 * halfMap.x * floor( sheet.x / ( 2.0 * halfMap.x ) + 0.5 );
   vec2 inset = halfMap - abs( sheet );
   float edge = min( inset.x, inset.y );
 
@@ -177,6 +181,9 @@ void main() {
   if ( hasPatch > 0.0 ) {
     vec2 uv = sheet / ( 2.0 * halfMap ) + 0.5;
     vec2 dx = dFdx( uv ), dy = dFdy( uv );
+    // No smear along the line where it begins again.
+    dx -= floor( dx + 0.5 );
+    dy -= floor( dy + 0.5 );
     float blend = smoothstep( 0.0, 12.0, edge ) * hasPatch;
     if ( blend > 0.0 ) {
       vec3 near = textureGrad( patchMap, uv, dx, dy ).rgb;

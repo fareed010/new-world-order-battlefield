@@ -12,6 +12,8 @@ import type { Place } from './place';
 /** Altitudes the hand-over runs between, in map sizes. */
 const FROM = 1.3;
 const TO = 4;
+/** The world map is far larger than its own globe: most of it is in view from this many Earth radii. */
+const FROM_RADII = 2.9;
 /** The sphere is whole before all of it is in view (in Earth radii). */
 const TO_RADII = 2;
 /** Share of the blend spent dissolving; the rest bends. */
@@ -24,7 +26,7 @@ export interface AltitudeRange {
 
 export function handoverRange(place: Place): AltitudeRange {
   const size = Math.max(place.width, place.height);
-  const from = size * FROM;
+  const from = Math.min(size * FROM, place.radius * FROM_RADII);
   return { from, to: Math.max(from * 1.6, Math.min(size * TO, place.radius * TO_RADII)) };
 }
 

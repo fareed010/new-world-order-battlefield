@@ -14,7 +14,12 @@ export interface GeneratedMap {
   tiles: Uint8Array;
   ore: Uint16Array;
   /** Spawn centre tiles, index = spawn slot. Corners first, then edge midpoints. */
-  spawns: TilePos[];
+  spawns: MapSpawnPoint[];
+}
+
+/** A spawn tile; `home` is the country that starts there whatever its slot (maps/spawns.ts). */
+export interface MapSpawnPoint extends TilePos {
+  home?: string;
 }
 
 /** Map JSON ore amounts (per tile) are divided by this to get engine ore units per tile. */
@@ -73,7 +78,7 @@ export function loadMapDefinition(def: MapDefinition): GeneratedMap {
     if (amt > 0) ore[i] = Math.min(65535, amt);
     else tiles[i] = Terrain.Grass;
   }
-  const spawns = [...def.spawns].sort((a, b) => a.slot - b.slot).map((s) => ({ x: s.x, y: s.y }));
+  const spawns = [...def.spawns].sort((a, b) => a.slot - b.slot).map(({ x, y, home }) => ({ x, y, ...(home !== undefined && { home }) }));
   return { width, height, tiles, ore, spawns };
 }
 

@@ -131,7 +131,7 @@ function checkPlayerGuide(): void {
   for (const id of Object.keys(AI_DIFFICULTIES)) needRow(doc, t, aiDifficultyLabel(id), [], 'AI difficulties table (labels as in the game)');
   for (const m of MAP_CATALOG) {
     const first = m.id === 'random' ? `${m.name} (random)` : m.name;
-    needRow(doc, t, first, [`${m.size}×${m.size}`, `| ${m.maxPlayers} |`], 'maps table');
+    needRow(doc, t, first, [`${m.width}×${m.height}`, `| ${m.maxPlayers} |`], 'maps table');
   }
   for (const title of Object.values(ROLE_TITLES)) needRow(doc, t, title, [], 'roles table');
   for (const [k, v] of KEYS) needRow(doc, t, k, [v], 'keys table (ControlsCard KEYS)');

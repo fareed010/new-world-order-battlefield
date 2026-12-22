@@ -67,6 +67,7 @@ class EarthGlobe implements Globe {
     const { env } = ctx;
     sunAtHour(env.timeOfDay, this.nightSun);
     this.earth.sun.lerpVectors(this.nightSun, env.sunDirection, MathUtils.smoothstep(env.daylight, 0.3, 0.7)).normalize();
+    this.earth.turnTo(view.focusX);
     this.earth.update(camera, stages, frame.dt, frame.reducedMotion);
   }
 

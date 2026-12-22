@@ -159,8 +159,9 @@ The host (or your skirmish setup) picks the theatre. A map needs one spawn per n
 | Russia | 160×160 | 6 | Long east–west steppe belt, northern coasts and river lines. |
 | China | 128×128 | 6 | Broad plateau west, river plains and a long eastern coast. |
 | Iran | 128×128 | 6 | Rugged plateau ringed by ranges, gulf coast to the south. |
+| World War | 224×128 | 8 | The whole Earth. Nations start at home; armies cross at the real straits. |
 
-A five-nation match needs Russia, China, Iran or the Procedural Theatre. Every map has neutral tech buildings
+A five-nation match needs World War, Russia, China, Iran or the Procedural Theatre. Every map has neutral tech buildings
 (Oil Derrick, Field Hospital, Radar Tower) that engineers capture, and Border Checkpoints that widen your
 territory while your ground units hold them.
 
@@ -211,8 +212,8 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | N | Sell mode |
 | O | Out to the globe and back |
 | WASD (riding) | Drive the way you look |
-| E (riding) | Next unit |
 | Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
+| E (riding) | Next unit |
 | G (riding) | Go to the latest attack |
 | B | Players and diplomacy |
 | H | Centre on base |
@@ -256,12 +257,12 @@ With Simple controls on (units or a factory selected):
 | Shift + click ground | Queue waypoints |
 | Right-click ground | Deselect |
 
-Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 Fighting well from the driver's seat: hit a vehicle in its flank (+15%) or rear (+45%); its hull turns slower than
 its gun. Stand still for a second until the brackets close round the crosshair (+12%). Use **Q** when you are
 hit: soldiers sprint, scouts dash, tanks and ships lay smoke, artillery digs in, aircraft drop flares, and engineers,
 harvesters, MCVs and transports repair themselves and the vehicles, ships and buildings around them.
 
+Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).
 
 ### Touch (phones and tablets)

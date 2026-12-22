@@ -12,6 +12,7 @@ import {
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   MathUtils,
+  type Matrix3,
   Matrix4,
   Mesh,
   OneFactor,
@@ -96,6 +97,8 @@ export class Earth {
   private readonly viewport = new Vector2(1, 1);
   private readonly eye = new Vector3();
   private readonly tint = new Color();
+  private patched = false;
+  private readonly spansEarth: boolean;
   private time = 0;
   private chosen: PlayableCountryId | null = null;
   private hovered: PlayableCountryId | null = null;
@@ -107,6 +110,7 @@ export class Earth {
     const { place, quality } = opts;
     const u = <T>(value: T): IUniform<T> => ({ value });
     this.placeholder.needsUpdate = true;
+    this.spansEarth = place.width > place.tilesPerRadian * Math.PI * 1.9;
     this.shared = {
       toGeo: u(localToGeo(place.lon, place.lat)),
       centre: u(new Vector2(place.lon, Math.asinh(Math.tan(place.lat)))),
@@ -146,6 +150,7 @@ export class Earth {
           borderDistance: u<Texture>(this.placeholder),
           borderOwner: u<Texture>(this.placeholder),
           hasPatch: u(0),
+          turned: u(0),
           matchTone: u(1),
           cover: u(1),
           reachKm: u(BORDER_REACH_KM),
@@ -163,7 +168,7 @@ export class Earth {
       }),
     );
     this.pins = new Mesh(
-      pinGeometry(opts.mapId === null ? null : [place.lon / D, place.lat / D]),
+      pinGeometry(opts.mapId === null || this.spansEarth ? null : [place.lon / D, place.lat / D]),
       new ShaderMaterial({ ...layer, name: 'earth-capitals', vertexShader: PIN_VERTEX, fragmentShader: PIN_FRAGMENT, uniforms: { ...this.shared, pinSize: u(PIN_PX) } }),
     );
     const screen = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
@@ -232,7 +237,7 @@ export class Earth {
     this.owned.push(t);
     this.renderer.initTexture(t);
     this.surface.material.uniforms.patchMap.value = t;
-    this.surface.material.uniforms.hasPatch.value = 1;
+    this.patched = true;
   }
 
   private setPictures(t: EarthTextures): void {
@@ -256,6 +261,21 @@ export class Earth {
     this.hovered = hovered;
   }
 
+  /**
+   * On the world map, centre the Earth on the column of tiles under the camera, so that the side being fought
+   * over faces it. The flat sheet lies exactly where it did: only what it curls around moves.
+   */
+  turnTo(x: number): void {
+    if (!this.spansEarth) return;
+    const { place } = this.opts;
+    const turned = MathUtils.clamp(x, 0, place.width) - place.width / 2;
+    const lon = place.lon + turned / place.tilesPerRadian;
+    (this.shared.toGeo.value as Matrix3).copy(localToGeo(lon, place.lat));
+    (this.shared.centre.value as Vector2).x = lon;
+    this.surface.material.uniforms.turned.value = turned;
+    this.object.position.x = place.width / 2 + turned;
+  }
+
   /** Height of the ground the flat picture lies on. */
   setGround(y: number): void {
     this.object.position.y = y;
@@ -277,6 +297,8 @@ export class Earth {
     const ground = this.surface.material.uniforms;
     ground.cover.value = stages.cover;
     ground.matchTone.value = stages.bend;
+    // A picture of the whole Earth is coarser than the globe's own, and enlarges small countries.
+    if (this.patched) ground.hasPatch.value = this.spansEarth ? 1 - MathUtils.smoothstep(stages.bend, 0.05, 0.6) : 1;
     this.surface.visible = stages.cover > 0;
     this.cloudLayer.visible = stages.clouds > 0;
     this.pins.visible = this.nations !== null && stages.space > 0;

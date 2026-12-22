@@ -3,6 +3,8 @@
  * Pure data, integer tile coordinates only, so the deterministic engine can load it directly.
  */
 
+import type { CountryId } from '../../shared/types';
+
 /** One character per tile in `rows`. */
 export const MAP_TILE_CHARS = {
   /** Sea / lakes outside or inside the borders. Impassable for ground units. */
@@ -37,6 +39,16 @@ export interface MapSpawn {
   /** Center tile of the base area. */
   x: number;
   y: number;
+  /** Country whose homeland this is; it starts here whatever its slot (see spawns.ts). */
+  home?: CountryId;
+}
+
+/** A strait or canal armies can wade across. */
+export interface MapCrossing {
+  name: string;
+  /** Middle of the crossing. */
+  x: number;
+  y: number;
 }
 
 export interface MapOreField {
@@ -62,7 +74,7 @@ export interface MapFeatureStats {
 
 export interface MapDefinition {
   formatVersion: 2;
-  /** Lowercase ISO 3166-1 alpha-3, e.g. 'aus'. */
+  /** Lowercase ISO 3166-1 alpha-3, e.g. 'aus', or 'world'. */
   id: string;
   name: string;
   width: number;
@@ -71,6 +83,8 @@ export interface MapDefinition {
   rows: string[];
   spawns: MapSpawn[];
   oreFields: MapOreField[];
+  /** Named sea crossings (the world map). */
+  crossings?: MapCrossing[];
   features: MapFeatureStats;
   source: {
     iso3: string;

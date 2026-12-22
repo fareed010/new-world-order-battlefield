@@ -9,6 +9,7 @@
  * Polish loop 69: the four-spawn maps (aus, bra, deu, gbr, jpn, usa) had their base fields'
  * amountPerTile rescaled in place with the --balanced-ore formula (terrain unchanged); regenerate
  * them with --balanced-ore.
+ * The world map comes from scripts/generateWorldMap.ts.
  */
 import type { MapDefinition } from './types';
 import type { CountryMapId } from './catalog';
@@ -21,8 +22,10 @@ import irn from './irn.json';
 import jpn from './jpn.json';
 import rus from './rus.json';
 import usa from './usa.json';
+import world from './world.json';
 
 export * from './catalog';
+export { assignSpawns } from './spawns';
 export type { MapDefinition } from './types';
 
 const DEFINITIONS: Readonly<Record<CountryMapId, MapDefinition>> = {
@@ -35,6 +38,7 @@ const DEFINITIONS: Readonly<Record<CountryMapId, MapDefinition>> = {
   jpn: jpn as MapDefinition,
   rus: rus as MapDefinition,
   usa: usa as MapDefinition,
+  world: world as MapDefinition,
 };
 
 export function getMapDefinition(id: CountryMapId): MapDefinition {
