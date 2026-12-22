@@ -7,10 +7,11 @@ export const MAP_EVENT_KINDS = ['supply', 'satellite', 'convoy', 'zone'] as cons
 export type MapEventKind = (typeof MAP_EVENT_KINDS)[number];
 
 export const MAP_EVENT_TIMING = {
-  /** The first is announced this long into the match, the next this long after the last one is over... */
-  firstTicks: 1600,
+  /** The first is announced this long into the match (with up to `firstSpreadTicks` more), so that there is something to race for at once. */
+  firstTicks: 600,
+  firstSpreadTicks: 200,
+  /** The next comes this long after the last one is over, plus up to `spreadTicks`. */
   gapTicks: 1000,
-  /** ...plus up to this much. */
   spreadTicks: 600,
   /** An event stays in the state this long after it is decided, for the picture. */
   lingerTicks: 160,

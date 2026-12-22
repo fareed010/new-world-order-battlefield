@@ -94,7 +94,7 @@ export class MapEvents {
 
   constructor(private readonly host: MapEventHost, matchSeed: number) {
     this.rng = new Mulberry32((matchSeed ^ SEED_MIX) >>> 0);
-    this.nextTick = MAP_EVENT_TIMING.firstTicks + this.pick(MAP_EVENT_TIMING.spreadTicks);
+    this.nextTick = MAP_EVENT_TIMING.firstTicks + this.pick(MAP_EVENT_TIMING.firstSpreadTicks);
   }
 
   update(): void {

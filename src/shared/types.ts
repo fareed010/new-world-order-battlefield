@@ -296,13 +296,14 @@ export const PARKED_HOLD_MS = 45_000;
  * 81: (globe loop 28) events on the map (MatchConfig.mapEvents, src/config/mapEvents.ts): supply drops, a downed
  *     satellite, an ore convoy and a corridor that pays its holder; the AI sends a squad for them. Matches
  *     without the setting play as before.
- */
-export const SIM_VERSION = 82;
-
  * 82: (globe loop 35) room to stand and fire: an attacker that stopped inside another unit steps onto the nearest
  *     free tile it can still hit from (Entity.standTile), so an army no longer piles up in one spot; a driver's
  *     direct hits count for more on soldiers and on what carries no weapon (DRIVEN_BONUS), and soldiers hurt a
- *     driven soldier more; a driver pressed head-on against rock or a house is taken round it.
+ *     driven soldier more; a driver pressed head-on against rock or a house is taken round it;
+ *     the first event on the map comes after half a minute.
+ */
+export const SIM_VERSION = 82;
+
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
 /** Longest chat line the relay accepts. */
