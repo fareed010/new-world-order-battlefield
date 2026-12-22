@@ -34,6 +34,7 @@ import { meter, unseenGain, type Metered } from './grade';
 import { Lamps } from './lamps';
 import { Mist } from './mist';
 import { cloudNoise } from './noise';
+import { hideGroundFirst } from './order';
 import { FittedSunShadow } from './shadow';
 import { airColor, FIRST_HOUR, hourAt, sunAt, sunColor, type Air } from './sun';
 import { hazeOf, settled, startHour, weatherAt, type Weather, type WeatherKind } from './weather';
@@ -159,6 +160,7 @@ class DaySky implements Module3D {
     const { scene, quality, renderer, camera, env } = ctx;
     env.windX = WIND.x;
     env.windZ = WIND.z;
+    hideGroundFirst(renderer);
 
     this.sun.shadow.dispose();
     this.sun.shadow = this.shadow;

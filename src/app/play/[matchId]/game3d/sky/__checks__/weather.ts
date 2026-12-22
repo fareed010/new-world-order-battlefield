@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { BASE_UNITS } from '@/config/units';
 import { Color } from 'three';
 import { luminance, meter, unseenGain } from '../grade';
+import './order';
 import { WEATHERS, hazeOf, settled, spell, startHour, weatherAt, type Weather } from '../weather';
 
 const blank = (): Weather => ({ cloud: 0, rain: 0, snow: 0, dust: 0, wet: 0, lying: 0 });
