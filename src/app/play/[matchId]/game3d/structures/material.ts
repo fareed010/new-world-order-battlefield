@@ -294,7 +294,7 @@ const LIGHTS = /* glsl */ `
     // Fire inside: the room glows, and embers creep round the edge of the hole.
     float flicker = 0.7 + 0.3 * sin(uTime * 11.0 + vLocal.x * 5.0) * sin(uTime * 7.3 + vLocal.z * 6.0);
     float ember = smoothstep(1.16, 0.9, stNear) * smoothstep(0.55, 0.85, stNoise(vLocal * 34.0 + vec3(0.0, uTime * 0.35, 0.0)));
-    float room = gl_FrontFacing ? 0.0 : exp(-max(stNear - 0.8, 0.0) * 0.8) * 0.42;
+    float room = gl_FrontFacing ? 0.0 : exp(-max(stNear - 0.8, 0.0) * 1.1) * (0.1 + 0.45 * uNight) * (0.4 + stPatch);
     totalEmissiveRadiance += vec3(1.0, 0.27, 0.05) * (ember * (0.5 + 1.1 * uNight) + room) * flicker * stFire;
   }
   // Workshops burn their lights by day too, and the welder's arc jumps on the walls while something is being built.
