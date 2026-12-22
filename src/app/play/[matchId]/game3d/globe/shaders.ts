@@ -1,6 +1,7 @@
 /** GLSL of the Earth. Lengths are in tiles; directions named `geo` are in the geographic frame (place.ts). */
 
 import { MAX_NATIONS } from './nations';
+import { EDGE } from './project';
 
 /** Places a map may draw larger than life. */
 export const MAX_LENSES = 2;
@@ -70,10 +71,13 @@ void main() {
 
 /** The open edges of the flat sheet fade into the sea until they have met on the far side. */
 const EDGES = /* glsl */ `
+const float EDGE = ${EDGE};
 float wholeness( vec3 geo, float towards ) {
   if ( bend >= 1.0 ) return 1.0;
   float turn = abs( onSheet( geo, 0.0 ).x / tilesPerRadian );
-  float inside = ( 1.0 - smoothstep( PI - 0.45, PI, turn ) ) * ( 1.0 - smoothstep( 0.95, 0.994, geo.y ) ) * smoothstep( -0.4, -0.1, towards );
+  float inside = ( 1.0 - smoothstep( PI - EDGE, PI, turn ) ) * ( 1.0 - smoothstep( 0.95, 0.994, geo.y ) );
+  // Of a country's surroundings only this side of the Earth is wanted; the world map shows every continent.
+  if ( halfMap.x < PI * 0.95 * tilesPerRadian ) inside *= smoothstep( -0.4, -0.1, towards );
   return mix( inside, 1.0, smoothstep( 0.9, 1.0, bend ) );
 }
 `;

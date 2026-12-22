@@ -190,6 +190,9 @@ class Rig implements CameraRig {
     const { terrain, modules } = this.ctx;
     const g = worldToGrid(cam.x, cam.y);
     const k = snap || this.mode !== 'command' ? 1 : 1 - Math.exp(-COMMAND_EASE * dt);
+    // Round the Earth the short way, also over the line where the map begins again.
+    const around = view.globeBlend > 0.4 ? (modules.globe?.tilesAround ?? 0) : 0;
+    if (around) this.x += around * Math.round((g.x - this.x) / around);
     this.x += (g.x - this.x) * k;
     this.z += (g.y - this.z) * k;
     this.zoomLog += (Math.log(cam.zoom) - this.zoomLog) * k;

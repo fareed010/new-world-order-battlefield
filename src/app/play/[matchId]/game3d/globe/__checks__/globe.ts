@@ -10,9 +10,10 @@ import type { Entity } from '@/engine';
 import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import { getMapDefinition } from '@/config/maps';
 import { EARTH_RADIUS_M, metresPerTile, tileToLonLat, unmagnify } from '@/config/maps/georef';
-import { DISSOLVED, blendAt, handoverRange, stagesAt, type Stages } from '../handover';
+import { DISSOLVED, blendAt, handoverRange, stagesAt, swellAt, wholeEarthDistance, type Stages } from '../handover';
 import { NATIONS, NationField, chartNations, homeOf, type NationOutlines } from '../nations';
 import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf } from '../armies';
+import { clampCamera, gridToWorld, worldToGrid, type Camera, type GroundProjection } from '../../../game/iso';
 import { Projector, newSpot } from '../project';
 import { geoDirection, localToGeo, lonLatOf, placeOf } from '../place';
 
@@ -43,6 +44,10 @@ for (const id of COUNTRY_MAP_IDS) {
 
   // The hand-over: nothing at battlefield height, monotone, done above.
   const range = handoverRange(place);
+  // The whole Earth fills most of the picture where a match opens, on every map.
+  const from = wholeEarthDistance(place.radius * range.swell, (a) => blendAt(range, a), 16 / 9) / (place.radius * range.swell);
+  const share = Math.tan(Math.asin(1 / (1 + from))) / Math.tan(Math.PI / 8);
+  assert.ok(share > 0.82 && share < 0.96, `${id}: the Earth fills ${share.toFixed(2)} of the picture's height`);
   assert.ok(range.to > range.from * 1.5, `${id}: hand-over is too abrupt`);
   assert.equal(blendAt(range, 0), 0);
   assert.equal(blendAt(range, range.from), 0);
@@ -57,13 +62,19 @@ for (const id of COUNTRY_MAP_IDS) {
 
 // The sheet bends only once it hides the battlefield: until then both show the same flat ground.
 const stages: Stages = { cover: 0, bend: 0, space: 0, clouds: 0 };
-for (let b = 0; b <= 1; b += 0.01) {
-  stagesAt(b, stages);
+const worldPlace = placeOf(224, 128, (x, y) => tileToLonLat(WORLD_MAP_ID, x, y));
+const world = handoverRange(worldPlace);
+const country = { bends: DISSOLVED };
+for (const range of [country, world]) for (let b = 0; b <= 1; b += 0.01) {
+  stagesAt(range, b, stages);
   if (stages.bend > 0 || stages.space > 0) assert.equal(stages.cover, 1, `blend ${b}: bends while the battlefield shows`);
 }
-assert.deepEqual({ ...stagesAt(0, stages) }, { cover: 0, bend: 0, space: 0, clouds: 0 });
-assert.deepEqual({ ...stagesAt(1, stages) }, { cover: 1, bend: 1, space: 1, clouds: 1 });
-assert.equal(stagesAt(DISSOLVED, stages).bend, 0);
+assert.deepEqual({ ...stagesAt(country, 0, stages) }, { cover: 0, bend: 0, space: 0, clouds: 0 });
+assert.deepEqual({ ...stagesAt(country, 1, stages) }, { cover: 1, bend: 1, space: 1, clouds: 1 });
+assert.equal(stagesAt(country, DISSOLVED, stages).bend, 0);
+// Before the world map bends, all of it is in the picture.
+const flatFrom = world.from * (world.to / world.from) ** world.bends;
+assert.ok(flatFrom * 2 * Math.tan(Math.PI / 8) * (16 / 9) > worldPlace.width * 0.98, 'the world map bends before all of it was seen');
 
 for (const [lon, lat] of [[51.4, 35.7], [-179.5, 66], [0, 0], [139.7, -35.3]]) {
   const [x, y] = lonLatOf(geoDirection(lon, lat, v));
@@ -110,7 +121,10 @@ for (const id of ['irn', WORLD_MAP_ID] as const) {
   camera.lookAt(origin);
   camera.updateMatrixWorld();
   for (const bend of [0, 0.3, 0.7, 1]) {
-    at.set(place.lon, place.lat, origin, bend, camera, 1600, 900);
+    const swell = swellAt(handoverRange(place), bend);
+    camera.position.y = place.radius * 2.8 * swell;
+    camera.updateMatrixWorld();
+    at.set(place.lon, place.lat, origin, bend, swell, camera, 1600, 900);
     for (const [x, y] of [[width * 0.5, height * 0.5], [width * 0.4, height * 0.45], [width * 0.6, height * 0.62], [width * 0.35, height * 0.6]]) {
       at.tile(x, y, 0, spot);
       assert.ok(spot.shown > 0, `${id}: tile ${x},${y} is hidden at bend ${bend}`);
@@ -121,6 +135,20 @@ for (const id of ['irn', WORLD_MAP_ID] as const) {
     assert.equal(at.tileAt(5, 5, found), id === WORLD_MAP_ID && bend === 0, `${id}: space is no place, bend ${bend}`);
   }
 }
+
+// The world map turns all the way round, from pole to pole; a country's view keeps inside its map.
+const over = (x: number, y: number, tilesAround: number) => {
+  const w = gridToWorld(x, y);
+  const cam: Camera = { ...w, zoom: 0.11, viewW: 1600, viewH: 900, projection: { tilesAround } as GroundProjection };
+  clampCamera(cam, 224, 128);
+  return worldToGrid(cam.x, cam.y);
+};
+for (const [x, y, toX, toY] of [[230, 40, 6, 40], [-10, 40, 214, 40], [100, -5, 100, 0], [100, 140, 100, 128]]) {
+  const at = over(x, y, 224);
+  close(at.x, toX, 1e-6, `turned to ${x},${y}: east`);
+  close(at.y, toY, 1e-6, `turned to ${x},${y}: south`);
+}
+assert.ok(over(230, 40, 0).x < 224, 'a view of a country left its map');
 
 // Frontiers: ground never explored says nothing about its owner.
 const codes = new Uint8Array(4);

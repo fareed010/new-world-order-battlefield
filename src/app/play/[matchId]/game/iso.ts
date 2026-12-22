@@ -48,6 +48,8 @@ export interface GroundProjection {
   unitSize(typeId: string): { radius: number; height: number } | null;
   /** Roof height in tiles of a structure type. */
   roofOf(typeId: string): number;
+  /** Tiles once round the Earth, while a map of all of it is seen from orbit; else 0. */
+  readonly tilesAround?: number;
 }
 
 export interface Camera {
@@ -136,6 +138,14 @@ export function clampCamera(cam: Camera, width: number, height: number): void {
   const off = focusOffset(cam);
   const r = clearRect(cam);
   const g = worldToGrid(cam.x + off.x, cam.y + off.y);
+  const around = cam.projection?.tilesAround;
+  if (around) {
+    // Over the whole Earth there is no edge to keep away from: east and west go round, north and south end at the map's.
+    const w = gridToWorld(g.x - around * Math.floor(g.x / around), Math.min(height, Math.max(0, g.y)));
+    cam.x = w.x - off.x;
+    cam.y = w.y - off.y;
+    return;
+  }
   const halfH = cam.viewH > 0 && cam.zoom > 0 ? (r.y1 - r.y0) / 2 / (cam.zoom * stretchY(cam)) : 0;
   const inset = Math.min(width / 2, height / 2, (0.3 * halfH) / HH);
   const gx = Math.min(width - inset, Math.max(inset, g.x));

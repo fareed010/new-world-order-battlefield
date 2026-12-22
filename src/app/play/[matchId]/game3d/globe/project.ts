@@ -8,6 +8,8 @@ import { geoDirection, localToGeo, type Place } from './place';
 
 const D = Math.PI / 180;
 const TURN = Math.PI * 2;
+/** Radians over which an open end of the sheet fades out. */
+export const EDGE = 0.09;
 /** Tiles from the drawn map to the plain Mercator sheet and back, where a map enlarges small countries. */
 export interface Sheet {
   plain(x: number, y: number): readonly [number, number];
@@ -36,6 +38,7 @@ export class Projector {
   private lon = 0;
   private mercator = 0;
   private bend = 0;
+  private swell = 1;
   private camera: PerspectiveCamera | null = null;
   private viewW = 1;
   private viewH = 1;
@@ -45,13 +48,14 @@ export class Projector {
     private readonly sheet: Sheet,
   ) {}
 
-  /** The Earth as it stands this frame: centred on (lon, lat) in radians, which lies at `origin`. */
-  set(lon: number, lat: number, origin: Readonly<Vector3>, bend: number, camera: PerspectiveCamera, viewW: number, viewH: number): void {
+  /** The Earth as it stands this frame: centred on (lon, lat) in radians, which lies at `origin`, `swell` times as large as the map. */
+  set(lon: number, lat: number, origin: Readonly<Vector3>, bend: number, swell: number, camera: PerspectiveCamera, viewW: number, viewH: number): void {
     this.lon = lon;
     this.mercator = Math.asinh(Math.tan(lat));
     this.toLocal.copy(localToGeo(lon, lat)).transpose();
     this.origin.copy(origin);
     this.bend = bend;
+    this.swell = swell;
     this.camera = camera;
     this.viewW = viewW;
     this.viewH = viewH;
@@ -64,7 +68,7 @@ export class Projector {
   /** Pixels per tile at the middle of the view. */
   scale(): number {
     const { camera, origin } = this;
-    return camera ? (this.viewH * camera.projectionMatrix.elements[5]) / (2 * Math.max(1, camera.position.y - origin.y)) : 1;
+    return camera ? (this.swell * this.viewH * camera.projectionMatrix.elements[5]) / (2 * Math.max(1, camera.position.y - origin.y)) : 1;
   }
 
   tile(x: number, y: number, height: number, out: Spot): Spot {
@@ -103,10 +107,10 @@ export class Projector {
     const s = Math.sin(a / 2);
     const k = Math.sin(a) / Math.max(reach, 1e-9);
     out.up.set(ex * k, Math.cos(a), ez * k);
-    out.world.set(out.up.x * (r + height), -2 * r * s * s + height * out.up.y, out.up.z * (r + height)).add(this.origin);
-    this.see(r, out);
+    out.world.set(out.up.x * (r + height), -2 * r * s * s + height * out.up.y, out.up.z * (r + height)).multiplyScalar(this.swell).add(this.origin);
+    this.see(r * this.swell, out);
     // The far ends of the sheet are not drawn while it is open (EDGES in shaders.ts).
-    if (bend < 0.95) out.shown *= 1 - MathUtils.smoothstep(Math.abs(turn), Math.PI - 0.45, Math.PI - 0.1);
+    if (bend < 0.95) out.shown *= 1 - MathUtils.smoothstep(Math.abs(turn), Math.PI - EDGE * 2, Math.PI - EDGE * 0.5);
     return out;
   }
 

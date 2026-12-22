@@ -35,7 +35,7 @@ import type { Stages } from './handover';
 import { MAX_LENSES } from './shaders';
 import { enlargedAt } from './project';
 import { BORDER_REACH_KM, MAX_NATIONS, NATIONS, type NationField } from './nations';
-import { geoDirection, localToGeo, type LonLat, type Place } from './place';
+import { geoDirection, localToGeo, spansEarth, type LonLat, type Place } from './place';
 import {
   AIR_FRAGMENT,
   AIR_VERTEX,
@@ -143,7 +143,7 @@ export class Earth {
     this.lat = place.lat;
     const u = <T>(value: T): IUniform<T> => ({ value });
     this.placeholder.needsUpdate = true;
-    this.spansEarth = place.width > place.tilesPerRadian * Math.PI * 1.9;
+    this.spansEarth = spansEarth(place);
     this.shared = {
       toGeo: u(localToGeo(place.lon, place.lat)),
       centre: u(new Vector2(place.lon, Math.asinh(Math.tan(place.lat)))),
@@ -344,11 +344,12 @@ export class Earth {
    * it. The flat sheet lies exactly where it did: only what it curls around moves. North and south follow once
    * the sheet has nearly closed, because it is cut along a meridian through the poles.
    */
-  turnTo(x: number, z: number, bend: number): void {
+  turnTo(x: number, z: number, bend: number, swell: number): void {
+    this.object.scale.setScalar(swell);
     if (!this.spansEarth) return;
     const { place } = this.opts;
     const turned = this.surface.material.uniforms.turned.value as Vector2;
-    turned.x = MathUtils.clamp(x, 0, place.width) - place.width / 2;
+    turned.x = x - place.width / 2;
     turned.y = (MathUtils.clamp(z, 0, place.height) - place.height / 2) * MathUtils.smoothstep(bend, 0.6, 0.97);
     this.lon = place.lon + turned.x / place.tilesPerRadian;
     const mercator = Math.asinh(Math.tan(place.lat)) - turned.y / place.tilesPerRadian;
@@ -429,9 +430,9 @@ export class Earth {
     }
   }
 
-  /** The camera as seen from the centre of a sphere that touches the map centre. */
+  /** The camera as seen from the centre of a sphere that touches the map centre, in the Earth's own measure. */
   private eyeFrom(camera: PerspectiveCamera, radius: number, out: Vector3): Vector3 {
-    out.copy(camera.position).sub(this.object.position);
+    out.copy(camera.position).sub(this.object.position).divideScalar(this.object.scale.x);
     out.y += radius;
     return out;
   }

@@ -295,6 +295,10 @@ export interface Globe extends Module3D {
   wholeDistance(aspect: number): number;
   /** Radius of the Earth in tiles at this map's scale. */
   readonly radius: number;
+  /** Tiles once round the Earth on a map that goes all the way round; 0 on any other. */
+  readonly tilesAround: number;
+  /** How many times larger than the map the Earth is drawn now. */
+  readonly swell: number;
   /** The battlefield tile drawn at a point of the canvas (CSS pixels), a mark's own place first; false = none. */
   placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean;
   /** Where the camera stands over the Earth, so that another picture of it can take over unseen. */

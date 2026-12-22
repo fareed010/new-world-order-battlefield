@@ -3,38 +3,52 @@
  *
  * 1. Dissolve: a satellite picture lying flat exactly on the map closes in over the battlefield from its
  *    surroundings. Both show the same ground in the same place, so nothing moves.
- * 2. Bend: once the picture hides the battlefield, the flat sheet curls into the sphere it is a part of.
+ * 2. Bend: once the picture hides the battlefield, the flat sheet curls into the sphere it is a part of. The
+ *    world map first shows all of its flat sheet.
  */
 
 import { MathUtils } from 'three';
-import type { Place } from './place';
+import { spansEarth, type Place } from './place';
 
 /** Altitudes the hand-over runs between, in map sizes. */
 const FROM = 1.3;
 const TO = 4;
-/** The world map is far larger than its own globe: it curls up from this many Earth radii, so the globe is large when whole. */
-const FROM_RADII = 1.75;
-/** The sphere is whole before all of it is in view (in Earth radii). */
-const TO_RADII = 2;
+/** The same at most for a country, in Earth radii: Russia's map is large against its globe. */
+const COUNTRY = { from: 1.75, to: 2 } as const;
+/** The world map, unrolled, is far wider than its own globe. In Earth radii: where its picture closes in, from where all of it is seen flat, and where it is a sphere. */
+const WORLD = { from: 1.75, unrolled: 3.65, to: 4.8 } as const;
+/** From this many radii over the ground the full disc fills the height of the picture, with a little space round it. */
+const FILLS = 1.85;
 /** Share of the blend spent dissolving; the rest bends. */
 export const DISSOLVED = 0.4;
 
 export interface AltitudeRange {
   readonly from: number;
   readonly to: number;
+  /** Blend at which the flat sheet begins to bend. */
+  readonly bends: number;
+  /**
+   * How many times larger than its map the sphere is drawn. A large map is only seen whole from so far away that
+   * its true globe would be small: the Earth grows as it curls up, as if the camera came nearer.
+   */
+  readonly swell: number;
 }
 
 export function handoverRange(place: Place): AltitudeRange {
   const size = Math.max(place.width, place.height);
-  const from = Math.min(size * FROM, place.radius * FROM_RADII);
-  return { from, to: Math.max(from * 1.6, Math.min(size * TO, place.radius * TO_RADII)) };
+  const { radius } = place;
+  if (spansEarth(place)) {
+    const { from, unrolled, to } = WORLD;
+    return { from: from * radius, to: to * radius, bends: Math.log(unrolled / from) / Math.log(to / from), swell: to / FILLS };
+  }
+  const from = Math.min(size * FROM, radius * COUNTRY.from);
+  const to = Math.max(from * 1.6, Math.min(size * TO, radius * COUNTRY.to));
+  return { from, to, bends: DISSOLVED, swell: Math.max(1, to / (FILLS * radius)) };
 }
 
 /** The height from which all of the Earth is in a picture this wide for its height, closed into a sphere: where a match opens. */
 export function wholeEarthDistance(radius: number, blendOf: (altitude: number) => number, aspect: number): number {
-  // The full disc, with a little space round it, seen at the command camera's field of view.
-  let distance = radius * 2.05 * Math.max(1, 1 / aspect);
-  // The world map is wider than its own globe: go on until it has closed into a sphere.
+  let distance = radius * FILLS * Math.max(1, 1 / aspect);
   for (let i = 0; i < 40 && blendOf(distance) < 1; i++) distance *= 1.05;
   return distance;
 }
@@ -55,11 +69,14 @@ export interface Stages {
   clouds: number;
 }
 
-export function stagesAt(blend: number, out: Stages): Stages {
+/** The Earth's size against the map's at a bend. */
+export const swellAt = (range: AltitudeRange, bend: number): number => range.swell ** bend;
+
+export function stagesAt({ bends }: Pick<AltitudeRange, 'bends'>, blend: number, out: Stages): Stages {
   const { smoothstep } = MathUtils;
   out.cover = MathUtils.clamp(blend / DISSOLVED, 0, 1);
-  out.bend = smoothstep(blend, DISSOLVED, 1);
+  out.bend = smoothstep(blend, bends, 1);
   out.space = smoothstep(blend, DISSOLVED, DISSOLVED + 0.2);
-  out.clouds = smoothstep(blend, DISSOLVED + 0.1, 0.95);
+  out.clouds = smoothstep(blend, bends + (1 - bends) / 6, 0.95);
   return out;
 }

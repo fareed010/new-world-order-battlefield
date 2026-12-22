@@ -93,6 +93,7 @@ import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, t
 import { hpCondition, slotColor } from './colors';
 import { displaySlot } from '@/app/components/slotColors';
 import { CatchUpFeed, FeedReporter } from './feedReporter';
+import { crossingsOf, drawCrossingNames, drawMinimapCrossings } from './crossingNames';
 import { EVENT_COLOR, EVENT_RGB, currentMapEvent, drawMapEvents, eventTile } from './mapEventMarks';
 import { MAP_EVENTS } from '@/config/mapEvents';
 import { FogMemory } from './fogMemory';
@@ -2145,6 +2146,7 @@ export class GameController {
       if (!this.artReady) this.worldLoaded(now);
       if (pilot) {
         this.drawPilot(ctx, now);
+        drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, 1, { x: pilot.drive.x, y: pilot.drive.z, markAt: (x, y, up, out) => battle.markAt(x, y, up, out) });
         drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z });
       }
       else if (this.views.commanding && !this.finalePlaying) renderOverlay(input);
@@ -2164,11 +2166,18 @@ export class GameController {
         this.uiListener?.();
       }
     }
+    // The globe writes its own as its picture closes in.
+    drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, battle ? 1 - battle.view.globeBlend * 5 : 1, null);
     this.drawRemnants(ctx, now);
     this.drawPings(ctx, now);
     this.drawStrikeIntel(ctx, now);
     if (this.views.kind !== 'globe') drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, null);
     this.drawFirstRide(ctx, now);
+  }
+
+  private crossingList: ReturnType<typeof crossingsOf> | null = null;
+  private get crossings(): ReturnType<typeof crossingsOf> {
+    return (this.crossingList ??= crossingsOf(this.config.mapId));
   }
 
   private readonly tacMap = new TacMap();
@@ -6213,6 +6222,7 @@ export class GameController {
       this.cam,
       window.devicePixelRatio || 1,
     );
+    drawMinimapCrossings(canvas, this.sim.state, this.cam, this.crossings, window.devicePixelRatio || 1);
     this.drawMinimapRemnants(canvas);
     // Strike aimed (playtest 8): the enemy starts the fog hides, as on the offline minimap.
     for (const t of this.strikeIntel()) this.drawMinimapRing(canvas, t.x, t.y, performance.now(), '248,113,113');

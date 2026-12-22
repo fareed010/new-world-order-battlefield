@@ -75,7 +75,8 @@ export function openingHeight(mapId: CountryMapId | null, aspect: number): numbe
   const { width, height } = getMapCatalogEntry(mapId ?? 'random');
   const place = placeOf(width, height, mapId && ((x, y) => tileToLonLat(mapId, x, y)));
   const range = handoverRange(place);
-  return wholeEarthDistance(place.radius, (a) => blendAt(range, a), aspect) / place.radius;
+  const radius = place.radius * range.swell;
+  return wholeEarthDistance(radius, (a) => blendAt(range, a), aspect) / radius;
 }
 
 export class EarthView {

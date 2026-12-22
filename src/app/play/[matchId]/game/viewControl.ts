@@ -506,8 +506,10 @@ export class ViewControl {
     if (this.flight) return true;
     const { cam, sim } = this.host;
     const { x, y } = this.middle();
-    const px = PX_PER_TILE * cam.zoom;
-    this.host.centerOnTile(Math.min(sim.state.width, Math.max(0, x + dx / px)), Math.min(sim.state.height, Math.max(0, y + dy / px)));
+    const px = PX_PER_TILE * cam.zoom * this.battle.swell;
+    // A map of the whole Earth goes round (clampCamera).
+    const east = x + dx / px;
+    this.host.centerOnTile(this.battle.tilesAround ? east : Math.min(sim.state.width, Math.max(0, east)), Math.min(sim.state.height, Math.max(0, y + dy / px)));
     return true;
   }
 

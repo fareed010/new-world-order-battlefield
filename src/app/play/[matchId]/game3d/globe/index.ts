@@ -10,10 +10,10 @@ import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import { GEOREF, tileToLonLat, unmagnify } from '@/config/maps/georef';
 import type { EarthSeat, Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
 import { Earth } from './earth';
-import { blendAt, handoverRange, stagesAt, wholeEarthDistance, type AltitudeRange, type Stages } from './handover';
+import { blendAt, handoverRange, stagesAt, swellAt, wholeEarthDistance, type AltitudeRange, type Stages } from './handover';
 import { homeOf } from './nations';
 import type { PlaceName } from './names';
-import { placeOf, sunAtHour, type Place } from './place';
+import { placeOf, spansEarth, sunAtHour, type Place } from './place';
 import { Projector } from './project';
 import { War } from './war';
 
@@ -46,12 +46,15 @@ class EarthGlobe implements Globe {
   private readonly hidden: Object3D[] = [];
   private readonly nightSun = new Vector3();
   private shown = false;
+  readonly tilesAround: number;
+  swell = 1;
 
   constructor(private readonly ctx: ModuleContext) {
     const { mapId } = ctx;
     const country = isCountryMap(mapId) ? mapId : null;
     this.place = placeOf(ctx.width, ctx.height, country && ((x, y) => tileToLonLat(country, x, y)));
     this.range = handoverRange(this.place);
+    this.tilesAround = spansEarth(this.place) ? this.place.tilesPerRadian * Math.PI * 2 : 0;
     this.war = new War(ctx.renderer.domElement.parentElement, ctx.width, ctx.height, crossingsOf(country), WAR_ORDER);
     this.projector = new Projector(this.place, { plain: (x, y) => (country ? unmagnify(country, x, y) : [x, y]) });
     this.earth = new Earth(ctx.renderer, {
@@ -76,7 +79,7 @@ class EarthGlobe implements Globe {
   }
 
   wholeDistance(aspect: number): number {
-    return wholeEarthDistance(this.radius, (a) => this.blendAt(a), aspect);
+    return wholeEarthDistance(this.radius * this.range.swell, (a) => this.blendAt(a), aspect);
   }
 
   update(frame: Frame): void {
@@ -84,6 +87,7 @@ class EarthGlobe implements Globe {
     const visible = view.globeBlend > 0;
     this.object.visible = visible;
     if (!visible) {
+      this.swell = 1;
       this.cover(false);
       if (this.shown) this.war.hide();
       this.shown = false;
@@ -94,22 +98,23 @@ class EarthGlobe implements Globe {
       this.earth.setGround(this.groundLevel());
     }
     const { stages, ctx } = this;
-    stagesAt(view.globeBlend, stages);
+    stagesAt(this.range, view.globeBlend, stages);
+    this.swell = swellAt(this.range, stages.bend);
     this.cover(stages.cover === 1);
     const { env } = ctx;
     sunAtHour(env.timeOfDay, this.nightSun);
     this.earth.sun.lerpVectors(this.nightSun, env.sunDirection, MathUtils.smoothstep(env.daylight, 0.3, 0.7)).normalize();
     const { earth, projector, war } = this;
-    earth.turnTo(view.focusX, view.focusZ, stages.bend);
+    earth.turnTo(view.focusX, view.focusZ, stages.bend, this.swell);
     earth.update(camera, stages, frame.dt, frame.reducedMotion);
-    projector.set(earth.lon, earth.lat, earth.object.position, stages.bend, camera, frame.viewW, frame.viewH);
+    projector.set(earth.lon, earth.lat, earth.object.position, stages.bend, this.swell, camera, frame.viewW, frame.viewH);
     // The marks take over as the units themselves fade under the picture.
     war.update(frame, projector, earth.sun, MathUtils.smoothstep(stages.cover, 0.3, 1), MathUtils.smoothstep(stages.cover, 0.6, 1));
   }
 
   seat(camera: PerspectiveCamera, out: EarthSeat): void {
     const { earth } = this;
-    const r = this.place.radius;
+    const r = this.place.radius * this.swell;
     out.lon = earth.lon;
     out.lat = earth.lat;
     out.at.copy(camera.position).sub(earth.object.position).divideScalar(r);
@@ -173,6 +178,8 @@ const view: ModuleFactory<'globe'> = async (ctx) => {
     placeAt: () => false,
     seat: () => {},
     radius: 1,
+    tilesAround: 0,
+    swell: 1,
     update: () => {},
     dispose: () => {
       shown.dispose();

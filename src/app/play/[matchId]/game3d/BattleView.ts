@@ -65,6 +65,11 @@ export class BattleView implements GroundProjection {
     return this.world.view.globeBlend > GLOBE_FROM;
   }
 
+  /** Tiles once round the Earth, while a map of all of it is seen from orbit; else 0. */
+  get tilesAround(): number {
+    return this.overGlobe ? (this.world.modules.globe?.tilesAround ?? 0) : 0;
+  }
+
   /** Over the globe: the place on the battlefield under a point of the canvas, or null. */
   placeOnGlobe(sx: number, sy: number): Point | null {
     return this.world.modules.globe?.placeAt(sx, sy, this.grid) ? { x: this.grid.x, y: this.grid.y } : null;
@@ -73,6 +78,11 @@ export class BattleView implements GroundProjection {
   /** Where the camera stands over the Earth, for the globe of the home page to hand over to this one. */
   earthSeat(out: EarthSeat): void {
     this.world.modules.globe?.seat(this.world.camera, out);
+  }
+
+  /** How many times larger than the map the Earth is drawn now. */
+  get swell(): number {
+    return this.world.modules.globe?.swell ?? 1;
   }
 
   /** Zoom of the logical camera that frames the whole Earth in a view this large. */

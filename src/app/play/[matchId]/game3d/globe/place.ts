@@ -43,6 +43,9 @@ export function placeOf(width: number, height: number, toLonLat: TileToLonLat | 
   return { lon: lon * D, lat: lat * D, tilesPerRadian, radius: tilesPerRadian / Math.cos(lat * D), width, height };
 }
 
+/** The map goes all the way round. */
+export const spansEarth = (place: Place): boolean => place.width > place.tilesPerRadian * Math.PI * 1.9;
+
 /** Unit vector of a place in the geographic frame (degrees). */
 export function geoDirection(lon: number, lat: number, out: Vector3): Vector3 {
   const c = Math.cos(lat * D);
