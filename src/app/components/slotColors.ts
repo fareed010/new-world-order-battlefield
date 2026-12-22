@@ -34,7 +34,8 @@ export type RelationColour = 'self' | 'ally' | 'leaving' | 'enemy';
 export const RELATION_COLORS: Readonly<Record<RelationColour, string>> = {
   self: '#22c55e',
   ally: '#38bdf8',
-  leaving: '#f59e0b',
+  /** The --warn token's orange: a leaving ally looks alike in the HUD, on units and on buildings. */
+  leaving: '#fb923c',
   enemy: '#ef4444',
 };
 

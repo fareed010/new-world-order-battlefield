@@ -1,28 +1,28 @@
 # Audio assets
 
-All audio under `public/audio/` was **generated with ElevenLabs for this project** (December 2026) on a single ElevenLabs flow (`x0RIEpgGRF72yvvt5xkH`). Nothing is sourced from other games or stock libraries. The runtime index is `public/audio/manifest.json`; the planning spec (triggers, priorities, integration notes) is `docs/audio-manifest.json`.
+All audio under `public/audio/` except the interface sounds was **generated with ElevenLabs for this project** (December 2026) on a single ElevenLabs flow (`x0RIEpgGRF72yvvt5xkH`). Nothing is sourced from other games or stock libraries. The runtime index is `public/audio/manifest.json`; the planning spec (triggers, priorities, integration notes) is `docs/audio-manifest.json`.
 
 ## Models and settings
 
 | Kind | Model | Settings | Post-processing (ffmpeg) |
 |---|---|---|---|
-| sfx (28) | `eleven_text_to_sound_v3` | 1 take each, prompt influence 0.3, loop off | leading/trailing silence trimmed (-55 dB), `loudnorm` I=-16 LUFS (loops: -18, untrimmed), `alimiter` 0.71, mono 96 kbps 44.1 kHz |
+| sfx (23) | `eleven_text_to_sound_v3` | 1 take each, prompt influence 0.3, loop off | leading/trailing silence trimmed (-55 dB), `loudnorm` I=-16 LUFS (loops: -18, untrimmed), `alimiter` 0.71, mono 96 kbps 44.1 kHz |
 | voice (20) | `eleven_v4` TTS, voice `VsqG3QVn2x4pZWyY8nfb` (Alex - Clear American Narrator) | 1 take each, default voice settings | silence trimmed, `loudnorm` I=-16 LUFS, mono 96 kbps |
 | music (5) | `eleven_music_v2_5` | 1 take each, `instrumental: true`, `lyrics_type: instrumental`, explicit `duration_seconds` | `loudnorm` I=-18 LUFS, stereo 128 kbps |
 
-The announcer is an original, generic command-AI voice: neutral delivery, no imitation of any real person or of any other game's announcer, no catchphrases. Prompts contain no personal data and do not name any existing game or work. UI sounds lean bright and tactile (casual, friendly feel per the user's request); combat sounds stay grounded and realistic.
+The announcer is an original, generic command-AI voice: neutral delivery, no imitation of any real person or of any other game's announcer, no catchphrases. Prompts contain no personal data and do not name any existing game or work. Combat sounds stay grounded and realistic.
 
 Client-side treatment still to apply in `audio.ts` (not baked into files): light radio-band EQ on the voice bus, random pitch +-6% on weapons, distance attenuation, ducking for `superweapon_launch`.
 
 ## Deviations from the plan
 
 - `battle_a` and `battle_b` were planned at 120 s, but at 120 s each estimated 1818 credits (over the 1500 per-track cap), so they were generated at **75 s** (charged 562.5 credits each). Loop them in-engine or regenerate longer if budget allows.
-- The SFX model has a minimum output of ~0.5 s, so the very short UI sounds (`ui_hover`, `ui_click`, `money_tick`, `unit_ack`) came back as 0.48 s clips and were silence-trimmed to 0.2-0.35 s.
+- The SFX model has a minimum output of ~0.5 s, so the very short sounds (`money_tick`, `unit_ack`) came back as 0.48 s clips and were silence-trimmed to 0.2-0.35 s.
 - `dust_storm` and `repair` were generated as plain clips (model loop flag off); they are not trimmed so they can be looped, but the loop seam may need a short crossfade at runtime.
 
 ## Credits used
 
-SFX 28 x 8.33 = ~233; voice 20 lines = 258.5; music 675 + 562.5 + 562.5 + 90 + 90 = 1980. **Total ~2472 credits.** No generation failed and none was retried.
+SFX 28 x 8.33 = ~233 (five of them, the first `ui_*` set, since replaced); voice 20 lines = 258.5; music 675 + 562.5 + 562.5 + 90 + 90 = 1980. **Total ~2472 credits.** No generation failed and none was retried.
 
 ## Prompts
 
@@ -45,11 +45,6 @@ SFX 28 x 8.33 = ~233; voice 20 lines = 258.5; music 675 + 562.5 + 562.5 + 90 + 9
 | `sell` | `/audio/sfx/sell.mp3` | 1000 | Selling a building: quick reverse mechanical clunk followed by a short bright coin-register jingle. Duration 1.0 seconds. |
 | `repair` | `/audio/sfx/repair.mp3` | 2000 | Repair tool loop: wrench ratchets and light power-drill whirr with a soft electric hum. Seamless loop. Duration 2.0 seconds. |
 | `harvester_unload` | `/audio/sfx/harvester_unload.mp3` | 2000 | Ore harvester unloading at refinery: heavy hydraulic tipper, rocks and gravel pouring into a hopper, machinery hum. Duration 2.0 seconds. |
-| `ui_click` | `/audio/sfx/ui_click.mp3` | 275 | Clean soft UI button click, rounded and bubbly, friendly casual-game feel, very short, no reverb. Duration 0.15 seconds. |
-| `ui_hover` | `/audio/sfx/ui_hover.mp3` | 248 | Very subtle airy UI hover tick, soft and light, high pitched pop. Duration 0.08 seconds. |
-| `ui_confirm` | `/audio/sfx/ui_confirm.mp3` | 447 | Upbeat positive UI confirm: quick two-note rising pop with a sparkle, friendly casual-game style. Duration 0.5 seconds. |
-| `ui_error` | `/audio/sfx/ui_error.mp3` | 287 | Short soft negative UI buzz: two quick descending muted tones, not harsh. Duration 0.4 seconds. |
-| `ui_notify` | `/audio/sfx/ui_notify.mp3` | 219 | Friendly notification pop: bright bubbly chime, single soft bell-like tone with a gentle pop. Duration 0.6 seconds. |
 | `money_tick` | `/audio/sfx/money_tick.mp3` | 196 | Quick light coin counter tick, bright metallic blip like a cash register digit. Duration 0.12 seconds. |
 | `radar_online` | `/audio/sfx/radar_online.mp3` | 1235 | Radar powering up: electronic sweep rising, soft beeps, screen boot chirp. Duration 1.5 seconds. |
 | `power_down` | `/audio/sfx/power_down.mp3` | 1401 | Electrical power failure: descending generator whine, relay clunk, lights buzzing out. Duration 1.5 seconds. |
@@ -93,6 +88,31 @@ SFX 28 x 8.33 = ~233; voice 20 lines = 258.5; music 675 + 562.5 + 562.5 + 90 + 9
 | `battle_b` | `/audio/music/battle_b.mp3` | 75000 | Instrumental, original modern military combat music: intense 140 BPM, heavier electronic drums, distorted bass synth, urgent string ostinato, rising brass, high energy for large battles. Seamless loop. No vocals. Duration 120 seconds. (generated at duration_seconds=75) |
 | `victory_sting` | `/audio/music/victory_sting.mp3` | 12000 | Instrumental, original triumphant victory fanfare: bright brass, big drums, rising strings resolving to a major chord, celebratory and uplifting. No vocals. Duration 12 seconds. (generated at duration_seconds=12) |
 | `defeat_sting` | `/audio/music/defeat_sting.mp3` | 12000 | Instrumental, original somber defeat sting: slow low strings and muted brass, descending minor phrase, soft timpani roll, reflective not depressing. No vocals. Duration 12 seconds. (generated at duration_seconds=12) |
+
+## Interface sounds
+
+The nine `ui_*` sounds are synthesised by `scripts/buildUiSounds.ts`, not generated by a model: filtered noise transients (contacts, latches) plus damped resonances at fixed frequencies (housings, plates). No pitch glides. The noise is seeded, so a run on the same ffmpeg build writes the same bytes. Format as above: mono, 44.1 kHz, 96 kbps mp3.
+
+```sh
+npx tsx scripts/buildUiSounds.ts               # writes public/audio/sfx/ui_*.mp3 and measures them
+npx tsx scripts/buildUiSounds.ts --out <dir>   # another folder, to compare first
+```
+
+The script decodes each file again and fails on a peak at or above -1 dBFS, a DC offset, or a start or end that is not silent. Six of the nine are shorter than the 400 ms block LUFS needs, so all are balanced on the RMS of their loudest 50 ms instead.
+
+| id | ms | character |
+|---|---|---|
+| `ui_click` | 106 | A keycap bottoming out, then its quieter release. |
+| `ui_hover` | 42 | One light contact tick, very short and quiet. |
+| `ui_confirm` | 240 | A switch thrown home: contact, then a firmer, brighter latch. |
+| `ui_error` | 245 | A relay that chatters five times and never closes: dull and low. |
+| `ui_notify` | 220 | An indicator flag dropping: contact and a small steel plate. |
+| `ui_deploy` | 790 | A main breaker: the latch lifts, the bar slams home, the cabinet settles. |
+| `ui_power_ready` | 530 | A contactor pulls in, a transformer hums under load, a lamp relay ticks twice. |
+| `ui_unready` | 341 | A latch lets go, a gap, then a dull drop onto the stop. |
+| `ui_alliance_broken` | 730 | A cable parts: a hard crack, then loose fittings fall at uneven intervals. |
+
+`playUi` skips `ui_notify` for 300 ms after `ui_deploy`, `ui_power_ready`, `ui_unready` or `ui_alliance_broken`: the toast about the same event would play it on top.
 
 ## Regenerating an asset
 

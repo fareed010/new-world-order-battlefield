@@ -12,13 +12,16 @@
  *   member may attack it while the leaver may not attack back; afterwards plain 'enemy'.
  * - Legacy free-for-all: every other nation is an enemy and every border is drawn (unchanged look).
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { LEAVE_NOTICE, MIN_MEMBERSHIP, NEUTRAL_OWNER_ID, Simulation, Visibility, type Entity, type LocalCommand } from '@/engine';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { FogMemory } from '../fogMemory';
-import { drawUnitOverlay, isEntityVisibleTo, shotParts, type RenderInput } from '../renderer';
+import { RALLY_FLAG_COLOR, drawRallyPoints, drawUnitOverlay, isEntityVisibleTo, shotParts, type RenderInput } from '../renderer';
 import { hpColor, hpCondition } from '../colors';
 import {
+  LEAVING_RING_COLOR,
   RELATION_COLORS,
   drawsBorder,
   leavingFraction,
@@ -87,6 +90,8 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
   check(relationOf(sim, A, C) === 'enemy' && relationOf(sim, A, D) === 'enemy', 'the other bloc is hostile');
   check(relationOf(sim, A, NEUTRAL_OWNER_ID) === 'enemy', 'the neutral owner is never an ally');
   check(new Set(Object.values(RELATION_COLORS)).size === 4, 'relation colours are distinct');
+  const warn = /--warn: (#[0-9a-f]{6});/.exec(readFileSync(path.join(process.cwd(), 'src/app/globals.css'), 'utf8'))?.[1];
+  check(RELATION_COLORS.leaving === warn && LEAVING_RING_COLOR === warn, `a leaving ally has one colour everywhere: the --warn token (${warn})`);
   check(leavingTicksLeft(sim, A, B) === null && leavingSecondsLeft(sim, A, B) === null, 'no countdown without a leave notice');
 }
 
@@ -215,7 +220,7 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
     const ctx = new Proxy(t, {
       get(target, k) {
         if (k in target) return target[k as string];
-        return (..._args: unknown[]) => {
+        return () => {
           if (k === 'beginPath') path = [];
           else if (k === 'fill') fills.push({ color: String(target.fillStyle), path: [...path] });
           else path.push(String(k));
@@ -273,6 +278,37 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
     const xs = tip.map((p) => p[0]);
     check(chev.length === 1 && ys.length > 0 && Math.min(...ys) >= 90 && Math.max(...xs) <= 100, `a damaged enemy's chevron sits left of its HP bar, in its row (${JSON.stringify(tip)})`);
   }
+}
+
+// --- Rally flags: the producer's rally and Mining Command's (a mining rally drew no flag) ---
+{
+  const { sim } = makeSim(true);
+  const yard = live(sim, A, 'structure')[0];
+  /** The pennant outlines and labels drawn for these rally points, by colour. */
+  const drawn = (main: { x: number; y: number } | null, mining: { x: number; y: number } | null) => {
+    const producer = { ...yard, rallyPoint: main, miningRally: mining };
+    const poles: string[] = [];
+    const labels: string[] = [];
+    const t: Record<string, unknown> = { fillStyle: '', strokeStyle: '' };
+    const ctx = new Proxy(t, {
+      get: (target, k) => (k in target ? target[k as string] : (...args: unknown[]) => void (k === 'ellipse' ? poles.push(String(target.strokeStyle)) : k === 'fillText' && labels.push(String(args[0])))),
+      set: (target, k, v) => {
+        target[k as string] = v;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    const cam = { x: 0, y: 0, zoom: 1, viewW: 800, viewH: 600 };
+    drawRallyPoints({ ctx, cam, sim: { getEntity: () => producer }, localNationId: A, selection: new Set([yard.id]), colorOf: () => '#ffffff' } as unknown as RenderInput);
+    return { flags: poles.join(), labelled: labels.includes('Mining') };
+  };
+  const [p, q] = [{ x: 5, y: 5 }, { x: 9, y: 7 }];
+  const { main, mining } = RALLY_FLAG_COLOR;
+  const is = (got: ReturnType<typeof drawn>, flags: string, labelled: boolean, msg: string) => check(got.flags === flags && got.labelled === labelled, `rally flags: ${msg} (${JSON.stringify(got)})`);
+  is(drawn(p, null), main, false, 'the producer rally alone');
+  is(drawn(null, q), mining, true, 'a mining rally alone shows its own labelled flag');
+  is(drawn(p, q), `${main},${mining}`, true, 'both, told apart by colour and label');
+  is(drawn(p, { ...p }), main, false, 'one flag when both are the same tile');
+  is(drawn(null, null), '', false, 'none without a rally');
 }
 
 // --- Polish loop 59: the HP bar colour and the condition word share one threshold ---

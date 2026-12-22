@@ -142,7 +142,7 @@ export default function ProfileClient() {
             <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Favourite nation</span>
             {fav ? (
               <span className="flex items-center gap-2 text-sm font-semibold text-[var(--text-strong)]">
-                <NationEmblem color={getCountry(fav).color} size={22} />
+                <NationEmblem nation={fav} size={22} />
                 {getCountry(fav).name}
                 {profile.favouriteNation && <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-dim)]">(pinned)</span>}
               </span>
@@ -196,7 +196,7 @@ export default function ProfileClient() {
                   </td>
                   <td className="py-2 text-[var(--text-strong)]">
                     <span className="flex items-center gap-1.5">
-                      <NationEmblem color={getCountry(e.countryId).color} size={16} />
+                      <NationEmblem nation={e.countryId} size={16} />
                       {getCountry(e.countryId).name}
                     </span>
                   </td>
@@ -295,7 +295,7 @@ export default function ProfileClient() {
           const code = await createPrivateBriefing(undefined, (url) => router.push(url));
           if (!code) return;
           await copyInvite(code, name, { quietFail: true });
-          requestInviteSheet(code);
+          requestInviteSheet(code, 'versus'); // the link just copied
           router.push('/lobby');
         }}
       />

@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import NationEmblem from '@/app/components/NationEmblem';
-import { getCountry, isCountryId } from '@/config/countries';
 import { AI_DIFFICULTY_IDS, type AIDifficultyId, type AINationSetting, type CountryId } from '@/shared/types';
 import { countryName } from '../model';
 import Button from '../ui/Button';
@@ -36,7 +35,7 @@ export default function AiNationsEditor({
           {ai.map((n, i) => (
             <li key={n.countryId} className="flex flex-col gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel-raised)] p-2">
               <div className="flex items-center gap-2">
-                <NationEmblem color={isCountryId(n.countryId) ? getCountry(n.countryId).color : '#64748B'} size={22} />
+                <NationEmblem nation={n.countryId} size={22} />
                 <span className="flex-1 text-sm font-semibold text-[var(--text-strong)]">{countryName(n.countryId)}</span>
                 <Button variant="ghost" size="sm" onClick={() => onChange(ai.filter((_, j) => j !== i), false)}>
                   <span aria-hidden>✕</span>

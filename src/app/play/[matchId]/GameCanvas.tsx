@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { clearSkirmish, holdSkirmishMounted, isSkirmishMatchId, loadSkirmish, markSkirmishFinished, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { operationResultLines } from '@/app/home/operations';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
@@ -23,14 +23,22 @@ import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrde
 import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
-import { MISSION_SECONDS, TOUCH_TIP_TEXT, conditionText, connectionLostCopy, desyncCopy, missionShortText, missionText, enemySuperweaponReadyText, remnantLiveText, remnantText, showTouchRallyHint, spaceAlertTarget } from './game/hudText';
+import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText, enemySuperweaponReadyText, remnantLiveText, remnantText, spaceAlertTarget } from './game/hudText';
 import MatchStats from './MatchStats';
-import Sidebar from './Sidebar';
 import HudErrorBoundary from './HudErrorBoundary';
 import SkirmishEnded from './SkirmishEnded';
-import SupportPowers from './SupportPowers';
 import CommsStrip from './CommsStrip';
-import DiplomacyPanel from './DiplomacyPanel';
+import PlayersDrawer, { type AllianceActions } from './hud/PlayersDrawer';
+import AlertSlot from './hud/AlertSlot';
+import BuildSheet from './hud/BuildSheet';
+import MinimapPanel from './hud/MinimapPanel';
+import PhoneDock from './hud/PhoneDock';
+import ResourceBar from './hud/ResourceBar';
+import TopActions from './hud/TopActions';
+import WideHud from './hud/WideHud';
+import type { Insets } from './game/iso';
+import { breakNotices, pendingOffers } from './game/diplomacy';
+import { HUD_INSETS, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
@@ -67,18 +75,13 @@ const CONTROLS_DOCKED_MAX_S = 45;
 const CONTROLS_DOCKED_MIN_S = 8;
 
 /** Backing plate for the left HUD column's status lines (same look as the alert chips). */
-const HUD_CHIP = 'w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
+const HUD_CHIP = 'w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)] border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 leading-snug';
 /**
  * A HUD chip held to the left column's width (the Field orders panel, 17rem). Playtest 8: HUD_CHIP's
  * own max-width won over a second max-w class, so the first-order hint ran one 820 px line across the
  * middle of the base and the selected units.
  */
-const HUD_CHIP_COLUMN = 'w-fit max-w-[min(17rem,calc(100vw-1.5rem))] whitespace-normal rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5';
-/**
- * Room the phone's 'Build & command' button needs on the left HUD column's bottom row: its width
- * (7.5rem, 10.5rem from 380 px) plus a 0.5rem gap (polish loop 53: it covered the superweapon tile).
- */
-const DRAWER_RESERVE = 'pr-[8rem] min-[380px]:pr-[11rem]';
+const HUD_CHIP_COLUMN = 'w-fit max-w-[min(17rem,calc(100vw-1rem))] whitespace-normal border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 leading-snug';
 
 /** Match clock as m:ss (e.g. 12:34). */
 function formatClock(seconds: number): string {
@@ -98,7 +101,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [skirmishEnded, setSkirmishEnded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
-  /** Phones after the match ('View battlefield'): the drawer, home of the minimap, is closed for good. */
+  /** Phones after the match ('View battlefield'): the dock, home of the minimap, is gone. */
   const obsMinimapRef = useRef<HTMLCanvasElement>(null);
   const obsDragging = useRef(false);
   const [hud, setHud] = useState<HudSnapshot>(() => ctrl.buildHudSnapshot());
@@ -111,12 +114,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   if (hud.localDefeated && defeatAt === null) setDefeatAt(hud.elapsedSeconds);
   else if (!hud.localDefeated && defeatAt !== null) setDefeatAt(null);
   const [regrouping, setRegrouping] = useState(false);
-  // Phones: the command sidebar is a drawer, so the battlefield gets the whole screen.
-  // Landscape phones (short viewports) get the Build & Command drawer too: the desktop sidebar
-  // had no room left for a build list there.
-  const narrow = useMedia('(max-width: 639px), (max-height: 520px)');
+  // Phones (either way up) and small windows: a top row, a bottom dock and the Build sheet. Wide windows get WideHud.
+  const narrow = useMedia(NARROW_QUERY);
+  const stacked = useMedia(STACK_QUERY);
   const touch = useMedia('(pointer: coarse)');
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const sideways = useMedia('(max-height: 520px)');
+  const [mapOpen, setMapOpen] = useState(false);
   const [touchTipClosed, setTouchTipClosed] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
   const [backConfirm, setBackConfirm] = useState(false);
@@ -126,16 +129,27 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
    */
   const [forfeit, setForfeit] = useState<{ stats: MatchStatsRow[]; seconds: number; counted: boolean } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  // DiplomacyPanel visibility (a UI flag; the panel's content comes from the HUD snapshot).
+  // Players drawer visibility (a UI flag; its content comes from the HUD snapshot).
   const [diplomacyOpen, setDiplomacyOpen] = useState(false);
   // Field orders: the structure the current order asks for (the sidebar rings its tile). UI only.
   const [ordersNext, setOrdersNext] = useState<string | null>(null);
   const [openDiplomacy] = useState(() => () => setDiplomacyOpen(true));
-  useDiplomacyToasts(ctrl, openDiplomacy);
+  // The wide HUD pins offers; in a small window the open Players drawer shows them, and a toast would cover it.
+  useDiplomacyToasts(ctrl, openDiplomacy, !narrow || diplomacyOpen);
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
   const simpleChoice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
   const ordersChoice = useSyncExternalStore(fieldOrders.subscribe, fieldOrders.get, () => fieldOrders.initial);
 
+  const restInsets = !narrow ? HUD_INSETS : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
+  // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
+  useEffect(() => {
+    ctrl.setInsets(restInsets);
+  }, [ctrl, restInsets]);
+  const coverMap = useCallback((covered: Insets) => ctrl.setInsets(covered), [ctrl]);
+  // The Build sheet starts closed, whatever the desktop deck was doing before the window shrank.
+  useEffect(() => {
+    if (narrow) ctrl.setDeckAutoFold(true);
+  }, [ctrl, narrow]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -380,7 +394,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ctrl.togglePause(true);
     return () => ctrl.togglePause(false);
   }, [backConfirmShown, isSkirmish, ctrl]);
-  // Esc closes the Diplomacy panel first (capture phase, before the battlefield's own Esc), unless the
+  // Esc closes the Players drawer first (capture phase, before the battlefield's own Esc), unless the
   // Leave dialog is up (that one wins) or the key is meant for a text field (chat input).
   useEffect(() => {
     if (!diplomacyOpen || backConfirmShown) return;
@@ -411,27 +425,31 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // The chat strip unmounts under those overlays without an onBlur (a detached node's focusout never
   // reaches React), so drop the stale flag during render: it must not reopen and grab every hotkey.
   if (chatOpen && !commsOn) setChatOpen(false);
-  // The phone drawer is fixed above the Results / Defeat / Connection-lost cards: close it when one
-  // appears (adjusted during render, like backConfirm), so it never covers their actions.
-  const drawerAllowed = narrow && !finished && !showDefeat && !connectionLost && !forfeit;
-  if (drawerOpen && !drawerAllowed) setDrawerOpen(false);
-  // Esc closes the Build & command drawer (capture phase, before the battlefield's Esc, which only
-  // cleared the selection behind it; polish loop 42: short desktop windows get the drawer too).
+  // The phone HUD steps back when the Results / Defeat / Connection-lost cards appear.
+  const phoneHud = narrow && !finished && !showDefeat && !connectionLost && !forfeit;
+  const sheetOpen = phoneHud && !hud.localDefeated && !hud.seat.spectator && hud.deck.open && !hud.placing && !hud.powerTargeting && hud.cursorMode === 'normal' && !diplomacyOpen;
+  const closeSheet = useCallback(() => {
+    ctrl.setDeckOpen(false);
+    canvasRef.current?.focus({ preventScroll: true });
+  }, [ctrl]);
   useEffect(() => {
-    // The Leave dialog and the Diplomacy panel take Esc first.
-    if (!drawerOpen || backConfirmShown || diplomacyOpen) return;
+    if (sheetOpen) return () => ctrl.setInsets(restInsets);
+  }, [ctrl, sheetOpen, restInsets]);
+  // Esc closes the Build sheet (capture phase, before the battlefield's Esc, which clears the selection).
+  useEffect(() => {
+    // The Leave dialog takes Esc first.
+    if (!sheetOpen || backConfirmShown) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       ev.preventDefault();
       ev.stopPropagation();
-      setDrawerOpen(false);
-      canvasRef.current?.focus({ preventScroll: true });
+      closeSheet();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [drawerOpen, backConfirmShown, diplomacyOpen]);
+  }, [sheetOpen, backConfirmShown, closeSheet]);
   useEffect(() => {
     if (!commsOn) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -439,15 +457,32 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       ev.preventDefault();
+      if (narrow) closeSheet();
       setChatOpen(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [commsOn]);
-  // B toggles the Diplomacy panel (alliance modes), with the same text-field / button guards as Enter.
+  }, [commsOn, narrow, closeSheet]);
+  // B toggles the Players drawer, with the same text-field / button guards as Enter.
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
-  const diplomacyKeyOn = !!hud.diplomacy && !finished && !showDefeat && !connectionLost && !backConfirmShown;
+  const diplomacyKeyOn = !finished && !showDefeat && !connectionLost && !backConfirmShown;
   if (diplomacyOpen && (finished || showDefeat || connectionLost)) setDiplomacyOpen(false);
+  // Open alliance offers stay pinned under the Players button; the open drawer shows them itself.
+  const pinnedOffers = narrow || diplomacyOpen || finished || showDefeat || connectionLost || hud.localDefeated ? [] : pendingOffers(hud.nations);
+  // Toasts sit beside the open Players drawer or a pinned offer, not on them (ToastHost reads this).
+  const drawerBesideToasts = !narrow && (diplomacyOpen || pinnedOffers.length > 0);
+  useEffect(() => {
+    if (!drawerBesideToasts) return;
+    const root = document.documentElement.style;
+    root.setProperty('--hud-toast-right', '376px');
+    return () => {
+      root.removeProperty('--hud-toast-right');
+    };
+  }, [drawerBesideToasts]);
+  useEffect(() => {
+    ctrl.setControlsCovered(drawerBesideToasts);
+    return () => ctrl.setControlsCovered(false);
+  }, [ctrl, drawerBesideToasts]);
   // Esc on the Results / Defeat card means 'View battlefield' / 'Keep watching' (capture phase, before
   // the battlefield's own Esc), unless the Leave dialog is up (that one wins).
   const resultsShown = finished && !dismissedResults;
@@ -470,21 +505,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     return () => window.removeEventListener('keydown', onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keepWatching only reads ctrl (per mount)
   }, [showDefeat, resultsShown, holding, backConfirmShown, ctrl]);
-  // No diplomacy in this match (free-for-all): B says so instead of doing nothing (playtest 5).
-  const diplomacyOffKey = !hud.diplomacy && !finished && !showDefeat && !connectionLost && !backConfirmShown && !hud.seat.spectator;
   useEffect(() => {
-    if (!diplomacyKeyOn && !diplomacyOffKey) return;
+    if (!diplomacyKeyOn) return;
     const onKey = (ev: KeyboardEvent) => {
       if (letterKey(ev) !== 'b' || ev.isComposing || ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       ev.preventDefault();
-      if (diplomacyKeyOn) setDiplomacyOpen((o) => !o);
-      else showToast({ key: 'diplomacy-off', title: 'Diplomacy is off', body: 'This is a free-for-all: every nation fights alone.', tone: 'info' });
+      setDiplomacyOpen((o) => !o);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [diplomacyKeyOn, diplomacyOffKey]);
+  }, [diplomacyKeyOn]);
   // After a pointer press on HUD chrome (sidebar, support powers) hand focus back to the battlefield,
   // so Space / Enter never re-trigger the clicked button (keyboard Tab focus is left alone).
   // Not inside an open popover (the audio mix): moving focus out closed it between pointerup and
@@ -553,34 +585,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     // Unmount releases the controller, which sends LEAVE_ROOM online (socket stays open).
     navigateAway(exitHref);
   };
-  // The drawer covers the battlefield's left HUD column: it repeats the latest refusal hint and the
-  // newest alert in its own flow, under the tool strip (a fixed overlay hid REPAIR, playtest 5), so
-  // tapping a locked tile (or a finished build) visibly answers.
   // The chip Space jumps to (the controller's Space key uses the same pick): only it says 'or Space'.
   const spaceAlertId = spaceAlertTarget(hud.alerts)?.id;
-  // Playtest 10 (phone): a notice row appearing at the top of the open drawer pushed every build tile
-  // down 40 px, and a tap meant for Gun Turret started a Refinery. The row always holds its one-line
-  // slot (empty or not), so the tiles below never move.
-  const drawerAlert = hud.roleHint ? { id: -1, text: hud.roleHint, tone: 'role' as const } : (hud.alerts[0] ?? null);
-  const drawerNotice = (
-    <div role="status" className="flex h-10 shrink-0 items-center border-b border-slate-700/80 bg-black/40 px-2 font-mono text-[11px] normal-case tracking-normal">
-      {drawerAlert && (
-        <span
-          key={drawerAlert.id}
-          title={drawerAlert.text}
-          className={`w-full truncate rounded-sm border bg-black/90 px-2 py-1 text-center ${
-            drawerAlert.tone === 'role'
-              ? 'border-amber-400/60 text-amber-200'
-              : `uppercase tracking-widest ${drawerAlert.tone === 'danger' ? 'border-rose-400/60 text-rose-200' : drawerAlert.tone === 'warn' ? 'border-amber-400/60 text-amber-200' : 'border-sky-400/50 text-sky-200'}`
-          }`}
-        >
-          {drawerAlert.text}
-        </span>
-      )}
-      {/* Playtest 11: the empty slot read as a blank band under Repair / Sell. */}
-      {!drawerAlert && <span className="w-full text-center uppercase tracking-widest text-slate-400">No new reports</span>}
-    </div>
-  );
+  // The Build sheet's fixed message line: why the last tap did nothing, else the newest alert.
+  const sheetAlert = hud.alerts[0];
+  const sheetMessage = hud.roleHint ? { text: hud.roleHint, tone: 'warn' as const } : sheetAlert ? { text: sheetAlert.text, tone: sheetAlert.tone } : null;
   const rematch = skirmishSetup
     ? () => {
         if (!finished) writeRecord(outcome);
@@ -699,18 +708,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       ? [
           { label: watchLabel, onClick: onWatch, primary: true },
           ...(isSkirmish
-            ? [...(rematch ? [{ label: 'Rematch', onClick: rematch }] : []), { label: 'Change setup', onClick: changeSetup }]
+            ? [...(rematch ? [{ label: 'Rematch', onClick: rematch, launches: true }] : []), { label: 'Change setup', onClick: changeSetup }]
             : [{ label: 'Play again', onClick: playAgain, busy: isBusy(qp.state) }]),
           { label: 'Leave (counts as defeat)', onClick: leave },
         ]
       : isSkirmish
       ? [
           ...(rematchHarder
-            ? [{ label: nextLabel ? `Next challenge: ${nextLabel} AI` : 'Next challenge: harder AI', onClick: rematchHarder, primary: true }]
+            ? [{ label: nextLabel ? `Next challenge: ${nextLabel} AI` : 'Next challenge: harder AI', onClick: rematchHarder, primary: true, launches: true }]
             : []),
-          ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder }] : []),
+          ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder, launches: true }] : []),
           ...(rematchEasier && easierSetup
-            ? [{ label: enemiesOf(easierSetup).every((o) => o.difficulty === 'easy') ? `Rematch on ${AI_DIFFICULTY_LABEL.easy}` : 'Rematch, easier AI', onClick: rematchEasier }]
+            ? [{ label: enemiesOf(easierSetup).every((o) => o.difficulty === 'easy') ? `Rematch on ${AI_DIFFICULTY_LABEL.easy}` : 'Rematch, easier AI', onClick: rematchEasier, launches: true }]
             : []),
           { label: 'Change setup', onClick: changeSetup },
           { label: watchLabel, onClick: onWatch },
@@ -740,22 +749,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const pin = usedOrdersChoice(ordersChoice);
     if (pin !== null) fieldOrders.set(pin);
   };
-  /** Sidebar tile or Field orders Build: start placing (a second click on the same tile cancels it). */
-  const buildStructure = (id: string) => {
-    // Live controller state, not the 250 ms-throttled hud.placing (which can be stale).
-    if (ctrl.placingType === id) ctrl.cancelPlacement();
-    else {
-      ctrl.startPlacement(id);
-      // Phones: get the drawer out of the way so the player can see where to build.
-      if (ctrl.placingType === id) setDrawerOpen(false);
-    }
-  };
-  /** Field orders BUILD: like buildStructure, but a refinery's ghost starts on the best ore-ward spot. */
+  /** Field orders BUILD (again: cancel). A refinery's ghost starts on the best ore-ward spot. */
   const buildFromOrders = (id: string) => {
     if (ctrl.placingType === id) ctrl.cancelPlacement();
     else {
       ctrl.startPlacement(id, true);
-      if (ctrl.placingType === id) setDrawerOpen(false);
+      if (ctrl.placingType === id) ctrl.setDeckOpen(false);
     }
   };
   // Polish loop 58: repeat build keeps back the price of the structure Field Orders shows.
@@ -839,7 +838,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const dockedAt = useRef<number | null>(null);
   const controlsDocked = hud.controlsDocked;
   // Polish loop 67: phone-sized screens never get the docked card, also after a resize or rotation into
-  // the narrow layout (it stayed docked over the BUILD & COMMAND button).
+  // the narrow layout.
   useEffect(() => {
     if (narrow && controlsDocked) ctrl.toggleControls(false);
   }, [narrow, controlsDocked, ctrl]);
@@ -875,6 +874,89 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       ? `Uses ${-placingDef.power} power: this causes LOW POWER (radar offline, production and defences at half speed). Build a Power Plant first.`
       : null;
 
+  const fieldOrdersPanel = showOrders && !finished && !hud.localDefeated ? (
+    <FieldOrders
+      structures={hud.structures}
+      units={hud.unitGroups.flatMap((g) => g.units)}
+      factoryUnits={hud.unitGroups.filter((g) => g.producerType === 'war_factory').flatMap((g) => g.units)}
+      armyCount={hud.armyCount}
+      attackArmyCount={hud.attackArmyCount}
+      attackArmyStrength={hud.attackArmyStrength}
+      attackArmyInfantry={hud.attackArmyInfantry}
+      attackArmySiege={hud.attackArmySiege}
+      harvesters={hud.harvesters}
+      harvestersStalled={hud.harvestersStalled}
+      onShowHarvester={() => ctrl.showStalledHarvester()}
+      onSell={() => ctrl.armSell()}
+      radar={hud.radar}
+      enemyDirection={hud.enemyDirection}
+      enemyRemnantsOnly={hud.enemyRemnantsOnly}
+      touch={touch}
+      minimapInDrawer={narrow}
+      dock={!narrow}
+      simple={simple}
+      lowPower={hud.lowPower}
+      powerSpare={hud.powerProduced - hud.powerConsumed + hud.powerPending}
+      lastAttackLost={hud.lastAttackLost ?? 0}
+      wipedPushMax={hud.wipedPushMax ?? 0}
+      enemyArmySeen={hud.enemyArmySeen ?? 0}
+      lastAttackLostReason={hud.lastAttackLostReason ?? null}
+      lastAttackLostToDefences={hud.lastAttackLostToDefences ?? false}
+      attackUnderway={hud.attackUnderway ?? null}
+      onRecall={() => ctrl.recallArmy()}
+      oreLow={hud.baseOre?.low ?? false}
+      mcv={hud.mcv}
+      mcvDeploying={hud.mcvDeploying}
+      derrick={hud.derrickOrder}
+      onCaptureDerrick={() => {
+        ordersUsed();
+        ctrl.captureDerrick();
+      }}
+      credits={hud.credits}
+      incomePerMin={hud.incomePerMin}
+      elapsedSeconds={hud.elapsedSeconds}
+      enemyDefences={hud.enemyDefences}
+      enemyBuildingsKnown={hud.enemyBuildingsKnown}
+      refineryRoom={hud.refineryRoom}
+      initialHidden={ordersMount === 'hidden'}
+      onBuild={(id) => {
+        ordersUsed();
+        buildFromOrders(id);
+      }}
+      onTrain={(id, _producerId, count) => {
+        ordersUsed();
+        ctrl.queueUnitSpread(id, count);
+      }}
+      onToggleRepeat={(id) => {
+        ordersUsed();
+        ctrl.toggleRepeat(id);
+      }}
+      onAttack={() => {
+        ordersUsed();
+        ctrl.attackWithArmy(true);
+      }}
+      onScout={() => {
+        ordersUsed();
+        ctrl.scoutEnemy();
+      }}
+      onDeployMcv={() => ctrl.deployMcvNow()}
+      onNextStructure={setOrdersNext}
+      onPointerUp={refocusBattlefield}
+    />
+  ) : null;
+
+  const allianceActions: AllianceActions = {
+    onPropose: (id) => ctrl.proposeAlliance(id),
+    onRespond: (from, accept) => ctrl.respondAlliance(from, accept),
+    onCancel: (id) => ctrl.cancelProposal(id),
+    onVeto: (id) => ctrl.vetoProposal(id),
+    onLeave: () => ctrl.leaveAlliance(),
+    onSuggest: (action, id) => ctrl.suggestToPresident(action, id),
+  };
+  // A President finds teammates' suggestions in the chat strip, with a button to the drawer.
+  const openPlayersFromChat = hud.diplomacy?.canAct && hud.seat.shared ? openDiplomacy : undefined;
+  const localCountryId = config.players.find((p) => p.id === ctrl.localNationId)?.countryId ?? '';
+
   if (skirmishEnded) {
     // Polish loop 67: a finished skirmish shown again from the route cache (browser Forward) keeps its
     // result and Same setup, as a reload shows them; only a skirmish left mid-battle says 'You left'.
@@ -897,19 +979,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         />
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
-        <HudErrorBoundary placement="overlay">
-        {/* Left HUD column: the clock, then Field orders, then status chips and alerts, then support powers
-            at the bottom. One flow container, so the pieces push each other down instead of stacking.
+        <HudErrorBoundary>
+        {/* Left HUD column: Field orders, then status chips and alerts, then (phones) the dock at the
+            bottom. One flow container, so the pieces push each other down instead of stacking.
             Field orders sit above every chip that comes and goes (polish loop 33: a 'Structure online'
             alert or the placing chip moved its BUILD button under the cursor). */}
-        {/* right-3: a long chip (a two-line notice) wraps 12 px short of the right edge like the rest
-            (playtest 8: 'Rally point must be on open ground…' touched the phone's edge). */}
-        <div className="pointer-events-none absolute bottom-3 left-3 right-3 top-3 flex flex-col items-start gap-2">
+        <div
+          className="pointer-events-none absolute flex flex-col items-start gap-2"
+          // Between the top row and the bottom edge; on wide windows above the command bar.
+          style={narrow ? { top: 60, bottom: 8, left: 8, right: 8 } : { top: 72, bottom: stacked ? 356 : 216, left: 12, right: '50%', marginRight: 220 }}
+        >
           {/* Every status line sits on a plate: bare text is unreadable over grass and beach terrain. */}
-          <span className={`${HUD_CHIP} font-mono text-[11px] uppercase tracking-widest text-slate-300`}>
-            {isSkirmish || isSkirmishMatchId(config.matchId) ? 'Skirmish' : `Op ${config.matchId}`} · {formatClock(hud.elapsedSeconds)}
-            {hud.speedPct !== 100 && <span className={hud.speedPct > 100 ? 'text-amber-300' : 'text-sky-300'}> · {hud.speedPct / 100}x</span>}
-          </span>
           {/* Hostile superweapons the player has seen: their charge countdown (polish loop 47). Tap: go to the site. */}
           {/* Unseen sites (siteId null) show too; the chip then has nowhere to go and says so. */}
           {!finished && !aimingTouch && hud.enemySuperweapons.map((w) => (
@@ -922,13 +1002,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   ? `${w.country} ${w.name}: site not found yet. Scout to find it, then destroy it to stop the strike.`
                   : `${w.country} ${w.name}: go to the site. Destroying the site stops the strike.`
               }
-              className={`pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-rose-500/70 bg-rose-950/80 px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest text-rose-200 hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''} ${
+              className={`pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] rounded-none border border-rose-500/70 bg-rose-950/80 px-2 py-0.5 text-[13px] text-rose-200 hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''} ${
                 w.ready || w.secondsLeft < 30 ? 'motion-safe:animate-pulse' : ''
               }`}
             >
               Enemy {w.name} {w.ready ? 'ready' : formatClock(w.secondsLeft)}
               {/* Playtest 12: a red timer alone gave no way to answer it; the Lance razed the base at 8:45. */}
-              <span className="block text-left text-[10px] normal-case tracking-normal text-rose-200/80">
+              <span className="block text-left text-[12px] text-rose-200/80">
                 {/* Playtest 13: a bare READY for 2.5 minutes, then one strike razed 7 structures. Say when it can fire. */}
                 {w.ready && <span className="block font-semibold text-rose-100">{enemySuperweaponReadyText(w.holdUntilSeconds)}</span>}
                 {w.siteId === null ? 'Scout to find its site, then destroy it' : `Destroy its site to stop it · ${touch ? 'tap' : 'click'} to look`}
@@ -938,119 +1018,53 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
           {/* Phones while placing (playtest 8): the orders line steps aside so the HUD stack leaves the
               base ground free to tap; kept mounted, so its ticks and Hide choice survive. */}
-          {showOrders && !finished && !hud.localDefeated && (
+          {narrow && fieldOrdersPanel && (
             // Playtest 10 (phone): aiming a support power, the orders, banner, CANCEL and alerts left under half
             // the map to aim in. The orders step aside then too.
             <div className={touch && (hud.placing || hud.powerTargeting) ? 'hidden' : 'contents'}>
-            <FieldOrders
-              structures={hud.structures}
-              units={hud.unitGroups.flatMap((g) => g.units)}
-              factoryUnits={hud.unitGroups.filter((g) => g.producerType === 'war_factory').flatMap((g) => g.units)}
-              armyCount={hud.armyCount}
-              attackArmyCount={hud.attackArmyCount}
-              attackArmyStrength={hud.attackArmyStrength}
-              attackArmyInfantry={hud.attackArmyInfantry}
-              attackArmySiege={hud.attackArmySiege}
-              harvesters={hud.harvesters}
-              harvestersStalled={hud.harvestersStalled}
-              onShowHarvester={() => ctrl.showStalledHarvester()}
-              onSell={() => ctrl.armSell()}
-              radar={hud.radar}
-              enemyDirection={hud.enemyDirection}
-              enemyRemnantsOnly={hud.enemyRemnantsOnly}
-              touch={touch}
-              minimapInDrawer={narrow}
-              simple={simple}
-              lowPower={hud.lowPower}
-              powerSpare={hud.powerProduced - hud.powerConsumed + hud.powerPending}
-              lastAttackLost={hud.lastAttackLost ?? 0}
-              wipedPushMax={hud.wipedPushMax ?? 0}
-              enemyArmySeen={hud.enemyArmySeen ?? 0}
-              lastAttackLostReason={hud.lastAttackLostReason ?? null}
-              lastAttackLostToDefences={hud.lastAttackLostToDefences ?? false}
-              attackUnderway={hud.attackUnderway ?? null}
-              onRecall={() => ctrl.recallArmy()}
-              oreLow={hud.baseOre?.low ?? false}
-              mcv={hud.mcv}
-              mcvDeploying={hud.mcvDeploying}
-              derrick={hud.derrickOrder}
-              onCaptureDerrick={() => {
-                ordersUsed();
-                ctrl.captureDerrick();
-              }}
-              credits={hud.credits}
-              incomePerMin={hud.incomePerMin}
-              elapsedSeconds={hud.elapsedSeconds}
-              enemyDefences={hud.enemyDefences}
-              enemyBuildingsKnown={hud.enemyBuildingsKnown}
-              refineryRoom={hud.refineryRoom}
-              initialHidden={ordersMount === 'hidden'}
-              onBuild={(id) => {
-                ordersUsed();
-                buildFromOrders(id);
-              }}
-              onTrain={(id, _producerId, count) => {
-                ordersUsed();
-                ctrl.queueUnitSpread(id, count);
-              }}
-              onToggleRepeat={(id) => {
-                ordersUsed();
-                ctrl.toggleRepeat(id);
-              }}
-              onAttack={() => {
-                ordersUsed();
-                ctrl.attackWithArmy(true);
-              }}
-              onScout={() => {
-                ordersUsed();
-                ctrl.scoutEnemy();
-              }}
-              onDeployMcv={() => ctrl.deployMcvNow()}
-              onNextStructure={setOrdersNext}
-              onPointerUp={refocusBattlefield}
-            />
+            {fieldOrdersPanel}
             </div>
           )}
 
-          <div className="flex flex-col items-start gap-1 font-mono text-[11px] uppercase tracking-widest text-slate-300">
+          <div className="flex flex-col items-start gap-1 text-[13px] text-slate-300 ">
             {hud.placing && (
-              <span className={`${HUD_CHIP} normal-case tracking-normal text-amber-300 sm:uppercase sm:tracking-widest`}>
-                {touch ? 'Placing — tap the outline to build, or tap elsewhere to move it' : 'Placing structure — left-click to build, right-click / Esc to cancel'}
+              <span className={`${HUD_CHIP} text-amber-300`}>
+                {touch ? 'Placing: tap the outline to build, or tap elsewhere to move it' : 'Placing structure: left-click to build, right-click / Esc to cancel'}
               </span>
             )}
             {placingPowerWarning && (
-              <span role="status" className={`${HUD_CHIP} border-rose-400/60 normal-case tracking-normal text-rose-200`}>
+              <span role="status" className={`${HUD_CHIP} border-rose-400/60 text-rose-200`}>
                 {placingPowerWarning}
               </span>
             )}
             {hud.cursorMode === 'repair' && (
               <span className={`${HUD_CHIP} text-emerald-300`}>
-                {touch ? 'Repair — tap a damaged structure' : 'Repair mode — click a damaged structure to start/stop repairs, right-click / Esc to exit'}
+                {touch ? 'Repair: tap a damaged structure' : 'Repair mode: click a damaged structure to start/stop repairs, right-click / Esc to exit'}
               </span>
             )}
             {hud.cursorMode === 'sell' && (
               <span className={`${HUD_CHIP} text-amber-300`}>
-                {touch ? 'Sell — tap a structure' : 'Sell mode — click a structure to sell it, right-click / Esc to exit'}
+                {touch ? 'Sell: tap a structure' : 'Sell mode: click a structure to sell it, right-click / Esc to exit'}
               </span>
             )}
             {hud.attackMoveArmed && (
               <span className={`${HUD_CHIP} text-rose-300`}>
-                {touch ? 'Attack-move — tap a destination' : 'Attack-move — left-click a destination, right-click / Esc to cancel'}
+                {touch ? 'Attack-move: tap a destination' : 'Attack-move: left-click a destination, right-click / Esc to cancel'}
               </span>
             )}
             {hud.moveArmed && (
               <span className={`${HUD_CHIP} text-emerald-200`}>
-                {touch ? 'Move — tap a spot: units go there without stopping to fight' : 'Move — click a spot: units go there without stopping to fight'}
+                {touch ? 'Move: tap a spot: units go there without stopping to fight' : 'Move: click a spot: units go there without stopping to fight'}
               </span>
             )}
             {hud.pingArmed && (
               <span className={`${HUD_CHIP} text-sky-200`}>
-                {touch ? 'Ping — tap a spot' : 'Ping — click a spot, right-click / Esc to cancel'}
+                {touch ? 'Ping: tap a spot' : 'Ping: click a spot, right-click / Esc to cancel'}
               </span>
             )}
             {hud.powerTargeting && (
               <span className={`${HUD_CHIP} text-pink-200`}>
-                {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'} —{' '}
+                {hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power'}:{' '}
                 {touch ? 'tap to aim, tap the circle to fire' : 'left-click a target, right-click / Esc to cancel'}
               </span>
             )}
@@ -1061,7 +1075,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 type="button"
                 onClick={() => ctrl.jumpToStrikeIntel()}
                 aria-label="Look at the enemy HQ (last intel)"
-                className="pointer-events-auto flex min-h-[28px] items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-rose-200 hover:bg-rose-950"
+                className="pointer-events-auto flex min-h-[28px] items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-950"
               >
                 Enemy HQ
               </button>
@@ -1071,7 +1085,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <button
                 type="button"
                 onClick={() => ctrl.cancelArmedAction()}
-                className="pointer-events-auto flex min-h-10 min-w-24 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-rose-200 active:bg-rose-950"
+                className="pointer-events-auto flex min-h-10 min-w-24 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 active:bg-rose-950"
               >
                 ✕ Cancel
               </button>
@@ -1085,7 +1099,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     type="button"
                     onClick={() => ctrl.jumpToStrikeIntel()}
                     aria-label="Look at the enemy HQ (last intel)"
-                    className="pointer-events-auto flex min-h-10 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-rose-200 active:bg-rose-950"
+                    className="pointer-events-auto flex min-h-10 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 active:bg-rose-950"
                   >
                     Enemy HQ
                   </button>
@@ -1094,7 +1108,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   type="button"
                   onClick={() => ctrl.centerOnHome()}
                   aria-label="Centre on your base"
-                  className="pointer-events-auto flex min-h-10 items-center justify-center rounded-sm border border-slate-700 bg-black/85 px-3 font-mono text-xs font-semibold uppercase tracking-widest text-slate-200 active:bg-slate-800"
+                  className="pointer-events-auto flex min-h-10 items-center justify-center rounded-sm border border-slate-700 bg-black/85 px-3 text-xs font-semibold text-slate-200 active:bg-slate-800"
                 >
                   Base
                 </button>
@@ -1121,7 +1135,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 const p = hud.players.find((x) => x.id === r.id);
                 if (r.self) {
                   return (
-                    <span key={`remnant-${r.id}`} className={`${HUD_CHIP} border-amber-400/60 normal-case tracking-normal text-amber-200`}>
+                    <span key={`remnant-${r.id}`} className={`${HUD_CHIP} border-amber-400/60 text-amber-200`}>
                       <span role="status" className="sr-only">
                         {remnantLiveText(null, r)}
                       </span>
@@ -1132,7 +1146,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   );
                 }
                 return (
-                  <span key={`remnant-${r.id}`} className={`${HUD_CHIP} border-rose-400/60 normal-case tracking-normal text-rose-200`}>
+                  <span key={`remnant-${r.id}`} className={`${HUD_CHIP} border-rose-400/60 text-rose-200`}>
                     <span role="status" className="sr-only">
                       {remnantLiveText(p?.countryName || p?.name || 'Enemy', r)}
                     </span>
@@ -1140,54 +1154,29 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   </span>
                 );
               })}
-            {/* Visual twin of the voice alerts (works with sound off). Space jumps to the latest attacked spot. */}
-            <div role="status" aria-live="polite" className="flex flex-col items-start gap-1 normal-case tracking-normal">
-              {/* Phones: at most two chips (playtest 7: the stack covered a quarter of the screen). */}
-              {/* Only the chip Space goes to says so (polish loop 37: every placed chip promised Space). */}
-              {/* While placing, one (playtest 8: placing hint, CANCEL and two chips reached y=255). */}
-              {/* Aiming a support power, one too (playtest 10: the stack reached y=265 on a 844 px phone). */}
-              {(touch ? hud.alerts.slice(0, hud.placing || hud.powerTargeting ? 1 : 2) : hud.alerts).map((a) => {
-                const cls = `rounded-none border px-2 py-0.5 font-mono text-[11px] uppercase tracking-widest ${
-                  a.tone === 'danger'
-                    ? 'border-rose-400/60 bg-rose-950/70 text-rose-200'
-                    : a.tone === 'warn'
-                      ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
-                      : 'border-sky-400/50 bg-slate-950/70 text-sky-200'
-                }`;
-                // An alert with a place is a button that jumps the camera there (touch has no Space key;
-                // desktop chips were inert spans in the pointer-events-none column).
-                if (a.placed && a.tone !== 'info') {
-                  return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() => ctrl.jumpToAlert(a.id)}
-                      onPointerUp={refocusBattlefield}
-                      className={`${cls} pointer-events-auto text-left hover:brightness-125 active:brightness-125 ${touch ? 'min-h-10' : ''}`}
-                    >
-                      {a.text}
-                      <span className="text-slate-400">{touch ? ' · Tap: go there' : a.id === spaceAlertId ? ' · Click or Space: go there' : ' · Click: go there'}</span>
-                    </button>
-                  );
-                }
-                return (
-                  <span key={a.id} className={cls}>
-                    {a.text}
-                  </span>
-                );
-              })}
-            </div>
+            {/* Visual twin of the voice alerts (works with sound off). Phones: at most two, one while
+                placing or aiming, so the map stays clear. */}
+            {narrow && !finished && !hud.localDefeated && (
+              <AlertSlot
+                compact
+                alerts={hud.alerts.slice(0, hud.placing || hud.powerTargeting ? 1 : 2)}
+                breaks={breakNotices(hud.diplomacy?.leave.leavingInS ?? null, hud.players)}
+                spaceId={spaceAlertId}
+                onGo={(id) => ctrl.jumpToAlert(id)}
+                onPointerUp={refocusBattlefield}
+              />
+            )}
             {/* Role gating: why the last action was refused (another seat of this nation holds the role).
                 Under the alerts, so a hint coming and going never moves a tappable alert chip (playtest 6). */}
-            {hud.roleHint && !(hud.paused && !finished) && (
-              <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 normal-case tracking-normal text-amber-200">
+            {narrow && !sheetOpen && hud.roleHint && !(hud.paused && !finished) && (
+              <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 text-amber-200">
                 {hud.roleHint}
               </span>
             )}
             {/* Polish loop 41: say the objective once at match start (no HUD line said how to win).
                 Touch screens get it inside the briefing chip below instead. */}
             {!touch && !finished && !hud.localDefeated && hud.elapsedSeconds < MISSION_SECONDS && (
-              <span role="status" className={`${HUD_CHIP_COLUMN} normal-case tracking-normal text-[#f2b544]`}>
+              <span role="status" className={`${HUD_CHIP_COLUMN} text-[#f2b544]`}>
                 {missionText(hud.enemyDirection, hud.enemyDirections)}
               </span>
             )}
@@ -1195,10 +1184,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 card. It closes with its X, after the first order, and while the Controls card is open.
                 Polish loop 48: one briefing chip (short objective over a short tip, one X) as wide as the
                 screen allows; the separate objective and 17rem tip chips stacked to ~27% of a 390x844 phone. */}
-            {touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < 90 && (
+            {touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < (sideways ? 30 : 90) && !(sideways && mapOpen) && (
               // Playtest 10 (844x390): the 40 px X made a one-line chip two lines tall with the X sitting low.
               // Centred, with negative margins so the touch target no longer sets the chip's height.
-              <span className="pointer-events-auto flex w-fit max-w-[calc(100vw-1.5rem)] items-center gap-1 whitespace-normal rounded-none border border-slate-700/70 bg-black/75 px-2 py-0.5 normal-case tracking-normal text-slate-300">
+              <span className="pointer-events-auto flex w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)] items-center gap-1 whitespace-normal border border-[var(--line)] bg-[var(--panel)] px-2 py-0.5 text-slate-300">
                 <span className="flex flex-col py-0.5">
                   {/* Stays as long as the briefing chip (playtest 11: it went after ~5 s, often while a toast covered it). */}
                   {!finished && !hud.localDefeated && (
@@ -1212,7 +1201,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   type="button"
                   onClick={() => setTouchTipClosed(true)}
                   aria-label="Close briefing"
-                  className="-my-2.5 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center font-mono text-sm text-slate-400 active:text-slate-100"
+                  className="-my-2.5 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center text-sm text-slate-400 active:text-slate-100"
                 >
                   ✕
                 </button>
@@ -1222,7 +1211,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 action only, and not while the docked Controls card teaches the full set (polish loop 54). */}
             {!touch && newcomer && !finished && !hud.localDefeated && hud.selection.ownUnits > 0 && !hud.orderGiven && !hud.controlsOpen &&
               !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && !hud.attackMoveArmed && !hud.pingArmed && (
-                <span role="status" className={`${HUD_CHIP_COLUMN} normal-case tracking-normal text-emerald-200`}>
+                <span role="status" className={`${HUD_CHIP_COLUMN} text-emerald-200`}>
                   {hud.simpleControls
                     ? 'Click the ground to send them · click an enemy to attack (? for more)'
                     : 'Right-click the ground to move · right-click an enemy to attack'}
@@ -1231,15 +1220,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
 
           <div className="mt-auto flex w-full flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
-            {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; on
-                touch it sits in this column, above everything else in it. */}
-            {commsOn && touch && (
+            {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; it
+                sits in this column, above everything else in it. */}
+            {commsOn && (
+              <div className={sheetOpen && !sideways ? 'absolute inset-x-0 bottom-[calc(min(52dvh,460px)-0.25rem)]' : 'contents'}>
               <CommsStrip
                 open={chatOpen}
-                touch
-                inline
+                touch={touch}
                 hasAllies={() => ctrl.allyCountryIds().length > 0}
                 onAllyChat={(text) => ctrl.sendAllyChat(text)}
+                onOpenPlayers={openPlayersFromChat}
                 onGoToPing={(x, y) => {
                   ctrl.centerOnTile(x + 0.5, y + 0.5);
                   canvasRef.current?.focus({ preventScroll: true });
@@ -1249,6 +1239,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   canvasRef.current?.focus({ preventScroll: true });
                 }}
               />
+              </div>
             )}
             {/* Phone aiming a power (polish loop 54, playtest 10: under half the map left to aim in): the
                 cluster steps aside like Field orders does, kept mounted; only the aimed power stays. */}
@@ -1259,7 +1250,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 type="button"
                 onClick={() => ctrl.toggleFollowArmy()}
                 aria-pressed={hud.armyFollow === 'following'}
-                className={`pointer-events-auto flex min-h-10 items-center gap-2 rounded-sm border px-3 font-mono text-xs font-semibold uppercase tracking-widest ${
+                className={`pointer-events-auto flex min-h-10 items-center gap-2 rounded-sm border px-3 text-xs font-semibold ${
                   hud.armyFollow === 'following'
                     ? 'border-rose-400/70 bg-black/85 text-rose-200 active:bg-rose-950'
                     : 'border-slate-600 bg-black/80 text-slate-200 active:bg-slate-800'
@@ -1274,196 +1265,141 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 )}
               </button>
             )}
-            {/* Touch: what is selected, on the battlefield (the drawer is usually closed), with a quick clear. */}
-            {touch && !finished && hud.selection.count > 0 && (
-              // Playtest 10 (phone): the whole chip was the clear button, so touching the info dropped the
-              // army. The info is a status line; only the ✕ clears.
-              <div
-                role="status"
-                className="pointer-events-auto flex min-h-10 max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-emerald-400/60 bg-black/85 pl-3 font-mono text-xs font-semibold uppercase tracking-widest text-emerald-200"
-              >
-                {/* Playtest 7: '6 SELECTED' hid what the group is and how worn it is (the drawer had it). */}
-                {/* Playtest 11: one truncated line read '10 Riflemen · 1 Light Tank · 1 …'; it wraps to two. */}
-                <span className="line-clamp-2 min-w-0 py-1 normal-case leading-snug tracking-normal">{hud.selection.label || `${hud.selection.count} selected`}</span>
-                {hud.selection.condition && (
-                  <span
-                    className={`shrink-0 ${
-                      hud.selection.condition === 'healthy' || hud.selection.condition === 'building'
-                        ? 'text-emerald-400'
-                        : hud.selection.condition === 'damaged'
-                          ? 'text-amber-300'
-                          : 'text-rose-400'
-                    }`}
-                  >
-                    {conditionText(hud.selection)}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => ctrl.clearSelection()}
-                  aria-label="Clear selection"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center border-l border-emerald-400/30 text-slate-400 active:bg-emerald-950"
-                >
-                  <span aria-hidden>✕</span>
-                </button>
-              </div>
-            )}
-            {/* Touch: the rally hint lived only in the closed drawer (playtest 5). */}
-            {touch && !finished && showTouchRallyHint(hud) && (
-              <p className="pointer-events-none rounded-sm border border-slate-700 bg-black/75 px-2 py-1 text-[11px] leading-snug text-slate-200">
-                Tap open ground to set a rally point
-              </p>
-            )}
-            {/* Touch: ARMY, and BASE as a way home from the black, unexplored shroud without the drawer. 48 px
-                see-through buttons, with the support powers in one row below, so the cluster covers as
-                little of the battlefield (new infantry, attackers at the base edge) as it can. */}
-            {touch && !finished && !hud.seat.spectator && (
-              // Polish loop 53: wraps instead of clipping a 7th button (ARMY..STOP online with an MCV, 390 px);
-              // as the bottom row it keeps clear of the Build & command button (DRAWER_RESERVE).
-              <div className={`flex max-w-full flex-wrap gap-2 ${drawerAllowed && hud.powers.length === 0 ? DRAWER_RESERVE : ''}`}>
-                {!hud.localDefeated && (
-                  <button
-                    type="button"
-                    onClick={() => ctrl.selectArmy(true)}
-                    aria-label="Select all combat units"
-                    className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
-                  >
-                    Army
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => ctrl.centerOnHome()}
-                  aria-label="Centre on your base"
-                  className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
-                >
-                  Base
-                </button>
-                {/* Online: chat and map pings without a keyboard (no Enter, no Alt+click on touch). */}
-                {commsOn && (
-                  <button
-                    type="button"
-                    onClick={() => setChatOpen(true)}
-                    aria-label="Open chat"
-                    className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
-                  >
-                    Chat
-                  </button>
-                )}
-                {commsOn && (
-                  <button
-                    type="button"
-                    onClick={() => ctrl.armPing()}
-                    aria-pressed={hud.pingArmed}
-                    aria-label={hud.pingArmed ? 'Cancel the map ping' : 'Ping a spot on the map'}
-                    className={`pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
-                      hud.pingArmed
-                        ? 'border-sky-400 bg-sky-950/85 text-sky-200 active:bg-sky-900'
-                        : 'border-slate-700 bg-slate-950/70 text-slate-200 active:bg-slate-800'
-                    }`}
-                  >
-                    Ping
-                  </button>
-                )}
-                {/* Skirmish: pause without opening the drawer. */}
-                {isSkirmish && hud.canPause && (
-                  <button
-                    type="button"
-                    onClick={() => ctrl.togglePause()}
-                    aria-pressed={hud.paused}
-                    aria-label={hud.paused ? 'Resume the skirmish' : 'Pause the skirmish'}
-                    className={`pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
-                      hud.paused
-                        ? 'border-amber-400 bg-amber-950/85 text-amber-200 active:bg-amber-900'
-                        : 'border-slate-700 bg-slate-950/70 text-slate-200 active:bg-slate-800'
-                    }`}
-                  >
-                    {hud.paused ? 'Play' : 'Pause'}
-                  </button>
-                )}
-                {/* A selected MCV: DEPLOY right here (playtest 6: it lived only in the drawer, and only while idle). */}
-                {!hud.localDefeated && hud.selection.canDeploy && (
-                  <button
-                    type="button"
-                    onClick={() => ctrl.deploySelected()}
-                    aria-label="Deploy the selected MCV into a Construction Yard"
-                    className="pointer-events-auto flex h-12 min-w-12 items-center justify-center rounded-lg border border-amber-400/70 bg-amber-950/80 px-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-amber-200 shadow-lg active:bg-amber-900"
-                  >
-                    Deploy
-                  </button>
-                )}
-                {/* MOVE and STOP go last: they come and go with the selection, so they must not shift BASE / PAUSE under the thumb (playtest 5).
-                    MOVE (polish loop 43): a tap is an attack-move, so a retreat needs a plain move for the next tap. */}
-                {!hud.localDefeated && hud.selection.ownUnits > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => ctrl.armPlainMove()}
-                    aria-pressed={hud.moveArmed}
-                    aria-label={hud.moveArmed ? 'Cancel the move' : 'Move without fighting: tap a spot next (retreat)'}
-                    className={`pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold uppercase tracking-widest shadow-lg ${
-                      hud.moveArmed
-                        ? 'border-emerald-400 bg-emerald-950/85 text-emerald-200 active:bg-emerald-900'
-                        : 'border-slate-700 bg-slate-950/70 text-slate-200 active:bg-slate-800'
-                    }`}
-                  >
-                    Move
-                  </button>
-                )}
-                {!hud.localDefeated && hud.selection.ownUnits > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => ctrl.stopSelected()}
-                    aria-label="Selected units stop and hold position"
-                    className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 font-mono text-[11px] font-semibold uppercase tracking-widest text-slate-200 shadow-lg active:bg-slate-800"
-                  >
-                    Stop
-                  </button>
-                )}
-              </div>
-            )}
             </div>
-            {/* The world keeps running behind the results: no power timers once the match is decided. */}
-            {!finished && hud.powers.length > 0 && (
-              <div className={`max-w-full ${drawerAllowed ? DRAWER_RESERVE : ''}`}>
-                <SupportPowers
-                  powers={hud.powers}
-                  targeting={hud.powerTargeting}
-                  onSelect={(id) => ctrl.togglePowerTargeting(id)}
-                  onExplain={(text) => ctrl.explainUnavailable(text)}
-                  compact={touch}
-                  only={aimingTouch ? hud.powerTargeting : null}
+            {phoneHud && (
+              <div className={`w-full ${sheetOpen ? 'invisible short:visible' : ''}`}>
+                <PhoneDock
+                  hud={hud}
+                  aiming={!!hud.powerTargeting}
+                  mapOpen={mapOpen}
+                  map={
+                    <MinimapPanel
+                      hud={hud}
+                      canvasRef={minimapRef}
+                      onPoint={(x, y, w, shift) => ctrl.minimapJump(x, y, w, shift)}
+                      onCommand={(x, y, w, shift) => ctrl.minimapCommand(x, y, w, shift)}
+                      onPing={isSkirmish ? undefined : (x, y, w) => ctrl.minimapPing(x, y, w)}
+                    />
+                  }
+                  actions={{
+                    onArmy: () => ctrl.selectArmy(true),
+                    onBase: () => ctrl.centerOnHome(),
+                    onMove: () => ctrl.armPlainMove(),
+                    onAttackMove: () => ctrl.armAttackMove(),
+                    onStop: () => ctrl.stopSelected(),
+                    onDeploy: () => ctrl.deploySelected(),
+                    onUnload: () => ctrl.unloadSelected(),
+                    onRepair: () => ctrl.toolOnSelected('repair'),
+                    onSell: () => ctrl.toolOnSelected('sell'),
+                    onTool: (m) => ctrl.toggleCursorMode(m),
+                    onExplain: (text) => ctrl.explainUnavailable(text),
+                    onWatchFront: () => ctrl.watchFront(),
+                    onClear: () => ctrl.clearSelection(),
+                    onPower: (id) => ctrl.togglePowerTargeting(id),
+                    onMap: () => setMapOpen((o) => !o),
+                    onBuild: () => {
+                      setDiplomacyOpen(false);
+                      ctrl.setDeckOpen(true);
+                    },
+                    onPause: isSkirmish ? () => ctrl.togglePause() : undefined,
+                    onChat: commsOn ? () => setChatOpen(true) : undefined,
+                    onPing: commsOn ? () => ctrl.armPing() : undefined,
+                  }}
                 />
               </div>
             )}
           </div>
         </div>
+        {narrow && !finished && !showDefeat && (
+          // Behind the Leave dialog and with the seat lost it is inert, and looks it.
+          <div
+            data-hud="phone"
+            className={connectionLost ? 'opacity-40 grayscale' : backConfirmShown || forfeit ? 'opacity-40' : ''}
+            inert={connectionLost || backConfirmShown || !!forfeit}
+            onPointerUp={refocusBattlefield}
+          >
+            <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex justify-between gap-1">
+              <ResourceBar hud={hud} nationId={localCountryId} matchLabel={isSkirmish ? 'Skirmish' : `Op ${config.matchId}`} compact />
+              <TopActions
+                hud={hud}
+                compact
+                playersOpen={diplomacyOpen}
+                onPlayers={() => {
+                  ctrl.setDeckOpen(false);
+                  setDiplomacyOpen((o) => !o);
+                }}
+                onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
+                onControls={() => ctrl.toggleControls()}
+                onLeave={guardBack ? () => setBackConfirm(true) : leave}
+                leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+              />
+            </div>
+            {sheetOpen && (
+              <BuildSheet
+                hud={hud}
+                nextId={repeatGoal}
+                message={sheetMessage}
+                onTab={(tab) => ctrl.setDeckTab(tab)}
+                onPick={(id, five) => {
+                  ctrl.pickDeckCard(id, five, true);
+                  // Out of the way, so the player can see where to build.
+                  if (ctrl.placingType === id) ctrl.setDeckOpen(false);
+                }}
+                onCancel={(id) => {
+                  const u = hud.unitGroups.flatMap((g) => g.units).find((x) => x.id === id);
+                  if (u) ctrl.cancelUnit(id, u.producerId);
+                }}
+                onRepeat={(id) => ctrl.toggleRepeat(id)}
+                onTool={(m) => {
+                  ctrl.toggleCursorMode(m);
+                  closeSheet();
+                }}
+                onExplain={(text) => ctrl.explainUnavailable(text)}
+                onClose={closeSheet}
+                onCover={coverMap}
+              />
+            )}
+          </div>
+        )}
+        {!narrow && (
+          <WideHud
+            hud={hud}
+            ctrl={ctrl}
+            nationId={localCountryId}
+            matchLabel={isSkirmish ? 'Skirmish' : `Op ${config.matchId}`}
+            minimapRef={minimapRef}
+            orders={fieldOrdersPanel}
+            nextId={repeatGoal}
+            spaceAlertId={spaceAlertId}
+            playersOpen={diplomacyOpen}
+            onPlayers={(open) => {
+              setDiplomacyOpen(open);
+              if (!open) canvasRef.current?.focus({ preventScroll: true });
+            }}
+            offers={pinnedOffers}
+            allianceActions={allianceActions}
+            online={!isSkirmish}
+            diplomacyLabel={skirmishSetup ? skirmishDiplomacyLabel(skirmishSetup) : undefined}
+            onChat={commsOn ? () => setChatOpen(true) : undefined}
+            onLeave={guardBack ? () => setBackConfirm(true) : leave}
+            leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+            inert={backConfirmShown || !!forfeit}
+            lost={connectionLost && !finished}
+            onPointerUp={refocusBattlefield}
+          />
+        )}
         {/* Playtest 12: the first-run card stayed undimmed over the Leave dialog and the 'Skirmish left' report. */}
-        {hud.controlsOpen && !finished && !showDefeat && !connectionLost && !forfeit && !backConfirmShown && (
+        {/* The Players drawer and pinned offers need the docked card's corner: it steps aside until they close. */}
+        {hud.controlsOpen && !(hud.controlsDocked && drawerBesideToasts) && !finished && !showDefeat && !connectionLost && !forfeit && !backConfirmShown && (
           <ControlsCard
             touch={touch}
             comms={!isSkirmish}
             docked={hud.controlsDocked}
             pause={isSkirmish}
-            diplomacy={!!hud.diplomacy}
+            diplomacy
             simple={simple}
             onSimpleChange={(on) => simpleControls.set(on)}
             onClose={() => ctrl.toggleControls(false)}
-          />
-        )}
-        {commsOn && !touch && (
-          <CommsStrip
-            open={chatOpen}
-            touch={touch}
-            hasAllies={() => ctrl.allyCountryIds().length > 0}
-            onAllyChat={(text) => ctrl.sendAllyChat(text)}
-            onGoToPing={(x, y) => {
-              ctrl.centerOnTile(x + 0.5, y + 0.5);
-              canvasRef.current?.focus({ preventScroll: true });
-            }}
-            onClose={() => {
-              setChatOpen(false);
-              canvasRef.current?.focus({ preventScroll: true });
-            }}
           />
         )}
         {backConfirmShown && (
@@ -1476,7 +1412,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               aria-describedby="back-confirm-body"
               className="w-[min(26rem,100%)] rounded-sm border border-l-2 border-[#1f2a36] border-l-[#f87171] bg-[#0d131a] p-5 shadow-md shadow-black/40"
             >
-              <h2 id="back-confirm-title" className="font-mono text-lg font-bold uppercase tracking-[0.2em] text-[#f87171]">
+              <h2 id="back-confirm-title" className="text-lg font-bold text-[#f87171]">
                 {isSkirmish ? 'Leave skirmish?' : 'Leave match?'}
               </h2>
               <p id="back-confirm-body" className="mt-2 text-sm text-[#c4ced8]">
@@ -1497,7 +1433,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     setBackConfirm(false);
                     canvasRef.current?.focus({ preventScroll: true });
                   }}
-                  className="min-h-11 rounded-sm border border-[#f2b544] bg-[#f2b544] px-4 py-2 font-mono text-xs font-semibold uppercase tracking-widest text-black hover:bg-[#f5c76b]"
+                  className="min-h-11 rounded-sm border border-[#f2b544] bg-[#f2b544] px-4 py-2 text-[13px] font-semibold text-black hover:bg-[#f5c76b]"
                 >
                   {isSkirmish ? 'Stay in skirmish' : 'Stay in match'}
                 </button>
@@ -1515,7 +1451,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     }
                     leave();
                   }}
-                  className="min-h-11 rounded-sm border border-rose-500/60 px-4 py-2 font-mono text-xs uppercase tracking-widest text-rose-200 hover:bg-rose-500/15"
+                  className="min-h-11 rounded-sm border border-rose-500/60 px-4 py-2 text-[13px] text-rose-200 hover:bg-rose-500/15"
                 >
                   {isSkirmish ? 'Leave skirmish' : 'Leave match'}
                 </button>
@@ -1523,18 +1459,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </section>
           </div>
         )}
-        {diplomacyOpen && hud.diplomacy && !finished && !showDefeat && !connectionLost && (
-          <div className="absolute right-3 top-3 z-20" onPointerUp={refocusBattlefield}>
-            <DiplomacyPanel
-              diplomacy={hud.diplomacy}
+        {narrow && diplomacyOpen && !finished && !showDefeat && !connectionLost && (
+          <div className="absolute right-2 top-[60px] z-20 flex max-h-[calc(100%-68px)]" onPointerUp={refocusBattlefield}>
+            <PlayersDrawer
+              hud={hud}
+              actions={allianceActions}
               modeLabel={skirmishSetup ? skirmishDiplomacyLabel(skirmishSetup) : undefined}
-              nations={hud.nations}
-              onPropose={(id) => ctrl.proposeAlliance(id)}
-              onRespond={(from, accept) => ctrl.respondAlliance(from, accept)}
-              onCancel={(id) => ctrl.cancelProposal(id)}
-              onVeto={(id) => ctrl.vetoProposal(id)}
-              onLeave={() => ctrl.leaveAlliance()}
-              onSuggest={(action, id) => ctrl.suggestToPresident(action, id)}
+              onRelationColors={() => ctrl.toggleRelationColors()}
+              onAssignRole={(id, role) => ctrl.assignRole(id, role)}
+              onClaimRole={(role) => ctrl.claimVacantRole(role)}
+              onCancelQueueItem={(id, index, unitTypeId) => ctrl.cancelQueueItem(id, index, unitTypeId)}
               onClose={() => {
                 setDiplomacyOpen(false);
                 canvasRef.current?.focus({ preventScroll: true });
@@ -1548,8 +1482,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {hud.artLoading && !hud.catchUp && !connectionLost && (
           <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1014]">
             <div className="text-center">
-              <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-teal-300/70">Stand by</div>
-              <div className="mt-2 font-mono text-sm font-bold uppercase tracking-[0.25em] text-slate-200">Deploying to the battlefield…</div>
+              <div className="text-[12px] text-teal-300/70">Stand by</div>
+              <div className="mt-2 text-sm font-bold text-slate-200">Deploying to the battlefield…</div>
             </div>
           </div>
         )}
@@ -1557,8 +1491,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {hud.catchUp && !connectionLost && (
           <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px]">
             <div className="w-[min(26rem,92vw)] rounded-sm border border-teal-400/40 bg-[#0d131a]/95 p-6 text-center shadow-2xl">
-              <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-teal-300/70">Uplink restored</div>
-              <h2 className="mt-2 font-mono text-lg font-bold uppercase tracking-[0.2em] text-slate-100">Reconnecting to your battle…</h2>
+              <div className="text-[12px] text-teal-300/70">Uplink restored</div>
+              <h2 className="mt-2 text-lg font-bold text-slate-100">Reconnecting to your battle…</h2>
               <p className="mt-2 text-sm text-slate-400">
                 Catching up on what happened while you were away
                 {hud.catchUp.secondsLeft > 0 ? ` (${formatClock(hud.catchUp.secondsLeft)} of battle to replay)` : ''}.
@@ -1575,25 +1509,31 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             newcomer hints, Field orders and the base in the middle of the view are never covered.
             Narrow screens have no room beside that column: the banners sit below its timer, orders
             and alerts instead of on top of them (playtest 4 batch 2: PAUSED hid the match clock). */}
-        <div className="pointer-events-none absolute inset-x-3 top-[38%] z-10 flex flex-col items-center gap-2 md:left-[23.5rem] md:top-6">
+        <div
+          className={`pointer-events-none absolute flex flex-col items-center gap-2 ${
+            sheetOpen
+              ? 'inset-x-3 top-[60px] z-30 short:right-[calc(50%+8px)]'
+              : 'inset-x-3 top-[38%] z-10 md:left-[23.5rem] md:top-[60px] wide:left-3 wide:top-[156px]'
+          }`}
+        >
           {hud.paused && !finished && !backConfirmShown && !forfeit && (
             <button
               type="button"
               onClick={() => ctrl.togglePause(false)}
-              className="pointer-events-auto whitespace-nowrap rounded-sm border border-amber-400/70 bg-black/85 px-4 py-3 font-mono text-sm font-semibold uppercase tracking-[0.2em] text-amber-200 shadow-2xl hover:bg-black/95 sm:px-6 sm:tracking-[0.25em]"
+              className="pointer-events-auto whitespace-nowrap rounded-sm border border-amber-400/70 bg-[var(--panel-solid)] px-4 py-3 text-sm font-semibold text-amber-200 shadow-2xl hover:bg-black/95 "
             >
               Paused
-              <span className="ml-2 text-xs tracking-wider text-slate-400 sm:ml-3 sm:tracking-widest">
+              <span className="ml-2 text-xs text-slate-400 sm:ml-3 ">
                 <span aria-hidden>· </span>
                 {touch ? 'Tap to resume' : 'P to resume'}
               </span>
             </button>
           )}
           {/* Paused: the refusal hint sits right under the banner (the left HUD column is behind it on phones). */}
-          {hud.paused && !finished && hud.roleHint && (
+          {hud.roleHint && (!narrow || (hud.paused && !finished)) && (
             <span
               role="status"
-              className="max-w-full rounded-sm border border-amber-400/60 bg-black/85 px-3 py-1 text-center font-mono text-[11px] text-amber-200 shadow-lg"
+              className="max-w-full rounded-sm border border-amber-400/60 bg-[var(--panel-solid)] px-3 py-1 text-center text-[13px] text-amber-200 shadow-lg"
             >
               {hud.roleHint}
             </span>
@@ -1602,7 +1542,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {reconnecting && (
             <div
               role="status"
-              className="rounded border border-amber-400/40 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg"
+              className="rounded border border-amber-400/40 bg-black/80 px-4 py-2 text-xs text-amber-200 shadow-lg"
             >
               Connection dropped — reconnecting…
             </div>
@@ -1611,17 +1551,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {waiting && !connectionLost && !reconnecting && waitingText && (
             <div
               role="status"
-              className="max-w-full rounded border border-amber-400/40 bg-black/80 px-4 py-2 text-center font-mono text-xs uppercase tracking-widest text-amber-200 shadow-lg"
+              className="max-w-full rounded border border-amber-400/40 bg-black/80 px-4 py-2 text-center text-xs text-amber-200 shadow-lg"
             >
               <div>{waitingText.title}</div>
-              {waitingText.detail && <div className="mt-1 normal-case tracking-normal text-amber-200/75">{waitingText.detail}</div>}
+              {waitingText.detail && <div className="mt-1 text-amber-200/75">{waitingText.detail}</div>}
               {/* A frozen opponent no longer holds everyone for 45 s (playtest 6): after a short wait any
                   player may go on without them (the relay parks their seat: they can still rejoin). */}
               {stopWaitingTick !== null && (
                 <button
                   type="button"
                   onClick={() => getRelay().send({ type: 'STOP_WAITING', tick: stopWaitingTick })}
-                  className="pointer-events-auto mt-2 min-h-10 rounded-sm border border-amber-400/70 bg-amber-950/60 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.15em] text-amber-100 hover:bg-amber-900/70"
+                  className="pointer-events-auto mt-2 min-h-10 rounded-sm border border-amber-400/70 bg-amber-950/60 px-3 py-1.5 text-[13px] font-semibold text-amber-100 hover:bg-amber-900/70"
                 >
                   Continue without them
                 </button>
@@ -1632,7 +1572,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {!waiting && !finished && parkedText && (
             <div
               role="status"
-              className="max-w-full rounded border border-amber-400/30 bg-black/75 px-3 py-1.5 text-center font-mono text-[11px] text-amber-200/90 shadow-lg"
+              className="max-w-full rounded border border-amber-400/30 bg-black/75 px-3 py-1.5 text-center text-[13px] text-amber-200/90 shadow-lg"
             >
               {parkedText}
             </div>
@@ -1645,13 +1585,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded border border-rose-500/60 bg-rose-950/90 px-4 py-2 text-center shadow-lg"
             >
               <div>
-                <div className="font-mono text-xs font-semibold uppercase tracking-widest text-rose-200">{desyncCopy().title}</div>
+                <div className="text-xs font-semibold text-rose-200">{desyncCopy().title}</div>
                 <div className="mt-0.5 text-xs text-rose-100/85">{desyncCopy().detail}</div>
               </div>
               <button
                 type="button"
                 onClick={leave}
-                className="rounded-sm border border-rose-400/70 px-3 py-1.5 font-mono text-[11px] uppercase tracking-widest text-rose-100 hover:bg-rose-500/20"
+                className="rounded-sm border border-rose-400/70 px-3 py-1.5 text-[13px] text-rose-100 hover:bg-rose-500/20"
               >
                 Leave match
               </button>
@@ -1709,7 +1649,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         {finished && dismissedResults && narrow && (
-          // Playtest 7 (phone): the observer view had no minimap (it lives in the closed drawer), so the
+          // Playtest 7 (phone): the observer view had no minimap (it lives in the dock), so the
           // 128x128 map could only be dragged around. Tap or drag on it to look anywhere.
           <canvas
             ref={(el) => {
@@ -1739,7 +1679,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <button
             type="button"
             onClick={() => setDismissedResults(false)}
-            className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-sm border border-[#f2b544]/60 bg-black/80 px-4 py-2 pointer-coarse:min-h-11 font-mono text-xs uppercase tracking-widest text-[#f2b544] hover:bg-[#f2b544]/15"
+            className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 wide:bottom-[200px] rounded-sm border border-[#f2b544]/60 bg-black/80 px-4 py-2 pointer-coarse:min-h-11 text-[13px] text-[#f2b544] hover:bg-[#f2b544]/15"
           >
             Show results
           </button>
@@ -1748,7 +1688,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {finished && holding && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" role="status" aria-live="assertive">
             <div
-              className={`outcome-in border-y bg-black/55 px-10 py-4 font-mono text-4xl font-bold uppercase tracking-[0.3em] shadow-lg shadow-black/40 sm:text-6xl ${
+              className={`outcome-in border-y bg-black/55 px-10 py-4 text-4xl font-bold shadow-lg shadow-black/40 sm:text-6xl ${
                 resultsTone === 'win' ? 'border-[#2dd4bf]/60 text-[#2dd4bf]' : resultsTone === 'loss' ? 'border-[#f87171]/60 text-[#f87171]' : 'border-slate-400/60 text-slate-200'
               }`}
             >
@@ -1780,8 +1720,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <button
             type="button"
             onClick={() => setDismissedDefeat(false)}
-            className={`absolute left-1/2 z-10 -translate-x-1/2 rounded-sm border border-[#f87171]/60 bg-black/80 px-4 py-2 font-mono text-xs uppercase tracking-widest text-[#f87171] hover:bg-[#f87171]/15 ${
-              narrow ? 'bottom-20' : 'bottom-6'
+            className={`absolute left-1/2 z-10 -translate-x-1/2 rounded-sm border border-[#f87171]/60 bg-black/80 px-4 py-2 text-[13px] text-[#f87171] hover:bg-[#f87171]/15 ${
+              narrow && !(mapOpen && !sideways) ? 'bottom-20' : 'bottom-[200px]'
             }`}
           >
             After-action report
@@ -1799,7 +1739,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             }
             roster={roster}
             actions={[
-              ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true }] : []),
+              ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true, launches: true }] : []),
               { label: 'Change setup', onClick: changeSetup, primary: !rematch },
               { label: 'Back to HQ', onClick: () => navigateAway(exitHref) },
             ]}
@@ -1827,113 +1767,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </ResultsOverlay>
         )}
         </HudErrorBoundary>
-      </div>
-
-      {drawerAllowed && (
-        <>
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-expanded={drawerOpen}
-            aria-controls="command-sidebar"
-            aria-label={`Build and command: $${hud.credits.toLocaleString('en-US')}, ${hud.lowPower ? 'low power' : 'power OK'}`}
-            // A fixed width (DRAWER_RESERVE keeps the bottom-left row clear of it); below 380 px a two-line
-            // BUILD / credits block, so it never covers the superweapon tile (polish loop 53, 360x780).
-            className="absolute bottom-4 right-3 z-20 flex min-h-[48px] w-[7.5rem] flex-col items-end justify-center overflow-hidden rounded-sm border border-[#f2b544]/60 bg-[#0d131a]/90 px-2 py-1.5 text-right shadow-lg min-[380px]:w-[10.5rem] min-[380px]:px-3"
-          >
-            <span aria-hidden className="whitespace-nowrap font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#f2b544]">
-              Build<span className="max-[379px]:hidden"> &amp; command</span>
-            </span>
-            <span aria-hidden className={`whitespace-nowrap font-mono text-[11px] tabular-nums ${hud.lowPower ? 'text-rose-300' : 'text-slate-300'}`}>
-              ${hud.credits.toLocaleString('en-US')}
-              <span className="max-[379px]:hidden"> · {hud.lowPower ? 'low power' : 'power OK'}</span>
-              {hud.lowPower && <span className="min-[380px]:hidden"> · low</span>}
-            </span>
-          </button>
-          {drawerOpen && (
-            <button
-              type="button"
-              aria-label="Close command sidebar"
-              tabIndex={-1}
-              onClick={() => setDrawerOpen(false)}
-              className="fixed inset-0 z-20 bg-black/40"
-            />
-          )}
-        </>
-      )}
-
-      {/* Seat lost: the battle goes on without this player, so the build panel is greyed out and inert. */}
-      <div
-        // Behind the Leave dialog and the 'Skirmish left' report the sidebar is inert, so it looks it (playtest 12).
-        className={connectionLost && !finished ? 'contents [&>*]:opacity-40 [&>*]:grayscale' : backConfirmShown || forfeit ? 'contents [&>*]:opacity-40' : 'contents'}
-        inert={(connectionLost && !finished) || backConfirmShown || !!forfeit}
-        onPointerUp={refocusBattlefield}
-      >
-      <HudErrorBoundary placement="sidebar">
-      <Sidebar
-        drawer={narrow ? { open: drawerOpen && drawerAllowed, onClose: () => setDrawerOpen(false), notice: drawerNotice } : null}
-        hud={hud}
-        minimapRef={minimapRef}
-        onMinimapPoint={(x, y, w, shift) => ctrl.minimapJump(x, y, w, shift)}
-        onMinimapCommand={(x, y, w, shift) => ctrl.minimapCommand(x, y, w, shift)}
-        onTogglePause={isSkirmish && !forfeit ? () => ctrl.togglePause() : undefined}
-        onSetSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
-        onBuildStructure={buildStructure}
-        nextStructureId={repeatGoal}
-        onBuildUnit={(id, producerId, count) => ctrl.queueUnit(id, producerId, count)}
-        onCancelUnit={(id, producerId) => ctrl.cancelUnit(id, producerId)}
-        onToggleRepeat={(id) => ctrl.toggleRepeat(id)}
-        onUnavailable={(why) => ctrl.explainUnavailable(why)}
-        onDeploy={() => ctrl.deploySelected()}
-        onUnload={() => ctrl.unloadSelected()}
-        onStop={() => ctrl.stopSelected()}
-        onHome={() => {
-          ctrl.centerOnHome();
-          setDrawerOpen(false);
-        }}
-        onWatchFront={() => {
-          ctrl.watchFront();
-          setDrawerOpen(false);
-        }}
-        onControls={() => {
-          ctrl.toggleControls();
-          setDrawerOpen(false);
-        }}
-        onRelationColors={() => ctrl.toggleRelationColors()}
-        onChat={
-          commsOn
-            ? () => {
-                setChatOpen(true);
-                setDrawerOpen(false);
-              }
-            : undefined
-        }
-        onAssignRole={(id, role) => ctrl.assignRole(id, role)}
-        onClaimRole={(role) => ctrl.claimVacantRole(role)}
-        onCancelQueueItem={(id, index, unitTypeId) => ctrl.cancelQueueItem(id, index, unitTypeId)}
-        onDiplomacy={() => {
-          setDiplomacyOpen((o) => !o);
-          setDrawerOpen(false);
-        }}
-        diplomacyOpen={diplomacyOpen}
-        onLeave={
-          guardBack
-            ? () => {
-                // One confirm for every exit (polish loop 49): the Leave dialog pauses a skirmish and says
-                // when leaving counts as a loss; the sidebar's own armed state showed neither.
-                setDrawerOpen(false);
-                setBackConfirm(true);
-              }
-            : leave
-        }
-        leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
-        onToolMode={(m) => {
-          ctrl.toggleCursorMode(m);
-          setDrawerOpen(false);
-        }}
-        onMinimapPing={isSkirmish ? undefined : (x, y, w) => ctrl.minimapPing(x, y, w)}
-      />
-      </HudErrorBoundary>
       </div>
     </div>
   );

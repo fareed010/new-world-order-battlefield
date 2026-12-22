@@ -44,7 +44,7 @@ export default function Switch({
       <span>
         {label}
         {/* Visual only (playtest 10): in the name it read 'Auto-ready in quick playON'; aria-checked says the state. */}
-        <span aria-hidden className="ml-2 font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+        <span aria-hidden className="ml-2 text-[13px] text-[var(--text-muted)]">
           {checked ? 'On' : 'Off'}
         </span>
       </span>

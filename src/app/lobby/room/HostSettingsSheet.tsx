@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { MAP_CATALOG } from '@/config/maps/catalog';
 import { MAX_SEATS_PER_NATION } from '@/shared/roles';
 import type { LobbyState, RoomDiplomacy, RoomSettings } from '@/shared/types';
-import { aiCandidates, countryName, joinedNations, largestNation, nationCount, spawnsOf } from '../model';
+import { aiCandidates, canLock, countryName, joinedNations, largestNation, nationCount, slotOrder, spawnsOf } from '../model';
 import { SETTINGS_DEBOUNCE_MS, lobbyActions, useLobbySession } from '../useLobbyActions';
 import Sheet from '../ui/Sheet';
 import Segmented from '../ui/Segmented';
@@ -13,6 +13,9 @@ import Switch from '../ui/Switch';
 import Stencil from '../ui/Stencil';
 import AnchoredError from '../ui/AnchoredError';
 import AiNationsEditor from './AiNationsEditor';
+import CommanderList from './CommanderList';
+import NationLockSwitch from './NationLockSwitch';
+import SlotOrder from './SlotOrder';
 
 function Row({ field, title, children, applied }: { field: string; title: string; children: ReactNode; applied: boolean }) {
   return (
@@ -47,14 +50,16 @@ export default function HostSettingsSheet({ open, onClose, lobby }: { open: bool
   const send = (patch: Partial<RoomSettings>, debounce = false) =>
     lobbyActions.updateSettings(patch, debounce ? { debounceMs: SETTINGS_DEBOUNCE_MS } : undefined);
   const applied = (f: string) => session.applied === f;
+  const host = lobby.players.find((p) => p.id === lobby.hostId) ?? null;
+  const pending = session.pending !== null;
 
   return (
     <Sheet
       open={open}
       onClose={onClose}
-      title="Room orders"
+      title="Room settings"
       titleId="host-sheet-title"
-      footer="Changing orders unreadies commanders where it matters."
+      footer="A change to the match asks everyone it affects to ready up again."
     >
       <div className="flex flex-col gap-4">
         <Row field="map" title="Map" applied={applied('map')}>
@@ -147,6 +152,26 @@ export default function HostSettingsSheet({ open, onClose, lobby }: { open: bool
             onChange={(next, debounce) => send({ aiNations: next }, debounce)}
           />
         </Row>
+
+        <Row field="kick" title="Commanders" applied={false}>
+          <CommanderList lobby={lobby} />
+        </Row>
+
+        <Row field="slots" title="Start positions" applied={false}>
+          <SlotOrder nations={slotOrder(lobby)} onReorder={(o) => lobbyActions.reorder(o)} disabled={pending} />
+        </Row>
+
+        {host?.countryId && (
+          <Row field="close" title="Your nation" applied={false}>
+            {canLock(host) ? (
+              <NationLockSwitch locked={!!lobby.nationLocked[host.countryId]} onChange={(v) => lobbyActions.lockNation(v)} disabled={pending} />
+            ) : (
+              <p className="text-[13px] text-[var(--text-muted)]">
+                {host.ready ? 'Stand down to open or close your nation to new teammates.' : 'Only the first commander of a nation can close it.'}
+              </p>
+            )}
+          </Row>
+        )}
       </div>
     </Sheet>
   );

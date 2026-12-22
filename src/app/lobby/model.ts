@@ -359,6 +359,8 @@ export interface ClaimOption {
   takenBy: string | null;
   disabled: boolean;
   reason: ClaimBlock | null;
+  /** ROLE_LIMIT because the role must stay free for a teammate who has chosen none, not because I hold too many. */
+  reserved: boolean;
   /** Claim limit for ROLE_LIMIT copy. */
   max: number;
   seats: number;
@@ -388,6 +390,7 @@ export function claimOptions(lobby: LobbyState, self: LobbyPlayer): ClaimOption[
       takenBy: claimer?.name ?? null,
       disabled: reason !== null,
       reason,
+      reserved: reason === 'ROLE_LIMIT' && popcount(next) <= cap,
       max: cap,
       seats: seats.length,
     };
@@ -456,6 +459,76 @@ function plural(n: number, one: string, many: string) {
   return n === 1 ? one : many;
 }
 
+/**
+ * Why the relay cleared my Ready between two lobby states (it says nothing itself, so players sat waiting
+ * for a match they believed they were ready for). null when it did not: a Ready kept, or another room.
+ */
+export function unreadyReason(prev: LobbyState | null, next: LobbyState | null, playerId: PlayerId | null): string | null {
+  const before = me(prev, playerId);
+  const after = me(next, playerId);
+  if (!prev || !next || prev.matchId !== next.matchId || !before?.ready || !after || after.ready) return null;
+  const a = prev.settings;
+  const b = next.settings;
+  const why: string[] = [];
+  if (a.mapId !== b.mapId) why.push(`the map is now ${getMapCatalogEntry(b.mapId).name}`);
+  if (a.diplomacy !== b.diplomacy) why.push(`alliances are now ${DIPLOMACY_LABELS[b.diplomacy]}`);
+  if (a.partnerMode !== b.partnerMode) why.push(`partner grants are now ${b.partnerMode === 'bonus' ? 'on' : 'off'}`);
+  if (a.maxSeatsPerNation !== b.maxSeatsPerNation) why.push(`a nation now has ${b.maxSeatsPerNation} ${plural(b.maxSeatsPerNation, 'seat', 'seats')}`);
+  const added = b.aiNations.filter((n) => !a.aiNations.some((o) => o.countryId === n.countryId)).map((n) => countryName(n.countryId));
+  const gone = a.aiNations.filter((n) => !b.aiNations.some((o) => o.countryId === n.countryId)).map((n) => countryName(n.countryId));
+  if (added.length) why.push(`${added.join(' and ')} joined as an AI opponent`);
+  if (gone.length) why.push(`the AI nation ${gone.join(' and ')} was removed`);
+  if (!added.length && !gone.length && JSON.stringify(a.aiNations) !== JSON.stringify(b.aiNations)) why.push('the AI level changed');
+  if (after.countryId && before.roles !== after.roles) {
+    const roles = ROLE_ORDER.filter((bit) => (after.roles & bit) !== 0).map((bit) => ROLE_TITLES[bit]);
+    why.push(`your roles changed: you now hold ${roles.length > 1 ? `${roles.slice(0, -1).join(', ')} and ${roles.at(-1)}` : roles[0]}`);
+  }
+  if (after.countryId && (prev.partners[after.countryId] ?? null) !== (next.partners[after.countryId] ?? null) && a.partnerMode === b.partnerMode)
+    why.push(`your partner is now ${partnerLabel(next.partners[after.countryId] ?? null)}`);
+  if (before.slot !== after.slot) why.push('your start position moved');
+  const text = why.length ? why.join('; ') : 'the room changed';
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
+export interface ReadyTrack {
+  /** The seat this is about: a new seat (a rejoin that lost the old one) starts over. */
+  playerId: PlayerId | null;
+  /** The last state in which this seat was ready; null once a Stand down was answered. */
+  ready: LobbyState | null;
+  /** This tab asked to lose Ready (Stand down, or Add AI & deploy while ready). */
+  expected: boolean;
+  /** Why the relay took Ready away. `seq` rises once per loss (one cue each). */
+  notice: { seq: number; reason: string } | null;
+  seq: number;
+}
+export const READY_TRACK_INIT: ReadyTrack = { playerId: null, ready: null, expected: false, notice: null, seq: 0 };
+
+/**
+ * Follow my Ready across lobby states. A dropped link (no lobby) changes nothing, so a Ready lost while
+ * away is still explained; while the notice shows, its reason follows the room.
+ */
+export function nextReadyTrack(t: ReadyTrack, lobby: LobbyState | null, playerId: PlayerId | null): ReadyTrack {
+  const self = me(lobby, playerId);
+  if (!lobby || !self) return t;
+  const same = t.playerId === playerId && t.ready?.matchId === lobby.matchId;
+  // A state sent before the relay handled my Stand down still shows me ready: `expected` waits for its answer.
+  if (self.ready) return { ...t, playerId, ready: lobby, expected: same && t.expected, notice: null };
+  if (!same || t.expected || me(t.ready, playerId)?.countryId !== self.countryId) return { ...t, playerId, ready: null, expected: false, notice: null };
+  const reason = unreadyReason(t.ready, lobby, playerId);
+  if (!reason || reason === t.notice?.reason) return t;
+  const seq = t.notice ? t.seq : t.seq + 1;
+  return { ...t, seq, notice: { seq, reason } };
+}
+
+/** Why friends cannot be invited into my own nation right now; null when they can. */
+export function teamInviteBlock(lobby: LobbyState, self: LobbyPlayer | null): string | null {
+  if (!self?.countryId) return 'Choose a nation first.';
+  if (lobby.nationLocked[self.countryId]) return 'Your nation is closed to new seats.';
+  const cap = lobby.settings.maxSeatsPerNation;
+  if (nationSeats(lobby, self.countryId).length >= cap) return cap === 1 ? 'This room allows one commander per nation.' : `All ${cap} seats of your nation are taken.`;
+  return null;
+}
+
 /** Why the match has not started yet, in the order a commander should fix them. Empty = starts when the last seat readies. */
 export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Blocker[] {
   const out: Blocker[] = [];
@@ -475,7 +548,12 @@ export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Bloc
       id: 'nations',
       text: `Need at least ${min} nations (${have} now)`,
       clause: `the match needs at least ${min} nations (${have} now)`,
-      fix: isHost ? { label: 'Add AI opponent and deploy', short: 'Add AI & deploy', target: 'deploy-ai' } : { label: 'Join another nation', short: 'Join a nation', target: 'board' },
+      // With others in the room it cannot deploy at once: a new AI nation asks everyone to ready up again.
+      fix: isHost
+        ? lobby.players.length > 1
+          ? { label: 'Add an AI opponent', short: 'Add AI opponent', target: 'deploy-ai' }
+          : { label: 'Add AI opponent and deploy', short: 'Add AI & deploy', target: 'deploy-ai' }
+         : { label: 'Join another nation', short: 'Join a nation', target: 'board' },
     });
   const spawns = spawnsOf(lobby.settings);
   if (have > spawns)
@@ -652,13 +730,17 @@ export function roomSummaryLine(settings: RoomSettings, deployDifficulty: string
   return `${getMapCatalogEntry(settings.mapId).name} · ${DIPLOMACY_LABELS[settings.diplomacy]} · ${ai}`;
 }
 
+/** A quick-play room's line: no AI wording, since its panel offers Deploy vs AI now. */
+export function roomRulesLine(settings: RoomSettings): string {
+  return `${getMapCatalogEntry(settings.mapId).name} · ${DIPLOMACY_LABELS[settings.diplomacy]}`;
+}
+
 /** Countries the host may add as AI nations: playable, not joined by humans, not already AI. */
 export function aiCandidates(lobby: LobbyState): CountryId[] {
   const joined = joinedNations(lobby);
   return PLAYABLE_COUNTRY_IDS.filter((id) => !joined.has(id) && !aiOf(lobby, id));
 }
 
-/** The first playable country (the "Co-op vs AI" create preset's AI nation). */
 /**
  * D7 "Deploy vs AI": the room's AI line-up plus AI nations of `difficulty` (free playable countries,
  * never a joined one) until the room has minNations nations and the map's spawns allow. The country
@@ -682,8 +764,9 @@ export function aiToDeploy(lobby: LobbyState, difficulty: AIDifficultyId = 'norm
   return out;
 }
 
-export function firstAiCandidate(): CountryId | null {
-  return PLAYABLE_COUNTRY_IDS[0] ?? null;
+/** The AI nation of the "Co-op vs AI" create preset: never the nation the host is about to lead. */
+export function coopAiNation(hostNation: CountryId): CountryId | null {
+  return PLAYABLE_COUNTRY_IDS.find((id) => id !== hostNation) ?? null;
 }
 
 /** Largest human seat count of any nation (the seats-per-nation floor). */

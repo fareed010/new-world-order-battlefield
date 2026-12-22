@@ -49,11 +49,15 @@ const SFX_RULES: Partial<Record<SfxId, Partial<SfxRule>>> = {
   construction_complete: { cap: 1, throttleMs: 600, pitch: 0 },
   sell: { cap: 2, throttleMs: 200, pitch: 0.03 },
   harvester_unload: { cap: 2, throttleMs: 1500, pitch: 0.04, gain: 0.6 },
-  ui_click: { cap: 3, throttleMs: 40, pitch: 0.03, gain: 0.8 },
+  ui_click: { cap: 3, throttleMs: 40, pitch: 0.03 },
   ui_hover: { cap: 2, throttleMs: 70, pitch: 0.04, gain: 0.35 },
   ui_confirm: { cap: 2, throttleMs: 120, pitch: 0.02 },
   ui_error: { cap: 1, throttleMs: 250, pitch: 0 },
   ui_notify: { cap: 1, throttleMs: 400, pitch: 0 },
+  ui_deploy: { cap: 1, throttleMs: 2000, pitch: 0 },
+  ui_power_ready: { cap: 1, throttleMs: 1000, pitch: 0 },
+  ui_unready: { cap: 1, throttleMs: 400, pitch: 0 },
+  ui_alliance_broken: { cap: 1, throttleMs: 1000, pitch: 0 },
   money_tick: { cap: 1, throttleMs: 450, pitch: 0.05, gain: 0.35 },
   radar_online: { cap: 1, throttleMs: 2000, pitch: 0 },
   power_down: { cap: 1, throttleMs: 4000, pitch: 0 },
@@ -62,6 +66,11 @@ const SFX_RULES: Partial<Record<SfxId, Partial<SfxRule>>> = {
   superweapon_launch: { cap: 1, throttleMs: 3000, pitch: 0 },
   unit_ack: { cap: 2, throttleMs: 140, pitch: 0.05, gain: 0.7 },
 };
+
+export type UiSfxId = Extract<SfxId, `ui_${string}`>;
+/** Cues that name one event. ui_notify stays quiet for NOTIFY_HOLD_MS after one: its toast is about the same event. */
+const NAMED_CUES: ReadonlySet<UiSfxId> = new Set<UiSfxId>(['ui_deploy', 'ui_power_ready', 'ui_unready', 'ui_alliance_broken']);
+const NOTIFY_HOLD_MS = 300;
 
 /** Min ms between two plays of the same voice line. */
 const VOICE_REPEAT_MS: Partial<Record<VoiceId, number>> = {
@@ -94,6 +103,10 @@ const SYNTH_FALLBACK: Partial<Record<AudioId, SynthKind>> = {
   ui_click: 'click',
   ui_confirm: 'confirm',
   ui_error: 'error',
+  ui_deploy: 'confirm',
+  ui_power_ready: 'confirm',
+  ui_unready: 'error',
+  ui_alliance_broken: 'error',
   construction_complete: 'construction_complete',
   structure_online: 'construction_complete',
   power_down: 'low_power',
@@ -248,6 +261,7 @@ export class AudioEngine {
 
   private lastSfx = new Map<SfxId, number>();
   private activeSfx = new Map<SfxId, number>();
+  private namedCueAtMs = -Infinity;
   private loops = new Map<string, Looper>();
 
   private voiceQueue: QueuedLine[] = [];
@@ -552,8 +566,10 @@ export class AudioEngine {
   }
 
   /** UI-bus sound (clicks, hovers, confirms). */
-  playUi(id: 'ui_click' | 'ui_hover' | 'ui_confirm' | 'ui_error' | 'ui_notify'): void {
-    this.playSfx(id, { bus: 'ui' });
+  playUi(id: UiSfxId): void {
+    const nowMs = performance.now();
+    if (id === 'ui_notify' && nowMs - this.namedCueAtMs < NOTIFY_HOLD_MS) return;
+    if (this.playSfx(id, { bus: 'ui' }) && NAMED_CUES.has(id)) this.namedCueAtMs = nowMs;
   }
 
   /** Start (or keep) a looping SFX under a key; idempotent. */
@@ -755,4 +771,4 @@ export const MATCH_PRELOAD: readonly AudioId[] = (Object.keys(AUDIO_ASSETS) as A
 });
 
 /** The menu set (UI sounds; the menu loop itself is fetched on the first gesture). */
-export const MENU_PRELOAD: readonly AudioId[] = ['ui_click', 'ui_hover', 'ui_confirm', 'ui_error', 'ui_notify'];
+export const MENU_PRELOAD: readonly AudioId[] = ['ui_click', 'ui_hover', 'ui_confirm', 'ui_error', 'ui_notify', 'ui_deploy', 'ui_unready'];

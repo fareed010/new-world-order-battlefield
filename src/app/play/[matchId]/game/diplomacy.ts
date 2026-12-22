@@ -1,8 +1,8 @@
 /**
- * Diplomacy HUD model and toasts (backlog M3.4, design (i) "DiplomacyPanel, DiplomacyToasts").
+ * Diplomacy HUD model and toasts (backlog M3.4, design (i) "Players drawer, DiplomacyToasts").
  * Pure TypeScript: reads the live sim through its read-only queries and never feeds anything back.
  *
- * - nationRows(): one row per other nation for the DiplomacyPanel, with the action each button
+ * - nationRows(): one row per other nation for the Players drawer, with the action each button
  *   would send and, when the sim would drop it, the reason shown on the disabled button.
  * - takeDiplomacySnapshot() / diplomacyEvents(): the controller snapshots alliance, proposal and
  *   seat state after every simulated tick and diffs it against the previous tick. Causes (declined,
@@ -13,7 +13,7 @@
  * the HUD only receives display strings and booleans.
  */
 
-import { REJOIN_COOLDOWN, aiDiplomacyStance, type AIDiplomacyStance, type DiplomacyBlock, type LeaveBlock, type Simulation } from '@/engine';
+import { LEAVE_NOTICE, REJOIN_COOLDOWN, aiDiplomacyStance, type AIDiplomacyStance, type DiplomacyBlock, type LeaveBlock, type Simulation } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import { ROLE_ORDER, ROLE_PRESIDENT, ROLE_TITLES, type RoleMask } from '@/shared/roles';
 import { TICK_RATE_HZ, type GameCommand, type PlayerId } from '@/shared/types';
@@ -91,6 +91,12 @@ export function leaveReason(sim: Simulation, nationId: PlayerId, block: LeaveBlo
   }
 }
 
+/** What leaving costs, shown beside the button before it is pressed. */
+export const LEAVE_WARNING = `This cannot be undone. You stop sharing vision at once. For ${secondsOf(LEAVE_NOTICE)}s your allies may fire on you and you cannot fire back. No new alliance with them for ${secondsOf(REJOIN_COOLDOWN) / 60} min.`;
+
+/** Starts every "Suggest to President" chat line: the President's chat strip finds suggestions by it. */
+export const SUGGESTION_PREFIX = 'Suggestion: ';
+
 function nameOf(sim: Simulation, id: PlayerId): string {
   return sim.findPlayer(id)?.name ?? id;
 }
@@ -100,7 +106,7 @@ function blocName(blocId: string | null): string | null {
   return BLOCS.find((b) => b.id === blocId)?.name ?? null;
 }
 
-/** One other nation in the DiplomacyPanel (display values only). */
+/** One other nation in the Players drawer (display values only). */
 export interface DiplomacyNationRow {
   id: PlayerId;
   name: string;
@@ -130,6 +136,50 @@ export interface DiplomacyNationRow {
   reason: string | null;
   /** An AI President answers for it: how it treats an offer from the local nation (backlog M4.4), else null. */
   aiStance: string | null;
+  /** The nation that answers for it is an AI whose fixed policy declines the local nation. */
+  aiRefuses: boolean;
+}
+
+/** Something another nation waits on us for: an offer to answer, or our lead's talks we may veto. */
+export interface PendingOffer {
+  kind: 'offer' | 'talks';
+  /** The proposer, or the outsider our lead is talking to. */
+  nationId: PlayerId;
+  countryName: string;
+  secondsLeft: number;
+}
+
+/**
+ * Every offer waiting on the local nation, once each. A grouped proposer's offer shows on the row of
+ * every member of its alliance, so only the row of the nation that made it counts.
+ */
+export function pendingOffers(nations: readonly DiplomacyNationRow[]): PendingOffer[] {
+  const out: PendingOffer[] = [];
+  for (const n of nations) {
+    const base = { nationId: n.id, countryName: n.countryName };
+    if (n.proposalInS !== null && n.respondTo === n.id) out.push({ kind: 'offer', ...base, secondsLeft: n.proposalInS });
+    else if (n.vetoable && n.proposalOutS === null && n.negotiationS !== null) out.push({ kind: 'talks', ...base, secondsLeft: n.negotiationS });
+  }
+  return out;
+}
+
+/** An alliance breaking up now: who may fire on whom, for as long as the notice runs. */
+export interface BreakNotice {
+  id: string;
+  title: string;
+  detail: string;
+  secondsLeft: number;
+}
+
+export function breakNotices(
+  ownLeavingInS: number | null,
+  players: readonly { id: PlayerId; countryName: string; relation: Relation; leavingInS: number | null; defeated: boolean }[],
+): BreakNotice[] {
+  if (ownLeavingInS !== null)
+    return [{ id: 'self', title: 'You are leaving your alliance', detail: 'Your allies may fire on you. You cannot fire back yet.', secondsLeft: ownLeavingInS }];
+  return players
+    .filter((p) => p.relation === 'leaving' && p.leavingInS !== null && !p.defeated)
+    .map((p) => ({ id: p.id, title: `${p.countryName} is leaving your alliance`, detail: 'You may fire on it now. It cannot fire back yet.', secondsLeft: p.leavingInS! }));
 }
 
 /** Row hint for an AI nation's fixed proposal policy, seen from the local nation. */
@@ -151,7 +201,7 @@ function isAINation(sim: Simulation, p: { id: PlayerId; index: number }, aiNatio
 }
 
 /**
- * DiplomacyPanel rows: every nation other than the local one, in nation (slot) order. `aiNationIds`
+ * Players drawer rows: every nation other than the local one, in nation (slot) order. `aiNationIds`
  * names AI nations that have no declared AI seat (skirmish bots play through implicit seats).
  */
 export function nationRows(sim: Simulation, localNationId: PlayerId, aiNationIds?: ReadonlySet<PlayerId>): DiplomacyNationRow[] {
@@ -167,6 +217,8 @@ export function nationRows(sim: Simulation, localNationId: PlayerId, aiNationIds
     const veto = vetoable.has(p.id);
     const negTicks = veto && myLead ? Math.max(sim.proposalTicksLeft(myLead, p.id), sim.proposalTicksLeft(p.id, myLead)) : 0;
     const block = sim.proposalBlock(localNationId, p.id);
+    const leadPlayer = sim.findPlayer(lead);
+    const aiRefuses = !!leadPlayer && isAINation(sim, leadPlayer, aiNationIds) && aiDiplomacyStance(sim, lead, localNationId) === 'declines_outsiders';
     const stance = isAINation(sim, p, aiNationIds) ? aiDiplomacyStance(sim, p.id, localNationId) : null;
     rows.push({
       id: p.id,
@@ -186,6 +238,7 @@ export function nationRows(sim: Simulation, localNationId: PlayerId, aiNationIds
       canPropose: block === null,
       reason: block === null ? null : proposeReason(sim, localNationId, p.id, block),
       aiStance: stance ? aiStanceText(stance, blocName(p.blocId)) : null,
+      aiRefuses,
     });
   }
   return rows;
@@ -300,7 +353,7 @@ function canStillApproach(s: DiplomacySnapshot, L: number): boolean {
 
 /** The closing line of an 'alliance formed elsewhere' notice, as seen from `L`. */
 function approachLine(s: DiplomacySnapshot, L: number): string {
-  return canStillApproach(s, L) ? 'Open Diplomacy to see who you can still approach.' : 'No nation is left to ally with: dig in and fight on alone.';
+  return canStillApproach(s, L) ? 'Open Players to see who you can still approach.' : 'No nation is left to ally with: dig in and fight on alone.';
 }
 
 /**

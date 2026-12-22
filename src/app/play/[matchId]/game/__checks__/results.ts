@@ -262,7 +262,7 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(Number.isNaN(tied.get('unitsKilled')) && Number.isNaN(tied.get('unitsLost')), 'scoreboard: a full tie highlights nobody');
 }
 
-// Polish loop 68: AI names in the results table and the sidebar Nations list show the call sign as the
+// Polish loop 68: AI names in the results table and the Players drawer show the call sign as the
 // name (a long 'Sentinel · Recruit partner AI' wrapped to three lines under its colour dot, and two
 // columns cut every name off); the level moves to the country line / title.
 {
@@ -272,8 +272,8 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   const dir = path.join(__dirname, '..', '..');
   const stats = readFileSync(path.join(dir, 'MatchStats.tsx'), 'utf8');
   check(/splitAiName\(r\.name\)/.test(stats) && /flex-nowrap items-start/.test(stats) && /r\.isLocal \? 'bg-\[#0f1d20\]'/.test(stats), 'MatchStats: call sign beside a non-wrapping dot, local row tint in the sticky name cell');
-  const side = readFileSync(path.join(dir, 'Sidebar.tsx'), 'utf8');
-  check(!/oneCol/.test(side) && /<ul className="mt-1 grid grid-cols-1 gap-y-0.5" aria-label="Players">/.test(side) && /aria-label="Players"/.test(side) && /splitAiName\(p\.name\)/.test(side), 'Sidebar: one row per nation, AI call sign as the name');
+  const players = readFileSync(path.join(dir, 'hud', 'PlayersDrawer.tsx'), 'utf8');
+  check(/<ul aria-label="Players"/.test(players) && /splitAiName\(/.test(players) && !/grid-cols-2/.test(players), 'Players drawer: one row per nation, AI call sign as the name');
 }
 
 console.log(`results: ${passed} passed, ${failures} failed`);

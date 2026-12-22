@@ -19,7 +19,7 @@ import { isChunkError } from './shell/chunkError';
  * (the root layout's AudioBinder is gone while this page is up).
  */
 const C = {
-  bg: '#04070b',
+  bg: '#07090c',
   panel: '#0d131a',
   raised: '#111a23',
   line: '#1f2a36',
@@ -28,7 +28,7 @@ const C = {
   strong: '#f8fafc',
   muted: '#94a3b8',
   cta: '#f2b544',
-  onCta: '#04070b',
+  onCta: '#07090c',
   err: '#f87171',
 };
 const MONO = 'var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -84,7 +84,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
           flexDirection: 'column',
           // The hub's backdrop (briefing.css), so a failed navigation does not look like another site (playtest 12).
           backgroundColor: C.bg,
-          backgroundImage: 'radial-gradient(ellipse 80% 60% at 70% 20%, #0e2233 0%, #04070b 70%)',
+          backgroundImage: 'radial-gradient(ellipse 80% 60% at 70% 20%, #0e2233 0%, #07090c 70%)',
           color: C.text,
           fontFamily: SANS,
           WebkitFontSmoothing: 'antialiased',

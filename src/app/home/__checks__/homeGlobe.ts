@@ -15,6 +15,8 @@
  *   - Globe clipping (globeClip): no land fill over open sea when a landmass runs behind the horizon
  *     (playtest 7: an olive wedge over the Indian Ocean with Iran focused), nor when a ring encloses
  *     the far side of the globe (the Americas seen from over China filled the whole disc).
+ *   - Clicking the globe selects the nation under the pointer: on land, on a small country's pin, never
+ *     on open sea, and never one on the far side. The pick is what Play vs AI and Quick match use.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,6 +27,12 @@ import { buildGlobe } from '../../../../scripts/buildGlobe';
 import { DAY_MS, SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, utcDay } from '../operations';
 import { blocTotals } from '../feedFormat';
 import { clipRing, limbSweep, type ClipPoint } from '../globeClip';
+import { pickNation, placeAt, placeOnDisc, type Disc } from '../globePick';
+import { selectedNation } from '@/lib/nationChoice';
+import { getServerProfile } from '@/lib/profile';
+import { nationCandidates, playVsAiSetup } from '@/lib/quickPlay';
+import type { HistoryEntry } from '@/lib/history';
+import type { LobbyState } from '@/shared/types';
 
 let failures = 0;
 let passed = 0;
@@ -260,12 +268,48 @@ check('globe clipping: no land drawn over open sea at the horizon or around the 
   };
   const indianOcean: [number, number, number, number] = [55, 95, -40, 0];
   const northPacific: [number, number, number, number] = [155, 179, 12, 40];
-  // Iran focused on a wide screen (capital left of centre: HomeBackdrop focusShiftDeg 20, formerly 55).
+  // Iran away from the centre (the player dragged the globe on), then centred.
   eq(landOverSea(51.4 + 55, 35.7, indianOcean), 0, 'Iran focus: Indian Ocean stays sea');
   eq(landOverSea(51.4 + 20, 35.7, indianOcean), 0, 'Iran focus (20 deg shift): Indian Ocean stays sea');
   eq(landOverSea(51.4, 35.7, indianOcean), 0, 'Iran centred: Indian Ocean stays sea');
   // China centred (phones): the Americas enclose the point behind the globe.
   eq(landOverSea(116.4, 39.9, northPacific), 0, 'China centred: North Pacific stays sea');
+});
+
+check('globe picks: land, pins, sea, the far side', () => {
+  const globe = buildGlobe();
+  const nations = PLAYABLE_NATION_ORDER.map((id) => ({ id, capital: COUNTRY_FACTS[id].capitalLonLat, rings: globe.countries[COUNTRY_FACTS[id].iso3] ?? [] }));
+  const disc: Disc = { cx: 300, cy: 300, r: 276 };
+  for (const n of nations) {
+    const rot = [-n.capital[0], -n.capital[1] * 0.7];
+    const pin = placeOnDisc(n.capital[0], n.capital[1], rot, disc);
+    assert(pin !== null, `${n.id}: capital in view when centred`);
+    eq(pickNation(pin.x, pin.y, rot, disc, nations, 16), n.id, `${n.id}: a click on its capital`);
+    const back = placeAt(pin.x, pin.y, rot, disc)!;
+    assert(Math.abs(back[0] - n.capital[0]) < 0.01 && Math.abs(back[1] - n.capital[1]) < 0.01, `${n.id}: the inverse lands where the globe drew it`);
+    // Seen from the other side of the world it cannot be clicked.
+    eq(placeOnDisc(n.capital[0], n.capital[1], [180 - n.capital[0], n.capital[1]], disc), null, `${n.id}: hidden on the far side`);
+  }
+  // Siberia, far from Moscow's pin, is Russia; the mid Atlantic and a point off the disc are nobody's.
+  const siberia = placeOnDisc(100, 62, [-100, -40], disc)!;
+  eq(pickNation(siberia.x, siberia.y, [-100, -40], disc, nations, 16), 'russia', 'Siberia');
+  eq(pickNation(300, 300, [35, -30], disc, nations, 16), null, 'the mid Atlantic');
+  eq(pickNation(5, 5, [35, -30], disc, nations, 16), null, 'off the globe');
+});
+
+check('the selected nation is what every play button uses', () => {
+  const base = { ...getServerProfile() };
+  const won = (countryId: string) => [{ countryId, result: 'win' }] as unknown as HistoryEntry[];
+  eq(selectedNation(base, []), PLAYABLE_NATION_ORDER[0], 'a first visit');
+  eq(selectedNation(base, won('china')), 'china', 'the last one played');
+  eq(selectedNation({ ...base, favouriteNation: 'iran' }, won('china')), 'iran', 'a pick wins over history');
+  // Partner nations are not playable: a stored one falls through (backlog M4.1).
+  eq(selectedNation({ ...base, favouriteNation: 'japan' }, won('russia')), 'russia', 'not playable');
+  const setup = playVsAiSetup({ ...base, favouriteNation: 'iran' }, []);
+  eq([setup.countryId, setup.opponents.length, setup.opponents[0].difficulty, setup.oneOff].join(), 'iran,1,easy,true', 'Play vs AI: your nation, one Recruit AI, last custom setup kept');
+  const lobby = { players: [{ id: 'other', countryId: 'iran' }], settings: { aiNations: [] } } as unknown as LobbyState;
+  const order = nationCandidates(lobby, 'me', { ...base, favouriteNation: 'iran' }, []);
+  assert(!order.includes('iran') && order[0] === PLAYABLE_NATION_ORDER[0], 'a taken nation falls to the next free one');
 });
 
 console.log(`home globe checks: ${passed} passed, ${failures} failed`);

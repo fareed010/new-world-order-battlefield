@@ -22,9 +22,8 @@ export default function CommandBar({
   onPrimary,
   onSecondary,
   onFix,
-  nationName,
-  onChangeNation,
   searching,
+  notice,
 }: {
   sub: CommandSubState;
   readiness: Readiness;
@@ -35,11 +34,10 @@ export default function CommandBar({
   onPrimary: () => void;
   onSecondary?: () => void;
   onFix: (t: FocusTarget) => void;
-  /** "Your nation: Germany · Change" (docs/player-flows.md 6, CommandBar). */
-  nationName?: string | null;
-  onChangeNation?: () => void;
   /** Alone in a quick-play room: waiting for commanders is expected, not a warning. */
   searching?: boolean;
+  /** Why the relay took this commander's Ready away; the button then says Ready again. */
+  notice?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const checklistRef = useRef<HTMLDivElement>(null);
@@ -49,6 +47,10 @@ export default function CommandBar({
   // too), offered before they ready up and never next to an amber warning.
   const soloFix = r.total === 1 && !searching ? blockers.find((b) => b.id === 'nations' && b.fix?.target === 'deploy-ai')?.fix : undefined;
   const counts = `${r.ready} of ${r.total} ready · ${r.nations} ${r.nations === 1 ? 'nation' : 'nations'}${r.aiNations ? ` (${r.aiNations} AI)` : ''}`;
+
+  // Alone with an AI nation already in the room, readying up starts the battle at once.
+  const startsNow = r.total === 1 && !searching && !blockers.some((b) => b.id === 'nations');
+  const readyLabel = startsNow ? 'Deploy vs AI' : notice ? 'Ready again' : 'Ready up';
 
   let summary: ReactNode;
   let primary: ReactNode;
@@ -79,14 +81,14 @@ export default function CommandBar({
         // Ready up stays for a host waiting on invited friends.
         secondary = (
           <Button id="ready" variant="outline" busy={pending} busyText="Readying…" onClick={onPrimary} className="whitespace-nowrap">
-            Ready up
+            {readyLabel}
           </Button>
         );
         break;
       }
       primary = (
         <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="w-full sm:w-auto">
-          Ready up
+          {readyLabel}
         </Button>
       );
       secondary = onSecondary && (
@@ -175,6 +177,14 @@ export default function CommandBar({
       className="sticky bottom-0 z-30 border-t focus:outline-none border-[var(--line)] bg-[rgba(4,7,11,0.94)] backdrop-blur"
     >
       <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-2 px-3 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 sm:px-6">
+        {/* Always mounted, so a screen reader hears the text arrive. */}
+        <p role="status" className={notice && sub === 'not-ready' ? 'border-l-2 border-[var(--warn)] bg-[var(--warn-bg)] px-3 py-2 text-[14px] text-[var(--text-strong)]' : 'sr-only'}>
+          {notice && sub === 'not-ready' ? (
+            <>
+              <span className="font-semibold text-[var(--warn)]">You are no longer ready.</span> {notice}
+            </>
+          ) : null}
+        </p>
         <AnchoredError anchor="ready" sub={sub} />
         <div className="flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-center">
           <div ref={checklistRef} className="relative flex min-w-0 flex-1 items-center gap-2">
@@ -193,14 +203,6 @@ export default function CommandBar({
               </span>
               <span className="sr-only">Start checklist</span>
             </button>
-            {nationName && onChangeNation && (
-              <span className="hidden shrink-0 items-center gap-1.5 text-[13px] text-[var(--text-muted)] md:flex">
-                Your nation: <span className="font-semibold text-[var(--text-strong)]">{nationName}</span>
-                <button type="button" onClick={onChangeNation} className="min-h-[44px] px-1 font-semibold text-[var(--accent)] hover:underline">
-                  Change
-                </button>
-              </span>
-            )}
             {open && (
               <div
                 id="start-checklist"

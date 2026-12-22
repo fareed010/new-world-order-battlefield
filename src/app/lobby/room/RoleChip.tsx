@@ -12,7 +12,7 @@ export default function RoleChip({ title, holder, claimed, small }: { title: str
         {holder ? `: ${holder}` : ''}
       </span>
       <span className={`font-mono text-[11px] font-semibold tracking-wide ${claimed ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>
-        {claimed ? 'CLAIMED' : 'AUTO'}
+        {claimed ? 'Chosen' : 'Auto'}
       </span>
     </span>
   );

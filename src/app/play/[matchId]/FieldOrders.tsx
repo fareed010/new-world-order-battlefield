@@ -6,7 +6,7 @@ import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/cont
 import { useArmyKey } from './useArmyKey';
 import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type DerrickOrder } from './game/derrick';
 import { MCV_UNIT_ID } from '@/engine/constants';
-import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle } from './game/hudText';
+import { ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
 
 /** Shown ahead of every step while the base is on low power. */
 const POWER_LOW = 'Power low: build a Power Plant';
@@ -68,6 +68,11 @@ const ARMY_GOAL = 5;
 export const SPARE_MCV_TEXT = 'Deploy your spare MCV';
 export const SPARE_MCV_WHY = 'DEPLOY drives it to open ground by fresh ore: a second Construction Yard there builds in parallel, reaches new ore when the base field runs dry, and keeps you in the fight if the first falls.';
 
+/** An order as a job for someone else: 'Build a Power Plant' -> 'build a Power Plant'. */
+function jobOf(text: string): string {
+  return text.replace(/^Expand: /, '').replace(/^./, (c) => c.toLowerCase());
+}
+
 interface OrdersState {
   owned: (id: string) => number;
   armyCount: number;
@@ -124,7 +129,7 @@ const STEPS: ReadonlyArray<{ key: string; text: string; why: string; done: (s: O
   {
     key: 'army',
     text: `Train ${ARMY_GOAL} combat units`,
-    why: 'Queue infantry and tanks in the sidebar.',
+    why: 'Queue infantry and tanks from the build cards.',
     done: (s) => s.armyCount >= ARMY_GOAL,
   },
   {
@@ -181,6 +186,7 @@ export default function FieldOrders({
   enemyBuildingsKnown = null,
   onScout,
   initialHidden = false,
+  dock = false,
   refineryRoom = null,
   lastAttackLost = 0,
   wipedPushMax = 0,
@@ -240,13 +246,13 @@ export default function FieldOrders({
    * spreads the batch over every producer of the type (polish loop 61), so `producerId` is only a hint.
    */
   onTrain?: (unitTypeId: string, producerId: EntityId | null, count: number) => void;
-  /** Repeat on / off for a unit type (the Sidebar's repeat): the surplus row's 'Keep training' (polish loop 61). */
+  /** Repeat on / off for a unit type (the build card's ↻): the surplus row's 'Keep training' (polish loop 61). */
   onToggleRepeat?: (unitTypeId: string) => void;
   /** One-tap ATTACK for the final order: the whole army attack-moves to the enemy it names. */
   onAttack?: () => void;
   /** One-tap Deploy for the no-yard order while an MCV is on the field (it stops first if moving). */
   onDeployMcv?: () => void;
-  /** The structure the current order asks for while it can be built now (the sidebar highlights it), else null. */
+  /** The structure the current order asks for while it can be built now (its build card is highlighted), else null. */
   onNextStructure?: (structureId: string | null) => void;
   /** Pointer released on the panel: the play page hands focus back to the battlefield (Space / Enter never re-fire Build / Train). */
   onPointerUp?: (e: PointerEvent) => void;
@@ -279,7 +285,7 @@ export default function FieldOrders({
   /** Every enemy left has lost its base: the final order points at its last units. */
   enemyRemnantsOnly?: boolean;
   touch: boolean;
-  /** Phones: the minimap lives in the Build & Command drawer, not on the battlefield. */
+  /** Phones: the minimap opens from the Map button, not on the battlefield. */
   minimapInDrawer?: boolean;
   /** Simple controls (desktop): a left-click on the ground already sends the selected units. */
   simple?: boolean;
@@ -305,6 +311,8 @@ export default function FieldOrders({
   onScout?: () => void;
   /** Start folded into the 'Orders ›' chip (a veteran who never chose, polish loop 62). */
   initialHidden?: boolean;
+  /** Wide HUD: the current step as one line in the command bar; pressing it opens the whole list above. */
+  dock?: boolean;
 }) {
   const [hidden, setHidden] = useState(initialHidden);
   const armyKey = useArmyKey();
@@ -316,8 +324,20 @@ export default function FieldOrders({
   const [ticked] = useState(() => new Set<string>());
   const owned = (id: string) => structures.find((s) => s.id === id)?.owned ?? 0;
   const building = (id: string) => (structures.find((s) => s.id === id)?.constructingCount ?? 0) > 0;
+  // Shared nation: the lock text of a job another seat holds ("Held by Ben (Premier)"), null when it is
+  // this seat's own. Units and structures missing from the lists count as this seat's.
+  const heldText = (b: { permitted: boolean; heldBy: string | null } | undefined) => (b && !b.permitted ? (b.heldBy ?? 'Held by another commander') : null);
+  const structureHeld = (id: string | undefined) => heldText(id ? structures.find((s) => s.id === id) : undefined);
+  /** The Power Plant's duty is the Premier's alone, as is SELL. */
+  const baseHeld = structureHeld('power_plant');
+  const mcvHeld = heldText(units.find((u) => u.id === MCV_UNIT_ID));
+  const harvesterHeld = heldText(units.find((u) => u.harvester));
+  const engineerHeld = heldText(units.find((u) => u.id === 'engineer'));
+  // Mining Command may train the armed Recon Buggy: the army belongs to whoever trains the tanks.
+  const armyHeld = heldText([...units, ...factoryUnits].find((u) => u.warhead === 'cannon'));
+  const advice = seatAdvice({ army: !armyHeld, mining: !harvesterHeld, base: !baseHeld, superweapon: structures.some((s) => s.id === 'superweapon_site' && s.permitted) });
   /** Low power with a plant already going up: the line says so instead of asking for another. */
-  const powerLowText = building('power_plant') ? POWER_LOW_UNDERWAY : POWER_LOW;
+  const powerLowText = building('power_plant') ? POWER_LOW_UNDERWAY : baseHeld ? `Power low: ${waitingForText(baseHeld, 'build a Power Plant')}` : POWER_LOW;
   const done: boolean[] = [];
   for (const s of STEPS) {
     const state: OrdersState = { owned, armyCount, radar, harvesters, refineryRoom, earlierDone: done.every(Boolean) };
@@ -336,8 +356,14 @@ export default function FieldOrders({
   // 20 s of idle opening): the current order is the first open step not already under way; when every
   // open step is going up, the first of them (its hint says so).
   const firstOpen = done.indexOf(false);
-  // The second harvester comes from the War Factory: until one stands, the orders move past it.
-  const blocked = STEPS.map((s) => s.key === 'harvester2' && owned('war_factory') === 0);
+  /** The lock text of a step another seat does, else null (a Radar without power waits for a Power Plant). */
+  const stepHeld = (i: number) =>
+    STEPS[i].key === 'army' ? armyHeld : STEPS[i].key === 'harvester2' ? harvesterHeld : structureHeld(stepStructure(i) ?? 'power_plant');
+  /** The army's first units need a Barracks or a War Factory that another seat has yet to build. */
+  const noArmyProducer = !!structureHeld('barracks') && owned('barracks') === 0 && owned('war_factory') === 0;
+  // The second harvester comes from the War Factory: until one stands, the orders move past it. They
+  // also move past the steps other seats of the nation do.
+  const blocked = STEPS.map((s, i) => (s.key === 'harvester2' && owned('war_factory') === 0) || (s.key === 'army' && noArmyProducer) || !!stepHeld(i));
   const firstFree = done.findIndex((ok, i) => !ok && !underway[i] && !blocked[i]);
   const next = firstFree === -1 ? firstOpen : firstFree;
   // Every open step is going up (playtest 8: placing the Radar while the second plant built flipped the
@@ -348,7 +374,7 @@ export default function FieldOrders({
     : [];
   const force = attackArmyCount ?? armyCount;
   // Opening done but the army is gone (playtest 7: the ATTACK order stayed up after a wipe): rebuild first.
-  const rebuild = next === -1 && force === 0;
+  const rebuild = next === -1 && force === 0 && !armyHeld;
   // Polish loop 37: ATTACK launched with any army (even one unit) though the wipe lesson says 10+.
   // Below attackReadyUnits it stays clickable but amber, offers Train, and asks for a second tap.
   // Playtest 10 (phone): through the whole assault the order still said 'press ATTACK' with a live
@@ -360,7 +386,7 @@ export default function FieldOrders({
   // Playtest 11: sized by the enemy defences seen so far (an 18-unit push died to 7 Gun Turrets).
   const readyAt = attackReadyUnits(enemyDefences, wipedPushMax, enemyArmySeen);
   const strength = attackArmyStrength ?? force;
-  const smallForce = next === -1 && !rebuild && !attackRunning && strength < readyAt;
+  const smallForce = next === -1 && !armyHeld && !rebuild && !attackRunning && strength < readyAt;
   const [confirmAttack, setConfirmAttack] = useState(false);
   useEffect(() => {
     if (!confirmAttack) return;
@@ -373,9 +399,11 @@ export default function FieldOrders({
   const [expandedFor, setExpandedFor] = useState(stepKey);
   if (expandedFor !== stepKey) {
     setExpandedFor(stepKey);
-    setExpanded(null);
+    // The wide HUD's list stays open until the player closes it: it covers no build ground there.
+    if (!dock) setExpanded(null);
   }
-  const expanded = expandedPref ?? false;
+  const expanded = !dock && (expandedPref ?? false);
+  const listOpen = dock && (expandedPref ?? false);
   // No Construction Yard (sold or lost): nothing can be built until the MCV deploys.
   const noYard = structures.length > 0 && structures.every((s) => s.reason === 'Requires Construction Yard');
   /** A structure the player can start placing right now (not already going up). */
@@ -393,6 +421,17 @@ export default function FieldOrders({
     for (const name of b.reason.replace(/^Requires /, '').split(/,\s*/)) {
       const pre = structures.find((x) => x.name === name);
       if (pre && buildable(pre.id)) return pre;
+    }
+    return null;
+  };
+  /** 'Ben (Premier) builds the Barracks': a missing prerequisite of `id` that another seat builds, else null. */
+  const prereqHeldText = (id: string | undefined): string | null => {
+    const reason = structures.find((x) => x.id === id)?.reason;
+    if (!reason?.startsWith('Requires ')) return null;
+    for (const name of reason.replace(/^Requires /, '').split(/,\s*/)) {
+      const pre = structures.find((x) => x.name === name);
+      const held = heldText(pre);
+      if (pre && held && !building(pre.id)) return `${waitingForText(held, `build ${withArticle(pre.name)}`)}.`;
     }
     return null;
   };
@@ -420,7 +459,7 @@ export default function FieldOrders({
   const orePhone = next !== -1 && !!lateGoal;
   // Playtest 8: the starting spare MCV sat idle all match. Once the opening is done, suggest it.
   // Playtest 12: the row stayed while the MCV was already driving to deploy.
-  const spareMcv = next === -1 && !noYard && mcv === 'field' && !mcvDeploying && !!onDeployMcv;
+  const spareMcv = next === -1 && !noYard && mcv === 'field' && !mcvDeploying && !!onDeployMcv && !mcvHeld;
   const latePowerFirst = lateGoal ? !building(lateGoal.structure) && overloads(lateGoal.structure) : false;
   // Playtest 9: the Radar Dome was razed after its step was ticked, and the Tech Center goal showed
   // '(Requires Radar Dome)' with no button. Its missing prerequisite gets the BUILD instead.
@@ -430,10 +469,14 @@ export default function FieldOrders({
   const lateReason = lateButton && !lateButton.available ? (lateButton.reason ?? null) : null;
   const latePrereqText = latePrereq && lateButton ? `Build a ${latePrereq.name} first: the ${lateButton.name} needs one.` : null;
   const expandNoRoom = lateGoal?.key === 'expand' && refineryRoom === false && !latePowerFirst && !latePrereq;
-  const lateWhy = lateGoal ? (latePrereqText ?? (expandNoRoom ? expandNoRoomWhy(mcv === 'field') : lateGoal.why)) : null;
+  /** The late goal's lock text when another seat does it (no room by ore: the MCV's holder). */
+  const lateHeld = !lateGoal ? null : expandNoRoom ? mcvHeld : structureHeld(lateGoal.structure);
+  const latePowerText = baseHeld ? `It needs more power than you have spare. ${waitingForText(baseHeld, 'build a Power Plant first')}.` : null;
+  const lateWhy = lateGoal ? (latePrereqText ?? (expandNoRoom ? (mcvHeld ? 'No fresh ore in reach of your base.' : expandNoRoomWhy(mcv === 'field')) : lateGoal.why)) : null;
   // The goal's headline: the expand goal names what to do now (no room: the MCV route, as its why and the
   // stalled-harvester notice say; two refineries already: not 'a second').
-  const lateText = !lateGoal ? '' : lateGoal.key === 'expand' ? expandGoalText(expandNoRoom, mcv === 'field', owned('refinery')) : lateGoal.text;
+  const lateGoalText = !lateGoal ? '' : lateGoal.key === 'expand' ? expandGoalText(expandNoRoom, mcv === 'field', owned('refinery')) : lateGoal.text;
+  const lateText = lateHeld ? waitingForText(lateHeld, jobOf(lateGoalText)) : lateGoalText;
   // The order on screen: on low power the Power Plant comes first (the phone line says so too).
   const shownBuild = hidden || noYard ? null : lowPower ? buildable('power_plant') : next === -1 ? (expandNoRoom ? null : lateBuild) : stepBuild(next);
   // Army step: a combat unit that can be queued now.
@@ -467,7 +510,7 @@ export default function FieldOrders({
   // Playtest 10: with no harvester the army TRAIN buttons spent the last funds below the harvester's
   // price and income stayed at $0. The harvester comes first: no army Train until one is back.
   const trainUnit =
-    !noHarvester && ((next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce)
+    !noHarvester && !armyHeld && ((next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce)
       ? ((rebuild || smallForce ? (siegePick ?? richPick) : factoryPick) ?? (awaitFactory ? null : cheapest(units)))
       : null;
   // The army step's Train queues what the step still needs (counting combat units already queued),
@@ -493,12 +536,15 @@ export default function FieldOrders({
       ? factoryBtn.reason.replace(/^Requires /, '')
       : null;
   // Playtest 10: the harvester cost more than the bank and income was $0: the only way out is selling.
-  const harvesterBroke = !!harvesterButton && !harvesterQueued && harvesterButton.permitted && !harvesterButton.available && harvesterButton.reason === 'Insufficient funds' && owned('war_factory') > 0;
+  const harvesterBroke = !!harvesterButton && !harvesterQueued && !harvesterButton.available && harvesterButton.reason === 'Insufficient funds' && owned('war_factory') > 0;
   const harvesterText = harvesterQueued
     ? HARVESTER_IN_PRODUCTION
     : harvesterBroke && harvesterButton
-    ? noHarvesterBrokeText(harvesterButton.cost, credits)
-    : harvesterButton && owned('war_factory') > 0 ? NO_HARVESTER_TRAIN : factoryPrereq ? `No harvester: build a ${factoryPrereq}, then a War Factory to replace it` : NO_HARVESTER_FACTORY;
+    ? baseHeld
+      ? `No harvester and too little money: ${waitingForText(baseHeld, 'sell a building')}`
+      : noHarvesterBrokeText(harvesterButton.cost, credits)
+    : harvesterButton && owned('war_factory') > 0 ? (harvesterHeld ? `No harvester: ${waitingForText(harvesterHeld, 'train one')}` : NO_HARVESTER_TRAIN)
+    : structureHeld('war_factory') ? `No harvester: ${waitingForText(structureHeld('war_factory'), `build ${factoryPrereq ? `${withArticle(factoryPrereq)}, then ` : ''}a War Factory`)}` : factoryPrereq ? `No harvester: build a ${factoryPrereq}, then a War Factory to replace it` : NO_HARVESTER_FACTORY;
   // No harvester to train: BUILD the War Factory, or what it waits for, in one tap.
   const harvesterBuild = noHarvester && !harvesterQueued && !harvesterButton?.available && owned('war_factory') === 0
     ? (buildable('war_factory') ?? (factoryPrereq ? buildable(structures.find((x) => x.name === factoryPrereq)?.id) : null))
@@ -509,7 +555,13 @@ export default function FieldOrders({
   const noRefinery = !noYard && ticked.has('refinery') && owned('refinery') === 0 && !building('refinery');
   const refineryBuild = noRefinery ? (buildable('refinery') ?? prereqOf('refinery')?.id ?? null) : null;
   const refineryPre = noRefinery && !buildable('refinery') ? prereqOf('refinery') : null;
-  const refineryHint = refineryPre
+  const refineryHeld = structureHeld('refinery');
+  const refineryLine = refineryHeld ? `No income: ${waitingForText(refineryHeld, 'rebuild the Ore Refinery')}` : NO_REFINERY;
+  const refineryHint = refineryHeld
+    ? `Your funds stop without one. ${advice}`
+    : !refineryBuild && prereqHeldText('refinery')
+    ? `Your funds stop without one. ${prereqHeldText('refinery')}`
+    : refineryPre
     ? `Your funds stop without one. Build a ${refineryPre.name} first, then the Ore Refinery.`
     : 'Your funds stop without one. Press BUILD: the green outline is a good spot next to ore.';
   // Playtest 9: funds piled up to $23,000 while one War Factory trained. A large bank once the army is
@@ -551,7 +603,7 @@ export default function FieldOrders({
   // row still offers a War Factory (or its Power Plant), or Keep training (Repeat) on the same unit.
   const armyRowTrain = smallForce || rebuild;
   const surplusUnit =
-    surplus && !surplusBuild && !keepTrainUnit && owned('war_factory') > 0 && STEPS[next]?.key !== 'army'
+    surplus && !armyHeld && !surplusBuild && !keepTrainUnit && owned('war_factory') > 0 && STEPS[next]?.key !== 'army'
       ? armyRowTrain
         ? trainUnit && !trainUnit.harvester ? trainUnit : null
         : richPick
@@ -595,7 +647,7 @@ export default function FieldOrders({
         onClick={() => setHidden(false)}
         onPointerUp={onPointerUp}
         aria-label={urgent ? 'Show field orders (urgent advice)' : 'Show field orders'}
-        className={`pointer-events-auto w-fit rounded-none border bg-black/75 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] min-h-[24px] pointer-coarse:min-h-10 ${
+        className={`pointer-events-auto w-fit rounded-none border bg-black/75 px-2 py-0.5 text-[12px] font-semibold min-h-[24px] pointer-coarse:min-h-10 ${
           urgent ? 'border-[#f2b544]/70 text-[#f2b544] motion-safe:animate-pulse' : 'border-slate-700/70 text-[#2dd4bf] hover:text-[#e6edf3]'
         }`}
       >
@@ -603,28 +655,40 @@ export default function FieldOrders({
       </button>
     );
   }
-  const attack = rebuild
+  const attack = armyHeld && next === -1 && !attackRunning
+    ? waitingForText(armyHeld, enemyDirection && enemyDirection !== 'near your base' ? `lead the attack to the ${enemyDirection}` : 'lead the attack')
+    : rebuild
     ? REBUILD_ARMY_TEXT
     : attackRunning && attackUnderway
       ? attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyBuildingsKnown, enemyRemnantsOnly)
       : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey);
-  const yardOrder = noYardOrder(mcv, owned('war_factory') > 0 && owned('tech_center') > 0, touch);
+  const canBuildMcv = owned('war_factory') > 0 && owned('tech_center') > 0;
+  const mcvJob = mcv === 'field' ? 'deploy the MCV' : mcv === 'queued' ? 'deploy the MCV once it rolls out' : canBuildMcv ? 'build an MCV and deploy it' : null;
+  const yardShort = mcvHeld && mcvJob ? waitingForText(mcvHeld, mcvJob) : null;
+  const yardOrder = yardShort ? { short: yardShort, long: `No Construction Yard: nothing new can be built. ${advice}` } : noYardOrder(mcv, canBuildMcv, touch);
   const deploy = yardOrder.long;
+  /** A step's line: another seat's step says who it waits for. */
+  const stepText = (i: number) => {
+    const held = stepHeld(i);
+    if (!held || underway[i]) return STEPS[i].text;
+    return waitingForText(held, STEPS[i].key === 'radar' && !stepStructure(i) ? 'build a Power Plant: the Radar has no power' : jobOf(STEPS[i].text));
+  };
   const hint = (i: number) => {
     const s = STEPS[i];
     if (s.structure && noYard) return deploy;
     if (s.structure && building(s.structure)) return 'Under construction…';
-    // Shared nation: another seat holds the building role, so this seat cannot pick it.
+    // Shared nation: another seat does this step, so the hint is what this seat can do meanwhile.
+    if (stepHeld(i)) return advice;
     const btn = s.structure ? structures.find((x) => x.id === s.structure) : undefined;
-    if (btn && !btn.permitted) return `${btn.heldBy ?? 'Another seat builds this'}: it ticks off when they build it.`;
     // Its prerequisite is still going up (the order moved on while it builds): say what it waits for.
-    if (btn && !btn.available && btn.reason?.startsWith('Requires ') && !noYard) return `${s.why} ${btn.reason}: it unlocks once that is built.`;
+    if (btn && !btn.available && btn.reason?.startsWith('Requires ') && !noYard) return `${s.why} ${btn.reason}: it unlocks once that is built.${prereqHeldText(btn.id) ? ` ${prereqHeldText(btn.id)}` : ''}`;
     const want = stepStructure(i);
     const wantBtn = want ? structures.find((x) => x.id === want) : undefined;
     if (wantBtn && want && !building(want) && overloads(want) && buildable('power_plant'))
       return `Build a Power Plant first: a ${wantBtn.name} uses ${-wantBtn.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Press BUILD.`;
+    if (want && !building(want) && overloads(want) && baseHeld && !building('power_plant')) return `${s.why} It would put the base on low power: ask ${dutyHolder(baseHeld)} for a Power Plant first.`;
     // The step's own BUILD button arms placement directly (playtest 5: the text sent players to the sidebar).
-    const pick = stepBuild(i) && onBuild ? 'Press BUILD' : 'Pick it in the sidebar';
+    const pick = stepBuild(i) && onBuild ? 'Press BUILD' : 'Pick its build card';
     // Playtest 9: BUILD starts every structure's ghost on a valid suggested spot (the turret's faces the enemy).
     if (s.structure === 'gun_turret')
       return stepBuild(i) && onBuild
@@ -646,12 +710,12 @@ export default function FieldOrders({
     if (s.key === 'army' && awaitFactory) return `${FACTORY_WAIT_HINT} Every unit you train counts, infantry included (not your starting squad): ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} ready.`;
     if (s.key === 'army') return `${s.why} ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained (your starting squad does not count).`;
     if (s.key === 'radar' && radar === 'low_power') return 'Radar is built but unpowered: build a Power Plant.';
-    // Playtest 6 phone: the minimap is only in the drawer, so 'switch on the minimap' found nothing on screen.
-    if (s.key === 'radar' && minimapInDrawer) return `${s.why} Open BUILD & COMMAND to see it.`;
+    // Playtest 6 phone: the minimap opens from the Map button, so 'switch on the minimap' found nothing on screen.
+    if (s.key === 'radar' && minimapInDrawer) return `${s.why} Tap Map to see it.`;
     return s.why;
   };
   const actionClass =
-    'shrink-0 rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2dd4bf] hover:bg-[#2dd4bf]/25 min-h-[24px] pointer-coarse:min-h-10';
+    'shrink-0 rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 text-[12px] font-semibold text-[#2dd4bf] hover:bg-[#2dd4bf]/25 min-h-[24px] pointer-coarse:min-h-10';
   const harvesterStepAction =
     harvesterStep && onTrain ? (
       harvesterStep.queued > 0 ? (
@@ -671,7 +735,7 @@ export default function FieldOrders({
       )
     ) : null;
   const attackClass =
-    'shrink-0 rounded-sm border border-[#f87171]/70 bg-[#f87171]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f87171] hover:bg-[#f87171]/25 min-h-[24px] pointer-coarse:min-h-10';
+    'shrink-0 rounded-sm border border-[#f87171]/70 bg-[#f87171]/15 px-2 text-[12px] font-semibold text-[#f87171] hover:bg-[#f87171]/25 min-h-[24px] pointer-coarse:min-h-10';
   const actionButton = (build: string | null, label: string, allowTrain: boolean) =>
     build && onBuild ? (
       <button type="button" onClick={() => onBuild(build)} className={actionClass}>
@@ -713,7 +777,7 @@ export default function FieldOrders({
   // Playtest 13: 'Build an MCV at your War Factory' was text only; the MCV hid at the end of the sidebar.
   const mcvUnit = noYard && mcv === 'none' ? (units.find((u) => u.id === MCV_UNIT_ID && u.permitted) ?? null) : null;
   const deployAction =
-    noYard && mcv === 'field' && onDeployMcv ? (
+    noYard && mcv === 'field' && onDeployMcv && !mcvHeld ? (
       <button type="button" onClick={onDeployMcv} className={actionClass} title="Your MCV stops and unpacks into a Construction Yard (F)">
         Deploy MCV
       </button>
@@ -728,16 +792,17 @@ export default function FieldOrders({
         Train MCV
       </button>
     ) : null;
+  const stalledSell = baseHeld ? undefined : onSell;
   const stalledActions =
-    stalled && (onShowHarvester || onSell) ? (
+    stalled && (onShowHarvester || stalledSell) ? (
       <span className="flex gap-1.5">
         {onShowHarvester && (
           <button type="button" onClick={onShowHarvester} className={actionClass} title="Centre the view on the idle harvester">
             Show
           </button>
         )}
-        {onSell && (
-          <button type="button" onClick={onSell} className={actionClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building that walls the harvester in`}>
+        {stalledSell && (
+          <button type="button" onClick={stalledSell} className={actionClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building that walls the harvester in`}>
             Sell<span className="sr-only"> a building in the way</span>
           </button>
         )}
@@ -745,8 +810,8 @@ export default function FieldOrders({
     ) : null;
   // Playtest 13: with no refinery room by fresh ore the Expand goal said 'Drive your MCV to a field with
   // ore' while this said 'build a Refinery by fresh ore': both now give the same way out.
-  const stalledHint = `Funds stop until it reaches ore. If your buildings wall it in, press SELL and ${touch ? 'tap' : 'click'} one in the way; ${
-    refineryRoom === false ? `if the ore nearby is used up: ${expandNoRoomWhy(mcv === 'field').replace(/^No fresh ore in reach of your base\. (.)/, (_m, c: string) => c.toLowerCase())}` : 'if the ore nearby is used up, build a Refinery by fresh ore.'
+  const stalledHint = `Funds stop until it reaches ore. If your buildings wall it in, ${baseHeld ? `ask ${dutyHolder(baseHeld)} to sell` : `press SELL and ${touch ? 'tap' : 'click'}`} one in the way; ${
+    refineryRoom === false && mcvHeld ? `if the ore nearby is used up, ask ${dutyHolder(mcvHeld)} to take an MCV to fresh ore.` : refineryRoom !== false && structureHeld('refinery') ? `if the ore nearby is used up, ask ${dutyHolder(structureHeld('refinery'))} for a Refinery by fresh ore.` : refineryRoom === false ? `if the ore nearby is used up: ${expandNoRoomWhy(mcv === 'field').replace(/^No fresh ore in reach of your base\. (.)/, (_m, c: string) => c.toLowerCase())}` : 'if the ore nearby is used up, build a Refinery by fresh ore.'
   }`;
   const harvesterAction = harvesterQueued ? (
       <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title="Your harvester is in the War Factory queue">
@@ -761,7 +826,7 @@ export default function FieldOrders({
       >
         Train<span className="sr-only"> {harvesterUnit.name}</span>
       </button>
-    ) : harvesterBroke && onSell ? (
+    ) : harvesterBroke && onSell && !baseHeld ? (
       <button type="button" onClick={onSell} className={actionClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
         Sell<span className="sr-only"> a building for cash</span>
       </button>
@@ -777,7 +842,7 @@ export default function FieldOrders({
       </button>
     ) : null;
   const amberClass =
-    'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-10';
+    'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 text-[12px] font-semibold text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-10';
   // Polish loop 61: with every queue full, or two War Factories or more, a capped Train batch left
   // money piling up beside a greyed-out button. Repeat keeps every factory building instead.
   // Playtest 13: $33k unspent at the win: each 'Train Heavy Tanks' tap queued only 5. A bank this big
@@ -785,7 +850,7 @@ export default function FieldOrders({
   const bigBank = uncommittedCredits(credits, units) - goalSaving >= 3 * SURPLUS_CREDITS;
   const repeatAction = (u: HudUnitButton, count: number) =>
     !onToggleRepeat ? null : u.repeat ? (
-      <button type="button" disabled className={`${amberClass} cursor-not-allowed opacity-60`} title={`${REPEAT_WHY} Turn it off on the unit in the sidebar.`}>
+      <button type="button" disabled className={`${amberClass} cursor-not-allowed opacity-60`} title={`${REPEAT_WHY} Turn it off on the unit's build card.`}>
         Repeat on<span className="sr-only">: {pluralUnit(u.name, 2)} training</span>
       </button>
     ) : count === 0 || factories >= 2 || bigBank ? (
@@ -864,7 +929,7 @@ export default function FieldOrders({
         Pull back ({attackUnderway.live}/{attackUnderway.sent})
       </button>
     ) : null
-  ) : next === -1 && onAttack ? (
+  ) : next === -1 && onAttack && !armyHeld ? (
       force > 0 && smallForce ? (
         <button
           type="button"
@@ -914,10 +979,12 @@ export default function FieldOrders({
     ) : null;
   // The low-power alert's own one-tap BUILD (playtest 7: it was the only urgent alert without one).
   const powerBuild = lowPower && !noYard ? buildable('power_plant') : null;
+  /** The build this seat can start for the late goal, named (a seat without the army leads with it). */
+  const lateBuildText = lateBuild && !expandNoRoom ? `Build ${withArticle(structures.find((x) => x.id === lateBuild)?.name ?? '')}` : null;
   const shownText = noYard
     ? yardOrder.short
     : noRefinery
-      ? NO_REFINERY
+      ? refineryLine
       : noHarvester
       ? harvesterText
       : stalled
@@ -925,7 +992,7 @@ export default function FieldOrders({
         : lowPower
           ? powerLowText
           : next === -1
-            ? attack
+            ? (armyHeld && !attackRunning && lateBuildText) || attack
             : orePhone && lateGoal
               ? building(lateGoal.structure) && lateButton
                 ? `${UNDERWAY_PREFIX} ${lateButton.name}…`
@@ -934,9 +1001,9 @@ export default function FieldOrders({
               ? `${UNDERWAY_PREFIX} ${[...new Set(underwayNames)].join(' and ')}…`
               : STEPS[next].key === 'army' && awaitFactory && !trainUnit
                 ? ARMY_WAIT_TEXT
-                : STEPS[next].text;
+                : stepText(next);
   // Phones, collapsed: the one-tap attack order in a form that fits two lines with its win rule.
-  const oneTapOrder = next === -1 && !rebuild && !attackRunning && !enemyRemnantsOnly && !!onAttack;
+  const oneTapOrder = next === -1 && !armyHeld && !rebuild && !attackRunning && !enemyRemnantsOnly && !!onAttack;
   const phoneText =
     !expanded && shownText === attack && oneTapOrder
       ? ATTACK_ORDER_SHORT_TEXT
@@ -946,21 +1013,21 @@ export default function FieldOrders({
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
   // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
   const phoneProgress = !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && !orePhone && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained` : '';
-  const phoneHint = noYard ? deploy : noRefinery ? refineryHint : stalled ? stalledHint : noHarvester || lowPower ? null : rebuild ? rebuildWhy : attackRunning ? runningWhy : smallForce ? `${smallForceHint}.` : next === -1 ? ([spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? 'Build a Power Plant first: it needs more power than you have spare.' : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
+  const phoneHint = noYard ? deploy : noRefinery ? refineryHint : stalled ? stalledHint : noHarvester || lowPower ? (lowPower ? baseHeld : harvesterHeld) ? advice : null : rebuild ? rebuildWhy : attackRunning ? runningWhy : smallForce ? `${smallForceHint}.` : next === -1 ? ([armyHeld ? advice : null, spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? (latePowerText ?? 'Build a Power Plant first: it needs more power than you have spare.') : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
   // Phones, small force (playtest 8): the Train shortcut sits beside the amber ATTACK on a row of its
   // own; on one line the confirm label squeezed the order text to 12 px.
   const phoneArmyRow = !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && smallForce && !!attackAction;
   // Playtest 10: with ATTACK, SURPLUS, SPARE MCV and NEXT GOAL all up the panel grew to ~480 px over
   // the west third of the battlefield. Only the first of these extra rows keeps its explanation; the
   // others are one line with their button (the explanation moves to the hover title).
-  const surplusShown = surplus && (!!surplusAction || (next === -1 && !rebuild && !smallForce));
+  const surplusShown = surplus && (!!surplusAction || (next === -1 && !armyHeld && !rebuild && !smallForce));
   // Playtest 13 re-run (phone): the army step showed only 'Training… 5 queued' while $30k piled up;
   // the desktop list offers the surplus War Factory there, so the phone line carries it too.
   const phoneStepSurplus = surplusShown && !!surplusAction && next >= 0 && STEPS[next]?.key === 'army' && !lowPower && !orePhone;
   const goalShown = !!lateGoal && !noYard;
   // Polish loop 68: the free Engineer and the Oil Derrick were never mentioned. An optional row once the
   // first Power Plant stands; it goes once the derrick is taken or no Engineer is left.
-  const derrickShown = (derrick === 'open' || derrick === 'enroute') && done[0] && !noYard;
+  const derrickShown = ((derrick === 'open' && !engineerHeld) || derrick === 'enroute') && done[0] && !noYard;
   const extras = [derrickShown ? 'derrick' : null, surplusShown ? 'surplus' : null, spareMcv ? 'mcv' : null, goalShown ? 'goal' : null].filter((x): x is string => x !== null);
   const fullRow = (k: string) => extras[0] === k;
   /** The goal's state when it changes what BUILD does (else null), and its plain explanation. */
@@ -969,18 +1036,18 @@ export default function FieldOrders({
     : building(lateGoal.structure)
       ? 'Under construction…'
       : latePowerFirst && lateButton
-        ? `Build a Power Plant first: a ${lateButton.name} uses ${-lateButton.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare.`
+        ? latePowerText ?? `Build a Power Plant first: a ${lateButton.name} uses ${-lateButton.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare.`
         : expandNoRoom
           ? lateWhy
           : latePrereqText;
-  const goalWhy = lateGoal ? `${lateGoal.why}${lateReason ? ` (${lateReason})` : ''}` : '';
+  const goalWhy = lateGoal ? `${lateGoal.why}${lateReason ? ` (${lateReason})` : ''}${prereqHeldText(lateGoal.structure) ? ` ${prereqHeldText(lateGoal.structure)}` : ''}` : '';
   const extraClass = (k: string) =>
     `mt-1 border-t border-[#1f2a36] pt-1.5 text-[12px] leading-snug text-[#e6edf3] ${fullRow(k) ? '' : 'flex flex-wrap items-center justify-between gap-x-2 gap-y-1'}`;
   const hideButton = (
     <button
       type="button"
       onClick={() => setHidden(true)}
-      className="-mr-1 min-h-[28px] shrink-0 px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
+      className="-mr-1 min-h-[28px] shrink-0 px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 text-[12px] text-[#7b8a99] hover:text-[#e6edf3]"
     >
       Hide<span className="sr-only"> field orders</span>
     </button>
@@ -991,17 +1058,18 @@ export default function FieldOrders({
       <section
         aria-label="Field orders"
         onPointerUp={onPointerUp}
-        className={`pointer-events-auto flex ${phoneArmyRow || phoneStepSurplus || expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-2 py-1 text-[11px] leading-snug text-slate-200 sm:hidden short:flex`}
+        className={dock ? `flex min-h-10 items-center gap-2 px-2.5 py-1 text-[13px] leading-snug text-[var(--text-strong)] ${phoneArmyRow || phoneStepSurplus ? 'flex-wrap' : ''}` : `pointer-events-auto flex ${phoneArmyRow || phoneStepSurplus || expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 border border-[var(--line)] border-l-2 border-l-[#2dd4bf] bg-[var(--panel)] px-2 py-1 text-[13px] leading-snug text-slate-200 sm:hidden short:flex`}
       >
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Orders</span>
+        <span className="text-[12px] font-semibold text-[#2dd4bf]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
             Collapsed it may wrap to two lines (playtest 7: 'Train 5 combat unit…' beside TRAIN 5 RIFLEMEN). */}
         {/* The clamp sits on an inner span (playtest 8: on the 40 px touch button a clamped 2-line text
             showed the top half of a third line below the ellipsis). */}
         <button
           type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
+          aria-expanded={dock ? listOpen : expanded}
+          title={dock ? 'Show every step' : undefined}
+          onClick={() => setExpanded(dock ? !listOpen : !expanded)}
           // Playtest 13: expanded beside one wide button the text ran in an 82 px column, 15 lines tall.
           // Expanded, it keeps most of the row and the buttons wrap below it.
           className={`flex flex-1 flex-col justify-center text-left pointer-coarse:min-h-10 ${expanded ? 'min-w-[45%]' : 'min-w-0'}`}
@@ -1067,17 +1135,21 @@ export default function FieldOrders({
       <section
         aria-labelledby="orders-title"
         onPointerUp={onPointerUp}
-        className="pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200 sm:block short:hidden"
+        className={
+          dock
+            ? `pointer-events-auto absolute bottom-full left-0 mb-2 max-h-[calc(100vh-20rem)] w-[20rem] overflow-y-auto border border-[var(--line)] bg-[var(--panel-solid)] px-3 py-2.5 ${listOpen ? '' : 'hidden'}`
+            : 'pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200 sm:block short:hidden'
+        }
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 id="orders-title" className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2dd4bf]">
+          <h2 id="orders-title" className="text-[12px] font-semibold text-[#2dd4bf]">
             Field orders
           </h2>
           {hideButton}
         </div>
         {noRefinery && (
           <p role="status" className="mt-1.5 border-l-2 border-[#f87171] pl-2 text-[12px] font-semibold leading-snug text-[#f87171]">
-            {NO_REFINERY}
+            {refineryLine}
             <span className="block text-[11px] font-normal text-[#7b8a99]">{refineryHint}</span>
             {refineryAction && <span className="mt-1 block">{refineryAction}</span>}
           </p>
@@ -1088,8 +1160,8 @@ export default function FieldOrders({
             <span className="block text-[11px] font-normal text-[#7b8a99]">
               {harvesterQueued
                 ? 'It rolls out of the War Factory and starts harvesting on its own: no need to sell anything.'
-                : harvesterBroke
-                ? `Income is stopped. Press SELL and ${touch ? 'tap' : 'click'} a building you can spare (a Gun Turret or a Barracks), then train the harvester.`
+                : harvesterBroke && !baseHeld
+                ? `Income is stopped. Press SELL and ${touch ? 'tap' : 'click'} a building you can spare (a Gun Turret or a Barracks)${harvesterHeld ? `: ${dutyHolder(harvesterHeld)} trains the harvester` : ', then train the harvester'}.`
                 : 'Your refinery earns nothing without one: funds stay frozen until a harvester is back.'}
             </span>
             {harvesterAction && <span className="mt-1 block">{harvesterAction}</span>}
@@ -1141,7 +1213,8 @@ export default function FieldOrders({
                   {ok ? '✓' : going ? <span className="motion-safe:animate-pulse">…</span> : ''}
                 </span>
                 <span>
-                  <span className={ok ? 'line-through decoration-[#2a3846]' : current ? 'font-semibold' : going ? 'text-[#b8c4cf]' : ''}>{s.text}</span>
+                  <span className={ok ? 'line-through decoration-[#2a3846]' : current ? 'font-semibold' : going ? 'text-[#b8c4cf]' : ''}>{current && !ok ? stepText(i) : s.text}</span>
+                  {!ok && !current && !going && stepHeld(i) && <span> · {dutyHolder(stepHeld(i))}</span>}
                   <span className="sr-only">{ok ? ' (done)' : current ? ' (next)' : going ? ' (under construction)' : ''}</span>
                   {going && <span className="block text-[11px] text-[#7b8a99]">Under construction…</span>}
                   {current && <span className="block text-[11px] text-[#7b8a99]">{hint(i)}</span>}
@@ -1162,7 +1235,8 @@ export default function FieldOrders({
               {rebuild && <span className="block text-[11px] font-normal text-[#7b8a99]">{rebuildWhy}</span>}
               {attackRunning && <span className={`block text-[11px] font-normal ${recallShown ? 'text-[#f2b544]' : 'text-[#7b8a99]'}`}>{runningWhy}</span>}
               {smallForce && <span className="block text-[11px] font-normal text-[#f2b544]">{smallForceHint}.</span>}
-              {(attackAction || keepTrainAction) && (
+              {armyHeld && !attackRunning && <span className="block text-[11px] font-normal text-[#7b8a99]">{advice}</span>}
+              {(attackAction || keepTrainAction || scoutAction) && (
                 <span className="mt-1 flex flex-wrap gap-1.5">
                   {smallForce && actionButton(null, 'combat units', true)}
                   {keepTrainAction}
@@ -1175,7 +1249,7 @@ export default function FieldOrders({
           {derrickShown && (
             <li className={extraClass('derrick')} title={fullRow('derrick') ? undefined : DERRICK_ORDER_WHY}>
               <span className="min-w-0">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Optional</span>
+                <span className="text-[12px] font-semibold text-[#2dd4bf]">Optional</span>
                 <span className="block font-semibold">{derrick === 'enroute' ? DERRICK_ENROUTE_TEXT : DERRICK_ORDER_TEXT}</span>
               </span>
               {fullRow('derrick') && <span className="block text-[11px] text-[#7b8a99]">{DERRICK_ORDER_WHY}</span>}
@@ -1191,7 +1265,7 @@ export default function FieldOrders({
           {surplusShown && (
             <li className={extraClass('surplus')} title={fullRow('surplus') ? undefined : surplusWhy}>
               <span className="min-w-0">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#f2b544]">Surplus</span>
+                <span className="text-[12px] font-semibold text-[#f2b544]">Surplus</span>
                 <span className="block font-semibold">{surplusText}</span>
               </span>
               {fullRow('surplus') && <span className="block text-[11px] text-[#7b8a99]">{surplusWhy}</span>}
@@ -1201,7 +1275,7 @@ export default function FieldOrders({
           {spareMcv && (
             <li className={extraClass('mcv')} title={fullRow('mcv') ? undefined : SPARE_MCV_WHY}>
               <span className="min-w-0">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Spare MCV</span>
+                <span className="text-[12px] font-semibold text-[#2dd4bf]">Spare MCV</span>
                 <span className="block font-semibold">{SPARE_MCV_TEXT}</span>
               </span>
               {fullRow('mcv') && <span className="block text-[11px] text-[#7b8a99]">{SPARE_MCV_WHY}</span>}
@@ -1215,7 +1289,7 @@ export default function FieldOrders({
           {goalShown && lateGoal && (
             <li className={extraClass('goal')} title={fullRow('goal') || goalState ? undefined : goalWhy}>
               <span className="min-w-0">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#2dd4bf]">Next goal</span>
+                <span className="text-[12px] font-semibold text-[#2dd4bf]">Next goal</span>
                 <span className="block font-semibold">{lateText}</span>
               </span>
               {fullRow('goal') && <span className="block text-[11px] text-[#7b8a99]">{goalState ?? goalWhy}</span>}

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { theatreName } from './feedFormat';
 import { relayStore } from '@/lib/relayClient';
-import { offlineSkirmishUrl } from '@/lib/quickPlay';
+import { rematchUrl } from '@/lib/quickPlay';
 import { lastSkirmishSummary } from '@/lib/skirmish';
 import { useProfile } from '@/app/identity/useProfile';
 
@@ -18,7 +18,7 @@ export default function ContinueCard({ rematch = true }: { rematch?: boolean }) 
   const router = useRouter();
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const profile = useProfile();
-  let line: { kicker: string; title: string; action: string; go: () => void } | null = null;
+  let line: { kicker: string; title: string; action: string; go: () => void; sfx?: 'deploy' } | null = null;
   if (snap.match && snap.playerId && snap.lobby?.phase === 'in_game') {
     const m = snap.match;
     line = {
@@ -36,20 +36,22 @@ export default function ContinueCard({ rematch = true }: { rematch?: boolean }) 
       kicker: 'Last skirmish',
       title: lastSkirmishSummary(profile.lastSkirmish),
       action: 'Rematch',
-      go: () => router.push(offlineSkirmishUrl()),
+      go: () => router.push(rematchUrl()),
+      sfx: 'deploy',
     };
   }
   if (!line) return null;
   return (
     <section aria-label="Continue" data-continue={line.kicker} className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
       <div className="min-w-0 flex-1">
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent)]">{line.kicker}</p>
+        <p className="text-[12px] text-[var(--accent)]">{line.kicker}</p>
         <p className="truncate text-sm font-semibold text-[var(--text-strong)]">{line.title}</p>
       </div>
       <button
         type="button"
+        data-sfx={line.sfx}
         onClick={line.go}
-        className="min-h-[44px] shrink-0 rounded-sm border border-[var(--accent)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+        className="min-h-[44px] shrink-0 rounded-sm border border-[var(--accent)] px-3 text-[13px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
       >
         {line.action}
       </button>

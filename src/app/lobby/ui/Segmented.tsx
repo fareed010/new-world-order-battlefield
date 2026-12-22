@@ -91,7 +91,7 @@ export default function Segmented<T extends string>({
                 : `flex min-h-[44px] flex-col items-start gap-0.5 rounded-sm border p-3 text-left transition-colors ${
                     checked
                       ? 'border-[var(--accent)] bg-[rgba(45,212,191,0.07)]'
-                      : 'border-[var(--line)] bg-[var(--panel-raised)] hover:border-[var(--line-strong)]'
+                      : 'border-[var(--line-strong)] bg-[var(--panel-raised)] hover:border-[var(--accent)]'
                   } ${off ? 'cursor-not-allowed opacity-50' : ''}`
             }
           >

@@ -1,21 +1,22 @@
 'use client';
 
-import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
 import { PLAY_VS_AI, cancelQuickPlay, isBusy, quickPlay, quickPlayStore } from '@/lib/quickPlay';
 import { roomList } from '@/lib/roomList';
 import { getProfileSnapshot, getServerProfile, subscribeProfile } from '@/lib/profile';
 import { letterKey } from '@/app/audio/muteKey';
+import LaunchButton from './LaunchButton';
 
 const LABEL = {
-  idle: 'PLAY',
+  idle: 'Play',
   connecting: 'Contacting HQ…',
   searching: 'Finding a briefing…',
   joined: 'Deploying…',
   // The sub-line already says 'Uplink offline': a short label stays on one line on phones.
   offline: PLAY_VS_AI,
-  error: 'PLAY',
+  error: 'Play',
 } as const;
 
 function useListCount(enabled: boolean): number | null {
@@ -35,10 +36,23 @@ const dialogOpen = (target: EventTarget | null) =>
 
 /**
  * The one PLAY button (docs/player-flows.md 7.1): quick play into the best open briefing, or an offline
- * skirmish when the relay is down (D9). `hero` is the launcher's 72 px button with a status sub-label
- * and the P shortcut; `compact` sits in the nav. Esc or a second click while busy cancels.
+ * skirmish when the relay is down (D9). `hero` is a 72 px button with a status sub-label and the P
+ * shortcut; `compact` sits in the nav. Esc or a second click while busy cancels. `quickMatchAs` is Home's
+ * online-only version, named for the selected nation: Play vs AI has its own button beside it there.
  */
-export default function PlayButton({ variant = 'hero', shortcut = false, className = '' }: { variant?: 'hero' | 'compact'; shortcut?: boolean; className?: string }) {
+export default function PlayButton({
+  variant = 'hero',
+  shortcut = false,
+  className = '',
+  quickMatchAs,
+  primary = true,
+}: {
+  variant?: 'hero' | 'compact';
+  shortcut?: boolean;
+  className?: string;
+  quickMatchAs?: string;
+  primary?: boolean;
+}) {
   const router = useRouter();
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
@@ -48,14 +62,15 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
   const letterShortcuts = useSyncExternalStore(subscribeProfile, () => getProfileSnapshot().prefs.letterShortcuts, () => getServerProfile().prefs.letterShortcuts);
   const hintP = shortcut && letterShortcuts;
   const ref = useRef<HTMLButtonElement>(null);
-  const labelId = useId();
   const busy = isBusy(qp.state);
   const offline = relay.status === 'closed' && !busy;
-  const label = busy ? LABEL[qp.state] : offline ? LABEL.offline : LABEL.idle;
+  /** Offline, a press starts a skirmish at once. */
+  const startsBattle = offline && quickMatchAs === undefined;
+  const label = busy ? LABEL[qp.state] : quickMatchAs ? 'Quick match' : offline ? LABEL.offline : LABEL.idle;
 
   const act = () => {
     if (busy) return cancelQuickPlay();
-    void quickPlay((url) => router.push(url));
+    void quickPlay((url) => router.push(url), { onlineOnly: quickMatchAs !== undefined });
   };
 
   useEffect(() => {
@@ -81,7 +96,11 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
   const sub = busy
     ? 'Esc to cancel'
     : offline
-      ? 'Uplink offline · skirmish vs AI'
+      ? quickMatchAs
+        ? 'Offline. Press to try again'
+        : 'Uplink offline · skirmish vs AI'
+      : quickMatchAs
+        ? `${quickMatchAs} vs real players`
       : relay.status === 'connecting'
         ? 'Linking to HQ…'
         : // No open briefing (or the list not loaded yet): quick play still joins one that opens first,
@@ -89,7 +108,7 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
           // "Start a new briefing" while /play said "Quick match").
           open === null || open === 0
           ? 'Quick match · about 1 min'
-          : `${open} open briefing${open === 1 ? '' : 's'}`;
+          : `${open} open ${open === 1 ? 'room' : 'rooms'}`;
 
   if (variant === 'compact') {
     return (
@@ -98,7 +117,8 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
         type="button"
         onClick={act}
         aria-busy={busy || undefined}
-        className={`relative flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-sm bg-[var(--cta)] px-4 font-mono text-[13px] font-bold uppercase tracking-[0.18em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] ${className}`}
+        data-sfx={startsBattle ? 'deploy' : undefined}
+        className={`relative flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-sm bg-[var(--cta)] px-4 text-[14px] font-semibold text-[var(--on-cta)] hover:bg-[var(--cta-hover)] ${className}`}
       >
         {busy ? (qp.state === 'connecting' ? 'Linking…' : 'Searching…') : offline ? PLAY_VS_AI : 'Play'}
         {busy && <span aria-hidden className="bf-pulse absolute inset-x-0 bottom-0 h-px bg-[var(--on-cta)]" />}
@@ -107,22 +127,17 @@ export default function PlayButton({ variant = 'hero', shortcut = false, classNa
   }
 
   return (
-    <button
+    <LaunchButton
       ref={ref}
-      type="button"
+      primary={primary}
+      busy={busy}
       onClick={act}
+      data-sfx={startsBattle ? 'deploy' : undefined}
       aria-keyshortcuts={hintP ? 'P' : undefined}
-      aria-busy={busy || undefined}
-      aria-labelledby={labelId}
-      aria-describedby="play-sub"
-      className={`bf-ticks relative flex min-h-[72px] w-full flex-col items-center justify-center gap-0.5 rounded-sm bg-[var(--cta)] px-4 py-2.5 text-[var(--on-cta)] sm:px-6 transition-colors duration-150 hover:bg-[var(--cta-hover)] ${className}`}
-    >
-      <span id={labelId} className="whitespace-nowrap font-mono text-[18px] font-bold uppercase tracking-[0.12em] sm:text-[20px] sm:tracking-[0.18em]">{label}</span>
-      <span id="play-sub" className="font-mono text-[11px] uppercase tracking-[0.14em] opacity-75">
-        {sub}
-        {hintP && !busy && <span className="max-md:hidden"> · press P</span>}
-      </span>
-      {busy && <span aria-hidden className="bf-pulse absolute inset-x-0 bottom-0 h-px bg-[var(--on-cta)]" />}
-    </button>
+      className={className}
+      label={label}
+      sub={sub}
+      shortcut={hintP && !busy ? 'P' : undefined}
+    />
   );
 }

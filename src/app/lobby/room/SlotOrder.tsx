@@ -3,7 +3,6 @@
 import SlotGlyph from '@/app/components/SlotGlyph';
 import type { CountryId } from '@/shared/types';
 import { countryName } from '../model';
-import Stencil from '../ui/Stencil';
 import AnchoredError from '../ui/AnchoredError';
 import { announce } from '../ui/LiveRegion';
 
@@ -25,16 +24,15 @@ export default function SlotOrder({
     const next = [...ids];
     [next[i], next[j]] = [next[j], next[i]];
     onReorder(next);
-    announce(`${countryName(ids[i])} moved to slot ${slots[j] + 1}. Affected commanders were unreadied.`);
+    announce(`${countryName(ids[i])} moved to slot ${slots[j] + 1}. Affected commanders were asked to ready up again.`);
     requestAnimationFrame(() => document.getElementById(`move-${ids[i]}-${d < 0 ? 'up' : 'down'}`)?.focus());
   };
   const btn =
     'group relative flex h-11 w-11 items-center justify-center rounded-sm border border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text-strong)] hover:border-[var(--accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
   return (
     <div className="flex flex-col gap-2">
-      <Stencil as="h3">Slot order</Stencil>
       {nations.length === 0 ? (
-        <p className="text-xs text-[var(--text-muted)]">Slots appear when nations are joined.</p>
+        <p className="text-xs text-[var(--text-muted)]">Start positions appear once a nation is chosen.</p>
       ) : (
         <ol id="host-reorder" className="flex flex-col gap-1.5">
           {nations.map((n, i) => (

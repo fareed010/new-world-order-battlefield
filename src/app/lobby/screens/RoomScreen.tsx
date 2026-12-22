@@ -9,6 +9,7 @@ import {
   myNation,
   nationBoard,
   readiness,
+  roomRulesLine,
   roomSummaryLine,
   startBlockers,
   type FocusTarget,
@@ -21,9 +22,11 @@ import BriefingPanel from '../room/BriefingPanel';
 import CommsPanel from '../room/CommsPanel';
 import CommandBar from '../room/CommandBar';
 import HostSettingsSheet from '../room/HostSettingsSheet';
-import InviteSheet, { openInviteSheet } from '../room/InviteSheet';
+import InviteSheet from '../room/InviteSheet';
 import QuickPlayWait from '../room/QuickPlayWait';
-import QuickRoster from '../room/QuickRoster';
+import CommandChain from '../room/CommandChain';
+import NationList from '../room/NationList';
+import Button from '../ui/Button';
 
 type Tab = 'nations' | 'briefing' | 'comms';
 const TABS: Tab[] = ['nations', 'briefing', 'comms'];
@@ -63,13 +66,8 @@ export default function RoomScreen({
   const ready = useMemo(() => readiness(lobby), [lobby]);
   const sub = frozen ? 'reconnecting' : commandSubState(lobby, self, blockers);
 
-  // Quick-play and one-seat briefings start collapsed (docs/player-flows.md 7.2): wait panel + roster.
-  // Playtest 12: so does a host still alone in the room. The full board opened on role CLAIMs, a
-  // 'close nation' toggle, bloc treaty history and intel before Ready up; the roster says what is
-  // needed (share the code, Ready up).
-  // Playtest 13: every room starts collapsed. A friend arriving from an invite link (and the host the
-  // moment they joined) got the dense Nation Board while quick play got the simple roster; the full
-  // briefing is one tap away ('Show full briefing') and stays open once chosen.
+  // Playtests 12 and 13: every room opens on the simple view (my nation's roles, the other nations, chat).
+  // The dense Nation Board, bloc history and map are one press away and stay open once chosen.
   const quick = lobby.settings.quickPlay;
   const alone = !!self && lobby.players.length === 1;
   const [full, setFull] = useState(false);
@@ -110,12 +108,25 @@ export default function RoomScreen({
     prev.current = { ready: ready.ready, sub, seats: new Map(lobby.players.map((x) => [x.id, x.countryId])) };
   }, [ready.ready, ready.total, sub, lobby.players, playerId, blockers]);
 
+  // 'Join a nation' from a ready seat: stand down first (the relay refuses it otherwise), then offer the nations.
+  const joinAfterStandDown = useRef(false);
+  const selfReady = self?.ready ?? false;
+  useEffect(() => {
+    if (selfReady || !joinAfterStandDown.current) return;
+    joinAfterStandDown.current = false;
+    (document.querySelector('[data-join-available]') as HTMLElement | null)?.focus();
+  }, [selfReady]);
+
   const focusLater = (fn: () => void) => requestAnimationFrame(() => requestAnimationFrame(fn));
   const onFix = (t: FocusTarget) => {
     if (t === 'deploy-ai') return lobbyActions.deployVsAI(lobby);
-    if (!full && (t === 'board' || t.startsWith('nation:'))) setFull(true);
+    if (!full && t.startsWith('nation:')) setFull(true);
     if (t === 'board') {
-      if (isPhone) changeTab('nations');
+      if (full && isPhone) changeTab('nations');
+      if (selfReady) {
+        joinAfterStandDown.current = true;
+        return lobbyActions.setReady(false);
+      }
       focusLater(() => (document.querySelector('[data-join-available]') as HTMLElement | null)?.focus());
     } else if (t === 'ready') {
       focusLater(() => document.getElementById('ready')?.focus());
@@ -157,11 +168,7 @@ export default function RoomScreen({
       pending={session.pending === 'ready' || session.pending === 'selectCountry'}
       onFix={onFix}
       searching={quick && alone}
-      nationName={self?.countryId ? countryName(self.countryId) : null}
-      onChangeNation={() => {
-        if (self?.ready) lobbyActions.setReady(false);
-        onFix('board');
-      }}
+      notice={session.unready?.reason}
       onPrimary={() => {
         if (sub === 'no-nation') onFix('board');
         else if (sub === 'not-ready') lobbyActions.setReady(true);
@@ -173,7 +180,7 @@ export default function RoomScreen({
   const sheets = (
     <>
       {isHost && <HostSettingsSheet open={sheet} onClose={() => setSheet(false)} lobby={lobby} />}
-      <InviteSheet lobby={lobby} isHost={isHost} />
+      <InviteSheet lobby={lobby} self={self} />
     </>
   );
   const toggle = (
@@ -181,9 +188,9 @@ export default function RoomScreen({
       type="button"
       aria-expanded={full}
       onClick={() => setFull((f) => !f)}
-      className="min-h-[44px] self-start font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline"
+      className="min-h-[44px] self-start text-[14px] font-semibold text-[var(--accent)] hover:underline"
     >
-      {full ? 'Hide full briefing' : 'Show full briefing'}
+      {full ? 'Back to the simple view' : 'Show map, alliances and nation details'}
     </button>
   );
 
@@ -193,42 +200,37 @@ export default function RoomScreen({
         <div className="grid flex-1 grid-cols-1 content-start gap-4 pb-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:content-stretch lg:overflow-y-auto">
           <div className="flex min-w-0 flex-col gap-4">
             {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
-            <QuickRoster lobby={lobby} playerId={playerId} />
-            {!quick && (
-              // Polish loop 62: 'Add AI & deploy' started the match on a map, mode and AI level the host never saw.
-              <div className="flex items-center gap-2 text-[13px] text-[var(--text-muted)]">
-                <p className="min-w-0 flex-1">{roomSummaryLine(lobby.settings, defaultVsAiDifficulty(loadHistory()))}</p>
-                {isHost && (
-                  <button
-                    type="button"
-                    onClick={() => setSheet(true)}
-                    disabled={frozen}
-                    className="min-h-[44px] shrink-0 px-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)] hover:underline disabled:opacity-50"
-                  >
-                    Edit<span className="sr-only"> room settings</span>
-                  </button>
-                )}
-              </div>
-            )}
+            {/* Polish loop 62: 'Add AI & deploy' started the match on a map, mode and AI level the host never saw. */}
+            <div className="flex min-h-11 items-center gap-3 text-[14px] text-[var(--text)]">
+              <p className="min-w-0 flex-1">{quick ? roomRulesLine(lobby.settings) : roomSummaryLine(lobby.settings, defaultVsAiDifficulty(loadHistory()))}</p>
+              {isHost && (
+                <Button size="sm" onClick={() => setSheet(true)} disabled={frozen}>
+                  Room settings
+                </Button>
+              )}
+            </div>
+            <CommandChain lobby={lobby} self={self} pending={pending} canInvite={connected && !frozen} />
             {!quick && alone && (
-              // Playtest 12: the one next step for a host on their own (the roles and bloc stay in the full briefing).
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <p className="flex-1 text-sm text-[var(--text-muted)]">On your own? Press Add AI &amp; deploy. Playing with friends? Send them the invite link or room code, then Ready up. Everything else is optional.</p>
-                <button
-                  type="button"
-                  onClick={openInviteSheet}
-                  disabled={frozen || !connected}
-                  className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-strong)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Invite friends
-                </button>
-              </div>
+              // Playtest 12: the one next step for a host on their own.
+              <p className="text-[14px] text-[var(--text-muted)]">
+                {blockers.some((b) => b.id === 'nations')
+                  ? 'On your own? Press Add AI & deploy. Playing with friends? Invite them, then Ready up.'
+                  : 'Deploy vs AI starts the battle now. Playing with friends? Invite them and wait until they join.'}
+              </p>
             )}
             {toggle}
           </div>
+          <div className="flex min-w-0 flex-col gap-4">
+            <NationList
+              nations={groups.flatMap((g) => g.nations)}
+              lobby={lobby}
+              self={self}
+              pending={pending}
+              target={session.pending === 'selectCountry' ? (session.last?.target ?? null) : null}
+            />
           {isPhone ? (
             <details className="group min-w-0">
-              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 text-[13px] font-semibold text-[var(--text-muted)] [&::-webkit-details-marker]:hidden">
                 <span>Comms{chat.some((m) => m.fromId !== null) ? ` (${chat.filter((m) => m.fromId !== null).length})` : ''}</span>
                 <span aria-hidden className="text-[var(--accent)]">
                   <span className="group-open:hidden">Open +</span>
@@ -240,10 +242,11 @@ export default function RoomScreen({
               </div>
             </details>
           ) : (
-            <div className="flex min-h-[360px] min-w-0 flex-col">
+            <div className="flex min-h-[320px] min-w-0 flex-1 flex-col">
               <CommsPanel chat={chat} lobby={lobby} self={self} visible connected={connected && !frozen} />
             </div>
           )}
+          </div>
         </div>
         {commandBar}
         {sheets}
@@ -275,7 +278,7 @@ export default function RoomScreen({
               tabIndex={tab === t ? 0 : -1}
               onKeyDown={(e) => onTabKey(e, i)}
               onClick={() => changeTab(t)}
-              className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] ${
+              className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 text-[13px] font-semibold capitalize ${
                 tab === t ? 'text-[var(--text-strong)] shadow-[inset_0_-2px_0_var(--accent)]' : 'text-[var(--text-muted)]'
               }`}
             >
@@ -314,7 +317,6 @@ export default function RoomScreen({
             blockers={blockers}
             onEditOrders={() => setSheet(true)}
             onFix={onFix}
-            pending={pending}
           />
         </div>
         <div className="bf-area-comms bf-col flex min-w-0 flex-col" {...panelProps('comms')} hidden={!showTab('comms')}>

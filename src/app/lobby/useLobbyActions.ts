@@ -18,7 +18,19 @@ import type { ChatChannel, CountryId, LobbyState, PartnerId, PlayerId, RoomSetti
 import type { ActionKind, LastAction } from './errors';
 import { showToast } from '@/app/toasts/toastStore';
 import { loadProfile } from '@/lib/profile';
-import { aiToDeploy, lobbyStateSettles, lostRoomOffer, type LostRoom } from './model';
+import {
+  READY_TRACK_INIT,
+  aiToDeploy,
+  lobbyStateSettles,
+  lostRoomOffer,
+  me,
+  minNations,
+  nationCount,
+  nationSeats,
+  nextReadyTrack,
+  type LostRoom,
+  type ReadyTrack,
+} from './model';
 import { defaultVsAiDifficulty, loadHistory } from '@/lib/history';
 
 const PENDING_TIMEOUT_MS = 8000;
@@ -53,6 +65,8 @@ export interface LobbySession {
   rejectedChat: { seq: number; text: string } | null;
   /** The room closed while the link was down: the Play page explains it and the host can reopen it. */
   lostRoom: LostRoom | null;
+  /** Why the relay took this seat's Ready away; cleared by readying again, leaving or changing room. */
+  unready: { seq: number; reason: string } | null;
 }
 
 const INITIAL: LobbySession = {
@@ -70,6 +84,7 @@ const INITIAL: LobbySession = {
   chatCooldown: false,
   rejectedChat: null,
   lostRoom: null,
+  unready: null,
 };
 
 let state: LobbySession = INITIAL;
@@ -99,6 +114,9 @@ let heldToken: string | null = null;
 let seatRejoin = false;
 let lastChatText = '';
 let rejectSeq = 0;
+let readyTrack: ReadyTrack = READY_TRACK_INIT;
+/** The room this host sent a Same team invite for, until a teammate arrives. */
+let teamInviteRoom: string | null = null;
 
 function set(patch: Partial<LobbySession>) {
   state = { ...state, ...patch };
@@ -155,8 +173,28 @@ function clearDraft() {
   if (state.draft) set({ draft: null });
 }
 
+function track(next: ReadyTrack) {
+  if (next === readyTrack) return;
+  readyTrack = next;
+  if (next.notice !== state.unready) set({ unready: next.notice });
+}
+
+/**
+ * The host sent a Same team invite and a friend took a seat in the host's nation: add the AI opponent now.
+ * Added at the invite, a host who readied up early started the match without the friend.
+ */
+function welcomeTeammate(lobby: LobbyState | null, playerId: string | null) {
+  if (!lobby || teamInviteRoom !== lobby.matchId || lobby.hostId !== playerId || lobby.phase !== 'waiting') return;
+  const nation = me(lobby, playerId)?.countryId;
+  if (!nation || nationSeats(lobby, nation).length < 2) return;
+  teamInviteRoom = null;
+  if (nationCount(lobby) < minNations(lobby)) lobbyActions.addAiOpponent(lobby);
+}
+
 function onRelayChange() {
   const snap = getRelay().getSnapshot();
+  track(nextReadyTrack(readyTrack, snap.lobby, snap.playerId));
+  welcomeTeammate(snap.lobby, snap.playerId);
   if (snap.lobby && snap.lobby.matchId !== draftRoom) {
     if (draftRoom !== null) clearDraft();
     draftRoom = snap.lobby.matchId;
@@ -216,6 +254,7 @@ function onMessage(msg: ServerMessage) {
     // host's edit: it leaves the edit pending and its draft on screen (polish loop 59).
     if (lobbyStateSettles(state.pending, sentSettings, msg.lobby.settings)) settle(true);
   } else if (msg.type === 'ERROR') {
+    track({ ...readyTrack, expected: false });
     if (state.relink === 'rejoining' && seatRejoin && msg.code !== 'VERSION_MISMATCH' && msg.code !== 'PROTOCOL_MISMATCH') {
       // The seat's grace ran out (or the room is gone): join as a new seat, as before.
       seatRejoin = false;
@@ -313,6 +352,7 @@ function begin(kind: ActionKind, target?: string, trackPending = true) {
     if (state.pending === kind) {
       sentSettings = null;
       settingsInFlight = false;
+      track({ ...readyTrack, expected: false });
       set({ pending: null, timedOut: last, draft: queued });
     }
   }, PENDING_TIMEOUT_MS);
@@ -404,6 +444,7 @@ export const lobbyActions = {
   setReady(ready: boolean) {
     flushPendingSettings();
     begin('ready');
+    track({ ...readyTrack, expected: !ready });
     getRelay().send({ type: 'SET_READY', ready });
   },
   /** Host edit. With debounceMs, edits within that window are coalesced into one UPDATE_SETTINGS. */
@@ -427,10 +468,21 @@ export const lobbyActions = {
   deployVsAI(lobby: LobbyState) {
     flushPendingSettings();
     begin('settings', 'ai');
+    track({ ...readyTrack, expected: !!me(lobby, getRelay().getSnapshot().playerId)?.ready });
     // The same curve as skirmish: Easy until a first win, then Medium while a newcomer, then Normal.
     const difficulty = defaultVsAiDifficulty(loadHistory());
     getRelay().send({ type: 'UPDATE_SETTINGS', settings: { aiNations: aiToDeploy(lobby, difficulty) } });
     getRelay().send({ type: 'SET_READY', ready: true });
+  },
+  /** Host: a Same team invite went out for this room (welcomeTeammate). */
+  teamInvited(lobby: LobbyState) {
+    teamInviteRoom = lobby.matchId;
+  },
+  /** Host: everyone is in one nation, and a match needs two: add the AI opponent(s) missing. */
+  addAiOpponent(lobby: LobbyState) {
+    flushPendingSettings();
+    begin('settings', 'ai');
+    getRelay().send({ type: 'UPDATE_SETTINGS', settings: { aiNations: aiToDeploy(lobby, defaultVsAiDifficulty(loadHistory())) } });
   },
   /** Host: list the room in Matches or make it invite-only (D5). */
   setListed(listed: boolean) {

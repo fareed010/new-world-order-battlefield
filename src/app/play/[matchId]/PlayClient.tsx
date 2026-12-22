@@ -22,7 +22,7 @@ import { useArmedConfirm } from './useArmedConfirm';
 
 function LoadingBattlefield() {
   return (
-    <div className="flex h-full items-center justify-center font-mono text-sm uppercase tracking-[0.3em] text-teal-300/70">
+    <div className="flex h-full items-center justify-center text-sm text-teal-300/70">
       Deploying battlefield…
     </div>
   );
@@ -258,7 +258,7 @@ export default function PlayClient() {
                   To join friends, ask for their invite link or room code; running battles cannot be joined.
                 </p>
               )}
-              <Link href="/matches" className="mt-3 inline-block font-mono text-xs uppercase tracking-widest text-[var(--accent)] underline-offset-4 hover:underline">
+              <Link href="/matches" className="mt-3 inline-block text-[13px] text-[var(--accent)] underline-offset-4 hover:underline">
                 Open matches
               </Link>
             </ErrorCard>
@@ -421,8 +421,8 @@ function RestoreSeat({ matchId }: { matchId: string }) {
   return (
     <div role="status" aria-live="polite" className="flex h-full items-center justify-center p-6">
       <div className="w-[min(28rem,100%)] rounded-sm border border-l-2 border-[#1f2a36] border-l-[#f2b544] bg-[#0d131a]/95 p-8 text-center shadow-md shadow-black/40">
-        <div className="font-mono text-[10px] uppercase tracking-[0.35em] text-[#f2b544]">Re-establishing uplink</div>
-        <h1 className="mt-2 font-mono text-xl font-bold uppercase tracking-[0.2em] text-[#e6edf3]">Reconnecting to your battle…</h1>
+        <div className="text-[12px] text-[#f2b544]">Re-establishing uplink</div>
+        <h1 className="mt-2 text-xl font-bold text-[#e6edf3]">Reconnecting to your battle…</h1>
         <p className="mt-3 text-sm text-[#c4ced8]">
           Your seat in <b className="font-mono text-[#e6edf3]">{matchId}</b> is held while the battle goes on (up to {RESUME_WINDOW}). Hang tight, commander.
         </p>
@@ -432,7 +432,7 @@ function RestoreSeat({ matchId }: { matchId: string }) {
         <button
           type="button"
           onClick={confirm.armed ? giveUp : confirm.arm}
-          className={`mt-6 min-h-[44px] rounded-sm border px-4 font-mono text-xs uppercase tracking-widest ${
+          className={`mt-6 min-h-[44px] rounded-sm border px-4 text-[13px] ${
             confirm.armed
               ? 'border-rose-400/70 bg-rose-950/60 text-rose-200 hover:bg-rose-950'
               : 'border-[#2a3846] text-[#c4ced8] hover:border-[#2dd4bf] hover:text-[#e6edf3]'
@@ -452,7 +452,7 @@ function LoadingResult({ matchId }: { matchId: string }) {
     getRelay().restoreSeat(matchId);
   }, [matchId]);
   return (
-    <div role="status" aria-live="polite" className="flex h-full items-center justify-center font-mono text-sm uppercase tracking-[0.3em] text-teal-300/70">
+    <div role="status" aria-live="polite" className="flex h-full items-center justify-center text-sm text-teal-300/70">
       Loading after-action report…
     </div>
   );
@@ -460,7 +460,7 @@ function LoadingResult({ matchId }: { matchId: string }) {
 
 function LoadingBriefing() {
   return (
-    <div role="status" className="flex h-full items-center justify-center font-mono text-sm uppercase tracking-[0.3em] text-teal-300/70">
+    <div role="status" className="flex h-full items-center justify-center text-sm text-teal-300/70">
       Moving to briefing…
     </div>
   );

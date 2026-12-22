@@ -1,5 +1,5 @@
 /**
- * DiplomacyPanel, toasts and TeammateList checks (backlog M3.4), run by `npm run test:relay`. Pure: a
+ * Players drawer, toasts and TeammateList checks (backlog M3.4), run by `npm run test:relay`. Pure: a
  * real Simulation stepped tick by tick, with the controller's per-tick pipeline (snapshot -> diff ->
  * toast events, spend entries) run for several local viewers at once.
  *
@@ -17,9 +17,10 @@
  * 4. Legacy free-for-all (no diplomacy config): no events at all over a quiet run.
  */
 import { LEAVE_NOTICE, MIN_MEMBERSHIP, PROPOSAL_TTL, DECLINE_COOLDOWN, Simulation, type LocalCommand } from '@/engine';
+import { CANCEL_COOLDOWN } from '@/engine/constants';
 import { RELAY_SEAT_ID, compareCommands, type GameCommand, type MatchConfig, type MatchSeat } from '@/shared/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, VACANT_ROLE_IDLE } from '@/shared/roles';
-import { diplomacyEvents, nationRows, takeDiplomacySnapshot, type DiplomacyEvent, type DiplomacySnapshot } from '../diplomacy';
+import { breakNotices, diplomacyEvents, nationRows, pendingOffers, takeDiplomacySnapshot, type DiplomacyEvent, type DiplomacySnapshot } from '../diplomacy';
 import { claimableRoles, spendEntries, teammateRows, type SpendEntry } from '../staff';
 import { gateCommand } from '../roleGate';
 import { diplomacyToastMs } from '../../useDiplomacyToasts';
@@ -132,6 +133,9 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(row(B, H).proposalInS === PROPOSAL_TTL / 20 && row(B, H).respondTo === H, 'B row: incoming from H');
   check(row(H, B).reason === 'Proposal pending', `H row reason pending: ${row(H, B).reason}`);
 
+  check(pendingOffers(nationRows(sim, B)).length === 1 && pendingOffers(nationRows(sim, B))[0].nationId === H, 'B has one offer pinned, from H');
+  check(pendingOffers(nationRows(sim, H)).length === 0, 'an offer H sent is not pinned for H');
+
   // AI policy: B declines (its first).
   step(aiPolicy());
   eh = drain(vh);
@@ -172,7 +176,13 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(has(eh, 'leave_notice', 'Charlie AI is leaving the alliance'), `H sees leave notice: ${show(eh)}`);
   check(has(drain(vc), 'leave_notice', 'Leave notice served'), 'C sees its own notice');
   check(row(H, C).relation === 'leaving' && row(H, C).leavingInS === LEAVE_NOTICE / 20, `leaving row ${row(H, C).leavingInS}`);
+  const players = (me: string) => nationRows(sim, me);
+  const seen = breakNotices(null, players(H));
+  check(seen.length === 1 && seen[0].id === C && seen[0].secondsLeft === LEAVE_NOTICE / 20 && /may fire/.test(seen[0].detail), `H is told C is leaving: ${JSON.stringify(seen)}`);
+  const own = breakNotices(LEAVE_NOTICE / 20, players(C));
+  check(own.length === 1 && own[0].id === 'self' && /cannot fire back/.test(own[0].detail), 'C gets one notice about itself, not one per ally');
   idle(LEAVE_NOTICE);
+  check(breakNotices(null, players(H)).length === 0, 'the notice goes when the alliance has split');
   eh = drain(vh);
   check(has(eh, 'left', 'Charlie AI has left the alliance'), `H sees departure: ${show(eh)}`);
   check(has(drain(vc), 'left', 'You left the alliance'), 'C sees its own departure');
@@ -239,6 +249,21 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   check(has(drain(va2), 'proposal_out', 'Proposal sent to Echo'), 'co-seat sees proposal sent');
   check(has(drain(vb), 'proposal_group', 'Alpha is negotiating with Echo'), 'member sees negotiation');
   check(nationRows(sim, B).find((r) => r.id === E)?.vetoable === true, 'member may veto');
+  check(pendingOffers(nationRows(sim, B)).map((o) => `${o.kind}:${o.nationId}`).join() === `talks:${E}`, 'the talks are pinned for the member');
+  check(pendingOffers(nationRows(sim, A)).length === 0, "the lead's own offer is not pinned for the lead");
+  const ais = new Set([C, E]);
+  check(nationRows(sim, A, ais).filter((r) => r.aiRefuses).map((r) => r.id).join() === `${C},${D}`, 'the AI of the other bloc refuses, for its whole alliance; a non-aligned AI does not');
+  // A grouped nation's offer shows on every row of its alliance but is one offer.
+  step([['a1', { type: 'CANCEL_PROPOSAL', to: E }]]);
+  step([[C, { type: 'PROPOSE_ALLIANCE', to: E }]]);
+  check(nationRows(sim, E).filter((r) => r.proposalInS !== null).length === 2 && pendingOffers(nationRows(sim, E)).map((o) => o.nationId).join() === C, "an alliance's offer is pinned once");
+  step([[C, { type: 'CANCEL_PROPOSAL', to: E }]]);
+  drain(va1);
+  drain(vb);
+  idle(CANCEL_COOLDOWN);
+  step([['a1', propose]]);
+  drain(va1);
+  drain(vb);
   step([[B, { type: 'VETO_PROPOSAL', to: E }]]);
   check(has(drain(va1), 'vetoed', 'Bravo vetoed the alliance with Echo'), 'lead sees veto');
   check(has(drain(vb), 'vetoed', 'You vetoed the alliance with Echo'), 'member sees own veto');

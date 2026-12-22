@@ -9,7 +9,7 @@ export const metadata: Metadata = pageMetadata('Battle', 'Command your forces in
 
 function PlayFallback() {
   return (
-    <div className="flex h-full items-center justify-center font-mono text-sm uppercase tracking-[0.3em] text-teal-300/70">
+    <div className="flex h-full items-center justify-center text-sm text-teal-300/70">
       Establishing battlefield uplink…
     </div>
   );

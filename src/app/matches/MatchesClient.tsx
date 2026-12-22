@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
 import { roomList } from '@/lib/roomList';
-import { PLAY_VS_AI, createPrivateBriefing, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { PLAY_VS_AI, createPrivateBriefing, playVsAiUrl } from '@/lib/quickPlay';
 import MatchCard from '@/app/components/MatchCard';
 import PlayButton from '@/app/components/PlayButton';
 import { useJoinListed } from '@/app/components/useJoinListed';
@@ -53,8 +53,9 @@ export default function MatchesClient() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => router.push(offlineSkirmishUrl())}
-              className="min-h-[44px] rounded-sm bg-[var(--cta)] px-4 font-mono text-[12px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
+              data-sfx="deploy"
+              onClick={() => router.push(playVsAiUrl())}
+              className="min-h-[44px] rounded-sm bg-[var(--cta)] px-4 text-[14px] font-semibold text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
             >
               {PLAY_VS_AI}
             </button>

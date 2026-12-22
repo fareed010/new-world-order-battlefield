@@ -125,7 +125,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
     <div className="relative aspect-square w-full overflow-hidden rounded-sm">
       <canvas ref={canvasRef} role="img" aria-label={shown ? label : 'Loading map preview'} className="h-full w-full [image-rendering:pixelated]" />
       {!shown && (
-        <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">
+        <span className="absolute inset-0 flex items-center justify-center text-[13px] text-[var(--text-muted)]">
           Loading…
         </span>
       )}

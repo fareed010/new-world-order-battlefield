@@ -4,17 +4,19 @@
  *
  *   quickPlay():  ensureConnected(4 s) -> QUICK_PLAY (atomic on the relay) -> LOBBY_STATE -> seat (D6)
  *                 -> SET_READY (prefs.autoReadyQuickPlay) -> navigate('/lobby').
- *                 Relay known down -> an offline skirmish with the profile defaults (D9) + a toast;
+ *                 Relay known down -> Play vs AI (D9), except from Home's Quick match (onlineOnly);
  *                 relay not answering -> a toast that offers the skirmish (never a silent switch).
  *   joinAndSeat({listingId} | {code}): the same seat logic, without auto-ready (custom rooms).
  */
-import { PLAYABLE_COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
+import { getCountry, isPlayableCountryId } from '@/config/countries';
+import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type RoomSettings, type ServerMessage } from '@/shared/types';
 import { showToast } from '@/app/toasts/toastStore';
 import { askLiveMatchElsewhere, getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
 import { defaultSkirmishDifficulty, loadHistory, type HistoryEntry } from './history';
 import { createSkirmish, type SkirmishSetup } from './skirmish';
+import { selectedNation, type NationChoiceProfile } from './nationChoice';
 import { requestInviteSheet } from './invite';
 
 export type QuickPlayState = 'idle' | 'connecting' | 'searching' | 'joined' | 'offline' | 'error';
@@ -50,15 +52,15 @@ export const PLAY_VS_AI = 'Play vs AI';
 export const isBusy = (s: QuickPlayState) => s === 'connecting' || s === 'searching';
 
 /**
- * D6: nations to try, in order: the favourite if free, else the last played, else the first free
- * playable nation in config order. "Free" = no seat and no AI nation holds it.
+ * D6: nations to try, in order: the selected nation (nationChoice: what Home names on the button), else the
+ * last played, else the first free playable nation in display order. "Free" = no seat and no AI nation holds it.
  */
-export function nationCandidates(lobby: LobbyState, meId: string | null, profile: Pick<Profile, 'favouriteNation'>, history: readonly HistoryEntry[]): CountryId[] {
+export function nationCandidates(lobby: LobbyState, meId: string | null, profile: NationChoiceProfile, history: readonly HistoryEntry[]): CountryId[] {
   const taken = new Set<string>([
     ...lobby.players.filter((p) => p.id !== meId && p.countryId).map((p) => p.countryId as string),
     ...lobby.settings.aiNations.map((n) => n.countryId),
   ]);
-  const order = [profile.favouriteNation, history[0]?.countryId ?? null, ...PLAYABLE_COUNTRY_IDS];
+  const order = [selectedNation(profile, history), history[0]?.countryId ?? null, ...PLAYABLE_NATION_ORDER];
   const out: CountryId[] = [];
   for (const c of order) if (c && isPlayableCountryId(c) && !taken.has(c) && !out.includes(c)) out.push(c);
   return out;
@@ -103,12 +105,24 @@ function awaitJoin(): Promise<JoinOutcome> {
   }, 8000).then((v) => v ?? { error: 'TIMEOUT' });
 }
 
+/**
+ * The nation a "Same team" invite seats the guest in: the one named in the link while a commander still
+ * leads it, else the host's (the inviter may have changed nation after sending it).
+ */
+export function teamNation(lobby: LobbyState, meId: string | null, team: CountryId | null): CountryId | null {
+  if (!team) return null;
+  const led = (id: CountryId | null | undefined): id is CountryId => !!id && lobby.players.some((p) => p.id !== meId && p.countryId === id);
+  if (led(team)) return team;
+  const host = lobby.players.find((p) => p.id === lobby.hostId)?.countryId;
+  return led(host) ? host : null;
+}
+
 /** D6: take the first candidate nation that the relay accepts (max 3 tries); optionally ready up. */
-async function seat(lobby: LobbyState, autoReady: boolean): Promise<boolean> {
+async function seat(lobby: LobbyState, autoReady: boolean, team: CountryId | null = null): Promise<boolean> {
   const relay = getRelay();
   const me = relay.getSnapshot().playerId;
   if (lobby.players.find((p) => p.id === me)?.countryId) return true;
-  const candidates = nationCandidates(lobby, me, loadProfile(), loadHistory()).slice(0, 3);
+  const candidates = [...(team ? [team] : []), ...nationCandidates(lobby, me, loadProfile(), loadHistory()).slice(0, 3)];
   for (const c of candidates) {
     const result = waitFor<boolean>((m) => {
       if (m.type === 'LOBBY_STATE') return m.lobby.players.find((p) => p.id === me)?.countryId === c ? true : undefined;
@@ -160,20 +174,32 @@ export function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
   if (relay.getSnapshot().lastError) relay.clearError();
 }
 
-/** D9: the offline skirmish from the profile defaults. Returns the play URL. */
-export function offlineSkirmishUrl(profile: Profile = loadProfile()): string {
-  const last = profile.lastSkirmish;
-  const countryId = [last?.countryId, profile.favouriteNation, loadHistory()[0]?.countryId].find(isPlayableCountryId) ?? PLAYABLE_COUNTRY_IDS[0];
-  const setup: SkirmishSetup = {
+/**
+ * Play vs AI: always the selected nation against one AI at the level the service record suits, on the
+ * procedural map. The button can therefore say exactly what it starts. A one-off: a custom setup saved
+ * from the skirmish screen stays the player's own (rematchUrl).
+ */
+export function playVsAiSetup(profile: Profile, history: readonly HistoryEntry[]): SkirmishSetup {
+  return {
     playerName: profile.callSign,
-    countryId,
-    mapId: last?.mapId ?? 'random',
-    // A first-ever skirmish (no service record yet) starts against Easy, a newcomer's against Medium.
-    opponents: last?.ai.length ? last.ai : [{ countryId: 'random', difficulty: defaultSkirmishDifficulty(loadHistory()) }],
-    mode: last?.mode ?? 'ffa',
-    partners: last?.partners ?? [],
+    countryId: selectedNation(profile, history),
+    mapId: 'random',
+    opponents: [{ countryId: 'random', difficulty: defaultSkirmishDifficulty(history) }],
+    mode: 'ffa',
+    oneOff: true,
   };
-  return startSkirmish(setup);
+}
+
+/** Starts Play vs AI (D9: also what PLAY does while the relay is down). Returns the play URL. */
+export function playVsAiUrl(): string {
+  return startSkirmish(playVsAiSetup(loadProfile(), loadHistory()));
+}
+
+/** Starts the last custom skirmish again, exactly as it was set up (Play vs AI without one). */
+export function rematchUrl(): string {
+  const { lastSkirmish: last, callSign } = loadProfile();
+  if (!last) return playVsAiUrl();
+  return startSkirmish({ playerName: callSign, countryId: last.countryId, mapId: last.mapId, opponents: last.ai, mode: last.mode ?? 'ffa', partners: last.partners ?? [] });
 }
 
 /**
@@ -259,12 +285,15 @@ export function askBeforeJoinLeaves(
   return true;
 }
 
-/** 7.1: the PLAY action. `navigate` is the router push. */
-export async function quickPlay(navigate: (url: string) => void, opts: { force?: boolean } = {}): Promise<void> {
+/**
+ * 7.1: the PLAY action. `navigate` is the router push. `onlineOnly` (Home's Quick match, with Play vs AI
+ * beside it): a known-down relay is dialled again and never swapped for a skirmish.
+ */
+export async function quickPlay(navigate: (url: string) => void, opts: { force?: boolean; onlineOnly?: boolean } = {}): Promise<void> {
   if (isBusy(snap.state) || Date.now() < snap.coolUntil) return;
   if (!opts.force) {
     const lobby = waitingBriefing();
-    if (lobby) return confirmLeaveBriefing(lobby, navigate, 'Leave and quick play', () => void quickPlay(navigate, { force: true }));
+    if (lobby) return confirmLeaveBriefing(lobby, navigate, 'Leave and quick play', () => void quickPlay(navigate, { ...opts, force: true }));
   }
   const my = ++run;
   // Playtest 7: a duplicated match tab hosted a public quick match as the commander who was mid-battle
@@ -280,7 +309,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
         body: `Match ${live} is still live in another tab or window. Finish or leave it there before starting a new one.`,
         tone: 'warning',
         key: 'quick-play-live-elsewhere',
-        actions: [{ label: 'Play here anyway', onClick: () => void quickPlay(navigate, { force: true }) }],
+        actions: [{ label: 'Play here anyway', onClick: () => void quickPlay(navigate, { ...opts, force: true }) }],
       });
       return;
     }
@@ -295,11 +324,11 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
     const ok = await relay.ensureConnected(4000);
     if (my !== run) return;
     if (!ok) {
-      if (knownOffline) {
+      if (knownOffline && !opts.onlineOnly) {
         set({ state: 'offline' });
         // No 'Playing offline' toast (playtest 11): the button already said so, and on a phone the toast
         // sat over Field Orders and the objective at match start.
-        navigate(offlineSkirmishUrl(profile));
+        navigate(playVsAiUrl());
       } else {
         // The button promised a quick match: never swap it for a skirmish without asking.
         showToast({
@@ -307,7 +336,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
           body: 'Online play is unreachable right now. Try again, or play a skirmish against the AI.',
           tone: 'warning',
           key: 'offline-play',
-          actions: [{ label: PLAY_VS_AI, onClick: () => navigate(offlineSkirmishUrl(loadProfile())) }],
+          actions: [{ label: PLAY_VS_AI, onClick: () => navigate(playVsAiUrl()) }],
         });
       }
       set({ state: 'idle' });
@@ -334,19 +363,44 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
   const autoReady = profile.prefs.autoReadyQuickPlay;
   const me = relay.getSnapshot().playerId;
   const company = r.lobby.players.some((p) => p.id !== me);
-  await seat(r.lobby, autoReady && !company);
+  const swapped = await seatNoting(r.lobby, autoReady && !company);
   if (my !== run) return leaveStaleRoom(r.lobby.matchId);
   set({ state: 'joined' });
   navigate('/lobby');
   set({ state: 'idle' });
-  if (autoReady && company) deployBeat(r.lobby.matchId);
+  if (autoReady && company) deployBeat(r.lobby.matchId, swapped && `${swapped.wanted} was taken`);
+  else if (swapped) swapToast(swapped);
+}
+
+interface NationSwap {
+  wanted: string;
+  got: string;
+  /** A team invite whose nation had no seat left. */
+  team: boolean;
+}
+
+/** Seat the player (D6); the swap when someone else already held the nation they had selected. */
+async function seatNoting(lobby: LobbyState, autoReady: boolean, team: CountryId | null = null): Promise<NationSwap | null> {
+  const relay = getRelay();
+  const mine = (l: LobbyState | null) => l?.players.find((p) => p.id === relay.getSnapshot().playerId)?.countryId ?? null;
+  const held = mine(lobby);
+  // Read here, not when the search began: the player may pick another nation while it runs.
+  const shared = teamNation(lobby, relay.getSnapshot().playerId, team);
+  const wanted = shared ?? selectedNation(loadProfile(), loadHistory());
+  await seat(lobby, autoReady, shared);
+  const got = mine(relay.getSnapshot().lobby);
+  return held || !got || got === wanted ? null : { wanted: getCountry(wanted).name, got: getCountry(got).name, team: shared !== null };
+}
+
+function swapToast({ wanted, got, team }: NationSwap) {
+  showToast({ key: 'qp-nation', title: team ? `No free seat in ${wanted}: you lead ${got}` : `${wanted} was taken: you lead ${got}`, tone: 'info' });
 }
 
 /** Seconds the quick-play joiner sees the briefing before auto-ready launches the battle. */
 export const QUICK_PLAY_BEAT_MS = 3000;
 
 /** The joiner's "Deploying in 3s" beat: then SET_READY, unless they left, readied or the room started. */
-function deployBeat(matchId: string) {
+function deployBeat(matchId: string, note: string | null) {
   const relay = getRelay();
   const now = relay.getSnapshot();
   const meNow = now.lobby?.players.find((p) => p.id === now.playerId);
@@ -354,7 +408,7 @@ function deployBeat(matchId: string) {
   showToast({
     key: 'qp-deploy',
     title: `Deploying${nation ? ` as ${nation}` : ''}`,
-    body: `Room ${matchId} · auto-ready:`,
+    body: `${note ? `${note}. ` : ''}Room ${matchId} · auto-ready:`,
     tone: 'info',
     durationMs: QUICK_PLAY_BEAT_MS,
     endsAt: Date.now() + QUICK_PLAY_BEAT_MS,
@@ -391,6 +445,8 @@ export async function joinAndSeat(
   navigate: (url: string) => void,
   opts: {
     toastErrors?: boolean;
+    /** From a "Same team" invite: the nation to share (teamNation). */
+    team?: CountryId | null;
     /**
      * False once the caller gave up (the page was left mid-join, or Cancel): a join that still lands
      * is undone (LEAVE_ROOM) instead of seating the player and navigating them away from where they are.
@@ -420,9 +476,10 @@ export async function joinAndSeat(
     return null;
   };
   if (!wanted()) return undo();
-  await seat(r.lobby, false);
+  const swapped = await seatNoting(r.lobby, false, opts.team);
   if (!wanted()) return undo();
   navigate('/lobby');
+  if (swapped) swapToast(swapped);
   return null;
 }
 
@@ -457,7 +514,7 @@ export async function createPrivateBriefing(
       title: 'Uplink offline',
       body: 'Could not reach HQ. Try again, or PLAY vs AI.',
       tone: 'warning',
-      actions: [{ label: PLAY_VS_AI, onClick: () => go(offlineSkirmishUrl(loadProfile())) }],
+      actions: [{ label: PLAY_VS_AI, onClick: () => go(playVsAiUrl()) }],
     });
     return null;
   }

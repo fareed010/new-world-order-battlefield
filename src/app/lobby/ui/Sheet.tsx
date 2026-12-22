@@ -39,7 +39,9 @@ export default function Sheet({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      onClose={() => {
+      onClose={(e) => {
+        // React also calls this for a dialog inside the sheet (Remove commander?): only my own close counts.
+        if (e.target !== e.currentTarget) return;
         onClose();
         // The opener may be gone (e.g. "Create briefing" unmounted when the room screen replaced it):
         // fall back to the page's main heading so keyboard focus never drops to <body>.
@@ -54,6 +56,7 @@ export default function Sheet({
         target.focus({ preventScroll: true });
       }}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}
@@ -62,7 +65,7 @@ export default function Sheet({
       {open && (
         <div className="flex max-h-[88dvh] flex-col sm:h-dvh sm:max-h-dvh">
           <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
-            <h2 id={titleId} className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+            <h2 id={titleId} className="text-[13px] font-semibold text-[var(--text-muted)]">
               {title}
             </h2>
             <button
@@ -74,7 +77,8 @@ export default function Sheet({
               <span className="sr-only">Close {title}</span>
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto px-4 py-4">{children}</div>
+          {/* relative: screen-reader-only text inside must not stretch the dialog itself. */}
+          <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
           {footer && <div className="border-t border-[var(--line)] px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))] text-xs text-[var(--text-muted)]">{footer}</div>}
         </div>
       )}

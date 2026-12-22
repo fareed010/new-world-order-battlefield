@@ -72,27 +72,28 @@ function useFeedAnnouncer(snap: FeedSnapshot) {
   return region;
 }
 
-/** The live feed store (shared by the home ticker, the globe backdrop and /matches Live battles). */
+/** The live feed store (shared by the home ticker, the globe and /matches Live battles). */
 export function useFeed(): FeedSnapshot {
   const feed = getFeed();
   return useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getServerSnapshot);
 }
 
 /**
- * Home's right column. Polish loop 68: with the feed offline FrontStats, NationTally and BlocRivalry
- * showed about 600px of dashes over the globe; then only HomeLive (its empty state explains the outage)
- * stays. 'connecting' keeps every panel so the first paint does not shift.
+ * The day's war below the fold: nothing at all until there is something to tell (an offline feed, or a
+ * day without a battle, used to fill the first screen with dashes and zeroes).
  */
-export function LivePanels() {
-  const offline = useFeed().status === 'offline';
-  if (offline) return <HomeLive />;
+export function WarToday() {
+  const { status, stats, events } = useFeed();
+  const fought = (stats?.nations ?? []).some((n) => n.battlesToday > 0 || n.activeCommanders > 0);
+  if (status !== 'live' || (events.length === 0 && !fought)) return null;
   return (
-    <>
-      <FrontStats />
-      <NationTally />
+    <section aria-label="The war today" className="mx-auto grid w-full max-w-[1360px] items-start gap-4 px-4 pt-6 md:grid-cols-2 md:px-8">
       <HomeLive />
-      <BlocRivalry />
-    </>
+      <div className="flex min-w-0 flex-col gap-4">
+        <NationTally />
+        <BlocRivalry />
+      </div>
+    </section>
   );
 }
 
@@ -146,18 +147,6 @@ export function HomeLive() {
         {open > 0 ? `${open} lobb${open === 1 ? 'y' : 'ies'} forming worldwide · Browse matches →` : 'Browse matches →'}
       </Link>
     </section>
-  );
-}
-
-/** Front statistics as a stencil strip. */
-export function FrontStats() {
-  const stats = useFeed().stats;
-  return (
-    <dl className="grid grid-cols-3 divide-x divide-[var(--line)] border border-[var(--line)] bg-[var(--panel-solid)]">
-      <Stat value={stats?.battlesInProgress} label="Battles live" />
-      <Stat value={stats?.commandersOnline} label="Online" />
-      <Stat value={stats?.structuresRazedToday} label="Razed today" />
-    </dl>
   );
 }
 
@@ -376,15 +365,6 @@ function LiveBadge({ status, battles, fronts }: { status: FeedSnapshot['status']
       <span className="bf-pulse h-2 w-2 bg-[#F0525A]" />
       {text}
     </span>
-  );
-}
-
-function Stat({ value, label }: { value: number | undefined; label: string }) {
-  return (
-    <div className="flex flex-col-reverse gap-0.5 px-3 py-2.5">
-      <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-muted)]">{label}</dt>
-      <dd className="font-mono text-xl font-semibold tabular-nums text-[var(--text-strong)]">{value === undefined ? '–' : value.toLocaleString('en-US')}</dd>
-    </div>
   );
 }
 

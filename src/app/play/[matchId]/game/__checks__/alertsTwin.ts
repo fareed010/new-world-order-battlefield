@@ -18,7 +18,8 @@
  */
 import { CREDITS_PER_ORE, SUBTILES_PER_TILE, Simulation, Visibility, entityCenter, type Entity } from '@/engine';
 import { applyPct, getCountry } from '@/config/countries';
-import type { MatchConfig } from '@/shared/types';
+import type { GameCommand, MatchConfig } from '@/shared/types';
+import { getAudio } from '@/app/audio/engine';
 import { HARVESTER_IDLE_TICKS, MatchAudio } from '../matchAudio';
 
 let failures = 0;
@@ -408,6 +409,88 @@ for (const credited of [true, false]) {
   const got = a8.alerts.filter((a) => a.kind === 'enemy_structure_destroyed');
   if (credited) check(got.length === 1 && got[0].text === `Enemy ${name} destroyed` && got[0].tone === 'info' && got[0].tileX !== null, `enemy building destroyed line (${JSON.stringify(got)})`);
   else check(got.length === 0, `another nation's kill is not credited (${JSON.stringify(got)})`);
+}
+
+// The 'Alliance confirmed' voice was keyed to our own allianceId (the lowest member index): nation 0
+// never heard it, and two members left behind by a departing lead did.
+{
+  const s9 = new Simulation({
+    ...config,
+    matchId: 'ALERTS9',
+    diplomacy: 'open',
+    players: ['usa', 'united_kingdom', 'russia', 'china', 'iran'].map((countryId, slot) => ({ id: `v${slot}`, name: `N${slot}`, slot, countryId })) as MatchConfig['players'],
+  });
+  const engine = getAudio();
+  const realSay = engine.say;
+  const realUi = engine.playUi;
+  let hears = '';
+  const heard: string[] = [];
+  const broken: string[] = [];
+  engine.playUi = (id) => void (id === 'ui_alliance_broken' && broken.push(hears));
+  engine.say = (id) => void (id === 'alliance_formed' && heard.push(hears));
+  const ears = ['v0', 'v1', 'v2', 'v3'].map((id) => ({ id, audio: new MatchAudio(s9, id, id, () => ({ x: 0, y: 0, viewW: 1, viewH: 1 })) }));
+  const seqs = new Map<string, number>();
+  const step9 = (...cmds: [string, object][]) => {
+    s9.step(
+      cmds.map(([playerId, body]) => {
+        const seq = seqs.get(playerId) ?? 0;
+        seqs.set(playerId, seq + 1);
+        return { ...body, playerId, tick: s9.tick + 1, seq } as unknown as GameCommand;
+      }),
+    );
+    for (const e of ears) {
+      hears = e.id;
+      e.audio.update();
+    }
+  };
+  const ally = (from: string, to: string) => {
+    step9([from, { type: 'PROPOSE_ALLIANCE', to }]);
+    step9([to, { type: 'RESPOND_ALLIANCE', from, accept: true }]);
+    return heard.splice(0).join();
+  };
+  step9();
+  step9();
+  check(ally('v0', 'v1') === 'v0,v1', 'both sides of a new alliance hear it confirmed, nation 0 included');
+  check(ally('v0', 'v2') === 'v0,v1,v2', 'every member hears a third one join, the outsider does not');
+  while (s9.leaveBlock('v0') !== null) step9();
+  step9(['v0', { type: 'LEAVE_ALLIANCE' }]);
+  check(broken.length === 0, `no break cue while the notice runs (${broken.join()})`);
+  while (s9.isAllied('v0', 'v1')) step9();
+  step9();
+  check(broken.join() === 'v0,v1,v2', `the leaver and both former partners hear the break once, the outsider does not (${broken.join()})`);
+  check(s9.isAllied('v1', 'v2') && heard.length === 0, `nobody hears "confirmed" when the lead leaves (${heard.join()})`);
+  engine.say = realSay;
+  engine.playUi = realUi;
+}
+
+// A support power coming off cooldown is heard once; the superweapon keeps its voice line alone.
+{
+  const s10 = new Simulation(config);
+  const engine = getAudio();
+  const realSay = engine.say;
+  const realUi = engine.playUi;
+  const cues: string[] = [];
+  engine.say = (id) => void cues.push(id);
+  engine.playUi = (id) => void cues.push(id);
+  const a10 = new MatchAudio(s10, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }));
+  const tick = (edit: () => void = () => undefined) => {
+    s10.step([]);
+    edit();
+    a10.update();
+    return cues.splice(0).join();
+  };
+  const [pa, pb] = ['n-a', 'n-b'].map((id) => s10.state.players.find((p) => p.id === id)!);
+  tick();
+  check(tick() === '', 'powers still charging: silent');
+  check(tick(() => (pb.powerCooldowns[0] = 0)) === '', "an enemy's power is not announced");
+  check(tick(() => pa.powerCooldowns.fill(0)) === 'ui_power_ready', 'both support powers ready in one tick: one cue');
+  check(tick() === '', 'and not again while they stay ready');
+  a10.resync();
+  check(tick() === '', 'a rejoin with powers ready is silent');
+  // The sim clears superweaponReady without a site, so it is set after the step.
+  check(tick(() => (pa.superweaponReady = true)) === 'superweapon_ready', 'superweapon: the voice line, no second cue');
+  engine.say = realSay;
+  engine.playUi = realUi;
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

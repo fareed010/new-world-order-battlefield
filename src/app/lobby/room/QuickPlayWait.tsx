@@ -125,7 +125,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
       <div className="flex items-center gap-3">
         {/* Uplink lost (frozen): nobody can find this briefing, so it stops claiming to search (playtest 9). */}
         <span aria-hidden className={`h-2 w-2 ${frozen ? 'bg-[var(--warn)]' : 'bf-pulse bg-[var(--accent)]'}`} />
-        <h2 id="qp-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
+        <h2 id="qp-title" className="text-[13px] font-semibold text-[var(--text-strong)]">
           {frozen ? 'Search paused' : squad ? 'Waiting for your squad' : 'Searching for commanders'}
         </h2>
         {!frozen && (
@@ -154,7 +154,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <button
             type="button"
             onClick={setKeepWaiting}
-            className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline"
+            className="min-h-[40px] px-2 text-[13px] text-[var(--accent)] hover:underline"
           >
             Keep waiting
           </button>
@@ -166,7 +166,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <button
             type="button"
             onClick={setKeepWaiting}
-            className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline"
+            className="min-h-[40px] px-2 text-[13px] text-[var(--accent)] hover:underline"
           >
             Keep waiting
           </button>
@@ -178,15 +178,15 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           onClick={() => deploy()}
           disabled={!canDeploy || deployed}
           aria-describedby={!self.countryId ? 'qp-nation-hint' : undefined}
-          className="min-h-[52px] flex-1 rounded-sm bg-[var(--cta)] px-4 font-mono text-[13px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-50"
+          className="min-h-[52px] flex-1 rounded-sm bg-[var(--cta)] px-4 text-[13px] font-bold text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-50"
         >
           {deployed ? 'Deploying…' : 'Deploy vs AI now'}
         </button>
         <button
           type="button"
-          onClick={openInviteSheet}
+          onClick={() => openInviteSheet('versus')}
           disabled={frozen}
-          className="min-h-[52px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-strong)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-[52px] rounded-sm border border-[var(--line-strong)] px-4 text-[13px] font-semibold text-[var(--text-strong)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
         >
           Invite a friend
         </button>
@@ -194,7 +194,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <button
             type="button"
             onClick={setKeepWaiting}
-            className="min-h-[52px] px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            className="min-h-[52px] px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
           >
             Keep waiting
           </button>

@@ -6,15 +6,19 @@ import Button from '../ui/Button';
 import Segmented from '../ui/Segmented';
 import Switch from '../ui/Switch';
 import AnchoredError from '../ui/AnchoredError';
-import { firstAiCandidate } from '../model';
+import { coopAiNation } from '../model';
+import { selectedNation } from '@/lib/nationChoice';
+import { loadProfile } from '@/lib/profile';
+import { defaultVsAiDifficulty, loadHistory } from '@/lib/history';
 
 type Preset = 'ffa' | 'blocs' | 'coop';
 
 function presetSettings(p: Preset): Partial<RoomSettings> {
   if (p === 'blocs') return { diplomacy: 'blocs', partnerMode: 'bonus' };
   if (p === 'coop') {
-    const ai = firstAiCandidate();
-    return ai ? { aiNations: [{ countryId: ai, difficulty: 'normal' }] } : {};
+    const history = loadHistory();
+    const ai = coopAiNation(selectedNation(loadProfile(), history));
+    return ai ? { aiNations: [{ countryId: ai, difficulty: defaultVsAiDifficulty(history) }] } : {};
   }
   return {};
 }
@@ -54,7 +58,7 @@ export default function CreateRoomCard({
         options={[
           { value: 'ffa', label: 'Free-for-all', description: 'Every nation for itself.' },
           { value: 'blocs', label: 'Starting blocs', description: 'Nations start in their bloc; alliances can change.' },
-          { value: 'coop', label: 'Co-op vs AI', description: 'Human nations against one AI nation.' },
+          { value: 'coop', label: 'Co-op vs AI', description: 'Share your nation with friends (Same team invite) against one AI nation.' },
         ]}
       />
       <div className="flex flex-col gap-0.5">
@@ -73,7 +77,7 @@ export default function CreateRoomCard({
         busy={busy}
         busyText="Creating…"
         onClick={() => onCreate({ ...presetSettings(preset), listed })}
-        className="font-mono text-[12px]! uppercase tracking-[0.16em]"
+        className="text-[13px]"
       >
         {/* A verb that cannot be read as "Open briefings" (rooms you can join) or "Open matches" (browse): playtest 12. */}
         Create briefing

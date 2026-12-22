@@ -10,8 +10,9 @@ import type { GameController } from './game/controller';
  * other seats online. Nothing here enters React state; the toast store is framework-free.
  * Toasts with buttons are dismissed when the match view unmounts (Leave, Back to HQ, the next
  * match): their buttons act on this controller, and a disposed one would swallow the click.
+ * `offersPinned`: the HUD holds open offers on screen itself (OfferPins), so they get no toast.
  */
-export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => void): void {
+export function useDiplomacyToasts(ctrl: GameController, onOpenPanel: (() => void) | undefined, offersPinned: boolean): void {
   useEffect(() => {
     const shown = new Set<number>();
     /** Latest toast id per key: a re-sent offer whose toast the player closed is not shown again. */
@@ -25,6 +26,10 @@ export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => voi
         const prev = byKey.get(ev.key);
         if (prev !== undefined && !toastStore.getSnapshot().some((t) => t.id === prev)) return;
       }
+      for (const key of ev.clears ?? []) dismissToastKey(key);
+      // The break banner says it, and stays up as long as the notice runs.
+      if (ev.kind === 'leave_notice') return;
+      if (offersPinned && (ev.kind === 'proposal_in' || ev.kind === 'proposal_group')) return;
       const actions: ToastAction[] = [];
       if ((ev.kind === 'proposal_in' || ev.kind === 'proposal_group') && ev.nationId) {
         const id = ev.nationId;
@@ -52,9 +57,8 @@ export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => voi
             }),
           });
         }
-        if (onOpenPanel) actions.push({ label: 'Diplomacy', onClick: live(onOpenPanel) });
+        if (onOpenPanel) actions.push({ label: 'Open Players', onClick: live(onOpenPanel) });
       }
-      for (const key of ev.clears ?? []) dismissToastKey(key);
       const toastId = showToast({
         key: ev.key,
         title: ev.title,
@@ -67,18 +71,20 @@ export function useDiplomacyToasts(ctrl: GameController, onOpenPanel?: () => voi
         // skirmish or a stalled online match freezes it: the toast stays up until the game runs again
         // and the controller re-emits it with the game seconds left.
         ...(ev.frozen && ev.expiresInS ? { durationMs: 0 } : actions.length && ev.expiresInS ? { durationMs: diplomacyToastMs(ev.expiresInS) } : {}),
-        // Offers count down live (the Diplomacy panel shows the same seconds).
+        // Offers count down live (the Players drawer shows the same seconds).
         ...(!ev.frozen && ev.expiresInS && (ev.kind === 'proposal_in' || ev.kind === 'proposal_out') ? { endsAt: Date.now() + ev.expiresInS * 1000 } : {}),
       });
       byKey.set(ev.key, toastId);
       if (actions.length) shown.add(toastId);
     });
+    // The window shrank below the pinned layout with an offer open: it needs its toast now.
+    if (!offersPinned) ctrl.reemitOffers();
     return () => {
       unsubscribe();
       for (const id of shown) dismissToast(id);
       shown.clear();
     };
-  }, [ctrl, onOpenPanel]);
+  }, [ctrl, onOpenPanel, offersPinned]);
 }
 
 /** How long an answerable proposal toast stays up: the offer's remaining time (at least 8 s). */

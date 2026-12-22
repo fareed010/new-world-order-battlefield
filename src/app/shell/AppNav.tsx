@@ -34,7 +34,7 @@ function Wordmark({ collapse = false }: { collapse?: boolean }) {
 
 /**
  * Hub navigation (docs/player-flows.md section 8). Desktop (>= md): a sticky 56 px bar with the
- * wordmark, the five tabs, PLAY, uplink, identity and audio. Phone: a 48 px strip (wordmark, uplink
+ * wordmark, the tabs, PLAY, uplink, identity and audio. Phone: a 48 px strip (wordmark, uplink
  * dot, insignia -> /profile, audio); the tabs live in the bottom TabBar.
  *
  * Every header item stays on one line; the right cluster sheds text as the bar narrows so it never

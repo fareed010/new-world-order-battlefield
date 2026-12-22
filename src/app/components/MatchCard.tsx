@@ -40,8 +40,8 @@ export default function MatchCard({
   /** Polish loop 69: the briefing this tab waits in (LobbyState.listingId): 'Your briefing', 'Back to briefing'. */
   mine?: boolean;
   /**
-   * Home (polish loop 53): one fixed-height row (no map thumb), so cards arriving or leaving with the
-   * room list never move the nation picks and Daily operation below.
+   * Home (polish loop 53): one fixed-height row (no map thumb), so a changing room list moves only
+   * More ways to play below it.
    */
   compact?: boolean;
 }) {
@@ -101,7 +101,7 @@ export default function MatchCard({
           {match.nations.map((c) =>
             isCountryId(c) ? (
               <span key={c} title={getCountry(c).name}>
-                <NationEmblem color={getCountry(c).color} size={20} />
+                <NationEmblem nation={c} size={20} />
               </span>
             ) : null,
           )}

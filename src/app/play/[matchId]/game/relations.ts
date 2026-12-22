@@ -23,7 +23,7 @@ export { RELATION_COLORS };
 /** Ring under allied entities and the legend pip. */
 export const ALLY_RING_COLOR = '#7dd3fc';
 /** Countdown ring around a leaving ally's entities. */
-export const LEAVING_RING_COLOR = '#ef4444';
+export const LEAVING_RING_COLOR = RELATION_COLORS.leaving;
 
 export function relationOf(sim: Simulation, localNationId: PlayerId, ownerId: PlayerId): Relation {
   if (ownerId === localNationId) return 'self';

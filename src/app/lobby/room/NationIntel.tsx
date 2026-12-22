@@ -63,9 +63,9 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
               <UnitSprite unitId={u.id} size={72} className="mx-auto mb-1" />
               <div className="flex items-baseline justify-between gap-2">
                 <span className="font-semibold text-[var(--text-strong)]">{u.name}</span>
-                <span className="font-mono text-[11px] uppercase text-[var(--text-muted)]">{u.category}</span>
+                <span className="text-[13px] text-[var(--text-muted)] capitalize">{u.category}</span>
               </div>
-              {u.replaces && <p className="font-mono text-[11px] uppercase text-[var(--text-muted)]">Replaces {unitName(u.replaces, tree)}</p>}
+              {u.replaces && <p className="text-[13px] text-[var(--text-muted)]">Replaces {unitName(u.replaces, tree)}</p>}
               <p className="mt-1 text-xs text-[var(--text-muted)]">{u.description}</p>
               <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 font-mono text-xs tabular-nums">
                 <Stat label="Cost" value={`$${u.cost}`} />

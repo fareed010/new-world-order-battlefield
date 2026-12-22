@@ -6,7 +6,7 @@
   "voiceName": "Alex - Clear American Narrator",
   "voiceRationale": "From creative_list_voices (languages ['en'], descriptives calm/professional/neutral/crisp): neutral American, well-enunciated, steady pace, trustworthy; fits an original, generic command-AI announcer. Suggest stability ~0.6, style 0, light radio-band EQ applied client-side.",
   "styleGuide": {
-    "ux": "Casual-friendly UX per user request: bright, tactile, friendly UI sounds and upbeat accessible music, while combat SFX stay grounded in a realistic modern-military setting. Do not name or imitate any specific game or work in prompts.",
+    "ux": "Interface sounds are short mechanical switches and relays (scripts/buildUiSounds.ts); music is upbeat and accessible; combat SFX stay grounded in a realistic modern-military setting. Do not name or imitate any specific game or work in prompts.",
     "announcer": "Original generic command AI; no real people, no imitation of other games' announcers or catchphrases.",
     "privacy": "Prompts contain no personal data."
   },
@@ -17,7 +17,7 @@
     "mute": "Separate master/music/sfx/voice volumes in localStorage (extend rts:sfx-muted)."
   },
   "counts": {
-    "sfx": 28,
+    "sfx": 32,
     "voice": 20,
     "music": 5
   },
@@ -161,17 +161,17 @@
       "id": "ui_click",
       "kind": "sfx",
       "file": "public/audio/sfx/ui_click.mp3",
-      "prompt": "Clean soft UI button click, rounded and bubbly, friendly casual-game feel, very short, no reverb. Duration 0.15 seconds.",
-      "trigger": "Any button press in HUD (Sidebar build/queue buttons, repair/sell toggles, SupportPowers buttons), lobby (src/app/lobby screens) and homepage CTAs.",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. A keycap bottoming out, then its quieter release.",
+      "trigger": "Any button press in HUD (build cards, repair/sell toggles, power buttons), lobby (src/app/lobby screens) and homepage CTAs.",
       "priority": 5,
-      "notes": "Casual-friendly UX: light, tactile, playful. Volume via UI bus."
+      "notes": "Volume via UI bus."
     },
     {
       "id": "ui_hover",
       "kind": "sfx",
       "file": "public/audio/sfx/ui_hover.mp3",
-      "prompt": "Very subtle airy UI hover tick, soft and light, high pitched pop. Duration 0.08 seconds.",
-      "trigger": "Pointer enters an enabled button/card in lobby, homepage, Sidebar build grid.",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. One light contact tick, very short and quiet.",
+      "trigger": "Pointer enters an enabled button/card in lobby, homepage, build deck.",
       "priority": 5,
       "notes": "Throttle 60 ms; disabled on touch devices."
     },
@@ -179,8 +179,8 @@
       "id": "ui_confirm",
       "kind": "sfx",
       "file": "public/audio/sfx/ui_confirm.mp3",
-      "prompt": "Upbeat positive UI confirm: quick two-note rising pop with a sparkle, friendly casual-game style. Duration 0.5 seconds.",
-      "trigger": "Lobby: ready-up, nation locked, room created/joined, match starting; in-game: production queued, support power fired.",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. A switch thrown home: contact, then a firmer, brighter latch.",
+      "trigger": "Lobby: ready-up, nation locked, room created/joined; in-game: production queued, support power fired.",
       "priority": 4,
       "notes": ""
     },
@@ -188,7 +188,7 @@
       "id": "ui_error",
       "kind": "sfx",
       "file": "public/audio/sfx/ui_error.mp3",
-      "prompt": "Short soft negative UI buzz: two quick descending muted tones, not harsh. Duration 0.4 seconds.",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. A relay that chatters five times and never closes: dull and low.",
       "trigger": "Invalid placement click, disabled build button pressed, lobby errors (src/app/lobby/errors.ts), insufficient funds.",
       "priority": 4,
       "notes": "Pairs with voice insufficient_funds (voice throttled)."
@@ -197,9 +197,45 @@
       "id": "ui_notify",
       "kind": "sfx",
       "file": "public/audio/sfx/ui_notify.mp3",
-      "prompt": "Friendly notification pop: bright bubbly chime, single soft bell-like tone with a gentle pop. Duration 0.6 seconds.",
-      "trigger": "Lobby: player joins/leaves room, chat/toast; in-game: alliance toast appears, public feed item.",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. An indicator flag dropping: contact and a small steel plate.",
+      "trigger": "Lobby: player joins/leaves room, chat/toast; in-game: toasts, promotions, enemy building destroyed. Skipped right after a cue that names the same event.",
       "priority": 4,
+      "notes": ""
+    },
+    {
+      "id": "ui_deploy",
+      "kind": "sfx",
+      "file": "public/audio/sfx/ui_deploy.mp3",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. A main breaker: the latch lifts, the bar slams home, the cabinet settles.",
+      "trigger": "A battle launches: START_MATCH arrives in the lobby, Start skirmish, or Play vs AI on Home.",
+      "priority": 3,
+      "notes": ""
+    },
+    {
+      "id": "ui_power_ready",
+      "kind": "sfx",
+      "file": "public/audio/sfx/ui_power_ready.mp3",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. A contactor pulls in, a transformer hums under load, a lamp relay ticks twice.",
+      "trigger": "An own support power's cooldown reaches 0 (powerCooldowns). The superweapon has its own voice line instead.",
+      "priority": 3,
+      "notes": ""
+    },
+    {
+      "id": "ui_unready",
+      "kind": "sfx",
+      "file": "public/audio/sfx/ui_unready.mp3",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. A latch lets go, a gap, then a dull drop onto the stop.",
+      "trigger": "The relay took the local seat's Ready away (useLobbySession().unready).",
+      "priority": 3,
+      "notes": ""
+    },
+    {
+      "id": "ui_alliance_broken",
+      "kind": "sfx",
+      "file": "public/audio/sfx/ui_alliance_broken.mp3",
+      "prompt": "Synthesised by scripts/buildUiSounds.ts. A cable parts: a hard crack, then loose fittings fall at uneven intervals.",
+      "trigger": "A nation that was allied with the local nation no longer is (the leave took effect).",
+      "priority": 2,
       "notes": ""
     },
     {
@@ -297,7 +333,7 @@
       "kind": "voice",
       "file": "public/audio/voice/building.mp3",
       "prompt": "Construction underway.",
-      "trigger": "Local player starts a structure build (BUILD command executed / Sidebar onBuildStructure).",
+      "trigger": "Local player starts a structure build (BUILD command executed / build deck pick).",
       "priority": 4,
       "notes": "Throttle 5 s."
     },
@@ -306,7 +342,7 @@
       "kind": "voice",
       "file": "public/audio/voice/insufficient_funds.mp3",
       "prompt": "Not enough credits.",
-      "trigger": "Local build/queue attempted with credits below cost (client pre-check in Sidebar/controller), or production stalls at zero credits.",
+      "trigger": "Local build/queue attempted with credits below cost (client pre-check in controller.ts), or production stalls at zero credits.",
       "priority": 3,
       "notes": "Throttle 6 s."
     },
@@ -450,7 +486,7 @@
       "kind": "voice",
       "file": "public/audio/voice/select_target.mp3",
       "prompt": "Awaiting target coordinates.",
-      "trigger": "Entering support-power or superweapon targeting mode in SupportPowers.tsx.",
+      "trigger": "Entering support-power or superweapon targeting mode (hud/PowerRail.tsx).",
       "priority": 3,
       "notes": "Throttle 3 s."
     },

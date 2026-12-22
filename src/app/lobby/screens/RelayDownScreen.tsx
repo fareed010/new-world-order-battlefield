@@ -6,7 +6,7 @@ import Panel from '../ui/Panel';
 import { PLAY_VS_AI } from '@/lib/quickPlay';
 
 // The hub's offline buttons (/matches 'Uplink offline'): uppercase mono, CTA first, outlined secondaries.
-const BTN = 'flex min-h-[44px] items-center justify-center rounded-sm px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.16em]';
+const BTN = 'flex min-h-[44px] items-center justify-center rounded-sm px-4 text-[13px] font-semibold';
 const BTN_PRIMARY = `${BTN} bg-[var(--cta)] font-bold text-[var(--on-cta)] hover:bg-[var(--cta-hover)]`;
 const BTN_SECONDARY = `${BTN} border border-[var(--line-strong)] text-[var(--text-strong)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55`;
 
@@ -51,14 +51,14 @@ export default function RelayDownScreen({
   return (
     <div className="flex flex-1 items-center justify-center py-12">
       <Panel className="w-full max-w-[480px]" as="section" labelledBy="relay-down-title">
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--warn)]">Uplink offline</p>
+        <p className="text-[13px] font-semibold text-[var(--warn)]">Uplink offline</p>
         <h1 id="relay-down-title" className="text-xl font-semibold text-[var(--text-strong)] sm:text-2xl">
           {context ?? "Can't reach HQ"}
         </h1>
         <p className="text-sm text-[var(--text-muted)]">HQ is not answering right now. Your call sign is saved.</p>
         <div className="flex flex-wrap gap-2">
           {onOffline ? (
-            <button type="button" onClick={onOffline} className={BTN_PRIMARY}>
+            <button type="button" data-sfx="deploy" onClick={onOffline} className={BTN_PRIMARY}>
               {PLAY_VS_AI}
             </button>
           ) : (
@@ -73,7 +73,7 @@ export default function RelayDownScreen({
             Back to HQ
           </Link>
         </div>
-        <p role="status" aria-live="polite" className="min-h-4 font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-dim)]">
+        <p role="status" aria-live="polite" className="min-h-4 text-[13px] text-[var(--text-dim)]">
           {working ? 'Calling HQ…' : attempts > 0 ? `Still unreachable · attempt ${attempts}` : ''}
         </p>
       </Panel>

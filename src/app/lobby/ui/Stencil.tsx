@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-/** Mono uppercase section label. */
+/** Section label. */
 export default function Stencil({
   children,
   as: Tag = 'span',
@@ -13,7 +13,7 @@ export default function Stencil({
   className?: string;
 }) {
   return (
-    <Tag id={id} className={`font-mono text-[12px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] ${className}`}>
+    <Tag id={id} className={`text-[13px] font-semibold text-[var(--text-muted)] ${className}`}>
       {children}
     </Tag>
   );

@@ -10,16 +10,21 @@
  * - Roles are read live: after the President hands Chief of Defence to the Premier (ASSIGN_ROLE through
  *   the sim), the Premier may queue the tank and the old holder may not.
  * - The implicit all-role seat (skirmish, legacy rooms) is never refused: play is unchanged.
+ * - Field Orders in a shared nation name who does a step and offer no button that would be refused.
  * - Code review aid: HudSnapshot (the only game data in React state) carries no role masks.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { Simulation, type Entity, type LocalCommand } from '@/engine';
 import { compareCommands, type GameCommand, type MatchConfig, type MatchSeat } from '@/shared/types';
 import { ALL_ROLES, COMMAND_ROLE_MASK, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, commandAllowed } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { gateCommand, heldBy, mayCommandUnit, mayPlaceStructure, mayQueueUnit, mayRepair, roleTitles, seatRoles } from '../roleGate';
+import FieldOrders from '../../FieldOrders';
+import type { HudStructureButton, HudUnitButton } from '../controller';
 
 let failures = 0;
 let passed = 0;
@@ -180,6 +185,76 @@ const units = (sim: Simulation, nation: string): Entity[] => sim.state.entities.
   const block = src.slice(start, end);
   check(start >= 0 && end > start, 'HudSnapshot found');
   check(!/RoleMask|\broles\s*[:?]/.test(block), 'HudSnapshot carries no role masks');
+}
+
+// --- Shared nation: Field Orders name who does a step and what this seat can do meanwhile ----------
+{
+  const [BEN, CY, DEE] = ['Held by Ben (Premier)', 'Held by Cy (Mining Command)', 'Held by Dee (Chief of Defence)'];
+  type Duty = { base?: boolean; mining?: boolean; army?: boolean; president?: boolean };
+  const nameOf: Record<string, string> = { construction_yard: 'Construction Yard', power_plant: 'Power Plant', refinery: 'Ore Refinery', barracks: 'Barracks', gun_turret: 'Gun Turret', war_factory: 'War Factory', radar: 'Radar Dome', tech_center: 'Tech Center', superweapon_site: 'Superweapon Site' };
+  const structuresFor = (d: Duty, owned: Record<string, number>, over: Record<string, Partial<HudStructureButton>> = {}): HudStructureButton[] =>
+    Object.keys(nameOf).map((id) => {
+      const ok = !!d.base || (id === 'refinery' && !!d.mining) || (id === 'superweapon_site' && !!d.president);
+      return {
+        id, name: nameOf[id], description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null, constructing: null, constructingCount: 0,
+        owned: owned[id] ?? 0, permitted: ok, heldBy: ok ? null : id === 'refinery' ? 'Held by Ben (Premier) or Cy (Mining Command)' : BEN, ...over[id],
+      };
+    });
+  const unitsFor = (d: Duty): HudUnitButton[] => {
+    const unit = (id: string, warhead: string | null, ok: boolean, heldBy: string): HudUnitButton => ({
+      id, name: id, description: '', matchup: warhead && 'x', warhead, harvester: id === 'harvester', cost: 600, available: true, producerId: 7, exclusive: false,
+      queued: 0, progress: null, waitingForFunds: false, repeat: false, permitted: ok, heldBy: ok ? null : heldBy, cancellable: 0,
+    });
+    return [unit('rifleman', 'small_arms', !!d.army, DEE), unit('light_tank', 'cannon', !!d.army, DEE), unit('recon_buggy', 'small_arms', !!(d.army || d.mining), DEE), unit('harvester', null, !!d.mining, CY), unit('mcv', null, !!d.base, BEN), unit('engineer', null, !!(d.army || d.mining), DEE)];
+  };
+  const noop = () => {};
+  const render = (d: Duty, owned: Record<string, number>, over: Record<string, unknown> = {}, structOver: Record<string, Partial<HudStructureButton>> = {}) => {
+    const units = unitsFor(d);
+    const html = renderToStaticMarkup(
+      createElement(FieldOrders, {
+        structures: structuresFor(d, { construction_yard: 1, ...owned }, structOver), units, factoryUnits: units.filter((u) => u.warhead === 'cannon' || u.harvester), harvesters: 2, armyCount: 0, radar: 'no_radar', enemyDirection: null, touch: false,
+        onBuild: noop, onTrain: noop, onAttack: noop, onSell: noop, onDeployMcv: noop, onScout: noop, onShowHarvester: noop, onCaptureDerrick: noop, ...over,
+      }),
+    );
+    const [phone, desk] = html.split('Field orders</h2>');
+    const buttons = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]*>/g, '')).filter((t) => /^(Build|Train|Sell|Deploy|Attack|Capture)/.test(t));
+    return { phone, desk, buttons };
+  };
+  const president = render({ president: true }, {});
+  check(president.phone.includes('Waiting for Ben (Premier) to build a Power Plant') && president.desk.includes('Waiting for Ben (Premier) to build a Power Plant'), 'shared nation: the President reads who builds the Power Plant');
+  check(president.desk.includes('fire support powers') && president.buttons.length === 0, `shared nation: with what to do meanwhile and no order that would be refused (${president.buttons.join()})`);
+  const low = render({ president: true }, { power_plant: 1 }, { lowPower: true });
+  check(low.phone.includes('Power low: Waiting for Ben (Premier)') && !/Power low: build/.test(low.phone + low.desk) && low.buttons.length === 0, 'shared nation: low power names the Premier');
+  const vacant = render({ president: true }, {}, {}, { power_plant: { heldBy: 'Held by vacant (Premier)' } });
+  check(vacant.phone.includes('Premier is vacant: claim it to build a Power Plant'), 'shared nation: a vacant post says to claim it');
+  // Mining Command: past the Premier's plant, to its own refinery; the Chief of Defence: to the army.
+  const mining = render({ mining: true }, { power_plant: 1 });
+  check(mining.phone.includes('Build an Ore Refinery') && mining.buttons.every((b) => /Ore Refinery/.test(b)) && mining.buttons.length > 0, `shared nation: Mining Command gets its refinery (${mining.buttons.join()})`);
+  const army = render({ army: true }, { power_plant: 1, refinery: 1, barracks: 1, war_factory: 1 });
+  check(army.phone.includes('Train 5 combat units') && army.buttons.length > 0 && army.buttons.every((b) => /^Train 5/.test(b)), `shared nation: the Chief of Defence trains past the Premier's steps (${army.buttons.join()})`);
+  const early = render({ army: true }, {});
+  check(early.phone.includes('Waiting for Ben (Premier) to build a Power Plant') && early.desk.includes('You command the army'), 'shared nation: with no Barracks yet the Chief of Defence waits for the base');
+  // Opening done: only the army's commander gets ATTACK; nobody is told to rebuild an army they do not run.
+  const built = { power_plant: 2, refinery: 2, barracks: 1, gun_turret: 1, war_factory: 1, radar: 1 };
+  const late = { armyCount: 9, attackArmyCount: 0, radar: 'online', enemyDirection: 'east', credits: 9000, mcv: 'field' };
+  const presLate = render({ president: true }, built, late);
+  check(presLate.phone.includes('Waiting for Dee (Chief of Defence) to lead the attack to the east') && presLate.buttons.length === 0, `shared nation: the attack belongs to the Chief of Defence (${presLate.buttons.join()})`);
+  const premLate = render({ base: true }, built, late);
+  check(premLate.phone.includes('Build a Tech Center') && premLate.buttons.some((b) => /^Build/.test(b)) && !premLate.buttons.some((b) => /^(Attack|Train)/.test(b)), `shared nation: the Premier leads with the next building (${premLate.buttons.join()})`);
+  // Emergencies: each names its holder.
+  const noHarvester = render({ base: true }, built, { harvesters: 0 });
+  check(noHarvester.phone.includes('No harvester: Waiting for Cy (Mining Command) to train one'), 'shared nation: a lost harvester names Mining Command');
+  const stalled = render({ army: true }, built, { harvestersStalled: 1 });
+  check(!stalled.buttons.some((b) => /^Sell/.test(b)) && /ask Ben \(Premier\) to sell/.test(stalled.desk), 'shared nation: a stalled harvester offers no SELL to a seat that may not sell');
+  const noYard = { available: false, reason: 'Requires Construction Yard' };
+  const yard = render({ president: true }, built, { mcv: 'field' }, Object.fromEntries(Object.keys(nameOf).map((id) => [id, noYard])));
+  check(yard.phone.includes('Waiting for Ben (Premier) to deploy the MCV') && yard.buttons.length === 0, 'shared nation: without a yard the MCV is the Premier\'s');
+  // One commander for the whole nation: unchanged.
+  const solo = render({ base: true, mining: true, army: true, president: true }, {});
+  check(solo.phone.includes('Build a Power Plant') && !/Waiting for/.test(solo.phone + solo.desk) && solo.buttons.length > 0, 'shared nation: a seat with every duty sees the plain orders');
+  // The phone's minimap is behind the Map button.
+  const radar = render({ base: true, mining: true, army: true, president: true }, { ...built, radar: 0 }, { armyCount: 9, minimapInDrawer: true });
+  check(radar.desk.includes('Tap Map to see it.'), 'field orders: the phone radar step points at the Map button');
 }
 
 console.log(`role gate: ${passed} passed, ${failures} failed`);

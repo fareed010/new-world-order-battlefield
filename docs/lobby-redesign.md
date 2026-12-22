@@ -6,7 +6,9 @@ Nothing in `src/engine` changes.
 
 > Follow-up: the hub around this lobby (PLAY / quick play, Matches, invites, profile, toasts) and the
 > changes it made here (no entry screen, InviteSheet, QuickPlayWait, Public / Invite-only) are specified
-> in [docs/player-flows.md](./player-flows.md).
+> in [docs/player-flows.md](./player-flows.md). The room now opens on the simple view described there (7.3):
+> `CommandChain`, `NationList` and Comms. The Nation Board and briefing below are its "details" view, and
+> kick, slot order and the host's nation lock moved into the Room settings sheet (`HostSettingsSheet`).
 
 ---
 
@@ -133,7 +135,7 @@ room/
   BriefingPanel.tsx                   MapTable, RoomOrders, AlignmentPanel, SlotOrder (host)
     MapTable.tsx                      wraps MapPreview + overlays + legend + theatre label
     MapPreview.tsx                    existing renderer, new `markers` prop
-    RoomOrders.tsx                    settings summary chips; host: "Edit orders" → HostSettingsSheet
+    RoomOrders.tsx                    settings summary chips; host: "Room settings" → HostSettingsSheet
     HostSettingsSheet.tsx             map, diplomacy, seats/nation, max commanders, partners, AI nations
       AiNationsEditor.tsx
     AlignmentPanel.tsx                bloc start preview from lobby.blocPreview
@@ -453,16 +455,16 @@ Props are listed as TypeScript. Every send goes through `useLobbyActions` (secti
   - Disabled toggles show the reason inline (12 px):
     - ROLE_TAKEN: "Claimed by {name}"
     - ROLE_LIMIT: "Limit: {max} role(s) while {n} seats share this nation"
-  - "Clear my claims" ghost link (`roles: 0`), shown only when `claimedRoles ≠ 0`.
+  - "Clear my claims" ghost link (`roles: 0`), shown only when `claimedRoles ≠ 0` and I am not ready.
   - Light-role warning (warning tone, ⚠): "Mining Command alone is a light role. Consider also claiming Chief of Defence or Premier."
-  - Role descriptions (tooltip and SR description, from copy constants in `RoleClaimer.tsx`, not per country):
+  - Role descriptions (tooltip and SR description, from `room/roleCopy.ts`, not per country; checked against the duty tables):
 
     | Role | Description |
     |---|---|
-    | President | "Alliances, partner choice, superweapon authority." |
-    | Premier | "Base building and production structures." |
-    | Mining Command | "Harvesters, refineries, ore economy." |
-    | Chief of Defence | "Commands combat units." |
+    | President | "Fires support powers and the superweapon. Also decides alliances, hands out roles and places the superweapon site." |
+    | Premier | "Builds, repairs and sells the base. Does not train the army." |
+    | Mining Command | "Runs the harvesters and the income. Also places refineries and naval yards, and trains engineers." |
+    | Chief of Defence | "Trains and commands the army. Tanks, infantry, aircraft and ships." |
 
 - **`NationLockSwitch({ locked, onChange })`**
   - `role="switch"`, label "Close nation to new seats".
@@ -493,11 +495,11 @@ Props are listed as TypeScript. Every send goes through `useLobbyActions` (secti
   - The renderer draws glyph shapes, not only coloured squares.
 - **`RoomOrders({ settings, isHost, onEdit })`**
   - Stencil "ROOM ORDERS". `settingsSummary` chips wrap on multiple lines.
-  - Host: secondary button "Edit orders".
+  - Host: secondary button "Room settings".
   - Non-host: note "Set by the host ({hostName})."
 - **`HostSettingsSheet({ open, onClose, lobby })`**
   - Uses `Sheet`. Each control sends immediately (with debounce, section 7). An "Applied" check flashes per row once the next LOBBY_STATE reflects the value. The sheet has no Save button.
-  - Footer: "Changing orders unreadies commanders where it matters."
+  - Footer: "A change to the match asks everyone it affects to ready up again."
 
   | Row | Control | Values / copy | Disabled when |
   |---|---|---|---|
@@ -525,7 +527,7 @@ Props are listed as TypeScript. Every send goes through `useLobbyActions` (secti
 - **`SlotOrder({ nations, onReorder, onKick })`**
   - Host only. Stencil "SLOT ORDER".
   - `<ol>` of joined nations: SlotGlyph(slot) · name · seat count · [Move up] [Move down] (icon buttons with visible-on-focus labels "Move {name} up").
-  - Each move sends `REORDER_SLOTS` with the full permutation, then announces: "{name} moved to slot {n}. Affected commanders were unreadied."
+  - Each move sends `REORDER_SLOTS` with the full permutation, then announces: "{name} moved to slot {n}. Affected commanders were asked to ready up again."
   - Kick lives on SeatPlacard, not here.
   - Empty: "Slots appear when nations are joined."
 
@@ -665,6 +667,8 @@ Errors carrying a number use the lobby values (`settings.maxSeatsPerNation`, `mi
 Tokens are defined in `src/app/lobby/briefing.css`, imported by `page.tsx`. They are scoped to `.briefing` so other pages are unaffected. Tailwind v4 arbitrary values (`bg-[var(--panel)]`) reference them.
 
 **Colour**
+Current values are in `src/app/globals.css` (`:root`); the table below is the original 2026 briefing-room set.
+
 ```
 --bg            #04070B   (+ radial-gradient(ellipse 80% 60% at 70% 20%, #0E2233 0%, #04070B 70%))
 --panel         rgba(13,19,26,0.85)   (#0D131A, homepage card)

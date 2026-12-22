@@ -15,7 +15,7 @@ import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus,
 import { voidRegroupLeader } from '@/lib/quickPlay';
 import { attackEffect } from '../matchup';
 import { TOUCH, mouseRows } from '../../ControlsCard';
-import { buildTileGestureHint, powerLineText } from '../hudText';
+import { unitCardGestures, powerLineText } from '../hudText';
 import { orderHoverLabel, shotFxLifetime } from '../renderer';
 import robots from '../../../../robots';
 import sitemap from '../../../../sitemap';
@@ -27,7 +27,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FieldOrders, { ARMY_WAIT_TEXT, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
-import { StructureButton, UnitButton, TILE_HEIGHT_CLASS, TILE_STATUS_SLOT_CLASS, TILE_TOP_ROW_CLASS } from '../../Sidebar';
+import { BuildCard, CARD_HEIGHT_CLASS } from '../../hud/BuildDeck';
+import type { DeckCard } from '../buildDeck';
 import { FLING_STOP_PX_S, anchoredCamera, decayFling, flingVelocity } from '../touchCamera';
 import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickOrder as derrickOrderFor, homeDerrick, isDerrick, nearestDerrickByWalk } from '../derrick';
 import { Simulation as DerrickSim } from '@/engine';
@@ -189,7 +190,7 @@ function check(cond: unknown, msg: string) {
   check(attackOrderText('south', false, false).includes('press G, then click there'), 'field orders: classic controls keep G');
   // Playtest 5: once every enemy base is gone the final order points at the stragglers, not the old HQ.
   const rem = attackOrderText('north-west', true, false, true);
-  check(!rem.includes('HQ') && rem.includes('last units are to the north-west') && rem.includes('tap ARMY'), `field orders: remnants (${rem})`);
+  check(!rem.includes('HQ') && rem.includes('last units are to the north-west') && rem.includes('tap Army'), `field orders: remnants (${rem})`);
   check(attackOrderText('near your base', false, true, true).includes('near your base'), 'field orders: remnants at home');
   const ids = [
     { id: 'airfield', cost: 1500, name: 'Airfield' },
@@ -201,7 +202,7 @@ function check(cond: unknown, msg: string) {
     .sort(byBuildOrder)
     .map((x) => x.id);
   check(ids.join() === 'power_plant,refinery,barracks,naval_yard,airfield', `build list: opening order first (${ids.join()})`);
-  check(attackOrderText(null, true, false).startsWith('Find the enemy: tap ARMY to select your army, then tap there.'), 'field orders: touch');
+  check(attackOrderText(null, true, false).startsWith('Find the enemy: tap Army to select your army, then tap there.'), 'field orders: touch');
   // Playtest 4 batch 2: tell the newcomer to group up; no-yard advice matches whether an MCV exists.
   check(attackOrderText('south', false, false).includes('Gather first'), 'field orders: group up before the push');
   check(noYardOrder('field', false, false).short === 'Deploy your MCV to build again', 'no yard: MCV on the field');
@@ -696,7 +697,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/handleMuteKey\(e\)/.test(read('audio', 'AudioBinder.tsx')), 'AudioBinder and global-error share one M handler');
   const hub = read('playhub', 'PlayHub.tsx');
   check(/id="playhub-offline"/.test(hub) && (hub.match(/onUnavailable=\{showOfflineNotice\}/g) ?? []).length === 2, 'play hub: one offline notice; Join / Create briefing point at it');
-  check(/min-h-\[266px\][^"]*lg:min-h-\[247px\]/.test(read('home', 'DailyOperation.tsx')), 'home: the daily-orders placeholder reserves the orders height (no layout shift)');
+  check(/min-h-\[140px\][^"`]*sm:max-md:min-h-\[76px\] lg:min-h-\[88px\] xl:min-h-\[76px\]/.test(read('home', 'DailyOperation.tsx')), 'home: the daily-orders placeholder reserves the orders height (no layout shift)');
+  const sk = read('(hub)', 'skirmish', 'SkirmishClient.tsx');
+  const guard = sk.indexOf('if (seedKey() !== seededFrom.current) return;');
+  check(guard > 0 && guard < sk.indexOf('window.history.replaceState('), 'skirmish: a nation picked on Home is not overwritten by the old URL when the kept-alive page is shown again');
   const proxy = readFileSync(join(app, '..', 'proxy.ts'), 'utf8');
   check(/decodeURIComponent/.test(proxy) && /\/join\/broken-link/.test(proxy) && /matcher: '\/\(\(\?!_next/.test(proxy), 'invite: a malformed /join/ URL goes to the branded broken-link card');
 }
@@ -982,8 +986,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // 11. The multi-train toast names the queue total when some were queued already.
   check(queuedToastText(4, 'Light Tank', 0) === 'Queued 4 Light Tanks' && queuedToastText(4, 'Light Tank', 4) === 'Queued 4 Light Tanks (8 in the queue)', 'train toast: names the queue total');
   // 12. Phone selection chip: only the ✕ clears.
-  const gcSrc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
-  check(!/selected\. Clear selection/.test(gcSrc) && /aria-label="Clear selection"\s*className="flex h-10 w-10/.test(gcSrc), 'selection chip: the info is not a clear button; the ✕ is (40x40)');
+  const dockSrc = readFileSync(join(__dirname, '..', '..', 'hud', 'PhoneDock.tsx'), 'utf8');
+  check((dockSrc.match(/onClick=\{a\.onClear\}/g) ?? []).length === 1 && /aria-label="Clear selection" className="flex h-11 w-11/.test(dockSrc), 'phone selection: the info is not a clear button; the ✕ is (44x44)');
   // 3. Know the nations has an expand cue.
   const primer = readFileSync(join(__dirname, '..', '..', '..', '..', 'lobby', 'screens', 'NationPrimer.tsx'), 'utf8');
   check(/Show \{nations\} nations \+/.test(primer) && /\[&::-webkit-details-marker\]:hidden/.test(primer), 'Know the nations: the summary draws its own open cue');
@@ -1024,10 +1028,11 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
 {
   const gc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
   check(/newcomer && !touch && !narrow && !hud\.placing/.test(gc), 'controls card: never auto-opens on a phone-sized screen or during a placement');
-  check(/const drawerNotice = \(\s*<div role="status" className="flex h-10 shrink-0/.test(gc), 'drawer: the notice row always holds a fixed one-line slot (the build grid never jumps)');
+  const sheet = readFileSync(join(__dirname, '..', '..', 'hud', 'BuildSheet.tsx'), 'utf8');
+  check(/role="status"\s*className=\{`h-7 shrink-0 truncate/.test(sheet), 'build sheet: the message line always holds a fixed one-line slot (the cards never jump)');
   check(/touch && \(hud\.placing \|\| hud\.powerTargeting\) \? 'hidden'/.test(gc) && /hud\.placing \|\| hud\.powerTargeting \? 1 : 2/.test(gc), 'phone: aiming a power hides the orders and keeps one alert chip');
-  const sb = readFileSync(join(__dirname, '..', '..', 'Sidebar.tsx'), 'utf8');
-  check(/onClick=\{\(\) => onMinimapPoint\(0, 0, 1, false\)\}/.test(sb), 'sidebar: a click on the Radar offline strip says why the minimap does not work');
+  const mini = readFileSync(join(__dirname, '..', '..', 'hud', 'MinimapPanel.tsx'), 'utf8');
+  check(/onClick=\{\(\) => onPoint\(0, 0, 1, false\)\}/.test(mini), 'minimap: a click on it while offline says why it does not work');
 }
 
 // --- Playtest 10 (batch 4): hub pages ---
@@ -1154,7 +1159,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(matcher.test('/play/%E0%A4%A') && matcher.test('/join/x') && matcher.test('/') && !matcher.test('/_next/static/chunks/a.js') && !matcher.test('/icon.svg'), 'proxy: matcher covers page paths, not build assets');
 }
 
-// --- Polish loop 58: the Controls card names every build-tile gesture the tile's title names ---
+// --- Polish loop 58: the Controls card names every build-card gesture the tile's title names ---
 {
   const gestures = (hint: string) =>
     hint.split(' · ').flatMap((part) => {
@@ -1163,14 +1168,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     });
   for (const mac of [false, true]) {
     const rows = mouseRows(false, mac).map(([k]) => k.toLowerCase());
-    for (const g of gestures(buildTileGestureHint(false, mac)))
-      check(rows.some((k) => k.includes(g) && (g === 'click' || k.includes('build button'))), `controls card (mouse, mac ${mac}) names the build-tile gesture "${g}"`);
+    for (const g of gestures(unitCardGestures(false, mac)))
+      check(rows.some((k) => k.includes(g) && (g === 'click' || k.includes('build card'))), `controls card (mouse, mac ${mac}) names the build-card gesture "${g}"`);
     check(!rows.some((k) => k.includes('ctrl / cmd')), `controls card shows one modifier key (mac ${mac})`);
   }
-  check(mouseRows(false, true).some(([k]) => k.startsWith('⌘ + click a build button')) && mouseRows(false, false).some(([k]) => k.startsWith('Ctrl + click a build button')), 'repeat row names ⌘ on Apple, Ctrl elsewhere');
+  check(mouseRows(false, true).some(([k]) => k.startsWith('⌘ + click a build card')) && mouseRows(false, false).some(([k]) => k.startsWith('Ctrl + click a build card')), 'repeat row names ⌘ on Apple, Ctrl elsewhere');
   const touchKeys = TOUCH.map(([k]) => k.toLowerCase());
-  for (const g of gestures(buildTileGestureHint(true, false)))
-    check(touchKeys.some((k) => k.includes(g) && (k.includes('build button') || k.includes('queued unit'))), `controls card (touch) names the build-tile gesture "${g}"`);
+  for (const g of gestures(unitCardGestures(true, false)))
+    check(touchKeys.some((k) => k.includes(g.replace(/ again$/, '')) && k.includes('unit card')), `controls card (touch) names the build-card gesture "${g}"`);
 }
 
 // --- Polish loop 58: a battle the relay dropped (REJOIN_FAILED gone) is no forfeit ---
@@ -1310,10 +1315,6 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
 {
   const app = join(__dirname, '..', '..', '..', '..');
   const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
-  const side = read('play', '[matchId]', 'Sidebar.tsx');
-  check(/drawer \? 'h-\[2lh\] overflow-hidden' : ''/.test(side) && !/min-h-\[2lh\]/.test(side), 'drawer: the power block is exactly two lines (a wrapped pending line moved the cards 48 px)');
-  check(/u\.cancellable > 0 \|\| coarse \? 'pr-6'/.test(side), 'drawer: a touch tile keeps the cancel badge room, so names do not rewrap as a queue empties');
-  check(!/\? 'Colours: You\/Ally\/Enemy' :/.test(side) && /flex flex-wrap items-center justify-between gap-y-1 font-mono/.test(side), 'sidebar: the Nations header fits (short Colours chip, row may wrap)');
   const room = read('lobby', 'screens', 'RoomScreen.tsx');
   check(/const \[full, setFull\] = useState\(false\)/.test(room) && !/collapsible/.test(room), 'lobby: every room (invite guests too) starts on the simple roster');
   const top = read('lobby', 'shell', 'TopBar.tsx');
@@ -1569,31 +1570,28 @@ check(/short of the enemy/.test(marchGoInText(16, false, false)) && /^Under fire
     defence: struct({ defence: 'Range 7' }),
     held: struct({ permitted: false, heldBy: 'Held by Someone (Engineer)' }),
   };
-  const tileShape = (html: string) => {
-    const tag = /<button[^>]*data-build-tile=""[^>]*>/.exec(html)?.[0] ?? '';
-    const cls = /class="([^"]*)"/.exec(tag)?.[1] ?? '';
-    return {
-      fixed: cls.includes(TILE_HEIGHT_CLASS) && !/\bmin-h-/.test(cls),
-      topRow: html.split(`class="${TILE_TOP_ROW_CLASS}"`).length - 1,
-      slot: html.split(`class="${TILE_STATUS_SLOT_CLASS}"`).length - 1,
-      clamp: /class="line-clamp-2 break-words/.test(html),
-    };
+  const shape = (card: DeckCard, poor: boolean) => {
+    const html = renderToStaticMarkup(
+      createElement(BuildCard, { card, n: 1, armed: false, active: false, next: false, needed: false, credits: poor ? 0 : 5000, lowPower: false, onPick: noop, onCancel: noop, onRepeat: noop, onDetail: noop }),
+    );
+    const cls = /<button[^>]*data-build-card=[^>]*>/.exec(html)?.[0] ?? '';
+    return { fixed: cls.includes(CARD_HEIGHT_CLASS) && cls.includes('overflow-hidden') && !/\bmin-h-/.test(cls), clamps: html.split('line-clamp-2').length - 1 };
   };
-  for (const [name, u] of Object.entries(unitStates)) {
-    const t = tileShape(renderToStaticMarkup(createElement(UnitButton, { u, color: '#fff', onClick: noop, onCancel: noop, onUnavailable: noop, onToggleRepeat: noop })));
-    check(t.fixed && t.topRow === 1 && t.slot === 1 && t.clamp, `build tile (unit, ${name}): fixed height, reserved top row, 2-line name clamp and 2-line status slot (${JSON.stringify(t)})`);
+  const cards: [string, DeckCard][] = [
+    ...Object.entries(unitStates).map(([name, item]): [string, DeckCard] => [`unit, ${name}`, { kind: 'unit', item }]),
+    ...Object.entries(structStates).map(([name, item]): [string, DeckCard] => [`structure, ${name}`, { kind: 'structure', item }]),
+  ];
+  for (const [name, card] of cards) {
+    const t = shape(card, name.endsWith('short'));
+    check(t.fixed && t.clamps === 2, `build card (${name}): fixed height, name and status each held to two lines (${JSON.stringify(t)})`);
   }
-  for (const [name, s] of Object.entries(structStates)) {
-    const t = tileShape(renderToStaticMarkup(createElement(StructureButton, { s, active: false, color: '#fff', powerBalance: 100, onClick: noop, onUnavailable: noop })));
-    check(t.fixed && t.topRow === 1 && t.slot === 1 && t.clamp, `build tile (structure, ${name}): fixed height, reserved top row, 2-line name clamp and 2-line status slot (${JSON.stringify(t)})`);
-  }
-  // The fixed height covers the tallest content: padding 12 + top row + 2 name lines (11px x 1.25) + 2 status lines.
-  const rem = (c: string, coarse: boolean) => {
-    const m = coarse ? /pointer-coarse:h-\[([\d.]+)rem\]/.exec(c) : /(?:^| )h-\[([\d.]+)rem\]/.exec(c);
-    return m ? Number(m[1]) * 16 : 0;
-  };
-  check(rem(TILE_HEIGHT_CLASS, false) >= 12 + 16 + 2 * 11 * 1.25 + 2 * 10 * 1.25, 'build tile: the fine-pointer height fits the tallest state');
-  check(rem(TILE_HEIGHT_CLASS, true) >= 12 + 20 + 2 * 11 * 1.25 + 2 * 12 * 1.25, 'build tile: the touch height fits the tallest state');
+  // The fixed height covers the tallest content: borders, padding, price row, picture, two name lines, two status lines.
+  const height = Number(/^h-\[(\d+)px\]$/.exec(CARD_HEIGHT_CLASS)?.[1] ?? 0);
+  check(height >= 2 + 8 + 16 + 28 + 2 * 13 + 2 * 12 - 4, `build card: the height fits the tallest state (${height})`);
+  const touchCard = (over: Partial<HudUnitButton>) =>
+    renderToStaticMarkup(createElement(BuildCard, { card: { kind: 'unit', item: unit(over) }, n: 1, armed: false, active: false, next: false, needed: false, credits: 5000, lowPower: false, onPick: noop, onCancel: over.queued ? noop : undefined, onRepeat: noop, onDetail: noop }));
+  for (const [name, html] of [['idle', touchCard({})], ['queued', touchCard({ queued: 2, cancellable: 2 })]] as const)
+    check(/aria-label="Keep training/.test(html) && /aria-label="Cancel one/.test(html) && /pointer-coarse:pr-9/.test(html), `build card (touch, ${name}): both corner buttons keep their place, so a second tap never lands on one that just appeared`);
 }
 
 console.log(`playtest: ${passed} passed, ${failures} failed`);

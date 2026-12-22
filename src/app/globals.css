@@ -4,6 +4,9 @@
    does: `short:` pairs with `sm:` so HUD panels pick the phone layout from the same rule. */
 @custom-variant short (@media (max-height: 520px));
 
+/* The full match HUD (play/[matchId]/hud): the opposite of NARROW_QUERY in hud/hudLayout.ts. */
+@custom-variant wide (@media (min-width: 1024px) and (min-height: 600px));
+
 /* Settings > Reduced motion wins over the OS setting everywhere (polish loop 49). MotionBinder and the
    boot script set html[data-motion='reduce' | 'full']; Tailwind's built-in motion-safe / motion-reduce
    read only the OS setting, so HUD pulses ignored the in-game switch. No attribute: the OS decides. */
@@ -28,16 +31,53 @@
   }
 }
 
-/* Dark-only app (layout.tsx: colorScheme 'dark', themeColor #04070b): no light defaults, so overscroll
+/* Dark-only app (layout.tsx: colorScheme 'dark', themeColor #07090c): no light defaults, so overscroll
    and any area outside .briefing never flash white for players whose OS is in light mode. */
 :root {
-  --background: #04070b;
-  --foreground: #e2e8f0;
+  --background: var(--bg);
+  --foreground: var(--text);
   color-scheme: dark;
+
+  /* The one token set, menus and match alike. Each colour has one meaning (docs/player-flows.md 9.1). */
+  --bg: #07090c;
+  --panel: rgba(14, 19, 25, 0.88);
+  --panel-solid: #0e1319;
+  --panel-raised: #141b23;
+  --table: #0a1a1f;
+  /* --line: static panel edges. --line-strong: anything clickable, 3:1 or more on every surface (WCAG 1.4.11). */
+  --line: #232e3a;
+  --line-strong: #5a6c82;
+  --line-control: var(--line-strong);
+  --text: #e2e8f0;
+  --text-strong: #f8fafc;
+  --text-muted: #9fb0c3;
+  --text-dim: #8595aa;
+  /* Amber: the main action. */
+  --cta: #f2b544;
+  --cta-hover: #ffd27a;
+  --on-cta: #1a1204;
+  /* Teal: selected or focused. */
+  --accent: #2dd4bf;
+  --on-accent: #04131a;
+  /* Green: OK or yours. */
+  --ok: #4ade80;
+  /* Orange: caution, or an ally that is leaving. */
+  --warn: #fb923c;
+  --warn-bg: #2a190d;
+  /* Red: enemy or danger. */
+  --err: #f87171;
+  --err-bg: #2a1215;
+  --err-line: #7f1d1d;
+  /* Sky: ally or neutral information. */
+  --info: #7dd3fc;
+  --info-bg: #0c2230;
+  --ai: #9aa7b6;
+  --closed: #a5b4fc;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 html {
-  background: #04070b;
+  background: var(--bg);
 }
 
 @theme inline {
@@ -65,19 +105,19 @@ body {
   height: 14px;
   background: transparent;
   cursor: pointer;
-  accent-color: #2dd4bf;
+  accent-color: var(--accent);
 }
 .fc-range::-webkit-slider-runnable-track {
   height: 2px;
-  background: linear-gradient(to right, #2dd4bf 0 var(--fill, 0%), #2a3846 var(--fill, 0%) 100%);
+  background: linear-gradient(to right, var(--accent) 0 var(--fill, 0%), var(--line-strong) var(--fill, 0%) 100%);
 }
 .fc-range::-moz-range-track {
   height: 2px;
-  background: #2a3846;
+  background: var(--line-strong);
 }
 .fc-range::-moz-range-progress {
   height: 2px;
-  background: #2dd4bf;
+  background: var(--accent);
 }
 .fc-range::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -97,7 +137,7 @@ body {
   background: #e2e8f0;
 }
 .fc-range:focus-visible {
-  outline: 2px solid #2dd4bf;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 /* Phones: a 40 px tall hit area and a bigger thumb (playtest 5: 14 px sliders were hard to grab). */
@@ -149,3 +189,12 @@ html[data-motion='reduce'] .funds-chip { animation: none; }
   html:not([data-motion='full']) .outcome-in { animation: none; }
 }
 html[data-motion='reduce'] .outcome-in { animation: none; }
+/* Panels, toasts and overlays fading in, menus and match alike. */
+@keyframes bf-fade {
+  from { opacity: 0; }
+}
+.bf-fade { animation: bf-fade 160ms var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) .bf-fade { animation: none; }
+}
+html[data-motion='reduce'] .bf-fade { animation: none; }

@@ -25,15 +25,19 @@ export default function ToastHost() {
 
   const inLobby = pathname.startsWith('/lobby') || pathname.startsWith('/join');
   const inGame = pathname.startsWith('/play/');
-  const phone = inLobby || inGame ? 'top-[60px]' : 'bottom-[calc(72px+env(safe-area-inset-bottom))]';
+  // Home docks its two play buttons above the tab bar on phones (PlayActions): stay above them.
+  const phone = inLobby ? 'top-[60px]' : pathname === '/' ? 'bottom-[calc(164px+env(safe-area-inset-bottom))] short:max-md:bottom-[calc(72px+env(safe-area-inset-bottom))]' : 'bottom-[calc(72px+env(safe-area-inset-bottom))]';
   // Desktop: bottom right, lifted above the lobby's CommandBar so it never covers Ready.
-  // In a match, keep clear of the 300 px command sidebar (build grid, Leave) on the right.
+  const place = `inset-x-0 items-center px-3 ${phone} md:inset-x-auto md:right-5 md:w-[380px] md:items-stretch md:px-0 ${top ? 'md:top-5 md:bottom-auto' : `${inLobby ? 'md:bottom-24' : 'md:bottom-5'} md:top-auto`}`;
+  // In a match the bottom edge holds the commands at every size, so toasts go under the top row: across
+  // an upright phone, on the left of a sideways one (its Build sheet is on the right), and on a wide
+  // window beside the Players drawer when that is open (--hud-toast-right, set by GameCanvas).
   // A results card asked for the top (holdToastsTop): its bottom rows hold controls (PIN).
-  const desk = `${top ? 'md:top-5 md:bottom-auto' : `${inLobby ? 'md:bottom-24' : 'md:bottom-5'} md:top-auto`} ${inGame ? 'md:right-[316px]' : 'md:right-5'}`;
+  const placeInGame = `inset-x-0 top-[60px] items-center px-3 short:right-1/2 wide:left-auto wide:w-[380px] wide:items-stretch wide:px-0 ${top ? 'wide:top-5 wide:right-5' : 'wide:top-[124px] wide:right-[var(--hud-toast-right,12px)]'}`;
   return (
     <div
       aria-live="polite"
-      className={`pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-3 ${phone} md:inset-x-auto ${desk} md:w-[380px] md:items-stretch md:px-0`}
+      className={`pointer-events-none fixed z-[60] flex flex-col gap-2 ${inGame ? placeInGame : place}`}
     >
       {toasts.map((t) => (
         <Toast key={t.id} toast={t} />

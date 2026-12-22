@@ -56,12 +56,12 @@ export default function MatchStats({
   const ss = String(durationSeconds % 60).padStart(2, '0');
   return (
     <div className="mt-5 text-left">
-      <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.3em] text-slate-400">
+      <p className="mb-2 text-[12px] text-slate-400">
         {label} {mm}:{ss}
       </p>
       {/* Phones: the commander column stays put (sticky) while the numbers scroll, and a hint says
           there is more to the right. */}
-      <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400 sm:hidden" aria-hidden>
+      <p className="mb-1 text-[12px] text-slate-400 sm:hidden" aria-hidden>
         Swipe the table for all {COLUMNS.length} columns →
       </p>
       <div className="relative">
@@ -76,7 +76,7 @@ export default function MatchStats({
               Match statistics. {COLUMNS.map((c) => `${c.label}: ${c.title}.`).join(' ')} A star marks the best value in each column (fewest for losses).
             </caption>
             <thead>
-              <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wider text-slate-400">
+              <tr className="border-b border-slate-700 text-[12px] text-slate-400">
                 <th scope="col" className="sticky left-0 z-[1] bg-[#0d131a] py-1.5 pr-3 text-left font-normal">{grouped ? 'Nation' : 'Commander'}</th>
                 {COLUMNS.map((c) => (
                   <th key={c.key} scope="col" title={c.title} className="px-2 py-1.5 text-right font-normal">
@@ -90,7 +90,7 @@ export default function MatchStats({
                 {g.label && (
                   <tr className="border-b border-slate-700/80">
                     <th colSpan={COLUMNS.length + 1} scope="rowgroup" className="pb-1 pt-3 text-left font-normal">
-                      <span className="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-slate-400">
+                      <span className="flex items-center gap-2 text-[12px] text-slate-400">
                         <span aria-hidden className={`inline-block h-1.5 w-1.5 ${g.isWinner ? 'bg-amber-300' : 'bg-slate-600'}`} />
                         {g.label}
                         {g.isWinner && <span className="text-amber-300">{g.rows.length > 1 ? 'allied victory' : 'victory'}</span>}
@@ -116,8 +116,8 @@ export default function MatchStats({
                             {/* Whole names on phones: wrap instead of "FALCON-…" (playtest 4 batch 2). */}
                             <span className={`min-w-0 flex-1 break-words ${r.eliminated ? 'text-slate-400 line-through decoration-rose-400/70' : ''}`}>{callSign}</span>
                           </span>
-                          {r.isLocal && <span className="text-[9px] uppercase text-teal-300">you</span>}
-                          {status && <span className={`text-[9px] uppercase ${status === 'winner' ? 'text-amber-300' : 'text-rose-400'}`}>{status}</span>}
+                          {r.isLocal && <span className="text-[11px] text-teal-300">you</span>}
+                          {status && <span className={`text-[11px] ${status === 'winner' ? 'text-amber-300' : 'text-rose-400'}`}>{status}</span>}
                         </span>
                         <span className="text-[10px] text-slate-400">{level ? `${r.countryName} · ${level}` : r.countryName}</span>
                         {commanders.length > 0 && (

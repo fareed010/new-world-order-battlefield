@@ -13,7 +13,7 @@ function isUnavailable(el: Element): boolean {
   return (el as HTMLButtonElement).disabled === true || el.getAttribute('aria-disabled') === 'true';
 }
 
-/** Nearest `data-sfx` override: 'none' | 'confirm' | 'error' | 'notify'. */
+/** Nearest `data-sfx` override: 'none' | 'confirm' | 'deploy' | 'error' | 'notify'. */
 function sfxOverride(el: Element): string | null {
   return el.closest('[data-sfx]')?.getAttribute('data-sfx') ?? null;
 }
@@ -23,7 +23,7 @@ function sfxOverride(el: Element): string | null {
  * - Unlocks the AudioContext on the first pointer / key gesture (browsers block audio before one).
  * - M toggles the master mute outside a match (sound starts muted).
  * - Delegated UI sounds: hover on enabled controls, click on press, error on unavailable controls.
- *   Elements opt out or change the sound with data-sfx="none|confirm|error|notify".
+ *   Elements opt out or change the sound with data-sfx="none|confirm|deploy|error|notify".
  */
 export default function AudioBinder() {
   useEffect(() => {
@@ -47,6 +47,7 @@ export default function AudioBinder() {
       if (o === 'none') return;
       if (o === 'error' || isUnavailable(el)) return audio.playUi('ui_error');
       if (o === 'confirm') return audio.playUi('ui_confirm');
+      if (o === 'deploy') return audio.playUi('ui_deploy');
       if (o === 'notify') return audio.playUi('ui_notify');
       audio.playUi('ui_click');
     };

@@ -29,7 +29,7 @@ export default function BlocFolder({
           </h3>
           {isBloc && (
             <span
-              className={`font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]`}
+              className={`text-[13px] font-semibold text-[var(--text-muted)]`}
             >
               {used ? 'Starting alignment' : diplomacy === 'open' ? 'Bloc (not used: everyone starts solo)' : 'Bloc (not used: free-for-all)'}
             </span>

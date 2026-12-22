@@ -203,6 +203,34 @@ async function main() {
     }
   });
 
+  await check("a toast about an event with its own cue adds no notify on top", async () => {
+    const { AudioEngine } = await import("../engine");
+    const audio = new AudioEngine();
+    const played: string[] = [];
+    let accept = true;
+    audio.playSfx = (id) => (accept ? (played.push(id), true) : false);
+    const realNow = performance.now;
+    let now = 1000;
+    performance.now = () => now;
+    try {
+      audio.playUi("ui_alliance_broken");
+      now += 20;
+      audio.playUi("ui_notify");
+      audio.playUi("ui_error");
+      assert.deepEqual(played.splice(0), ["ui_alliance_broken", "ui_error"], "the notify is held, an error is not");
+      now += 400;
+      audio.playUi("ui_notify");
+      assert.deepEqual(played.splice(0), ["ui_notify"], "a later toast is heard");
+      accept = false;
+      audio.playUi("ui_unready");
+      accept = true;
+      audio.playUi("ui_notify");
+      assert.deepEqual(played, ["ui_notify"], "a cue that did not start holds nothing");
+    } finally {
+      performance.now = realNow;
+    }
+  });
+
   console.log(`audio settings: ${passed} passed`);
 }
 

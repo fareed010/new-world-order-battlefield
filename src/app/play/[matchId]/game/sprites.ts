@@ -323,7 +323,7 @@ export function unitArtFallback(typeId: string): string | undefined {
   return UNIT_ART_FALLBACK.get(typeId);
 }
 
-/** Sidebar thumbnail candidates for a unit type (south-east view). */
+/** Build card thumbnail candidates for a unit type (south-east view). */
 export function unitThumbKeys(typeId: string): string[] {
   const fb = unitArtFallback(typeId);
   return fb ? [`units/${typeId}_se`, `units/${fb}_se`] : [`units/${typeId}_se`];

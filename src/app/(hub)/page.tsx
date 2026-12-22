@@ -1,12 +1,17 @@
 import Link from 'next/link';
 import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
 import { COUNTRY_FACTS, FACTS_SOURCES, HOME_NATION_ORDER, formatGdp } from '@/config/countryFacts';
-import { LivePanels } from '../home/HomeLive';
+import { WarToday } from '../home/HomeLive';
 import { partnerSkirmishHref } from '@/lib/skirmish';
-import HomeBackdrop from '../home/HomeBackdrop';
-import Launcher from '../home/Launcher';
+import ContinueCard from '../home/ContinueCard';
 import DailyOperation from '../home/DailyOperation';
-import GlobeStage from '../home/GlobeStage';
+import GlobePicker from '../home/GlobePicker';
+import MoreWays from '../home/MoreWays';
+import NationDossier from '../home/NationDossier';
+import NationRow from '../home/NationRow';
+import OpenMatchesStrip from '../home/OpenMatchesStrip';
+import PlayActions from '../home/PlayActions';
+import NationEmblem from '../components/NationEmblem';
 import MenuMusic from '../audio/MenuMusic';
 
 export default function Home() {
@@ -18,23 +23,22 @@ export default function Home() {
   return (
     <div className="flex flex-1 flex-col">
       <MenuMusic />
-      {/* Launcher (docs/player-flows.md 6.1): the globe behind, PLAY in the left column, the live front on the right.
-          The row lets clicks through between its columns, so the globe there can be dragged. */}
-      <section className="relative overflow-hidden">
-        <HomeBackdrop />
-        <div className="relative mx-auto flex w-full max-w-[1360px] flex-col gap-8 px-4 pb-10 pt-4 md:pointer-events-none md:*:pointer-events-auto md:min-h-[calc(100dvh-56px)] md:flex-row md:items-start md:justify-between md:px-8 md:pt-10">
-          <div className="flex w-full max-w-[520px] flex-col gap-6">
-            {/* Launcher also holds the nation picks (the five superpowers, each straight into a skirmish). */}
-            <Launcher />
-            {/* The lower half (M5.3): today's one-click operation and the Campaign of five. */}
-            <DailyOperation />
-          </div>
-          {/* Fades back while a nation pick turns the globe, so the globe is the picture (playtest 5). */}
-          <GlobeStage className="flex w-full max-w-[460px] flex-col gap-4 md:mt-24">
-            <LivePanels />
-          </GlobeStage>
+      {/* The first screen (docs/player-flows.md 6.1): pick a nation on the globe or in the row, press one of
+          two buttons. Phones stack globe, row and nation, with the buttons docked above the tab bar. */}
+      <section className="mx-auto grid w-full max-w-[1360px] grid-cols-1 gap-x-10 gap-y-4 px-4 pt-3 md:min-h-[calc(100dvh-56px)] md:grid-cols-2 lg:grid-cols-[440px_minmax(0,1fr)] md:grid-rows-[minmax(320px,1fr)_auto_auto] md:px-8 md:py-6">
+        <h1 className="sr-only">Frontline Command: choose a nation and play</h1>
+        <GlobePicker className="h-[232px] md:col-start-2 md:row-start-1 md:h-auto" />
+        <NationRow className="md:col-start-2 md:row-start-2" />
+        <div className="flex flex-col gap-5 md:col-start-1 md:row-span-3 md:row-start-1 lg:pt-[7vh] short:pt-0">
+          <ContinueCard />
+          <NationDossier />
+          <PlayActions />
+          <OpenMatchesStrip />
+          <MoreWays />
         </div>
+        <DailyOperation className="md:col-start-2 md:row-start-3" />
       </section>
+      <WarToday />
 
       <section id="nations" aria-labelledby="nations-title" className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 pb-16 pt-6 md:px-8">
         <div className="flex flex-col gap-1.5">
@@ -68,7 +72,7 @@ export default function Home() {
         )}
       </section>
 
-      <footer className="mx-auto flex w-full max-w-[1360px] flex-wrap gap-4 border-t border-[#1F2A36] px-4 pb-10 pt-6 text-xs text-slate-400 md:px-8">
+      <footer className="mx-auto flex w-full max-w-[1360px] flex-wrap gap-4 border-t border-[#1F2A36] px-4 pb-10 pt-6 text-xs max-md:pb-32 text-slate-400 md:px-8">
         <span>Frontline Command — an original browser RTS.</span>
         <span className="flex-1" />
         <span>Map data: Natural Earth via world-atlas.</span>
@@ -85,7 +89,7 @@ function NationCard({ id }: { id: (typeof HOME_NATION_ORDER)[number] }) {
   const body = (
     <>
       <div className="flex items-center gap-2.5">
-        <span className="h-3.5 w-3.5 shrink-0 rotate-45" style={{ background: c.color }} />
+        <NationEmblem nation={id} size={22} />
         <h3 id={`nation-${id}`} className="text-lg font-semibold leading-tight text-slate-50">
           {c.name}
         </h3>

@@ -1,9 +1,9 @@
 {
   "version": 1,
   "game": "Frontline Command",
-  "source": "Generated with ElevenLabs for this project (sfx: eleven_text_to_sound_v3; voice: eleven_v4, voice 'Alex - Clear American Narrator'; music: eleven_music_v2_5, instrumental). See docs/audio.md.",
+  "source": "Generated with ElevenLabs for this project, except the ui_* sounds (scripts/buildUiSounds.ts) (sfx: eleven_text_to_sound_v3; voice: eleven_v4, voice 'Alex - Clear American Narrator'; music: eleven_music_v2_5, instrumental). See docs/audio.md.",
   "voiceId": "VsqG3QVn2x4pZWyY8nfb",
-  "count": 53,
+  "count": 57,
   "entries": [
     {
       "id": "weapon_rifle",
@@ -130,7 +130,7 @@
       "id": "ui_click",
       "kind": "sfx",
       "file": "/audio/sfx/ui_click.mp3",
-      "durationMs": 275,
+      "durationMs": 106,
       "trigger": "Any button press in HUD (Sidebar build/queue buttons, repair/sell toggles, SupportPowers buttons), lobby (src/app/lobby screens) and homepage CTAs.",
       "priority": 5
     },
@@ -138,7 +138,7 @@
       "id": "ui_hover",
       "kind": "sfx",
       "file": "/audio/sfx/ui_hover.mp3",
-      "durationMs": 248,
+      "durationMs": 42,
       "trigger": "Pointer enters an enabled button/card in lobby, homepage, Sidebar build grid.",
       "priority": 5
     },
@@ -146,15 +146,15 @@
       "id": "ui_confirm",
       "kind": "sfx",
       "file": "/audio/sfx/ui_confirm.mp3",
-      "durationMs": 447,
-      "trigger": "Lobby: ready-up, nation locked, room created/joined, match starting; in-game: production queued, support power fired.",
+      "durationMs": 240,
+      "trigger": "Lobby: ready-up, nation locked, room created/joined; in-game: production queued, support power fired.",
       "priority": 4
     },
     {
       "id": "ui_error",
       "kind": "sfx",
       "file": "/audio/sfx/ui_error.mp3",
-      "durationMs": 287,
+      "durationMs": 245,
       "trigger": "Invalid placement click, disabled build button pressed, lobby errors (src/app/lobby/errors.ts), insufficient funds.",
       "priority": 4
     },
@@ -162,9 +162,41 @@
       "id": "ui_notify",
       "kind": "sfx",
       "file": "/audio/sfx/ui_notify.mp3",
-      "durationMs": 219,
-      "trigger": "Lobby: player joins/leaves room, chat/toast; in-game: alliance toast appears, public feed item.",
+      "durationMs": 220,
+      "trigger": "Lobby: player joins/leaves room, chat/toast; in-game: toasts, promotions, enemy building destroyed. Skipped right after a cue that names the same event.",
       "priority": 4
+    },
+    {
+      "id": "ui_deploy",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_deploy.mp3",
+      "durationMs": 790,
+      "trigger": "A battle launches: START_MATCH arrives in the lobby, Start skirmish, or Play vs AI on Home.",
+      "priority": 3
+    },
+    {
+      "id": "ui_power_ready",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_power_ready.mp3",
+      "durationMs": 530,
+      "trigger": "An own support power's cooldown reaches 0 (powerCooldowns). The superweapon has its own voice line instead.",
+      "priority": 3
+    },
+    {
+      "id": "ui_unready",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_unready.mp3",
+      "durationMs": 341,
+      "trigger": "The relay took the local seat's Ready away (useLobbySession().unready).",
+      "priority": 3
+    },
+    {
+      "id": "ui_alliance_broken",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_alliance_broken.mp3",
+      "durationMs": 730,
+      "trigger": "A nation that was allied with the local nation no longer is (the leave took effect).",
+      "priority": 2
     },
     {
       "id": "money_tick",

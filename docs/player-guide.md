@@ -7,17 +7,23 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 ## 1. Getting into a match
 
-- **PLAY** (home page or `/play`): quick play. It finds an open briefing (a lobby) or starts one, picks a
-  nation for you and takes you to the room. If the relay cannot be reached it offers **PLAY vs AI (offline)**.
-- **Skirmish vs AI** (`/skirmish`): an offline match against computer nations. Nothing goes over the network.
-  The setup remembers your last skirmish.
+- **Choose your nation** (home page): click it on the globe or in the row below. It is remembered, and both
+  play buttons use it.
+- **Play vs AI**: one click into an offline battle, your nation against one AI nation. The AI starts at Recruit.
+- **Quick match** (or press P): online. It finds an open briefing (a lobby) or starts one and takes you to the
+  room with your nation. If another commander already leads that nation you get the next free one.
+- **Custom skirmish** (under "More ways to play", or `/skirmish`): pick the nation, the map and how strong the
+  opponents are. Alliances, more AI nations and partner nations are under **Advanced**. It remembers your last setup.
 - **Daily operation** (home page): a one-click skirmish that changes every UTC day: a superpower against an AI
   superpower from the other starting bloc. Win once with each of the five superpowers to complete the
   "Campaign of five".
-- **Create briefing / Join with code** (`/play`): a private room. Share the invite link (`/join/CODE`); the
-  host can list the room publicly on `/matches`.
-- In a room, every commander picks a nation and presses READY. The match starts when everyone is ready and
-  enough nations have joined (AI nations count).
+- **Play with friends / Join with a code** (under "More ways to play"): a private room. When you
+  invite, choose **Same team** (friends join your nation and share its roles; an AI opponent joins with them if
+  there is no other nation yet) or **Versus** (they lead their own nation). Friends who type the code lead their own nation.
+  The host can list the room publicly on `/matches`.
+- In a room you see your nation with its four roles, the other nations and the chat. Press **Ready up**; the match
+  starts when everyone is ready and enough nations have joined (AI nations count). If something changes after you
+  were ready, the room says what and the button reads **Ready again**.
 - Reloading the page or losing the connection is not fatal: you can rejoin your seat for about 15 s
   ("Reconnecting to your battle…"). If a teammate is still playing, the battle then goes on without you
   but your seat is kept for another 45 s, so a sleeping laptop can still come back. Choosing **Leave** in
@@ -71,7 +77,8 @@ treasury and one army, and split four roles:
 
 - Default split by seat count: 1 seat holds all four; 2 seats: President + Chief of Defence / Premier + Mining
   Command; 3 seats: President + Mining Command / Premier / Chief of Defence; 4 seats: one role each.
-- In the lobby you can claim roles; unclaimed roles go to the seat with the fewest. While others in your nation
+- In the lobby each role has a card with its job and its holder. Press **Take** to choose one (stand down first if you
+  are ready); roles nobody chose are assigned automatically, to the seat with the fewest. While others in your nation
   have claimed nothing, you may claim at most your share (4 divided by the seats in the nation, rounded up). "Mining
   Command alone is a light role."
 - Controls you cannot use stay visible but dimmed, with "Held by <name> (<role>)".
@@ -83,21 +90,26 @@ treasury and one army, and split four roles:
 
 ## 4. Diplomacy and alliances
 
-Alliances exist only in the alliance modes (online setting "Alliances", skirmish "Alliances" cards). Open the
-diplomacy panel with **B**. Only the President acts; others see the panel and can "Suggest to President".
+Alliances exist only in the alliance modes (online setting "Alliances", skirmish "Alliances" cards). Press
+**B** to open Players: it shows your alliance, every nation and what you can do about each. Only the President
+acts; others see the same drawer and can send the President a suggestion, which arrives in chat with an
+**Open Players** button.
 
 - **Allies** share vision, never shoot each other, do not block each other's building spots, and win together.
   Credits, power, tech and superweapons stay separate. Right-clicking an ally moves alongside it.
 - **Propose** an alliance to a nation; it stays open for 1 min. **Accept** or **Decline** incoming offers.
-  Two crossed proposals count as an accept. You can have at most 2 offers out at once.
+  Two crossed proposals count as an accept. You can have at most 2 offers out at once. On wide screens an offer
+  you have not answered stays pinned under the Players button until it runs out; on phones the Players button
+  turns amber and counts the offers.
 - **Cancel** your own offer (10 s cooldown before you can offer the same nation again). A decline, or a
   **Veto** by any member of either alliance, blocks the pair for 1 min.
 - Alliances grow one nation at a time (two alliances never merge), up to half the nations, rounded up
   (2 of 3 or 4, 3 of 5). At least one nation must always stay outside any alliance, so a match is never won by
   signing a treaty.
-- **Leave** an alliance after at least 1 min in it. You leave after a 30 s notice. During the notice shared
+- **Leave** an alliance after at least 1 min in it: press and hold the button (with a keyboard, press it twice).
+  This cannot be undone. You leave after a 30 s notice, counted down on screen for both sides. During the notice shared
   vision ends, your former allies may already fire on you, and you may not fire on them until the notice ends.
-  After leaving you cannot join any alliance for 3 min.
+  After leaving you cannot ally with those former partners again for 3 min; any other nation is open to you.
 - **Starting blocs.** Atlantic–Pacific Partnership: United States, United Kingdom (partners Germany, Japan,
   Australia). Eurasian Partnership: Russia, China, Iran. Brazil is non-aligned. This is "Starting alignment
   loosely based on present-day agreements; not a judgement." When a bloc has more nations than the alliance
@@ -178,7 +190,7 @@ Press **?** or **F1** in a match for this card. Touch devices get their own gest
 "Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click give orders: on the
 ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack; a right-click on
 the ground deselects. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
-("Shift + click a build button" means the unit's build button in the sidebar), then what Simple controls change.
+("a build card" is the unit's card in the Build panel, bottom right; in a small window the **Build** button opens it), then what Simple controls change.
 
 | Key | Action |
 |---|---|
@@ -186,6 +198,8 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | G | Attack-move |
 | E | ATTACK with your army (the Field orders ATTACK) |
 | Shift + E | Pull the attack back to base (the Field orders Pull back, once the attack is losing) |
+| Z | Build cards: number keys pick (again: next tab) (Esc or a click on the map gives 1-9 back to control groups) |
+| J / K / L | Aim a support power (in the order shown above the build cards) |
 | T | Aim the next ready power (superweapon first) (T again: the next one) |
 | X | Stop: hold position |
 | Ctrl / Alt + 1-9 | Assign group |
@@ -194,7 +208,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | U | Unload transport |
 | R | Repair mode |
 | V | Sell mode |
-| B | Diplomacy (alliance modes) |
+| B | Players and diplomacy |
 | H | Centre on base |
 | Space | Jump to latest alert |
 | WASD / arrows | Pan the map |
@@ -217,9 +231,9 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Right-click derrick (Engineer selected) | Capture it: +$450/min |
 | Right-click minimap | Send selected units there (needs radar) |
 | Shift + click | Keep placing structures |
-| Shift + click a build button | Queue 5 of that unit |
-| Ctrl / Cmd + click a build button, or its ↻ | Keep training it (repeat) |
-| Right-click a build button | Cancel one |
+| Shift + click a build card | Queue 5 of that unit |
+| Ctrl / Cmd + click a build card, or its ↻ | Keep training it (repeat) |
+| Right-click a build card | Cancel one |
 | Two-finger scroll / middle-drag | Move the map |
 | Pinch / mouse wheel | Zoom |
 
@@ -248,23 +262,27 @@ map for your side).
 | Double-tap unit | Select its type on screen |
 | Hold, then drag | Box-select units |
 | Tap ground / enemy | Attack-move or attack |
-| MOVE, then tap ground | Move (retreat, no fighting) |
+| Move, then tap ground | Move (retreat, no fighting) |
 | Tap ground (factory selected) | Set its rally point |
 | Tap derrick (Engineer selected) | Capture it: +$450/min |
 | Hold | Clear selection |
 | Tap a structure card, then tap the map twice | Place a structure (the first tap shows where it goes, the second builds it) |
 | Tap power, tap target | Fire a support power |
-| Tap a build button | Queue that unit |
-| Tap − on a build button | Cancel one |
-| Tap ↻ on a queued unit | Keep training it (repeat) |
-| Tap a unit card | Queue one; the small **−** badge in its corner cancels one |
+| Tap a unit card | Queue one of that unit |
+| Tap − on a unit card | Cancel one |
+| Tap ↻ on a unit card | Keep training it (repeat) |
+| Hold a build card | Read what it does |
+
+The top row shows funds, power, the clock, **Players** and **Menu**. The bottom row holds the buttons below;
+what you have selected, and what it can do, appears just above it.
 
 | Button | Action |
 |---|---|
-| ARMY | Select all combat units |
-| BASE | Centre on your base |
-| STOP | Selected units hold position (shown while you have units selected) |
-| DEPLOY | Deploy the selected MCV into a Construction Yard |
-| PAUSE | Pause / resume (skirmish) |
-| CHAT / PING | Online only: open the chat (tap the channel to switch); ping a spot for your side |
-| BUILD & COMMAND | Opens the drawer: build and train cards, **Repair** and **Sell** modes, the minimap (tap or drag it to move the camera; the drawer closes so you can see), Diplomacy, and **?** for all controls |
+| Army | Select all combat units |
+| Base | Centre on your base |
+| Map | Open or close the minimap (needs a Radar Dome): tap or drag it to move the camera |
+| Pause | Pause / resume (skirmish) |
+| Chat / Ping | Online only: open the chat (tap the channel to switch); ping a spot for your side |
+| Build | Opens the build cards over the lower half of the screen (the right half when the phone is sideways), with **Repair** and **Sell**. It closes when you pick a structure, so you can see where to place it |
+| Move / Attack / Stop / Deploy | Orders for the selected units: move without fighting, attack-move, hold position, unpack an MCV |
+| Menu | Sound, all controls, game speed (skirmish) and leaving the match |

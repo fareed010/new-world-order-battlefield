@@ -19,7 +19,7 @@ export default function UplinkStatus({ status, pingMs }: { status: RelayStatus; 
   const offline = status !== 'open' && status !== 'connecting' && status !== 'idle';
   const latency = ping !== null ? `Relay latency ${ping} ms` : offline ? 'Relay offline' : undefined;
   return (
-    <span title={latency} className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] ${s.tone}`}>
+    <span title={latency} className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap text-[13px] ${s.tone}`}>
       <span aria-hidden className={`h-2 w-2 shrink-0 ${s.dot}`} />
       {/* Narrow phones: an outage keeps its word; healthy states may go dot-only. */}
       <span aria-hidden className={`tabular-nums ${offline ? '' : 'max-[419px]:hidden'}`}>

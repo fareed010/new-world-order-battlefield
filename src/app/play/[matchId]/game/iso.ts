@@ -21,6 +21,14 @@ export const TILE_H = 32;
 const HW = TILE_W / 2;
 const HH = TILE_H / 2;
 
+/** Screen px along each edge that HUD panels cover: the map is centred, clamped and framed in what is left. */
+export interface Insets {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface Camera {
   /** World-space point at the viewport centre. */
   x: number;
@@ -29,11 +37,25 @@ export interface Camera {
   /** Viewport size in CSS pixels. */
   viewW: number;
   viewH: number;
+  insets?: Readonly<Insets>;
 }
 
 export interface Point {
   x: number;
   y: number;
+}
+
+/** The part of the view no HUD panel covers, in screen px. */
+export function clearRect(cam: Camera): { x0: number; y0: number; x1: number; y1: number } {
+  const i = cam.insets;
+  if (!i) return { x0: 0, y0: 0, x1: cam.viewW, y1: cam.viewH };
+  return { x0: i.left, y0: i.top, x1: Math.max(i.left + 1, cam.viewW - i.right), y1: Math.max(i.top + 1, cam.viewH - i.bottom) };
+}
+
+/** World-space vector from the camera centre to the middle of the clear part of the view. */
+export function focusOffset(cam: Camera): Point {
+  const r = clearRect(cam);
+  return { x: ((r.x0 + r.x1 - cam.viewW) / 2) / cam.zoom, y: ((r.y0 + r.y1 - cam.viewH) / 2) / cam.zoom };
 }
 
 export function gridToWorld(tx: number, ty: number): Point {
@@ -78,31 +100,34 @@ export function mapWorldBounds(width: number, height: number): { minX: number; m
 }
 
 /**
- * Keep the camera centre over the map diamond itself (not its bounding box, whose corners are
+ * Keep the middle of the clear view (the camera centre when no HUD insets are set) over the map diamond itself (not its bounding box, whose corners are
  * empty void): clamp in grid space, so the view can never drift into pure black off the map.
  * Playtest 9: centred on a corner tip the view was ~3/4 void (an arrow key held from mid-map got
  * there in under a second), so the centre keeps an inset of 30% of the half view height (world
  * px) from each edge; the corner tip itself stays on screen.
  */
 export function clampCamera(cam: Camera, width: number, height: number): void {
-  const g = worldToGrid(cam.x, cam.y);
-  const halfH = cam.viewH > 0 && cam.zoom > 0 ? cam.viewH / 2 / cam.zoom : 0;
+  const off = focusOffset(cam);
+  const r = clearRect(cam);
+  const g = worldToGrid(cam.x + off.x, cam.y + off.y);
+  const halfH = cam.viewH > 0 && cam.zoom > 0 ? (r.y1 - r.y0) / 2 / cam.zoom : 0;
   const inset = Math.min(width / 2, height / 2, (0.3 * halfH) / HH);
   const gx = Math.min(width - inset, Math.max(inset, g.x));
   const gy = Math.min(height - inset, Math.max(inset, g.y));
   if (gx === g.x && gy === g.y) return;
   const w = gridToWorld(gx, gy);
-  cam.x = w.x;
-  cam.y = w.y;
+  cam.x = w.x - off.x;
+  cam.y = w.y - off.y;
 }
 
 /**
- * Camera y for looking at a base at world y `baseY`: centred on it, but a base in the map's north or
+ * World y to put in the middle of the clear view when looking at a base at world y `baseY`: centred on it, but a base in the map's north or
  * south corner is moved off-centre (staying at least `keepPx` screen px inside the view) so the view
  * shows at most ~20% empty void beyond the map's tip instead of nearly half the screen.
  */
 export function homeCameraY(baseY: number, cam: Camera, width: number, height: number, keepPx = 120): number {
-  const half = cam.viewH / 2 / cam.zoom;
+  const r = clearRect(cam);
+  const half = (r.y1 - r.y0) / 2 / cam.zoom;
   const reach = Math.max(0, half - keepPx / cam.zoom);
   const slack = 0.4 * half;
   const top = 0;

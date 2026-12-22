@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { announce, announcements, clearAnnouncements } from '../ui/LiveRegion';
 import path from 'node:path';
-import { ALL_ROLES, ROLE_PREMIER, ROLE_PRESIDENT, effectiveRoles, maxClaimable } from '@/shared/roles';
+import { ALL_ROLES, COMMAND_ROLE_MASK, ROLE_MILITARY, ROLE_MINING, ROLE_ORDER, ROLE_PREMIER, ROLE_PRESIDENT, effectiveRoles, maxClaimable } from '@/shared/roles';
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
 import { BLOCS } from '@/config/blocs';
 import { joinCodeErrorCopy } from '@/lib/quickPlay';
@@ -35,7 +35,19 @@ import {
   roomSummaryLine,
   settingsApplied,
   deployRelation,
+  coopAiNation,
+  teamInviteBlock,
+  unreadyReason,
+  READY_TRACK_INIT,
+  nextReadyTrack,
 } from '../model';
+import { ROLE_JOBS } from '../room/roleCopy';
+import { UNREADY_FIRST } from '../errors';
+import { parseTeam } from '@/lib/invite';
+import { teamNation } from '@/lib/quickPlay';
+import { BASE_STRUCTURES } from '@/config/structures';
+import { BASE_UNITS } from '@/config/units';
+import { structureDuty, unitDuty } from '@/config/roles';
 import { displaySlot } from '@/app/components/slotColors';
 import { ERROR_COPY, placeError } from '../errors';
 import { DIPLOMACY_LABELS, blocDisclaimer } from '../model';
@@ -207,7 +219,13 @@ for (let seats = 1; seats <= 4; seats++) {
   const nations = startBlockers(l, l.players[0]).find((b) => b.id === 'nations');
   check(nations?.fix?.target === 'deploy-ai', 'host fix adds an AI opponent and deploys');
   // Polish loop 53: the command bar shows the fix's short label, so the deploy-ai button never reads 'Fix'.
-  check(nations?.fix?.short === 'Add AI & deploy', `the deploy-ai fix says it deploys (${nations?.fix?.short})`);
+  // With others in the room a new AI nation un-readies everyone, so the button must not promise a deploy.
+  check(nations?.fix?.short === 'Add AI opponent', `with others here the deploy-ai fix only adds the AI (${nations?.fix?.short})`);
+  {
+    const solo = lobby([player('me', { isHost: true, countryId: 'usa', slot: 0, order: 0 })]);
+    const fix = startBlockers(solo, solo.players[0]).find((b) => b.id === 'nations')?.fix;
+    check(fix?.short === 'Add AI & deploy', `a lone host's deploy-ai fix says it deploys (${fix?.short})`);
+  }
   {
     const bar = readFileSync(path.join(__dirname, '../room/CommandBar.tsx'), 'utf8');
     check(bar.includes('{fix.short}') && !/>\s*Fix\s*</.test(bar), 'CommandBar renders the blocker fix label, not a bare Fix');
@@ -493,6 +511,88 @@ for (let seats = 1; seats <= 4; seats++) {
   const hub = readFileSync(path.join(appDir, 'playhub', 'PlayHub.tsx'), 'utf8');
   const cont = readFileSync(path.join(appDir, 'home', 'ContinueCard.tsx'), 'utf8');
   check(/lastSkirmishSummary\(last, \{ levels: true \}\)/.test(hub) && /lastSkirmishSummary\(/.test(cont) && !/last\.ai\.length/.test(hub), 'Play hub and Continue card build the line with lastSkirmishSummary');
+}
+
+// --- Redesign step 5: a Ready the relay takes away is explained --------------------------------------
+{
+  const two = (patch: Partial<LobbyPlayer>, settings: Partial<LobbyState['settings']> = {}, extra: LobbyPlayer[] = []) =>
+    lobby([player('h', { isHost: true, countryId: 'usa', slot: 0, order: 0 }), player('g', { countryId: 'uk', slot: 1, order: 0, ...patch }), ...extra], {}, settings);
+  const was = two({ ready: true });
+  const why = (next: LobbyState, prev: LobbyState = was) => unreadyReason(prev, next, 'g');
+  check(why(two({ ready: true })) === null, 'un-ready: a kept Ready says nothing');
+  check(why({ ...two({}), matchId: 'ZZZZZ' }) === null && unreadyReason(null, was, 'g') === null, 'un-ready: another room says nothing');
+  check(/^Alliances are now /.test(why(two({}, { diplomacy: 'open' })) ?? ''), `un-ready: names an alliance change (${why(two({}, { diplomacy: 'open' }))})`);
+  check(why(two({}, { aiNations: [{ countryId: 'iran', difficulty: 'easy' }] })) === 'Iran joined as an AI opponent.', 'un-ready: names a new AI opponent');
+  check(why(two({}, { aiNations: [{ countryId: 'iran', difficulty: 'hard' }] }), two({ ready: true }, { aiNations: [{ countryId: 'iran', difficulty: 'easy' }] })) === 'The AI level changed.', 'un-ready: names an AI level change');
+  check(why(two({ slot: 2 })) === 'Your start position moved.', 'un-ready: names a moved start position');
+  const mate = two({}, {}, [player('m', { countryId: 'uk', slot: 1, order: 1 })]);
+  check(why(mate) === 'Your roles changed: you now hold President and Chief of Defence.', `un-ready: names the roles left after a teammate joins (${why(mate)})`);
+  check(why(two({})) === 'The room changed.', 'un-ready: always says something');
+  // Review of step 5: the tracker (each case below was a real bug in its first version).
+  const at = (...states: Array<LobbyState | null>) => states.reduce((t, l) => nextReadyTrack(t, l, 'g'), READY_TRACK_INIT);
+  const ai = (countryId: 'iran' | 'russia') => two({}, { aiNations: [{ countryId, difficulty: 'easy' }] });
+  const asked = { ...at(was), expected: true };
+  check([two({ ready: true, pingMs: 90 }), two({})].reduce((t, l) => nextReadyTrack(t, l, 'g'), asked).notice === null, 'ready track: Stand down stays silent when a ping update lands first');
+  check(at(was, ai('iran'), ai('russia')).notice?.reason === 'Russia joined as an AI opponent.' && at(was, ai('iran'), ai('russia')).seq === 1, 'ready track: the reason follows the room, with one cue');
+  check(at(was, null, ai('iran')).notice?.reason === 'Iran joined as an AI opponent.', 'ready track: a Ready lost while the link was down is explained');
+  check(at(was, ai('iran'), null, ai('iran')).notice !== null, 'ready track: the notice survives a link drop');
+  check(at(was, ai('iran'), was).notice === null && at(was, ai('iran'), { ...ai('iran'), matchId: 'ZZZZZ' }).notice === null, 'ready track: ready again, or another room, clears it');
+  check(nextReadyTrack(at(was), ai('iran'), 'h').notice === null, 'ready track: a new seat starts over');
+}
+
+// --- Redesign step 5: Same team invites -------------------------------------------------------------
+{
+  const l = lobby([player('h', { isHost: true, countryId: 'usa', slot: 0, order: 0 }), player('a', { countryId: 'uk', slot: 1, order: 0 }), player('new')]);
+  check(teamNation(l, 'new', 'uk') === 'uk', 'team invite: seats the guest in the nation of the link');
+  check(teamNation(l, 'new', 'iran') === 'usa', "team invite: falls back to the host's nation when nobody leads the link's any more");
+  check(teamNation(l, 'new', null) === null, 'versus invite, typed code: no shared nation');
+  check(parseTeam('usa') === 'usa' && parseTeam('germany') === null && parseTeam('<b>') === null && parseTeam(null) === null, 'team invite: only a playable nation is read from a link');
+  check(teamInviteBlock(l, l.players[0]) === null && teamInviteBlock(l, l.players[2]) !== null, 'team invite: needs a nation of my own');
+  check(teamInviteBlock({ ...l, nationLocked: { usa: true } } as LobbyState, l.players[0]) !== null, 'team invite: not into a closed nation');
+  const one = lobby([player('h', { countryId: 'usa', slot: 0, order: 0 })], {}, { maxSeatsPerNation: 1 });
+  check(teamInviteBlock(one, one.players[0]) !== null, 'team invite: not with one commander per nation');
+  for (const id of PLAYABLE_COUNTRY_IDS) check(coopAiNation(id) !== null && coopAiNation(id) !== id, `co-op preset: the AI never takes the host's nation (${id})`);
+}
+
+// --- Review of step 5: a role kept for a teammate is not 'Limit: 2 roles each' -------------------------
+{
+  const l = lobby([
+    player('a', { countryId: 'usa', slot: 0, order: 0, claimedRoles: ROLE_PRESIDENT | ROLE_PREMIER }),
+    player('b', { countryId: 'usa', slot: 0, order: 1, claimedRoles: ROLE_MINING }),
+    player('c', { countryId: 'usa', slot: 0, order: 2 }),
+  ]);
+  const o = claimOptions(l, l.players[1]).find((x) => x.bit === ROLE_MILITARY);
+  check(o?.reason === 'ROLE_LIMIT' && o.reserved, 'claim options: the last free role is kept for the seat without one');
+  const src = (f: string) => readFileSync(path.join(__dirname, '..', f), 'utf8');
+  check((src('ui/Sheet.tsx').match(/if \(e\.target !== e\.currentTarget\) return;/g) ?? []).length === 2, 'Sheet: a dialog inside it does not close it');
+  check(!/addAiOpponent/.test(src('room/InviteSheet.tsx')), 'InviteSheet: inviting never adds the AI itself (Ready up would then start without the friend)');
+}
+
+// --- Redesign step 5: 'The match is already starting' was shown to a ready player changing roles -----
+{
+  const relay = readFileSync(path.join(__dirname, '..', '..', '..', '..', 'server', 'relay.ts'), 'utf8');
+  const refusals = [...relay.matchAll(/if \(me\.ready\) return fail\(ws, 'WRONG_PHASE', '([^']+)'\)/g)].map((m) => m[1]);
+  check(refusals.length >= 3 && refusals.every((m) => m.startsWith(UNREADY_FIRST)), `the relay's stand-down refusals all start with UNREADY_FIRST (${refusals.join(' / ')})`);
+  for (const message of refusals) {
+    const p = placeError({ type: 'ERROR', code: 'WRONG_PHASE', message }, { kind: 'claimRoles', at: 0 });
+    check(p.anchor === 'claim-roles' && /Stand down first/.test(p.copy.body) && !/starting/.test(p.copy.body), `ready seat refused: says to stand down (${message})`);
+  }
+  check(/already starting/.test(placeError({ type: 'ERROR', code: 'WRONG_PHASE', message: 'Match already started' }, { kind: 'claimRoles', at: 0 }).copy.body), 'a started match still says so');
+  check(/claimedMask !== 0 && !standingBy/.test(readFileSync(path.join(__dirname, '..', 'room', 'RoleClaimer.tsx'), 'utf8')), 'RoleClaimer: no Clear my claims while ready');
+}
+
+// --- Redesign step 5: the role cards say what the rules allow -----------------------------------------
+{
+  const says = (bit: number) => `${ROLE_JOBS[bit].job} ${ROLE_JOBS[bit].also}`;
+  check(ROLE_ORDER.every((bit) => ROLE_JOBS[bit]?.job && ROLE_JOBS[bit].also), 'every role has a job text');
+  const may = (bit: number, mask: number) => (mask & bit) !== 0;
+  const places = (id: keyof typeof BASE_STRUCTURES) => structureDuty(BASE_STRUCTURES[id]);
+  check(may(ROLE_MINING, places('refinery')) && may(ROLE_MINING, places('naval_yard')) && /refineries and naval yards/.test(says(ROLE_MINING)), 'Mining places refineries and naval yards');
+  check(may(ROLE_MINING, unitDuty(BASE_UNITS.engineer)) && /trains engineers/.test(says(ROLE_MINING)), 'Mining trains engineers');
+  check(may(ROLE_PRESIDENT, places('superweapon_site')) && /places the superweapon site/.test(says(ROLE_PRESIDENT)), 'the President places the superweapon site');
+  check(COMMAND_ROLE_MASK.USE_POWER === ROLE_PRESIDENT && COMMAND_ROLE_MASK.ASSIGN_ROLE === ROLE_PRESIDENT && COMMAND_ROLE_MASK.PROPOSE_ALLIANCE === ROLE_PRESIDENT, 'powers, roles and alliances are the President only');
+  check(COMMAND_ROLE_MASK.SELL === ROLE_PREMIER && !may(ROLE_PREMIER, unitDuty(BASE_UNITS.rifleman)) && /Does not train the army/.test(says(ROLE_PREMIER)), 'the Premier sells, and does not train the army');
+  check(unitDuty(BASE_UNITS.rifleman) === ROLE_MILITARY, 'the Chief of Defence trains the army');
 }
 
 if (failures) {

@@ -9,9 +9,9 @@ import RoleChip from './RoleChip';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 
 const STATUS = {
-  ready: { glyph: '✓', word: 'READY', tone: 'ok' },
-  standby: { glyph: '◷', word: 'STANDBY', tone: 'warn' },
-  offline: { glyph: '⊘', word: 'OFFLINE', tone: 'slate' },
+  ready: { glyph: '✓', word: 'Ready', tone: 'ok' },
+  standby: { glyph: '◷', word: 'Not ready', tone: 'warn' },
+  offline: { glyph: '⊘', word: 'Offline', tone: 'slate' },
 } as const;
 
 function pingTone(ms: number) {

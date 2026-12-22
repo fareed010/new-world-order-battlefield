@@ -4,8 +4,9 @@ import { useEffect, useRef } from 'react';
 import { COUNTRY_IDS, getCountry, isPlayableCountryId } from '@/config/countries';
 import { COUNTRY_FACTS, MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
 import { theatreName } from './feedFormat';
-import type { FeedBattle } from '@/shared/types';
-import { angleDelta, getGlobeFocus } from './globeFocus';
+import type { CountryId, FeedBattle } from '@/shared/types';
+import { nationAccent } from '@/app/theme/nations';
+import { angleDelta, pickNation, type Disc, type PickNation } from './globePick';
 import { clipRing, limbSweep, type ClippedRing } from './globeClip';
 
 type Ring = Array<[number, number]>;
@@ -17,23 +18,31 @@ interface GlobeData {
 }
 
 const D = Math.PI / 180;
-const SPIN_DEG_PER_S = 6;
-/** Redraw cap (~30 fps): a 6 deg/s spin gains nothing from 60-120 fps redraws. */
+/** Redraw cap (~30 fps): slow turns gain nothing from 60-120 fps redraws. */
 const MIN_FRAME_MS = 33;
 
 const NATIONS = COUNTRY_IDS.map((id) => ({
   id,
   iso3: COUNTRY_FACTS[id].iso3,
   name: getCountry(id).name,
-  color: getCountry(id).color,
+  color: nationAccent(id),
   capital: COUNTRY_FACTS[id].capitalLonLat,
   /** The playable superpowers get a diamond capital pin; partner countries a small dot. */
   superpower: isPlayableCountryId(id),
+  /** Where the globe turns when the nation is selected: the middle of its land. */
+  centre: MAP_GLOBE_LOCATIONS[COUNTRY_FACTS[id].iso3.toLowerCase()] ?? COUNTRY_FACTS[id].capitalLonLat,
 }));
-/** How fast the globe turns toward a focused nation (fraction of the gap closed per second). */
-const FOCUS_RATE = 3.2;
-/** Backing-store pixel ratio cap: a dimmed backdrop gains nothing from 2-3x (polish loop 39). */
-const MAX_DPR = 1.5;
+/** How fast the globe turns toward the selected nation (fraction of the gap closed per second). */
+const TURN_RATE = 3.2;
+/** Once there it keeps swaying this many degrees either way, so it never looks frozen. */
+const SWAY_DEG = 5;
+/** Backing-store pixel ratio cap. */
+const MAX_DPR = 2;
+/** A press that moves less than this is a click on a nation, not a drag. */
+const CLICK_SLOP_PX = 6;
+/** The globe's radius as a share of the canvas (the rest is atmosphere). */
+const RADIUS = 0.46;
+const discOf = (size: number): Disc => ({ cx: size / 2, cy: size / 2, r: size * RADIUS });
 
 /**
  * Geography and the view, kept for the page's life (polish loop 39): the hidden Home route's effects
@@ -55,49 +64,57 @@ function loadGeo(): Promise<GlobeData> {
     });
   return geoPromise;
 }
-/** The globe's rotation [lon, lat] in degrees (one Globe at a time: the Home backdrop). */
+/** The globe's rotation [lon, lat] in degrees (one Globe at a time: GlobePicker on Home). */
 const ROT = [-20, -22];
 
-/** Spinning orthographic globe: the nations, live battles and arcs from each side's home. */
+/**
+ * The nation picker's globe: click a playable nation (its land, or its capital pin when it is small) to
+ * select it, drag to turn. It turns to the selected nation and stays there. The canvas is a pointer
+ * shortcut only: NationRow is the same choice for keyboards and screen readers.
+ */
 export function Globe({
   battles,
+  selected,
+  onSelect,
   reduceMotion = false,
-  focusShiftDeg = 0,
 }: {
   battles: readonly FeedBattle[];
+  selected: string;
+  onSelect: (id: CountryId) => void;
   reduceMotion?: boolean;
-  /** On wide screens, park a focused capital this many degrees left of centre (clear of panels on the right). */
-  focusShiftDeg?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const battlesRef = useRef(battles);
+  // The animation loop reads the latest props without restarting.
+  const live = useRef({ battles, selected, onSelect, reduceMotion });
   useEffect(() => {
-    battlesRef.current = battles;
-  }, [battles]);
-  // Decided by the caller (useReducedMotion: Settings, else the OS); a ref so the RAF loop sees changes.
-  const reduceMotionRef = useRef(reduceMotion);
-  useEffect(() => {
-    reduceMotionRef.current = reduceMotion;
-  }, [reduceMotion]);
-  const focusShiftRef = useRef(focusShiftDeg);
-  useEffect(() => {
-    focusShiftRef.current = focusShiftDeg;
-  }, [focusShiftDeg]);
+    live.current = { battles, selected, onSelect, reduceMotion };
+  }, [battles, selected, onSelect, reduceMotion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let geo: GlobeData | null = geoData;
+    /** Capital pins until the land arrives, so a drawn pin can always be clicked. */
+    let picks: PickNation[] = NATIONS.filter((n) => n.superpower).map((n) => ({ id: n.id, capital: n.capital, rings: [] }));
     let cancelled = false;
-    if (!geo)
+    const takeGeo = (g: GlobeData) => {
+      geo = g;
+      picks = NATIONS.filter((n) => n.superpower).map((n) => ({ id: n.id, capital: n.capital, rings: g.countries[n.iso3] ?? [] }));
+    };
+    if (geo) takeGeo(geo);
+    else
       loadGeo()
         .then((g) => {
-          if (!cancelled) geo = g;
+          if (!cancelled) takeGeo(g);
         })
         .catch(() => {});
 
     const rot = ROT;
-    let drag: [number, number, number, number] | null = null;
+    let drag: { x: number; y: number; lon: number; lat: number; moved: boolean; id: number; wasParked: boolean } | null = null;
+    let hover: string | null = null;
+    /** The selection the globe last turned to; a drag parks it where the player left it until the next pick. */
+    let turnedTo: string | null = null;
+    let parked = false;
     let last = performance.now();
     let lastDraw = -Infinity;
     let raf = 0;
@@ -107,23 +124,59 @@ export function Globe({
     let stillGeo: GlobeData | null = null;
     let stillBattles: readonly FeedBattle[] | null = null;
 
+    const under = (e: PointerEvent): string | null => {
+      const box = canvas.getBoundingClientRect();
+      return pickNation(e.clientX - box.left, e.clientY - box.top, rot, discOf(box.width), picks, e.pointerType === 'touch' ? 26 : 16);
+    };
+    const setHover = (id: string | null) => {
+      hover = id;
+      canvas.style.cursor = id ? 'pointer' : '';
+    };
     const onDown = (e: PointerEvent) => {
-      drag = [e.clientX, e.clientY, rot[0], rot[1]];
+      if (e.button !== 0 || !e.isPrimary) return;
+      drag = { x: e.clientX, y: e.clientY, lon: rot[0], lat: rot[1], moved: false, id: e.pointerId, wasParked: parked };
       canvas.setPointerCapture(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
-      if (!drag) return;
-      rot[0] = drag[2] + (e.clientX - drag[0]) * 0.35;
+      if (!drag) {
+        if (e.pointerType === 'mouse') setHover(under(e));
+        return;
+      }
+      if (e.pointerId !== drag.id) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < CLICK_SLOP_PX) return;
+      drag.moved = true;
+      parked = true;
+      setHover(null);
+      rot[0] = drag.lon + (e.clientX - drag.x) * 0.35;
       // Touch: horizontal spin only (vertical swipes scroll the page via touch-action: pan-y).
-      if (e.pointerType !== 'touch') rot[1] = Math.max(-60, Math.min(60, drag[3] - (e.clientY - drag[1]) * 0.35));
+      if (e.pointerType !== 'touch') rot[1] = Math.max(-60, Math.min(60, drag.lat - (e.clientY - drag.y) * 0.35));
     };
-    const onUp = () => {
+    const onUp = (e: PointerEvent) => {
+      if (drag && e.pointerId !== drag.id) return;
+      const click = drag !== null && !drag.moved;
+      drag = null;
+      if (!click) return;
+      const id = under(e);
+      if (!id) return;
+      parked = false;
+      live.current.onSelect(id as CountryId);
+    };
+    const onCancel = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      // The browser took the swipe to scroll the page: it was never a turn of the globe.
+      if (drag.moved) {
+        parked = drag.wasParked;
+        rot[0] = drag.lon;
+        rot[1] = drag.lat;
+      }
       drag = null;
     };
+    const onLeave = () => setHover(null);
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerup', onUp);
-    canvas.addEventListener('pointercancel', onUp);
+    canvas.addEventListener('pointercancel', onCancel);
+    canvas.addEventListener('pointerleave', onLeave);
 
     const frame = (now: number) => {
       raf = 0;
@@ -133,26 +186,32 @@ export function Globe({
       lastDraw = now;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const still = reduceMotionRef.current;
-      const focus = getGlobeFocus();
-      const target = focus ? NATIONS.find((n) => n.id === focus) : undefined;
-      if (target && !drag) {
-        // Turn to the hovered nation's capital (a jump with reduced motion).
-        const k = still ? 1 : Math.min(1, dt * FOCUS_RATE);
-        const shift = window.innerWidth >= 768 ? focusShiftRef.current : 0;
-        rot[0] += angleDelta(rot[0], -target.capital[0] - shift) * k;
-        rot[1] += (Math.max(-60, Math.min(60, -target.capital[1])) - rot[1]) * k;
-      } else if (!drag && !still) rot[0] += SPIN_DEG_PER_S * dt;
+      const { battles: fights, selected: id, reduceMotion: still } = live.current;
+      // The first frame opens on the selected nation; later picks turn to it.
+      const opening = turnedTo === null;
+      if (id !== turnedTo) {
+        turnedTo = id;
+        parked = false;
+      }
+      const target = NATIONS.find((n) => n.id === id);
+      if (target && !drag && !parked) {
+        // A jump with reduced motion.
+        const k = still || opening ? 1 : Math.min(1, dt * TURN_RATE);
+        const sway = still ? 0 : SWAY_DEG * Math.sin(now / 4000);
+        rot[0] += angleDelta(rot[0], -target.centre[0] + sway) * k;
+        // Not all the way to the latitude: the globe keeps its upright, northern-half view.
+        rot[1] += (-target.centre[1] * 0.7 - rot[1]) * k;
+      }
       if (still) {
-        // A still frame: nothing moves, so draw only when the geography loads, the battles or the
-        // focus change, the globe is dragged, or the canvas is resized.
-        const key = `${rot[0].toFixed(2)},${rot[1].toFixed(2)},${focus ?? ''},${canvas.clientWidth}x${canvas.clientHeight}`;
-        if (key === stillKey && geo === stillGeo && battlesRef.current === stillBattles) return;
+        // A still frame: nothing moves, so draw only when the geography loads, the battles, the
+        // selection or the hover change, the globe is dragged, or the canvas is resized.
+        const key = `${rot[0].toFixed(2)},${rot[1].toFixed(2)},${id},${hover ?? ''},${canvas.clientWidth}`;
+        if (key === stillKey && geo === stillGeo && fights === stillBattles) return;
         stillKey = key;
         stillGeo = geo;
-        stillBattles = battlesRef.current;
+        stillBattles = fights;
       } else stillKey = '';
-      draw(canvas, geo, rot, battlesRef.current, still ? 0 : now / 1000, focus);
+      draw(canvas, geo, rot, fights, still ? 0 : now / 1000, id, hover);
     };
     raf = requestAnimationFrame(frame);
     // Scrolled out of view (the nation cards below the hero): no frames at all until it is back.
@@ -164,7 +223,7 @@ export function Globe({
             if (visible === onScreen) return;
             onScreen = visible;
             if (visible && !raf) {
-              last = performance.now(); // no spin jump for the time off screen
+              last = performance.now(); // no turn jump for the time off screen
               raf = requestAnimationFrame(frame);
             } else if (!visible && raf) {
               cancelAnimationFrame(raf);
@@ -179,17 +238,13 @@ export function Globe({
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
-      canvas.removeEventListener('pointercancel', onUp);
+      canvas.removeEventListener('pointercancel', onCancel);
+      canvas.removeEventListener('pointerleave', onLeave);
     };
   }, []);
 
-  // Decorative to assistive tech (its wrapper is aria-hidden; HomeLive announces the live battles).
-  return (
-    <canvas
-      ref={canvasRef}
-      className="aspect-square w-full max-w-[620px] cursor-grab touch-pan-y active:cursor-grabbing"
-    />
-  );
+  // As large as its box allows (the box is a size container: GlobePicker).
+  return <canvas ref={canvasRef} aria-hidden className="h-[min(100cqw,100cqh)] w-[min(100cqw,100cqh)] shrink-0 cursor-grab touch-pan-y touch-pinch-zoom active:cursor-grabbing" />;
 }
 
 /** Mean latitude per land ring (fixed data: computed once). */
@@ -205,7 +260,7 @@ function meanLat(r: Ring): number {
   return lat;
 }
 
-function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles: readonly FeedBattle[], t: number, focus: string | null) {
+function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles: readonly FeedBattle[], t: number, selected: string, hover: string | null) {
   const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
   const size = c.clientWidth || 620;
   const px = Math.round(size * dpr);
@@ -217,9 +272,9 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
   if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, size, size);
-  const R = size * 0.42;
-  const cx = size / 2;
-  const cy = size / 2;
+  const { cx, cy, r: R } = discOf(size);
+  /** Room for a name beside every playable capital; a small globe names only the selected nation. */
+  const roomy = R > 170;
   const l0 = -rot[0] * D;
   const p0 = -rot[1] * D;
   const sp0 = Math.sin(p0);
@@ -285,18 +340,18 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     ctx.stroke();
   };
 
-  // Atmosphere and ocean.
-  const glow = ctx.createRadialGradient(cx, cy, R * 0.95, cx, cy, R * 1.18);
-  glow.addColorStop(0, 'rgba(110,170,230,0.45)');
-  glow.addColorStop(1, 'rgba(110,170,230,0)');
+  // Atmosphere and ocean: a dark display, so the nations carry the colour.
+  const glow = ctx.createRadialGradient(cx, cy, R * 0.96, cx, cy, R * 1.08);
+  glow.addColorStop(0, 'rgba(94,170,212,0.30)');
+  glow.addColorStop(1, 'rgba(94,170,212,0)');
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2);
+  ctx.arc(cx, cy, R * 1.08, 0, Math.PI * 2);
   ctx.fill();
   const sea = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
-  sea.addColorStop(0, '#2D6A86');
-  sea.addColorStop(0.6, '#123A55');
-  sea.addColorStop(1, '#06182A');
+  sea.addColorStop(0, '#143246');
+  sea.addColorStop(0.6, '#0c2030');
+  sea.addColorStop(1, '#060e16');
   ctx.fillStyle = sea;
   ctx.beginPath();
   ctx.arc(cx, cy, R, 0, Math.PI * 2);
@@ -307,14 +362,14 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
   ctx.arc(cx, cy, R, 0, Math.PI * 2);
   ctx.clip();
 
-  ctx.strokeStyle = 'rgba(180,210,235,0.07)';
+  ctx.strokeStyle = 'rgba(125,211,252,0.13)';
   ctx.lineWidth = 1;
-  for (let lon = -180; lon < 180; lon += 30) {
+  for (let lon = -180; lon < 180; lon += 15) {
     const pts: Array<[number, number, number]> = [];
     for (let lat = -80; lat <= 80; lat += 5) pts.push(proj(lon, lat));
     polyline(pts);
   }
-  for (let lat = -60; lat <= 60; lat += 30) {
+  for (let lat = -75; lat <= 75; lat += 15) {
     const pts: Array<[number, number, number]> = [];
     for (let lon = -180; lon <= 180; lon += 5) pts.push(proj(lon, lat));
     polyline(pts);
@@ -324,31 +379,33 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     for (const r of g.land) {
       if (!projectRing(r)) continue;
       const lat = meanLat(r);
-      // Ice sheets (Antarctica, Greenland, Arctic islands) pale; every other landmass vegetated olive.
-      ctx.fillStyle = lat < -58 ? '#DCE3E6' : lat > 66 ? '#B9C3C0' : '#55683F';
+      // Ice sheets (Antarctica, Greenland, Arctic islands) a shade lighter than the other land.
+      ctx.fillStyle = lat < -58 || lat > 66 ? '#46586a' : '#2c3c4b';
       ringPath();
       ctx.fill(ringFillRule());
     }
-    ctx.fillStyle = '#123A55';
+    ctx.fillStyle = '#0c2030';
     for (const r of g.lakes ?? []) {
       if (!projectRing(r)) continue;
       ringPath();
       ctx.fill(ringFillRule());
     }
-    ctx.strokeStyle = 'rgba(20,30,24,0.45)';
+    ctx.strokeStyle = 'rgba(6,12,18,0.7)';
     ctx.lineWidth = 0.6;
     for (const line of g.borders) polyline(line.map((pt) => proj(pt[0], pt[1])));
     for (const n of NATIONS) {
+      const on = n.id === selected || n.id === hover;
       for (const r of g.countries[n.iso3] ?? []) {
         if (!projectRing(r)) continue;
         ringPath();
-        ctx.globalAlpha = 0.38;
+        ctx.globalAlpha = on ? 0.72 : n.superpower ? 0.34 : 0.1;
         ctx.fillStyle = n.color;
         ctx.fill(ringFillRule());
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = n.superpower ? 1 : 0.45;
         ctx.strokeStyle = n.color;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = on ? 2 : 1.1;
         ctx.stroke();
+        ctx.globalAlpha = 1;
       }
     }
   }
@@ -362,13 +419,16 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
   ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
 
   // Capital pins for every nation: diamonds for the superpowers, dots for the partners. A nation
-  // fighting right now (any live battle in the feed) gets a pulsing ring; the focused one a label.
+  // fighting right now (any live battle in the feed) gets a pulsing ring, and so does the selected one.
   const fighting = new Set<string>();
   for (const b of battles) if (b.phase === 'in_game') for (const p of b.players) if (p.countryId) fighting.add(p.countryId);
-  for (const n of NATIONS) {
+  /** Names already written: a second one never overprints it (the UK, Russia and Iran near the limb). */
+  const written: Array<{ x0: number; x1: number; y: number }> = [];
+  const byFocus = [...NATIONS].sort((a, b) => Number(b.id === selected || b.id === hover) - Number(a.id === selected || a.id === hover));
+  for (const n of byFocus) {
     const q = proj(n.capital[0], n.capital[1]);
     if (q[2] <= 0.05) continue;
-    const focused = n.id === focus;
+    const focused = n.id === selected || n.id === hover;
     if (fighting.has(n.id) || focused) {
       const pulse = (t * 0.6 + n.capital[0] / 360 + 1) % 1;
       ctx.beginPath();
@@ -393,10 +453,9 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     } else ctx.arc(q[0], q[1], focused ? 4 : 2.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    if (focused) {
-      ctx.font = '700 13px system-ui, sans-serif';
-      // Label away from the centre (toward the limb), clear of the panels over the globe's middle,
-      // unless the sphere would clip it there (playtest 8: 'ited States' at the left limb): then on
+    if (focused || (roomy && n.superpower)) {
+      ctx.font = focused ? '700 14px system-ui, sans-serif' : '600 12px system-ui, sans-serif';
+      // Label away from the centre (toward the limb), unless the sphere would clip it there (playtest 8: 'ited States' at the left limb): then on
       // the other side, else centred below the pin.
       const w = ctx.measureText(n.name).width;
       const half = (y: number) => Math.sqrt(Math.max(0, R * R - (y - cy) ** 2)) - 4;
@@ -416,9 +475,15 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
         ctx.textAlign = 'center';
         lx = Math.min(Math.max(q[0], cx - half(ly) + w / 2), cx + half(ly) - w / 2);
       }
+      const x0 = ctx.textAlign === 'right' ? lx - w : ctx.textAlign === 'center' ? lx - w / 2 : lx;
+      if (written.some((b) => x0 < b.x1 + 6 && x0 + w > b.x0 - 6 && Math.abs(ly - b.y) < 16)) {
+        ctx.textAlign = 'left';
+        continue;
+      }
+      written.push({ x0, x1: x0 + w, y: ly });
       ctx.fillStyle = 'rgba(0,0,0,0.7)';
       ctx.fillText(n.name, lx + 1, ly + 1);
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = focused ? '#FFFFFF' : 'rgba(226,232,240,0.85)';
       ctx.fillText(n.name, lx, ly);
       ctx.textAlign = 'left';
     }
@@ -461,12 +526,12 @@ function draw(c: HTMLCanvasElement, g: GlobeData | null, rot: number[], battles:
     const pulse = (t * 0.8 + i * 0.29) % 1;
     ctx.beginPath();
     ctx.arc(q[0], q[1], 5 + pulse * 18, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(240,82,90,${(1 - pulse).toFixed(2)})`;
+    ctx.strokeStyle = `rgba(248,113,113,${(1 - pulse).toFixed(2)})`;
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(q[0], q[1], 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#F0525A';
+    ctx.fillStyle = '#F87171';
     ctx.fill();
     const name = theatreName(b.mapId);
     ctx.font = '600 12px system-ui, sans-serif';

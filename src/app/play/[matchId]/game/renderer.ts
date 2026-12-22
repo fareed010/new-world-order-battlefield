@@ -16,7 +16,7 @@ import {
   type Simulation,
   type SimState,
 } from '@/engine';
-import type { EntityId, PlayerId } from '@/shared/types';
+import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
@@ -1923,7 +1923,7 @@ export function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx:
 
 /**
  * Ally ring (design (i)): a light-blue ellipse on the ground under every allied unit. A leaving ally's
- * ring is red and runs down with its leave notice (full at the start, empty when it turns hostile).
+ * ring is orange and runs down with its leave notice (full at the start, empty when it turns hostile).
  * Playtest 9 (phone): enemy riflemen looked just like your own (same uniforms, same green bars), so
  * enemy units stand on a solid red ring (ENEMY_RING_COLOR); own units get nothing. The ring is as
  * wide as the unit (`unitW`, its screen box width): playtest 11: a fixed infantry-sized ring hid under
@@ -2023,7 +2023,7 @@ export function drawEnemyChevron(ctx: CanvasRenderingContext2D, x: number, y: nu
 
 /**
  * Relation pip on another nation's structure (left of its bar row, over the roof; structurePip): a light-blue dot for
- * an ally, with a red countdown ring for a leaving ally (same timing as the unit ring); a red
+ * an ally, an orange countdown ring for a leaving ally (same timing as the unit ring); a red
  * downward chevron for an enemy (polish loop 58), a shape as well as a colour.
  */
 function drawAllyPip(inp: RenderInput, e: Readonly<Entity>, x: number, y: number): void {
@@ -2039,7 +2039,7 @@ function drawAllyPip(inp: RenderInput, e: Readonly<Entity>, x: number, y: number
   ctx.save();
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = rel === 'ally' ? ALLY_RING_COLOR : 'rgba(127,29,29,0.9)';
+  ctx.fillStyle = rel === 'ally' ? ALLY_RING_COLOR : 'rgba(124,45,18,0.9)';
   ctx.fill();
   ctx.lineWidth = 1 * s;
   ctx.strokeStyle = 'rgba(0,0,0,0.85)';
@@ -2653,48 +2653,80 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   }
 }
 
-/** Rally line + flag for each selected own production structure that has a rally point. */
-function drawRallyPoints(inp: RenderInput): void {
+/** Rally line / flag colours: the producer's rally, and Mining Command's own one. */
+export const RALLY_FLAG_COLOR = { main: '#facc15', mining: '#38bdf8' } as const;
+
+export interface RallyFlag {
+  kind: keyof typeof RALLY_FLAG_COLOR;
+  tile: TilePos;
+}
+
+/** The flags a production structure shows: its rally, and Mining Command's when it is another tile. */
+export function rallyFlags(e: Pick<Entity, 'rallyPoint' | 'miningRally'>): RallyFlag[] {
+  const { rallyPoint: main, miningRally: mining } = e;
+  const out: RallyFlag[] = [];
+  if (main) out.push({ kind: 'main', tile: main });
+  if (mining && !(main && main.x === mining.x && main.y === mining.y)) out.push({ kind: 'mining', tile: mining });
+  return out;
+}
+
+/** Rally line + flag for each rally point of the selected own production structures; the mining one is labelled. */
+export function drawRallyPoints(inp: RenderInput): void {
   const { ctx, cam, sim } = inp;
   const z = cam.zoom;
   for (const id of inp.selection) {
     const e = sim.getEntity(id);
-    if (!e || e.kind !== 'structure' || e.ownerId !== inp.localNationId || !e.rallyPoint) continue;
+    if (!e || e.kind !== 'structure' || e.ownerId !== inp.localNationId) continue;
     const from = gridToScreen(cam, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2);
-    const to = gridToScreen(cam, e.rallyPoint.x + 0.5, e.rallyPoint.y + 0.5);
-    if (frameView && !screenBoxInView(frameView, from.x, from.y, to.x, to.y, 20 * z)) continue;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(250,204,21,0.75)';
-    ctx.lineWidth = Math.max(1, 1.5 * z);
-    ctx.setLineDash([6 * z, 4 * z]);
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // Flag: pole + pennant in the owner's color, yellow outline.
-    const poleTop = to.y - 16 * z;
-    ctx.strokeStyle = '#1f2937';
-    ctx.lineWidth = Math.max(1, 2 * z);
-    ctx.beginPath();
-    ctx.moveTo(to.x, to.y);
-    ctx.lineTo(to.x, poleTop);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(to.x, poleTop);
-    ctx.lineTo(to.x + 10 * z, poleTop + 3.5 * z);
-    ctx.lineTo(to.x, poleTop + 7 * z);
-    ctx.closePath();
-    ctx.fillStyle = inp.colorOf(e.ownerId);
-    ctx.fill();
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(to.x, to.y, 5 * z, 2.5 * z, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(250,204,21,0.9)';
-    ctx.stroke();
-    ctx.restore();
+    for (const { kind, tile } of rallyFlags(e)) {
+      const color = RALLY_FLAG_COLOR[kind];
+      const to = gridToScreen(cam, tile.x + 0.5, tile.y + 0.5);
+      if (frameView && !screenBoxInView(frameView, from.x, from.y, to.x, to.y, 20 * z)) continue;
+      ctx.save();
+      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, 1.5 * z);
+      ctx.setLineDash([6 * z, 4 * z]);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      // Flag: pole + pennant in the owner's color, outlined in the rally's.
+      const poleTop = to.y - 16 * z;
+      ctx.strokeStyle = '#1f2937';
+      ctx.lineWidth = Math.max(1, 2 * z);
+      ctx.beginPath();
+      ctx.moveTo(to.x, to.y);
+      ctx.lineTo(to.x, poleTop);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(to.x, poleTop);
+      ctx.lineTo(to.x + 10 * z, poleTop + 3.5 * z);
+      ctx.lineTo(to.x, poleTop + 7 * z);
+      ctx.closePath();
+      ctx.fillStyle = inp.colorOf(e.ownerId);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(to.x, to.y, 5 * z, 2.5 * z, 0, 0, Math.PI * 2);
+      ctx.globalAlpha = 0.9;
+      ctx.stroke();
+      if (kind === 'mining') {
+        ctx.globalAlpha = 1;
+        ctx.font = `bold ${Math.max(10, Math.round(11 * z))}px ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = 'rgba(0,0,0,0.75)';
+        ctx.fillText('Mining', to.x + 1, to.y + 4 * z + 1);
+        ctx.fillStyle = color;
+        ctx.fillText('Mining', to.x, to.y + 4 * z);
+      }
+      ctx.restore();
+    }
   }
 }
 

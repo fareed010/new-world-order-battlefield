@@ -99,6 +99,7 @@ interface SeenPlayer {
   defeated: boolean;
   allianceId: number;
   leaveAtTick: number;
+  powerCooldowns: readonly number[];
 }
 
 /** Visual alert kinds (the on-screen twin of the voice cues; display only). */
@@ -262,6 +263,7 @@ function snapPlayer(p: PlayerState): SeenPlayer {
     defeated: p.defeated,
     allianceId: p.allianceId,
     leaveAtTick: p.leaveAtTick,
+    powerCooldowns: [...p.powerCooldowns],
   };
 }
 
@@ -841,10 +843,22 @@ export class MatchAudio {
         fx.push(() => audio.say('superweapon_ready'));
         this.alert('superweapon_ready', null, null, nowMs);
       }
-      if (me.allianceId !== prevMe.allianceId) {
-        const partners = st.players.some((p) => p.id !== me.id && p.allianceId === me.allianceId);
-        if (partners) fx.push(() => audio.say('alliance_formed'));
-      }
+      // Support powers only: the superweapon has its own voice line.
+      if (!me.defeated && me.powerCooldowns.some((left, i) => left === 0 && prevMe.powerCooldowns[i] > 0)) fx.push(() => audio.playUi('ui_power_ready'));
+      // A nation beside us that was not before. Not a change of our own allianceId: that is the lowest
+      // member index, so it stays put when nation 0 gains an ally and moves when a lead leaves.
+      const joined = st.players.some((p) => {
+        const was = this.players.get(p.id);
+        return p.id !== me.id && !!was && p.allianceId === me.allianceId && was.allianceId !== prevMe.allianceId;
+      });
+      if (joined) fx.push(() => audio.say('alliance_formed'));
+      // The leave took effect (the 'ally_leaving' voice marks the notice before it). Membership, not
+      // allianceId, for the same reason as above.
+      const parted = st.players.some((p) => {
+        const was = this.players.get(p.id);
+        return p.id !== me.id && !!was && was.allianceId === prevMe.allianceId && p.allianceId !== me.allianceId;
+      });
+      if (parted && !me.defeated) fx.push(() => audio.playUi('ui_alliance_broken'));
     }
     if (!first && me) {
       for (const p of st.players) {

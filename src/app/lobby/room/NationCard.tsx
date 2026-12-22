@@ -157,7 +157,8 @@ export default function NationCard({
         pending={pending}
         onClaim={(m) => lobbyActions.claimRoles(m)}
       />
-      {canLock(self) ? (
+      {/* The host closes it in Room settings, with the other host tools. */}
+      {isHost ? null : canLock(self) ? (
         <NationLockSwitch locked={n.locked} onChange={(v) => lobbyActions.lockNation(v)} disabled={pending} />
       ) : (
         <p className="text-xs text-[var(--text-muted)]">
@@ -216,7 +217,7 @@ export default function NationCard({
           onClick={onToggle}
           className="bf-inset-focus flex min-h-16 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
         >
-          <NationEmblem color={markColor} size={30} dim={!!n.ai} />
+          <NationEmblem nation={n.countryId} color={markColor} size={30} dim={!!n.ai} />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex flex-wrap items-center gap-2">
               <span className="whitespace-nowrap text-[17px] font-semibold text-[var(--text-strong)] sm:text-[18px]">{n.name}</span>
@@ -289,7 +290,7 @@ export default function NationCard({
       <div id={bodyId} hidden={!expanded} className="flex flex-col gap-4 border-t border-[var(--line)] bg-[rgba(17,26,35,0.5)] px-3 py-3">
         {expanded && (
           <>
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--text-muted)]">
               <span>DOSSIER · {n.iso3 ?? n.countryId.toUpperCase()}</span>
               {n.slot !== null && (
                 <span className="flex items-center gap-1">

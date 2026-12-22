@@ -4,7 +4,7 @@ export type BadgeTone = 'ok' | 'warn' | 'err' | 'info' | 'accent' | 'slate' | 'a
 
 const TONES: Record<BadgeTone, string> = {
   ok: 'text-[var(--ok)] border-[rgba(74,222,128,0.35)] bg-[rgba(74,222,128,0.08)]',
-  warn: 'text-[var(--warn)] border-[rgba(251,191,36,0.35)] bg-[var(--warn-bg)]',
+  warn: 'text-[var(--warn)] border-[color-mix(in_srgb,var(--warn)_40%,transparent)] bg-[var(--warn-bg)]',
   err: 'text-[var(--err)] border-[var(--err-line)] bg-[var(--err-bg)]',
   info: 'text-[var(--info)] border-[rgba(125,211,252,0.35)] bg-[var(--info-bg)]',
   accent: 'text-[var(--accent)] border-[rgba(45,212,191,0.4)] bg-[rgba(45,212,191,0.08)]',
@@ -31,7 +31,7 @@ export default function Badge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 font-mono text-[12px] font-semibold uppercase tracking-[0.04em] ${TONES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[12px] font-semibold ${TONES[tone]} ${className}`}
     >
       {glyph && <span aria-hidden>{glyph}</span>}
       {children}

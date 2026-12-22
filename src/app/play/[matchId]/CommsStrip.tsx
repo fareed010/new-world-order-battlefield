@@ -3,13 +3,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getRelay, relayStore, type ChatLine } from '@/lib/relayClient';
 import { CHAT_MAX_LENGTH, CHAT_MAX_PER_WINDOW, CHAT_WINDOW_MS, type ChatChannel } from '@/shared/types';
+import { SUGGESTION_PREFIX } from './game/diplomacy';
 import { hasSquadmates } from './game/hudText';
 
 /** Lines shown at once, and how long a new line stays before it fades (while the input is closed). */
-const VISIBLE_LINES = 5;
+const VISIBLE_LINES = 3;
 const LINE_VISIBLE_MS = 10_000;
-/** Lines shown at once in the inline (touch) layout, each clamped to two lines. */
-const INLINE_VISIBLE_LINES = 3;
 
 /** In a match, a `{to}` line is always alliance traffic (allied chat and pings fan out per ally; START_MATCH clears lobby lines). */
 export function channelLabel(c: ChatChannel | undefined): string {
@@ -38,26 +37,23 @@ export default function CommsStrip({
   open,
   onClose,
   touch = false,
-  inline = false,
   hasAllies = () => false,
   onAllyChat,
   onGoToPing,
+  onOpenPlayers,
 }: {
   open: boolean;
   onClose: () => void;
   /** Coarse pointer: no keyboard hints (the channel chip switches the channel). */
   touch?: boolean;
-  /**
-   * Laid out in the parent's flow (the touch cluster above ARMY / BASE) instead of floating over the
-   * bottom band, where it covered those buttons and the support powers (polish loop 53). Fewer, clamped lines.
-   */
-  inline?: boolean;
   /** Read when the input opens / re-renders: does the local nation have live allies now? */
   hasAllies?: () => boolean;
   /** Send a line to the alliance (fanned out per ally by the controller); 'limited' = held back by the chat limit. */
   onAllyChat?: (text: string) => 'sent' | 'none' | 'limited';
   /** A map ping's line was clicked / tapped: centre the battlefield on that tile. */
   onGoToPing?: (x: number, y: number) => void;
+  /** Given to a President with teammates: their alliance suggestions get a button that opens the Players drawer. */
+  onOpenPlayers?: () => void;
 }) {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [text, setText] = useState('');
@@ -84,7 +80,7 @@ export default function CommsStrip({
     relay.sendChat(text, to === 'nation' ? 'nation' : 'all');
     return true;
   };
-  const lines = snap.chat.slice(-(inline ? INLINE_VISIBLE_LINES : VISIBLE_LINES));
+  const lines = snap.chat.slice(-VISIBLE_LINES);
   const fresh = (l: ChatLine) => now - l.receivedAt < LINE_VISIBLE_MS;
   const shown = open ? lines : lines.filter(fresh);
   const anyFresh = lines.some(fresh);
@@ -108,28 +104,27 @@ export default function CommsStrip({
     onClose();
   };
 
+  const submit = (to: typeof target) => {
+    if (send(to)) close();
+    else setHeld(true);
+  };
+
   // Polish loop 63: nothing to show keeps the (empty) log mounted, out of layout, instead of unmounting
   // it: a live region inserted together with its first line is not announced, so the first chat line
   // after every quiet spell was silent for screen-reader players.
   const idle = !open && shown.length === 0;
   return (
-    // Desktop: bottom-left, clear of the support powers (left) and of the notice toasts, which stack
-    // 380 px wide at the battlefield's bottom-right; phones keep it centred (toasts sit at the top there).
-    // Touch (inline): in the bottom-left cluster's flow, above the selection chip and the touch buttons.
+    // In the bottom-left column's flow, above the selection and the commands, so it never covers them.
     <div
-      className={
-        idle
-          ? 'sr-only'
-          : inline
-          ? 'pointer-events-none flex w-full max-w-[28rem] flex-col gap-1'
-          : 'pointer-events-none absolute bottom-16 left-1/2 z-10 flex w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 flex-col gap-1 md:left-24 md:w-[clamp(12rem,calc(100%-396px-7rem),28rem)] md:translate-x-0'
-      }
+      className={idle ? 'sr-only' : 'pointer-events-none flex w-full max-w-[28rem] flex-col gap-1'}
     >
       <ol role="log" aria-live="polite" aria-label="Match chat" className="flex flex-col gap-0.5">
-        {shown.map((l) => (
+        {shown.map((l) => {
+          const suggestion = !!onOpenPlayers && l.channel === 'nation' && l.fromId !== snap.playerId && l.text.startsWith(SUGGESTION_PREFIX);
+          return (
           <li
             key={l.id}
-            className={`w-fit max-w-full whitespace-normal rounded-none bg-black/70 px-2 py-0.5 font-mono text-[11px] [overflow-wrap:anywhere] ${inline ? 'line-clamp-2' : open ? '' : 'line-clamp-3'} ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
+            className={`w-fit max-w-full whitespace-normal rounded-none bg-black/70 px-2 py-0.5 text-[13px] [overflow-wrap:anywhere] ${suggestion ? '' : 'line-clamp-2'} ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
           >
             <span className="text-slate-400">[{channelLabel(l.channel)}]</span>{' '}
             {l.fromId === null && l.pingAt && onGoToPing ? (
@@ -146,10 +141,22 @@ export default function CommsStrip({
             ) : l.fromId === null ? l.text : (
               <>
                 <span className="text-sky-300">{l.name}:</span> {l.text}
+                {suggestion && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onOpenPlayers}
+                    className="pointer-events-auto ml-2 border border-[var(--cta)] px-1.5 font-sans font-medium text-[var(--cta)] hover:bg-[color-mix(in_srgb,var(--cta)_14%,transparent)] pointer-coarse:min-h-8"
+                  >
+                    Open Players
+                  </button>
+                )}
               </>
             )}
           </li>
-        ))}
+          );
+        })}
       </ol>
       {open && (
         <div className="pointer-events-auto flex w-full items-stretch">
@@ -161,7 +168,7 @@ export default function CommsStrip({
               onMouseDown={(e) => e.preventDefault()}
               onClick={cycle}
               aria-label={`Channel: ${TARGET_LABEL[target]}. Change channel`}
-              className="shrink-0 border border-r-0 border-[#f2b544]/60 bg-black/85 px-2 font-mono text-[11px] uppercase tracking-wider text-[#f2b544] pointer-coarse:min-h-10"
+              className="shrink-0 border border-r-0 border-[#f2b544]/60 bg-black/85 px-2 text-[13px] text-[#f2b544] pointer-coarse:min-h-10"
             >
               {TARGET_LABEL[target]}
             </button>
@@ -169,6 +176,7 @@ export default function CommsStrip({
           <input
             ref={inputRef}
             type="text"
+            enterKeyHint="send"
             value={text}
             maxLength={CHAT_MAX_LENGTH}
             aria-label={`Chat message to ${TARGET_LABEL[target].toLowerCase()}. Enter sends${targets.length > 1 ? ', Tab changes channel' : ''}${target !== 'all' ? ', Shift+Enter sends to everyone' : ''}, Esc closes`}
@@ -197,16 +205,26 @@ export default function CommsStrip({
                 cycle();
               } else if (e.key === 'Enter') {
                 e.preventDefault();
-                if (send(e.shiftKey ? 'all' : target)) close();
-                else setHeld(true);
+                submit(e.shiftKey ? 'all' : target);
               }
             }}
-            className="min-w-0 flex-1 rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 font-mono text-[12px] text-slate-100 outline-none placeholder:text-slate-400"
+            className="min-w-0 flex-1 rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 text-[13px] text-slate-100 outline-none pointer-coarse:text-[16px] placeholder:text-slate-400"
           />
+          {touch && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => submit(target)}
+              className="min-h-10 shrink-0 border border-l-0 border-[#f2b544]/60 bg-black/85 px-3 text-[13px] font-semibold text-[#f2b544]"
+            >
+              Send
+            </button>
+          )}
         </div>
       )}
       {open && held && (
-        <p role="status" className="w-fit rounded-none bg-black/80 px-2 py-0.5 font-mono text-[11px] text-[#f2b544]">
+        <p role="status" className="w-fit rounded-none bg-black/80 px-2 py-0.5 text-[13px] text-[#f2b544]">
           Not sent: chat is limited to {CHAT_MAX_PER_WINDOW} lines in {CHAT_WINDOW_MS / 1000} s. Your line is kept; press {touch ? 'send' : 'Enter'} again in a moment.
         </p>
       )}

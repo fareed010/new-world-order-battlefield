@@ -5,7 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RoomSettings } from '@/shared/types';
 import { relayStore } from '@/lib/relayClient';
-import { PLAY_VS_AI, askBeforeJoinLeaves, awaitReopen, createPrivateBriefing, joinAndSeat, joinCodeErrorCopy, joinErrorToast, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { awaitReopen, createPrivateBriefing, joinAndSeat, rematchUrl } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
 import PlayButton from '@/app/components/PlayButton';
 import ContinueCard from '@/app/home/ContinueCard';
@@ -17,6 +17,7 @@ import { showToast } from '@/app/toasts/toastStore';
 import { lobbyActions, useLobbySession } from '@/app/lobby/useLobbyActions';
 import { useProfile } from '@/app/identity/useProfile';
 import { lastSkirmishSummary } from '@/lib/skirmish';
+import { useJoinByCode } from './useJoinByCode';
 
 /**
  * Shown on Join / Create briefing while the relay is unreachable (they need it; a skirmish does not).
@@ -48,9 +49,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
   const router = useRouter();
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [creating, setCreating] = useState(false);
-  const [joining, setJoining] = useState(false);
-  // A refusal about the typed code, shown inline under the code box (until the code is edited).
-  const [joinError, setJoinError] = useState<{ code: string; message: string } | null>(null);
+  const { joining, joinError, join, offlineToast } = useJoinByCode();
   const [createOpen, setCreateOpen] = useState(false);
   const { lostRoom } = useLobbySession();
   // Polish loop 62: Quick skirmish replays the last setup, whose AI level may have stepped up: say which.
@@ -68,18 +67,10 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
     el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     el.focus({ preventScroll: true });
   };
-  const offlineToast = () =>
-    showToast({
-      key: 'playhub-offline',
-      title: 'Uplink offline',
-      body: "Can't reach HQ right now. Play a skirmish vs AI, or try again in a moment.",
-      tone: 'warning',
-      actions: [{ label: PLAY_VS_AI, onClick: () => router.push(offlineSkirmishUrl()) }],
-    });
-  // Home's CODE card links to /play#join: put the cursor in the code box.
+  // A /play#join link: put the cursor in the code box.
   useEffect(() => {
     if (window.location.hash !== '#join') return;
-    const id = requestAnimationFrame(() => document.getElementById('room-code')?.focus({ preventScroll: false }));
+    const id = requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#join input')?.focus({ preventScroll: false }));
     return () => cancelAnimationFrame(id);
   }, []);
 
@@ -205,11 +196,11 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             Open Matches
           </Link>
         </Tile>
-        <Tile id="skirmish" title="Skirmish vs AI" copy={lastCopy ? `Offline, against computer commanders. ${lastCopy}` : 'Offline, against computer commanders. Your last setup, one click.'}>
+        <Tile id="skirmish" title="Skirmish vs AI" copy={lastCopy ? `Offline, against computer commanders. ${lastCopy}` : 'Offline, against computer commanders. One rival, one click.'}>
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => router.push(offlineSkirmishUrl())}
+              onClick={() => router.push(rematchUrl())}
               className="min-h-[44px] flex-1 rounded-sm border border-[var(--accent)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
             >
               Quick skirmish
@@ -231,19 +222,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             onUnavailable={showOfflineNotice}
             busy={joining}
             error={joinError}
-            onJoin={async function onJoin(code: string, force = false): Promise<void> {
-              // Polish loop 69: joining another room drops the briefing this tab waits in; ask first.
-              if (!force && askBeforeJoinLeaves({ code }, (url) => router.push(url), () => void onJoin(code, true))) return;
-              setJoining(true);
-              setJoinError(null);
-              const err = await joinAndSeat({ code }, (url) => router.push(url), { toastErrors: false });
-              setJoining(false);
-              if (!err) return;
-              const inline = joinCodeErrorCopy(err, code);
-              if (inline) setJoinError({ code, message: inline });
-              else if (err === 'OFFLINE') offlineToast();
-              else joinErrorToast(err);
-            }}
+            onJoin={(code, team) => void join(code, team)}
           />
         </Tile>
         {/* Opens in its own cell (playtest 11: going full width moved it to a new row, leaving a hole beside Join). */}

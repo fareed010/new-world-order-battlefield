@@ -8,6 +8,34 @@ export function withArticle(name: string): string {
   return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 }
 
+/**
+ * Who holds a duty, from a "Held by Ben (Premier)" lock text (roleGate.heldBy): "Ben (Premier)". Seats
+ * that left ("vacant (Premier)") are dropped while someone else holds the duty too.
+ */
+export function dutyHolder(heldBy: string | null): string {
+  if (!heldBy) return 'another commander';
+  const who = heldBy.replace(/^Held by /, '').replace(/^Needs /, 'your ');
+  return who.replace(/^vacant \([^)]*\) or /, '').replace(/ or vacant \([^)]*\)$/, '');
+}
+
+/** Field orders for a job another seat of the nation holds: 'Waiting for Ben (Premier) to build a Power Plant'. */
+export function waitingForText(heldBy: string | null, job: string): string {
+  const who = dutyHolder(heldBy);
+  const vacant = /^vacant \(([^)]*)\)/.exec(who);
+  return vacant ? `${vacant[1]} is vacant: claim it to ${job}` : `Waiting for ${who} to ${job}`;
+}
+
+/** What a seat that cannot do the current order can do meanwhile, from the duties it does hold. */
+export function seatAdvice(can: { army: boolean; mining: boolean; base: boolean; superweapon: boolean }): string {
+  const out: string[] = [];
+  if (can.army) out.push('You command the army: train units, scout and defend the base.');
+  if (can.mining) out.push('You run the mining: train harvesters and keep them on ore.');
+  if (can.base) out.push('You run the base: place buildings, and repair or sell them.');
+  else if (can.superweapon) out.push('You are President: fire support powers when they are ready.');
+  if (!out.length) out.push('Watch the map and warn your team.');
+  return out.join(' ');
+}
+
 /** How a match is won (polish loop 41: no line in the HUD said so once the one-tap ATTACK existed). */
 export const WIN_CONDITION_TEXT = 'Destroy every enemy building (and MCV) to win.';
 /** The Controls card's Win row: the condition, and that a nation with no buildings left gives up soon. */
@@ -18,14 +46,13 @@ export function modKey(mac: boolean): string {
 }
 
 /**
- * The gestures line of a sidebar build tile's hover title. Each ' · ' part is "<gesture>: <action>" or
- * "<gesture> to <action>"; the Controls card must list every gesture (playtest check, polish loop 58:
- * repeat and cancel-one lived only in this title).
+ * The gestures line of a unit's build card. Each ' · ' part is "<gesture>: <action>"; the Controls card
+ * must list every gesture (playtest check).
  */
-export function buildTileGestureHint(coarse: boolean, mac: boolean): string {
-  return coarse
-    ? 'Tap to queue · tap − to cancel one · tap ↻ (once queued) to repeat'
-    : `Click to queue · Shift + click: queue 5 · ${modKey(mac)} + click or ↻: repeat · right-click to cancel one`;
+export function unitCardGestures(touch: boolean, mac: boolean): string {
+  return touch
+    ? 'Tap again: one more · tap ↻: keep training · tap −: cancel one'
+    : `Shift + click: queue 5 · ${modKey(mac)} + click or ↻: keep training · right-click: cancel one`;
 }
 
 /** The match-start mission line shows for this many seconds of match time. */
@@ -91,7 +118,7 @@ export function attackOrderText(
   // Playtest 10 (phone): the win rule comes before the gather note, so the two-line collapsed strip keeps it.
   if (oneTap && !remnants)
     return `${enemyDirection ? `Enemy HQ is to the ${enemyDirection}` : 'Find the enemy'}: press ATTACK. ${WIN_CONDITION_TEXT} Your army gathers first, then goes in together.`;
-  const select = touch ? 'tap ARMY to select your army' : `select your army (${armyKey})`;
+  const select = touch ? 'tap Army to select your army' : `select your army (${armyKey})`;
   const send = touch ? 'then tap there' : simple ? 'then click there (they fight on the way)' : 'press G, then click there (attack-move: they fight on the way)';
   if (remnants) {
     const where = enemyDirection === null ? '' : enemyDirection === 'near your base' ? ' are near your base' : ` are to the ${enemyDirection}`;
@@ -327,7 +354,7 @@ export function noYardOrder(mcv: 'field' | 'queued' | 'none', canBuildMcv: boole
 }
 
 /**
- * Sidebar order of the structure tiles: the opening a newcomer follows (Field orders), then the rest
+ * Build deck order of the structure cards: the opening a newcomer follows (Field orders), then the rest
  * by cost. Fixed, so tiles never jump around as funds or prerequisites change.
  */
 const BUILD_ORDER: readonly string[] = ['power_plant', 'refinery', 'barracks', 'gun_turret', 'war_factory', 'radar'];
@@ -340,7 +367,7 @@ export function byBuildOrder(a: { id: string; cost: number; name: string }, b: {
 }
 
 /**
- * Sidebar order of the unit groups (polish loop 31): the producers in BUILD_ORDER (Barracks, then
+ * Build deck order of the unit groups (polish loop 31): the producers in BUILD_ORDER (Barracks, then
  * War Factory, as Field orders asks for them), then the rest by the producer's cost. `id` is the
  * producer structure type, `cost` / `name` its blueprint's.
  */
@@ -559,7 +586,7 @@ export function heldLateGoal(
 export const ORE_LOW_SECONDS = 240;
 
 /**
- * The Sidebar's line under the income: '~4 min of ore left near your base'. Polish loop 52: with the
+ * The line under the income: '~4 min of ore left near your base'. Polish loop 52: with the
  * base field empty (`credits` 0) while harvesters still earn further out, it read '~1 min' for good;
  * it now says the ore is used up, and under a minute reads '<1 min'.
  */
@@ -745,7 +772,8 @@ export function trackFunds(t: FundsTrack, credits: number, quiet: boolean): Fund
 /**
  * Where to draw the edge arrow for a map ping at screen point (x, y) in a viewW x viewH view: null
  * when the ping is on screen, else a point `margin` inside the edge on the line from the view's centre
- * toward it, and the arrow's angle (radians, pointing at the ping). Playtest 10: an ally's ping off
+ * toward it, and the arrow's angle (radians, pointing at the ping). `clear`: the part of the view no
+ * HUD panel covers; the arrow stays inside it. Playtest 10: an ally's ping off
  * screen (no radar, so no minimap) left only a chat line.
  */
 export function pingEdgeArrow(
@@ -754,14 +782,15 @@ export function pingEdgeArrow(
   viewW: number,
   viewH: number,
   margin = 28,
+  clear: { x0: number; y0: number; x1: number; y1: number } = { x0: 0, y0: 0, x1: viewW, y1: viewH },
 ): { x: number; y: number; angle: number } | null {
-  if (x >= 0 && y >= 0 && x <= viewW && y <= viewH) return null;
-  const cx = viewW / 2;
-  const cy = viewH / 2;
+  if (x >= clear.x0 && y >= clear.y0 && x <= clear.x1 && y <= clear.y1) return null;
+  const cx = (clear.x0 + clear.x1) / 2;
+  const cy = (clear.y0 + clear.y1) / 2;
   const dx = x - cx;
   const dy = y - cy;
-  const hw = Math.max(1, cx - margin);
-  const hh = Math.max(1, cy - margin);
+  const hw = Math.max(1, (clear.x1 - clear.x0) / 2 - margin);
+  const hh = Math.max(1, (clear.y1 - clear.y0) / 2 - margin);
   const t = Math.min(dx === 0 ? Infinity : hw / Math.abs(dx), dy === 0 ? Infinity : hh / Math.abs(dy));
   return { x: cx + dx * t, y: cy + dy * t, angle: Math.atan2(dy, dx) };
 }

@@ -18,12 +18,12 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click derrick (Engineer selected)', `Capture it: +$${derrickIncomePerMin()}/min`],
   ['Right-click minimap', 'Send selected units there (needs radar)'],
   ['Shift + click', 'Keep placing structures'],
-  // The sidebar's build button, not a unit on the map (playtest 6).
-  ['Shift + click a build button', 'Queue 5 of that unit'],
+  // The build card, not a unit on the map (playtest 6).
+  ['Shift + click a build card', 'Queue 5 of that unit'],
   // Polish loop 58: repeat and cancel-one were only in the tile's hover title. 'Ctrl / Cmd' is shown
   // as the one key this device uses (mouseRows).
-  ['Ctrl / Cmd + click a build button, or its ↻', 'Keep training it (repeat)'],
-  ['Right-click a build button', 'Cancel one'],
+  ['Ctrl / Cmd + click a build card, or its ↻', 'Keep training it (repeat)'],
+  ['Right-click a build card', 'Cancel one'],
   ['Two-finger scroll / middle-drag', 'Move the map'],
   ['Pinch / mouse wheel', 'Zoom'],
 ];
@@ -32,6 +32,8 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['G', 'Attack-move'],
   ['E', 'ATTACK with your army'],
   ['Shift + E', 'Pull the attack back to base'],
+  ['Z', 'Build cards: number keys pick (again: next tab)'],
+  ['J / K / L', 'Aim a support power'],
   ['T', 'Aim the next ready power (superweapon first)'],
   ['X', 'Stop: hold position'],
   ['Ctrl / Alt + 1-9', 'Assign group'],
@@ -40,7 +42,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['U', 'Unload transport'],
   ['R', 'Repair mode'],
   ['V', 'Sell mode'],
-  ['B', 'Diplomacy (alliance modes)'],
+  ['B', 'Players and diplomacy'],
   ['H', 'Centre on base'],
   ['Space', 'Jump to latest alert'],
   ['WASD / arrows', 'Pan the map'],
@@ -78,28 +80,29 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Tap unit', 'Select it'],
   ['Double-tap unit', 'Select its type on screen'],
   ['Hold, then drag', 'Box-select units'],
-  ['ARMY button', 'Select all combat units'],
-  ['STOP button', 'Selected units hold position'],
+  ['Army button', 'Select all combat units'],
+  ['Stop button', 'Selected units hold position'],
   ['Tap ground / enemy', 'Attack-move or attack'],
-  ['MOVE, then tap ground', 'Move (retreat, no fighting)'],
+  ['Move, then tap ground', 'Move (retreat, no fighting)'],
   ['Tap ground (factory selected)', 'Set its rally point'],
   ['Tap derrick (Engineer selected)', `Capture it: +$${derrickIncomePerMin()}/min`],
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],
   ['Tap power, tap target', 'Fire a support power'],
-  ['Tap a build button', 'Queue that unit'],
-  ['Tap − on a build button', 'Cancel one'],
-  ['Tap ↻ on a queued unit', 'Keep training it (repeat)'],
+  ['Tap a unit card', 'Queue one of that unit'],
+  ['Tap − on a unit card', 'Cancel one'],
+  ['Tap ↻ on a unit card', 'Keep training it (repeat)'],
+  ['Hold a build card', 'Read what it does'],
 ];
 
 export function Column({ title, rows }: { title: string; rows: ReadonlyArray<readonly [string, string]> }) {
   return (
     <div className="min-w-0 flex-1">
-      <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#7b8a99]">{title}</h3>
+      <h3 className="text-[12px] font-semibold text-[#7b8a99]">{title}</h3>
       <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px] leading-snug">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
-            <dt className="max-w-[10.5rem] font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">{k}</dt>
+            <dt className="max-w-[10.5rem] text-[12px] text-[#f2b544]">{k}</dt>
             <dd className="min-w-0 break-words text-[#e6edf3]">{v}</dd>
           </div>
         ))}
@@ -109,13 +112,13 @@ export function Column({ title, rows }: { title: string; rows: ReadonlyArray<rea
 }
 
 /**
- * Controls reference card ('?' / F1, or the sidebar '?' button). Squared hairline panel; touch devices
+ * Controls reference card ('?' / F1, or Menu, All controls). Squared hairline panel; touch devices
  * get their own gestures. Any click on it, or Esc, closes it.
  */
 /** Online-only touch rows (in-match comms): touch has no Enter or Alt+click. */
 const COMMS_TOUCH: ReadonlyArray<readonly [string, string]> = [
-  ['CHAT button', 'Open the chat (tap the channel to switch)'],
-  ['PING button, tap a spot', 'Ping the map for your side'],
+  ['Chat button', 'Open the chat (tap the channel to switch)'],
+  ['Ping button, tap a spot', 'Ping the map for your side'],
 ];
 
 /** Online-only keys (in-match comms). */
@@ -157,9 +160,9 @@ export default function ControlsCard({
   // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
   // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.
   const place = docked
-    ? // Phones: above the touch chip cluster (selection chip, ARMY / BASE / PAUSE / STOP, power tiles),
-      // which reaches about 11 rem up from the bottom (playtest 6: the card hid PAUSE and half of BASE).
-      'bottom-[11.5rem] right-3 max-h-[calc(100%-13rem)] w-[min(17rem,calc(100%-1.5rem))] overflow-y-auto sm:bottom-3 sm:max-h-[calc(100%-1.5rem)]'
+    ? // Phones: above the touch chip cluster (the dock: selection, powers, Army to Build),
+      // which reaches about 11 rem up from the bottom (playtest 6: the card hid Pause and half of Base).
+      'bottom-[11.5rem] right-3 max-h-[calc(100%-13rem)] w-[min(17rem,calc(100%-1.5rem))] overflow-y-auto sm:bottom-3 sm:max-h-[calc(100%-1.5rem)] wide:bottom-auto wide:top-[72px] wide:max-h-[calc(100%-400px)]'
     : 'left-1/2 top-1/2 max-h-[calc(100%-1.5rem)] w-[min(46rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto';
   const essentials: ReadonlyArray<readonly [string, string]> = [
     ['Click', 'Select'],
@@ -176,9 +179,8 @@ export default function ControlsCard({
     ['Pinch', 'Zoom'],
     ['Tap unit', 'Select it'],
     ['Tap ground', 'Attack-move'],
-    ['ARMY button', 'Select all combat units'],
-    // The '?' button lives in the Build & Command drawer, not on the battlefield (playtest 6).
-    ['Build & Command', 'Its ? button: all controls'],
+    ['Army button', 'Select all combat units'],
+    ['Menu', 'All controls, sound and settings'],
     ['Win', 'Destroy every enemy building and MCV'],
   ];
   return (
@@ -189,13 +191,13 @@ export default function ControlsCard({
       className={`pointer-events-auto absolute ${place} z-20 cursor-pointer rounded-sm border border-[#1f2a36] border-t-2 border-t-[#2dd4bf] bg-[#0d131a]/95 px-4 py-3 text-slate-200 shadow-2xl`}
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 id="controls-title" className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[#2dd4bf]">
+        <h2 id="controls-title" className="text-[12px] font-semibold text-[#2dd4bf]">
           Controls
         </h2>
         <button
           type="button"
           onClick={onClose}
-          className="-mr-1 min-h-[28px] px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 font-mono text-[10px] uppercase tracking-[0.14em] text-[#7b8a99] hover:text-[#e6edf3]"
+          className="-mr-1 min-h-[28px] px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 text-[12px] text-[#7b8a99] hover:text-[#e6edf3]"
         >
           Close<span className="sr-only"> controls</span>
         </button>
@@ -206,7 +208,7 @@ export default function ControlsCard({
         ) : touch ? (
           <Column
             title="Touch"
-            rows={[...TOUCH, ...(pause ? ([['PAUSE button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]}
+            rows={[...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]}
           />
         ) : (
           <>
@@ -218,7 +220,7 @@ export default function ControlsCard({
       {/* Polish loop 41: the full card says how to win too (the docked essentials have a Win row). */}
       {!docked && (
         <p className="mt-3 text-[12px] leading-snug text-[#e6edf3]">
-          <span className="mr-2 font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">Win</span>
+          <span className="mr-2 text-[12px] text-[#f2b544]">Win</span>
           {WIN_ROW_TEXT}
         </p>
       )}
@@ -234,10 +236,10 @@ export default function ControlsCard({
           className="mt-3 flex w-full items-center justify-between gap-3 rounded-sm border border-[#1f2a36] px-2 py-1.5 text-left text-[12px] hover:border-[#2dd4bf]/60"
         >
           <span>
-            <span className="font-mono text-[11px] uppercase tracking-wider text-[#f2b544]">Simple controls</span>
+            <span className="text-[12px] text-[#f2b544]">Simple controls</span>
             <span className="ml-2 text-[#c4ced8]">Left-click the ground or an enemy to give orders</span>
           </span>
-          <span aria-hidden className={`font-mono text-[10px] uppercase tracking-widest ${simple ? 'text-[#2dd4bf]' : 'text-[#7b8a99]'}`}>{simple ? 'On' : 'Off'}</span>
+          <span aria-hidden className={`text-[12px] ${simple ? 'text-[#2dd4bf]' : 'text-[#7b8a99]'}`}>{simple ? 'On' : 'Off'}</span>
         </button>
       )}
     </section>

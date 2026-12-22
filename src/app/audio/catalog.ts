@@ -1,6 +1,6 @@
 /**
- * Audio catalog: every asset in public/audio/manifest.json (generated with ElevenLabs for this
- * project; see docs/audio.md). Kept as a typed table so the client bundle does not carry the
+ * Audio catalog: every asset in public/audio/manifest.json (generated for this project; see
+ * docs/audio.md). Kept as a typed table so the client bundle does not carry the
  * manifest prose; src/app/audio/__checks__/catalog.ts verifies the two stay in sync.
  */
 
@@ -32,11 +32,15 @@ export const AUDIO_ASSETS = {
   sell: { kind: 'sfx', file: '/audio/sfx/sell.mp3', durationMs: 1000, priority: 3 },
   repair: { kind: 'sfx', file: '/audio/sfx/repair.mp3', durationMs: 2000, priority: 4, loop: true },
   harvester_unload: { kind: 'sfx', file: '/audio/sfx/harvester_unload.mp3', durationMs: 2000, priority: 4 },
-  ui_click: { kind: 'sfx', file: '/audio/sfx/ui_click.mp3', durationMs: 275, priority: 5 },
-  ui_hover: { kind: 'sfx', file: '/audio/sfx/ui_hover.mp3', durationMs: 248, priority: 5 },
-  ui_confirm: { kind: 'sfx', file: '/audio/sfx/ui_confirm.mp3', durationMs: 447, priority: 4 },
-  ui_error: { kind: 'sfx', file: '/audio/sfx/ui_error.mp3', durationMs: 287, priority: 4 },
-  ui_notify: { kind: 'sfx', file: '/audio/sfx/ui_notify.mp3', durationMs: 219, priority: 4 },
+  ui_click: { kind: 'sfx', file: '/audio/sfx/ui_click.mp3', durationMs: 106, priority: 5 },
+  ui_hover: { kind: 'sfx', file: '/audio/sfx/ui_hover.mp3', durationMs: 42, priority: 5 },
+  ui_confirm: { kind: 'sfx', file: '/audio/sfx/ui_confirm.mp3', durationMs: 240, priority: 4 },
+  ui_error: { kind: 'sfx', file: '/audio/sfx/ui_error.mp3', durationMs: 245, priority: 4 },
+  ui_notify: { kind: 'sfx', file: '/audio/sfx/ui_notify.mp3', durationMs: 220, priority: 4 },
+  ui_deploy: { kind: 'sfx', file: '/audio/sfx/ui_deploy.mp3', durationMs: 790, priority: 3 },
+  ui_power_ready: { kind: 'sfx', file: '/audio/sfx/ui_power_ready.mp3', durationMs: 530, priority: 3 },
+  ui_unready: { kind: 'sfx', file: '/audio/sfx/ui_unready.mp3', durationMs: 341, priority: 3 },
+  ui_alliance_broken: { kind: 'sfx', file: '/audio/sfx/ui_alliance_broken.mp3', durationMs: 730, priority: 2 },
   money_tick: { kind: 'sfx', file: '/audio/sfx/money_tick.mp3', durationMs: 196, priority: 5 },
   radar_online: { kind: 'sfx', file: '/audio/sfx/radar_online.mp3', durationMs: 1235, priority: 3 },
   power_down: { kind: 'sfx', file: '/audio/sfx/power_down.mp3', durationMs: 1401, priority: 2 },

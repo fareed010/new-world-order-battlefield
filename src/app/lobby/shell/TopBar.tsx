@@ -87,24 +87,24 @@ export default function TopBar({
                 aria-label="List in Matches"
                 onClick={() => lobbyActions.setListed(!room.listed)}
                 title={room.listed ? 'Listed in Matches: anyone can join' : 'Invite only: link or code needed'}
-                className={`hidden min-h-[36px] rounded-sm border px-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] md:block ${
+                className={`hidden min-h-[36px] rounded-sm border px-2.5 text-[13px] font-semibold md:block ${
                   room.listed ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
                 }`}
               >
                 <span aria-hidden>{room.listed ? 'Public' : 'Invite only'}</span>
               </button>
             ) : (
-              <span className="hidden font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-dim)] md:inline">
+              <span className="hidden text-[13px] text-[var(--text-dim)] md:inline">
                 {room.listed ? 'Public' : 'Invite only'}
               </span>
             )}
             <RoomCodeChip code={room.code} offline={offline} />
             <button
               type="button"
-              onClick={openInviteSheet}
+              onClick={() => openInviteSheet()}
               disabled={offline}
               title={offline ? 'Offline: invite once the uplink is back' : undefined}
-              className="hidden min-h-[36px] rounded-sm border border-[var(--accent)] px-3 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent lg:block"
+              className="hidden min-h-[36px] rounded-sm border border-[var(--accent)] px-3 text-[13px] font-bold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent lg:block"
             >
               Invite
             </button>

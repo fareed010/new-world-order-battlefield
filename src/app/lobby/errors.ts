@@ -203,12 +203,19 @@ function fill(copy: ErrorCopy, ctx: ErrorContext): ErrorCopy {
   };
 }
 
+/** How the relay's message starts when a ready seat must stand down first (server/relay.ts; checked there). */
+export const UNREADY_FIRST = 'Un-ready before';
+
 /** Copy for an error plus the DOM id to show it at (null = toast or screen). */
 export function placeError(err: ErrorMsg, last: LastAction | null, ctx: ErrorContext = {}): { copy: ErrorCopy; anchor: string | null } {
   let copy = fill(ERROR_COPY[err.code] ?? something, ctx);
   if (err.code === 'RATE_LIMITED' && last?.kind === 'chat') copy = { ...copy, body: 'Wait a few seconds before sending again.' };
   if (err.code === 'NOT_ENOUGH_NATIONS' && ctx.host)
     copy = { ...copy, body: `At least ${ctx.minNations ?? 2} nations must be in the match: add an AI nation (Add AI & deploy) or invite a friend.` };
+  // The relay refuses nation, role and partner changes from a ready seat with the code it also uses for a
+  // started match; 'The match is already starting' was simply untrue then.
+  if (err.code === 'WRONG_PHASE' && err.message.startsWith(UNREADY_FIRST))
+    copy = { title: 'You are ready', body: 'Stand down first, then make the change.', placement: 'inline', tone: 'info' };
   if (copy.placement !== 'inline') return { copy, anchor: null };
   let anchor: string | null;
   switch (err.code) {

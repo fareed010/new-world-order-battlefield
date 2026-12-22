@@ -47,6 +47,8 @@
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import type { Entity, PlayerState } from '@/engine/types';
+import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
+import { RALLY_FLAG_COLOR } from '../renderer';
 import { gridToScreen } from '../iso';
 import { attackCounterText, type AttackKiller } from '../hudText';
 import { refinerySpot } from '@/engine/placementHint';
@@ -1716,6 +1718,67 @@ async function main() {
     rp.topUpRepeats();
     check(!sent.some((c) => c.type === 'BUILD_UNIT'), `repeat cancel: nothing is queued back after the cancel (${JSON.stringify(sent)})`);
     rc.dispose();
+  }
+
+  // --- Shared nation: each seat's rally hint, flag marker and clear follow its own duty ---
+  {
+    const seats = [
+      { id: 'ana', name: 'Ana', nationId: 'me', roles: ROLE_PRESIDENT | ROLE_PREMIER, order: 0, kind: 'human' as const },
+      { id: 'cy', name: 'Cy', nationId: 'me', roles: ROLE_MINING, order: 1, kind: 'human' as const },
+      { id: 'dee', name: 'Dee', nationId: 'me', roles: ROLE_MILITARY, order: 2, kind: 'human' as const },
+    ];
+    const open = (seat: string, over: typeof seats = seats) => {
+      const gc = new GameController({ ...cfg, matchId: 'SKIRMISH-RALLY', seats: over }, seat, [{ playerId: 'ai', difficulty: 'easy' }]);
+      const gp = gc as unknown as Priv;
+      const nation = gc.sim.getPlayer('me');
+      const site = gc.sim.state.entities.find((e) => e.id === yard.id)!;
+      const def = nation.techTree.structures.barracks;
+      let made: Entity | null = null;
+      for (let r = 4; r <= 12 && !made; r++)
+        for (let dy = -r; dy <= r && !made; dy++)
+          for (let dx = -r; dx <= r && !made; dx++) {
+            const [tx, ty] = [Math.floor(site.x / S) + dx, Math.floor(site.y / S) + dy];
+            const gs = gc.sim as unknown as SimPriv;
+            if (gs.footprintError(nation, tx, ty, def.footprint.w, def.footprint.h, -1) === null) made = gs.placeStructure(nation, def, tx, ty, true);
+          }
+      const b = made!;
+      gc.selection.clear();
+      gc.selection.add(b.id);
+      const sent: { type: string; target: unknown }[] = [];
+      (gc as unknown as { issue: (x: { type: string; target: unknown }) => boolean }).issue = (x) => (sent.push(x), true);
+      return { gc, gp, b, sent, sel: () => gc.buildHudSnapshot().selection };
+    };
+    const tile = { x: 3, y: 4 };
+    const mine = open('cy');
+    check(mine.sel().canRally && !mine.sel().rallySet, 'rally: Mining Command may set one, none set yet');
+    mine.b.rallyPoint = tile;
+    check(!mine.sel().rallySet, "rally: the Chief of Defence's rally is not Mining Command's");
+    mine.b.miningRally = tile;
+    check(mine.sel().rallySet && /move its mining rally point/.test(mine.sel().hint ?? ''), `rally: Mining Command's own rally counts as set (${mine.sel().hint})`);
+    const at = gridToScreen(mine.gc.cam, mine.b.x / S + mine.b.tileW / 2, mine.b.y / S + mine.b.tileH / 2);
+    mine.gp.hint = null;
+    mine.gp.commandAt(at.x, at.y, false);
+    const said = mine.gp.hint as { text: string } | null;
+    check(mine.sent.length === 1 && mine.sent[0].target === null && said?.text === 'Mining rally point cleared', `rally: a right-click on the factory clears the mining rally and says so (${said?.text})`);
+    // The first open ground tile around the factory takes the flag.
+    for (let dy = -6; dy <= 6 && mine.sent.length < 2; dy++)
+      for (let dx = -6; dx <= 6 && mine.sent.length < 2; dx++) {
+        const s = gridToScreen(mine.gc.cam, Math.floor(mine.b.x / S) + dx + 0.5, Math.floor(mine.b.y / S) + dy + 0.5);
+        if (!mine.gp.pick(s.x, s.y)) mine.gp.commandAt(s.x, s.y, false);
+      }
+    check(mine.sent.length === 2 && mine.sent[1].target !== null, 'rally: Mining Command sets its rally on open ground');
+    check((mine.gp.markers.at(-1) as { color: string } | undefined)?.color === RALLY_FLAG_COLOR.mining, 'rally: the marker takes the mining flag colour');
+    mine.gc.dispose();
+    const mil = open('dee');
+    mil.b.miningRally = tile;
+    check(mil.sel().canRally && !mil.sel().rallySet, "rally: Mining Command's rally is not the Chief of Defence's");
+    mil.b.rallyPoint = tile;
+    check(mil.sel().rallySet, "rally: the Chief of Defence's own rally counts as set");
+    mil.gc.dispose();
+    const both = open('dee', [seats[0], { ...seats[2], roles: ROLE_MILITARY | ROLE_MINING, order: 1 }]);
+    both.b.miningRally = tile;
+    check(both.sel().rallySet, 'rally: a seat with both duties can clear a leftover mining rally');
+    both.gc.dispose();
   }
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);

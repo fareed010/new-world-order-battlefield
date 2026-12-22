@@ -151,7 +151,7 @@ function checkPlayerGuide(): void {
   need(doc, t, `blocks the pair for ${duration(DECLINE_COOLDOWN)}`, 'DECLINE_COOLDOWN');
   need(doc, t, `after at least ${duration(MIN_MEMBERSHIP)} in it`, 'MIN_MEMBERSHIP');
   need(doc, t, `after a ${duration(LEAVE_NOTICE)} notice`, 'LEAVE_NOTICE');
-  need(doc, t, `cannot join any alliance for ${duration(REJOIN_COOLDOWN)}`, 'REJOIN_COOLDOWN');
+  need(doc, t, `cannot ally with those former partners again for ${duration(REJOIN_COOLDOWN)}`, 'REJOIN_COOLDOWN');
   need(doc, t, `has given no order for ${duration(VACANT_ROLE_IDLE)}`, 'VACANT_ROLE_IDLE');
   need(doc, t, `is defeated ${duration(ABANDON_GRACE)} later`, 'ABANDON_GRACE');
   // Superweapon charge: the common time, plus every playable nation's exception by name.

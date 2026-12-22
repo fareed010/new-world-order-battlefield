@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ROOM_CODE_RE } from '@/lib/invite';
-import { joinAndSeat, offlineSkirmishUrl } from '@/lib/quickPlay';
+import { ROOM_CODE_RE, parseTeam } from '@/lib/invite';
+import { getCountry } from '@/config/countries';
+import NationEmblem from '@/app/components/NationEmblem';
+import { joinAndSeat, playVsAiUrl } from '@/lib/quickPlay';
 import { getRelay } from '@/lib/relayClient';
 import { profileExistedAtLoad, saveProfile } from '@/lib/profile';
 import type { CodeBriefing, ErrorCode } from '@/shared/types';
@@ -18,7 +20,7 @@ import RelayDownScreen from '@/app/lobby/screens/RelayDownScreen';
 import Panel from '@/app/lobby/ui/Panel';
 
 const FAILURE_LINK =
-  'flex min-h-[44px] items-center justify-center border border-[var(--line)] font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text)] hover:border-[var(--accent)]';
+  'flex min-h-[44px] items-center justify-center border border-[var(--line)] text-[13px] text-[var(--text)] hover:border-[var(--accent)]';
 
 /** Under PLAY on every invite-failure card: retype the code, or browse the open briefings. */
 function FailureLinks() {
@@ -48,11 +50,13 @@ const BACKGROUND_RETRY_MAX_MS = 10_000;
  * card it asks the relay whether the code is open (CHECK_CODE): an unknown, started or full briefing is
  * reported at once instead of after Join briefing (playtest 6).
  */
-export default function InviteLanding({ rawCode }: { rawCode: string }) {
+export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: string; rawTeam?: string | null }) {
   const router = useRouter();
   const profile = useProfile();
   const code = rawCode.trim().toUpperCase();
   const valid = ROOM_CODE_RE.test(code);
+  /** A "Same team" link: the nation to share with whoever sent it. */
+  const team = parseTeam(rawTeam);
   const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'countdown' : 'checking'));
   /** Who invites and what the briefing is (CHECK_CODE), for the Join briefing card; null when unknown. */
   const [briefing, setBriefing] = useState<CodeBriefing | null>(null);
@@ -90,7 +94,7 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
 
   const run = async (n: number) => {
     const wanted = () => live.current && attempt.current === n;
-    const err = await joinAndSeat({ code }, (url) => router.replace(url), { toastErrors: false, stillWanted: wanted });
+    const err = await joinAndSeat({ code }, (url) => router.replace(url), { toastErrors: false, stillWanted: wanted, team });
     started.current = false;
     if (queued.current) {
       queued.current = false;
@@ -192,7 +196,7 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
     if (e === 'KICKED') return <RemovedScreen code="KICKED" onBack={() => router.replace('/play')} />;
     if (e === 'OFFLINE')
       return (
-        <RelayDownScreen context={`Can't reach HQ to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(offlineSkirmishUrl())} />
+        <RelayDownScreen context={`Can't reach HQ to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(playVsAiUrl())} />
       );
     return wrap(
       <Panel labelledBy="invite-closed">
@@ -218,22 +222,30 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
   if (phase === 'first')
     return wrap(
       <Panel labelledBy="invite-first">
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Invitation · briefing {code}</p>
+        <p className="text-[13px] font-semibold text-[var(--accent)]">Invitation · briefing {code}</p>
         <h1 id="invite-first" className="text-2xl font-bold tracking-tight text-[var(--text-strong)]">
           You have been called up.
         </h1>
         {/* Playtest 11: the card said nothing about who invited you or to what. */}
         {briefing && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-y border-[var(--line)] py-2 text-sm">
-            <dt className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Host</dt>
+            <dt className="text-[13px] text-[var(--text-muted)]">Host</dt>
             <dd className="min-w-0 truncate text-[var(--text-strong)]">{briefing.hostName}</dd>
-            <dt className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Map</dt>
+            <dt className="text-[13px] text-[var(--text-muted)]">Map</dt>
             <dd className="text-[var(--text-strong)]">{getMapCatalogEntry(briefing.mapId).name}</dd>
-            <dt className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)]">Players</dt>
+            <dt className="text-[13px] text-[var(--text-muted)]">Players</dt>
             <dd className="text-[var(--text-strong)]">
               {briefing.humans} of {briefing.maxPlayers} commanders{briefing.aiNations > 0 ? ` · ${briefing.aiNations} AI ${briefing.aiNations === 1 ? 'nation' : 'nations'}` : ''}
             </dd>
           </dl>
+        )}
+        {team && (
+          <p className="flex items-center gap-2.5 text-[14px] text-[var(--text)]">
+            <NationEmblem nation={team} size={24} />
+            <span>
+              <span className="font-semibold text-[var(--text-strong)]">Same team.</span> You join {getCountry(team).name} and share its command.
+            </span>
+          </p>
         )}
         <div className="flex items-center gap-3">
           <Insignia callSign={profile.callSign} emblem={profile.emblem} size={48} />
@@ -244,7 +256,7 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
         <button
           type="button"
           onClick={() => void join()}
-          className="min-h-[56px] rounded-sm bg-[var(--cta)] font-mono text-[15px] font-bold uppercase tracking-[0.18em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
+          className="min-h-[56px] rounded-sm bg-[var(--cta)] text-[15px] font-bold text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
         >
           Join briefing
         </button>
@@ -259,10 +271,10 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
   return wrap(
     <div role="status" aria-live="polite" className="bf-ticks flex flex-col items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-6 text-center">
       <span aria-hidden className="bf-pulse h-2 w-2 bg-[var(--accent)]" />
-      <p className="font-mono text-[13px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
+      <p className="text-[13px] font-semibold text-[var(--text-strong)]">
         {phase === 'checking' ? `Checking briefing ${code}…` : `Joining briefing ${code}…`}
       </p>
-      {phase !== 'checking' && <p className="text-xs text-[var(--text-muted)]">as {profile.callSign}</p>}
+      {phase !== 'checking' && <p className="text-xs text-[var(--text-muted)]">as {profile.callSign}{team ? `, same team in ${getCountry(team).name}` : ''}</p>}
       {(phase === 'countdown' || phase === 'joining') && (
         <button
           type="button"
@@ -270,7 +282,7 @@ export default function InviteLanding({ rawCode }: { rawCode: string }) {
           // link (the header said LINKING… forever on a socket never asked for) and reports a closed
           // or full briefing before the Join briefing card.
           onClick={() => (phase === 'joining' ? cancelJoin() : setPhase('checking'))}
-          className="min-h-[44px] px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+          className="min-h-[44px] px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
         >
           Cancel
         </button>

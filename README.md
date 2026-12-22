@@ -18,7 +18,7 @@ npm run server   # terminal 1: the WebSocket relay on ws://localhost:8080
 npm run dev      # terminal 2: the Next.js app on http://localhost:3000
 ```
 
-Open http://localhost:3000 and press PLAY. To test an online match alone, start the relay with
+Open http://localhost:3000 and press Play vs AI, or Quick match for an online game. To test an online match alone, start the relay with
 `MIN_PLAYERS=1 npm run server`, or add an AI nation in the room. Skirmish vs AI (`/skirmish`) needs no relay at
 all.
 

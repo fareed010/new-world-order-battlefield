@@ -30,7 +30,7 @@ export default function SquadStrip() {
     setBusy(false);
     if (!code) return;
     await copyInvite(code, name, { quietFail: true });
-    requestInviteSheet(code);
+    requestInviteSheet(code, 'versus'); // the link just copied
     router.push('/lobby');
   };
   return (

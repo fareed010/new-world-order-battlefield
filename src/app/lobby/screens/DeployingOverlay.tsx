@@ -4,7 +4,6 @@ import { useEffect, useRef } from 'react';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import NationEmblem from '@/app/components/NationEmblem';
 import SlotGlyph from '@/app/components/SlotGlyph';
-import { getCountry, isCountryId } from '@/config/countries';
 import { RELATION_COLORS, displaySlot, slotColor } from '@/app/components/slotColors';
 import { relationColours, relationColoursOn } from '@/lib/relationColours';
 import { NEWCOMER_MATCHES, finishedCount, loadHistory } from '@/lib/history';
@@ -36,7 +35,7 @@ export default function DeployingOverlay({ lobby, playerId }: { lobby: LobbyStat
       <>
         {shown !== null && <SlotGlyph slot={shown} color={color} label={rel ? undefined : true} />}
         {rel && (
-          <span className="font-mono text-xs uppercase tracking-[0.12em]" style={{ color }}>
+          <span className="text-[13px]" style={{ color }}>
             {RELATION_WORD[rel]}
           </span>
         )}
@@ -53,7 +52,7 @@ export default function DeployingOverlay({ lobby, playerId }: { lobby: LobbyStat
         <ul className="flex flex-col gap-2 text-left">
           {nations.map((n) => (
             <li key={n.countryId} className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2">
-              <NationEmblem color={isCountryId(n.countryId) ? getCountry(n.countryId).color : '#64748B'} size={24} />
+              <NationEmblem nation={n.countryId} size={24} />
               <span className="flex-1 font-semibold text-[var(--text-strong)]">{countryName(n.countryId)}</span>
               {mark(n.countryId, n.slot)}
               <span className="font-mono text-xs text-[var(--text-muted)]">
@@ -63,14 +62,14 @@ export default function DeployingOverlay({ lobby, playerId }: { lobby: LobbyStat
           ))}
           {ai.map(([id, slot]) => (
             <li key={id} className="flex items-center gap-3 rounded-sm border border-dashed border-[var(--line-strong)] px-3 py-2">
-              <NationEmblem color={isCountryId(id) ? getCountry(id).color : '#64748B'} size={24} dim />
+              <NationEmblem nation={id} size={24} dim />
               <span className="flex-1 text-[var(--text)]">{countryName(id)}</span>
               {mark(id, slot)}
               <span className="font-mono text-xs text-[var(--ai)]">AI</span>
             </li>
           ))}
         </ul>
-        <p role="status" className="font-mono text-xs uppercase tracking-[0.2em] text-[var(--text-muted)]">
+        <p role="status" className="text-[13px] text-[var(--text-muted)]">
           Loading battlefield…
         </p>
       </div>

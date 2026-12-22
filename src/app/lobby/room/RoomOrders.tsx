@@ -23,7 +23,7 @@ export default function RoomOrders({
         <Stencil as="h3">Room orders</Stencil>
         {isHost && (
           <Button id="edit-orders" variant="secondary" size="sm" onClick={onEdit}>
-            Edit orders
+            Room settings
           </Button>
         )}
       </div>

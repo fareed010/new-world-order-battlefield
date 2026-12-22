@@ -19,7 +19,7 @@ export default function PartnerPicker({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <span id="partner-label" className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+      <span id="partner-label" className="text-[13px] font-semibold text-[var(--text-muted)]">
         Partner
       </span>
       <Segmented<string>
@@ -35,7 +35,7 @@ export default function PartnerPicker({
           description: (
             <>
               {o.grant.description}
-              <span className="mt-0.5 block font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              <span className="mt-0.5 block text-[13px] text-[var(--text-muted)]">
                 {o.id === DOMESTIC_PARTNER ? 'Default' : o.name}
               </span>
             </>

@@ -1170,7 +1170,7 @@ async function main() {
     assert(left === 1 && sent.includes('LEAVE_ROOM') && !sent.includes('JOIN_LISTED'), `Leave and join leaves, then hands back to the caller (${sent}, ${left})`);
     // The two UI callers check before they join (the regroup / invite paths call joinAndSeat directly).
     const app = joinPath(__dirname, '..', '..', 'app');
-    for (const f of [joinPath(app, 'components', 'useJoinListed.ts'), joinPath(app, 'playhub', 'PlayHub.tsx')]) {
+    for (const f of [joinPath(app, 'components', 'useJoinListed.ts'), joinPath(app, 'playhub', 'useJoinByCode.ts')]) {
       const src = readFileSync(f, 'utf8');
       const ask = src.indexOf('askBeforeJoinLeaves(');
       assert(ask > 0 && ask < src.indexOf('await joinAndSeat('), `${f}: asks before joinAndSeat`);

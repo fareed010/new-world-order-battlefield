@@ -6,13 +6,6 @@ export default function NavIcon({ id, className = 'h-[22px] w-[22px]' }: { id: N
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden>
       {id === 'home' && <path d="M4 11 12 4l8 7M6 10v10h4v-6h4v6h4V10" {...p} />}
-      {id === 'play' && (
-        <>
-          <path d="M12 3v4M12 17v4M3 12h4M17 12h4" {...p} />
-          <rect x="7" y="7" width="10" height="10" {...p} />
-          <path d="M11 10v4l3-2z" {...p} />
-        </>
-      )}
       {id === 'matches' && <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" {...p} />}
       {id === 'profile' && (
         <>

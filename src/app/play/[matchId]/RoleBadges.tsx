@@ -22,14 +22,14 @@ export default function RoleBadges({
   dim?: boolean;
 }) {
   if (!roles.length) {
-    return <span className="rounded-sm border border-slate-700 px-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">{empty}</span>;
+    return <span className="rounded-sm border border-slate-700 px-1.5 text-[12px] text-slate-400">{empty}</span>;
   }
   return (
     <span className={`inline-flex flex-wrap items-center gap-1 ${dim ? 'opacity-50' : ''}`}>
       {roles.map((r) => (
         <span
           key={r.key}
-          className={`rounded-sm border px-1.5 font-mono text-[10px] uppercase tracking-wider ${TONE[r.key] ?? 'border-slate-600 text-slate-300'}`}
+          className={`rounded-sm border px-1.5 text-[12px] ${TONE[r.key] ?? 'border-slate-600 text-slate-300'}`}
         >
           {r.title}
         </span>

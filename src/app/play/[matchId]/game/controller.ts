@@ -78,6 +78,8 @@ import {
   type DiplomacyEvent,
   type DiplomacyNationRow,
   type DiplomacySnapshot,
+  SUGGESTION_PREFIX,
+  pendingOffers,
 } from './diplomacy';
 import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, type ClaimableRole, type RoleKey, type SpendEntry, type TeammateRow } from './staff';
 import { hpCondition, slotColor } from './colors';
@@ -93,7 +95,8 @@ import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
-import { clampCamera, gridToScreen, gridToWorld, homeCameraY, screenToTile, worldToGrid, type Camera } from './iso';
+import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, worldToGrid, type Camera, type Insets } from './iso';
+import { cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab, type DeckTab } from './buildDeck';
 import {
   POWER_DUTY,
   RALLY_DUTY,
@@ -144,6 +147,7 @@ import {
   type PlacementGhost,
   type PowerGhost,
   type ToolHover,
+  RALLY_FLAG_COLOR,
   structureScreenBox,
   structureHitAt,
   unitScreenBox,
@@ -190,6 +194,10 @@ export interface HudStructureButton {
   cost: number;
   available: boolean;
   reason?: string;
+  /** Seconds to build at full power (absent in test fixtures). */
+  buildSeconds?: number;
+  /** Names of what this structure is a direct requirement for. */
+  unlocks?: string[];
   footprint: string;
   power: number;
   /**
@@ -227,6 +235,8 @@ export interface HudUnitButton {
   /** A refinery's free unit (the harvester): Field orders' "replace your harvester" Train. */
   harvester: boolean;
   cost: number;
+  /** Seconds to train at full power (absent in test fixtures). */
+  buildSeconds?: number;
   /** What one adds to the ATTACK's strength (unitStrength, playtest 12); absent (test fixtures): 1. */
   strength?: number;
   available: boolean;
@@ -357,6 +367,15 @@ export interface HudSnapshot {
   selection: {
     count: number;
     label: string;
+    /** Type id of the most numerous selected type (its silhouette), or null. */
+    iconId: string | null;
+    /** A selected unit this seat commands is armed (Attack-move applies). */
+    canAttackMove: boolean;
+    /** One own building selected: what Repair and Sell would do to it. */
+    building: {
+      repair: { label: string; enabled: boolean; heldBy: string | null; active: boolean };
+      sell: { label: string; heldBy: string | null };
+    } | null;
     /** 'building': a single structure still under construction (playtest 9: it read HEALTHY); see buildPct. */
     condition: 'healthy' | 'damaged' | 'critical' | 'building' | null;
     /** Construction percent when condition is 'building', else null. */
@@ -382,9 +401,13 @@ export interface HudSnapshot {
     lockedHeldBy: string | null;
     /** One own factory selected and this seat may set its rally point (touch shows a battlefield hint). */
     canRally: boolean;
-    /** That factory already has a rally point (playtest 11: the 'set a rally point' hint stayed after it was set). */
+    /** That factory already has the rally point this seat sets (playtest 11: the 'set a rally point' hint stayed after it was set). */
     rallySet: boolean;
   };
+  /** The desktop build deck: folded or open, its tab, and whether 1-9 pick cards (Z). */
+  deck: { open: boolean; armed: boolean; tab: DeckTab; needId: string | null };
+  /** Control groups with living members, by number. */
+  groups: { n: number; count: number; iconId: string | null; name: string; selected: boolean }[];
   stalled: boolean;
   bufferedTicks: number;
   waitingFor: string[];
@@ -519,7 +542,7 @@ export interface HudSnapshot {
   /** Roles of the local nation the local seat may claim (holder left or idle), CLAIM_VACANT_ROLE. */
   claimable: ClaimableRole[];
   /**
-   * DiplomacyPanel header (backlog M3.4), or null when the match has no diplomacy (legacy
+   * Players drawer header (backlog M3.4), or null when the match has no diplomacy (legacy
    * free-for-all rooms and skirmish without a diplomacy mode).
    */
   diplomacy: {
@@ -534,13 +557,16 @@ export interface HudSnapshot {
     alliancesPossible: boolean;
     /** Current allies (names), the local nation excluded. */
     allies: string[];
+    /** Living members of the local alliance, itself included, and the most an alliance may have. */
+    size: number;
+    cap: number;
     /** The nation that speaks for the local alliance, when not the local nation. */
     leadName: string | null;
     leave: { available: boolean; reason: string | null; leavingInS: number | null };
     /** Live proposals waiting for the local nation's answer (button badge). */
     incoming: number;
   } | null;
-  /** DiplomacyPanel rows: every other nation (empty when `diplomacy` is null). */
+  /** Players drawer rows: every other nation (empty when `diplomacy` is null). */
   nations: (DiplomacyNationRow & { color: string })[];
   /** Recent credit spending by the local nation's seats, newest first (SpendLog). */
   spendLog: SpendEntry[];
@@ -550,7 +576,7 @@ export interface HudSnapshot {
     producerName: string;
     items: { index: number; unitTypeId: string; name: string; owner: string | null; isLocal: boolean; cancellable: boolean }[];
   }[];
-  /** Sidebar tool strip gating: null = usable, else "Held by ...". */
+  /** Repair / Sell gating: null = usable, else "Held by ...". */
   tools: { repair: string | null; sell: string | null };
   /** Superweapon bar gating (President): null = usable, else "Held by ...". */
   powersHeldBy: string | null;
@@ -606,6 +632,13 @@ export interface HudSnapshot {
 
 // ---------------------------------------------------------------------------
 
+/** An entity of the most numerous type in a non-empty list (the first such type on a tie). */
+function mostCommonType(list: readonly Entity[]): Entity {
+  const counts = new Map<string, number>();
+  for (const e of list) counts.set(e.typeId, (counts.get(e.typeId) ?? 0) + 1);
+  return list.reduce((best, e) => (counts.get(e.typeId)! > counts.get(best.typeId)! ? e : best), list[0]);
+}
+
 /** Commands that order units around (answered with an acknowledgement blip). */
 const UNIT_ORDER_COMMANDS = new Set<string>(['MOVE', 'ATTACK', 'LOAD', 'UNLOAD', 'STOP']);
 /** Mouse events this soon after a touch are the browser's emulation of that touch: ignored. */
@@ -648,6 +681,10 @@ const DESELECT_NUDGE_LIMIT = 3;
 export const SELECT_FIRST_NUDGE = 'Select units first: click one or drag a box around them, then click the ground to send them';
 
 const EDGE_SCROLL_PX = 14;
+/** Over a HUD panel only the outermost pixels scroll, so its buttons near the edge stay usable. */
+const EDGE_SCROLL_OVER_HUD_PX = 3;
+/** How long the structure a locked card needs stays lit. */
+const DECK_NEED_MS = 5000;
 const PAN_SPEED = 900; // world px / s at zoom 1
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
@@ -725,11 +762,9 @@ export interface HudPower {
   heldBy: string | null;
 }
 
-/** Sidebar tool modes: left-click own structures to repair / sell them. */
+/** Repair / Sell modes: left-click own structures to repair / sell them. */
 export type CursorMode = 'normal' | 'repair' | 'sell';
 
-/** Rally flag / marker color (matches the renderer's rally line). */
-const RALLY_COLOR = '#facc15';
 /** STOP feedback (playtest 12): rings under at most this many halted units, in this colour, and the notice's time. */
 const STOP_MARKERS_MAX = 12;
 const STOP_COLOR = '#f2b544';
@@ -830,6 +865,14 @@ export class GameController {
   /** Group number per entity, for the on-canvas badge. */
   private readonly groupOfEntity = new Map<EntityId, number>();
   private minimapCanvas: HTMLCanvasElement | null = null;
+  private deckOpen = true;
+  /** Fold the deck again once its keys are released (windows too narrow to keep it open). */
+  private deckAutoFold = false;
+  /** Z: the number keys pick build cards instead of control groups. */
+  private deckArmed = false;
+  private deckTab: DeckTab = 'structures';
+  /** The structure a locked card asked for: its own card is lit until `untilMs`. */
+  private deckNeed: { id: string; untilMs: number } | null = null;
   private mode: CursorMode = 'normal';
   private powerTarget: string | null = null;
   /**
@@ -977,7 +1020,7 @@ export class GameController {
    * fires mouseenter when the canvas mounts under a still pointer (e.g. right after START), and edge
    * scrolling from the default (0, 0) would drag the camera off the base into the fogged corner.
    */
-  private mouse = { x: 0, y: 0, inside: false, shift: false, moved: false };
+  private mouse = { x: 0, y: 0, inside: false, shift: false, moved: false, overHud: false };
   /** performance.now() of the last mouse move (the follow camera holds still while the player points). */
   private mouseMovedMs = 0;
   /** Touch input (phones/tablets): one finger drags the camera or taps, two fingers pinch-zoom. */
@@ -1071,7 +1114,7 @@ export class GameController {
   /** A unit order (MOVE / ATTACK / LOAD / UNLOAD) went out this match. */
   private orderGiven = false;
   private readonly colorByOwner = new Map<PlayerId, string>();
-  /** Nations played by skirmish bots (no declared AI seat), for the DiplomacyPanel's AI policy hint. */
+  /** Nations played by skirmish bots (no declared AI seat), for the Players drawer's AI policy hint. */
   private readonly skirmishAiNations: ReadonlySet<PlayerId>;
   /** The superweapon hold (DifficultyProfile.superweaponFromTick) of each AI nation, skirmish bot or online AI seat. */
   private readonly aiSuperweaponFromTick = new Map<PlayerId, number>();
@@ -1084,7 +1127,7 @@ export class GameController {
     this.localNationId = nationOfSeat(config, localSeatId);
     this.sim = new Simulation(config);
     this.offline = !!bots;
-    // Skirmish bots play through implicit seats; their nations' AI policy is shown in the DiplomacyPanel.
+    // Skirmish bots play through implicit seats; their nations' AI policy is shown in the Players drawer.
     this.skirmishAiNations = new Set((bots ?? []).map((b) => this.sim.nationOfSeat(b.playerId)?.id ?? b.playerId));
     for (const b of bots ?? []) this.aiSuperweaponFromTick.set(this.sim.nationOfSeat(b.playerId)?.id ?? b.playerId, AI_DIFFICULTIES[b.difficulty]?.superweaponFromTick ?? 0);
     for (const p of config.players)
@@ -1358,7 +1401,7 @@ export class GameController {
   }
 
   /** Pause, resume, a speed change or a lockstep stall: the open offer toasts get their wall-clock time again. */
-  private reemitOffers(): void {
+  reemitOffers(): void {
     const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
     for (const [key, o] of [...this.liveOffers]) {
       const left = Math.ceil((o.lapseTick - this.sim.tick) / hz);
@@ -1385,7 +1428,7 @@ export class GameController {
     return () => this.dipListeners.delete(fn);
   }
 
-  /** The match has a diplomacy mode (the DiplomacyPanel is shown). */
+  /** The match has a diplomacy mode (the Players drawer is shown). */
   get diplomacyEnabled(): boolean {
     return this.config.diplomacy !== undefined;
   }
@@ -1431,19 +1474,20 @@ export class GameController {
    */
   suggestToPresident(action: 'propose' | 'accept' | 'decline' | 'cancel' | 'veto' | 'leave', nationId?: PlayerId): boolean {
     if (!this.canSuggest()) return false;
-    const who = nationId ? this.nationName(nationId) : '';
+    // The country, as the offer pin and the Players drawer name it.
+    const who = nationId ? (this.sim.findPlayer(nationId)?.techTree.country.name ?? nationId) : '';
     const text =
       action === 'propose'
-        ? `Suggestion: propose an alliance to ${who}.`
+        ? `${SUGGESTION_PREFIX}propose an alliance to ${who}.`
         : action === 'accept'
-          ? `Suggestion: accept ${who}'s alliance proposal.`
+          ? `${SUGGESTION_PREFIX}accept ${who}'s alliance proposal.`
           : action === 'decline'
-            ? `Suggestion: decline ${who}'s alliance proposal.`
+            ? `${SUGGESTION_PREFIX}decline ${who}'s alliance proposal.`
             : action === 'cancel'
-              ? `Suggestion: withdraw our proposal to ${who}.`
+              ? `${SUGGESTION_PREFIX}withdraw our proposal to ${who}.`
               : action === 'veto'
-                ? `Suggestion: veto the alliance with ${who}.`
-                : 'Suggestion: leave the alliance.';
+                ? `${SUGGESTION_PREFIX}veto the alliance with ${who}.`
+                : `${SUGGESTION_PREFIX}leave the alliance.`;
     if (getRelay().chatRoom() < 1) {
       this.hint = { text: 'Slow down: suggestion not sent. Try again in a few seconds', atMs: performance.now() };
       return false;
@@ -1565,6 +1609,9 @@ export class GameController {
       this.mouse.inside = false;
       this.mouse.moved = false;
     });
+    const onLeaveWindow = () => (this.mouse.overHud = false);
+    document.documentElement.addEventListener('mouseleave', onLeaveWindow);
+    this.detachFns.push(() => document.documentElement.removeEventListener('mouseleave', onLeaveWindow));
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
     // Mouse back / forward buttons (X1 / X2) over the battlefield must not navigate away: online,
     // leaving the page forfeits the seat. Chromium navigates on their mouseup / auxclick.
@@ -1702,9 +1749,31 @@ export class GameController {
     canvas.style.height = `${h}px`;
     canvas.width = Math.round(w * this.dpr);
     canvas.height = Math.round(h * this.dpr);
-    this.cam.viewW = w;
-    this.cam.viewH = h;
-    clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    this.setViewSize(w, h);
+  }
+
+  /** The battlefield's size in screen px (a rotated phone, a resized window). */
+  setViewSize(w: number, h: number): void {
+    this.keepSuggestedOutline(() => {
+      this.cam.viewW = w;
+      this.cam.viewH = h;
+      clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    });
+  }
+
+  /** Change the view; an outline waiting on a suggested spot stays on its tile, inside the clear view. */
+  private keepSuggestedOutline(change: () => void): void {
+    const tile = this.placement?.suggest && this.mouse.inside ? screenToGrid(this.cam, this.mouse.x, this.mouse.y) : null;
+    change();
+    if (!tile) return;
+    const view = clearRect(this.cam);
+    let at = gridToScreen(this.cam, tile.x, tile.y);
+    if (at.x < view.x0 || at.x > view.x1 || at.y < view.y0 || at.y > view.y1) {
+      this.centerOnTile(tile.x, tile.y);
+      at = gridToScreen(this.cam, tile.x, tile.y);
+    }
+    this.mouse.x = at.x;
+    this.mouse.y = at.y;
   }
 
   // -------------------------------------------------------------------------
@@ -1841,7 +1910,7 @@ export class GameController {
         this.notice(
           `Game speed ${this.loop.speedPct / 100}x (your last pick): ${
             this.touchInput || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
-              ? 'change it in BUILD & COMMAND'
+              ? 'change it in Menu'
               : this.loop.speedPct > 100
                 ? 'press [ to slow down'
                 : 'press ] to speed up'
@@ -1986,7 +2055,7 @@ export class GameController {
     for (const t of intel) {
       const c = gridToScreen(this.cam, t.x + 0.5, t.y + 0.5);
       // Off screen (playtest 13: radar offline, so no minimap either): a red arrow on the view's edge.
-      const edge = pingEdgeArrow(c.x, c.y, this.cam.viewW, this.cam.viewH, 36);
+      const edge = pingEdgeArrow(c.x, c.y, this.cam.viewW, this.cam.viewH, 36, clearRect(this.cam));
       if (edge) {
         ctx.save();
         ctx.translate(edge.x, edge.y);
@@ -2138,7 +2207,7 @@ export class GameController {
     // tap position); a tap on the circle fires.
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
-    if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap ENEMY HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): follow the red arrow or press ENEMY HQ to look there, or scout first');
+    if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap Enemy HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): follow the red arrow or press ENEMY HQ to look there, or scout first');
   }
 
   /**
@@ -2158,6 +2227,88 @@ export class GameController {
     }
     const at = this.powerTarget ? ready.indexOf(this.powerTarget) : -1;
     this.togglePowerTargeting(ready[(at + 1) % ready.length]);
+  }
+
+  /** J, K, L: the nth power on screen (support powers, then the superweapon). */
+  armPowerSlot(index: number): void {
+    const me = this.sim.findPlayer(this.localNationId);
+    if (!me) return;
+    const slots = [...me.techTree.supportPowers, ...(me.techTree.superweapon ? [me.techTree.superweapon] : [])];
+    const p = slots[index];
+    if (!p) return;
+    if ((this.roles & POWER_DUTY) !== 0 && this.powerTarget !== p.id && !this.sim.isPowerReady(this.localNationId, p.id)) return this.notice(`${p.name} is not ready yet`);
+    this.togglePowerTargeting(p.id);
+    this.uiListener?.();
+  }
+
+  // -------------------------------------------------------------------------
+  // Build deck (desktop)
+  // -------------------------------------------------------------------------
+
+  /** Open or fold the deck. Folding also hands the number keys back to control groups. */
+  setDeckOpen(open: boolean): void {
+    this.deckOpen = open;
+    if (!open) this.deckArmed = false;
+    this.uiListener?.();
+  }
+
+  setDeckAutoFold(on: boolean): void {
+    this.deckAutoFold = on;
+    if (!this.deckArmed) this.deckOpen = !on;
+    this.uiListener?.();
+  }
+
+  setDeckTab(tab: DeckTab): void {
+    this.deckTab = tab;
+    this.deckOpen = true;
+    this.uiListener?.();
+  }
+
+  /** Z: open the deck and give it the number keys; again: the next tab this seat can use. */
+  private stepDeck(): void {
+    if (this.sim.findPlayer(this.localNationId)?.defeated || this.finishTick !== null) return;
+    if (this.deckArmed) this.deckTab = nextDeckTab(this.buildHudSnapshot(), this.deckTab);
+    this.deckOpen = true;
+    this.deckArmed = true;
+    this.uiListener?.();
+  }
+
+  /** The number keys go back to control groups. */
+  private releaseDeck(): void {
+    if (!this.deckArmed) return;
+    this.deckArmed = false;
+    if (this.deckAutoFold) this.deckOpen = false;
+    this.uiListener?.();
+  }
+
+  /** Number key `n` while the deck owns the digits. */
+  private pickDeckSlot(n: number, five: boolean): void {
+    const card = deckCards(this.buildHudSnapshot(), this.deckTab)[n - 1];
+    if (card) this.pickDeckCard(card.item.id, five);
+  }
+
+  /**
+   * A build card was clicked or its number pressed: place it, queue it, or say what it needs and light that card.
+   * `suggest`: the outline starts on a valid spot (the phone sheet: no pointer is over the map).
+   */
+  pickDeckCard(id: string, five = false, suggest = false): void {
+    const hud = this.buildHudSnapshot();
+    const tab = deckTabOf(hud, id);
+    const card = tab ? deckCards(hud, tab).find((c) => c.item.id === id) : undefined;
+    if (!card) return;
+    if (card.kind === 'structure' && this.placement?.typeId === id) this.cancelPlacement();
+    else if (cardUsable(card) || (card.kind === 'structure' && card.item.permitted && card.item.reason === 'Insufficient funds')) {
+      if (card.kind === 'structure') this.startPlacement(id, suggest);
+      else this.queueUnit(id, card.item.producerId, five ? MAX_BUILD_COUNT : 1);
+    } else {
+      const need = card.item.permitted ? missingStructure(hud, card) : null;
+      if (need) {
+        this.deckNeed = { id: need, untilMs: performance.now() + DECK_NEED_MS };
+        this.deckTab = deckTabOf(hud, need) ?? this.deckTab;
+      }
+      this.explainUnavailable(card.item.heldBy ?? card.item.reason ?? 'Unavailable');
+    }
+    this.uiListener?.();
   }
 
   private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
@@ -2301,6 +2452,7 @@ export class GameController {
     this.mode = this.mode === m ? 'normal' : m;
     if (this.mode !== 'normal') this.disarmPointer('mode');
     this.updateCursor();
+    this.uiListener?.();
   }
 
   private exitCursorMode(): void {
@@ -2326,7 +2478,12 @@ export class GameController {
     if (this.mode === 'normal' || !this.mouse.inside) return null;
     const e = this.pick(this.mouse.x, this.mouse.y);
     if (!e || e.kind !== 'structure' || e.ownerId !== this.localNationId) return null;
-    if (this.mode === 'repair') {
+    return this.toolOn(e, this.mode);
+  }
+
+  /** What the repair or sell tool would do to an own building, with its label. */
+  private toolOn(e: Entity, tool: Exclude<CursorMode, 'normal'>): ToolHover {
+    if (tool === 'repair') {
       if (!mayRepair(this.sim, this.roles, e)) return { id: e.id, kind: 'repair', valid: false, label: this.heldByText(repairDuty(this.sim, e)) };
       const valid = e.complete && (e.repairing || e.hp < e.maxHp);
       const label = !e.complete ? 'Under construction' : e.repairing ? 'Stop repair' : valid ? 'Repair' : 'Full health';
@@ -2367,9 +2524,10 @@ export class GameController {
     }
     if (!to) return;
     const w = gridToWorld(to.x, to.y);
+    const off = focusOffset(this.cam);
     // A fling's drift is not 'the player moved the camera': it would cancel the ease at once.
     this.fling = null;
-    this.finishMoment = { fromX: this.cam.x, fromY: this.cam.y, toX: w.x, toY: w.y, startMs: performance.now(), setX: this.cam.x, setY: this.cam.y };
+    this.finishMoment = { fromX: this.cam.x, fromY: this.cam.y, toX: w.x - off.x, toY: w.y - off.y, startMs: performance.now(), setX: this.cam.x, setY: this.cam.y };
   }
 
   /** Eases the camera to the finish spot over FINISH_PAN_MS (a jump with reduced motion); the player's own pan ends it. */
@@ -2690,6 +2848,16 @@ export class GameController {
     this.uiListener?.();
   }
 
+  /** Arm (or disarm) attack-move: the next left-click is a destination, and armed units fight on the way. */
+  armAttackMove(on = !this.attackMoveArmed): void {
+    if (this.finishTick !== null) return;
+    const armed = on && this.armedSelection();
+    if (armed) this.disarmPointer('attackMove');
+    else if (on) this.notice('Select combat units first, then G to attack-move');
+    this.attackMoveArmed = armed;
+    this.uiListener?.();
+  }
+
   /** A plain move (retreat) was ordered: say once what it means. */
   private noteRetreat(): void {
     if (this.retreatExplained) return;
@@ -2742,16 +2910,47 @@ export class GameController {
     );
   }
 
+  /** The command bar's Repair / Sell on the one selected building (no tool mode to leave armed). */
+  toolOnSelected(tool: Exclude<CursorMode, 'normal'>): void {
+    const e = this.selectedBuilding();
+    if (!e) return;
+    const duty = tool === 'sell' ? SELL_DUTY : repairDuty(this.sim, e);
+    if (tool === 'sell' ? (this.roles & SELL_DUTY) === 0 : !mayRepair(this.sim, this.roles, e)) return this.refuse(this.heldByText(duty));
+    this.applyToolTo(e, tool);
+    this.uiListener?.();
+  }
+
+  private selectedBuilding(): Entity | null {
+    if (this.selection.size !== 1) return null;
+    const e = this.sim.getEntity([...this.selection][0]);
+    return e && e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId ? e : null;
+  }
+
+  private hudBuilding(): HudSnapshot['selection']['building'] {
+    const e = this.selectedBuilding();
+    if (!e || this.finishTick !== null) return null;
+    const repair = this.toolOn(e, 'repair');
+    const canSell = (this.roles & SELL_DUTY) !== 0;
+    return {
+      repair: { label: repair.label, enabled: repair.valid, heldBy: mayRepair(this.sim, this.roles, e) ? null : repair.label, active: e.repairing },
+      sell: { label: this.toolOn(e, 'sell').label, heldBy: canSell ? null : this.heldByText(SELL_DUTY) },
+    };
+  }
+
   private applyTool(sx: number, sy: number): void {
-    const e = this.pick(sx, sy);
+    if (this.mode === 'normal') return;
+    this.applyToolTo(this.pick(sx, sy), this.mode);
+  }
+
+  private applyToolTo(e: Entity | null, tool: Exclude<CursorMode, 'normal'>): void {
     if (!e || e.kind !== 'structure' || e.ownerId !== this.localNationId) return;
     const tx = Math.floor(e.x / SUBTILES_PER_TILE) + Math.floor(e.tileW / 2);
     const ty = Math.floor(e.y / SUBTILES_PER_TILE) + Math.floor(e.tileH / 2);
-    if (this.mode === 'repair') {
+    if (tool === 'repair') {
       if (!e.complete || (!e.repairing && e.hp >= e.maxHp)) return;
       if (!this.issue({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing })) return;
       this.markers.push({ tx, ty, color: '#4ade80', bornMs: performance.now() });
-    } else if (this.mode === 'sell') {
+    } else {
       // Already sold, the SELL not run yet (the tool stays armed; a double tap sent a second one).
       if (this.pendingSells.has(e.id)) return;
       // Selling the last Construction Yard ends base building: ask for a second click first.
@@ -2864,11 +3063,14 @@ export class GameController {
         dy += d[1];
       }
     }
-    if (this.mouse.inside && this.mouse.moved && !this.touchInput && !this.drag?.active && document.hasFocus()) {
-      if (this.mouse.x < EDGE_SCROLL_PX) dx -= 1;
-      else if (this.mouse.x > this.cam.viewW - EDGE_SCROLL_PX) dx += 1;
-      if (this.mouse.y < EDGE_SCROLL_PX) dy -= 1;
-      else if (this.mouse.y > this.cam.viewH - EDGE_SCROLL_PX) dy += 1;
+    // A pointer position from before the window shrank is not at the edge.
+    const pointerInView = this.mouse.x <= this.cam.viewW && this.mouse.y <= this.cam.viewH;
+    if ((this.mouse.inside || this.mouse.overHud) && pointerInView && this.mouse.moved && !this.touchInput && !this.drag?.active && document.hasFocus()) {
+      const band = this.mouse.overHud ? EDGE_SCROLL_OVER_HUD_PX : EDGE_SCROLL_PX;
+      if (this.mouse.x < band) dx -= 1;
+      else if (this.mouse.x > this.cam.viewW - band) dx += 1;
+      if (this.mouse.y < band) dy -= 1;
+      else if (this.mouse.y > this.cam.viewH - band) dy += 1;
     }
     if (!dx && !dy) return;
     const len = Math.hypot(dx, dy);
@@ -3196,8 +3398,9 @@ export class GameController {
     // Phones: the top HUD stack covers the upper part of the view, so the front sits a little low.
     const lift = this.cam.viewW < 640 ? (this.cam.viewH * 0.08) / this.cam.zoom : 0;
     const k = this.followCam === null ? 1 : Math.min(1, dtMs / 350);
-    this.cam.x += (w.x - this.cam.x) * k;
-    this.cam.y += (w.y - lift - this.cam.y) * k;
+    const off = focusOffset(this.cam);
+    this.cam.x += (w.x - off.x - this.cam.x) * k;
+    this.cam.y += (w.y - off.y - lift - this.cam.y) * k;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
     this.followCam = { x: this.cam.x, y: this.cam.y };
   }
@@ -3214,13 +3417,27 @@ export class GameController {
 
   /**
    * Every programmatic camera jump (minimap, BASE / ARMY chips, alerts, H, centring) goes through here:
-   * it stops a touch fling (polish loop 69: the camera jumped, then drifted up to ~300 px away) and clamps.
+   * (x, y) goes to the middle of the view the HUD leaves clear; it stops a touch fling (polish loop 69: the camera jumped, then drifted up to ~300 px away) and clamps.
    */
   private jumpCamera(x: number, y: number): void {
     this.fling = null;
-    this.cam.x = x;
-    this.cam.y = y;
+    const off = focusOffset(this.cam);
+    this.cam.x = x - off.x;
+    this.cam.y = y - off.y;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  /** Screen px the HUD panels cover along each edge (see clampCamera, jumpCamera and the edge arrows). */
+  setInsets(insets: Insets | null): void {
+    this.keepSuggestedOutline(() => {
+      // What was in the middle of the clear view stays there.
+      const before = focusOffset(this.cam);
+      this.cam.insets = insets ?? undefined;
+      const after = focusOffset(this.cam);
+      this.cam.x += before.x - after.x;
+      this.cam.y += before.y - after.y;
+      clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    });
   }
 
   centerOnTile(tx: number, ty: number): void {
@@ -3326,6 +3543,7 @@ export class GameController {
     this.mouse.y = p.y;
     this.mouse.shift = ev.shiftKey;
     this.canvas?.focus();
+    this.releaseDeck();
     if (ev.button === 1) {
       // Middle-button drag pans the map (and never starts the browser's autoscroll).
       ev.preventDefault();
@@ -3413,6 +3631,7 @@ export class GameController {
     this.mouse.x = p.x;
     this.mouse.y = p.y;
     this.mouse.moved = true;
+    this.mouse.overHud = !!this.canvas && ev.target !== this.canvas;
     this.mouse.shift = ev.shiftKey;
     this.mouseMovedMs = performance.now();
     if (this.panDrag) {
@@ -3763,6 +3982,7 @@ export class GameController {
     if (digit && !ev.metaKey && !altGr) {
       const n = Number(digit);
       if (ev.ctrlKey || ev.altKey) this.assignGroup(n);
+      else if (this.deckArmed) this.pickDeckSlot(n, ev.shiftKey);
       else this.recallGroup(n, ev.timeStamp);
       ev.preventDefault();
       return;
@@ -3791,9 +4011,15 @@ export class GameController {
       else if (this.powerTarget) this.powerTarget = null;
       else if (this.placement) this.cancelPlacement();
       else if (this.mode !== 'normal') this.exitCursorMode();
-      else if (this.controlsOpen) this.toggleControls(false);
+      else if (this.deckArmed) this.releaseDeck();
+      else if (this.controlsOpen && !this.controlsCovered) this.toggleControls(false);
       else this.selection.clear();
+      this.uiListener?.();
       ev.preventDefault();
+    } else if (k === 'z') {
+      this.stepDeck();
+    } else if (k === 'j' || k === 'k' || k === 'l') {
+      this.armPowerSlot('jkl'.indexOf(k));
     } else if (k === 'm') {
       this.toggleSound();
     } else if (k === 'c') {
@@ -3823,14 +4049,12 @@ export class GameController {
       ev.preventDefault();
     } else if (k === 'g') {
       // Attack-move: armed units engage what they meet on the way to the clicked spot.
-      const armed = this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
-      if (armed) this.disarmPointer('attackMove');
-      else this.notice('Select combat units first, then G to attack-move');
-      this.attackMoveArmed = armed;
+      this.armAttackMove(true);
     } else if (k === 't' || (k !== 'e' && ev.code === 'KeyT')) {
       // Polish loop 42: the support powers had no key. Printed T, or the physical key on layouts
       // where that letter is unbound (as for Q).
       this.armNextPower();
+      this.uiListener?.();
     } else if ((k === 'e' || ev.code === 'KeyE') && ev.shiftKey) {
       // Polish loop 51: Shift+E pulls the one-tap ATTACK's survivors back to base (Field orders' Pull back).
       this.recallArmy();
@@ -3931,6 +4155,12 @@ export class GameController {
     this.controlsOpen = open;
     this.controlsDocked = nextDocked;
     this.uiListener?.();
+  }
+
+  /** The Players drawer or a pinned offer has the docked card's corner: Esc must not close a card nobody sees. */
+  private controlsCovered = false;
+  setControlsCovered(covered: boolean): void {
+    this.controlsCovered = covered;
   }
 
   /** The HUD listens for UI flags changed by hotkeys (shown at once, not on the next refresh). */
@@ -4104,8 +4334,21 @@ export class GameController {
     this.notice(`Group ${n}: ${parts.join(', ')} (press ${n} to select)`);
   }
 
+  /** Control groups that still have members (command bar chips). */
+  private hudGroups(): HudSnapshot['groups'] {
+    const out: HudSnapshot['groups'] = [];
+    for (const n of [...this.groups.keys()].sort((a, b) => a - b)) {
+      const live = this.liveGroup(n);
+      if (!live.length) continue;
+      const top = mostCommonType(live);
+      const def = top.kind === 'unit' ? this.sim.getUnitDef(top) : this.sim.getStructureDef(top);
+      out.push({ n, count: live.length, iconId: top.typeId, name: def?.name ?? top.typeId, selected: live.length === this.selection.size && live.every((e) => this.selection.has(e.id)) });
+    }
+    return out;
+  }
+
   /** N: select group N. Pressing N again quickly (double-tap) centres the camera on it. */
-  private recallGroup(n: number, nowMs: number): void {
+  recallGroup(n: number, nowMs = performance.now()): void {
     const live = this.liveGroup(n);
     if (!live.length) return this.notice(`Group ${n} is empty: Ctrl+${n} assigns the selection`);
     const doubleTap =
@@ -4383,8 +4626,9 @@ export class GameController {
     });
     // Playtest 13: on a phone the bottom band (command chips, PARADROP / RALLY tiles) and the top bar
     // cover the map, so a unit there counts as unseen.
-    const top = Math.min(56, this.cam.viewH * 0.1);
-    const bottom = this.cam.viewH - Math.min(220, this.cam.viewH * 0.3);
+    // On wide screens the HUD's own insets say what is covered.
+    const top = this.cam.insets?.top ?? Math.min(56, this.cam.viewH * 0.1);
+    const bottom = this.cam.viewH - (this.cam.insets?.bottom ?? Math.min(220, this.cam.viewH * 0.3));
     const seen = pts.filter((p) => {
       const at = gridToScreen(this.cam, p.x, p.y);
       return at.x >= 0 && at.y >= top && at.x <= this.cam.viewW && at.y <= bottom;
@@ -4650,6 +4894,18 @@ export class GameController {
     return null;
   }
 
+  /** This seat sets Mining Command's rally: it holds MINING without MILITARY (which sets the producer's). */
+  private setsMiningRally(): boolean {
+    return (this.roles & RALLY_DUTY) === ROLE_MINING;
+  }
+
+  /** The rally point of `e` this seat sets and clears (a seat with both duties clears both), or null. */
+  private seatRally(e: Entity): TilePos | null {
+    if ((this.roles & RALLY_DUTY) === 0) return null;
+    if (this.setsMiningRally()) return e.miningRally;
+    return e.rallyPoint ?? ((this.roles & ROLE_MINING) !== 0 ? e.miningRally : null);
+  }
+
   /** Selected own production structures (barracks, war factory, airfield) for rally points. */
   private selectedOwnProducers(): Entity[] {
     const out: Entity[] = [];
@@ -4769,11 +5025,12 @@ export class GameController {
       // Playtest 7: a rally flag tapped into the sea parked new infantry on the beach for the match.
       const ground = this.inMap(tile) ? this.rallyGroundError(producers, tile) : null;
       if (target && producers.some((p) => p.id === target.id)) {
-        this.issue({ type: 'SET_RALLY', structureIds, target: null });
+        const wasSet = producers.some((e) => this.seatRally(e) !== null);
+        if (this.issue({ type: 'SET_RALLY', structureIds, target: null }) && wasSet) this.notice(this.setsMiningRally() ? 'Mining rally point cleared' : 'Rally point cleared');
       } else if (ground) {
         this.refuse(ground);
       } else if (this.inMap(tile) && this.issue({ type: 'SET_RALLY', structureIds, target: { x: tile.x, y: tile.y } })) {
-        this.markers.push({ tx: tile.x, ty: tile.y, color: RALLY_COLOR, bornMs: performance.now() });
+        this.markers.push({ tx: tile.x, ty: tile.y, color: RALLY_FLAG_COLOR[this.setsMiningRally() ? 'mining' : 'main'], bornMs: performance.now() });
       }
     }
     if (!units.length) return;
@@ -4926,11 +5183,12 @@ export class GameController {
       cx = (cx + trip.ore.x + 0.5) / 2;
       cy = (cy + trip.ore.y + 0.5) / 2;
     }
-    const mx = this.cam.viewW * 0.12;
-    const my = this.cam.viewH * 0.15;
+    const view = clearRect(this.cam);
+    const mx = (view.x1 - view.x0) * 0.12;
+    const my = (view.y1 - view.y0) * 0.15;
     const inView = pts.every((p) => {
       const at = gridToScreen(this.cam, p.x, p.y);
-      return at.x >= mx && at.y >= my && at.x <= this.cam.viewW - mx && at.y <= this.cam.viewH - my;
+      return at.x >= view.x0 + mx && at.y >= view.y0 + my && at.x <= view.x1 - mx && at.y <= view.y1 - my;
     });
     // Playtest 9 re-run: a Power Plant suggestion sat inside the margins but under the Field orders
     // panel, so the click meant for the ghost landed on the panel (3 tries). A spot a HUD panel covers
@@ -5740,7 +5998,7 @@ export class GameController {
       const c = gridToScreen(this.cam, p.x + 0.5, p.y + 0.5);
       const phase = (age % 1000) / 1000;
       const fade = Math.max(0, 1 - age / PING_TTL_MS);
-      const edge = pingEdgeArrow(c.x, c.y, this.cam.viewW, this.cam.viewH);
+      const edge = pingEdgeArrow(c.x, c.y, this.cam.viewW, this.cam.viewH, 28, clearRect(this.cam));
       if (edge) {
         // Off-screen (playtest 10): an amber arrow on the edge pointing at it, with the sender's name.
         ctx.save();
@@ -5993,6 +6251,11 @@ export class GameController {
             cost: def.cost,
             available: available && !outReason,
             reason: outReason ?? reason,
+            buildSeconds: Math.ceil(def.buildTimeTicks / hz),
+            unlocks: [
+              ...Object.values(me.techTree.structures).filter((x) => x.buildable && x.prerequisites.includes(def.id)),
+              ...Object.values(me.techTree.units).filter((x) => x.producedBy === def.id || x.prerequisites.includes(def.id)),
+            ].map((x) => x.name),
             footprint: `${def.footprint.w}x${def.footprint.h}`,
             power: def.power,
             defence: defenceLine(def),
@@ -6044,6 +6307,7 @@ export class GameController {
           warhead: def.weapon ? def.weapon.warhead : null,
           harvester: this.harvesterTypeIds(me).has(def.id),
           cost: def.cost,
+          buildSeconds: Math.ceil(def.buildTimeTicks / hz),
           strength: unitStrength(def.cost, def.category === 'infantry'),
           available: available && !outReason,
           reason: outReason ?? reason,
@@ -6086,13 +6350,14 @@ export class GameController {
         if (line) hint = `${line} · fires on its own${e.ownerId === this.localNationId && me?.lowPower ? ' · LOW POWER: half rate' : ''}`;
       }
       canRally = e.kind === 'structure' && e.ownerId === this.localNationId && e.complete && !!sim.getStructureDef(e)?.productionQueue && (roles & RALLY_DUTY) !== 0;
-      rallySet = canRally && e.kind === 'structure' && !!e.rallyPoint;
+      rallySet = canRally && this.seatRally(e) !== null;
+      const rallyName = this.setsMiningRally() ? 'mining rally point' : 'rally point';
       if (canRally)
         hint = this.touchInput || this.simpleControls
-          ? `Click/tap the ground to ${rallySet ? 'move its' : 'set a'} rally point · queue units in the sidebar`
-          : `Right-click the ground to ${rallySet ? 'move its' : 'set a'} rally point · queue units in the sidebar`;
+          ? `Click/tap the ground to ${rallySet ? 'move its' : 'set a'} ${rallyName} · queue units from the build cards`
+          : `Right-click the ground to ${rallySet ? 'move its' : 'set a'} ${rallyName} · queue units from the build cards`;
       const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
-      if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · right-click it with land units to board, U to unload at the shore`;
+      if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · ${this.touchInput ? 'tap it with land units selected to board' : 'right-click it with land units to board, U to unload at the shore'}`;
       const owner = e.ownerId === this.localNationId ? '' : ` (${nameOf(e.ownerId)})`;
       label = `${def?.name ?? e.typeId}${owner}`;
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
@@ -6204,13 +6469,15 @@ export class GameController {
               .allianceMembers(me.id)
               .filter((id) => id !== me.id)
               .map((id) => this.nationName(id)),
+            size: sim.allianceMembers(me.id).filter((id) => !sim.findPlayer(id)?.defeated).length,
+            cap: st.maxAllianceSize,
             leadName: leadId && leadId !== me.id ? this.nationName(leadId) : null,
             leave: {
               available: leaveBlock === null,
               reason: leaveBlock === null ? null : leaveReason(sim, me.id, leaveBlock),
               leavingInS: me.leaveAtTick >= 0 ? Math.ceil((me.leaveAtTick - st.tick) / tickHz) : null,
             },
-            incoming: nations.filter((r) => r.proposalInS !== null).length,
+            incoming: pendingOffers(nations).filter((o) => o.kind === 'offer').length,
           }
         : null;
 
@@ -6299,6 +6566,8 @@ export class GameController {
           return g;
         }),
       placing: this.placement?.typeId ?? null,
+      deck: { open: this.deckOpen, armed: this.deckArmed, tab: this.deckTab, needId: this.deckNeed && performance.now() < this.deckNeed.untilMs ? this.deckNeed.id : null },
+      groups: this.hudGroups(),
       cursorMode: this.mode,
       sfxMuted: this.soundMuted,
       alerts: this.hudAlerts(),
@@ -6350,6 +6619,9 @@ export class GameController {
       selection: {
         count: sel.length,
         label,
+        iconId: sel.length ? mostCommonType(own.length ? own : sel).typeId : null,
+        canAttackMove: this.armedSelection(),
+        building: this.hudBuilding(),
         condition,
         buildPct,
         hint,

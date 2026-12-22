@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import NationEmblem from '@/app/components/NationEmblem';
+import { nationAccent } from '@/app/theme/nations';
 import { getCountry } from '@/config/countries';
 import NationIntel from '../room/NationIntel';
 import { blocDisclaimer, primerGroups } from '../model';
@@ -19,7 +20,7 @@ export default function NationPrimer() {
       {/* Playtest 10: 'flex' hides the browser's disclosure marker, so the panel read as a plain heading. */}
       <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-semibold text-[var(--text-strong)] [&::-webkit-details-marker]:hidden">
         <span>Know the nations</span>
-        <span aria-hidden className="font-mono text-xs uppercase tracking-[0.14em] text-[var(--accent)]">
+        <span aria-hidden className="text-[13px] text-[var(--accent)]">
           <span className="group-open:hidden">Show {nations} nations +</span>
           <span className="hidden group-open:inline">Hide −</span>
         </span>
@@ -40,9 +41,9 @@ export default function NationPrimer() {
                     <li key={id} className="rounded-sm border border-[var(--line)] bg-[var(--panel-raised)]">
                       <details>
                         <summary className="flex min-h-[52px] cursor-pointer items-center gap-3 px-3">
-                          <NationEmblem color={c.color} size={24} />
+                          <NationEmblem nation={c.id} size={24} />
                           <span className="flex min-w-0 flex-col">
-                            <span className="font-semibold" style={{ color: c.color }}>
+                            <span className="font-semibold" style={{ color: nationAccent(c.id) }}>
                               {c.name}
                             </span>
                             <span className="truncate text-xs text-[var(--text-muted)]">{c.tagline}</span>

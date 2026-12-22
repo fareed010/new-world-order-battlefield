@@ -52,12 +52,12 @@ Every call below is a decision made under the user's delegation. Code comments a
 | D3 | **A call sign is never asked for mid-flow.** On first load we generate one, `WORD-NN` (for example `VIPER-27`), from a fixed list of 64 military-neutral words plus 2 digits, using `crypto.getRandomValues`. This is UI code, so the engine's Math.random rule does not apply. The player can rename it anytime from the IdentityChip, `/profile` or `/settings`. The "Enter a call sign first." error path is removed. | It saves the first-run click A needed. |
 | D4 | **The emblem (insignia) is deterministic from `{callSign, emblemSeed}`.** It is generated (frame, device, tone and sprite silhouette) and can be overridden part by part in the editor. Other players see a call-sign-only emblem (seed 0), so there is **no protocol change**. You see your customised one. | It feels personal with zero relay cost. |
 | D5 | **Public listing is opt-in.** Quick-play rooms are listed by default. Rooms made with Create briefing default to private ("Invite only"); the host flips "List in Matches". Listings use an opaque `listingId`, never the room code and never the feed id. | This is the relay rule from the brief. |
-| D6 | **Nations are picked for you.** Quick play and joining from a card pick, in order: the favourite nation if free, else the last played, else the first free playable nation (`src/config/countries.ts` order). Quick play also auto-readies. Joining a custom room from a card does not auto-ready; READY is the one remaining click. | It cuts clicks without overriding hosts of custom games. |
+| D6 | **Nations are picked for you.** Quick play and joining from a card pick, in order: the nation selected on Home (`src/lib/nationChoice.ts`: the pick, else the last skirmish's or last played) if free, else the first free playable nation (`PLAYABLE_NATION_ORDER`). When it was taken, a toast names the nation you got. Quick play also auto-readies. Joining a custom room from a card does not auto-ready; READY is the one remaining click. | It cuts clicks without overriding hosts of custom games. |
 | D7 | **Lone quick-play player.** "Deploy vs AI now" is visible from second 0. At 45 s alone, a 10 s countdown banner shows "Deploying vs AI in 10 s · Keep waiting". At 0, the client (as host) adds one `normal` AI nation via UPDATE_SETTINGS, and since everyone is ready, the match starts. A human who joins first cancels the countdown. "Keep waiting" disables auto-deploy for that room. | Nobody waits forever. AI nations count toward MIN_NATIONS (`server/relay.ts:867`). |
-| D8 | **Invite links.** The short link is `/join/CODE`; the existing `/lobby?code=CODE` also works and takes the same path. With a profile, the page shows "Joining briefing CODE… Cancel" for 1.5 s and then auto-joins. On a first visit it shows one card with the generated call sign (editable) and "Join briefing", which is 1 click. | |
-| D9 | **Relay down means PLAY plays offline.** The PLAY label becomes "PLAY vs AI (offline)" and starts a skirmish right away with the profile defaults: last skirmish setup, else favourite nation, `random` map and one normal AI. A toast explains. | It never dead-ends. |
+| D8 | **Invite links.** The short link is `/join/CODE`; the existing `/lobby?code=CODE` also works and takes the same path. With a profile, the page shows "Joining briefing CODE… Cancel" for 1.5 s and then auto-joins. On a first visit it shows one card with the generated call sign (editable) and "Join briefing", which is 1 click. A **Same team** link adds `?team=<nation>` and seats the friend in that nation (else the host's, else their own pick); without it (**Versus**), and for typed codes, friends lead their own nation. | |
+| D9 | **Relay down means PLAY plays offline.** The PLAY label becomes "Play vs AI" and starts Play vs AI right away: the selected nation, `random` map and one AI. No toast: the button already says so. When the relay was not known to be down, a toast offers it instead. Home's Quick match never switches to a skirmish; it offers one in the toast, since Play vs AI is beside it. | It never dead-ends. |
 | D10 | **Friends are local name pins.** There is no presence (no ids). "Invite" copies or shares your room link and shows a toast that names the friend. Hints from feed names are out of scope. | Honest about what we can know. |
-| D11 | **Navigation.** The tabs are Home `/`, Play `/play`, Matches `/matches`, Profile `/profile` and Settings `/settings`. The game and the lobby room are outside the tab shell; the lobby keeps its TopBar plus an "HQ" link. | Full-screen game. The lobby CommandBar sits where a TabBar would be. |
+| D11 | **Navigation.** The tabs are Home `/`, Matches `/matches`, Profile `/profile` and Settings `/settings`. Home is where you play; `/play` stays for old links and lights Home, as `/skirmish` does. The game and the lobby room are outside the tab shell; the lobby keeps its TopBar plus an "HQ" link. | Full-screen game. The lobby CommandBar sits where a TabBar would be. |
 | D12 | **Visual language.** See section 9. Amber `--cta` marks only the single primary action per screen. Teal `--accent` marks active, focus and selection. Panels are squared with `bf-ticks` corners. Nothing is rounded past `rounded-sm`. There are no bright fills or bounce animations, and no emoji. | |
 | D13 | **QUICK_PLAY matching is atomic on the relay** (B), not list-then-join on the client (A). | No races, and one round trip. |
 | D14 | **Results history** is written once per matchId by the play page, from the outcome the engine already reports. Records are capped at 100. | |
@@ -73,16 +73,17 @@ Clicks are counted from `/`. "Click" means a pointer or keyboard activation.
 |---|---|---|
 | Returning or first-time player, someone online | PLAY → lands in a room, seated in their nation and auto-ready. The match starts when the room is ready. | **1** |
 | Nobody online | PLAY → "Deploy vs AI now" (or wait 55 s for the D7 auto-deploy) | **2** (or 1 plus a wait) |
-| Relay down | PLAY vs AI (offline) | **1** |
+| Relay down | Play vs AI | **1** |
 | Custom room from a card | Matches tab → Join (auto-seated) → READY | **3** (2 from `/matches`) |
 | Invite link, profile exists | open the link → READY | **1** (0 before READY) |
 | Invite link, first visit | open the link → Join briefing → READY | **2** |
+| Play vs AI | Home "Play vs AI" | **1** |
 | Skirmish rematch | Home Continue card "Rematch" | **1** |
 | After an online match | Results → "Play again" (quick play) | **1** |
 
 Also required:
-- PLAY is reachable in at most 1 click from every shell page. It is in the desktop nav and is the centre phone tab.
-- The `P` key triggers PLAY on `/` and `/play` when focus is not in a text field.
+- PLAY is reachable in at most 1 click from every shell page. It is in the desktop nav (not on `/skirmish`, where Start is the one amber button), and Home is the first phone tab.
+- The `P` key triggers Quick match on `/` and PLAY on `/play` when focus is not in a text field.
 
 ---
 
@@ -92,7 +93,7 @@ There is one route group, `src/app/(hub)/`. Its layout renders the shell. Moving
 
 | Route | File | Purpose |
 |---|---|---|
-| `/` | `src/app/(hub)/page.tsx` (moved from `src/app/page.tsx`) | Launcher (section 6.1). The globe and feed become the backdrop and the live section. |
+| `/` | `src/app/(hub)/page.tsx` (moved from `src/app/page.tsx`) | Home (section 6.1): globe nation picker and the two play buttons. |
 | `/play` | `src/app/(hub)/play/page.tsx` (new) | Play hub: Quick play, Browse matches, Create briefing, Join with code, Skirmish vs AI. A static segment beside `/play/[matchId]`; the App Router resolves static segments first. |
 | `/matches` | `src/app/(hub)/matches/page.tsx` (new) | Discovery grid of listed open rooms, plus "Live battles" (the read-only feed list moved from HomeLive). |
 | `/profile` | `src/app/(hub)/profile/page.tsx` (new) | Identity, service record, history, contacts. |
@@ -303,13 +304,13 @@ src/app/identity/useProfile.ts           + useSyncExternalStore over lib/profile
 src/app/components/MatchCard.tsx         + section 6.3
 src/app/components/PlayButton.tsx        + section 7.1 state machine
 src/app/components/MapThumb.tsx          + small MapPreview wrapper; 'random' -> hatched "Procedural theatre" plate
-src/app/home/HomeBackdrop.tsx            + Globe.tsx dimmed 40% behind the launcher; static image if prefers-reduced-motion
-src/app/home/Launcher.tsx                + PlayButton hero, ContinueCard, QuickModes, OpenMatchesStrip, SquadStrip
+src/app/home/GlobePicker.tsx             + Globe.tsx as the nation picker (hit test in globePick.ts); a still frame if prefers-reduced-motion
+src/app/home/NationRow.tsx               + the same choice as five radio buttons; NationDossier.tsx describes the selected one
+src/app/home/PlayActions.tsx             + Play vs AI and Quick match
 src/app/home/ContinueCard.tsx            + priority: live match session (rts.match) "Rejoin battle" > rts.lastRoom waiting "Back to briefing CODE" > last skirmish "Rematch"
-src/app/home/QuickModes.tsx              + 3 tiles: Skirmish vs AI · Browse matches · Join with code
-src/app/home/OpenMatchesStrip.tsx        + first 4 MatchCards + "All matches"
+src/app/home/MoreWays.tsx                + folded: Play with friends · Browse matches · Custom skirmish · Join with a code · SquadStrip
+src/app/home/OpenMatchesStrip.tsx        + first 2 MatchCards, hidden when none are open + "All matches"
 src/app/home/SquadStrip.tsx              + pinned then recent (max 6): Insignia, name, "Invite" (copies link if in a room, else creates a private room then copies)
-src/app/home/FrontStats.tsx              + existing stats as a stencil strip
 src/app/home/HomeLive.tsx                ~ feed ticker stays; battlefield list -> /matches "Live battles"; link "N open briefings"
 src/app/playhub/PlayHub.tsx              + PlayButton, ModeTile x4, JoinByCodeForm (reused), CreateBriefingCard (+ "List in Matches" switch)
 src/app/matches/MatchesClient.tsx        + MatchFilters, grid, Empty/Loading/Offline states, LiveBattles
@@ -323,9 +324,9 @@ src/app/lobby/LobbyClient.tsx            ~ no-room/no-code -> router.replace('/p
 src/app/lobby/shell/TopBar.tsx           ~ leading "HQ" link (ConfirmDialog if in room); host Public/Invite-only switch; Invite button
 src/app/lobby/room/InviteSheet.tsx       + copy link (/join/CODE), navigator.share when available, pinned+recent rows "Copy invite", host "List in Matches"
 src/app/lobby/room/QuickPlayWait.tsx     + searching banner + D7 countdown
-src/app/lobby/room/CommandBar.tsx        ~ one primary action; "Your nation: Germany · Change"; quick-play rooms show only READY/UNREADY + Leave
+src/app/lobby/room/CommandBar.tsx        ~ one primary action; says why Ready was lost; quick-play rooms show only READY/UNREADY + Leave
 src/app/lobby/room/StartChecklist.tsx    ~ uses lobby.minNations; host action "Add AI opponent and deploy"
-src/app/lobby/screens/RoomScreen.tsx     ~ "Show full briefing" toggle: every room starts collapsed (simple roster + Ready); the full board opens on demand (playtest 13)
+src/app/lobby/screens/RoomScreen.tsx     ~ every room opens on the simple view (CommandChain, NationList, Comms); "Show map, alliances and nation details" opens the full board
 src/app/lobby/screens/EntryScreen.tsx    ~ removed from routing (kept components JoinByCodeForm, CreateRoomCard reused by PlayHub)
 src/app/lobby/model.ts                   ~ minNations typed
 src/app/play/[matchId]/ResultsOverlay.tsx + extracted from GameCanvas.tsx 158-195 (section 6.6)
@@ -342,22 +343,21 @@ docs/player-flows.md                     this file
 
 Nothing new goes in `src/engine`. Nation names, colours and flags come from `src/config/countries.ts`, and maps from `src/config/maps/catalog.ts`. The existing `UnitSprite` lives in `src/app/lobby/ui/UnitSprite.tsx`. Import it from there; do not duplicate it.
 
-### 6.1 Home `/` (Launcher)
+### 6.1 Home `/`
 
-**Desktop layout.** The globe backdrop fills the first viewport. A left column (max 520 px) holds, from top to bottom:
-- **Stencil kicker:** "FRONTLINE COMMAND · THEATRE OPEN".
-- **PlayButton hero**, at full column width, 72 px tall.
-  - Amber `--cta` fill, dark text, mono 20 px, 0.18em tracking, `rounded-sm`, with bf-ticks corners.
-  - Its sub-label shows the state: "Quick match · ~1 min", or "3 commanders in the field".
-  - Below it is a muted text button: "Play with friends", which creates a private room and opens the InviteSheet.
-- **ContinueCard:** shown only if there is something to continue.
-- **QuickModes:** three squared tiles.
-- **OpenMatchesStrip:** shows "No open briefings yet. PLAY starts one." when the list is empty.
-- **SquadStrip:** hidden when there are no contacts.
+One question per area: which nation, and which of two buttons. Everything else is folded away or below the fold.
 
-**Right of the column (desktop) or below it (phone).** The live feed ticker and FrontStats. Below the fold, `#nations` (NationPrimer), as today.
+- **GlobePicker + NationRow:** the globe turns to the selected nation; clicking a playable nation (or its row button) selects it. The globe is a pointer shortcut, the row is the same choice for keyboards and screen readers. A live line ("3 battles live, 12 online") shows only while there is something live.
+- **NationDossier:** name, tagline, two passives, the unique unit and the superweapon.
+- **PlayActions:** "Play vs AI" (`<Nation>` vs 1 `<level>` AI) and "Quick match" (`<Nation>` vs real players). They never swap places. Amber marks Play vs AI until the first win, or while the relay is down, then Quick match.
+- **OpenMatchesStrip:** at most two rooms, only when some are open.
+- **MoreWays** (folded): Play with friends, Browse matches, Custom skirmish, Join with a code, SquadStrip.
+- **DailyOperation:** one line with Launch and Customise.
+- **Below the fold:** WarToday (feed, tallies) only when there is news, then `#nations` (the nation cards in `page.tsx`; each opens `/skirmish` with that nation, a partner card with that partner beside you).
 
-**Phone.** The globe is a 140 px band at the top; the column stacks (the eyebrow line is hidden and the nation picks run three across, so PLAY, a Last skirmish card and all five picks sit above the TabBar at 390x844). PLAY sits sticky above the TabBar only while it is scrolled out of view.
+**Desktop (md and up).** Dossier, buttons and MoreWays on the left; globe, row and daily operation on the right, in one screen. On short screens the buttons move to the top.
+
+**Phone.** Globe (232 px), row, dossier. The two buttons are docked above the TabBar, and toasts sit above them.
 
 ### 6.2 Play hub `/play`
 
@@ -386,7 +386,7 @@ Nothing new goes in `src/engine`. Nation names, colours and flags come from `src
 - **States:**
   - Loading: 6 skeleton cards with no shimmer when reduced motion is set.
   - Empty: "No open briefings." with buttons [PLAY] and [Create briefing].
-  - Offline: "Uplink offline." with buttons [PLAY vs AI (offline)] and [Retry].
+  - Offline: "Uplink offline." with buttons [Play vs AI] and [Retry].
 - **Live battles:** the read-only feed list below the grid (moved from HomeLive). It has no Join, because feed rooms have no code.
 
 ### 6.4 Profile `/profile`
@@ -431,12 +431,12 @@ States and labels:
 - `connecting`: "Contacting HQ…";
 - `searching`: "Finding a briefing…";
 - `joined`: navigate;
-- `offline`: "PLAY vs AI (offline)";
+- `offline`: "Play vs AI";
 - `error`.
 
 ```
 click → if relay snapshot says connected → QUICK_PLAY(profile.callSign)
-       else ensureConnected(4000) → true: QUICK_PLAY ; false: state=offline, start offline skirmish (D9) + toast
+       else ensureConnected(4000) → true: QUICK_PLAY ; false: state=offline, start Play vs AI (D9)
 QUICK_PLAY → LOBBY_STATE (we are in a room) →
    pickNation(lobby, profile, history)  (D6) → SELECT_COUNTRY
    if prefs.autoReadyQuickPlay → SET_READY true
@@ -451,7 +451,7 @@ errors: RATE_LIMITED → toast "Hold on a second" (button disabled 2 s); PROTOCO
 ### 7.2 Quick-play room (lobby)
 
 - RoomScreen detects `settings.quickPlay` (section 4.3).
-- **Layout.** The full briefing is collapsed. Shown: QuickPlayWait, a compact roster (Insignia, name, nation flag, READY), the CommandBar and Comms (collapsed on phone).
+- **Layout.** The simple view, as in 7.3, with QuickPlayWait on top while you are alone.
 - **Alone (no other humans):**
   - QuickPlayWait shows "Searching for commanders · 0:12", [Deploy vs AI now] (amber primary), [Invite a friend] (opens InviteSheet) and [Keep waiting].
   - At 45 s the D7 countdown starts.
@@ -461,7 +461,15 @@ errors: RATE_LIMITED → toast "Hold on a second" (button disabled 2 s); PROTOCO
 
 ### 7.3 Custom briefing
 
-PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch → `/lobby`. The simple roster is shown (the full briefing behind "Show full briefing", for host and invited guests alike), with InviteSheet auto-opened once.
+PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch → `/lobby`. The room opens on the simple view, for host and invited guests alike:
+
+- **CommandChain:** my nation, its commanders (Ready / Not ready / Offline) and four role cards: what the role does, who holds it, and Take / Keep / Give up, or why not.
+- **NationList:** every other nation, with Join team, Switch or Lead.
+- **Comms**, and the CommandBar with one main action.
+- "Show map, alliances and nation details" opens the full briefing.
+- **Room settings** (host) holds every host tool: map, alliances, seats, AI, remove a commander, start positions, close nation.
+- **InviteSheet** asks Same team or Versus first. After the host's Same team invite, one AI opponent joins together with the friend when the room has only one nation, because a match needs two. (Added at the invite, a host who readied up early started without the friend.) Play with friends opens it once; Create briefing does not.
+- **Losing Ready:** when the relay clears it (a setting, a role or a start position changed), the CommandBar says what changed, a cue plays and the button reads "Ready again".
 
 ### 7.4 Invite link (D8)
 
@@ -472,15 +480,15 @@ PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch 
 4. Errors:
    - ROOM_NOT_FOUND / WRONG_PHASE → "That briefing has closed or already deployed." with [PLAY] [Browse matches];
    - KICKED → existing RemovedScreen copy;
-   - relay down → RelayDownScreen with [PLAY vs AI (offline)].
+   - relay down → RelayDownScreen with [Play vs AI].
 
-`/lobby?code=` runs the same logic. RoomCodeChip and InviteSheet copy `${origin}/join/${code}`.
+`/lobby?code=` runs the same logic. RoomCodeChip copies `${origin}/join/${code}`; InviteSheet copies that, or the same with `?team=<nation>`.
 
 ### 7.5 Skirmish
 
-- **Quick skirmish:** one click, using the profile defaults.
-- **`/skirmish`:** pre-fills from `lastSkirmish`, else the favourite nation. `playerName` is the call sign.
-- On start, save `lastSkirmish` and navigate.
+- **Play vs AI:** one click: the selected nation against one AI on a `random` map. A one-off, so the last custom setup is kept.
+- **`/skirmish`:** nation, opponent strength (one choice for every AI) and map on one screen. Alliances, more AI nations and partners are under Advanced, which opens by itself when the setup uses them. Pre-fills from `lastSkirmish` and the selected nation. `playerName` is the call sign.
+- On start, save `lastSkirmish` and the selected nation, then navigate.
 
 ### 7.6 Connection lost (in game)
 
@@ -506,7 +514,6 @@ All toasts come from `toastStore`. Polite live region, at most 3 visible, newest
 - "<name> joined your briefing" (host or member, waiting rooms);
 - "<name> left";
 - "Invite link copied" (with the friend name when copied from contacts);
-- "Uplink lost: playing offline" (D9);
 - "That briefing just filled or closed";
 - "Update available: reload".
 
@@ -518,15 +525,14 @@ There is no toast in game except REGROUP_OFFER (phase 2), which reads "VIPER-27 
 
 **Desktop (≥ md, 768 px).** AppNav is sticky and 56 px tall, with a `--panel-solid` background and a 1 px `--line` bottom hairline.
 - **Left:** the wordmark "FRONTLINE COMMAND", mono 13 px, 0.2em tracking.
-- **Centre:** 5 NavLinks, mono uppercase 12 px with 0.14em tracking. The active link gets a 2 px `--accent` underline, brighter text and `aria-current="page"`.
-- **Right:** NavPlayButton (all hub pages except `/`), UplinkPill, IdentityChip and AudioSettingsButton.
+- **Centre:** 4 NavLinks, 14 px semibold sans. The active link gets a 2 px `--accent` underline, brighter text and `aria-current="page"`.
+- **Right:** NavPlayButton (all hub pages except `/`, `/play` and `/skirmish`, which have their own amber button), UplinkPill, IdentityChip and AudioSettingsButton.
 
 **Phone (< md).**
 - **Top strip** (48 px): wordmark, UplinkPill (dot only) and the Insignia 24 px linked to `/profile`. The audio control moves to Settings, and a small speaker sits in the strip.
 - **TabBar** is fixed at the bottom: 64 px plus `env(safe-area-inset-bottom)`, a `--panel-solid` background and a top hairline.
-  - It has 5 equal cells, each with a 22 px icon and a 10 px mono label.
+  - It has 4 equal cells, each with a 22 px icon and a 12 px label.
   - The active cell gets a teal 2 px top hairline and brighter text.
-  - **The centre cell, Play,** is a 44 px squared "launch key": amber 1 px outline and amber icon. It is not filled, so the amber stays for real CTAs.
 - **Main** gets `padding-bottom: calc(64px + env(safe-area-inset-bottom))`.
 
 **Accessibility.**
@@ -544,14 +550,16 @@ Lobby and join pages have no tabs. The game has no nav.
 
 ### 9.1 Tokens
 
-- `.briefing` from `src/app/lobby/briefing.css` is applied by the hub layout and the join page, so the tokens (`--cta #f2b544`, `--accent #2dd4bf`, `--panel`, `--panel-solid`, `--line`, …) are app-wide.
-- Move shared panel classes (`bf-ticks`, hairlines, stencil) only if needed. Do not fork them.
-- Fonts are the existing ones. Labels are mono uppercase and tracked; body text uses the existing sans.
+- One token set for menus and match: `:root` in `src/app/globals.css`. `.briefing` (`src/app/lobby/briefing.css`) only adds the menu page background. `src/app/theme/__checks__/tokens.ts` checks contrast, a single definition per token, and that every `var()` resolves.
+- `--line` edges static panels. `--line-strong` edges anything clickable and reaches 3:1 on every surface.
+- Nation accents and `NationEmblem` marks live in `src/app/theme/nations.ts` and `src/app/components/NationEmblem.tsx`. They colour the emblem, a HUD frame hairline and the loading screen, never units, the minimap or a status.
+- Fonts are the existing ones. Words are sans, sentence case. Mono is for numbers, timers, codes and keys. Screens not yet redesigned still use the older mono uppercase labels.
 
 ### 9.2 Rules
 
 - **Amber:** one primary action per screen.
 - **Teal:** active, focus and selected.
+- **Green, sky, orange, red:** yours or OK, ally or information, caution or a leaving ally, enemy or danger.
 - **Neutral slate:** everything else.
 - **Shapes:** squared panels, `rounded-sm` at most, 1 px hairlines, corner ticks on hero panels.
 - **Effects:** no gradients beyond the existing subtle panel vignette, no drop-shadow glows, no bounce or scale-pop animations. Transitions are 120-160 ms opacity or translate and are disabled under reduced motion.
@@ -631,7 +639,7 @@ Steps:
 3. `/matches` shows the quick-play card with no code visible. Inspect the WS frames: MATCH_LIST contains no 5-letter room code and no player ids.
 4. A custom briefing defaults to private, so it is not listed; flip it to public and it is listed.
 5. `/join/CODE` with a profile auto-joins; in a fresh profile it takes 1 click.
-6. Stop the relay (your own PID): PLAY → offline skirmish starts and the toast is shown.
+6. Stop the relay (your own PID): PLAY → Play vs AI starts.
 7. Results: Rematch and Play again work; `/profile` shows the incremented stats and the history row; pinning a squadmate puts them in Contacts.
 8. A phone viewport of 390x844: the TabBar is visible on hub pages and hidden in the lobby and game; nothing is covered by it; the audio popover has the new look.
 

@@ -179,8 +179,8 @@ export default function SettingsClient() {
       </Panel>
 
       <Panel title="Controls" id="controls">
-        <p className="hidden text-[13px] text-[var(--text-muted)] any-pointer-fine:block">In battle, press ? or F1 (or the ? button in the sidebar) to see this card.</p>
-        <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">In battle, tap the ? button in BUILD &amp; COMMAND to see this card.</p>
+        <p className="hidden text-[13px] text-[var(--text-muted)] any-pointer-fine:block">In battle, press ? or F1 (or open Menu, then All controls) to see this card.</p>
+        <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">In battle, open Menu, then All controls, to see this card.</p>
         {/* Two columns at most: three squeezed every description onto one word per line (playtest 3). The
             mouse column spans the full width: its long key labels left its descriptions 2-3 lines each.
             Touch-only devices list only their gestures (playtest 12: the mouse and key tables made the

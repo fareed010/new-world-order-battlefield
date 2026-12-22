@@ -21,7 +21,7 @@ import MenuMusic from '@/app/audio/MenuMusic';
 import { useLobbyAudio } from './useLobbyAudio';
 import InviteLanding from '@/app/join/InviteLanding';
 import { ROOM_CODE_RE } from '@/lib/invite';
-import { offlineSkirmishUrl } from '@/lib/quickPlay';
+import { playVsAiUrl } from '@/lib/quickPlay';
 
 /** Background reconnect while the relay is down: first try after this, doubling up to the max. */
 const BACKGROUND_RETRY_MIN_MS = 2000;
@@ -265,7 +265,7 @@ export default function LobbyClient() {
   if (inviteCode !== null && !lobby && !ROOM_CODE_RE.test(inviteCode.trim().toUpperCase())) {
     return (
       <LobbyShell topBar={topBar(null)}>
-        <InviteLanding rawCode={inviteCode} />
+        <InviteLanding rawCode={inviteCode} rawTeam={search.get('team')} />
       </LobbyShell>
     );
   }
@@ -278,7 +278,7 @@ export default function LobbyClient() {
           context={inviteCode ? `Can't reach HQ to join ${inviteCode.toUpperCase()}` : undefined}
           onRetry={() => void relay.connect()}
           retrying={snap.status === 'connecting'}
-          onOffline={() => router.push(offlineSkirmishUrl())}
+          onOffline={() => router.push(playVsAiUrl())}
         />
       </LobbyShell>
     );
@@ -300,7 +300,7 @@ export default function LobbyClient() {
         <RelayDownScreen
           context={inviteCode ? `Can't reach HQ to join ${inviteCode.toUpperCase()}` : undefined}
           onRetry={() => void relay.connect()}
-          onOffline={() => router.push(offlineSkirmishUrl())}
+          onOffline={() => router.push(playVsAiUrl())}
         />
       </LobbyShell>
     );
@@ -321,7 +321,7 @@ export default function LobbyClient() {
   if (code) {
     return (
       <LobbyShell topBar={topBar(null)}>
-        <InviteLanding rawCode={code} />
+        <InviteLanding rawCode={code} rawTeam={search.get('team')} />
       </LobbyShell>
     );
   }
@@ -329,7 +329,7 @@ export default function LobbyClient() {
     return (
       <LobbyShell topBar={topBar(null)}>
         <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
-          <p className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">Battle in progress</p>
+          <p className="text-[13px] font-semibold text-[var(--accent)]">Battle in progress</p>
           <Button variant="primary" size="lg" onClick={() => router.push(playUrl(match.matchId, snap.playerId!, match.matchSeed))}>
             Return to battle
           </Button>
@@ -349,7 +349,7 @@ function LeaveForPlay({ to = '/play' }: { to?: '/' | '/play' }) {
     router.replace(to);
   }, [router, to]);
   return (
-    <p role="status" className="p-8 font-mono text-xs uppercase tracking-[0.14em] text-[var(--text-muted)]">
+    <p role="status" className="p-8 text-[13px] text-[var(--text-muted)]">
       {to === '/' ? 'Back to HQ…' : 'Back to Play…'}
     </p>
   );

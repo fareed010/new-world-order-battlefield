@@ -1,41 +1,10 @@
 /*
- * Lobby "briefing room" tokens (docs/lobby-redesign.md section 9). Scoped to .briefing so no other
- * page changes. Components reference them through Tailwind arbitrary values, e.g. bg-[var(--panel)].
+ * Menu page surface (hub, lobby, join). The colour tokens live in globals.css :root, shared with the
+ * match HUD; src/app/theme/__checks__/tokens.ts fails if a second set appears here.
  */
 .briefing {
-  --bg: #04070b;
-  --panel: rgba(13, 19, 26, 0.85);
-  --panel-solid: #0d131a;
-  --panel-raised: #111a23;
-  --table: #0a1a1f;
-  --line: #1f2a36;
-  --line-strong: #2a3846;
-  /* Border of an interactive tile (polish loop 58): 3:1 or more on the panels and page (WCAG 1.4.11); --line stays for static panels. */
-  --line-control: #526479;
-  --text: #e2e8f0;
-  --text-strong: #f8fafc;
-  --text-muted: #94a3b8;
-  /* #7d8ba0, not slate-500: small dim text must clear WCAG AA 4.5:1 on --panel-raised (playtest 3). */
-  --text-dim: #7d8ba0;
-  --cta: #f2b544;
-  --cta-hover: #ffd27a;
-  --on-cta: #1a1204;
-  --accent: #2dd4bf;
-  --on-accent: #04131a;
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  --warn-bg: #2a2210;
-  --err: #f87171;
-  --err-bg: #2a1215;
-  --err-line: #7f1d1d;
-  --info: #7dd3fc;
-  --info-bg: #0c2230;
-  --ai: #9aa7b6;
-  --closed: #a5b4fc;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-
   background-color: var(--bg);
-  background-image: radial-gradient(ellipse 80% 60% at 70% 20%, #0e2233 0%, #04070b 70%);
+  background-image: radial-gradient(ellipse 80% 60% at 70% 20%, #0c1a26 0%, var(--bg) 70%);
   color: var(--text);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
@@ -107,15 +76,6 @@
 .briefing .bf-pulse {
   animation: bf-pulse 1.2s ease-in-out infinite;
 }
-@keyframes bf-fade {
-  from {
-    opacity: 0;
-  }
-}
-.briefing .bf-fade {
-  animation: bf-fade 400ms var(--ease);
-}
-
 /* Room grid: phone = one panel (tabs); tablet = board | (briefing over comms); desktop = three columns. */
 .briefing .bf-room {
   display: grid;
@@ -207,5 +167,11 @@ html:has(.briefing.hub:not([style*='display: none'])) {
 @media (min-width: 48rem) {
   html:has(.briefing.hub:not([style*='display: none'])) {
     scroll-padding-bottom: 8px;
+  }
+}
+/* Home on an upright phone docks its two play buttons above the TabBar (PlayActions). */
+@media (max-width: 47.99rem) and (min-height: 521px) {
+  html:has(.briefing.hub:not([style*='display: none']) [data-home-actions]):not(:has([style*='display: none'] [data-home-actions])) {
+    scroll-padding-bottom: calc(164px + env(safe-area-inset-bottom));
   }
 }
