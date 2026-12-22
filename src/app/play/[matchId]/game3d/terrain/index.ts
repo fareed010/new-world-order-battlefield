@@ -120,11 +120,11 @@ class Battlefield implements Terrain {
   /** Leaves part before an enemy the player sees and aims at, as they do before the own unit. */
   private partLeaves(frame: Frame): void {
     const at = this.parts.shared.uQuarry.value;
-    const { drive, camera } = frame;
+    const { drive, camera, view } = frame;
     let least = Infinity;
-    if (drive) {
+    if (view.mode === 'third' || view.mode === 'first') {
       const eye = camera.position;
-      const [ax, az] = [drive.aim.x - eye.x, drive.aim.z - eye.z];
+      const [ax, az] = drive ? [drive.aim.x - eye.x, drive.aim.z - eye.z] : [Math.cos(view.lookYaw), Math.sin(view.lookYaw)];
       const reach = Math.hypot(ax, az) || 1;
       for (let i = 0; i < frame.units.length; i++) {
         const e = frame.units[i];

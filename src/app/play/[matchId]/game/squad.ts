@@ -18,8 +18,9 @@ export const SQUAD_ORDERS: readonly { order: SquadOrder; label: string; short: s
 /** Tiles from the leader within which units belong to the squad; those already under orders stay in it for longer. */
 export const SQUAD_REACH = 9;
 const SQUAD_KEEP = 30;
-/** How far behind the leader the squad walks, how far that place moves before it is told again, and how often at most. */
-const BEHIND = 1.8;
+/** How far behind and beside the leader the two halves of the squad walk, clear of the camera's place at its back, how far that place moves before it is told again, and how often at most. */
+const BEHIND = 0.9;
+const BESIDE = 1.9;
 const RENEW_TILES = 1.4;
 const RENEW_TICKS = 14;
 /** Farther behind than this a unit catches up without stopping to fight. */
@@ -147,9 +148,24 @@ export class Squad {
     [this.goalX, this.goalZ] = [x, z];
     const near = units.filter((e) => far(e, lead.x, lead.z) <= STRAGGLER);
     const late = units.filter((e) => !near.includes(e));
-    const a = near.length > 0 && this.move(near, x, z, true, spoken);
-    const b = late.length > 0 && this.move(late, x, z, false, spoken && !a);
-    return a || b;
+    let sent = false;
+    for (const [group, attackMove] of [[near, true], [late, false]] as const) {
+      const wings = this.wings(group, lead);
+      for (const side of [0, 1] as const) {
+        if (!wings[side].length) continue;
+        const out = side === 0 ? -BESIDE : BESIDE;
+        sent = this.move(wings[side], x - Math.sin(lead.yaw) * out, z + Math.cos(lead.yaw) * out, attackMove, spoken && !sent) || sent;
+      }
+    }
+    return sent;
+  }
+
+  /** Left and right halves: whoever is farther to one side takes it, so nobody crosses in front of the driver. */
+  private wings(units: Entity[], lead: Leader): readonly [Entity[], Entity[]] {
+    const across = (e: Entity) => (e.y / SUBTILES_PER_TILE - lead.z) * Math.cos(lead.yaw) - (e.x / SUBTILES_PER_TILE - lead.x) * Math.sin(lead.yaw);
+    const sorted = [...units].sort((a, b) => across(a) - across(b) || a.id - b.id);
+    const half = sorted.length === 1 ? (across(sorted[0]) < 0 ? 1 : 0) : Math.floor(sorted.length / 2);
+    return [sorted.slice(0, half), sorted.slice(half)];
   }
 
   private move(units: Entity[], x: number, z: number, attackMove: boolean, spoken: boolean): boolean {
