@@ -25,6 +25,15 @@ export interface DifficultyProfile {
    */
   raidUnits: number;
   maxRaids: number;
+  /**
+   * The war at sea (MatchConfig.navies, on AI_NAVAL_MAPS): most warships kept (0 = no navy at all), ships that
+   * gather before the fleet leaves for an enemy, and units in each landing by transport (0 = none).
+   */
+  fleetSize: number;
+  fleetWave: number;
+  landingUnits: number;
+  /** The Naval Yard follows this structure in the build order. */
+  navalYardAfter: string;
   /** No attack wave is launched before this sim tick (defence is always allowed). */
   firstAttackTick: number;
   /** Minimum ticks between two attack waves. */
@@ -100,6 +109,10 @@ const NORMAL: DifficultyProfile = {
   waveGrowth: 2,
   maxWave: 24,
   eventSquad: 4,
+  fleetSize: 5,
+  fleetWave: 2,
+  landingUnits: 3,
+  navalYardAfter: 'radar',
   raidUnits: 3,
   maxRaids: 4,
   firstAttackTick: MINUTE * 4,
@@ -145,6 +158,10 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveGrowth: 1,
     maxWave: 6,
     eventSquad: 2,
+    fleetSize: 0,
+    fleetWave: 0,
+    landingUnits: 0,
+    navalYardAfter: '',
     raidUnits: 2,
     maxRaids: 2,
     firstAttackTick: (MINUTE * 9) / 2,
@@ -174,6 +191,10 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveGrowth: 1,
     maxWave: 18,
     eventSquad: 3,
+    fleetSize: 3,
+    fleetWave: 2,
+    landingUnits: 3,
+    navalYardAfter: 'radar',
     raidUnits: 2,
     maxRaids: 3,
     firstAttackTick: (MINUTE * 9) / 2,
@@ -217,6 +238,9 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     waveGrowth: 3,
     maxWave: 32,
     eventSquad: 6,
+    fleetSize: 8,
+    // Straight after the Radar it lost the match on land: 34 of 150 won against a Ruthless without a navy.
+    navalYardAfter: 'tech_center',
     raidUnits: 4,
   },
 };
@@ -241,6 +265,19 @@ export const AI_RAID_INTERVAL_TICKS = (MINUTE * 3) / 2;
 export const AI_RAID_ROAD_PERCENT = 125;
 /** After this long a raid's survivors join the attack waves. */
 export const AI_RAID_TICKS = MINUTE * 2;
+
+/** Maps whose nations meet at sea: AI nations build ships only here (MatchConfig.navies, SIM_VERSION 86). */
+export const AI_NAVAL_MAPS: readonly string[] = ['world', 'jpn', 'gbr'];
+/** At most one landing by transport in this long. */
+export const AI_LANDING_INTERVAL_TICKS = MINUTE * 2;
+/** A landing leaves only when the army at home is this many times its size. */
+export const AI_LANDING_HOME_SHARE = 4;
+/** The boat leaves with whoever is aboard after this long, and turns back when it has not arrived after that long. */
+export const AI_LANDING_BOARD_TICKS = MINUTE / 2;
+export const AI_LANDING_SAIL_TICKS = MINUTE * 3;
+/** A landing beach lies at most this far from the enemy's start, and at least this far from any of its defences. */
+export const AI_LANDING_SEARCH_TILES = 20;
+export const AI_LANDING_CLEAR_TILES = 9;
 
 /** Tiles around the yard that count as "the base" for defence. */
 export const AI_BASE_RADIUS_TILES = 16;

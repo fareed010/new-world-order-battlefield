@@ -392,7 +392,7 @@ export class Simulation {
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
-      const tree = getCountryTechTree(countryId, partnerId);
+      const tree = getCountryTechTree(countryId, partnerId, config.navies === true);
       const techTree = config.airlift === true ? { ...tree, supportPowers: [...tree.supportPowers, AIRLIFT] } : tree;
       const spawn = map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
@@ -5209,6 +5209,12 @@ export class Simulation {
   groundRegionAt(x: number, y: number): number {
     const { width, height } = this.st;
     return x < 0 || y < 0 || x >= width || y >= height ? -1 : this.groundComp[y * width + x];
+  }
+
+  /** The body of water (sea, lake or river) tile (x, y) belongs to, or -1: ships sail only within one. */
+  waterRegionAt(x: number, y: number): number {
+    const { width, height } = this.st;
+    return x < 0 || y < 0 || x >= width || y >= height ? -1 : this.waterComp[y * width + x];
   }
 
   /** A border checkpoint: a building that gives its holder land. */

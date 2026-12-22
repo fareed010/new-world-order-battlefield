@@ -178,6 +178,12 @@ Expect company about three minutes in: the nearest AI enemy sends a small raid (
 Seasoned, four on Ruthless), even across the oceans of World War. Your starting units can meet a Recruit raid. Later raids
 may come from the others in turn.
 
+On World War, Japan and the United Kingdom the war is at sea too. From Regular up, AI nations build a Naval Yard and a small
+fleet (up to three warships on Regular, five on Seasoned, eight on Ruthless), shell bases near the coast, and land soldiers by
+transport while their army attacks over land. Their Destroyers outrange a Gun Turret; aircraft and Rocket Troopers sink them,
+and Gunboats escort them against aircraft. Your own ships are cheaper and stronger than the lobby's base figures on every map:
+40% cheaper, 30% faster to build, 40% more health and 30% more damage.
+
 | Level | How it plays |
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers. Keeps a small army and builds one Gun Turret. |

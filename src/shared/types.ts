@@ -34,8 +34,9 @@
  * 34: TICK may change the input delay (`delay`) and name the seat that holds the match back (`slow`).
  * 35 (globe loop 45): MatchConfig.airlift.
  * 36 (globe loop 46): MatchConfig.raids.
+ * 37 (globe loop 62): MatchConfig.navies.
  */
-export const PROTOCOL_VERSION = 36;
+export const PROTOCOL_VERSION = 37;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -312,8 +313,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     harder and the Highland Ranger is cheaper with an anti-materiel rifle; Iran's ore bonus and the building
  *     discounts of Russia and China shrink. Seasoned and Ruthless build an Airfield, and
  *     Regular's waves grow to 18.
+ * 86: (globe loop 62) the war at sea (MatchConfig.navies): ships are cheaper and stronger (FLEET_MODIFIERS), and on the World, Japan and United Kingdom maps AI nations
+ *     from Regular up build a Naval Yard and a fleet, attack along the coast and land troops by transport. Matches
+ *     without the setting play as before.
  */
-export const SIM_VERSION = 85;
+export const SIM_VERSION = 86;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -864,6 +868,11 @@ export interface MatchConfig {
   airlift?: boolean;
   /** AI nations raid each enemy early (src/config/ai.ts, raidUnits). Absent = no, as in every match before SIM_VERSION 84. */
   raids?: boolean;
+  /**
+   * The war at sea: every nation's ships are cheaper and stronger (FLEET_MODIFIERS), and AI nations build them where
+   * the sea matters (src/config/ai.ts, AI_NAVAL_MAPS). Absent = no, as in every match before SIM_VERSION 86.
+   */
+  navies?: boolean;
   /**
    * Seats (design (a)): who may issue commands for which nation. Validated identically by every sim
    * (invalid entries are dropped, see Simulation). Every nation left without a valid seat gets an

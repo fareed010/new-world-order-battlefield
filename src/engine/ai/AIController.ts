@@ -10,6 +10,7 @@
  *  - repair damaged structures; rally new units to a staging point;
  *  - defend when enemies enter the base, otherwise attack in growing waves;
  *  - early on, raid each hostile nation in turn with a few quick units (MatchConfig.raids);
+ *  - where the sea matters, build a fleet and land troops (MatchConfig.navies, Navy.ts);
  *  - fire support powers / the superweapon when ready (never onto a cluster with allied entities);
  *  - alliance awareness (backlog M4.4): only hostile nations are enemies, the army also defends
  *    allied construction yards near its own, and the President answers / makes alliance proposals
@@ -48,6 +49,7 @@ import { AIRLIFT } from '@/config/supportPowers';
 import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID, PROPOSAL_TTL } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
+import { Navy } from './Navy';
 import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
 import type { Simulation } from '../Simulation';
@@ -62,6 +64,7 @@ const SPAWN_SEARCH_RADIUS_TILES = 6;
 /** Idle units sharing a tile spread to free tiles within this radius (spreadIdle), this many per think. */
 const SPREAD_RADIUS_TILES = 4;
 const SPREAD_PER_THINK = 12;
+const NAVAL_YARD_ID = 'naval_yard';
 const RETARGET_INTERVAL_THINKS = AI_RETARGET_INTERVAL_THINKS;
 /**
  * Seed mixer for a seat's join order within its nation (design (g)). Order 0 mixes in 0, so a
@@ -116,6 +119,11 @@ export class AIController {
   private raidTarget: PlayerId | null = null;
   private raidSince = -1;
   private readonly raided = new Set<PlayerId>();
+  private readonly navy: Navy;
+  /** The profile's build order, with a Naval Yard in it for a nation that goes to sea. */
+  private readonly buildOrder: readonly string[];
+  /** Whether there was a place for a Naval Yard, and the think that looked. */
+  private navalSite = { think: -1, found: false };
   /** Sim tick the last attack wave was launched (-1 = none yet). */
   private lastWaveTick = -1;
   /** Attack waves launched so far (SIM_VERSION 24): waves take turns between the hostile nations. */
@@ -171,6 +179,8 @@ export class AIController {
     this.rng = new Mulberry32((seed ^ Math.imul(slot + 1, 0x9e3779b1) ^ Math.imul(order, SEAT_ORDER_SEED_K2)) >>> 0);
     this.offset = (slot * 7) % this.profile.thinkIntervalTicks;
     this.waveSize = this.profile.firstWave;
+    this.navy = new Navy(sim, this.profile);
+    this.buildOrder = this.navy.enabled ? this.profile.buildOrder.flatMap((id) => (id === this.profile.navalYardAfter ? [id, NAVAL_YARD_ID] : [id])) : this.profile.buildOrder;
   }
 
   /**
@@ -212,6 +222,8 @@ export class AIController {
       for (const p of this.sim.state.players) h = hashInt(h, this.raided.has(p.id) ? 1 : 0);
       for (const id of [...this.raiders].sort((a, b) => a - b)) h = hashInt(h, id);
     }
+    // SIM_VERSION 86; only once a navy has sailed.
+    h = this.navy.digest(h);
     // Polish loop 67, only once any is seen: runs before then hash as before.
     if (this.seenStructures.size) {
       const seen = [...this.seenStructures].sort((a, b) => a - b);
@@ -378,8 +390,8 @@ export class AIController {
     const margin = me.powerProduced - me.powerConsumed;
     const powerId = tree.structureIds.find((id) => tree.structures[id].role === 'power');
     const need = new Map<string, number>();
-    for (const id of this.profile.buildOrder) {
-      if (!tree.structures[id]) continue;
+    for (const id of this.buildOrder) {
+      if (!tree.structures[id] || (id === NAVAL_YARD_ID && !this.hasNavalSite(me, own))) continue;
       need.set(id, (need.get(id) ?? 0) + 1);
       if (count(id) < need.get(id)!) {
         const def = tree.structures[id];
@@ -389,6 +401,17 @@ export class AIController {
     }
     if (powerId && margin < 0) return powerId;
     return null;
+  }
+
+  /** A Naval Yard stands, or there is a place for one now: without one the build order goes on without it. */
+  private hasNavalSite(me: PlayerState, own: Entity[]): boolean {
+    if (own.some((e) => e.kind === 'structure' && e.typeId === NAVAL_YARD_ID)) return true;
+    if (this.navalSite.think !== this.thinks) {
+      const yard = own.find((e) => e.kind === 'structure' && me.techTree.structures[e.typeId]?.role === 'construction');
+      const site = yard ? this.findSpot(me, NAVAL_YARD_ID, yard, true) : null;
+      this.navalSite = { think: this.thinks, found: site !== null };
+    }
+    return this.navalSite.found;
   }
 
   /** The nation's harvester unit (its refinery's free unit) and its cost, or null. */
@@ -568,7 +591,7 @@ export class AIController {
   }
 
   /** Nearest valid spot around the yard, keeping a 1-tile lane around footprints when possible. */
-  private findSpot(me: PlayerState, structureId: string, yard: Entity): TilePos | null {
+  private findSpot(me: PlayerState, structureId: string, yard: Entity, ignoreFunds = false): TilePos | null {
     const sim = this.sim;
     const st = sim.state;
     const def = me.techTree.structures[structureId];
@@ -620,7 +643,8 @@ export class AIController {
     };
     let fallback: TilePos | null = null;
     for (const c of candidates) {
-      if (!sim.canPlaceStructure(me.id, structureId, c)) continue;
+      if (!(ignoreFunds ? sim.canPlaceStructureIgnoringFunds(me.id, structureId, c) : sim.canPlaceStructure(me.id, structureId, c))) continue;
+      if (def.placement === 'water' && !this.navy.leadsToEnemy(me, c)) continue;
       if (this.laneClear(c.x, c.y, w, h) && !hasUnits(c.x, c.y)) return { x: c.x, y: c.y };
       fallback ??= { x: c.x, y: c.y };
     }
@@ -805,7 +829,15 @@ export class AIController {
     for (const prod of own) {
       if (prod.kind !== 'structure' || !prod.complete) continue;
       const sdef = tree.structures[prod.typeId];
-      if (!sdef?.productionQueue || sdef.placement === 'water') continue;
+      if (!sdef?.productionQueue) continue;
+      if (sdef.placement === 'water') {
+        if (!this.navy.enabled || broke || prod.productionQueue.length > 0) continue;
+        const ship = this.navy.nextShip(own, buildable, spendable);
+        if (!ship) continue;
+        out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: ship.id });
+        spendable -= ship.cost;
+        continue;
+      }
       if ((roles & ROLE_MILITARY) !== 0 && this.rallied.get(prod.id) !== stagingKey) {
         this.rallied.set(prod.id, stagingKey);
         out.push({ type: 'SET_RALLY', structureIds: [prod.id], target: staging });
@@ -1038,7 +1070,7 @@ export class AIController {
   /** Combat ground units the AI commands (no MCV, naval or transports). */
   private armyOf(own: Entity[]): Entity[] {
     return own.filter((e) => {
-      if (e.kind !== 'unit' || e.typeId === MCV_UNIT_ID || e.naval) return false;
+      if (e.kind !== 'unit' || e.typeId === MCV_UNIT_ID || e.naval || this.navy.isRider(e.id)) return false;
       const d = this.sim.getUnitDef(e);
       return !!d?.weapon && !d.transportCapacity;
     });
@@ -1166,6 +1198,12 @@ export class AIController {
 
   private manageArmy(me: PlayerState, own: Entity[], yard: Entity | null, out: LocalCommand[]): void {
     const sim = this.sim;
+    if (this.navy.enabled) {
+      const mayAttack = this.profile.partnerWaves || !this.alliedWithHuman(me);
+      const targets = sim.state.entities.filter((e) => this.isEnemy(me, e));
+      const free = this.homeArmy(own);
+      for (const u of this.navy.command(me, own, targets, free, mayAttack, this.attackers.size > 0, this.thinks % RETARGET_INTERVAL_THINKS === 0, out)) this.attackers.add(u.id);
+    }
     const army = this.sendSquad(this.sendRaid(me, this.armyOf(own), out), out);
     const alive = new Set(army.map((e) => e.id));
     const hadAttackers = this.attackers.size;

@@ -16,7 +16,7 @@
  */
 
 import { SIM_VERSION } from './types';
-import { COUNTRIES, PARTNER_GRANTS, PARTNER_GRANT_VALUE_CLASS } from '@/config/countries';
+import { COUNTRIES, FLEET_MODIFIERS, PARTNER_GRANTS, PARTNER_GRANT_VALUE_CLASS } from '@/config/countries';
 import { BASE_UNITS, MAX_ARMOR, SUBTILES_PER_TILE, WARHEAD_VS } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS } from '@/config/structures';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
@@ -53,6 +53,8 @@ export interface ContentTables {
   blocs: unknown;
   /** Partner grants (M2.9): what each partner value merges into a nation's tech tree. */
   partnerGrants: unknown;
+  /** What MatchConfig.navies does to every nation's ships. */
+  fleetModifiers: unknown;
   /** Country map data, one digest per map (src/config/maps/catalog.ts MAP_CONTENT_DIGESTS). */
   mapDigests: unknown;
   /** Every exported engine constant (economy, radii, intervals, diplomacy timers...). */
@@ -86,6 +88,7 @@ export function currentContentTables(): ContentTables {
     },
     blocs: { blocs: BLOCS, nonalignedPartners: NONALIGNED_PARTNERS },
     partnerGrants: { grants: PARTNER_GRANTS, domestic: DOMESTIC_GRANT, valueClass: PARTNER_GRANT_VALUE_CLASS },
+    fleetModifiers: FLEET_MODIFIERS,
     mapDigests: MAP_CONTENT_DIGESTS,
     engineConstants: { ...ENGINE_CONSTANTS },
     // The whole module, like the engine constants: a newly added export cannot be left out.

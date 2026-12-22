@@ -45,6 +45,7 @@ function play(duel: Duel): Result {
     airlift: true,
     mapEvents: true,
     raids: true,
+    navies: true,
   };
   const sim = new Simulation(config);
   const ais = config.players.map((p, i) => new AIController(sim, p.id, duel.levels[i], new Set()));

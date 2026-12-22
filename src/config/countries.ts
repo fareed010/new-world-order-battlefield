@@ -996,7 +996,19 @@ deepFreeze(COUNTRIES);
 deepFreeze(PARTNER_GRANTS);
 deepFreeze(DOMESTIC_GRANT);
 
-/** Keyed `${countryId}|${partnerId ?? ''}` (design (e)). */
+/**
+ * Every nation's ships in a match with MatchConfig.navies (SIM_VERSION 86). At their base prices a fleet lost the
+ * match for whoever built it: an AI with a navy won 12 of 60 duels against the same AI without one.
+ */
+export const FLEET_MODIFIERS: readonly UnitStatModifier[] = deepFreeze([
+  { label: 'War at sea: ships cost 40% less', scope: { categories: ['naval'] }, stat: 'cost', pct: 60 },
+  { label: 'War at sea: ships build 30% faster', scope: { categories: ['naval'] }, stat: 'buildTimeTicks', pct: 70 },
+  { label: 'War at sea: ship HP +40%', scope: { categories: ['naval'] }, stat: 'hp', pct: 140 },
+  { label: 'War at sea: ship damage +30%', scope: { categories: ['naval'] }, stat: 'weapon.damage', pct: 130 },
+  { label: 'War at sea: Destroyer range +2', scope: { unitIds: ['destroyer'] }, stat: 'weapon.rangeTiles', flat: 2 },
+]);
+
+/** Keyed `${countryId}|${partnerId ?? ''}|${navies}` (design (e)). */
 const techTreeCache = new Map<string, CountryTechTree>();
 
 /**
@@ -1015,13 +1027,15 @@ const techTreeCache = new Map<string, CountryTechTree>();
  * in step 5 and its economy percentages multiply the country's (integer applyPct). With partnerId
  * null / undefined the result is byte-identical to the tree before partners existed.
  *
+ * `navies` (MatchConfig.navies) runs FLEET_MODIFIERS after those.
+ *
  * Result is deep-frozen and cached; callers must not mutate it.
  * Throws on unknown country or partner, or on overrides/starting units that reference unknown units.
  */
-export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null): CountryTechTree {
+export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null, navies = false): CountryTechTree {
   if (!isCountryId(countryId)) throw new Error(`Unknown country: ${countryId}`);
   if (partnerId !== null && !isPartnerId(partnerId)) throw new Error(`Unknown partner: ${partnerId}`);
-  const key = `${countryId}|${partnerId ?? ''}`;
+  const key = `${countryId}|${partnerId ?? ''}|${navies}`;
   const cached = techTreeCache.get(key);
   if (cached) return cached;
 
@@ -1034,7 +1048,7 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
       if (v !== undefined) economy[k] = applyPct(economy[k], v);
     }
   }
-  const unitModifiers = grant?.unitModifiers ? [...c.unitModifiers, ...grant.unitModifiers] : c.unitModifiers;
+  const unitModifiers = [...c.unitModifiers, ...(grant?.unitModifiers ?? []), ...(navies ? FLEET_MODIFIERS : [])];
   const units = new Map<UnitTypeId, ResolvedUnit>();
 
   // 1. base units

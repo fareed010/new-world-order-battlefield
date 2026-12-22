@@ -486,6 +486,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       ...(setup.mapEvents === false ? {} : { mapEvents: true }),
       airlift: true,
       raids: true,
+      navies: true,
     },
   };
   try {
