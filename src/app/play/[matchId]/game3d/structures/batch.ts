@@ -1,8 +1,8 @@
 /** Instanced drawing of one model: its core and its near-camera details, sharing per-instance state. */
 
 import { DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, type BufferGeometry, type Matrix4, type MeshStandardMaterial, type Vector3 } from 'three';
-import { Kit, type Chimney, type Part, type Vent } from './kit';
-import { typeMaterials, type SharedUniforms, type TypeMaterials } from './material';
+import { Kit, LEVELS, type Chimney, type Fit, type Level, type Part, type Vent } from './kit';
+import { STYLE_STEP, typeMaterials, type SharedUniforms, type TypeMaterials } from './material';
 
 /** Everything the shader wants to know about one instance. */
 export interface Look {
@@ -25,11 +25,22 @@ export interface Look {
   seed: number;
   /** Row of its holes in the scar texture, 0 = whole. */
   scar: number;
+  /** The nation that built it (nations.ts), 0 = nobody. */
+  style: number;
 }
 
 const FIRST_CAPACITY = 16;
-const STATE = ['iTeam', 'iState', 'iAnim', 'iClock'] as const;
-const WIDTH: Readonly<Record<(typeof STATE)[number], number>> = { iTeam: 4, iState: 4, iAnim: 4, iClock: 4 };
+/** What a model stands on: where, and the footprint and contact shade of the building it belongs to. */
+export interface Base {
+  readonly fit: Fit;
+  readonly w: number;
+  readonly d: number;
+  readonly shade: number;
+}
+const UNMOVED: Fit = { x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, turned: false };
+
+const STATE = ['iTeam', 'iState', 'iAnim', 'iClock', 'iFit', 'iSize'] as const;
+const WIDTH: Readonly<Record<(typeof STATE)[number], number>> = { iTeam: 4, iState: 4, iAnim: 4, iClock: 4, iFit: 4, iSize: 4 };
 
 class Layer {
   mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
@@ -41,7 +52,6 @@ class Layer {
     private readonly geometry: BufferGeometry,
     private readonly materials: TypeMaterials,
     private readonly parent: Group,
-    private readonly shadeLayer: number,
   ) {
     this.mesh = this.build();
   }
@@ -66,7 +76,7 @@ class Layer {
     this.n = 0;
   }
 
-  add(matrix: Matrix4, l: Look): void {
+  add(matrix: Matrix4, l: Look, { fit, w, d, shade }: Base): void {
     if (this.n === this.capacity) this.grow();
     const i = this.n++;
     this.mesh.setMatrixAt(i, matrix);
@@ -74,7 +84,9 @@ class Layer {
     (a.iTeam as InstancedBufferAttribute).setXYZW(i, l.r, l.g, l.b, l.scar);
     (a.iState as InstancedBufferAttribute).setXYZW(i, l.line, l.damage, l.light, l.dim);
     (a.iAnim as InstancedBufferAttribute).setXYZW(i, l.yaw, l.pitch, l.recoil, l.door);
-    (a.iClock as InstancedBufferAttribute).setXYZW(i, l.clock, l.wind, l.seed, this.shadeLayer);
+    (a.iClock as InstancedBufferAttribute).setXYZW(i, l.clock, l.wind, l.seed, shade + l.style * STYLE_STEP);
+    (a.iFit as InstancedBufferAttribute).setXYZW(i, fit.x, fit.y, fit.z, w * 8 + d);
+    (a.iSize as InstancedBufferAttribute).setXYZW(i, fit.sx, fit.sy, fit.sz, fit.turned ? 1 : 0);
   }
 
   /** Twice the room. Buffers cannot be resized in place, so the mesh and its instance data are replaced. */
@@ -129,6 +141,7 @@ export class Batch {
   private readonly core: Layer;
   private readonly fine: Layer | null;
   private readonly materials: TypeMaterials;
+  readonly base: Base;
 
   constructor(spec: ModelSpec, kit: Kit, shadeLayer: number, shared: SharedUniforms, parent: Group) {
     this.height = kit.height;
@@ -137,13 +150,14 @@ export class Batch {
     this.muzzles = kit.muzzles;
     this.chimneys = kit.chimneys;
     this.fires = kit.fires;
-    this.materials = typeMaterials(kit, spec.w, spec.d, shared);
+    this.materials = typeMaterials(kit, shared);
+    this.base = { fit: UNMOVED, w: spec.w, d: spec.d, shade: shadeLayer };
     const core = Kit.geometry(kit.core);
     if (!core) throw new Error('empty structure model');
     const fine = Kit.geometry(kit.fine);
     this.triangles = { core: core.attributes.position.count / 3, detail: (fine?.attributes.position.count ?? 0) / 3 };
-    this.core = new Layer(core, this.materials, parent, shadeLayer);
-    this.fine = fine && new Layer(fine, this.materials, parent, shadeLayer);
+    this.core = new Layer(core, this.materials, parent);
+    this.fine = fine && new Layer(fine, this.materials, parent);
   }
 
   shadowless(): void {
@@ -153,9 +167,9 @@ export class Batch {
     this.core.begin();
     this.fine?.begin();
   }
-  add(matrix: Matrix4, look: Look, near: boolean): void {
-    this.core.add(matrix, look);
-    if (near) this.fine?.add(matrix, look);
+  add(matrix: Matrix4, look: Look, near: boolean, base = this.base): void {
+    this.core.add(matrix, look, base);
+    if (near) this.fine?.add(matrix, look, base);
   }
   /** `fineShadows`: whether the small fittings are near enough for their shadows to show. */
   end(fineShadows: boolean): void {
@@ -170,4 +184,33 @@ export class Batch {
     this.materials.surface.dispose();
     this.materials.shadow.dispose();
   }
+}
+
+/** Screen pixels a tile takes up below which the coarser models are drawn: what they leave out is about a pixel wide. */
+const COARSER: readonly number[] = [36, 15];
+export const levelAt = (pixels: number): Level => (pixels < COARSER[1] ? 2 : pixels < COARSER[0] ? 1 : 0);
+
+/** One model at every level of coarseness. */
+export class Shape {
+  readonly levels: readonly Batch[];
+
+  constructor(spec: ModelSpec, kits: readonly Kit[], shadeLayer: number, shared: SharedUniforms, parent: Group) {
+    this.levels = kits.map((k) => new Batch(spec, k, shadeLayer, shared, parent));
+  }
+
+  get full(): Batch {
+    return this.levels[0];
+  }
+
+  add(matrix: Matrix4, look: Look, level: Level, near = false, base?: Base): void {
+    this.levels[level].add(matrix, look, near, base);
+  }
+}
+
+export function kitsOf(spec: ModelSpec): Kit[] {
+  return LEVELS.map((level) => {
+    const k = new Kit(level);
+    spec.build(k);
+    return k;
+  });
 }

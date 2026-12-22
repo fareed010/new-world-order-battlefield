@@ -83,6 +83,31 @@ function drawStencils(): Uint8ClampedArray {
   return g.getImageData(0, 0, SIZE, SIZE).data;
 }
 
+/** Rows of curved clay tiles, laid from the eaves (v = 0) up, each row over the one below it. */
+const TILES = { across: 8, up: 8 } as const;
+
+function drawTiles(color: Uint8Array, surface: Uint8Array): void {
+  const [w, h] = [SIZE / TILES.across, SIZE / TILES.up];
+  for (let y = 0; y < SIZE; y++) {
+    const row = Math.floor(y / h);
+    const f = (y % h) / h;
+    for (let x = 0; x < SIZE; x++) {
+      const column = Math.floor(x / w);
+      const across = ((x % w) / w) * 2 - 1;
+      const hump = Math.sqrt(Math.max(0, 1 - across * across));
+      const fired = Math.sin(column * 12.9898 + row * 78.233) * 43758.5453;
+      const tone = 0.86 + 0.28 * (fired - Math.floor(fired));
+      // Dark in the channels and in the shadow under each row's lower edge.
+      const shade = tone * (0.5 + 0.5 * hump) * (f > 0.86 ? 0.45 : 1);
+      const i = (y * SIZE + x) * 4;
+      color[i] = color[i + 1] = color[i + 2] = Math.min(255, MEAN_BYTE * 1.12 * shade ** 0.5);
+      surface[i] = 128 + across * 92;
+      surface[i + 1] = 128 + (f > 0.86 ? 60 : -14);
+      surface[i + 2] = 190;
+    }
+  }
+}
+
 async function strip(src: string): Promise<Uint8ClampedArray> {
   const image = new Image();
   image.src = src;
@@ -114,6 +139,7 @@ export class SurfaceTextures {
     const layer = SIZE * SIZE * 4;
     const stencils = drawStencils();
     for (let i = 0; i < layer; i += 4) c[LAYER.decal * layer + i + 3] = stencils[i + 3];
+    drawTiles(c.subarray(LAYER.tile * layer, (LAYER.tile + 1) * layer), s.subarray(LAYER.tile * layer, (LAYER.tile + 1) * layer));
     this.color.needsUpdate = this.surface.needsUpdate = true;
     this.ready = this.load(c, s);
   }

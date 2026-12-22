@@ -3,6 +3,7 @@
  *   lineup  every type, finished, four to a row, five tiles apart
  *   stages  one type per row: four steps of construction, then damaged, then nearly destroyed
  *   night   the line-up with the lights on
+ *   nations one base per nation: a row of what it builds, west to east
  */
 
 import { Group, Mesh, MeshStandardMaterial, PlaneGeometry, type Light } from 'three';
@@ -10,10 +11,12 @@ import { BASE_STRUCTURES, type BaseStructureId } from '@/config/structures';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { Frame, ModuleContext, StructureVisuals } from '../contract';
 import { MODEL_IDS } from './models';
+import { ARCHITECTURE_IDS } from '@/config/architecture';
+import { getCountry } from '@/config/countries';
 
 const FIRST = 10;
 const STEP = 5;
-const FLOOR = 60;
+const FLOOR = 90;
 const STAGES: readonly (readonly [progress: number, hp: number])[] = [[0.12, 1], [0.4, 1], [0.7, 1], [1, 0.6], [1, 0.15]];
 const STAGE_TYPES: readonly BaseStructureId[] = ['war_factory', 'power_plant', 'refinery', 'tech_center'];
 
@@ -53,6 +56,8 @@ class Showcase implements StructureVisuals {
     private readonly inner: StructureVisuals,
     private readonly exhibits: (owners: readonly string[]) => Entity[],
     private readonly before: (frame: Frame) => void = () => {},
+    /** Country of an owner that is not in the match. */
+    private readonly countries: ReadonlyMap<string, string> = new Map(),
   ) {
     this.ready = inner.ready;
     this.floor.rotation.x = -Math.PI / 2;
@@ -73,9 +78,12 @@ class Showcase implements StructureVisuals {
     if (!this.view) {
       const structures = this.exhibits(frame.state.players.map((p) => p.id));
       const byId = new Map(structures.map((e) => [e.id, e]));
-      const sim = Object.assign(Object.create(frame.sim) as Frame['sim'], { getEntity: (id: number) => byId.get(id) });
+      const sim = Object.assign(Object.create(frame.sim) as Frame['sim'], {
+        getEntity: (id: number) => byId.get(id),
+        findPlayer: (id: string) => (this.countries.has(id) ? { countryId: this.countries.get(id), lowPower: false } : frame.sim.findPlayer(id)),
+      });
       // The workbench reuses one frame, so everything else reads through to it.
-      this.view = Object.create(frame, { structures: { value: structures }, remembered: { value: [] }, sim: { value: sim } }) as Frame;
+      this.view = Object.create(frame, { structures: { value: structures }, remembered: { value: [] }, sim: { value: sim }, ...(this.countries.size ? { colorOf: { value: (id: string) => getCountry(this.countries.get(id) ?? ARCHITECTURE_IDS[0]).color } } : {}) }) as Frame;
     }
     this.inner.update(this.view);
   }
@@ -109,4 +117,11 @@ export function night(ctx: ModuleContext, inner: StructureVisuals): StructureVis
       light.intensity *= 0.05;
     });
   });
+}
+
+const NATION_TYPES: readonly BaseStructureId[] = ['construction_yard', 'barracks', 'war_factory', 'power_plant', 'refinery', 'tech_center'];
+
+export function nations(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
+  const shown = new Map(ARCHITECTURE_IDS.map((id) => [`nation-${id}`, id as string]));
+  return new Showcase(inner, () => ARCHITECTURE_IDS.flatMap((id, row) => NATION_TYPES.map((typeId, i) => exhibit(row * 10 + i + 1, typeId, i, row, `nation-${id}`))), undefined, shown);
 }

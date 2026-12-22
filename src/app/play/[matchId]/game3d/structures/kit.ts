@@ -27,17 +27,18 @@ export const LAYER = {
   plaster: 12,
   decal: 13,
   flat: 14,
+  tile: 15,
 } as const;
 export type LayerName = keyof typeof LAYER;
 export const PHOTO_LAYERS = 13;
-export const LAYER_COUNT = 15;
+export const LAYER_COUNT = 16;
 
 /** Rows of the stencil layer. Each is an eighth of the height. */
 export const STENCIL_ROWS = ['hazard', 'highVoltage', 'digits', 'restricted', 'hospital', 'checkpoint', 'flammable', 'plusH'] as const;
 export type Stencil = (typeof STENCIL_ROWS)[number];
 
 /** Tiles covered by one repeat of each texture. */
-const REPEAT: Readonly<Record<LayerName, number>> = {
+export const REPEAT: Readonly<Record<LayerName, number>> = {
   concrete: 0.55,
   panel: 0.6,
   corrugated: 0.36,
@@ -53,11 +54,19 @@ const REPEAT: Readonly<Record<LayerName, number>> = {
   plaster: 1.6,
   decal: 1,
   flat: 1,
+  tile: 0.42,
 };
 
 /** How the shader treats a surface. */
 export const KIND = { solid: 0, glass: 1, lamp: 2, beacon: 3, decal: 4, fence: 5, ground: 6, metal: 7, raw: 8, bay: 9, weld: 10 } as const;
 export type KindName = keyof typeof KIND;
+
+/**
+ * What a surface is to the nation that builds with it: each nation has its own finish for every role
+ * (styles.ts). `loft` is plant on a flat roof, left out where the nation puts a roof of its own over it.
+ */
+export const ROLE = { none: 0, cladding: 1, walls: 2, roof: 3, trim: 4, field: 5, ground: 6, loft: 7 } as const;
+export type RoleName = keyof typeof ROLE;
 
 export interface Surface {
   readonly layer: LayerName;
@@ -68,10 +77,11 @@ export interface Surface {
   readonly kind: KindName;
   /** Turn the texture a quarter. */
   readonly turned: boolean;
+  readonly role: RoleName;
 }
 
 export function surface(layer: LayerName, tint: string, opts: Partial<Omit<Surface, 'layer' | 'tint'>> = {}): Surface {
-  return { layer, tint: new Color(tint), team: false, kind: 'solid', turned: false, ...opts };
+  return { layer, tint: new Color(tint), team: false, kind: 'solid', turned: false, role: 'none', ...opts };
 }
 
 // ---------------------------------------------------------------------------
@@ -127,6 +137,27 @@ type P2 = readonly [number, number];
 const UP = new Vector3(0, 1, 0);
 const EAST = new Vector3(1, 0, 0);
 
+/**
+ * How coarsely a model is drawn. Everything is the same model: a coarser one leaves out what is thinner than
+ * `least` tiles, gives round things fewer sides and boxes no bevels, and has no detail.
+ */
+export type Level = 0 | 1 | 2;
+export const LEVELS: readonly Level[] = [0, 1, 2];
+const LEAST: Readonly<Record<Level, number>> = { 0: 0, 1: 0.03, 2: 0.085 };
+/** Share of the sides round things keep, the fewest and the most. */
+const ROUND: Readonly<Record<Level, readonly [number, number, number]>> = { 0: [1, 3, 64], 1: [0.55, 6, 14], 2: [0.35, 5, 8] };
+
+/** Where a model made in a unit space goes on a building: moved and stretched, turned a quarter first if need be. */
+export interface Fit {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly sz: number;
+  readonly turned: boolean;
+}
+
 export interface BoxOpts {
   /** Edge bevel. */
   bevel?: number;
@@ -134,6 +165,18 @@ export interface BoxOpts {
   top?: Surface;
   /** Draw the underside (default only when it is off the ground). */
   bottom?: boolean;
+}
+
+/** The shader does the same (material.ts). */
+export function fitted(p: readonly number[], f: Fit): number[] {
+  const out = [...p];
+  for (let i = 0; i < p.length; i += 3) {
+    const [x, z] = f.turned ? [-p[i + 2], p[i]] : [p[i], p[i + 2]];
+    out[i] = f.x + x * f.sx;
+    out[i + 1] = f.y + p[i + 1] * f.sy;
+    out[i + 2] = f.z + z * f.sz;
+  }
+  return out;
 }
 
 export class Kit {
@@ -155,6 +198,17 @@ export class Kit {
   private readonly n = new Vector3();
   private readonly t = new Vector3();
   private readonly s = new Vector3();
+  private readonly least: number;
+  private loft = false;
+
+  constructor(readonly level: Level = 0) {
+    this.least = LEAST[level];
+  }
+
+  private round(sides: number): number {
+    const [share, fewest, most] = ROUND[this.level];
+    return Math.max(Math.min(sides, fewest), Math.min(most, Math.round(sides * share)));
+  }
 
   // --- context ------------------------------------------------------------
 
@@ -168,10 +222,19 @@ export class Kit {
 
   /** Small fittings: only drawn near the camera. */
   detail(build: () => void): void {
+    if (this.level) return;
     const before = this.out;
     this.out = this.fine;
     build();
     this.out = before;
+  }
+
+  /** Plant on a flat roof, out of the way of a nation's own roof. */
+  onRoof(build: () => void): void {
+    const before = this.loft;
+    this.loft = true;
+    build();
+    this.loft = before;
   }
 
   /** Everything built inside moves with the part. Its pivot is in the current space. */
@@ -217,12 +280,20 @@ export class Kit {
     else o.uv.push(u / r, v / r);
     // Square root keeps dark tints from banding in 8 bits; the shader squares it.
     const c = (x: number) => Math.round(Math.sqrt(Math.min(1, x)) * 255);
-    o.tint.push(c(m.tint.r), c(m.tint.g), c(m.tint.b), m.team ? 255 : 0);
+    o.tint.push(c(m.tint.r), c(m.tint.g), c(m.tint.b), this.loft ? ROLE.loft : m.team ? 255 : ROLE[m.role]);
     o.mat.push(LAYER[m.layer], KIND[m.kind], this.part, this.seed);
   }
 
   /** Flat convex polygon, counter-clockwise seen from outside, textured by its own plane. */
   poly(points: readonly P3[], m: Surface, uvs?: readonly P2[]): void {
+    if (this.level) {
+      const spread = [0, 1, 2].map((i) => Math.max(...points.map((p) => p[i])) - Math.min(...points.map((p) => p[i])));
+      if (Math.max(...spread) < this.least * 1.5) return;
+    }
+    this.face(points, m, uvs);
+  }
+
+  private face(points: readonly P3[], m: Surface, uvs?: readonly P2[]): void {
     const [p0, p1, p2] = points;
     this.a.set(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
     this.b.set(p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]);
@@ -247,13 +318,21 @@ export class Kit {
   /** Box centred on (x, z) standing on y. */
   box(x: number, y: number, z: number, w: number, h: number, d: number, m: Surface, opts: BoxOpts = {}): void {
     this.seed = (this.seed * 73 + 41) & 255;
-    const { bevel: c = 0, top = m, bottom = y > 0.12 } = opts;
+    const { top = m } = opts;
+    const { least } = this;
+    if (least && [w, h, d].sort((a, b) => a - b)[1] < least) return;
+    const c = this.level ? 0 : (opts.bevel ?? 0);
+    const bottom = this.level ? false : (opts.bottom ?? y > 0.12);
     const [x0, x1, y0, y1, z0, z1] = [x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2];
-    const f = (pts: readonly P3[], s: Surface) => this.poly(pts, s);
+    const f = (pts: readonly P3[], s: Surface) => this.face(pts, s);
     f([[x0 + c, y1, z1 - c], [x1 - c, y1, z1 - c], [x1 - c, y1, z0 + c], [x0 + c, y1, z0 + c]], top);
     if (bottom) f([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], m);
-    f([[x0 + c, y0, z1], [x1 - c, y0, z1], [x1 - c, y1 - c, z1], [x0 + c, y1 - c, z1]], m);
-    f([[x1 - c, y0, z0], [x0 + c, y0, z0], [x0 + c, y1 - c, z0], [x1 - c, y1 - c, z0]], m);
+    // From afar a thin plate is its two broad faces.
+    const [slimX, slimY, slimZ] = [w < least, h < least, d < least];
+    if (slimY) return;
+    if (!slimX) f([[x0 + c, y0, z1], [x1 - c, y0, z1], [x1 - c, y1 - c, z1], [x0 + c, y1 - c, z1]], m);
+    if (!slimX) f([[x1 - c, y0, z0], [x0 + c, y0, z0], [x0 + c, y1 - c, z0], [x1 - c, y1 - c, z0]], m);
+    if (slimZ) return;
     f([[x1, y0, z1 - c], [x1, y0, z0 + c], [x1, y1 - c, z0 + c], [x1, y1 - c, z1 - c]], m);
     f([[x0, y0, z0 + c], [x0, y0, z1 - c], [x0, y1 - c, z1 - c], [x0, y1 - c, z0 + c]], m);
     if (!c) return;
@@ -273,6 +352,8 @@ export class Kit {
 
   /** Straight bar of square (sides = 4) or round section between two points. */
   bar(from: P3, to: P3, radius: number, m: Surface, sides = 4, endRadius = radius): void {
+    if (Math.max(radius, endRadius) * 2 < this.least) return;
+    if (this.level) sides = sides > 4 ? this.round(sides) : 3;
     const a = new Vector3(...from);
     const b = new Vector3(...to);
     const dir = b.clone().sub(a);
@@ -306,6 +387,17 @@ export class Kit {
    * on the outside; a repeated point makes a hard edge.
    */
   lathe(x: number, z: number, profile: readonly P2[], m: Surface, sides = 16, from = 0, to = Math.PI * 2): void {
+    if (this.level) {
+      if (Math.max(...profile.map(([r]) => r)) * 2 < this.least) return;
+      if (sides > 4) sides = this.round(sides);
+      // Steps too small to see go; both ends stay.
+      const kept: P2[] = [profile[0]];
+      profile.forEach((q, i) => {
+        const [r, y] = kept[kept.length - 1];
+        if (i === profile.length - 1 || Math.hypot(q[0] - r, q[1] - y) >= this.least) kept.push(q);
+      });
+      profile = kept;
+    }
     const p = new Vector3();
     const n = new Vector3();
     let run = 0;
@@ -354,6 +446,8 @@ export class Kit {
 
   /** Round pipe along a path with soft elbows. */
   pipe(path: readonly P3[], radius: number, m: Surface, sides = 8): void {
+    if (radius * 2 < this.least) return;
+    if (this.level) sides = Math.min(sides, 5);
     const cut = radius * 2.2;
     const pts: P3[] = [path[0]];
     for (let i = 1; i + 1 < path.length; i++) {
@@ -411,6 +505,7 @@ export class Kit {
 
   /** Stuffed bag lying along X: an oval section drawn in at both ends. */
   pillow(x: number, y: number, z: number, w: number, h: number, d: number, m: Surface): void {
+    if (this.level) return this.box(x, y, z, w, h, d, m);
     const rings = [[-0.5, 0.35], [-0.36, 0.95], [0.36, 0.95], [0.5, 0.35]] as const;
     const n = 8;
     const p = new Vector3();
@@ -461,9 +556,9 @@ export class Kit {
   }
 
   /** Top of whatever stands on each cell of a `size` x `size` grid over the footprint, for contact shade. */
-  heightMap(w: number, d: number, size: number): Float32Array {
-    const map = new Float32Array(size * size);
-    const { position: p, mat } = this.core;
+  heightMap(w: number, d: number, size: number, map = new Float32Array(size * size), fit?: Fit): Float32Array {
+    const { mat } = this.core;
+    const p = fit ? fitted(this.core.position, fit) : this.core.position;
     for (let i = 0; i < p.length; i += 9) {
       const v = i / 3;
       if (mat[v * 4 + 2] !== 0 || mat[v * 4 + 1] === KIND.fence) continue;

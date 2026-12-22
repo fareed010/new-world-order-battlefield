@@ -10,6 +10,7 @@ import type { Frame, ModuleContext } from '../contract';
 import type { Batch, Look } from './batch';
 import type { Gate } from './exits';
 import { chance, type Piece, type Scars, type Wound } from './damage';
+import type { House } from './house';
 import type { Smoke } from './smoke';
 
 /** Seconds from the first crack to the first section going, then until the last one goes, and one section's fall. */
@@ -74,7 +75,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => v * v * (3 - 2 * v);
 
 export interface RuinParts {
-  readonly model: (type: Gate['type']) => Batch;
+  readonly house: (type: Gate['type']) => House;
   readonly wreckage: Batch;
   readonly chunk: Batch;
   readonly smoke: Smoke;
@@ -96,7 +97,7 @@ export class Ruins {
   private readonly axis = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
   private readonly turn = new Quaternion();
-  private readonly look: Look = { r: 1, g: 1, b: 1, line: TICK_LINE, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0 };
+  private readonly look: Look = { r: 1, g: 1, b: 1, line: TICK_LINE, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0, style: 0 };
 
   constructor(
     private readonly ctx: ModuleContext,
@@ -207,12 +208,12 @@ export class Ruins {
 
   /** Sold: it comes down the way it went up. */
   private dismantle(b: Fallen, age: number, frame: Frame, seconds: number): void {
-    const batch = this.parts.model(b.type);
+    const house = this.parts.house(b.type);
     const left = 1 - age / DISMANTLE_S;
-    b.look.line = 0.03 + batch.height * smooth(left);
+    b.look.line = 0.03 + house.height(b.look.style) * smooth(left);
     b.look.light = 0;
     b.look.scar = 0;
-    batch.add(this.m.makeTranslation(b.x, b.y, b.z), b.look, false);
+    house.add(this.m.makeTranslation(b.x, b.y, b.z), b.look, false);
     this.parts.scaffold(b, Math.min(0.97, left));
     const { windX, windZ } = this.ctx.env;
     const time = frame.reducedMotion ? b.look.seed * 10 : seconds;
@@ -222,8 +223,9 @@ export class Ruins {
   /** The sections, each standing, going or gone. */
   private fall(r: Ruin<Fallen>, age: number, frame: Frame): void {
     const b = r.building;
-    const batch = this.parts.model(b.type);
+    const house = this.parts.house(b.type);
     const { look } = b;
+    const height = house.height(look.style);
     look.damage = Math.max(look.damage, 0.8 + 0.2 * clamp01(age / BUCKLE_S));
     look.light = 0;
     look.line = TICK_LINE;
@@ -232,18 +234,18 @@ export class Ruins {
       const t = age - s.start;
       const f = Math.max(0, t);
       const drop = 0.5 * GRAVITY * f * f;
-      if (drop > batch.height + 0.4) continue;
+      if (drop > height + 0.4) continue;
       // Groans and leans before it goes.
       const strain = smooth(clamp01((t + 0.4) / 0.4));
-      const angle = s.lean * (strain * 0.09 + Math.min(1, drop / batch.height));
+      const angle = s.lean * (strain * 0.09 + Math.min(1, drop / height));
       const shake = frame.reducedMotion || t > 0 ? 0 : 0.012 * clamp01(age / BUCKLE_S);
       const slide = Math.min(0.3, drop * 0.35);
       this.turn.setFromAxisAngle(this.axis.set(s.ax, 0, s.az), angle);
       this.at.set(b.x + s.cx + Math.sin(age * 61 + s.cx) * shake - s.az * slide, b.y - drop, b.z + s.cz + Math.cos(age * 53 + s.cz) * shake + s.ax * slide);
       this.m.compose(this.at, this.turn, this.one).multiply(this.shift.makeTranslation(-s.cx, 0, -s.cz));
-      s.piece.y1 = batch.height * (1.1 - 0.5 * clamp01(drop / batch.height));
+      s.piece.y1 = height * (1.1 - 0.5 * clamp01(drop / height));
       look.scar = this.parts.scars.row(b.wounds, s.piece, 1, swell + drop * 0.9);
-      batch.add(this.m, look, t < 0);
+      house.add(this.m, look, t < 0);
     }
   }
 
@@ -255,7 +257,7 @@ export class Ruins {
     const sink = clamp01((age - COLLAPSE_S - RUBBLE_S) / SINK_S);
     this.paint(b);
     this.look.damage = 0.7;
-    const top = this.parts.model(b.type).height;
+    const top = this.parts.house(b.type).height(b.look.style);
     for (let i = 0; i < CHUNKS; i++) {
       const s = r.sections[i % r.sections.length];
       const t = age - s.start - chance(seed, i, 61) * 0.35;
@@ -337,7 +339,7 @@ export class Ruins {
     look.scar = 0;
     look.light = 0;
     look.damage = 1;
-    this.parts.model(b.type).add(this.m.makeTranslation(b.x, b.y - r.settle * settle - sink * 0.2, b.z), look, false);
+    this.parts.house(b.type).floor(this.m.makeTranslation(b.x, b.y - r.settle * settle - sink * 0.2, b.z), look);
   }
 
   private fumes(r: Ruin<Fallen>, age: number, time: number): void {
@@ -348,7 +350,7 @@ export class Ruins {
     const width = Math.min(b.w, b.d);
     // Whatever can burn goes up while it buckles.
     if (age > 0 && age < COLLAPSE_S * 0.6) {
-      const { fires } = this.parts.model(b.type);
+      const { fires } = this.parts.house(b.type).full;
       for (let i = 0; i < fires.length; i++) smoke.flames(b.x + fires[i].at.x, b.y + fires[i].at.y * (1 - age / COLLAPSE_S), b.z + fires[i].at.z, fires[i].size * Math.min(1.2, age * 4), time, 1, seed + i * 0.43);
     }
     // Dust bursts out at the foot of each section as it lands, and hangs.
@@ -377,6 +379,7 @@ export class Ruins {
     look.r = b.look.r;
     look.g = b.look.g;
     look.b = b.look.b;
+    look.style = b.look.style;
     look.light = look.dim = look.scar = 0;
     look.line = TICK_LINE;
   }

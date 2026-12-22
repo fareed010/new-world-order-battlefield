@@ -1,12 +1,15 @@
 /**
  * Structure models against the config: every type stays inside its footprint, has a foundation, keeps to the
  * triangle budget, every armed type can say where its shots leave from, damage opens holes on the side that was
- * hit and closes them again, and what is left of a building is low enough to walk over.
+ * hit and closes them again, and what is left of a building is low enough to walk over. Coarser models are really
+ * lighter, and every nation's roofs and tower fit on every type without standing in anybody's way.
  */
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
 import { MAX_WOUNDS, heightOn, suffer, type Blow, type Relief, type Wound } from '../damage';
-import { Kit, SHADE_SIZE } from '../kit';
+import { Kit, SHADE_SIZE, fitted } from '../kit';
 import { MODEL_IDS, modelOf } from '../models';
+import { LANDMARKS, REACH, ROOFS } from '../modelsNation';
+import { STANDS, STYLES, roofFits, standFit, styleAt } from '../nations';
 import { FORK } from '../modelsLife';
 import { wreckage } from '../modelsRuin';
 import { SETTLED } from '../ruins';
@@ -50,6 +53,11 @@ function obstacle(k: Kit, track: Track, room: number, deck: number): string | nu
   }
   return null;
 }
+
+/** Share of the full model's triangles a coarser one may keep, or this many if that is more. */
+const COARSE = [{ level: 1, share: 0.6, least: 800 }, { level: 2, share: 0.26, least: 500 }] as const;
+/** A nation's roofs and tower together on one building. */
+const MAX_NATION = 2800;
 
 const failures: string[] = [];
 const check = (ok: boolean, what: string) => {
@@ -110,7 +118,57 @@ for (const id of MODEL_IDS) {
     suffer(relief, wounds, 0.37, 0, null, 0);
     check(wounds.length === 0, `${id}: ${wounds.length} holes left after a full repair`);
   }
+  for (const { level, share, least } of COARSE) {
+    const coarse = new Kit(level);
+    model.build(coarse);
+    const [n, most] = [coarse.core.position.length / 9, Math.max(least, (k.core.position.length / 9) * share)];
+    check(n > 20 && n <= most, `${id}: ${n} triangles at level ${level} (at most ${Math.round(most)})`);
+    check(coarse.fine.position.length === 0, `${id}: small fittings at level ${level}`);
+    check(coarse.height >= model.roof, `${id}: ${coarse.height.toFixed(2)} high at level ${level}, below its own roof (${model.roof})`);
+  }
+  const stand = STANDS[id];
+  if (stand) {
+    const room = REACH * stand.scale;
+    const hit = blocked(k, [stand.x, stand.z], room * 0.8, stand.y);
+    check(!hit, `${id}: the nation's tower stands in something at ${hit}`);
+    const ways = [...(ROUTES[id] ?? []).map((r) => ({ track: new Track(r.path), half: BODY[r.who] })), ...(exit && exit.path.length > 1 ? [{ track: new Track(exit.path), half: id === 'barracks' ? 0.06 : 0.27 }] : [])];
+    for (const { track, half } of ways) {
+      for (let s = 0; s < track.length; s += 0.03) {
+        const gap = Math.hypot(track.x(s) - stand.x, track.z(s) - stand.z) - room - half;
+        if (gap >= 0) continue;
+        check(false, `${id}: the nation's tower blocks a way through the yard at (${track.x(s).toFixed(2)}, ${track.z(s).toFixed(2)}) by ${(-gap).toFixed(2)}`);
+        break;
+      }
+    }
+  }
+  for (let style = 1; style < STYLES; style++) {
+    const { roofForm, landmark } = styleAt(style)!;
+    const onIt = { w: model.w, d: model.d, map: relief.map.slice() };
+    let triangles = 0;
+    const tower = standFit(id);
+    for (const [build, fit] of [...roofFits(id, roofForm).map((f) => [ROOFS[roofForm].build, f] as const), ...(tower ? [[LANDMARKS[landmark], tower] as const] : [])]) {
+      const part = new Kit();
+      build(part);
+      const at = fitted(part.core.position, fit);
+      triangles += at.length / 9;
+      for (let i = 0; i < at.length; i += 3) check(Math.abs(at[i]) <= model.w / 2 + OVERHANG && Math.abs(at[i + 2]) <= model.d / 2 + OVERHANG, `${id}: ${roofForm} or ${landmark} reaches out of the footprint`);
+      part.heightMap(model.w, model.d, SHADE_SIZE, onIt.map, fit);
+    }
+    check(triangles <= MAX_NATION, `${id}: ${triangles} triangles for ${roofForm} and ${landmark} (at most ${MAX_NATION})`);
+    const wounds: Wound[] = [];
+    suffer(onIt, wounds, 0.37, 0.99, { dx: 1, dz: 0, above: false }, 0);
+    check(wounds.length === MAX_WOUNDS, `${id} under ${roofForm}: ${wounds.length} holes when nearly destroyed (${MAX_WOUNDS} wanted)`);
+  }
   check(k.fires.length > 0, `${id}: nowhere to burn (Kit.fire)`);
+}
+
+for (const [name, build] of Object.entries(LANDMARKS)) {
+  const k = new Kit();
+  build(k);
+  let reach = 0;
+  for (let i = 0; i < k.core.position.length; i += 3) reach = Math.max(reach, Math.hypot(k.core.position[i], k.core.position[i + 2]));
+  // Corners may lean out a little; people pass a tower at its sides.
+  check(reach <= REACH * 1.5, `${name}: reaches ${reach.toFixed(2)} tiles from its middle (at most ${(REACH * 1.5).toFixed(2)})`);
 }
 
 const heap = new Kit();
@@ -118,7 +176,7 @@ wreckage(heap);
 check(heap.height * SETTLED <= SHIN, `wreckage settles ${(heap.height * SETTLED).toFixed(3)} tiles high (at most ${SHIN}): it can be walked on, so it must not look like a wall`);
 
 if (failures.length) {
-  console.error(failures.map((f) => `FAIL ${f}`).join('\n'));
+  console.error([...new Set(failures)].map((f) => `FAIL ${f}`).join('\n'));
   process.exit(1);
 }
 console.log(`structure models OK: ${MODEL_IDS.length} types`);

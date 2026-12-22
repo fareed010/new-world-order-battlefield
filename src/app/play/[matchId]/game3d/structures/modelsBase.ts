@@ -189,9 +189,9 @@ export function powerPlant(k: Kit): void {
     windows(k, 0, Y + 0.37, len * 0.9, side % 2 ? 4 : 5, 0.14, 0.085, 3);
     if (side === 3) sign(k, 'highVoltage', 0, Y + 0.2, 0.36);
   });
-  k.box(0.42, roof, 0.34, 0.7, 0.13, 0.26, P.steelRoof, { bevel: 0.02 });
+  k.onRoof(() => k.box(0.42, roof, 0.34, 0.7, 0.13, 0.26, P.steelRoof, { bevel: 0.02 }));
   sides(k, 0.42, 0.34, 0.7, 0.26, (len, side) => {
-    if (side % 2 === 0) k.at(0, 0, 0, 0, () => windows(k, 0, roof + 0.035, len * 0.92, 6, 0.09, 0.06, 1));
+    if (side % 2 === 0) k.onRoof(() => windows(k, 0, roof + 0.035, len * 0.92, 6, 0.09, 0.06, 1));
   });
   hvac(k, 0.72, roof, 0.64, 0.14);
   roofUnit(k, 0.14, roof, 0.64, 0.12);
@@ -294,8 +294,10 @@ export function barracks(k: Kit): void {
   hvac(k, 0.5, roof, -0.62, 0.15);
   roofUnit(k, 0.12, roof, -0.7, 0.13);
   roofUnit(k, -0.7, wing, 0.12, 0.13);
-  k.lathe(-0.62, -0.68, [[0.1, roof + 0.1], [0.1, roof + 0.26], [0.1, roof + 0.26], [0, roof + 0.31]], P.steelOlive, 14);
-  for (const s of [-1, 1]) for (const t of [-1, 1]) k.bar([-0.62 + s * 0.07, roof, -0.68 + t * 0.07], [-0.62 + s * 0.06, roof + 0.11, -0.68 + t * 0.06], 0.009, P.bare);
+  k.onRoof(() => {
+    k.lathe(-0.62, -0.68, [[0.1, roof + 0.1], [0.1, roof + 0.26], [0.1, roof + 0.26], [0, roof + 0.31]], P.steelOlive, 14);
+    for (const s of [-1, 1]) for (const t of [-1, 1]) k.bar([-0.62 + s * 0.07, roof, -0.68 + t * 0.07], [-0.62 + s * 0.06, roof + 0.11, -0.68 + t * 0.06], 0.009, P.bare);
+  });
   antennas(k, -0.3, roof, -0.78, 3);
   for (const x of [-0.12, 0.72]) vent(k, x, roof, -0.44, 0.025, 0.05);
 
@@ -575,12 +577,14 @@ export function techCenter(k: Kit): void {
   const roof = Y + h;
   hvac(k, 0.02, roof, -0.42, 0.18);
   roofUnit(k, 0.02, roof, -0.12, 0.15);
-  railRing(k, x, roof + 0.02, z, w - 0.04, d - 0.04, 0.09, P.galvanised);
+  k.onRoof(() => railRing(k, x, roof + 0.02, z, w - 0.04, d - 0.04, 0.09, P.galvanised));
   // Phased array on the roof corner and a tracking dish on the core.
-  k.at(0.4, roof, 0.04, -0.6, () => {
-    k.extrude([[-0.12, 0], [0.12, 0], [0.04, 0.3], [-0.12, 0.3]], -0.16, 0.16, P.pale);
-    k.poly([[0.125, 0.02, 0.14], [0.125, 0.02, -0.14], [0.05, 0.28, -0.14], [0.05, 0.28, 0.14]], P.dark);
-  });
+  k.onRoof(() =>
+    k.at(0.4, roof, 0.04, -0.6, () => {
+      k.extrude([[-0.12, 0], [0.12, 0], [0.04, 0.3], [-0.12, 0.3]], -0.16, 0.16, P.pale);
+      k.poly([[0.125, 0.02, 0.14], [0.125, 0.02, -0.14], [0.05, 0.28, -0.14], [0.05, 0.28, 0.14]], P.dark);
+    }),
+  );
   k.bar([-0.42, Y + 1.34, -0.4], [-0.42, Y + 1.46, -0.4], 0.03, P.grey, 8);
   k.moving('spin', [-0.42, 0, -0.4], [1, 0.35], () => k.at(-0.42, Y + 1.53, -0.4, 0, () => dish(k, 0.17, P.white, 0.5)));
   k.bar([-0.42, Y + 1.34, -0.14], [-0.42, Y + 1.95, -0.14], 0.014, P.galvanised, 6, 0.005);

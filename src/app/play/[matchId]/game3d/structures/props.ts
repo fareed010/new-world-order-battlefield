@@ -5,27 +5,27 @@ import { STENCIL_ROWS, surface, type Kit, type P3, type Stencil, type Surface } 
 export const PAINT = {
   concrete: surface('concrete', '#a7a299'),
   concreteDark: surface('concrete', '#77746d'),
-  panel: surface('panel', '#aaa596'),
+  panel: surface('panel', '#aaa596', { role: 'walls' }),
   panelDark: surface('panel', '#78786f'),
-  plaster: surface('plaster', '#c9c4b6'),
+  plaster: surface('plaster', '#c9c4b6', { role: 'walls' }),
   whiteWall: surface('plaster', '#dcdad2'),
   white: surface('paint', '#dcdad2'),
   brick: surface('brick', '#8a5a45'),
-  slab: surface('concrete', '#9a958a', { kind: 'ground' }),
+  slab: surface('concrete', '#9a958a', { kind: 'ground', role: 'ground' }),
   asphalt: surface('asphalt', '#4b4b4a', { kind: 'ground' }),
   gravel: surface('gravel', '#8a857a'),
-  roof: surface('gravel', '#77746c'),
-  steel: surface('corrugated', '#a3a8a8'),
-  steelBlue: surface('corrugated', '#6f7f88'),
-  steelTan: surface('corrugated', '#a4977b'),
-  steelOlive: surface('corrugated', '#6b6f55'),
-  steelRoof: surface('corrugated', '#7c8284'),
+  roof: surface('gravel', '#77746c', { role: 'roof' }),
+  steel: surface('corrugated', '#a3a8a8', { role: 'cladding' }),
+  steelBlue: surface('corrugated', '#6f7f88', { role: 'cladding' }),
+  steelTan: surface('corrugated', '#a4977b', { role: 'cladding' }),
+  steelOlive: surface('corrugated', '#6b6f55', { role: 'field' }),
+  steelRoof: surface('corrugated', '#7c8284', { role: 'roof' }),
   grey: surface('paint', '#7c8183'),
   dark: surface('paint', '#33373a'),
   black: surface('paint', '#191b1c'),
   pale: surface('paint', '#c6c8c4'),
-  olive: surface('paint', '#5a6045'),
-  sand: surface('paint', '#a59572'),
+  olive: surface('paint', '#5a6045', { role: 'field' }),
+  sand: surface('paint', '#a59572', { role: 'field' }),
   yellow: surface('paint', '#c4921b'),
   red: surface('paint', '#a52a1e'),
   green: surface('paint', '#2f7a4c'),
@@ -35,9 +35,9 @@ export const PAINT = {
   tread: surface('tread', '#6c6f72'),
   rust: surface('rust', '#6b3d22'),
   copper: surface('rust', '#7a5a3a'),
-  bag: surface('fabric', '#94845f'),
-  bagDark: surface('fabric', '#7d6f52'),
-  canvas: surface('fabric', '#6f7254'),
+  bag: surface('fabric', '#94845f', { role: 'field' }),
+  bagDark: surface('fabric', '#7d6f52', { role: 'field' }),
+  canvas: surface('fabric', '#6f7254', { role: 'field' }),
   wood: surface('planks', '#9a7648'),
   scaffoldBoard: surface('planks', '#8c7f69'),
   glass: surface('flat', '#1b2a33', { kind: 'glass' }),
@@ -64,6 +64,11 @@ export const PAINT = {
   primer: surface('paint', '#7d5a45', { kind: 'bay' }),
   bayLamp: surface('flat', '#fff2d8', { kind: 'bay' }),
   weld: surface('flat', '#bfe0ff', { kind: 'weld' }),
+  // The nation's own finishes, for its roofs and towers (nations.ts).
+  ownWall: surface('plaster', '#a0a0a0', { role: 'walls' }),
+  ownCladding: surface('panel', '#a0a0a0', { role: 'cladding' }),
+  ownRoof: surface('corrugated', '#a0a0a0', { role: 'roof' }),
+  ownTrim: surface('paint', '#a0a0a0', { role: 'trim' }),
   lineYellow: surface('flat', '#c7981d', { kind: 'ground' }),
 } as const;
 const P = PAINT;
@@ -124,6 +129,7 @@ export function sides(k: Kit, x: number, z: number, w: number, d: number, build:
 
 /** Glazed opening with a frame, sill and mullions. */
 export function window3(k: Kit, x: number, y: number, w: number, h: number, panes = 2, frame: Surface = P.dark): void {
+  if (k.level) return k.poly([[x - w / 2, y, 0.008], [x + w / 2, y, 0.008], [x + w / 2, y + h, 0.008], [x - w / 2, y + h, 0.008]], P.glass);
   k.box(x, y, 0.002, w, h, 0.006, P.glass, { bottom: false });
   const t = 0.012;
   k.detail(() => {
@@ -137,6 +143,8 @@ export function window3(k: Kit, x: number, y: number, w: number, h: number, pane
 
 /** A row of equal windows centred on x. */
 export function windows(k: Kit, x: number, y: number, length: number, n: number, w: number, h: number, panes = 2): void {
+  // From afar a row runs together into one band, a little lower for the wall between.
+  if (k.level === 2) return window3(k, x, y + h * 0.12, length * (1 - 1 / n) + w, h * 0.76);
   for (let i = 0; i < n; i++) window3(k, x + ((i + 0.5) / n - 0.5) * length, y, w, h, panes);
 }
 
@@ -212,27 +220,33 @@ export function block(k: Kit, x: number, z: number, w: number, h: number, d: num
 }
 
 export function hvac(k: Kit, x: number, y: number, z: number, s = 0.16): void {
-  k.box(x, y, z, s * 1.3, s * 0.7, s, P.pale, { bevel: 0.008 });
-  k.cylinder(x + s * 0.28, y + s * 0.7, z, s * 0.3, 0.02, P.dark, 12);
-  k.detail(() => {
-    k.moving('spin', [x + s * 0.28, y + s * 0.7 + 0.022, z], [1, 9], () => {
-      for (let i = 0; i < 3; i++) k.at(x + s * 0.28, y + s * 0.7 + 0.02, z, (i * Math.PI * 2) / 3, () => k.box(s * 0.13, 0, 0, s * 0.25, 0.005, s * 0.1, P.galvanised));
+  k.onRoof(() => {
+    k.box(x, y, z, s * 1.3, s * 0.7, s, P.pale, { bevel: 0.008 });
+    k.cylinder(x + s * 0.28, y + s * 0.7, z, s * 0.3, 0.02, P.dark, 12);
+    k.detail(() => {
+      k.moving('spin', [x + s * 0.28, y + s * 0.7 + 0.022, z], [1, 9], () => {
+        for (let i = 0; i < 3; i++) k.at(x + s * 0.28, y + s * 0.7 + 0.02, z, (i * Math.PI * 2) / 3, () => k.box(s * 0.13, 0, 0, s * 0.25, 0.005, s * 0.1, P.galvanised));
+      });
+      for (let i = 0; i < 4; i++) k.box(x - s * 0.3, y + s * (0.12 + i * 0.13), z + s / 2, s * 0.5, s * 0.05, 0.01, P.dark);
     });
-    for (let i = 0; i < 4; i++) k.box(x - s * 0.3, y + s * (0.12 + i * 0.13), z + s / 2, s * 0.5, s * 0.05, 0.01, P.dark);
   });
 }
 
 /** As hvac without its own moving part: for models that are short of them. */
 export function roofUnit(k: Kit, x: number, y: number, z: number, s = 0.14): void {
-  k.box(x, y, z, s * 1.4, s * 0.65, s, P.pale, { bevel: 0.008 });
-  k.detail(() => {
-    k.cylinder(x, y + s * 0.65, z, s * 0.34, 0.016, P.dark, 10);
-    for (let i = 0; i < 4; i++) k.box(x, y + s * (0.1 + i * 0.12), z + s / 2, s, s * 0.05, 0.01, P.dark);
+  k.onRoof(() => {
+    k.box(x, y, z, s * 1.4, s * 0.65, s, P.pale, { bevel: 0.008 });
+    k.detail(() => {
+      k.cylinder(x, y + s * 0.65, z, s * 0.34, 0.016, P.dark, 10);
+      for (let i = 0; i < 4; i++) k.box(x, y + s * (0.1 + i * 0.12), z + s / 2, s, s * 0.05, 0.01, P.dark);
+    });
   });
 }
 
 export function vent(k: Kit, x: number, y: number, z: number, r = 0.035, h = 0.09): void {
-  k.lathe(x, z, [[r, y], [r, y + h], [r, y + h], [r * 1.7, y + h], [r * 1.7, y + h], [0, y + h + r * 1.1]], P.galvanised, 10);
+  k.onRoof(() => {
+    k.lathe(x, z, [[r, y], [r, y + h], [r, y + h], [r * 1.7, y + h], [r * 1.7, y + h], [0, y + h + r * 1.1]], P.galvanised, 10);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -353,6 +367,10 @@ export function sandbags(k: Kit, path: readonly (readonly [number, number])[], r
     const run = Math.hypot(bx - ax, bz - az);
     const yaw = Math.atan2(bz - az, bx - ax);
     const n = Math.max(1, Math.round(run / len));
+    if (k.level === 2) {
+      k.at((ax + bx) / 2, y, (az + bz) / 2, yaw, () => k.box(0, 0, 0, run + deep, rows * high, deep * 1.2, P.bag));
+      continue;
+    }
     for (let r = 0; r < rows; r++) {
       for (let j = 0; j < n; j++) {
         const f = (j + 0.5 + (r % 2 ? 0.24 : -0.24)) / n;
@@ -455,12 +473,14 @@ export function lattice(k: Kit, x: number, y: number, z: number, h: number, w0: 
 
 /** Whip antennas on a roof. */
 export function antennas(k: Kit, x: number, y: number, z: number, n = 3): void {
-  k.detail(() => {
-    for (let i = 0; i < n; i++) {
-      const h = 0.35 - (i % 3) * 0.09;
-      k.bar([x + i * 0.07, y, z], [x + i * 0.07, y + h, z], 0.006, P.galvanised, 4, 0.002);
-      k.box(x + i * 0.07, y, z, 0.03, 0.025, 0.03, P.dark);
-    }
+  k.onRoof(() => {
+    k.detail(() => {
+      for (let i = 0; i < n; i++) {
+        const h = 0.35 - (i % 3) * 0.09;
+        k.bar([x + i * 0.07, y, z], [x + i * 0.07, y + h, z], 0.006, P.galvanised, 4, 0.002);
+        k.box(x + i * 0.07, y, z, 0.03, 0.025, 0.03, P.dark);
+      }
+    });
   });
 }
 

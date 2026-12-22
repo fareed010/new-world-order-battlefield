@@ -4,9 +4,9 @@
  * tables; all copies share one GPU program.
  */
 
-import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector2, Vector4, type DataArrayTexture, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
+import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector4, type DataArrayTexture, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
 import { MAX_WOUNDS } from './damage';
-import { MAX_LAMPS, MAX_PARTS, MOTION, type Kit } from './kit';
+import { LAYER, LAYER_COUNT, MAX_LAMPS, MAX_PARTS, MOTION, REPEAT, ROLE, type Kit, type LayerName } from './kit';
 import { SHADE_TOP, TEXTURE_MEAN } from './textures';
 
 export interface SharedUniforms {
@@ -16,11 +16,17 @@ export interface SharedUniforms {
   uShade: IUniform<DataArrayTexture | null>;
   /** Holes per building (damage.ts). */
   uScars: IUniform<DataTexture>;
+  /** Finishes per nation (nations.ts). */
+  uStyles: IUniform<DataTexture>;
   /** 0 = day, 1 = night. */
   uNight: IUniform<number>;
   /** Seconds, for blinking lights. */
   uTime: IUniform<number>;
 }
+
+/** Contact shade layers and styles share one number per instance: shade + style * STYLE_STEP. */
+export const STYLE_STEP = 128;
+const repeats = Object.keys(LAYER).map((n) => REPEAT[n as LayerName].toFixed(3));
 
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 aTint;
@@ -28,7 +34,11 @@ attribute vec4 aMat;
 attribute vec4 iTeam;  // owner colour, row of its holes
 attribute vec4 iState; // build line, damage, light, dim
 attribute vec4 iAnim;  // yaw, pitch, recoil, door
-attribute vec4 iClock; // machinery seconds, wind seconds, seed, contact shade layer
+attribute vec4 iClock; // machinery seconds, wind seconds, seed, contact shade layer and nation
+attribute vec4 iFit;   // place on the building; its footprint, w * 8 + d
+attribute vec4 iSize;  // stretch; 1 = turned a quarter first
+uniform highp sampler2D uStyles;
+const float ST_REPEAT[${LAYER_COUNT}] = float[${LAYER_COUNT}](${repeats.join(', ')});
 uniform vec4 uPartA[${MAX_PARTS}];
 uniform vec4 uPartB[${MAX_PARTS}];
 varying vec2 vTexUv;
@@ -85,6 +95,35 @@ void stMove(inout vec3 p, inout vec3 n) {
     n.xz = stTurn(n.xz, a);
   }
   p = A.xyz + q;
+}
+
+/** Moves the vertex, puts it on its building, and gives it the nation's finish. */
+void stPlace(inout vec3 p, inout vec3 n, out vec3 tint, out float layer, out vec2 st) {
+  stMove(p, n);
+  st = uv;
+  if (iSize.w > 0.5) { p.xz = vec2(-p.z, p.x); n.xz = vec2(-n.z, n.x); }
+  if (iSize.xyz != vec3(1.0)) {
+    st *= vec2(abs(n.x) > abs(n.z) ? iSize.z : iSize.x, abs(n.y) > 0.95 ? iSize.z : max(iSize.y, abs(n.y) * (abs(n.x) > abs(n.z) ? iSize.x : iSize.z)));
+    p = p * iSize.xyz;
+    n = normalize(n / iSize.xyz);
+  }
+  p += iFit.xyz;
+  tint = aTint.rgb * aTint.rgb;
+  layer = aMat.x;
+  int role = int(aTint.a * 255.0 + 0.5);
+  int nation = int(iClock.w / ${STYLE_STEP}.0);
+  if (role == 0 || role > ${ROLE.loft} || nation == 0) return;
+  if (role == ${ROLE.loft}) {
+    // Plant on a roof that has another roof over it.
+    p = iFit.xyz;
+    return;
+  }
+  vec4 finish = texelFetch(uStyles, ivec2(role, nation), 0);
+  // The model's own light and dark parts stay lighter and darker.
+  tint = finish.rgb * clamp(sqrt(dot(tint, vec3(0.3, 0.59, 0.11)) / 0.35), 0.72, 1.18);
+  if (finish.a < 0.0) return;
+  st *= ST_REPEAT[int(aMat.x + 0.5)] / ST_REPEAT[int(finish.a + 0.5)];
+  layer = finish.a;
 }
 `;
 
@@ -155,7 +194,7 @@ uniform sampler2DArray uShade;
 uniform float uNight;
 uniform float uTime;
 uniform vec4 uLamps[${MAX_LAMPS}];
-uniform vec2 uSpan;
+flat varying vec2 vSpan;
 varying vec3 vLocalNormal;
 varying vec4 vPaint;
 flat varying vec4 vSeed;
@@ -201,7 +240,7 @@ const COLOUR = /* glsl */ `
   }
 
   // Contact shade from the type's height map.
-  float stAround = texture(uShade, vec3(vLocal.xz / uSpan + 0.5, vSeed.y)).r * ${SHADE_TOP.toFixed(1)};
+  float stAround = texture(uShade, vec3(vLocal.xz / vSpan + 0.5, vSeed.y)).r * ${SHADE_TOP.toFixed(1)};
   float stShade = 1.0 - 0.62 * clamp((stAround - max(vLocal.y, 0.0)) * 1.3, 0.0, 1.0) * (stN.y < -0.5 ? 1.0 : 0.95);
 
   // Damage: soot everywhere little by little, black round the holes and up the wall above them, bars left in the edge.
@@ -318,8 +357,8 @@ const DIM = /* glsl */ `
 `;
 
 const VARYINGS = /* glsl */ `
-  vTexUv = uv;
-  vMat = aMat;
+  vTexUv = stUv;
+  vMat = vec4(stLayerIn, aMat.yzw);
   vState = iState;
   vScar = iTeam.w;
 `;
@@ -329,7 +368,7 @@ export interface TypeMaterials {
   shadow: MeshDepthMaterial;
 }
 
-export function typeMaterials(kit: Kit, spanW: number, spanD: number, shared: SharedUniforms): TypeMaterials {
+export function typeMaterials(kit: Kit, shared: SharedUniforms): TypeMaterials {
   const partA = Array.from({ length: MAX_PARTS }, () => new Vector4());
   const partB = Array.from({ length: MAX_PARTS }, () => new Vector4());
   kit.parts.forEach((p, i) => {
@@ -338,22 +377,26 @@ export function typeMaterials(kit: Kit, spanW: number, spanD: number, shared: Sh
   });
   const lamps = Array.from({ length: MAX_LAMPS }, () => new Vector4(0, 0, 0, 0));
   kit.lamps.forEach((l, i) => lamps[i].set(l.at.x, l.at.y, l.at.z, l.power));
-  const own = { uPartA: { value: partA }, uPartB: { value: partB }, uLamps: { value: lamps }, uSpan: { value: new Vector2(spanW, spanD) } };
+  const own = { uPartA: { value: partA }, uPartB: { value: partB }, uLamps: { value: lamps } };
 
   const surface = new MeshStandardMaterial({ side: DoubleSide });
   surface.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     Object.assign(s.uniforms, shared, own);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}\nvarying vec3 vLocalNormal;\nvarying vec4 vPaint;\nflat varying vec4 vSeed;`)
+      .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}\nvarying vec3 vLocalNormal;\nvarying vec4 vPaint;\nflat varying vec4 vSeed;\nflat varying vec2 vSpan;`)
       .replace(
         '#include <beginnormal_vertex>',
         `vec3 stPosition = position;
         vec3 objectNormal = normal;
-        stMove(stPosition, objectNormal);
+        vec3 stTint;
+        float stLayerIn;
+        vec2 stUv;
+        stPlace(stPosition, objectNormal, stTint, stLayerIn, stUv);
         vLocal = stPosition;
         vLocalNormal = objectNormal;
-        vPaint = vec4(mix(aTint.rgb * aTint.rgb, iTeam.rgb, aTint.a), aTint.a);
-        vSeed = vec4(iClock.z, iClock.w, iAnim.z, 0.0);
+        vPaint = aTint.a > 0.99 ? vec4(iTeam.rgb, 1.0) : vec4(stTint, 0.0);
+        vSeed = vec4(iClock.z, mod(iClock.w, ${STYLE_STEP}.0), iAnim.z, 0.0);
+        vSpan = vec2(floor(iFit.w / 8.0), mod(iFit.w, 8.0));
         ${VARYINGS}`,
       )
       .replace('#include <begin_vertex>', 'vec3 transformed = stPosition;');
@@ -373,7 +416,7 @@ export function typeMaterials(kit: Kit, spanW: number, spanD: number, shared: Sh
     Object.assign(s.uniforms, shared, own);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}`)
-      .replace('#include <begin_vertex>', `vec3 transformed = position;\nvec3 stNormal = normal;\nstMove(transformed, stNormal);\nvLocal = transformed;\n${VARYINGS}`);
+      .replace('#include <begin_vertex>', `vec3 transformed = position;\nvec3 stNormal = normal;\nvec3 stTint;\nfloat stLayerIn;\nvec2 stUv;\nstPlace(transformed, stNormal, stTint, stLayerIn, stUv);\nvLocal = transformed;\n${VARYINGS}`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAGMENT_HEAD}`)
       .replace('#include <map_fragment>', CUTS);
