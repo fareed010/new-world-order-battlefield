@@ -7,6 +7,7 @@ import { MathUtils, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
 import type { Frame, GuidedPose, ModuleContext, UnitPose } from '../contract';
+import { Flight, LAYERS, flyerOf } from './flight';
 import type { Clip, UnitModel } from './models/model';
 
 const { clamp, degToRad, lerp } = MathUtils;
@@ -27,7 +28,7 @@ const TURN: Readonly<Record<UnitModel['motion'], readonly [number, number]>> = {
   foot: [9, 14],
   walker: [5, 10],
   helicopter: [3.4, 5],
-  jet: [3.2, 5],
+  jet: [4.6, 7],
   ship: [2.4, 4],
   hover: [2.8, 4],
 };
@@ -46,8 +47,6 @@ const FOLLOW: Readonly<Record<UnitModel['motion'], readonly [number, number, num
   ship: [0.4, 0.35, 1.2, 0.8],
   hover: [0.3, 0.32, 0.8, 0.8],
 };
-/** Radians per second a waiting jet flies round. */
-const RING_PACE = 1.35;
 /** A unit that fell behind makes up the ground at this many times its speed. */
 const CATCH_UP = 1.3;
 /** A jump farther than this is a new place, not a drive. */
@@ -100,13 +99,12 @@ export class UnitRig {
   get turning(): number {
     return this.turnRate;
   }
-  /** Where it is drawn, off its simulated place, and the radius of the ring it flies round that (tiles). */
+  /** Where it is drawn, off its simulated place (tiles). */
   asideX = 0;
   asideZ = 0;
-  ring = 0;
-  get airborne(): boolean {
-    return this.model.motion === 'helicopter' || this.model.motion === 'jet';
-  }
+  /** What an aircraft does while the simulation holds it still, and which of LAYERS it flies at. Null for all others. */
+  readonly flight: Flight | null;
+  layer = 0;
   /** Bone texture rows and the share of the second. */
   rowA = 0;
   rowB = 0;
@@ -158,6 +156,8 @@ export class UnitRig {
   ) {
     this.seed = (Math.imul(id, 0x9e3779b1) >>> 0) / 0xffffffff;
     this.gaitTime = this.seed * 5;
+    const flyer = flyerOf(model.motion);
+    this.flight = flyer && new Flight(flyer, this.seed);
   }
 
   /** The gun fired just now, whatever the simulation says (showcase scenes). */
@@ -165,7 +165,8 @@ export class UnitRig {
     this.sinceFire = ago;
   }
 
-  update(e: Entity, frame: Frame, ctx: ModuleContext): void {
+  /** `drawn` tells where another unit is drawn (null: not in sight). */
+  update(e: Entity, frame: Frame, ctx: ModuleContext, drawn?: (id: number) => Readonly<UnitPose> | null): void {
     const { model, pose } = this;
     // In first person a soldier holds the weapon up, wherever the camera looks.
     this.shouldered = model.eyeOn === 'head' && frame.view.mode === 'first' && frame.view.followId === e.id;
@@ -180,7 +181,22 @@ export class UnitRig {
       pose.x = driven.x;
       pose.z = driven.z;
       this.drive = Math.max(0, this.speed);
-    } else this.follow(e, frame.alpha, dt, frame.nowMs * 0.001);
+      this.flight?.rest();
+    } else {
+      // The flight pattern rides on top of the followed place.
+      const { flight } = this;
+      if (flight && !this.fresh) {
+        pose.x -= flight.x;
+        pose.z -= flight.z;
+      }
+      this.follow(e, frame.alpha, dt);
+      if (flight) {
+        const holds = e.x === e.prevX && e.y === e.prevY && !frame.reducedMotion && !this.ridden(e, frame) && !e.drive;
+        flight.update(dt, holds, this.bearing, e.lastFireTick !== this.fireTick);
+        pose.x += flight.x;
+        pose.z += flight.z;
+      }
+    }
     if (this.fresh) {
       this.lastX = pose.x;
       this.lastZ = pose.z;
@@ -204,11 +220,13 @@ export class UnitRig {
       this.kick();
     } else this.sinceFire += dt;
 
-    const aiming = this.aim(e, frame, ctx);
+    const aiming = this.aim(e, frame, ctx, drawn);
+    // From the simulated place, or the runs would swing about with the aircraft that flies them.
+    this.bearing = aiming ? Math.atan2(this.aimZ - e.y / SUBTILES_PER_TILE, this.aimX - e.x / SUBTILES_PER_TILE) : null;
     this.turnHull(e, frame, driven ? driven.yaw : null, aiming, moving);
     this.turnGun(frame, ctx, aiming, frame.view.mode === 'first' && frame.view.followId === e.id);
     this.roll(dx, dz, dt);
-    if (model.motion === 'helicopter' || model.motion === 'jet') this.fly(frame, ctx, was);
+    if (this.flight) this.fly(frame, ctx, was, this.flight, this.ridden(e, frame));
     else if (model.motion === 'ship' || model.motion === 'hover') this.float(frame, ctx);
     else this.stand(frame, ctx, was);
     if (guided && guided.y !== null) pose.y = guided.y;
@@ -216,17 +234,23 @@ export class UnitRig {
     this.fresh = false;
   }
 
+  /** Somebody looks out of it: it holds still for them. */
+  private ridden(e: Entity, frame: Frame): boolean {
+    return frame.drive?.unitId === e.id || (frame.view.followId === e.id && frame.view.mode !== 'command' && frame.view.mode !== 'globe');
+  }
+  /** Of its target; null when there is none. */
+  private bearing: number | null = null;
+
   // -------------------------------------------------------------------------
 
   /**
    * Bring the drawn unit to where the simulation has it, moving only the way it points: it pulls away, rounds corners,
    * pivots before it drives back, and rolls to a stop. On a straight it stands exactly on its simulated place.
    */
-  private follow(e: Entity, alpha: number, dt: number, seconds: number): void {
+  private follow(e: Entity, alpha: number, dt: number): void {
     const { pose } = this;
-    const round = seconds * RING_PACE + this.seed * TAU;
-    const x = (e.prevX + (e.x - e.prevX) * alpha) / SUBTILES_PER_TILE + this.asideX + Math.cos(round) * this.ring;
-    const z = (e.prevY + (e.y - e.prevY) * alpha) / SUBTILES_PER_TILE + this.asideZ + Math.sin(round) * this.ring;
+    const x = (e.prevX + (e.x - e.prevX) * alpha) / SUBTILES_PER_TILE + this.asideX;
+    const z = (e.prevY + (e.y - e.prevY) * alpha) / SUBTILES_PER_TILE + this.asideZ;
     let gx = x - pose.x;
     let gz = z - pose.z;
     if (this.fresh || Math.hypot(gx, gz) > TELEPORT) {
@@ -257,7 +281,7 @@ export class UnitRig {
     const facing = want > 0 ? Math.max(0, (wx * c + wz * s) / want) : 1;
     const goal = Math.min(want, this.cruise * CATCH_UP) * facing * facing;
     this.drive = lerp(this.drive, goal, 1 - Math.exp(-dt / (goal > this.drive ? gather : gather * 0.4)));
-    const still = vx === 0 && vz === 0 && this.ring === 0;
+    const still = vx === 0 && vz === 0;
     const step = still ? Math.min(this.drive * dt, Math.max(0, ahead)) : this.drive * dt;
     const k = 1 - Math.exp(-dt / (still ? nudge * 0.4 : nudge));
     const side = (gz * c - gx * s) * k;
@@ -275,7 +299,7 @@ export class UnitRig {
   }
 
   /** Where the gun points; true while there is something to aim at. Never at what the fog hides. */
-  private aim(e: Entity, frame: Frame, ctx: ModuleContext): boolean {
+  private aim(e: Entity, frame: Frame, ctx: ModuleContext, drawn?: (id: number) => Readonly<UnitPose> | null): boolean {
     if (frame.drive?.unitId === e.id) {
       const { aim } = frame.drive;
       [this.aimX, this.aimY, this.aimZ] = [aim.x, aim.y, aim.z];
@@ -290,6 +314,8 @@ export class UnitRig {
       this.aimX = building ? t.x / SUBTILES_PER_TILE + t.tileW / 2 : (t.prevX + (t.x - t.prevX) * frame.alpha) / SUBTILES_PER_TILE;
       this.aimZ = building ? t.y / SUBTILES_PER_TILE + t.tileH / 2 : (t.prevY + (t.y - t.prevY) * frame.alpha) / SUBTILES_PER_TILE;
       this.aimY = Math.max(ctx.terrain.heightAt(this.aimX, this.aimZ), t.naval ? ctx.terrain.waterLevel : -Infinity) + (t.layer === 'air' ? AIR_HEIGHT : building ? 0.4 : 0.15);
+      const flown = t.layer === 'air' ? drawn?.(t.id) : null;
+      if (flown) [this.aimX, this.aimY, this.aimZ] = [flown.x, flown.y + 0.15, flown.z];
       this.aimLeft = HOLD_AIM_S;
     } else this.aimLeft -= frame.dt;
     this.quiet = this.aimLeft > 0 ? 0 : this.quiet + frame.dt;
@@ -300,7 +326,8 @@ export class UnitRig {
     const { model, pose } = this;
     // Whoever has no turret faces the target once standing.
     const facesTarget = aiming && !moving && model.turret === null;
-    const goal = drivenYaw ?? (facesTarget ? Math.atan2(this.aimZ - pose.z, this.aimX - pose.x) : (this.travel ?? e.heading * HEADING_YAW));
+    const nose = drivenYaw === null && this.flight ? this.flight.nose(aiming ? this.bearing : null) : null;
+    const goal = drivenYaw ?? nose ?? (facesTarget ? Math.atan2(this.aimZ - pose.z, this.aimX - pose.x) : (this.travel ?? e.heading * HEADING_YAW));
     if (this.fresh) {
       pose.yaw = goal;
       this.yawStep = 0;
@@ -427,7 +454,7 @@ export class UnitRig {
     this.heave = Math.sin(at * 1.31) * rough * 0.9;
   }
 
-  private fly(frame: Frame, ctx: ModuleContext, was: number): void {
+  private fly(frame: Frame, ctx: ModuleContext, was: number, flight: Flight, ridden: boolean): void {
     const { model, pose } = this;
     const { terrain } = ctx;
     const { dt } = frame;
@@ -438,16 +465,19 @@ export class UnitRig {
     for (let d = 1; d <= 3; d++) floor = Math.max(floor, terrain.heightAt(pose.x + c * d, pose.z + s * d) - d * 0.12);
     const calm = frame.reducedMotion ? 0 : 1;
     const t = frame.nowMs * 0.001 + this.seed * 60;
-    const goal = floor + AIR_HEIGHT + (Math.sin(t * 0.9) * 0.035 + Math.sin(t * 1.7) * 0.015) * calm;
+    const goal = floor + AIR_HEIGHT + LAYERS[this.layer] + (Math.sin(t * 0.9) * 0.018 + Math.sin(t * 1.7) * 0.008) * calm;
     // It drops towards what it attacks, and rises while it slows.
     const pull = dt > 0 ? clamp((this.speed - was) / dt, -6, 6) * calm : 0;
     this.effort = lerp(this.effort, pull, 1 - Math.exp(-3 * dt));
-    this.dive = lerp(this.dive, frame.drive === null && this.sinceFire < 1.6 ? calm : 0, 1 - Math.exp(-1.5 * dt));
-    pose.y = this.fresh ? goal : lerp(pose.y, goal - this.dive * (jet ? 0.45 : 0.3) - this.effort * 0.03, 1 - Math.exp(-2.6 * dt));
+    // A pattern dives in time with its runs; whoever still flies towards its target drops while it fires.
+    this.dive = lerp(this.dive, ridden ? 0 : flight.weight > 0.5 ? flight.dive : this.sinceFire < 1.6 ? calm : 0, 1 - Math.exp(-4 * dt));
+    pose.y = this.fresh ? goal : lerp(pose.y, goal - this.dive * (jet ? 0.05 : 0.08) - this.effort * 0.03 * (1 - flight.weight), 1 - Math.exp(-2.6 * dt));
     const k = this.fresh ? 1 : 1 - Math.exp(-3 * dt);
     const fast = clamp(this.speed / 3, 0, 1.2);
+    // A helicopter slides the way it leans.
+    const drift = jet ? 0 : (flight.vz * c - flight.vx * s) * 0.9;
     pose.pitch = lerp(pose.pitch, degToRad(jet ? 1.5 : -11) * fast - degToRad(jet ? 9 : 5) * this.dive - this.effort * (jet ? 0.01 : 0.035) + Math.sin(t * 0.7) * 0.012 * calm, k);
-    pose.roll = lerp(pose.roll, clamp(this.turnRate * (jet ? 0.42 : 0.24), -0.75, 0.75) + Math.sin(t * 0.6 + 1) * 0.02 * calm, k);
+    pose.roll = lerp(pose.roll, clamp(this.turnRate * (jet ? 0.42 : 0.24) + drift, jet ? -1.05 : -0.75, jet ? 1.05 : 0.75) + Math.sin(t * 0.6 + 1) * 0.02 * calm, k);
     this.spin = (this.spin + dt * 38) % (TAU * 60);
     this.spring(0, 0, dt);
   }

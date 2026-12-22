@@ -10,6 +10,7 @@ import { buildModel } from '../batch';
 import { MODELS } from '../models';
 import type { UnitModel } from '../models/model';
 import { standUp } from '../../unitPoint';
+import { checkFlight } from './flight';
 import { checkFooting, checkMotion } from './motion';
 import { checkWreck } from './wrecks';
 
@@ -130,4 +131,7 @@ for (const [id, unit] of types) {
     g.dispose();
   }
 }
+checkFlight();
 console.log(`units: ${types.size} models sound`);
+// The units module opens a message port of its own (offthread.ts), which would keep this process waiting.
+process.exit(0);

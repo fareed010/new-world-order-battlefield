@@ -11,6 +11,8 @@ import { breathe, inSlices, offThread } from '../offthread';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
+import { Flares } from './flares';
+import { LAYERS, REACH, STATION, flyerOf } from './flight';
 import { readInstruments } from './instruments';
 import type { Lod } from './kit';
 import { forge, geometryOf, type Shape } from './forge';
@@ -40,9 +42,10 @@ const WRECK_CARE = 0.55;
 const BODY = 0.72;
 const ROOM_RATE = 2.2;
 const ASIDE = 0.6;
-const ASIDE_AIR = 1.4;
-/** Radius of the ring a waiting jet flies, in tiles. */
-const RING = 1.1;
+/** Aircraft whose rotors or wings would meet fly at different heights: how near that is, as a share of both radii. */
+const CROSSING = 1.02;
+/** An aircraft that is shot at throws flares, at most this often, in seconds; every second jet also as it breaks off a run. */
+const FLARE_REST_S = 5;
 /** How strongly outlines show whose a unit is: from high above, and at eye level. */
 const EDGE = { above: 0.5, eye: 0.22 } as const;
 
@@ -58,6 +61,8 @@ interface Held extends Drawn {
   x: number;
   z: number;
   hp: number;
+  /** When it last threw flares, in seconds. */
+  flared: number;
 }
 
 export class Units implements UnitVisuals {
@@ -76,6 +81,9 @@ export class Units implements UnitVisuals {
   private readonly ball = new Sphere();
   private readonly debris: Debris;
   private readonly wrecks: Wrecks;
+  private readonly flares = new Flares();
+  /** Shots that have already drawn flares or been let past. */
+  private readonly dodged = new WeakSet<object>();
   /** Deaths seen, and those shown here. */
   private readonly mourned = new WeakSet<object>();
   private readonly shown = new WeakSet<object>();
@@ -90,7 +98,7 @@ export class Units implements UnitVisuals {
   ) {
     this.shared = { noise, time: { value: 0 }, edge: { value: new Vector2() } };
     this.debris = new Debris(ctx, this.shared);
-    this.object.add(this.debris.object);
+    this.object.add(this.debris.object, this.flares.object);
     this.wrecks = new Wrecks(ctx, (d, count, force) => this.debris.throw(this.source(d), count, force));
     this.ready = this.prepare();
   }
@@ -165,10 +173,12 @@ export class Units implements UnitVisuals {
     return true;
   }
 
+  /** The room an aircraft flies about in belongs to it, or a click on it would miss. */
   sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined {
     let s = this.sizes.get(typeId);
     const model = MODELS[typeId];
-    if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale, height: model.eye[1] * model.scale * 1.08 }));
+    const flyer = model ? flyerOf(model.motion) : null;
+    if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale + (flyer ? REACH(flyer) * 0.9 : 0), height: model.eye[1] * model.scale * 1.08 + (flyer ? LAYERS[1] : 0) }));
     return s;
   }
 
@@ -213,7 +223,8 @@ export class Units implements UnitVisuals {
       const { rig } = h;
       rig.seenFrame = this.frameNo;
       this.giveRoom(h, e, frame);
-      rig.update(e, frame, ctx);
+      rig.update(e, frame, ctx, this.whereDrawn);
+      if (rig.flight?.breaking && h.id % 2 === 0) this.flare(h, frame);
       const { model } = rig;
       h.nation = this.nation(e.ownerId, frame);
       h.foe = frame.relationOf(e.ownerId) === 'enemy';
@@ -248,31 +259,57 @@ export class Units implements UnitVisuals {
       if (!frame.reducedMotion) this.debris.throw(this.source(h), 8, 1.9);
       this.wrecks.add(h, this.cause(id, frame), frame);
     }
+    for (const s of frame.fx.shots) {
+      if (this.dodged.has(s)) continue;
+      this.dodged.add(s);
+      const h = this.held.get(s.targetId);
+      if (h?.rig.flight && h.rig.seenFrame === this.frameNo && s.warhead !== 'small_arms') this.flare(h, frame);
+    }
+    this.flares.update(frame.nowMs * 0.001, ctx.env.daylight);
     this.wrecks.update(frame, this.showWreck);
     for (const b of this.batches.values()) b.flush();
     this.debris.update(frame);
     if (this.frameNo % FORGET_FRAMES === 0) for (const [id, h] of this.held) if (this.frameNo - h.rig.seenFrame > FORGET_FRAMES) this.held.delete(id);
   }
 
+  /** Where a unit was last drawn, while it is in sight. */
+  private readonly whereDrawn = (id: EntityId): Readonly<UnitPose> | null => {
+    const rig = this.held.get(id)?.rig;
+    return rig && rig.seenFrame >= this.frameNo - 1 ? rig.pose : null;
+  };
+
+  private flare(h: Held, frame: Frame): void {
+    const now = frame.nowMs * 0.001;
+    if (frame.reducedMotion || h.inside || now - h.flared < FLARE_REST_S) return;
+    h.flared = now;
+    const { pose, speed } = h.rig;
+    this.flares.drop(pose, Math.cos(pose.yaw) * speed, Math.sin(pose.yaw) * speed, now);
+  }
+
   /**
-   * The simulation lets friends stand in one spot; here they stand beside each other. Only the picture moves, and only
-   * of friends, so what the player shoots at is where it is drawn. A jet that holds its place flies rings round it.
+   * The simulation lets friends stand in one spot; here they stand beside each other. Only the picture moves. On the
+   * ground enemies stay exactly where they are, for the player shoots at them; aircraft of either side spread out over
+   * the room sizeOf() gives them, and at different heights where that is not enough.
    */
   private giveRoom(h: Held, e: Entity, frame: Frame): void {
     const { rig } = h;
     const { model } = rig;
-    if (h.foe || e.transportId !== null || e.id === frame.drive?.unitId || e.drive) {
-      rig.asideX = rig.asideZ = 0;
+    const flyer = flyerOf(model.motion);
+    if ((h.foe && !flyer) || e.transportId !== null || e.id === frame.drive?.unitId || e.drive) {
+      rig.asideX = rig.asideZ = rig.layer = 0;
       return;
     }
-    const still = e.x === e.prevX && e.y === e.prevY;
     const [x, z] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
-    const own = model.radius * model.scale * BODY;
+    const own = model.radius * model.scale;
+    const share = flyer ? 1 : BODY;
     let [px, pz] = [0, 0];
+    /** Heights taken by aircraft it would touch. */
+    let taken = 0;
     for (const o of this.held.values()) {
-      if (o === h || o.foe || o.rig.seenFrame < this.frameNo - 1 || o.rig.airborne !== rig.airborne) continue;
+      if (o === h || (!flyer && o.foe) || o.rig.seenFrame < this.frameNo - 1 || (o.rig.flight === null) !== (flyer === null)) continue;
+      const room = (own + o.rig.model.radius * o.rig.model.scale) * share;
+      if (flyer && o.id < h.id && Math.hypot(rig.pose.x - o.rig.pose.x, rig.pose.z - o.rig.pose.z) < room * CROSSING) taken |= 1 << o.rig.layer;
       const [dx, dz] = [x + rig.asideX - o.x - o.rig.asideX, z + rig.asideZ - o.z - o.rig.asideZ];
-      const room = own + o.rig.model.radius * o.rig.model.scale * BODY;
       if (Math.abs(dx) >= room || Math.abs(dz) >= room) continue;
       const d = Math.hypot(dx, dz);
       if (d >= room) continue;
@@ -282,17 +319,20 @@ export class Units implements UnitVisuals {
       px += (d > 0.02 ? dx / d : Math.cos(a)) * k;
       pz += (d > 0.02 ? dz / d : Math.sin(a)) * k;
     }
+    if (taken & (1 << rig.layer)) for (let i = 0; i < LAYERS.length; i++) if (!(taken & (1 << i))) {
+      rig.layer = i;
+      break;
+    }
     const { dt } = frame;
     const back = Math.exp(-(px || pz ? 0.15 : 0.9) * dt);
     rig.asideX = rig.asideX * back + px * ROOM_RATE * dt;
     rig.asideZ = rig.asideZ * back + pz * ROOM_RATE * dt;
     const far = Math.hypot(rig.asideX, rig.asideZ);
-    const most = rig.airborne ? ASIDE_AIR : ASIDE;
+    const most = flyer ? STATION[flyer] : ASIDE;
     if (far > most) {
       rig.asideX *= most / far;
       rig.asideZ *= most / far;
     }
-    rig.ring = model.motion === 'jet' && still && !frame.reducedMotion ? RING : 0;
   }
 
   /** Whether a unit is in the picture, only throws a shadow into it, or (null) neither. Leaves its bounds in `ball`. */
@@ -354,7 +394,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
+      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
       this.held.set(e.id, h);
     }
     return h;
@@ -377,6 +417,7 @@ export class Units implements UnitVisuals {
     for (const b of this.batches.values()) b.dispose();
     this.batches.clear();
     this.debris.dispose();
+    this.flares.dispose();
     this.held.clear();
     this.shared.noise.dispose();
   }
