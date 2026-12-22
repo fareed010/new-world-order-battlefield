@@ -7,6 +7,7 @@
 import { Color, Frustum, Matrix4, Sphere, Vector3, Vector4 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { Frame, ModuleContext, Quality, UnitPose } from '../contract';
+import { STRIKE_WARNING_S } from '../shotPath';
 
 /** Lamps in one picture. */
 export const LAMP_SLOTS = 16;
@@ -20,6 +21,7 @@ const FLARE_GAP_S = 9;
 const FLARE_HEIGHT = 6.5;
 const FLASH_MS = 110;
 const BLAST_MS = 900;
+const STRIKE_MS = 2600;
 /** cos of the edge of a beam, wide enough to drive by. */
 const BEAM = Math.cos(0.44);
 const ROUND = -2;
@@ -149,6 +151,12 @@ export class Lamps {
       const z = d.y / SUBTILES_PER_TILE;
       const k = (d.size === 'large' ? 9 : 5) * (1 - age / BLAST_MS) ** 2 * dark;
       this.put(0, BRIEF, x, this.ctx.terrain.heightAt(x, z) + 0.8, z, d.size === 'large' ? 11 : 7, 0, -1, 0, ROUND, k, k * 0.55, k * 0.2, 0);
+    }
+    for (const s of fx.strikes) {
+      const age = nowMs - s.bornMs - STRIKE_WARNING_S * 1000;
+      if (age < 0 || age > STRIKE_MS || frame.reducedMotion) continue;
+      const k = 14 * (1 - age / STRIKE_MS) ** 1.5 * dark;
+      this.put(0, BRIEF, s.x + 0.5, this.ctx.terrain.heightAt(s.x + 0.5, s.y + 0.5) + 1 + s.radiusTiles, s.y + 0.5, 9 + s.radiusTiles * 5, 0, -1, 0, ROUND, k, k * 0.62, k * 0.3, 0.2);
     }
     if (!fights || dark < 0.6 || this.flares.length >= FLARES || time - this.lastFlare < FLARE_GAP_S) return;
     if (this.flares.some((f) => Math.hypot(f.x - fightX, f.z - fightZ) < 9)) return;

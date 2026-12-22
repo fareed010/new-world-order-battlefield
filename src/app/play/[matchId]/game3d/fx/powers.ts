@@ -5,7 +5,8 @@
 
 import type { PowerEffectKind } from '@/config/supportPowers';
 import type { SuperweaponDefinition } from '@/config/countries';
-import { explode, fountain, shockwave } from './blasts';
+import { STRIKE_WARNING_S } from '../shotPath';
+import { explode, fountain, shockwave, skirt } from './blasts';
 import { BORDER, POOL, TARGET, WAVE } from './marks';
 import { FLAT, PUFF, SPARK } from './particles';
 import { between, rand, spread } from './random';
@@ -24,53 +25,143 @@ function flight(st: Stage, seconds: number): number {
 // Strikes
 // ---------------------------------------------------------------------------
 
-/** A beam from orbit: a pillar of light that melts the ground, then a burst outwards. */
-const orbitalLance: Effect = (st, x, z, radius) => {
-  const y = st.ground(x, z);
-  const t = st.now;
-  if (!st.calm) {
-    st.beams.add(t, x, y - 0.2, z, x, y + 90, z, 1.7, radius * 0.62, 0, 0.5, 1.5, 3.2);
-    st.beams.add(t, x, y - 0.2, z, x, y + 90, z, 1.25, radius * 0.17, 0, 3, 5, 8);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU;
-      const r = radius * 0.75;
-      st.beams.add(t, x + Math.cos(a) * r, y - 0.2, z + Math.sin(a) * r, x + Math.cos(a) * r * 0.1, y + 40, z + Math.sin(a) * r * 0.1, 0.75, 0.09, 0, 0.8, 2.2, 5);
-    }
-    st.flash(0.5, 0.35);
+/** What a big weapon leaves behind: fires that die down one by one, haze over the ground, embers and falling ash. */
+function ruin(st: Stage, x: number, z: number, radius: number, fires: number, seconds: number): void {
+  for (let i = 0; i < fires; i++) {
+    const a = i * 2.4 + rand();
+    const r = radius * Math.sqrt((i + 0.3) / fires) * 0.95;
+    const [px, pz] = [x + Math.cos(a) * r, z + Math.sin(a) * r];
+    if (!st.isWater(px, pz)) st.ignite(px, st.ground(px, pz) + 0.04, pz, between(0.2, 0.38), seconds * between(0.45, 1));
   }
-  st.light(x, y + 2.5, z, 26, 190, 1.7, 0.5, 0.78, 1);
-  st.glow(x, y + 0.6, z, radius * 2.6, 1.4, 1.6, 3.4, 6.5);
-  st.marks.add(POOL, t, x, z, radius * 2.6, 1.6, 1.4, 3, 5.4, 1);
-  st.scorch(x, z, radius * 1.45, 30, 2.2);
-  shockwave(st, x, z, radius * 2.6, 0.8, 1.6);
-  st.shake(x, y, z, 1.3);
-  // Dust and embers dragged up around the beam.
-  const n = st.many(150);
-  for (let i = 0; i < n; i++) {
+  const haze = st.many(12 + radius * 9);
+  for (let i = 0; i < haze; i++) {
     const a = rand() * TAU;
-    const r = radius * between(0.2, 1);
-    const s = st.seed(SPARK, x + Math.cos(a) * r, y, z + Math.sin(a) * r, between(0.6, 1.7), 0.02, 0.008);
-    s.delay = rand() * 1.1;
-    s.vx = -Math.sin(a) * 1.6 - Math.cos(a) * 0.4;
-    s.vz = Math.cos(a) * 1.6 - Math.sin(a) * 0.4;
-    s.vy = between(2, 7);
-    s.drag = 0.8;
-    s.stretch = 0.07;
-    s.r = 3;
-    s.g = 6;
-    s.b = 10;
-    s.ground = y;
+    const r = radius * Math.sqrt(rand()) * 1.25;
+    const [px, pz] = [x + Math.cos(a) * r, z + Math.sin(a) * r];
+    const y = st.ground(px, pz);
+    const p = st.seed(PUFF, px, y + 0.2, pz, between(4, 7), 0.5, between(1.1, 1.9));
+    p.delay = 1 + rand() * seconds * 0.55;
+    p.vy = between(0.05, 0.3);
+    p.drag = 0.5;
+    p.wind = 0.45;
+    p.r = p.g = p.b = between(0.13, 0.24);
+    p.alpha = 0.24;
+    p.fadeIn = 0.3;
+    p.wear = 0.7;
+    p.spin = spread() * 0.2;
+    p.ground = y;
     st.emit();
   }
-  st.dust(x, z, 40, radius * 1.5, radius * 0.6, 2.8, 0.6);
-  st.later(flight(st, 0.35), () => explode(st, x, y, z, radius * 0.75, { debris: 22, scorch: 0, smoke: 1.8 }));
+  if (st.calm) return;
+  const ash = st.many(30 * radius);
+  for (let i = 0; i < ash; i++) {
+    const a = rand() * TAU;
+    const r = radius * Math.sqrt(rand()) * 1.9;
+    const p = st.seed(FLAT, x + Math.cos(a) * r, st.ground(x, z) + between(2.5, 6), z + Math.sin(a) * r, between(5, 8), 0.018, 0.018);
+    p.delay = 1.5 + rand() * seconds * 0.6;
+    p.vy = -0.4;
+    p.vx = spread() * 0.4;
+    p.vz = spread() * 0.4;
+    p.drag = 0.02;
+    p.wind = 0.8;
+    p.r = p.g = p.b = between(0.1, 0.4);
+    p.spin = spread() * 5;
+    p.fadeIn = 0.1;
+    st.emit();
+  }
+}
+
+/** A beam from orbit: five thin rays find the place and close in on it, then a pillar of light melts the ground. */
+const orbitalLance: Effect = (st, x, z, radius) => {
+  const y = st.ground(x, z);
+  const wait = flight(st, STRIKE_WARNING_S);
+  if (wait > 0) {
+    for (let step = 0; step < 4; step++)
+      st.later((wait * step) / 4, () => {
+        const near = radius * 1.7 * (1 - (step / 4) ** 0.7);
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * TAU + step * 0.5;
+          const [px, pz] = [x + Math.cos(a) * near, z + Math.sin(a) * near];
+          const py = st.ground(px, pz);
+          st.beams.add(st.now, px, py - 0.1, pz, x + Math.cos(a) * near * 0.4, y + 60, z + Math.sin(a) * near * 0.4, wait / 3, 0.05, 0, 0.6, 2, 4.6);
+          st.glow(px, py + 0.1, pz, 0.7, 0.16, 1.5, 4, 8);
+        }
+      });
+    st.marks.add(TARGET, st.now, x, z, radius * 1.9, wait + 0.1, 0.5, 1.8, 3.6, 1);
+    // The air over the place is drawn in and up.
+    for (let i = st.many(60); i > 0; i--) {
+      const a = rand() * TAU;
+      const r = radius * between(1, 2);
+      const s = st.seed(SPARK, x + Math.cos(a) * r, y + rand() * 0.6, z + Math.sin(a) * r, wait, 0.014, 0.02);
+      s.vx = (-Math.cos(a) * r) / wait;
+      s.vz = (-Math.sin(a) * r) / wait;
+      s.vy = between(0.5, 2.5);
+      s.stretch = 0.05;
+      s.r = 2;
+      s.g = 4.5;
+      s.b = 8;
+      s.ground = y - 1;
+      st.emit();
+    }
+  }
+  st.later(wait, () => {
+    const t = st.now;
+    if (!st.calm) {
+      st.beams.add(t, x, y - 0.2, z, x, y + 90, z, 1.9, radius * 0.6, 0, 0.5, 1.5, 3.2);
+      st.beams.add(t, x, y - 0.2, z, x, y + 90, z, 1.4, radius * 0.18, 0, 3, 5, 8);
+      st.flash(0.45, 0.3);
+    }
+    st.light(x, y + 2.5, z, 26, 190, 1.7, 0.5, 0.78, 1);
+    st.glow(x, y + 0.6, z, radius * 2.6, 1.4, 1.2, 2.8, 5.6);
+    st.marks.add(POOL, t, x, z, radius * 2.6, 1.9, 1.4, 3, 5.4, 1);
+    st.scorch(x, z, radius * 1.45, 40, 3);
+    shockwave(st, x, z, radius * 2.6, 0.8, 1);
+    st.shake(x, y, z, 1.3);
+    // Dust and embers dragged up around the beam.
+    for (let i = st.many(170); i > 0; i--) {
+      const a = rand() * TAU;
+      const r = radius * between(0.2, 1);
+      const s = st.seed(SPARK, x + Math.cos(a) * r, y, z + Math.sin(a) * r, between(0.6, 1.7), 0.02, 0.008);
+      s.delay = rand() * 1.2;
+      s.vx = -Math.sin(a) * 1.8 - Math.cos(a) * 0.5;
+      s.vz = Math.cos(a) * 1.8 - Math.sin(a) * 0.5;
+      s.vy = between(2, 7.5);
+      s.drag = 0.8;
+      s.stretch = 0.07;
+      s.r = 3;
+      s.g = 6;
+      s.b = 10;
+      s.ground = y;
+      st.emit();
+    }
+    skirt(st, x, z, radius * 1.1, 0.6);
+    // The melt goes on boiling: white steam out of a glowing pit.
+    for (let i = st.many(46); i > 0; i--) {
+      const s = st.seed(PUFF, x + spread() * radius * 0.6, y + 0.1, z + spread() * radius * 0.6, between(2.5, 4.5), radius * 0.2, radius * between(0.5, 0.95));
+      s.delay = 1 + rand() * 6;
+      s.vy = between(0.8, 2);
+      s.drag = 0.7;
+      s.lift = 0.2;
+      s.wind = 0.8;
+      s.r = s.g = s.b = 0.62;
+      s.alpha = 0.3;
+      s.warm = 0.5;
+      s.wear = 0.85;
+      s.fadeIn = 0.15;
+      s.spin = spread() * 0.4;
+      s.ground = y;
+      st.emit();
+    }
+    st.later(flight(st, 0.3), () => explode(st, x, y, z, radius * 0.75, { debris: 22, scorch: 0, smoke: 1.6 }));
+    ruin(st, x, z, radius * 1.1, 4, 14);
+  });
 };
 
 /** A ripple of cruise missiles walking across the target. */
 const tempestSalvo: Effect = (st, x, z, radius) => {
   const n = 14;
   const from = rand() * TAU;
-  st.shake(x, 0, z, 0.5);
+  if (!st.calm) st.marks.add(TARGET, st.now, x, z, radius * 1.2, STRIKE_WARNING_S + 0.3, 3.2, 0.6, 0.3, 1);
   for (let i = 0; i < n; i++) {
     const a = i * 2.4;
     const r = radius * Math.sqrt(i / n) * 0.95;
@@ -79,85 +170,124 @@ const tempestSalvo: Effect = (st, x, z, radius) => {
     const py = st.ground(px, pz);
     const s = i === 0 ? 1.15 : between(0.75, 1.05);
     const hit = () => {
-      explode(st, px, py, pz, s, { debris: 8, scorch: 30, smoke: 1.2, earth: true });
-      shockwave(st, px, pz, s * 2.6, 0.5, 0.8);
+      explode(st, px, py, pz, s, { debris: 8, scorch: 30, smoke: 1, earth: true });
+      shockwave(st, px, pz, s * 2.6, 0.5, 0.5);
+      if (i === 0) st.flash(0.3, 0.2);
     };
-    if (i === 0 || st.calm) {
+    if (st.calm) {
       hit();
       continue;
     }
-    const wait = 0.12 + i * 0.105;
-    st.later(wait - 0.12, () => {
+    st.later(i * 0.105, () => {
       const lead = between(-0.25, 0.25);
-      const b = st.bodies.launch('missile', st.now, 0.55, 2.6, px - Math.cos(from + lead) * 11, py + 9, pz - Math.sin(from + lead) * 11, px, py, pz);
-      b.sway = spread() * 1.6;
+      const b = st.bodies.launch('missile', st.now, STRIKE_WARNING_S, 2.6, px - Math.cos(from + lead) * 9, py + 7.5, pz - Math.sin(from + lead) * 9, px, py, pz);
+      b.sway = spread() * 1.2;
       b.trail = 'rocket';
       b.onEnd = hit;
     });
   }
-  st.flash(0.35, 0.25);
+  st.later(flight(st, 1.6), () => ruin(st, x, z, radius, 7, 17));
 };
 
-/** One enormous bomb: a white flash, a rising fireball that rolls into a mushroom, and a wall of dust. */
+/**
+ * One enormous bomb. It falls; a white flash; the air round it turns to mist for a moment; a fireball climbs, rolls
+ * into a mushroom and burns down to soot; a wall of dust runs out over the land; ash comes down on the fires.
+ */
 const tsarBombardment: Effect = (st, x, z, radius) => {
   const y = st.ground(x, z);
   const k = radius / 4;
+  const wait = flight(st, STRIKE_WARNING_S);
+  if (wait > 0) {
+    st.marks.add(TARGET, st.now, x, z, radius * 1.4, wait + 0.05, 4, 0.5, 0.2, 1);
+    const bomb = st.bodies.launch('bomb', st.now, wait, 5.5 * k, x - 3 * k, y + 17 * k, z - 2 * k, x, y + 0.6 * k, z);
+    bomb.trail = 'contrail';
+  }
+  st.later(wait, () => tsarHit(st, x, y, z, radius, k));
+};
+
+function tsarHit(st: Stage, x: number, y: number, z: number, radius: number, k: number): void {
   const rise = st.calm ? 0.35 : 1;
-  st.flash(0.9, 0.7);
-  st.light(x, y + 4 * k, z, 60, 700 * k, 2.6, 1, 0.62, 0.3);
-  st.glow(x, y + 1.5 * k, z, 15 * k, 0.5, 9, 6.5, 4);
+  st.flash(0.85, 0.5);
+  st.light(x, y + 4 * k, z, 60, 700 * k, 3.4, 1, 0.55, 0.24);
+  st.glow(x, y + 1.5 * k, z, 13 * k, 0.4, 5, 3.3, 1.7);
   st.shake(x, y, z, 2.6);
-  st.scorch(x, z, radius * 1.5, 30, 2);
-  shockwave(st, x, z, radius * 3.4, 1.5, 2);
-  st.later(flight(st, 0.18), () => shockwave(st, x, z, radius * 2.3, 1.2, 1.2));
-  explode(st, x, y, z, radius * 0.55, { debris: 46, scorch: 0, smoke: 0 });
-  // The cap: hot puffs climbing on slowing air, curling outwards at the top.
-  const cap = st.many(150);
+  st.scorch(x, z, radius * 1.5, 45, 2.4);
+  shockwave(st, x, z, radius * 3.4, 1.5, 1.1);
+  explode(st, x, y, z, radius * 0.6, { debris: 46, scorch: 0, smoke: 0 });
+  // The pressure wave wrings mist out of the air: a pale dome that is gone in a second.
+  if (!st.calm)
+    for (let i = st.many(90); i > 0; i--) {
+      const a = rand() * TAU;
+      const up = rand() ** 1.6;
+      const flat = Math.sqrt(1 - up * up);
+      const v = radius * 7.5;
+      const s = st.seed(PUFF, x, y + 0.5 * k, z, between(0.55, 0.95), 1.2 * k, 2.6 * k);
+      s.vx = Math.cos(a) * flat * v;
+      s.vz = Math.sin(a) * flat * v;
+      s.vy = up * v * 0.75;
+      s.drag = 4;
+      s.r = s.g = s.b = 1;
+      s.alpha = 0.2;
+      s.fadeIn = 0.3;
+      s.wear = 0.8;
+      s.ground = y;
+      st.emit();
+    }
+  // The cap: hot billows climbing on slowing air. The outer ones lag and curl under, so it rolls like a ring.
+  const cap = st.many(130);
   for (let i = 0; i < cap; i++) {
     const a = rand() * TAU;
-    const ring = Math.sqrt(between(0.12, 1));
-    const s = st.seed(PUFF, x + Math.cos(a) * ring * k, y + between(0.4, 1.6) * k, z + Math.sin(a) * ring * k, between(7, 11), 0.8 * k, between(1.5, 2.6) * k);
-    s.delay = rand() * 0.3;
-    s.vx = Math.cos(a) * ring * between(1.6, 3.1) * k;
-    s.vz = Math.sin(a) * ring * between(1.6, 3.1) * k;
-    s.vy = between(7.4, 8.8) * rise * k * (1.05 - ring * 0.22);
+    const ring = Math.sqrt(between(0.06, 1));
+    const s = st.seed(PUFF, x + Math.cos(a) * ring * k * 0.8, y + between(0.4, 1.6) * k, z + Math.sin(a) * ring * k * 0.8, between(8.5, 13), 1.1 * k, between(1.7, 2.9) * k);
+    s.delay = rand() * 0.35;
+    s.vx = Math.cos(a) * ring * between(2, 3.2) * k;
+    s.vz = Math.sin(a) * ring * between(2, 3.2) * k;
+    s.vy = (between(7.6, 8.8) - ring * ring * 1.6) * rise * k;
     s.drag = 0.95;
-    s.lift = 0.3;
-    s.wind = 0.45;
-    s.heat = between(0.85, 1.25);
-    s.r = 0.2;
-    s.g = 0.165;
-    s.b = 0.14;
-    s.alpha = 0.92;
-    s.spin = spread() * 0.45;
-    s.ground = y;
-    st.emit();
-  }
-  // The stem, fed from the ground for a while.
-  const stem = st.many(110);
-  for (let i = 0; i < stem; i++) {
-    const a = rand() * TAU;
-    const r = between(0.1, 0.95) * k;
-    const s = st.seed(PUFF, x + Math.cos(a) * r * 2.2, y + 0.3, z + Math.sin(a) * r * 2.2, between(4, 7.5), 0.6 * k, between(0.95, 1.6) * k);
-    s.delay = 0.15 + (i / stem) * 2.2;
-    s.vx = -Math.cos(a) * r * 1.3;
-    s.vz = -Math.sin(a) * r * 1.3;
-    s.vy = between(2, 7.4) * rise * k;
-    s.drag = 0.9;
-    s.lift = 0.25;
-    s.wind = 0.35;
-    s.heat = Math.max(0, 1.05 - (i / stem) * 0.8);
-    s.r = 0.2;
-    s.g = 0.155;
-    s.b = 0.115;
-    s.alpha = 0.85;
+    s.lift = 0.26 - ring * 0.16;
+    s.wind = 0.4;
+    s.heat = between(0.9, 1.02) - ring * 0.12;
+    s.shade = st.shadeOn(s.vx, (0.9 - ring) * 3 * k, s.vz);
+    s.warm = 1.2 * (1 - ring * 0.6);
+    s.r = 0.17;
+    s.g = 0.14;
+    s.b = 0.12;
+    s.alpha = 0.95;
+    s.wear = 0.7;
     s.spin = spread() * 0.4;
     s.ground = y;
     st.emit();
   }
-  // The dust wall.
-  for (let w = 0; w < 3; w++) st.dust(x, z, 46, radius * (0.75 + w * 0.45), k * (1.3 + w * 0.3), 3.5 + w * 1.2, 0.62);
-};
+  // The stem, fed from the ground for a while.
+  const stem = st.many(130);
+  for (let i = 0; i < stem; i++) {
+    const a = rand() * TAU;
+    const r = between(0.1, 0.8) * k;
+    const s = st.seed(PUFF, x + Math.cos(a) * r * 2.6, y + 0.3, z + Math.sin(a) * r * 2.6, between(5, 9.5), 0.65 * k, between(0.95, 1.7) * k);
+    s.delay = 0.12 + (i / stem) * 3;
+    s.vx = -Math.cos(a) * r * 1.7;
+    s.vz = -Math.sin(a) * r * 1.7;
+    s.vy = between(1.2, 7.6) * rise * k;
+    s.drag = 0.9;
+    s.lift = 0.22;
+    s.wind = 0.33;
+    s.heat = Math.max(0, 0.98 - (i / stem) * 1.3);
+    s.warm = 1.6 * (1 - i / stem);
+    s.shade = st.shadeOn(Math.cos(a), 0, Math.sin(a));
+    s.r = 0.21;
+    s.g = 0.165;
+    s.b = 0.125;
+    s.alpha = 0.88;
+    s.wear = 0.75;
+    s.spin = spread() * 0.35;
+    s.ground = y;
+    st.emit();
+  }
+  // The dust wall, each roll behind the last one.
+  for (let w = 0; w < 3; w++) st.dust(x, z, 50, radius * (0.8 + w * 0.5), k * (1 + w * 0.35), 4 + w * 1.5, 0.66);
+  st.embers(x, y + 2 * k, z, 150, 2 * k, 6 * k);
+  ruin(st, x, z, radius * 1.3, 10, 24);
+}
 
 /** A jet crosses the target and its bombs walk along its path. */
 const airstrike: Effect = (st, x, z, radius) => {
@@ -185,6 +315,7 @@ const airstrike: Effect = (st, x, z, radius) => {
         b.onEnd = hit;
       });
   }
+  st.later(flight(st, 0.9), () => ruin(st, x, z, radius, 4, 11));
 };
 
 // ---------------------------------------------------------------------------
@@ -196,6 +327,28 @@ const airdrop =
   (st, x, z, radius) => {
     st.dust(x, z, 14, radius * 0.4, 0.5, 1.6, 0.35);
     st.marks.add(TARGET, st.now, x, z, radius + 0.5, 1.2, 0.5, 2, 1, 0.8);
+    // Coloured smoke marks the drop zone for the pilots, and hangs about after the landing.
+    const flare = st.many(70);
+    for (let i = 0; i < flare; i++) {
+      const y = st.ground(x, z);
+      const s = st.seed(PUFF, x + spread() * 0.1, y + 0.05, z + spread() * 0.1, between(2.4, 4.2), 0.08, between(0.5, 0.95));
+      s.delay = (i / flare) * 6.5;
+      s.vy = between(0.9, 1.7);
+      s.vx = spread() * 0.25;
+      s.vz = spread() * 0.25;
+      s.drag = 0.7;
+      s.lift = 0.12;
+      s.wind = 1;
+      s.r = 0.75;
+      s.g = 0.24;
+      s.b = 0.05;
+      s.alpha = 0.6;
+      s.wear = 0.8;
+      s.fadeIn = 0.05;
+      s.spin = spread() * 0.6;
+      s.ground = y;
+      st.emit();
+    }
     if (st.calm) return;
     const a = rand() * TAU;
     const y = st.ground(x, z);
@@ -352,6 +505,8 @@ export class Field {
   private extra = 0;
   private border = -1;
   private started = false;
+  private over = false;
+  private age = 0;
 
   constructor(
     private readonly x: number,
@@ -368,8 +523,50 @@ export class Field {
       st.marks.add(BORDER, st.now, x, z, radius, 1.1, 1.5, 0.35, 0.16, 0.7);
     }
     const area = (radius * radius) / 9;
-    this[this.style](st, dt * strength, area);
+    this.age += dt;
+    // It gathers over its first second, and its last one leaves what stays behind.
+    this[this.style](st, dt * strength * Math.min(1, 0.35 + this.age * 0.65), area);
     this.started = true;
+    if (strength < 0.5 && !this.over) {
+      this.over = true;
+      this.leave(st);
+    }
+  }
+
+  private leave(st: Stage): void {
+    const { x, z, radius } = this;
+    switch (this.style) {
+      case 'barrage':
+        return ruin(st, x, z, radius, 8, 18);
+      case 'fire':
+        return ruin(st, x, z, radius, 9, 14);
+      case 'storm':
+        return this.mist(st, 0.8, 0.26, 6);
+      case 'dust':
+        return this.mist(st, 0.42, 0.34, 8);
+      case 'generic':
+    }
+  }
+
+  /** Steam off the soaked ground, or the last of the dust, hanging low. */
+  private mist(st: Stage, grey: number, alpha: number, life: number): void {
+    for (let i = st.many(16 * this.radius); i > 0; i--) {
+      this.pick(1.1);
+      const y = st.ground(this.px, this.pz);
+      const s = st.seed(PUFF, this.px, y + 0.1, this.pz, life * between(0.6, 1.1), 0.5, between(1.1, 1.9));
+      s.delay = rand() * 2.5;
+      s.vy = between(0.02, 0.2);
+      s.wind = 0.35;
+      s.r = grey;
+      s.g = grey * (this.style === 'dust' ? 0.72 : 1.02);
+      s.b = grey * (this.style === 'dust' ? 0.45 : 1.05);
+      s.alpha = alpha;
+      s.fadeIn = 0.35;
+      s.wear = 0.7;
+      s.spin = spread() * 0.15;
+      s.ground = y;
+      st.emit();
+    }
   }
 
   /** How many are due after `dt` at `rate` a second. */
@@ -400,10 +597,11 @@ export class Field {
     const wx = st.ctx.env.windX;
     const wz = st.ctx.env.windZ;
     const w = Math.hypot(wx, wz) || 1;
-    for (let i = this.due(dt, 27 * area * st.density); i > 0; i--) {
+    for (let i = this.due(dt, 30 * area * st.density); i > 0; i--) {
       this.pick();
       const y = st.ground(this.px, this.pz);
-      const s = st.seed(PUFF, this.px - (wx / w) * 0.8, y + between(0, 1.5), this.pz - (wz / w) * 0.8, between(2, 3.6), 0.6, between(1.3, 2.1));
+      const s = st.seed(PUFF, this.px - (wx / w) * 0.8, y + between(0, 1.5), this.pz - (wz / w) * 0.8, between(2.4, 4.2), 0.8, between(1.7, 2.8));
+      s.shade = between(0.7, 1.05);
       s.vx = (wx / w) * between(1, 2.4);
       s.vz = (wz / w) * between(1, 2.4);
       s.vy = between(0, 0.7);
@@ -412,8 +610,8 @@ export class Field {
       s.r = 0.5 * k;
       s.g = 0.335 * k;
       s.b = 0.18 * k;
-      s.alpha = 0.46;
-      s.fadeIn = 0.22;
+      s.alpha = 0.72;
+      s.fadeIn = 0.2;
       s.spin = between(0.3, 1.1);
       s.ground = y;
       st.emit();
@@ -538,7 +736,8 @@ export class Field {
         const k = between(0.3, 0.7);
         st.beams.add(st.now, px + spread() * 0.3, y + high * k, pz + spread() * 0.3, px + spread() * 1.8, y + high * k * between(0, 0.5), pz + spread() * 1.8, 0.18, 0.045, 0.32, 1.6, 2.6, 7);
       }
-      st.glow(px, top, pz, 2.6, 0.2, 2, 2.8, 6);
+      // The cloud lights up from within, in patches.
+      for (let i = 0; i < 4; i++) st.glow(px + spread() * 1.3, top + spread() * 0.4, pz + spread() * 1.3, between(1.1, 2.2), between(0.12, 0.3), 0.45, 0.65, 1.5);
     }
     st.glow(px, y + 0.15, pz, 0.9, 0.16, 5, 7, 12);
     st.light(px, y + 1.6, pz, 13, 32, 0.24, 0.62, 0.76, 1);

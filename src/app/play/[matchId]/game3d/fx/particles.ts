@@ -5,7 +5,6 @@
 
 import {
   CustomBlending,
-  DataTexture,
   DoubleSide,
   DynamicDrawUsage,
   InstancedBufferGeometry,
@@ -18,12 +17,13 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
+  Texture,
   type IUniform,
 } from 'three';
-import { fractal } from './random';
 
-const STRIDE = 24;
-const PUFF_SIZE = 256;
+const STRIDE = 28;
+/** Eight billowing clouds and how each is lit from four sides (scripts/buildSmoke.ts). */
+const PUFFS_URL = '/fx/smoke.webp';
 
 /** Billowing smoke, dust or fire. */
 export const PUFF = 0;
@@ -67,13 +67,19 @@ export interface Seed {
   wind: number;
   /** Part of its life spent fading in. */
   fadeIn: number;
+  /** Puffs: share of the sun that gets to it past the rest of its cloud, 0..1. */
+  shade: number;
+  /** Puffs: how much the fire inside its cloud lights it from below at birth. */
+  warm: number;
+  /** Puffs: how far it is eaten away by the end, 0..1. */
+  wear: number;
 }
 
 const VERTEX = /* glsl */ `
-attribute vec4 aPlace; attribute vec4 aMove; attribute vec4 aShape; attribute vec4 aTint; attribute vec4 aLook; attribute vec4 aMore;
+attribute vec4 aPlace; attribute vec4 aMove; attribute vec4 aShape; attribute vec4 aTint; attribute vec4 aLook; attribute vec4 aMore; attribute vec4 aLit;
 uniform float time;
-uniform vec2 wind;
-varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec2 vTurn;
+uniform vec2 wind; uniform vec3 sunView; uniform mat4 lastView;
+varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec3 vLit; varying vec4 vLast;
 void main() {
   float age = time - aPlace.w;
   float t = age / aMove.w;
@@ -114,10 +120,14 @@ void main() {
   }
   vAbove = kind == 0.0 ? ( p.y - aLook.w - aMore.y * run ) / ( 0.12 + size * 0.45 ) : 1.0;
   vUv = corner;
-  float seed = floor( fract( aLook.y * 1.7 ) * 4.0 );
-  vTile = vec2( mod( seed, 2.0 ), floor( seed * 0.5 ) );
-  vTurn = turn;
-  float fade = smoothstep( 0.0, max( aMore.w, 0.0001 ), t ) * ( kind == 0.0 || kind == 3.0 ? 1.0 - smoothstep( 0.55, 1.0, t ) : ( 1.0 - t ) * ( 1.0 - t * 0.5 ) );
+  float seed = floor( fract( aLook.y * 1.7 ) * 8.0 );
+  vTile = vec2( mod( seed, 4.0 ), floor( seed * 0.25 ) );
+  // The sun and the sky as the turned picture sees them.
+  vSun = vec3( sunView.x * turn.x + sunView.y * turn.y, sunView.y * turn.x - sunView.x * turn.y, sunView.z );
+  vUp = vec2( turn.y, turn.x );
+  vLit = vec3( aLit.x, aLit.y * exp( -age * 3.4 ), aLit.z );
+  vLast = lastView * vec4( p, 1.0 );
+  float fade = smoothstep( 0.0, max( aMore.w, 0.0001 ), t ) * ( kind == 0.0 || kind == 3.0 ? 1.0 - smoothstep( 0.5, 1.0, t ) : ( 1.0 - t ) * ( 1.0 - t * 0.5 ) );
   // Smoke right in front of the eye thins out rather than filling the screen.
   if ( kind == 0.0 ) fade *= smoothstep( size * 0.25, size * 1.1 + 0.3, away );
   if ( kind == 2.0 ) fade *= smoothstep( 0.3, 1.5, away );
@@ -130,13 +140,25 @@ void main() {
 }`;
 
 const FRAGMENT = /* glsl */ `
-uniform sampler2D puffs;
-uniform vec3 sunView; uniform vec3 sunLight; uniform vec3 skyLight;
+uniform sampler2D puffs; uniform sampler2D sceneDepth;
+uniform vec3 sunLight; uniform vec3 skyLight;
 uniform vec3 fogColor; uniform float fogDensity;
-varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec2 vTurn;
+uniform vec3 lastLens; uniform vec4 clearAt; uniform float clearing;
+varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec3 vLit; varying vec4 vLast;
 vec3 glow( float h ) {
   // Black body from dull red through orange to yellow-white.
-  return vec3( 9.0, 2.6, 0.32 ) * pow( h, 2.5 ) + vec3( 3.0, 7.0, 3.6 ) * pow( h, 5.0 );
+  return vec3( 5.2, 1.15, 0.1 ) * pow( h, 2.2 ) + vec3( 4.5, 5.6, 2.1 ) * pow( h, 6.0 );
+}
+/** Light from a direction on the picture's plane, out of what comes from the right, left, above and below. */
+float from( vec2 way, vec4 sides ) {
+  vec2 w = way * way;
+  return w.x * ( way.x > 0.0 ? sides.x : sides.y ) + w.y * ( way.y > 0.0 ? sides.z : sides.w );
+}
+/** 1 in free air, 0 against a surface: cloud passes softly into walls and hulls. */
+float free( float reach ) {
+  if ( lastLens.z < 0.5 ) return 1.0;
+  float z = texture2D( sceneDepth, vLast.xy / vLast.w * 0.5 + 0.5 ).r * 2.0 - 1.0;
+  return clamp( ( lastLens.y / ( z + lastLens.x ) - vLast.w ) / reach, 0.0, 1.0 );
 }
 void main() {
   float kind = vState.x, t = vState.y;
@@ -154,76 +176,61 @@ void main() {
     gl_FragColor = vec4( vTint.rgb * vTint.a * ( g * g * g * 0.35 + pow( g, 14.0 ) ) * ( 1.0 - haze ), 0.0 );
     return;
   }
-  vec4 s = texture2D( puffs, ( vUv * 0.49 + 0.5 + vTile ) * 0.5 );
-  float worn = t * t * 0.62;
-  float body = smoothstep( worn, worn + 0.42, s.r );
+  vec2 at = ( vec2( vUv.x, -vUv.y ) * 0.49 + 0.5 + vTile ) * vec2( 0.25, 0.25 );
+  vec3 low = texture2D( puffs, at + vec2( 0.0, 0.5 ) ).rgb;
+  float dense = low.g;
+  float worn = t * t * vLit.z;
+  float body = smoothstep( worn, worn + 0.32 + 0.4 * t, dense );
   // Foam is a lace of bubbles that opens up as it spreads; leaves (tiny) stay whole.
-  if ( kind == 3.0 && vState.w > 0.06 ) body = smoothstep( 0.42 + 0.2 * t, 0.62 + 0.16 * t, s.a ) * ( 1.0 - r2 ) * ( 1.0 - r2 * 0.4 );
+  if ( kind == 3.0 ) body = vState.w > 0.06 ? smoothstep( 0.3 - 0.14 * t, 0.62 - 0.1 * t, low.b ) * ( 1.0 - r2 ) : 1.0 - smoothstep( 0.6, 1.0, r2 );
   float alpha = vTint.a * body * smoothstep( 0.0, 1.0, vAbove );
   if ( alpha < 0.004 ) discard;
-  vec2 n = ( s.gb * 2.0 - 1.0 );
-  n = vec2( n.x * vTurn.x - n.y * vTurn.y, n.x * vTurn.y + n.y * vTurn.x );
-  float lit = kind == 3.0 ? 0.8 : clamp( dot( vec3( n, 0.45 ), sunView ) * 0.65 + 0.45, 0.0, 1.0 );
-  vec3 color = vTint.rgb * ( skyLight * ( 0.75 + 0.25 * s.r ) + sunLight * lit * mix( 1.0, 0.72, s.r * body ) );
+  if ( kind == 0.0 ) {
+    alpha *= free( min( vState.w * 0.7, 0.8 ) );
+    if ( clearing > 0.0 && vDepth < clearAt.w ) alpha *= mix( 1.0, 0.14 + 0.86 * smoothstep( 0.55, 1.5, length( ( gl_FragCoord.xy - clearAt.xy ) / clearAt.z ) ), clearing );
+    if ( alpha < 0.004 ) discard;
+  }
+  vec3 color;
+  if ( kind == 3.0 ) color = vTint.rgb * ( skyLight + sunLight * 0.8 );
+  else {
+    vec4 sides = vec4( texture2D( puffs, at ).rgb, low.r );
+    float mean = dot( sides, vec4( 0.25 ) );
+    // Seen with the sun behind the viewer it is bright all over; against the sun only its thin rims glow.
+    float ahead = vSun.z > 0.0 ? 0.3 + 0.75 * mean : ( 1.0 - dense ) * 1.5 + 0.1;
+    float lit = from( vSun.xy, sides ) + vSun.z * vSun.z * ahead;
+    color = vTint.rgb * ( skyLight * ( 0.3 + 0.8 * from( vUp, sides ) ) + sunLight * lit * lit * 1.25 * vLit.x );
+    color += ( min( vTint.rgb, vec3( 0.2 ) ) + 0.05 ) * vec3( 4.6, 1.15, 0.12 ) * vLit.y * ( from( -vUp, sides ) * 0.8 + low.b );
+  }
   color = mix( color, fogColor, haze );
   if ( vState.z > 0.0 ) {
-    float h = vState.z * pow( 1.0 - t, 1.15 ) * ( 0.45 + 0.75 * s.a ) * ( 0.55 + 0.45 * s.r );
-    h = max( 0.0, h * 1.14 - 0.14 );
-    color = color * ( 1.0 - min( 1.0, h * 1.6 ) ) + glow( min( h, 1.15 ) ) * ( 1.0 - haze );
+    // The skin cools and turns to soot first; the cracks between the billows go on glowing.
+    float left = vState.z * pow( 1.0 - t, 0.9 );
+    float h = left * ( 1.02 + 0.55 * low.b ) - ( 1.0 - left ) * 1.5 * ( 0.75 - low.b ) - 0.16 * dense * ( 1.0 - low.b );
+    h = clamp( h, 0.0, 1.05 );
+    color = color * ( 1.0 - min( 1.0, h * 1.5 ) ) + glow( h ) * ( 1.0 - haze );
   }
   gl_FragColor = vec4( color * alpha, alpha );
 }`;
 
-/** Four smoke puffs: R density, GB surface normal, A finer density for flames. */
-function puffTexture(): DataTexture {
-  const n = PUFF_SIZE;
-  const size = n * 2;
-  const data = new Uint8Array(size * size * 4);
-  const height = new Float32Array(n * n);
-  for (let tile = 0; tile < 4; tile++) {
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const u = (x / n) * 2 - 1;
-        const v = (y / n) * 2 - 1;
-        const billow = 1 - Math.abs(fractal(u * 1.9 + tile * 17.3, v * 1.9 + 5, 5) * 2 - 1);
-        const soft = fractal(u * 1.3 + tile * 31.1, v * 1.3 + 40, 3);
-        const r = Math.hypot(u, v);
-        height[y * n + x] = Math.max(0, Math.min(1, (1.02 - r) * 1.25 + (billow - 0.72) * 0.95 + (soft - 0.5) * 0.7)) * Math.min(1, Math.max(0, (0.98 - r) * 6));
-      }
-    }
-    const ox = (tile % 2) * n;
-    const oy = (tile >> 1) * n;
-    const at = (x: number, y: number) => height[Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))];
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const i = ((oy + y) * size + ox + x) * 4;
-        const slope = 7;
-        const nx = Math.max(-1, Math.min(1, (at(x - 3, y) - at(x + 3, y)) * slope * 0.5 + ((x / n) * 2 - 1) * 0.55));
-        const ny = Math.max(-1, Math.min(1, (at(x, y - 3) - at(x, y + 3)) * slope * 0.5 + ((y / n) * 2 - 1) * 0.55));
-        data[i] = at(x, y) * 255;
-        data[i + 1] = (nx * 0.5 + 0.5) * 255;
-        data[i + 2] = (ny * 0.5 + 0.5) * 255;
-        data[i + 3] = fractal((x / n) * 7 + tile * 9, (y / n) * 7 + 90, 3) * 255;
-      }
-    }
-  }
-  const texture = new DataTexture(data, size, size);
-  texture.magFilter = LinearFilter;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}
-
 /** Light and air for everything the fx module shades itself; one set of values shared by its materials. */
 export type AirUniforms = Record<'time' | 'wind' | 'sunView' | 'sunLight' | 'skyLight' | 'fogColor' | 'fogDensity', IUniform>;
 
+/**
+ * Where a cloud ends softly and where it opens. `sceneDepth` is the picture before this one: its depth is free to
+ * read, and `lastView` finds the same place in it. `lastLens`: two terms of that picture's projection, and 1 when
+ * the depth may be read. `clearAt`: a place on the canvas (pixels), radius and distance of what the player aims at.
+ */
+export type SightUniforms = Record<'sceneDepth' | 'lastView' | 'lastLens' | 'clearAt' | 'clearing', IUniform>;
+
 export class Particles {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
-  readonly next: Seed = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, delay: 0, life: 1, size: 1, grow: 1, drag: 0, lift: 0, r: 1, g: 1, b: 1, alpha: 1, kind: PUFF, spin: 0, ground: 0, heat: 0, stretch: 0, wind: 0, fadeIn: 0 };
+  /** Resolves once the clouds' picture is in. */
+  readonly ready: Promise<void>;
+  readonly next: Seed = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, delay: 0, life: 1, size: 1, grow: 1, drag: 0, lift: 0, r: 1, g: 1, b: 1, alpha: 1, kind: PUFF, spin: 0, ground: 0, heat: 0, stretch: 0, wind: 0, fadeIn: 0, shade: 1, warm: 0, wear: 0.6 };
   private readonly buffer: InstancedInterleavedBuffer;
   private readonly data: Float32Array;
-  private readonly puffs = puffTexture();
+  private readonly puffs = new Texture();
+  private gone = false;
   private readonly ranges = [
     { start: 0, count: 0 },
     { start: 0, count: 0 },
@@ -238,6 +245,7 @@ export class Particles {
   constructor(
     readonly capacity: number,
     air: AirUniforms,
+    sight: SightUniforms,
   ) {
     this.data = new Float32Array(capacity * STRIDE);
     for (let i = 0; i < capacity; i++) this.data[i * STRIDE + 3] = -1e6;
@@ -246,7 +254,7 @@ export class Particles {
     const geometry = new InstancedBufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
-    for (const [i, name] of ['aPlace', 'aMove', 'aShape', 'aTint', 'aLook', 'aMore'].entries()) geometry.setAttribute(name, new InterleavedBufferAttribute(this.buffer, 4, i * 4));
+    for (const [i, name] of ['aPlace', 'aMove', 'aShape', 'aTint', 'aLook', 'aMore', 'aLit'].entries()) geometry.setAttribute(name, new InterleavedBufferAttribute(this.buffer, 4, i * 4));
     geometry.instanceCount = 0;
     this.mesh = new Mesh(
       geometry,
@@ -254,17 +262,33 @@ export class Particles {
         name: 'FxParticles',
         vertexShader: VERTEX,
         fragmentShader: FRAGMENT,
-        uniforms: { ...air, puffs: { value: this.puffs } },
+        uniforms: { ...air, ...sight, puffs: { value: this.puffs } },
         transparent: true,
         side: DoubleSide,
         depthWrite: false,
         blending: CustomBlending,
         blendSrc: OneFactor,
         blendDst: OneMinusSrcAlphaFactor,
+        // What it covers is added to the picture's alpha, for the sky module's air and weather.
+        blendSrcAlpha: OneFactor,
+        blendDstAlpha: OneFactor,
       }),
     );
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 20;
+    this.puffs.flipY = false;
+    this.puffs.magFilter = LinearFilter;
+    this.puffs.minFilter = LinearMipmapLinearFilter;
+    this.ready = this.load();
+  }
+
+  private async load(): Promise<void> {
+    const response = await fetch(PUFFS_URL);
+    if (!response.ok) throw new Error(`${PUFFS_URL}: HTTP ${response.status}`);
+    const picture = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    if (this.gone) return picture.close();
+    this.puffs.image = picture;
+    this.puffs.needsUpdate = true;
   }
 
   /** Write `next` as born `next.delay` seconds after `now`. */
@@ -297,6 +321,9 @@ export class Particles {
     d[i + 21] = s.stretch;
     d[i + 22] = s.wind;
     d[i + 23] = s.fadeIn;
+    d[i + 24] = s.shade;
+    d[i + 25] = s.warm;
+    d[i + 26] = s.wear;
     this.until = Math.max(this.until, d[i + 3] + s.life);
     this.used = Math.max(this.used, this.head + 1);
     this.head = (this.head + 1) % this.capacity;
@@ -349,6 +376,8 @@ export class Particles {
   dispose(): void {
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
+    this.gone = true;
+    (this.puffs.image as ImageBitmap | null)?.close?.();
     this.puffs.dispose();
   }
 }

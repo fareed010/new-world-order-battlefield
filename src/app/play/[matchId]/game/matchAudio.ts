@@ -7,6 +7,7 @@
  * country or power id.
  */
 
+import { STRIKE_WARNING_S } from '../game3d/shotPath';
 import { mapEventLine } from './mapEventText';
 import {
   CREDITS_PER_ORE,
@@ -417,9 +418,9 @@ export class MatchAudio {
   }
 
   /** A sound of the battlefield at a place: around the 3D camera, or by where it is on the 2D screen. */
-  private playAt(id: SfxId, subX: number, subY: number, air = false, gain = 1): void {
+  private playAt(id: SfxId, subX: number, subY: number, air = false, gain = 1, delayS = 0): void {
     const { audio } = this;
-    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, { gain });
+    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, { gain, delayS });
     else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
   }
 
@@ -829,7 +830,7 @@ export class MatchAudio {
           // The damage lands on this tick (with its death blasts): the boom plays now, not 2.4 s later
           // over empty ground (polish loop 47).
           if (ev.kind === 'strike' || ev.kind === 'damage_over_time') {
-            fx.push(() => this.playAt('explosion_large', sx, sy, false, 1.2));
+            fx.push(() => this.playAt('explosion_large', sx, sy, false, 1.2, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
           }
           if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
           continue;

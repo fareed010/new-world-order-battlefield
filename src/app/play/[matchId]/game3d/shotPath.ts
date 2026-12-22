@@ -2,6 +2,8 @@
 
 import type { WarheadId } from '@/config/units';
 
+export { SOUND_SPEED } from '@/app/audio/space';
+
 /** Flight of a shot over `reach` tiles, as fx/ draws it. */
 export function flightS(warhead: WarheadId, reach: number): number {
   switch (warhead) {
@@ -15,6 +17,9 @@ export function flightS(warhead: WarheadId, reach: number): number {
       return 0.34 + reach * 0.045;
   }
 }
+
+/** Between the order that calls down a strike and the blow: beams aim, bombs fall. The damage itself is at once. */
+export const STRIKE_WARNING_S = 0.4;
 
 export interface Pass {
   /** Nearest point of the path, its distance, and the share of the way flown by then. */

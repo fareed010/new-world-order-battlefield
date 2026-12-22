@@ -1,17 +1,21 @@
 /** Everything an effect is made of: particles, ground marks, beams, bodies, lights, shake, flash and a timer. */
 
-import { AdditiveBlending, Color, DoubleSide, FogExp2, Frustum, Group, Matrix4, Mesh, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3 } from 'three';
-import { Terrain } from '@/engine';
+import { Color, CustomBlending, DoubleSide, FogExp2, Frustum, Group, Matrix4, Mesh, OneFactor, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
+import { SUBTILES_PER_TILE, Terrain, type Entity } from '@/engine';
 import type { Frame, ModuleContext, Quality } from '../contract';
+import { SOUND_SPEED } from '../shotPath';
 import { Beams } from './beams';
 import { Bodies, type Body } from './bodies';
 import { GroundMarks, SCORCH, TrackMarks } from './marks';
-import { FLAT, GLOW, PUFF, Particles, SPARK, type AirUniforms, type Seed } from './particles';
+import { FLAT, GLOW, PUFF, Particles, SPARK, type AirUniforms, type Seed, type SightUniforms } from './particles';
 import { between, rand, spread } from './random';
 
 const PARTICLES: Readonly<Record<Quality, number>> = { low: 6000, medium: 14000, high: 24000 };
 const DENSITY: Readonly<Record<Quality, number>> = { low: 0.4, medium: 0.7, high: 1 };
 const LIGHTS: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 4 };
+/** How near the line of aim (tiles, on top of its own size) an enemy counts as aimed at, and how fast smoke parts before him. */
+const AIM_SLACK = 0.5;
+const PART_S = 0.25;
 /** Trauma to picture shift; strong shakes grow faster than weak ones. */
 const SHAKE_SHIFT = 0.045;
 
@@ -40,6 +44,8 @@ export class Stage {
   readonly beams: Beams;
   readonly bodies: Bodies;
   readonly tint = new Color();
+  /** Set a place alight for some seconds. */
+  ignite: (x: number, y: number, z: number, size: number, seconds: number) => void = () => {};
   private readonly air: AirUniforms = {
     time: { value: 0 },
     wind: { value: new Vector2() },
@@ -49,6 +55,12 @@ export class Stage {
     fogColor: { value: new Color() },
     fogDensity: { value: 0 },
   };
+  private readonly sight: SightUniforms;
+  private readonly wasView = new Matrix4();
+  private readonly wasLens = new Vector2();
+  private riding = false;
+  private readonly sightLine = new Vector3();
+  private readonly mark = new Vector3();
   private readonly lamps: Lamp[] = [];
   private readonly cues: Cue[] = [];
   private readonly flashPlane: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -59,13 +71,23 @@ export class Stage {
   private flashPower = 0;
   private trauma = 0;
   private shifted = false;
+  /** Clouds end softly at walls. Only while the scene is drawn with several samples: its depth is then a texture apart. */
+  soft: boolean;
 
   constructor(readonly ctx: ModuleContext) {
     const { quality } = ctx;
     this.density = DENSITY[quality];
     this.calm = ctx.reducedMotion;
     const terrain = () => ctx.terrain;
-    this.particles = new Particles(PARTICLES[quality], this.air);
+    this.sight = {
+      sceneDepth: { value: null },
+      lastView: { value: new Matrix4() },
+      lastLens: { value: new Vector3() },
+      clearAt: { value: new Vector4(0, 0, 1, 0) },
+      clearing: { value: 0 },
+    };
+    this.soft = quality !== 'low';
+    this.particles = new Particles(PARTICLES[quality], this.air, this.sight);
     this.marks = new GroundMarks(quality === 'low' ? 48 : 96, this.air, terrain);
     this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
     this.beams = new Beams(24, this.air);
@@ -83,7 +105,11 @@ export class Stage {
         uniforms: { power: { value: 0 } },
         vertexShader: 'void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
         fragmentShader: 'uniform float power; void main() { gl_FragColor = vec4( vec3( 1.0, 0.86, 0.68 ) * power, 1.0 ); }',
-        blending: AdditiveBlending,
+        blending: CustomBlending,
+        blendSrc: OneFactor,
+        blendDst: OneFactor,
+        blendSrcAlpha: ZeroFactor,
+        blendDstAlpha: OneFactor,
         transparent: true,
         depthTest: false,
         depthWrite: false,
@@ -141,7 +167,9 @@ export class Stage {
     s.x = x;
     s.y = y;
     s.z = z;
-    s.vx = s.vy = s.vz = s.delay = s.drag = s.lift = s.spin = s.heat = s.stretch = s.wind = s.fadeIn = 0;
+    s.vx = s.vy = s.vz = s.delay = s.drag = s.lift = s.spin = s.heat = s.stretch = s.wind = s.fadeIn = s.warm = 0;
+    s.shade = 1;
+    s.wear = 0.6;
     s.life = life;
     s.size = size;
     s.grow = grow;
@@ -171,6 +199,37 @@ export class Stage {
     this.emit();
   }
 
+  /** How much sun reaches a puff on this side of its cloud (any vector from the cloud's middle). */
+  shadeOn(dx: number, dy: number, dz: number): number {
+    const { sunDirection: s } = this.ctx.env;
+    const l = Math.hypot(dx, dy, dz) || 1;
+    return 0.62 + (0.42 * (dx * s.x + dy * s.y + dz * s.z)) / l;
+  }
+
+  /** Embers thrown up that float down on the wind, winking out. */
+  embers(x: number, y: number, z: number, n: number, size: number, speed: number): void {
+    const count = this.many(n);
+    const g = this.ground(x, z);
+    for (let i = 0; i < count; i++) {
+      const a = rand() * Math.PI * 2;
+      const out = speed * between(0.1, 0.8);
+      const s = this.seed(SPARK, x + Math.cos(a) * size * rand() * 0.6, y + size * rand(), z + Math.sin(a) * size * rand() * 0.6, between(1.3, 3.8), between(0.007, 0.014), 0.004);
+      s.vx = Math.cos(a) * out;
+      s.vz = Math.sin(a) * out;
+      s.vy = speed * between(0.5, 1.5);
+      s.drag = 1.7;
+      s.lift = -0.75;
+      s.wind = between(0.7, 1.5);
+      s.stretch = 0.025;
+      s.r = 8;
+      s.g = between(1.8, 3.6);
+      s.b = 0.45;
+      s.ground = g;
+      s.delay = rand() * 0.25;
+      this.emit();
+    }
+  }
+
   /** Smoke of one grey level drifting up on the wind. */
   smoke(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, grey: number, alpha: number, heat = 0, lift = 0.5): void {
     const s = this.seed(PUFF, x, y, z, life, size, grow);
@@ -183,7 +242,9 @@ export class Stage {
     s.g = grey;
     s.b = grey * 0.97;
     s.alpha = alpha;
-    s.heat = heat;
+    // A little heat only lights it at birth; a lot makes it burn.
+    if (heat >= 0.6) s.heat = heat;
+    else s.warm = heat * 1.5;
     s.wind = 0.8;
     s.fadeIn = 0.06;
     s.spin = spread() * 0.35;
@@ -215,6 +276,7 @@ export class Stage {
       s.lift = 0.12;
       s.wind = 0.5;
       s.alpha = alpha;
+      s.shade = this.shadeOn(Math.cos(a), 0.5, Math.sin(a));
       if (water) s.r = s.g = s.b = 0.85;
       else {
         s.r = c.r;
@@ -323,11 +385,18 @@ export class Stage {
   shake(x: number, y: number, z: number, strength: number): void {
     if (this.calm) return;
     const away = this.ctx.camera.position.distanceTo(this.ball.center.set(x, y, z));
-    this.trauma = Math.min(1, this.trauma + strength / (1 + (away * away) / (30 * Math.max(0.3, strength))));
+    const felt = strength / (1 + (away * away) / (30 * Math.max(0.3, strength)));
+    if (felt < 0.004) return;
+    // On the ground a far blast is felt when it is heard, well after it is seen.
+    const late = this.riding ? away / SOUND_SPEED : 0;
+    if (late < 0.03) this.trauma = Math.min(1, this.trauma + felt);
+    else this.later(late, () => (this.trauma = Math.min(1, this.trauma + felt)));
   }
 
   flash(power: number, seconds: number): void {
     if (this.calm) return;
+    // Dark-adapted eyes need less to be dazzled.
+    power *= (0.45 + 0.55 * this.ctx.env.daylight) * (this.riding ? 1 : 0.6);
     this.flashPower = Math.max(power, this.flashLeft > 0 ? this.flashPower : 0);
     this.flashLeft = seconds;
     this.flashPlane.userData.seconds = seconds;
@@ -369,6 +438,12 @@ export class Stage {
       a.fogColor.value.copy(fog.color);
       a.fogDensity.value = fog.density;
     }
+    this.riding = frame.view.mode === 'third' || frame.view.mode === 'first';
+    this.sight.lastView.value.copy(this.wasView);
+    this.sight.lastLens.value.set(this.wasLens.x, this.wasLens.y, this.soft && this.wasLens.y !== 0 ? 1 : 0);
+    // Drawn with one sample, the scene writes this very texture: then it must not even be bound.
+    this.sight.sceneDepth.value = this.soft ? this.ctx.sceneDepth : null;
+    this.part(frame);
     let n = 0;
     for (let i = 0; i < this.cues.length; i++) {
       const c = this.cues[i];
@@ -376,6 +451,39 @@ export class Stage {
       else this.cues[n++] = c;
     }
     this.cues.length = n;
+  }
+
+  /** Smoke thins out before the enemy the player has in his sights. */
+  private part(frame: Frame): void {
+    const { camera, drive, view } = frame;
+    const { clearing, clearAt } = this.sight;
+    let nearest = Infinity;
+    if (this.riding) {
+      const line = this.sightLine;
+      if (drive) line.copy(drive.aim).sub(camera.position).normalize();
+      else camera.getWorldDirection(line);
+      const consider = (e: Entity, up: number, radius: number): void => {
+        if (e.id === view.followId || e.transportId !== null || !frame.sim.isHostile(frame.localNationId, e.ownerId)) return;
+        const x = e.x / SUBTILES_PER_TILE;
+        const z = e.y / SUBTILES_PER_TILE;
+        const to = this.ball.center.set(x, this.ground(x, z) + up, z).sub(camera.position);
+        const along = to.dot(line);
+        if (along < 0.5 || along > nearest) return;
+        if (Math.sqrt(Math.max(0, to.lengthSq() - along * along)) > radius + AIM_SLACK + along * 0.015) return;
+        nearest = along;
+        this.mark.copy(to).add(camera.position);
+        clearAt.value.z = radius + 0.35;
+      };
+      for (const e of frame.units) consider(e, e.layer === 'air' ? 1.6 : 0.2, 0.5);
+      for (const e of frame.structures) consider(e, 0.5, Math.max(e.tileW, e.tileH) * 0.5);
+    }
+    clearing.value = Math.max(0, Math.min(1, clearing.value + ((nearest < Infinity ? 1 : -1) * frame.dt) / PART_S));
+    if (nearest === Infinity) return;
+    const tall = frame.viewH * frame.dpr;
+    const p = this.mark.applyMatrix4(camera.matrixWorldInverse);
+    const deep = -p.z;
+    p.applyMatrix4(camera.projectionMatrix);
+    clearAt.value.set((p.x * 0.5 + 0.5) * frame.viewW * frame.dpr, (p.y * 0.5 + 0.5) * tall, Math.max(tall * 0.05, (clearAt.value.z * camera.projectionMatrix.elements[5] * tall * 0.5) / Math.max(0.5, deep)), deep + 0.4);
   }
 
   end(frame: Frame): void {
@@ -402,6 +510,9 @@ export class Stage {
       this.shifted = true;
       this.trauma *= Math.exp(-3.2 * frame.dt);
     } else this.trauma = 0;
+    const { projectionMatrix: lens, matrixWorldInverse } = frame.camera;
+    this.wasView.multiplyMatrices(lens, matrixWorldInverse);
+    this.wasLens.set(lens.elements[10], lens.elements[14]);
   }
 
   private readonly leaveTrail = (b: Body): void => {

@@ -5,6 +5,8 @@ import { WAVE } from './marks';
 import { between, rand, spread } from './random';
 import type { Stage } from './stage';
 
+const TAU = Math.PI * 2;
+
 export interface BlastLook {
   /** Pieces thrown out. */
   debris?: number;
@@ -25,76 +27,149 @@ export function burstSize(damage: number): number {
   return Math.min(0.5, 0.13 + Math.sqrt(Math.max(0, damage)) * 0.021);
 }
 
-/** A layered explosion: flash, fireball, sparks, debris, dust ring, smoke. `s` = fireball radius in tiles. */
+/**
+ * A layered explosion. In the order one sees it: a white flash with fingers of fire shooting out of it, a fireball
+ * that swells at once and then climbs while its skin turns to soot, a skirt of dust racing off along the ground, the
+ * smoke that the fire leaves behind, and embers drifting down. `s` = fireball radius in tiles.
+ */
 export function explode(st: Stage, x: number, y: number, z: number, s: number, look: BlastLook = {}): void {
   const { debris = 6, scorch = 20, smoke = 1, air = false, earth = false, fireball = true } = look;
   const calm = st.calm ? 0.35 : 1;
   const water = !air && st.isWater(x, z);
-  st.light(x, y + s * 0.7 + 0.2, z, 5 + s * 8, 26 * s, 0.45 + s * 0.15, 1, 0.55, 0.22);
+  const floor = air ? -1e3 : y - 0.1;
+  st.light(x, y + s * 0.7 + 0.2, z, 5 + s * 8, 26 * s, 0.45 + s * 0.3, 1, 0.5, 0.18);
   if (water) st.splash(x, z, s * 1.5);
+  if (!air) skirt(st, x, z, s * calm, water ? 0.35 : fireball ? 0.62 : 0.42);
 
-  if (!air) st.dust(x, z, 10 + 8 * s, s * 0.85 * calm, s * 0.62, 1.5 + s * 0.4, water ? 0.4 : 0.42);
-  const column = smoke > 0 ? st.many((8 + 9 * s) * smoke) : 0;
+  // Smoke: born inside the fire and lit by it, then dark, climbing in the fire's wake.
+  const column = smoke > 0 ? st.many((9 + 10 * s) * smoke) : 0;
   for (let i = 0; i < column; i++) {
     const k = i / column;
-    const a = rand() * Math.PI * 2;
-    const core = s * 0.4 * Math.sqrt(rand());
-    const p = st.seed(PUFF, x + Math.cos(a) * core, y + s * (0.15 + rand() * 0.4), z + Math.sin(a) * core, between(1.7, 3.4) * (0.7 + smoke * 0.5), s * 0.4, s * between(1, 1.75));
-    p.delay = k * 0.35 * smoke;
-    p.vx = spread() * s * 1.1 * calm;
-    p.vz = spread() * s * 1.1 * calm;
-    p.vy = s * between(0.6, 2.3) * calm;
-    p.drag = 1.5;
-    p.lift = 0.55;
-    const grey = between(0.07, 0.2) + (water ? 0.35 : 0);
-    p.r = grey * 1.06;
+    const a = rand() * TAU;
+    const core = s * 0.45 * Math.sqrt(rand());
+    const p = st.seed(PUFF, x + Math.cos(a) * core, y + s * (0.2 + rand() * 0.5), z + Math.sin(a) * core, between(2.2, 4.2) * (0.7 + smoke * 0.5), s * 0.45, s * between(1.05, 1.9));
+    p.delay = 0.08 + k * 0.5 * smoke;
+    p.vx = Math.cos(a) * s * between(0.1, 1) * calm;
+    p.vz = Math.sin(a) * s * between(0.1, 1) * calm;
+    p.vy = s * between(0.7, 2.5) * calm;
+    p.drag = 1.3;
+    p.lift = 0.5;
+    const grey = between(0.05, 0.17) + (water ? 0.35 : 0);
+    p.r = grey * 1.08;
     p.g = grey;
-    p.b = grey * 0.94;
-    p.alpha = 0.72;
-    p.heat = k < 0.5 ? 0.5 : 0;
+    p.b = grey * 0.92;
+    p.alpha = 0.78;
+    p.warm = fireball ? 1.5 * (1 - k * 0.7) : 0.4;
+    p.shade = st.shadeOn(p.vx, p.vy - s * 1.2, p.vz);
     p.wind = 0.9;
-    p.fadeIn = 0.12;
-    p.spin = spread() * 0.4;
-    p.ground = air ? -1e3 : y - 0.1;
+    p.fadeIn = 0.1;
+    p.wear = 0.75;
+    p.spin = spread() * 0.35;
+    p.ground = floor;
     st.emit();
   }
 
-  const fire = st.many(fireball ? 16 + 14 * s : 6);
+  const fire = st.many(fireball ? 15 + 13 * s : 5);
   for (let i = 0; i < fire; i++) {
-    const a = rand() * Math.PI * 2;
+    const a = rand() * TAU;
     const up = rand();
-    const v = s * between(1.2, 4.6) * calm;
-    const core = s * (st.calm ? 0.6 : 0.15) * rand();
-    const p = st.seed(PUFF, x + Math.cos(a) * core, y + rand() * s * 0.2, z + Math.sin(a) * core, fireball ? between(0.55, 1.15) * (0.75 + s * 0.4) : between(0.16, 0.3), s * 0.22, s * between(0.55, 0.95));
-    p.vx = Math.cos(a) * v * (1 - up * 0.5);
-    p.vz = Math.sin(a) * v * (1 - up * 0.5);
-    p.vy = v * up * 0.95 + s * 0.4;
-    p.drag = 4.6;
-    p.lift = 1.6;
-    p.r = 0.1;
-    p.g = 0.085;
-    p.b = 0.075;
-    p.alpha = 0.95;
-    p.heat = between(0.85, 1.12);
-    p.spin = spread() * 1.2;
+    // A few thick billows in the middle, smaller ones at the edge.
+    const edge = Math.sqrt(rand());
+    const v = s * (1 + 4.2 * edge) * calm;
+    const core = s * (st.calm ? 0.6 : 0.12) * rand();
+    const p = st.seed(PUFF, x + Math.cos(a) * core, y + s * (0.1 + rand() * 0.2), z + Math.sin(a) * core, fireball ? between(0.6, 1.35) * (0.75 + s * 0.45) : between(0.15, 0.28), s * 0.3, s * (fireball ? between(0.95, 1.25) - edge * 0.4 : between(0.5, 0.8)));
+    p.vx = Math.cos(a) * v * (1 - up * 0.45);
+    p.vz = Math.sin(a) * v * (1 - up * 0.45);
+    p.vy = v * up * 0.95 + s * 0.6;
+    p.drag = 5.2;
+    p.lift = 1.9 * Math.sqrt(s) + 0.4;
+    p.r = 0.075;
+    p.g = 0.062;
+    p.b = 0.053;
+    p.alpha = 0.96;
+    p.heat = between(0.86, 1.08) - edge * 0.08;
+    p.shade = st.shadeOn(p.vx, p.vy, p.vz);
+    p.wear = 0.5;
+    p.spin = spread() * 0.9;
     p.wind = 0.3;
-    p.ground = air ? -1e3 : y - 0.1;
+    p.ground = floor;
     st.emit();
   }
+  if (fireball && !st.calm) fingers(st, x, y + s * 0.25, z, s, floor);
 
-  st.glow(x, y + s * 0.3, z, s * 2.2, 0.12, 2.2, 1.5, 0.8);
-  st.glow(x, y + s * 0.3, z, s * 0.9, 0.11, 8, 5.4, 2.9);
-  st.sparks(x, y + s * 0.2, z, 14 + 18 * s, (3.2 + s * 1.6) * calm, 0.9);
+  st.glow(x, y + s * 0.35, z, s * 3.4, 0.16, 1.7, 1, 0.45);
+  st.glow(x, y + s * 0.35, z, s * 1.1, 0.09, 9, 6.6, 3.8);
+  st.sparks(x, y + s * 0.2, z, 16 + 22 * s, (3.6 + s * 2.2) * calm, 0.9);
+  if (fireball) st.embers(x, y + s * 0.4, z, 10 + 26 * s, s, 2.4 * Math.sqrt(s) * calm);
+  if (fireball && !air && !water && smoke >= 0.6) smoulder(st, x, y, z, s);
   if (earth && !water) fountain(st, x, y, z, s);
   if (scorch > 0 && !air) st.scorch(x, z, s * 1.35, scorch);
   if (st.calm) return;
   for (let i = 0; i < Math.round(debris * (0.5 + st.density * 0.5)); i++) {
-    const a = rand() * Math.PI * 2;
+    const a = rand() * TAU;
     const v = between(1.2, 3.6) * Math.sqrt(s);
     const b = st.bodies.toss('debris', st.now, between(2.5, 5), between(0.6, 1.5) * Math.sqrt(s), x, y + s * 0.3, z, Math.cos(a) * v, between(2, 5.4) * Math.sqrt(s), Math.sin(a) * v);
     if (i % 2 === 0) b.trail = 'debris';
   }
   st.shake(x, y, z, 0.42 * s);
+}
+
+/** The crater goes on smoking for a while, less and less. */
+function smoulder(st: Stage, x: number, y: number, z: number, s: number): void {
+  const n = st.many(5 + 7 * s);
+  for (let i = 0; i < n; i++) {
+    const p = st.seed(PUFF, x + spread() * s * 0.5, y + 0.05, z + spread() * s * 0.5, between(2.4, 4), s * 0.16, s * between(0.5, 0.95));
+    p.delay = 0.7 + (i / n) * (3 + 3 * s);
+    p.vy = between(0.5, 0.95);
+    p.drag = 0.5;
+    p.lift = 0.12;
+    p.r = p.g = p.b = between(0.09, 0.2);
+    p.alpha = 0.42 * (1 - (i / n) * 0.6);
+    p.wind = 0.8;
+    p.wear = 0.8;
+    p.fadeIn = 0.15;
+    p.spin = spread() * 0.4;
+    p.ground = y - 0.05;
+    st.emit();
+  }
+}
+
+/** Jets of burning stuff that outrun the fireball and hang in the air as curved smoky claws. */
+function fingers(st: Stage, x: number, y: number, z: number, s: number, floor: number): void {
+  const n = Math.round(between(4, 7) * (0.5 + 0.5 * st.density));
+  const start = rand() * TAU;
+  for (let i = 0; i < n; i++) {
+    const a = start + ((i + rand() * 0.7) / n) * TAU;
+    const up = between(0.25, 1.25);
+    const far = s * between(4.5, 8.5);
+    const knots = Math.round(4 + 4 * st.density);
+    for (let k = 1; k <= knots; k++) {
+      const reach = k / knots;
+      const p = st.seed(PUFF, x, y, z, between(0.5, 0.8) + (1 - reach) * 0.8, s * 0.1, s * (0.4 - 0.24 * reach) * between(0.8, 1.2));
+      p.vx = Math.cos(a) * far * reach;
+      p.vz = Math.sin(a) * far * reach;
+      p.vy = up * far * reach;
+      p.drag = 4.4;
+      p.lift = -2.6 * reach;
+      p.r = 0.1;
+      p.g = 0.088;
+      p.b = 0.078;
+      p.alpha = 0.85;
+      p.heat = 1.02 - 0.2 * reach;
+      p.shade = st.shadeOn(p.vx, p.vy, p.vz);
+      p.wind = 0.5;
+      p.wear = 0.8;
+      p.spin = spread();
+      p.ground = floor;
+      st.emit();
+    }
+  }
+}
+
+/** The blast wave made visible: a low roll of dust that leaves fast, stops short and hangs. */
+export function skirt(st: Stage, x: number, z: number, s: number, alpha: number): void {
+  st.dust(x, z, 12 + 14 * s, s * 1.5, s * 0.42, 1.5 + s * 0.7, alpha);
+  st.dust(x, z, 7 + 7 * s, s * 0.8, s * 0.6, 2.2 + s * 0.8, alpha * 0.8);
 }
 
 /** Clods and dust thrown up in a fan. */

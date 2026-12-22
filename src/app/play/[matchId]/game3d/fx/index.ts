@@ -7,6 +7,7 @@ import { Vector3, type Object3D } from 'three';
 import { MUZZLE_REVEAL_ID, SUBTILES_PER_TILE, type PowerZone } from '@/engine';
 import { COUNTRIES } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
+import { STRIKE_WARNING_S } from '../shotPath';
 import { pointOnUnit } from '../unitPoint';
 import type { WarheadId } from '@/config/units';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
@@ -44,6 +45,7 @@ interface ShowField {
 class BattleFx implements Module3D {
   readonly object: Object3D;
   readonly stage: Stage;
+  readonly ready: Promise<void>;
   private readonly movers: Movers;
   private readonly abilities: AbilityFx;
   private readonly prizes: Prizes;
@@ -68,6 +70,8 @@ class BattleFx implements Module3D {
     this.movers = new Movers(this.stage);
     this.abilities = new AbilityFx(this.stage, ctx);
     this.prizes = new Prizes(this.stage);
+    this.stage.ignite = (x, y, z, size, seconds) => this.ignite(x, y, z, size, seconds);
+    this.ready = this.stage.particles.ready;
     this.object = this.stage.object;
     this.object.add(this.prizes.object);
   }
@@ -92,6 +96,10 @@ class BattleFx implements Module3D {
     st.end(frame);
   }
 
+  lighten(level: 0 | 1 | 2): void {
+    this.stage.soft = level < 2 && this.ctx.quality !== 'low';
+  }
+
   /** True once per event object, and only while it is fresh. */
   private fresh(event: object, bornMs: number, nowMs: number): boolean {
     if (this.played.has(event)) return false;
@@ -102,7 +110,7 @@ class BattleFx implements Module3D {
   private events(frame: Frame): void {
     const { fx, overlay, nowMs, state } = frame;
     for (const s of fx.shots) if (this.fresh(s, s.bornMs, nowMs)) this.shot(frame, s);
-    for (const d of fx.deaths) if (this.fresh(d, d.bornMs, nowMs)) this.death(d);
+    for (const d of fx.deaths) if (this.fresh(d, d.bornMs, nowMs)) this.stage.later(this.struck(fx.strikes, d) ? STRIKE_WARNING_S : 0, () => this.death(d));
     for (const s of fx.strikes) {
       if (!this.fresh(s, s.bornMs, nowMs)) continue;
       // The event carries no power id; the nations' strike weapons differ in radius.
@@ -115,6 +123,12 @@ class BattleFx implements Module3D {
     for (const m of overlay.markers) if (this.fresh(m, m.bornMs, nowMs)) this.order(m);
     for (const [id, at] of fx.promotes) if (nowMs - at < frame.dt * 1000 + 1) this.promoted(frame, id);
     for (const z of fx.zones) this.zone(frame, z);
+  }
+
+  /** Killed by a strike that is still on its way down in the picture. */
+  private struck(strikes: Frame['fx']['strikes'], d: DeathFx): boolean {
+    if (this.stage.calm || (d.size !== 'large' && this.ctx.modules.units?.mourns)) return false;
+    return strikes.some((s) => Math.abs(s.bornMs - d.bornMs) < 120 && Math.hypot(s.x + 0.5 - d.x / SUBTILES_PER_TILE, s.y + 0.5 - d.y / SUBTILES_PER_TILE) <= s.radiusTiles + Math.max(d.tileW, d.tileH) * 0.5);
   }
 
   // -------------------------------------------------------------------------

@@ -156,6 +156,8 @@ void main() {
   vec4 color = min( texture2D( tDiffuse, vUv ), vec4( 9.0 ) );
   float depth = textureLod( tDepth, vUv, 0.0 ).r;
   vec3 p = viewAt( vUv );
+  // Smoke before the ground adds what it covers to the picture's alpha of 1: that part is no matter of the ground's.
+  vec3 drawn = color.rgb;
   if ( depth < 0.999999 ) {
     vec3 w = ( cameraWorld * vec4( p, 1.0 ) ).xyz;
     // Fire and glints shine through.
@@ -263,6 +265,7 @@ void main() {
       float s = max( dot( way / far, sun ), 0.0 );
       color.rgb = mix( color.rgb, haze + glow * ( 0.25 * pow( s, 4.0 ) + 0.6 * pow( s, 32.0 ) ), a );
     }
+    color.rgb = mix( color.rgb, drawn, clamp( color.a - 1.0, 0.0, 1.0 ) );
   }
   // Beams in the air, denser in rain, snow and dust.
   if ( lamps > 0 ) {
@@ -295,7 +298,7 @@ void main() {
   // Grade: a little more contrast about mid grey and richer colour, ahead of the soft film curve.
   color.rgb = 0.18 * pow( max( color.rgb, 0.0 ) / 0.18, vec3( 1.13 ) );
   color.rgb = max( vec3( 0.0 ), mix( vec3( dot( color.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), color.rgb, 1.14 ) );
-  gl_FragColor = color;
+  gl_FragColor = vec4( color.rgb, 1.0 );
 }`;
 
 const NO_FILTER = { depthTest: false, depthWrite: false, blending: NoBlending } as const;
