@@ -58,8 +58,6 @@ const TELEPORT = 2.5;
 export const MAX_ROLL: Partial<Record<UnitModel['motion'], number>> = { tracked: 0.075, wheeled: 0.17 };
 
 /** A new unit's pose on its way out of the works. */
-
-/** A new unit's pose on its way out of the works. */
 const exit: GuidedPose = { x: 0, y: null, z: 0, yaw: 0 };
 
 /** Shortest way from angle a to b. */
