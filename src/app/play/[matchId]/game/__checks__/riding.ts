@@ -213,6 +213,11 @@ async function main(): Promise<void> {
   const options = views.fallen?.options ?? [];
   check(options.length === 2 && new Set(options.map((o) => o.id)).size === 2, 'the choice after a loss is not the units left');
   press('2');
+  // Esc with the Controls card up closes the card, not the ride.
+  press('?');
+  press('Escape');
+  check(views.pilot?.unitId === lead.id && !(c as unknown as { controlsOpen: boolean }).controlsOpen, 'Esc with the controls card up leaves the unit, or leaves the card up');
+
   check(views.mourning, 'a key pressed as the unit fell already chose');
   await new Promise((r) => setTimeout(r, 500));
   press('2');

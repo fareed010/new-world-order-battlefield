@@ -4312,7 +4312,17 @@ export class GameController {
     // Letter hotkeys: the printed Latin letter, or the physical key on non-Latin layouts (letterKey).
     const k = letterKey(ev) ?? normKey(ev.key);
     this.mouse.shift = ev.shiftKey;
-    if (this.views.onKeyDown(ev, k)) return;
+    // The full Controls card lies over whatever view is open: Esc puts it away and nothing else, a change of view too.
+    const card = this.controlsOpen && !this.controlsDocked;
+    if (card && k === 'escape') {
+      this.toggleControls(false);
+      ev.preventDefault();
+      return;
+    }
+    if (this.views.onKeyDown(ev, k)) {
+      if (card && (k === 'v' || k === 'o' || k === 'e')) this.toggleControls(false);
+      return;
+    }
     if (PAN_KEYS[ev.code]) {
       this.keys.add(ev.code);
       ev.preventDefault();
@@ -4324,10 +4334,9 @@ export class GameController {
       return;
     }
     if (k === 'escape') {
-      // The full Controls card (? / F1) is modal and closes first; the newcomer's docked card is not
-      // (polish loop 49): Esc cancels the armed action the hint chip names, then closes the card.
-      if (this.controlsOpen && !this.controlsDocked) this.toggleControls(false);
-      else if (this.pingArmed) this.armPing(false);
+      // The newcomer's docked card is not modal (polish loop 49): Esc cancels the armed action the hint
+      // chip names, then closes the card.
+      if (this.pingArmed) this.armPing(false);
       else if (this.plainMoveArmed) this.armPlainMove(false);
       else if (this.attackMoveArmed) this.attackMoveArmed = false;
       else if (this.powerTarget) this.powerTarget = null;
