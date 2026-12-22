@@ -13,6 +13,7 @@ import { getMapDefinition } from '@/config/maps';
 import type { Frame } from '../../contract';
 import { climateOf } from '../climate';
 import { buildCover } from '../cover';
+import { Crags } from '../crags';
 import { Flora } from '../flora';
 import { Furniture } from '../furniture';
 import { Ground } from '../ground';
@@ -55,6 +56,7 @@ for (const id of ['rus', 'bra'] as const) {
   const shared = sharedUniforms(width, height, blank, blank, blank, true, blank, blank, blank, blank, 0);
   const ground = new Ground(field, climate, shared, { detail: { albedo: layers, relief: layers }, splat: blank, shape: blank });
   const flora = new Flora(field, climate, cover, shared, blank, blank, 'medium', 1, abroad, places, living.bounds === 'hedge');
+  const crags = new Crags(field, climate, shared, { detail: { albedo: layers, relief: layers }, splat: blank }, 1);
   const stones = new Stones(field, climate, cover, shared, layers, 'medium', 1);
   const ore = new Ore(field, shared, 'medium', 1);
   const furniture = new Furniture(field, cover, living, places, shared, 'medium', 1);
@@ -107,7 +109,7 @@ for (const id of ['rus', 'bra'] as const) {
         }
         for (const c of o.children) walk(c);
       };
-      for (const part of [ground, flora, stones, ore, litter, furniture]) if (part.object) walk(part.object);
+      for (const part of [ground, flora, crags, stones, ore, litter, furniture]) if (part.object) walk(part.object);
       if (triangles > most.triangles) most = { triangles, calls };
     }
     console.log(`${id}, ${name}: ${Math.round(most.triangles / 1000)}k triangles, ${most.calls} calls`);

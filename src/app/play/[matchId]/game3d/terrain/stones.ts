@@ -1,4 +1,4 @@
-/** Boulders at the foot of crags, in dry country and in the shallows of fords. */
+/** Scree and boulders at the foot of crags, boulders in dry country and in the shallows of fords. */
 
 import {
   BufferGeometry,
@@ -9,12 +9,13 @@ import {
   Vector3,
   type DataArrayTexture,
 } from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Terrain as Tile } from '@/engine';
 import type { Frame, Quality } from '../contract';
 import type { Climate } from './climate';
 import type { Cover } from './cover';
-import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
+import { surfaceAt } from './crags';
+import { BED_RIM, NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { fbm, noise2, randomFrom } from './noise';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
 import { LAYERS, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type SharedUniforms } from './shading';
@@ -22,6 +23,7 @@ import type { TileTexture } from './tileTexture';
 
 const NEAR: Readonly<Record<Quality, number>> = { low: 6, medium: 10, high: 16 };
 const FAR: Readonly<Record<Quality, number>> = { low: 50, medium: 80, high: 120 };
+const SCREE_FAR: Readonly<Record<Quality, number>> = { low: 20, medium: 35, high: 60 };
 /** Share of its size a boulder sits in the ground. */
 const BOULDER_SINK = 0.12;
 
@@ -45,20 +47,24 @@ function boulder(detail: number): BufferGeometry {
     v.multiplyScalar(1 + 0.1 * noise2(v.x * 3 + v.y * 2, v.z * 3 - v.y, 3));
     p.setXYZ(i, v.x * 0.85, v.y * 0.66 + 0.16, v.z * 0.7);
   }
-  g.computeVertexNormals();
-  return g;
+  // Broken faces meet at edges.
+  const broken = toCreasedNormals(g, 0.42);
+  g.dispose();
+  return broken;
 }
 
 export class Stones {
   readonly object = new Group();
   private readonly boulders: Scatter | null = null;
+  private readonly scree: Scatter | null = null;
   private readonly disposables: { dispose(): void }[] = [];
 
-  constructor(private readonly field: Heightfield, climate: Climate, cover: Cover, shared: SharedUniforms, albedo: DataArrayTexture, quality: Quality, seed: number) {
+  constructor(private readonly field: Heightfield, climate: Climate, cover: Cover, shared: SharedUniforms, albedo: DataArrayTexture, quality: Quality, private readonly seed: number) {
     const { width, height } = field.grid;
     const placed = placeBoulders(field, cover, seed);
-    if (placed.count) {
-      const models: [BufferGeometry, BufferGeometry] = [boulder(quality === 'high' ? 3 : 2), boulder(1)];
+    const broken = placeScree(field, seed);
+    if (placed.count || broken.count) {
+      const models: [BufferGeometry, BufferGeometry] = [boulder(quality === 'high' ? 3 : 2), boulder(quality === 'high' ? 1 : 0)];
       const material = boulderMaterial(climate, shared, albedo);
       const depth = new MeshDepthMaterial();
       patchMaterial(depth, 'boulder-depth', (shader) =>
@@ -66,28 +72,36 @@ export class Stones {
       );
       this.boulders = new Scatter(placed, width, height, models, material, depth, NEAR[quality], FAR[quality]);
       this.object.add(this.boulders.object);
-      this.disposables.push(...models, material, depth);
+      const chips: [BufferGeometry, BufferGeometry] = [boulder(1), boulder(0)];
+      this.scree = new Scatter(broken, width, height, chips, material, depth, NEAR[quality] / 2, SCREE_FAR[quality], false);
+      this.object.add(this.scree.object);
+      this.disposables.push(...models, ...chips, material, depth);
     }
   }
 
   settle({ i0, j0, i1, j1 }: NodeArea): void {
-    const { field } = this;
+    const { field, seed } = this;
     const [x0, z0, x1, z1] = [field.nodeX(i0), field.nodeX(j0), field.nodeX(i1), field.nodeX(j1)];
-    const heightAt = (x: number, z: number) => field.heightAt(x, z);
+    const heightAt = (x: number, z: number) => surfaceAt(field, x, z, seed);
     this.boulders?.settle(x0, z0, x1, z1, heightAt, BOULDER_SINK);
+    this.scree?.settle(x0, z0, x1, z1, heightAt, BOULDER_SINK);
   }
 
   blast(x: number, z: number, radius: number): void {
     this.boulders?.clear(x, z, radius);
+    this.scree?.clear(x, z, radius);
   }
 
   update(frame: Frame, tiles: TileTexture, buildingsAppeared: boolean): void {
-    if (buildingsAppeared) this.boulders?.hideOn(tiles.cleared);
-    this.boulders?.update(frame);
+    for (const s of [this.boulders, this.scree]) {
+      if (buildingsAppeared) s?.hideOn(tiles.cleared);
+      s?.update(frame);
+    }
   }
 
   dispose(): void {
     this.boulders?.dispose();
+    this.scree?.dispose();
     for (const d of this.disposables) d.dispose();
   }
 }
@@ -134,15 +148,15 @@ function placeBoulders(field: Heightfield, cover: Cover, seed: number): Placemen
       const q0 = ((tz + PAD) * NODES_PER_TILE + 2) * field.nx + (tx + PAD) * NODES_PER_TILE + 2;
       const dry = cover.splat[q0 * 4 + 3] / 255;
       const field2 = Math.max(0, fbm(tx * 0.22, tz * 0.22, 3, seed + 9));
-      const want = t === Tile.Rock ? 1.6 : t === Tile.Beach ? 0.12 : 0.05 + dry * field2 * 1.3;
+      const want = t === Tile.Rock ? 0.7 : t === Tile.Beach ? 0.12 : 0.05 + dry * field2 * 1.3;
       for (let n = Math.floor(want + rnd()); n > 0; n--) {
         const x = tx + rnd();
         const z = tz + rnd();
-        const size = t === Tile.Rock ? 0.12 + rnd() * rnd() * 0.5 : 0.03 + rnd() * rnd() * rnd() * 0.16;
+        const size = t === Tile.Rock ? 0.1 + rnd() * rnd() * 0.3 : 0.03 + rnd() * rnd() * rnd() * 0.16;
         const yaw = rnd() * 6.283;
         const look = rnd();
         if (field.heightAt(x, z) < -0.05 || field.normalAt(x, z, normal).y < 0.8) continue;
-        out.add(x, field.heightAt(x, z) - size * BOULDER_SINK, z, size, yaw, look);
+        out.add(x, surfaceAt(field, x, z, seed) - size * BOULDER_SINK, z, size, yaw, look);
       }
     }
   }
@@ -156,6 +170,30 @@ function placeBoulders(field: Heightfield, cover: Cover, seed: number): Placemen
       const [yaw, look] = [rnd() * 6.283, rnd()];
       if (x < 0 || z < 0 || x >= width || z >= height) continue;
       out.add(x, field.heightAt(x, z) - size * BOULDER_SINK, z, size, yaw, look);
+    }
+  }
+  return out;
+}
+
+/** Broken rock below every wall: coarse close in, small where it runs out over the edge of the open ground. */
+function placeScree(field: Heightfield, seed: number): Placements {
+  const out = new Placements();
+  const rnd = randomFrom(seed + 707);
+  const normal = new Vector3();
+  const { nx, rock } = field;
+  const { width, height, tiles } = field.grid;
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] !== Tile.Rock) continue;
+    for (let n = 0; n < 150; n++) {
+      const x = (i % width) - 0.45 + rnd() * 1.9;
+      const z = Math.floor(i / width) - 0.45 + rnd() * 1.9;
+      const [keep, big, yaw, look] = [rnd(), rnd(), rnd() * 6.283, rnd()];
+      if (x < 0 || z < 0 || x >= width || z >= height) continue;
+      const share = rock[Math.round((z + PAD) * NODES_PER_TILE) * nx + Math.round((x + PAD) * NODES_PER_TILE)];
+      if (share > BED_RIM || keep > 0.04 + share * 3 || field.heightAt(x, z) < 0.02 || field.normalAt(x, z, normal).y < 0.5) continue;
+      const inside = tiles[Math.floor(z) * width + Math.floor(x)] === Tile.Rock;
+      const size = 0.022 + big ** 4 * (inside ? 0.16 : 0.07) + 0.05 * share;
+      out.add(x, surfaceAt(field, x, z, seed) - size * BOULDER_SINK, z, size, yaw, look);
     }
   }
   return out;

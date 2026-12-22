@@ -137,12 +137,13 @@ export class Ground {
   }
 
   private steepest(i0: number, j0: number): number {
-    const { heights: h, nx } = this.field;
+    const { field } = this;
     let most = 0;
     for (let j = j0; j < j0 + CHUNK; j++)
       for (let i = i0; i < i0 + CHUNK; i++) {
-        const p = j * nx + i;
-        const [dx, dz] = [h[p + 1] - h[p], h[p + nx] - h[p]];
+        const p = j * field.nx + i;
+        const h = field.groundUnder(p);
+        const [dx, dz] = [field.groundUnder(p + 1) - h, field.groundUnder(p + field.nx) - h];
         most = Math.max(most, dx * dx + dz * dz);
       }
     return Math.sqrt(most) * NODES_PER_TILE;
@@ -155,7 +156,7 @@ export class Ground {
     let low = Infinity;
     let high = -Infinity;
     const put = (q: number, i: number, j: number, drop: number) => {
-      const h = field.heights[(j0 + j) * field.nx + i0 + i];
+      const h = field.groundUnder((j0 + j) * field.nx + i0 + i);
       position[q * 3] = field.nodeX(i0 + i);
       position[q * 3 + 1] = h - drop;
       position[q * 3 + 2] = field.nodeX(j0 + j);
@@ -175,21 +176,22 @@ export class Ground {
   /** How far a level's surface strays from the finest one, at worst. */
   private levelError(i0: number, j0: number, s: number): number {
     if (s === 1) return 0;
-    const { heights: h, nx } = this.field;
+    const { field } = this;
+    const { nx } = field;
     let worst = 0;
     for (let j = 0; j < CHUNK; j += s) {
       for (let i = 0; i < CHUNK; i += s) {
         const p = (j0 + j) * nx + i0 + i;
-        const a = h[p];
-        const b = h[p + s];
-        const c = h[p + s * nx];
-        const d = h[p + s * nx + s];
+        const a = field.groundUnder(p);
+        const b = field.groundUnder(p + s);
+        const c = field.groundUnder(p + s * nx);
+        const d = field.groundUnder(p + s * nx + s);
         for (let y = 0; y <= s; y++) {
           for (let x = 0; x <= s; x++) {
             const u = x / s;
             const v = y / s;
             const flat = u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
-            worst = Math.max(worst, Math.abs(flat - h[p + y * nx + x]));
+            worst = Math.max(worst, Math.abs(flat - field.groundUnder(p + y * nx + x)));
           }
         }
       }
@@ -416,7 +418,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           color *= 0.84 + 0.32 * vnoise(P * 0.23 + 3.0);
           // Layers in the rock.
           float strata = vnoise(vec2(vGround.y * 7.0 + vnoise(P * 0.8) * 2.0, 3.7));
-          color *= mix(1.0, 0.78 + 0.44 * strata, w[3] > 0.0 ? wall : 0.0);
+          color *= mix(1.0, 0.7 + 0.58 * strata, w[3] > 0.0 ? wall : 0.0);
           vec4 use = texture2D(uUse, nuv);
           // Fields: rows of a crop, and the wheel marks of whoever tends them.
           float tilled = smoothstep(0.05, 0.13, use.g + (patches - 0.5) * 0.08) * (1.0 - bare) * (1.0 - dug);
