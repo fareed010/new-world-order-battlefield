@@ -473,6 +473,7 @@ export function unreadyReason(prev: LobbyState | null, next: LobbyState | null, 
   if (a.mapId !== b.mapId) why.push(`the map is now ${getMapCatalogEntry(b.mapId).name}`);
   if (a.diplomacy !== b.diplomacy) why.push(`alliances are now ${DIPLOMACY_LABELS[b.diplomacy]}`);
   if (a.partnerMode !== b.partnerMode) why.push(`partner grants are now ${b.partnerMode === 'bonus' ? 'on' : 'off'}`);
+  if (a.mapEvents !== b.mapEvents) why.push(`map events are now ${b.mapEvents ? 'on' : 'off'}`);
   if (a.maxSeatsPerNation !== b.maxSeatsPerNation) why.push(`a nation now has ${b.maxSeatsPerNation} ${plural(b.maxSeatsPerNation, 'seat', 'seats')}`);
   const added = b.aiNations.filter((n) => !a.aiNations.some((o) => o.countryId === n.countryId)).map((n) => countryName(n.countryId));
   const gone = a.aiNations.filter((n) => !b.aiNations.some((o) => o.countryId === n.countryId)).map((n) => countryName(n.countryId));
@@ -714,6 +715,7 @@ export function settingsSummary(settings: RoomSettings): string[] {
     `${settings.maxSeatsPerNation} ${plural(settings.maxSeatsPerNation, 'seat', 'seats')} / nation`,
     `${settings.maxPlayers} commanders max`,
     `Partners: ${settings.partnerMode === 'bonus' ? 'On' : 'Off'}`,
+    `Map events: ${settings.mapEvents ? 'On' : 'Off'}`,
     `AI: ${settings.aiNations.length}`,
   ];
 }

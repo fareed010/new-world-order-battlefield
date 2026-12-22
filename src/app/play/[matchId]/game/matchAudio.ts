@@ -7,6 +7,7 @@
  * country or power id.
  */
 
+import { mapEventLine } from './mapEventText';
 import {
   CREDITS_PER_ORE,
   MCV_UNIT_ID,
@@ -127,7 +128,9 @@ export type AlertKind =
   | 'ally_attack'
   | 'ally_defeated'
   | 'enemy_defeated'
-  | 'enemy_structure_destroyed';
+  | 'enemy_structure_destroyed'
+  | 'event_prize'
+  | 'event_news';
 export type AlertTone = 'danger' | 'warn' | 'info';
 
 export interface MatchAlert {
@@ -176,6 +179,8 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   enemy_defeated: { text: 'Enemy defeated', tone: 'info' },
   // Polish loop 54: every own loss was announced, a destroyed enemy building said nothing.
   enemy_structure_destroyed: { text: 'Enemy building destroyed', tone: 'info' },
+  event_prize: { text: 'Prize on the map', tone: 'warn' },
+  event_news: { text: 'Prize on the map', tone: 'info' },
 };
 /**
  * Text of a merged alert: one occurrence keeps its own text (e.g. "Rifleman ready"), several become
@@ -704,6 +709,17 @@ export class MatchAudio {
       });
     };
 
+    // --- events on the map --------------------------------------------------
+    const eventNews = first ? [] : sim.getMapEventNews(prevTick);
+    for (const n of eventNews) {
+      const line = me && !me.defeated ? mapEventLine(n, me.id, (id) => sim.findPlayer(id)?.name ?? id) : null;
+      if (!line) continue;
+      const [x, y] = [(n.x + 0.5) * SUBTILES_PER_TILE, (n.y + 0.5) * SUBTILES_PER_TILE];
+      this.alert(line.call ? 'event_prize' : 'event_news', x, y, nowMs, line.text);
+      if (line.call) fx.push(() => audio.playSfx('radar_online'));
+      if (n.playerId === me!.id && n.credits > 0) this.fxSink?.income?.(x, y, n.credits);
+    }
+
     // --- destroyed / sold -------------------------------------------------
     if (!first) {
       const lostGrowth = new Map<PlayerId, { units: number; structures: number }>();
@@ -759,6 +775,8 @@ export class MatchAudio {
       // Units: vanished (not boarded: boarded units keep existing with transportId set) and counted lost.
       const unitBudget = new Map<PlayerId, number>();
       for (const [owner, g] of lostGrowth) unitBudget.set(owner, g.units);
+      // Convoy trucks belong to nobody: those shot are in the news, the others drove off the map.
+      unitBudget.set(NEUTRAL_OWNER_ID, eventNews.filter((n) => n.kind === 'convoy' && n.what === 'taken').length);
       for (const [id, u] of this.units) {
         if (units.has(id)) continue;
         const left = unitBudget.get(u.ownerId) ?? 0;

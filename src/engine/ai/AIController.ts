@@ -99,6 +99,9 @@ export class AIController {
   /** Units committed to the current attack wave. */
   private readonly attackers = new Set<number>();
   private thinks = 0;
+  /** Units sent to the event on the map (MatchConfig.mapEvents), and that event. */
+  private readonly squad = new Set<number>();
+  private squadEvent = -1;
   /** Sim tick the last attack wave was launched (-1 = none yet). */
   private lastWaveTick = -1;
   /** Attack waves launched so far (SIM_VERSION 24): waves take turns between the hostile nations. */
@@ -183,6 +186,11 @@ export class AIController {
     const progress = [...this.progress].sort((a, b) => a[0] - b[0]);
     h = hashInt(h, progress.length);
     for (const [id, p] of progress) h = hashInt(hashInt(hashInt(hashInt(h, id), p.targetId), p.hp), p.sinceTick);
+    // SIM_VERSION 81; only in matches with events.
+    if (this.squadEvent >= 0) {
+      h = hashInt(hashInt(hashInt(h, 0x4d45), this.squadEvent), this.squad.size);
+      for (const id of [...this.squad].sort((a, b) => a - b)) h = hashInt(h, id);
+    }
     // Polish loop 67, only once any is seen: runs before then hash as before.
     if (this.seenStructures.size) {
       const seen = [...this.seenStructures].sort((a, b) => a - b);
@@ -1017,12 +1025,53 @@ export class AIController {
 
   /** Army units not committed to an attack wave. */
   private homeArmy(own: Entity[]): Entity[] {
-    return this.armyOf(own).filter((u) => !this.attackers.has(u.id));
+    return this.armyOf(own).filter((u) => !this.attackers.has(u.id) && !this.squad.has(u.id));
+  }
+
+  /**
+   * Prizes on the map (MatchConfig.mapEvents): a few home units go for the current event, and come home when it
+   * is over. Returns the army without them. No RNG, so matches without events are untouched.
+   */
+  private sendSquad(army: Entity[], out: LocalCommand[]): Entity[] {
+    const { mapEvents, tick } = this.sim.state;
+    const event = mapEvents.find((e) => e.overTick < 0);
+    const size = this.profile.eventSquad;
+    if (!event && this.squad.size === 0) return army;
+    const alive = new Set(army.map((u) => u.id));
+    for (const id of [...this.squad]) if (!alive.has(id)) this.squad.delete(id);
+    const members = () => army.filter((u) => this.squad.has(u.id));
+    if (!event || (event.id !== this.squadEvent && this.squad.size > 0)) {
+      const home = members();
+      const me = this.sim.findPlayer(this.nationId);
+      if (home.length && me) out.push({ type: 'MOVE', unitIds: home.map((u) => u.id), target: this.nearestOpen(me.spawn, SPAWN_SEARCH_RADIUS_TILES, null) ?? me.spawn, attackMove: true });
+      this.squad.clear();
+      return army;
+    }
+    const site = { x: event.x, y: event.y };
+    const far = (u: Entity, t: TilePos) => (u.x - t.x * S) ** 2 + (u.y - t.y * S) ** 2;
+    if (event.id !== this.squadEvent) {
+      const free = army.filter((u) => !this.attackers.has(u.id) && u.layer !== 'air' && !u.drive && (u.order === 'idle' || u.order === 'move'));
+      // The home keeps at least as many as leave.
+      if (tick >= event.endTick - 600 || free.length < size * 2) return army;
+      free.sort((a, b) => far(a, site) - far(b, site) || a.id - b.id);
+      for (const u of free.slice(0, size)) this.squad.add(u.id);
+      this.squadEvent = event.id;
+    }
+    const left = event.crates.filter((c) => c.takenBy === null);
+    members().forEach((u, i) => {
+      if (u.order === 'attack' || u.drive) return;
+      const crate = left.length ? [...left].sort((a, b) => far(u, a) - far(u, b) || a.x - b.x || a.y - b.y)[Math.min(i, left.length - 1)] : null;
+      const goal = crate ? { x: crate.x, y: crate.y } : site;
+      const heads = u.order === 'move' && u.moveTarget && Math.max(Math.abs(u.moveTarget.x - goal.x), Math.abs(u.moveTarget.y - goal.y)) <= (event.kind === 'convoy' ? 4 : 0);
+      if (heads || (u.order === 'idle' && far(u, goal) <= (crate ? S * S : 4 * S * S))) return;
+      out.push({ type: 'MOVE', unitIds: [u.id], target: goal, attackMove: true });
+    });
+    return army.filter((u) => !this.squad.has(u.id));
   }
 
   private manageArmy(me: PlayerState, own: Entity[], yard: Entity | null, out: LocalCommand[]): void {
     const sim = this.sim;
-    const army = this.armyOf(own);
+    const army = this.sendSquad(this.armyOf(own), out);
     const alive = new Set(army.map((e) => e.id));
     const hadAttackers = this.attackers.size;
     for (const id of [...this.attackers]) if (!alive.has(id)) this.attackers.delete(id);

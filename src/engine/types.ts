@@ -15,6 +15,7 @@ import type { TargetLayer, UnitCategory } from '@/config/units';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { AbilityId } from '@/config/driving';
 import type { DriveAim } from './drive';
+import type { MapEvent } from './mapEvents';
 
 // ---------------------------------------------------------------------------
 // Terrain
@@ -411,7 +412,11 @@ export interface SimState {
   readonly proposalExpiry: Int32Array;
   /** Pair cooldowns, n*n indexed [a * n + b]: a may not propose to b before this tick. Decline and veto set both directions; cancel sets only canceller to target. */
   readonly pairCooldownUntil: Int32Array;
+  /** What is going on on the map right now (src/engine/mapEvents.ts); always empty without MatchConfig.mapEvents. */
+  readonly mapEvents: readonly MapEvent[];
 }
+
+export type { MapEvent, MapEventNews, SupplyCrate } from './mapEvents';
 
 // ---------------------------------------------------------------------------
 // Render helpers (isometric-independent)

@@ -17,6 +17,8 @@ export interface DifficultyProfile {
   firstWave: number;
   waveGrowth: number;
   maxWave: number;
+  /** Units sent for an event on the map (MatchConfig.mapEvents), if at least as many stay at home. */
+  eventSquad: number;
   /** No attack wave is launched before this sim tick (defence is always allowed). */
   firstAttackTick: number;
   /** Minimum ticks between two attack waves. */
@@ -91,6 +93,7 @@ const NORMAL: DifficultyProfile = {
   firstWave: 7,
   waveGrowth: 2,
   maxWave: 24,
+  eventSquad: 4,
   firstAttackTick: MINUTE * 4,
   waveIntervalTicks: MINUTE,
   capArmyAtWave: false,
@@ -132,6 +135,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     firstWave: 3,
     waveGrowth: 1,
     maxWave: 6,
+    eventSquad: 2,
     firstAttackTick: (MINUTE * 9) / 2,
     waveIntervalTicks: (MINUTE * 5) / 2,
     capArmyAtWave: true,
@@ -158,6 +162,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     firstWave: 5,
     waveGrowth: 1,
     maxWave: 12,
+    eventSquad: 3,
     firstAttackTick: (MINUTE * 9) / 2,
     waveIntervalTicks: MINUTE * 2,
     // Polish loop 32: no wave-size cap and an army cap that grows over the game (16, +4 every 2 min
@@ -196,6 +201,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     extraHarvestersPerRefinery: 2,
     waveGrowth: 3,
     maxWave: 32,
+    eventSquad: 6,
   },
 };
 

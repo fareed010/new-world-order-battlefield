@@ -110,6 +110,8 @@ export interface SkirmishSetup {
   mode?: SkirmishMode;
   /** AI partner nations ('random' = a free partner country); ignored in 'ffa'. */
   partners?: SkirmishOpponent[];
+  /** Events on the map: supply drops, a satellite, convoys (absent = on). */
+  mapEvents?: boolean;
   /**
    * A one-off challenge (the homepage Daily Operation, or a Rematch with its drawn nations pinned):
    * never stored as the player's last setup, so it does not become the default for PLAY vs AI, Quick
@@ -459,6 +461,7 @@ export function createSkirmish(setup: SkirmishSetup): SkirmishSession {
       mapId: setup.mapId,
       players,
       ...(plan.diplomacy ? { diplomacy: plan.diplomacy } : {}),
+      ...(setup.mapEvents === false ? {} : { mapEvents: true }),
     },
   };
   try {

@@ -3407,6 +3407,25 @@ test('polish 5: a seat in its grace can still REJOIN after the last other seat l
 
 const partner = (c: TestClient, partnerId: unknown) => c.send({ type: 'SELECT_PARTNER', partnerId });
 
+test('globe loop 28: map events are on until the host turns them off; a change unreadies everyone', 2, (relay) => {
+  const [a, b] = room(relay, 2, { mapId: 'random' });
+  a.send({ type: 'UPDATE_SETTINGS', settings: { mapEvents: 'nope' } });
+  eq(a.lastLobby().settings.mapEvents, true, 'on by default, junk ignored');
+  pick(a, 'usa');
+  pick(b, 'russia');
+  b.send({ type: 'SET_READY', ready: true });
+  a.send({ type: 'UPDATE_SETTINGS', settings: { mapEvents: false } });
+  eq([a.lastLobby().settings.mapEvents, a.lastLobby().players.map((p) => p.ready)], [false, [false, false]], 'off, and everyone unready');
+  assert(!('mapEvents' in readyAll([a, b])), 'off: the start config has no such key');
+});
+
+test('globe loop 28: a room with map events starts a match with them', 2, (relay) => {
+  const [a, b] = room(relay, 2, { mapId: 'random' });
+  pick(a, 'usa');
+  pick(b, 'russia');
+  eq(readyAll([a, b]).mapEvents, true, 'the start config asks for them');
+});
+
 test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's shape); toggling unreadies", 2, (relay) => {
   const [a, b] = room(relay, 2, { mapId: 'random' });
   eq([a.lastLobby().settings.partnerMode, a.lastLobby().partners], ['off', {}], "default 'off', no picks");

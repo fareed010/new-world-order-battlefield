@@ -22,6 +22,7 @@ import { BASE_STRUCTURES, MAP_TECH_BUILDINGS } from '@/config/structures';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { ABILITIES, DRIVEN_BONUS } from '@/config/driving';
+import * as MAP_EVENT_CONFIG from '@/config/mapEvents';
 import { ALL_ROLES, COMMAND_ROLE_MASK, DEFAULT_ROLE_SPLITS, MAX_SEATS_PER_NATION, ROLE_ORDER, VACANT_ROLE_IDLE } from './roles';
 import { DUTY_TABLES } from '@/config/roles';
 import { BLOCS, DOMESTIC_GRANT, NONALIGNED_PARTNERS } from '@/config/blocs';
@@ -43,6 +44,8 @@ export interface ContentTables {
   drivenBonus: unknown;
   /** What each class of unit can do in a driver's hands (src/config/driving.ts). */
   abilities: unknown;
+  /** Events on the map (src/config/mapEvents.ts). */
+  mapEvents: unknown;
   mapTechBuildings: unknown;
   /** Role tables the sim reads (src/shared/roles.ts, src/config/roles.ts): seats, command masks, duties. */
   roleTables: unknown;
@@ -70,6 +73,7 @@ export function currentContentTables(): ContentTables {
     veterancyRanks: VETERANCY_RANKS,
     drivenBonus: DRIVEN_BONUS,
     abilities: ABILITIES,
+    mapEvents: { ...MAP_EVENT_CONFIG },
     mapTechBuildings: MAP_TECH_BUILDINGS,
     roleTables: {
       allRoles: ALL_ROLES,

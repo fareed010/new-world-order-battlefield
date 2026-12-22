@@ -144,6 +144,19 @@ export default function HostSettingsSheet({ open, onClose, lobby }: { open: bool
           </p>
         </Row>
 
+        <Row field="events" title="Map events" applied={applied('events')}>
+          <Switch
+            id="host-events"
+            label="Supply drops, satellites and convoys"
+            checked={s.mapEvents}
+            describedBy="events-help"
+            onChange={(v) => send({ mapEvents: v })}
+          />
+          <p id="events-help" className="text-xs text-[var(--text-muted)]">
+            Prizes appear between the nations during the match. Whoever gets there first is paid.
+          </p>
+        </Row>
+
         <Row field="ai" title="AI nations" applied={applied('ai')}>
           <AiNationsEditor
             ai={s.aiNations}

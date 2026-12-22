@@ -606,6 +606,7 @@ const DEFAULT_SETTINGS: RoomSettings = {
   aiNations: [],
   maxSeatsPerNation: MAX_SEATS_PER_NATION,
   partnerMode: 'off',
+  mapEvents: true,
   listed: false,
   quickPlay: false,
 };
@@ -1132,11 +1133,13 @@ export function createRelay(options: RelayOptions): Relay {
       aiNations: base.aiNations,
       maxSeatsPerNation: base.maxSeatsPerNation,
       partnerMode: base.partnerMode,
+      mapEvents: base.mapEvents,
       listed: base.listed,
       // Read-only: only QUICK_PLAY sets it (newRoom), never a client patch.
       quickPlay: base.quickPlay,
     };
     if (patch && typeof patch.listed === 'boolean') next.listed = patch.listed;
+    if (patch && typeof patch.mapEvents === 'boolean') next.mapEvents = patch.mapEvents;
     if (patch && Number.isInteger(patch.maxPlayers)) {
       next.maxPlayers = Math.min(MAX_PLAYERS_CAP, Math.max(1, patch.maxPlayers!));
     }
@@ -1742,6 +1745,7 @@ export function createRelay(options: RelayOptions): Relay {
       players: nationList,
       seats,
       ...(diplomacy === 'off' ? {} : { diplomacy }),
+      ...(room.lobby.settings.mapEvents ? { mapEvents: true } : {}),
     };
     // The role mirror starts from the seats exactly as every sim validates them (the relay built
     // them: unique ids, partitioned roles), in the sim's id order.
@@ -3148,6 +3152,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (
           next.diplomacy !== prev.diplomacy ||
           next.partnerMode !== prev.partnerMode ||
+          next.mapEvents !== prev.mapEvents ||
           aiChanged ||
           next.mapId !== prev.mapId ||
           next.maxSeatsPerNation !== prev.maxSeatsPerNation

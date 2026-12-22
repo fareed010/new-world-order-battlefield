@@ -106,6 +106,7 @@ function lobby(players: LobbyPlayer[], patch: Partial<LobbyState> = {}, settings
       diplomacy: 'off',
       aiNations: [],
       partnerMode: 'off',
+      mapEvents: true,
       listed: false,
       quickPlay: false,
       ...settings,

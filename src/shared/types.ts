@@ -28,8 +28,9 @@
  * lockstep traffic it held during the move only on such an answer.
  * 31 (globe loop 7): the commands DRIVE, FIRE_AT and RELEASE_UNIT.
  * 32 (globe loop 26): the command USE_ABILITY.
+ * 33 (globe loop 28): RoomSettings.mapEvents and MatchConfig.mapEvents.
  */
-export const PROTOCOL_VERSION = 32;
+export const PROTOCOL_VERSION = 33;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -289,8 +290,11 @@ export const PARKED_HOLD_MS = 45_000;
  * 80: (globe loop 27) cover: rock and buildings stop a driven unit's straight shots, and automatic ones at a
  *     driven unit (shells that arc and aircraft fire over them), so an attacker comes round for a clear shot;
  *     a driven unit cannot drive through hostile vehicles and ships; driven heavy vehicles crush hostile soldiers.
+ * 81: (globe loop 28) events on the map (MatchConfig.mapEvents, src/config/mapEvents.ts): supply drops, a downed
+ *     satellite, an ore convoy and a corridor that pays its holder; the AI sends a squad for them. Matches
+ *     without the setting play as before.
  */
-export const SIM_VERSION = 80;
+export const SIM_VERSION = 81;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -713,6 +717,8 @@ export interface RoomSettings {
   aiNations: AINationSetting[];
   /** Partner grants (backlog M2.9; default 'off' = today's play; see PartnerMode). */
   partnerMode: PartnerMode;
+  /** Events on the map: supply drops, a satellite, convoys (default on; MatchConfig.mapEvents). */
+  mapEvents: boolean;
   /**
    * Listed in the public open-match list (docs/player-flows.md D5): opt-in by the host. Default false
    * for CREATE_ROOM, true for QUICK_PLAY rooms. Listings never carry the room code (an opaque listingId).
@@ -832,6 +838,8 @@ export interface MatchConfig {
   >;
   /** Diplomacy mode (default 'open': everyone starts solo, as in today's free-for-all; alliances may form). */
   diplomacy?: DiplomacyMode;
+  /** Events on the map (src/config/mapEvents.ts). Absent = none, as in every match before SIM_VERSION 81. */
+  mapEvents?: boolean;
   /**
    * Seats (design (a)): who may issue commands for which nation. Validated identically by every sim
    * (invalid entries are dropped, see Simulation). Every nation left without a valid seat gets an

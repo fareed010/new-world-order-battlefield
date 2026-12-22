@@ -364,6 +364,7 @@ const SETTINGS_FIELD: Record<keyof RoomSettings, string> = {
   maxSeatsPerNation: 'seats',
   maxPlayers: 'players',
   partnerMode: 'partners',
+  mapEvents: 'events',
   aiNations: 'ai',
   listed: 'listed',
   quickPlay: 'listed',

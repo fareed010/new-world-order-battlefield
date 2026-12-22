@@ -63,7 +63,7 @@ import {
   type ResolvedStructure,
   type ResolvedUnit,
 } from '@/config/countries';
-import { SUBTILES_PER_TILE, WARHEAD_VS, type DamageClass } from '@/config/units';
+import { BASE_UNITS, SUBTILES_PER_TILE, WARHEAD_VS, type DamageClass } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
 import { COMMAND_TYPES, DIPLOMACY_MODES, RELAY_COMMAND_TYPES, RELAY_SEAT_ID, STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
 import {
@@ -83,6 +83,7 @@ import {
   type RoleSeat,
 } from '@/shared/roles';
 import { isMiningStructure, structureDuty, unitDuty } from '@/config/roles';
+import { MapEvents, type MapEventNews } from './mapEvents';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, crushes } from '@/config/driving';
@@ -163,6 +164,7 @@ import {
   type Entity,
   type HarvestState,
   type LeaveBlock,
+  type MapEvent,
   type MatchPhase,
   type PlayerState,
   type PowerEvent,
@@ -213,6 +215,7 @@ interface MutableSimState {
   maxAllianceSize: number;
   proposalExpiry: Int32Array;
   pairCooldownUntil: Int32Array;
+  mapEvents: readonly MapEvent[];
 }
 
 export interface BuildableStructureInfo {
@@ -273,6 +276,9 @@ export interface StateHashRecord {
   parts: number[];
 }
 
+/** The trucks of an ore convoy belong to nobody, so no nation's tech tree changes them. */
+const CONVOY_TRUCK: ResolvedUnit = { ...BASE_UNITS.harvester, name: 'Convoy Truck', description: 'Carries ore across the front. Destroy it to take the ore.', exclusive: false, replaces: null, appliedModifiers: [] };
+
 /** ringWalkDistance for a refinery whose ring the BFS never reached. */
 const UNREACHED_WALK = 0x7fffffff;
 
@@ -309,6 +315,8 @@ export class Simulation {
   private zones: PowerZone[] = [];
   /** Recent power firings for rendering only (not part of the simulation state). */
   private powerEvents: PowerEvent[] = [];
+  /** Only with MatchConfig.mapEvents. */
+  private readonly mapEvents: MapEvents | null = null;
   private readonly pathfinder: Pathfinder;
   /** Static terrain connectivity per movement domain (computed once at map load; -1 = not traversable). */
   private readonly groundComp: Int32Array;
@@ -370,6 +378,7 @@ export class Simulation {
       maxAllianceSize: 0,
       proposalExpiry: new Int32Array(0),
       pairCooldownUntil: new Int32Array(0),
+      mapEvents: [],
     };
 
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -453,6 +462,50 @@ export class Simulation {
     this.updateTerritory();
     this.updatePower();
     this.updateFog();
+    if (config.mapEvents === true) {
+      this.mapEvents = new MapEvents(
+        {
+          state: this.st,
+          isHostile: (a, b) => this.isHostile(a, b),
+          sendTruck: (route, hp) => this.sendTruck(route, hp),
+          entity: (id) => this.byId.get(id),
+          retire: (e) => (e.hp = 0),
+          territoryAt: (i) => this.territory[i],
+        },
+        config.matchSeed,
+      );
+      this.st.mapEvents = this.mapEvents.active;
+    }
+  }
+
+  /** What happened with the events on the map after `sinceTick`, for announcements. Render only. */
+  getMapEventNews(sinceTick: number): readonly MapEventNews[] {
+    return this.mapEvents?.news.filter((n) => n.tick > sinceTick) ?? [];
+  }
+
+  /** The tick until which this nation sees the whole map (a satellite it took), or -1. */
+  mapIntelUntil(playerId: PlayerId): number {
+    let until = -1;
+    for (const i of this.mapEvents?.intel ?? []) if (this.sharesVision(i.playerId, playerId)) until = Math.max(until, i.untilTick);
+    return until;
+  }
+
+  /** A neutral ore truck on its way along `route`, full to the brim. */
+  private sendTruck(route: readonly TilePos[], hp: number): Entity | null {
+    const def = CONVOY_TRUCK;
+    const e = this.baseEntity({ id: NEUTRAL_OWNER_ID }, 'unit', def.id);
+    e.x = e.prevX = route[0].x * S + HALF;
+    e.y = e.prevY = route[0].y * S + HALF;
+    e.hp = e.maxHp = hp;
+    e.armor = def.armor;
+    e.sightTiles = def.sightTiles;
+    e.category = def.category;
+    e.cargo = e.cargoCapacity = HARVESTER_CAPACITY;
+    e.order = 'move';
+    this.setPath(e, route[1]);
+    if (e.path.length === 0) return null;
+    e.waypoints = route.slice(2).map(({ x, y }) => ({ x, y }));
+    return this.addEntity(e);
   }
 
   // -------------------------------------------------------------------------
@@ -1351,6 +1404,7 @@ export class Simulation {
     this.updateUnits();
     this.updateDefences();
     this.updateZones();
+    this.mapEvents?.update();
     this.removeDead();
     this.updatePower();
     this.updateSuperweapons();
@@ -1555,6 +1609,7 @@ export class Simulation {
       if (z.ignoresArmor) h = hashInt(h, 0x4941); // SIM_VERSION 57; only when set
       if (z.superweaponTicks !== undefined) h = hashInt(hashInt(h, 0x5357), z.superweaponTicks); // SIM_VERSION 74; only when set
     }
+    if (this.mapEvents) h = this.mapEvents.hash(h); // SIM_VERSION 81; only in matches with events
     const zones = finalizeHash(h);
     h = HASH_SEED;
     h = hashInt(h, st.entities.length);
@@ -1760,8 +1815,10 @@ export class Simulation {
 
   /** Resolved unit stats for a unit entity (owner's tech tree). */
   getUnitDef(e: Entity): ResolvedUnit | undefined {
+    if (e.kind !== 'unit') return undefined;
+    if (e.ownerId === NEUTRAL_OWNER_ID) return e.typeId === CONVOY_TRUCK.id ? CONVOY_TRUCK : undefined;
     const p = this.playersById.get(e.ownerId);
-    if (!p || e.kind !== 'unit' || !hasOwn(p.techTree.units, e.typeId)) return undefined;
+    if (!p || !hasOwn(p.techTree.units, e.typeId)) return undefined;
     return p.techTree.units[e.typeId];
   }
 
@@ -4395,6 +4452,7 @@ export class Simulation {
       if (t.kind === 'unit') killer.unitsKilled++;
       else killer.structuresKilled++;
     }
+    if (t.kind === 'unit' && t.ownerId === NEUTRAL_OWNER_ID) this.mapEvents?.truckLost(t, byPlayer, !!source?.drive);
     if (source && source.kind === 'unit' && source.hp > 0 && source.ownerId !== t.ownerId) this.creditKill(source);
     // SIM_VERSION 29: passengers go down with their transport, and each counts as a kill for the
     // killer (stats and veterancy). removeDead still sinks riders of transports removed otherwise.
@@ -5316,6 +5374,7 @@ export class Simulation {
         }
       }
     }
+    if (this.mapEvents?.intel.length) for (const p of st.players) if (this.mapIntelUntil(p.id) >= 0) this.visibility.get(p.id)?.fill(2);
     // Membership is recomputed on every call (no cached lists): an entity lights every nation that
     // shares its owner's vision, in slot order.
     let lastOwner: PlayerId | null = null;
