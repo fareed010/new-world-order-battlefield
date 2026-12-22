@@ -22,3 +22,18 @@ export function pointOnUnit(at: Readonly<Vector3>, pivot: Readonly<Vector3> | nu
     p.z + sy * cp * x + (uz * cr + cy * sr) * y + (cy * cr - uz * sr) * z,
   );
 }
+
+/** Most a gunner in a hatch straightens up, in tiles. */
+const STRETCH = 0.09;
+
+/**
+ * Whoever looks out of a hatch down along the roof before them stands up to see over it: how far, in tiles, for a look
+ * in direction `dir` (unit length) from a hull that leans as `p` does.
+ */
+export function standUp(dir: Readonly<Vector3>, p: Readonly<UnitPose>): number {
+  const [cy, sy, cp, sp, cr, sr] = [Math.cos(p.yaw), Math.sin(p.yaw), Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.roll), Math.sin(p.roll)];
+  const up = dir.x * (-cy * sp * cr - sy * sr) + dir.y * cp * cr + dir.z * (-sy * sp * cr + cy * sr);
+  const down = Math.asin(Math.max(-1, Math.min(1, -up)));
+  // The instruments stand 0.085 before the eye and 0.042 below it.
+  return Math.max(0, Math.min(STRETCH, 0.085 * Math.tan(Math.min(down, 0.9) + 0.36) - 0.042));
+}

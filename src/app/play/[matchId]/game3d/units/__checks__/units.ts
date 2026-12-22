@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { Ray, Vector3, type BufferGeometry } from 'three';
 import { COUNTRIES, type CountrySpec } from '@/config/countries';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
+import type { UnitPose } from '../../contract';
 import { Kit, PART, type Lod, type P3 } from '../kit';
 import { buildModel } from '../batch';
 import { MODELS } from '../models';
 import type { UnitModel } from '../models/model';
+import { standUp } from '../../unitPoint';
 import { checkFooting, checkMotion } from './motion';
 import { checkWreck } from './wrecks';
 
@@ -38,6 +40,38 @@ function covered(m: UnitModel, g: BufferGeometry): number {
     }
   return blocked / (24 * 14);
 }
+
+/**
+ * From a hatch, looking any way over a hull on a slope of up to 20 degrees and a little down: does the machine's own roof
+ * or an instrument lie under the crosshair? Turret and eye turn together, so only the lean of the roof against the look counts.
+ */
+function underCrosshair(m: UnitModel, g: BufferGeometry): string | null {
+  const [pos, info, index] = [g.getAttribute('position'), g.getAttribute('aInfo'), g.getIndex()!];
+  const faces: [Vector3, Vector3, Vector3][] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    // The gun nods with the look.
+    const part = info.getX(index.getX(i));
+    if (part !== PART.mount && part !== PART.barrel) faces.push([0, 1, 2].map((k) => new Vector3().fromBufferAttribute(pos, index.getX(i + k))) as [Vector3, Vector3, Vector3]);
+  }
+  const [ray, hit, look] = [new Ray(), new Vector3(), new Vector3()];
+  for (const lean of [0, 10, 20])
+    for (const pitch of [0, -5, -10]) {
+      const down = ((lean - pitch) * Math.PI) / 180;
+      // Turned until the hull is level, the look goes down by both.
+      look.set(Math.cos(down), -Math.sin(down), 0);
+      const rise = standUp(look, LEVEL) / m.scale;
+      // It rises straight up, which on the leaning hull is also a little back.
+      const slope = (lean * Math.PI) / 180;
+      ray.origin.set(m.eye[0] - rise * Math.sin(slope), m.eye[1] + rise * Math.cos(slope), m.eye[2]);
+      for (const side of [-0.05, 0, 0.05])
+        for (const up of [-0.05, 0, 0.05]) {
+          ray.direction.set(Math.cos(down - up), -Math.sin(down - up), side).normalize();
+          for (const [a, b, c] of faces) if (ray.intersectTriangle(a, b, c, true, hit) && hit.distanceTo(ray.origin) < 1.6 / (m.scale * 10)) return `looking ${-pitch} degrees down from a hull leaning ${lean} degrees (at ${hit.x.toFixed(2)}, ${hit.y.toFixed(2)}, ${hit.z.toFixed(2)})`;
+        }
+    }
+  return null;
+}
+const LEVEL: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
 
 const types = new Map<string, UnitDefinition>(Object.entries(BASE_UNITS));
 for (const c of Object.values(COUNTRIES) as readonly CountrySpec[]) for (const u of c.exclusiveUnits) types.set(u.id, u);
@@ -86,10 +120,12 @@ for (const [id, unit] of types) {
       const own = buildModel(m, 0, true);
       const share = covered(m, own);
       const faces = own.getIndex()!.count / 3;
+      const blocked = m.turret && !m.eyeOn ? underCrosshair(m, own) : null;
       own.dispose();
       if (process.env.VERBOSE) console.log(`${id}: covers ${(share * 100).toFixed(1)}% of its own view, ${faces} triangles from within`);
       assert.ok(faces <= BUDGET[0], `${id} from within: ${faces} triangles, budget ${BUDGET[0]}`);
       assert.ok(share <= MAX_COVERED, `${id}: its own parts cover ${(share * 100).toFixed(0)}% of the first-person view: move the eye clear of them or build them with kit.outside()`);
+      assert.equal(blocked, null, `${id}: its own roof or instruments lie under the crosshair ${blocked}: see standUp in unitPoint.ts`);
     }
     g.dispose();
   }

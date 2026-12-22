@@ -206,7 +206,7 @@ export class UnitRig {
 
     const aiming = this.aim(e, frame, ctx);
     this.turnHull(e, frame, driven ? driven.yaw : null, aiming, moving);
-    this.turnGun(frame, ctx, aiming);
+    this.turnGun(frame, ctx, aiming, frame.view.mode === 'first' && frame.view.followId === e.id);
     this.roll(dx, dz, dt);
     if (model.motion === 'helicopter' || model.motion === 'jet') this.fly(frame, ctx, was);
     else if (model.motion === 'ship' || model.motion === 'hover') this.float(frame, ctx);
@@ -314,7 +314,7 @@ export class UnitRig {
     if (frame.dt > 0) this.turnRate = lerp(this.turnRate, step / frame.dt, 1 - Math.exp(-6 * frame.dt));
   }
 
-  private turnGun(frame: Frame, ctx: ModuleContext, aiming: boolean): void {
+  private turnGun(frame: Frame, ctx: ModuleContext, aiming: boolean, watched: boolean): void {
     const { model, pose } = this;
     const twists = model.skeleton !== undefined;
     let yaw = 0;
@@ -328,6 +328,10 @@ export class UnitRig {
       pitch = clamp(Math.atan2(this.aimY - height, Math.max(flat, 0.3)) + lob, degToRad(model.elevation[0]), degToRad(model.elevation[1]));
       // The gun is mounted on the hull: take the slope out where it matters.
       pitch -= pose.pitch * Math.cos(yaw) - pose.roll * Math.sin(yaw);
+    } else if (watched && model.turret && !model.eyeOn) {
+      // Somebody looks out of its hatch without steering it: the turret comes round with the look, or its lid would be in the way.
+      yaw = turnTo(pose.yaw, frame.view.lookYaw);
+      pitch = clamp(frame.view.lookPitch, degToRad(model.elevation[0]), degToRad(model.elevation[1])) - pose.pitch * Math.cos(yaw) - pose.roll * Math.sin(yaw);
     } else if (this.quiet > 5 && model.turret && !frame.reducedMotion) {
       // A bored gunner scans the horizon.
       yaw = Math.sin(frame.nowMs * 0.00022 + this.seed * 40) * 0.5 * clamp((this.quiet - 5) / 3, 0, 1);
@@ -338,8 +342,9 @@ export class UnitRig {
     } else {
       const rate = twists ? 9 : 3.4;
       const step = turnTo(pose.turretYaw, yaw);
-      const k = 1 - Math.exp(-(frame.drive ? 22 : 8) * frame.dt);
-      pose.turretYaw += frame.drive ? step * k : clamp(step * k, -rate * frame.dt, rate * frame.dt);
+      const own = frame.drive !== null || (watched && !aiming);
+      const k = 1 - Math.exp(-(own ? 22 : 8) * frame.dt);
+      pose.turretYaw += own ? step * k : clamp(step * k, -rate * frame.dt, rate * frame.dt);
       pose.barrelPitch = lerp(pose.barrelPitch, pitch, k);
     }
     if (this.shouldered) {

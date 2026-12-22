@@ -11,7 +11,7 @@ import { commandDistance, commandPitch, worldToGrid } from '../commandCamera';
 import type { CameraRig, Frame, ModuleContext, UnitPose, ViewMode } from '../contract';
 import { HANDLING, type Handling } from '../handling';
 import { closeness, flightS, passing, type Pass } from '../shotPath';
-import { pointOnUnit } from '../unitPoint';
+import { pointOnUnit, standUp } from '../unitPoint';
 import { boomReach, clearOfHulls, insideBlock, reachPastHulls, type Block, type Hull } from './boom';
 import { Feel } from './feel';
 
@@ -231,6 +231,7 @@ class Rig implements CameraRig {
       if (anchors) {
         const head = anchors.eyeOn === 'head';
         pointOnUnit(anchors.eye, anchors.eyeOn === 'hull' ? null : anchors.turretPivot, head ? view.lookYaw - p.yaw : p.turretYaw, head ? view.lookPitch : 0, p, this.at);
+        if (anchors.eyeOn === 'turret') this.at.y += standUp(this.dir, p);
       } else this.at.set(p.x, p.y + 0.5, p.z);
       this.at.addScaledVector(this.dir, feel.shove * 0.4);
       this.at.y += feel.lift * 0.5;
