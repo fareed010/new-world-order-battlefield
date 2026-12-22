@@ -9,7 +9,7 @@ import { Matrix3, Vector3 } from 'three';
 import { COUNTRY_MAP_IDS, getMapCatalogEntry } from '@/config/maps/catalog';
 import { EARTH_RADIUS_M, metresPerTile, tileToLonLat } from '@/config/maps/georef';
 import { DISSOLVED, blendAt, handoverRange, stagesAt, type Stages } from '../handover';
-import { NATIONS, NationField, type NationOutlines } from '../nations';
+import { NATIONS, NationField, homeOf, type NationOutlines } from '../nations';
 import { geoDirection, localToGeo, lonLatOf, placeOf } from '../place';
 
 const close = (a: number, b: number, tolerance: number, what: string) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a}, expected ${b}`);
@@ -74,6 +74,13 @@ assert.equal(field.at(-175, 66)?.iso3, 'RUS');
 assert.equal(field.at(177, 67)?.iso3, 'RUS');
 assert.equal(field.at(-150, 65)?.iso3, 'USA');
 assert.equal(field.at(-30, 0), null);
+// Whatever map is played, the globe marks the country it is on.
+for (const id of COUNTRY_MAP_IDS) {
+  const [lon, lat] = tileToLonLat(id, getMapCatalogEntry(id).size / 2, getMapCatalogEntry(id).size / 2);
+  assert.equal(NATIONS.find((n) => n.id === homeOf(id))?.iso3.toLowerCase(), id);
+  const under = field.at(lon, lat);
+  assert.ok(under === null || under.id === homeOf(id), `${id}: its middle is in ${under?.iso3}`);
+}
 field.dispose();
 
 console.log('globe checks passed');

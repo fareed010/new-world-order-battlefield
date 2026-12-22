@@ -1,6 +1,6 @@
 /**
  * Build public/geo/globe.json, the homepage globe's geometry (src/app/home/Globe.tsx), and
- * public/geo/nations.json, the playable nations' borders in finer detail for the 3D Earth (game3d/globe).
+ * public/geo/nations.json, the nations' borders in finer detail for the 3D Earth (game3d/globe).
  *
  *   npm run globe:build            write both files
  *   npm run globe:build -- --check exit 1 if a file on disk differs from a fresh build
@@ -16,7 +16,7 @@
  *             (superpowers and partners alike), in COUNTRY_IDS order
  *   capitals  [lon, lat] per ISO alpha-3, copied from COUNTRY_FACTS.capitalLonLat
  *
- * nations.json: outline rings per ISO alpha-3 of the playable nations, Natural Earth 1:50m rounded to
+ * nations.json: outline rings per ISO alpha-3 of the same countries, Natural Earth 1:50m rounded to
  * 0.02 degree. Rings under 0.15 degree across are dropped.
  *
  * Fully deterministic: same inputs, byte-identical output.
@@ -28,7 +28,7 @@ import type { MultiLineString, MultiPolygon, Polygon, Position } from 'geojson';
 import countries from 'i18n-iso-countries';
 import { feature, mesh } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
-import { COUNTRIES, PLAYABLE_COUNTRY_IDS } from '../src/config/countries';
+import { COUNTRIES, COUNTRY_IDS } from '../src/config/countries';
 import { COUNTRY_FACTS } from '../src/config/countryFacts';
 
 const require = createRequire(import.meta.url);
@@ -120,13 +120,15 @@ export function buildGlobe(): GlobeJson {
 
 export function buildNations(): Record<string, Ring[]> {
   const topo = loadTopo('countries-50m.json');
-  const shapes = new Map(feature(topo, topo.objects.countries as GeometryCollection).features.map((f) => [String(f.id), f.geometry]));
+  // Outlying territories can carry their country's number (the Ashmore reefs are 036, as is Australia).
+  const shapes = Map.groupBy(feature(topo, topo.objects.countries as GeometryCollection).features, (f) => String(f.id));
   const out: Record<string, Ring[]> = {};
-  for (const id of PLAYABLE_COUNTRY_IDS) {
+  for (const id of COUNTRY_IDS) {
     const { iso3 } = COUNTRY_FACTS[id];
-    const geom = shapes.get(countries.alpha3ToNumeric(iso3) ?? '');
-    if (!geom) throw new Error(`buildGlobe: ${iso3} (${id}) not found in world-atlas countries-50m`);
-    out[iso3] = polygons(geom as Polygon | MultiPolygon)
+    const parts = shapes.get(countries.alpha3ToNumeric(iso3) ?? '');
+    if (!parts) throw new Error(`buildGlobe: ${iso3} (${id}) not found in world-atlas countries-50m`);
+    out[iso3] = parts
+      .flatMap((f) => polygons(f.geometry as Polygon | MultiPolygon))
       .map((poly) => simplify(poly[0], 50))
       .filter((r) => {
         const lats = r.map((p) => p[1]);

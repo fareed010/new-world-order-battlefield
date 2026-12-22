@@ -1,8 +1,9 @@
-/** The playable nations on the globe: borders as a signed distance field, capitals, and which one is where. */
+/** The nations on the globe, playable or fought over: borders as a signed distance field, capitals, and which one is where. */
 
 import { DataTexture, LinearFilter, NearestFilter, RedFormat, RepeatWrapping, UnsignedByteType } from 'three';
 import { COUNTRY_FACTS } from '@/config/countryFacts';
-import { PLAYABLE_COUNTRY_IDS, type PlayableCountryId } from '@/config/countries';
+import { COUNTRY_IDS, PLAYABLE_COUNTRY_IDS, type PlayableCountryId } from '@/config/countries';
+import type { CountryMapId } from '@/config/maps/catalog';
 import type { LonLat } from './place';
 
 const D = Math.PI / 180;
@@ -46,10 +47,21 @@ export interface Nation {
   readonly id: PlayableCountryId;
   readonly iso3: string;
   readonly capital: LonLat;
+  /** Shown at rest and open to a click; the others light up only as the country of a battle. */
+  readonly playable: boolean;
 }
 
-export const NATIONS: readonly Nation[] = PLAYABLE_COUNTRY_IDS.map((id) => ({ id, iso3: COUNTRY_FACTS[id].iso3, capital: COUNTRY_FACTS[id].capitalLonLat }));
+const isPlayable = (id: PlayableCountryId) => (PLAYABLE_COUNTRY_IDS as readonly PlayableCountryId[]).includes(id);
+
+export const NATIONS: readonly Nation[] = COUNTRY_IDS.map((id) => ({ id, playable: isPlayable(id), iso3: COUNTRY_FACTS[id].iso3, capital: COUNTRY_FACTS[id].capitalLonLat }));
 if (NATIONS.length > MAX_NATIONS) throw new Error(`globe: raise MAX_NATIONS to ${NATIONS.length}`);
+
+/** The nation whose land the battle on a country's map is on. */
+export function homeOf(map: CountryMapId): PlayableCountryId {
+  const home = NATIONS.find((n) => n.iso3.toLowerCase() === map);
+  if (!home) throw new Error(`globe: no nation for the map ${map}`);
+  return home.id;
+}
 
 export class NationField {
   /** Red: 0.5 on the border, 1 deep inside, 0 far outside. */
@@ -165,6 +177,10 @@ function field(data: Uint8Array<ArrayBuffer>, smooth: boolean): DataTexture {
   t.wrapS = RepeatWrapping;
   t.unpackAlignment = 1;
   t.needsUpdate = true;
+  // Never changed again: the graphics card has the only copy that is needed.
+  t.onUpdate = () => {
+    (t.image as { data: unknown }).data = null;
+  };
   return t;
 }
 

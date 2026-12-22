@@ -10,13 +10,11 @@ import { tileToLonLat } from '@/config/maps/georef';
 import type { Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
 import { Earth } from './earth';
 import { blendAt, handoverRange, stagesAt, type AltitudeRange, type Stages } from './handover';
-import { NATIONS } from './nations';
+import { homeOf } from './nations';
 import { placeOf, sunAtHour, type Place } from './place';
 
 /** Not worth drawing under an opaque picture of the same ground. */
 const COVERED: readonly ModuleName[] = ['terrain', 'structures', 'units', 'fx'];
-/** The nation whose land the battle is on. */
-const homeOf = (mapId: string) => NATIONS.find((n) => n.iso3.toLowerCase() === mapId)?.id ?? null;
 const isCountryMap = (id: string): id is CountryMapId => (COUNTRY_MAP_IDS as readonly string[]).includes(id);
 
 class EarthGlobe implements Globe {
@@ -36,7 +34,7 @@ class EarthGlobe implements Globe {
     this.place = placeOf(ctx.width, ctx.height, country && ((x, y) => tileToLonLat(country, x, y)));
     this.range = handoverRange(this.place);
     this.earth = new Earth(ctx.renderer, { place: this.place, mapId: country, quality: ctx.quality });
-    this.earth.highlight(homeOf(mapId));
+    if (country) this.earth.highlight(homeOf(country));
     this.object = this.earth.object;
     this.object.visible = false;
     this.ready = this.earth.ready;

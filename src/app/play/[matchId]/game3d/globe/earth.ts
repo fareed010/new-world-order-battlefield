@@ -31,7 +31,7 @@ import type { Quality } from '../contract';
 import { loadEarth, loadMapPicture, type EarthTextures } from './assets';
 import type { Stages } from './handover';
 import { BORDER_REACH_KM, MAX_NATIONS, NATIONS, loadNations, type NationField } from './nations';
-import { geoDirection, localToGeo, type Place } from './place';
+import { geoDirection, localToGeo, type LonLat, type Place } from './place';
 import {
   AIR_FRAGMENT,
   AIR_VERTEX,
@@ -60,6 +60,9 @@ const ORDER = { space: 900, ground: 901, clouds: 902, pins: 903, air: 904 };
 const NATION_TINT = new Color(0x4cc0ff);
 const CHOSEN_TINT = new Color(0xffb038);
 const REST = 0.42;
+const D = Math.PI / 180;
+/** Marks the battlefield itself, in the glow table after the nations. */
+const BATTLE_TINT = new Color(0xff4a2e);
 
 export interface EarthOptions {
   place: Place;
@@ -86,7 +89,9 @@ export class Earth {
   private readonly air: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly placeholder = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   private readonly owned: Texture[] = [];
-  private readonly glow = Array.from({ length: MAX_NATIONS }, () => new Vector4(NATION_TINT.r, NATION_TINT.g, NATION_TINT.b, REST));
+  private readonly glow = Array.from({ length: MAX_NATIONS + 1 }, (_, i) =>
+    i === MAX_NATIONS ? new Vector4(BATTLE_TINT.r, BATTLE_TINT.g, BATTLE_TINT.b, 1.6) : new Vector4(NATION_TINT.r, NATION_TINT.g, NATION_TINT.b, NATIONS[i]?.playable ? REST : 0),
+  );
   private readonly unproject = new Matrix4();
   private readonly viewport = new Vector2(1, 1);
   private readonly eye = new Vector3();
@@ -158,7 +163,7 @@ export class Earth {
       }),
     );
     this.pins = new Mesh(
-      pinGeometry(),
+      pinGeometry(opts.mapId === null ? null : [place.lon / D, place.lat / D]),
       new ShaderMaterial({ ...layer, name: 'earth-capitals', vertexShader: PIN_VERTEX, fragmentShader: PIN_FRAGMENT, uniforms: { ...this.shared, pinSize: u(PIN_PX) } }),
     );
     const screen = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
@@ -302,14 +307,14 @@ export class Earth {
 
     const ease = still ? 1 : 1 - Math.exp(-8 * dt);
     for (let i = 0; i < NATIONS.length; i++) {
-      const id = NATIONS[i].id;
+      const { id, playable } = NATIONS[i];
       const g = this.glow[i];
       const chosen = id === this.chosen;
       this.tint.copy(chosen ? CHOSEN_TINT : NATION_TINT);
       g.x += (this.tint.r - g.x) * ease;
       g.y += (this.tint.g - g.y) * ease;
       g.z += (this.tint.b - g.z) * ease;
-      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : REST) - g.w) * ease;
+      g.w += ((chosen ? 1 : id === this.hovered ? 0.95 : playable ? REST : 0) - g.w) * ease;
     }
   }
 
@@ -389,15 +394,17 @@ function sheetGeometry(place: Place, spokes: number): BufferGeometry {
   return g;
 }
 
-function pinGeometry(): InstancedBufferGeometry {
+/** Every capital, and the battlefield. */
+function pinGeometry(battle: LonLat | null): InstancedBufferGeometry {
   const g = new InstancedBufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
   g.setIndex([0, 1, 2, 0, 2, 3]);
-  const geo = new Float32Array(NATIONS.length * 3);
+  const places = [...NATIONS.map((n) => n.capital), ...(battle ? [battle] : [])];
+  const geo = new Float32Array(places.length * 3);
   const at = new Vector3();
-  NATIONS.forEach(({ capital }, i) => geoDirection(capital[0], capital[1], at).toArray(geo, i * 3));
+  places.forEach(([lon, lat], i) => geoDirection(lon, lat, at).toArray(geo, i * 3));
   g.setAttribute('geo', new InstancedBufferAttribute(geo, 3));
-  g.setAttribute('nation', new InstancedBufferAttribute(Float32Array.from(NATIONS.keys()), 1));
-  g.instanceCount = NATIONS.length;
+  g.setAttribute('nation', new InstancedBufferAttribute(Float32Array.from(places, (_, i) => (i < NATIONS.length ? i : MAX_NATIONS)), 1));
+  g.instanceCount = places.length;
   return g;
 }

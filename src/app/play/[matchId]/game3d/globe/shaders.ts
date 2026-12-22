@@ -148,7 +148,7 @@ uniform float hasPatch;
 uniform float matchTone;  // 1: the map's own picture takes the globe's colours
 uniform float cover;      // how much of the battlefield the picture hides
 uniform float borders;    // strength of the national borders
-uniform vec4 glow[ ${MAX_NATIONS} ]; // colour, strength
+uniform vec4 glow[ ${MAX_NATIONS + 1} ]; // colour, strength
 uniform float reachKm;
 varying vec3 vGeo;
 varying vec3 vUp;
@@ -241,7 +241,7 @@ void main() {
       float line = 1.0 - smoothstep( px * 0.5, px * 1.7, abs( km ) );
       float soft = km > 0.0 ? exp( -km / max( 26.0, px * 7.0 ) ) : exp( km / max( 9.0, px * 3.0 ) );
       float fill = km > 0.0 ? 0.08 : 0.0;
-      color = mix( color, g.rgb * mix( 0.6, 1.35, smoothstep( -0.1, 0.35, high ) ), clamp( line * ( 0.35 + 0.5 * g.a ), 0.0, 1.0 ) * borders );
+      color = mix( color, g.rgb * mix( 0.6, 1.35, smoothstep( -0.1, 0.35, high ) ), clamp( line * ( 0.35 + 0.5 * g.a ) * smoothstep( 0.0, 0.2, g.a ), 0.0, 1.0 ) * borders );
       // By day it competes with sunlit ground; in the dark a fraction of it glows as strongly.
       float glare = mix( 0.16, 1.0, smoothstep( -0.1, 0.35, high ) );
       color += g.rgb * g.a * borders * glare * ( 0.42 * soft + fill * g.a );
@@ -427,7 +427,7 @@ export const PIN_VERTEX = /* glsl */ `
 ${PLACE}
 attribute vec3 geo;
 attribute float nation;
-uniform vec4 glow[ ${MAX_NATIONS} ];
+uniform vec4 glow[ ${MAX_NATIONS + 1} ];
 uniform vec2 viewport;    // drawing buffer, pixels
 uniform float pinSize;
 varying vec2 vAt;
@@ -458,6 +458,6 @@ void main() {
   float pulse = ( 1.0 - smoothstep( 0.0, 0.09, abs( r - 0.32 - 0.6 * wave ) ) ) * ( 1.0 - wave ) * vGlow.a * 0.7;
   float halo = exp( -r * 5.0 ) * 0.4 * smoothstep( 1.0, 0.7, r );
   vec3 color = mix( vGlow.rgb, vec3( 1.0 ), core * 0.75 ) * 1.5;
-  gl_FragColor = vec4( color, clamp( core + ring + pulse + halo, 0.0, 1.0 ) * vShown * borders );
+  gl_FragColor = vec4( color, clamp( core + ring + pulse + halo, 0.0, 1.0 ) * smoothstep( 0.0, 0.2, vGlow.a ) * vShown * borders );
 }
 `;

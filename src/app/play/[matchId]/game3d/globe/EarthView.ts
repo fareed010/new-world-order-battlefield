@@ -188,11 +188,12 @@ export class EarthView {
   nationAt(x: number, y: number): PlayableCountryId | null {
     const at = this.placeAt(x, y);
     const land = at && this.earth.nations?.at(at[0], at[1]);
-    if (land) return land.id;
+    if (land?.playable) return land.id;
     let best: PlayableCountryId | null = null;
     let near = PIN_REACH_PX;
     const pin = { x: 0, y: 0 };
     for (const n of NATIONS) {
+      if (!n.playable) continue;
       if (!this.screenOf(n.capital, pin)) continue;
       const d = Math.hypot(pin.x - x, pin.y - y);
       if (d < near) [near, best] = [d, n.id];
