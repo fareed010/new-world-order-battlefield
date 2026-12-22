@@ -22,9 +22,14 @@ class Builder {
   private readonly uv: number[] = [];
   /** x = sway in the wind, y = light reaching this leaf. */
   private readonly leaf: number[] = [];
+  /** The point a card shrinks to and its flat side; zero for wood, which never does. */
+  private readonly pivot: number[] = [];
+  private readonly flat: number[] = [];
   private readonly index: number[] = [];
 
-  private vertex(p: V3, n: V3, cell: number, u: number, v: number, sway: number, light: number): number {
+  private vertex(p: V3, n: V3, cell: number, u: number, v: number, sway: number, light: number, pivot: V3 = p, flat: V3 = [0, 0, 0]): number {
+    this.pivot.push(...pivot);
+    this.flat.push(...flat);
     this.position.push(...p);
     this.normal.push(...n);
     const inset = 0.004;
@@ -59,10 +64,14 @@ class Builder {
 
   /**
    * A card growing from `root` along `dir`, bending down by `droop` over its length. `face` is its flat side;
-   * `shade(p)` gives each corner's normal and light.
+   * `shade(p)` gives each corner's normal and light. `hold` is where along it the card is held: 0 = its root.
    */
-  card(cell: number, root: V3, dir: V3, face: V3, w: number, l: number, droop: number, parts: number, shade: (p: V3) => { n: V3; light: number }, sway: number, taper = 0): this {
+  card(cell: number, root: V3, dir: V3, face: V3, w: number, l: number, droop: number, parts: number, shade: (p: V3) => { n: V3; light: number }, sway: number, taper = 0, hold = 0): this {
     const side = unit(cross(dir, face));
+    const chord = unit([dir[0], dir[1] - droop, dir[2]]);
+    const flat = unit(cross(side, chord));
+    const pivot = add(root, dir, l * hold);
+    pivot[1] -= droop * l * hold * hold;
     let before: [number, number] | null = null;
     for (let k = 0; k <= parts; k++) {
       const t = k / parts;
@@ -71,7 +80,7 @@ class Builder {
       const row = [-0.5, 0.5].map((e) => {
         const p = add(mid, side, e * w * (1 - taper * t));
         const s = shade(p);
-        return this.vertex(p, s.n, cell, e + 0.5, 1 - t, sway * (0.3 + 0.7 * t), s.light);
+        return this.vertex(p, s.n, cell, e + 0.5, 1 - t, sway * (0.3 + 0.7 * t), s.light, pivot, flat);
       }) as [number, number];
       if (before) this.index.push(before[0], before[1], row[0], before[1], row[1], row[0]);
       before = row;
@@ -85,6 +94,8 @@ class Builder {
     g.setAttribute('normal', floats(this.normal, 3));
     g.setAttribute('uv', floats(this.uv, 2));
     g.setAttribute('leaf', floats(this.leaf, 2));
+    g.setAttribute('pivot', floats(this.pivot, 3));
+    g.setAttribute('facing', floats(this.flat, 3));
     g.setIndex(this.index);
     return g;
   }
@@ -169,7 +180,7 @@ function crowned(o: { seed: number; cell: number; trunk: number; crownY: number;
     const spin = unit(cross(out, [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]));
     tilt = [(rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.6];
     const size = o.size * (0.7 + rnd() * 0.55);
-    b.card(o.cell, add(c, spin, -size / 2), spin, out, size, size, 0, 1, shade, 0.5 + 0.3 * rnd());
+    b.card(o.cell, add(c, spin, -size / 2), spin, out, size, size, 0, 1, shade, 0.5 + 0.3 * rnd(), 0, 0.5);
   }
   return b.build();
 }

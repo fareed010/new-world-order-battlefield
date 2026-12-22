@@ -1,15 +1,20 @@
 /** The country round the map: real elevation and satellite colour out to the horizon. Nothing happens there. */
 
-import { BufferGeometry, Mesh, MeshStandardMaterial } from 'three';
+import { BufferGeometry, DoubleSide, Mesh, MeshStandardMaterial } from 'three';
+import type { Climate } from './climate';
 import { NODES_PER_TILE, PAD, type Heightfield, type ReliefSource } from './heightfield';
 import { fbm, noise2, smoothstep } from './noise';
-import { TILE_GLSL, NOISE_GLSL, floats, patchMaterial, patchShader, type SharedUniforms } from './shading';
+import { LAYERS, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, floats, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 /** Tiles between grid lines beside the battlefield's own ground, and how that grows outwards. */
 const FIRST_STEP = 0.7;
 const GROWTH = 1.055;
 const LAST_STEP = 4;
 const UNDER_WATER = -1.7;
+/** How far the edge hangs down behind the battlefield's finer ground, to close the gaps between the two. */
+const SKIRT = 1.5;
+/** Steepest rise per tile from the shore and from the battlefield's own ground: gentle in some places, bluffs in others. */
+const steepest = (x: number, z: number) => 0.4 + 0.28 * noise2(x * 0.11, z * 0.11, 94) + 0.16 * noise2(x * 0.6, z * 0.6, 95);
 
 /** Grid lines across one side: outwards from the ground of the battlefield to `reach` tiles off the map, and every other tile along it. */
 function lines(size: number, reach: number): number[] {
@@ -21,6 +26,34 @@ function lines(size: number, reach: number): number[] {
   return [...out.map((d) => -d).reverse(), ...inner, ...out.map((d) => size + d)];
 }
 
+const tiles = (layer: number) => LAYERS[layer].tiles.toFixed(3);
+const mean = (layer: number) => `vec3(${LAYERS[layer].mean.join(', ')})`;
+
+/** Hang a strip down from the edge along the battlefield. */
+function hang(geometry: BufferGeometry, xs: readonly number[], zs: readonly number[], right: number, bottom: number): void {
+  const [at, up] = [geometry.attributes.position, geometry.attributes.normal];
+  const position = Array.from(at.array);
+  const normal = Array.from(up.array);
+  const index = Array.from(geometry.index!.array);
+  const strip = (line: number[]) => {
+    for (let k = 0; k < line.length; k++) {
+      const v = line[k];
+      position.push(at.getX(v), at.getY(v) - SKIRT, at.getZ(v));
+      normal.push(up.getX(v), up.getY(v), up.getZ(v));
+      const low = position.length / 3 - 1;
+      if (k) index.push(line[k - 1], low - 1, v, v, low - 1, low);
+    }
+  };
+  const [i0, i1, j0, j1] = [xs.indexOf(-PAD), xs.indexOf(right), zs.indexOf(-PAD), zs.indexOf(bottom)];
+  const across = Array.from({ length: i1 - i0 + 1 }, (_, k) => i0 + k);
+  const down = Array.from({ length: j1 - j0 + 1 }, (_, k) => j0 + k);
+  for (const j of [j0, j1]) strip(across.map((i) => j * xs.length + i));
+  for (const i of [i0, i1]) strip(down.map((j) => j * xs.length + i));
+  geometry.setAttribute('position', floats(position, 3));
+  geometry.setAttribute('normal', floats(normal, 3));
+  geometry.setIndex(index);
+}
+
 /** What the elevation data is too coarse for: spurs and gullies down the sides of the hills, and knolls. */
 function spurs(relief: ReliefSource, x: number, z: number, off: number): number {
   const bold = 0.5 + 1.6 * relief.at(x, z);
@@ -28,67 +61,135 @@ function spurs(relief: ReliefSource, x: number, z: number, off: number): number 
   return smoothstep(0, 9, off) * bold * (1.5 * (ridge * ridge - 0.45) + 0.7 * fbm(x * 0.42, z * 0.42, 3, 93) * (1 - smoothstep(12, 40, off)));
 }
 
+/**
+ * Ease the hills down to the sea and to the ground of the battlefield, so that no wall stands where they meet.
+ * `firm` vertices (the battlefield's) keep their height; `wet` ones are sea.
+ */
+export function ease(heights: Float32Array, xs: readonly number[], zs: readonly number[], firm: Uint8Array, wet: Uint8Array): void {
+  const [nx, nz] = [xs.length, zs.length];
+  const ceiling = Float32Array.from(heights, (h, p) => (wet[p] ? 0 : firm[p] ? Math.max(0, h) : Infinity));
+  const floor = Float32Array.from(heights, (h, p) => (firm[p] ? h : -Infinity));
+  const reach = (p: number, q: number, run: number, grade: number) => {
+    ceiling[p] = Math.min(ceiling[p], ceiling[q] + run * grade);
+    floor[p] = Math.max(floor[p], floor[q] - run * grade);
+  };
+  for (let round = 0; round < 2; round++)
+    for (const way of [1, -1])
+      for (let b = 0; b < nz; b++)
+        for (let a = 0; a < nx; a++) {
+          const [i, j] = way > 0 ? [a, b] : [nx - 1 - a, nz - 1 - b];
+          const p = j * nx + i;
+          if (firm[p] || wet[p]) continue;
+          const grade = steepest(xs[i], zs[j]);
+          for (const [di, dj] of [[-way, 0], [0, -way], [-way, -way], [way, -way]]) {
+            const [k, l] = [i + di, j + dj];
+            if (k >= 0 && l >= 0 && k < nx && l < nz) reach(p, l * nx + k, Math.hypot(xs[k] - xs[i], zs[l] - zs[j]), grade);
+          }
+        }
+  for (let p = 0; p < heights.length; p++) if (!firm[p] && !wet[p]) heights[p] = Math.max(0.06, floor[p], Math.min(heights[p], ceiling[p]));
+  // Round off the creases where slope meets hill.
+  for (let round = 0; round < 2; round++) {
+    const before = heights.slice();
+    for (let j = 1; j + 1 < nz; j++)
+      for (let i = 1; i + 1 < nx; i++) {
+        const p = j * nx + i;
+        if (firm[p] || wet[p] || [p - 1, p + 1, p - nx, p + nx].some((q) => wet[q])) continue;
+        heights[p] = before[p] * 0.5 + (before[p - 1] + before[p + 1] + before[p - nx] + before[p + nx]) * 0.125;
+      }
+  }
+}
+
 export class Hinterland {
   readonly object: Mesh<BufferGeometry, MeshStandardMaterial>;
 
-  constructor(field: Heightfield, relief: ReliefSource, shared: SharedUniforms) {
+  constructor(field: Heightfield, relief: ReliefSource, climate: Climate, shared: SharedUniforms, detail: DetailTextures) {
     const { width, height, landBeyond } = field.grid;
     const xs = lines(width, width);
     const zs = lines(height, height);
-    const position: number[] = [];
-    for (const z of zs)
-      for (const x of xs) {
+    const heights = new Float32Array(xs.length * zs.length);
+    const firm = new Uint8Array(heights.length);
+    const wet = new Uint8Array(heights.length);
+    zs.forEach((z, j) =>
+      xs.forEach((x, i) => {
+        const p = j * xs.length + i;
         const rim = x >= -PAD && z >= -PAD && x <= width + PAD && z <= height + PAD;
-        const y = rim
+        firm[p] = rim ? 1 : 0;
+        wet[p] = !rim && !landBeyond?.(x, z) ? 1 : 0;
+        heights[p] = rim
           ? field.heights[Math.round((z + PAD) * NODES_PER_TILE) * field.nx + Math.round((x + PAD) * NODES_PER_TILE)]
-          : landBeyond?.(x, z)
+          : !wet[p]
             ? Math.max(0.12, field.openHeight(relief, x, z) + spurs(relief, x, z, Math.hypot(Math.max(-x, x - width, 0), Math.max(-z, z - height, 0)) - PAD))
             : UNDER_WATER;
-        position.push(x, y, z);
-      }
+      }),
+    );
+    ease(heights, xs, zs, firm, wet);
+    const position: number[] = [];
+    zs.forEach((z, j) => xs.forEach((x, i) => position.push(x, heights[j * xs.length + i], z)));
     const index: number[] = [];
     for (let j = 0; j + 1 < zs.length; j++)
       for (let i = 0; i + 1 < xs.length; i++) {
         if (xs[i] >= -PAD && xs[i + 1] <= width + PAD && zs[j] >= -PAD && zs[j + 1] <= height + PAD) continue;
         const a = j * xs.length + i;
         const c = a + xs.length;
-        if ([a, a + 1, c, c + 1].every((v) => position[v * 3 + 1] === UNDER_WATER)) continue;
+        if ([a, a + 1, c, c + 1].every((v) => wet[v])) continue;
         index.push(a, c, a + 1, a + 1, c, c + 1);
       }
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', floats(position, 3));
     geometry.setIndex(index);
     geometry.computeVertexNormals();
-    const material = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+    hang(geometry, xs, zs, width + PAD, height + PAD);
+    const material = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, side: DoubleSide });
     patchMaterial(material, 'hinterland', (shader) =>
-      patchShader(shader, shared, {
-        vertexHead: 'varying vec3 vGround;',
-        vertex: { begin_vertex: '@\nvGround = position;' },
-        fragmentHead: `varying vec3 vGround;\n${TILE_GLSL}\n${NOISE_GLSL}`,
+      patchShader(shader, { ...shared, uAlbedo: { value: detail.albedo }, uGrass: { value: rgb(climate.grass) }, uArid: { value: rgb(climate.arid) } }, {
+        vertexHead: 'varying vec3 vGround;\nvarying vec3 vUp;',
+        vertex: { begin_vertex: '@\nvGround = position;\nvUp = normal;' },
+        fragmentHead: `varying vec3 vGround;\nvarying vec3 vUp;\nuniform vec3 uSun;\nuniform vec3 uGrass;\nuniform vec3 uArid;\nuniform highp sampler2DArray uAlbedo;\n${TILE_GLSL}\n${NOISE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             vec2 P = vGround.xz;
             // The picture is coarse and hangs down steep slopes in streaks unless its edges are broken up.
             vec3 c = satellite(P + 1.6 * (vec2(vnoise(P * 0.45), vnoise(P * 0.45 + 31.0)) - 0.5) + 0.7 * (vec2(vnoise(P * 1.7), vnoise(P * 1.7 + 17.0)) - 0.5));
             c *= 0.5 / max(0.5, max(c.r, max(c.g, c.b)));
+            // The picture's own shadows and haze are blue: there the country's grass or dust, as on the battlefield.
+            float leafy = smoothstep(-0.01, 0.02, c.g - c.r);
+            float lit = clamp(dot(c, vec3(0.3, 0.6, 0.1)) / 0.09, 0.55, 1.3);
+            c = mix(mix(uArid, uGrass, leafy) * lit, c, smoothstep(0.06, -0.06, (c.b - c.r) / max(0.01, c.r + c.g + c.b)) * smoothstep(0.01, 0.04, c.r + c.g));
+            // Turf from above and rock from all three sides, so nothing is drawn out down a slope.
+            vec3 Up = normalize(vUp);
+            vec3 side = pow(abs(Up), vec3(4.0));
+            side /= side.x + side.y + side.z;
+            vec3 q = vGround * ${tiles(ROCK_LAYER)};
+            vec3 stone = (texture(uAlbedo, vec3(q.zy, ${ROCK_LAYER}.0)).rgb * side.x + texture(uAlbedo, vec3(q.xz, ${ROCK_LAYER}.0)).rgb * side.y + texture(uAlbedo, vec3(q.xy, ${ROCK_LAYER}.0)).rgb * side.z) / ${mean(ROCK_LAYER)};
+            vec3 turf = mix(texture(uAlbedo, vec3(P * ${tiles(0)}, 0.0)).rgb, texture(uAlbedo, vec3(mat2(0.83, 0.56, -0.56, 0.83) * P * 0.21, 0.0)).rgb, 0.5) / ${mean(0)};
+            float steep = smoothstep(0.93, 0.8, Up.y + 0.12 * (vnoise(P * 0.9 + vGround.y) - 0.5) + 0.06 * (vnoise(P * 3.7) - 0.5));
             // Woods where the picture is green: crowns of trees, close together on some slopes and open on others.
             float near = 1.0 - smoothstep(35.0, 110.0, distance(vGround, cameraPosition));
             float green = smoothstep(0.0, 0.03, c.g - max(c.r * 0.96, c.b));
-            float woods = green * smoothstep(0.35, 0.6, vnoise(P * 0.3) * 0.7 + vnoise(P * 0.9) * 0.3);
+            float woods = green * (1.0 - steep) * smoothstep(0.35, 0.6, vnoise(P * 0.3) * 0.7 + vnoise(P * 0.9) * 0.3);
             float crowns = vnoise(P * 5.5 + vGround.y * 3.0) * 0.6 + vnoise(P * 13.0 + vGround.y * 7.0) * 0.4;
-            diffuseColor.rgb = c * (0.8 + 0.25 * vnoise(P * 0.6) + 0.2 * vnoise(P * 2.3));
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.6, 0.55) * mix(1.0, 0.35 + 1.3 * crowns, near), woods);
+            float patches = 0.8 + 0.25 * vnoise(P * 0.6) + 0.2 * vnoise(P * 2.3);
+            float bright = dot(c, vec3(0.3, 0.6, 0.1));
+            vec3 land = mix(c * mix(vec3(1.0), turf, 0.75 * near), mix(c, bright * vec3(1.2, 1.0, 0.78), 0.55) * mix(vec3(0.85), stone, 0.25 + 0.65 * near), steep);
+            diffuseColor.rgb = land * patches;
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.62, 0.5) * mix(1.0, 0.6 + 0.8 * crowns, near), woods * 0.85);
           `,
           normal_fragment_begin: /* glsl */ `@
             {
-              float bump = (crowns * 0.16 * woods + vnoise(P * 2.3) * 0.08) * near;
+              float bump = (crowns * 0.07 * woods + vnoise(P * 2.3) * 0.05) * near;
               vec3 across = dFdx(-vViewPosition), up = dFdy(-vViewPosition);
               vec3 tilt = cross(up, normal) * dFdx(bump) + cross(normal, across) * dFdy(bump);
               normal = normalize(abs(dot(across, cross(up, normal))) * normal - sign(dot(across, cross(up, normal))) * tilt);
             }
           `,
           // Range after range stands paler in the air between.
-          opaque_fragment: 'outgoingLight = mix(fogOfWar(outgoingLight, 1.0, P), fogColor, uAtEyeLevel * 0.7 * (1.0 - exp(-distance(vGround, cameraPosition) / 120.0)));\n@',
+          // From above it is the chart's country, with the shape of the hills and what covers them drawn in.
+          opaque_fragment: `
+            vec3 charted = chart(P);
+            float drawn = smoothstep(${PAD.toFixed(1)}, ${(PAD + 7).toFixed(1)}, offMap(P));
+            charted *= mix(1.0, (0.62 + 0.55 * max(0.0, dot(Up, uSun))) * dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / max(0.01, bright) * 1.1, drawn);
+            outgoingLight = mix(mix(charted, outgoingLight, uAtEyeLevel), fogColor, uAtEyeLevel * 0.7 * (1.0 - exp(-max(0.0, distance(vGround, cameraPosition) - 20.0) / 120.0)));
+            @`,
         },
       }),
     );

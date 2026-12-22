@@ -75,7 +75,16 @@ function firstBed(low: number): number {
   return bed - (bed % CLIFF);
 }
 
-/** The beds of one block of the map, or null where there is no rock. Positions, normals, and per vertex: light left in the corner it lies in, tone of its bed. */
+interface Sheet {
+  position: number[];
+  normal: number[];
+  look: number[];
+}
+
+/**
+ * The beds of one block of the map, or null where there is no rock. Positions, normals, and per vertex: light left in the corner it lies in, tone of its bed.
+ * The upright faces come first, `userData.faces` vertices of them; the treads follow.
+ */
 export function bedded(field: Heightfield, cx: number, cz: number, seed: number): BufferGeometry | null {
   const side = CHUNK * FINE + 1 + 2 * MARGIN;
   const mass = new Float32Array(side * side);
@@ -100,9 +109,8 @@ export function bedded(field: Heightfield, cx: number, cz: number, seed: number)
     }
   if (low > high) return null;
 
-  const position: number[] = [];
-  const normal: number[] = [];
-  const look: number[] = [];
+  const faces: Sheet = { position: [], normal: [], look: [] };
+  const treads: Sheet = { position: [], normal: [], look: [] };
   /** Where a bed is: only on top of the one below, and nowhere as a splinter. */
   const inside = (bed: number, below: Float32Array | null) => {
     const raw = new Float32Array(side * side).fill(-1);
@@ -147,10 +155,10 @@ export function bedded(field: Heightfield, cx: number, cz: number, seed: number)
         end: t > 0,
       };
     };
-    const put = (x: number, h: number, z: number, n: readonly number[], light: number) => {
-      position.push(x, h + x * DIP_X + z * DIP_Z, z);
-      normal.push(n[0], n[1], n[2]);
-      look.push(light, tone);
+    const put = (sheet: Sheet, x: number, h: number, z: number, n: readonly number[], light: number) => {
+      sheet.position.push(x, h + x * DIP_X + z * DIP_Z, z);
+      sheet.normal.push(n[0], n[1], n[2]);
+      sheet.look.push(light, tone);
     };
     const triangle = (a: number, b: number, c: number) => {
       if (here[a] <= 0 && here[b] <= 0 && here[c] <= 0) return;
@@ -165,7 +173,7 @@ export function bedded(field: Heightfield, cx: number, cz: number, seed: number)
       if (around.every((s) => s.ground > top)) return;
       // Not where the next bed lies on it.
       if (around.some((s) => s.above <= 0))
-        for (let k = 1; k + 1 < around.length; k++) for (const s of [around[0], around[k], around[k + 1]]) put(s.x, top, s.z, up, 0.35 + 0.65 * clamp01(-s.above / 0.22));
+        for (let k = 1; k + 1 < around.length; k++) for (const s of [around[0], around[k], around[k + 1]]) put(treads, s.x, top, s.z, up, 0.35 + 0.65 * clamp01(-s.above / 0.22));
       for (let k = 0; k < around.length; k++) {
         const [s, e] = [around[k], around[(k + 1) % around.length]];
         if (!s.end || !e.end || (s.ground > top && e.ground > top)) continue;
@@ -173,12 +181,12 @@ export function bedded(field: Heightfield, cx: number, cz: number, seed: number)
         if (run < 1e-5) continue;
         const n = [-(e.z - s.z) / run, 0.18, (e.x - s.x) / run];
         if (n[0] * (s.gx + e.gx) + n[2] * (s.gz + e.gz) > 0) [n[0], n[2]] = [-n[0], -n[2]];
-        put(s.x, sole, s.z, n, 0.3);
-        put(e.x, top, e.z, n, 1);
-        put(s.x, top, s.z, n, 1);
-        put(s.x, sole, s.z, n, 0.3);
-        put(e.x, sole, e.z, n, 0.3);
-        put(e.x, top, e.z, n, 1);
+        put(faces, s.x, sole, s.z, n, 0.3);
+        put(faces, e.x, top, e.z, n, 1);
+        put(faces, s.x, top, s.z, n, 1);
+        put(faces, s.x, sole, s.z, n, 0.3);
+        put(faces, e.x, sole, e.z, n, 0.3);
+        put(faces, e.x, top, e.z, n, 1);
       }
     };
     for (let j = MARGIN; j < side - MARGIN - 1; j++)
@@ -190,11 +198,13 @@ export function bedded(field: Heightfield, cx: number, cz: number, seed: number)
       }
     here = above;
   }
-  if (!position.length) return null;
+  const all = (key: keyof Sheet) => [...faces[key], ...treads[key]];
+  if (!faces.position.length && !treads.position.length) return null;
   const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(position, 3));
-  g.setAttribute('normal', new Float32BufferAttribute(normal, 3));
-  g.setAttribute('look', new Float32BufferAttribute(look, 2));
+  g.setAttribute('position', new Float32BufferAttribute(all('position'), 3));
+  g.setAttribute('normal', new Float32BufferAttribute(all('normal'), 3));
+  g.setAttribute('look', new Float32BufferAttribute(all('look'), 2));
+  g.userData.faces = faces.position.length / 3;
   g.computeBoundingSphere();
   return g;
 }
@@ -230,6 +240,9 @@ export class Crags {
     const mesh = new Mesh(geometry, this.material);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
+    // Shadows are drawn from the sides turned away from the sun, which treads never are.
+    mesh.onBeforeShadow = () => mesh.geometry.setDrawRange(0, mesh.geometry.userData.faces);
+    mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, Infinity);
     this.meshes.set(key, mesh);
     this.object.add(mesh);
   }

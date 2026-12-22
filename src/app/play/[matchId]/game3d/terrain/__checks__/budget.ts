@@ -1,5 +1,5 @@
 /**
- * Triangles and draw calls of the terrain on the largest and the greenest map, from the camera heights a match
+ * Triangles and draw calls of the terrain on the largest, the greenest and the world map, from the camera heights a match
  * is played at, shadows included. The terrain is most of every frame, so it gets most of the frame's budget
  * (350 draw calls, 1.5 million triangles).
  */
@@ -38,7 +38,7 @@ const sun = new SunLight();
 sun.position.copy(SUN);
 sun.updateMatrixWorld();
 
-for (const id of ['rus', 'bra'] as const) {
+for (const id of ['rus', 'bra', 'world'] as const) {
   const map = loadMapDefinition(getMapDefinition(id));
   const { width, height } = map;
   const { spawns } = getMapDefinition(id);
@@ -92,6 +92,7 @@ for (const id of ['rus', 'bra'] as const) {
       const draw = (mesh: Mesh) => {
         const g = mesh.geometry as InstancedBufferGeometry;
         const count = Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count);
+        if (!count) return;
         triangles += (count / 3) * (g.isInstancedBufferGeometry ? g.instanceCount : 1);
         calls++;
       };

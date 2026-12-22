@@ -30,14 +30,16 @@ import type { TileTexture } from './tileTexture';
 
 /** Height range of each plant in tiles, and how near a vehicle must pass to flatten it. */
 const SIZE: Readonly<Record<Plant, readonly [number, number, number]>> = {
-  conifer: [1.05, 1.75, 0.42],
-  broadleaf: [0.9, 1.4, 0.42],
-  tropical: [1.1, 1.75, 0.42],
-  palm: [1.0, 1.55, 0.42],
+  conifer: [0.72, 1.3, 0.42],
+  broadleaf: [0.62, 1.02, 0.42],
+  tropical: [0.78, 1.3, 0.42],
+  palm: [0.72, 1.12, 0.42],
   shrub: [0.16, 0.34, 0.4],
   bush: [0.2, 0.42, 0.42],
   reed: [0.2, 0.42, 0.3],
 };
+/** Share of the spread in size that trees reach beside houses, where people keep them small. */
+const GARDEN = 0.35;
 /** These lose their leaves in the cold. */
 const SHEDS: ReadonlySet<Plant> = new Set(['broadleaf', 'shrub', 'bush']);
 const NEAR: Readonly<Record<Quality, number>> = { low: 9, medium: 15, high: 24 };
@@ -123,12 +125,21 @@ export class Flora {
 
   private static readonly vertexHead = /* glsl */ `
     attribute vec2 leaf;
+    attribute vec3 pivot;
+    attribute vec3 facing;
     varying vec2 vLeaf;
     varying vec4 vLook;
     varying float vTree;
     varying vec3 vAt;
     ${TILE_GLSL}
     ${PLACE_GLSL}
+    // A card seen along its edge is a blade no leaf has, and breaks into dots: it draws back into its bough before that.
+    vec3 turnedAway(vec3 p) {
+      if (dot(facing, facing) < 0.5) return p;
+      vec3 toEye = cameraPosition - (placeTurn(pivot) * place.w + place.xyz);
+      float turned = abs(dot(placeTurn(facing), toEye)) / max(length(toEye), 0.001);
+      return mix(pivot, p, smoothstep(0.06, 0.26, turned));
+    }
     vec3 plantPoint(vec3 p) {
       vec3 v = placeTurn(p) * place.w;
       if (pose.z < 0.0) {
@@ -149,17 +160,14 @@ export class Flora {
         vertexHead: Flora.vertexHead,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);',
-          begin_vertex: 'vec3 transformed = plantPoint(position);\nvAt = transformed;\nvTree = standing(place.xz);\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, step(2.0, pose.y));',
+          begin_vertex: 'vec3 transformed = plantPoint(turnedAway(position));\nvAt = transformed;\nvTree = standing(place.xz);\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, step(2.0, pose.y));',
         },
         fragmentHead: `varying vec2 vLeaf;\nvarying float vTree;\nvarying vec4 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
             ${leafAlpha(0.08)}
-            // A card seen along its edge is a blade no leaf has: it thins out before that.
-            float turned = abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition)));
             float wood = step(0.5, vMapUv.y) * step(0.5, vMapUv.x) * step(vMapUv.x, 0.75);
-            if (mix(1.0, smoothstep(0.08, 0.32, turned), step(0.001, vLeaf.x) * (1.0 - wood)) < sieve()) discard;
             float stand = mix(unveiled(vAt), vTree, wood);
             if (stand < 1.0) {
               // From the half on nothing is left: a few leaves in the way are worse than none.
@@ -400,6 +408,14 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
   // Nothing grows on the tracks through the fords.
   const onTrack = (x: number, z: number) => field.crossings.some((c) => Math.abs((x - c.x) * c.dx + (z - c.z) * c.dz) < 3 && Math.abs((z - c.z) * c.dx - (x - c.x) * c.dz) < 0.75);
   const taken = (node: number, tile: number) => country.use[node * 4] > 95 || country.use[node * 4 + 1] > 0 || country.homes.built[tile] === 1;
+  const beside = (x: number, z: number) => {
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const [tx, tz] = [Math.floor(x) + dx, Math.floor(z) + dz];
+        if (tx >= 0 && tz >= 0 && tx < width && tz < height && country.homes.built[tz * width + tx]) return true;
+      }
+    return false;
+  };
   for (let ty = 0; ty < height; ty++) {
     for (let tx = 0; tx < width; tx++) {
       const t = tiles[ty * width + tx];
@@ -435,9 +451,10 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
         const [lo, hi] = SIZE[kind];
         const snowy = cover.splat[q * 4 + 2] > 110 ? 1 : 0;
         const y = surfaceAt(field, x, z, seed);
+        const kept = beside(x, z) ? GARDEN : 1;
         // On rock only where a tread is broad enough to hold a root.
         if (t === Tile.Rock && [-0.24, 0.24].some((d) => Math.abs(surfaceAt(field, x + d, z, seed) - y) > 0.12 || Math.abs(surfaceAt(field, x, z + d, seed) - y) > 0.12)) continue;
-        out[kind].add(x, y - (t === Tile.Rock ? 0.03 : 0), z, lo + (hi - lo) * size * size, yaw, clamp01(tint) * 0.98 + snowy + (SHEDS.has(kind) ? 2 : 0));
+        out[kind].add(x, y - (t === Tile.Rock ? 0.03 : 0), z, lo + (hi - lo) * size * size * kept, yaw, clamp01(tint) * 0.98 + snowy + (SHEDS.has(kind) ? 2 : 0));
       }
     }
   }

@@ -1,15 +1,15 @@
 /** The ground mesh: chunks that share one index buffer holding every level of detail, and its material. */
 
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Sphere, Vector2, Vector3, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Sphere, Vector2, Vector3, type Texture } from 'three';
 import type { Frame } from '../contract';
 import type { Climate } from './climate';
-import { NODES_PER_TILE, type Heightfield, type NodeArea } from './heightfield';
+import { NODES_PER_TILE, WATER_LEVEL, type Heightfield, type NodeArea } from './heightfield';
 import { SEAM_GLSL } from './ore';
 import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ORE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 const CHUNK_TILES = 16;
 const CHUNK = CHUNK_TILES * NODES_PER_TILE;
-const STRIDES = [1, 2, 4, 8];
+const STRIDES = [1, 2, 4, 8, 16];
 /** Largest height error on screen, in pixels, before a chunk takes a finer level. */
 const MAX_ERROR_PX = 3.6;
 /** Largest height error, in tiles, of the ground as it throws shadows: a shadow's edge hides more than the eye does. */
@@ -18,6 +18,14 @@ const SHADOW_ERROR_FAR = 0.0025;
 /** From here on a shadow's texels are wider than the third level's steps. */
 const SHADOW_FAR = 28;
 const SKIRT = 0.7;
+/** Below this height the sea hides the ground (water.ts), whatever its shape. */
+const OPAQUE_WATER = -1.45;
+/** Nodes a slope must run over to throw a shadow worth drawing beyond SHADOW_FAR. */
+const LONG_SLOPE = 4;
+/** Chunks across a block, whose shadows are drawn as one from afar. */
+const BLOCK = 3;
+/** Ground flatter than this throws no shadow under any sun worth the name. */
+const FLAT = 0.1;
 
 interface Chunk {
   i0: number;
@@ -30,8 +38,19 @@ interface Chunk {
   level: number;
   /** Steepest slope between two nodes. */
   steep: number;
+  /** Its highest point. */
+  top: number;
   /** From the eye to its near side. */
   distance: number;
+}
+
+/** What throws the shadows of a block of chunks: its slopes alone, coarser than they are drawn. */
+interface Block {
+  i0: number;
+  j0: number;
+  mesh: Mesh;
+  chunks: Chunk[];
+  steep: number;
 }
 
 export interface GroundTextures {
@@ -43,6 +62,8 @@ export interface GroundTextures {
 export class Ground {
   readonly object = new Group();
   private readonly chunks: Chunk[] = [];
+  private readonly blocks: Block[] = [];
+  private readonly slopes = new MeshBasicMaterial();
   private readonly ranges: { start: number; count: number }[] = [];
   private readonly material: MeshStandardMaterial;
 
@@ -57,6 +78,7 @@ export class Ground {
     const across = (field.nx - 1) / CHUNK;
     const down = (field.nz - 1) / CHUNK;
     for (let cz = 0; cz < down; cz++) for (let cx = 0; cx < across; cx++) this.addChunk(cx * CHUNK, cz * CHUNK, index);
+    for (let cz = 0; cz < down; cz += BLOCK) for (let cx = 0; cx < across; cx += BLOCK) this.addBlock(cx * CHUNK, cz * CHUNK);
   }
 
   /** Every level over the same (CHUNK + 1)^2 grid plus a skirt that hides the cracks between levels. */
@@ -111,7 +133,7 @@ export class Ground {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     this.object.add(mesh);
-    const chunk: Chunk = { i0, j0, mesh, center, radius, error: STRIDES.map((s) => this.levelError(i0, j0, s)), level: 0, steep: this.steepest(i0, j0), distance: 0 };
+    const chunk: Chunk = { i0, j0, mesh, center, radius, error: STRIDES.map((s) => this.levelError(i0, j0, s)), level: 0, steep: this.steepest(i0, j0), top: high, distance: 0 };
     this.chunks.push(chunk);
     // The shadow map draws every chunk around the view twice: it takes the coarsest level that keeps the hills' outline.
     mesh.onBeforeShadow = () => {
@@ -124,18 +146,62 @@ export class Ground {
     mesh.onAfterShadow = () => this.show(chunk, chunk.level);
   }
 
+  private addBlock(i0: number, j0: number): void {
+    const mesh = new Mesh(new BufferGeometry(), this.slopes);
+    mesh.matrixAutoUpdate = false;
+    // It is there for the shadow map only.
+    mesh.onBeforeShadow = () => mesh.geometry.setDrawRange(0, Infinity);
+    mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, 0);
+    const chunks = this.chunks.filter((c) => c.i0 >= i0 && c.j0 >= j0 && c.i0 < i0 + BLOCK * CHUNK && c.j0 < j0 + BLOCK * CHUNK);
+    const block: Block = { i0, j0, mesh, chunks, steep: 0 };
+    this.shapeBlock(block);
+    this.blocks.push(block);
+    this.object.add(mesh);
+  }
+
+  private shapeBlock(block: Block): void {
+    const { field } = this;
+    const { nx, nz } = field;
+    const position: number[] = [];
+    const corner = (p: number) => [field.nodeX(p % nx), field.groundUnder(p), field.nodeX(Math.floor(p / nx))] as const;
+    block.steep = 0;
+    const s = LONG_SLOPE;
+    for (let j = block.j0; j < Math.min(nz - 1, block.j0 + BLOCK * CHUNK); j += s)
+      for (let i = block.i0; i < Math.min(nx - 1, block.i0 + BLOCK * CHUNK); i += s) {
+        const p = j * nx + i;
+        const [a, b, c, d] = [corner(p), corner(p + s), corner(p + s * nx), corner(p + s * nx + s)];
+        for (const [[u, v, w], dx, dz] of [[[a, c, b], b[1] - a[1], c[1] - a[1]], [[b, c, d], d[1] - c[1], d[1] - b[1]]] as const) {
+          const slope = (Math.hypot(dx, dz) * NODES_PER_TILE) / s;
+          if (slope < FLAT || Math.max(u[1], v[1], w[1]) <= WATER_LEVEL) continue;
+          block.steep = Math.max(block.steep, slope);
+          position.push(...u, ...v, ...w);
+        }
+      }
+    const { geometry } = block.mesh;
+    geometry.dispose();
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+    geometry.setDrawRange(0, 0);
+    if (position.length) geometry.computeBoundingSphere();
+    else geometry.boundingSphere = new Sphere();
+  }
+
   /** Follow a change of the heightfield. */
   reshape({ i0, j0, i1, j1 }: NodeArea): void {
     for (const c of this.chunks) {
       if (c.i0 > i1 || c.j0 > j1 || c.i0 + CHUNK < i0 || c.j0 + CHUNK < j0) continue;
       const position = c.mesh.geometry.attributes.position as BufferAttribute;
-      this.fill(position.array as Float32Array, c.i0, c.j0);
+      c.top = this.fill(position.array as Float32Array, c.i0, c.j0)[1];
       position.needsUpdate = true;
       c.error = STRIDES.map((s) => this.levelError(c.i0, c.j0, s));
       c.steep = this.steepest(c.i0, c.j0);
     }
+    for (const b of this.blocks) {
+      const size = BLOCK * CHUNK;
+      if (b.i0 <= i1 && b.j0 <= j1 && b.i0 + size >= i0 && b.j0 + size >= j0) this.shapeBlock(b);
+    }
   }
 
+  /** Steepest slope above the water. */
   private steepest(i0: number, j0: number): number {
     const { field } = this;
     let most = 0;
@@ -143,6 +209,7 @@ export class Ground {
       for (let i = i0; i < i0 + CHUNK; i++) {
         const p = j * field.nx + i;
         const h = field.groundUnder(p);
+        if (h <= WATER_LEVEL) continue;
         const [dx, dz] = [field.groundUnder(p + 1) - h, field.groundUnder(p + field.nx) - h];
         most = Math.max(most, dx * dx + dz * dz);
       }
@@ -191,7 +258,8 @@ export class Ground {
             const u = x / s;
             const v = y / s;
             const flat = u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
-            worst = Math.max(worst, Math.abs(flat - field.groundUnder(p + y * nx + x)));
+            const h = field.groundUnder(p + y * nx + x);
+            if (h > OPAQUE_WATER || flat > OPAQUE_WATER) worst = Math.max(worst, Math.abs(flat - h));
           }
         }
       }
@@ -203,14 +271,23 @@ export class Ground {
     // Only slopes that turn away from the sun throw a shadow: under a high sun, the crags alone.
     const climb = (sun.y / Math.max(0.01, Math.hypot(sun.x, sun.z))) * 0.95;
     const pxAtOne = viewH / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    const { x, y, z } = camera.position;
+    const half = CHUNK_TILES / 2;
     for (const c of this.chunks) {
-      const d = Math.max(0.5, c.center.distanceTo(camera.position) - c.radius);
+      c.mesh.visible = c.top > OPAQUE_WATER;
+      const d = Math.max(0.5, Math.hypot(Math.max(0, Math.abs(x - c.center.x) - half), Math.max(0, y - c.top), Math.max(0, Math.abs(z - c.center.z) - half)));
       let level = STRIDES.length - 1;
       while (level > 0 && (c.error[level] * pxAtOne) / d > MAX_ERROR_PX) level--;
       c.level = level;
       c.distance = d;
       c.mesh.castShadow = c.steep > climb;
       this.show(c, level);
+    }
+    for (const b of this.blocks) {
+      let far = true;
+      for (const c of b.chunks) far &&= c.distance > SHADOW_FAR;
+      b.mesh.castShadow = far && b.steep > climb;
+      if (far) for (const c of b.chunks) c.mesh.castShadow = false;
     }
   }
 
@@ -221,6 +298,8 @@ export class Ground {
 
   dispose(): void {
     for (const c of this.chunks) c.mesh.geometry.dispose();
+    for (const b of this.blocks) b.mesh.geometry.dispose();
+    this.slopes.dispose();
     this.material.dispose();
   }
 }
