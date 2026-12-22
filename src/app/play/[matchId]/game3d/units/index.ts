@@ -7,11 +7,13 @@ import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector2, Vector3 } from 'th
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Aftermath, DeathFx, Frame, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
+import { breathe, inSlices, offThread } from '../offthread';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
 import { readInstruments } from './instruments';
 import type { Lod } from './kit';
+import { forge, geometryOf, type Shape } from './forge';
 import { FALLBACK_MODEL, MODELS } from './models';
 import type { UnitModel } from './models/model';
 import { noiseTexture } from './noise';
@@ -75,23 +77,30 @@ export class Units implements UnitVisuals {
   private frameNo = 0;
   private disposed = false;
 
-  constructor(private readonly ctx: ModuleContext) {
-    this.shared = { noise: noiseTexture(), time: { value: 0 }, edge: { value: new Vector2() }, coverage: ctx.quality !== 'low' };
+  constructor(
+    private readonly ctx: ModuleContext,
+    noise = noiseTexture(),
+  ) {
+    this.shared = { noise, time: { value: 0 }, edge: { value: new Vector2() }, coverage: ctx.quality !== 'low' };
     this.debris = new Debris(ctx, this.shared);
     this.object.add(this.debris.object);
     this.wrecks = new Wrecks(ctx, (d, count, force) => this.debris.throw(this.source(d), count, force));
     this.ready = this.prepare();
   }
 
-  /** Build the types this match can field, letting the page breathe between them. */
+  /** Build the types this match can field: in two workers, then put together with pauses between them. */
   private async prepare(): Promise<void> {
     const types = new Set<string>();
     for (const p of this.ctx.state.players) for (const id of p.techTree.unitIds) types.add(id);
-    for (const id of types) {
-      if (this.disposed) return;
-      this.batch(id);
-      await new Promise((r) => setTimeout(r));
-    }
+    const halves: string[][] = [[], []];
+    [...types].forEach((id, i) => halves[i % 2].push(id));
+    const forged = await Promise.all(halves.map((ids) => offThread(() => new Worker(new URL('./forge.worker.ts', import.meta.url), { type: 'module' }), ids, forge)));
+    await inSlices(
+      forged.flatMap((f) => Object.entries(f)),
+      ([id, shapes]) => {
+        if (!this.disposed) this.batch(id, shapes);
+      },
+    );
   }
 
   private model(typeId: string): UnitModel {
@@ -102,7 +111,7 @@ export class Units implements UnitVisuals {
     return FALLBACK_MODEL;
   }
 
-  private batch(typeId: string): UnitBatch {
+  private batch(typeId: string, shapes?: readonly Shape[]): UnitBatch {
     let b = this.batches.get(typeId);
     if (!b) {
       const model = this.model(typeId);
@@ -110,6 +119,7 @@ export class Units implements UnitVisuals {
       b = new UnitBatch(
         model,
         unitMaterials(this.shared, { scale: model.scale, turret: new Vector3(...t), trunnion: new Vector3(...u), swayY: model.swayY, look: model.look, bones: model.skeleton?.bones ?? null }),
+        shapes?.map(geometryOf),
       );
       this.batches.set(typeId, b);
       this.object.add(b.object);
@@ -323,8 +333,10 @@ export class Units implements UnitVisuals {
   }
 }
 
-export function create(ctx: ModuleContext): UnitVisuals {
-  return new Units(ctx);
+export async function create(ctx: ModuleContext): Promise<UnitVisuals> {
+  const noise = noiseTexture();
+  await breathe();
+  return new Units(ctx, noise);
 }
 
 /** /dev3d showcases: `lineup`, `formation`, `march`, and one per unit type (`scene=heavy_tank`). See scenes.ts. */

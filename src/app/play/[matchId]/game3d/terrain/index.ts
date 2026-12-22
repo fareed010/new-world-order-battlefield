@@ -4,19 +4,19 @@ import { ClampToEdgeWrapping, DataTexture, Group, LinearFilter, LinearMipmapLine
 import { getMapDefinition } from '@/config/maps';
 import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
-import { drawBorders } from './borders';
+import { breathe, offThread } from '../offthread';
 import { climateOf } from './climate';
 import { Craters } from './craters';
-import { buildCover, macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
+import { macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
 import { Flora, loadFoliage } from './flora';
 import { Ground } from './ground';
 import { Hinterland } from './hinterland';
-import { Heightfield, WATER_LEVEL, type NodeArea, type TileGrid } from './heightfield';
+import { WATER_LEVEL, type Heightfield, type NodeArea } from './heightfield';
 import { Litter } from './litter';
 import { Ore } from './ore';
-import { loadImagery, measuredRelief, syntheticRelief } from './relief';
 import { uploadOnce, heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
 import { Stones } from './stones';
+import { revive, survey, type SurveyJob } from './survey';
 import { TileTexture, type Site } from './tileTexture';
 import { Tracks } from './tracks';
 import { Water } from './water';
@@ -44,12 +44,14 @@ const MIST = 0.97;
 class Battlefield implements Terrain {
   readonly object = new Group();
   readonly waterLevel = WATER_LEVEL;
+  readonly picture?: Texture;
 
   constructor(
     private readonly ctx: ModuleContext,
     private readonly parts: Parts,
   ) {
     const { ground, water, hinterland, tracks, flora, stones, ore, litter } = parts;
+    if (parts.shared.uCharted.value) this.picture = parts.shared.uMacro.value;
     this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, stones.object, ore.object);
     if (litter.object) this.object.add(litter.object);
   }
@@ -130,21 +132,18 @@ function seedOf(mapId: string): number {
 export async function create(ctx: ModuleContext): Promise<Terrain> {
   const { state, mapId, quality } = ctx;
   const country = (COUNTRY_MAP_IDS as readonly string[]).includes(mapId) ? (mapId as CountryMapId) : null;
-  const map = { width: state.width, height: state.height, tiles: state.tiles };
   const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
-  const [imagery, detail, atlas] = await Promise.all([loadImagery(mapId, map, country !== null), loadDetail(quality, anisotropy), loadFoliage(anisotropy)]);
-
   const seed = seedOf(mapId);
   const climate = climateOf(mapId);
-  const relief = imagery.height ? measuredRelief(mapId, map, imagery.height, imagery.around?.height ?? null) : syntheticRelief(mapId, map);
-  const satellite = imagery.satellite?.small ?? null;
-  // Mined-out ore turns to grass in the live tiles; the ground keeps the shape it had at the start.
-  const borders = drawBorders(state.tiles, state.width, state.height, relief.metresAt, satellite);
-  const { metresAt } = relief;
-  const landBeyond = metresAt && imagery.around ? (x: number, z: number) => metresAt(x, z) > 0 : undefined;
-  const grid: TileGrid = { width: state.width, height: state.height, ...borders, landBeyond, spawns: country ? getMapDefinition(country).spawns : [] };
-  const field = new Heightfield(grid, relief, seed);
-  const cover = buildCover(field, climate, relief, satellite, seed);
+  const job: SurveyJob = { mapId, map: { width: state.width, height: state.height, tiles: state.tiles }, real: country !== null, spawns: country ? getMapDefinition(country).spawns : [], climate, seed };
+  const [ground, detail, atlas] = await Promise.all([
+    offThread(() => new Worker(new URL('./survey.worker.ts', import.meta.url), { type: 'module' }), job, survey),
+    loadDetail(quality, anisotropy),
+    loadFoliage(anisotropy),
+  ]);
+  const { imagery, borders, cover } = ground;
+  const { field, relief } = revive(job, ground);
+  await breathe();
 
   const tiles = new TileTexture(state, borders.tiles);
   const heights = heightTexture(field);
@@ -160,19 +159,24 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   abroad.needsUpdate = true;
   const craters = new Craters(field, seed);
   const shared = sharedUniforms(state.width, state.height, tiles.texture, heights, macro, imagery.satellite !== null, abroad, around, craters.texture);
+  /** One part at a time, with a pause before each. */
+  const part = async <T>(make: () => T): Promise<T> => {
+    await breathe();
+    return make();
+  };
   return new Battlefield(ctx, {
     field,
     shape,
     tiles,
     shared,
     ground: new Ground(field, climate, shared, { detail, splat, shape }),
-    water: new Water(field, climate, shared, shape),
-    hinterland: new Hinterland(field, relief, shared),
-    tracks: new Tracks(field, shared),
-    flora: new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad),
-    stones: new Stones(field, climate, cover, shared, detail.albedo, quality, seed),
-    ore: new Ore(field, shared, quality, seed),
-    litter: new Litter(field, climate, shared, splat, quality),
+    water: await part(() => new Water(field, climate, shared, shape)),
+    hinterland: await part(() => new Hinterland(field, relief, shared)),
+    tracks: await part(() => new Tracks(field, shared)),
+    flora: await part(() => new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad)),
+    stones: await part(() => new Stones(field, climate, cover, shared, detail.albedo, quality, seed)),
+    ore: await part(() => new Ore(field, shared, quality, seed)),
+    litter: await part(() => new Litter(field, climate, shared, splat, quality)),
     craters,
     textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, ...(around ? [around] : [])],
   });

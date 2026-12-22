@@ -6,7 +6,6 @@
 
 import {
   AgXToneMapping,
-  HalfFloatType,
   Mesh,
   PCFShadowMap,
   PerspectiveCamera,
@@ -41,9 +40,11 @@ import {
 } from './contract';
 import { FlatTerrain } from './flatTerrain';
 import { FrameBuilder, type WorldInput } from './frame';
+import { breathe } from './offthread';
 import type { Effort } from './pacing';
-import { ScenePass } from './scenePass';
+import { LIGHT, ScenePass } from './scenePass';
 import { Soundstage } from './soundstage';
+import { compileModule, warmUp } from './warmup';
 
 type Loader<N extends ModuleName> = () => Promise<ModuleExports<N>>;
 export type ModuleLoaders = { readonly [N in ModuleName]?: Loader<N> };
@@ -88,6 +89,9 @@ export interface WorldStats {
 const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.25, high: 1.5 };
 const MSAA_SAMPLES: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 2 };
 
+/** After this long the picture is drawn whether everything is loaded or not. */
+const PATIENCE_MS = 20_000;
+
 /** A point nearer than this to the camera's plane (tiles) has no place on the screen. */
 const IN_FRONT = 0.05;
 /** Where a look above the horizon ends (tiles), and the slope from which a look down reaches the sea sooner. */
@@ -115,7 +119,7 @@ export class World3D {
   readonly modules: Partial<ModuleTypes> = {};
   readonly failures = new Map<ModuleName, unknown>();
   readonly stats: WorldStats = { fps: 0, drawCalls: 0, triangles: 0, geometries: 0, textures: 0, cpuMs: 0 };
-  /** Resolves once every module has loaded its assets or failed. Never rejects. */
+  /** Resolves with the first whole picture: every module has loaded or failed, and render() has drawn it. Never rejects. */
   readonly ready: Promise<void>;
 
   private readonly frame: FrameBuilder;
@@ -132,6 +136,11 @@ export class World3D {
   private height = 0;
   private disposed = false;
   private effort: Effort = { resolution: 1, lighten: 0 };
+  /** Loading modules, then their first updates, one per frame; then warming the graphics card; then drawing. */
+  private stage: 'loading' | 'waking' | 'warming' | 'drawing' = 'loading';
+  private awake = 0;
+  private readonly bornMs = performance.now();
+  private shown: () => void = () => {};
   private fpsFrames = 0;
   private fpsSince = -1;
 
@@ -140,7 +149,7 @@ export class World3D {
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'display:block;width:100%;height:100%';
     // The scene's own target is multisampled; the canvas only receives the finished picture.
-    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: false, depth: false, alpha: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = AgXToneMapping;
     this.renderer.shadowMap.enabled = true;
@@ -148,7 +157,7 @@ export class World3D {
     this.renderer.info.autoReset = false;
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
 
-    this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false }));
+    this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { ...LIGHT, depthBuffer: false }));
     this.picture = new ScenePass(this.scene, this.camera, MSAA_SAMPLES[quality]);
     this.composer.addPass(this.picture);
     this.composer.addPass(new OutputPass());
@@ -186,7 +195,12 @@ export class World3D {
       groundAt: (x, z) => Math.max(this.terrain.heightAt(x, z), this.terrain.waterLevel),
       wind: this.env,
     });
-    this.ready = this.load(opts.modules ?? ALL_MODULES);
+    this.ready = new Promise((resolve) => {
+      this.shown = resolve;
+    });
+    void this.load(opts.modules ?? ALL_MODULES).then(() => {
+      if (this.stage === 'loading') this.stage = 'waking';
+    });
   }
 
   get terrain(): Terrain {
@@ -200,9 +214,13 @@ export class World3D {
   private async load(loaders: ModuleLoaders): Promise<void> {
     // Everything stands on the terrain, so it is built first; its assets may still be loading.
     const terrain = this.loadModule('terrain', loaders.terrain);
+    // Their code meanwhile; a module that cannot be had reports it when its turn comes.
+    for (const name of MODULE_NAMES) void loaders[name]?.().catch(() => undefined);
     await terrain.built;
     const rest = MODULE_NAMES.filter((n) => n !== 'terrain').map((n) => this.loadModule(n, loaders[n] as Loader<ModuleName> | undefined));
     await Promise.all([terrain.ready, ...rest.map((r) => r.ready)]);
+    const { sky } = this.modules;
+    if (sky && !this.disposed) await compileModule(this.warmth(), sky.object).catch((e) => console.error('[world3d] compiling the sky:', e));
   }
 
   private loadModule<N extends ModuleName>(name: N, loader: Loader<N> | undefined): { built: Promise<void>; ready: Promise<void> } {
@@ -212,6 +230,8 @@ export class World3D {
       const sceneName = this.opts.scenes?.[name];
       const create: ModuleFactory<N> | undefined = sceneName ? exports.scenes?.[sceneName] : exports.create;
       if (!create) throw new Error(`${name} has no scene "${sceneName}" (it has: ${Object.keys(exports.scenes ?? {}).join(', ') || 'none'})`);
+      // All of their code arrives at once: without this they would all be built in one go.
+      await breathe();
       if (this.disposed) return;
       const part = await create(this.ctx);
       if (this.disposed) return part.dispose();
@@ -292,20 +312,41 @@ export class World3D {
       this.resize();
     }
     const frame: Frame = this.frame.fill(input, this.width, this.height, this.renderer.getPixelRatio(), drive);
-    for (let i = 0; i < MODULE_NAMES.length; i++) {
-      const name = MODULE_NAMES[i];
-      const part: Module3D | undefined = this.modules[name];
-      if (!part) continue;
-      try {
-        part.update(frame);
-      } catch (e) {
-        this.fail(name, e);
-      }
-    }
+    if (this.stage !== 'drawing' && t0 - this.bornMs < PATIENCE_MS) return this.wake(frame);
+    this.stage = 'drawing';
+    for (let i = 0; i < MODULE_NAMES.length; i++) this.updateModule(MODULE_NAMES[i], frame);
     this.hearFrame(frame);
     this.renderer.info.reset();
     this.composer.render(frame.dt);
     this.measure(t0);
+    this.shown();
+  }
+
+  private updateModule(name: ModuleName, frame: Frame): void {
+    const part: Module3D | undefined = this.modules[name];
+    if (!part) return;
+    try {
+      part.update(frame);
+    } catch (e) {
+      this.fail(name, e);
+    }
+  }
+
+  private warmth(): Omit<Parameters<typeof warmUp>[0], 'passes'> {
+    const { renderer, scene, camera } = this;
+    return { renderer, scene, camera, target: this.picture.target, over: () => this.disposed || this.stage === 'drawing' };
+  }
+
+  /** A frame behind the loading screen: a module's first update is its longest, so each has a frame to itself. */
+  private wake(frame: Frame): void {
+    if (this.stage !== 'waking') return;
+    if (this.awake < MODULE_NAMES.length) return this.updateModule(MODULE_NAMES[this.awake++], frame);
+    this.stage = 'warming';
+    warmUp({ ...this.warmth(), passes: this.composer.passes })
+      .catch((e) => console.error('[world3d] warming up:', e))
+      .then(() => {
+        this.stage = 'drawing';
+      });
   }
 
   private hearFrame(frame: Frame): void {

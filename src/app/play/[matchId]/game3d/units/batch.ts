@@ -153,8 +153,9 @@ export class UnitBatch {
   constructor(
     readonly model: UnitModel,
     private readonly materials: UnitMaterials,
+    shapes: readonly BufferGeometry[] = ([0, 1, 2] as const).map((lod) => buildModel(model, lod)),
   ) {
-    const [near, middle, far] = ([0, 1, 2] as const).map((lod) => buildModel(model, lod));
+    const [near, middle, far] = shapes;
     this.near = near;
     this.layers = [near, middle, far].map((g) => new Layer(this.object, g, materials));
     this.nearShadow = new Layer(this.object, middle, materials);

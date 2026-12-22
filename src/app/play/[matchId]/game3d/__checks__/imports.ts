@@ -38,6 +38,24 @@ for (const m of MODULES) if (existsSync(join(ROOT, m))) walk(m, join(ROOT, m));
 const camera = join(ROOT, 'camera/index.ts');
 if (!wrongImport('camera', camera, '../../game/iso') || !wrongImport('camera', camera, '../terrain') || wrongImport('camera', camera, './boom')) wrong.push('the check no longer catches a wrong import');
 
+/** Everything a worker's file pulls in, itself first. */
+function reached(file: string, seen = new Set<string>()): Set<string> {
+  if (seen.has(file)) return seen;
+  seen.add(file);
+  for (const m of readFileSync(file, 'utf8').matchAll(IMPORT)) {
+    const next = `${resolve(dirname(file), m[1])}.ts`;
+    if (m[1].startsWith('.') && existsSync(next)) reached(next, seen);
+  }
+  return seen;
+}
+// `next build` never ends when a worker's own code starts that worker, and says nothing.
+const starts = (source: string) => /\bnew Worker\(/.test(source);
+for (const e of readdirSync(ROOT, { recursive: true, encoding: 'utf8' })) {
+  if (!e.endsWith('.worker.ts')) continue;
+  for (const file of reached(join(ROOT, e))) if (starts(readFileSync(file, 'utf8'))) wrong.push(`${e} reaches ${relative(ROOT, file)}, which starts a worker: start it from a file the worker does not import, as globe/assets.ts does for nations.ts`);
+}
+if (!starts("offThread(() => new Worker(new URL('./nations.worker.ts', import.meta.url)))") || reached(join(ROOT, 'globe/nations.worker.ts')).size < 3) wrong.push('the check no longer follows what a worker imports');
+
 if (wrong.length) {
   for (const w of wrong) console.error(`FAIL: ${w}`);
   process.exit(1);

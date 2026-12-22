@@ -64,6 +64,13 @@ export function homeOf(map: CountryMapId): PlayableCountryId | null {
   return home.id;
 }
 
+/** What NationField is made from: per texel the distance to a border, whose it is, and whose land it is in. */
+export interface NationChart {
+  readonly distance: Uint8Array<ArrayBuffer>;
+  readonly owner: Uint8Array<ArrayBuffer>;
+  readonly inside: Uint8Array<ArrayBuffer>;
+}
+
 export class NationField {
   /** Red: 0.5 on the border, 1 deep inside, 0 far outside. */
   readonly distance: DataTexture;
@@ -71,29 +78,8 @@ export class NationField {
   readonly owner: DataTexture;
   private readonly inside: Uint8Array;
 
-  constructor(outlinesByIso: NationOutlines) {
-    const outlines = NATIONS.map(({ iso3 }) => {
-      const rings = outlinesByIso[iso3];
-      if (!rings) throw new Error(`nations.json has no outline for ${iso3}`);
-      return rings.map(unwrapped);
-    });
-    const n = WIDTH * HEIGHT;
-    this.inside = new Uint8Array(n);
-    const near = new Float32Array(n).fill(BORDER_REACH_KM);
-    const owner = new Uint8Array(n);
-    outlines.forEach((rings, i) => this.fill(rings, i + 1));
-    outlines.forEach((rings, i) => {
-      for (const ring of rings) this.stroke(ring, i + 1, 0, EXACT_KM, near, owner);
-    });
-    outlines.forEach((rings, i) => {
-      for (const ring of rings) this.stroke(coarse(ring), i + 1, EXACT_KM, BORDER_REACH_KM, near, owner);
-    });
-    const distance = new Uint8Array(n);
-    for (let i = 0; i < n; i++) {
-      if (this.inside[i]) owner[i] = this.inside[i];
-      const d = near[i] / BORDER_REACH_KM;
-      distance[i] = Math.round(127.5 + (this.inside[i] ? d : -d) * 127.5);
-    }
+  constructor({ distance, owner, inside }: NationChart) {
+    this.inside = inside;
     this.distance = field(distance, true);
     this.owner = field(owner, false);
   }
@@ -105,70 +91,96 @@ export class NationField {
     return NATIONS[this.inside[y * WIDTH + x] - 1] ?? null;
   }
 
-  /** Even-odd scanline fill at texel centres. */
-  private fill(rings: readonly Ring[], id: number): void {
-    const crossings: number[][] = Array.from({ length: HEIGHT }, () => []);
-    const row = (lat: number) => ((90 - lat) / 180) * HEIGHT - 0.5;
-    for (const ring of rings) {
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const [xi, yi] = ring[i];
-        const [xj, yj] = ring[j];
-        const last = Math.min(HEIGHT, Math.ceil(Math.max(row(yi), row(yj))));
-        for (let y = Math.max(0, Math.ceil(Math.min(row(yi), row(yj)))); y < last; y++) {
-          const lat = 90 - ((y + 0.5) / HEIGHT) * 180;
-          crossings[y].push(((xj - xi) * (lat - yi)) / (yj - yi) + xi);
-        }
-      }
-    }
-    crossings.forEach((at, y) => {
-      at.sort((a, b) => a - b);
-      for (let c = 0; c + 1 < at.length; c += 2) {
-        const from = Math.ceil(((at[c] + 180) / 360) * WIDTH - 0.5);
-        const to = Math.floor(((at[c + 1] + 180) / 360) * WIDTH - 0.5);
-        for (let x = from; x <= to; x++) this.inside[y * WIDTH + wrap(x)] = id;
-      }
-    });
-  }
-
-  /** Distance to a border, for the texels between `from` and `to` kilometres from it. */
-  private stroke(ring: Ring, id: number, from: number, to: number, near: Float32Array, owner: Uint8Array): void {
-    const reachY = to / KM_PER_DEGREE;
-    for (let k = 0; k + 1 < ring.length; k++) {
-      const a = ring[k];
-      const b = ring[k + 1];
-      // Edges that only cut a country at the antimeridian are not borders.
-      if (Math.abs(Math.abs(a[0]) - 180) < 0.06 && Math.abs(Math.abs(b[0]) - 180) < 0.06) continue;
-      const squeeze = Math.max(0.12, Math.cos(((a[1] + b[1]) / 2) * D));
-      const reachX = reachY / squeeze;
-      const y0 = Math.max(0, Math.floor(((90 - Math.max(a[1], b[1]) - reachY) / 180) * HEIGHT));
-      const y1 = Math.min(HEIGHT - 1, Math.ceil(((90 - Math.min(a[1], b[1]) + reachY) / 180) * HEIGHT));
-      const x0 = Math.floor(((Math.min(a[0], b[0]) - reachX + 180) / 360) * WIDTH);
-      const x1 = Math.ceil(((Math.max(a[0], b[0]) + reachX + 180) / 360) * WIDTH);
-      const bx = (b[0] - a[0]) * squeeze;
-      const by = b[1] - a[1];
-      const len2 = bx * bx + by * by || 1e-9;
-      for (let y = y0; y <= y1; y++) {
-        const py = 90 - ((y + 0.5) / HEIGHT) * 180 - a[1];
-        for (let x = x0; x <= x1; x++) {
-          const i = y * WIDTH + wrap(x);
-          if (near[i] <= from) continue;
-          const px = (((x + 0.5) / WIDTH) * 360 - 180 - a[0]) * squeeze;
-          const t = Math.min(1, Math.max(0, (px * bx + py * by) / len2));
-          const dx = px - bx * t;
-          const dy = py - by * t;
-          const km = Math.max(from, Math.sqrt(dx * dx + dy * dy) * KM_PER_DEGREE);
-          if (km < near[i]) {
-            near[i] = km;
-            owner[i] = id;
-          }
-        }
-      }
-    }
-  }
-
   dispose(): void {
     this.distance.dispose();
     this.owner.dispose();
+  }
+}
+
+export function chartNations(outlinesByIso: NationOutlines): NationChart {
+  const outlines = NATIONS.map(({ iso3 }) => {
+    const rings = outlinesByIso[iso3];
+    if (!rings) throw new Error(`nations.json has no outline for ${iso3}`);
+    return rings.map(unwrapped);
+  });
+  const n = WIDTH * HEIGHT;
+  const inside = new Uint8Array(n);
+  const near = new Float32Array(n).fill(BORDER_REACH_KM);
+  const owner = new Uint8Array(n);
+  outlines.forEach((rings, i) => fill(rings, i + 1, inside));
+  outlines.forEach((rings, i) => {
+    for (const ring of rings) stroke(ring, i + 1, 0, EXACT_KM, near, owner);
+  });
+  outlines.forEach((rings, i) => {
+    for (const ring of rings) stroke(coarse(ring), i + 1, EXACT_KM, BORDER_REACH_KM, near, owner);
+  });
+  const distance = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (inside[i]) owner[i] = inside[i];
+    const d = near[i] / BORDER_REACH_KM;
+    distance[i] = Math.round(127.5 + (inside[i] ? d : -d) * 127.5);
+  }
+  return { distance, owner, inside };
+}
+
+/** Even-odd scanline fill at texel centres. */
+function fill(rings: readonly Ring[], id: number, inside: Uint8Array): void {
+  const crossings: number[][] = Array.from({ length: HEIGHT }, () => []);
+  const row = (lat: number) => ((90 - lat) / 180) * HEIGHT - 0.5;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      const last = Math.min(HEIGHT, Math.ceil(Math.max(row(yi), row(yj))));
+      for (let y = Math.max(0, Math.ceil(Math.min(row(yi), row(yj)))); y < last; y++) {
+        const lat = 90 - ((y + 0.5) / HEIGHT) * 180;
+        crossings[y].push(((xj - xi) * (lat - yi)) / (yj - yi) + xi);
+      }
+    }
+  }
+  crossings.forEach((at, y) => {
+    at.sort((a, b) => a - b);
+    for (let c = 0; c + 1 < at.length; c += 2) {
+      const from = Math.ceil(((at[c] + 180) / 360) * WIDTH - 0.5);
+      const to = Math.floor(((at[c + 1] + 180) / 360) * WIDTH - 0.5);
+      for (let x = from; x <= to; x++) inside[y * WIDTH + wrap(x)] = id;
+    }
+  });
+}
+
+/** Distance to a border, for the texels between `from` and `to` kilometres from it. */
+function stroke(ring: Ring, id: number, from: number, to: number, near: Float32Array, owner: Uint8Array): void {
+  const reachY = to / KM_PER_DEGREE;
+  for (let k = 0; k + 1 < ring.length; k++) {
+    const a = ring[k];
+    const b = ring[k + 1];
+    // Edges that only cut a country at the antimeridian are not borders.
+    if (Math.abs(Math.abs(a[0]) - 180) < 0.06 && Math.abs(Math.abs(b[0]) - 180) < 0.06) continue;
+    const squeeze = Math.max(0.12, Math.cos(((a[1] + b[1]) / 2) * D));
+    const reachX = reachY / squeeze;
+    const y0 = Math.max(0, Math.floor(((90 - Math.max(a[1], b[1]) - reachY) / 180) * HEIGHT));
+    const y1 = Math.min(HEIGHT - 1, Math.ceil(((90 - Math.min(a[1], b[1]) + reachY) / 180) * HEIGHT));
+    const x0 = Math.floor(((Math.min(a[0], b[0]) - reachX + 180) / 360) * WIDTH);
+    const x1 = Math.ceil(((Math.max(a[0], b[0]) + reachX + 180) / 360) * WIDTH);
+    const bx = (b[0] - a[0]) * squeeze;
+    const by = b[1] - a[1];
+    const len2 = bx * bx + by * by || 1e-9;
+    for (let y = y0; y <= y1; y++) {
+      const py = 90 - ((y + 0.5) / HEIGHT) * 180 - a[1];
+      for (let x = x0; x <= x1; x++) {
+        const i = y * WIDTH + wrap(x);
+        if (near[i] <= from) continue;
+        const px = (((x + 0.5) / WIDTH) * 360 - 180 - a[0]) * squeeze;
+        const t = Math.min(1, Math.max(0, (px * bx + py * by) / len2));
+        const dx = px - bx * t;
+        const dy = py - by * t;
+        const km = Math.max(from, Math.sqrt(dx * dx + dy * dy) * KM_PER_DEGREE);
+        if (km < near[i]) {
+          near[i] = km;
+          owner[i] = id;
+        }
+      }
+    }
   }
 }
 
@@ -183,10 +195,4 @@ function field(data: Uint8Array<ArrayBuffer>, smooth: boolean): DataTexture {
     (t.image as { data: unknown }).data = null;
   };
   return t;
-}
-
-export async function loadNations(signal: AbortSignal): Promise<NationField> {
-  const res = await fetch('/geo/nations.json', { signal });
-  if (!res.ok) throw new Error(`/geo/nations.json: HTTP ${res.status}`);
-  return new NationField((await res.json()) as NationOutlines);
 }

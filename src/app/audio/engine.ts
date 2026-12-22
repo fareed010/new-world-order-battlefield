@@ -347,6 +347,7 @@ export class AudioEngine {
   private switchedAtS = -Infinity;
   private lastBattle: MusicId = 'battle_b';
   private unlockListeners = new Set<() => void>();
+  private stopWaiting: (() => void) | null = null;
   /** preload() requests made while sound was off; fetched once the player turns it on. */
   private mutedPreload = new Set<AudioId>();
 
@@ -366,6 +367,14 @@ export class AudioEngine {
     // Chrome log "The AudioContext was not allowed to start". Wait for the touchend / click that follows.
     const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
     if (ua && !ua.isActive && (!this.ctx || this.ctx.state !== 'running')) return;
+    // Opening the sound device holds up the page for a fifth of a second: not on the first click of a player
+    // who has sound off. Turning it on is a gesture too, and opens it then.
+    if (!this.ctx && getAudioSettings().master.muted) {
+      this.stopWaiting ??= subscribeAudioSettings(() => this.unlock());
+      return;
+    }
+    this.stopWaiting?.();
+    this.stopWaiting = null;
     if (!this.ctx) {
       const Ctor =
         window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

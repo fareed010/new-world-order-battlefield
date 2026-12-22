@@ -29,11 +29,12 @@ import {
 } from 'three';
 import type { PlayableCountryId } from '@/config/countries';
 import type { Quality } from '../contract';
-import { loadEarth, loadMapPicture, type EarthTextures } from './assets';
+import { breathe } from '../offthread';
+import { loadEarth, loadMapPicture, loadNations, type EarthTextures } from './assets';
 import type { Stages } from './handover';
 import { MAX_LENSES } from './shaders';
 import { enlargedAt } from './project';
-import { BORDER_REACH_KM, MAX_NATIONS, NATIONS, loadNations, type NationField } from './nations';
+import { BORDER_REACH_KM, MAX_NATIONS, NATIONS, type NationField } from './nations';
 import { geoDirection, localToGeo, type LonLat, type Place } from './place';
 import {
   AIR_FRAGMENT,
@@ -73,6 +74,8 @@ export interface EarthOptions {
   place: Place;
   /** Fetch this map's own satellite picture for its patch. */
   mapId: string | null;
+  /** That picture, if it is loaded already. Stays its owner's. */
+  picture?: Texture;
   quality: Quality;
   /** The frontiers of a war to draw on the ground. */
   claims?: Claims;
@@ -240,12 +243,13 @@ export class Earth {
 
   private async load(): Promise<void> {
     const { signal } = this.abort;
-    const { mapId, quality } = this.opts;
+    const { mapId, picture, quality } = this.opts;
+    if (picture) this.showPatch(picture);
     try {
       const [pictures, nations] = await Promise.all([
         loadEarth(this.renderer, quality, signal),
         loadNations(signal),
-        mapId === null ? null : loadMapPicture(this.renderer, mapId, quality, signal).then((t) => this.setPatch(t)),
+        mapId === null || picture ? null : loadMapPicture(this.renderer, mapId, quality, signal).then((t) => this.setPatch(t)),
       ]);
       if (signal.aborted) {
         for (const t of Object.values(pictures) as Texture[]) t.dispose();
@@ -253,7 +257,7 @@ export class Earth {
         return;
       }
       this.nations = nations;
-      this.setPictures(pictures);
+      await this.setPictures(pictures);
     } catch (e) {
       if (!signal.aborted) throw e;
     }
@@ -263,14 +267,22 @@ export class Earth {
     if (this.abort.signal.aborted) return t.dispose();
     this.owned.push(t);
     this.renderer.initTexture(t);
+    this.showPatch(t);
+  }
+
+  private showPatch(t: Texture): void {
     this.surface.material.uniforms.patchMap.value = t;
     this.patched = true;
   }
 
-  private setPictures(t: EarthTextures): void {
+  private async setPictures(t: EarthTextures): Promise<void> {
     this.owned.push(...Object.values(t));
     // On the graphics card now, not in the frame that first climbs to the globe.
-    for (const picture of Object.values(t)) this.renderer.initTexture(picture);
+    for (const picture of Object.values(t)) {
+      await breathe();
+      if (this.abort.signal.aborted) return;
+      this.renderer.initTexture(picture);
+    }
     const u = this.surface.material.uniforms;
     u.day.value = t.day;
     u.night.value = t.night;

@@ -1,7 +1,9 @@
 /** Textures of the Earth (public/geo, baked by scripts/buildMapGeo.ts), decoded off the main thread. */
 
-import { ClampToEdgeWrapping, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, Texture, type WebGLRenderer } from 'three';
+import { ClampToEdgeWrapping, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RedFormat, RepeatWrapping, SRGBColorSpace, Texture, type WebGLRenderer } from 'three';
 import type { Quality } from '../contract';
+import { offThread } from '../offthread';
+import { NationField, chartNations, type NationOutlines } from './nations';
 
 const DIR = '/geo/earth';
 /** Widths the pictures are kept at in memory; smaller screens gain nothing from the full ones. */
@@ -18,17 +20,20 @@ export interface EarthTextures {
 
 interface Request {
   color: boolean;
+  /** Only its red channel says anything. */
+  grey?: boolean;
   wrap: boolean;
   width?: number;
 }
 
-async function loadPicture(renderer: WebGLRenderer, url: string, { color, wrap, width }: Request, signal: AbortSignal): Promise<Texture> {
+async function loadPicture(renderer: WebGLRenderer, url: string, { color, grey, wrap, width }: Request, signal: AbortSignal): Promise<Texture> {
   const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const options: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
   const picture = await createImageBitmap(await res.blob(), width ? { ...options, resizeWidth: width, resizeQuality: 'high' } : options);
   const t = new Texture(picture);
   t.flipY = false;
+  if (grey) t.format = RedFormat;
   t.colorSpace = color ? SRGBColorSpace : NoColorSpace;
   t.wrapS = wrap ? RepeatWrapping : ClampToEdgeWrapping;
   t.wrapT = ClampToEdgeWrapping;
@@ -50,7 +55,7 @@ export async function loadEarth(renderer: WebGLRenderer, quality: Quality, signa
   const names = ['day', 'night', 'clouds', 'normals', 'ocean'] as const;
   const files = [DAY[quality], 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp'];
   const loaded = await Promise.allSettled(
-    files.map((f, i) => loadPicture(renderer, `${DIR}/${f}`, { color: i < 2, wrap: true, width: i === 0 ? undefined : width }, signal)),
+    files.map((f, i) => loadPicture(renderer, `${DIR}/${f}`, { color: i < 2, grey: names[i] === 'clouds' || names[i] === 'ocean', wrap: true, width: i === 0 ? undefined : width }, signal)),
   );
   const failed = loaded.find((r) => r.status === 'rejected');
   if (failed) {
@@ -63,4 +68,11 @@ export async function loadEarth(renderer: WebGLRenderer, quality: Quality, signa
 /** The map's own satellite picture. */
 export function loadMapPicture(renderer: WebGLRenderer, mapId: string, quality: Quality, signal: AbortSignal): Promise<Texture> {
   return loadPicture(renderer, `/geo/maps/${mapId}/albedo.webp`, { color: true, wrap: false, width: quality === 'low' ? 1024 : undefined }, signal);
+}
+
+export async function loadNations(signal: AbortSignal): Promise<NationField> {
+  const res = await fetch('/geo/nations.json', { signal });
+  if (!res.ok) throw new Error(`/geo/nations.json: HTTP ${res.status}`);
+  const outlines = (await res.json()) as NationOutlines;
+  return new NationField(await offThread(() => new Worker(new URL('./nations.worker.ts', import.meta.url), { type: 'module' }), outlines, chartNations));
 }

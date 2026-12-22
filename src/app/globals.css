@@ -199,6 +199,15 @@ html[data-motion='reduce'] .funds-chip { animation: none; }
 }
 html[data-motion='reduce'] .outcome-in { animation: none; }
 /* Panels, toasts and overlays fading in, menus and match alike. */
+/* The loading screen's bar: work of unknown length. */
+@keyframes loading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
 @keyframes bf-fade {
   from { opacity: 0; }
 }

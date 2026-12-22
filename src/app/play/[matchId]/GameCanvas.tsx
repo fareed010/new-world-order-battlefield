@@ -40,6 +40,8 @@ import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
 import TouchDrive from './hud/TouchDrive';
 import ViewSwitch from './hud/ViewSwitch';
+import { destinationOf } from './loading/destination';
+import { LoadingScreen } from './loading/LoadingScreen';
 import { useBattleWorld } from './useBattleWorld';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
@@ -191,7 +193,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per controller; config / seatId / bots are fixed for this mount (keyed by match)
   }, [ctrl]);
 
-  useBattleWorld(ctrl, worldRef);
+  const graphicsChoice = useBattleWorld(ctrl, worldRef);
 
   const isSkirmish = !!bots;
   const finished = hud.phase === 'finished';
@@ -1511,16 +1513,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
 
-        {/* Playtest 8: the first frames after a load or reload leave out the base and units until their
-            art is ready; hold a cover instead of showing bare terrain. */}
-        {hud.artLoading && !hud.catchUp && !connectionLost && (
-          <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1014]">
-            <div className="text-center">
-              <div className="text-[12px] text-teal-300/70">Stand by</div>
-              <div className="mt-2 text-sm font-bold text-slate-200">Deploying to the battlefield…</div>
-            </div>
-          </div>
-        )}
+        <LoadingScreen
+          active={hud.artLoading && !hud.catchUp && !connectionLost}
+          to={{ ...destinationOf(config.mapId, localCountryId), seconds: hud.elapsedSeconds, seed: config.matchSeed }}
+          space={graphicsChoice !== '2d'}
+        />
 
         {hud.catchUp && !connectionLost && (
           <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px]">

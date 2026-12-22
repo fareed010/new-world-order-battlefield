@@ -57,6 +57,7 @@ class EarthGlobe implements Globe {
     this.earth = new Earth(ctx.renderer, {
       place: this.place,
       mapId: country,
+      picture: ctx.modules.terrain?.picture,
       quality: ctx.quality,
       claims: { codes: this.war.claims, tints: this.war.tints, lenses: (country && GEOREF[country].lenses) || [] },
     });

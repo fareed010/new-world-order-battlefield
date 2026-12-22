@@ -22,8 +22,8 @@ import { useArmedConfirm } from './useArmedConfirm';
 
 function LoadingBattlefield() {
   return (
-    <div className="flex h-full items-center justify-center text-sm text-teal-300/70">
-      Deploying battlefield…
+    <div className="flex h-full items-end justify-center bg-[#05080c] pb-[13vh] text-sm text-teal-200">
+      Deploying to the battlefield…
     </div>
   );
 }

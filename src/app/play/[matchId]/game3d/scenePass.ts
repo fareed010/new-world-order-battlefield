@@ -3,11 +3,14 @@
  * one target carries samples and depth; the chain's two buffers are plain, which keeps their memory small.
  */
 
-import { DepthTexture, HalfFloatType, NoBlending, ShaderMaterial, UnsignedIntType, WebGLRenderTarget, type Camera, type Scene, type Texture, type WebGLRenderer } from 'three';
+import { DepthTexture, NoBlending, RGBFormat, ShaderMaterial, UnsignedInt101111Type, UnsignedIntType, WebGLRenderTarget, type Camera, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 
+/** Light far brighter than white in four bytes a pixel; half floats take eight and say no more to the eye. No alpha. */
+export const LIGHT = { format: RGBFormat, type: UnsignedInt101111Type } as const;
+
 export class ScenePass extends Pass {
-  private readonly target: WebGLRenderTarget;
+  readonly target: WebGLRenderTarget;
   private readonly quad: FullScreenQuad;
 
   constructor(
@@ -17,7 +20,7 @@ export class ScenePass extends Pass {
   ) {
     super();
     this.needsSwap = false;
-    this.target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples, depthTexture: new DepthTexture(1, 1, UnsignedIntType) });
+    this.target = new WebGLRenderTarget(1, 1, { ...LIGHT, samples, depthTexture: new DepthTexture(1, 1, UnsignedIntType) });
     this.quad = new FullScreenQuad(
       new ShaderMaterial({
         name: 'SceneCopy',

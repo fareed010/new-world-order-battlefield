@@ -11,7 +11,7 @@ import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps
 import { getMapDefinition } from '@/config/maps';
 import { EARTH_RADIUS_M, metresPerTile, tileToLonLat, unmagnify } from '@/config/maps/georef';
 import { DISSOLVED, blendAt, handoverRange, stagesAt, type Stages } from '../handover';
-import { NATIONS, NationField, homeOf, type NationOutlines } from '../nations';
+import { NATIONS, NationField, chartNations, homeOf, type NationOutlines } from '../nations';
 import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf } from '../armies';
 import { Projector, newSpot } from '../project';
 import { geoDirection, localToGeo, lonLatOf, placeOf } from '../place';
@@ -72,7 +72,7 @@ for (const [lon, lat] of [[51.4, 35.7], [-179.5, 66], [0, 0], [139.7, -35.3]]) {
 }
 
 // Borders: every capital lies in its own nation, both sides of the antimeridian are Russia, the sea is nobody's.
-const field = new NationField(JSON.parse(readFileSync('public/geo/nations.json', 'utf8')) as NationOutlines);
+const field = new NationField(chartNations(JSON.parse(readFileSync('public/geo/nations.json', 'utf8')) as NationOutlines));
 for (const n of NATIONS) assert.equal(field.at(n.capital[0], n.capital[1])?.id, n.id, `${n.iso3}: its capital is outside its border`);
 assert.equal(field.at(-175, 66)?.iso3, 'RUS');
 assert.equal(field.at(177, 67)?.iso3, 'RUS');

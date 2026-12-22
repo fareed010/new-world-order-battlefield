@@ -154,7 +154,7 @@ class DaySky implements Module3D {
     this.sun.shadow.dispose();
     this.sun.shadow = this.shadow;
     this.sun.castShadow = true;
-    this.shadow.mapSize.setScalar(Math.min(SHADOW_MAP[quality], renderer.capabilities.maxTextureSize / 2));
+    this.shadow.resize(Math.min(SHADOW_MAP[quality], renderer.capabilities.maxTextureSize / 2));
     this.shadow.camera.near = 0.1;
     this.shadow.bias = -0.0002;
     this.shadow.normalBias = 0.012;
@@ -205,7 +205,8 @@ class DaySky implements Module3D {
     this.object.add(this.mist.mesh, this.fall.object);
     this.passes = [this.air, this.bloom].filter((p) => p !== null);
     this.followWeather(Math.max(0, ctx.state.tick) / TICK_RATE_HZ);
-    this.setSun(this.fixedHour ?? hourAt(Math.max(0, ctx.state.tick) / TICK_RATE_HZ, this.firstHour));
+    // The first update bakes its light.
+    this.setSun(this.fixedHour ?? hourAt(Math.max(0, ctx.state.tick) / TICK_RATE_HZ, this.firstHour), false);
   }
 
   lighten(level: 0 | 1 | 2): void {
@@ -216,11 +217,7 @@ class DaySky implements Module3D {
     this.fall.lighten(level);
     this.lamps.lighten(level);
     const size = Math.min(SHADOW_MAP[this.ctx.quality], this.ctx.renderer.capabilities.maxTextureSize / 2) / (this.lean ? 2 : 1);
-    if (this.shadow.mapSize.x === size) return;
-    this.shadow.mapSize.setScalar(size);
-    // Made again at the new size on its next use.
-    this.shadow.map?.dispose();
-    this.shadow.map = null;
+    this.shadow.resize(size);
   }
 
   /** Hold the clock at a local hour (null lets it run with the match again). */
@@ -246,7 +243,8 @@ class DaySky implements Module3D {
     return Math.max(this.weather.cloud, this.weather.dust * 0.62);
   }
 
-  private setSun(hour: number): void {
+  /** `bake` = also the light from the sky, if the sun has moved far enough. */
+  private setSun(hour: number, bake = true): void {
     const { env } = this.ctx;
     env.timeOfDay = hour;
     const sun = sunAt(hour, this.sunDir);
@@ -285,7 +283,7 @@ class DaySky implements Module3D {
       this.closed.copy(OVERCAST).lerp(SAND, dust / Math.max(1e-3, dust + cloud)).multiplyScalar(0.1 + 0.9 * day);
       this.low.shut.value.set(this.closed.r / this.skyScale, this.closed.g / this.skyScale, this.closed.b / this.skyScale, Math.min(0.97, Math.max(cloud, dust * 0.9)));
     }
-    if (sun.angleTo(this.probed) >= PROBE_STEP || Math.abs(shut - this.castProbed) >= CAST_PROBE_STEP) this.bakeLight();
+    if (bake && (sun.angleTo(this.probed) >= PROBE_STEP || Math.abs(shut - this.castProbed) >= CAST_PROBE_STEP)) this.bakeLight();
   }
 
   /** Light from the whole sky and off the ground, for every surface. */

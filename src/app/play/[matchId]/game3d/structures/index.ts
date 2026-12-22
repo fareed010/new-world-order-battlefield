@@ -8,7 +8,8 @@ import { BASE_STRUCTURES, type BaseStructureId } from '@/config/structures';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals } from '../contract';
-import { Batch, type Look } from './batch';
+import { breathe, inSlices } from '../offthread';
+import { Batch, type Look, type ModelSpec } from './batch';
 import { Exits, type Gate } from './exits';
 import { Scars, WHOLE, heightOn, suffer, towards, type Blow, type Relief, type Wound } from './damage';
 import { Kit, SHADE_SIZE } from './kit';
@@ -75,6 +76,22 @@ const ease = (now: number, goal: number, k: number) => now + (goal - now) * k;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
+/** Every model there is, buildings first, and the finished shape of one. */
+const SPECS: readonly ModelSpec[] = [
+  ...MODEL_IDS.map(modelOf),
+  { w: 1, d: 1, build: scaffoldBay },
+  { w: 1, d: 1, build: siteCrane },
+  { w: 1, d: 1, build: wreckage },
+  { w: 1, d: 1, build: roofWreck },
+  { w: 1, d: 1, build: chunk },
+  ...LIFE_MODELS,
+];
+const kitOf = (spec: ModelSpec): Kit => {
+  const kit = new Kit();
+  spec.build(kit);
+  return kit;
+};
+
 export class Structures implements StructureVisuals {
   readonly object = new Group();
   readonly ready: Promise<void>;
@@ -109,7 +126,11 @@ export class Structures implements StructureVisuals {
   private frameNo = 0;
   private seconds = 0;
 
-  constructor(private readonly ctx: ModuleContext) {
+  constructor(
+    private readonly ctx: ModuleContext,
+    kits: readonly Kit[] = SPECS.map(kitOf),
+    smoke = new Smoke(ctx.quality),
+  ) {
     this.textures = new SurfaceTextures(ctx.quality === 'low' ? 2 : 8);
     this.shared = {
       uColor: { value: this.textures.color },
@@ -119,34 +140,20 @@ export class Structures implements StructureVisuals {
       uNight: { value: 0 },
       uTime: { value: 0 },
     };
-    const props = [
-      { w: 1, d: 1, build: scaffoldBay },
-      { w: 1, d: 1, build: siteCrane },
-      { w: 1, d: 1, build: wreckage },
-      { w: 1, d: 1, build: roofWreck },
-      { w: 1, d: 1, build: chunk },
-      ...LIFE_MODELS,
-    ];
-    const specs = [...MODEL_IDS.map(modelOf), ...props];
-    const kits = specs.map((s) => {
-      const k = new Kit();
-      s.build(k);
-      return k;
-    });
     MODEL_IDS.forEach((id, i) => {
-      const { w, d } = specs[i];
+      const { w, d } = SPECS[i];
       this.reliefs[id] = { w, d, map: kits[i].heightMap(w, d, SHADE_SIZE) };
     });
     const flat = new Float32Array(SHADE_SIZE * SHADE_SIZE);
     this.shared.uShade.value = shadeTexture(kits.map((_, i) => (i < MODEL_IDS.length ? this.reliefs[MODEL_IDS[i]].map : flat)));
-    const batches = specs.map((s, i) => new Batch(s, kits[i], i, this.shared, this.object));
+    const batches = SPECS.map((s, i) => new Batch(s, kits[i], i, this.shared, this.object));
     MODEL_IDS.forEach((id, i) => (this.batches[id] = batches[i]));
     const [scaffold, crane, wrecks, roofs, chunks] = batches.slice(MODEL_IDS.length);
     [this.scaffold, this.crane, this.wreckage, this.roofWreck] = [scaffold, crane, wrecks, roofs];
     this.life = new Life(ctx, batches.slice(-LIFE_MODELS.length));
     this.exits = new Exits(ctx);
     this.all.push(...batches);
-    this.smoke = new Smoke(ctx.quality);
+    this.smoke = smoke;
     this.object.add(this.smoke.mesh);
     this.ruins = new Ruins(ctx, {
       model: (type) => this.batches[type],
@@ -559,8 +566,13 @@ export class Structures implements StructureVisuals {
   }
 }
 
-export function create(ctx: ModuleContext): StructureVisuals {
-  return new Structures(ctx);
+export async function create(ctx: ModuleContext): Promise<StructureVisuals> {
+  const kits: Kit[] = [];
+  await inSlices(SPECS, (s) => kits.push(kitOf(s)));
+  await breathe();
+  const smoke = new Smoke(ctx.quality);
+  await breathe();
+  return new Structures(ctx, kits, smoke);
 }
 
 export const scenes: ModuleExports<'structures'>['scenes'] = {

@@ -205,6 +205,8 @@ export interface Terrain extends Module3D {
   raycast(origin: Readonly<Vector3>, direction: Readonly<Vector3>, out: RayHit, maxDistance?: number): boolean;
   /** Y of the water surface. */
   readonly waterLevel: number;
+  /** The satellite picture lying over the map exactly, if there is one. */
+  readonly picture?: Texture;
 }
 
 export type UnitMotion = 'tracked' | 'wheeled' | 'foot' | 'walker' | 'helicopter' | 'jet' | 'ship' | 'hover';

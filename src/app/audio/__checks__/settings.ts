@@ -191,10 +191,11 @@ async function main() {
       await new Promise((r) => setTimeout(r, 20));
       audio.playUi("ui_click");
       await new Promise((r) => setTimeout(r, 20));
-      assert.equal(audio.running, true, "the context did unlock");
+      assert.equal(audio.running, false, "no sound device is opened for a player who has sound off");
       assert.equal(fetched.length, 0, `nothing fetched while master is muted (no music, no UI set): ${fetched.join(", ")}`);
       s.turnSoundOn();
       await new Promise((r) => setTimeout(r, 20));
+      assert.equal(audio.running, true, "the tap that turns sound on opens it");
       assert.ok(fetched.some((u) => u.startsWith("/audio/music/")), "turning sound on starts the menu loop");
       assert.ok(fetched.includes("/audio/sfx/ui_click.mp3"), "and fetches the deferred menu set");
     } finally {
