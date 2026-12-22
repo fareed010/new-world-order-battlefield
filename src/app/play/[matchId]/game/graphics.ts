@@ -11,16 +11,14 @@ const isChoice = (v: unknown): v is GraphicsChoice => GRAPHICS_CHOICES.includes(
 
 export const graphics = localStore<GraphicsChoice>('rts.graphics', () => 'auto', (raw) => (isChoice(raw) ? raw : null));
 
-/** When a match on Auto last had to give up much of its picture on this device (ms since 1970, 0 = never). */
+/** When a match on Auto last had to give up much of its picture for most of its time on this device (ms since 1970, 0 = never). */
 const struggled = localStore<number>('rts.graphics.struggled', () => 0, (raw) => (typeof raw === 'number' && Number.isFinite(raw) ? raw : null));
-/** Steps of BattleView.effortStep from which Low would have been the better start. */
-const STRUGGLE_STEP = 3;
 /** Then Auto starts low for this long; after that it tries again. */
 const REMEMBER_MS = 7 * 24 * 3600 * 1000;
 
 /** Call when a match ends: Auto learns from how it ran. */
-export function rememberEffort(choice: GraphicsChoice, step: number): void {
-  if (choice === 'auto' && step >= STRUGGLE_STEP) struggled.set(Date.now());
+export function rememberEffort(choice: GraphicsChoice, hadToGiveWay: boolean): void {
+  if (choice === 'auto' && hadToGiveWay) struggled.set(Date.now());
 }
 
 /** The 3D quality to build, or null for the 2D battlefield. Phones, tablets and machines that struggled start low. */

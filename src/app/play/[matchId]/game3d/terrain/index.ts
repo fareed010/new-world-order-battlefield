@@ -45,6 +45,9 @@ const PAVING = { dirt: 0, gravel: 1, asphalt: 2 } as const;
 /** Brightness of unexplored country seen from the ground, against the haze on the horizon. */
 const MIST = 0.97;
 
+/** Share of the grass drawn at each level of `lighten`. */
+const GRASS_SHARE = [1, 0.8, 0.5] as const;
+
 class Battlefield implements Terrain {
   readonly object = new Group();
   readonly waterLevel = WATER_LEVEL;
@@ -71,6 +74,10 @@ class Battlefield implements Terrain {
   /** Stops at the water surface where the ground lies below it. */
   raycast(origin: Readonly<Vector3>, direction: Readonly<Vector3>, out: RayHit, maxDistance?: number): boolean {
     return this.parts.field.raycast(origin, direction, out, maxDistance);
+  }
+
+  lighten(level: 0 | 1 | 2): void {
+    this.parts.flora.thin(GRASS_SHARE[level]);
   }
 
   update(frame: Frame): void {

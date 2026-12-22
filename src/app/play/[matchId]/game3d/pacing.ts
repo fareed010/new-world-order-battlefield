@@ -7,26 +7,34 @@
 export interface Effort {
   /** Share of the full resolution. */
   readonly resolution: number;
-  /** What modules leave out: 0 nothing, 1 bloom and ambient occlusion, 2 also fine shadows and smooth edges. */
+  /** What modules leave out: 0 nothing, 1 bloom and ambient occlusion, 2 also fine shadows, half the grass and steps of the mist. */
   readonly lighten: 0 | 1 | 2;
 }
 
+/** Extras go first and sharpness last: a soft picture is noticed sooner than thinner grass. */
 export const EFFORTS: readonly Effort[] = [
   { resolution: 1, lighten: 0 },
-  { resolution: 0.85, lighten: 0 },
-  { resolution: 0.85, lighten: 1 },
+  { resolution: 1, lighten: 1 },
+  { resolution: 0.9, lighten: 1 },
+  { resolution: 0.9, lighten: 2 },
   { resolution: 0.75, lighten: 2 },
   { resolution: 0.6, lighten: 2 },
-  { resolution: 0.5, lighten: 2 },
 ];
+/** From here on, the Low quality would have been the better start. */
+const STRUGGLE_STEP = 4;
+/** A match shorter than this says nothing about the machine. */
+const TELLING_MS = 60_000;
 
 const WINDOW_MS = 1200;
 /** Frames further apart than this are a hidden tab or a stall: the window starts over. */
 const HITCH_MS = 250;
 const SLOW_WINDOWS = 2;
+/** Quick windows before a step back up. Each time that turns out too much soon after, the next wait is three times as long. */
 const QUICK_WINDOWS = 8;
-/** Going up again is tried this often: a machine that then slows down has had its answer. */
-const MAX_RAISES = 2;
+const PATIENCE_GROWTH = 3;
+const MOST_QUICK_WINDOWS = 240;
+/** A step back up that has held for this many windows was right. */
+const HELD_WINDOWS = 20;
 
 export class Pacer {
   step = 0;
@@ -35,13 +43,22 @@ export class Pacer {
   private lastMs = -1;
   private slow = 0;
   private quick = 0;
-  private raises = 0;
+  private patience = QUICK_WINDOWS;
+  /** Windows since the last step up; null = the step now in use was not reached that way. */
+  private sinceRaise: number | null = null;
+  private judgedMs = 0;
+  private struggledMs = 0;
 
   /** `slowFps` = below this the picture gives way. */
   constructor(private readonly slowFps: number) {}
 
   get effort(): Effort {
     return EFFORTS[this.step];
+  }
+
+  /** Most of the match was more than this machine could draw. */
+  get struggled(): boolean {
+    return this.judgedMs >= TELLING_MS && this.struggledMs > this.judgedMs / 2;
   }
 
   /** One drawn frame. `settled` = nothing is loading or flying in. True when the effort changed. */
@@ -55,20 +72,28 @@ export class Pacer {
     this.gaps.push(gap);
     this.span += gap;
     if (this.span < WINDOW_MS) return false;
+    this.judgedMs += this.span;
+    if (this.step >= STRUGGLE_STEP) this.struggledMs += this.span;
     const middle = this.gaps.sort((a, b) => a - b)[this.gaps.length >> 1];
     this.gaps.length = this.span = 0;
+    if (this.sinceRaise !== null && ++this.sinceRaise > HELD_WINDOWS) {
+      this.sinceRaise = null;
+      this.patience = QUICK_WINDOWS;
+    }
     if (middle > 1000 / this.slowFps) {
       this.quick = 0;
       if (++this.slow < SLOW_WINDOWS || this.step === EFFORTS.length - 1) return false;
       this.slow = 0;
       this.step++;
+      if (this.sinceRaise !== null) this.patience = Math.min(MOST_QUICK_WINDOWS, this.patience * PATIENCE_GROWTH);
+      this.sinceRaise = null;
       return true;
     }
     this.slow = 0;
-    if (this.step === 0 || this.raises >= MAX_RAISES || ++this.quick < QUICK_WINDOWS) return false;
+    if (this.step === 0 || ++this.quick < this.patience) return false;
     this.quick = 0;
-    this.raises++;
     this.step--;
+    this.sinceRaise = 0;
     return true;
   }
 }

@@ -23,7 +23,7 @@ export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElem
       if (!live) return;
       live = false;
       ctrl.dropWorld();
-      if (battle) rememberEffort(choice, battle.effortStep);
+      if (battle) rememberEffort(choice, battle.struggled);
       battle?.dispose();
     };
     ctrl.awaitWorld();

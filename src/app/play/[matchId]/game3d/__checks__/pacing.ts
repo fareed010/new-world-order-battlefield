@@ -1,4 +1,4 @@
-/** The picture gives way on slow machines, never because of loading, and comes back once: `npx tsx` this file. */
+/** The picture gives way on slow machines, never because of loading, and comes back when it can: `npx tsx` this file. */
 
 import assert from 'node:assert/strict';
 import { EFFORTS, Pacer } from '../pacing';
@@ -24,12 +24,24 @@ assert.equal(slow.step, 1, 'a slow machine was not helped within three seconds')
 run(slow, t, 30, () => 33);
 assert.equal(slow.step, EFFORTS.length - 1);
 
-// Quick again after a fight: back up after about ten seconds, but no endless flicker between two steps.
+// A step up that proves too much is tried again ever more rarely: no flicker between two steps.
 const torn = new Pacer(42);
 let changes = 0;
 t = 0;
 while (t < 300_000) if (torn.frame((t += torn.step === 0 ? 30 : 16.7), true)) changes++;
-assert.ok(changes >= 3 && changes <= 5, `${changes} changes in five minutes`);
+assert.ok(changes >= 3 && changes <= 7, `${changes} changes in five minutes`);
 assert.ok(torn.step > 0, 'it stayed where it is slow');
+
+// A short heavy spell (another program, one great battle) leaves no mark on the picture nor on the next match.
+const spell = new Pacer(42);
+t = run(spell, 0, 20, () => 16.7);
+t = run(spell, t, 10, () => 33);
+assert.ok(spell.step >= 3, 'ten slow seconds were not met');
+run(spell, t, 120, () => 16.7);
+assert.equal(spell.step, 0, 'the picture did not come back after a ten second load');
+assert.equal(spell.struggled, false, 'one bad spell would start the next match on Low');
+assert.equal(slow.struggled, false, 'half a minute is no match to judge by');
+run(slow, 40_000, 120, () => 33);
+assert.equal(slow.struggled, true, 'a machine that is always too slow should start on Low');
 
 console.log('pacing check passed');

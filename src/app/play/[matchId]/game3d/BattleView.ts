@@ -103,6 +103,11 @@ export class BattleView implements GroundProjection {
     return this.pacer.step;
   }
 
+  /** Most of the match was more than this machine could draw. */
+  get struggled(): boolean {
+    return this.pacer.struggled;
+  }
+
   // GroundProjection ---------------------------------------------------------
 
   toScreen(tx: number, ty: number, up = 0): Point {

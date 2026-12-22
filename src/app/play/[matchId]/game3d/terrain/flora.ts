@@ -207,6 +207,12 @@ export class Flora {
       slots[i * 2] = i % side;
       slots[i * 2 + 1] = Math.floor(i / side);
     }
+    // In no order, so that any first part of them is a thinner meadow.
+    const rnd = randomFrom(side);
+    for (let i = side * side - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      for (let c = 0; c < 2; c++) [slots[i * 2 + c], slots[j * 2 + c]] = [slots[j * 2 + c], slots[i * 2 + c]];
+    }
     geometry.setAttribute('slot', new InstancedBufferAttribute(slots, 2));
     geometry.instanceCount = side * side;
     const material = new MeshStandardMaterial({ map: atlas, alphaTest: 0.35, side: DoubleSide, roughness: 0.8, metalness: 0 });
@@ -320,6 +326,11 @@ export class Flora {
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     return mesh;
+  }
+
+  /** Draw only this share of the grass. */
+  thin(share: number): void {
+    if (this.grass) this.grass.geometry.instanceCount = Math.round(this.grass.geometry.attributes.slot.count * share);
   }
 
   settle({ i0, j0, i1, j1 }: NodeArea): void {

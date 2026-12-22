@@ -39,13 +39,6 @@ export class ScenePass extends Pass {
     return this.target.depthTexture!;
   }
 
-  setSamples(samples: number): void {
-    if (this.target.samples === samples) return;
-    this.target.samples = samples;
-    // Rebuilt with the new count on its next use.
-    this.target.dispose();
-  }
-
   override setSize(width: number, height: number): void {
     this.target.setSize(width, height);
   }

@@ -20,7 +20,6 @@ import {
   type Texture,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   MODULE_NAMES,
   type DriveState,
@@ -41,6 +40,7 @@ import {
 import { FlatTerrain } from './flatTerrain';
 import { FrameBuilder, type WorldInput } from './frame';
 import { breathe } from './offthread';
+import { SharpOutputPass } from './outputPass';
 import type { Effort } from './pacing';
 import { LIGHT, ScenePass } from './scenePass';
 import { Soundstage } from './soundstage';
@@ -87,6 +87,8 @@ export interface WorldStats {
 }
 
 const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.25, high: 1.5 };
+/** However slow the machine: below this, edges fall apart into stairs. */
+const MIN_PIXEL_RATIO = 0.75;
 const MSAA_SAMPLES: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 2 };
 
 /** After this long the picture is drawn whether everything is loaded or not. */
@@ -125,6 +127,7 @@ export class World3D {
   private readonly frame: FrameBuilder;
   private readonly composer: EffectComposer;
   private readonly picture: ScenePass;
+  private readonly output = new SharpOutputPass();
   private readonly fallbackTerrain: FlatTerrain;
   private readonly resizer: ResizeObserver;
   private sound: Soundstage | null;
@@ -132,6 +135,8 @@ export class World3D {
   private readonly rayHit: RayHit = { x: 0, y: 0, z: 0, distance: 0 };
   private readonly rayDir = new Vector3();
   private readonly projected = new Vector3();
+  /** Pixels drawn per CSS pixel; the canvas itself keeps its full number. */
+  private ratio = 0;
   private width = 0;
   private height = 0;
   private disposed = false;
@@ -160,7 +165,7 @@ export class World3D {
     this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { ...LIGHT, depthBuffer: false }));
     this.picture = new ScenePass(this.scene, this.camera, MSAA_SAMPLES[quality]);
     this.composer.addPass(this.picture);
-    this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.output);
 
     this.frame = new FrameBuilder(this.camera, this.view, quality);
     this.fallbackTerrain = new FlatTerrain(state.width, state.height);
@@ -283,14 +288,17 @@ export class World3D {
     const { clientWidth, clientHeight } = this.opts.container;
     const w = Math.max(1, clientWidth);
     const h = Math.max(1, clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[this.opts.quality]) * this.effort.resolution;
-    if (w === this.width && h === this.height && dpr === this.renderer.getPixelRatio()) return;
+    const full = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[this.opts.quality]);
+    const ratio = Math.max(Math.min(full, MIN_PIXEL_RATIO), full * this.effort.resolution);
+    if (w === this.width && h === this.height && ratio === this.ratio && full === this.renderer.getPixelRatio()) return;
     this.width = w;
     this.height = h;
-    this.renderer.setPixelRatio(dpr);
+    this.ratio = ratio;
+    this.renderer.setPixelRatio(full);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(dpr);
+    this.composer.setPixelRatio(ratio);
     this.composer.setSize(w, h);
+    this.output.enlarge(full / ratio);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -298,7 +306,6 @@ export class World3D {
   /** Draw less than everything, so a slow machine keeps its frame rate. */
   setEffort(effort: Effort): void {
     this.effort = effort;
-    this.picture.setSamples(effort.lighten > 1 ? 0 : MSAA_SAMPLES[this.opts.quality]);
     for (const name of MODULE_NAMES) this.modules[name]?.lighten?.(effort.lighten);
     this.resize();
   }
@@ -311,7 +318,7 @@ export class World3D {
       this.lastDevicePixelRatio = window.devicePixelRatio || 1;
       this.resize();
     }
-    const frame: Frame = this.frame.fill(input, this.width, this.height, this.renderer.getPixelRatio(), drive);
+    const frame: Frame = this.frame.fill(input, this.width, this.height, this.ratio, drive);
     if (this.stage !== 'drawing' && t0 - this.bornMs < PATIENCE_MS) return this.wake(frame);
     this.stage = 'drawing';
     for (let i = 0; i < MODULE_NAMES.length; i++) this.updateModule(MODULE_NAMES[i], frame);
